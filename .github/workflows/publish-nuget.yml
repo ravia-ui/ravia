@@ -1,0 +1,76 @@
+name: Publish NuGet Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer 2.0 package version to publish (e.g. 0.0.1-alpha.1)"
+        required: true
+        default: "0.0.1-alpha.1"
+        type: string
+      nuget_user:
+        description: "Your personal NuGet.org profile username (NOT email and NOT ravia-ui org)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  publish:
+    name: Pack and Publish to NuGet.org (OIDC)
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Resolve version and NuGet username
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_USER: ${{ inputs.nuget_user }}
+          VAR_USER: ${{ vars.NUGET_USER }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="${REF_NAME#v}"
+          fi
+          NUGET_USER="${INPUT_USER:-$VAR_USER}"
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::Set your personal NuGet.org username via workflow input or repository variable NUGET_USER."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "nuget_user=$NUGET_USER" >> "$GITHUB_OUTPUT"
+
+      - name: Pack Ravia NuGet package
+        env:
+          PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          dotnet pack src/Ravia/Ravia.csproj -c Release -p:Version="$PACKAGE_VERSION" -o ./artifacts/nuget
+
+      - name: NuGet Login (OIDC Trusted Publishing)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ steps.meta.outputs.nuget_user }}
+
+      - name: Push package and symbols to NuGet.org
+        env:
+          NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push ./artifacts/nuget/*.nupkg \
+            --api-key "$NUGET_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
