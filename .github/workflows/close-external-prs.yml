@@ -1,0 +1,58 @@
+name: Close External Pull Requests
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  close-external-pr:
+    # Allow PRs from repository owners, organization members, and invited collaborators;
+    # automatically close and lock all external pull requests.
+    if: >-
+      github.event.pull_request.author_association != 'OWNER' &&
+      github.event.pull_request.author_association != 'MEMBER' &&
+      github.event.pull_request.author_association != 'COLLABORATOR'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment, close, and lock external PR
+        uses: actions/github-script@v7
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const issue_number = context.issue.number;
+            const author = process.env.PR_AUTHOR || 'there';
+            const featureUrl = `https://github.com/${owner}/${repo}/issues/new?template=feature_request.yml`;
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number,
+              body: [
+                `Hi @${author} — thank you for your interest in **Ravia UI**!`,
+                ``,
+                `To maintain strict zero-GC, NativeAOT, and C-ABI architectural invariants during active milestone development, this repository **does not accept external pull requests**, so this PR is being closed automatically.`,
+                ``,
+                `If you would like to propose an improvement or new capability, please open a **[Feature Request](${featureUrl})** instead.`
+              ].join('\n')
+            });
+
+            await github.rest.pulls.update({
+              owner,
+              repo,
+              pull_number: issue_number,
+              state: 'closed'
+            });
+
+            await github.rest.issues.lock({
+              owner,
+              repo,
+              issue_number,
+              lock_reason: 'off-topic'
+            });

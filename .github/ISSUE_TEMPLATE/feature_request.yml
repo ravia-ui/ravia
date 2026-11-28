@@ -1,0 +1,54 @@
+name: Feature Request
+description: Propose a new capability, .razor control, style utility, or platform integration for Ravia UI
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape **Ravia UI**! Note that external pull requests are disabled — feature requests submitted here are reviewed and implemented directly by maintainers.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: What user or application problem are you trying to solve?
+      placeholder: "e.g., Building a desktop telemetry dashboard that needs a virtualized multi-column data grid..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed .razor / C# Ergonomics
+      description: Sketch how you would ideally use this feature in a .razor component or C# API (optional).
+      render: razor
+    validations:
+      required: false
+
+  - type: dropdown
+    id: milestone_area
+    attributes:
+      label: Subsystem Area
+      options:
+        - "Ravia Core (FrameArena / Primitives / Layout / Style)"
+        - "Ravia.Compiler (.razor Source Generator / Tailwind Tokens / Hot Reload)"
+        - "Ravia.UI Controls (<Row>, <Button>, <ScrollView>, <TextInput>, <Image>, etc.)"
+        - "Ravia.Gpu / Rendering (Shaders / Typography / Images / <GpuViewport>)"
+        - "Ravia.Host (macOS / Windows / Linux / iOS / Android Windowing & Input)"
+        - "Ravia.Bridge (Dialogs / Clipboard / Keychain / Tray / Notifications)"
+        - "Phase-2 Web / Rich Media (<Video>, MapLibre, Ravia.Web)"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Target Platforms
+      options:
+        - label: macOS
+        - label: Windows
+        - label: Linux
+        - label: iOS
+        - label: Android
+        - label: Web (Phase 2)
