@@ -58,3 +58,6 @@ tmp/
 temp/
 *.tmp
 *.log
+
+doc/plans
+doc/plans/**/*

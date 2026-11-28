@@ -1,0 +1,564 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using Ravia.Gpu;
+using Ravia.Host.Diagnostics;
+using Ravia.Host.MacOS;
+
+namespace Ravia.Host;
+
+/// <summary>
+/// Application host entrypoint coordinating native window creation, demand-driven 0% idle CPU
+/// event pumping, and the deterministic <c>--smoke-check</c> telemetry gate.
+/// </summary>
+public static class RaviaApp
+{
+    private const double MaxIdleFootprintMiB = 35.0;
+    private const double MaxActiveRetinaFootprintMiB = 45.0;
+    private const double MaxSwapchainInitMs = 30.0;
+    private const double MaxFirstFrameMs = 100.0;
+    private const double MaxWarmFrameMs = 8.33;
+    private const double GuiIdleObserveMs = 1200.0;
+    private const int LiveSwapchainCycleCount = 8;
+    private const int BenchmarkFrameCount = 120;
+    private const int WarmupFrameCount = 4;
+
+    /// <summary>Runs <paramref name="scene"/> in interactive window mode or <c>--smoke-check</c> mode.</summary>
+    /// <returns><c>0</c> on clean exit or passing smoke-check; non-zero on failure.</returns>
+    [ExcludeFromCodeCoverage]
+    public static int Run(WindowOptions options, IRaviaScene scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        if (options.SmokeCheckMode)
+        {
+            return RunSmokeCheck(options, scene);
+        }
+
+        return RunInteractive(options, scene);
+    }
+
+    /// <summary>
+    /// Pre-warms the OS GPU shader binary cache (e.g., macOS <c>MTLCompilerService</c> on freshly
+    /// linked Mach-O binaries) without opening a window, exiting immediately.
+    /// </summary>
+    /// <returns><c>0</c> on success.</returns>
+    [ExcludeFromCodeCoverage]
+    public static int WarmupShaderCache()
+    {
+        if (IsSupportedMacOsHost())
+        {
+            ObjCRuntime.EnsureFrameworksLoaded();
+            nint pool = ObjCRuntime.AutoreleasePoolPush();
+            try
+            {
+                nint layerCls = ObjCRuntime.GetClass("CAMetalLayer");
+                nint layer = ObjCRuntime.MsgSend_IntPtr(layerCls, ObjCRuntime.RegisterSelector("layer"));
+                if (layer != 0)
+                {
+                    var desc = new RaviaSurfaceDesc
+                    {
+                        NativeHandlePrimary = layer,
+                        NativeHandleSecondary = 0,
+                        Kind = RaviaSurfaceKind.CoreAnimationLayer,
+                        PresentMode = RaviaPresentMode.FifoVsync,
+                        PhysicalWidth = 64,
+                        PhysicalHeight = 64,
+                        DpiScale = 1f,
+                        Reserved = 0,
+                    };
+                    using var _ = new RaviaGpuSurface(in desc);
+                }
+            }
+            finally
+            {
+                ObjCRuntime.AutoreleasePoolPop(pool);
+            }
+        }
+
+        using var headless = new RaviaHeadlessRenderer(64, 64);
+        return 0;
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static bool IsSupportedMacOsHost() =>
+        OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+
+    [ExcludeFromCodeCoverage]
+    private static int RunInteractive(WindowOptions options, IRaviaScene scene)
+    {
+        if (!IsSupportedMacOsHost())
+        {
+            Console.Error.WriteLine("Interactive M0 window host currently supports macOS arm64; use --smoke-check on headless platforms.");
+            return 1;
+        }
+
+        using var arena = new FrameArena();
+        using var context = new RaviaGpuContext();
+        using var backend = new MacOsWindowBackend(options);
+        ViewportMetrics initialMetrics = backend.CurrentMetrics;
+
+        var surfaceDesc = new RaviaSurfaceDesc
+        {
+            NativeHandlePrimary = backend.NativeSurfaceHandle,
+            NativeHandleSecondary = 0,
+            Kind = backend.SurfaceKind,
+            PresentMode = RaviaPresentMode.FifoVsync,
+            PhysicalWidth = initialMetrics.PhysicalWidth,
+            PhysicalHeight = initialMetrics.PhysicalHeight,
+            DpiScale = initialMetrics.DpiScale,
+            Reserved = 0,
+        };
+
+        RaviaGpuSurface surface;
+        using (backend.EnterAutoreleasePool())
+        {
+            surface = new RaviaGpuSurface(in surfaceDesc);
+        }
+
+        using var surfaceScope = surface;
+        var renderer = new SurfaceFrameRenderer(context, surface);
+        var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
+
+        // `MacOsWindowBackend.NotifyResizeFromAppKit` already wraps `_onResize` in an autorelease pool.
+        backend.SetCallbacks(
+            onResize: metrics => _ = controller.HandleResize(metrics),
+            onKeyDown: key =>
+            {
+                if (key == KeyCode.Escape)
+                {
+                    backend.RequestClose();
+                    return;
+                }
+
+                controller.HandleKeyDown(key);
+            });
+
+        using (backend.EnterAutoreleasePool())
+        {
+            _ = controller.StepIfDirty();
+        }
+
+        while (!backend.ShouldClose)
+        {
+            backend.WaitAndPumpEvents(timeoutSeconds: null);
+            if (backend.ShouldClose)
+            {
+                break;
+            }
+
+            if (controller.IsDirty)
+            {
+                using (backend.EnterAutoreleasePool())
+                {
+                    _ = controller.StepIfDirty();
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static int RunSmokeCheck(WindowOptions options, IRaviaScene scene)
+    {
+        bool hasGui = IsSupportedMacOsHost() && MacOsWindowBackend.IsGuiSessionAvailable();
+        return hasGui
+            ? RunGuiSmokeCheck(options, scene)
+            : RunHeadlessSmokeCheck(options, scene);
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static int RunGuiSmokeCheck(WindowOptions options, IRaviaScene scene)
+    {
+        // Stage 1: Live Retina CAMetalLayer init & first presented frame (FifoVsync, zero reconfigure).
+        long appKitStartTicks = Stopwatch.GetTimestamp();
+        using var arena = new FrameArena();
+        using var backend = new MacOsWindowBackend(options);
+        double appKitIpcMs = Stopwatch.GetElapsedTime(appKitStartTicks).TotalMilliseconds;
+
+        long engineStartTicks = Stopwatch.GetTimestamp();
+        using var context = new RaviaGpuContext();
+        ViewportMetrics metrics = backend.CurrentMetrics;
+        var surfaceDesc = new RaviaSurfaceDesc
+        {
+            NativeHandlePrimary = backend.NativeSurfaceHandle,
+            NativeHandleSecondary = 0,
+            Kind = backend.SurfaceKind,
+            PresentMode = RaviaPresentMode.FifoVsync,
+            PhysicalWidth = metrics.PhysicalWidth,
+            PhysicalHeight = metrics.PhysicalHeight,
+            DpiScale = metrics.DpiScale,
+            Reserved = 0,
+        };
+
+        RaviaGpuSurface surface;
+        using (backend.EnterAutoreleasePool())
+        {
+            surface = new RaviaGpuSurface(in surfaceDesc);
+        }
+
+        using var surfaceScope = surface;
+        double gpuSwapchainMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
+
+        var renderer = new SurfaceFrameRenderer(context, surface);
+        var controller = new FrameLoopController(scene, arena, renderer, metrics);
+
+        FrameStepResult firstStep;
+        using (backend.EnterAutoreleasePool())
+        {
+            firstStep = controller.StepIfDirty();
+        }
+
+        double engineFirstFrameMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
+
+        // Stage 2: Live idle window (1200 ms >= 500 ms, allowing Metal's 1 s transient staging purge
+        // timer to settle) verifying 0.0% idle CPU and < 35 MiB steady-state resident footprint.
+        int framesBeforeIdle = controller.TotalPresentedFrames;
+        long idleStart = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(idleStart).TotalMilliseconds < GuiIdleObserveMs && !backend.ShouldClose)
+        {
+            backend.WaitAndPumpEvents(0.05);
+            if (controller.IsDirty)
+            {
+                using (backend.EnterAutoreleasePool())
+                {
+                    _ = controller.StepIfDirty();
+                }
+            }
+        }
+
+        int idleFrames = controller.TotalPresentedFrames - framesBeforeIdle;
+        if (backend.ShouldClose)
+        {
+            return 1;
+        }
+
+        ulong idleFootprintBytes = ProcessMetrics.GetPhysicalFootprintBytes();
+        double idleFootprintMiB = idleFootprintBytes / (1024.0 * 1024.0);
+
+        // Stage 3: Live window O(1) theme swap (zero relayout) & active double-buffered Retina footprint.
+        int fullBeforeSwap = controller.FullRenderCount;
+        int cachedBeforeSwap = controller.CachedRedrawCount;
+        controller.HandleKeyDown(KeyCode.T);
+        FrameStepResult swapStep;
+        using (backend.EnterAutoreleasePool())
+        {
+            swapStep = controller.StepIfDirty();
+        }
+        bool themeSwapOk =
+            swapStep.Kind == FrameStepKind.CachedThemeRedraw &&
+            controller.FullRenderCount == fullBeforeSwap &&
+            controller.CachedRedrawCount == cachedBeforeSwap + 1;
+
+        ulong activeFootprintBytes = ProcessMetrics.GetPhysicalFootprintBytes();
+        double activeFootprintMiB = activeFootprintBytes / (1024.0 * 1024.0);
+
+        // Stage 4a: Live CAMetalLayer swapchain drawable cycling & PresentMode::Immediate gate (Fork 2A / Row 8),
+        // cycling 8 live frames (4x the 2-drawable pool) inside autorelease pools with 0 B GC allocation.
+        using (backend.EnterAutoreleasePool())
+        {
+            surface.SetPresentMode(RaviaPresentMode.Immediate);
+        }
+
+        int presentedBeforeCycle = controller.TotalPresentedFrames;
+        long liveGcBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < LiveSwapchainCycleCount; i++)
+        {
+            using (backend.EnterAutoreleasePool())
+            {
+                controller.MarkDirty();
+                _ = controller.StepIfDirty();
+            }
+        }
+
+        long liveGcDeltaBytes = GC.GetAllocatedBytesForCurrentThread() - liveGcBefore;
+        int liveCycledFrames = controller.TotalPresentedFrames - presentedBeforeCycle;
+
+        // Stage 4b: Unthrottled 120-frame Retina GPU throughput (< 8.33 ms) & 0-byte GC gate on the same
+        // RaviaGpuContext at full physical Retina resolution (bypassing WindowServer's 16.67 ms 60 Hz cap).
+        using var retinaBench = new RaviaHeadlessRenderer(metrics.PhysicalWidth, metrics.PhysicalHeight);
+        var benchRenderer = new HeadlessFrameRenderer(context, retinaBench);
+        var benchController = new FrameLoopController(scene, arena, benchRenderer, metrics);
+
+        for (int i = 0; i < WarmupFrameCount; i++)
+        {
+            benchController.MarkDirty();
+            _ = benchController.StepIfDirty();
+        }
+
+        double[] frameMs = new double[BenchmarkFrameCount];
+        long gcBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < BenchmarkFrameCount; i++)
+        {
+            long fStart = Stopwatch.GetTimestamp();
+            benchController.MarkDirty();
+            _ = benchController.StepIfDirty();
+            frameMs[i] = Stopwatch.GetElapsedTime(fStart).TotalMilliseconds;
+        }
+
+        long gcDeltaBytes = (GC.GetAllocatedBytesForCurrentThread() - gcBefore) + liveGcDeltaBytes;
+
+        Array.Sort(frameMs);
+        double sum = 0.0;
+        for (int i = 0; i < frameMs.Length; i++)
+        {
+            sum += frameMs[i];
+        }
+
+        double meanMs = sum / frameMs.Length;
+        double p95Ms = frameMs[(int)(frameMs.Length * 0.95)];
+
+        Console.WriteLine("[Ravia M0 SmokeCheck] Mode=MetalWindow");
+        Console.WriteLine($"  OS AppKit IPC:         {appKitIpcMs:F2} ms (informational)");
+        Console.WriteLine($"  GPU Swapchain Init:    {gpuSwapchainMs:F2} ms (gate < {MaxSwapchainInitMs:F2} ms)");
+        Console.WriteLine($"  Engine First Frame:    {engineFirstFrameMs:F2} ms (draw_calls={firstStep.Stats.DrawCalls}, instances={firstStep.Stats.InstanceCount}, glyphs={firstStep.Stats.GlyphCount}, gate < {MaxFirstFrameMs:F2} ms)");
+        Console.WriteLine($"  Live Idle Frames:      {idleFrames} over {GuiIdleObserveMs:F0} ms (gate == 0)");
+        Console.WriteLine($"  Idle phys_footprint:   {idleFootprintMiB:F2} MiB ({idleFootprintBytes} B, gate < {MaxIdleFootprintMiB:F0} MiB)");
+        Console.WriteLine($"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")} (active Retina phys_footprint={activeFootprintMiB:F2} MiB, gate < {MaxActiveRetinaFootprintMiB:F0} MiB)");
+        Console.WriteLine($"  Live Drawable Cycle:   {liveCycledFrames}/{LiveSwapchainCycleCount} frames (Immediate, GC={liveGcDeltaBytes} B)");
+        Console.WriteLine($"  120 Retina Frames:     mean={meanMs:F3} ms, p95={p95Ms:F3} ms at {metrics.PhysicalWidth}x{metrics.PhysicalHeight} (gate < {MaxWarmFrameMs:F2} ms)");
+        Console.WriteLine($"  GC Bytes/120f:         {gcDeltaBytes} B (gate == 0 B)");
+
+        bool passed = true;
+        if (liveCycledFrames != LiveSwapchainCycleCount)
+        {
+            Console.Error.WriteLine($"FAIL: expected {LiveSwapchainCycleCount} live swapchain frames, observed {liveCycledFrames}");
+            passed = false;
+        }
+        if (gpuSwapchainMs >= MaxSwapchainInitMs)
+        {
+            Console.Error.WriteLine($"FAIL: GPU swapchain init {gpuSwapchainMs:F2} ms >= {MaxSwapchainInitMs:F2} ms");
+            passed = false;
+        }
+
+        if (engineFirstFrameMs >= MaxFirstFrameMs)
+        {
+            Console.Error.WriteLine($"FAIL: engine first frame {engineFirstFrameMs:F2} ms >= {MaxFirstFrameMs:F2} ms");
+            passed = false;
+        }
+
+        if (firstStep.Stats.DrawCalls != 1)
+        {
+            Console.Error.WriteLine($"FAIL: expected 1 draw call, observed {firstStep.Stats.DrawCalls}");
+            passed = false;
+        }
+
+        if (idleFrames != 0)
+        {
+            Console.Error.WriteLine($"FAIL: observed {idleFrames} spurious idle frames over {GuiIdleObserveMs:F0} ms");
+            passed = false;
+        }
+
+        if (idleFootprintBytes == 0 || idleFootprintMiB >= MaxIdleFootprintMiB)
+        {
+            Console.Error.WriteLine($"FAIL: live idle phys_footprint {idleFootprintMiB:F2} MiB >= {MaxIdleFootprintMiB:F0} MiB (or unavailable)");
+            passed = false;
+        }
+
+        if (!themeSwapOk)
+        {
+            Console.Error.WriteLine("FAIL: O(1) theme swap did not take cached redraw path");
+            passed = false;
+        }
+
+        if (activeFootprintBytes == 0 || activeFootprintMiB >= MaxActiveRetinaFootprintMiB)
+        {
+            Console.Error.WriteLine($"FAIL: active double-buffered Retina phys_footprint {activeFootprintMiB:F2} MiB >= {MaxActiveRetinaFootprintMiB:F0} MiB");
+            passed = false;
+        }
+
+        if (meanMs >= MaxWarmFrameMs || p95Ms >= MaxWarmFrameMs)
+        {
+            Console.Error.WriteLine($"FAIL: Retina frame latency mean={meanMs:F3} ms / p95={p95Ms:F3} ms >= {MaxWarmFrameMs:F2} ms");
+            passed = false;
+        }
+
+        if (gcDeltaBytes != 0)
+        {
+            Console.Error.WriteLine($"FAIL: GC heap allocated {gcDeltaBytes} bytes during 120 warm frames");
+            passed = false;
+        }
+
+        return passed ? 0 : 1;
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static int RunHeadlessSmokeCheck(WindowOptions options, IRaviaScene scene)
+    {
+        long startTicks = Stopwatch.GetTimestamp();
+        ViewportMetrics metrics = ViewportMetrics.FromLogical(options.LogicalWidth, options.LogicalHeight, 1f);
+        using var arena = new FrameArena();
+        using var context = new RaviaGpuContext();
+        using var headless = new RaviaHeadlessRenderer(metrics.PhysicalWidth, metrics.PhysicalHeight);
+        double initMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+
+        var renderer = new HeadlessFrameRenderer(context, headless);
+        var controller = new FrameLoopController(scene, arena, renderer, metrics);
+
+        FrameStepResult firstStep = controller.StepIfDirty();
+        double firstFrameMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+
+        for (int i = 0; i < WarmupFrameCount; i++)
+        {
+            controller.MarkDirty();
+            _ = controller.StepIfDirty();
+        }
+
+        double[] frameMs = new double[BenchmarkFrameCount];
+        long gcBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < BenchmarkFrameCount; i++)
+        {
+            long fStart = Stopwatch.GetTimestamp();
+            controller.MarkDirty();
+            _ = controller.StepIfDirty();
+            frameMs[i] = Stopwatch.GetElapsedTime(fStart).TotalMilliseconds;
+        }
+
+        long gcDeltaBytes = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
+
+        int fullBeforeSwap = controller.FullRenderCount;
+        int cachedBeforeSwap = controller.CachedRedrawCount;
+        controller.HandleKeyDown(KeyCode.T);
+        FrameStepResult swapStep = controller.StepIfDirty();
+        bool themeSwapOk =
+            swapStep.Kind == FrameStepKind.CachedThemeRedraw &&
+            controller.FullRenderCount == fullBeforeSwap &&
+            controller.CachedRedrawCount == cachedBeforeSwap + 1;
+
+        int framesBeforeIdle = controller.TotalPresentedFrames;
+        for (int i = 0; i < 10; i++)
+        {
+            Thread.Sleep(50);
+            _ = controller.StepIfDirty();
+        }
+
+        int idleFrames = controller.TotalPresentedFrames - framesBeforeIdle;
+
+        Array.Sort(frameMs);
+        double sum = 0.0;
+        for (int i = 0; i < frameMs.Length; i++)
+        {
+            sum += frameMs[i];
+        }
+
+        double meanMs = sum / frameMs.Length;
+        double p95Ms = frameMs[(int)(frameMs.Length * 0.95)];
+
+        ulong footprintBytes = ProcessMetrics.GetPhysicalFootprintBytes();
+        double footprintMiB = footprintBytes / (1024.0 * 1024.0);
+
+        Console.WriteLine("[Ravia M0 SmokeCheck] Mode=HeadlessMetal");
+        Console.WriteLine($"  GPU Init:              {initMs:F2} ms");
+        Console.WriteLine($"  First Frame:           {firstFrameMs:F2} ms (draw_calls={firstStep.Stats.DrawCalls}, instances={firstStep.Stats.InstanceCount}, glyphs={firstStep.Stats.GlyphCount})");
+        Console.WriteLine($"  120 Warm Frames:       mean={meanMs:F3} ms, p95={p95Ms:F3} ms (gate < {MaxWarmFrameMs:F2} ms)");
+        Console.WriteLine($"  GC Bytes/120f:         {gcDeltaBytes} B (gate == 0 B)");
+        Console.WriteLine($"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")}");
+        Console.WriteLine($"  Idle Frames:           {idleFrames} over 500 ms (gate == 0)");
+        Console.WriteLine($"  phys_footprint:        {footprintMiB:F2} MiB ({footprintBytes} B, gate < {MaxIdleFootprintMiB:F0} MiB)");
+
+        bool passed = true;
+        if (firstStep.Stats.DrawCalls != 1)
+        {
+            Console.Error.WriteLine($"FAIL: expected 1 draw call, observed {firstStep.Stats.DrawCalls}");
+            passed = false;
+        }
+
+        if (meanMs >= MaxWarmFrameMs || p95Ms >= MaxWarmFrameMs)
+        {
+            Console.Error.WriteLine($"FAIL: frame latency mean={meanMs:F3} ms / p95={p95Ms:F3} ms >= {MaxWarmFrameMs:F2} ms");
+            passed = false;
+        }
+
+        if (gcDeltaBytes != 0)
+        {
+            Console.Error.WriteLine($"FAIL: GC heap allocated {gcDeltaBytes} bytes during 120 warm frames");
+            passed = false;
+        }
+
+        if (!themeSwapOk)
+        {
+            Console.Error.WriteLine("FAIL: O(1) theme swap did not take cached redraw path");
+            passed = false;
+        }
+
+        if (idleFrames != 0)
+        {
+            Console.Error.WriteLine($"FAIL: observed {idleFrames} spurious idle frames over 500 ms");
+            passed = false;
+        }
+
+        if (footprintBytes == 0 || footprintMiB >= MaxIdleFootprintMiB)
+        {
+            Console.Error.WriteLine($"FAIL: phys_footprint {footprintMiB:F2} MiB >= {MaxIdleFootprintMiB:F0} MiB (or unavailable)");
+            passed = false;
+        }
+
+        return passed ? 0 : 1;
+    }
+
+    [ExcludeFromCodeCoverage]
+    private sealed class SurfaceFrameRenderer : IFrameRenderer
+    {
+        private readonly RaviaGpuContext _context;
+        private readonly RaviaGpuSurface _surface;
+
+        public SurfaceFrameRenderer(RaviaGpuContext context, RaviaGpuSurface surface)
+        {
+            _context = context;
+            _surface = surface;
+        }
+
+        public void Resize(uint physicalWidth, uint physicalHeight) =>
+            _surface.Resize(physicalWidth, physicalHeight);
+
+        public void SetTheme(in ThemePalette palette) => _surface.SetTheme(in palette);
+
+        public RaviaRenderStats RenderFrame(FrameArena arena) => _surface.RenderFrame(_context, arena);
+
+        public RaviaRenderStats RedrawCached() => _surface.RedrawCached();
+    }
+
+    [ExcludeFromCodeCoverage]
+    private sealed class HeadlessFrameRenderer : IFrameRenderer
+    {
+        private readonly RaviaGpuContext _context;
+        private readonly RaviaHeadlessRenderer _headless;
+        private ThemePalette _pendingPalette;
+        private bool _hasPendingPalette;
+
+        public HeadlessFrameRenderer(RaviaGpuContext context, RaviaHeadlessRenderer headless)
+        {
+            _context = context;
+            _headless = headless;
+        }
+
+        public void Resize(uint physicalWidth, uint physicalHeight)
+        {
+            _ = physicalWidth;
+            _ = physicalHeight;
+        }
+
+        public void SetTheme(in ThemePalette palette)
+        {
+            _pendingPalette = palette;
+            _hasPendingPalette = true;
+        }
+
+        public RaviaRenderStats RenderFrame(FrameArena arena)
+        {
+            if (_hasPendingPalette)
+            {
+                _hasPendingPalette = false;
+                return _headless.RenderFrame(_context, arena, in _pendingPalette);
+            }
+
+            return _headless.RenderFrame(_context, arena);
+        }
+
+        public RaviaRenderStats RedrawCached()
+        {
+            _hasPendingPalette = false;
+            return _headless.SetThemeAndRedraw(in _pendingPalette);
+        }
+    }
+}

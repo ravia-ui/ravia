@@ -46,7 +46,8 @@ Applies to all C# projects under `src/`, `tests/`, and `samples/` (`Ravia`, `Rav
    - **`O(1)` theming:** Store compact `ThemeColorId` indices in `ElementNode`/`Style` and swap the GPU uniform palette buffer on Light/Dark toggle without relayout.
    - **Thin hosts:** Never reference `Microsoft.Maui.Controls` or WinUI 3 / Windows App SDK in core or default hosts. Keep mobile device APIs (`<UseMauiEssentials>true</UseMauiEssentials>`) strictly behind `Ravia.Bridge` interfaces.
 
-6. **Hygiene, docs & testing:**
+6. **Hygiene, modularity, docs & testing:**
+   - **Max 1,000 lines per non-test file:** Never produce a non-test source file exceeding **1,000 lines** (excluding test files under `tests/`). A file over 1,000 lines is an indicator of poor cohesion / monolithic design — split responsibilities into smaller, focused files.
    - Zero compiler/analyzer warnings (`TreatWarningsAsErrors=true`); zero dead code or `#pragma warning disable` workarounds.
    - Public types and methods carry XML `///` doc comments (including `<summary>` and remarks on allocation/thread-safety invariants where relevant).
    - Write real behavioral unit/integration tests plus dedicated `0`-byte GC allocation regression tests for hot loops (`GC.GetAllocatedBytesForCurrentThread()`), aiming for **≥ 90% line coverage** without assertion-free padding.

@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Gpu</AssemblyName>
+    <RootNamespace>Ravia.Gpu</RootNamespace>
+    <RaviaNativeCargoFlag Condition="'$(Configuration)' == 'Release'">--release</RaviaNativeCargoFlag>
+    <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaNativeDynamicLib>
+    <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaNativeDynamicLib>
+    <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaNativeDynamicLib>
+    <RaviaNativeStaticLib Condition="!$([MSBuild]::IsOSPlatform('Windows'))">libravia_native.a</RaviaNativeStaticLib>
+    <RaviaNativeStaticLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.lib</RaviaNativeStaticLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
+    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
+    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
+    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
+    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
+  </ItemGroup>
+
+  <Target Name="BuildRaviaNative"
+          BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems"
+          Inputs="@(RaviaRustInputs)"
+          Outputs="$(RaviaNativeTargetDir)/$(RaviaNativeDynamicLib);$(RaviaNativeTargetDir)/$(RaviaNativeStaticLib)">
+    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
+          Command="env -u CARGO_TARGET_DIR cargo build --manifest-path &quot;$(RaviaNativeManifestPath)&quot; -p ravia_native $(RaviaNativeCargoFlag)" />
+    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows'))"
+          Command="cargo build --manifest-path &quot;$(RaviaNativeManifestPath)&quot; -p ravia_native $(RaviaNativeCargoFlag)" />
+  </Target>
+
+  <Target Name="IncludeRaviaNativeDynamicLib"
+          BeforeTargets="GetCopyToOutputDirectoryItems"
+          DependsOnTargets="BuildRaviaNative"
+          Condition="'$(PublishAot)' != 'true'">
+    <ItemGroup>
+      <ContentWithTargetPath Include="$(RaviaNativeTargetDir)/$(RaviaNativeDynamicLib)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>$(RaviaNativeDynamicLib)</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+</Project>

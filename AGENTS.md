@@ -64,6 +64,7 @@ Feature work is **not done** until all quality gates pass cleanly from the repos
 2. `make lint` — zero compiler/analyzer/trim/AOT warnings (`TreatWarningsAsErrors=true`, plus `clippy` `pedantic` + `nursery` for Rust)
 3. `make coverage` — all tests pass (including `0`-byte GC allocation assertions on render/layout/input paths) with **≥90% line coverage**
 4. `make aot-check` — Release `PublishAot=true` succeeds cleanly when touching AOT-sensitive runtime, compiler, host, or FFI paths
+5. **Modular File Size (`≤ 1,000` lines per non-test file):** Non-test source files must never exceed **1,000 lines** (excluding test files/modules); treat > 1,000-line files as a monolithic design smell and split them into smaller, cohesive files.
 
 Run the standard CI gate via:
 

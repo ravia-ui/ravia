@@ -1,0 +1,230 @@
+using System.Runtime.InteropServices;
+
+namespace Ravia;
+
+/// <summary>
+/// Startup-allocated 4.00 MB unmanaged ping-pong arena (<c>2 × 2,097,152</c> bytes, 64-byte aligned)
+/// shared zero-copy with <c>ravia_native</c>.
+/// </summary>
+/// <remarks>
+/// Allocate one instance per window/renderer at startup and reuse across all frames for 0 bytes of
+/// managed GC heap allocation per frame. Not thread-safe; call only on the owning UI/render thread.
+/// </remarks>
+public sealed unsafe class FrameArena : IDisposable
+{
+    /// <summary>Total unmanaged allocation size in bytes (4.00 MiB).</summary>
+    public const int TotalBytes = 4 * 1024 * 1024;
+
+    /// <summary>Size of each ping-pong half-arena in bytes (2.00 MiB).</summary>
+    public const int HalfArenaBytes = 2 * 1024 * 1024;
+
+    /// <summary>Memory alignment in bytes.</summary>
+    public const int AlignmentBytes = 64;
+
+    /// <summary>Maximum number of <see cref="ElementNode"/> entries per half-arena.</summary>
+    public const int MaxNodes = 4096;
+
+    /// <summary>Byte offset of <see cref="ElementNode"/> storage within a half-arena.</summary>
+    public const int NodesSectionOffset = 0;
+
+    /// <summary>Byte offset of <see cref="LayoutBox"/> writeback storage within a half-arena.</summary>
+    public const int LayoutBoxesSectionOffset = MaxNodes * 240;
+
+    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena.</summary>
+    public const int Utf8SectionOffset = LayoutBoxesSectionOffset + (MaxNodes * 24);
+
+    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena.</summary>
+    public const int Utf8CapacityBytes = HalfArenaBytes - Utf8SectionOffset;
+
+    private byte* _basePtr;
+    private int _activeHalf;
+    private uint _nodeCount;
+    private uint _utf8ByteCount;
+    private uint _rootNodeIndex = ElementNode.NoneIndex;
+    private float _logicalWidth;
+    private float _logicalHeight;
+    private float _dpiScale = 1f;
+    private uint _generation;
+    private bool _disposed;
+
+    /// <summary>Allocates the 4.00 MB 64-byte-aligned ping-pong arena (pages fault lazily on demand).</summary>
+    public FrameArena()
+    {
+        _basePtr = (byte*)NativeMemory.AlignedAlloc((nuint)TotalBytes, (nuint)AlignmentBytes);
+        _activeHalf = 1; // First BeginFrame flips to half 0.
+    }
+
+    /// <summary>Zero-based index (<c>0</c> or <c>1</c>) of the active half-arena.</summary>
+    public int ActiveHalfIndex => _activeHalf;
+
+    /// <summary>Number of nodes recorded in the active frame.</summary>
+    public uint NodeCount => _nodeCount;
+
+    /// <summary>Number of UTF-8 bytes recorded in the active frame.</summary>
+    public uint Utf8ByteCount => _utf8ByteCount;
+
+    /// <summary>Root node index of the active frame, or <see cref="ElementNode.NoneIndex"/> if empty.</summary>
+    public uint RootNodeIndex => _rootNodeIndex;
+
+    /// <summary>Active half-arena <see cref="ElementNode"/> span.</summary>
+    public ReadOnlySpan<ElementNode> ActiveNodes
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return new ReadOnlySpan<ElementNode>(GetActiveNodesPointer(), (int)_nodeCount);
+        }
+    }
+
+    /// <summary>Active half-arena <see cref="LayoutBox"/> writeback span populated by <c>ravia_native</c>.</summary>
+    public ReadOnlySpan<LayoutBox> ActiveLayoutBoxes
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return new ReadOnlySpan<LayoutBox>(GetActiveLayoutBoxesPointer(), (int)_nodeCount);
+        }
+    }
+
+    /// <summary>Active half-arena UTF-8 text slab slice.</summary>
+    public ReadOnlySpan<byte> ActiveUtf8Bytes
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return new ReadOnlySpan<byte>(GetActiveUtf8Pointer(), (int)_utf8ByteCount);
+        }
+    }
+
+    /// <summary>
+    /// Flips to the opposite 2 MB half-arena and resets counters in O(1), returning a stack-only
+    /// <see cref="FrameBuilder"/> for the new frame.
+    /// </summary>
+    /// <param name="logicalWidth">Viewport width in logical points.</param>
+    /// <param name="logicalHeight">Viewport height in logical points.</param>
+    /// <param name="dpiScale">Per-window DPI scale factor.</param>
+    /// <returns>A zero-allocation <see cref="FrameBuilder"/> writing into the active half-arena.</returns>
+    public FrameBuilder BeginFrame(float logicalWidth, float logicalHeight, float dpiScale)
+    {
+        ThrowIfDisposed();
+        if (logicalWidth < 0f || !float.IsFinite(logicalWidth))
+        {
+            throw new ArgumentOutOfRangeException(nameof(logicalWidth));
+        }
+
+        if (logicalHeight < 0f || !float.IsFinite(logicalHeight))
+        {
+            throw new ArgumentOutOfRangeException(nameof(logicalHeight));
+        }
+
+        if (dpiScale <= 0f || !float.IsFinite(dpiScale))
+        {
+            throw new ArgumentOutOfRangeException(nameof(dpiScale));
+        }
+
+        _activeHalf ^= 1;
+        _nodeCount = 0;
+        _utf8ByteCount = 0;
+        _rootNodeIndex = ElementNode.NoneIndex;
+        _logicalWidth = logicalWidth;
+        _logicalHeight = logicalHeight;
+        _dpiScale = dpiScale;
+        unchecked
+        {
+            _generation++;
+            if (_generation == 0)
+            {
+                _generation = 1;
+            }
+        }
+
+        return new FrameBuilder(this, _generation);
+    }
+
+    /// <summary>Builds a zero-copy <see cref="FramePacket"/> descriptor for the active half-arena.</summary>
+    public FramePacket BuildPacket()
+    {
+        ThrowIfDisposed();
+        return new FramePacket
+        {
+            Nodes = GetActiveNodesPointer(),
+            LayoutBoxesOut = GetActiveLayoutBoxesPointer(),
+            Utf8Bytes = GetActiveUtf8Pointer(),
+            NodeCount = _nodeCount,
+            Utf8ByteCount = _utf8ByteCount,
+            RootNodeIndex = _rootNodeIndex,
+            LogicalWidth = _logicalWidth,
+            LogicalHeight = _logicalHeight,
+            DpiScale = _dpiScale,
+        };
+    }
+
+    /// <summary>Gets the UTF-8 byte slice referenced by <paramref name="node"/>.</summary>
+    public ReadOnlySpan<byte> GetNodeUtf8Text(in ElementNode node)
+    {
+        ThrowIfDisposed();
+        if (node.TextUtf8Length == 0 ||
+            (ulong)node.TextUtf8Offset + node.TextUtf8Length > _utf8ByteCount)
+        {
+            return ReadOnlySpan<byte>.Empty;
+        }
+
+        return new ReadOnlySpan<byte>(GetActiveUtf8Pointer() + node.TextUtf8Offset, (int)node.TextUtf8Length);
+    }
+
+    /// <summary>Gets a pointer to the active half-arena base.</summary>
+    internal byte* GetActiveHalfBase() => _basePtr + (_activeHalf * HalfArenaBytes);
+
+    /// <summary>Gets a pointer to the active half-arena's <see cref="ElementNode"/> array.</summary>
+    internal ElementNode* GetActiveNodesPointer() => (ElementNode*)(GetActiveHalfBase() + NodesSectionOffset);
+
+    /// <summary>Gets a pointer to the active half-arena's <see cref="LayoutBox"/> array.</summary>
+    internal LayoutBox* GetActiveLayoutBoxesPointer() => (LayoutBox*)(GetActiveHalfBase() + LayoutBoxesSectionOffset);
+
+    /// <summary>Gets a pointer to the active half-arena's UTF-8 text slab.</summary>
+    internal byte* GetActiveUtf8Pointer() => GetActiveHalfBase() + Utf8SectionOffset;
+
+    /// <summary>Checks whether <paramref name="generation"/> matches this live arena's active frame.</summary>
+    internal bool IsBuilderActive(uint generation) =>
+        !_disposed && generation != 0 && _generation == generation;
+
+    /// <summary>Throws if this arena is disposed or <paramref name="generation"/> is stale.</summary>
+    internal void ValidateBuilder(uint generation)
+    {
+        ThrowIfDisposed();
+        if (generation == 0 || _generation != generation)
+        {
+            throw new InvalidOperationException("FrameBuilder belongs to a previous frame and is no longer active.");
+        }
+    }
+
+    /// <summary>Synchronizes builder counts back onto this arena.</summary>
+    internal void SyncCounts(uint nodeCount, uint utf8ByteCount, uint rootNodeIndex)
+    {
+        _nodeCount = nodeCount;
+        _utf8ByteCount = utf8ByteCount;
+        _rootNodeIndex = rootNodeIndex;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _generation = 0;
+        if (_basePtr != null)
+        {
+            NativeMemory.AlignedFree(_basePtr);
+            _basePtr = null;
+        }
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+}

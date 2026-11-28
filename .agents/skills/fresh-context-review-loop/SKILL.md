@@ -33,6 +33,7 @@ Builds on [fresh-context-review](../fresh-context-review/SKILL.md) (same groundi
 - **One active reviewer at a time:** Keep the current pass's reviewer sleeping (`waiting`) while applying fixes, delta re-verify on that same worker until `verdict: clear` (max 2 delta rounds), then `swarm(action: "kill", ...)` before spawning the next reviewer.
 - **Strictly read-only reviewers:** Reviewers never edit files, format code, or mutate git state. The coordinator owns all fixes, tests, and gates.
 - **One build/test process at a time:** Never run overlapping `dotnet`, `cargo`, or `make` processes on one working tree.
+- **Max 1,000-line non-test file modularity:** Every reviewer pass checks non-test source file lengths (`wc -l`, excluding test files/modules) and flags any non-test file > **1,000 lines** as at least **`medium`** (an indicator of monolithic design that blocks convergence until split into smaller, cohesive files).
 - **Zero-edit shortcut:** If Round 1 produces 0 valid findings from both Reviewer A and Reviewer B (zero files modified), skip re-running `make ci` if it already passed on the current tree and report directly.
 
 ## Checklist

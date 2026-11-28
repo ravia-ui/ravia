@@ -21,7 +21,7 @@ Close the gap between "it compiles" and "the plan, zero-GC/NativeAOT invariants,
 
 ```text
 Review-fix:
-- [ ] 1. Resolve mode + diff scope (`git status --short`, `git diff HEAD --stat`)
+- [ ] 1. Resolve mode, diff scope & file sizes (`git status --short`, `git diff HEAD --stat`, non-test files <= 1,000 lines)
 - [ ] 2. Load active plan's Closed decisions (if a plan exists under `doc/plans/`)
 - [ ] 3. Run fresh-context `ravia-code-review` (fix critical, high, medium + trivial in-hunk lows; max 2 quality rounds)
 - [ ] 4. If implementing a written plan: run `spec-auditor` and close any blocking gaps
@@ -33,6 +33,7 @@ Review-fix:
 ## Fix rules
 
 - **Must fix now:** All valid `critical`, `high`, and `medium` findings, plus trivial in-hunk `low` findings.
+- **Max 1,000 lines per non-test file:** Never leave a non-test source file above **1,000 lines** (excluding test files/modules). Treat > 1,000-line production files as a design smell and split them into smaller, cohesive files (updating the active plan's File tree if applicable).
 - **Regression tests:** Every valid bug fix gets a targeted unit or integration test proving the bug would fail before the fix (including a `0`-byte GC allocation assertion for any render/layout/input fix).
 - **Keep docs & ABI parity in sync:** If public primitives, FFI structs, or milestone status change, keep C#↔Rust struct layout assertions and docs aligned.
 - **Never commit automatically** unless the user explicitly asks to commit.

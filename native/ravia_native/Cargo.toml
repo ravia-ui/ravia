@@ -1,0 +1,23 @@
+[package]
+name = "ravia_native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ravia_native"
+crate-type = ["staticlib", "cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { version = "1.21", features = ["derive"] }
+cosmic-text = "0.13"
+etagere = "0.2"
+memmap2 = "0.9"
+pollster = "0.4"
+raw-window-handle = "0.6"
+swash = "0.2"
+taffy = "0.7"
+wgpu = "24"

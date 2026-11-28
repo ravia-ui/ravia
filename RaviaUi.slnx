@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ravia/Ravia.csproj" />
+    <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <Project Path="src/Ravia.Host/Ravia.Host.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />
+  </Folder>
+</Solution>

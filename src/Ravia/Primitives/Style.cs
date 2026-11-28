@@ -1,0 +1,252 @@
+using System.Runtime.InteropServices;
+
+namespace Ravia;
+
+/// <summary>Flexbox main-axis layout direction.</summary>
+public enum FlexDirection : byte
+{
+    /// <summary>Horizontal left-to-right flow.</summary>
+    Row = 0,
+
+    /// <summary>Vertical top-to-bottom flow.</summary>
+    Column = 1,
+
+    /// <summary>Horizontal right-to-left flow.</summary>
+    RowReverse = 2,
+
+    /// <summary>Vertical bottom-to-top flow.</summary>
+    ColumnReverse = 3,
+}
+
+/// <summary>Flexbox main-axis alignment.</summary>
+public enum JustifyContent : byte
+{
+    /// <summary>Pack items toward the start of the main axis.</summary>
+    FlexStart = 0,
+
+    /// <summary>Pack items toward the end of the main axis.</summary>
+    FlexEnd = 1,
+
+    /// <summary>Center items along the main axis.</summary>
+    Center = 2,
+
+    /// <summary>Distribute items evenly with first/last flush to edges.</summary>
+    SpaceBetween = 3,
+
+    /// <summary>Distribute items evenly with half-size spaces on edges.</summary>
+    SpaceAround = 4,
+
+    /// <summary>Distribute items with equal space between and around them.</summary>
+    SpaceEvenly = 5,
+}
+
+/// <summary>Flexbox cross-axis alignment.</summary>
+public enum AlignItems : byte
+{
+    /// <summary>Stretch children to fill the cross axis.</summary>
+    Stretch = 0,
+
+    /// <summary>Align children to the start of the cross axis.</summary>
+    FlexStart = 1,
+
+    /// <summary>Align children to the end of the cross axis.</summary>
+    FlexEnd = 2,
+
+    /// <summary>Center children along the cross axis.</summary>
+    Center = 3,
+}
+
+/// <summary>Flexbox wrapping behavior.</summary>
+public enum FlexWrap : byte
+{
+    /// <summary>Single line without wrapping.</summary>
+    NoWrap = 0,
+
+    /// <summary>Wrap onto multiple lines.</summary>
+    Wrap = 1,
+
+    /// <summary>Wrap onto multiple lines in reverse order.</summary>
+    WrapReverse = 2,
+}
+
+/// <summary>Positioning strategy.</summary>
+public enum PositionMode : byte
+{
+    /// <summary>Participate in normal Flexbox flow.</summary>
+    Relative = 0,
+
+    /// <summary>Position relative to the parent container via <see cref="Style.Inset"/>.</summary>
+    Absolute = 1,
+}
+
+/// <summary>Container overflow clipping mode.</summary>
+public enum OverflowMode : byte
+{
+    /// <summary>Children may paint outside this container's bounds.</summary>
+    Visible = 0,
+
+    /// <summary>Children are clipped to this container's physical bounds in the GPU shader.</summary>
+    Clip = 1,
+}
+
+/// <summary>Bitflags modifying layout/rendering behavior.</summary>
+[Flags]
+public enum StyleFlags : uint
+{
+    /// <summary>No flags set.</summary>
+    None = 0,
+
+    /// <summary>Relaxes HiDPI edge snapping during active motion animations.</summary>
+    ActiveMotionNoSnap = 1u << 0,
+}
+
+/// <summary>
+/// Blittable Flexbox, typography, border, and shadow style descriptor (<c>208</c> bytes, align <c>4</c>).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct Style
+{
+    /// <summary>Flexbox main-axis direction.</summary>
+    public FlexDirection Direction;
+
+    /// <summary>Flexbox main-axis justification.</summary>
+    public JustifyContent JustifyContent;
+
+    /// <summary>Flexbox cross-axis alignment.</summary>
+    public AlignItems AlignItems;
+
+    /// <summary>Flexbox wrapping mode.</summary>
+    public FlexWrap FlexWrap;
+
+    /// <summary>Positioning mode (relative or absolute).</summary>
+    public PositionMode Position;
+
+    /// <summary>Overflow clipping mode.</summary>
+    public OverflowMode Overflow;
+
+    /// <summary>CSS font weight (e.g., 400 regular, 600 semibold, 700 bold).</summary>
+    public ushort FontWeight;
+
+    /// <summary>Preferred width.</summary>
+    public Dimension Width;
+
+    /// <summary>Preferred height.</summary>
+    public Dimension Height;
+
+    /// <summary>Minimum width constraint.</summary>
+    public Dimension MinWidth;
+
+    /// <summary>Minimum height constraint.</summary>
+    public Dimension MinHeight;
+
+    /// <summary>Maximum width constraint.</summary>
+    public Dimension MaxWidth;
+
+    /// <summary>Maximum height constraint.</summary>
+    public Dimension MaxHeight;
+
+    /// <summary>Inner padding in logical pixels.</summary>
+    public Edges Padding;
+
+    /// <summary>Outer margin in logical pixels.</summary>
+    public Edges Margin;
+
+    /// <summary>Position inset in logical pixels (<see cref="Edges.Auto"/> by default).</summary>
+    public Edges Inset;
+
+    /// <summary>Flex grow factor.</summary>
+    public float FlexGrow;
+
+    /// <summary>Flex shrink factor.</summary>
+    public float FlexShrink;
+
+    /// <summary>Flex basis dimension.</summary>
+    public Dimension FlexBasis;
+
+    /// <summary>Row gap between children in logical pixels.</summary>
+    public float GapRow;
+
+    /// <summary>Column gap between children in logical pixels.</summary>
+    public float GapColumn;
+
+    /// <summary>Per-corner border radii in logical pixels.</summary>
+    public Corners BorderRadius;
+
+    /// <summary>Uniform border thickness in logical pixels.</summary>
+    public float BorderWidth;
+
+    /// <summary>Font size in logical pixels.</summary>
+    public float FontSize;
+
+    /// <summary>Line height in logical pixels (<c>0</c> = auto <c>1.35 × FontSize</c>).</summary>
+    public float LineHeight;
+
+    /// <summary>Additional rendering flags.</summary>
+    public StyleFlags Flags;
+
+    /// <summary>Background fill color token.</summary>
+    public ColorToken Background;
+
+    /// <summary>Border stroke color token.</summary>
+    public ColorToken BorderColor;
+
+    /// <summary>Text foreground color token.</summary>
+    public ColorToken TextColor;
+
+    /// <summary>Drop shadow horizontal offset in logical pixels.</summary>
+    public float ShadowOffsetX;
+
+    /// <summary>Drop shadow vertical offset in logical pixels.</summary>
+    public float ShadowOffsetY;
+
+    /// <summary>Drop shadow blur radius in logical pixels.</summary>
+    public float ShadowBlur;
+
+    /// <summary>Drop shadow spread radius in logical pixels.</summary>
+    public float ShadowSpread;
+
+    /// <summary>Drop shadow color token.</summary>
+    public ColorToken ShadowColor;
+
+    /// <summary>
+    /// Returns the canonical default style with <see cref="Inset"/> set to <see cref="Edges.Auto"/>
+    /// and <see cref="FlexShrink"/> set to <c>1</c>.
+    /// </summary>
+    public static Style Default => new()
+    {
+        Direction = FlexDirection.Row,
+        JustifyContent = JustifyContent.FlexStart,
+        AlignItems = AlignItems.Stretch,
+        FlexWrap = FlexWrap.NoWrap,
+        Position = PositionMode.Relative,
+        Overflow = OverflowMode.Visible,
+        FontWeight = 400,
+        Width = Dimension.Auto,
+        Height = Dimension.Auto,
+        MinWidth = Dimension.Auto,
+        MinHeight = Dimension.Auto,
+        MaxWidth = Dimension.Auto,
+        MaxHeight = Dimension.Auto,
+        Padding = Edges.Zero,
+        Margin = Edges.Zero,
+        Inset = Edges.Auto,
+        FlexGrow = 0f,
+        FlexShrink = 1f,
+        FlexBasis = Dimension.Auto,
+        GapRow = 0f,
+        GapColumn = 0f,
+        BorderRadius = Corners.Zero,
+        BorderWidth = 0f,
+        FontSize = 14f,
+        LineHeight = 0f,
+        Flags = StyleFlags.None,
+        Background = ColorToken.Transparent,
+        BorderColor = ColorToken.Transparent,
+        TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+        ShadowOffsetX = 0f,
+        ShadowOffsetY = 0f,
+        ShadowBlur = 0f,
+        ShadowSpread = 0f,
+        ShadowColor = ColorToken.Transparent,
+    };
+}

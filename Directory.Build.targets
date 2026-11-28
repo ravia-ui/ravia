@@ -1,0 +1,36 @@
+<Project>
+  <PropertyGroup>
+    <RaviaNativeManifestPath>$(MSBuildThisFileDirectory)native/Cargo.toml</RaviaNativeManifestPath>
+    <RaviaNativeTargetProfile Condition="'$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>
+    <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
+    <RaviaNativeTargetDir>$(MSBuildThisFileDirectory)native/target/$(RaviaNativeTargetProfile)</RaviaNativeTargetDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true'">
+    <DirectPInvoke Include="ravia_native" />
+    <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeTargetDir)/libravia_native.a" />
+    <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeTargetDir)/ravia_native.lib" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and $([MSBuild]::IsOSPlatform('OSX'))">
+    <LinkerArg Include="-Wl,-framework,Metal" />
+    <LinkerArg Include="-Wl,-framework,QuartzCore" />
+    <LinkerArg Include="-Wl,-framework,AppKit" />
+    <LinkerArg Include="-Wl,-framework,CoreGraphics" />
+    <LinkerArg Include="-Wl,-framework,CoreText" />
+    <LinkerArg Include="-Wl,-framework,CoreFoundation" />
+    <LinkerArg Include="-Wl,-framework,IOSurface" />
+    <LinkerArg Include="-Wl,-framework,Foundation" />
+    <LinkerArg Include="-lobjc" />
+    <LinkerArg Include="-liconv" />
+  </ItemGroup>
+
+  <Target Name="RemoveRaviaNativeDynamicLibForAot"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -27,6 +27,7 @@ Before drafting, read:
   - **Edge cases & architecture risks** table (at least 3 rows, covering zero-GC/boxing, NativeAOT/Hot Reload, HiDPI/FFI/memory bounds as applicable)
   - **Success criteria** including `make ci` (`fmt-check`, `lint`, `coverage >= 90%`), NativeAOT publish check (when touching AOT-sensitive or runtime paths), and `fresh-context-review`
 - Every new public C# and Rust API includes XML (`///`) / Rustdoc (`///`) doc comments; zero `#[allow(dead_code)]`; zero trim/AOT warning suppressions.
+- Keep planned non-test source files modular (**never > 1,000 lines** per non-test file); decompose large GPU, layout, compiler, or host subsystems into smaller cohesive files up front in the File tree.
 
 ## End of turn
 

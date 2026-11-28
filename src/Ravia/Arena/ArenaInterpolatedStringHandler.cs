@@ -1,0 +1,187 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Unicode;
+
+namespace Ravia;
+
+/// <summary>
+/// Zero-GC interpolated string handler writing UTF-8 bytes directly into a <see cref="FrameArena"/> slab.
+/// </summary>
+/// <remarks>
+/// Copies raw unmanaged slab base pointer and starting offset from <see cref="FrameBuilder"/> by
+/// <c>scoped in</c> (never storing a <c>ref FrameBuilder</c> field), avoiding C# receiver ref-escape
+/// errors (<c>CS8350</c>/<c>CS8975</c>). On slab overflow, rolls back its write cursor to the start
+/// offset so partial UTF-8 sequences are never committed to <c>ravia_native</c>.
+/// </remarks>
+[InterpolatedStringHandler]
+public unsafe ref struct ArenaInterpolatedStringHandler
+{
+    private readonly FrameArena? _arena;
+    private readonly byte* _utf8Base;
+    private readonly uint _generation;
+    private readonly uint _capacity;
+    private readonly uint _startOffset;
+    private uint _writeOffset;
+    private bool _overflowed;
+
+    /// <summary>Initializes the handler from a <see cref="FrameBuilder"/> without capturing a <c>ref</c> field.</summary>
+    /// <param name="literalLength">Estimated literal character count.</param>
+    /// <param name="formattedCount">Number of interpolated holes.</param>
+    /// <param name="builder">Active stack-allocated frame builder.</param>
+    /// <param name="shouldAppend">Outputs <c>true</c> when formatting should proceed.</param>
+    public ArenaInterpolatedStringHandler(
+        int literalLength,
+        int formattedCount,
+        scoped in FrameBuilder builder,
+        out bool shouldAppend)
+    {
+        _ = literalLength;
+        _ = formattedCount;
+        _arena = builder.Arena;
+        _generation = builder.Generation;
+        _utf8Base = builder.Utf8BasePointer;
+        _capacity = FrameArena.Utf8CapacityBytes;
+        _startOffset = builder.Utf8ByteCount;
+        _writeOffset = _startOffset;
+        _overflowed = !builder.CanAcceptText || _utf8Base == null || _startOffset > _capacity;
+        shouldAppend = !_overflowed;
+    }
+
+    /// <summary>Start byte offset within the UTF-8 slab.</summary>
+    public readonly uint StartOffset => _startOffset;
+
+    /// <summary>End byte offset within the UTF-8 slab (equals <see cref="StartOffset"/> on overflow).</summary>
+    public readonly uint EndOffset => _overflowed ? _startOffset : _writeOffset;
+
+    /// <summary>Committed UTF-8 byte length (<c>0</c> if overflowed).</summary>
+    public readonly uint Length => _overflowed ? 0u : (_writeOffset - _startOffset);
+
+    /// <summary>Returns <c>true</c> if any append exceeded the 1,015,808-byte UTF-8 slab and was rolled back.</summary>
+    public readonly bool Overflowed => _overflowed;
+
+    /// <summary>Raw UTF-8 slab pointer captured from <see cref="FrameBuilder"/>.</summary>
+    internal readonly byte* Utf8BasePointer => _utf8Base;
+
+    private readonly bool IsTargetValid =>
+        !_overflowed &&
+        _arena is not null &&
+        _arena.IsBuilderActive(_generation) &&
+        _arena.Utf8ByteCount == _startOffset;
+
+    /// <summary>Appends a UTF-16 string literal encoded as UTF-8 into the arena slab.</summary>
+    public bool AppendLiteral(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return !_overflowed;
+        }
+
+        return AppendUtf16Span(value.AsSpan());
+    }
+
+    /// <summary>Appends a nullable UTF-16 string encoded as UTF-8 into the arena slab.</summary>
+    public bool AppendFormatted(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return !_overflowed;
+        }
+
+        return AppendUtf16Span(value.AsSpan());
+    }
+
+    /// <summary>Appends a UTF-16 character span encoded as UTF-8 into the arena slab.</summary>
+    public bool AppendFormatted(ReadOnlySpan<char> value) => AppendUtf16Span(value);
+
+    /// <summary>Appends pre-encoded UTF-8 bytes directly into the arena slab.</summary>
+    public bool AppendFormatted(ReadOnlySpan<byte> value)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        if (value.IsEmpty)
+        {
+            return true;
+        }
+
+        uint remaining = _capacity - _writeOffset;
+        if ((uint)value.Length > remaining)
+        {
+            Rollback();
+            return false;
+        }
+
+        value.CopyTo(new Span<byte>(_utf8Base + _writeOffset, value.Length));
+        _writeOffset += (uint)value.Length;
+        return true;
+    }
+
+    /// <summary>
+    /// Formats a value implementing <see cref="IUtf8SpanFormattable"/> directly to UTF-8 using
+    /// <see cref="CultureInfo.InvariantCulture"/> with zero boxing and zero managed heap allocations.
+    /// </summary>
+    public bool AppendFormatted<T>(T value, ReadOnlySpan<char> format = default)
+        where T : IUtf8SpanFormattable
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+
+        if (!value.TryFormat(destination, out int bytesWritten, format, CultureInfo.InvariantCulture))
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    private bool AppendUtf16Span(ReadOnlySpan<char> source)
+    {
+        if (!IsTargetValid)
+        {
+            Rollback();
+            return false;
+        }
+
+        if (source.IsEmpty)
+        {
+            return true;
+        }
+
+        int remaining = (int)(_capacity - _writeOffset);
+        Span<byte> destination = new(_utf8Base + _writeOffset, remaining);
+
+        System.Buffers.OperationStatus status = Utf8.FromUtf16(
+            source,
+            destination,
+            out _,
+            out int bytesWritten,
+            replaceInvalidSequences: true,
+            isFinalBlock: true);
+
+        if (status != System.Buffers.OperationStatus.Done)
+        {
+            Rollback();
+            return false;
+        }
+
+        _writeOffset += (uint)bytesWritten;
+        return true;
+    }
+
+    private void Rollback()
+    {
+        _overflowed = true;
+        _writeOffset = _startOffset;
+    }
+}

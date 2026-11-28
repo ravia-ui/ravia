@@ -1,0 +1,227 @@
+//! Deterministic offscreen `Rgba8Unorm` renderer for headless CI and pixel tests.
+
+use crate::abi::{RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket};
+use crate::layout::RaviaContext;
+
+use super::SharedRenderer;
+
+/// Deterministic offscreen `Rgba8Unorm` renderer sharing [`SharedRenderer`] for headless CI & tests.
+pub struct RaviaHeadless {
+    width: u32,
+    height: u32,
+    padded_bytes_per_row: u32,
+    render_texture: wgpu::Texture,
+    render_view: wgpu::TextureView,
+    readback_buffer: wgpu::Buffer,
+    renderer: SharedRenderer,
+}
+
+impl RaviaHeadless {
+    /// Creates an offscreen `Rgba8Unorm` renderer of size `width × height` physical pixels.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::InvalidArgument`] or [`RaviaStatus::GpuInitFailed`].
+    pub fn create(width: u32, height: u32) -> Result<Self, RaviaStatus> {
+        if width == 0 || height == 0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: if cfg!(target_os = "macos") {
+                wgpu::Backends::METAL
+            } else {
+                wgpu::Backends::PRIMARY
+            },
+            ..wgpu::InstanceDescriptor::default()
+        });
+
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        }))
+        .ok_or(RaviaStatus::GpuInitFailed)?;
+
+        let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let (device, queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor {
+                label: Some("ravia_headless_device"),
+                required_features: wgpu::Features::empty(),
+                required_limits,
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
+            },
+            None,
+        ))
+        .map_err(|_| RaviaStatus::GpuInitFailed)?;
+        let max_dim = device.limits().max_texture_dimension_2d;
+        if width > max_dim || height > max_dim {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+
+        let tight_rgba_bytes = u64::from(width) * u64::from(height) * 4;
+        let unpadded = width.checked_mul(4).ok_or(RaviaStatus::InvalidArgument)?;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_bytes_per_row = unpadded.div_ceil(align) * align;
+        let readback_size = u64::from(padded_bytes_per_row) * u64::from(height);
+        if tight_rgba_bytes > i32::MAX as u64 || readback_size > device.limits().max_buffer_size {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+
+        let render_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ravia_headless_target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let render_view = render_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let readback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ravia_headless_readback"),
+            size: readback_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let renderer = SharedRenderer::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+
+        Ok(Self {
+            width,
+            height,
+            padded_bytes_per_row,
+            render_texture,
+            render_view,
+            readback_buffer,
+            renderer,
+        })
+    }
+
+    /// Updates the theme palette UBO in O(1).
+    pub fn set_theme(&mut self, palette: &ThemePalette) {
+        self.renderer.set_theme(palette);
+    }
+
+    /// Validates that `out_rgba` (when `Some`) has at least `width * height * 4` bytes.
+    pub(crate) const fn validate_readback_len(
+        &self,
+        out_rgba: Option<&[u8]>,
+    ) -> Result<(), RaviaStatus> {
+        if let Some(dst) = out_rgba {
+            let required = (self.width as usize) * (self.height as usize) * 4;
+            if dst.len() < required {
+                return Err(RaviaStatus::OutOfMemory);
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs layout, renders into the offscreen `Rgba8Unorm` texture, and copies pixels into `out_rgba`.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::OutOfMemory`] if `out_rgba` is too small, or layout/GPU errors.
+    pub fn render_rgba8(
+        &mut self,
+        ctx: &mut RaviaContext,
+        packet: &mut ValidatedFramePacket<'_>,
+        out_rgba: Option<&mut [u8]>,
+    ) -> Result<RaviaRenderStats, RaviaStatus> {
+        self.validate_readback_len(out_rgba.as_deref())?;
+        self.renderer
+            .prepare_frame(ctx, packet, self.width, self.height)?;
+        self.redraw_and_readback(out_rgba)
+    }
+
+    /// Updates the theme UBO in O(1), re-renders cached instances with zero relayout, and reads back `Rgba8Unorm`.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::OutOfMemory`] or [`RaviaStatus::RenderFailed`].
+    pub fn set_theme_and_redraw_rgba8(
+        &mut self,
+        palette: &ThemePalette,
+        out_rgba: Option<&mut [u8]>,
+    ) -> Result<RaviaRenderStats, RaviaStatus> {
+        self.validate_readback_len(out_rgba.as_deref())?;
+        self.renderer.set_theme(palette);
+        self.redraw_and_readback(out_rgba)
+    }
+
+    fn redraw_and_readback(
+        &self,
+        out_rgba: Option<&mut [u8]>,
+    ) -> Result<RaviaRenderStats, RaviaStatus> {
+        let stats = self
+            .renderer
+            .render_to_view(&self.render_view, self.width, self.height);
+
+        let Some(dst) = out_rgba else {
+            self.renderer.device.poll(wgpu::Maintain::Wait);
+            return Ok(stats);
+        };
+
+        let required = (self.width as usize) * (self.height as usize) * 4;
+        if dst.len() < required {
+            return Err(RaviaStatus::OutOfMemory);
+        }
+
+        let mut encoder =
+            self.renderer
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("ravia_headless_copy"),
+                });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.render_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.readback_buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_bytes_per_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.renderer
+            .queue
+            .submit(std::iter::once(encoder.finish()));
+
+        let slice = self.readback_buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        self.renderer.device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|_| RaviaStatus::RenderFailed)?
+            .map_err(|_| RaviaStatus::RenderFailed)?;
+
+        let mapped = slice.get_mapped_range();
+        let row_bytes = (self.width as usize) * 4;
+        let stride = self.padded_bytes_per_row as usize;
+        for row in 0..(self.height as usize) {
+            let src_start = row * stride;
+            let dst_start = row * row_bytes;
+            dst[dst_start..dst_start + row_bytes]
+                .copy_from_slice(&mapped[src_start..src_start + row_bytes]);
+        }
+        drop(mapped);
+        self.readback_buffer.unmap();
+        Ok(stats)
+    }
+}

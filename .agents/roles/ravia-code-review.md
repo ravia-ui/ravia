@@ -38,6 +38,7 @@ Do not reopen `Accepted` decisions (flag contradictions as "regression vs Accept
    - `unsafe` is minimal, strictly isolated to FFI/HAL boundaries, and documented with `// SAFETY:` invariants.
    - Zero `#[allow(dead_code)]` or `#![allow(dead_code)]`; `clippy` (`pedantic` + `nursery`) clean; `///` doc comments on public Rust items.
 6. **Tests & lean modularity:**
+   - **Max 1,000 lines per non-test file:** Check line counts on touched/added non-test source files (excluding test files under `tests/` or dedicated `tests.rs` modules). Any non-test file exceeding **1,000 lines** is an indicator of bad/monolithic design — flag it as **`medium`** (or **`high`** when severely bloated) and recommend splitting into smaller cohesive files (plus extracting inline Rust `#[cfg(test)]` suites into separate `tests.rs` / `tests/` files when they bloat production modules).
    - Real behavioral tests, regression tests for every bug fix, and automated `0`-byte GC allocation assertions for render/layout hot paths (`≥ 90%` line coverage via `make coverage` where configured). Flag assertion-free coverage padding as **high**.
    - Avoid duplicating existing same-layer helpers; flag dead code, stale comments, or drift vs `doc/01..05`.
 

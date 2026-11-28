@@ -1,0 +1,628 @@
+//! Exact `#[repr(C)]` ABI types, compile-time layout assertions, packet validation, and
+//! unwind-safe FFI boundary helper shared between C# (`Ravia` / `Ravia.Gpu`) and `ravia_native`.
+
+use std::ffi::c_void;
+use std::mem::{align_of, offset_of, size_of};
+use std::panic::UnwindSafe;
+
+/// Maximum nodes permitted in a single half of `FrameArena`.
+pub const MAX_NODES: usize = 4096;
+
+/// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
+pub const UTF8_CAPACITY_BYTES: usize = 1_015_808;
+
+/// Sentinel index denoting no child, no sibling, or no root node.
+pub const NONE_INDEX: u32 = u32::MAX;
+
+/// Sentinel `ColorToken::palette_index` denoting an inline literal `0xRRGGBBAA` color.
+pub const LITERAL_PALETTE_SENTINEL: u16 = 0xFFFF;
+
+/// Number of perceptual sRGB `vec4<f32>` color slots in [`ThemePalette`].
+pub const THEME_SLOT_COUNT: usize = 64;
+
+/// Bitflag on [`Style::flags`] relaxing `HiDPI` edge snapping during active motion.
+pub const STYLE_FLAG_ACTIVE_MOTION_NO_SNAP: u32 = 1 << 0;
+
+/// Structured status codes returned by every `extern "C"` entrypoint.
+#[repr(u32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum RaviaStatus {
+    /// Operation completed successfully.
+    Ok = 0,
+    /// Invalid scalar argument (e.g., zero dimensions or unknown enum value).
+    InvalidArgument = 1,
+    /// Required pointer argument was null or misaligned.
+    NullPointer = 2,
+    /// `FramePacket` failed structural validation (bounds, cycle, or root index).
+    InvalidPacket = 3,
+    /// Allocation or output buffer capacity check failed.
+    OutOfMemory = 4,
+    /// GPU adapter/device/pipeline initialization failed.
+    GpuInitFailed = 5,
+    /// Swapchain surface was lost or outdated.
+    SurfaceLost = 6,
+    /// Frame encoding or submission failed.
+    RenderFailed = 7,
+    /// A text node referenced invalid UTF-8 bytes.
+    InvalidUtf8 = 8,
+    /// An unexpected Rust panic was caught at the FFI boundary.
+    InternalPanic = 255,
+}
+
+/// Dimension unit discriminant matching C# `Ravia.DimensionUnit`.
+#[repr(u32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum DimensionUnit {
+    /// Automatic Flexbox sizing.
+    Auto = 0,
+    /// Logical pixels.
+    Pixels = 1,
+    /// Percentage (`0..100`).
+    Percent = 2,
+}
+
+/// Inline non-boxing tagged union for Flexbox dimensions (`8` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct Dimension {
+    /// Discriminant (`0` = Auto, `1` = Pixels, `2` = Percent).
+    pub unit: u32,
+    /// Numeric magnitude.
+    pub value: f32,
+}
+
+/// Four-sided logical-pixel spacing or inset rect (`16` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct Edges {
+    /// Top side (or `NaN` for auto inset).
+    pub top: f32,
+    /// Right side (or `NaN` for auto inset).
+    pub right: f32,
+    /// Bottom side (or `NaN` for auto inset).
+    pub bottom: f32,
+    /// Left side (or `NaN` for auto inset).
+    pub left: f32,
+}
+
+/// Four-corner logical border radii (`16` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct Corners {
+    /// Top-left corner radius.
+    pub top_left: f32,
+    /// Top-right corner radius.
+    pub top_right: f32,
+    /// Bottom-right corner radius.
+    pub bottom_right: f32,
+    /// Bottom-left corner radius.
+    pub bottom_left: f32,
+}
+
+/// Blittable color token referencing a [`ThemePalette`] slot (`0..63`) or inline literal `0xRRGGBBAA` (`8` bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ColorToken {
+    /// Palette index (`0..63`) or [`LITERAL_PALETTE_SENTINEL`] (`0xFFFF`).
+    pub palette_index: u16,
+    /// Reserved alignment padding.
+    pub reserved: u16,
+    /// Packed `0xRRGGBBAA` literal color.
+    pub literal_rgba8: u32,
+}
+
+impl ColorToken {
+    /// Returns `true` when this token definitely resolves to an opaque or translucent non-transparent color.
+    #[must_use]
+    pub const fn is_visible(self) -> bool {
+        if self.palette_index == LITERAL_PALETTE_SENTINEL {
+            (self.literal_rgba8 & 0xFF) != 0
+        } else {
+            self.palette_index != 0 && (self.palette_index as usize) < THEME_SLOT_COUNT
+        }
+    }
+
+    /// Encodes the palette index into an 8-bit GPU uniform tag (`0..63` or `255` for literal).
+    #[must_use]
+    pub const fn gpu_palette_tag(self) -> u32 {
+        if (self.palette_index as usize) < THEME_SLOT_COUNT {
+            self.palette_index as u32
+        } else {
+            255
+        }
+    }
+}
+
+/// Perceptual sRGB GPU theme palette (`1,024` bytes, align `4`, `64 × vec4<f32>`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ThemePalette {
+    /// Sixty-four perceptual sRGB `[r, g, b, a]` slots (`Slot 0` = Transparent).
+    pub colors: [[f32; 4]; THEME_SLOT_COUNT],
+}
+
+impl Default for ThemePalette {
+    fn default() -> Self {
+        let mut colors = [[0.0_f32; 4]; THEME_SLOT_COUNT];
+        // Default readable white text in slot 6 if caller has not pushed a theme yet.
+        colors[6] = [1.0, 1.0, 1.0, 1.0];
+        Self { colors }
+    }
+}
+
+/// Blittable Flexbox, typography, border, and shadow style descriptor (`208` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct Style {
+    /// `FlexDirection` (`0` Row, `1` Column, `2` `RowReverse`, `3` `ColumnReverse`).
+    pub direction: u8,
+    /// `JustifyContent` (`0..=5`).
+    pub justify_content: u8,
+    /// `AlignItems` (`0..=3`).
+    pub align_items: u8,
+    /// `FlexWrap` (`0..=2`).
+    pub flex_wrap: u8,
+    /// `PositionMode` (`0` Relative, `1` Absolute).
+    pub position: u8,
+    /// `OverflowMode` (`0` Visible, `1` Clip).
+    pub overflow: u8,
+    /// CSS font weight (`400`, `600`, `700`, etc.).
+    pub font_weight: u16,
+    /// Preferred width.
+    pub width: Dimension,
+    /// Preferred height.
+    pub height: Dimension,
+    /// Minimum width.
+    pub min_width: Dimension,
+    /// Minimum height.
+    pub min_height: Dimension,
+    /// Maximum width.
+    pub max_width: Dimension,
+    /// Maximum height.
+    pub max_height: Dimension,
+    /// Inner padding.
+    pub padding: Edges,
+    /// Outer margin.
+    pub margin: Edges,
+    /// Inset (`NaN` = `Auto`).
+    pub inset: Edges,
+    /// Flex grow factor.
+    pub flex_grow: f32,
+    /// Flex shrink factor.
+    pub flex_shrink: f32,
+    /// Flex basis.
+    pub flex_basis: Dimension,
+    /// Vertical gap between rows.
+    pub gap_row: f32,
+    /// Horizontal gap between columns.
+    pub gap_column: f32,
+    /// Per-corner border radii.
+    pub border_radius: Corners,
+    /// Uniform border thickness in logical pixels.
+    pub border_width: f32,
+    /// Font size in logical pixels.
+    pub font_size: f32,
+    /// Line height in logical pixels (`<= 0` => auto `1.35 * font_size`).
+    pub line_height: f32,
+    /// Bitflags ([`STYLE_FLAG_ACTIVE_MOTION_NO_SNAP`]).
+    pub flags: u32,
+    /// Background fill token.
+    pub background: ColorToken,
+    /// Border stroke token.
+    pub border_color: ColorToken,
+    /// Text foreground token.
+    pub text_color: ColorToken,
+    /// Shadow horizontal offset.
+    pub shadow_offset_x: f32,
+    /// Shadow vertical offset.
+    pub shadow_offset_y: f32,
+    /// Shadow Gaussian blur radius.
+    pub shadow_blur: f32,
+    /// Shadow spread radius.
+    pub shadow_spread: f32,
+    /// Shadow color token.
+    pub shadow_color: ColorToken,
+}
+
+/// Flat-array scene graph node (`240` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct ElementNode {
+    /// Element kind (`0` = Container, `1` = Text).
+    pub kind: u8,
+    /// Reserved alignment byte.
+    pub reserved0: u8,
+    /// Reserved alignment half-word.
+    pub reserved1: u16,
+    /// First child index or [`NONE_INDEX`].
+    pub first_child_index: u32,
+    /// Next sibling index or [`NONE_INDEX`].
+    pub next_sibling_index: u32,
+    /// Direct child count.
+    pub child_count: u32,
+    /// Byte offset into UTF-8 slab.
+    pub text_utf8_offset: u32,
+    /// Byte length into UTF-8 slab.
+    pub text_utf8_length: u32,
+    /// Owning component identifier.
+    pub component_id: u32,
+    /// Stable reconciliation key.
+    pub stable_key: u32,
+    /// Inline visual and Flexbox style (`208` bytes).
+    pub style: Style,
+}
+
+/// Computed global logical bounding box written back into `FrameArena` (`24` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct LayoutBox {
+    /// Global logical X coordinate.
+    pub x: f32,
+    /// Global logical Y coordinate.
+    pub y: f32,
+    /// Computed logical width.
+    pub width: f32,
+    /// Computed logical height.
+    pub height: f32,
+    /// Measured content width.
+    pub content_width: f32,
+    /// Measured content height.
+    pub content_height: f32,
+}
+
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`48` bytes, align `8`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct FramePacket {
+    /// Pointer to `ElementNode[node_count]`.
+    pub nodes: *const ElementNode,
+    /// Pointer to `LayoutBox[node_count]` writeback buffer.
+    pub layout_boxes_out: *mut LayoutBox,
+    /// Pointer to contiguous UTF-8 text slab.
+    pub utf8_bytes: *const u8,
+    /// Active node count (`<= 4096`).
+    pub node_count: u32,
+    /// Active UTF-8 byte count (`<= 1,015,808`).
+    pub utf8_byte_count: u32,
+    /// Root node index (or [`NONE_INDEX`] when empty).
+    pub root_node_index: u32,
+    /// Logical viewport width.
+    pub logical_width: f32,
+    /// Logical viewport height.
+    pub logical_height: f32,
+    /// Per-window DPI scale factor.
+    pub dpi_scale: f32,
+}
+
+/// Native window surface descriptor (`40` bytes, align `8`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct RaviaSurfaceDesc {
+    /// Primary OS surface handle (e.g., `CAMetalLayer*` on macOS).
+    pub native_handle_primary: *mut c_void,
+    /// Secondary OS handle (unused on macOS, reserved for Wayland/X11/Win32).
+    pub native_handle_secondary: *mut c_void,
+    /// Surface kind (`1` = `CoreAnimationLayer`).
+    pub kind: u32,
+    /// Present mode (`0` = `FifoVsync`, `1` = `Immediate`).
+    pub present_mode: u32,
+    /// Initial physical surface width in pixels.
+    pub physical_width: u32,
+    /// Initial physical surface height in pixels.
+    pub physical_height: u32,
+    /// Initial DPI scale factor.
+    pub dpi_scale: f32,
+    /// Reserved alignment padding.
+    pub reserved: u32,
+}
+
+/// Telemetry returned by GPU render calls (`16` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct RaviaRenderStats {
+    /// Number of instanced GPU draw calls executed in the frame.
+    pub draw_calls: u32,
+    /// Total primitive instances submitted (shadows + quads + glyphs).
+    pub instance_count: u32,
+    /// Number of glyph sprite instances submitted.
+    pub glyph_count: u32,
+    /// Approximate occupied bytes in the glyph atlas.
+    pub atlas_used_bytes: u32,
+}
+
+// Compile-time ABI layout parity assertions against C# `[StructLayout(LayoutKind.Sequential)]`.
+const _: () = {
+    assert!(size_of::<Dimension>() == 8);
+    assert!(align_of::<Dimension>() == 4);
+    assert!(size_of::<Edges>() == 16);
+    assert!(align_of::<Edges>() == 4);
+    assert!(size_of::<Corners>() == 16);
+    assert!(align_of::<Corners>() == 4);
+    assert!(size_of::<ColorToken>() == 8);
+    assert!(align_of::<ColorToken>() == 4);
+    assert!(size_of::<ThemePalette>() == 1024);
+    assert!(align_of::<ThemePalette>() == 4);
+    assert!(size_of::<Style>() == 208);
+    assert!(align_of::<Style>() == 4);
+    assert!(offset_of!(Style, width) == 8);
+    assert!(offset_of!(Style, padding) == 56);
+    assert!(offset_of!(Style, inset) == 88);
+    assert!(offset_of!(Style, flex_grow) == 104);
+    assert!(offset_of!(Style, border_radius) == 128);
+    assert!(offset_of!(Style, background) == 160);
+    assert!(offset_of!(Style, shadow_offset_x) == 184);
+    assert!(offset_of!(Style, shadow_color) == 200);
+    assert!(size_of::<ElementNode>() == 240);
+    assert!(align_of::<ElementNode>() == 4);
+    assert!(offset_of!(ElementNode, first_child_index) == 4);
+    assert!(offset_of!(ElementNode, style) == 32);
+    assert!(size_of::<LayoutBox>() == 24);
+    assert!(align_of::<LayoutBox>() == 4);
+    assert!(size_of::<FramePacket>() == 48);
+    assert!(align_of::<FramePacket>() == 8);
+    assert!(offset_of!(FramePacket, node_count) == 24);
+    assert!(offset_of!(FramePacket, dpi_scale) == 44);
+    assert!(size_of::<RaviaSurfaceDesc>() == 40);
+    assert!(align_of::<RaviaSurfaceDesc>() == 8);
+    assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
+    assert!(offset_of!(RaviaSurfaceDesc, dpi_scale) == 32);
+    assert!(size_of::<RaviaRenderStats>() == 16);
+    assert!(align_of::<RaviaRenderStats>() == 4);
+};
+
+/// Validated, safe Rust view over a caller-provided [`FramePacket`].
+pub struct ValidatedFramePacket<'a> {
+    /// Validated flat slice of scene nodes.
+    pub nodes: &'a [ElementNode],
+    /// Mutable slice where global logical [`LayoutBox`] bounds are written back.
+    pub layout_boxes_out: &'a mut [LayoutBox],
+    /// Validated UTF-8 slab bytes.
+    pub utf8_bytes: &'a [u8],
+    /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
+    pub root_node_index: u32,
+    /// Viewport logical width.
+    pub logical_width: f32,
+    /// Viewport logical height.
+    pub logical_height: f32,
+    /// Per-window DPI scale factor.
+    pub dpi_scale: f32,
+}
+
+impl ValidatedFramePacket<'_> {
+    /// Returns the validated UTF-8 text slice for `node`.
+    #[must_use]
+    pub fn node_text(&self, node: &ElementNode) -> &str {
+        if node.text_utf8_length == 0 {
+            return "";
+        }
+        let start = node.text_utf8_offset as usize;
+        let end = start + node.text_utf8_length as usize;
+        self.utf8_bytes
+            .get(start..end)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .unwrap_or("")
+    }
+}
+
+/// Validates a raw FFI [`FramePacket`] pointer in linear `O(N)` time with zero heap allocations.
+///
+/// # Safety
+/// If `packet` is non-null and its sub-pointers are non-null, the caller must guarantee that the
+/// memory spans `[nodes .. nodes + node_count]`, `[layout_boxes_out .. + node_count]`, and
+/// `[utf8_bytes .. + utf8_byte_count]` remain valid and exclusively writable (`layout_boxes_out`)
+/// for the lifetime `'a`.
+///
+/// # Errors
+/// Returns [`RaviaStatus::NullPointer`], [`RaviaStatus::InvalidArgument`],
+/// [`RaviaStatus::InvalidPacket`], or [`RaviaStatus::InvalidUtf8`] if validation fails.
+pub unsafe fn validate_frame_packet<'a>(
+    packet: *const FramePacket,
+) -> Result<ValidatedFramePacket<'a>, RaviaStatus> {
+    if packet.is_null() || !(packet as usize).is_multiple_of(align_of::<FramePacket>()) {
+        return Err(RaviaStatus::NullPointer);
+    }
+
+    // SAFETY: Non-null and aligned pointer checked immediately above; caller guarantees lifetime `'a`.
+    let raw = unsafe { &*packet };
+
+    if !raw.logical_width.is_finite()
+        || raw.logical_width < 0.0
+        || !raw.logical_height.is_finite()
+        || raw.logical_height < 0.0
+        || !raw.dpi_scale.is_finite()
+        || raw.dpi_scale <= 0.0
+    {
+        return Err(RaviaStatus::InvalidArgument);
+    }
+
+    let node_count = raw.node_count as usize;
+    let utf8_count = raw.utf8_byte_count as usize;
+    if node_count > MAX_NODES || utf8_count > UTF8_CAPACITY_BYTES {
+        return Err(RaviaStatus::InvalidPacket);
+    }
+
+    let utf8_bytes = if utf8_count == 0 {
+        &[]
+    } else {
+        if raw.utf8_bytes.is_null() {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Non-null pointer and caller guarantees `utf8_count` readable bytes for `'a`.
+        unsafe { std::slice::from_raw_parts(raw.utf8_bytes, utf8_count) }
+    };
+
+    if node_count == 0 {
+        return Ok(ValidatedFramePacket {
+            nodes: &[],
+            layout_boxes_out: &mut [],
+            utf8_bytes,
+            root_node_index: NONE_INDEX,
+            logical_width: raw.logical_width,
+            logical_height: raw.logical_height,
+            dpi_scale: raw.dpi_scale,
+        });
+    }
+
+    if raw.nodes.is_null()
+        || !(raw.nodes as usize).is_multiple_of(align_of::<ElementNode>())
+        || raw.layout_boxes_out.is_null()
+        || !(raw.layout_boxes_out as usize).is_multiple_of(align_of::<LayoutBox>())
+    {
+        return Err(RaviaStatus::NullPointer);
+    }
+
+    if (raw.root_node_index as usize) >= node_count {
+        return Err(RaviaStatus::InvalidPacket);
+    }
+
+    // Verify byte-range disjointness before creating `&mut [LayoutBox]` to prevent aliasing UB.
+    let nodes_bytes = node_count
+        .checked_mul(size_of::<ElementNode>())
+        .ok_or(RaviaStatus::InvalidPacket)?;
+    let layout_bytes = node_count
+        .checked_mul(size_of::<LayoutBox>())
+        .ok_or(RaviaStatus::InvalidPacket)?;
+    let layout_addr = raw.layout_boxes_out as usize;
+    let nodes_addr = raw.nodes as usize;
+    if ranges_overlap_or_wrap(layout_addr, layout_bytes, nodes_addr, nodes_bytes) {
+        return Err(RaviaStatus::InvalidPacket);
+    }
+    if utf8_count > 0
+        && ranges_overlap_or_wrap(
+            layout_addr,
+            layout_bytes,
+            raw.utf8_bytes as usize,
+            utf8_count,
+        )
+    {
+        return Err(RaviaStatus::InvalidPacket);
+    }
+
+    // SAFETY: Non-null, aligned, disjoint pointers checked above; caller grants exclusive writeback.
+    let nodes = unsafe { std::slice::from_raw_parts(raw.nodes, node_count) };
+    // SAFETY: Non-null, aligned, disjoint writeback pointer checked above; caller grants exclusive access.
+    let layout_boxes_out =
+        unsafe { std::slice::from_raw_parts_mut(raw.layout_boxes_out, node_count) };
+
+    validate_scene_tree(nodes, utf8_bytes, raw.root_node_index)?;
+
+    Ok(ValidatedFramePacket {
+        nodes,
+        layout_boxes_out,
+        utf8_bytes,
+        root_node_index: raw.root_node_index,
+        logical_width: raw.logical_width,
+        logical_height: raw.logical_height,
+        dpi_scale: raw.dpi_scale,
+    })
+}
+
+const fn ranges_overlap_or_wrap(
+    a_start: usize,
+    a_len: usize,
+    b_start: usize,
+    b_len: usize,
+) -> bool {
+    let (Some(a_end), Some(b_end)) = (a_start.checked_add(a_len), b_start.checked_add(b_len))
+    else {
+        return true;
+    };
+    a_start < b_end && b_start < a_end
+}
+
+fn validate_scene_tree(
+    nodes: &[ElementNode],
+    utf8_bytes: &[u8],
+    root_node_index: u32,
+) -> Result<(), RaviaStatus> {
+    const MAX_TREE_DEPTH: u16 = 128;
+
+    let node_count = nodes.len();
+    let utf8_count = utf8_bytes.len();
+    let mut visited = [0_u64; MAX_NODES / 64];
+    let mut visited_count: usize = 0;
+    // Pack `(depth << 16) | node_index` into `u32` (`MAX_NODES == 4096`, `MAX_TREE_DEPTH == 128`)
+    // so the iterative validation stack stays <= 16 KiB with zero heap allocation.
+    let mut stack = [0_u32; MAX_NODES];
+    let mut sp: usize = 0;
+
+    stack[sp] = root_node_index & 0xFFFF;
+    sp += 1;
+
+    while sp > 0 {
+        sp -= 1;
+        let packed = stack[sp];
+        let idx = (packed & 0xFFFF) as usize;
+        let depth = (packed >> 16) as u16;
+        if idx >= node_count || depth > MAX_TREE_DEPTH {
+            return Err(RaviaStatus::InvalidPacket);
+        }
+        let word = idx / 64;
+        let bit = 1_u64 << (idx % 64);
+        if (visited[word] & bit) != 0 {
+            return Err(RaviaStatus::InvalidPacket);
+        }
+        visited[word] |= bit;
+        visited_count += 1;
+
+        let node = &nodes[idx];
+        if node.kind > 1 {
+            return Err(RaviaStatus::InvalidPacket);
+        }
+        if node.kind == 1 {
+            if node.first_child_index != NONE_INDEX {
+                return Err(RaviaStatus::InvalidPacket);
+            }
+            if node.text_utf8_length > 0 {
+                let start = node.text_utf8_offset as usize;
+                let len = node.text_utf8_length as usize;
+                let end = start.checked_add(len).ok_or(RaviaStatus::InvalidPacket)?;
+                if end > utf8_count {
+                    return Err(RaviaStatus::InvalidPacket);
+                }
+                if std::str::from_utf8(&utf8_bytes[start..end]).is_err() {
+                    return Err(RaviaStatus::InvalidUtf8);
+                }
+            }
+        }
+
+        let mut child = node.first_child_index;
+        let mut seen_children = 0_usize;
+        let next_depth = depth.saturating_add(1);
+        while child != NONE_INDEX {
+            if (child as usize) >= node_count
+                || seen_children >= node_count
+                || sp >= MAX_NODES
+                || next_depth > MAX_TREE_DEPTH
+            {
+                return Err(RaviaStatus::InvalidPacket);
+            }
+            stack[sp] = (u32::from(next_depth) << 16) | (child & 0xFFFF);
+            sp += 1;
+            seen_children += 1;
+            child = nodes[child as usize].next_sibling_index;
+        }
+        if seen_children != node.child_count as usize {
+            return Err(RaviaStatus::InvalidPacket);
+        }
+    }
+
+    // Reject disconnected/orphan subgraphs so `layout.rs` never sees unvalidated sibling cycles.
+    if visited_count != node_count {
+        return Err(RaviaStatus::InvalidPacket);
+    }
+
+    Ok(())
+}
+
+/// Shared unwind-safe FFI barrier trapping panics and converting them to [`RaviaStatus::InternalPanic`].
+pub fn ffi_catch<F>(f: F) -> RaviaStatus
+where
+    F: FnOnce() -> Result<(), RaviaStatus> + UnwindSafe,
+{
+    match std::panic::catch_unwind(f) {
+        Ok(Ok(())) => RaviaStatus::Ok,
+        Ok(Err(status)) => status,
+        Err(_) => RaviaStatus::InternalPanic,
+    }
+}

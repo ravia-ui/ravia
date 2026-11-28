@@ -1,0 +1,219 @@
+// Ravia UI single-pass instanced WGSL shader (perceptual sRGB Unorm pipeline).
+// Renders analytic Gaussian SDF shadows (kind=0), rounded quads with inner hairline borders
+// (kind=1), and 4-bin subpixel R8Unorm glyph sprites (kind=2) in 1 render pass / 1 draw call.
+
+struct ViewportUniform {
+    viewport_px: vec2<f32>,
+    atlas_size_px: vec2<f32>,
+};
+
+struct ThemePaletteUniform {
+    colors: array<vec4<f32>, 64>,
+};
+
+@group(0) @binding(0)
+var<uniform> viewport: ViewportUniform;
+
+@group(0) @binding(1)
+var<uniform> theme: ThemePaletteUniform;
+
+@group(0) @binding(2)
+var glyph_atlas: texture_2d<f32>;
+
+@group(0) @binding(3)
+var glyph_sampler: sampler;
+
+struct InstanceInput {
+    @location(0) rect_px: vec4<f32>,
+    @location(1) radii_or_uv: vec4<f32>,
+    @location(2) clip_rect_px: vec4<f32>,
+    @location(3) params: vec4<f32>,
+    @location(4) packed_colors: vec4<u32>,
+};
+
+struct VertexOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) pos_px: vec2<f32>,
+    @location(1) rect_px: vec4<f32>,
+    @location(2) radii_or_uv: vec4<f32>,
+    @location(3) clip_rect_px: vec4<f32>,
+    @location(4) params: vec4<f32>,
+    @location(5) @interpolate(flat) packed_colors: vec4<u32>,
+    @location(6) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(
+    @builtin(vertex_index) vertex_idx: u32,
+    inst: InstanceInput,
+) -> VertexOutput {
+    // Two triangles covering unit quad [0, 1]^2.
+    var corner = vec2<f32>(0.0, 0.0);
+    switch vertex_idx {
+        case 0u: { corner = vec2<f32>(0.0, 0.0); }
+        case 1u: { corner = vec2<f32>(1.0, 0.0); }
+        case 2u: { corner = vec2<f32>(0.0, 1.0); }
+        case 3u: { corner = vec2<f32>(0.0, 1.0); }
+        case 4u: { corner = vec2<f32>(1.0, 0.0); }
+        default: { corner = vec2<f32>(1.0, 1.0); }
+    }
+
+    let kind = inst.packed_colors.x & 0xFFu;
+    var quad_min = inst.rect_px.xy;
+    var quad_max = inst.rect_px.xy + inst.rect_px.zw;
+
+    if kind == 0u {
+        // Shadow quad expansion: spread + 3 * blur around offset box.
+        let shadow_origin = inst.rect_px.xy + inst.params.xy;
+        let blur_px = max(0.0, inst.params.z);
+        let spread_px = inst.params.w;
+        let expand = max(0.0, spread_px) + 3.0 * blur_px + 1.0;
+        quad_min = shadow_origin - vec2<f32>(expand);
+        quad_max = shadow_origin + inst.rect_px.zw + vec2<f32>(expand);
+    } else if kind == 1u {
+        // Expand SDF quad geometry by 1 px so fractional `ActiveMotionNoSnap` edges cover adjacent
+        // pixel centers (`0.5 - dist > 0`); integer-snapped edges evaluate `dist == 0.5 -> alpha 0`
+        // outside the rect and `discard` cleanly with zero bleed.
+        quad_min = quad_min - vec2<f32>(1.0);
+        quad_max = quad_max + vec2<f32>(1.0);
+    }
+
+    let pos_px = mix(quad_min, quad_max, corner);
+    let safe_vp = max(viewport.viewport_px, vec2<f32>(1.0, 1.0));
+    let ndc_x = (pos_px.x / safe_vp.x) * 2.0 - 1.0;
+    let ndc_y = 1.0 - (pos_px.y / safe_vp.y) * 2.0;
+
+    var out: VertexOutput;
+    out.clip_position = vec4<f32>(ndc_x, ndc_y, 0.0, 1.0);
+    out.pos_px = pos_px;
+    out.rect_px = inst.rect_px;
+    out.radii_or_uv = inst.radii_or_uv;
+    out.clip_rect_px = inst.clip_rect_px;
+    out.params = inst.params;
+    out.packed_colors = inst.packed_colors;
+    out.uv = mix(inst.radii_or_uv.xy, inst.radii_or_uv.zw, corner);
+    return out;
+}
+
+fn unpack_rgba8(packed: u32) -> vec4<f32> {
+    let r = f32((packed >> 24u) & 0xFFu) / 255.0;
+    let g = f32((packed >> 16u) & 0xFFu) / 255.0;
+    let b = f32((packed >> 8u) & 0xFFu) / 255.0;
+    let a = f32(packed & 0xFFu) / 255.0;
+    return vec4<f32>(r, g, b, a);
+}
+
+fn resolve_color(palette_idx: u32, literal_rgba8: u32) -> vec4<f32> {
+    if palette_idx < 64u {
+        return theme.colors[palette_idx];
+    }
+    return unpack_rgba8(literal_rgba8);
+}
+
+// Asymmetric per-corner rounded box signed distance (radii = [tl, tr, br, bl]).
+fn sd_rounded_box(p: vec2<f32>, half_size: vec2<f32>, radii: vec4<f32>) -> f32 {
+    let r_top = select(radii.y, radii.x, p.x < 0.0);
+    let r_bot = select(radii.z, radii.w, p.x < 0.0);
+    let raw_r = select(r_bot, r_top, p.y < 0.0);
+    let r = clamp(raw_r, 0.0, min(half_size.x, half_size.y));
+    let q = abs(p) - half_size + vec2<f32>(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, vec2<f32>(0.0))) - r;
+}
+
+// Fast accurate erf approximation (Abramowitz & Stegun / Winitzki) for analytic Gaussian shadows.
+fn fast_erf(x: f32) -> f32 {
+    let s = select(-1.0, 1.0, x >= 0.0);
+    let a = 0.14001229;
+    let x2 = x * x;
+    let term = x2 * (1.27323954 + a * x2) / (1.0 + a * x2);
+    return s * sqrt(max(0.0, 1.0 - exp(-term)));
+}
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    // Hierarchical clip rect enforcement (`OverflowMode::Clip`), including zero-area collapsed rects.
+    if in.clip_rect_px.z <= in.clip_rect_px.x ||
+       in.clip_rect_px.w <= in.clip_rect_px.y ||
+       in.pos_px.x < in.clip_rect_px.x ||
+       in.pos_px.y < in.clip_rect_px.y ||
+       in.pos_px.x > in.clip_rect_px.z ||
+       in.pos_px.y > in.clip_rect_px.w {
+        discard;
+    }
+
+    let kind = in.packed_colors.x & 0xFFu;
+    let primary_palette = (in.packed_colors.x >> 8u) & 0xFFu;
+    let secondary_palette = (in.packed_colors.x >> 16u) & 0xFFu;
+    let primary_color = resolve_color(primary_palette, in.packed_colors.y);
+
+    if kind == 2u {
+        // Explicit mip level 0 avoids implicit-derivative WGSL uniformity rules after `discard`
+        // and skips texture fetches completely on shadow (kind=0) and quad (kind=1) fragments.
+        let glyph_cov = textureSampleLevel(glyph_atlas, glyph_sampler, in.uv, 0.0).r;
+        let out_alpha = primary_color.a * glyph_cov;
+        if out_alpha <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(primary_color.rgb, out_alpha);
+    }
+
+    if kind == 0u {
+        // Analytic Gaussian drop shadow using rounded-box SDF + erf falloff.
+        let shadow_origin = in.rect_px.xy + in.params.xy;
+        let blur_px = max(0.0, in.params.z);
+        let spread_px = in.params.w;
+        let half_size = max(in.rect_px.zw * 0.5 + vec2<f32>(spread_px), vec2<f32>(0.5));
+        let center = shadow_origin + in.rect_px.zw * 0.5;
+        let p = in.pos_px - center;
+        let radii = max(in.radii_or_uv + vec4<f32>(spread_px), vec4<f32>(0.0));
+        let dist = sd_rounded_box(p, half_size, radii);
+
+        var shadow_alpha = 0.0;
+        if blur_px <= 0.5 {
+            shadow_alpha = clamp(0.5 - dist, 0.0, 1.0);
+        } else {
+            let sigma = blur_px * 0.5;
+            shadow_alpha = 0.5 * (1.0 - fast_erf(dist / (sigma * 1.41421356)));
+        }
+
+        let out_alpha = primary_color.a * clamp(shadow_alpha, 0.0, 1.0);
+        if out_alpha <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(primary_color.rgb, out_alpha);
+    }
+
+    // kind == 1u: Rounded SDF quad with optional anti-aliased inner hairline border.
+    let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
+    let center = in.rect_px.xy + in.rect_px.zw * 0.5;
+    let p = in.pos_px - center;
+    let dist = sd_rounded_box(p, half_size, in.radii_or_uv);
+    let outer_alpha = clamp(0.5 - dist, 0.0, 1.0);
+    if outer_alpha <= 0.001 {
+        discard;
+    }
+
+    let border_width = max(0.0, in.params.x);
+    if border_width > 0.0 {
+        let border_color = resolve_color(secondary_palette, in.packed_colors.z);
+        let inner_dist = dist + border_width;
+        let border_mix = clamp(0.5 + inner_dist, 0.0, 1.0);
+        // Porter-Duff source-over: composite border over quad fill so translucent or zero-alpha
+        // borders never punch transparent holes through opaque card/badge backgrounds.
+        let border_a = border_color.a * border_mix;
+        let bg_under_a = primary_color.a * (1.0 - border_a);
+        let combined_a = border_a + bg_under_a;
+        let final_a = combined_a * outer_alpha;
+        if final_a <= 0.001 {
+            discard;
+        }
+        let rgb = (border_color.rgb * border_a + primary_color.rgb * bg_under_a) / max(combined_a, 1e-5);
+        return vec4<f32>(rgb, final_a);
+    }
+
+    let final_a = primary_color.a * outer_alpha;
+    if final_a <= 0.001 {
+        discard;
+    }
+    return vec4<f32>(primary_color.rgb, final_a);
+}

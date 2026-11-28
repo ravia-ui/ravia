@@ -30,7 +30,8 @@ Applies whenever Rust crates exist in this repository (e.g., Path A hybrid backe
    - Enforce bounded, frame-pinned byte-capped LRU limits on standalone image textures and atlas pages, plus an explicit FFI purge entrypoint for mobile background hooks (`DidEnterBackground` / `OnTrimMemory`).
    - Respect `O(1)` `ThemePalette` GPU uniform buffer updates (no relayout required on Light/Dark switch).
 
-4. **Hygiene, docs & testing:**
+4. **Hygiene, modularity, docs & testing:**
+   - **Max 1,000 lines per non-test file:** Never produce a non-test `.rs` file exceeding **1,000 lines** (excluding test files/modules). A file over 1,000 lines indicates monolithic design — split cohesive responsibilities into submodules (e.g., `gpu/mod.rs`, `gpu/pipeline.rs`, `gpu/surface.rs`) and place large `#[cfg(test)]` suites in dedicated `tests.rs` submodules or `tests/` rather than bloating production `.rs` files.
    - Zero `#[allow(dead_code)]` or `#![allow(dead_code)]`. Delete unused code or wire it for real use.
    - Pass `cargo clippy --workspace --all-targets -- -D warnings` with workspace `pedantic` + `nursery` lints enabled (narrowly allowing only noisy numeric-cast lints if explicitly documented at workspace level).
    - Public Rust items and FFI functions carry `///` doc comments (including `# Safety` on `unsafe fn` and `# Errors` on fallible functions).

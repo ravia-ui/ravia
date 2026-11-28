@@ -1,0 +1,193 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+
+namespace Ravia.Host.MacOS;
+
+/// <summary>
+/// Minimal NativeAOT-compatible Objective-C runtime, CoreGraphics, and AppKit P/Invoke bindings.
+/// </summary>
+[ExcludeFromCodeCoverage]
+internal static unsafe partial class ObjCRuntime
+{
+    private const string LibObjc = "/usr/lib/libobjc.A.dylib";
+    private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+    private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct CGPoint
+    {
+        public readonly double X;
+        public readonly double Y;
+
+        public CGPoint(double x, double y)
+        {
+            X = x;
+            Y = y;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct CGSize
+    {
+        public readonly double Width;
+        public readonly double Height;
+
+        public CGSize(double width, double height)
+        {
+            Width = width;
+            Height = height;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct CGRect
+    {
+        public readonly CGPoint Origin;
+        public readonly CGSize Size;
+
+        public CGRect(double x, double y, double width, double height)
+        {
+            Origin = new CGPoint(x, y);
+            Size = new CGSize(width, height);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ObjcSuper
+    {
+        public nint Receiver;
+        public nint SuperClass;
+    }
+
+    internal static void EnsureFrameworksLoaded()
+    {
+        _ = NativeLibrary.TryLoad("/System/Library/Frameworks/Foundation.framework/Foundation", out _);
+        _ = NativeLibrary.TryLoad("/System/Library/Frameworks/QuartzCore.framework/QuartzCore", out _);
+        _ = NativeLibrary.TryLoad("/System/Library/Frameworks/AppKit.framework/AppKit", out _);
+        _ = NativeLibrary.TryLoad(CoreGraphics, out _);
+    }
+
+    [LibraryImport(CoreGraphics, EntryPoint = "CGMainDisplayID")]
+    internal static partial uint CGMainDisplayID();
+
+    [LibraryImport(CoreGraphics, EntryPoint = "CGSessionCopyCurrentDictionary")]
+    internal static partial nint CGSessionCopyCurrentDictionary();
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFRelease")]
+    internal static partial void CFRelease(nint cfObject);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_autoreleasePoolPush")]
+    internal static partial nint AutoreleasePoolPush();
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_autoreleasePoolPop")]
+    internal static partial void AutoreleasePoolPop(nint pool);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_getClass", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint GetClass(string name);
+
+    [LibraryImport(LibObjc, EntryPoint = "sel_registerName", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint RegisterSelector(string name);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_allocateClassPair", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint AllocateClassPair(nint superclass, string name, nuint extraBytes);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_registerClassPair")]
+    internal static partial void RegisterClassPair(nint cls);
+
+    [LibraryImport(LibObjc, EntryPoint = "class_addMethod", StringMarshalling = StringMarshalling.Utf8)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool AddMethod(nint cls, nint selector, nint imp, string types);
+
+    [LibraryImport(LibObjc, EntryPoint = "object_getClass")]
+    internal static partial nint ObjectGetClass(nint obj);
+
+    [LibraryImport(LibObjc, EntryPoint = "class_getSuperclass")]
+    internal static partial nint ClassGetSuperclass(nint cls);
+
+    // Typed objc_msgSend overloads (required on arm64 — never call varargs).
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_IntPtr(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Double(nint receiver, nint selector, double arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Utf8(
+        nint receiver,
+        nint selector,
+        byte* utf8NullTerminated);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_CGRect_Ulong_Ulong_Bool(
+        nint receiver,
+        nint selector,
+        CGRect rect,
+        nuint styleMask,
+        nuint backing,
+        [MarshalAs(UnmanagedType.U1)] bool defer);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_CGRect(nint receiver, nint selector, CGRect rect);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_NextEvent(
+        nint receiver,
+        nint selector,
+        ulong mask,
+        nint untilDate,
+        nint mode,
+        [MarshalAs(UnmanagedType.U1)] bool dequeue);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_IntPtr(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Bool(
+        nint receiver,
+        nint selector,
+        [MarshalAs(UnmanagedType.U1)] bool arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Nint(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Double(nint receiver, nint selector, double arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool MsgSend_Bool_Nint(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial double MsgSend_Double(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial CGRect MsgSend_CGRect(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial ulong MsgSend_Ulong(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial ushort MsgSend_Ushort(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSendSuper")]
+    internal static partial void MsgSendSuper_Void_CGSize(ObjcSuper* super, nint selector, CGSize size);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSendSuper")]
+    internal static partial void MsgSendSuper_Void(ObjcSuper* super, nint selector);
+
+    internal static nint CreateNSString(string text)
+    {
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text + "\0");
+        fixed (byte* ptr = utf8)
+        {
+            nint cls = GetClass("NSString");
+            return MsgSend_IntPtr_Utf8(cls, RegisterSelector("stringWithUTF8String:"), ptr);
+        }
+    }
+}
