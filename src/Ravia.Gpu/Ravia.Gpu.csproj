@@ -2,6 +2,10 @@
   <PropertyGroup>
     <AssemblyName>Ravia.Gpu</AssemblyName>
     <RootNamespace>Ravia.Gpu</RootNamespace>
+    <PackageId>Ravia.Gpu</PackageId>
+    <Description>Direct GPU rendering and Taffy Flexbox bindings for Ravia UI.</Description>
+    <!-- Enable NuGet packing once multi-RID native runtimes/ staticlibs are bundled. -->
+    <IsPackable>false</IsPackable>
     <RaviaNativeCargoFlag Condition="'$(Configuration)' == 'Release'">--release</RaviaNativeCargoFlag>
     <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaNativeDynamicLib>
     <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaNativeDynamicLib>

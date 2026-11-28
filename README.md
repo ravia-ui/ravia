@@ -2,7 +2,7 @@
 
 > **Ra**zor **via** GPU (`RAY-vee-ah`, `/ˈreɪ.vi.ə/`) — Blazor's `.razor` component ergonomics and Tailwind-style Flexbox layout compiled straight to native Metal, Direct3D 12, and Vulkan frames with **zero embedded browser**.
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/ravia-ui/ravia/blob/main/LICENSE)
 
 **Ravia UI** is an open-source (Apache 2.0), GPU-accelerated declarative UI framework for **C# 15 / .NET 11+ NativeAOT** targeting **Windows, macOS, Linux, iOS, and Android** (with Phase-2 Web targets).
 
@@ -73,7 +73,7 @@ RaviaUi/
 
 ### Prerequisites
 
-- **.NET 11 SDK** (`11.0.100`+, pinned in [`global.json`](./global.json))
+- **.NET 11 SDK** (`11.0.100`+, pinned in [`global.json`](https://github.com/ravia-ui/ravia/blob/main/global.json))
 - **Rust stable toolchain** (`cargo`, `rustfmt`, `clippy`) + [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) (for the `≥ 90%` Rust coverage gate)
 - **macOS (Apple Silicon)** with Xcode Command Line Tools for the live `M0` `AppKit`/`CAMetalLayer` host (Windows `Win32`/D3D12 and Linux `Wayland`/Vulkan window backends land in `M0.1`)
 
@@ -97,11 +97,11 @@ dotnet run --project samples/Ravia.Samples.M0
 
 ## Design Documentation
 
-1. [**01 — Vision, Problem Statement & Motivation**](./doc/01-vision-and-motivation.md)
-2. [**02 — Core Architecture: Razor Compiler, Frame Arena & Direct GPU**](./doc/02-architecture-and-rendering.md)
-3. [**03 — Cross-Platform Hosts, Mobile, Web & System Bridge**](./doc/03-cross-platform-and-mobile.md)
-4. [**04 — Background Research: Zero-GC C# & Language Design Notes**](./doc/04-background-language-and-compiler-notes.md)
-5. [**05 — Execution Roadmap & Engine Design Checklist**](./doc/05-roadmap-and-engine-checklist.md)
+1. [**01 — Vision, Problem Statement & Motivation**](https://github.com/ravia-ui/ravia/blob/main/doc/01-vision-and-motivation.md)
+2. [**02 — Core Architecture: Razor Compiler, Frame Arena & Direct GPU**](https://github.com/ravia-ui/ravia/blob/main/doc/02-architecture-and-rendering.md)
+3. [**03 — Cross-Platform Hosts, Mobile, Web & System Bridge**](https://github.com/ravia-ui/ravia/blob/main/doc/03-cross-platform-and-mobile.md)
+4. [**04 — Background Research: Zero-GC C# & Language Design Notes**](https://github.com/ravia-ui/ravia/blob/main/doc/04-background-language-and-compiler-notes.md)
+5. [**05 — Execution Roadmap & Engine Design Checklist**](https://github.com/ravia-ui/ravia/blob/main/doc/05-roadmap-and-engine-checklist.md)
 
 ---
 
@@ -113,12 +113,12 @@ Ravia UI is open-source under the **Apache 2.0** license, and its full source co
 > To maintain strict zero-GC hot-path invariants, NativeAOT/C-ABI safety, and tight architectural cohesion during active milestone development, **Ravia UI does not accept external pull requests** (external PRs are automatically closed by CI).
 
 **Feature Requests Are Welcome!**
-If there is a UI control, Tailwind token, platform integration, or workflow capability you would like to see in Ravia UI, please submit a [**Feature Request**](../../issues/new?template=feature_request.yml) on GitHub Issues with your concrete use case.
+If there is a UI control, Tailwind token, platform integration, or workflow capability you would like to see in Ravia UI, please submit a [**Feature Request**](https://github.com/ravia-ui/ravia/issues/new?template=feature_request.yml) on GitHub Issues with your concrete use case.
 
-*(See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for full details.)*
+*(See [`CONTRIBUTING.md`](https://github.com/ravia-ui/ravia/blob/main/CONTRIBUTING.md) for full details.)*
 
 ---
 
 ## License
 
-Licensed under the [**Apache License, Version 2.0**](./LICENSE).
+Licensed under the [**Apache License, Version 2.0**](https://github.com/ravia-ui/ravia/blob/main/LICENSE).
