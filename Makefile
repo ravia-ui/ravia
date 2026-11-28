@@ -3,7 +3,7 @@
 COVERAGE_MIN := 90
 DOTNET_SLN := $(firstword $(wildcard *.slnx *.sln))
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj
 
 .PHONY: help build build-release check fmt fmt-check lint test coverage aot-check pack bench ci clean
 
@@ -86,25 +86,42 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 		cargo llvm-cov --manifest-path $(RUST_MANIFEST) --workspace --summary-only --fail-under-lines $(COVERAGE_MIN); \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
+		set -e; \
 		rm -rf tests/*/TestResults TestResults; \
 		dotnet test $(DOTNET_SLN) --collect:"XPlat Code Coverage"; \
-		python3 -c 'import glob, sys, xml.etree.ElementTree as ET; files = glob.glob("tests/*/TestResults/*/coverage.cobertura.xml"); assert files, "No Cobertura XML generated"; covered = 0; valid = 0; [ (covered := covered + int(ET.parse(f).getroot().attrib["lines-covered"]), valid := valid + int(ET.parse(f).getroot().attrib["lines-valid"])) for f in files ]; pct = (100.0 * covered / valid) if valid else 0.0; print(f"C# Line Coverage: {pct:.2f}% ({covered}/{valid} lines, min $(COVERAGE_MIN)%)"); sys.exit(0 if pct >= $(COVERAGE_MIN) else 1)'; \
+		python3 -c 'import glob, os, sys, xml.etree.ElementTree as ET; files = glob.glob("tests/*/TestResults/*/coverage.cobertura.xml"); assert files, "No Cobertura XML generated"; merged = {}; [merged.__setitem__((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), max(merged.get((pkg.attrib.get("name",""), os.path.normpath(os.path.join(root.findtext(".//sources/source") or "", cls.attrib.get("filename",""))), ln.attrib["number"]), 0), int(ln.attrib["hits"]))) for f in files for root in [ET.parse(f).getroot()] for pkg in root.findall(".//package") for cls in pkg.findall(".//class") for ln in cls.findall("./lines/line")]; valid = len(merged); covered = sum(1 for h in merged.values() if h > 0); pct = (100.0 * covered / valid) if valid else 0.0; print(f"C# Merged Line Coverage: {pct:.2f}% ({covered}/{valid} lines, min $(COVERAGE_MIN)%)"); sys.exit(0 if pct >= $(COVERAGE_MIN) else 1)'; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
 aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
+	@if [ -n "$(RUST_MANIFEST)" ]; then \
+		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
+	fi
 	@if [ -n "$(AOT_PROJECTS)" ]; then \
+		set -eu; \
 		for proj in $(AOT_PROJECTS); do \
-			dotnet publish $$proj -c Release -p:PublishAot=true; \
+			name=$$(basename "$$proj" .csproj); \
+			dir=$$(dirname "$$proj"); \
+			pub_dir="$$dir/bin/Release/aot-publish"; \
+			rm -rf "$$pub_dir"; \
+			dotnet publish "$$proj" -c Release -o "$$pub_dir"; \
+			bin="$$pub_dir/$$name"; \
+			if [ ! -x "$$bin" ]; then \
+				echo "error: expected NativeAOT executable $$bin was not produced"; \
+				exit 1; \
+			fi; \
+			if [ -e "$$pub_dir/$$name.dll" ]; then \
+				echo "error: $$pub_dir contains managed $$name.dll; project did not publish with PublishAot=true"; \
+				exit 1; \
+			fi; \
+			if [ -e "$$pub_dir/libravia_native.dylib" ] || [ -e "$$pub_dir/libravia_native.so" ] || [ -e "$$pub_dir/ravia_native.dll" ]; then \
+				echo "error: NativeAOT publish directory $$pub_dir must not ship sidecar libravia_native dynamic library"; \
+				exit 1; \
+			fi; \
+			"$$bin" --warmup-shader-cache; \
+			"$$bin" --smoke-check; \
 		done; \
-		PUB_DIR=$$(dirname $$(ls -1 samples/Ravia.Samples.M0/bin/Release/net11.0/*/publish/Ravia.Samples.M0 | head -n 1)); \
-		if [ -e "$$PUB_DIR/libravia_native.dylib" ] || [ -e "$$PUB_DIR/libravia_native.so" ]; then \
-			echo "error: NativeAOT publish directory must not ship sidecar libravia_native dynamic library"; \
-			exit 1; \
-		fi; \
-		"$$PUB_DIR/Ravia.Samples.M0" --warmup-shader-cache; \
-		"$$PUB_DIR/Ravia.Samples.M0" --smoke-check; \
 	else \
 		echo "No AOT_PROJECTS configured in Makefile yet (wire M0 host/sample here)."; \
 	fi

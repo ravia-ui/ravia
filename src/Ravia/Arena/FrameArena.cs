@@ -106,6 +106,27 @@ public sealed unsafe class FrameArena : IDisposable
     /// <returns>A zero-allocation <see cref="FrameBuilder"/> writing into the active half-arena.</returns>
     public FrameBuilder BeginFrame(float logicalWidth, float logicalHeight, float dpiScale)
     {
+        InteractionSnapshot empty = default;
+        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in empty, null);
+    }
+
+    /// <summary>
+    /// Flips to the opposite 2 MB half-arena and resets counters in O(1), returning a stack-only
+    /// <see cref="FrameBuilder"/> bound to <paramref name="interaction"/> and <paramref name="componentHost"/>.
+    /// </summary>
+    /// <param name="logicalWidth">Viewport width in logical points.</param>
+    /// <param name="logicalHeight">Viewport height in logical points.</param>
+    /// <param name="dpiScale">Per-window DPI scale factor.</param>
+    /// <param name="interaction">Immutable per-frame hover/press/focus state snapshot.</param>
+    /// <param name="componentHost">Optional component host for zero-GC child reconciliation.</param>
+    /// <returns>A zero-allocation <see cref="FrameBuilder"/> writing into the active half-arena.</returns>
+    public FrameBuilder BeginFrame(
+        float logicalWidth,
+        float logicalHeight,
+        float dpiScale,
+        scoped in InteractionSnapshot interaction,
+        IComponentHost? componentHost = null)
+    {
         ThrowIfDisposed();
         if (logicalWidth < 0f || !float.IsFinite(logicalWidth))
         {
@@ -138,7 +159,7 @@ public sealed unsafe class FrameArena : IDisposable
             }
         }
 
-        return new FrameBuilder(this, _generation);
+        return new FrameBuilder(this, _generation, in interaction, componentHost);
     }
 
     /// <summary>Builds a zero-copy <see cref="FramePacket"/> descriptor for the active half-arena.</summary>

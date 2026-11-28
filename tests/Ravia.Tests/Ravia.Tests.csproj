@@ -18,9 +18,12 @@
     </PackageReference>
   </ItemGroup>
 
+  <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 </Project>

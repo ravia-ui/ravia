@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>Ravia.Samples.M0</AssemblyName>
     <RootNamespace>Ravia.Samples.M0</RootNamespace>
+    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <OptimizationPreference>Size</OptimizationPreference>
     <EventSourceSupport>false</EventSourceSupport>

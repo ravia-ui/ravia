@@ -93,6 +93,26 @@ public unsafe ref struct ArenaInterpolatedStringHandler
     /// <summary>Appends a UTF-16 character span encoded as UTF-8 into the arena slab.</summary>
     public bool AppendFormatted(ReadOnlySpan<char> value) => AppendUtf16Span(value);
 
+    /// <summary>Appends a boolean value directly as UTF-8 (<c>"True"</c> or <c>"False"</c>) with zero heap allocations.</summary>
+    public bool AppendFormatted(bool value) => AppendFormatted(value ? "True"u8 : "False"u8);
+
+    /// <summary>Appends a nullable boolean value directly as UTF-8 (writing nothing when <c>null</c>) with zero heap allocations.</summary>
+    public bool AppendFormatted(bool? value)
+    {
+        if (!value.HasValue)
+        {
+            if (!IsTargetValid)
+            {
+                Rollback();
+                return false;
+            }
+
+            return true;
+        }
+
+        return AppendFormatted(value.Value);
+    }
+
     /// <summary>Appends pre-encoded UTF-8 bytes directly into the arena slab.</summary>
     public bool AppendFormatted(ReadOnlySpan<byte> value)
     {
@@ -143,6 +163,27 @@ public unsafe ref struct ArenaInterpolatedStringHandler
 
         _writeOffset += (uint)bytesWritten;
         return true;
+    }
+
+    /// <summary>
+    /// Formats a nullable value implementing <see cref="IUtf8SpanFormattable"/> directly to UTF-8
+    /// (writing nothing when <c>null</c>) with zero boxing and zero managed heap allocations.
+    /// </summary>
+    public bool AppendFormatted<T>(T? value, ReadOnlySpan<char> format = default)
+        where T : struct, IUtf8SpanFormattable
+    {
+        if (!value.HasValue)
+        {
+            if (!IsTargetValid)
+            {
+                Rollback();
+                return false;
+            }
+
+            return true;
+        }
+
+        return AppendFormatted(value.Value, format);
     }
 
     private bool AppendUtf16Span(ReadOnlySpan<char> source)

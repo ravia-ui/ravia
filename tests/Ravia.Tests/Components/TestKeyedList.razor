@@ -1,0 +1,51 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+
+<Col Class="w-full h-full p-2 gap-y-2">
+    <Col Class="gap-y-1">
+        @foreach (KeyedRowItem item in Items)
+        {
+            <Row @key="item.Id" Class="gap-x-2">
+                <TestCounter Title="@item.Title" />
+                <Button OnClick="SelectItem(e)">Pick</Button>
+            </Row>
+        }
+    </Col>
+
+    <Col Class="gap-y-1">
+        @foreach (int r in Rows)
+        {
+            <Row @key="r" Class="gap-x-1">
+                @foreach (int c in Cols)
+                {
+                    <Box @key="c" Class="w-2 h-2 bg-surface" />
+                }
+            </Row>
+        }
+    </Col>
+
+    <Box @key="TabId" Class="p-1">
+        <TestCounter Title="TabCounter" />
+    </Box>
+</Col>
+
+@code {
+    public readonly record struct KeyedRowItem(int Id, string Title);
+
+    public List<KeyedRowItem> Items { get; set; } =
+    [
+        new(101, "First"),
+        new(202, "Second"),
+    ];
+
+    public int[] Rows { get; set; } = [1, 2];
+    public int[] Cols { get; set; } = [10, 20];
+    public string TabId { get; set; } = "tab-a";
+    public uint LastPickedKey { get; private set; }
+
+    private void SelectItem(in UiEvent e)
+    {
+        LastPickedKey = e.StableKey;
+        StateHasChanged();
+    }
+}

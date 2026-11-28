@@ -30,6 +30,12 @@ public static class ThemePalettes
         p.SetColor(ThemeColorId.BadgeBackground, ThemeColorRgba.FromHexRgba(0x132A3AFF));
         p.SetColor(ThemeColorId.BadgeBorder, ThemeColorRgba.FromHexRgba(0x38BDF866));
         p.SetColor(ThemeColorId.BadgeText, ThemeColorRgba.FromHexRgba(0x7DD3FCFF));
+        p.SetColor(ThemeColorId.AccentHover, ThemeColorRgba.FromHexRgba(0x7DD3FCFF));
+        p.SetColor(ThemeColorId.AccentPressed, ThemeColorRgba.FromHexRgba(0x0284C7FF));
+        p.SetColor(ThemeColorId.SurfaceHover, ThemeColorRgba.FromHexRgba(0x262E40FF));
+        p.SetColor(ThemeColorId.FocusRing, ThemeColorRgba.FromHexRgba(0x38BDF8CC));
+        p.SetColor(ThemeColorId.Danger, ThemeColorRgba.FromHexRgba(0xF87171FF));
+        p.SetColor(ThemeColorId.Warning, ThemeColorRgba.FromHexRgba(0xFBBF24FF));
         return p;
     }
 
@@ -52,6 +58,12 @@ public static class ThemePalettes
         p.SetColor(ThemeColorId.BadgeBackground, ThemeColorRgba.FromHexRgba(0xE0F2FEFF));
         p.SetColor(ThemeColorId.BadgeBorder, ThemeColorRgba.FromHexRgba(0x0284C766));
         p.SetColor(ThemeColorId.BadgeText, ThemeColorRgba.FromHexRgba(0x0369A1FF));
+        p.SetColor(ThemeColorId.AccentHover, ThemeColorRgba.FromHexRgba(0x0369A1FF));
+        p.SetColor(ThemeColorId.AccentPressed, ThemeColorRgba.FromHexRgba(0x075985FF));
+        p.SetColor(ThemeColorId.SurfaceHover, ThemeColorRgba.FromHexRgba(0xCBD5E1FF));
+        p.SetColor(ThemeColorId.FocusRing, ThemeColorRgba.FromHexRgba(0x0284C7CC));
+        p.SetColor(ThemeColorId.Danger, ThemeColorRgba.FromHexRgba(0xDC2626FF));
+        p.SetColor(ThemeColorId.Warning, ThemeColorRgba.FromHexRgba(0xD97706FF));
         return p;
     }
 }

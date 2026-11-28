@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+    <_RaviaRazorExcludes>bin\**;obj\**</_RaviaRazorExcludes>
+    <_RaviaRazorExcludes Condition="'$(BaseOutputPath)' != ''">$(_RaviaRazorExcludes);$([MSBuild]::EnsureTrailingSlash('$(BaseOutputPath)'))**</_RaviaRazorExcludes>
+    <_RaviaRazorExcludes Condition="'$(BaseIntermediateOutputPath)' != ''">$(_RaviaRazorExcludes);$([MSBuild]::EnsureTrailingSlash('$(BaseIntermediateOutputPath)'))**</_RaviaRazorExcludes>
+    <_RaviaRazorExcludes Condition="'$(DefaultItemExcludes)' != ''">$(_RaviaRazorExcludes);$(DefaultItemExcludes)</_RaviaRazorExcludes>
+    <_RaviaRazorExcludes Condition="'$(DefaultExcludesInProjectFolder)' != ''">$(_RaviaRazorExcludes);$(DefaultExcludesInProjectFolder)</_RaviaRazorExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="RootNamespace" />
+    <CompilerVisibleProperty Include="ProjectDir" />
+    <!-- Deduplicate .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
+    <AdditionalFiles Remove="**\*.razor" />
+    <AdditionalFiles Include="**\*.razor" Exclude="$(_RaviaRazorExcludes)" />
+  </ItemGroup>
+</Project>

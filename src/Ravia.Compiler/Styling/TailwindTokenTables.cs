@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Ravia.Compiler.Styling;
+
+internal static class TailwindTokenTables
+{
+    public static readonly Dictionary<string, float> SpacingScale = new(StringComparer.Ordinal)
+    {
+        ["0"] = 0f,
+        ["px"] = 1f,
+        ["0.5"] = 2f,
+        ["1"] = 4f,
+        ["1.5"] = 6f,
+        ["2"] = 8f,
+        ["2.5"] = 10f,
+        ["3"] = 12f,
+        ["3.5"] = 14f,
+        ["4"] = 16f,
+        ["5"] = 20f,
+        ["6"] = 24f,
+        ["7"] = 28f,
+        ["8"] = 32f,
+        ["9"] = 36f,
+        ["10"] = 40f,
+        ["11"] = 44f,
+        ["12"] = 48f,
+        ["14"] = 56f,
+        ["16"] = 64f,
+        ["20"] = 80f,
+        ["24"] = 96f,
+        ["28"] = 112f,
+        ["32"] = 128f,
+        ["36"] = 144f,
+        ["40"] = 160f,
+        ["44"] = 176f,
+        ["48"] = 192f,
+        ["56"] = 224f,
+        ["64"] = 256f,
+    };
+
+    public static readonly Dictionary<string, float> RadiusSuffixScale = new(StringComparer.Ordinal)
+    {
+        [""] = 6f,
+        ["none"] = 0f,
+        ["sm"] = 4f,
+        ["md"] = 8f,
+        ["lg"] = 12f,
+        ["xl"] = 14f,
+        ["2xl"] = 18f,
+        ["full"] = 999f,
+    };
+
+    public static readonly Dictionary<string, float> RadiusScale = new(StringComparer.Ordinal)
+    {
+        ["rounded-none"] = 0f,
+        ["rounded-sm"] = 4f,
+        ["rounded"] = 6f,
+        ["rounded-md"] = 8f,
+        ["rounded-lg"] = 12f,
+        ["rounded-xl"] = 14f,
+        ["rounded-2xl"] = 18f,
+        ["rounded-full"] = 999f,
+    };
+
+    public static readonly Dictionary<string, float> FontSizes = new(StringComparer.Ordinal)
+    {
+        ["text-xs"] = 12f,
+        ["text-sm"] = 13f,
+        ["text-base"] = 14f,
+        ["text-lg"] = 16f,
+        ["text-xl"] = 20f,
+        ["text-2xl"] = 24f,
+        ["text-3xl"] = 28f,
+    };
+
+    public static readonly Dictionary<string, ushort> FontWeights = new(StringComparer.Ordinal)
+    {
+        ["font-normal"] = 400,
+        ["font-medium"] = 500,
+        ["font-semibold"] = 600,
+        ["font-bold"] = 700,
+    };
+
+    public static readonly Dictionary<string, (float OffsetY, float Blur, float Spread)> ShadowPresets = new(StringComparer.Ordinal)
+    {
+        ["shadow-sm"] = (2f, 6f, 0f),
+        ["shadow"] = (4f, 12f, 0f),
+        ["shadow-md"] = (8f, 20f, 0f),
+        ["shadow-lg"] = (12f, 28f, 0f),
+        ["shadow-xl"] = (16f, 36f, 0f),
+    };
+
+    public static readonly string[] KnownSuggestionVocabulary =
+    {
+        "flex-row", "flex-col", "flex-row-reverse", "flex-col-reverse",
+        "flex-1", "flex-auto", "flex-none", "grow", "grow-0", "shrink", "shrink-0",
+        "flex-wrap", "flex-nowrap", "flex-wrap-reverse",
+        "justify-start", "justify-end", "justify-center", "justify-between", "justify-around", "justify-evenly",
+        "items-stretch", "items-start", "items-end", "items-center",
+        "relative", "absolute", "overflow-hidden", "overflow-visible",
+        "p-0", "p-1", "p-2", "p-3", "p-4", "p-5", "p-6", "px-2", "px-3", "px-4", "py-1", "py-1.5", "py-2", "py-3",
+        "m-0", "m-2", "m-4", "mx-2", "my-2", "gap-1", "gap-2", "gap-3", "gap-4", "gap-x-2", "gap-y-2",
+        "w-full", "w-auto", "h-full", "h-auto", "min-w-0", "min-h-0", "basis-0", "basis-auto", "basis-full", "basis-1/2",
+        "inset-0", "top-0", "right-0", "bottom-0", "left-0",
+        "border", "border-0", "border-2", "border-4",
+        "rounded", "rounded-none", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl", "rounded-2xl", "rounded-full",
+        "rounded-t", "rounded-t-lg", "rounded-r-lg", "rounded-b-lg", "rounded-l-lg",
+        "rounded-tl-md", "rounded-tr-md", "rounded-br-md", "rounded-bl-md",
+        "shadow-none", "shadow-sm", "shadow", "shadow-md", "shadow-lg", "shadow-xl",
+        "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl",
+        "font-normal", "font-medium", "font-semibold", "font-bold",
+        "bg-app", "bg-surface", "bg-surface-elevated", "bg-surface-hover", "bg-accent", "bg-accent-hover",
+        "bg-accent-pressed", "bg-accent-muted", "bg-badge", "bg-success", "bg-danger", "bg-warning", "bg-transparent",
+        "text-primary", "text-secondary", "text-muted", "text-accent", "text-badge", "text-success", "text-danger", "text-warning",
+        "border-subtle", "border-strong", "border-accent", "border-badge", "border-focus-ring",
+    };
+
+    public static bool TryParseSpacingValue(
+        string raw,
+        out float pixels,
+        out string? malformedReason,
+        bool allowNegative = false)
+    {
+        pixels = 0f;
+        malformedReason = null;
+
+        if (SpacingScale.TryGetValue(raw, out pixels))
+        {
+            return true;
+        }
+
+        if (raw.StartsWith("[", StringComparison.Ordinal) && raw.EndsWith("]", StringComparison.Ordinal))
+        {
+            return TryParseArbitraryPixels(raw, out pixels, out malformedReason, allowNegative);
+        }
+
+        return false;
+    }
+
+    public static bool TryParseDimensionValue(string raw, out TailwindDimension dimension, out string? malformedReason)
+    {
+        dimension = default;
+        malformedReason = null;
+
+        if (string.Equals(raw, "auto", StringComparison.Ordinal))
+        {
+            dimension = TailwindDimension.Auto;
+            return true;
+        }
+
+        if (string.Equals(raw, "full", StringComparison.Ordinal))
+        {
+            dimension = TailwindDimension.Percent(100f);
+            return true;
+        }
+
+        switch (raw)
+        {
+            case "1/2":
+                dimension = TailwindDimension.Percent(50f);
+                return true;
+            case "1/3":
+                dimension = TailwindDimension.Percent(33.333332f);
+                return true;
+            case "2/3":
+                dimension = TailwindDimension.Percent(66.666664f);
+                return true;
+            case "1/4":
+                dimension = TailwindDimension.Percent(25f);
+                return true;
+            case "3/4":
+                dimension = TailwindDimension.Percent(75f);
+                return true;
+        }
+
+        if (SpacingScale.TryGetValue(raw, out float scalePx))
+        {
+            dimension = TailwindDimension.Px(scalePx);
+            return true;
+        }
+
+        if (raw.StartsWith("[", StringComparison.Ordinal) && raw.EndsWith("]", StringComparison.Ordinal))
+        {
+            string inner = raw.Substring(1, raw.Length - 2);
+            if (inner.EndsWith("px", StringComparison.Ordinal))
+            {
+                string num = inner.Substring(0, inner.Length - 2);
+                if (float.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out float px) &&
+                    !float.IsNaN(px) && !float.IsInfinity(px) && px >= 0f)
+                {
+                    dimension = TailwindDimension.Px(px);
+                    return true;
+                }
+
+                malformedReason = $"expected non-negative pixel length inside '{raw}' (e.g., [120px])";
+                return false;
+            }
+
+            if (inner.EndsWith("%", StringComparison.Ordinal))
+            {
+                string num = inner.Substring(0, inner.Length - 1);
+                if (float.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out float pct) &&
+                    !float.IsNaN(pct) && !float.IsInfinity(pct) && pct >= 0f)
+                {
+                    dimension = TailwindDimension.Percent(pct);
+                    return true;
+                }
+
+                malformedReason = $"expected non-negative percentage inside '{raw}' (e.g., [50%])";
+                return false;
+            }
+
+            malformedReason = $"arbitrary dimension '{raw}' must end with 'px' or '%'";
+            return false;
+        }
+
+        return false;
+    }
+
+    public static bool TryParseArbitraryPixels(
+        string bracketed,
+        out float pixels,
+        out string? malformedReason,
+        bool allowNegative = false)
+    {
+        pixels = 0f;
+        malformedReason = null;
+        if (!bracketed.StartsWith("[", StringComparison.Ordinal) || !bracketed.EndsWith("]", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string inner = bracketed.Substring(1, bracketed.Length - 2);
+        if (!inner.EndsWith("px", StringComparison.Ordinal))
+        {
+            malformedReason = $"arbitrary length '{bracketed}' must end with 'px' (e.g., [12px])";
+            return false;
+        }
+
+        string num = inner.Substring(0, inner.Length - 2);
+        if (!float.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out pixels) ||
+            float.IsNaN(pixels) || float.IsInfinity(pixels))
+        {
+            malformedReason = $"invalid numeric value inside '{bracketed}'";
+            return false;
+        }
+
+        if (!allowNegative && pixels < 0f)
+        {
+            malformedReason = $"expected non-negative pixel length inside '{bracketed}'";
+            return false;
+        }
+
+        return true;
+    }
+}

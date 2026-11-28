@@ -1,0 +1,53 @@
+using System.Diagnostics.CodeAnalysis;
+
+namespace Ravia;
+
+/// <summary>
+/// Zero-GC component lifecycle, reconciliation, and dirty-invalidation host seam shared between
+/// <see cref="FrameBuilder"/>, <c>Ravia.Compiler</c> generated code, and <c>M1b</c> subtree memoization.
+/// </summary>
+public interface IComponentHost
+{
+    /// <summary>
+    /// Looks up an already mounted child component matching
+    /// (<paramref name="parentId"/>, <paramref name="callSiteId"/>, <paramref name="stableKey"/>)
+    /// that has not yet been visited in the current render frame.
+    /// </summary>
+    /// <typeparam name="TChild">Expected concrete child component type.</typeparam>
+    /// <param name="parentId">Parent component identifier.</param>
+    /// <param name="callSiteId">Compile-time call-site identifier within the parent's <c>Render</c> method.</param>
+    /// <param name="stableKey">Reconciliation key (or <c>0</c> for unkeyed static call sites).</param>
+    /// <param name="child">Existing mounted child instance when found.</param>
+    /// <param name="childId">Mounted generational identifier when found.</param>
+    /// <returns><c>true</c> if a matching live child was reused with zero allocation; otherwise <c>false</c>.</returns>
+    bool TryGetChild<TChild>(
+        ComponentId parentId,
+        uint callSiteId,
+        uint stableKey,
+        [NotNullWhen(true)] out TChild? child,
+        out ComponentId childId)
+        where TChild : RaviaComponent;
+
+    /// <summary>
+    /// Mounts a newly constructed child component under <paramref name="parentId"/>, assigns a fresh
+    /// generational <see cref="ComponentId"/>, and marks it dirty for initial rendering.
+    /// </summary>
+    ComponentId MountChild(
+        ComponentId parentId,
+        uint callSiteId,
+        uint stableKey,
+        RaviaComponent instance);
+
+    /// <summary>
+    /// Renders <paramref name="child"/> into <paramref name="builder"/> (or reuses a cached
+    /// subtree slice when clean in <c>M1b</c>).
+    /// </summary>
+    void RenderChild(
+        scoped ref FrameBuilder builder,
+        RaviaComponent child,
+        ComponentId childId,
+        bool paramsChanged);
+
+    /// <summary>Marks <paramref name="id"/> dirty for invalidation on the next demand-driven frame.</summary>
+    void MarkComponentDirty(ComponentId id);
+}

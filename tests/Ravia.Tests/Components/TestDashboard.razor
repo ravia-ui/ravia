@@ -1,0 +1,47 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+
+<Col Class="w-full h-full p-4 gap-y-3 bg-app">
+    <Row Class="w-full px-3 py-2 items-center justify-between rounded-md bg-surface-elevated border border-subtle flex-row-reverse">
+        <Text Class="text-lg font-bold text-primary">Dashboard</Text>
+        <Text Class="text-sm text-badge bg-badge border border-badge px-2 py-1 rounded-full">@($"Frame #{++_renders}")</Text>
+    </Row>
+
+    <Row Class="w-full flex-1 gap-x-3">
+        @foreach (RowItem item in _items)
+        {
+            <Box @key="item.Id" Class="flex-1 p-3 rounded-lg bg-surface hover:bg-surface-hover border border-subtle"
+                 OnClick="SelectRow(e)">
+                <Text Class="text-sm font-medium text-primary">@item.Name</Text>
+            </Box>
+        }
+    </Row>
+
+    @if (ShowCounter)
+    {
+        <TestCounter Title="Primary Counter" Step="@CounterStep" />
+    }
+</Col>
+
+@code {
+    private readonly record struct RowItem(int Id, string Name);
+
+    private static readonly RowItem[] _items =
+    [
+        new(10, "Alpha"),
+        new(20, "Beta"),
+        new(30, "Gamma"),
+    ];
+
+    private int _renders;
+
+    public bool ShowCounter { get; set; } = true;
+    public int CounterStep { get; set; } = 1;
+    public uint LastSelectedRowKey { get; private set; }
+
+    private void SelectRow(in UiEvent e)
+    {
+        LastSelectedRowKey = e.StableKey;
+        StateHasChanged();
+    }
+}

@@ -54,6 +54,24 @@ public enum ThemeColorId : ushort
 
     /// <summary>Live telemetry badge text.</summary>
     BadgeText = 15,
+
+    /// <summary>Primary brand accent in hover state.</summary>
+    AccentHover = 16,
+
+    /// <summary>Primary brand accent in pressed/active state.</summary>
+    AccentPressed = 17,
+
+    /// <summary>Interactive surface fill in hover state.</summary>
+    SurfaceHover = 18,
+
+    /// <summary>Keyboard focus indicator ring/border color.</summary>
+    FocusRing = 19,
+
+    /// <summary>Destructive or error semantic color.</summary>
+    Danger = 20,
+
+    /// <summary>Warning or caution semantic color.</summary>
+    Warning = 21,
 }
 
 /// <summary>

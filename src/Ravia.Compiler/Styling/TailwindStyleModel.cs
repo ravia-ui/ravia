@@ -1,0 +1,223 @@
+using System;
+
+namespace Ravia.Compiler.Styling;
+
+internal enum TailwindDimensionKind : byte
+{
+    Auto = 0,
+    Pixels = 1,
+    Percent = 2,
+}
+
+internal readonly struct TailwindDimension : IEquatable<TailwindDimension>
+{
+    public readonly TailwindDimensionKind Kind;
+    public readonly float Value;
+
+    public TailwindDimension(TailwindDimensionKind kind, float value)
+    {
+        Kind = kind;
+        Value = value;
+    }
+
+    public static TailwindDimension Auto => new(TailwindDimensionKind.Auto, 0f);
+    public static TailwindDimension Px(float px) => new(TailwindDimensionKind.Pixels, px);
+    public static TailwindDimension Percent(float pct) => new(TailwindDimensionKind.Percent, pct);
+
+    public bool Equals(TailwindDimension other) => Kind == other.Kind && Value.Equals(other.Value);
+    public override bool Equals(object? obj) => obj is TailwindDimension other && Equals(other);
+    public override int GetHashCode() => unchecked(((int)Kind * 397) ^ Value.GetHashCode());
+}
+
+internal readonly struct TailwindColor : IEquatable<TailwindColor>
+{
+    public readonly bool IsLiteral;
+    public readonly string? ThemeEnumMember;
+    public readonly uint LiteralRgba8;
+
+    private TailwindColor(bool isLiteral, string? themeEnumMember, uint literalRgba8)
+    {
+        IsLiteral = isLiteral;
+        ThemeEnumMember = themeEnumMember;
+        LiteralRgba8 = literalRgba8;
+    }
+
+    public static TailwindColor FromTheme(string enumMember) => new(false, enumMember, 0u);
+    public static TailwindColor FromHexRgba(uint rgba8) => new(true, null, rgba8);
+
+    public bool Equals(TailwindColor other) =>
+        IsLiteral == other.IsLiteral &&
+        string.Equals(ThemeEnumMember, other.ThemeEnumMember, StringComparison.Ordinal) &&
+        LiteralRgba8 == other.LiteralRgba8;
+
+    public override bool Equals(object? obj) => obj is TailwindColor other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = IsLiteral ? 1 : 0;
+            h = (h * 397) ^ (ThemeEnumMember is null ? 0 : StringComparer.Ordinal.GetHashCode(ThemeEnumMember));
+            h = (h * 397) ^ (int)LiteralRgba8;
+            return h;
+        }
+    }
+}
+
+internal sealed class StyleDelta
+{
+    public string? Direction;
+    public string? JustifyContent;
+    public string? AlignItems;
+    public string? FlexWrap;
+    public string? Position;
+    public string? Overflow;
+    public ushort? FontWeight;
+
+    public TailwindDimension? Width;
+    public TailwindDimension? Height;
+    public TailwindDimension? MinWidth;
+    public TailwindDimension? MinHeight;
+    public TailwindDimension? MaxWidth;
+    public TailwindDimension? MaxHeight;
+
+    public float? PaddingTop;
+    public float? PaddingRight;
+    public float? PaddingBottom;
+    public float? PaddingLeft;
+
+    public float? MarginTop;
+    public float? MarginRight;
+    public float? MarginBottom;
+    public float? MarginLeft;
+
+    public float? InsetTop;
+    public float? InsetRight;
+    public float? InsetBottom;
+    public float? InsetLeft;
+
+    public float? FlexGrow;
+    public float? FlexShrink;
+    public TailwindDimension? FlexBasis;
+
+    public float? GapRow;
+    public float? GapColumn;
+
+    public float? RadiusTopLeft;
+    public float? RadiusTopRight;
+    public float? RadiusBottomRight;
+    public float? RadiusBottomLeft;
+
+    public float? BorderWidth;
+    public float? FontSize;
+    public float? LineHeight;
+
+    public TailwindColor? Background;
+    public TailwindColor? BorderColor;
+    public TailwindColor? TextColor;
+
+    public float? ShadowOffsetX;
+    public float? ShadowOffsetY;
+    public float? ShadowBlur;
+    public float? ShadowSpread;
+    public TailwindColor? ShadowColor;
+    public bool ShadowColorExplicit;
+    public bool HasShadowPreset;
+
+    public bool HasAnyPadding =>
+        PaddingTop.HasValue || PaddingRight.HasValue || PaddingBottom.HasValue || PaddingLeft.HasValue;
+
+    public bool HasAnyMargin =>
+        MarginTop.HasValue || MarginRight.HasValue || MarginBottom.HasValue || MarginLeft.HasValue;
+
+    public bool HasAnyInset =>
+        InsetTop.HasValue || InsetRight.HasValue || InsetBottom.HasValue || InsetLeft.HasValue;
+
+    public bool HasAnyRadius =>
+        RadiusTopLeft.HasValue || RadiusTopRight.HasValue || RadiusBottomRight.HasValue || RadiusBottomLeft.HasValue;
+
+    public bool HasAnyChanges =>
+        Direction is not null ||
+        JustifyContent is not null ||
+        AlignItems is not null ||
+        FlexWrap is not null ||
+        Position is not null ||
+        Overflow is not null ||
+        FontWeight.HasValue ||
+        Width.HasValue ||
+        Height.HasValue ||
+        MinWidth.HasValue ||
+        MinHeight.HasValue ||
+        MaxWidth.HasValue ||
+        MaxHeight.HasValue ||
+        HasAnyPadding ||
+        HasAnyMargin ||
+        HasAnyInset ||
+        FlexGrow.HasValue ||
+        FlexShrink.HasValue ||
+        FlexBasis.HasValue ||
+        GapRow.HasValue ||
+        GapColumn.HasValue ||
+        HasAnyRadius ||
+        BorderWidth.HasValue ||
+        FontSize.HasValue ||
+        LineHeight.HasValue ||
+        Background.HasValue ||
+        BorderColor.HasValue ||
+        TextColor.HasValue ||
+        ShadowOffsetX.HasValue ||
+        ShadowOffsetY.HasValue ||
+        ShadowBlur.HasValue ||
+        ShadowSpread.HasValue ||
+        ShadowColor.HasValue;
+}
+
+internal sealed class CompiledStyleSpec
+{
+    public StyleDelta Base { get; } = new();
+    public StyleDelta Hover { get; } = new();
+    public StyleDelta Focus { get; } = new();
+    public StyleDelta Active { get; } = new();
+
+    public bool HasHover => Hover.HasAnyChanges;
+    public bool HasFocus => Focus.HasAnyChanges;
+    public bool HasActive => Active.HasAnyChanges;
+    public bool HasAnyVariant => HasHover || HasFocus || HasActive;
+}
+
+internal sealed class ParsedClassAttribute
+{
+    public bool IsConditional { get; }
+    public string? ConditionExpression { get; }
+    public CompiledStyleSpec Primary { get; }
+    public CompiledStyleSpec? FalseBranch { get; }
+
+    public ParsedClassAttribute(CompiledStyleSpec primary)
+    {
+        IsConditional = false;
+        Primary = primary;
+    }
+
+    public ParsedClassAttribute(string conditionExpression, CompiledStyleSpec trueBranch, CompiledStyleSpec falseBranch)
+    {
+        IsConditional = true;
+        ConditionExpression = conditionExpression;
+        Primary = trueBranch;
+        FalseBranch = falseBranch;
+    }
+
+    public bool HasAnyHoverOrActive =>
+        Primary.HasHover || Primary.HasActive || (FalseBranch is not null && (FalseBranch.HasHover || FalseBranch.HasActive));
+
+    public bool HasAnyFocus =>
+        Primary.HasFocus || (FalseBranch is not null && FalseBranch.HasFocus);
+
+    public bool HasAnyDirectionOverride =>
+        SpecHasDirection(Primary) || (FalseBranch is not null && SpecHasDirection(FalseBranch));
+
+    private static bool SpecHasDirection(CompiledStyleSpec spec) =>
+        spec.Base.Direction is not null ||
+        spec.Hover.Direction is not null ||
+        spec.Focus.Direction is not null ||
+        spec.Active.Direction is not null;
+}

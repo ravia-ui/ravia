@@ -39,6 +39,8 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)184, Marshal.OffsetOf<Style>(nameof(Style.ShadowOffsetX)));
         Assert.Equal((nint)200, Marshal.OffsetOf<Style>(nameof(Style.ShadowColor)));
 
+        Assert.Equal((nint)1, Marshal.OffsetOf<ElementNode>(nameof(ElementNode.InteractionFlags)));
+        Assert.Equal((nint)2, Marshal.OffsetOf<ElementNode>(nameof(ElementNode.EventSlotId)));
         Assert.Equal((nint)4, Marshal.OffsetOf<ElementNode>(nameof(ElementNode.FirstChildIndex)));
         Assert.Equal((nint)32, Marshal.OffsetOf<ElementNode>(nameof(ElementNode.Style)));
 

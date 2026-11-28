@@ -13,6 +13,34 @@ public enum ElementKind : byte
 }
 
 /// <summary>
+/// Hit-testing, focus, and input capability flags packed into <see cref="ElementNode.InteractionFlags"/>.
+/// </summary>
+[Flags]
+public enum InteractionFlags : byte
+{
+    /// <summary>Non-interactive element.</summary>
+    None = 0,
+
+    /// <summary>Accepts click and pointer press/release events.</summary>
+    Clickable = 1 << 0,
+
+    /// <summary>Participates in hover enter/leave tracking or hover/active visual states.</summary>
+    Hoverable = 1 << 1,
+
+    /// <summary>Participates in keyboard focus traversal and focus/blur events.</summary>
+    Focusable = 1 << 2,
+
+    /// <summary>Accepts scroll-wheel input.</summary>
+    Scrollable = 1 << 3,
+
+    /// <summary>Receives keyboard input when focused.</summary>
+    KeyInput = 1 << 4,
+
+    /// <summary>Captures pointer movement while pressed.</summary>
+    PointerCapture = 1 << 5,
+}
+
+/// <summary>
 /// Flat-array scene graph node stored in <see cref="FrameArena"/> (<c>240</c> bytes, align <c>4</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -21,14 +49,17 @@ public struct ElementNode
     /// <summary>Sentinel index denoting no child or no next sibling.</summary>
     public const uint NoneIndex = uint.MaxValue;
 
+    /// <summary>Sentinel event slot denoting no bound event handlers.</summary>
+    public const ushort NoEventSlot = 0;
+
     /// <summary>Element kind (container or text).</summary>
     public ElementKind Kind;
 
-    /// <summary>Reserved alignment byte (always <c>0</c>).</summary>
-    public byte Reserved0;
+    /// <summary>Hit-testing and focus capability flags (offset <c>1</c>).</summary>
+    public InteractionFlags InteractionFlags;
 
-    /// <summary>Reserved alignment half-word (always <c>0</c>).</summary>
-    public ushort Reserved1;
+    /// <summary>Component-local 1-based event handler slot, or <see cref="NoEventSlot"/> (offset <c>2</c>).</summary>
+    public ushort EventSlotId;
 
     /// <summary>Index of first child node or <see cref="NoneIndex"/>.</summary>
     public uint FirstChildIndex;

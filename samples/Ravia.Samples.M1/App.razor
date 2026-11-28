@@ -1,0 +1,38 @@
+@namespace Ravia.Samples.M1
+@using Ravia
+
+<Col Class="w-full h-full p-6 gap-y-5 bg-app">
+    <Row Class="w-full px-4 py-3.5 items-center gap-x-3 rounded-lg border border-subtle bg-surface-elevated">
+        <Text Class="text-xl font-bold text-primary">Ravia UI · M1a Compiled Razor</Text>
+        <Box Class="grow" />
+        <Text Class="px-3 py-1.5 rounded-full border border-badge bg-badge text-badge text-sm font-semibold">@($"Rendered #{++_frames} · 0 B GC")</Text>
+    </Row>
+
+    <Row Class="w-full flex-1 gap-x-4 items-stretch">
+        @foreach (MetricItem metric in _metrics)
+        {
+            <MetricCard @key="metric.Id"
+                        Label="@metric.Label"
+                        Value="@metric.Value"
+                        Detail="@metric.Detail" />
+        }
+        <CounterCard Title="Interactive Counter" />
+    </Row>
+
+    <Row Class="w-full px-4 py-3 items-center gap-x-2.5 rounded-lg border border-subtle bg-surface-elevated">
+        <Box Class="w-2.5 h-2.5 rounded-full bg-success" />
+        <Text Class="text-sm font-medium text-secondary">Compiled .razor -> NativeAOT · Press [T] for O(1) Light/Dark palette swap</Text>
+    </Row>
+</Col>
+
+@code {
+    private readonly record struct MetricItem(int Id, string Label, string Value, string Detail);
+
+    private static readonly MetricItem[] _metrics =
+    [
+        new(1, "Resident Footprint", "< 35 MB", "NativeAOT + 4 MB FrameArena"),
+        new(2, "Managed Heap / Frame", "0 Bytes", "Compiled .razor UTF-8 Handler"),
+    ];
+
+    private int _frames;
+}

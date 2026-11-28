@@ -1,0 +1,88 @@
+namespace Ravia.Host;
+
+/// <summary>
+/// Zero-GC <see cref="IRaviaScene"/> host adapter mounting a root <see cref="RaviaComponent"/>
+/// inside a flat <see cref="ComponentHost"/> for interactive and headless NativeAOT execution.
+/// </summary>
+/// <typeparam name="TRoot">Root component type (compiled from <c>.razor</c> or authored in C#).</typeparam>
+public sealed class ComponentScene<TRoot> : IRaviaScene
+    where TRoot : RaviaComponent
+{
+    private readonly ComponentHost _host;
+    private readonly TRoot _root;
+    private readonly ComponentId _rootId;
+    private readonly ThemePalette _initialPalette;
+    private readonly bool _enableThemeToggleKey;
+    private InteractionSnapshot _interaction;
+    private bool _darkTheme;
+
+    /// <summary>Creates a <see cref="ComponentScene{TRoot}"/> hosting <paramref name="root"/>.</summary>
+    /// <param name="root">Pre-constructed root component instance (reflection-free for NativeAOT).</param>
+    /// <param name="initialPalette">Optional initial GPU theme palette (defaults to <see cref="ThemePalettes.Dark"/>).</param>
+    /// <param name="enableThemeToggleKey">
+    /// When <c>true</c> (default), pressing <see cref="KeyCode.T"/> swaps <see cref="ThemePalettes.Dark"/>
+    /// and <see cref="ThemePalettes.Light"/> in O(1) without Flexbox relayout.
+    /// </param>
+    public ComponentScene(
+        TRoot root,
+        ThemePalette? initialPalette = null,
+        bool enableThemeToggleKey = true)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        _root = root;
+        _host = new ComponentHost();
+        _rootId = _host.MountRoot(root);
+        _initialPalette = initialPalette ?? ThemePalettes.Dark;
+        _darkTheme = !initialPalette.HasValue ||
+            initialPalette.Value.GetColor(ThemeColorId.AppBackground) == ThemePalettes.Dark.GetColor(ThemeColorId.AppBackground);
+        _enableThemeToggleKey = enableThemeToggleKey;
+    }
+
+    /// <summary>Underlying flat generational component host.</summary>
+    public ComponentHost Host => _host;
+
+    /// <summary>Mounted root component instance.</summary>
+    public TRoot Root => _root;
+
+    /// <summary>Mounted root component identifier.</summary>
+    public ComponentId RootId => _rootId;
+
+    /// <summary>Current per-frame interaction snapshot applied during <see cref="Render"/>.</summary>
+    public InteractionSnapshot Interaction => _interaction;
+
+    /// <inheritdoc />
+    public ThemePalette InitialPalette => _initialPalette;
+
+    /// <summary>Updates the active hover/press/focus snapshot used on subsequent renders.</summary>
+    public void SetInteraction(in InteractionSnapshot interaction)
+    {
+        _interaction = interaction;
+    }
+
+    /// <summary>Dispatches a UI event directly to a mounted component slot.</summary>
+    public bool DispatchEvent(ComponentId targetId, int slotId, in UiEvent e) =>
+        _host.DispatchEvent(targetId, slotId, in e);
+
+    /// <inheritdoc />
+    public bool OnKeyDown(KeyCode key, ref SceneInvalidation invalidation)
+    {
+        if (_enableThemeToggleKey && key == KeyCode.T)
+        {
+            _darkTheme = !_darkTheme;
+            invalidation.SwapThemePalette(_darkTheme ? ThemePalettes.Dark : ThemePalettes.Light);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    public void Render(ref FrameBuilder b, ViewportMetrics viewport)
+    {
+        _ = viewport;
+        _host.BeginRenderFrame();
+        b.AttachContext(in _interaction, _host);
+        _host.RenderRoot(ref b, _rootId);
+        _host.PruneUnvisitedChildren();
+    }
+}

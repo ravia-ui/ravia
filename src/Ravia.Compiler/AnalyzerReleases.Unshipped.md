@@ -1,0 +1,16 @@
+; Unshipped analyzer releases
+; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+RAV001 | Ravia.Razor | Error | Raw HTML tag forbidden in portable Ravia .razor views
+RAV002 | Ravia.Razor | Error | IJSRuntime / browser JS interop forbidden in portable Ravia .razor views
+RAV003 | Ravia.Razor | Error | Syntax error or disallowed bare text in Ravia .razor component
+RAV004 | Ravia.Razor | Error | Unsupported attribute or non-statically-compilable Class expression
+RAV005 | Ravia.Razor | Error | Reserved future-milestone Ravia primitive not yet implemented in M1
+RAV010 | Ravia.Tailwind | Error | Unknown Tailwind utility token
+RAV011 | Ravia.Tailwind | Error | Unsupported Tailwind state variant prefix
+RAV012 | Ravia.Tailwind | Error | Malformed Tailwind arbitrary value or hex color token
+RAV020 | Ravia.Events | Error | Invalid or anonymous lambda event handler binding

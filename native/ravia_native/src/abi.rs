@@ -230,10 +230,10 @@ pub struct Style {
 pub struct ElementNode {
     /// Element kind (`0` = Container, `1` = Text).
     pub kind: u8,
-    /// Reserved alignment byte.
-    pub reserved0: u8,
-    /// Reserved alignment half-word.
-    pub reserved1: u16,
+    /// Hit-testing and focus interaction bitflags (`InteractionFlags`).
+    pub interaction_flags: u8,
+    /// Component-local 1-based event handler slot (`0` = none).
+    pub event_slot_id: u16,
     /// First child index or [`NONE_INDEX`].
     pub first_child_index: u32,
     /// Next sibling index or [`NONE_INDEX`].
@@ -354,6 +354,8 @@ const _: () = {
     assert!(offset_of!(Style, shadow_color) == 200);
     assert!(size_of::<ElementNode>() == 240);
     assert!(align_of::<ElementNode>() == 4);
+    assert!(offset_of!(ElementNode, interaction_flags) == 1);
+    assert!(offset_of!(ElementNode, event_slot_id) == 2);
     assert!(offset_of!(ElementNode, first_child_index) == 4);
     assert!(offset_of!(ElementNode, style) == 32);
     assert!(size_of::<LayoutBox>() == 24);

@@ -1,0 +1,59 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+
+<Col Class="flex-1 p-4 gap-y-2 rounded-lg border border-subtle bg-surface">
+    <Text Class="text-sm font-semibold text-secondary">@Title</Text>
+    <Text Class="text-2xl font-bold text-accent">Count: @_count · Nullable: @_nullableStep · Flag: @_isActive</Text>
+    <Row Class="gap-x-2 items-center">
+        <Button Class="px-3 py-1.5 rounded-md text-primary font-semibold @(_count > 0 ? "bg-accent hover:bg-accent-hover active:bg-accent-pressed focus:border-focus-ring" : "bg-surface-elevated hover:bg-surface-hover focus:border-strong border border-subtle")"
+                OnClick="Increment">
+            +1
+        </Button>
+        <Button Class="px-2 py-1 rounded-sm bg-surface-elevated hover:bg-surface-hover text-secondary"
+                OnClick="Reset(e)"
+                OnKeyDown="HandleKey(e)">
+            Reset
+        </Button>
+    </Row>
+</Col>
+
+@code {
+    [Parameter]
+    public string Title { get; set; } = "Counter";
+
+    [Parameter]
+    public int Step { get; set; } = 1;
+
+    private int _count;
+    private int? _nullableStep = 2;
+    private bool _isActive = true;
+
+    public int Count => _count;
+    public uint LastEventStableKey { get; private set; }
+    public ushort LastKeyCode { get; private set; }
+    public int UnmountCount { get; private set; }
+
+    private void Increment()
+    {
+        _count += Step;
+        StateHasChanged();
+    }
+
+    private void Reset(in UiEvent e)
+    {
+        LastEventStableKey = e.StableKey;
+        _count = 0;
+        StateHasChanged();
+    }
+
+    private void HandleKey(in UiEvent e)
+    {
+        LastKeyCode = e.KeyCode;
+        StateHasChanged();
+    }
+
+    public override void OnUnmount()
+    {
+        UnmountCount++;
+    }
+}

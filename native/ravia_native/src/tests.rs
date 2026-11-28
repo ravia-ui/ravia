@@ -106,8 +106,8 @@ fn default_style() -> Style {
 fn make_node(kind: u8, style: Style) -> ElementNode {
     ElementNode {
         kind,
-        reserved0: 0,
-        reserved1: 0,
+        interaction_flags: 0,
+        event_slot_id: 0,
         first_child_index: NONE_INDEX,
         next_sibling_index: NONE_INDEX,
         child_count: 0,

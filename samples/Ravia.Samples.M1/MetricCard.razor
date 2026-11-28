@@ -1,0 +1,19 @@
+@namespace Ravia.Samples.M1
+@using Ravia
+
+<Col Class="flex-1 p-5 gap-y-2.5 overflow-hidden rounded-xl border border-subtle bg-surface shadow-md">
+    <Text Class="text-sm font-semibold text-secondary">@Label</Text>
+    <Text Class="text-3xl font-bold text-accent">@Value</Text>
+    <Text Class="text-sm font-normal text-muted">@Detail</Text>
+</Col>
+
+@code {
+    [Parameter]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Value { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Detail { get; set; } = string.Empty;
+}

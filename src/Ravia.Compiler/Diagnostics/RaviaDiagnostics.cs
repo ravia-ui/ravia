@@ -1,0 +1,96 @@
+using Microsoft.CodeAnalysis;
+
+namespace Ravia.Compiler.Diagnostics;
+
+internal static class RaviaDiagnostics
+{
+    private const string RazorCategory = "Ravia.Razor";
+    private const string TailwindCategory = "Ravia.Tailwind";
+    private const string EventsCategory = "Ravia.Events";
+
+    public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
+        id: "RAV001",
+        title: "Raw HTML tag forbidden in portable Ravia .razor view",
+        messageFormat: "Raw HTML tag '<{0}>' is not allowed in portable Ravia .razor views; use Ravia primitive {1} instead",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor JsRuntimeForbidden = new(
+        id: "RAV002",
+        title: "IJSRuntime forbidden in portable Ravia .razor view",
+        messageFormat: "'{0}' is not allowed in portable Ravia .razor views because Ravia.Gpu has no browser JS runtime",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor SyntaxError = new(
+        id: "RAV003",
+        title: "Invalid Ravia .razor syntax",
+        messageFormat: "{0}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnsupportedAttributeOrClass = new(
+        id: "RAV004",
+        title: "Unsupported attribute or dynamic Class expression",
+        messageFormat: "{0}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ReservedFuturePrimitive = new(
+        id: "RAV005",
+        title: "Reserved Ravia primitive not yet implemented in M1",
+        messageFormat: "Ravia primitive '<{0}>' is reserved for a later milestone ({1}) and is not yet available in M1",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnknownTailwindToken = new(
+        id: "RAV010",
+        title: "Unknown Tailwind utility token",
+        messageFormat: "Unknown Tailwind utility token '{0}'{1}",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnsupportedTailwindVariant = new(
+        id: "RAV011",
+        title: "Unsupported Tailwind state variant prefix",
+        messageFormat: "Unsupported Tailwind variant prefix '{0}:' (M1 supports 'hover:', 'focus:', and 'active:')",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MalformedTailwindValue = new(
+        id: "RAV012",
+        title: "Malformed Tailwind arbitrary value or color",
+        messageFormat: "Malformed Tailwind token '{0}': {1}",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidEventHandler = new(
+        id: "RAV020",
+        title: "Invalid or anonymous event handler binding",
+        messageFormat: "Invalid event binding '{0}' on '{1}': bind a method name ('Handler' or 'Handler(e)') rather than an anonymous lambda so Hot Reload stays rude-edit-free",
+        category: EventsCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static DiagnosticDescriptor Resolve(string id) => id switch
+    {
+        "RAV001" => RawHtmlForbidden,
+        "RAV002" => JsRuntimeForbidden,
+        "RAV003" => SyntaxError,
+        "RAV004" => UnsupportedAttributeOrClass,
+        "RAV005" => ReservedFuturePrimitive,
+        "RAV010" => UnknownTailwindToken,
+        "RAV011" => UnsupportedTailwindVariant,
+        "RAV012" => MalformedTailwindValue,
+        "RAV020" => InvalidEventHandler,
+        _ => SyntaxError,
+    };
+}
