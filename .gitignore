@@ -1,0 +1,60 @@
+# OS generated files
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# IDEs & Editors (Rider, Visual Studio, VS Code)
+.idea/
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.swp
+*~
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# .NET / C# / NativeAOT / MSBuild
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Pp]ublish/
+artifacts/
+TestResults/
+[Bb]enchmarkDotNet.Artifacts/
+*.binlog
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+launchSettings.json.user
+
+# Native Symbols & Rust (ravia_native / wgpu)
+target/
+*.pdb
+*.dSYM/
+*.ilk
+*.exp
+*.iobj
+*.ipdb
+
+# Mobile Targets (iOS / macOS / Android)
+*.ipa
+*.apk
+*.aab
+*.xcarchive
+[Dd]erived[Dd]ata/
+.gradle/
+local.properties
+
+# Temporary / Local Scratch
+tmp/
+temp/
+*.tmp
+*.log

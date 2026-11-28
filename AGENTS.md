@@ -1,0 +1,74 @@
+# Ravia UI — Agent Guide
+
+## Project Purpose
+
+**Ravia UI** (`RAY-vee-ah` — **Ra**zor **via** GPU) is an open-source (Apache 2.0), GPU-accelerated declarative UI framework for **C# 15 / .NET 11+ NativeAOT** targeting **Windows, macOS, Linux, iOS, and Android** (with Phase-2 Web targets).
+
+It combines Blazor's `.razor` component ergonomics and CSS Flexbox/Tailwind-style utility styling with a `gpui`-inspired direct GPU architecture—achieving **~35–45 MB total resident memory**, **120 Hz single-pass rendering**, **< 100 ms cold starts**, and **0 bytes of GC heap allocation per rendered frame**, with zero embedded web browser (`WebView2` / `WebKit`).
+
+## Required Pre-Work Orientation (`doc/`)
+
+Before planning, scaffolding, or implementing any subsystem, read the design documentation under `doc/`:
+
+* `doc/README.md` — Index, naming/package conventions, repository & Apache 2.0 licensing rules
+* `doc/01-vision-and-motivation.md` — Problem statement, memory budget (~35–40 MB target), C# 15 + NativeAOT foundation
+* `doc/02-architecture-and-rendering.md` — Roslyn `.razor` Source Generator, 4 MB Ping-Pong `FrameArena`, `Taffy` Flexbox layout, `gpui`-style 4-primitive GPU shaders, `<GpuViewport>` (`MapLibre` & zero-copy `<Video>`)
+* `doc/03-cross-platform-and-mobile.md` — Desktop & Mobile hosts, hybrid mobile `<TextInput>` overlay, `Ravia.Bridge` + standalone `Maui.Essentials`, and Phase-2 Web guardrails
+* `doc/04-background-language-and-compiler-notes.md` — C# vs. Rust memory analysis and C# 15 `union` boxing rules
+* `doc/05-roadmap-and-engine-checklist.md` — Day-1 backend decision, `M0`–`M3` build sequence, Hot Reload, HiDPI, `O(1)` theming, and bounded texture caches
+
+## Core Architectural Invariants (Non-Negotiable)
+
+1. **Zero GC Allocations in the Render / Layout / Input Loop:**
+   * `Render(ref FrameBuilder)`, Flexbox layout, hit-testing, animations, and GPU command submission must allocate **0 bytes** on the managed GC heap (`GC.GetAllocatedBytesForCurrentThread()` delta must be `0` in steady-state frame tests).
+   * Format dynamic text directly into the unmanaged/pinned `FrameArena` as UTF-8 via `[InterpolatedStringHandler]` (`ref struct`), never `string.Format` or heap string concatenation.
+   * Bind UI callbacks via `static` lambdas / function pointers paired with `ComponentId`, never per-frame `Action` or closure allocations.
+2. **NativeAOT-First & Zero Trim Warnings:**
+   * All core and bridge libraries must enable `<IsAotCompatible>true</IsAotCompatible>`, `<Nullable>enable</Nullable>`, and `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
+   * Zero runtime reflection (`System.Reflection.Emit`, unannotated `Type.GetType`, etc.) and zero `IL2026`/`IL3050` trim/AOT warnings. All `.razor` and style compilation happens at build time via Roslyn Source Generators.
+3. **Zero Unintended Boxing (C# 15 `union` Rule):**
+   * Never box value types to `object` in engine, layout, or style paths.
+   * C# 15's shorthand `public union Foo(...)` backs cases with `object?` and boxes value types; use shorthand `union` only for coarse app-level reference results, and use explicit inline `readonly struct` tagged unions (or custom non-boxing `[Union]` structs) for per-node engine types (`Dimension`, `Style`, `ElementNode`).
+4. **0% Idle CPU (Demand-Driven Frame Loop):**
+   * Never run an unconditional game loop when idle. Compute layout and submit GPU frames *only* on OS input/resize events, active animation ticks, async video/viewport frame notifications, or dirty `ComponentId` state invalidation.
+5. **Thin Hosts, Zero `Microsoft.Maui.Controls` in Core:**
+   * Never reference `Microsoft.Maui.Controls` (or WinUI 3 / Windows App SDK) in Ravia's core or default hosts.
+   * Desktop uses thin SDL3 or raw Win32/Cocoa/Wayland hosts; mobile uses bare `net11.0-ios` (`CAMetalLayer`) and `net11.0-android` (`SurfaceView`) hosts, delegating mobile OS device capabilities behind `Ravia.Bridge` interfaces to standalone `<UseMauiEssentials>true</UseMauiEssentials>`.
+6. **Clean Portable `.razor` Primitive Vocabulary:**
+   * Shared `.razor` views must use Ravia's typed primitives (`<Row>`, `<Col>`, `<Box>`, `<Text>`, `<Button>`, `<TextInput>`, `<ScrollView>`, `<Video>`, `<MapView>`) and compile-time validated Tailwind tokens—never raw browser HTML tags (`<div>`, `<table>`) or `IJSRuntime`.
+7. **Milestone Scope Discipline:**
+   * Deliver Desktop + Mobile (`Ravia.Gpu`, Milestones `M0`–`M2`) before building Phase-2 Web adapters (`Ravia.Web` / `Ravia.WebGpu`).
+
+## Agent Workflow, Roles & Skills (`.agents/`)
+
+This repository uses the structured planning and fresh-context review workflow under `.agents/`:
+
+* **Planning & Orientation:**
+  * `analyze-as-built` — read-only orientation grounded strictly in shipped code (`src/`, `native/`, `tests/`)
+  * `plan-critique-loop` — full planning ritual (`doc/plans/<name>.plan.md` + adversarial `plan-critic` → `doc/plans/<name>.review.md` → lock decisions → consistency pass → `GO`)
+  * `plan-delta` — narrow follow-up plan against an existing locked plan
+  * `implementation-readiness-check` — pre-code `GO` audit for guesswork or invariant blockers
+* **Implementation & Fresh-Context Review:**
+  * `ravia-csharp` — C# 15 / .NET 11+ NativeAOT, zero-GC, Roslyn generator, Hot Reload, and FFI rules
+  * `ravia-rust` + on-demand `rust-skills` — Rust rules for the optional Path-A `native/ravia_native` (`wgpu` + `taffy` + glyph atlas) backend
+  * `implement-review-fix` — post-implementation close-out (`ravia-code-review` + `spec-auditor` + `make ci`)
+  * `fresh-context-review` / `fresh-context-review-loop` — independent read-only swarm review(s) with delta re-verification until `verdict: clear`
+  * `process-reflection` — proposal-only workflow retrospective
+* **Roles (`.agents/roles/`):** `plan-creator`, `plan-critic`, `ravia-code-review`, `spec-auditor`
+
+## Validation & Quality Gates
+
+Feature work is **not done** until all quality gates pass cleanly from the repository root:
+
+1. `make fmt-check` — cleanly formatted (`dotnet format` and `rustfmt` when Rust crates are present)
+2. `make lint` — zero compiler/analyzer/trim/AOT warnings (`TreatWarningsAsErrors=true`, plus `clippy` `pedantic` + `nursery` for Rust)
+3. `make coverage` — all tests pass (including `0`-byte GC allocation assertions on render/layout/input paths) with **≥90% line coverage**
+4. `make aot-check` — Release `PublishAot=true` succeeds cleanly when touching AOT-sensitive runtime, compiler, host, or FFI paths
+
+Run the standard CI gate via:
+
+```bash
+make ci
+```
+
+Other common targets: `make help`, `make build`, `make build-release`, `make test`, `make bench`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only.
