@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia;
 
 /// <summary>
@@ -34,6 +36,48 @@ public abstract class RaviaComponent : IRaviaComponent
 
     /// <summary>Mounted generational component identifier assigned by the active <see cref="IComponentHost"/>.</summary>
     public ComponentId Id => _id;
+
+    /// <summary>
+    /// Zero-reflection platform OS capability bridge attached by the active host
+    /// (returns <see cref="RaviaBridgeServices.Empty"/> when unmounted or headless).
+    /// </summary>
+    protected IRaviaBridge Bridge => _host?.Bridge ?? RaviaBridgeServices.Empty;
+
+    /// <summary>
+    /// Executes an asynchronous UI event workflow safely without raw <c>async void</c> process crashes.
+    /// Continuations resume on the active host UI <see cref="SynchronizationContext"/> when installed,
+    /// and unhandled exceptions route to <see cref="OnUnhandledAsyncException"/>.
+    /// </summary>
+    protected void RunAsync(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        _ = RunAsyncCore(action);
+    }
+
+    /// <summary>
+    /// Invoked when an asynchronous action started via <see cref="RunAsync"/> throws an unhandled exception.
+    /// Override in components to surface errors in UI state or logs; default ignores <see cref="OperationCanceledException"/>.
+    /// </summary>
+    protected virtual void OnUnhandledAsyncException(Exception exception)
+    {
+        _ = exception;
+    }
+
+    private async Task RunAsyncCore(Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cooperative cancellation is not an error.
+        }
+        catch (Exception ex)
+        {
+            OnUnhandledAsyncException(ex);
+        }
+    }
 
     /// <summary>
     /// Marks this component dirty so the active host schedules a re-render on the next frame.

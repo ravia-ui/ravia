@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia.Host;
 
 /// <summary>
@@ -147,6 +149,87 @@ public interface IRaviaScene
     {
         _ = images;
         AttachPlatformServices(textMetrics, clipboard);
+    }
+
+    /// <summary>Attaches a zero-reflection <see cref="IRaviaBridge"/> service container owned by the active host.</summary>
+    void AttachBridge(IRaviaBridge? bridge)
+    {
+        _ = bridge;
+    }
+
+    /// <summary>Materializes an on-demand <see cref="AccessibilityTree"/> snapshot for assistive technology.</summary>
+    AccessibilityTree BuildAccessibilityTree(FrameArena arena, uint generation)
+    {
+        _ = arena;
+        _ = generation;
+        return AccessibilityTree.Empty;
+    }
+
+    /// <summary>Reads the currently focused component and stable key for accessibility focus-change notifications.</summary>
+    void GetFocusedAccessibilityTarget(out uint componentId, out uint stableKey)
+    {
+        componentId = 0;
+        stableKey = 0;
+    }
+
+    /// <summary>Performs an accessibility press action against the active laid-out <paramref name="arena"/>.</summary>
+    bool OnAccessibilityPress(
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        _ = eventSlotId;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Performs an accessibility focus request against the active laid-out <paramref name="arena"/>.</summary>
+    bool OnAccessibilityFocus(
+        uint componentId,
+        uint stableKey,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Replaces a <c>&lt;TextInput&gt;</c> value via accessibility.</summary>
+    bool OnAccessibilitySetValue(
+        uint componentId,
+        uint stableKey,
+        string value,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        _ = value;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Updates a <c>&lt;TextInput&gt;</c> UTF-16 selection range via accessibility.</summary>
+    bool OnAccessibilitySetSelectedTextRange(
+        uint componentId,
+        uint stableKey,
+        int locationUtf16,
+        int lengthUtf16,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        _ = locationUtf16;
+        _ = lengthUtf16;
+        _ = arena;
+        return false;
     }
 
     /// <summary>Handles a pointer or scroll event against the active laid-out <see cref="FrameArena"/>.</summary>

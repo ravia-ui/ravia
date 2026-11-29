@@ -12,8 +12,11 @@ export default defineConfig({
     starlight({
       title: 'Ravia UI',
       description: 'GPU-accelerated declarative .razor UI for C# 15 / .NET 11+ NativeAOT.',
+      favicon: '/favicon.svg',
       logo: {
-        src: './src/assets/ravia-logo.svg',
+        light: './src/assets/ravia-lockup-horizontal-light.svg',
+        dark: './src/assets/ravia-lockup-horizontal-dark.svg',
+        replacesTitle: true,
       },
       customCss: ['./src/styles/ravia.css'],
       expressiveCode: {
@@ -75,6 +78,8 @@ export default defineConfig({
           label: 'Fundamentals',
           items: [
             { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },
+            { label: 'Platform bridge (Ravia.Bridge)', slug: 'fundamentals/platform-bridge' },
+            { label: 'On-demand accessibility', slug: 'fundamentals/accessibility' },
             { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },
             { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },
             { label: 'Zero-GC authoring guide', slug: 'fundamentals/zero-gc-guide' },

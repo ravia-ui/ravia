@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia.Host;
 
 /// <summary>
@@ -84,6 +86,101 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
         ImageCacheManager? images)
     {
         _host.AttachPlatformServices(textMetrics, clipboard, images);
+    }
+
+    /// <inheritdoc />
+    public void AttachBridge(IRaviaBridge? bridge)
+    {
+        _host.AttachBridge(bridge);
+    }
+
+    /// <inheritdoc />
+    public AccessibilityTree BuildAccessibilityTree(FrameArena arena, uint generation)
+    {
+        InteractionSnapshot snapshot = _interaction.Snapshot;
+        return AccessibilityTreeBuilder.Build(arena, _host, in snapshot, generation);
+    }
+
+    /// <inheritdoc />
+    public void GetFocusedAccessibilityTarget(out uint componentId, out uint stableKey)
+    {
+        InteractionSnapshot snapshot = _interaction.Snapshot;
+        componentId = snapshot.FocusedComponentId;
+        stableKey = snapshot.FocusedStableKey;
+    }
+
+    /// <inheritdoc />
+    public bool OnAccessibilityPress(
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.TryPerformAccessibilityPress(arena, _host, componentId, stableKey, eventSlotId);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnAccessibilityFocus(
+        uint componentId,
+        uint stableKey,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.TryPerformAccessibilityFocus(arena, _host, componentId, stableKey);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnAccessibilitySetValue(
+        uint componentId,
+        uint stableKey,
+        string value,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.TryPerformAccessibilitySetValue(arena, _host, componentId, stableKey, value);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnAccessibilitySetSelectedTextRange(
+        uint componentId,
+        uint stableKey,
+        int locationUtf16,
+        int lengthUtf16,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.TryPerformAccessibilitySetSelectedRange(
+            arena,
+            _host,
+            componentId,
+            stableKey,
+            locationUtf16,
+            lengthUtf16);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
     }
 
     /// <summary>

@@ -153,4 +153,23 @@ public interface INativeWindowBackend : IDisposable
     void DiscardImeMarkedText()
     {
     }
+
+    /// <summary>Registers the on-demand accessibility host target (macOS <c>NSAccessibility</c>).</summary>
+    void SetAccessibilityTarget(IAccessibilityHostTarget? target)
+    {
+        _ = target;
+    }
+
+    /// <summary>Notifies the native accessibility bridge when layout, focus, or value changes (no-op while inactive).</summary>
+    void NotifyAccessibilityChanged(AccessibilityNotificationKind kind)
+    {
+        _ = kind;
+    }
+
+    /// <summary>Enqueues an action to execute at the top level of the host UI event loop.</summary>
+    void PostMainThreadAction(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        action();
+    }
 }

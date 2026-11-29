@@ -54,19 +54,20 @@ public sealed partial class InteractionController
 
         if (primaryShortcut)
         {
-            if (slot.Buffer.HasMarkedText && key is KeyCode.A or KeyCode.V or KeyCode.X or KeyCode.Backspace)
+            if (slot.Buffer.HasMarkedText &&
+                (key == KeyCode.Backspace || (!shift && !alt && key is KeyCode.A or KeyCode.V or KeyCode.X)))
             {
                 CommitActiveImeForSlot(host, slot);
             }
 
             switch (key)
             {
-                case KeyCode.A:
+                case KeyCode.A when !shift && !alt:
                     caretMoved = slot.Buffer.SelectAll();
                     consumed = true;
                     break;
 
-                case KeyCode.C:
+                case KeyCode.C when !shift && !alt:
                     if (!slot.IsPassword && slot.Buffer.HasSelection)
                     {
                         host.Clipboard?.WriteUtf8(slot.Buffer.SelectedUtf8Span);
@@ -75,7 +76,7 @@ public sealed partial class InteractionController
                     consumed = true;
                     break;
 
-                case KeyCode.X:
+                case KeyCode.X when !shift && !alt:
                     if (!slot.IsPassword && slot.Buffer.HasSelection)
                     {
                         host.Clipboard?.WriteUtf8(slot.Buffer.SelectedUtf8Span);
@@ -88,7 +89,7 @@ public sealed partial class InteractionController
                     consumed = true;
                     break;
 
-                case KeyCode.V:
+                case KeyCode.V when !shift && !alt:
                     if (!slot.IsReadOnly && host.Clipboard is not null)
                     {
                         Span<byte> pasteBuf = stackalloc byte[2048];

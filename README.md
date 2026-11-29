@@ -1,7 +1,7 @@
-<p align="left">
+<p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/ravia-lockup-horizontal-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/ravia-lockup-horizontal-light.svg" />
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/brand/ravia-lockup-horizontal-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/brand/ravia-lockup-horizontal-light.svg" />
     <img alt="Ravia UI" src="assets/brand/ravia-lockup-horizontal-light.svg" height="64" />
   </picture>
 </p>

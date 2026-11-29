@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Bridge</AssemblyName>
+    <RootNamespace>Ravia.Bridge</RootNamespace>
+    <PackageId>Ravia.Bridge</PackageId>
+    <Description>Zero-dependency, NativeAOT-safe platform capability interfaces (clipboard, file dialogs, secure storage, sharing, notifications, native menu bar, and system tray) for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

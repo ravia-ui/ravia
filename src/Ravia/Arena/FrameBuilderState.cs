@@ -181,20 +181,36 @@ internal unsafe partial struct FrameBuilderState
         ushort eventSlotId = ElementNode.NoEventSlot,
         bool applyDefaultFocusRing = true)
     {
+        Style buttonStyle = style;
+        buttonStyle.Flags |= StyleFlags.RoleButton;
         if (applyDefaultFocusRing &&
             (interaction & InteractionFlags.Focusable) != 0 &&
             IsFocused(componentId, stableKey))
         {
-            Style focusedStyle = style;
-            focusedStyle.ShadowOffsetX = 0f;
-            focusedStyle.ShadowOffsetY = 0f;
-            focusedStyle.ShadowBlur = 0f;
-            focusedStyle.ShadowSpread = 2f;
-            focusedStyle.ShadowColor = ColorToken.FromTheme(ThemeColorId.FocusRing);
-            return OpenContainer(in focusedStyle, componentId, stableKey, interaction, eventSlotId);
+            buttonStyle.ShadowOffsetX = 0f;
+            buttonStyle.ShadowOffsetY = 0f;
+            buttonStyle.ShadowBlur = 0f;
+            buttonStyle.ShadowSpread = 2f;
+            buttonStyle.ShadowColor = ColorToken.FromTheme(ThemeColorId.FocusRing);
         }
 
-        return OpenContainer(in style, componentId, stableKey, interaction, eventSlotId);
+        return OpenContainer(in buttonStyle, componentId, stableKey, interaction, eventSlotId);
+    }
+
+    internal void SetAccessibilityLabel(uint nodeIndex, uint componentId, uint stableKey, string? label)
+    {
+        EnsureActive();
+        if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        _componentHost.AccessibilityMetadata.SetLabel(
+            new ComponentId(componentId),
+            stableKey,
+            nodeIndex,
+            label,
+            _componentHost.CurrentFrame);
     }
 
     internal void CloseContainer()

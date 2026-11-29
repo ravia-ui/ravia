@@ -1,5 +1,3 @@
-using System;
-
 namespace Ravia.Compiler.Styling;
 
 internal static class TailwindSuggestions

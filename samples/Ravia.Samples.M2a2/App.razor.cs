@@ -1,5 +1,3 @@
-using Ravia;
-
 namespace Ravia.Samples.M2a2;
 
 internal sealed record FeedRow(int Id, string Title, string Subtitle, ImageSource AvatarSource);

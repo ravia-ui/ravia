@@ -1,4 +1,5 @@
 using System.Text;
+using Ravia.Bridge;
 using Ravia.Gpu;
 using Ravia.Host;
 using Xunit;
@@ -377,6 +378,40 @@ public sealed class TextInputTests
         public bool ComputeLayoutOnly(FrameArena arena) => _gpu.TryComputeLayout(arena) == RaviaStatus.Ok;
         public RaviaRenderStats RenderFrame(FrameArena arena) => _headless.RenderFrame(_gpu, arena, in _palette);
         public RaviaRenderStats RedrawCached() => _headless.SetThemeAndRedraw(in _palette);
+    }
+
+    [Fact]
+    public void TextInput_ModifiedClipboardShortcutsWithShiftOrAlt_PassThroughToMenuBar()
+    {
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+        using var headless = new RaviaHeadlessRenderer(360, 260);
+        var clipboard = new InMemoryClipboard();
+        clipboard.SetText("clip");
+        var root = new TextInputHarnessComponent();
+        var scene = new ComponentScene<TextInputHarnessComponent>(root);
+        scene.AttachPlatformServices(gpu, clipboard);
+        var controller = new FrameLoopController(
+            scene,
+            arena,
+            new HeadlessTestRenderer(gpu, headless),
+            ViewportMetrics.FromLogical(360f, 260f, 1f));
+
+        _ = controller.StepIfDirty();
+        Assert.True(controller.PerformAccessibilityFocus(scene.RootId.Value, 10u));
+        Assert.True(controller.HandleTextInput("hello"u8));
+
+        // Cmd+Shift+C / Cmd+Shift+V / Cmd+Shift+X / Cmd+Shift+A / Cmd+Alt+C must NOT be swallowed by TextInput.
+        Assert.False(controller.HandleKeyDown(KeyCode.C, KeyModifiers.Meta | KeyModifiers.Shift));
+        Assert.False(controller.HandleKeyDown(KeyCode.V, KeyModifiers.Meta | KeyModifiers.Shift));
+        Assert.False(controller.HandleKeyDown(KeyCode.X, KeyModifiers.Meta | KeyModifiers.Shift));
+        Assert.False(controller.HandleKeyDown(KeyCode.A, KeyModifiers.Meta | KeyModifiers.Shift));
+        Assert.False(controller.HandleKeyDown(KeyCode.C, KeyModifiers.Meta | KeyModifiers.Alt));
+
+        // Unmodified Cmd+A + Cmd+C still works.
+        Assert.True(controller.HandleKeyDown(KeyCode.A, KeyModifiers.Meta));
+        Assert.True(controller.HandleKeyDown(KeyCode.C, KeyModifiers.Meta));
+        Assert.Equal("hello", clipboard.Text);
     }
 
     private sealed class TextInputHarnessComponent : RaviaComponent

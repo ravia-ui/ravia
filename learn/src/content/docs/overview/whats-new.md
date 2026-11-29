@@ -1,11 +1,17 @@
 ---
 title: "What's New & Roadmap"
-description: "Summary of shipped Ravia UI milestones through M2a.2 and upcoming mobile/viewport milestones."
+description: "Summary of shipped Ravia UI milestones through M2b and upcoming mobile/viewport milestones."
 ---
 
 Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every feature documented in **Ravia UI Learn** is shipped and verified by `make ci` (`>= 90%` line coverage) and `make aot-check`.
 
 ## Shipped Milestones
+
+### Milestone 2b — `Ravia.Bridge`, Native macOS OS Capabilities & On-Demand VoiceOver (`NSAccessibility`)
+- **`Ravia.Bridge` contracts:** Zero-dependency, NativeAOT-safe interfaces (`IClipboard`, `IFileDialog`, `ISecureStore`, `IShare`, `INotifications`, `IMenuBar`, `ITrayIcon`), lazy `RaviaBridgeServices`, `InMemoryRaviaBridge` test doubles, and `RaviaComponent.Bridge` + `RunAsync` backed by `RaviaUiSynchronizationContext`.
+- **Native macOS Cocoa `[LibraryImport]` adapters (`MacOsBridge.CreateDefault`):** `NSOpenPanel`/`NSSavePanel` (deferred top-level modal execution), Keychain Services `SecItem*` (lazy `Security.framework`, atomic upsert, unmanaged buffer zeroing), unified `NSPasteboard`, `NSSharingServicePicker`, `UNUserNotificationCenter` (with clean `RequiresAppBundle` guard when unbundled + arm64 `ObjCBlock` completion blocks), `NSApplication.mainMenu` (synthesized index-0 App menu + `Cmd+*` precedence), and strictly lazy `NSStatusItem` tray icons.
+- **On-demand macOS VoiceOver (`NSAccessibility`):** Zero-GC `AccessibilityMetadataTable`, `AriaLabel` & `<Image Alt>` in `Ravia.Compiler`, clip/overlay/focus-trap-aware `AccessibilityTreeBuilder`, password redaction (`AXSecureTextField`), and lazy `RaviaAccessibilityElement` proxies (`0 B` GC and `0%` CPU when inactive).
+- **Sample:** `samples/Ravia.Samples.M2b` (strict `< 35 MiB` NativeAOT idle gate).
 
 ### Milestone 2a.2 — Bounded `<Image>` Pipeline & macOS `NSTextInputClient` IME
 - **`<Image>` primitive unlocked:** Supports local file paths, `ImageSource.FromBytes(cacheKey, bytes)`, and opt-in HTTP(S) URLs (`WindowOptions.ImageFetcherFactory = HttpImageFetcher.CreateDefault`) with a bounded `64 MiB` LRU `ImageDiskCache`.
@@ -36,5 +42,5 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 Primitives reserved for upcoming milestones (`<Video>`, `<MapView>`, `<MapMarker>`, `<GpuViewport>`, `<NativeHost>`) currently emit compiler diagnostic **`RAV005`** until implemented.
 :::
 
-- **Milestone 2b — Mobile Hosts & `Ravia.Bridge`:** Bare `net11.0-ios` (`CAMetalLayer` + native `UITextField` overlay) and `net11.0-android` (`SurfaceView` + `EditText` overlay) hosts, plus `Ravia.Bridge` device capability interfaces backed by standalone `Maui.Essentials`.
+- **Milestone 2c — Mobile Hosts & `Maui.Essentials` Bridge:** Bare `net11.0-ios` (`CAMetalLayer` + native `UITextField` overlay) and `net11.0-android` (`SurfaceView` + `EditText` overlay) hosts, plus mobile `Ravia.Bridge` implementations backed by standalone `Maui.Essentials`.
 - **Milestone 3 — `<GpuViewport>` & Zero-Copy Media:** Embedded `<MapView>` (MapLibre) and zero-copy hardware `<Video>` textures composited inside the single-pass GPU scene.

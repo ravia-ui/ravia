@@ -159,6 +159,17 @@ public sealed partial class TextInputBuffer
     /// <summary>Returns the UTF-16 code-unit length of the current UTF-8 buffer (0 B GC).</summary>
     public int GetUtf16Length() => Utf8ByteToUtf16Index(Utf8Span, _length);
 
+    /// <summary>Sets selection anchor and caret to valid UTF-8 scalar boundaries (0 B GC).</summary>
+    public void SetSelectionBytes(int startByte, int endByte)
+    {
+        ClearMarkedStateCore();
+        ReadOnlySpan<byte> span = Utf8Span;
+        int clampedStart = ClampToScalarBoundary(span, Math.Clamp(startByte, 0, _length));
+        int clampedEnd = ClampToScalarBoundary(span, Math.Clamp(endByte, clampedStart, _length));
+        _selectionAnchor = clampedStart;
+        _caret = clampedEnd;
+    }
+
     /// <summary>Converts a UTF-8 byte index in <paramref name="utf8"/> to its exact UTF-16 code-unit offset (0 B GC).</summary>
     public static int Utf8ByteToUtf16Index(ReadOnlySpan<byte> utf8, int byteIndex)
     {

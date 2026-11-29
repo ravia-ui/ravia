@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Styling;
@@ -22,6 +20,8 @@ internal sealed partial class RazorCodeEmitter
         ParsedClassAttribute? parsedClass = null;
         string? explicitKeyExpr = null;
         string? srcExpr = null;
+        string? altExpr = null;
+        string? ariaLabelExpr = null;
         bool srcIsStaticLiteral = false;
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
@@ -57,7 +57,10 @@ internal sealed partial class RazorCodeEmitter
             }
             else if (string.Equals(attr.Name, "Alt", StringComparison.Ordinal))
             {
-                // Validated by RazorParser (including RAV002 on expressions); preserved for future a11y bridge.
+                altExpr = ParseStringAccessibilityAttr(attr);
+            }
+            else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
+            {
             }
             else if (string.Equals(attr.Name, "Placeholder", StringComparison.Ordinal))
             {
@@ -123,6 +126,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
         }
 
+        string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
         _renderBody.Append("_ = b.Image(").Append(styleArg)
             .Append(", in ").Append(srcRef)
@@ -130,8 +134,13 @@ internal sealed partial class RazorCodeEmitter
             .Append(", placeholderBackground: ").Append(placeholderExpr)
             .Append(", componentId: selfId.Value, stableKey: ").Append(keyArg)
             .Append(", interaction: ").Append(interactionFlagsExpr)
-            .Append(", eventSlotId: ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
-            .AppendLine(");");
+            .Append(", eventSlotId: ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
+        if (effectiveAltExpr is not null)
+        {
+            _renderBody.Append(", altText: ").Append(effectiveAltExpr);
+        }
+
+        _renderBody.AppendLine(");");
 
         EndOptionalBlock(needsBlock: true, indent);
     }

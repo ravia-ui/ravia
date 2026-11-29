@@ -4,7 +4,7 @@ COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
 DOTNET_SLN := $(firstword $(wildcard *.slnx *.sln))
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj
 
 .PHONY: help build build-release check fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
 

@@ -10,6 +10,7 @@ namespace Ravia.Host.MacOS;
 internal static unsafe partial class ObjCRuntime
 {
     private const string LibObjc = "/usr/lib/libobjc.A.dylib";
+    private const string AppKit = "/System/Library/Frameworks/AppKit.framework/AppKit";
     private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
     private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
 
@@ -96,6 +97,36 @@ internal static unsafe partial class ObjCRuntime
     [LibraryImport(CoreFoundation, EntryPoint = "CFRelease")]
     internal static partial void CFRelease(nint cfObject);
 
+    [LibraryImport(CoreFoundation, EntryPoint = "CFStringCreateWithBytes")]
+    internal static partial nint CFStringCreateWithBytes(
+        nint alloc,
+        byte* bytes,
+        nint numBytes,
+        uint encoding,
+        [MarshalAs(UnmanagedType.U1)] bool isExternalRepresentation);
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFDataCreate")]
+    internal static partial nint CFDataCreate(nint allocator, byte* bytes, nint length);
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFDataGetBytePtr")]
+    internal static partial byte* CFDataGetBytePtr(nint data);
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFDataGetLength")]
+    internal static partial nint CFDataGetLength(nint data);
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFDictionaryCreateMutable")]
+    internal static partial nint CFDictionaryCreateMutable(
+        nint allocator,
+        nint capacity,
+        nint keyCallBacks,
+        nint valueCallBacks);
+
+    [LibraryImport(CoreFoundation, EntryPoint = "CFDictionarySetValue")]
+    internal static partial void CFDictionarySetValue(nint dict, nint key, nint value);
+
+    [LibraryImport(AppKit, EntryPoint = "NSAccessibilityPostNotification")]
+    internal static partial void NSAccessibilityPostNotification(nint element, nint notification);
+
     [LibraryImport(LibObjc, EntryPoint = "objc_autoreleasePoolPush")]
     internal static partial nint AutoreleasePoolPush();
 
@@ -117,6 +148,16 @@ internal static unsafe partial class ObjCRuntime
     [LibraryImport(LibObjc, EntryPoint = "class_addMethod", StringMarshalling = StringMarshalling.Utf8)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool AddMethod(nint cls, nint selector, nint imp, string types);
+
+    [LibraryImport(LibObjc, EntryPoint = "class_addIvar", StringMarshalling = StringMarshalling.Utf8)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool AddIvar(nint cls, string name, nuint size, byte alignmentLog2, string types);
+
+    [LibraryImport(LibObjc, EntryPoint = "class_getInstanceVariable", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint GetInstanceVariable(nint cls, string name);
+
+    [LibraryImport(LibObjc, EntryPoint = "ivar_getOffset")]
+    internal static partial nint IvarGetOffset(nint ivar);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_getProtocol", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint GetProtocol(string name);
@@ -277,6 +318,57 @@ internal static unsafe partial class ObjCRuntime
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSendSuper")]
     internal static partial void MsgSendSuper_Void(ObjcSuper* super, nint selector);
 
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_IntPtr_IntPtr(nint receiver, nint selector, nint arg0, nint arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_IntPtr_IntPtr_IntPtr(nint receiver, nint selector, nint arg0, nint arg1, nint arg2);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Nint(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Ulong(nint receiver, nint selector, ulong arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_CGPoint(nint receiver, nint selector, CGPoint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_NSRange(nint receiver, nint selector, NSRange arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Bytes_Nuint(nint receiver, nint selector, byte* bytes, nuint length);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_Nint(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nuint MsgSend_Nuint(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nuint MsgSend_Nuint_Ulong(nint receiver, nint selector, ulong arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Ulong(nint receiver, nint selector, ulong arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_CGSize(nint receiver, nint selector, CGSize arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_CGRect_IntPtr_Ulong(nint receiver, nint selector, CGRect rect, nint view, ulong edge);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Ulong_IntPtr(nint receiver, nint selector, ulong options, nint block);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_IntPtr_IntPtr(nint receiver, nint selector, nint arg0, nint arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_NSRange(nint receiver, nint selector, NSRange range);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial CGPoint MsgSend_CGPoint_CGPoint(nint receiver, nint selector, CGPoint pt);
+
     internal static nint CreateNSString(string text)
     {
         byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text + "\0");
@@ -284,6 +376,44 @@ internal static unsafe partial class ObjCRuntime
         {
             nint cls = GetClass("NSString");
             return MsgSend_IntPtr_Utf8(cls, RegisterSelector("stringWithUTF8String:"), ptr);
+        }
+    }
+
+    internal static string? ReadNSString(nint nsString)
+    {
+        if (nsString == 0)
+        {
+            return null;
+        }
+
+        byte* utf8Ptr = MsgSend_BytePtr(nsString, RegisterSelector("UTF8String"));
+        if (utf8Ptr == null)
+        {
+            return null;
+        }
+
+        return Marshal.PtrToStringUTF8((nint)utf8Ptr);
+    }
+
+    internal static nint CreateNSStringFromUtf8(ReadOnlySpan<byte> utf8)
+    {
+        nint cls = GetClass("NSString");
+        nint alloc = MsgSend_IntPtr(cls, RegisterSelector("alloc"));
+        if (utf8.IsEmpty)
+        {
+            nint empty = MsgSend_IntPtr(alloc, RegisterSelector("init"));
+            return empty != 0 ? MsgSend_IntPtr(empty, RegisterSelector("autorelease")) : 0;
+        }
+
+        fixed (byte* ptr = utf8)
+        {
+            nint str = MsgSend_IntPtr_Bytes_Nuint_Ulong(
+                alloc,
+                RegisterSelector("initWithBytes:length:encoding:"),
+                ptr,
+                (nuint)utf8.Length,
+                4UL);
+            return str != 0 ? MsgSend_IntPtr(str, RegisterSelector("autorelease")) : 0;
         }
     }
 }

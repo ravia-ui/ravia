@@ -3,7 +3,7 @@
     <AssemblyName>Ravia.Learn.Snippets</AssemblyName>
     <RootNamespace>Ravia.Learn.Snippets</RootNamespace>
     <IsPackable>false</IsPackable>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
   <Import Project="../../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../../src/Ravia.Host/Ravia.Host.csproj" />

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <Project Path="src/Ravia/Ravia.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />
@@ -10,6 +11,7 @@
     <Project Path="samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj" />
     <Project Path="samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj" />
     <Project Path="samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj" />
+    <Project Path="samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />

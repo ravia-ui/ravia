@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia.Host;
 
 /// <summary>
@@ -24,6 +26,10 @@ public readonly record struct SmokeCheckOptions(
 /// Optional lazy factory for remote HTTP(S) image fetching (e.g., <see cref="HttpImageFetcher.CreateDefault"/>).
 /// Left <c>null</c> by default so local-only apps avoid linking <c>System.Net.Http</c> / TLS frameworks into NativeAOT binaries.
 /// </param>
+/// <param name="BridgeFactory">
+/// Optional factory wiring platform <see cref="IRaviaBridge"/> capabilities (e.g., <see cref="MacOsBridge.CreateDefault"/>).
+/// Left <c>null</c> by default so minimal apps avoid rooting optional OS bridge adapters and stay under the <c>35 MiB</c> NativeAOT budget.
+/// </param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
@@ -31,4 +37,5 @@ public readonly record struct WindowOptions(
     bool SmokeCheckMode = false,
     ulong MaxImageCacheBytes = 48UL * 1024 * 1024,
     SmokeCheckOptions? SmokeCheckOptions = null,
-    Func<IImageFetcher>? ImageFetcherFactory = null);
+    Func<IImageFetcher>? ImageFetcherFactory = null,
+    Func<IBridgeHostContext, IRaviaBridge>? BridgeFactory = null);

@@ -62,6 +62,7 @@ internal unsafe partial struct FrameBuilderState
         outerStyle.OverflowY = direction is ScrollDirection.Vertical or ScrollDirection.Both
             ? OverflowAxis.Scroll
             : OverflowAxis.Clip;
+        outerStyle.Flags |= StyleFlags.RoleScrollArea;
 
         InteractionFlags outerFlags = interaction | InteractionFlags.Scrollable;
         uint viewportIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId);
@@ -283,6 +284,7 @@ internal unsafe partial struct FrameBuilderState
         Style outerStyle = style;
         outerStyle.Direction = FlexDirection.Row;
         outerStyle.AlignItems = AlignItems.Center;
+        outerStyle.Flags |= StyleFlags.RoleTextInput;
         if (applyDefaultFocusRing && focused)
         {
             outerStyle.ShadowOffsetX = 0f;
@@ -487,6 +489,17 @@ internal unsafe partial struct FrameBuilderState
             slot.TextNodeIndex = textIdx;
         }
 
+        if (_componentHost is not null && containerIdx != ElementNode.NoneIndex &&
+            (!placeholderUtf8.IsEmpty || _componentHost.AccessibilityMetadata.Count > 0))
+        {
+            _componentHost.AccessibilityMetadata.SetPlaceholderUtf8(
+                new ComponentId(componentId),
+                stableKey,
+                containerIdx,
+                placeholderUtf8,
+                _componentHost.CurrentFrame);
+        }
+
         return containerIdx;
     }
 
@@ -633,7 +646,8 @@ internal unsafe partial struct FrameBuilderState
         uint componentId,
         uint stableKey,
         InteractionFlags interaction,
-        ushort eventSlotId)
+        ushort eventSlotId,
+        string? altText = null)
     {
         EnsureActive();
 
@@ -706,6 +720,18 @@ internal unsafe partial struct FrameBuilderState
         if (slotIndex >= 0 && _componentHost is not null)
         {
             _componentHost.ImageSlots.GetSlotRef(slotIndex).NodeIndex = nodeIdx;
+        }
+
+        if (_componentHost is not null &&
+            nodeIdx != ElementNode.NoneIndex &&
+            (!string.IsNullOrEmpty(altText) || _componentHost.AccessibilityMetadata.Count > 0))
+        {
+            _componentHost.AccessibilityMetadata.SetLabel(
+                new ComponentId(componentId),
+                stableKey,
+                nodeIdx,
+                altText,
+                _componentHost.CurrentFrame);
         }
 
         return nodeIdx;

@@ -1,6 +1,5 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Ravia.Compiler;
 using Xunit;
 
 namespace Ravia.Compiler.Tests;

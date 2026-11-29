@@ -86,18 +86,41 @@ internal sealed unsafe partial class MacOsWindowBackend
         {
             ulong rawMods = ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags);
             ushort keyCode = ObjCRuntime.MsgSend_Ushort(ev, _selKeyCode);
+            KeyModifiers modifiers = TranslateModifiers(rawMods);
+            KeyCode mapped = TranslateKeyCode(keyCode);
+            bool hasMeta = (modifiers & KeyModifiers.Meta) != 0;
+            bool textInputFocused = _imeTarget is not null && _imeTarget.GetImeFocusState().IsFocused;
 
-            // Cmd+Q terminates cleanly.
-            if ((rawMods & NsEventModifierFlagCommand) != 0 && keyCode == 12)
+            // 1. Focused <TextInput> editing shortcuts (Cmd+A/C/V/X/Left/Right/Backspace, etc.) take priority.
+            bool dispatchedKeyDown = false;
+            if (textInputFocused && hasMeta && mapped != KeyCode.Unknown && mapped != KeyCode.Q && _onKeyDown is not null)
             {
-                _shouldClose = true;
+                dispatchedKeyDown = true;
+                if (_onKeyDown(mapped, modifiers))
+                {
+                    return;
+                }
+            }
+
+            // 2. Route Command chords to native macOS mainMenu (if attached) before fallback handlers.
+            if (hasMeta && _nsApp != 0 && _selMainMenu != 0 && _selPerformKeyEquivalent != 0)
+            {
+                nint mainMenu = ObjCRuntime.MsgSend_IntPtr(_nsApp, _selMainMenu);
+                if (mainMenu != 0 && ObjCRuntime.MsgSend_Bool_IntPtr(mainMenu, _selPerformKeyEquivalent, ev))
+                {
+                    Interlocked.Exchange(ref _wakeupPending, 0);
+                    return;
+                }
+            }
+
+            // 3. Fallback Cmd+Q terminates cleanly when no native menu bar is configured.
+            if (hasMeta && keyCode == 12)
+            {
+                RequestClose();
                 return;
             }
 
-            KeyModifiers modifiers = TranslateModifiers(rawMods);
-            KeyCode mapped = TranslateKeyCode(keyCode);
-
-            // When a non-password <TextInput> is focused and no Meta/Control shortcut is held, route
+            // 4. When a non-password <TextInput> is focused and no Meta/Control shortcut is held, route
             // through AppKit's NSTextInputClient (`interpretKeyEvents:`) FIRST so dead keys, press-and-hold
             // accents, and CJK candidate-popup navigation work natively.
             if ((modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) == 0 && HandleImeKeyEvent(ev))
@@ -105,13 +128,13 @@ internal sealed unsafe partial class MacOsWindowBackend
                 return;
             }
 
-            // Route command/navigation/shortcut keys; if consumed, skip AppKit sendEvent: (prevents beep).
-            if (mapped != KeyCode.Unknown && _onKeyDown is not null && _onKeyDown(mapped, modifiers))
+            // 5. Route command/navigation/shortcut keys; if consumed, skip AppKit sendEvent: (prevents beep).
+            if (!dispatchedKeyDown && mapped != KeyCode.Unknown && _onKeyDown is not null && _onKeyDown(mapped, modifiers))
             {
                 return;
             }
 
-            // Fallback UTF-8 text delivery for password fields or hosts without an IME target.
+            // 6. Fallback UTF-8 text delivery for password fields or hosts without an IME target.
             if (_onTextInput is not null && (modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) == 0)
             {
                 ForwardKeyEventText(ev);

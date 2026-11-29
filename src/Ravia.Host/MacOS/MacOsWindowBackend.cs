@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Ravia.Bridge;
 using Ravia.Gpu;
 
 namespace Ravia.Host.MacOS;
@@ -56,8 +57,18 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private readonly nint _selBounds;
     private readonly nint _selBackingScaleFactor;
     private readonly nint _selSetContentsScale;
+    private readonly nint _selMainMenu;
+    private readonly nint _selPerformKeyEquivalent;
     private readonly nint _clsNSDate;
     private readonly nint _clsNSEvent;
+    private readonly int _mainThreadId;
+    private readonly string _applicationTitle;
+    private readonly Lock _mainThreadQueueLock = new();
+    private readonly CancellationTokenSource _shutdownCts = new();
+    private readonly CancellationToken _shutdownToken;
+    private Queue<Action>? _mainThreadActions;
+    private int _hasPendingMainThreadActions;
+    private readonly MacOsBridgeHostContext _bridgeHostContext;
 
     private Action<ViewportMetrics>? _onResize;
     private Func<KeyCode, KeyModifiers, bool>? _onKeyDown;
@@ -65,7 +76,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private Action<PointerInputEvent>? _onPointer;
     private Action? _onWindowResignKey;
     private ViewportMetrics _metrics;
-    private bool _shouldClose;
+    private volatile bool _shouldClose;
     private bool _primaryPressed;
     private int _disposedFlag;
     private int _wakeupPending;
@@ -104,7 +115,13 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _selBounds = ObjCRuntime.RegisterSelector("bounds");
             _selBackingScaleFactor = ObjCRuntime.RegisterSelector("backingScaleFactor");
             _selSetContentsScale = ObjCRuntime.RegisterSelector("setContentsScale:");
+            _selMainMenu = ObjCRuntime.RegisterSelector("mainMenu");
+            _selPerformKeyEquivalent = ObjCRuntime.RegisterSelector("performKeyEquivalent:");
+            _mainThreadId = Environment.CurrentManagedThreadId;
+            _applicationTitle = options.Title;
+            _shutdownToken = _shutdownCts.Token;
             InitializeImeSelectors();
+            InitializeAccessibilitySelectors();
 
             nint nsAppClass = ObjCRuntime.GetClass("NSApplication");
             _nsApp = ObjCRuntime.MsgSend_IntPtr(nsAppClass, ObjCRuntime.RegisterSelector("sharedApplication"));
@@ -194,6 +211,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             }
 
             _metrics = QueryCurrentMetrics();
+            _bridgeHostContext = new MacOsBridgeHostContext(this);
             s_activeInstance = this;
         }
         finally
@@ -201,6 +219,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             ObjCRuntime.AutoreleasePoolPop(pool);
         }
     }
+
+    public IBridgeHostContext BridgeHostContext => _bridgeHostContext;
 
     public nint NativeSurfaceHandle => _metalLayer;
 
@@ -306,6 +326,11 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             {
                 ObjCRuntime.MsgSend_Void(_nsApp, _selUpdateWindows);
             }
+
+            if (!_shouldClose)
+            {
+                DrainMainThreadActions();
+            }
         }
         finally
         {
@@ -313,9 +338,79 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         }
     }
 
+    public void PostMainThreadAction(Action action) => _ = TryPostMainThreadAction(action);
+
+    public bool TryPostMainThreadAction(Action action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (Volatile.Read(ref _disposedFlag) != 0 || _shouldClose)
+        {
+            return false;
+        }
+
+        lock (_mainThreadQueueLock)
+        {
+            if (Volatile.Read(ref _disposedFlag) != 0 || _shouldClose)
+            {
+                return false;
+            }
+
+            _mainThreadActions ??= new Queue<Action>(4);
+            _mainThreadActions.Enqueue(action);
+            Volatile.Write(ref _hasPendingMainThreadActions, 1);
+        }
+
+        PostWakeup();
+        return true;
+    }
+
+    public void DrainMainThreadActions()
+    {
+        if (Volatile.Read(ref _hasPendingMainThreadActions) == 0 || _shouldClose)
+        {
+            return;
+        }
+
+        while (!_shouldClose && Volatile.Read(ref _disposedFlag) == 0)
+        {
+            Action? next = null;
+            lock (_mainThreadQueueLock)
+            {
+                if (_mainThreadActions is not null && _mainThreadActions.Count > 0)
+                {
+                    next = _mainThreadActions.Dequeue();
+                }
+
+                if (_mainThreadActions is null || _mainThreadActions.Count == 0)
+                {
+                    Volatile.Write(ref _hasPendingMainThreadActions, 0);
+                }
+            }
+
+            if (next is null)
+            {
+                break;
+            }
+
+            nint pool = ObjCRuntime.AutoreleasePoolPush();
+            try
+            {
+                next();
+            }
+            finally
+            {
+                ObjCRuntime.AutoreleasePoolPop(pool);
+                // Reset coalesced wakeup flag in case next() ran a nested AppKit modal loop (e.g., NSOpenPanel.runModal).
+                Interlocked.Exchange(ref _wakeupPending, 0);
+            }
+        }
+    }
+
     public void RequestClose()
     {
         _shouldClose = true;
+        TryCancelShutdownToken();
+        PostWakeup();
     }
 
     public AutoreleasePoolScope EnterAutoreleasePool() => new(ObjCRuntime.AutoreleasePoolPush());
@@ -325,6 +420,14 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
         {
             return;
+        }
+
+        _shouldClose = true;
+        TryCancelShutdownToken();
+        lock (_mainThreadQueueLock)
+        {
+            _mainThreadActions?.Clear();
+            Volatile.Write(ref _hasPendingMainThreadActions, 0);
         }
 
         if (ReferenceEquals(s_activeInstance, this))
@@ -363,11 +466,47 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 ObjCRuntime.MsgSend_Void(_defaultRunLoopMode, ObjCRuntime.RegisterSelector("release"));
             }
 
+            ReleaseAccessibilityResources();
             ReleaseImeResources();
         }
         finally
         {
             ObjCRuntime.AutoreleasePoolPop(pool);
+        }
+    }
+
+    private void TryCancelShutdownToken()
+    {
+        if (!_shutdownCts.IsCancellationRequested)
+        {
+            _shutdownCts.Cancel();
+        }
+    }
+
+    private sealed class MacOsBridgeHostContext : IBridgeHostContext
+    {
+        private readonly MacOsWindowBackend _owner;
+
+        public MacOsBridgeHostContext(MacOsWindowBackend owner) => _owner = owner;
+
+        public nint WindowHandle => Volatile.Read(ref _owner._disposedFlag) != 0 ? 0 : _owner._window;
+        public nint ViewHandle => Volatile.Read(ref _owner._disposedFlag) != 0 ? 0 : _owner._view;
+        public nint ApplicationHandle => Volatile.Read(ref _owner._disposedFlag) != 0 ? 0 : _owner._nsApp;
+        public string ApplicationTitle => _owner._applicationTitle;
+        public bool IsMainThread => Environment.CurrentManagedThreadId == _owner._mainThreadId;
+        public CancellationToken ShutdownToken => _owner._shutdownToken;
+
+        public void PostMainThreadAction(Action action) => _owner.PostMainThreadAction(action);
+
+        public bool TryPostMainThreadAction(Action action) => _owner.TryPostMainThreadAction(action);
+
+        public void RequestClose() => _owner.RequestClose();
+
+        public void GetLogicalContentSize(out float width, out float height)
+        {
+            ViewportMetrics m = _owner._metrics;
+            width = m.LogicalWidth;
+            height = m.LogicalHeight;
         }
     }
 
@@ -455,6 +594,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _ = ObjCRuntime.AddMethod(viewCls, ObjCRuntime.RegisterSelector("acceptsFirstResponder"), (nint)acceptsFirstImp, "B@:");
             _ = ObjCRuntime.AddMethod(viewCls, ObjCRuntime.RegisterSelector("keyDown:"), (nint)keyDownImp, "v@:@");
             RegisterImeProtocolAndMethods(viewCls);
+            RegisterAccessibilityMethods(viewCls);
 
             ObjCRuntime.RegisterClassPair(viewCls);
         }
@@ -472,7 +612,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         {
             if (s_activeInstance is not null)
             {
-                s_activeInstance._shouldClose = true;
+                s_activeInstance.RequestClose();
             }
         }
         catch

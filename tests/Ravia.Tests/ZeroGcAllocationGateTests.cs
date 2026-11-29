@@ -1,3 +1,4 @@
+using Ravia.Bridge;
 using Ravia.Gpu;
 using Ravia.Host;
 using Xunit;
@@ -439,5 +440,114 @@ public sealed class ZeroGcAllocationGateTests
         {
             throw new RaviaNativeException("ravia_layout_compute", status);
         }
+    }
+
+    private sealed class BridgeAndA11yZeroGcComponent : RaviaComponent
+    {
+        public int FrameCounter;
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            uint colIdx = b.OpenCol(Style.Default with
+            {
+                Width = Dimension.Percent(100f),
+                Height = Dimension.Percent(100f),
+                Padding = Edges.All(12f),
+                GapRow = 8f,
+            }, selfId.Value, 1);
+            b.SetAccessibilityLabel(colIdx, selfId.Value, 1, "Zero-GC Bridge Panel");
+
+            uint inputIdx = b.TextInput(
+                Style.Default with { Width = Dimension.Px(260f), Height = Dimension.Px(34f) },
+                value: null,
+                hasControlledValue: false,
+                placeholderUtf8: "Enter secret..."u8,
+                isPassword: false,
+                isReadOnly: false,
+                componentId: selfId.Value,
+                stableKey: 2);
+            b.SetAccessibilityLabel(inputIdx, selfId.Value, 2, "Secret Field");
+
+            b.Image(
+                Style.Default with { Width = Dimension.Px(32f), Height = Dimension.Px(32f) },
+                ImageSource.None,
+                componentId: selfId.Value,
+                stableKey: 3,
+                altText: "Brand Emblem");
+
+            uint btnIdx = b.OpenButton(
+                FrameBuilder.ButtonDefaultStyle with { Width = Dimension.Px(120f), Height = Dimension.Px(32f) },
+                selfId.Value,
+                4);
+            b.SetAccessibilityLabel(btnIdx, selfId.Value, 4, "Run Action");
+            b.Text(Style.Default, $"Frame {FrameCounter}", selfId.Value, 5);
+            b.CloseButton();
+
+            b.CloseCol();
+        }
+    }
+
+    private sealed class ZeroGcLayoutRenderer : IFrameRenderer
+    {
+        private readonly RaviaGpuContext _gpu;
+        public ZeroGcLayoutRenderer(RaviaGpuContext gpu) => _gpu = gpu;
+        public void Resize(uint physicalWidth, uint physicalHeight) { }
+        public void SetTheme(in ThemePalette palette) { }
+        public RaviaRenderStats RenderFrame(FrameArena arena)
+        {
+            _gpu.ComputeLayout(arena);
+            return default;
+        }
+
+        public bool ComputeLayoutOnly(FrameArena arena)
+        {
+            _gpu.ComputeLayout(arena);
+            return true;
+        }
+
+        public RaviaRenderStats RedrawCached() => default;
+    }
+
+    [Fact]
+    public void ZeroGcAllocationGate_WithBridgePlaceholderAltAndAriaLabel_InactiveVoiceOver_AllocatesZeroBytes()
+    {
+        int lazyFactoryInvocations = 0;
+        using var bridge = new RaviaBridgeServices(
+            clipboard: new InMemoryClipboard(),
+            fileDialogFactory: () => { lazyFactoryInvocations++; return new InMemoryFileDialog(); },
+            secureStoreFactory: () => { lazyFactoryInvocations++; return new InMemorySecureStore(); });
+
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+        var root = new BridgeAndA11yZeroGcComponent();
+        var scene = new ComponentScene<BridgeAndA11yZeroGcComponent>(root);
+        scene.AttachBridge(bridge);
+        scene.AttachPlatformServices(gpu, clipboard: null);
+
+        var controller = new FrameLoopController(
+            scene,
+            arena,
+            new ZeroGcLayoutRenderer(gpu),
+            ViewportMetrics.FromLogical(640f, 360f, 2f));
+
+        // Warmup 3 frames to initialize reusable UTF-8 placeholder byte buffer & static caches.
+        for (int i = 0; i < 3; i++)
+        {
+            root.FrameCounter = i;
+            controller.MarkDirty();
+            _ = controller.StepIfDirty();
+        }
+
+        long gcBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < 120; frame++)
+        {
+            root.FrameCounter = frame;
+            controller.MarkDirty();
+            _ = controller.StepIfDirty();
+        }
+
+        long gcDelta = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
+        Assert.Equal(0L, gcDelta);
+        Assert.Equal(0, lazyFactoryInvocations);
     }
 }

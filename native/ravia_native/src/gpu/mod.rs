@@ -16,7 +16,7 @@ use crate::abi::{
     IMAGE_FIT_COVER, IMAGE_FIT_NONE, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP,
     STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_NO_WRAP,
 };
-use crate::atlas::{PositionedGlyph, TextShapeRequest};
+use crate::atlas::{PositionedGlyph, TextShapeRequest, INITIAL_ATLAS_DIM};
 use crate::layout::{snap_hairline, snap_rect, PhysicalRect, RaviaContext};
 
 use self::image_atlas::ImageGpuCache;
@@ -133,8 +133,8 @@ impl SharedRenderer {
         });
         queue.write_buffer(&theme_buffer, 0, bytemuck::bytes_of(&default_theme));
 
-        let atlas_width = 1024_u32;
-        let atlas_height = 1024_u32;
+        let atlas_width = INITIAL_ATLAS_DIM;
+        let atlas_height = INITIAL_ATLAS_DIM;
         let atlas_texture = create_atlas_texture(&device, atlas_width, atlas_height);
         let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ravia_glyph_sampler"),

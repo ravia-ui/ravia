@@ -1,0 +1,291 @@
+namespace Ravia;
+
+/// <summary>Semantic accessibility role projected on demand for platform assistive technologies.</summary>
+public enum AccessibilityRole : byte
+{
+    /// <summary>Root window container.</summary>
+    Window = 0,
+
+    /// <summary>Labeled grouping container.</summary>
+    Group = 1,
+
+    /// <summary>Interactive button supporting press activation.</summary>
+    Button = 2,
+
+    /// <summary>Single-line editable text input field.</summary>
+    TextInput = 3,
+
+    /// <summary>Password-masked text input field (<c>AXSecureTextField</c>; never exposes plaintext).</summary>
+    SecureTextInput = 4,
+
+    /// <summary>Read-only static text label.</summary>
+    StaticText = 5,
+
+    /// <summary>Raster image element with optional <c>Alt</c> description.</summary>
+    Image = 6,
+
+    /// <summary>Scrollable viewport container.</summary>
+    ScrollArea = 7,
+
+    /// <summary>Floating popover overlay.</summary>
+    Popover = 8,
+
+    /// <summary>Floating tooltip overlay.</summary>
+    Tooltip = 9,
+}
+
+/// <summary>Actions supported by an <see cref="AccessibilityNode"/>.</summary>
+[Flags]
+public enum AccessibilityActions : byte
+{
+    /// <summary>No interactive accessibility actions.</summary>
+    None = 0,
+
+    /// <summary>Supports press / click invocation (<c>accessibilityPerformPress</c>).</summary>
+    Press = 1 << 0,
+
+    /// <summary>Supports programmatic keyboard focus (<c>setAccessibilityFocused:</c>).</summary>
+    Focus = 1 << 1,
+
+    /// <summary>Supports setting text value (<c>setAccessibilityValue:</c>).</summary>
+    SetValue = 1 << 2,
+}
+
+/// <summary>Notification kind raised to active assistive technologies when accessibility state changes.</summary>
+public enum AccessibilityNotificationKind : byte
+{
+    /// <summary>Semantic tree structure or bounds changed.</summary>
+    LayoutChanged = 0,
+
+    /// <summary>Keyboard / accessibility focus moved to another element.</summary>
+    FocusChanged = 1,
+
+    /// <summary>Focused or interactive control value or selection changed.</summary>
+    ValueChanged = 2,
+}
+
+/// <summary>
+/// Immutable node inside an on-demand <see cref="AccessibilityTree"/> snapshot projected from a laid-out <see cref="FrameArena"/>.
+/// </summary>
+public readonly struct AccessibilityNode
+{
+    /// <summary>Sentinel index denoting no parent, child, or sibling.</summary>
+    public const int NoneIndex = -1;
+
+    /// <summary>Collision-free deterministic identifier keeping OS proxy identity stable across frames.</summary>
+    public readonly ulong StableId;
+
+    /// <summary>Zero-based index of this node inside <see cref="AccessibilityTree.Nodes"/>.</summary>
+    public readonly int Index;
+
+    /// <summary>Parent node index, or <see cref="NoneIndex"/> for the root window node.</summary>
+    public readonly int ParentIndex;
+
+    /// <summary>Backing <see cref="FrameArena"/> node index, or <see cref="ElementNode.NoneIndex"/> for the synthetic window root.</summary>
+    public readonly uint ArenaNodeIndex;
+
+    /// <summary>Owning component identifier (<c>0</c> for anonymous nodes).</summary>
+    public readonly uint ComponentId;
+
+    /// <summary>Component-local stable reconciliation key (<c>0</c> for anonymous nodes).</summary>
+    public readonly uint StableKey;
+
+    /// <summary>Bound component-local event slot identifier.</summary>
+    public readonly ushort EventSlotId;
+
+    /// <summary>Semantic accessibility role.</summary>
+    public readonly AccessibilityRole Role;
+
+    /// <summary>Supported accessibility actions.</summary>
+    public readonly AccessibilityActions Actions;
+
+    /// <summary>Visible logical viewport bounds (clipped to enclosing <c>&lt;ScrollView&gt;</c>/clipping ancestors).</summary>
+    public readonly LayoutBox Bounds;
+
+    /// <summary>True when this node currently holds keyboard focus.</summary>
+    public readonly bool IsFocused;
+
+    /// <summary>True when a text input is read-only.</summary>
+    public readonly bool IsReadOnly;
+
+    /// <summary>True when a text input masks its content as a password.</summary>
+    public readonly bool IsPassword;
+
+    /// <summary>True when this node belongs to a Pass-2 <see cref="StyleFlags.OverlayPortal"/> subtree.</summary>
+    public readonly bool IsOverlay;
+
+    /// <summary>Primary accessible name / label (explicit <c>AriaLabel</c>, <c>Alt</c>, button text, or static text).</summary>
+    public readonly string Label;
+
+    /// <summary>Current control value (e.g., <c>&lt;TextInput&gt;</c> text, redacted for passwords).</summary>
+    public readonly string? Value;
+
+    /// <summary>Placeholder hint for empty <c>&lt;TextInput&gt;</c> controls.</summary>
+    public readonly string? Placeholder;
+
+    /// <summary>UTF-16 selection start offset for <c>&lt;TextInput&gt;</c> controls.</summary>
+    public readonly int SelectedLocationUtf16;
+
+    /// <summary>UTF-16 selection length for <c>&lt;TextInput&gt;</c> controls.</summary>
+    public readonly int SelectedLengthUtf16;
+
+    /// <summary>Indices of direct semantic children in visual order.</summary>
+    public readonly int[] ChildIndices;
+
+    /// <summary>Creates an <see cref="AccessibilityNode"/>.</summary>
+    public AccessibilityNode(
+        ulong stableId,
+        int index,
+        int parentIndex,
+        uint arenaNodeIndex,
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        AccessibilityRole role,
+        AccessibilityActions actions,
+        LayoutBox bounds,
+        bool isFocused,
+        bool isReadOnly,
+        bool isPassword,
+        bool isOverlay,
+        string label,
+        string? value,
+        string? placeholder,
+        int selectedLocationUtf16,
+        int selectedLengthUtf16,
+        int[] childIndices)
+    {
+        StableId = stableId;
+        Index = index;
+        ParentIndex = parentIndex;
+        ArenaNodeIndex = arenaNodeIndex;
+        ComponentId = componentId;
+        StableKey = stableKey;
+        EventSlotId = eventSlotId;
+        Role = role;
+        Actions = actions;
+        Bounds = bounds;
+        IsFocused = isFocused;
+        IsReadOnly = isReadOnly;
+        IsPassword = isPassword;
+        IsOverlay = isOverlay;
+        Label = label;
+        Value = value;
+        Placeholder = placeholder;
+        SelectedLocationUtf16 = selectedLocationUtf16;
+        SelectedLengthUtf16 = selectedLengthUtf16;
+        ChildIndices = childIndices;
+    }
+}
+
+/// <summary>
+/// On-demand semantic accessibility tree snapshot projected from a laid-out <see cref="FrameArena"/>.
+/// Never allocated during normal rendering when assistive technology is inactive.
+/// </summary>
+public sealed class AccessibilityTree
+{
+    private readonly AccessibilityNode[] _nodes;
+    private readonly Dictionary<ulong, int> _byStableId;
+
+    /// <summary>Creates an <see cref="AccessibilityTree"/>.</summary>
+    public AccessibilityTree(
+        uint generation,
+        AccessibilityNode[] nodes,
+        int focusedNodeIndex,
+        Dictionary<ulong, int> byStableId)
+    {
+        Generation = generation;
+        _nodes = nodes;
+        FocusedNodeIndex = focusedNodeIndex;
+        _byStableId = byStableId;
+    }
+
+    /// <summary>Shared empty accessibility tree containing only an empty root window node.</summary>
+    public static AccessibilityTree Empty { get; } = CreateEmpty();
+
+    /// <summary>Monotonic tree version matching the host/arena state at build time.</summary>
+    public uint Generation { get; }
+
+    /// <summary>All semantic nodes in flat array order (index <c>0</c> is always <see cref="AccessibilityRole.Window"/>).</summary>
+    public ReadOnlySpan<AccessibilityNode> Nodes => _nodes;
+
+    /// <summary>Total number of semantic nodes including the root window node.</summary>
+    public int Count => _nodes.Length;
+
+    /// <summary>Index of the currently focused semantic node, or <see cref="AccessibilityNode.NoneIndex"/>.</summary>
+    public int FocusedNodeIndex { get; }
+
+    /// <summary>Looks up a semantic node index by its <see cref="AccessibilityNode.StableId"/>.</summary>
+    public bool TryFindByStableId(ulong stableId, out int nodeIndex) =>
+        _byStableId.TryGetValue(stableId, out nodeIndex);
+
+    /// <summary>
+    /// Hit-tests a logical viewport point (<paramref name="logicalX"/>, <paramref name="logicalY"/>),
+    /// preferring Pass-2 overlay nodes in reverse paint order before Pass-1 nodes.
+    /// Returns the deepest matching semantic node index, or <c>0</c> (root window) if inside root.
+    /// </summary>
+    public int HitTest(float logicalX, float logicalY)
+    {
+        if (_nodes.Length == 0 || !float.IsFinite(logicalX) || !float.IsFinite(logicalY))
+        {
+            return AccessibilityNode.NoneIndex;
+        }
+
+        // Reverse-order pass over overlay subtrees first (topmost rendered overlay wins).
+        for (int i = _nodes.Length - 1; i >= 1; i--)
+        {
+            ref readonly AccessibilityNode n = ref _nodes[i];
+            if (n.IsOverlay && ContainsPoint(in n.Bounds, logicalX, logicalY))
+            {
+                return i;
+            }
+        }
+
+        // Reverse-order pass over non-overlay nodes (deepest child / topmost sibling wins).
+        for (int i = _nodes.Length - 1; i >= 1; i--)
+        {
+            ref readonly AccessibilityNode n = ref _nodes[i];
+            if (!n.IsOverlay && ContainsPoint(in n.Bounds, logicalX, logicalY))
+            {
+                return i;
+            }
+        }
+
+        return ContainsPoint(in _nodes[0].Bounds, logicalX, logicalY) ? 0 : AccessibilityNode.NoneIndex;
+    }
+
+    private static bool ContainsPoint(in LayoutBox b, float x, float y) =>
+        b.Width > 0f && b.Height > 0f &&
+        x >= b.X && x <= b.X + b.Width &&
+        y >= b.Y && y <= b.Y + b.Height;
+
+    private static AccessibilityTree CreateEmpty()
+    {
+        var root = new AccessibilityNode(
+            stableId: 1UL,
+            index: 0,
+            parentIndex: AccessibilityNode.NoneIndex,
+            arenaNodeIndex: ElementNode.NoneIndex,
+            componentId: 0,
+            stableKey: 0,
+            eventSlotId: ElementNode.NoEventSlot,
+            role: AccessibilityRole.Window,
+            actions: AccessibilityActions.None,
+            bounds: default,
+            isFocused: false,
+            isReadOnly: false,
+            isPassword: false,
+            isOverlay: false,
+            label: string.Empty,
+            value: null,
+            placeholder: null,
+            selectedLocationUtf16: 0,
+            selectedLengthUtf16: 0,
+            childIndices: Array.Empty<int>());
+        return new AccessibilityTree(
+            generation: 0,
+            nodes: [root],
+            focusedNodeIndex: AccessibilityNode.NoneIndex,
+            byStableId: new Dictionary<ulong, int> { [1UL] = 0 });
+    }
+}

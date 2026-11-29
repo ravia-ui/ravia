@@ -1,24 +1,24 @@
 /* Ravia UI Learn — custom Starlight brand palette & polish */
 :root {
-  --sl-color-accent-low: #1e1b4b;
-  --sl-color-accent: #6366f1;
-  --sl-color-accent-high: #c7d2fe;
-  --sl-color-white: #ffffff;
+  --sl-color-accent-low: #0b2e26;
+  --sl-color-accent: #10b981;
+  --sl-color-accent-high: #99f6e4;
+  --sl-color-white: #f8fafc;
   --sl-color-gray-1: #eef0f6;
   --sl-color-gray-2: #c4c9d8;
   --sl-color-gray-3: #8e96ad;
   --sl-color-gray-4: #585f75;
-  --sl-color-gray-5: #2c3142;
-  --sl-color-gray-6: #181b26;
-  --sl-color-black: #0f111a;
+  --sl-color-gray-5: #232938;
+  --sl-color-gray-6: #12161f;
+  --sl-color-black: #0a0d12;
   --sl-font: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
   --sl-font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
 }
 
 :root[data-theme='light'] {
-  --sl-color-accent-low: #e0e7ff;
-  --sl-color-accent: #4f46e5;
-  --sl-color-accent-high: #312e81;
+  --sl-color-accent-low: #d1fae5;
+  --sl-color-accent: #059669;
+  --sl-color-accent-high: #064e3b;
   --sl-color-white: #0f172a;
   --sl-color-gray-1: #1e293b;
   --sl-color-gray-2: #334155;
@@ -33,14 +33,26 @@
 /* Crisp splash hero gradient glow */
 [data-has-hero] .page {
   background:
-    radial-gradient(ellipse 65% 45% at 50% -10%, rgba(99, 102, 241, 0.22), transparent 70%),
-    radial-gradient(ellipse 40% 30% at 85% 10%, rgba(6, 182, 212, 0.14), transparent 65%);
+    radial-gradient(ellipse 65% 45% at 50% -10%, rgba(52, 211, 153, 0.18), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 85% 10%, rgba(45, 212, 191, 0.14), transparent 65%);
 }
 
 [data-has-hero] .hero h1 {
-  background: linear-gradient(135deg, var(--sl-color-white) 25%, #818cf8 75%, #22d3ee 100%);
+  background: linear-gradient(135deg, var(--sl-color-white) 30%, #5eead4 78%, #34d399 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
+}
+
+:root[data-theme='light'] [data-has-hero] .hero h1 {
+  background: linear-gradient(135deg, #0f172a 35%, #059669 82%, #14b8a6 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Ensure navbar SVG lockup scales cleanly */
+.site-title img {
+  height: 2rem;
+  width: auto;
 }
 
 /* Compact, crisp reference tables */

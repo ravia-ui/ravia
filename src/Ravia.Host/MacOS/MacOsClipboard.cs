@@ -1,13 +1,16 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using System.Text;
+using Ravia.Bridge;
 
 namespace Ravia.Host.MacOS;
 
 /// <summary>
 /// NativeAOT-safe macOS <c>NSPasteboard</c> implementation of <see cref="IClipboard"/>
-/// wrapped in explicit Objective-C autorelease pools.
+/// wrapped in explicit Objective-C autorelease pools, releasing its retained pasteboard type token on disposal.
 /// </summary>
 [ExcludeFromCodeCoverage]
-internal sealed unsafe class MacOsClipboard : IClipboard
+internal sealed unsafe class MacOsClipboard : IClipboard, IDisposable
 {
     private readonly nint _clsPasteboard;
     private readonly nint _clsNSString;
@@ -17,7 +20,8 @@ internal sealed unsafe class MacOsClipboard : IClipboard
     private readonly nint _selSetStringForType;
     private readonly nint _selUtf8String;
     private readonly nint _selStringWithUtf8String;
-    private readonly nint _pbTypeString;
+    private nint _pbTypeString;
+    private int _disposed;
 
     public MacOsClipboard()
     {
@@ -46,7 +50,7 @@ internal sealed unsafe class MacOsClipboard : IClipboard
     public bool TryReadUtf8(Span<byte> destination, out int bytesWritten)
     {
         bytesWritten = 0;
-        if (destination.IsEmpty || _clsPasteboard == 0 || _pbTypeString == 0)
+        if (Volatile.Read(ref _disposed) != 0 || destination.IsEmpty || _clsPasteboard == 0 || _pbTypeString == 0)
         {
             return false;
         }
@@ -104,7 +108,7 @@ internal sealed unsafe class MacOsClipboard : IClipboard
 
     public void WriteUtf8(ReadOnlySpan<byte> utf8)
     {
-        if (_clsPasteboard == 0 || _pbTypeString == 0)
+        if (Volatile.Read(ref _disposed) != 0 || _clsPasteboard == 0 || _pbTypeString == 0)
         {
             return;
         }
@@ -136,7 +140,7 @@ internal sealed unsafe class MacOsClipboard : IClipboard
             }
             else
             {
-                byte* unmanaged = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)needed);
+                byte* unmanaged = (byte*)NativeMemory.Alloc((nuint)needed);
                 try
                 {
                     utf8.CopyTo(new Span<byte>(unmanaged, utf8.Length));
@@ -149,13 +153,115 @@ internal sealed unsafe class MacOsClipboard : IClipboard
                 }
                 finally
                 {
-                    System.Runtime.InteropServices.NativeMemory.Free(unmanaged);
+                    NativeMemory.Free(unmanaged);
                 }
             }
         }
         finally
         {
             ObjCRuntime.AutoreleasePoolPop(pool);
+        }
+    }
+
+    public string? GetText()
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _clsPasteboard == 0 || _pbTypeString == 0)
+        {
+            return null;
+        }
+
+        nint pool = ObjCRuntime.AutoreleasePoolPush();
+        try
+        {
+            nint pb = ObjCRuntime.MsgSend_IntPtr(_clsPasteboard, _selGeneralPasteboard);
+            if (pb == 0)
+            {
+                return null;
+            }
+
+            nint nsStr = ObjCRuntime.MsgSend_IntPtr_IntPtr(pb, _selStringForType, _pbTypeString);
+            return ObjCRuntime.ReadNSString(nsStr);
+        }
+        finally
+        {
+            ObjCRuntime.AutoreleasePoolPop(pool);
+        }
+    }
+
+    public void SetText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length == 0)
+        {
+            WriteUtf8(ReadOnlySpan<byte>.Empty);
+            return;
+        }
+
+        int byteCount = Encoding.UTF8.GetByteCount(text);
+        if (byteCount <= 512)
+        {
+            Span<byte> buf = stackalloc byte[byteCount];
+            int written = Encoding.UTF8.GetBytes(text, buf);
+            WriteUtf8(buf[..written]);
+            return;
+        }
+
+        byte* unmanaged = (byte*)NativeMemory.Alloc((nuint)byteCount);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(text, new Span<byte>(unmanaged, byteCount));
+            WriteUtf8(new ReadOnlySpan<byte>(unmanaged, written));
+        }
+        finally
+        {
+            NativeMemory.Free(unmanaged);
+        }
+    }
+
+    public bool Clear()
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _clsPasteboard == 0)
+        {
+            return false;
+        }
+
+        nint pool = ObjCRuntime.AutoreleasePoolPush();
+        try
+        {
+            nint pb = ObjCRuntime.MsgSend_IntPtr(_clsPasteboard, _selGeneralPasteboard);
+            if (pb == 0)
+            {
+                return false;
+            }
+
+            _ = ObjCRuntime.MsgSend_IntPtr(pb, _selClearContents);
+            return true;
+        }
+        finally
+        {
+            ObjCRuntime.AutoreleasePoolPop(pool);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        nint token = Interlocked.Exchange(ref _pbTypeString, 0);
+        if (token != 0)
+        {
+            nint pool = ObjCRuntime.AutoreleasePoolPush();
+            try
+            {
+                ObjCRuntime.MsgSend_Void(token, ObjCRuntime.RegisterSelector("release"));
+            }
+            finally
+            {
+                ObjCRuntime.AutoreleasePoolPop(pool);
+            }
         }
     }
 }

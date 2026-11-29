@@ -168,11 +168,10 @@ public sealed partial class InteractionController
 
         HitTestMatch clickHit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable);
         HitTestMatch focusHit = HitTester.HitTest(arena, x, y, InteractionFlags.Focusable);
-        bool changed = false;
 
         if (!clickHit.Found)
         {
-            changed = UpdateHoverAt(arena, host, x, y, modifiers);
+            bool changed = UpdateHoverAt(arena, host, x, y, modifiers);
             changed |= ApplyFocusTarget(
                 host,
                 focusHit.Found ? focusHit.ComponentId : 0u,

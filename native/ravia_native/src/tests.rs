@@ -539,8 +539,8 @@ fn layout_compute_and_atlas_font_loading_work_deterministically() {
 #[test]
 fn atlas_growth_and_unicode_shaping_work_cleanly() {
     let mut atlas = GlyphAtlas::default();
-    assert_eq!(atlas.width(), 1024);
-    assert_eq!(atlas.height(), 1024);
+    assert_eq!(atlas.width(), 512);
+    assert_eq!(atlas.height(), 512);
     assert_eq!(atlas.measure_text("", 14.0, 0.0, 400, None), (0.0, 19.0));
     assert_eq!(
         atlas.measure_text("", 14.0, 22.0, 400, Some(100.0)),
@@ -1102,10 +1102,10 @@ fn multi_renderer_sync_and_midframe_atlas_growth_preserve_glyph_pixels() {
     );
 
     let mut tight_ctx = RaviaContext::new();
-    for _ in 0..15 {
-        assert!(tight_ctx.atlas_mut().reserve_test_space(1024, 64));
+    for _ in 0..7 {
+        assert!(tight_ctx.atlas_mut().reserve_test_space(512, 64));
     }
-    assert!(tight_ctx.atlas_mut().reserve_test_space(920, 64));
+    assert!(tight_ctx.atlas_mut().reserve_test_space(460, 64));
     let mut renderer_grow = RaviaHeadless::create(240, 120).expect("renderer grow");
     let mut rgba_grow = vec![0_u8; 240 * 120 * 4];
     // SAFETY: Valid disjoint stack slices.

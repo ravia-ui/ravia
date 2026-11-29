@@ -1,0 +1,23 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Col Class="p-4 gap-3" AriaLabel="Profile Settings">
+    <Row Class="items-center gap-3">
+        <Image Src="assets/images/sample-logo.png"
+               Fit="ImageFit.Contain"
+               Alt="Ravia UI Logo"
+               Class="w-8 h-8 rounded-md bg-surface" />
+
+        <TextInput Value="@_displayName"
+                   Placeholder="Display name"
+                   AriaLabel="Account Display Name"
+                   OnInput="HandleNameInput(e)"
+                   Class="flex-1 h-9 px-3 bg-surface border border-subtle rounded-lg text-primary" />
+
+        <Button OnClick="@HandleSave"
+                AriaLabel="Save Profile Changes"
+                Class="px-3 h-9 bg-accent rounded-lg text-sm text-white">
+            Save
+        </Button>
+    </Row>
+</Col>

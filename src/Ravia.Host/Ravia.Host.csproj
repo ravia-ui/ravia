@@ -9,7 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 </Project>

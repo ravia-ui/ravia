@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Ravia.Compiler.Parsing;
@@ -364,6 +362,7 @@ internal sealed partial class RazorCodeEmitter
 
         ParsedClassAttribute? parsedClass = null;
         string? explicitKeyExpr = null;
+        string? ariaLabelExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -376,6 +375,9 @@ internal sealed partial class RazorCodeEmitter
             else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
             {
                 explicitKeyExpr = attr.Value;
+            }
+            else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
+            {
             }
             else if (EventAttributeToKind.TryGetValue(attr.Name, out string? eventKind))
             {
@@ -453,7 +455,7 @@ internal sealed partial class RazorCodeEmitter
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
         bool needsBlock = parsedClass.IsConditional || parsedClass.Primary.HasAnyVariant ||
                           (parsedClass.FalseBranch is not null && parsedClass.FalseBranch.HasAnyVariant) ||
-                          needsTextDynamicFallback || hasKeyVar;
+                          needsTextDynamicFallback || hasKeyVar || ariaLabelExpr is not null;
 
         int innerIndent = indent;
         if (needsBlock)
@@ -489,18 +491,21 @@ internal sealed partial class RazorCodeEmitter
                 }
             }
 
-            EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent);
+            EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId);
         }
         else if (!isContainer)
         {
             AppendIndent(innerIndent);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
             _renderBody.Append("b.Box(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+            EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
         }
         else if (isButton)
         {
             string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
             AppendIndent(innerIndent);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
             _renderBody.Append("b.OpenButton(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
             if (focusRingArg is not null)
@@ -509,6 +514,7 @@ internal sealed partial class RazorCodeEmitter
             }
 
             _renderBody.AppendLine(");");
+            EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
 
             KeyScopeFrame? shadowedBtnScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
@@ -548,10 +554,12 @@ internal sealed partial class RazorCodeEmitter
                 };
 
             AppendIndent(innerIndent);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
             _renderBody.Append("b.").Append(openMethod).Append('(').Append(styleArg)
                 .Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr)
                 .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+            EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
             _enclosingElementKeys.Add(keyArg);
@@ -739,9 +747,12 @@ internal sealed partial class RazorCodeEmitter
         string keyArg,
         string interactionFlagsExpr,
         ushort eventSlotId,
-        int indent)
+        int indent,
+        string? ariaLabelExpr = null,
+        int styleId = 0)
     {
         AppendIndent(indent);
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
         _renderBody.Append("b.Text(").Append(styleArg).Append(", ");
 
         if (children.IsEmpty)
@@ -783,6 +794,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.AppendLine(");");
+        EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, indent);
     }
 
     private void EmitChildComponent(RazorElementNode el, int indent)

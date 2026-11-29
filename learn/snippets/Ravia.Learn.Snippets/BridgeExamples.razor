@@ -1,0 +1,18 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+@using Ravia.Bridge
+
+<Col Class="p-4 gap-3" AriaLabel="Platform Bridge Actions">
+    <Row Class="gap-2">
+        <Button OnClick="@OpenDocument" Class="px-3 h-9 bg-accent rounded-lg text-sm text-white">
+            Open File...
+        </Button>
+        <Button OnClick="@SaveToken" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Store Secret
+        </Button>
+        <Button OnClick="@ShareStatus" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Share...
+        </Button>
+    </Row>
+    <Text Class="text-sm text-secondary">@_status</Text>
+</Col>

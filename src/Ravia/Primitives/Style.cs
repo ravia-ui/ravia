@@ -194,6 +194,15 @@ public enum StyleFlags : uint
 
     /// <summary>Bitmask encoding <see cref="ImageFit.None"/> inside <see cref="Style.Flags"/>.</summary>
     ImageFitNone = (uint)ImageFit.None << 6,
+
+    /// <summary>Semantic accessibility role hint identifying a <c>&lt;Button&gt;</c> container.</summary>
+    RoleButton = 1u << 9,
+
+    /// <summary>Semantic accessibility role hint identifying a <c>&lt;TextInput&gt;</c> container.</summary>
+    RoleTextInput = 1u << 10,
+
+    /// <summary>Semantic accessibility role hint identifying a <c>&lt;ScrollView&gt;</c> viewport.</summary>
+    RoleScrollArea = 1u << 11,
 }
 
 /// <summary>

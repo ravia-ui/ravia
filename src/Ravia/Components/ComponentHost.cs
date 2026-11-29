@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Ravia.Bridge;
 
 namespace Ravia;
 
@@ -24,10 +25,12 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly VirtualizeStateTable _virtualizeStates = new();
     private readonly TextInputStateTable _textInputStates = new();
     private readonly ImageSlotTable _imageSlots = new();
+    private readonly AccessibilityMetadataTable _accessibilityMetadata = new();
     private readonly Lock _pendingLock = new();
 
     private ITextMetricsProvider? _textMetrics;
-    private IClipboard? _clipboard;
+    private IRaviaBridge _bridge = RaviaBridgeServices.Empty;
+    private bool _hasExplicitBridge;
     private ImageCacheManager? _images;
 
     private ComponentEntry[] _entries;

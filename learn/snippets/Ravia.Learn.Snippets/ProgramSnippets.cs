@@ -36,4 +36,16 @@ public static class ProgramSnippets
             ImageFetcherFactory: HttpImageFetcher.CreateDefault);
         #endregion
     }
+
+    public static WindowOptions CreateBridgeOptions(bool smokeCheck)
+    {
+        #region MacOsBridgeOptions
+        return new WindowOptions(
+            Title: "Ravia Desktop App",
+            LogicalWidth: 960f,
+            LogicalHeight: 620f,
+            SmokeCheckMode: smokeCheck,
+            BridgeFactory: MacOsBridge.CreateDefault);
+        #endregion
+    }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Ravia.Bridge;
 
 namespace Ravia;
 
@@ -23,14 +24,20 @@ public interface IComponentHost
     /// <summary>Zero-GC per-node <c>&lt;Image&gt;</c> slot table for post-layout bucket sizing.</summary>
     ImageSlotTable ImageSlots { get; }
 
+    /// <summary>Zero-GC per-node accessibility metadata table (<c>AriaLabel</c>, <c>&lt;Image Alt&gt;</c>, placeholders).</summary>
+    AccessibilityMetadataTable AccessibilityMetadata { get; }
+
     /// <summary>Optional bounded zero-LOH image cache manager attached by the active host.</summary>
     ImageCacheManager? Images { get; }
 
     /// <summary>Optional proportional-font caret measurement and hit-testing provider (attached by host).</summary>
     ITextMetricsProvider? TextMetrics { get; }
 
-    /// <summary>Optional platform clipboard provider (attached by host).</summary>
+    /// <summary>Optional platform clipboard provider (delegates to <see cref="Bridge"/>).</summary>
     IClipboard? Clipboard { get; }
+
+    /// <summary>Zero-reflection platform capability bridge attached by the active host.</summary>
+    IRaviaBridge Bridge { get; }
 
     /// <summary>Requests GPU image cache trimming (<paramref name="aggressive"/> drops all resident textures and resets the shelf atlas).</summary>
     void TrimImageCache(bool aggressive = false);

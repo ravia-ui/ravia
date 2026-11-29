@@ -12,7 +12,7 @@ use etagere::{size2, AtlasAllocator};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 
-const INITIAL_ATLAS_DIM: u32 = 1024;
+pub(crate) const INITIAL_ATLAS_DIM: u32 = 512;
 const MAX_ATLAS_DIM: u32 = 2048;
 const GLYPH_PADDING_PX: i32 = 1;
 const MAX_MEASURE_CACHE_ENTRIES: usize = 2048;

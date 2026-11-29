@@ -65,7 +65,7 @@ public readonly record struct FrameStepResult(FrameStepKind Kind, RaviaRenderSta
 /// Pure demand-driven frame loop state machine guaranteeing 0 idle renders when clean,
 /// O(1) theme swaps without Flexbox relayout, reactive input routing, and spring ticking.
 /// </summary>
-public sealed class FrameLoopController : IImeHostTarget
+public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarget
 {
     private readonly IRaviaScene _scene;
     private readonly FrameArena _arena;
@@ -75,6 +75,10 @@ public sealed class FrameLoopController : IImeHostTarget
     private bool _hasRenderedInitialFrame;
     private bool _layoutDirty;
     private bool _themeDirty;
+    private uint _accessibilityVersion;
+    private Action<AccessibilityNotificationKind>? _a11yNotify;
+    private uint _lastA11yFocusedComp;
+    private uint _lastA11yFocusedKey;
 
     /// <summary>Creates a demand-driven frame loop controller.</summary>
     public FrameLoopController(
@@ -222,6 +226,102 @@ public sealed class FrameLoopController : IImeHostTarget
     /// <summary>Registers the host callback discarding OS IME marked text when focus/programmatic edits interrupt composition.</summary>
     public void SetDiscardImeHandler(Action? handler) => _scene.SetDiscardImeHandler(handler);
 
+    /// <inheritdoc />
+    public uint AccessibilityVersion => _accessibilityVersion;
+
+    /// <inheritdoc />
+    public AccessibilityTree BuildAccessibilityTree() =>
+        _scene.BuildAccessibilityTree(_arena, _accessibilityVersion);
+
+    /// <inheritdoc />
+    public bool PerformAccessibilityPress(uint componentId, uint stableKey, ushort eventSlotId)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnAccessibilityPress(componentId, stableKey, eventSlotId, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        if (handled)
+        {
+            BumpAccessibilityVersion();
+            _a11yNotify?.Invoke(AccessibilityNotificationKind.LayoutChanged);
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool PerformAccessibilityFocus(uint componentId, uint stableKey)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnAccessibilityFocus(componentId, stableKey, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        if (handled)
+        {
+            _scene.GetFocusedAccessibilityTarget(out _lastA11yFocusedComp, out _lastA11yFocusedKey);
+            BumpAccessibilityVersion();
+            _a11yNotify?.Invoke(AccessibilityNotificationKind.FocusChanged);
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool PerformAccessibilitySetValue(uint componentId, uint stableKey, string value)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnAccessibilitySetValue(componentId, stableKey, value, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        if (handled)
+        {
+            BumpAccessibilityVersion();
+            _a11yNotify?.Invoke(AccessibilityNotificationKind.ValueChanged);
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool PerformAccessibilitySetSelectedTextRange(uint componentId, uint stableKey, int locationUtf16, int lengthUtf16)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnAccessibilitySetSelectedTextRange(
+            componentId,
+            stableKey,
+            locationUtf16,
+            lengthUtf16,
+            _arena,
+            ref invalidation);
+        MergeInvalidation(in invalidation);
+        if (handled)
+        {
+            BumpAccessibilityVersion();
+            _a11yNotify?.Invoke(AccessibilityNotificationKind.ValueChanged);
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public void SetAccessibilityNotificationHandler(Action<AccessibilityNotificationKind>? handler)
+    {
+        _a11yNotify = handler;
+        if (handler is not null)
+        {
+            _scene.GetFocusedAccessibilityTarget(out _lastA11yFocusedComp, out _lastA11yFocusedKey);
+        }
+    }
+
+    private void BumpAccessibilityVersion()
+    {
+        unchecked
+        {
+            _accessibilityVersion++;
+            if (_accessibilityVersion == 0)
+            {
+                _accessibilityVersion = 1;
+            }
+        }
+    }
+
     /// <summary>Dispatches a pointer or scroll event to the scene against the active laid-out arena.</summary>
     public bool HandlePointerEvent(in PointerInputEvent e)
     {
@@ -329,6 +429,19 @@ public sealed class FrameLoopController : IImeHostTarget
             _layoutDirty = false;
             _hasRenderedInitialFrame = true;
             FullRenderCount++;
+            BumpAccessibilityVersion();
+            if (_a11yNotify is not null)
+            {
+                _a11yNotify(AccessibilityNotificationKind.LayoutChanged);
+                _scene.GetFocusedAccessibilityTarget(out uint focComp, out uint focKey);
+                if (focComp != _lastA11yFocusedComp || focKey != _lastA11yFocusedKey)
+                {
+                    _lastA11yFocusedComp = focComp;
+                    _lastA11yFocusedKey = focKey;
+                    _a11yNotify(AccessibilityNotificationKind.FocusChanged);
+                }
+            }
+
             return new FrameStepResult(FrameStepKind.FullRender, stats);
         }
 

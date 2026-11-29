@@ -1,0 +1,77 @@
+@namespace Ravia.Samples.M2b
+@using Ravia
+@using Ravia.Bridge
+
+<Col Class="w-full h-full bg-app p-6 gap-4" AriaLabel="Ravia Bridge Showcase">
+    <Row Class="items-center justify-between gap-3">
+        <Row Class="items-center gap-3">
+            @if (_showBrandImage)
+            {
+                <Image Src="assets/images/logo.png"
+                       Fit="ImageFit.Contain"
+                       Alt="Ravia UI Brand Mark"
+                       Class="w-8 h-8 rounded-md bg-surface" />
+            }
+            <Text Class="text-xl font-bold text-primary">Ravia Bridge &amp; Accessibility</Text>
+        </Row>
+
+        <Row Class="gap-2">
+            <Button OnClick="@ToggleBrandImage"
+                    AriaLabel="Toggle Embedded Brand Image"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+                @(_showBrandImage ? "Hide Image" : "Show Image")
+            </Button>
+            <Button OnClick="@ToggleTrayIcon"
+                    AriaLabel="Toggle macOS Menu Bar Tray Icon"
+                    Class="px-3 h-9 bg-accent rounded-lg text-sm font-semibold text-white">
+                @(_trayVisible ? "Hide Tray Icon" : "Show Tray Icon")
+            </Button>
+        </Row>
+    </Row>
+
+    <Row Class="gap-3">
+        <TextInput Value="@_secretInput"
+                   Placeholder="Enter a secret for macOS Keychain..."
+                   AriaLabel="Keychain Secret Value"
+                   OnInput="HandleSecretInput(e)"
+                   Class="flex-1 h-10 px-3 bg-surface border border-subtle rounded-lg text-primary" />
+
+        <Button OnClick="@HandleSaveSecret"
+                Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Save to Keychain
+        </Button>
+        <Button OnClick="@HandleLoadSecret"
+                Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Load Secret
+        </Button>
+        <Button OnClick="@HandleRemoveSecret"
+                Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Remove
+        </Button>
+    </Row>
+
+    <Row Class="gap-3 flex-wrap">
+        <Button OnClick="@HandleOpenFile" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Open File...
+        </Button>
+        <Button OnClick="@HandleSaveFile" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Save File...
+        </Button>
+        <Button OnClick="@HandleCopyStatus" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Copy Status
+        </Button>
+        <Button OnClick="@HandlePasteClipboard" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Paste Clipboard
+        </Button>
+        <Button OnClick="@HandleShareStatus" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Share...
+        </Button>
+        <Button OnClick="@HandleSendNotification" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Send Notification
+        </Button>
+    </Row>
+
+    <Box Class="p-4 bg-surface border border-subtle rounded-xl" AriaLabel="Last Bridge Operation Result">
+        <Text Class="text-sm text-secondary">@_statusMessage</Text>
+    </Box>
+</Col>

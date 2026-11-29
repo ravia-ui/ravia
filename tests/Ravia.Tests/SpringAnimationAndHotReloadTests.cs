@@ -202,7 +202,7 @@ public sealed class SpringAnimationAndHotReloadTests
         return new WeakReference(tempHost);
     }
 
-    private sealed class NonComponentHelper;
+    private static class NonComponentHelper;
 
     private sealed class DummyComponent : RaviaComponent
     {

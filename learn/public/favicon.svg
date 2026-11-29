@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <style>
+    .arch { fill: url(#ravia-fav-arch-dark); }
+    .orb { fill: url(#ravia-fav-orb-dark); }
+    @media (prefers-color-scheme: light) {
+      .arch { fill: url(#ravia-fav-arch-light); }
+      .orb { fill: url(#ravia-fav-orb-light); }
+    }
+  </style>
+  <defs>
+    <linearGradient id="ravia-fav-arch-dark" x1="40" y1="30" x2="215" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+    <linearGradient id="ravia-fav-orb-dark" x1="62.22" y1="125.96" x2="130.30" y2="197.26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="46%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="ravia-fav-arch-light" x1="40" y1="30" x2="215" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#243247"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <linearGradient id="ravia-fav-orb-light" x1="67.74" y1="131.48" x2="130.30" y2="197.26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="48%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(-23.79, -14.99) scale(1.16266)">
+    <path class="arch" d="M 71.00 31.00 L 160.00 31.00 A 53.00 53.00 0 0 1 208.25 105.94 A 74.00 74.00 0 0 0 211.49 173.52 A 30.00 30.00 0 1 1 157.04 179.02 A 66.00 66.00 0 0 0 78.65 94.07 A 32.00 32.00 0 1 1 71.00 31.00 Z"/>
+    <circle class="orb" cx="94.42" cy="158.16" r="46.00"/>
+  </g>
+</svg>

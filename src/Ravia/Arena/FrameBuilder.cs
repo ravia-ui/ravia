@@ -389,7 +389,8 @@ public unsafe ref struct FrameBuilder
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        string? altText = null) =>
         _state.Image(
             in style,
             in source,
@@ -398,7 +399,19 @@ public unsafe ref struct FrameBuilder
             componentId,
             stableKey,
             interaction,
-            eventSlotId);
+            eventSlotId,
+            altText);
+
+    /// <summary>
+    /// Attaches an explicit accessibility label (<c>AriaLabel</c> or <c>&lt;Image Alt&gt;</c>) to
+    /// <paramref name="nodeIndex"/> in the host's zero-GC metadata table (0 B GC for literal strings).
+    /// </summary>
+    public void SetAccessibilityLabel(
+        uint nodeIndex,
+        uint componentId,
+        uint stableKey,
+        string? label) =>
+        _state.SetAccessibilityLabel(nodeIndex, componentId, stableKey, label);
 
     /// <summary>Emits a UTF-8 text leaf node from a pre-encoded UTF-8 byte span.</summary>
     public uint Text(

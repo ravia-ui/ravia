@@ -149,13 +149,13 @@ function main() {
   const indexLines = [
     '---',
     'title: API Reference',
-    'description: Complete C# API reference generated directly from Ravia, Ravia.Gpu, and Ravia.Host XML documentation comments.',
+    'description: Complete C# API reference generated directly from Ravia, Ravia.Bridge, Ravia.Gpu, and Ravia.Host XML documentation comments.',
     'sidebar:',
     '  label: Overview',
     '  order: 0',
     '---',
     '',
-    'Browse the complete public C# API generated automatically from `Ravia`, `Ravia.Gpu`, and `Ravia.Host` XML documentation comments.',
+    'Browse the complete public C# API generated automatically from `Ravia`, `Ravia.Bridge`, `Ravia.Gpu`, and `Ravia.Host` XML documentation comments.',
     '',
     '## Namespaces',
     '',
@@ -164,9 +164,10 @@ function main() {
   ];
 
   const nsDescriptions = {
-    Ravia: 'Core component model (`RaviaComponent`, `ComponentHost`), zero-GC `FrameArena`, `FrameBuilder`, styles, themes, controls, and interaction.',
+    Ravia: 'Core component model (`RaviaComponent`, `ComponentHost`), zero-GC `FrameArena`, `FrameBuilder`, styles, themes, controls, accessibility, and interaction.',
+    'Ravia.Bridge': 'Zero-dependency NativeAOT platform capability contracts (`IClipboard`, `IFileDialog`, `ISecureStore`, `IShare`, `INotifications`, `IMenuBar`, `ITrayIcon`), lazy `RaviaBridgeServices`, and `InMemory*` test doubles.',
     'Ravia.Gpu': 'NativeAOT P/Invoke bindings to `ravia_native` (`RaviaGpuContext`, `RaviaGpuSurface`, `RaviaHeadlessRenderer`).',
-    'Ravia.Host': 'Demand-driven 0% idle CPU frame loop (`RaviaApp`, `FrameLoopController`, `ComponentScene<T>`, `WindowOptions`, `HttpImageFetcher`).',
+    'Ravia.Host': 'Demand-driven 0% idle CPU frame loop (`RaviaApp`, `FrameLoopController`, `ComponentScene<T>`, `WindowOptions`, `MacOsBridge`, `HttpImageFetcher`).',
     'Ravia.Host.Diagnostics': 'Live process memory (`phys_footprint`) and smoke-check diagnostics.',
   };
 

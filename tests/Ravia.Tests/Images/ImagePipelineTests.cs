@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
-using System.Net.Http;
+using Ravia.Bridge;
 using Ravia.Gpu;
 using Ravia.Host;
 using Xunit;
