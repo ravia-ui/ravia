@@ -24,7 +24,8 @@ public interface IRaviaComponent
 }
 
 /// <summary>
-/// Base class for stateful Ravia UI components generated from <c>.razor</c> files or authored in C#.
+/// Base class for stateful Ravia UI components generated from <c>.razor</c> files (inline <c>@code</c>
+/// or <c>.razor.cs</c> code-behind) or authored directly in C#.
 /// </summary>
 public abstract class RaviaComponent : IRaviaComponent
 {
@@ -36,6 +37,7 @@ public abstract class RaviaComponent : IRaviaComponent
 
     /// <summary>
     /// Marks this component dirty so the active host schedules a re-render on the next frame.
+    /// Safe to invoke from background threads when a wakeup callback is attached to the host.
     /// </summary>
     protected void StateHasChanged()
     {
@@ -44,6 +46,39 @@ public abstract class RaviaComponent : IRaviaComponent
             _host?.MarkComponentDirty(_id);
         }
     }
+
+    /// <summary>
+    /// Invoked once on initial mount after initial <see cref="ParameterAttribute"/> values are assigned
+    /// and immediately before <see cref="OnParametersSet"/> and the first <see cref="Render"/>.
+    /// </summary>
+    protected virtual void OnInitialized()
+    {
+    }
+
+    /// <summary>
+    /// Invoked after <see cref="OnInitialized"/> on mount and whenever any <see cref="ParameterAttribute"/>
+    /// value changes on a subsequent render (skipped on clean/memoized frames for 0 B GC overhead).
+    /// </summary>
+    protected virtual void OnParametersSet()
+    {
+    }
+
+    /// <summary>
+    /// Reads or retargets a zero-GC keyed spring animation scoped to this component.
+    /// </summary>
+    protected float UseSpring(
+        scoped ref FrameBuilder b,
+        uint key,
+        float target,
+        in SpringConfig config,
+        out bool isAnimating) =>
+        b.UseSpring(_id, key, target, in config, out isAnimating);
+
+    /// <summary>
+    /// Reads or retargets a zero-GC keyed spring animation using <see cref="SpringConfig.Default"/>.
+    /// </summary>
+    protected float UseSpring(scoped ref FrameBuilder b, uint key, float target) =>
+        b.UseSpring(_id, key, target, SpringConfig.Default);
 
     /// <inheritdoc />
     public abstract void Render(scoped ref FrameBuilder b, ComponentId selfId);
@@ -56,7 +91,8 @@ public abstract class RaviaComponent : IRaviaComponent
     }
 
     /// <summary>
-    /// Invoked once when this component is unmounted and pruned from its <see cref="IComponentHost"/>.
+    /// Invoked once when this component is unmounted and pruned from its <see cref="IComponentHost"/>
+    /// (followed automatically by <see cref="IDisposable.Dispose"/> when implemented).
     /// </summary>
     public virtual void OnUnmount()
     {
@@ -75,4 +111,10 @@ public abstract class RaviaComponent : IRaviaComponent
         _id = ComponentId.None;
         _host = null;
     }
+
+    /// <summary>Invokes <see cref="OnInitialized"/> from <see cref="ComponentHost"/>.</summary>
+    internal void InvokeOnInitialized() => OnInitialized();
+
+    /// <summary>Invokes <see cref="OnParametersSet"/> from <see cref="ComponentHost"/>.</summary>
+    internal void InvokeOnParametersSet() => OnParametersSet();
 }

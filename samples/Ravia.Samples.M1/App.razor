@@ -3,7 +3,7 @@
 
 <Col Class="w-full h-full p-6 gap-y-5 bg-app">
     <Row Class="w-full px-4 py-3.5 items-center gap-x-3 rounded-lg border border-subtle bg-surface-elevated">
-        <Text Class="text-xl font-bold text-primary">Ravia UI · M1a Compiled Razor</Text>
+        <Text Class="text-xl font-bold text-primary">Ravia UI · M1 Reactive Razor</Text>
         <Box Class="grow" />
         <Text Class="px-3 py-1.5 rounded-full border border-badge bg-badge text-badge text-sm font-semibold">@($"Rendered #{++_frames} · 0 B GC")</Text>
     </Row>
@@ -21,7 +21,7 @@
 
     <Row Class="w-full px-4 py-3 items-center gap-x-2.5 rounded-lg border border-subtle bg-surface-elevated">
         <Box Class="w-2.5 h-2.5 rounded-full bg-success" />
-        <Text Class="text-sm font-medium text-secondary">Compiled .razor -> NativeAOT · Press [T] for O(1) Light/Dark palette swap</Text>
+        <Text Class="text-sm font-medium text-secondary">Click [+1] or press [Tab]/[Enter] · Press [T] for O(1) Light/Dark palette swap</Text>
     </Row>
 </Col>
 
@@ -31,7 +31,7 @@
     private static readonly MetricItem[] _metrics =
     [
         new(1, "Resident Footprint", "< 35 MB", "NativeAOT + 4 MB FrameArena"),
-        new(2, "Managed Heap / Frame", "0 Bytes", "Compiled .razor UTF-8 Handler"),
+        new(2, "Managed Heap / Frame", "0 Bytes", "Memoized .razor + Springs"),
     ];
 
     private int _frames;

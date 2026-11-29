@@ -122,7 +122,9 @@ internal sealed class StyleDelta
     public float? ShadowSpread;
     public TailwindColor? ShadowColor;
     public bool ShadowColorExplicit;
+    public bool ShadowColorFromRing;
     public bool HasShadowPreset;
+    public bool HasRingPreset;
 
     public bool HasAnyPadding =>
         PaddingTop.HasValue || PaddingRight.HasValue || PaddingBottom.HasValue || PaddingLeft.HasValue;
@@ -214,6 +216,43 @@ internal sealed class ParsedClassAttribute
 
     public bool HasAnyDirectionOverride =>
         SpecHasDirection(Primary) || (FalseBranch is not null && SpecHasDirection(FalseBranch));
+
+    public bool HasTextFontSize => SpecHasFontSize(Primary) || (FalseBranch is not null && SpecHasFontSize(FalseBranch));
+    public bool HasTextFontWeight => SpecHasFontWeight(Primary) || (FalseBranch is not null && SpecHasFontWeight(FalseBranch));
+    public bool HasTextLineHeight => SpecHasLineHeight(Primary) || (FalseBranch is not null && SpecHasLineHeight(FalseBranch));
+    public bool HasTextColor => SpecHasTextColor(Primary) || (FalseBranch is not null && SpecHasTextColor(FalseBranch));
+
+    public bool HasDynamicFontSize =>
+        (IsConditional && HasTextFontSize) ||
+        Primary.Hover.FontSize.HasValue || Primary.Focus.FontSize.HasValue || Primary.Active.FontSize.HasValue ||
+        (FalseBranch is not null && (FalseBranch.Hover.FontSize.HasValue || FalseBranch.Focus.FontSize.HasValue || FalseBranch.Active.FontSize.HasValue));
+
+    public bool HasDynamicFontWeight =>
+        (IsConditional && HasTextFontWeight) ||
+        Primary.Hover.FontWeight.HasValue || Primary.Focus.FontWeight.HasValue || Primary.Active.FontWeight.HasValue ||
+        (FalseBranch is not null && (FalseBranch.Hover.FontWeight.HasValue || FalseBranch.Focus.FontWeight.HasValue || FalseBranch.Active.FontWeight.HasValue));
+
+    public bool HasDynamicLineHeight =>
+        (IsConditional && HasTextLineHeight) ||
+        Primary.Hover.LineHeight.HasValue || Primary.Focus.LineHeight.HasValue || Primary.Active.LineHeight.HasValue ||
+        (FalseBranch is not null && (FalseBranch.Hover.LineHeight.HasValue || FalseBranch.Focus.LineHeight.HasValue || FalseBranch.Active.LineHeight.HasValue));
+
+    public bool HasDynamicTextColor =>
+        (IsConditional && HasTextColor) ||
+        Primary.Hover.TextColor.HasValue || Primary.Focus.TextColor.HasValue || Primary.Active.TextColor.HasValue ||
+        (FalseBranch is not null && (FalseBranch.Hover.TextColor.HasValue || FalseBranch.Focus.TextColor.HasValue || FalseBranch.Active.TextColor.HasValue));
+
+    private static bool SpecHasFontSize(CompiledStyleSpec spec) =>
+        spec.Base.FontSize.HasValue || spec.Hover.FontSize.HasValue || spec.Focus.FontSize.HasValue || spec.Active.FontSize.HasValue;
+
+    private static bool SpecHasFontWeight(CompiledStyleSpec spec) =>
+        spec.Base.FontWeight.HasValue || spec.Hover.FontWeight.HasValue || spec.Focus.FontWeight.HasValue || spec.Active.FontWeight.HasValue;
+
+    private static bool SpecHasLineHeight(CompiledStyleSpec spec) =>
+        spec.Base.LineHeight.HasValue || spec.Hover.LineHeight.HasValue || spec.Focus.LineHeight.HasValue || spec.Active.LineHeight.HasValue;
+
+    private static bool SpecHasTextColor(CompiledStyleSpec spec) =>
+        spec.Base.TextColor.HasValue || spec.Hover.TextColor.HasValue || spec.Focus.TextColor.HasValue || spec.Active.TextColor.HasValue;
 
     private static bool SpecHasDirection(CompiledStyleSpec spec) =>
         spec.Base.Direction is not null ||

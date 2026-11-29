@@ -2,7 +2,8 @@ namespace Ravia.Host;
 
 /// <summary>
 /// Zero-GC <see cref="IRaviaScene"/> host adapter mounting a root <see cref="RaviaComponent"/>
-/// inside a flat <see cref="ComponentHost"/> for interactive and headless NativeAOT execution.
+/// inside a flat <see cref="ComponentHost"/> with clip-aware hit-testing, keyboard focus traversal,
+/// spring animations, and live Hot Reload support.
 /// </summary>
 /// <typeparam name="TRoot">Root component type (compiled from <c>.razor</c> or authored in C#).</typeparam>
 public sealed class ComponentScene<TRoot> : IRaviaScene
@@ -11,9 +12,9 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     private readonly ComponentHost _host;
     private readonly TRoot _root;
     private readonly ComponentId _rootId;
+    private readonly InteractionController _interaction;
     private readonly ThemePalette _initialPalette;
     private readonly bool _enableThemeToggleKey;
-    private InteractionSnapshot _interaction;
     private bool _darkTheme;
 
     /// <summary>Creates a <see cref="ComponentScene{TRoot}"/> hosting <paramref name="root"/>.</summary>
@@ -32,6 +33,7 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
         _root = root;
         _host = new ComponentHost();
         _rootId = _host.MountRoot(root);
+        _interaction = new InteractionController();
         _initialPalette = initialPalette ?? ThemePalettes.Dark;
         _darkTheme = !initialPalette.HasValue ||
             initialPalette.Value.GetColor(ThemeColorId.AppBackground) == ThemePalettes.Dark.GetColor(ThemeColorId.AppBackground);
@@ -47,16 +49,28 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     /// <summary>Mounted root component identifier.</summary>
     public ComponentId RootId => _rootId;
 
+    /// <summary>Stateful pointer capture, hover, and focus controller.</summary>
+    public InteractionController InteractionController => _interaction;
+
     /// <summary>Current per-frame interaction snapshot applied during <see cref="Render"/>.</summary>
-    public InteractionSnapshot Interaction => _interaction;
+    public InteractionSnapshot Interaction => _interaction.Snapshot;
 
     /// <inheritdoc />
     public ThemePalette InitialPalette => _initialPalette;
 
-    /// <summary>Updates the active hover/press/focus snapshot used on subsequent renders.</summary>
+    /// <inheritdoc />
+    public bool HasPendingUpdates => _host.HasDirtyComponents || _host.HasPendingExternalUpdates;
+
+    /// <inheritdoc />
+    public bool HasActiveAnimations => _host.Animations.HasActiveAnimations;
+
+    /// <summary>
+    /// Updates the active hover/press/focus snapshot used on subsequent renders, dirtying both old
+    /// and new target components so memoized subtrees re-evaluate state variants cleanly.
+    /// </summary>
     public void SetInteraction(in InteractionSnapshot interaction)
     {
-        _interaction = interaction;
+        _interaction.SetSnapshot(_host, in interaction);
     }
 
     /// <summary>Dispatches a UI event directly to a mounted component slot.</summary>
@@ -77,11 +91,106 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     }
 
     /// <inheritdoc />
+    public bool OnKeyDown(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena)
+    {
+        bool handled = _interaction.HandleKeyDown(
+            arena,
+            _host,
+            (ushort)key,
+            modifiers,
+            (ushort)KeyCode.Tab,
+            (ushort)KeyCode.Enter,
+            (ushort)KeyCode.Space);
+
+        if (handled)
+        {
+            if (_host.HasDirtyComponents)
+            {
+                invalidation.MarkDirty();
+            }
+
+            return true;
+        }
+
+        if (modifiers == KeyModifiers.None)
+        {
+            return OnKeyDown(key, ref invalidation);
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    public bool OnPointerEvent(in PointerInputEvent e, FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        bool handled = e.Kind switch
+        {
+            PointerEventKind.Move => _interaction.HandlePointerMove(arena, _host, e.X, e.Y, e.Modifiers),
+            PointerEventKind.Down when e.Button == PointerButton.Primary => _interaction.HandlePointerDown(arena, _host, e.X, e.Y, e.Modifiers),
+            PointerEventKind.Up when e.Button == PointerButton.Primary => _interaction.HandlePointerUp(arena, _host, e.X, e.Y, e.Modifiers),
+            PointerEventKind.Leave => _interaction.HandlePointerLeave(_host, e.Modifiers),
+            PointerEventKind.Scroll => _interaction.HandleScroll(arena, _host, e.X, e.Y, e.ScrollDeltaX, e.ScrollDeltaY, e.Modifiers),
+            _ => false,
+        };
+
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public void OnWindowResignKey(ref SceneInvalidation invalidation)
+    {
+        if (_interaction.HandleWindowResignKey(_host) && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TickAnimations(float deltaTimeSeconds, ref SceneInvalidation invalidation)
+    {
+        bool stepped = _host.Animations.Step(deltaTimeSeconds, _host);
+        if (stepped)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return stepped;
+    }
+
+    /// <inheritdoc />
+    public void OnAfterRender(FrameArena arena)
+    {
+        _ = _interaction.ReconcileAfterRender(arena, _host);
+    }
+
+    /// <inheritdoc />
+    public void AttachWakeup(Action? postWakeup)
+    {
+        _host.SetCrossThreadWakeup(postWakeup);
+        // Pass postWakeup: null so the static WeakReference registry never strongly roots backend/scene/host
+        // and ComponentHost.EnqueueHotReload performs the single coalesced wakeup.
+        RaviaHotReloadRegistry.Register(_host, postWakeup: null);
+    }
+
+    /// <inheritdoc />
+    public void DetachWakeup()
+    {
+        RaviaHotReloadRegistry.Unregister(_host);
+        _host.SetCrossThreadWakeup(null);
+    }
+
+    /// <inheritdoc />
     public void Render(ref FrameBuilder b, ViewportMetrics viewport)
     {
         _ = viewport;
         _host.BeginRenderFrame();
-        b.AttachContext(in _interaction, _host);
+        InteractionSnapshot snapshot = _interaction.Snapshot;
+        b.AttachContext(in snapshot, _host);
         _host.RenderRoot(ref b, _rootId);
         _host.PruneUnvisitedChildren();
     }

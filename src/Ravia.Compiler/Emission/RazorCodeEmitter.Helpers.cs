@@ -194,22 +194,299 @@ internal sealed partial class RazorCodeEmitter
         return true;
     }
 
-    private static bool HasInlineTextChildren(EquatableArray<RazorNode> children)
+    private void EmitBareTextRun(EquatableArray<RazorNode> nodes, int start, int length, int indent)
     {
-        if (children.IsEmpty)
+        var run = new List<RazorNode>(length);
+        for (int i = 0; i < length; i++)
+        {
+            run.Add(nodes[start + i]);
+        }
+
+        string styleArg = ResolveInheritedTextStyleArg();
+        uint textKey = ++_keyCounter;
+        string textKeyExpr = BuildStableKeyExpression(textKey, explicitKeyExpr: null);
+        EmitTextCall(styleArg, EquatableArray<RazorNode>.FromList(run), textKeyExpr, "global::Ravia.InteractionFlags.None", 0, indent);
+    }
+
+    private void SeedInheritedStaticTextDefaults(ParsedClassAttribute parsedClass, bool seedAllUnsetBase)
+    {
+        if (_textStyleScopes.Count == 0)
+        {
+            return;
+        }
+
+        TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
+        if ((seedAllUnsetBase || parsedClass.HasDynamicFontSize) && parent.DynamicFontSizeVar is null && parent.StaticFontSize.HasValue)
+        {
+            parsedClass.Primary.Base.FontSize ??= parent.StaticFontSize;
+            if (parsedClass.FalseBranch is not null)
+            {
+                parsedClass.FalseBranch.Base.FontSize ??= parent.StaticFontSize;
+            }
+        }
+
+        if ((seedAllUnsetBase || parsedClass.HasDynamicFontWeight) && parent.DynamicFontWeightVar is null && parent.StaticFontWeight.HasValue)
+        {
+            parsedClass.Primary.Base.FontWeight ??= parent.StaticFontWeight;
+            if (parsedClass.FalseBranch is not null)
+            {
+                parsedClass.FalseBranch.Base.FontWeight ??= parent.StaticFontWeight;
+            }
+        }
+
+        if ((seedAllUnsetBase || parsedClass.HasDynamicLineHeight) && parent.DynamicLineHeightVar is null && parent.StaticLineHeight.HasValue)
+        {
+            parsedClass.Primary.Base.LineHeight ??= parent.StaticLineHeight;
+            if (parsedClass.FalseBranch is not null)
+            {
+                parsedClass.FalseBranch.Base.LineHeight ??= parent.StaticLineHeight;
+            }
+        }
+
+        if ((seedAllUnsetBase || parsedClass.HasDynamicTextColor) && parent.DynamicTextColorVar is null && parent.StaticTextColor.HasValue)
+        {
+            parsedClass.Primary.Base.TextColor ??= parent.StaticTextColor;
+            if (parsedClass.FalseBranch is not null)
+            {
+                parsedClass.FalseBranch.Base.TextColor ??= parent.StaticTextColor;
+            }
+        }
+    }
+
+    private bool NeedsInheritedDynamicTextFallback(ParsedClassAttribute parsedClass)
+    {
+        if (_textStyleScopes.Count == 0)
         {
             return false;
         }
 
-        for (int i = 0; i < children.Length; i++)
+        TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
+        bool conditional = parsedClass.IsConditional;
+        return (parent.DynamicFontSizeVar is not null &&
+                (!parsedClass.Primary.Base.FontSize.HasValue || (conditional && !parsedClass.FalseBranch!.Base.FontSize.HasValue))) ||
+               (parent.DynamicFontWeightVar is not null &&
+                (!parsedClass.Primary.Base.FontWeight.HasValue || (conditional && !parsedClass.FalseBranch!.Base.FontWeight.HasValue))) ||
+               (parent.DynamicLineHeightVar is not null &&
+                (!parsedClass.Primary.Base.LineHeight.HasValue || (conditional && !parsedClass.FalseBranch!.Base.LineHeight.HasValue))) ||
+               (parent.DynamicTextColorVar is not null &&
+                (!parsedClass.Primary.Base.TextColor.HasValue || (conditional && !parsedClass.FalseBranch!.Base.TextColor.HasValue)));
+    }
+
+    private void EmitInheritedDynamicTextFallbacks(
+        ParsedClassAttribute parsedClass,
+        string? condVar,
+        string styleVar,
+        int indent,
+        bool applyToAllUnsetBase)
+    {
+        if (_textStyleScopes.Count == 0)
         {
-            if (children[i] is not (RazorTextNode or RazorExpressionNode))
-            {
-                return false;
-            }
+            return;
         }
 
+        TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
+        EmitDynamicTextPropFallback(applyToAllUnsetBase || parsedClass.HasDynamicFontSize, parsedClass.Primary.Base.FontSize.HasValue, parsedClass.FalseBranch?.Base.FontSize.HasValue ?? false, parent.DynamicFontSizeVar, "FontSize", condVar, styleVar, indent);
+        EmitDynamicTextPropFallback(applyToAllUnsetBase || parsedClass.HasDynamicFontWeight, parsedClass.Primary.Base.FontWeight.HasValue, parsedClass.FalseBranch?.Base.FontWeight.HasValue ?? false, parent.DynamicFontWeightVar, "FontWeight", condVar, styleVar, indent);
+        EmitDynamicTextPropFallback(applyToAllUnsetBase || parsedClass.HasDynamicLineHeight, parsedClass.Primary.Base.LineHeight.HasValue, parsedClass.FalseBranch?.Base.LineHeight.HasValue ?? false, parent.DynamicLineHeightVar, "LineHeight", condVar, styleVar, indent);
+        EmitDynamicTextPropFallback(applyToAllUnsetBase || parsedClass.HasDynamicTextColor, parsedClass.Primary.Base.TextColor.HasValue, parsedClass.FalseBranch?.Base.TextColor.HasValue ?? false, parent.DynamicTextColorVar, "TextColor", condVar, styleVar, indent);
+    }
+
+    private void EmitDynamicTextPropFallback(
+        bool propIsDynamicOnSelf,
+        bool trueSetsBase,
+        bool falseSetsBase,
+        string? parentDynamicVar,
+        string propName,
+        string? condVar,
+        string styleVar,
+        int indent)
+    {
+        if (!propIsDynamicOnSelf || parentDynamicVar is null)
+        {
+            return;
+        }
+
+        if (condVar is null)
+        {
+            if (!trueSetsBase)
+            {
+                AppendIndent(indent);
+                _renderBody.Append(styleVar).Append('.').Append(propName).Append(" = ")
+                    .Append(parentDynamicVar).Append('.').Append(propName).AppendLine(";");
+            }
+
+            return;
+        }
+
+        if (trueSetsBase && falseSetsBase)
+        {
+            return;
+        }
+
+        AppendIndent(indent);
+        if (!trueSetsBase && !falseSetsBase)
+        {
+            _renderBody.Append(styleVar).Append('.').Append(propName).Append(" = ")
+                .Append(parentDynamicVar).Append('.').Append(propName).AppendLine(";");
+        }
+        else if (!trueSetsBase)
+        {
+            _renderBody.Append("if (").Append(condVar).Append(") { ")
+                .Append(styleVar).Append('.').Append(propName).Append(" = ")
+                .Append(parentDynamicVar).Append('.').Append(propName).AppendLine("; }");
+        }
+        else
+        {
+            _renderBody.Append("if (!").Append(condVar).Append(") { ")
+                .Append(styleVar).Append('.').Append(propName).Append(" = ")
+                .Append(parentDynamicVar).Append('.').Append(propName).AppendLine("; }");
+        }
+    }
+
+    private bool PushTextStyleScope(string stylePrefix, string styleVar, ParsedClassAttribute parsedClass)
+    {
+        if (!parsedClass.HasTextFontSize &&
+            !parsedClass.HasTextFontWeight &&
+            !parsedClass.HasTextLineHeight &&
+            !parsedClass.HasTextColor)
+        {
+            return false;
+        }
+
+        TextStyleScopeFrame? parent = _textStyleScopes.Count > 0 ? _textStyleScopes[_textStyleScopes.Count - 1] : null;
+
+        float? fontSize = parent?.StaticFontSize;
+        string? dynFontSize = parent?.DynamicFontSizeVar;
+        if (parsedClass.HasDynamicFontSize)
+        {
+            fontSize = null;
+            dynFontSize = styleVar;
+        }
+        else if (parsedClass.Primary.Base.FontSize.HasValue)
+        {
+            fontSize = parsedClass.Primary.Base.FontSize;
+            dynFontSize = null;
+        }
+
+        ushort? fontWeight = parent?.StaticFontWeight;
+        string? dynFontWeight = parent?.DynamicFontWeightVar;
+        if (parsedClass.HasDynamicFontWeight)
+        {
+            fontWeight = null;
+            dynFontWeight = styleVar;
+        }
+        else if (parsedClass.Primary.Base.FontWeight.HasValue)
+        {
+            fontWeight = parsedClass.Primary.Base.FontWeight;
+            dynFontWeight = null;
+        }
+
+        float? lineHeight = parent?.StaticLineHeight;
+        string? dynLineHeight = parent?.DynamicLineHeightVar;
+        if (parsedClass.HasDynamicLineHeight)
+        {
+            lineHeight = null;
+            dynLineHeight = styleVar;
+        }
+        else if (parsedClass.Primary.Base.LineHeight.HasValue)
+        {
+            lineHeight = parsedClass.Primary.Base.LineHeight;
+            dynLineHeight = null;
+        }
+
+        TailwindColor? textColor = parent?.StaticTextColor;
+        string? dynTextColor = parent?.DynamicTextColorVar;
+        if (parsedClass.HasDynamicTextColor)
+        {
+            textColor = null;
+            dynTextColor = styleVar;
+        }
+        else if (parsedClass.Primary.Base.TextColor.HasValue)
+        {
+            textColor = parsedClass.Primary.Base.TextColor;
+            dynTextColor = null;
+        }
+
+        _textStyleScopes.Add(new TextStyleScopeFrame(
+            stylePrefix + "_Text",
+            fontSize,
+            dynFontSize,
+            fontWeight,
+            dynFontWeight,
+            lineHeight,
+            dynLineHeight,
+            textColor,
+            dynTextColor));
         return true;
+    }
+
+    private string ResolveInheritedTextStyleArg()
+    {
+        if (_textStyleScopes.Count == 0)
+        {
+            return "global::Ravia.Style.Default";
+        }
+
+        TextStyleScopeFrame scope = _textStyleScopes[_textStyleScopes.Count - 1];
+        if (scope.CachedCallExpression is not null)
+        {
+            return scope.CachedCallExpression;
+        }
+
+        var dynamicVars = new List<string>(4);
+        var paramNames = new List<string>(4);
+
+        int AddDynamicParam(string? varName)
+        {
+            if (varName is null)
+            {
+                return -1;
+            }
+
+            int idx = dynamicVars.IndexOf(varName);
+            if (idx < 0)
+            {
+                idx = dynamicVars.Count;
+                dynamicVars.Add(varName);
+                paramNames.Add("s" + idx.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return idx;
+        }
+
+        int fsIdx = AddDynamicParam(scope.DynamicFontSizeVar);
+        int fwIdx = AddDynamicParam(scope.DynamicFontWeightVar);
+        int lhIdx = AddDynamicParam(scope.DynamicLineHeightVar);
+        int tcIdx = AddDynamicParam(scope.DynamicTextColorVar);
+
+        StyleCodeEmitter.EmitInheritedTextStyleMethod(
+            _styleMethods,
+            scope.MethodName,
+            paramNames,
+            scope.StaticFontSize,
+            fsIdx,
+            scope.StaticFontWeight,
+            fwIdx,
+            scope.StaticLineHeight,
+            lhIdx,
+            scope.StaticTextColor,
+            tcIdx);
+
+        var call = new StringBuilder(scope.MethodName.Length + 16);
+        call.Append(scope.MethodName).Append('(');
+        for (int i = 0; i < dynamicVars.Count; i++)
+        {
+            if (i > 0)
+            {
+                call.Append(", ");
+            }
+
+            call.Append("in ").Append(dynamicVars[i]);
+        }
+
+        call.Append(')');
+        scope.CachedCallExpression = call.ToString();
+        return scope.CachedCallExpression;
     }
 
     private static string EscapeCSharpString(string value)
@@ -266,6 +543,42 @@ internal sealed partial class RazorCodeEmitter
         path.Replace("\r", string.Empty).Replace("\n", string.Empty).Replace("\"", string.Empty);
 
     private void AppendIndent(int spaces) => _renderBody.Append(' ', spaces);
+
+    private sealed class TextStyleScopeFrame
+    {
+        public readonly string MethodName;
+        public readonly float? StaticFontSize;
+        public readonly string? DynamicFontSizeVar;
+        public readonly ushort? StaticFontWeight;
+        public readonly string? DynamicFontWeightVar;
+        public readonly float? StaticLineHeight;
+        public readonly string? DynamicLineHeightVar;
+        public readonly TailwindColor? StaticTextColor;
+        public readonly string? DynamicTextColorVar;
+        public string? CachedCallExpression;
+
+        public TextStyleScopeFrame(
+            string methodName,
+            float? staticFontSize,
+            string? dynamicFontSizeVar,
+            ushort? staticFontWeight,
+            string? dynamicFontWeightVar,
+            float? staticLineHeight,
+            string? dynamicLineHeightVar,
+            TailwindColor? staticTextColor,
+            string? dynamicTextColorVar)
+        {
+            MethodName = methodName;
+            StaticFontSize = staticFontSize;
+            DynamicFontSizeVar = dynamicFontSizeVar;
+            StaticFontWeight = staticFontWeight;
+            DynamicFontWeightVar = dynamicFontWeightVar;
+            StaticLineHeight = staticLineHeight;
+            DynamicLineHeightVar = dynamicLineHeightVar;
+            StaticTextColor = staticTextColor;
+            DynamicTextColorVar = dynamicTextColorVar;
+        }
+    }
 
     private readonly struct KeyScopeFrame
     {

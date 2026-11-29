@@ -1,11 +1,12 @@
 @namespace Ravia.Samples.M1
 @using Ravia
 
-<Col Class="flex-1 p-5 gap-y-2.5 overflow-hidden rounded-xl border border-subtle bg-surface shadow-md">
-    <Text Class="text-sm font-semibold text-secondary">@Title</Text>
+<Column Class="flex-1 p-5 gap-y-2.5 overflow-hidden rounded-xl border border-subtle bg-surface shadow-md">
+    <Text Class="text-sm font-semibold text-secondary">@Title </Text>
     <Text Class="text-3xl font-bold text-accent">Count: @_count</Text>
+    <SpringBar Progress="@(Math.Min(100f, _count * 3f))" />
     <Row Class="gap-x-2 items-center">
-        <Button Class="px-3 py-1.5 rounded-md text-primary font-semibold @(_count > 0 ? "bg-accent hover:bg-accent-hover active:bg-accent-pressed focus:border-strong" : "bg-surface-elevated hover:bg-surface-hover border border-subtle")"
+        <Button Class='px-3 py-1.5 rounded-md text-primary font-semibold @(_count > 0 ? "bg-accent hover:bg-accent-hover active:bg-accent-pressed focus:ring-2" : "bg-surface-elevated hover:bg-surface-hover border border-subtle focus:ring-2")'
                 OnClick="Increment">
             +1
         </Button>
@@ -17,24 +18,4 @@
             </Button>
         }
     </Row>
-</Col>
-
-@code {
-    [Parameter]
-    public string Title { get; set; } = "Interactive Counter";
-
-    private int _count;
-
-    private void Increment()
-    {
-        _count++;
-        StateHasChanged();
-    }
-
-    private void Reset(in UiEvent e)
-    {
-        _ = e.StableKey;
-        _count = 0;
-        StateHasChanged();
-    }
-}
+</Column>

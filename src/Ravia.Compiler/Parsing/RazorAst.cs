@@ -25,6 +25,9 @@ internal sealed record RazorTextNode(
     string Text,
     SourceSpan Span) : RazorNode(Span);
 
+internal sealed record RazorLineBreakNode(
+    SourceSpan Span) : RazorNode(Span);
+
 internal sealed record RazorExpressionNode(
     string Expression,
     bool IsInterpolatedString,

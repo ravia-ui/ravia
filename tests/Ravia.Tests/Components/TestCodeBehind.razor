@@ -1,0 +1,8 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+
+<Col Class="p-3 gap-y-2 bg-surface rounded-md border border-subtle">
+    <Text Class="text-sm font-bold text-primary">@Heading</Text>
+    <Text Class="text-xs text-secondary">@($"Count={_localCount} Init={InitializedCount} Param={ParametersSetCount}")</Text>
+    <Button Class="px-2 py-1 bg-accent hover:bg-accent-hover rounded-sm" OnClick="Increment">Bump</Button>
+</Col>

@@ -34,16 +34,62 @@ public unsafe ref struct ArenaInterpolatedStringHandler
         int formattedCount,
         scoped in FrameBuilder builder,
         out bool shouldAppend)
+        : this(literalLength, formattedCount, in builder._state, out shouldAppend)
+    {
+    }
+
+    /// <summary>Initializes the handler from a <see cref="FluentFrameBuilder"/> without capturing a <c>ref</c> field.</summary>
+    /// <param name="literalLength">Estimated literal character count.</param>
+    /// <param name="formattedCount">Number of interpolated holes.</param>
+    /// <param name="builder">Active fluent frame builder wrapper.</param>
+    /// <param name="shouldAppend">Outputs <c>true</c> when formatting should proceed.</param>
+    public ArenaInterpolatedStringHandler(
+        int literalLength,
+        int formattedCount,
+        scoped in FluentFrameBuilder builder,
+        out bool shouldAppend)
     {
         _ = literalLength;
         _ = formattedCount;
-        _arena = builder.Arena;
-        _generation = builder.Generation;
-        _utf8Base = builder.Utf8BasePointer;
+        if (builder.IsNull)
+        {
+            _arena = null;
+            _generation = 0;
+            _utf8Base = null;
+            _capacity = FrameArena.Utf8CapacityBytes;
+            _startOffset = 0;
+            _writeOffset = 0;
+            _overflowed = true;
+            shouldAppend = false;
+            return;
+        }
+
+        ref FrameBuilderState state = ref builder.State;
+        _arena = state.Arena;
+        _generation = state.Generation;
+        _utf8Base = state.Utf8BasePointer;
         _capacity = FrameArena.Utf8CapacityBytes;
-        _startOffset = builder.Utf8ByteCount;
+        _startOffset = state.Utf8ByteCount;
         _writeOffset = _startOffset;
-        _overflowed = !builder.CanAcceptText || _utf8Base == null || _startOffset > _capacity;
+        _overflowed = !state.CanAcceptText || _utf8Base == null || _startOffset > _capacity;
+        shouldAppend = !_overflowed;
+    }
+
+    private ArenaInterpolatedStringHandler(
+        int literalLength,
+        int formattedCount,
+        scoped in FrameBuilderState state,
+        out bool shouldAppend)
+    {
+        _ = literalLength;
+        _ = formattedCount;
+        _arena = state.Arena;
+        _generation = state.Generation;
+        _utf8Base = state.Utf8BasePointer;
+        _capacity = FrameArena.Utf8CapacityBytes;
+        _startOffset = state.Utf8ByteCount;
+        _writeOffset = _startOffset;
+        _overflowed = !state.CanAcceptText || _utf8Base == null || _startOffset > _capacity;
         shouldAppend = !_overflowed;
     }
 

@@ -42,8 +42,8 @@ public enum FrameStepKind
 public readonly record struct FrameStepResult(FrameStepKind Kind, RaviaRenderStats Stats);
 
 /// <summary>
-/// Pure demand-driven frame loop state machine guaranteeing 0 idle renders when clean and
-/// O(1) theme swaps without Flexbox relayout.
+/// Pure demand-driven frame loop state machine guaranteeing 0 idle renders when clean,
+/// O(1) theme swaps without Flexbox relayout, reactive input routing, and spring ticking.
 /// </summary>
 public sealed class FrameLoopController
 {
@@ -87,8 +87,11 @@ public sealed class FrameLoopController
     /// <summary>Total frames presented (full + cached).</summary>
     public int TotalPresentedFrames => FullRenderCount + CachedRedrawCount;
 
-    /// <summary>True when either layout or theme state is dirty and requires a frame.</summary>
-    public bool IsDirty => !_hasRenderedInitialFrame || _layoutDirty || _themeDirty;
+    /// <summary>True when layout, theme, component state, or Hot Reload invalidations require a frame.</summary>
+    public bool IsDirty => !_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates;
+
+    /// <summary>True while at least one spring animation in the scene is still converging.</summary>
+    public bool HasActiveAnimations => _scene.HasActiveAnimations;
 
     /// <summary>Marks the scene dirty for a full rebuild and Flexbox relayout on the next step.</summary>
     public void MarkDirty()
@@ -103,23 +106,43 @@ public sealed class FrameLoopController
         _themeDirty = true;
     }
 
-    /// <summary>Dispatches a key-down event to the scene and merges any requested invalidations.</summary>
-    public bool HandleKeyDown(KeyCode key)
+    /// <summary>Dispatches a key-down event with <see cref="KeyModifiers.None"/> to the scene.</summary>
+    public bool HandleKeyDown(KeyCode key) => HandleKeyDown(key, KeyModifiers.None);
+
+    /// <summary>Dispatches a key-down event with <paramref name="modifiers"/> to the scene and merges invalidations.</summary>
+    public bool HandleKeyDown(KeyCode key, KeyModifiers modifiers)
     {
         SceneInvalidation invalidation = default;
-        bool handled = _scene.OnKeyDown(key, ref invalidation);
-        if (invalidation.LayoutDirty)
-        {
-            _layoutDirty = true;
-        }
-
-        if (invalidation.ThemeDirty)
-        {
-            _activePalette = invalidation.PendingPalette;
-            _themeDirty = true;
-        }
-
+        bool handled = _scene.OnKeyDown(key, modifiers, ref invalidation, _arena);
+        MergeInvalidation(in invalidation);
         return handled;
+    }
+
+    /// <summary>Dispatches a pointer or scroll event to the scene against the active laid-out arena.</summary>
+    public bool HandlePointerEvent(in PointerInputEvent e)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnPointerEvent(in e, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <summary>Notifies the scene that the host window resigned key focus.</summary>
+    public void HandleWindowResignKey()
+    {
+        SceneInvalidation invalidation = default;
+        _scene.OnWindowResignKey(ref invalidation);
+        MergeInvalidation(in invalidation);
+    }
+
+    /// <summary>Advances active scene spring animations by <paramref name="deltaTimeSeconds"/>.</summary>
+    /// <returns><c>true</c> if any animation stepped.</returns>
+    public bool TickAnimations(float deltaTimeSeconds)
+    {
+        SceneInvalidation invalidation = default;
+        bool stepped = _scene.TickAnimations(deltaTimeSeconds, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return stepped;
     }
 
     /// <summary>
@@ -152,12 +175,15 @@ public sealed class FrameLoopController
     /// </summary>
     public FrameStepResult StepIfDirty()
     {
-        if (!_hasRenderedInitialFrame || _layoutDirty)
+        if (!_hasRenderedInitialFrame || _layoutDirty || _scene.HasPendingUpdates)
         {
+            // Mark layout dirty before _scene.Render drains pending updates so a transient
+            // RenderFailed (e.g. occluded/minimized swapchain) preserves dirty state for retry.
+            _layoutDirty = true;
+
             if (_themeDirty)
             {
                 _renderer.SetTheme(in _activePalette);
-                _themeDirty = false;
             }
 
             FrameBuilder builder = _arena.BeginFrame(
@@ -166,6 +192,8 @@ public sealed class FrameLoopController
                 _metrics.DpiScale);
             _scene.Render(ref builder, _metrics);
             RaviaRenderStats stats = _renderer.RenderFrame(_arena);
+            _scene.OnAfterRender(_arena);
+            _themeDirty = false;
             _layoutDirty = false;
             _hasRenderedInitialFrame = true;
             FullRenderCount++;
@@ -182,5 +210,19 @@ public sealed class FrameLoopController
         }
 
         return new FrameStepResult(FrameStepKind.Idle, default);
+    }
+
+    private void MergeInvalidation(in SceneInvalidation invalidation)
+    {
+        if (invalidation.LayoutDirty)
+        {
+            _layoutDirty = true;
+        }
+
+        if (invalidation.ThemeDirty)
+        {
+            _activePalette = invalidation.PendingPalette;
+            _themeDirty = true;
+        }
     }
 }

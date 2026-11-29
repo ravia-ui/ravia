@@ -55,6 +55,7 @@ internal sealed partial class RazorCodeEmitter
     private readonly StringBuilder _styleMethods = new();
     private readonly List<EventDispatchCase> _eventCases = new();
     private readonly List<KeyScopeFrame> _keyScopes = new();
+    private readonly List<TextStyleScopeFrame> _textStyleScopes = new();
 
     private int _styleCounter;
     private uint _keyCounter;
@@ -183,6 +184,18 @@ internal sealed partial class RazorCodeEmitter
     {
         for (int i = 0; i < nodes.Length; i++)
         {
+            if (nodes[i] is RazorTextNode or RazorExpressionNode)
+            {
+                int runStart = i;
+                while (i + 1 < nodes.Length && nodes[i + 1] is RazorTextNode or RazorExpressionNode)
+                {
+                    i++;
+                }
+
+                EmitBareTextRun(nodes, runStart, i - runStart + 1, indent);
+                continue;
+            }
+
             EmitNode(nodes[i], indent);
         }
     }
@@ -205,18 +218,6 @@ internal sealed partial class RazorCodeEmitter
                 break;
             case RazorSwitchNode switchNode:
                 EmitSwitch(switchNode, indent);
-                break;
-            case RazorTextNode textNode when !string.IsNullOrWhiteSpace(textNode.Text):
-                _diagnostics.Add(new RazorDiagnosticInfo(
-                    "RAV003",
-                    textNode.Span,
-                    "Unexpected bare text node outside '<Text>' or '<Button>'; wrap text inside <Text>...</Text>."));
-                break;
-            case RazorExpressionNode exprNode:
-                _diagnostics.Add(new RazorDiagnosticInfo(
-                    "RAV003",
-                    exprNode.Span,
-                    $"Unexpected inline expression '@({exprNode.Expression})' outside '<Text>' or '<Button>'; wrap text expressions inside <Text>...</Text>."));
                 break;
         }
     }
@@ -310,6 +311,7 @@ internal sealed partial class RazorCodeEmitter
         {
             case "Row":
             case "Col":
+            case "Column":
             case "Box":
             case "Text":
             case "Button":
@@ -382,11 +384,12 @@ internal sealed partial class RazorCodeEmitter
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
 
+        bool isColumn = string.Equals(el.TagName, "Col", StringComparison.Ordinal) ||
+                        string.Equals(el.TagName, "Column", StringComparison.Ordinal);
         bool preserveExplicitDirection =
-            (string.Equals(el.TagName, "Row", StringComparison.Ordinal) ||
-             string.Equals(el.TagName, "Col", StringComparison.Ordinal)) &&
+            (string.Equals(el.TagName, "Row", StringComparison.Ordinal) || isColumn) &&
             parsedClass.HasAnyDirectionOverride;
-        if (preserveExplicitDirection && string.Equals(el.TagName, "Col", StringComparison.Ordinal))
+        if (preserveExplicitDirection && isColumn)
         {
             parsedClass.Primary.Base.Direction ??= "Column";
             if (parsedClass.FalseBranch is not null)
@@ -417,10 +420,17 @@ internal sealed partial class RazorCodeEmitter
         }
 
         string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton, boundEvents, parsedClass);
+        bool isContainer = !isText && !(string.Equals(el.TagName, "Box", StringComparison.Ordinal) && el.Children.IsEmpty);
+        if (isContainer || isText)
+        {
+            SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: isText);
+        }
+
+        bool needsTextDynamicFallback = isText && NeedsInheritedDynamicTextFallback(parsedClass);
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         bool needsBlock = parsedClass.IsConditional || parsedClass.Primary.HasAnyVariant ||
                           (parsedClass.FalseBranch is not null && parsedClass.FalseBranch.HasAnyVariant) ||
-                          isButton || hasKeyVar;
+                          needsTextDynamicFallback || hasKeyVar;
 
         int innerIndent = indent;
         if (needsBlock)
@@ -439,7 +449,8 @@ internal sealed partial class RazorCodeEmitter
             keyArg = keyVar;
         }
 
-        string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton, keyArg, innerIndent);
+        string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
+        string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton, isContainer, isText, needsTextDynamicFallback, keyArg, innerIndent);
 
         if (isText)
         {
@@ -457,7 +468,7 @@ internal sealed partial class RazorCodeEmitter
 
             EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent);
         }
-        else if (string.Equals(el.TagName, "Box", StringComparison.Ordinal) && el.Children.IsEmpty)
+        else if (!isContainer)
         {
             AppendIndent(innerIndent);
             _renderBody.Append("b.Box(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
@@ -465,39 +476,23 @@ internal sealed partial class RazorCodeEmitter
         }
         else if (isButton)
         {
+            string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
             AppendIndent(innerIndent);
             _renderBody.Append("b.OpenButton(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
-                .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+                .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
+            if (focusRingArg is not null)
+            {
+                _renderBody.Append(", applyDefaultFocusRing: ").Append(focusRingArg);
+            }
+
+            _renderBody.AppendLine(");");
 
             KeyScopeFrame? shadowedBtnScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            if (HasInlineTextChildren(el.Children))
+            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            EmitNodeList(el.Children, innerIndent);
+            if (pushedTextScope)
             {
-                string btnTextMethod = stylePrefix + "_Text";
-                StyleCodeEmitter.EmitButtonTextStyleMethod(_styleMethods, btnTextMethod);
-                string styleVarRef = styleArg.StartsWith("in ", StringComparison.Ordinal)
-                    ? styleArg
-                    : "in " + styleArg;
-                uint textKey = ++_keyCounter;
-                string textKeyExpr = BuildStableKeyExpression(textKey, explicitKeyExpr: null);
-                EmitTextCall(btnTextMethod + "(" + styleVarRef + ")", el.Children, textKeyExpr, "global::Ravia.InteractionFlags.None", 0, innerIndent);
-            }
-            else
-            {
-                for (int i = 0; i < el.Children.Length; i++)
-                {
-                    RazorNode child = el.Children[i];
-                    if (child is RazorExpressionNode ||
-                        (child is RazorTextNode t && !string.IsNullOrWhiteSpace(t.Text)))
-                    {
-                        _diagnostics.Add(new RazorDiagnosticInfo(
-                            "RAV003",
-                            child.Span,
-                            "'<Button>' cannot mix bare text/expressions with child elements; wrap inline text inside <Text>...</Text>."));
-                        continue;
-                    }
-
-                    EmitNode(child, innerIndent);
-                }
+                _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);
             }
 
             if (explicitKeyExpr is not null)
@@ -515,7 +510,7 @@ internal sealed partial class RazorCodeEmitter
                 : el.TagName switch
                 {
                     "Row" => "OpenRow",
-                    "Col" => "OpenCol",
+                    "Col" or "Column" => "OpenCol",
                     _ => "OpenBox",
                 };
             string closeMethod = preserveExplicitDirection
@@ -523,7 +518,7 @@ internal sealed partial class RazorCodeEmitter
                 : el.TagName switch
                 {
                     "Row" => "CloseRow",
-                    "Col" => "CloseCol",
+                    "Col" or "Column" => "CloseCol",
                     _ => "CloseBox",
                 };
 
@@ -533,7 +528,13 @@ internal sealed partial class RazorCodeEmitter
                 .Append(", ").Append(interactionFlagsExpr)
                 .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
+            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
             EmitNodeList(el.Children, innerIndent);
+            if (pushedTextScope)
+            {
+                _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);
+            }
+
             if (explicitKeyExpr is not null)
             {
                 PopExplicitKeyScope(shadowedScope);
@@ -550,11 +551,37 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
+    private static string? BuildDefaultFocusRingArg(int styleId, ParsedClassAttribute parsedClass)
+    {
+        if (!parsedClass.IsConditional)
+        {
+            return parsedClass.Primary.HasFocus ? "false" : null;
+        }
+
+        bool trueHasFocus = parsedClass.Primary.HasFocus;
+        bool falseHasFocus = parsedClass.FalseBranch is not null && parsedClass.FalseBranch.HasFocus;
+        if (trueHasFocus && falseHasFocus)
+        {
+            return "false";
+        }
+
+        if (!trueHasFocus && !falseHasFocus)
+        {
+            return null;
+        }
+
+        string condVar = "__c" + styleId.ToString(CultureInfo.InvariantCulture);
+        return trueHasFocus ? "!" + condVar : condVar;
+    }
+
     private string EmitStyleResolution(
         int styleId,
         string prefix,
         ParsedClassAttribute parsedClass,
         bool isButton,
+        bool isContainer,
+        bool isText,
+        bool forceLocalStyleVar,
         string keyArg,
         int indent)
     {
@@ -563,13 +590,17 @@ internal sealed partial class RazorCodeEmitter
         if (!parsedClass.IsConditional)
         {
             StyleCodeEmitter.EmitBaseStyleMethod(_styleMethods, prefix, parsedClass.Primary.Base, isButton);
-            if (!parsedClass.Primary.HasAnyVariant && !isButton)
+            if (!parsedClass.Primary.HasAnyVariant && !forceLocalStyleVar)
             {
                 return prefix + "()";
             }
 
             AppendIndent(indent);
             _renderBody.Append("global::Ravia.Style ").Append(styleVar).Append(" = ").Append(prefix).AppendLine("();");
+            if (isContainer || isText)
+            {
+                EmitInheritedDynamicTextFallbacks(parsedClass, condVar: null, styleVar, indent, applyToAllUnsetBase: isText);
+            }
 
             if (parsedClass.Primary.HasHover)
             {
@@ -614,6 +645,10 @@ internal sealed partial class RazorCodeEmitter
         AppendIndent(indent);
         _renderBody.Append("global::Ravia.Style ").Append(styleVar).Append(" = ")
             .Append(condVar).Append(" ? ").Append(trueMethod).Append("() : ").Append(falseMethod).AppendLine("();");
+        if (isContainer || isText)
+        {
+            EmitInheritedDynamicTextFallbacks(parsedClass, condVar, styleVar, indent, applyToAllUnsetBase: isText);
+        }
 
         EmitConditionalVariant("Hover", "IsHovered", trueSpec.HasHover, falseSpec.HasHover, trueSpec.Hover, falseSpec.Hover, trueMethod, falseMethod, condVar, styleVar, keyArg, indent);
         EmitConditionalVariant("Focus", "IsFocused", trueSpec.HasFocus, falseSpec.HasFocus, trueSpec.Focus, falseSpec.Focus, trueMethod, falseMethod, condVar, styleVar, keyArg, indent);

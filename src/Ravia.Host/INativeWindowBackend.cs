@@ -49,7 +49,23 @@ public interface INativeWindowBackend : IDisposable
     void SetCallbacks(Action<ViewportMetrics>? onResize, Action<KeyCode>? onKeyDown);
 
     /// <summary>
-    /// Blocks in the OS run loop at 0.0% CPU until an input/resize event arrives (or until
+    /// Registers resize/DPI, keyboard (with modifiers), pointer/scroll, and window-resign-key callbacks
+    /// invoked synchronously from the OS event loop.
+    /// </summary>
+    void SetInputCallbacks(
+        Action<ViewportMetrics>? onResize,
+        Action<KeyCode, KeyModifiers>? onKeyDown,
+        Action<PointerInputEvent>? onPointer,
+        Action? onWindowResignKey = null);
+
+    /// <summary>
+    /// Thread-safely wakes a sleeping <see cref="WaitAndPumpEvents"/> call (used strictly for
+    /// cross-thread invalidations and <c>[MetadataUpdateHandler]</c> Hot Reload at 0.0% idle CPU).
+    /// </summary>
+    void PostWakeup();
+
+    /// <summary>
+    /// Blocks in the OS run loop at 0.0% CPU until an input/resize/wakeup event arrives (or until
     /// <paramref name="timeoutSeconds"/> elapses when specified), draining all pending events.
     /// </summary>
     void WaitAndPumpEvents(double? timeoutSeconds);

@@ -559,7 +559,7 @@ public sealed class RazorGeneratorAndCachingTests
         Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())) + "\n--- GENERATED ---\n" + src);
 
         // Multi-dollar raw interpolated string must unwrap directly to ArenaInterpolatedStringHandler (no outer $"...")!
-        Assert.Contains("b.Text(Style_N1_Text(in __s1), $$\"\"\"{\"fps\": {{_fps}}}\"\"\"", src);
+        Assert.Contains("b.Text(global::Ravia.Style.Default, $$\"\"\"{\"fps\": {{_fps}}}\"\"\"", src);
         Assert.DoesNotContain("$\"{($$\"\"\"", src);
 
         // Literal (non-@) event handler referencing IJSRuntime must still emit RAV002.
@@ -807,11 +807,14 @@ public sealed class RazorGeneratorAndCachingTests
         Diagnostic[] compErrors = outComp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
         Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())));
 
-        // Mixed bare text + child element inside <Button> must emit exactly ONE RAV003 (not duplicated).
+        // Mixed bare text + child element inside <Button> now compiles cleanly (HTML-like implicit <Text>).
         GeneratorDriverRunResult mixedBtn = RazorParserTests.RunGenerator("MixedButton.razor", """
-            <Button>Label <Box /></Button>
+            <Button Class="text-primary font-semibold"><Box Class="w-2 h-2" /> Label</Button>
             """);
-        Assert.Single(mixedBtn.Diagnostics, d => d.Id == "RAV003");
+        Assert.Empty(mixedBtn.Diagnostics);
+        string mixedBtnSrc = Assert.Single(mixedBtn.GeneratedTrees).ToString();
+        Assert.Contains("b.Box(", mixedBtnSrc);
+        Assert.Contains("b.Text(Style_N0_Text(), \"Label\"u8", mixedBtnSrc);
 
         // Verify buildTransitive/Ravia.Compiler.props guards $(BaseOutputPath) and $(BaseIntermediateOutputPath)
         // so empty values during NuGet import never expand to '**' in Exclude.
@@ -822,5 +825,438 @@ public sealed class RazorGeneratorAndCachingTests
         Assert.Contains("Condition=\"'$(BaseOutputPath)' != ''\"", propsText);
         Assert.Contains("Condition=\"'$(BaseIntermediateOutputPath)' != ''\"", propsText);
         Assert.Contains("Exclude=\"$(_RaviaRazorExcludes)\"", propsText);
+        Assert.Contains("<DependentUpon>%(Filename)</DependentUpon>", propsText);
+    }
+
+    [Fact]
+    public void CodeBehindPartialClass_CompilesCleanlyWithNoInlineCodeBlock()
+    {
+        const string razor = """
+            @namespace TestApp
+            @using Ravia
+            <Col Class="p-3 bg-surface">
+                <Text Class="text-primary">@Title</Text>
+                <Button Class="px-2 py-1 bg-accent focus:ring-2" OnClick="HandleClick">Go</Button>
+            </Col>
+            """;
+
+        const string codeBehind = """
+            namespace TestApp;
+            using Ravia;
+
+            public partial class Panel
+            {
+                [Parameter] public string Title { get; set; } = "CodeBehind";
+                private int _clicks;
+                protected override void OnInitialized() => _clicks = 0;
+                private void HandleClick() { _clicks++; StateHasChanged(); }
+            }
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation(
+            CSharpSyntaxTree.ParseText(codeBehind, parseOpts));
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/Panel.razor", razor));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out Compilation outComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+        Diagnostic[] compErrors = outComp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())));
+    }
+
+    [Fact]
+    public void GeneratedHintNames_AvoidRoslynDesignTimeOnlySuffixes_ForEditAndContinue()
+    {
+        const string razor = """
+            <Col Class="p-2 bg-surface">
+                <Text Class="text-primary">Hello</Text>
+            </Col>
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation();
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/CounterCard.razor", razor),
+            new RazorParserTests.InMemoryAdditionalText("/proj/Components/NestedCard.razor", razor));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out _, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+
+        ImmutableArray<GeneratedSourceResult> sources = driver.GetRunResult().Results.Single().GeneratedSources;
+        Assert.Equal(2, sources.Length);
+        foreach (GeneratedSourceResult src in sources)
+        {
+            // Roslyn's Edit-and-Continue analyzer hardcodes IsRazorDesignTimeOnlyDocument() on
+            // ".razor.g.cs" / ".cshtml.g.cs" and IsWpfDesignTimeOnlyDocument() on ".g.i.cs".
+            Assert.EndsWith(".ravia.g.cs", src.HintName, StringComparison.Ordinal);
+            Assert.False(src.HintName.EndsWith(".razor.g.cs", StringComparison.OrdinalIgnoreCase), src.HintName);
+            Assert.False(src.HintName.EndsWith(".cshtml.g.cs", StringComparison.OrdinalIgnoreCase), src.HintName);
+            Assert.False(src.HintName.EndsWith(".g.i.cs", StringComparison.OrdinalIgnoreCase), src.HintName);
+        }
+    }
+
+    [Fact]
+    public void BareText_AndCompileTimeTextInheritance_StaticAndDynamic_CompileCleanly()
+    {
+        // 1. Root-level bare text with zero wrapper tags
+        const string rootBare = """
+            @namespace TestApp
+            @using Ravia
+            Hello @_who!
+            @code { private string _who = "Ravia"; }
+            """;
+
+        // 2. Multi-level static + dynamic text inheritance, mixed elements, @if/@foreach/@for, empty whitespace Box
+        const string richBare = """
+            @namespace TestApp
+            @using Ravia
+            <Col Class="p-4 text-sm leading-6 text-secondary">
+                Header: @_title
+                <Box Class="w-2 h-2">
+                </Box>
+                <Box Class="p-1">
+                    Inside box
+                </Box>
+                <Row Class="font-bold gap-x-2">
+                    Nested bold
+                    <Text Class="text-accent">Explicit child</Text>
+                </Row>
+                <Button Class="px-3 py-1 bg-accent text-primary hover:text-accent font-semibold" OnClick="Save">
+                    @if (_saving) { Saving... } else { Save }
+                </Button>
+                <Row Class="hover:text-accent hover:font-bold hover:leading-5">
+                    Hover inherited
+                </Row>
+                <Row Class="@(_flag ? "text-xl font-bold leading-5 text-accent" : "bg-surface")">
+                    Conditional true-only text
+                </Row>
+                <Row Class="hover:text-secondary hover:text-lg hover:font-medium hover:leading-7">
+                    <Col Class="@(_flag ? "text-accent text-2xl font-bold leading-5" : "bg-surface")">
+                        Dynamic outer + cond true-only
+                    </Col>
+                    <Col Class="@(_flag ? "bg-surface" : "text-accent text-2xl font-bold leading-5")">
+                        Dynamic outer + cond false-only
+                    </Col>
+                    <Col Class="@(_flag ? "bg-surface" : "bg-app")">
+                        Dynamic outer + cond neither
+                    </Col>
+                    <Col Class="hover:text-accent hover:text-3xl hover:font-bold hover:leading-6">
+                        Dynamic outer + dynamic inner hover
+                    </Col>
+                </Row>
+                @foreach (int n in _items)
+                {
+                    Item #@n
+                }
+                @for (int i = 0; i < 2; i++)
+                {
+                    Index @i
+                }
+            </Col>
+            @code {
+                private string _title = "Demo";
+                private bool _saving = false;
+                private bool _flag = true;
+                private int[] _items = [1, 2];
+                private void Save() { }
+            }
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation();
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/RootBare.razor", rootBare),
+            new RazorParserTests.InMemoryAdditionalText("/proj/RichBare.razor", richBare));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out Compilation outComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+
+        Diagnostic[] compErrors = outComp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        string allGenerated = string.Join("\n// ---\n", driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()));
+        Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())) + "\n" + allGenerated);
+
+        string rootSrc = driver.GetRunResult().Results.Single().GeneratedSources.Single(s => s.HintName == "RootBare.ravia.g.cs").SourceText.ToString();
+        Assert.Contains("b.Text(global::Ravia.Style.Default, $\"Hello {(_who)}!\"", rootSrc);
+
+        string richSrc = driver.GetRunResult().Results.Single().GeneratedSources.Single(s => s.HintName == "RichBare.ravia.g.cs").SourceText.ToString();
+        // Whitespace-only <Box>\n</Box> must still emit leaf b.Box(...)
+        Assert.Contains("b.Box(Style_N1()", richSrc);
+        // Bare text inside <Col Class="p-4 text-sm text-secondary"> inherits FontSize/LineHeight/TextColor
+        Assert.Contains("b.Text(Style_N0_Text(), $\"Header: {(_title)}\"", richSrc);
+        // Nested <Row Class="font-bold"> merges outer text-sm text-secondary + inner font-bold
+        int nestedTextIdx = richSrc.IndexOf("private static global::Ravia.Style Style_N3_Text()", StringComparison.Ordinal);
+        Assert.True(nestedTextIdx > 0, richSrc);
+        string nestedMethod = richSrc.Substring(nestedTextIdx, Math.Min(300, richSrc.Length - nestedTextIdx));
+        Assert.Contains("FontSize = 13f", nestedMethod);
+        Assert.Contains("FontWeight = 700", nestedMethod);
+        Assert.Contains("ThemeColorId.TextSecondary", nestedMethod);
+        // Bare text inside @if within <Button> inherits Button's dynamic text style
+        Assert.Contains("\"Saving...\"u8", richSrc);
+        Assert.Contains("\"Save\"u8", richSrc);
+        // Bare text inside @foreach and @for
+        Assert.Contains("$\"Item #{(n)}\"", richSrc);
+        Assert.Contains("$\"Index {(i)}\"", richSrc);
+    }
+
+    [Fact]
+    public void ColumnAlias_AndMixedInlineCodeWithCodeBehind_CompileCleanly()
+    {
+        const string razor = """
+            @namespace TestApp
+            @using Ravia
+            <Column Class="p-4 text-sm text-secondary bg-surface">
+                Title: @Title · Step: @_step
+                <Column Class="@(_horizontal ? "flex-row gap-x-2" : "gap-y-2")">
+                    <Button Class="px-2 py-1 bg-accent text-primary" OnClick="IncrementByStep">Add</Button>
+                </Column>
+            </Column>
+            @code {
+                private int _step = 2;
+                private void IncrementByStep() => AddAmount(_step);
+            }
+            """;
+
+        const string codeBehind = """
+            namespace TestApp;
+            using Ravia;
+
+            public partial class HybridCard
+            {
+                private bool _horizontal = false;
+                private int _total;
+
+                [Parameter]
+                public string Title { get; set; } = "Hybrid";
+
+                protected override void OnInitialized()
+                {
+                    _total = _step;
+                }
+
+                private void AddAmount(int delta)
+                {
+                    _total += delta;
+                    _horizontal = _total > 4;
+                    StateHasChanged();
+                }
+            }
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation(
+            CSharpSyntaxTree.ParseText(codeBehind, parseOpts));
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/HybridCard.razor", razor));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out Compilation outComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+
+        Diagnostic[] compErrors = outComp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        string generated = driver.GetRunResult().GeneratedTrees.Single().ToString();
+        Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())) + "\n" + generated);
+
+        Assert.Contains("b.OpenCol(Style_N0()", generated);
+        Assert.Contains("b.CloseCol();", generated);
+        Assert.Contains("b.Text(Style_N0_Text(), $\"Title: {(Title)} · Step: {(_step)}\"", generated);
+        // Conditional direction override on <Column> preserves FlexDirection.Column on the false branch.
+        Assert.Contains("Direction = global::Ravia.FlexDirection.Column", generated);
+        Assert.Contains("Direction = global::Ravia.FlexDirection.Row", generated);
+        Assert.Contains("IncrementByStep();", generated);
+    }
+
+    [Fact]
+    public void LineBreakTag_BrAndLowercaseBr_CompileInTextBareTextAndStandalone()
+    {
+        const string razor = """
+            @namespace TestApp
+            @using Ravia
+            <Column Class="text-sm text-secondary">
+                <Text Class="text-primary">
+                    Line 1
+                    <br />
+                    Line 2<Br/>Line 3
+                </Text>
+                Hello @_name<br>
+                Count: @_count<Br /><Br />Done
+                <Box Class="w-2 h-2" />
+                <br />
+                <Box Class="w-2 h-2" />
+                <Br /><br />
+                <Box Class="w-2 h-2" />
+            </Column>
+            @code {
+                private string _name = "Ravia";
+                private int _count = 3;
+            }
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation();
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/BreakView.razor", razor));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out Compilation outComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+
+        Diagnostic[] compErrors = outComp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        string generated = driver.GetRunResult().GeneratedTrees.Single().ToString();
+        Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())) + "\n" + generated);
+
+        Assert.Contains("\"Line 1\\nLine 2\\nLine 3\"u8", generated);
+        Assert.Contains("$\"Hello {(_name)}\\nCount: {(_count)}\\n\\nDone\"", generated);
+        Assert.Contains("b.Text(Style_N0_Text(), \" \"u8", generated);
+        Assert.Contains("b.Text(Style_N0_Text(), \"\\n\"u8", generated);
+
+        // Attributes on <br /> or <Br /> must emit RAV004.
+        GeneratorDriverRunResult attrErr = RazorParserTests.RunGenerator("BadBr.razor", """
+            <Column><br Class="p-2" /><Br Id="x" /></Column>
+            """);
+        Assert.Equal(2, attrErr.Diagnostics.Count(d => d.Id == "RAV004"));
+
+        // Explicit <br></br> / <Br></Br> pair must parse cleanly without corrupting parent tag matching,
+        // and unclosed <br at EOF must emit RAV003.
+        GeneratorDriverRunResult pairedBr = RazorParserTests.RunGenerator("PairedBr.razor", """
+            @namespace TestApp
+            <Column>Line 1<br></br>Line 2<Br> @* c *@ </Br>Line 3</Column>
+            """);
+        Assert.Empty(pairedBr.Diagnostics);
+        Assert.Contains("\"Line 1\\nLine 2\\nLine 3\"u8", Assert.Single(pairedBr.GeneratedTrees).ToString());
+
+        GeneratorDriverRunResult eofBr = RazorParserTests.RunGenerator("EofBr.razor", "<Column><br");
+        Assert.Contains(eofBr.Diagnostics, d => d.Id == "RAV003" && d.GetMessage().Contains("Unclosed opening tag"));
+
+        // CRLF inside <br>\r\n</br> must not overshoot subsequent <Text> or @expr!
+        string crlfBr = "@namespace TestApp\r\n<Column>Line 1<br>\r\n</br><Text>Line 2</Text><br>\r\n@* c\r\n *@</br>@_name</Column>\r\n@code { private string _name = \"ok\"; }";
+        GeneratorDriverRunResult crlfRun = RazorParserTests.RunGenerator("CrlfBr.razor", crlfBr);
+        Assert.Empty(crlfRun.Diagnostics);
+        string crlfSrc = Assert.Single(crlfRun.GeneratedTrees).ToString();
+        Assert.Contains("\"Line 2\"u8", crlfSrc);
+        Assert.Contains("$\"\\n{(_name)}\"", crlfSrc);
+
+        // Stray closing tag inside @switch section must emit exactly ONE RAV003 (no cascade).
+        GeneratorDriverRunResult straySwitchClose = RazorParserTests.RunGenerator("StraySwitchClose.razor", """
+            <Column>
+                @switch (_x)
+                {
+                    case 0:
+                        <br></Br>
+                        break;
+                }
+            </Column>
+            """);
+        Diagnostic strayDiag = Assert.Single(straySwitchClose.Diagnostics, d => d.Id == "RAV003");
+        Assert.Contains("Unexpected closing tag", strayDiag.GetMessage());
+    }
+
+    [Fact]
+    public void ExplicitText_InheritsStaticAndDynamicTypography_AndSwitchSupportsInlineExpressions()
+    {
+        const string razor = """
+            @namespace TestApp
+            @using Ravia
+            <Column Class="p-4 text-sm leading-6 text-secondary">
+                <Row Class="font-bold">
+                    <Text Class="text-accent">Static inherited</Text>
+                </Row>
+                <Button Class="text-sm font-semibold hover:text-accent" OnClick="HandleClick">
+                    <Box Class="w-2 h-2" />
+                    <Text>Dynamic button label</Text>
+                </Button>
+                <Row Class="hover:text-secondary">
+                    <Text Class="@(_flag ? "text-accent" : "font-bold")">Cond text</Text>
+                </Row>
+                @switch (_mode)
+                {
+                    case 0:
+                        @_label
+                        break;
+                    case 1:
+                        @("Ready")<br />@_label
+                        break;
+                    default:
+                        @@<br />@_label
+                        break;
+                }
+            </Column>
+            @code {
+                private bool _flag = true;
+                private int _mode = 0;
+                private string _label = "OK";
+                private void HandleClick() { }
+            }
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation();
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/TextInheritSwitch.razor", razor));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out Compilation outComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+
+        Diagnostic[] compErrors = outComp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        string generated = driver.GetRunResult().GeneratedTrees.Single().ToString();
+        Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())) + "\n" + generated);
+
+        // Explicit <Text Class="text-accent"> inside <Column text-sm leading-6><Row font-bold> inherits FontSize, LineHeight, FontWeight while keeping Accent.
+        int n2Start = generated.IndexOf("private static global::Ravia.Style Style_N2()", StringComparison.Ordinal);
+        Assert.True(n2Start > 0, generated);
+        string n2Method = generated.Substring(n2Start, Math.Min(350, generated.Length - n2Start));
+        Assert.Contains("FontWeight = 700", n2Method);
+        Assert.Contains("FontSize = 13f", n2Method);
+        Assert.Contains("LineHeight = 24f", n2Method);
+        Assert.Contains("ThemeColorId.Accent", n2Method);
+
+        // Explicit <Text> inside <Button hover:text-accent> copies __s3.TextColor dynamically!
+        Assert.Contains("__s5.TextColor = __s3.TextColor;", generated);
+        // Conditional <Text Class="@(_flag ? "text-accent" : "font-bold")"> copies outer hover:text-secondary on the false branch!
+        Assert.Contains("if (!__c7) { __s7.TextColor = __s6.TextColor; }", generated);
+        // @switch supports @_label, @("Ready")<br />@_label, and @@<br />@_label!
+        Assert.Contains("$\"{(_label)}\"", generated);
+        Assert.Contains("$\"{(\"Ready\")}\\n{(_label)}\"", generated);
+        Assert.Contains("$\"@\\n{(_label)}\"", generated);
     }
 }

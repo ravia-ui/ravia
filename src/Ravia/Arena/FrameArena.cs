@@ -38,9 +38,14 @@ public sealed unsafe class FrameArena : IDisposable
 
     private byte* _basePtr;
     private int _activeHalf;
+    private int _previousHalf;
     private uint _nodeCount;
     private uint _utf8ByteCount;
     private uint _rootNodeIndex = ElementNode.NoneIndex;
+    private uint _previousNodeCount;
+    private uint _previousUtf8ByteCount;
+    private uint _previousRootNodeIndex = ElementNode.NoneIndex;
+    private uint _previousGeneration;
     private float _logicalWidth;
     private float _logicalHeight;
     private float _dpiScale = 1f;
@@ -52,10 +57,17 @@ public sealed unsafe class FrameArena : IDisposable
     {
         _basePtr = (byte*)NativeMemory.AlignedAlloc((nuint)TotalBytes, (nuint)AlignmentBytes);
         _activeHalf = 1; // First BeginFrame flips to half 0.
+        _previousHalf = 0;
     }
 
     /// <summary>Zero-based index (<c>0</c> or <c>1</c>) of the active half-arena.</summary>
     public int ActiveHalfIndex => _activeHalf;
+
+    /// <summary>Monotonic non-zero generation counter of the active frame (<c>0</c> before the first frame).</summary>
+    public uint ActiveGeneration => _generation;
+
+    /// <summary>Monotonic generation counter of the previous half-arena (<c>0</c> if no prior frame exists).</summary>
+    public uint PreviousGeneration => _previousGeneration;
 
     /// <summary>Number of nodes recorded in the active frame.</summary>
     public uint NodeCount => _nodeCount;
@@ -66,6 +78,24 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Root node index of the active frame, or <see cref="ElementNode.NoneIndex"/> if empty.</summary>
     public uint RootNodeIndex => _rootNodeIndex;
 
+    /// <summary>Number of nodes preserved in the previous half-arena for subtree memoization.</summary>
+    public uint PreviousNodeCount => _previousNodeCount;
+
+    /// <summary>Number of UTF-8 bytes preserved in the previous half-arena for subtree memoization.</summary>
+    public uint PreviousUtf8ByteCount => _previousUtf8ByteCount;
+
+    /// <summary>Root node index preserved in the previous half-arena, or <see cref="ElementNode.NoneIndex"/> if empty.</summary>
+    public uint PreviousRootNodeIndex => _previousRootNodeIndex;
+
+    /// <summary>Logical viewport width of the active frame in points.</summary>
+    public float LogicalWidth => _logicalWidth;
+
+    /// <summary>Logical viewport height of the active frame in points.</summary>
+    public float LogicalHeight => _logicalHeight;
+
+    /// <summary>Per-window DPI scale factor of the active frame.</summary>
+    public float DpiScale => _dpiScale;
+
     /// <summary>Active half-arena <see cref="ElementNode"/> span.</summary>
     public ReadOnlySpan<ElementNode> ActiveNodes
     {
@@ -73,6 +103,18 @@ public sealed unsafe class FrameArena : IDisposable
         {
             ThrowIfDisposed();
             return new ReadOnlySpan<ElementNode>(GetActiveNodesPointer(), (int)_nodeCount);
+        }
+    }
+
+    /// <summary>Previous half-arena <see cref="ElementNode"/> span retained for subtree memoization.</summary>
+    public ReadOnlySpan<ElementNode> PreviousNodes
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _previousGeneration == 0
+                ? ReadOnlySpan<ElementNode>.Empty
+                : new ReadOnlySpan<ElementNode>(GetPreviousNodesPointer(), (int)_previousNodeCount);
         }
     }
 
@@ -143,6 +185,15 @@ public sealed unsafe class FrameArena : IDisposable
             throw new ArgumentOutOfRangeException(nameof(dpiScale));
         }
 
+        if (_generation != 0)
+        {
+            _previousHalf = _activeHalf;
+            _previousNodeCount = _nodeCount;
+            _previousUtf8ByteCount = _utf8ByteCount;
+            _previousRootNodeIndex = _rootNodeIndex;
+            _previousGeneration = _generation;
+        }
+
         _activeHalf ^= 1;
         _nodeCount = 0;
         _utf8ByteCount = 0;
@@ -196,14 +247,23 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Gets a pointer to the active half-arena base.</summary>
     internal byte* GetActiveHalfBase() => _basePtr + (_activeHalf * HalfArenaBytes);
 
+    /// <summary>Gets a pointer to the previous half-arena base.</summary>
+    internal byte* GetPreviousHalfBase() => _basePtr + (_previousHalf * HalfArenaBytes);
+
     /// <summary>Gets a pointer to the active half-arena's <see cref="ElementNode"/> array.</summary>
     internal ElementNode* GetActiveNodesPointer() => (ElementNode*)(GetActiveHalfBase() + NodesSectionOffset);
+
+    /// <summary>Gets a pointer to the previous half-arena's <see cref="ElementNode"/> array.</summary>
+    internal ElementNode* GetPreviousNodesPointer() => (ElementNode*)(GetPreviousHalfBase() + NodesSectionOffset);
 
     /// <summary>Gets a pointer to the active half-arena's <see cref="LayoutBox"/> array.</summary>
     internal LayoutBox* GetActiveLayoutBoxesPointer() => (LayoutBox*)(GetActiveHalfBase() + LayoutBoxesSectionOffset);
 
     /// <summary>Gets a pointer to the active half-arena's UTF-8 text slab.</summary>
     internal byte* GetActiveUtf8Pointer() => GetActiveHalfBase() + Utf8SectionOffset;
+
+    /// <summary>Gets a pointer to the previous half-arena's UTF-8 text slab.</summary>
+    internal byte* GetPreviousUtf8Pointer() => GetPreviousHalfBase() + Utf8SectionOffset;
 
     /// <summary>Checks whether <paramref name="generation"/> matches this live arena's active frame.</summary>
     internal bool IsBuilderActive(uint generation) =>
@@ -237,6 +297,7 @@ public sealed unsafe class FrameArena : IDisposable
 
         _disposed = true;
         _generation = 0;
+        _previousGeneration = 0;
         if (_basePtr != null)
         {
             NativeMemory.AlignedFree(_basePtr);

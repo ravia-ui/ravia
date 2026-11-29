@@ -50,60 +50,124 @@ internal sealed partial class RazorParser
         ["NativeHost"] = "M3",
     };
 
-    private static void NormalizeTextContainerChildren(List<RazorNode> children)
+    private static void NormalizeNodeList(List<RazorNode> children)
     {
-        bool hasElementChild = false;
+        var normalized = new List<RazorNode>(children.Count);
+        var run = new List<RazorNode>();
+
         for (int i = 0; i < children.Count; i++)
         {
-            if (children[i] is RazorElementNode or RazorIfNode or RazorForEachNode or RazorForNode or RazorSwitchNode)
+            RazorNode node = children[i];
+            if (node is RazorTextNode or RazorExpressionNode or RazorLineBreakNode)
             {
-                hasElementChild = true;
-                break;
+                run.Add(node);
+            }
+            else
+            {
+                FlushInlineRun(run, normalized);
+                normalized.Add(node);
             }
         }
 
-        if (hasElementChild)
-        {
-            for (int i = children.Count - 1; i >= 0; i--)
-            {
-                if (children[i] is RazorTextNode t && string.IsNullOrWhiteSpace(t.Text))
-                {
-                    children.RemoveAt(i);
-                }
-            }
+        FlushInlineRun(run, normalized);
 
+        children.Clear();
+        children.AddRange(normalized);
+    }
+
+    private static void FlushInlineRun(List<RazorNode> run, List<RazorNode> output)
+    {
+        if (run.Count == 0)
+        {
             return;
         }
 
-        // Coalesce adjacent RazorTextNodes (e.g., separated by @* comments *@) before trimming/collapsing whitespace.
-        for (int i = 0; i < children.Count - 1; i++)
+        // Coalesce adjacent RazorTextNodes (e.g., separated by @* comments *@ or @@) before whitespace normalization.
+        for (int i = 0; i < run.Count - 1; i++)
         {
-            if (children[i] is RazorTextNode first && children[i + 1] is RazorTextNode second)
+            if (run[i] is RazorTextNode first && run[i + 1] is RazorTextNode second)
             {
-                children[i] = first with { Text = first.Text + second.Text };
-                children.RemoveAt(i + 1);
+                run[i] = first with { Text = first.Text + second.Text };
+                run.RemoveAt(i + 1);
                 i--;
             }
         }
 
-        for (int i = 0; i < children.Count; i++)
+        bool hasTextOrExpr = false;
+        int lineBreakCount = 0;
+        SourceSpan firstLineBreakSpan = default;
+        for (int i = 0; i < run.Count; i++)
         {
-            if (children[i] is RazorTextNode textNode)
+            if (run[i] is RazorExpressionNode ||
+                (run[i] is RazorTextNode t && !string.IsNullOrWhiteSpace(t.Text)))
             {
-                bool isFirst = i == 0;
-                bool isLast = i == children.Count - 1;
-                string normalized = RazorLexer.NormalizeTextWhitespace(textNode.Text, trimStart: isFirst, trimEnd: isLast);
-                children[i] = textNode with { Text = normalized };
+                hasTextOrExpr = true;
+            }
+            else if (run[i] is RazorLineBreakNode lb)
+            {
+                if (lineBreakCount == 0)
+                {
+                    firstLineBreakSpan = lb.Span;
+                }
+
+                lineBreakCount++;
             }
         }
 
-        for (int i = children.Count - 1; i >= 0; i--)
+        if (!hasTextOrExpr && lineBreakCount == 0)
         {
-            if (children[i] is RazorTextNode t && t.Text.Length == 0)
+            run.Clear();
+            return;
+        }
+
+        // Standalone <Br /> / <br /> run between block elements: 1 break = 1 line height (" "), N breaks = N line heights.
+        if (!hasTextOrExpr)
+        {
+            string spacer = lineBreakCount == 1 ? " " : new string('\n', lineBreakCount - 1);
+            output.Add(new RazorTextNode(spacer, firstLineBreakSpan));
+            run.Clear();
+            return;
+        }
+
+        var normalizedRun = new List<RazorNode>(run.Count);
+        for (int i = 0; i < run.Count; i++)
+        {
+            if (run[i] is RazorTextNode textNode)
             {
-                children.RemoveAt(i);
+                bool trimStart = i == 0 || run[i - 1] is RazorLineBreakNode;
+                bool trimEnd = i == run.Count - 1 || run[i + 1] is RazorLineBreakNode;
+                string collapsed = RazorLexer.NormalizeTextWhitespace(textNode.Text, trimStart: trimStart, trimEnd: trimEnd);
+                if (collapsed.Length > 0)
+                {
+                    normalizedRun.Add(textNode with { Text = collapsed });
+                }
+            }
+            else if (run[i] is RazorLineBreakNode lb)
+            {
+                normalizedRun.Add(new RazorTextNode("\n", lb.Span));
+            }
+            else
+            {
+                normalizedRun.Add(run[i]);
             }
         }
+
+        // Coalesce adjacent text/newline pieces into minimal static literals or interpolated segments.
+        for (int i = 0; i < normalizedRun.Count; i++)
+        {
+            if (output.Count > 0 &&
+                output[output.Count - 1] is RazorTextNode prev &&
+                normalizedRun[i] is RazorTextNode curr)
+            {
+                output[output.Count - 1] = prev with { Text = prev.Text + curr.Text };
+            }
+            else
+            {
+                output.Add(normalizedRun[i]);
+            }
+        }
+
+        run.Clear();
     }
 
     private static string StripLeadingAtExpression(string raw)
@@ -264,13 +328,16 @@ internal sealed partial class RazorParser
             hint = hint.Substring(0, hint.Length - ".razor".Length);
         }
 
+        // Never emit a ".razor.g.cs" (or ".cshtml.g.cs" / ".g.i.cs") suffix: Roslyn's
+        // Edit-and-Continue analyzer hardcodes IsRazorDesignTimeOnlyDocument() on those suffixes,
+        // causing ENC0080 (Contract.ThrowIfFalse(SupportsEditAndContinue)) in Rider and dotnet watch.
         if (replacedAny)
         {
             uint hash = ComputeFnv1a32(relPath);
-            return hint + "_" + hash.ToString("x8", System.Globalization.CultureInfo.InvariantCulture) + ".razor.g.cs";
+            return hint + "_" + hash.ToString("x8", System.Globalization.CultureInfo.InvariantCulture) + ".ravia.g.cs";
         }
 
-        return hint + ".razor.g.cs";
+        return hint + ".ravia.g.cs";
     }
 
     private static uint ComputeFnv1a32(string text)
@@ -727,6 +794,86 @@ internal sealed partial class RazorParser
             }
 
             return next == '>' || next == ',';
+        }
+    }
+
+    private void TryConsumeMatchingLineBreakCloseTag(string openTagName)
+    {
+        int offset = 0;
+        while (true)
+        {
+            char c = _lexer.Peek(offset);
+            if (c == '\0')
+            {
+                return;
+            }
+
+            if (char.IsWhiteSpace(c))
+            {
+                offset++;
+                continue;
+            }
+
+            if (c == '@' && _lexer.Peek(offset + 1) == '*')
+            {
+                offset += 2;
+                while (true)
+                {
+                    char cc = _lexer.Peek(offset);
+                    if (cc == '\0')
+                    {
+                        return;
+                    }
+
+                    if (cc == '*' && _lexer.Peek(offset + 1) == '@')
+                    {
+                        offset += 2;
+                        break;
+                    }
+
+                    offset++;
+                }
+
+                continue;
+            }
+
+            break;
+        }
+
+        if (_lexer.Peek(offset) != '<' || _lexer.Peek(offset + 1) != '/')
+        {
+            return;
+        }
+
+        offset += 2;
+        while (char.IsWhiteSpace(_lexer.Peek(offset)))
+        {
+            offset++;
+        }
+
+        for (int i = 0; i < openTagName.Length; i++)
+        {
+            if (_lexer.Peek(offset + i) != openTagName[i])
+            {
+                return;
+            }
+        }
+
+        offset += openTagName.Length;
+        while (char.IsWhiteSpace(_lexer.Peek(offset)))
+        {
+            offset++;
+        }
+
+        if (_lexer.Peek(offset) != '>')
+        {
+            return;
+        }
+
+        int targetPos = _lexer.Position + offset + 1;
+        while (_lexer.Position < targetPos)
+        {
+            _lexer.Advance();
         }
     }
 }

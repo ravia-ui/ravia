@@ -7,7 +7,7 @@ if (args.Contains("--warmup-shader-cache", StringComparer.Ordinal))
 }
 
 var options = new WindowOptions(
-    Title: "Ravia UI — M1a Compiled Razor Showcase",
+    Title: "Ravia UI — M1 Reactive Razor Showcase",
     LogicalWidth: 960f,
     LogicalHeight: 620f,
     SmokeCheckMode: args.Contains("--smoke-check", StringComparer.Ordinal));

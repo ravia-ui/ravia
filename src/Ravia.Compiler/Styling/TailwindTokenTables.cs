@@ -109,6 +109,7 @@ internal static class TailwindTokenTables
         "rounded-t", "rounded-t-lg", "rounded-r-lg", "rounded-b-lg", "rounded-l-lg",
         "rounded-tl-md", "rounded-tr-md", "rounded-br-md", "rounded-bl-md",
         "shadow-none", "shadow-sm", "shadow", "shadow-md", "shadow-lg", "shadow-xl",
+        "ring", "ring-0", "ring-1", "ring-2", "ring-4", "ring-focus-ring", "ring-accent",
         "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl",
         "font-normal", "font-medium", "font-semibold", "font-bold",
         "bg-app", "bg-surface", "bg-surface-elevated", "bg-surface-hover", "bg-accent", "bg-accent-hover",

@@ -33,19 +33,14 @@ public sealed class RazorParserTests
             """);
         Assert.True(jsRun.Diagnostics.Count(d => d.Id == "RAV002") >= 2);
 
-        // 3. RAV003: Syntax errors (bare text inside Box, mismatched close tag, unclosed tag)
-        GeneratorDriverRunResult syntaxRun = RunGenerator("BadSyntax.razor", """
-            <Box>Bare text directly in box</Box>
-            """);
-        Diagnostic bareDiag = Assert.Single(syntaxRun.Diagnostics, d => d.Id == "RAV003");
-        Assert.Equal(1, bareDiag.Location.GetLineSpan().StartLinePosition.Line + 1);
-
+        // 3. RAV003: Syntax errors (mismatched close tag, unclosed tag)
         GeneratorDriverRunResult mismatchRun = RunGenerator("Mismatch.razor", """
             <Row>
                 <Text>Hi</Text>
             </Col>
             """);
-        Assert.Contains(mismatchRun.Diagnostics, d => d.Id == "RAV003" && d.GetMessage().Contains("Mismatched"));
+        Diagnostic mismatchDiag = Assert.Single(mismatchRun.Diagnostics, d => d.Id == "RAV003" && d.GetMessage().Contains("Mismatched"));
+        Assert.Equal(3, mismatchDiag.Location.GetLineSpan().StartLinePosition.Line + 1);
 
         // 4. RAV004: Dynamic non-ternary Class expression & unquoted attribute
         GeneratorDriverRunResult dynClassRun = RunGenerator("DynClass.razor", """
@@ -167,15 +162,20 @@ public sealed class RazorParserTests
             """);
         Assert.Contains(errRun2.Diagnostics, d => d.Id == "RAV003");
 
-        // Bare inline expressions & @@ directly inside container -> RAV003
-        GeneratorDriverRunResult errRun3 = RunGenerator("Errors3.razor", """
-            <Col>
+        // Bare inline expressions & @@ directly inside container compile as implicit <Text> (HTML-like)
+        GeneratorDriverRunResult bareExprRun = RunGenerator("BareExprs.razor", """
+            @namespace TestApp
+            <Col Class="text-sm text-secondary">
                 @@
                 @_value
                 @(_value + 1)
             </Col>
+            @code { private int _value = 5; }
             """);
-        Assert.Equal(3, errRun3.Diagnostics.Count(d => d.Id == "RAV003"));
+        Assert.Empty(bareExprRun.Diagnostics);
+        string bareExprSrc = Assert.Single(bareExprRun.GeneratedTrees).ToString();
+        Assert.Contains("Style_N0_Text()", bareExprSrc);
+        Assert.Contains("b.Text(Style_N0_Text(),", bareExprSrc);
 
         // Malformed control flow blocks (@if, @foreach, @for, @switch) & unclosed tag
         GeneratorDriverRunResult errRun4 = RunGenerator("Errors4.razor", """
@@ -234,11 +234,10 @@ public sealed class RazorParserTests
         // Two @code blocks must emit two separate #line directives.
         Assert.Equal(2, generated.Split("#line ", StringSplitOptions.None).Length - 1 - 2);
 
-        // Regression tests: switch missing '}', duplicate attribute, non-text inside <Text>, mixed text+element in <Button>
+        // Regression tests: switch missing '}', duplicate attribute, non-text inside <Text>
         GeneratorDriverRunResult regRun = RunGenerator("Regressions.razor", """
             <Col Class="p-2" Class="p-4">
                 <Text><Box /></Text>
-                <Button><Box /> Mixed</Button>
                 @switch (_x) {
                     @* comment inside switch *@
                     case "a":
@@ -247,23 +246,16 @@ public sealed class RazorParserTests
             """);
         Assert.Contains(regRun.Diagnostics, d => d.Id == "RAV004" && d.GetMessage().Contains("Duplicate attribute"));
         Assert.Contains(regRun.Diagnostics, d => d.Id == "RAV003" && d.GetMessage().Contains("<Text>"));
-        Assert.Contains(regRun.Diagnostics, d => d.Id == "RAV003" && d.GetMessage().Contains("<Button>"));
         Assert.Contains(regRun.Diagnostics, d => d.Id == "RAV003" && d.GetMessage().Contains("Missing closing '}'"));
 
-        // Regression tests (neon-r1): bare text inside @if within <Button>, child content inside custom component,
-        // empty @ attribute expressions, and bare @@ at document root.
+        // Regression tests (neon-r1): child content inside custom component and empty @ attribute expressions.
         GeneratorDriverRunResult neonReg = RunGenerator("NeonReg.razor", """
-            @@
             <Col>
-                <Button OnClick="Save">
-                    @if (_saving) { Saving... } else { Save }
-                </Button>
                 <MetricCard Label="CPU" Value="@" Extra="@()">
                     <Text>Unsupported child</Text>
                 </MetricCard>
             </Col>
             """);
-        Assert.True(neonReg.Diagnostics.Count(d => d.Id == "RAV003") >= 3);
         Assert.Contains(neonReg.Diagnostics, d => d.Id == "RAV004" && d.GetMessage().Contains("Child content inside custom component"));
         Assert.True(neonReg.Diagnostics.Count(d => d.Id == "RAV004" && d.GetMessage().Contains("non-empty C# expression")) >= 2);
 

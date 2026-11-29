@@ -1,0 +1,567 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+
+namespace Ravia;
+
+/// <summary>
+/// Internal mutable value-type backing state for <see cref="FrameBuilder"/>, allowing
+/// <see cref="FluentFrameBuilder"/> and <see cref="FrameContainerScope"/> to hold a GC-tracked
+/// <c>ref FrameBuilderState</c> field without violating C# <c>CS9050</c> (ref field to ref struct).
+/// </summary>
+internal unsafe struct FrameBuilderState
+{
+    private readonly FrameArena _arena;
+    private readonly ElementNode* _nodes;
+    private readonly byte* _utf8Base;
+    private readonly uint _generation;
+    private InteractionSnapshot _interaction;
+    private IComponentHost? _componentHost;
+    private ContainerFrameStack _stack;
+    private int _depth;
+    private int _skippedDepth;
+    private uint _nodeCount;
+    private uint _utf8ByteCount;
+    private uint _rootNodeIndex;
+    private bool _truncated;
+
+    internal FrameBuilderState(
+        FrameArena arena,
+        uint generation,
+        scoped in InteractionSnapshot interaction = default,
+        IComponentHost? componentHost = null)
+    {
+        _arena = arena;
+        _nodes = arena.GetActiveNodesPointer();
+        _utf8Base = arena.GetActiveUtf8Pointer();
+        _generation = generation;
+        _interaction = interaction;
+        _componentHost = componentHost;
+        _stack = default;
+        _depth = 0;
+        _skippedDepth = 0;
+        _nodeCount = 0;
+        _utf8ByteCount = 0;
+        _rootNodeIndex = ElementNode.NoneIndex;
+        _truncated = false;
+    }
+
+    internal readonly uint NodeCount => _nodeCount;
+    internal readonly uint Utf8ByteCount => _utf8ByteCount;
+    internal readonly int Depth => _depth;
+    internal readonly bool Truncated => _truncated;
+    internal readonly InteractionSnapshot Interaction => _interaction;
+
+    internal readonly byte* Utf8BasePointer =>
+        _arena is not null && _arena.IsBuilderActive(_generation) ? _utf8Base : null;
+
+    internal readonly FrameArena? Arena => _arena;
+    internal readonly uint Generation => _generation;
+
+    internal readonly bool CanAcceptText =>
+        _arena is not null &&
+        _arena.IsBuilderActive(_generation) &&
+        _skippedDepth == 0 &&
+        !(_depth == 0 && _rootNodeIndex != ElementNode.NoneIndex);
+
+    internal void AttachContext(scoped in InteractionSnapshot interaction, IComponentHost? componentHost = null)
+    {
+        EnsureActive();
+        _interaction = interaction;
+        _componentHost = componentHost;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool IsHovered(uint componentId, uint stableKey) =>
+        _interaction.IsHovered(componentId, stableKey);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool IsPressed(uint componentId, uint stableKey) =>
+        _interaction.IsPressed(componentId, stableKey);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool IsFocused(uint componentId, uint stableKey) =>
+        _interaction.IsFocused(componentId, stableKey);
+
+    internal readonly float UseSpring(
+        ComponentId ownerId,
+        uint key,
+        float target,
+        in SpringConfig config,
+        out bool isAnimating)
+    {
+        EnsureActive();
+        if (_componentHost is null)
+        {
+            isAnimating = false;
+            return float.IsFinite(target) ? target : 0f;
+        }
+
+        return _componentHost.Animations.UseSpring(ownerId, key, target, in config, out isAnimating);
+    }
+
+    internal readonly bool TryGetChild<TChild>(
+        ComponentId parentId,
+        uint callSiteId,
+        uint stableKey,
+        [NotNullWhen(true)] out TChild? child,
+        out ComponentId childId)
+        where TChild : RaviaComponent
+    {
+        EnsureActive();
+        IComponentHost host = RequireComponentHost();
+        return host.TryGetChild(parentId, callSiteId, stableKey, out child, out childId);
+    }
+
+    internal readonly ComponentId MountChild(
+        ComponentId parentId,
+        uint callSiteId,
+        uint stableKey,
+        RaviaComponent instance)
+    {
+        EnsureActive();
+        IComponentHost host = RequireComponentHost();
+        return host.MountChild(parentId, callSiteId, stableKey, instance);
+    }
+
+    internal uint OpenRow(
+        in Style style,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot)
+    {
+        Style rowStyle = style;
+        rowStyle.Direction = FlexDirection.Row;
+        return OpenContainer(in rowStyle, componentId, stableKey, interaction, eventSlotId);
+    }
+
+    internal uint OpenCol(
+        in Style style,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot)
+    {
+        Style colStyle = style;
+        colStyle.Direction = FlexDirection.Column;
+        return OpenContainer(in colStyle, componentId, stableKey, interaction, eventSlotId);
+    }
+
+    internal uint OpenBox(
+        in Style style,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot) =>
+        OpenContainer(in style, componentId, stableKey, interaction, eventSlotId);
+
+    internal uint OpenButton(
+        in Style style,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        bool applyDefaultFocusRing = true)
+    {
+        if (applyDefaultFocusRing &&
+            (interaction & InteractionFlags.Focusable) != 0 &&
+            IsFocused(componentId, stableKey))
+        {
+            Style focusedStyle = style;
+            focusedStyle.ShadowOffsetX = 0f;
+            focusedStyle.ShadowOffsetY = 0f;
+            focusedStyle.ShadowBlur = 0f;
+            focusedStyle.ShadowSpread = 2f;
+            focusedStyle.ShadowColor = ColorToken.FromTheme(ThemeColorId.FocusRing);
+            return OpenContainer(in focusedStyle, componentId, stableKey, interaction, eventSlotId);
+        }
+
+        return OpenContainer(in style, componentId, stableKey, interaction, eventSlotId);
+    }
+
+    internal void CloseContainer()
+    {
+        EnsureActive();
+        if (_skippedDepth > 0)
+        {
+            _skippedDepth--;
+            return;
+        }
+
+        if (_depth <= 0)
+        {
+            throw new InvalidOperationException("Cannot close container when no container is open.");
+        }
+
+        _depth--;
+    }
+
+    internal uint Box(
+        in Style style,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot)
+    {
+        EnsureActive();
+        if (_skippedDepth > 0)
+        {
+            _truncated = true;
+            return ElementNode.NoneIndex;
+        }
+
+        return EmitNode(ElementKind.Container, in style, 0, 0, componentId, stableKey, interaction, eventSlotId);
+    }
+
+    internal uint Text(
+        in Style style,
+        ReadOnlySpan<byte> utf8Text,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot)
+    {
+        EnsureActive();
+        if (_skippedDepth > 0 || (_depth == 0 && _rootNodeIndex != ElementNode.NoneIndex))
+        {
+            _truncated = true;
+            return ElementNode.NoneIndex;
+        }
+
+        uint offset = _utf8ByteCount;
+        uint length = 0;
+
+        if (!utf8Text.IsEmpty)
+        {
+            uint remaining = (uint)FrameArena.Utf8CapacityBytes - _utf8ByteCount;
+            if ((uint)utf8Text.Length > remaining)
+            {
+                _truncated = true;
+                return ElementNode.NoneIndex;
+            }
+
+            utf8Text.CopyTo(new Span<byte>(_utf8Base + offset, utf8Text.Length));
+            length = (uint)utf8Text.Length;
+            _utf8ByteCount = offset + length;
+        }
+
+        uint nodeIndex = EmitNode(ElementKind.Text, in style, offset, length, componentId, stableKey, interaction, eventSlotId);
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            _utf8ByteCount = offset;
+            _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+        }
+
+        return nodeIndex;
+    }
+
+    internal uint Text(
+        in Style style,
+        scoped ArenaInterpolatedStringHandler handler,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot)
+    {
+        EnsureActive();
+        if (_skippedDepth > 0 || (_depth == 0 && _rootNodeIndex != ElementNode.NoneIndex))
+        {
+            _truncated = true;
+            _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+            return ElementNode.NoneIndex;
+        }
+
+        if (handler.Utf8BasePointer != _utf8Base || handler.StartOffset != _utf8ByteCount)
+        {
+            throw new InvalidOperationException("ArenaInterpolatedStringHandler does not match the active FrameBuilder cursor.");
+        }
+
+        if (handler.Overflowed)
+        {
+            _truncated = true;
+            _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+            return ElementNode.NoneIndex;
+        }
+
+        uint offset = handler.StartOffset;
+        uint length = handler.Length;
+        _utf8ByteCount = handler.EndOffset;
+        uint nodeIndex = EmitNode(ElementKind.Text, in style, offset, length, componentId, stableKey, interaction, eventSlotId);
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            _utf8ByteCount = offset;
+            _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+        }
+
+        return nodeIndex;
+    }
+
+    internal bool TryCopySubtreeFromPreviousHalf(
+        uint expectedPrevGeneration,
+        uint prevNodeStart,
+        uint prevNodeCount,
+        uint prevUtf8Start,
+        uint prevUtf8Length,
+        out uint dstNodeStart,
+        out uint dstUtf8Start)
+    {
+        EnsureActive();
+        dstNodeStart = _nodeCount;
+        dstUtf8Start = _utf8ByteCount;
+
+        if (_skippedDepth > 0 ||
+            expectedPrevGeneration == 0 ||
+            _arena.PreviousGeneration != expectedPrevGeneration)
+        {
+            return false;
+        }
+
+        if (prevNodeCount == 0)
+        {
+            return true;
+        }
+
+        if ((ulong)prevNodeStart + prevNodeCount > _arena.PreviousNodeCount ||
+            (ulong)prevUtf8Start + prevUtf8Length > _arena.PreviousUtf8ByteCount)
+        {
+            return false;
+        }
+
+        if ((ulong)_nodeCount + prevNodeCount > FrameArena.MaxNodes ||
+            (ulong)_utf8ByteCount + prevUtf8Length > FrameArena.Utf8CapacityBytes)
+        {
+            return false;
+        }
+
+        uint prevNodeEnd = prevNodeStart + prevNodeCount;
+        uint prevUtf8End = prevUtf8Start + prevUtf8Length;
+        ElementNode* prevNodes = _arena.GetPreviousNodesPointer();
+
+        // Pre-scan top-level root chain in [prevNodeStart, prevNodeEnd) before mutating destination state.
+        uint rootCount = 0;
+        uint lastPrevRoot = prevNodeStart;
+        uint cursor = prevNodeStart;
+        while (cursor != ElementNode.NoneIndex && cursor >= prevNodeStart && cursor < prevNodeEnd)
+        {
+            rootCount++;
+            if (rootCount > prevNodeCount)
+            {
+                return false;
+            }
+
+            lastPrevRoot = cursor;
+            uint next = (prevNodes + cursor)->NextSiblingIndex;
+            if (next == ElementNode.NoneIndex || next < prevNodeStart || next >= prevNodeEnd)
+            {
+                break;
+            }
+
+            cursor = next;
+        }
+
+        if (rootCount == 0 || (_depth == 0 && (rootCount > 1 || _rootNodeIndex != ElementNode.NoneIndex)))
+        {
+            return false;
+        }
+
+        long nodeBytes = (long)prevNodeCount * sizeof(ElementNode);
+        Buffer.MemoryCopy(prevNodes + prevNodeStart, _nodes + dstNodeStart, nodeBytes, nodeBytes);
+
+        if (prevUtf8Length > 0)
+        {
+            byte* prevUtf8 = _arena.GetPreviousUtf8Pointer();
+            Buffer.MemoryCopy(prevUtf8 + prevUtf8Start, _utf8Base + dstUtf8Start, prevUtf8Length, prevUtf8Length);
+        }
+
+        long nodeDelta = (long)dstNodeStart - prevNodeStart;
+        long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
+
+        for (uint i = 0; i < prevNodeCount; i++)
+        {
+            ElementNode* dst = _nodes + dstNodeStart + i;
+            if (dst->FirstChildIndex != ElementNode.NoneIndex)
+            {
+                if (dst->FirstChildIndex < prevNodeStart || dst->FirstChildIndex >= prevNodeEnd)
+                {
+                    return false;
+                }
+
+                dst->FirstChildIndex = (uint)((long)dst->FirstChildIndex + nodeDelta);
+            }
+
+            if (dst->NextSiblingIndex != ElementNode.NoneIndex)
+            {
+                if (dst->NextSiblingIndex >= prevNodeStart && dst->NextSiblingIndex < prevNodeEnd)
+                {
+                    dst->NextSiblingIndex = (uint)((long)dst->NextSiblingIndex + nodeDelta);
+                }
+                else
+                {
+                    // Former external sibling pointer from previous parent — detach cleanly.
+                    dst->NextSiblingIndex = ElementNode.NoneIndex;
+                }
+            }
+
+            if (dst->Kind == ElementKind.Text)
+            {
+                if (dst->TextUtf8Length == 0)
+                {
+                    dst->TextUtf8Offset = dstUtf8Start;
+                }
+                else
+                {
+                    if (dst->TextUtf8Offset < prevUtf8Start ||
+                        (ulong)dst->TextUtf8Offset + dst->TextUtf8Length > prevUtf8End)
+                    {
+                        return false;
+                    }
+
+                    dst->TextUtf8Offset = (uint)((long)dst->TextUtf8Offset + utf8Delta);
+                }
+            }
+        }
+
+        uint lastDstRoot = (uint)((long)lastPrevRoot + nodeDelta);
+        if (_depth == 0)
+        {
+            _rootNodeIndex = dstNodeStart;
+        }
+        else
+        {
+            ref ContainerStackEntry parentEntry = ref _stack[_depth - 1];
+            ElementNode* parentNode = _nodes + parentEntry.NodeIndex;
+            if (parentEntry.LastChildIndex == ElementNode.NoneIndex)
+            {
+                parentNode->FirstChildIndex = dstNodeStart;
+            }
+            else
+            {
+                (_nodes + parentEntry.LastChildIndex)->NextSiblingIndex = dstNodeStart;
+            }
+
+            parentEntry.LastChildIndex = lastDstRoot;
+            parentNode->ChildCount += rootCount;
+        }
+
+        _nodeCount = dstNodeStart + prevNodeCount;
+        _utf8ByteCount = dstUtf8Start + prevUtf8Length;
+        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly void EnsureActive()
+    {
+        if (_arena is null)
+        {
+            throw new InvalidOperationException("FrameBuilder was not initialized by FrameArena.BeginFrame.");
+        }
+
+        _arena.ValidateBuilder(_generation);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly IComponentHost RequireComponentHost() =>
+        _componentHost ?? throw new InvalidOperationException(
+            "No IComponentHost is attached to FrameBuilder. Call AttachContext or pass a host to FrameArena.BeginFrame.");
+
+    private uint OpenContainer(
+        in Style style,
+        uint componentId,
+        uint stableKey,
+        InteractionFlags interaction,
+        ushort eventSlotId)
+    {
+        EnsureActive();
+        if (_skippedDepth > 0 || _depth >= FrameBuilder.MaxDepth)
+        {
+            _skippedDepth++;
+            _truncated = true;
+            return ElementNode.NoneIndex;
+        }
+
+        uint nodeIndex = EmitNode(ElementKind.Container, in style, 0, 0, componentId, stableKey, interaction, eventSlotId);
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            _skippedDepth++;
+            return ElementNode.NoneIndex;
+        }
+
+        _stack[_depth] = new ContainerStackEntry(nodeIndex, ElementNode.NoneIndex);
+        _depth++;
+        return nodeIndex;
+    }
+
+    private uint EmitNode(
+        ElementKind kind,
+        in Style style,
+        uint textOffset,
+        uint textLength,
+        uint componentId,
+        uint stableKey,
+        InteractionFlags interaction,
+        ushort eventSlotId)
+    {
+        if (_nodeCount >= FrameArena.MaxNodes || (_depth == 0 && _rootNodeIndex != ElementNode.NoneIndex))
+        {
+            _truncated = true;
+            return ElementNode.NoneIndex;
+        }
+
+        uint index = _nodeCount++;
+        ElementNode* node = _nodes + index;
+        node->Kind = kind;
+        node->InteractionFlags = interaction;
+        node->EventSlotId = eventSlotId;
+        node->FirstChildIndex = ElementNode.NoneIndex;
+        node->NextSiblingIndex = ElementNode.NoneIndex;
+        node->ChildCount = 0;
+        node->TextUtf8Offset = textOffset;
+        node->TextUtf8Length = textLength;
+        node->ComponentId = componentId;
+        node->StableKey = stableKey;
+        node->Style = style;
+
+        if (_depth == 0)
+        {
+            _rootNodeIndex = index;
+        }
+        else
+        {
+            ref ContainerStackEntry parentEntry = ref _stack[_depth - 1];
+            ElementNode* parentNode = _nodes + parentEntry.NodeIndex;
+            if (parentEntry.LastChildIndex == ElementNode.NoneIndex)
+            {
+                parentNode->FirstChildIndex = index;
+            }
+            else
+            {
+                (_nodes + parentEntry.LastChildIndex)->NextSiblingIndex = index;
+            }
+
+            parentEntry.LastChildIndex = index;
+            parentNode->ChildCount++;
+        }
+
+        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+        return index;
+    }
+
+    private struct ContainerStackEntry
+    {
+        public uint NodeIndex;
+        public uint LastChildIndex;
+
+        public ContainerStackEntry(uint nodeIndex, uint lastChildIndex)
+        {
+            NodeIndex = nodeIndex;
+            LastChildIndex = lastChildIndex;
+        }
+    }
+
+    [InlineArray(FrameBuilder.MaxDepth)]
+    private struct ContainerFrameStack
+    {
+        private ContainerStackEntry _element0;
+    }
+}

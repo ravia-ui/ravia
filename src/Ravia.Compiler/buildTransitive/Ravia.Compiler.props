@@ -12,5 +12,9 @@
     <!-- Deduplicate .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
     <AdditionalFiles Remove="**\*.razor" />
     <AdditionalFiles Include="**\*.razor" Exclude="$(_RaviaRazorExcludes)" />
+    <!-- Nest Blazor-style *.razor.cs code-behind files under their paired *.razor files in IDEs. -->
+    <Compile Update="**\*.razor.cs">
+      <DependentUpon>%(Filename)</DependentUpon>
+    </Compile>
   </ItemGroup>
 </Project>

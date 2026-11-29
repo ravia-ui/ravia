@@ -1,6 +1,29 @@
 namespace Ravia;
 
 /// <summary>
+/// Portable keyboard modifier bitflags shared across <see cref="UiEvent"/>, interaction routing,
+/// and desktop/mobile window hosts.
+/// </summary>
+[Flags]
+public enum KeyModifiers : byte
+{
+    /// <summary>No modifier keys held.</summary>
+    None = 0,
+
+    /// <summary>Shift modifier key held.</summary>
+    Shift = 1 << 0,
+
+    /// <summary>Control modifier key held.</summary>
+    Control = 1 << 1,
+
+    /// <summary>Alt / Option modifier key held.</summary>
+    Alt = 1 << 2,
+
+    /// <summary>Meta / Command / Windows modifier key held.</summary>
+    Meta = 1 << 3,
+}
+
+/// <summary>
 /// Discriminant identifying the kind of UI input event delivered to <see cref="IRaviaComponent.DispatchEvent"/>.
 /// </summary>
 public enum UiEventKind : byte
@@ -67,6 +90,9 @@ public readonly struct UiEvent
 
     /// <summary>Hit element's <see cref="ElementNode.StableKey"/> (identifies rows inside <c>@foreach</c>).</summary>
     public readonly uint StableKey;
+
+    /// <summary>Typed view of <see cref="Modifiers"/> as <see cref="KeyModifiers"/> bitflags.</summary>
+    public KeyModifiers ModifierFlags => (KeyModifiers)Modifiers;
 
     /// <summary>Creates a <see cref="UiEvent"/> payload.</summary>
     public UiEvent(

@@ -8,6 +8,9 @@ namespace Ravia;
 /// </summary>
 public interface IComponentHost
 {
+    /// <summary>Fixed-size zero-GC spring animation pool owned by this host.</summary>
+    AnimationPool Animations { get; }
+
     /// <summary>
     /// Looks up an already mounted child component matching
     /// (<paramref name="parentId"/>, <paramref name="callSiteId"/>, <paramref name="stableKey"/>)

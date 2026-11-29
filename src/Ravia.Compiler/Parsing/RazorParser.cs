@@ -46,12 +46,9 @@ internal sealed partial class RazorParser
             EquatableArray<RazorDiagnosticInfo>.FromList(parser._diagnostics));
     }
 
-    private List<RazorNode> ParseNodes(bool stopOnCloseBrace, string? parentTag, bool allowInlineTextOverride = true)
+    private List<RazorNode> ParseNodes(bool stopOnCloseBrace, string? parentTag)
     {
         var nodes = new List<RazorNode>();
-        bool allowInlineText = allowInlineTextOverride &&
-            (string.Equals(parentTag, "Text", StringComparison.Ordinal) ||
-             string.Equals(parentTag, "Button", StringComparison.Ordinal));
 
         while (!_lexer.IsEnd)
         {
@@ -90,7 +87,7 @@ internal sealed partial class RazorParser
                     continue;
                 }
 
-                RazorElementNode? element = ParseElement();
+                RazorNode? element = ParseElement();
                 if (element is not null)
                 {
                     nodes.Add(element);
@@ -108,38 +105,28 @@ internal sealed partial class RazorParser
                     int col = _lexer.Column;
                     _lexer.Advance();
                     _lexer.Advance();
-                    if (allowInlineText)
-                    {
-                        nodes.Add(new RazorTextNode("@", _lexer.CreateSpan(start, line, col)));
-                    }
-                    else
-                    {
-                        string container = parentTag ?? "root";
-                        AddDiag("RAV003", _lexer.CreateSpan(start, line, col),
-                            $"Bare text '@' is not allowed directly inside '<{container}>'; wrap text inside <Text>...</Text>.");
-                    }
-
+                    nodes.Add(new RazorTextNode("@", _lexer.CreateSpan(start, line, col)));
                     continue;
                 }
 
-                if (ParseAtConstruct(nodes, parentTag, allowInlineText))
+                if (ParseAtConstruct(nodes, parentTag))
                 {
                     continue;
                 }
             }
 
-            ParseTextRun(nodes, stopOnCloseBrace, parentTag, allowInlineText);
+            ParseTextRun(nodes, stopOnCloseBrace);
         }
 
-        if (allowInlineText && nodes.Count > 0)
+        if (nodes.Count > 0)
         {
-            NormalizeTextContainerChildren(nodes);
+            NormalizeNodeList(nodes);
         }
 
         return nodes;
     }
 
-    private bool ParseAtConstruct(List<RazorNode> nodes, string? parentTag, bool allowInlineText)
+    private bool ParseAtConstruct(List<RazorNode> nodes, string? parentTag)
     {
         int start = _lexer.Position;
         int line = _lexer.Line;
@@ -164,14 +151,6 @@ internal sealed partial class RazorParser
             if (RazorLexer.ContainsForbiddenJsInterop(trimmed, out string jsToken, out _, out _))
             {
                 AddDiag("RAV002", _lexer.CreateSpan(start, line, col), jsToken);
-            }
-
-            if (!allowInlineText)
-            {
-                string container = parentTag ?? "root";
-                AddDiag("RAV003", _lexer.CreateSpan(start, line, col),
-                    $"Inline expression '@({trimmed})' is not allowed directly inside '<{container}>'; wrap text expressions inside <Text>...</Text>.");
-                return true;
             }
 
             bool isInterpolated = RazorLexer.IsStandaloneInterpolatedString(trimmed);
@@ -284,14 +263,6 @@ internal sealed partial class RazorParser
                     if (RazorLexer.ContainsForbiddenJsInterop(expr, out string jsToken, out _, out _))
                     {
                         AddDiag("RAV002", _lexer.CreateSpan(start, line, col), jsToken);
-                    }
-
-                    if (!allowInlineText)
-                    {
-                        string container = parentTag ?? "root";
-                        AddDiag("RAV003", _lexer.CreateSpan(start, line, col),
-                            $"Inline expression '@{expr}' is not allowed directly inside '<{container}>'; wrap text expressions inside <Text>...</Text>.");
-                        return true;
                     }
 
                     nodes.Add(new RazorExpressionNode(expr, false, _lexer.CreateSpan(start, line, col)));
@@ -576,21 +547,49 @@ internal sealed partial class RazorParser
 
                 if (_lexer.Peek() == '<')
                 {
-                    RazorElementNode? el = ParseElement();
-                    if (el is not null)
+                    if (_lexer.StartsWith("</"))
                     {
-                        body.Add(el);
+                        int closeStart = _lexer.Position;
+                        int closeLine = _lexer.Line;
+                        int closeCol = _lexer.Column;
+                        _ = ReadClosingTagName();
+                        AddDiag("RAV003", _lexer.CreateSpan(closeStart, closeLine, closeCol), "Unexpected closing tag without a matching opening tag.");
+                    }
+                    else
+                    {
+                        RazorNode? el = ParseElement();
+                        if (el is not null)
+                        {
+                            body.Add(el);
+                        }
                     }
                 }
                 else if (_lexer.Peek() == '@')
                 {
-                    _ = ParseAtConstruct(body, parentTag, allowInlineText: false);
+                    if (_lexer.Peek(1) == '@')
+                    {
+                        int atStart = _lexer.Position;
+                        int atLine = _lexer.Line;
+                        int atCol = _lexer.Column;
+                        _lexer.Advance();
+                        _lexer.Advance();
+                        body.Add(new RazorTextNode("@", _lexer.CreateSpan(atStart, atLine, atCol)));
+                    }
+                    else
+                    {
+                        _ = ParseAtConstruct(body, parentTag);
+                    }
                 }
                 else
                 {
                     AddDiag("RAV003", _lexer.CurrentPointSpan(), "Unexpected token inside '@switch' section.");
                     _lexer.Advance();
                 }
+            }
+
+            if (body.Count > 0)
+            {
+                NormalizeNodeList(body);
             }
 
             sections.Add(new RazorSwitchSection(
@@ -647,7 +646,7 @@ internal sealed partial class RazorParser
         }
 
         _lexer.Advance(); // '{'
-        List<RazorNode> body = ParseNodes(stopOnCloseBrace: true, parentTag: parentTag, allowInlineTextOverride: false);
+        List<RazorNode> body = ParseNodes(stopOnCloseBrace: true, parentTag: parentTag);
         if (_lexer.Peek() == '}')
         {
             _lexer.Advance();
@@ -660,7 +659,7 @@ internal sealed partial class RazorParser
         return body;
     }
 
-    private RazorElementNode? ParseElement()
+    private RazorNode? ParseElement()
     {
         int start = _lexer.Position;
         int line = _lexer.Line;
@@ -678,6 +677,7 @@ internal sealed partial class RazorParser
         var attributes = new List<RazorAttributeNode>();
         var seenAttrs = new HashSet<string>(StringComparer.Ordinal);
         bool selfClosing = false;
+        bool closedOpenTag = false;
 
         while (!_lexer.IsEnd)
         {
@@ -692,12 +692,14 @@ internal sealed partial class RazorParser
                 _lexer.Advance();
                 _lexer.Advance();
                 selfClosing = true;
+                closedOpenTag = true;
                 break;
             }
 
             if (_lexer.Peek() == '>')
             {
                 _lexer.Advance();
+                closedOpenTag = true;
                 break;
             }
 
@@ -792,6 +794,35 @@ internal sealed partial class RazorParser
             }
         }
 
+        // Line-break inline tag (<Br /> / <br /> / <Br> / <br> / <Br></Br> / <br></br>)
+        if (string.Equals(tagName, "Br", StringComparison.Ordinal) ||
+            string.Equals(tagName, "br", StringComparison.Ordinal))
+        {
+            if (!closedOpenTag)
+            {
+                AddDiag("RAV003", openTagSpan, $"Unclosed opening tag '<{tagName}'; expected '>' or '/>'.");
+                return null;
+            }
+
+            for (int i = 0; i < attributes.Count; i++)
+            {
+                AddDiag("RAV004", attributes[i].Span, $"Unsupported attribute '{attributes[i].Name}' on '<{tagName}>'; line breaks do not accept attributes.");
+            }
+
+            if (!selfClosing)
+            {
+                TryConsumeMatchingLineBreakCloseTag(tagName);
+            }
+
+            return new RazorLineBreakNode(openTagSpan);
+        }
+
+        if (!closedOpenTag)
+        {
+            AddDiag("RAV003", openTagSpan, $"Unclosed opening tag '<{tagName}'; expected '>' or '/>'.");
+            return null;
+        }
+
         // Tag-level validation (raw HTML & reserved M2/M3 primitives)
         if (char.IsLower(tagName[0]) && tagName.IndexOf('.') < 0)
         {
@@ -848,7 +879,7 @@ internal sealed partial class RazorParser
         return name;
     }
 
-    private void ParseTextRun(List<RazorNode> nodes, bool stopOnCloseBrace, string? parentTag, bool allowInlineText)
+    private void ParseTextRun(List<RazorNode> nodes, bool stopOnCloseBrace)
     {
         int start = _lexer.Position;
         int line = _lexer.Line;
@@ -872,21 +903,6 @@ internal sealed partial class RazorParser
             return;
         }
 
-        if (allowInlineText)
-        {
-            nodes.Add(new RazorTextNode(raw, _lexer.CreateSpan(start, line, col)));
-        }
-        else if (!string.IsNullOrWhiteSpace(raw))
-        {
-            string container = parentTag ?? "root";
-            string snippet = raw.Trim();
-            if (snippet.Length > 24)
-            {
-                snippet = snippet.Substring(0, 24) + "...";
-            }
-
-            AddDiag("RAV003", _lexer.CreateSpan(start, line, col),
-                $"Bare text '{snippet}' is not allowed directly inside '<{container}>'; wrap text inside <Text>...</Text>.");
-        }
+        nodes.Add(new RazorTextNode(raw, _lexer.CreateSpan(start, line, col)));
     }
 }

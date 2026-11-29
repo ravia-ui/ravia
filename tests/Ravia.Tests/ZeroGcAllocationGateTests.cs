@@ -91,6 +91,134 @@ public sealed class ZeroGcAllocationGateTests
         Assert.Equal(0L, allocatedDelta);
     }
 
+    [Fact]
+    public void ReactiveFrameHitTestFocusMemoizationAndSpring_AllocateZeroGcBytes()
+    {
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+        var root = new ReactiveZeroGcRoot();
+        var scene = new ComponentScene<ReactiveZeroGcRoot>(root);
+        var renderer = new LayoutZeroGcRenderer(gpu);
+        var metrics = ViewportMetrics.FromLogical(640f, 320f, 1f);
+        var controller = new FrameLoopController(scene, arena, renderer, metrics);
+
+        // Warmup initial mounts, memoization slices, interaction paths, and spring pool.
+        _ = controller.StepIfDirty();
+        _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, 40f, 30f));
+        _ = controller.StepIfDirty();
+        _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, 40f, 30f, PointerButton.Primary));
+        _ = controller.StepIfDirty();
+        _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, 40f, 30f, PointerButton.Primary));
+        _ = controller.StepIfDirty();
+        _ = controller.HandleKeyDown(KeyCode.Tab, KeyModifiers.None);
+        _ = controller.StepIfDirty();
+        _ = controller.HandleKeyDown(KeyCode.Tab, KeyModifiers.Shift);
+        _ = controller.StepIfDirty();
+        _ = controller.TickAnimations(1f / 120f);
+        _ = controller.StepIfDirty();
+
+        long memoHitsBefore = scene.Host.MemoizedSubtreeHitCount;
+        int cleanRendersBefore = root.CleanChild!.RenderCalls;
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            float px = (i & 1) == 0 ? 40f : 350f;
+            _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, px, 30f));
+            if ((i % 4) == 0)
+            {
+                _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, 40f, 30f, PointerButton.Primary));
+                _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, 40f, 30f, PointerButton.Primary));
+            }
+
+            _ = controller.HandleKeyDown(KeyCode.Tab, (i & 1) == 0 ? KeyModifiers.None : KeyModifiers.Shift);
+            _ = controller.TickAnimations(1f / 120f);
+            _ = controller.StepIfDirty();
+        }
+
+        long allocatedDelta = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Assert.Equal(0L, allocatedDelta);
+        Assert.True(scene.Host.MemoizedSubtreeHitCount > memoHitsBefore);
+        Assert.Equal(cleanRendersBefore, root.CleanChild.RenderCalls);
+    }
+
+    private sealed class LayoutZeroGcRenderer : IFrameRenderer
+    {
+        private readonly RaviaGpuContext _gpu;
+
+        public LayoutZeroGcRenderer(RaviaGpuContext gpu) => _gpu = gpu;
+
+        public void Resize(uint physicalWidth, uint physicalHeight) { _ = physicalWidth; _ = physicalHeight; }
+        public void SetTheme(in ThemePalette palette) => _ = palette;
+
+        public RaviaRenderStats RenderFrame(FrameArena arena)
+        {
+            _gpu.ComputeLayout(arena);
+            return new RaviaRenderStats(1, arena.NodeCount, 1, 64);
+        }
+
+        public RaviaRenderStats RedrawCached() => new(1, 2, 1, 64);
+    }
+
+    private sealed class ReactiveZeroGcRoot : RaviaComponent
+    {
+        private int _clicks;
+        public CleanZeroGcChild? CleanChild { get; private set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            float springVal = UseSpring(ref b, 1u, (_clicks & 1) == 0 ? 20f : 100f, SpringConfig.Snappy, out bool animating);
+            b.OpenCol(Style.Default with { Width = Dimension.Px(640f), Height = Dimension.Px(320f), GapRow = 8f }, selfId.Value, 1u);
+
+            b.OpenButton(
+                FrameBuilder.ButtonDefaultStyle with
+                {
+                    Width = Dimension.Px(120f),
+                    Height = Dimension.Px(40f),
+                    Flags = animating ? StyleFlags.ActiveMotionNoSnap : StyleFlags.None,
+                },
+                selfId.Value,
+                10u,
+                InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
+                eventSlotId: 1);
+            b.Text(Style.Default, $"Clicks:{_clicks} S:{springVal:F1}", selfId.Value, 11u);
+            b.CloseButton();
+
+            if (!b.TryGetChild(selfId, 1u, 0u, out CleanZeroGcChild? child, out ComponentId childId))
+            {
+                child = new CleanZeroGcChild();
+                childId = b.MountChild(selfId, 1u, 0u, child);
+            }
+
+            CleanChild = child;
+            b.RenderChild(child, childId, paramsChanged: false);
+
+            b.CloseCol();
+        }
+
+        public override void DispatchEvent(int slotId, in UiEvent e)
+        {
+            if (slotId == 1 && e.Kind == UiEventKind.Click)
+            {
+                _clicks++;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private sealed class CleanZeroGcChild : RaviaComponent
+    {
+        public int RenderCalls { get; private set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCalls++;
+            b.OpenRow(Style.Default with { Height = Dimension.Px(30f) }, selfId.Value, 1u);
+            b.Text(Style.Default, "Memoized Zero-GC Child"u8, selfId.Value, 2u);
+            b.CloseRow();
+        }
+    }
+
     private sealed class ZeroGcScene : IRaviaScene
     {
         private bool _dark = true;

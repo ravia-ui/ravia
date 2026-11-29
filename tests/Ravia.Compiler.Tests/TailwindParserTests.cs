@@ -230,4 +230,105 @@ public sealed class TailwindParserTests
             """);
         Assert.Equal(3, trailingHyphenRadius.Diagnostics.Count(d => d.Id == "RAV010"));
     }
+
+    [Fact]
+    public void RingTokens_OverrideShadowCleanly_AndSupportCustomColorsAndZero()
+    {
+        GeneratorDriverRunResult run = RazorParserTests.RunGenerator("Rings.razor", """
+            @namespace TestApp
+            <Col Class="p-2">
+                <Button Class="shadow-md focus:ring-2" OnClick="Go">A</Button>
+                <Button Class="ring ring-accent focus:ring-0" OnClick="Go">B</Button>
+                <Button Class="ring-1 focus:ring-4 focus:ring-[#22C55E]" OnClick="Go">C</Button>
+                <Button Class="@(_on ? "bg-accent focus:border-strong" : "bg-surface")" OnClick="Go">D</Button>
+                <Button Class="@(_on ? "bg-accent" : "bg-surface focus:ring-2")" OnClick="Go">E</Button>
+                <Button Class="bg-surface" OnClick="Go">F</Button>
+            </Col>
+            @code {
+                private bool _on;
+                private void Go() { }
+            }
+            """);
+
+        Assert.Empty(run.Diagnostics);
+        string src = Assert.Single(run.GeneratedTrees).ToString();
+
+        // N1 (shadow-md focus:ring-2): focus delta MUST zero OffsetX/Y/Blur, set Spread=2f, and set ThemeColorId.FocusRing!
+        int n1FocusStart = src.IndexOf("private static global::Ravia.Style Style_N1_Focus", StringComparison.Ordinal);
+        int n1FocusEnd = src.IndexOf("};", n1FocusStart, StringComparison.Ordinal);
+        string n1Focus = src.Substring(n1FocusStart, n1FocusEnd - n1FocusStart);
+        Assert.Contains("ShadowOffsetX = 0f", n1Focus);
+        Assert.Contains("ShadowOffsetY = 0f", n1Focus);
+        Assert.Contains("ShadowBlur = 0f", n1Focus);
+        Assert.Contains("ShadowSpread = 2f", n1Focus);
+        Assert.Contains("ThemeColorId.FocusRing", n1Focus);
+
+        // N2 (ring ring-accent focus:ring-0): base uses Accent, focus clears to Transparent
+        int n2BaseStart = src.IndexOf("private static global::Ravia.Style Style_N2()", StringComparison.Ordinal);
+        int n2BaseEnd = src.IndexOf("};", n2BaseStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Accent", src.Substring(n2BaseStart, n2BaseEnd - n2BaseStart));
+
+        int n2FocusStart = src.IndexOf("private static global::Ravia.Style Style_N2_Focus", StringComparison.Ordinal);
+        int n2FocusEnd = src.IndexOf("};", n2FocusStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Transparent", src.Substring(n2FocusStart, n2FocusEnd - n2FocusStart));
+
+        // N3 (ring-1 focus:ring-4 focus:ring-[#22C55E]): custom hex ring color preserved
+        int n3FocusStart = src.IndexOf("private static global::Ravia.Style Style_N3_Focus", StringComparison.Ordinal);
+        int n3FocusEnd = src.IndexOf("};", n3FocusStart, StringComparison.Ordinal);
+        string n3Focus = src.Substring(n3FocusStart, n3FocusEnd - n3FocusStart);
+        Assert.Contains("ShadowSpread = 4f", n3Focus);
+        Assert.Contains("0x22C55EFFu", n3Focus);
+
+        // Asymmetric conditional focus branches emit dynamic applyDefaultFocusRing (!__cN / __cN)
+        Assert.Contains("applyDefaultFocusRing: false", src);
+        Assert.Contains("applyDefaultFocusRing: !__c4", src);
+        Assert.Contains("applyDefaultFocusRing: __c5", src);
+
+        // Invalid ring color emits RAV012 or RAV010
+        GeneratorDriverRunResult badRing = RazorParserTests.RunGenerator("BadRing.razor", """
+            <Box Class="ring-[#12345] ring-unknown" />
+            """);
+        Assert.Contains(badRing.Diagnostics, d => d.Id == "RAV012");
+        Assert.Contains(badRing.Diagnostics, d => d.Id == "RAV010");
+
+        // Regression: implicit FocusRing color and explicit ring-<color> must NOT bleed into shadow-* presets
+        // (neither across variants nor within the same base/variant delta, and symmetrically shadow-<color> must not bleed into ring-*).
+        GeneratorDriverRunResult bleedRun = RazorParserTests.RunGenerator("RingShadowBleed.razor", """
+            @namespace TestApp
+            <Col>
+                <Box Class="ring-2 hover:shadow-md" />
+                <Box Class="shadow-md focus:ring-2 active:shadow-lg" />
+                <Box Class="ring-2 ring-accent hover:shadow-md" />
+                <Box Class="ring-2 ring-accent focus:ring-0 active:shadow-lg" />
+                <Box Class="ring-2 ring-accent shadow-md" />
+                <Box Class="shadow-md shadow-[#FF0000] ring-2" />
+            </Col>
+            """);
+        Assert.Empty(bleedRun.Diagnostics);
+        string bleedSrc = Assert.Single(bleedRun.GeneratedTrees).ToString();
+
+        int b1HoverStart = bleedSrc.IndexOf("private static global::Ravia.Style Style_N1_Hover", StringComparison.Ordinal);
+        int b1HoverEnd = bleedSrc.IndexOf("};", b1HoverStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Shadow", bleedSrc.Substring(b1HoverStart, b1HoverEnd - b1HoverStart));
+
+        int b2ActiveStart = bleedSrc.IndexOf("private static global::Ravia.Style Style_N2_Active", StringComparison.Ordinal);
+        int b2ActiveEnd = bleedSrc.IndexOf("};", b2ActiveStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Shadow", bleedSrc.Substring(b2ActiveStart, b2ActiveEnd - b2ActiveStart));
+
+        int b3HoverStart = bleedSrc.IndexOf("private static global::Ravia.Style Style_N3_Hover", StringComparison.Ordinal);
+        int b3HoverEnd = bleedSrc.IndexOf("};", b3HoverStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Shadow", bleedSrc.Substring(b3HoverStart, b3HoverEnd - b3HoverStart));
+
+        int b4ActiveStart = bleedSrc.IndexOf("private static global::Ravia.Style Style_N4_Active", StringComparison.Ordinal);
+        int b4ActiveEnd = bleedSrc.IndexOf("};", b4ActiveStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Shadow", bleedSrc.Substring(b4ActiveStart, b4ActiveEnd - b4ActiveStart));
+
+        int b5BaseStart = bleedSrc.IndexOf("private static global::Ravia.Style Style_N5()", StringComparison.Ordinal);
+        int b5BaseEnd = bleedSrc.IndexOf("};", b5BaseStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Shadow", bleedSrc.Substring(b5BaseStart, b5BaseEnd - b5BaseStart));
+
+        int b6BaseStart = bleedSrc.IndexOf("private static global::Ravia.Style Style_N6()", StringComparison.Ordinal);
+        int b6BaseEnd = bleedSrc.IndexOf("};", b6BaseStart, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.FocusRing", bleedSrc.Substring(b6BaseStart, b6BaseEnd - b6BaseStart));
+    }
 }

@@ -133,6 +133,29 @@ internal static unsafe partial class ObjCRuntime
     internal static partial nint MsgSend_IntPtr_CGRect(nint receiver, nint selector, CGRect rect);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_CGRect_Ulong_IntPtr_IntPtr(
+        nint receiver,
+        nint selector,
+        CGRect rect,
+        nuint options,
+        nint owner,
+        nint userInfo);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_OtherEvent(
+        nint receiver,
+        nint selector,
+        ulong type,
+        CGPoint location,
+        ulong modifierFlags,
+        double timestamp,
+        nint windowNumber,
+        nint context,
+        short subtype,
+        nint data1,
+        nint data2);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial nint MsgSend_NextEvent(
         nint receiver,
         nint selector,
@@ -148,6 +171,13 @@ internal static unsafe partial class ObjCRuntime
     internal static partial void MsgSend_Void_IntPtr(nint receiver, nint selector, nint arg0);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_IntPtr_Bool(
+        nint receiver,
+        nint selector,
+        nint arg0,
+        [MarshalAs(UnmanagedType.U1)] bool arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial void MsgSend_Void_Bool(
         nint receiver,
         nint selector,
@@ -161,10 +191,24 @@ internal static unsafe partial class ObjCRuntime
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool MsgSend_Bool(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool MsgSend_Bool_Nint(nint receiver, nint selector, nint arg0);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial double MsgSend_Double(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial CGPoint MsgSend_CGPoint(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial CGPoint MsgSend_CGPoint_CGPoint_IntPtr(
+        nint receiver,
+        nint selector,
+        CGPoint point,
+        nint fromView);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial CGRect MsgSend_CGRect(nint receiver, nint selector);

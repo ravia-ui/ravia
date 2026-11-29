@@ -120,42 +120,118 @@ public static class RaviaApp
         var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
 
         // `MacOsWindowBackend.NotifyResizeFromAppKit` already wraps `_onResize` in an autorelease pool.
-        backend.SetCallbacks(
+        backend.SetInputCallbacks(
             onResize: metrics => _ = controller.HandleResize(metrics),
-            onKeyDown: key =>
+            onKeyDown: (key, modifiers) =>
             {
-                if (key == KeyCode.Escape)
+                bool handled = controller.HandleKeyDown(key, modifiers);
+                if (!handled && key == KeyCode.Escape && modifiers == KeyModifiers.None)
                 {
                     backend.RequestClose();
-                    return;
                 }
+            },
+            onPointer: pointerEvent => _ = controller.HandlePointerEvent(in pointerEvent),
+            onWindowResignKey: () => controller.HandleWindowResignKey());
 
-                controller.HandleKeyDown(key);
-            });
-
-        using (backend.EnterAutoreleasePool())
+        scene.AttachWakeup(backend.PostWakeup);
+        try
         {
-            _ = controller.StepIfDirty();
-        }
+            _ = TryStepInteractiveFrame(backend, controller, out _);
 
-        while (!backend.ShouldClose)
-        {
-            backend.WaitAndPumpEvents(timeoutSeconds: null);
-            if (backend.ShouldClose)
-            {
-                break;
-            }
+            bool wasAnimating = controller.HasActiveAnimations;
+            long lastAnimTicks = Stopwatch.GetTimestamp();
 
-            if (controller.IsDirty)
+            while (!backend.ShouldClose)
             {
-                using (backend.EnterAutoreleasePool())
+                if (controller.HasActiveAnimations)
                 {
-                    _ = controller.StepIfDirty();
+                    long nowTicks = Stopwatch.GetTimestamp();
+                    float dt = wasAnimating
+                        ? (float)Stopwatch.GetElapsedTime(lastAnimTicks, nowTicks).TotalSeconds
+                        : 1f / 120f;
+                    lastAnimTicks = nowTicks;
+                    wasAnimating = true;
+
+                    _ = controller.TickAnimations(dt);
+
+                    double frameElapsedMs = 0.0;
+                    bool renderSkipped = false;
+                    if (controller.IsDirty)
+                    {
+                        renderSkipped = !TryStepInteractiveFrame(backend, controller, out frameElapsedMs);
+                    }
+
+                    // Under hardware FifoVsync, StepIfDirty blocks to display refresh (~8.33/16.67 ms).
+                    // If occluded/minimized and unthrottled (< 2 ms or skipped), sleep ~8 ms to prevent 100% CPU spin.
+                    double? animWait = renderSkipped || frameElapsedMs < 2.0 ? 0.008 : 0.0;
+                    backend.WaitAndPumpEvents(timeoutSeconds: animWait);
+                }
+                else
+                {
+                    wasAnimating = false;
+                    if (controller.IsDirty)
+                    {
+                        if (!TryStepInteractiveFrame(backend, controller, out _))
+                        {
+                            // Minimized/occluded drawable timeout: sleep briefly instead of spinning while IsDirty stays true.
+                            backend.WaitAndPumpEvents(timeoutSeconds: 0.05);
+                        }
+
+                        continue;
+                    }
+
+                    backend.WaitAndPumpEvents(timeoutSeconds: null);
+                    if (backend.ShouldClose)
+                    {
+                        break;
+                    }
+
+                    if (controller.HasActiveAnimations)
+                    {
+                        lastAnimTicks = Stopwatch.GetTimestamp();
+                        wasAnimating = true;
+                    }
+
+                    if (controller.IsDirty)
+                    {
+                        if (!TryStepInteractiveFrame(backend, controller, out _))
+                        {
+                            backend.WaitAndPumpEvents(timeoutSeconds: 0.05);
+                        }
+                    }
                 }
             }
+        }
+        finally
+        {
+            scene.DetachWakeup();
         }
 
         return 0;
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static bool TryStepInteractiveFrame(
+        MacOsWindowBackend backend,
+        FrameLoopController controller,
+        out double elapsedMs)
+    {
+        long frameStart = Stopwatch.GetTimestamp();
+        try
+        {
+            using (backend.EnterAutoreleasePool())
+            {
+                _ = controller.StepIfDirty();
+            }
+
+            elapsedMs = Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds;
+            return true;
+        }
+        catch (RaviaNativeException ex) when (ex.Status == RaviaStatus.RenderFailed)
+        {
+            elapsedMs = Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds;
+            return false;
+        }
     }
 
     [ExcludeFromCodeCoverage]

@@ -40,14 +40,69 @@ internal static class StyleCodeEmitter
         sb.AppendLine("    };");
     }
 
-    public static void EmitButtonTextStyleMethod(StringBuilder sb, string methodName)
+    public static void EmitInheritedTextStyleMethod(
+        StringBuilder sb,
+        string methodName,
+        IReadOnlyList<string> dynamicParamNames,
+        float? staticFontSize,
+        int dynamicFontSizeParamIndex,
+        ushort? staticFontWeight,
+        int dynamicFontWeightParamIndex,
+        float? staticLineHeight,
+        int dynamicLineHeightParamIndex,
+        TailwindColor? staticTextColor,
+        int dynamicTextColorParamIndex)
     {
-        sb.Append("    private static global::Ravia.Style ").Append(methodName).AppendLine("(in global::Ravia.Style s) => global::Ravia.Style.Default with");
+        sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(');
+        for (int i = 0; i < dynamicParamNames.Count; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append("in global::Ravia.Style ").Append(dynamicParamNames[i]);
+        }
+
+        sb.AppendLine(") => global::Ravia.Style.Default with");
         sb.AppendLine("    {");
-        sb.AppendLine("        FontSize = s.FontSize,");
-        sb.AppendLine("        FontWeight = s.FontWeight,");
-        sb.AppendLine("        LineHeight = s.LineHeight,");
-        sb.AppendLine("        TextColor = s.TextColor,");
+
+        if (dynamicFontSizeParamIndex >= 0)
+        {
+            sb.Append("        FontSize = ").Append(dynamicParamNames[dynamicFontSizeParamIndex]).AppendLine(".FontSize,");
+        }
+        else if (staticFontSize.HasValue)
+        {
+            sb.Append("        FontSize = ").Append(FormatFloat(staticFontSize.Value)).AppendLine(",");
+        }
+
+        if (dynamicFontWeightParamIndex >= 0)
+        {
+            sb.Append("        FontWeight = ").Append(dynamicParamNames[dynamicFontWeightParamIndex]).AppendLine(".FontWeight,");
+        }
+        else if (staticFontWeight.HasValue)
+        {
+            sb.Append("        FontWeight = ").Append(staticFontWeight.Value.ToString(CultureInfo.InvariantCulture)).AppendLine(",");
+        }
+
+        if (dynamicLineHeightParamIndex >= 0)
+        {
+            sb.Append("        LineHeight = ").Append(dynamicParamNames[dynamicLineHeightParamIndex]).AppendLine(".LineHeight,");
+        }
+        else if (staticLineHeight.HasValue)
+        {
+            sb.Append("        LineHeight = ").Append(FormatFloat(staticLineHeight.Value)).AppendLine(",");
+        }
+
+        if (dynamicTextColorParamIndex >= 0)
+        {
+            sb.Append("        TextColor = ").Append(dynamicParamNames[dynamicTextColorParamIndex]).AppendLine(".TextColor,");
+        }
+        else if (staticTextColor.HasValue)
+        {
+            EmitColor(sb, "TextColor", staticTextColor);
+        }
+
         sb.AppendLine("    };");
     }
 
