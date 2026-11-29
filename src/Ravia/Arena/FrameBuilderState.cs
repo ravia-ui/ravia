@@ -8,8 +8,10 @@ namespace Ravia;
 /// <see cref="FluentFrameBuilder"/> and <see cref="FrameContainerScope"/> to hold a GC-tracked
 /// <c>ref FrameBuilderState</c> field without violating C# <c>CS9050</c> (ref field to ref struct).
 /// </summary>
-internal unsafe struct FrameBuilderState
+internal unsafe partial struct FrameBuilderState
 {
+    private const int MaxScrollDepth = 8;
+
     private readonly FrameArena _arena;
     private readonly ElementNode* _nodes;
     private readonly byte* _utf8Base;
@@ -17,12 +19,16 @@ internal unsafe struct FrameBuilderState
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
     private ContainerFrameStack _stack;
+    private ScrollScopeStack _scrollStack;
     private int _depth;
+    private int _scrollDepth;
+    private int _scrollOverflowDepth;
     private int _skippedDepth;
     private uint _nodeCount;
     private uint _utf8ByteCount;
     private uint _rootNodeIndex;
     private bool _truncated;
+    private bool _hasOverlays;
 
     internal FrameBuilderState(
         FrameArena arena,
@@ -37,12 +43,16 @@ internal unsafe struct FrameBuilderState
         _interaction = interaction;
         _componentHost = componentHost;
         _stack = default;
+        _scrollStack = default;
         _depth = 0;
+        _scrollDepth = 0;
+        _scrollOverflowDepth = 0;
         _skippedDepth = 0;
         _nodeCount = 0;
         _utf8ByteCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
+        _hasOverlays = false;
     }
 
     internal readonly uint NodeCount => _nodeCount;
@@ -376,6 +386,7 @@ internal unsafe struct FrameBuilderState
         long nodeDelta = (long)dstNodeStart - prevNodeStart;
         long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
 
+        bool copiedHasOverlays = false;
         for (uint i = 0; i < prevNodeCount; i++)
         {
             ElementNode* dst = _nodes + dstNodeStart + i;
@@ -400,6 +411,22 @@ internal unsafe struct FrameBuilderState
                     // Former external sibling pointer from previous parent — detach cleanly.
                     dst->NextSiblingIndex = ElementNode.NoneIndex;
                 }
+            }
+
+            if (dst->OverlayAnchorIndex != ElementNode.NoneIndex)
+            {
+                if (dst->OverlayAnchorIndex < prevNodeStart || dst->OverlayAnchorIndex >= prevNodeEnd)
+                {
+                    // Overlay anchored outside the copied component slice — fall back cleanly to full render.
+                    return false;
+                }
+
+                dst->OverlayAnchorIndex = (uint)((long)dst->OverlayAnchorIndex + nodeDelta);
+            }
+
+            if ((dst->Style.Flags & StyleFlags.OverlayPortal) != 0)
+            {
+                copiedHasOverlays = true;
             }
 
             if (dst->Kind == ElementKind.Text)
@@ -445,7 +472,12 @@ internal unsafe struct FrameBuilderState
 
         _nodeCount = dstNodeStart + prevNodeCount;
         _utf8ByteCount = dstUtf8Start + prevUtf8Length;
-        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+        if (copiedHasOverlays)
+        {
+            _hasOverlays = true;
+        }
+
+        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
         return true;
     }
 
@@ -470,7 +502,10 @@ internal unsafe struct FrameBuilderState
         uint componentId,
         uint stableKey,
         InteractionFlags interaction,
-        ushort eventSlotId)
+        ushort eventSlotId,
+        float scrollOffsetX = 0f,
+        float scrollOffsetY = 0f,
+        uint overlayAnchorIndex = ElementNode.NoneIndex)
     {
         EnsureActive();
         if (_skippedDepth > 0 || _depth >= FrameBuilder.MaxDepth)
@@ -480,7 +515,18 @@ internal unsafe struct FrameBuilderState
             return ElementNode.NoneIndex;
         }
 
-        uint nodeIndex = EmitNode(ElementKind.Container, in style, 0, 0, componentId, stableKey, interaction, eventSlotId);
+        uint nodeIndex = EmitNode(
+            ElementKind.Container,
+            in style,
+            0,
+            0,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            scrollOffsetX,
+            scrollOffsetY,
+            overlayAnchorIndex);
         if (nodeIndex == ElementNode.NoneIndex)
         {
             _skippedDepth++;
@@ -500,7 +546,10 @@ internal unsafe struct FrameBuilderState
         uint componentId,
         uint stableKey,
         InteractionFlags interaction,
-        ushort eventSlotId)
+        ushort eventSlotId,
+        float scrollOffsetX = 0f,
+        float scrollOffsetY = 0f,
+        uint overlayAnchorIndex = ElementNode.NoneIndex)
     {
         if (_nodeCount >= FrameArena.MaxNodes || (_depth == 0 && _rootNodeIndex != ElementNode.NoneIndex))
         {
@@ -520,7 +569,15 @@ internal unsafe struct FrameBuilderState
         node->TextUtf8Length = textLength;
         node->ComponentId = componentId;
         node->StableKey = stableKey;
+        node->ScrollOffsetX = scrollOffsetX;
+        node->ScrollOffsetY = scrollOffsetY;
+        node->OverlayAnchorIndex = overlayAnchorIndex;
         node->Style = style;
+
+        if ((style.Flags & StyleFlags.OverlayPortal) != 0)
+        {
+            _hasOverlays = true;
+        }
 
         if (_depth == 0)
         {
@@ -543,7 +600,7 @@ internal unsafe struct FrameBuilderState
             parentNode->ChildCount++;
         }
 
-        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex);
+        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
         return index;
     }
 

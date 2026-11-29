@@ -17,6 +17,16 @@ public interface IFrameRenderer
     /// <summary>Runs Flexbox layout and submits a single-pass frame from <paramref name="arena"/>.</summary>
     RaviaRenderStats RenderFrame(FrameArena arena);
 
+    /// <summary>
+    /// Optionally computes Flexbox layout into <paramref name="arena"/> without presenting a GPU frame
+    /// (used for bounded Frame-1 convergence of variable-height <c>&lt;Virtualize&gt;</c> and focus traps).
+    /// </summary>
+    bool ComputeLayoutOnly(FrameArena arena)
+    {
+        _ = arena;
+        return false;
+    }
+
     /// <summary>Re-renders cached GPU instances using the current theme palette without relayout.</summary>
     RaviaRenderStats RedrawCached();
 }
@@ -118,6 +128,15 @@ public sealed class FrameLoopController
         return handled;
     }
 
+    /// <summary>Dispatches printable UTF-8 text input to the scene and merges invalidations.</summary>
+    public bool HandleTextInput(ReadOnlySpan<byte> utf8)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnTextInput(utf8, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
     /// <summary>Dispatches a pointer or scroll event to the scene against the active laid-out arena.</summary>
     public bool HandlePointerEvent(in PointerInputEvent e)
     {
@@ -191,6 +210,34 @@ public sealed class FrameLoopController
                 _metrics.LogicalHeight,
                 _metrics.DpiScale);
             _scene.Render(ref builder, _metrics);
+
+            // Bounded Frame-1 pre-present layout-settle pass (max 2 layout-only passes) so newly mounted
+            // variable-height <Virtualize> / <ScrollView> / OverlayFocusTrap scenes converge before the first GPU present
+            // without running any extra layout/Render work on simple scenes.
+            if (!_hasRenderedInitialFrame && _scene.NeedsInitialLayoutSettle(_arena))
+            {
+                const int MaxInitialSettlePasses = 2;
+                for (int settle = 0; settle < MaxInitialSettlePasses; settle++)
+                {
+                    if (!_renderer.ComputeLayoutOnly(_arena))
+                    {
+                        break;
+                    }
+
+                    _scene.OnAfterRender(_arena);
+                    if (!_scene.HasPendingUpdates)
+                    {
+                        break;
+                    }
+
+                    FrameBuilder settleBuilder = _arena.BeginFrame(
+                        _metrics.LogicalWidth,
+                        _metrics.LogicalHeight,
+                        _metrics.DpiScale);
+                    _scene.Render(ref settleBuilder, _metrics);
+                }
+            }
+
             RaviaRenderStats stats = _renderer.RenderFrame(_arena);
             _scene.OnAfterRender(_arena);
             _themeDirty = false;

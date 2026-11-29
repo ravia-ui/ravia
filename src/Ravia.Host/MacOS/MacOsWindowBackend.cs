@@ -42,11 +42,16 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private readonly nint _selWindow;
     private readonly nint _selModifierFlags;
     private readonly nint _selKeyCode;
+    private readonly nint _selClickCount;
     private readonly nint _selLocationInWindow;
     private readonly nint _selConvertPointFromView;
     private readonly nint _selHasPreciseScrollingDeltas;
     private readonly nint _selScrollingDeltaX;
     private readonly nint _selScrollingDeltaY;
+    private readonly nint _selPhase;
+    private readonly nint _selMomentumPhase;
+    private readonly nint _selCharacters;
+    private readonly nint _selUtf8String;
     private readonly nint _selOtherEvent;
     private readonly nint _selBounds;
     private readonly nint _selBackingScaleFactor;
@@ -55,7 +60,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private readonly nint _clsNSEvent;
 
     private Action<ViewportMetrics>? _onResize;
-    private Action<KeyCode, KeyModifiers>? _onKeyDown;
+    private Func<KeyCode, KeyModifiers, bool>? _onKeyDown;
+    private TextInputCallback? _onTextInput;
     private Action<PointerInputEvent>? _onPointer;
     private Action? _onWindowResignKey;
     private ViewportMetrics _metrics;
@@ -84,11 +90,16 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _selWindow = ObjCRuntime.RegisterSelector("window");
             _selModifierFlags = ObjCRuntime.RegisterSelector("modifierFlags");
             _selKeyCode = ObjCRuntime.RegisterSelector("keyCode");
+            _selClickCount = ObjCRuntime.RegisterSelector("clickCount");
             _selLocationInWindow = ObjCRuntime.RegisterSelector("locationInWindow");
             _selConvertPointFromView = ObjCRuntime.RegisterSelector("convertPoint:fromView:");
             _selHasPreciseScrollingDeltas = ObjCRuntime.RegisterSelector("hasPreciseScrollingDeltas");
             _selScrollingDeltaX = ObjCRuntime.RegisterSelector("scrollingDeltaX");
             _selScrollingDeltaY = ObjCRuntime.RegisterSelector("scrollingDeltaY");
+            _selPhase = ObjCRuntime.RegisterSelector("phase");
+            _selMomentumPhase = ObjCRuntime.RegisterSelector("momentumPhase");
+            _selCharacters = ObjCRuntime.RegisterSelector("characters");
+            _selUtf8String = ObjCRuntime.RegisterSelector("UTF8String");
             _selOtherEvent = ObjCRuntime.RegisterSelector("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:");
             _selBounds = ObjCRuntime.RegisterSelector("bounds");
             _selBackingScaleFactor = ObjCRuntime.RegisterSelector("backingScaleFactor");
@@ -231,7 +242,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     public void SetCallbacks(Action<ViewportMetrics>? onResize, Action<KeyCode>? onKeyDown)
     {
         _onResize = onResize;
-        _onKeyDown = onKeyDown is null ? null : (key, _) => onKeyDown(key);
+        _onKeyDown = onKeyDown is null ? null : (key, _) => { onKeyDown(key); return true; };
+        _onTextInput = null;
         _onPointer = null;
         _onWindowResignKey = null;
     }
@@ -243,7 +255,22 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         Action? onWindowResignKey = null)
     {
         _onResize = onResize;
+        _onKeyDown = onKeyDown is null ? null : (key, mods) => { onKeyDown(key, mods); return true; };
+        _onTextInput = null;
+        _onPointer = onPointer;
+        _onWindowResignKey = onWindowResignKey;
+    }
+
+    public void SetInteractiveCallbacks(
+        Action<ViewportMetrics>? onResize,
+        Func<KeyCode, KeyModifiers, bool>? onKeyDown,
+        TextInputCallback? onTextInput,
+        Action<PointerInputEvent>? onPointer,
+        Action? onWindowResignKey = null)
+    {
+        _onResize = onResize;
         _onKeyDown = onKeyDown;
+        _onTextInput = onTextInput;
         _onPointer = onPointer;
         _onWindowResignKey = onWindowResignKey;
     }

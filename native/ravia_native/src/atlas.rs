@@ -17,6 +17,9 @@ const MAX_ATLAS_DIM: u32 = 2048;
 const GLYPH_PADDING_PX: i32 = 1;
 const MAX_MEASURE_CACHE_ENTRIES: usize = 2048;
 const MAX_MEASURE_ARENA_BYTES: usize = 65_536;
+const MAX_SHAPED_CACHE_ENTRIES: usize = 512;
+const MAX_SHAPED_ARENA_BYTES: usize = 65_536;
+const MAX_SHAPED_GLYPHS: usize = 16_384;
 
 /// Deterministic Apache-2.0 fallback TrueType font covering printable ASCII + `U+00B7` (`·`).
 const FALLBACK_FONT_BYTES: &[u8] = include_bytes!("../assets/RaviaFallback-Regular.ttf");
@@ -57,6 +60,37 @@ struct MeasureCacheEntry {
     text_start: u32,
     text_len: u32,
     size: (f32, f32),
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct ShapedCacheKey {
+    text_hash: u64,
+    family_hash: u64,
+    text_len: u32,
+    font_size_px_bits: u32,
+    line_height_px_bits: u32,
+    max_w_px_bits: Option<u32>,
+    font_weight: u16,
+    no_wrap: bool,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct CachedShapedGlyph {
+    font_id: fontdb::ID,
+    glyph_id: u16,
+    font_size: f32,
+    flags: CacheKeyFlags,
+    x: f32,
+    y: f32,
+    line_y: f32,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct ShapedCacheEntry {
+    text_start: u32,
+    text_len: u32,
+    glyph_start: u32,
+    glyph_len: u32,
 }
 
 /// Packed sprite record inside the `R8Unorm` glyph atlas texture.
@@ -104,6 +138,8 @@ pub struct TextShapeRequest {
     pub dpi_scale: f32,
     /// Physical `[x, y]` origin in viewport pixels.
     pub origin_px: [f32; 2],
+    /// When `true`, disables line wrapping (`Wrap::None`, single-line `<TextInput>`).
+    pub no_wrap: bool,
 }
 
 /// Shaped and rasterized glyph ready for GPU instance emission.
@@ -115,6 +151,31 @@ pub struct PositionedGlyph {
     pub uv: [f32; 4],
 }
 
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+struct CaretCacheKey {
+    text_hash: u64,
+    text_len: u32,
+    font_size_bits: u32,
+    line_height_bits: u32,
+    dpi_scale_bits: u32,
+    font_weight: u16,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct CaretCluster {
+    byte_start: usize,
+    byte_end: usize,
+    x_start_px: f32,
+    x_end_px: f32,
+}
+
+struct SingleLineCaretCache {
+    key: Option<CaretCacheKey>,
+    text: String,
+    clusters: Vec<CaretCluster>,
+    total_width_px: f32,
+}
+
 /// Owns `cosmic-text` shaping state and a bounded, multi-renderer-safe `R8Unorm` glyph shelf atlas.
 pub struct GlyphAtlas {
     font_system: FontSystem,
@@ -123,6 +184,10 @@ pub struct GlyphAtlas {
     shaped_scratch: Vec<(CacheKey, GlyphAtlasKey, i32, i32)>,
     measure_text_arena: String,
     measure_cache: BTreeMap<MeasureCacheKey, MeasureCacheEntry>,
+    shaped_text_arena: String,
+    shaped_glyphs_arena: Vec<CachedShapedGlyph>,
+    shaped_cache: BTreeMap<ShapedCacheKey, ShapedCacheEntry>,
+    caret_cache: SingleLineCaretCache,
     allocator: AtlasAllocator,
     width: u32,
     height: u32,
@@ -192,6 +257,15 @@ impl GlyphAtlas {
             shaped_scratch: Vec::with_capacity(128),
             measure_text_arena: String::with_capacity(4096),
             measure_cache: BTreeMap::new(),
+            shaped_text_arena: String::with_capacity(4096),
+            shaped_glyphs_arena: Vec::with_capacity(1024),
+            shaped_cache: BTreeMap::new(),
+            caret_cache: SingleLineCaretCache {
+                key: None,
+                text: String::with_capacity(256),
+                clusters: Vec::with_capacity(128),
+                total_width_px: 0.0,
+            },
             allocator,
             width: INITIAL_ATLAS_DIM,
             height: INITIAL_ATLAS_DIM,
@@ -336,6 +410,172 @@ impl GlyphAtlas {
         result
     }
 
+    /// Measures the logical X offset (in points) for a caret positioned at UTF-8 `byte_index` in
+    /// single-line `text`, shaping at physical `font_size * dpi_scale` with a 1-entry shaping cache.
+    pub fn measure_caret_x(
+        &mut self,
+        text: &str,
+        byte_index: usize,
+        font_size: f32,
+        line_height: f32,
+        font_weight: u16,
+        dpi_scale: f32,
+    ) -> f32 {
+        let safe_dpi = if dpi_scale.is_finite() && dpi_scale > 0.0 {
+            dpi_scale
+        } else {
+            1.0
+        };
+        if text.is_empty() || byte_index == 0 {
+            return 0.0;
+        }
+        let clamped_idx = clamp_char_boundary(text, byte_index);
+        if clamped_idx == 0 {
+            return 0.0;
+        }
+
+        self.ensure_single_line_caret_cache(text, font_size, line_height, font_weight, safe_dpi);
+        if clamped_idx >= text.len() {
+            return self.caret_cache.total_width_px / safe_dpi;
+        }
+
+        for cluster in &self.caret_cache.clusters {
+            if clamped_idx <= cluster.byte_start {
+                return cluster.x_start_px / safe_dpi;
+            }
+            if clamped_idx < cluster.byte_end {
+                let span = (cluster.byte_end - cluster.byte_start) as f32;
+                let frac = ((clamped_idx - cluster.byte_start) as f32 / span).clamp(0.0, 1.0);
+                let px = (cluster.x_end_px - cluster.x_start_px).mul_add(frac, cluster.x_start_px);
+                return px / safe_dpi;
+            }
+        }
+
+        self.caret_cache.total_width_px / safe_dpi
+    }
+
+    /// Hit-tests a logical X coordinate (in points) against single-line `text`, returning the
+    /// nearest valid UTF-8 scalar boundary byte index.
+    pub fn hit_test_x(
+        &mut self,
+        text: &str,
+        logical_x: f32,
+        font_size: f32,
+        line_height: f32,
+        font_weight: u16,
+        dpi_scale: f32,
+    ) -> usize {
+        let safe_dpi = if dpi_scale.is_finite() && dpi_scale > 0.0 {
+            dpi_scale
+        } else {
+            1.0
+        };
+        if text.is_empty() || !logical_x.is_finite() || logical_x <= 0.0 {
+            return 0;
+        }
+
+        self.ensure_single_line_caret_cache(text, font_size, line_height, font_weight, safe_dpi);
+        let target_px = logical_x * safe_dpi;
+        if target_px >= self.caret_cache.total_width_px {
+            return text.len();
+        }
+
+        for cluster in &self.caret_cache.clusters {
+            if target_px < cluster.x_end_px {
+                let mid = (cluster.x_start_px + cluster.x_end_px) * 0.5;
+                let chosen = if target_px < mid {
+                    cluster.byte_start
+                } else {
+                    cluster.byte_end
+                };
+                return clamp_char_boundary(text, chosen);
+            }
+        }
+
+        text.len()
+    }
+
+    fn ensure_single_line_caret_cache(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        line_height: f32,
+        font_weight: u16,
+        dpi_scale: f32,
+    ) {
+        let safe_logical_size = if font_size.is_finite() {
+            font_size.clamp(6.0, 256.0)
+        } else {
+            14.0
+        };
+        let safe_logical_line_height = if line_height.is_finite() && line_height > 0.0 {
+            line_height.clamp(1.0, 1024.0)
+        } else {
+            (safe_logical_size * 1.35).ceil()
+        };
+        let clamped_weight = font_weight.clamp(100, 900);
+
+        let key = CaretCacheKey {
+            text_hash: fnv1a_64(text.as_bytes()),
+            text_len: text.len() as u32,
+            font_size_bits: safe_logical_size.to_bits(),
+            line_height_bits: safe_logical_line_height.to_bits(),
+            dpi_scale_bits: dpi_scale.to_bits(),
+            font_weight: clamped_weight,
+        };
+        if self.caret_cache.key == Some(key) && self.caret_cache.text == text {
+            return;
+        }
+
+        let safe_size_px = (safe_logical_size * dpi_scale).clamp(6.0, 512.0);
+        let safe_line_height_px = (safe_logical_line_height * dpi_scale).clamp(1.0, 2048.0);
+        let metrics = Metrics::new(safe_size_px, safe_line_height_px);
+        self.scratch_buffer
+            .set_metrics(&mut self.font_system, metrics);
+        self.scratch_buffer
+            .set_wrap(&mut self.font_system, Wrap::None);
+        self.scratch_buffer
+            .set_size(&mut self.font_system, None, None);
+
+        let attrs = Attrs::new()
+            .family(Family::SansSerif)
+            .weight(Weight(clamped_weight));
+        self.scratch_buffer
+            .set_text(&mut self.font_system, text, attrs, select_shaping(text));
+        self.scratch_buffer
+            .shape_until_scroll(&mut self.font_system, false);
+
+        self.caret_cache.clusters.clear();
+        let mut total_w = 0.0_f32;
+        if let Some(run) = self.scratch_buffer.layout_runs().next() {
+            total_w = run.line_w;
+            for glyph in run.glyphs {
+                let b_start = clamp_char_boundary(text, glyph.start);
+                let b_end = clamp_char_boundary(text, glyph.end);
+                let x_start = glyph.x;
+                let x_end = glyph.x + glyph.w;
+                if let Some(last) = self.caret_cache.clusters.last_mut() {
+                    if last.byte_start == b_start && last.byte_end == b_end {
+                        last.x_start_px = last.x_start_px.min(x_start);
+                        last.x_end_px = last.x_end_px.max(x_end);
+                        continue;
+                    }
+                }
+                self.caret_cache.clusters.push(CaretCluster {
+                    byte_start: b_start,
+                    byte_end: b_end,
+                    x_start_px: x_start,
+                    x_end_px: x_end,
+                });
+            }
+        }
+
+        self.caret_cache.text.clear();
+        self.caret_cache.text.push_str(text);
+        self.caret_cache.total_width_px = total_w;
+        self.caret_cache.key = Some(key);
+    }
+
     /// Shapes `text` using the default sans-serif family at physical DPI scale, rasterizing
     /// missing glyphs into the 4-subpixel-bin `R8Unorm` atlas.
     pub fn shape_and_rasterize(
@@ -373,45 +613,23 @@ impl GlyphAtlas {
         };
         let safe_line_height_px = (safe_logical_line_height * req.dpi_scale).clamp(1.0, 2048.0);
 
-        let metrics = Metrics::new(safe_size_px, safe_line_height_px);
-        self.scratch_buffer
-            .set_metrics(&mut self.font_system, metrics);
-        let max_w_px = if req.max_width_logical.is_finite() && req.max_width_logical > 0.0 {
-            Some((req.max_width_logical * req.dpi_scale).ceil() + 2.0)
-        } else {
-            None
-        };
-        self.scratch_buffer
-            .set_wrap(&mut self.font_system, Wrap::WordOrGlyph);
-        self.scratch_buffer
-            .set_size(&mut self.font_system, max_w_px, None);
-
+        let max_w_px =
+            if !req.no_wrap && req.max_width_logical.is_finite() && req.max_width_logical > 0.0 {
+                Some((req.max_width_logical * req.dpi_scale).ceil() + 2.0)
+            } else {
+                None
+            };
         let clamped_weight = req.font_weight.clamp(100, 900);
-        let attrs = Attrs::new().family(family).weight(Weight(clamped_weight));
-        self.scratch_buffer
-            .set_text(&mut self.font_system, text, attrs, select_shaping(text));
-        self.scratch_buffer
-            .shape_until_scroll(&mut self.font_system, false);
-
-        self.shaped_scratch.clear();
-        for run in self.scratch_buffer.layout_runs() {
-            let baseline_y_px = (req.origin_px[1] + run.line_y).round();
-            for glyph in run.glyphs {
-                let physical = glyph.physical((req.origin_px[0], baseline_y_px), 1.0);
-                let cache_key = physical.cache_key;
-                let atlas_key = GlyphAtlasKey {
-                    font_id: cache_key.font_id,
-                    glyph_id: cache_key.glyph_id,
-                    font_weight: clamped_weight,
-                    font_size_quarter_px: (glyph.font_size * 4.0).round() as u32,
-                    flags_bits: cache_key.flags.bits(),
-                    subpixel_bin_x: subpixel_bin_to_u8(cache_key.x_bin),
-                    subpixel_bin_y: subpixel_bin_to_u8(cache_key.y_bin),
-                };
-                self.shaped_scratch
-                    .push((cache_key, atlas_key, physical.x, physical.y));
-            }
-        }
+        self.populate_shaped_scratch(
+            text,
+            family,
+            safe_size_px,
+            safe_line_height_px,
+            max_w_px,
+            clamped_weight,
+            req.no_wrap,
+            req.origin_px,
+        );
 
         for idx in 0..self.shaped_scratch.len() {
             let (cache_key, atlas_key, x_int, y_int) = self.shaped_scratch[idx];
@@ -433,6 +651,140 @@ impl GlyphAtlas {
                 rect_px: [quad_x, quad_y, sprite.width as f32, sprite.height as f32],
                 uv: sprite.uv,
             });
+        }
+    }
+
+    fn try_populate_from_shaped_cache(
+        &mut self,
+        key: ShapedCacheKey,
+        text: &str,
+        clamped_weight: u16,
+        origin_px: [f32; 2],
+    ) -> bool {
+        let Some(entry) = self.shaped_cache.get(&key).copied() else {
+            return false;
+        };
+        let t_start = entry.text_start as usize;
+        let t_end = t_start + entry.text_len as usize;
+        if self.shaped_text_arena.get(t_start..t_end) != Some(text) {
+            return false;
+        }
+        let g_start = entry.glyph_start as usize;
+        let g_end = g_start + entry.glyph_len as usize;
+        for g in &self.shaped_glyphs_arena[g_start..g_end] {
+            let baseline_y_px = (origin_px[1] + g.line_y).round();
+            let (cache_key, phys_x, phys_y) = CacheKey::new(
+                g.font_id,
+                g.glyph_id,
+                g.font_size,
+                (origin_px[0] + g.x, baseline_y_px + g.y),
+                g.flags,
+            );
+            let atlas_key = build_atlas_key(cache_key, clamped_weight, g.font_size);
+            self.shaped_scratch
+                .push((cache_key, atlas_key, phys_x, phys_y));
+        }
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn populate_shaped_scratch(
+        &mut self,
+        text: &str,
+        family: Family<'_>,
+        safe_size_px: f32,
+        safe_line_height_px: f32,
+        max_w_px: Option<f32>,
+        clamped_weight: u16,
+        no_wrap: bool,
+        origin_px: [f32; 2],
+    ) {
+        let shaped_key = ShapedCacheKey {
+            text_hash: fnv1a_64(text.as_bytes()),
+            family_hash: family_cache_hash(family),
+            text_len: text.len() as u32,
+            font_size_px_bits: safe_size_px.to_bits(),
+            line_height_px_bits: safe_line_height_px.to_bits(),
+            max_w_px_bits: max_w_px.map(f32::to_bits),
+            font_weight: clamped_weight,
+            no_wrap,
+        };
+
+        self.shaped_scratch.clear();
+        if self.try_populate_from_shaped_cache(shaped_key, text, clamped_weight, origin_px) {
+            return;
+        }
+
+        let metrics = Metrics::new(safe_size_px, safe_line_height_px);
+        self.scratch_buffer
+            .set_metrics(&mut self.font_system, metrics);
+        self.scratch_buffer.set_wrap(
+            &mut self.font_system,
+            if no_wrap {
+                Wrap::None
+            } else {
+                Wrap::WordOrGlyph
+            },
+        );
+        self.scratch_buffer
+            .set_size(&mut self.font_system, max_w_px, None);
+
+        let attrs = Attrs::new().family(family).weight(Weight(clamped_weight));
+        self.scratch_buffer
+            .set_text(&mut self.font_system, text, attrs, select_shaping(text));
+        self.scratch_buffer
+            .shape_until_scroll(&mut self.font_system, false);
+
+        let glyph_start_idx = self.shaped_glyphs_arena.len();
+        let mut run_glyph_count = 0_usize;
+        for run in self.scratch_buffer.layout_runs() {
+            let baseline_y_px = (origin_px[1] + run.line_y).round();
+            for glyph in run.glyphs {
+                let physical = glyph.physical((origin_px[0], baseline_y_px), 1.0);
+                let cache_key = physical.cache_key;
+                let atlas_key = build_atlas_key(cache_key, clamped_weight, glyph.font_size);
+                self.shaped_scratch
+                    .push((cache_key, atlas_key, physical.x, physical.y));
+                if run_glyph_count < MAX_SHAPED_GLYPHS {
+                    self.shaped_glyphs_arena.push(CachedShapedGlyph {
+                        font_id: glyph.font_id,
+                        glyph_id: glyph.glyph_id,
+                        font_size: glyph.font_size,
+                        flags: glyph.cache_key_flags,
+                        x: glyph.x_offset.mul_add(glyph.font_size, glyph.x),
+                        y: (-glyph.y_offset).mul_add(glyph.font_size, glyph.y),
+                        line_y: run.line_y,
+                    });
+                    run_glyph_count += 1;
+                }
+            }
+        }
+
+        if text.len() <= MAX_SHAPED_ARENA_BYTES && run_glyph_count <= MAX_SHAPED_GLYPHS {
+            if self.shaped_cache.len() >= MAX_SHAPED_CACHE_ENTRIES
+                || self.shaped_text_arena.len() + text.len() > MAX_SHAPED_ARENA_BYTES
+                || self.shaped_glyphs_arena.len() > MAX_SHAPED_GLYPHS
+            {
+                let keep_len = self.shaped_glyphs_arena.len() - glyph_start_idx;
+                self.shaped_cache.clear();
+                self.shaped_text_arena.clear();
+                self.shaped_glyphs_arena.copy_within(glyph_start_idx.., 0);
+                self.shaped_glyphs_arena.truncate(keep_len);
+            }
+            let text_start = self.shaped_text_arena.len() as u32;
+            let final_glyph_start = (self.shaped_glyphs_arena.len() - run_glyph_count) as u32;
+            self.shaped_text_arena.push_str(text);
+            self.shaped_cache.insert(
+                shaped_key,
+                ShapedCacheEntry {
+                    text_start,
+                    text_len: text.len() as u32,
+                    glyph_start: final_glyph_start,
+                    glyph_len: run_glyph_count as u32,
+                },
+            );
+        } else {
+            self.shaped_glyphs_arena.truncate(glyph_start_idx);
         }
     }
 
@@ -603,11 +955,42 @@ fn select_shaping(text: &str) -> Shaping {
     }
 }
 
+fn clamp_char_boundary(text: &str, index: usize) -> usize {
+    let mut idx = index.min(text.len());
+    while idx > 0 && !text.is_char_boundary(idx) {
+        idx -= 1;
+    }
+    idx
+}
+
 const fn subpixel_bin_to_u8(bin: SubpixelBin) -> u8 {
     match bin {
         SubpixelBin::Zero => 0,
         SubpixelBin::One => 1,
         SubpixelBin::Two => 2,
         SubpixelBin::Three => 3,
+    }
+}
+
+fn build_atlas_key(cache_key: CacheKey, clamped_weight: u16, font_size: f32) -> GlyphAtlasKey {
+    GlyphAtlasKey {
+        font_id: cache_key.font_id,
+        glyph_id: cache_key.glyph_id,
+        font_weight: clamped_weight,
+        font_size_quarter_px: (font_size * 4.0).round() as u32,
+        flags_bits: cache_key.flags.bits(),
+        subpixel_bin_x: subpixel_bin_to_u8(cache_key.x_bin),
+        subpixel_bin_y: subpixel_bin_to_u8(cache_key.y_bin),
+    }
+}
+
+const fn family_cache_hash(family: Family<'_>) -> u64 {
+    match family {
+        Family::SansSerif => 1,
+        Family::Serif => 2,
+        Family::Cursive => 3,
+        Family::Fantasy => 4,
+        Family::Monospace => 5,
+        Family::Name(name) => fnv1a_64(name.as_bytes()) ^ 0x9e37_79b9_7f4a_7c15,
     }
 }

@@ -16,7 +16,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     private const ulong NsEventModifierFlagOption = 1UL << 19;
     private const ulong NsEventModifierFlagCommand = 1UL << 20;
 
-    private const float DiscreteScrollLineScale = 10f;
+    private const float DiscreteScrollLineScale = 40f;
 
     public void PostWakeup()
     {
@@ -96,10 +96,17 @@ internal sealed unsafe partial class MacOsWindowBackend
 
             KeyModifiers modifiers = TranslateModifiers(rawMods);
             KeyCode mapped = TranslateKeyCode(keyCode);
-            if (mapped != KeyCode.Unknown &&
-                (modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) == 0)
+
+            // Route command/navigation/shortcut keys first; if consumed, skip AppKit sendEvent: (prevents beep).
+            if (mapped != KeyCode.Unknown && _onKeyDown is not null && _onKeyDown(mapped, modifiers))
             {
-                _onKeyDown?.Invoke(mapped, modifiers);
+                return;
+            }
+
+            // Deliver printable UTF-8 text (including T/A/C/V/X/Z/Space and Alt+<char> symbols) with 0 B GC.
+            if (_onTextInput is not null && (modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) == 0)
+            {
+                ForwardKeyEventText(ev);
                 return;
             }
 
@@ -166,12 +173,14 @@ internal sealed unsafe partial class MacOsWindowBackend
                 if (inViewBounds)
                 {
                     _primaryPressed = true;
+                    byte clickCount = (byte)Math.Clamp((long)ObjCRuntime.MsgSend_IntPtr(ev, _selClickCount), 1L, 255L);
                     _onPointer?.Invoke(new PointerInputEvent(
                         PointerEventKind.Down,
                         logicalX,
                         logicalY,
                         PointerButton.Primary,
-                        mods));
+                        mods,
+                        clickCount: clickCount));
                 }
 
                 break;
@@ -223,6 +232,9 @@ internal sealed unsafe partial class MacOsWindowBackend
                     float scale = precise ? 1f : DiscreteScrollLineScale;
                     float dx = (float)ObjCRuntime.MsgSend_Double(ev, _selScrollingDeltaX) * scale;
                     float dy = (float)ObjCRuntime.MsgSend_Double(ev, _selScrollingDeltaY) * scale;
+                    ulong rawPhase = ObjCRuntime.MsgSend_Ulong(ev, _selPhase);
+                    ulong rawMomentum = ObjCRuntime.MsgSend_Ulong(ev, _selMomentumPhase);
+                    ScrollPhase phase = TranslateScrollPhase(rawPhase, rawMomentum);
                     _onPointer?.Invoke(new PointerInputEvent(
                         PointerEventKind.Scroll,
                         logicalX,
@@ -230,11 +242,90 @@ internal sealed unsafe partial class MacOsWindowBackend
                         PointerButton.None,
                         mods,
                         dx,
-                        dy));
+                        dy,
+                        phase,
+                        precise));
                 }
 
                 break;
         }
+    }
+
+    private void ForwardKeyEventText(nint ev)
+    {
+        nint nsChars = ObjCRuntime.MsgSend_IntPtr(ev, _selCharacters);
+        if (nsChars == 0)
+        {
+            return;
+        }
+
+        byte* utf8Ptr = ObjCRuntime.MsgSend_BytePtr(nsChars, _selUtf8String);
+        if (utf8Ptr == null)
+        {
+            return;
+        }
+
+        int len = 0;
+        while (len < 128 && utf8Ptr[len] != 0)
+        {
+            len++;
+        }
+
+        if (len == 0)
+        {
+            return;
+        }
+
+        ReadOnlySpan<byte> raw = new(utf8Ptr, len);
+        Span<byte> filtered = stackalloc byte[128];
+        int outLen = 0;
+        int pos = 0;
+        while (pos < raw.Length)
+        {
+            System.Buffers.OperationStatus status = System.Text.Rune.DecodeFromUtf8(raw[pos..], out System.Text.Rune rune, out int consumed);
+            if (status != System.Buffers.OperationStatus.Done || consumed <= 0)
+            {
+                break;
+            }
+
+            int scalar = rune.Value;
+            // Filter ASCII control characters (0x00..0x1F, 0x7F) and macOS PUA function keys (U+F700..U+F8FF).
+            if (scalar >= 0x20 && scalar != 0x7F && (scalar < 0xF700 || scalar > 0xF8FF))
+            {
+                if (outLen + consumed <= filtered.Length)
+                {
+                    raw.Slice(pos, consumed).CopyTo(filtered.Slice(outLen, consumed));
+                    outLen += consumed;
+                }
+            }
+
+            pos += consumed;
+        }
+
+        if (outLen > 0)
+        {
+            _onTextInput?.Invoke(filtered[..outLen]);
+        }
+    }
+
+    private static ScrollPhase TranslateScrollPhase(ulong phaseMask, ulong momentumMask)
+    {
+        // NSEventPhase bitmask: Began=1<<0, Stationary=1<<1, Changed=1<<2, Ended=1<<3, Cancelled=1<<4, MayBegin=1<<5.
+        if (momentumMask != 0)
+        {
+            if ((momentumMask & ((1UL << 3) | (1UL << 4))) != 0)
+            {
+                return ScrollPhase.MomentumEnded;
+            }
+
+            return ScrollPhase.MomentumChanged;
+        }
+
+        if ((phaseMask & (1UL << 0)) != 0) return ScrollPhase.Began;
+        if ((phaseMask & (1UL << 4)) != 0) return ScrollPhase.Cancelled;
+        if ((phaseMask & (1UL << 3)) != 0) return ScrollPhase.Ended;
+        if ((phaseMask & ((1UL << 2) | (1UL << 1))) != 0) return ScrollPhase.Changed;
+        return ScrollPhase.None;
     }
 
     private static KeyModifiers TranslateModifiers(ulong rawMods)
@@ -249,17 +340,27 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     private static KeyCode TranslateKeyCode(ushort macKeyCode) => macKeyCode switch
     {
-        17 => KeyCode.T,
+        0 => KeyCode.A,
+        6 => KeyCode.Z,
+        7 => KeyCode.X,
+        8 => KeyCode.C,
+        9 => KeyCode.V,
         12 => KeyCode.Q,
-        53 => KeyCode.Escape,
-        49 => KeyCode.Space,
+        17 => KeyCode.T,
         36 or 76 => KeyCode.Enter, // Return or Numpad Enter
         48 => KeyCode.Tab,
+        49 => KeyCode.Space,
+        51 => KeyCode.Backspace,
+        53 => KeyCode.Escape,
+        115 => KeyCode.Home,
+        116 => KeyCode.PageUp,
+        117 => KeyCode.Delete,
+        119 => KeyCode.End,
+        121 => KeyCode.PageDown,
         123 => KeyCode.Left,
         124 => KeyCode.Right,
-        126 => KeyCode.Up,
         125 => KeyCode.Down,
-        51 => KeyCode.Backspace,
+        126 => KeyCode.Up,
         _ => KeyCode.Unknown,
     };
 }

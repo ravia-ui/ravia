@@ -8,8 +8,9 @@ use std::panic::UnwindSafe;
 /// Maximum nodes permitted in a single half of `FrameArena`.
 pub const MAX_NODES: usize = 4096;
 
-/// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
-pub const UTF8_CAPACITY_BYTES: usize = 1_015_808;
+/// Maximum UTF-8 byte capacity in a single half of `FrameArena`
+/// (`2,097,152 - 4096 * (256 + 24)`).
+pub const UTF8_CAPACITY_BYTES: usize = 950_272;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
@@ -22,6 +23,21 @@ pub const THEME_SLOT_COUNT: usize = 64;
 
 /// Bitflag on [`Style::flags`] relaxing `HiDPI` edge snapping during active motion.
 pub const STYLE_FLAG_ACTIVE_MOTION_NO_SNAP: u32 = 1 << 0;
+
+/// Bitflag on [`Style::flags`] hoisting this subtree into the viewport overlay layer.
+pub const STYLE_FLAG_OVERLAY_PORTAL: u32 = 1 << 1;
+
+/// Bitflag on [`Style::flags`] trapping keyboard `Tab` traversal inside this overlay subtree.
+pub const STYLE_FLAG_OVERLAY_FOCUS_TRAP: u32 = 1 << 2;
+
+/// Bitflag on [`Style::flags`] enabling outside-click dismissal on this overlay subtree.
+pub const STYLE_FLAG_OVERLAY_DISMISS_OUTSIDE: u32 = 1 << 3;
+
+/// Bitflag on [`Style::flags`] occluding Pass-1 pointer hits underneath this overlay's bounds.
+pub const STYLE_FLAG_OVERLAY_OCCLUDES_POINTER: u32 = 1 << 4;
+
+/// Bitflag on [`Style::flags`] disabling text line wrapping (`Wrap::None`, single-line `<TextInput>`).
+pub const STYLE_FLAG_TEXT_NO_WRAP: u32 = 1 << 5;
 
 /// Structured status codes returned by every `extern "C"` entrypoint.
 #[repr(u32)]
@@ -150,7 +166,7 @@ impl Default for ThemePalette {
     }
 }
 
-/// Blittable Flexbox, typography, border, and shadow style descriptor (`208` bytes, align `4`).
+/// Blittable Flexbox, typography, border, and shadow style descriptor (`212` bytes, align `4`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct Style {
@@ -164,7 +180,7 @@ pub struct Style {
     pub flex_wrap: u8,
     /// `PositionMode` (`0` Relative, `1` Absolute).
     pub position: u8,
-    /// `OverflowMode` (`0` Visible, `1` Clip).
+    /// `OverflowMode` (`0` Visible, `1` Clip, `2` Scroll).
     pub overflow: u8,
     /// CSS font weight (`400`, `600`, `700`, etc.).
     pub font_weight: u16,
@@ -222,9 +238,38 @@ pub struct Style {
     pub shadow_spread: f32,
     /// Shadow color token.
     pub shadow_color: ColorToken,
+    /// Per-axis Y overflow (`0` Inherit `overflow`, `1` Visible, `2` Clip, `3` Scroll).
+    pub overflow_y: u8,
+    /// `OverlayPlacement` (`0..=9`).
+    pub overlay_placement: u8,
+    /// Signed logical pixel offset between overlay and its anchor box.
+    pub overlay_offset_px: i16,
 }
 
-/// Flat-array scene graph node (`240` bytes, align `4`).
+impl Style {
+    /// Effective horizontal overflow mode (`0` Visible, `1` Clip, `2` Scroll).
+    #[must_use]
+    pub const fn effective_overflow_x(&self) -> u8 {
+        match self.overflow {
+            1 => 1,
+            2 => 2,
+            _ => 0,
+        }
+    }
+
+    /// Effective vertical overflow mode (`0` Visible, `1` Clip, `2` Scroll).
+    #[must_use]
+    pub const fn effective_overflow_y(&self) -> u8 {
+        match self.overflow_y {
+            1 => 0,
+            2 => 1,
+            3 => 2,
+            _ => self.effective_overflow_x(),
+        }
+    }
+}
+
+/// Flat-array scene graph node (`256` bytes, align `4` — exact `4 × 64B` cache-line multiple).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ElementNode {
@@ -248,7 +293,13 @@ pub struct ElementNode {
     pub component_id: u32,
     /// Stable reconciliation key.
     pub stable_key: u32,
-    /// Inline visual and Flexbox style (`208` bytes).
+    /// Horizontal scroll translation subtracted from descendant coordinates (logical points).
+    pub scroll_offset_x: f32,
+    /// Vertical scroll translation subtracted from descendant coordinates (logical points).
+    pub scroll_offset_y: f32,
+    /// Anchor node index for [`STYLE_FLAG_OVERLAY_PORTAL`] nodes, or [`NONE_INDEX`].
+    pub overlay_anchor_index: u32,
+    /// Inline visual and Flexbox style (`212` bytes).
     pub style: Style,
 }
 
@@ -282,7 +333,7 @@ pub struct FramePacket {
     pub utf8_bytes: *const u8,
     /// Active node count (`<= 4096`).
     pub node_count: u32,
-    /// Active UTF-8 byte count (`<= 1,015,808`).
+    /// Active UTF-8 byte count (`<= 950,272`).
     pub utf8_byte_count: u32,
     /// Root node index (or [`NONE_INDEX`] when empty).
     pub root_node_index: u32,
@@ -342,7 +393,7 @@ const _: () = {
     assert!(align_of::<ColorToken>() == 4);
     assert!(size_of::<ThemePalette>() == 1024);
     assert!(align_of::<ThemePalette>() == 4);
-    assert!(size_of::<Style>() == 208);
+    assert!(size_of::<Style>() == 212);
     assert!(align_of::<Style>() == 4);
     assert!(offset_of!(Style, width) == 8);
     assert!(offset_of!(Style, padding) == 56);
@@ -352,12 +403,18 @@ const _: () = {
     assert!(offset_of!(Style, background) == 160);
     assert!(offset_of!(Style, shadow_offset_x) == 184);
     assert!(offset_of!(Style, shadow_color) == 200);
-    assert!(size_of::<ElementNode>() == 240);
+    assert!(offset_of!(Style, overflow_y) == 208);
+    assert!(offset_of!(Style, overlay_placement) == 209);
+    assert!(offset_of!(Style, overlay_offset_px) == 210);
+    assert!(size_of::<ElementNode>() == 256);
     assert!(align_of::<ElementNode>() == 4);
     assert!(offset_of!(ElementNode, interaction_flags) == 1);
     assert!(offset_of!(ElementNode, event_slot_id) == 2);
     assert!(offset_of!(ElementNode, first_child_index) == 4);
-    assert!(offset_of!(ElementNode, style) == 32);
+    assert!(offset_of!(ElementNode, scroll_offset_x) == 32);
+    assert!(offset_of!(ElementNode, scroll_offset_y) == 36);
+    assert!(offset_of!(ElementNode, overlay_anchor_index) == 40);
+    assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
     assert!(size_of::<FramePacket>() == 48);
@@ -548,6 +605,10 @@ fn validate_scene_tree(
     let mut stack = [0_u32; MAX_NODES];
     let mut sp: usize = 0;
 
+    if (nodes[root_node_index as usize].style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
+        return Err(RaviaStatus::InvalidPacket);
+    }
+
     stack[sp] = root_node_index & 0xFFFF;
     sp += 1;
 
@@ -568,7 +629,17 @@ fn validate_scene_tree(
         visited_count += 1;
 
         let node = &nodes[idx];
-        if node.kind > 1 {
+        if node.kind > 1
+            || node.style.overflow > 2
+            || node.style.overflow_y > 3
+            || node.style.overlay_placement > 9
+        {
+            return Err(RaviaStatus::InvalidPacket);
+        }
+        if node.overlay_anchor_index != NONE_INDEX
+            && ((node.overlay_anchor_index as usize) >= node_count
+                || node.overlay_anchor_index as usize == idx)
+        {
             return Err(RaviaStatus::InvalidPacket);
         }
         if node.kind == 1 {

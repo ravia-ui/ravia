@@ -11,7 +11,7 @@ use std::mem::{align_of, size_of};
 
 use crate::abi::{
     RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket, NONE_INDEX,
-    STYLE_FLAG_ACTIVE_MOTION_NO_SNAP,
+    STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::atlas::{PositionedGlyph, TextShapeRequest};
 use crate::layout::{snap_hairline, snap_rect, RaviaContext};
@@ -78,6 +78,7 @@ pub struct SharedRenderer {
     instance_capacity: usize,
     instances: Vec<PrimitiveInstance>,
     glyph_scratch: Vec<PositionedGlyph>,
+    overlay_scratch: Vec<u32>,
     current_theme: ThemePalette,
     last_stats: RaviaRenderStats,
 }
@@ -152,6 +153,7 @@ impl SharedRenderer {
             instance_capacity: INITIAL_INSTANCE_CAPACITY,
             instances: Vec::with_capacity(INITIAL_INSTANCE_CAPACITY),
             glyph_scratch: Vec::with_capacity(256),
+            overlay_scratch: Vec::with_capacity(16),
             current_theme: default_theme,
             last_stats: RaviaRenderStats::default(),
         }
@@ -189,24 +191,12 @@ impl SharedRenderer {
                 viewport_height_px as f32,
             ];
             let start_epoch = ctx.atlas().epoch();
-            self.emit_subtree(
-                ctx,
-                packet,
-                packet.root_node_index,
-                root_clip,
-                &mut glyph_count,
-            );
+            self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
             // If `grow_or_reset` fired mid-frame, earlier glyphs hold pre-grow UVs; re-emit once.
             if ctx.atlas().epoch() != start_epoch {
                 self.instances.clear();
                 glyph_count = 0;
-                self.emit_subtree(
-                    ctx,
-                    packet,
-                    packet.root_node_index,
-                    root_clip,
-                    &mut glyph_count,
-                );
+                self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
             }
         }
 
@@ -272,18 +262,49 @@ impl SharedRenderer {
         self.last_stats
     }
 
+    fn emit_frame_passes(
+        &mut self,
+        ctx: &mut RaviaContext,
+        packet: &ValidatedFramePacket<'_>,
+        root_clip: [f32; 4],
+        glyph_count: &mut u32,
+    ) {
+        self.overlay_scratch.clear();
+        self.emit_subtree(
+            ctx,
+            packet,
+            packet.root_node_index,
+            root_clip,
+            false,
+            glyph_count,
+        );
+        // Pass 2: Drain collected `OverlayPortal` roots (including nested overlays) with full viewport clip
+        // into the same instance buffer -> 1 single-pass GPU draw call.
+        let mut q = 0_usize;
+        while q < self.overlay_scratch.len() {
+            let overlay_idx = self.overlay_scratch[q];
+            q += 1;
+            self.emit_subtree(ctx, packet, overlay_idx, root_clip, true, glyph_count);
+        }
+    }
+
     fn emit_subtree(
         &mut self,
         ctx: &mut RaviaContext,
         packet: &ValidatedFramePacket<'_>,
         node_index: u32,
         clip_rect_px: [f32; 4],
+        allow_self_overlay: bool,
         glyph_count: &mut u32,
     ) {
         let idx = node_index as usize;
         let node = &packet.nodes[idx];
-        let layout_box = &packet.layout_boxes_out[idx];
         let style = &node.style;
+        if !allow_self_overlay && (style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
+            self.overlay_scratch.push(node_index);
+            return;
+        }
+        let layout_box = &packet.layout_boxes_out[idx];
         let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0;
         let phys = snap_rect(layout_box, packet.dpi_scale, no_snap);
         let scale = packet.dpi_scale;
@@ -324,11 +345,15 @@ impl SharedRenderer {
             });
         }
 
-        // 2. Rounded SDF quad with optional hairline border.
+        // 2. Rounded SDF quad with optional hairline border (clip-culled when completely off-screen).
         let border_px = snap_hairline(style.border_width, scale, no_snap);
         let has_bg = style.background.is_visible();
         let has_border = border_px > 0.0 && style.border_color.is_visible();
-        if (has_bg || has_border) && phys.width > 0.0 && phys.height > 0.0 {
+        let intersects_clip = phys.x < clip_rect_px[2]
+            && phys.x + phys.width > clip_rect_px[0]
+            && phys.y < clip_rect_px[3]
+            && phys.y + phys.height > clip_rect_px[1];
+        if (has_bg || has_border) && phys.width > 0.0 && phys.height > 0.0 && intersects_clip {
             let tag = KIND_QUAD
                 | (style.background.gpu_palette_tag() << 8)
                 | (style.border_color.gpu_palette_tag() << 16);
@@ -346,14 +371,25 @@ impl SharedRenderer {
             });
         }
 
-        // 3. Intersect clip rect with the inner padding-box (`phys` inset by `border_px`) when
-        // `OverflowMode::Clip` (`overflow == 1`) is active so overflowing children/glyphs never paint over borders.
-        let content_clip = if style.overflow == 1 {
-            let clip_left = phys.x + border_px;
-            let clip_top = phys.y + border_px;
-            let clip_right = (phys.x + phys.width - border_px).max(clip_left);
-            let clip_bottom = (phys.y + phys.height - border_px).max(clip_top);
-            intersect_clip(clip_rect_px, [clip_left, clip_top, clip_right, clip_bottom])
+        // 3. Intersect clip rect independently per axis with the inner padding-box (`phys` inset
+        // by `border_px`) whenever `effective_overflow_x` or `effective_overflow_y` is non-visible.
+        let clip_x = style.effective_overflow_x() != 0;
+        let clip_y = style.effective_overflow_y() != 0;
+        let content_clip = if clip_x || clip_y {
+            let mut next = clip_rect_px;
+            if clip_x {
+                let clip_left = phys.x + border_px;
+                let clip_right = (phys.x + phys.width - border_px).max(clip_left);
+                next[0] = next[0].max(clip_left);
+                next[2] = next[2].min(clip_right).max(next[0]);
+            }
+            if clip_y {
+                let clip_top = phys.y + border_px;
+                let clip_bottom = (phys.y + phys.height - border_px).max(clip_top);
+                next[1] = next[1].max(clip_top);
+                next[3] = next[3].min(clip_bottom).max(next[1]);
+            }
+            next
         } else {
             clip_rect_px
         };
@@ -363,10 +399,10 @@ impl SharedRenderer {
             self.emit_node_text(ctx, packet, idx, content_clip, glyph_count);
         }
 
-        // 5. Descend into children using `content_clip`.
+        // 5. Descend into children using `content_clip` (nested overlays defer to `overlay_scratch`).
         let mut child = node.first_child_index;
         while child != NONE_INDEX {
-            self.emit_subtree(ctx, packet, child, content_clip, glyph_count);
+            self.emit_subtree(ctx, packet, child, content_clip, false, glyph_count);
             child = packet.nodes[child as usize].next_sibling_index;
         }
     }
@@ -398,10 +434,15 @@ impl SharedRenderer {
             content_height: layout_box.content_height,
         };
         let content_phys = snap_rect(&content_box, scale, no_snap);
+        let text_visible = content_phys.x < clip_rect_px[2]
+            && content_phys.x + content_phys.width > clip_rect_px[0]
+            && content_phys.y < clip_rect_px[3]
+            && content_phys.y + content_phys.height > clip_rect_px[1];
         if content_box.width > 0.0
             && content_box.height > 0.0
             && content_phys.width > 0.0
             && content_phys.height > 0.0
+            && text_visible
         {
             self.emit_text_glyphs(
                 ctx,
@@ -413,6 +454,7 @@ impl SharedRenderer {
                     max_width_logical: content_box.width,
                     dpi_scale: scale,
                     origin_px: [content_phys.x, content_phys.y],
+                    no_wrap: (style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
                 },
                 style.text_color,
                 clip_rect_px,
@@ -531,14 +573,6 @@ impl SharedRenderer {
             bytemuck::cast_slice(&self.instances),
         );
     }
-}
-
-const fn intersect_clip(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    let min_x = a[0].max(b[0]);
-    let min_y = a[1].max(b[1]);
-    let max_x = a[2].min(b[2]).max(min_x);
-    let max_y = a[3].min(b[3]).max(min_y);
-    [min_x, min_y, max_x, max_y]
 }
 
 #[inline]

@@ -66,4 +66,28 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_headless_destroy")]
     internal static partial RaviaStatus HeadlessDestroy(nint headless);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_text_measure_caret_x")]
+    internal static partial RaviaStatus TextMeasureCaretX(
+        nint context,
+        byte* utf8Ptr,
+        uint utf8Len,
+        uint byteIndex,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        float* outCaretX);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_text_hit_test_x")]
+    internal static partial RaviaStatus TextHitTestX(
+        nint context,
+        byte* utf8Ptr,
+        uint utf8Len,
+        float logicalX,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        uint* outByteIndex);
 }

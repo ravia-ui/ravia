@@ -142,6 +142,123 @@ public sealed class ZeroGcAllocationGateTests
         Assert.Equal(cleanRendersBefore, root.CleanChild.RenderCalls);
     }
 
+    [Fact]
+    public void M2aControls_ScrollVirtualizeTextInputAndOverlay_AllocateZeroGcBytes()
+    {
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+        var clipboard = new InMemoryClipboard();
+        var root = new M2aZeroGcRoot();
+        var scene = new ComponentScene<M2aZeroGcRoot>(root);
+        scene.AttachPlatformServices(gpu, clipboard);
+        var renderer = new LayoutZeroGcRenderer(gpu);
+        var metrics = ViewportMetrics.FromLogical(640f, 360f, 1f);
+        var controller = new FrameLoopController(scene, arena, renderer, metrics);
+
+        // Warmup initial mounts, Fenwick buffers, TextInput UTF-8 buffer, and overlay traversal.
+        _ = controller.StepIfDirty();
+        Assert.True(HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, scene.RootId.Value, 10u, out HitTestMatch inputMatch));
+        LayoutBox inputBox = arena.ActiveLayoutBoxes[(int)inputMatch.NodeIndex];
+        _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, inputBox.X + 8f, inputBox.Y + 10f, PointerButton.Primary));
+        _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, inputBox.X + 8f, inputBox.Y + 10f, PointerButton.Primary));
+        _ = controller.HandleTextInput("warm"u8);
+        _ = controller.StepIfDirty();
+        scene.Host.ScrollStates.SetScrollOffset(scene.RootId, 20u, 0f, 400f, scene.Host);
+        _ = controller.StepIfDirty();
+
+        // Warmup overlay hover/hit-test & keystroke/backspace loop.
+        _ = controller.HandleTextInput("a"u8);
+        _ = controller.HandleKeyDown(KeyCode.Backspace);
+        _ = controller.StepIfDirty();
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++)
+        {
+            // Scroll + 10k-row Virtualize window shift
+            float offset = 400f + ((i & 7) * 40f);
+            scene.Host.ScrollStates.SetScrollOffset(scene.RootId, 20u, 0f, offset, scene.Host);
+
+            // Uncontrolled TextInput UTF-8 keystroke + backspace + zero-GC TryGetInputUtf8 read
+            _ = controller.HandleTextInput("x"u8);
+            _ = root.TryReadInputLength(out _);
+            _ = controller.HandleKeyDown(KeyCode.Backspace);
+
+            // Overlay pointer hit-test + full layout/render step
+            _ = HitTester.HitTest(arena, 260f, 80f, InteractionFlags.Clickable);
+            _ = controller.StepIfDirty();
+        }
+
+        long allocatedDelta = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        Assert.Equal(0L, allocatedDelta);
+        Assert.True(arena.HasOverlays);
+    }
+
+    private sealed class M2aZeroGcRoot : RaviaComponent
+    {
+        private readonly int[] _rows = Enumerable.Range(0, 10_000).ToArray();
+
+        public bool TryReadInputLength(out int byteLength)
+        {
+            if (TryGetInputUtf8(10u, out ReadOnlySpan<byte> utf8))
+            {
+                byteLength = utf8.Length;
+                return true;
+            }
+
+            byteLength = 0;
+            return false;
+        }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            b.OpenCol(Style.Default with { Width = Dimension.Px(640f), Height = Dimension.Px(360f), Padding = Edges.All(8f), GapRow = 8f }, selfId.Value, 1u);
+
+            b.OpenRow(Style.Default with { Width = Dimension.Percent(100f), GapColumn = 8f }, selfId.Value, 2u);
+            b.TextInput(
+                Style.Default with { Width = Dimension.Px(220f), Height = Dimension.Px(32f), Padding = Edges.All(6f) },
+                value: null,
+                hasControlledValue: false,
+                placeholderUtf8: "Filter"u8,
+                isPassword: false,
+                isReadOnly: false,
+                componentId: selfId.Value,
+                stableKey: 10u,
+                eventSlotId: 1);
+
+            b.OpenButton(FrameBuilder.ButtonDefaultStyle with { Width = Dimension.Px(100f), Height = Dimension.Px(32f) }, selfId.Value, 30u);
+            b.Text(Style.Default, "Menu"u8, selfId.Value, 31u);
+            b.OpenOverlay(
+                Style.Default with { Width = Dimension.Px(120f), Height = Dimension.Px(48f), Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated) },
+                OverlayPlacement.BottomStart,
+                offsetPx: 4,
+                dismissOnOutsideClick: true,
+                trapFocus: false,
+                occludesPointer: true,
+                componentId: selfId.Value,
+                stableKey: 32u);
+            b.Text(Style.Default, "Popover"u8, selfId.Value, 33u);
+            b.CloseOverlay();
+            b.CloseButton();
+            b.CloseRow();
+
+            b.OpenScrollView(Style.Default with { Width = Dimension.Percent(100f), FlexGrow = 1f, GapRow = 4f }, ScrollDirection.Vertical, true, selfId.Value, 20u);
+            VirtualizeWindow vw = b.BeginVirtualize(selfId.Value, 21u, _rows.Length, estimatedItemSize: 40f, overscan: 2);
+            for (int i = vw.StartIndex; i < vw.EndIndex; i++)
+            {
+                b.BeginVirtualizeItem(vw.SlotIndex, i);
+                b.OpenRow(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Px(40f) }, selfId.Value, 1000u + (uint)i);
+                b.Text(Style.Default, $"Row {_rows[i]}", selfId.Value, 20_000u + (uint)i);
+                b.CloseRow();
+                b.EndVirtualizeItem();
+            }
+
+            b.EndVirtualize(in vw);
+            b.CloseScrollView();
+
+            b.CloseCol();
+        }
+    }
+
     private sealed class LayoutZeroGcRenderer : IFrameRenderer
     {
         private readonly RaviaGpuContext _gpu;

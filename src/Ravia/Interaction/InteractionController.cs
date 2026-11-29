@@ -1,23 +1,42 @@
+using System.Runtime.CompilerServices;
+
 namespace Ravia;
 
 /// <summary>
-/// Zero-GC stateful pointer capture, hover, scroll, and keyboard focus coordinator updating
-/// <see cref="InteractionSnapshot"/> and dispatching <see cref="UiEvent"/>s into <see cref="ComponentHost"/>.
+/// Zero-GC stateful pointer capture, hover, scroll chaining, overlay dismissal/focus-trap,
+/// desktop text-input editing, and keyboard focus coordinator updating <see cref="InteractionSnapshot"/>
+/// and dispatching <see cref="UiEvent"/>s into <see cref="ComponentHost"/>.
 /// </summary>
-public sealed class InteractionController
+public sealed partial class InteractionController
 {
+    private const int MaxScrollChain = 16;
+    private const int MaxFocusTrapDepth = 8;
+
     private InteractionSnapshot _snapshot;
     private uint _capturedComponentId;
     private uint _capturedStableKey;
     private ushort _capturedEventSlotId;
     private ushort _hoveredEventSlotId;
     private ushort _focusedEventSlotId;
+    private bool _suppressTextDragSelection;
+
+    private FocusTrapStack _focusTrapStack;
+    private int _focusTrapDepth;
 
     /// <summary>Current immutable hover/press/focus snapshot applied during <c>Render</c>.</summary>
     public InteractionSnapshot Snapshot => _snapshot;
 
     /// <summary>True while a primary pointer press capture is active.</summary>
     public bool HasPointerCapture => _capturedComponentId != 0 && _capturedStableKey != 0;
+
+    /// <summary>True when the currently focused node belongs to a mounted <c>&lt;TextInput&gt;</c>.</summary>
+    public bool IsTextInputFocused(ComponentHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        return _snapshot.FocusedComponentId != 0 &&
+            _snapshot.FocusedStableKey != 0 &&
+            host.TextInputStates.Contains(_snapshot.FocusedComponentId, _snapshot.FocusedStableKey);
+    }
 
     /// <summary>
     /// Replaces the active <see cref="InteractionSnapshot"/> directly (used by tests or custom hosts),
@@ -56,6 +75,16 @@ public sealed class InteractionController
 
         if (HasPointerCapture)
         {
+            if (host.ScrollStates.TryUpdateThumbDrag(x, y, host))
+            {
+                return true;
+            }
+
+            if (TryHandleTextInputDrag(host, x))
+            {
+                return true;
+            }
+
             HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable);
             bool insideCaptured = hit.Found &&
                 hit.ComponentId == _capturedComponentId &&
@@ -126,10 +155,16 @@ public sealed class InteractionController
         ComponentHost host,
         float x,
         float y,
-        KeyModifiers modifiers = KeyModifiers.None)
+        KeyModifiers modifiers = KeyModifiers.None,
+        byte clickCount = 1)
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
+
+        if (TryDismissOverlayOnOutsideClick(arena, host, x, y, modifiers))
+        {
+            return true;
+        }
 
         HitTestMatch clickHit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable);
         HitTestMatch focusHit = HitTester.HitTest(arena, x, y, InteractionFlags.Focusable);
@@ -148,7 +183,6 @@ public sealed class InteractionController
             return changed;
         }
 
-        // Reconcile hover directly to the captured target (avoiding phantom Enter/Leave on non-captured ancestors).
         bool hoverCaptured = (clickHit.Flags & InteractionFlags.Hoverable) != 0;
         uint nextHoveredComp = hoverCaptured ? clickHit.ComponentId : 0u;
         uint nextHoveredKey = hoverCaptured ? clickHit.StableKey : 0u;
@@ -211,6 +245,11 @@ public sealed class InteractionController
                 _snapshot.FocusedComponentId,
                 _snapshot.FocusedStableKey));
 
+        if (!host.ScrollStates.TryBeginThumbDrag(clickHit.ComponentId, clickHit.StableKey, x, y))
+        {
+            _ = TryHandleTextInputPointerDown(host, clickHit.ComponentId, clickHit.StableKey, x, modifiers, clickCount);
+        }
+
         if (clickHit.EventSlotId != 0)
         {
             _ = host.DispatchEvent(
@@ -251,6 +290,8 @@ public sealed class InteractionController
         _capturedComponentId = 0;
         _capturedStableKey = 0;
         _capturedEventSlotId = 0;
+        _suppressTextDragSelection = false;
+        host.ScrollStates.EndThumbDrag();
 
         HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable);
         bool insideCaptured = hit.Found && hit.ComponentId == capturedComp && hit.StableKey == capturedKey;
@@ -361,6 +402,8 @@ public sealed class InteractionController
         _capturedComponentId = 0;
         _capturedStableKey = 0;
         _capturedEventSlotId = 0;
+        _suppressTextDragSelection = false;
+        host.ScrollStates.EndThumbDrag();
         _hoveredEventSlotId = 0;
         _focusedEventSlotId = 0;
 
@@ -382,6 +425,8 @@ public sealed class InteractionController
                 new UiEvent(UiEventKind.PointerLeave, stableKey: prevHoveredKey));
         }
 
+        FlushTextInputBlurChange(host, prevFocusedComp, prevFocusedKey, prevFocusedSlot, KeyModifiers.None);
+
         if (prevFocusedComp != 0 && prevFocusedSlot != 0)
         {
             _ = host.DispatchEvent(
@@ -393,7 +438,7 @@ public sealed class InteractionController
         return true;
     }
 
-    /// <summary>Routes a scroll-wheel/trackpad delta to the topmost <see cref="InteractionFlags.Scrollable"/> hit.</summary>
+    /// <summary>Routes a scroll-wheel or trackpad gesture delta with nested <c>&lt;ScrollView&gt;</c> chaining.</summary>
     public bool HandleScroll(
         FrameArena arena,
         ComponentHost host,
@@ -401,63 +446,88 @@ public sealed class InteractionController
         float y,
         float deltaX,
         float deltaY,
-        KeyModifiers modifiers = KeyModifiers.None)
+        KeyModifiers modifiers = KeyModifiers.None,
+        ScrollPhase phase = ScrollPhase.None,
+        bool precise = false)
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
-        HitTestMatch scrollHit = HitTester.HitTest(arena, x, y, InteractionFlags.Scrollable);
-        if (!scrollHit.Found || scrollHit.EventSlotId == 0)
+        Span<HitTestMatch> chain = stackalloc HitTestMatch[MaxScrollChain];
+        int count = HitTester.HitTestChain(arena, x, y, InteractionFlags.Scrollable, chain);
+        if (count == 0)
         {
             return false;
         }
 
-        return host.DispatchEvent(
-            new ComponentId(scrollHit.ComponentId),
-            scrollHit.EventSlotId,
-            new UiEvent(
-                UiEventKind.Scroll,
-                pointerX: x,
-                pointerY: y,
-                scrollDeltaX: deltaX,
-                scrollDeltaY: deltaY,
-                modifiers: (byte)modifiers,
-                nodeIndex: scrollHit.NodeIndex,
-                stableKey: scrollHit.StableKey));
+        bool anyHandled = false;
+        for (int i = 0; i < count; i++)
+        {
+            HitTestMatch target = chain[i];
+            bool scrolled = host.ScrollStates.ApplyWheelDelta(
+                target.ComponentId,
+                target.StableKey,
+                deltaX,
+                deltaY,
+                phase,
+                precise,
+                host,
+                out bool consumed);
+
+            bool dispatched = false;
+            if (target.EventSlotId != 0)
+            {
+                dispatched = host.DispatchEvent(
+                    new ComponentId(target.ComponentId),
+                    target.EventSlotId,
+                    new UiEvent(
+                        UiEventKind.Scroll,
+                        pointerX: x,
+                        pointerY: y,
+                        scrollDeltaX: deltaX,
+                        scrollDeltaY: deltaY,
+                        modifiers: (byte)modifiers,
+                        nodeIndex: target.NodeIndex,
+                        stableKey: target.StableKey));
+            }
+
+            anyHandled |= scrolled || dispatched;
+            if (consumed)
+            {
+                break;
+            }
+        }
+
+        return anyHandled;
     }
 
     /// <summary>
-    /// Handles keyboard traversal (<c>Tab</c>/<c>Shift+Tab</c>), focused <see cref="InteractionFlags.KeyInput"/>
-    /// dispatch, and <c>Enter</c>/<c>Space</c> activation on focused <see cref="InteractionFlags.Clickable"/> nodes.
+    /// Handles keyboard traversal (<c>Tab</c>/<c>Shift+Tab</c> with overlay focus trapping),
+    /// <c>Escape</c> overlay dismissal, <c>&lt;TextInput&gt;</c> editing/shortcuts, <c>PageUp</c>/<c>PageDown</c>
+    /// scrolling, focused <see cref="InteractionFlags.KeyInput"/> dispatch, and <c>Enter</c>/<c>Space</c> activation.
     /// </summary>
     public bool HandleKeyDown(
         FrameArena arena,
         ComponentHost host,
-        ushort keyCode,
-        KeyModifiers modifiers,
-        ushort tabKeyCode,
-        ushort enterKeyCode,
-        ushort spaceKeyCode)
+        KeyCode key,
+        KeyModifiers modifiers)
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
-        if (keyCode == tabKeyCode)
+        if (key == KeyCode.Escape && TryDismissOverlayOnEscape(arena, host, modifiers))
         {
-            bool reverse = (modifiers & KeyModifiers.Shift) != 0;
-            HitTestMatch next = FocusNavigator.StepFocus(
-                arena.ActiveNodes,
-                arena.RootNodeIndex,
-                _snapshot.FocusedComponentId,
-                _snapshot.FocusedStableKey,
-                reverse);
+            return true;
+        }
 
-            if (!next.Found)
-            {
-                return false;
-            }
+        if (key == KeyCode.Tab)
+        {
+            return HandleTabFocus(arena, host, modifiers);
+        }
 
-            return ApplyFocusTarget(host, next.ComponentId, next.StableKey, next.EventSlotId, next.NodeIndex, modifiers);
+        if (key is KeyCode.PageUp or KeyCode.PageDown && TryHandlePageScroll(arena, host, key))
+        {
+            return true;
         }
 
         if (_snapshot.FocusedComponentId == 0 || _snapshot.FocusedStableKey == 0)
@@ -475,6 +545,12 @@ public sealed class InteractionController
             return false;
         }
 
+        // Focused <TextInput> intercepts editing/shortcut keys and suppresses Button Enter/Space click activation.
+        if (host.TextInputStates.TryGetSlot(focusedNode.ComponentId, focusedNode.StableKey) is { } textSlot)
+        {
+            return HandleTextInputKeyDown(host, textSlot, focusedNode, key, modifiers);
+        }
+
         bool dispatched = false;
         if ((focusedNode.Flags & InteractionFlags.KeyInput) != 0 && focusedNode.EventSlotId != 0)
         {
@@ -483,13 +559,13 @@ public sealed class InteractionController
                 focusedNode.EventSlotId,
                 new UiEvent(
                     UiEventKind.KeyDown,
-                    keyCode: keyCode,
+                    keyCode: (ushort)key,
                     modifiers: (byte)modifiers,
                     nodeIndex: focusedNode.NodeIndex,
                     stableKey: focusedNode.StableKey));
         }
 
-        if ((keyCode == enterKeyCode || keyCode == spaceKeyCode) &&
+        if ((key == KeyCode.Enter || key == KeyCode.Space) &&
             modifiers == KeyModifiers.None &&
             (focusedNode.Flags & InteractionFlags.Clickable) != 0 &&
             focusedNode.EventSlotId != 0)
@@ -499,7 +575,7 @@ public sealed class InteractionController
                 focusedNode.EventSlotId,
                 new UiEvent(
                     UiEventKind.Click,
-                    keyCode: keyCode,
+                    keyCode: (ushort)key,
                     modifiers: (byte)modifiers,
                     nodeIndex: focusedNode.NodeIndex,
                     stableKey: focusedNode.StableKey));
@@ -508,9 +584,29 @@ public sealed class InteractionController
         return dispatched;
     }
 
+    /// <summary>Backward-compatible M1b overload forwarding raw key codes to <see cref="HandleKeyDown(FrameArena, ComponentHost, KeyCode, KeyModifiers)"/>.</summary>
+    public bool HandleKeyDown(
+        FrameArena arena,
+        ComponentHost host,
+        ushort keyCode,
+        KeyModifiers modifiers,
+        ushort tabKeyCode,
+        ushort enterKeyCode,
+        ushort spaceKeyCode)
+    {
+        KeyCode mapped = keyCode == tabKeyCode
+            ? KeyCode.Tab
+            : keyCode == enterKeyCode
+                ? KeyCode.Enter
+                : keyCode == spaceKeyCode
+                    ? KeyCode.Space
+                    : (KeyCode)keyCode;
+        return HandleKeyDown(arena, host, mapped, modifiers);
+    }
+
     /// <summary>
     /// Clears stale hovered, pressed, captured, or focused targets that vanished from the newly rendered frame
-    /// without marking components dirty (Frame N already excluded them).
+    /// without marking components dirty (Frame N already excluded them), and reconciles focus-trapped overlays.
     /// </summary>
     public bool ReconcileAfterRender(FrameArena arena, ComponentHost host)
     {
@@ -585,7 +681,64 @@ public sealed class InteractionController
             _snapshot = new InteractionSnapshot(hovComp, hovKey, prsComp, prsKey, focComp, focKey);
         }
 
+        changed |= ReconcileOverlayFocusTraps(arena, host);
         return changed;
+    }
+
+    private bool TryHandlePageScroll(FrameArena arena, ComponentHost host, KeyCode key)
+    {
+        float sign = key == KeyCode.PageDown ? 1f : -1f;
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+
+        HitTestMatch trappedOverlay = HitTestMatch.None;
+        bool hasFocusTrap = arena.HasOverlays && HitTester.TryFindTopmostOverlay(
+            nodes,
+            arena.RootNodeIndex,
+            StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
+            out trappedOverlay);
+        uint searchRoot = hasFocusTrap ? trappedOverlay.NodeIndex : arena.RootNodeIndex;
+
+        uint targetComp = _snapshot.FocusedComponentId != 0 ? _snapshot.FocusedComponentId : _snapshot.HoveredComponentId;
+        uint targetKey = _snapshot.FocusedComponentId != 0 ? _snapshot.FocusedStableKey : _snapshot.HoveredStableKey;
+
+        if (targetComp != 0 &&
+            targetKey != 0 &&
+            HitTester.TryFindNodeByKey(nodes, arena.RootNodeIndex, targetComp, targetKey, out HitTestMatch targetNode) &&
+            (!hasFocusTrap || HitTester.IsNodeDescendantOf(nodes, searchRoot, targetNode.NodeIndex)))
+        {
+            Span<HitTestMatch> scrollChain = stackalloc HitTestMatch[16];
+            int scrollCount = HitTester.FindEnclosingScrollables(nodes, searchRoot, targetNode.NodeIndex, scrollChain);
+            if (scrollCount > 0)
+            {
+                for (int i = 0; i < scrollCount; i++)
+                {
+                    if (host.ScrollStates.ScrollByPage(scrollChain[i].ComponentId, scrollChain[i].StableKey, sign, host))
+                    {
+                        return true;
+                    }
+                }
+
+                // Target lives inside an explicit ScrollView (already at limit or non-vertical):
+                // never fall through to unrelated sibling ScrollViews.
+                return hasFocusTrap;
+            }
+        }
+
+        // Fall back to the first scrollable node (strictly inside the active focus trap if one is open).
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            if ((nodes[i].InteractionFlags & InteractionFlags.Scrollable) != 0 &&
+                nodes[i].ComponentId != 0 &&
+                nodes[i].StableKey != 0 &&
+                (!hasFocusTrap || HitTester.IsNodeDescendantOf(nodes, searchRoot, (uint)i)) &&
+                host.ScrollStates.ScrollByPage(nodes[i].ComponentId, nodes[i].StableKey, sign, host))
+            {
+                return true;
+            }
+        }
+
+        // When focus-trapped without an inner ScrollView, consume PageUp/PageDown so background never scrolls.
+        return hasFocusTrap;
     }
 
     private bool UpdateHoverAt(FrameArena arena, ComponentHost host, float x, float y, KeyModifiers modifiers)
@@ -664,6 +817,8 @@ public sealed class InteractionController
                 nextKey));
         _focusedEventSlotId = nextSlot;
 
+        FlushTextInputBlurChange(host, prevComp, prevKey, prevSlot, modifiers);
+
         if (prevComp != 0 && prevSlot != 0)
         {
             _ = host.DispatchEvent(
@@ -722,5 +877,20 @@ public sealed class InteractionController
         {
             host.MarkComponentDirty(new ComponentId(rawComponentId));
         }
+    }
+
+    private struct FocusTrapEntry
+    {
+        public uint OverlayComponentId;
+        public uint OverlayStableKey;
+        public uint SavedFocusComponentId;
+        public uint SavedFocusStableKey;
+        public ushort SavedFocusEventSlotId;
+    }
+
+    [InlineArray(MaxFocusTrapDepth)]
+    private struct FocusTrapStack
+    {
+        private FocusTrapEntry _element0;
     }
 }

@@ -9,9 +9,10 @@ use taffy::{Overflow, Point};
 
 use crate::abi::{
     Dimension, DimensionUnit, Edges, LayoutBox, RaviaStatus, Style, ValidatedFramePacket,
-    NONE_INDEX,
+    NONE_INDEX, STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::atlas::GlyphAtlas;
+use crate::overlay::place_overlay_box;
 
 /// Per-node text measurement context attached to `taffy` leaf nodes.
 #[derive(Copy, Clone, Debug)]
@@ -21,6 +22,7 @@ struct NodeTextContext {
     font_size: f32,
     line_height: f32,
     font_weight: u16,
+    no_wrap: bool,
 }
 
 /// Physical pixel rectangle produced by global-edge `HiDPI` snapping.
@@ -41,6 +43,7 @@ pub struct RaviaContext {
     taffy: TaffyTree<NodeTextContext>,
     node_ids: Vec<NodeId>,
     child_scratch: Vec<NodeId>,
+    overlay_roots: Vec<u32>,
     atlas: GlyphAtlas,
 }
 
@@ -57,6 +60,7 @@ impl RaviaContext {
             taffy,
             node_ids: Vec::with_capacity(256),
             child_scratch: Vec::with_capacity(64),
+            overlay_roots: Vec::with_capacity(16),
             atlas: GlyphAtlas::new(),
         }
     }
@@ -87,9 +91,15 @@ impl RaviaContext {
 
         self.taffy.clear();
         self.node_ids.clear();
+        self.overlay_roots.clear();
 
         for node in packet.nodes {
-            let taffy_style = to_taffy_style(&node.style);
+            let is_overlay = (node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0;
+            let taffy_style = if is_overlay {
+                to_taffy_overlay_style(&node.style, packet.logical_width, packet.logical_height)
+            } else {
+                to_taffy_style(&node.style)
+            };
             let id = if node.kind == 1 {
                 let ctx = NodeTextContext {
                     text_offset: node.text_utf8_offset,
@@ -97,6 +107,7 @@ impl RaviaContext {
                     font_size: node.style.font_size,
                     line_height: node.style.line_height,
                     font_weight: node.style.font_weight,
+                    no_wrap: (node.style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
                 };
                 self.taffy
                     .new_leaf_with_context(taffy_style, ctx)
@@ -116,12 +127,19 @@ impl RaviaContext {
             self.child_scratch.clear();
             let mut child = node.first_child_index;
             while child != NONE_INDEX {
-                self.child_scratch.push(self.node_ids[child as usize]);
-                child = packet.nodes[child as usize].next_sibling_index;
+                let child_node = &packet.nodes[child as usize];
+                // Exclude `OverlayPortal` nodes from their parent's Flexbox flow; they are laid out
+                // against the viewport in Pass 2 after their anchor's `LayoutBox` is finalized.
+                if (child_node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) == 0 {
+                    self.child_scratch.push(self.node_ids[child as usize]);
+                }
+                child = child_node.next_sibling_index;
             }
-            self.taffy
-                .set_children(self.node_ids[idx], &self.child_scratch)
-                .map_err(|_| RaviaStatus::InvalidPacket)?;
+            if !self.child_scratch.is_empty() {
+                self.taffy
+                    .set_children(self.node_ids[idx], &self.child_scratch)
+                    .map_err(|_| RaviaStatus::InvalidPacket)?;
+            }
         }
 
         let root_id = self.node_ids[packet.root_node_index as usize];
@@ -133,7 +151,92 @@ impl RaviaContext {
         let utf8_bytes = packet.utf8_bytes;
         let atlas = &mut self.atlas;
 
-        self.taffy
+        Self::compute_subtree_layout(&mut self.taffy, atlas, utf8_bytes, root_id, available)?;
+
+        // Pass 1: Write global logical coordinates (applying scroll translation) and collect
+        // `OverlayPortal` roots in exact DFS order.
+        packet.layout_boxes_out.fill(LayoutBox::default());
+        self.write_global_boxes(
+            packet.nodes,
+            packet.layout_boxes_out,
+            packet.root_node_index,
+            0.0,
+            0.0,
+        )?;
+
+        // Pass 2: Drain collected overlay roots in DFS order (including nested overlays).
+        self.layout_and_place_overlays(packet, available)?;
+        Ok(())
+    }
+
+    fn layout_and_place_overlays(
+        &mut self,
+        packet: &mut ValidatedFramePacket<'_>,
+        available: Size<AvailableSpace>,
+    ) -> Result<(), RaviaStatus> {
+        let mut q = 0_usize;
+        while q < self.overlay_roots.len() {
+            let overlay_idx = self.overlay_roots[q];
+            q += 1;
+
+            let overlay_id = self.node_ids[overlay_idx as usize];
+            Self::compute_subtree_layout(
+                &mut self.taffy,
+                &mut self.atlas,
+                packet.utf8_bytes,
+                overlay_id,
+                available,
+            )?;
+
+            let overlay_layout = self
+                .taffy
+                .layout(overlay_id)
+                .map_err(|_| RaviaStatus::InvalidPacket)?;
+            let overlay_node = &packet.nodes[overlay_idx as usize];
+            let anchor_box = if overlay_node.overlay_anchor_index != NONE_INDEX
+                && (overlay_node.overlay_anchor_index as usize) < packet.nodes.len()
+            {
+                packet.layout_boxes_out[overlay_node.overlay_anchor_index as usize]
+            } else {
+                LayoutBox {
+                    x: 0.0,
+                    y: 0.0,
+                    width: packet.logical_width,
+                    height: packet.logical_height,
+                    content_width: packet.logical_width,
+                    content_height: packet.logical_height,
+                }
+            };
+
+            let (ox, oy) = place_overlay_box(
+                anchor_box,
+                overlay_layout.size.width,
+                overlay_layout.size.height,
+                packet.logical_width,
+                packet.logical_height,
+                overlay_node.style.overlay_placement,
+                overlay_node.style.overlay_offset_px,
+            );
+
+            self.write_global_boxes(
+                packet.nodes,
+                packet.layout_boxes_out,
+                overlay_idx,
+                ox - overlay_layout.location.x,
+                oy - overlay_layout.location.y,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn compute_subtree_layout(
+        taffy: &mut TaffyTree<NodeTextContext>,
+        atlas: &mut GlyphAtlas,
+        utf8_bytes: &[u8],
+        root_id: NodeId,
+        available: Size<AvailableSpace>,
+    ) -> Result<(), RaviaStatus> {
+        taffy
             .compute_layout_with_measure(
                 root_id,
                 available,
@@ -148,11 +251,15 @@ impl RaviaContext {
                         .and_then(|s| std::str::from_utf8(s).ok())
                         .unwrap_or("");
 
-                    let constraint_w = known_dims.width.or(match avail_space.width {
-                        AvailableSpace::Definite(w) => Some(w),
-                        AvailableSpace::MinContent => Some(0.0),
-                        AvailableSpace::MaxContent => None,
-                    });
+                    let constraint_w = if ctx.no_wrap {
+                        None
+                    } else {
+                        known_dims.width.or(match avail_space.width {
+                            AvailableSpace::Definite(w) => Some(w),
+                            AvailableSpace::MinContent => Some(0.0),
+                            AvailableSpace::MaxContent => None,
+                        })
+                    };
 
                     let (w, h) = atlas.measure_text(
                         text,
@@ -167,22 +274,11 @@ impl RaviaContext {
                     }
                 },
             )
-            .map_err(|_| RaviaStatus::InvalidPacket)?;
-
-        // Write global logical coordinates back to `FrameArena` in a single pre-order pass.
-        packet.layout_boxes_out.fill(LayoutBox::default());
-        self.write_global_boxes(
-            packet.nodes,
-            packet.layout_boxes_out,
-            packet.root_node_index,
-            0.0,
-            0.0,
-        )?;
-        Ok(())
+            .map_err(|_| RaviaStatus::InvalidPacket)
     }
 
     fn write_global_boxes(
-        &self,
+        &mut self,
         nodes: &[crate::abi::ElementNode],
         out_boxes: &mut [LayoutBox],
         node_index: u32,
@@ -206,10 +302,29 @@ impl RaviaContext {
             content_height: layout.content_size.height,
         };
 
-        let mut child = nodes[idx].first_child_index;
+        let node = &nodes[idx];
+        let scroll_x = if node.scroll_offset_x.is_finite() {
+            node.scroll_offset_x
+        } else {
+            0.0
+        };
+        let scroll_y = if node.scroll_offset_y.is_finite() {
+            node.scroll_offset_y
+        } else {
+            0.0
+        };
+        let child_origin_x = global_x - scroll_x;
+        let child_origin_y = global_y - scroll_y;
+
+        let mut child = node.first_child_index;
         while child != NONE_INDEX {
-            self.write_global_boxes(nodes, out_boxes, child, global_x, global_y)?;
-            child = nodes[child as usize].next_sibling_index;
+            let child_node = &nodes[child as usize];
+            if (child_node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
+                self.overlay_roots.push(child);
+            } else {
+                self.write_global_boxes(nodes, out_boxes, child, child_origin_x, child_origin_y)?;
+            }
+            child = child_node.next_sibling_index;
         }
         Ok(())
     }
@@ -346,11 +461,8 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
         _ => Position::Relative,
     };
 
-    let overflow_axis = if s.overflow == 1 {
-        Overflow::Hidden
-    } else {
-        Overflow::Visible
-    };
+    let overflow_x = to_taffy_overflow(s.effective_overflow_x());
+    let overflow_y = to_taffy_overflow(s.effective_overflow_y());
 
     let border_px = if s.border_width.is_finite() && s.border_width > 0.0 {
         s.border_width
@@ -361,8 +473,8 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
     TaffyStyle {
         display: Display::Flex,
         overflow: Point {
-            x: overflow_axis,
-            y: overflow_axis,
+            x: overflow_x,
+            y: overflow_y,
         },
         position,
         inset: to_taffy_edges_lpa(s.inset),
@@ -410,4 +522,43 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
         },
         ..TaffyStyle::DEFAULT
     }
+}
+
+const fn to_taffy_overflow(mode: u8) -> Overflow {
+    match mode {
+        1 => Overflow::Hidden,
+        2 => Overflow::Scroll,
+        _ => Overflow::Visible,
+    }
+}
+
+fn clamp_overlay_max_dim(dim: Dimension, viewport_limit: f32) -> TaffyDimension {
+    let vp = if viewport_limit.is_finite() && viewport_limit > 0.0 {
+        viewport_limit
+    } else {
+        0.0
+    };
+    if !dim.value.is_finite() || dim.value < 0.0 {
+        return TaffyDimension::Length(vp);
+    }
+    match dim.unit {
+        x if x == DimensionUnit::Pixels as u32 => TaffyDimension::Length(dim.value.min(vp)),
+        x if x == DimensionUnit::Percent as u32 => {
+            TaffyDimension::Length((vp * (dim.value / 100.0)).min(vp))
+        }
+        _ => TaffyDimension::Length(vp),
+    }
+}
+
+fn to_taffy_overlay_style(s: &Style, viewport_w: f32, viewport_h: f32) -> TaffyStyle {
+    let mut style = to_taffy_style(s);
+    // Overlay roots are positioned explicitly by `place_overlay_box`; keep them relative at (0,0)
+    // and cap `max_size` to the viewport so long tooltips wrap cleanly inside viewport bounds.
+    style.position = Position::Relative;
+    style.inset = Rect::auto();
+    style.max_size = Size {
+        width: clamp_overlay_max_dim(s.max_width, viewport_w),
+        height: clamp_overlay_max_dim(s.max_height, viewport_h),
+    };
+    style
 }

@@ -42,8 +42,8 @@ internal static class RaviaDiagnostics
 
     public static readonly DiagnosticDescriptor ReservedFuturePrimitive = new(
         id: "RAV005",
-        title: "Reserved Ravia primitive not yet implemented in M1",
-        messageFormat: "Ravia primitive '<{0}>' is reserved for a later milestone ({1}) and is not yet available in M1",
+        title: "Reserved Ravia primitive not yet implemented in this milestone",
+        messageFormat: "Ravia primitive '<{0}>' is reserved for a later milestone ({1}) and is not yet available",
         category: RazorCategory,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);

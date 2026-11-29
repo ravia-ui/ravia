@@ -1,47 +1,5 @@
 namespace Ravia.Host;
 
-/// <summary>
-/// Portable virtual key codes delivered to <see cref="IRaviaScene"/> and <see cref="UiEvent"/>.
-/// </summary>
-public enum KeyCode : ushort
-{
-    /// <summary>Unmapped key.</summary>
-    Unknown = 0,
-
-    /// <summary>Letter T key (toggles O(1) Light/Dark theme in M0/M1 showcase).</summary>
-    T = 1,
-
-    /// <summary>Letter Q key.</summary>
-    Q = 2,
-
-    /// <summary>Escape key.</summary>
-    Escape = 3,
-
-    /// <summary>Space bar key.</summary>
-    Space = 4,
-
-    /// <summary>Enter / Return (including Numpad Enter) key.</summary>
-    Enter = 5,
-
-    /// <summary>Tab key (cycles keyboard focus forward; backward with <see cref="KeyModifiers.Shift"/>).</summary>
-    Tab = 6,
-
-    /// <summary>Left arrow key.</summary>
-    Left = 7,
-
-    /// <summary>Right arrow key.</summary>
-    Right = 8,
-
-    /// <summary>Up arrow key.</summary>
-    Up = 9,
-
-    /// <summary>Down arrow key.</summary>
-    Down = 10,
-
-    /// <summary>Backspace / Delete backward key.</summary>
-    Backspace = 11,
-}
-
 /// <summary>Discriminant identifying the kind of host pointer input event.</summary>
 public enum PointerEventKind : byte
 {
@@ -103,6 +61,15 @@ public readonly struct PointerInputEvent
     /// <summary>Vertical scroll delta in logical points.</summary>
     public readonly float ScrollDeltaY;
 
+    /// <summary>Trackpad/touch gesture phase for <see cref="PointerEventKind.Scroll"/> events.</summary>
+    public readonly ScrollPhase ScrollPhase;
+
+    /// <summary>True when <see cref="PointerEventKind.Scroll"/> carries pixel-precise trackpad deltas.</summary>
+    public readonly bool Precise;
+
+    /// <summary>OS click count for <see cref="PointerEventKind.Down"/> (<c>1</c> single, <c>2</c> double, <c>3+</c> triple).</summary>
+    public readonly byte ClickCount;
+
     /// <summary>Creates a <see cref="PointerInputEvent"/>.</summary>
     public PointerInputEvent(
         PointerEventKind kind,
@@ -111,7 +78,10 @@ public readonly struct PointerInputEvent
         PointerButton button = PointerButton.None,
         KeyModifiers modifiers = KeyModifiers.None,
         float scrollDeltaX = 0f,
-        float scrollDeltaY = 0f)
+        float scrollDeltaY = 0f,
+        ScrollPhase scrollPhase = ScrollPhase.None,
+        bool precise = false,
+        byte clickCount = 1)
     {
         Kind = kind;
         Button = button;
@@ -120,6 +90,9 @@ public readonly struct PointerInputEvent
         Y = y;
         ScrollDeltaX = scrollDeltaX;
         ScrollDeltaY = scrollDeltaY;
+        ScrollPhase = scrollPhase;
+        Precise = precise;
+        ClickCount = clickCount;
     }
 }
 

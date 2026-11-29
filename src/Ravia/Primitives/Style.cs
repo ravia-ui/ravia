@@ -79,7 +79,7 @@ public enum PositionMode : byte
     Absolute = 1,
 }
 
-/// <summary>Container overflow clipping mode.</summary>
+/// <summary>Container overflow clipping and scrolling mode.</summary>
 public enum OverflowMode : byte
 {
     /// <summary>Children may paint outside this container's bounds.</summary>
@@ -87,9 +87,62 @@ public enum OverflowMode : byte
 
     /// <summary>Children are clipped to this container's physical bounds in the GPU shader.</summary>
     Clip = 1,
+
+    /// <summary>Children are clipped and scrollable along this axis.</summary>
+    Scroll = 2,
 }
 
-/// <summary>Bitflags modifying layout/rendering behavior.</summary>
+/// <summary>Per-axis vertical overflow mode override on <see cref="Style.OverflowY"/>.</summary>
+public enum OverflowAxis : byte
+{
+    /// <summary>Inherits <see cref="Style.Overflow"/>.</summary>
+    Inherit = 0,
+
+    /// <summary>Children may paint outside vertical bounds.</summary>
+    Visible = 1,
+
+    /// <summary>Children are clipped vertically.</summary>
+    Clip = 2,
+
+    /// <summary>Children are clipped and vertically scrollable.</summary>
+    Scroll = 3,
+}
+
+/// <summary>Preferred anchor placement strategy for <see cref="StyleFlags.OverlayPortal"/> subtrees.</summary>
+public enum OverlayPlacement : byte
+{
+    /// <summary>Default placement (<see cref="BottomStart"/>).</summary>
+    None = 0,
+
+    /// <summary>Below the anchor aligned to its leading (left) edge.</summary>
+    BottomStart = 1,
+
+    /// <summary>Below the anchor horizontally centered.</summary>
+    BottomCenter = 2,
+
+    /// <summary>Below the anchor aligned to its trailing (right) edge.</summary>
+    BottomEnd = 3,
+
+    /// <summary>Above the anchor aligned to its leading (left) edge.</summary>
+    TopStart = 4,
+
+    /// <summary>Above the anchor horizontally centered.</summary>
+    TopCenter = 5,
+
+    /// <summary>Above the anchor aligned to its trailing (right) edge.</summary>
+    TopEnd = 6,
+
+    /// <summary>To the left of the anchor vertically centered.</summary>
+    LeftCenter = 7,
+
+    /// <summary>To the right of the anchor vertically centered.</summary>
+    RightCenter = 8,
+
+    /// <summary>Centered inside the viewport.</summary>
+    ViewportCenter = 9,
+}
+
+/// <summary>Bitflags modifying layout, overlay, text wrapping, and rendering behavior.</summary>
 [Flags]
 public enum StyleFlags : uint
 {
@@ -98,10 +151,25 @@ public enum StyleFlags : uint
 
     /// <summary>Relaxes HiDPI edge snapping during active motion animations.</summary>
     ActiveMotionNoSnap = 1u << 0,
+
+    /// <summary>Hoists this subtree into the viewport overlay layer escaping ancestor clips.</summary>
+    OverlayPortal = 1u << 1,
+
+    /// <summary>Traps keyboard <c>Tab</c> traversal inside this overlay subtree.</summary>
+    OverlayFocusTrap = 1u << 2,
+
+    /// <summary>Dismisses this overlay when clicking outside the overlay and its anchor.</summary>
+    OverlayDismissOnOutsideClick = 1u << 3,
+
+    /// <summary>Occludes Pass-1 pointer hits underneath this overlay's bounds (set on <c>&lt;Popover&gt;</c>).</summary>
+    OverlayOccludesPointer = 1u << 4,
+
+    /// <summary>Disables line wrapping (<c>Wrap::None</c>, used by single-line <c>&lt;TextInput&gt;</c>).</summary>
+    TextNoWrap = 1u << 5,
 }
 
 /// <summary>
-/// Blittable Flexbox, typography, border, and shadow style descriptor (<c>208</c> bytes, align <c>4</c>).
+/// Blittable Flexbox, typography, border, shadow, and overlay style descriptor (<c>212</c> bytes, align <c>4</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct Style
@@ -208,6 +276,32 @@ public struct Style
     /// <summary>Drop shadow color token.</summary>
     public ColorToken ShadowColor;
 
+    /// <summary>Per-axis vertical overflow override (<see cref="OverflowAxis.Inherit"/> uses <see cref="Overflow"/>).</summary>
+    public OverflowAxis OverflowY;
+
+    /// <summary>Preferred anchor placement when <see cref="StyleFlags.OverlayPortal"/> is set.</summary>
+    public OverlayPlacement OverlayPlacement;
+
+    /// <summary>Signed logical pixel offset between an overlay and its anchor box.</summary>
+    public short OverlayOffsetPx;
+
+    /// <summary>Effective horizontal overflow mode.</summary>
+    public readonly OverflowMode EffectiveOverflowX => Overflow switch
+    {
+        OverflowMode.Clip => OverflowMode.Clip,
+        OverflowMode.Scroll => OverflowMode.Scroll,
+        _ => OverflowMode.Visible,
+    };
+
+    /// <summary>Effective vertical overflow mode.</summary>
+    public readonly OverflowMode EffectiveOverflowY => OverflowY switch
+    {
+        OverflowAxis.Visible => OverflowMode.Visible,
+        OverflowAxis.Clip => OverflowMode.Clip,
+        OverflowAxis.Scroll => OverflowMode.Scroll,
+        _ => EffectiveOverflowX,
+    };
+
     /// <summary>
     /// Returns the canonical default style with <see cref="Inset"/> set to <see cref="Edges.Auto"/>
     /// and <see cref="FlexShrink"/> set to <c>1</c>.
@@ -248,5 +342,8 @@ public struct Style
         ShadowBlur = 0f,
         ShadowSpread = 0f,
         ShadowColor = ColorToken.Transparent,
+        OverflowY = OverflowAxis.Inherit,
+        OverlayPlacement = OverlayPlacement.None,
+        OverlayOffsetPx = 0,
     };
 }

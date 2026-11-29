@@ -1,0 +1,268 @@
+namespace Ravia;
+
+public sealed partial class ComponentHost
+{
+    /// <summary>
+    /// Renders the mounted root component into <paramref name="builder"/>, invoking initial
+    /// lifecycle hooks and recording its arena slice for memoization.
+    /// </summary>
+    public void RenderRoot(scoped ref FrameBuilder builder, ComponentId rootId)
+    {
+        if (!TryResolveSlot(rootId, out int slot))
+        {
+            throw new InvalidOperationException("Root ComponentId is not mounted on this ComponentHost.");
+        }
+
+        RaviaComponent instance = _entries[slot].Instance!;
+        _entries[slot].IsRendering = true;
+        _entries[slot].VisitedFrame = _currentFrame;
+        _entries[slot].RenderedBodyFrame = _currentFrame;
+
+        try
+        {
+            if (!_entries[slot].IsInitialized)
+            {
+                _entries[slot].IsInitialized = true;
+                instance.InvokeOnInitialized();
+                instance.InvokeOnParametersSet();
+            }
+
+            if (_entries[slot].IsDirty)
+            {
+                _entries[slot].IsDirty = false;
+                _dirtyCount--;
+            }
+
+            _entries[slot].HasDirtyDescendant = false;
+
+            int depthBefore = builder.Depth;
+            uint nodeStart = builder.NodeCount;
+            uint utf8Start = builder.Utf8ByteCount;
+
+            instance.Render(ref builder, rootId);
+
+            _entries[slot].HasDirtyDescendant = HasAnyDirtyChild(slot);
+            if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
+            {
+                _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
+                _entries[slot].CachedNodeStart = nodeStart;
+                _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
+                _entries[slot].CachedUtf8Start = utf8Start;
+                _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
+            }
+            else
+            {
+                _entries[slot].CachedArenaGeneration = 0;
+            }
+        }
+        finally
+        {
+            if (slot <= _allocatedSlots && _entries[slot].IsActive)
+            {
+                _entries[slot].IsRendering = false;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void RenderChild(
+        scoped ref FrameBuilder builder,
+        RaviaComponent child,
+        ComponentId childId,
+        bool paramsChanged)
+    {
+        ArgumentNullException.ThrowIfNull(child);
+        if (!TryResolveSlot(childId, out int slot))
+        {
+            throw new InvalidOperationException("Child ComponentId is not mounted on this ComponentHost.");
+        }
+
+        if (!ReferenceEquals(_entries[slot].Instance, child))
+        {
+            throw new InvalidOperationException("Child instance does not match the component mounted at childId.");
+        }
+
+        // Memoized fast path: reuse contiguous previous half-arena slice with 0 Render / lifecycle calls.
+        ref ComponentEntry entry = ref _entries[slot];
+        if (entry.IsInitialized &&
+            !entry.IsDirty &&
+            !entry.HasDirtyDescendant &&
+            !paramsChanged &&
+            entry.CachedArenaGeneration != 0 &&
+            builder.Arena is not null &&
+            entry.CachedArenaGeneration == builder.Arena.PreviousGeneration)
+        {
+            uint prevGen = entry.CachedArenaGeneration;
+            uint prevNodeStart = entry.CachedNodeStart;
+            uint prevNodeCount = entry.CachedNodeCount;
+            uint prevUtf8Start = entry.CachedUtf8Start;
+            uint prevUtf8Length = entry.CachedUtf8Length;
+
+            if (builder.TryCopySubtreeFromPreviousHalf(
+                prevGen,
+                prevNodeStart,
+                prevNodeCount,
+                prevUtf8Start,
+                prevUtf8Length,
+                out uint dstNodeStart,
+                out uint dstUtf8Start))
+            {
+                // Mark visited for parent pruning WITHOUT updating RenderedBodyFrame so descendants remain safe.
+                entry.VisitedFrame = _currentFrame;
+                uint activeGen = builder.Arena.ActiveGeneration;
+                long nodeDelta = (long)dstNodeStart - prevNodeStart;
+                long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
+                entry.CachedArenaGeneration = activeGen;
+                entry.CachedNodeStart = dstNodeStart;
+                entry.CachedUtf8Start = dstUtf8Start;
+                RebaseControlSlotsForComponent(entry.Id, nodeDelta);
+                RebaseDescendantCaches(slot, prevGen, activeGen, nodeDelta, utf8Delta);
+                _memoizedSubtreeHitCount++;
+                return;
+            }
+        }
+
+        // Full render path.
+        _entries[slot].IsRendering = true;
+        _entries[slot].VisitedFrame = _currentFrame;
+        _entries[slot].RenderedBodyFrame = _currentFrame;
+
+        try
+        {
+            if (!_entries[slot].IsInitialized)
+            {
+                _entries[slot].IsInitialized = true;
+                child.InvokeOnInitialized();
+                child.InvokeOnParametersSet();
+            }
+            else if (paramsChanged)
+            {
+                child.InvokeOnParametersSet();
+            }
+
+            if (_entries[slot].IsDirty)
+            {
+                _entries[slot].IsDirty = false;
+                _dirtyCount--;
+            }
+
+            _entries[slot].HasDirtyDescendant = false;
+
+            int depthBefore = builder.Depth;
+            uint nodeStart = builder.NodeCount;
+            uint utf8Start = builder.Utf8ByteCount;
+
+            child.Render(ref builder, childId);
+
+            _entries[slot].HasDirtyDescendant = HasAnyDirtyChild(slot);
+            if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
+            {
+                _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
+                _entries[slot].CachedNodeStart = nodeStart;
+                _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
+                _entries[slot].CachedUtf8Start = utf8Start;
+                _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
+            }
+            else
+            {
+                _entries[slot].CachedArenaGeneration = 0;
+            }
+        }
+        finally
+        {
+            if (slot <= _allocatedSlots && _entries[slot].IsActive)
+            {
+                _entries[slot].IsRendering = false;
+            }
+        }
+    }
+
+    private void MarkComponentDirtyOnUiThread(ComponentId id)
+    {
+        if (!TryResolveSlot(id, out int slot))
+        {
+            return;
+        }
+
+        MarkSlotDirty(slot);
+    }
+
+    private void MarkSlotDirty(int slot)
+    {
+        _entries[slot].CachedArenaGeneration = 0;
+        if (!_entries[slot].IsDirty)
+        {
+            _entries[slot].IsDirty = true;
+            _dirtyCount++;
+        }
+
+        PropagateDirtyDescendant(_entries[slot].ParentSlot);
+    }
+
+    private void PropagateDirtyDescendant(int parentSlot)
+    {
+        int cursor = parentSlot;
+        while (cursor != 0)
+        {
+            ref ComponentEntry parent = ref _entries[cursor];
+            if (!parent.IsActive || parent.IsRendering || parent.HasDirtyDescendant)
+            {
+                break;
+            }
+
+            parent.HasDirtyDescendant = true;
+            cursor = parent.ParentSlot;
+        }
+    }
+
+    private bool HasAnyDirtyChild(int parentSlot)
+    {
+        int child = _entries[parentSlot].FirstChildSlot;
+        while (child != 0)
+        {
+            ref readonly ComponentEntry c = ref _entries[child];
+            if (c.IsActive && (c.IsDirty || c.HasDirtyDescendant))
+            {
+                return true;
+            }
+
+            child = c.NextSiblingSlot;
+        }
+
+        return false;
+    }
+
+    private void RecomputeDirtyDescendantUpward(int startSlot)
+    {
+        int cursor = startSlot;
+        while (cursor != 0 && _entries[cursor].IsActive && _entries[cursor].HasDirtyDescendant)
+        {
+            if (HasAnyDirtyChild(cursor))
+            {
+                break;
+            }
+
+            _entries[cursor].HasDirtyDescendant = false;
+            cursor = _entries[cursor].ParentSlot;
+        }
+    }
+
+    private void RebaseDescendantCaches(int parentSlot, uint prevGen, uint activeGen, long nodeDelta, long utf8Delta)
+    {
+        int child = _entries[parentSlot].FirstChildSlot;
+        while (child != 0)
+        {
+            ref ComponentEntry entry = ref _entries[child];
+            if (entry.IsActive && entry.CachedArenaGeneration == prevGen)
+            {
+                entry.CachedArenaGeneration = activeGen;
+                entry.CachedNodeStart = (uint)((long)entry.CachedNodeStart + nodeDelta);
+                entry.CachedUtf8Start = (uint)((long)entry.CachedUtf8Start + utf8Delta);
+                RebaseControlSlotsForComponent(entry.Id, nodeDelta);
+                RebaseDescendantCaches(child, prevGen, activeGen, nodeDelta, utf8Delta);
+            }
+
+            child = entry.NextSiblingSlot;
+        }
+    }
+}

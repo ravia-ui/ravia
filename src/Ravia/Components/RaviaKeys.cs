@@ -72,6 +72,34 @@ public static class RaviaKeys
         return Combine(baseKey, unchecked((uint)hash));
     }
 
+    /// <summary>Converts an explicit <c>@key</c> unsigned integer to a user key without hashing.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint ToUserKey(uint key) => key;
+
+    /// <summary>Converts an explicit <c>@key</c> signed integer to a user key without hashing.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint ToUserKey(int key) => unchecked((uint)key);
+
+    /// <summary>Converts an explicit <c>@key</c> 64-bit unsigned integer to a deterministic non-zero user key.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint ToUserKey(ulong key) => Combine(0u, key);
+
+    /// <summary>Converts an explicit <c>@key</c> 64-bit signed integer to a deterministic non-zero user key.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint ToUserKey(long key) => Combine(0u, key);
+
+    /// <summary>Converts an explicit <c>@key</c> <see cref="Guid"/> to a deterministic non-zero user key.</summary>
+    public static uint ToUserKey(Guid key) => Combine(0u, key);
+
+    /// <summary>Converts an explicit <c>@key</c> span to a deterministic non-zero user key.</summary>
+    public static uint ToUserKey(ReadOnlySpan<char> key) => Combine(0u, key);
+
+    /// <summary>Converts an explicit <c>@key</c> string to a deterministic non-zero user key.</summary>
+    public static uint ToUserKey(string? key) => Combine(0u, key);
+
+    /// <summary>Converts an arbitrary explicit <c>@key</c> value to a deterministic non-zero user key without boxing.</summary>
+    public static uint ToUserKey<T>(T? key) => Combine(0u, key);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint MixUInt32(uint hash, uint value)
     {

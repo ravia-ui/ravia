@@ -73,7 +73,7 @@ public sealed class FrameArenaAndUtf8Tests
         {
             FrameBuilder b = arena.BeginFrame(800f, 600f, 1f);
             _ = b.OpenCol(Style.Default);
-            byte[] largeChunk = new byte[500_000];
+            byte[] largeChunk = new byte[470_000];
             Array.Fill(largeChunk, (byte)'A');
             uint ok1 = b.Text(Style.Default, largeChunk);
             uint ok2 = b.Text(Style.Default, largeChunk);
@@ -81,7 +81,7 @@ public sealed class FrameArenaAndUtf8Tests
             Assert.NotEqual(ElementNode.NoneIndex, ok2);
 
             uint cursorBeforeOverflow = b.Utf8ByteCount;
-            // 1,000,000 bytes used; appending 20,000 bytes exceeds 1,015,808 and must roll back cleanly.
+            // 940,000 bytes used; appending 20,000 bytes exceeds 950,272 and must roll back cleanly.
             string overflowPayload = new('B', 20_000);
             uint overflowNode = b.Text(Style.Default, $"prefix-{overflowPayload}-suffix");
             Assert.Equal(ElementNode.NoneIndex, overflowNode);

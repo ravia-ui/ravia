@@ -118,6 +118,158 @@ public sealed class SubtreeMemoizationTests
         Assert.Equal(metricBRendersBefore, root.CleanMetricB.RenderCalls);
     }
 
+    [Fact]
+    public void MemoizedSubtreeWithM2aControls_RebasesOverlayAnchorAndControlSlots_AndCompiledRazorWorks()
+    {
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+        using var headless = new RaviaHeadlessRenderer(480, 320);
+
+        var clipboard = new InMemoryClipboard();
+        var root = new MemoM2aHostComponent { ShowTopBanner = true };
+        var scene = new ComponentScene<MemoM2aHostComponent>(root);
+        scene.AttachPlatformServices(gpu, clipboard);
+        var renderer = new HeadlessTestRenderer(gpu, headless);
+        var controller = new FrameLoopController(scene, arena, renderer, ViewportMetrics.FromLogical(480f, 320f, 1f));
+
+        // Frame 1: Initial mount + Frame-1 bounded settle converges ScrollView/Virtualize metrics before present.
+        _ = controller.StepIfDirty();
+        int rendersAfterFrame1 = root.ControlsChild!.RenderCalls;
+        Assert.InRange(rendersAfterFrame1, 1, 2);
+        Assert.False(controller.IsDirty);
+        Assert.True(arena.HasOverlays);
+
+        // Frame 2: Hide sibling banner -> shifts all node indices negatively.
+        // ControlsChild MUST memoize (0 additional Render calls), preserve HasOverlays,
+        // and rebase OverlayAnchorIndex + ScrollSlot + TextInputSlot node indices cleanly!
+        long memoHitsBefore = scene.Host.MemoizedSubtreeHitCount;
+        root.ShowTopBanner = false;
+        root.TriggerDirty();
+        _ = controller.StepIfDirty();
+        Assert.Equal(rendersAfterFrame1, root.ControlsChild.RenderCalls);
+        Assert.True(scene.Host.MemoizedSubtreeHitCount > memoHitsBefore);
+        Assert.True(arena.HasOverlays);
+
+        // Verify rebased overlay anchor points to the rebased trigger button inside ControlsChild.
+        uint childCompId = root.ControlsChild.Id.Value;
+        Assert.True(HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, childCompId, 30u, out HitTestMatch anchorMatch));
+        Assert.True(HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, childCompId, 31u, out HitTestMatch overlayMatch));
+        Assert.Equal(anchorMatch.NodeIndex, arena.ActiveNodes[(int)overlayMatch.NodeIndex].OverlayAnchorIndex);
+
+        // Verify rebased TextInput slot still tracks container & accepts typing cleanly!
+        Assert.True(HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, childCompId, 20u, out HitTestMatch tiMatch));
+        LayoutBox tiBox = arena.ActiveLayoutBoxes[(int)tiMatch.NodeIndex];
+        _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, tiBox.X + 8f, tiBox.Y + 8f, PointerButton.Primary));
+        _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, tiBox.X + 8f, tiBox.Y + 8f, PointerButton.Primary));
+        Assert.True(controller.HandleTextInput("ok"u8));
+        Assert.Equal("ok", scene.Host.TextInputStates.GetTextString(childCompId, 20u));
+
+        // Verify compiled TestM2aControls.razor component renders and handles TextInput + Popover + Virtualize end-to-end.
+        var compiled = new TestM2aControls();
+        var compiledScene = new ComponentScene<TestM2aControls>(compiled);
+        compiledScene.AttachPlatformServices(gpu, clipboard);
+        var compiledController = new FrameLoopController(compiledScene, arena, renderer, ViewportMetrics.FromLogical(480f, 320f, 1f));
+        FrameStepResult cf1 = compiledController.StepIfDirty();
+        Assert.Equal(FrameStepKind.FullRender, cf1.Kind);
+        Assert.Equal(1u, cf1.Stats.DrawCalls);
+        Assert.False(compiledController.IsDirty);
+        // Verify root Col fills viewport and flex-1 ScrollView gets > 200px height with visible virtualized rows.
+        LayoutBox rootBox = arena.ActiveLayoutBoxes[(int)arena.RootNodeIndex];
+        Assert.Equal(480f, rootBox.Width, precision: 1);
+        Assert.Equal(320f, rootBox.Height, precision: 1);
+        bool foundSizedScroll = false;
+        for (int i = 0; i < arena.ActiveNodes.Length; i++)
+        {
+            if ((arena.ActiveNodes[i].InteractionFlags & InteractionFlags.Scrollable) != 0)
+            {
+                LayoutBox sb = arena.ActiveLayoutBoxes[i];
+                Assert.True(sb.Width > 400f, $"Expected full-width ScrollView, got {sb.Width}");
+                Assert.True(sb.Height > 200f, $"Expected expanded flex-1 ScrollView, got {sb.Height}");
+                foundSizedScroll = true;
+            }
+        }
+
+        Assert.True(foundSizedScroll);
+    }
+
+    private sealed class MemoM2aHostComponent : RaviaComponent
+    {
+        public bool ShowTopBanner { get; set; } = true;
+        public MemoM2aChildComponent? ControlsChild { get; private set; }
+        public void TriggerDirty() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            b.OpenCol(Style.Default with { Width = Dimension.Px(480f), Height = Dimension.Px(320f), GapRow = 8f }, selfId.Value, 1u);
+            if (ShowTopBanner)
+            {
+                b.OpenRow(Style.Default with { Height = Dimension.Px(32f) }, selfId.Value, 2u);
+                b.Text(Style.Default, "Top Banner"u8, selfId.Value, 3u);
+                b.CloseRow();
+            }
+
+            if (!b.TryGetChild(selfId, 1u, 1u, out MemoM2aChildComponent? child, out ComponentId childId))
+            {
+                child = new MemoM2aChildComponent();
+                childId = b.MountChild(selfId, 1u, 1u, child);
+            }
+
+            ControlsChild = child;
+            b.RenderChild(child, childId, paramsChanged: false);
+            b.CloseCol();
+        }
+    }
+
+    private sealed class MemoM2aChildComponent : RaviaComponent
+    {
+        public int RenderCalls { get; private set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCalls++;
+            b.OpenCol(Style.Default with { Width = Dimension.Percent(100f), FlexGrow = 1f, GapRow = 6f }, selfId.Value, 1u);
+
+            b.TextInput(
+                Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(30f), Padding = Edges.All(4f) },
+                value: null,
+                hasControlledValue: false,
+                placeholderUtf8: "Memo input"u8,
+                isPassword: false,
+                isReadOnly: false,
+                componentId: selfId.Value,
+                stableKey: 20u);
+
+            b.OpenButton(FrameBuilder.ButtonDefaultStyle with { Width = Dimension.Px(100f), Height = Dimension.Px(28f) }, selfId.Value, 30u);
+            b.Text(Style.Default, "Anchor"u8, selfId.Value, 32u);
+            b.OpenOverlay(
+                Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(40f), Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated) },
+                OverlayPlacement.BottomStart,
+                offsetPx: 4,
+                dismissOnOutsideClick: true,
+                trapFocus: false,
+                occludesPointer: true,
+                componentId: selfId.Value,
+                stableKey: 31u);
+            b.Text(Style.Default, "Anchored"u8, selfId.Value, 33u);
+            b.CloseOverlay();
+            b.CloseButton();
+
+            b.OpenScrollView(Style.Default with { Width = Dimension.Px(240f), Height = Dimension.Px(100f) }, ScrollDirection.Vertical, true, selfId.Value, 40u);
+            VirtualizeWindow vw = b.BeginVirtualize(selfId.Value, 41u, 20, 32f, 2);
+            for (int i = vw.StartIndex; i < vw.EndIndex; i++)
+            {
+                b.BeginVirtualizeItem(vw.SlotIndex, i);
+                b.Box(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Px(32f) }, selfId.Value, 100u + (uint)i);
+                b.EndVirtualizeItem();
+            }
+
+            b.EndVirtualize(in vw);
+            b.CloseScrollView();
+
+            b.CloseCol();
+        }
+    }
+
     private static string CollectAllText(FrameArena arena)
     {
         var sb = new StringBuilder();
@@ -148,6 +300,7 @@ public sealed class SubtreeMemoizationTests
 
         public void Resize(uint physicalWidth, uint physicalHeight) { _ = physicalWidth; _ = physicalHeight; }
         public void SetTheme(in ThemePalette palette) => _palette = palette;
+        public bool ComputeLayoutOnly(FrameArena arena) => _gpu.TryComputeLayout(arena) == RaviaStatus.Ok;
         public RaviaRenderStats RenderFrame(FrameArena arena) => _headless.RenderFrame(_gpu, arena, in _palette);
         public RaviaRenderStats RedrawCached() => _headless.SetThemeAndRedraw(in _palette);
     }

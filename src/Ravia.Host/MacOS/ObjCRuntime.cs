@@ -109,6 +109,13 @@ internal static unsafe partial class ObjCRuntime
     internal static partial nint MsgSend_IntPtr(nint receiver, nint selector);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial byte* MsgSend_BytePtr(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool MsgSend_Bool_IntPtr_IntPtr(nint receiver, nint selector, nint arg0, nint arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial nint MsgSend_IntPtr_IntPtr(nint receiver, nint selector, nint arg0);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]

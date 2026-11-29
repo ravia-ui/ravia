@@ -62,7 +62,17 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     public bool HasPendingUpdates => _host.HasDirtyComponents || _host.HasPendingExternalUpdates;
 
     /// <inheritdoc />
-    public bool HasActiveAnimations => _host.Animations.HasActiveAnimations;
+    public bool HasActiveAnimations => _host.HasActiveControlAnimations;
+
+    /// <inheritdoc />
+    public bool NeedsInitialLayoutSettle(FrameArena arena) =>
+        arena.HasOverlays || _host.ScrollStates.HasAnySlots || _host.VirtualizeStates.HasAnySlots;
+
+    /// <inheritdoc />
+    public void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)
+    {
+        _host.AttachPlatformServices(textMetrics, clipboard);
+    }
 
     /// <summary>
     /// Updates the active hover/press/focus snapshot used on subsequent renders, dirtying both old
@@ -93,15 +103,7 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     /// <inheritdoc />
     public bool OnKeyDown(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena)
     {
-        bool handled = _interaction.HandleKeyDown(
-            arena,
-            _host,
-            (ushort)key,
-            modifiers,
-            (ushort)KeyCode.Tab,
-            (ushort)KeyCode.Enter,
-            (ushort)KeyCode.Space);
-
+        bool handled = _interaction.HandleKeyDown(arena, _host, key, modifiers);
         if (handled)
         {
             if (_host.HasDirtyComponents)
@@ -110,6 +112,12 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
             }
 
             return true;
+        }
+
+        // Suppress theme toggle shortcut while typing inside a focused <TextInput>.
+        if (_interaction.IsTextInputFocused(_host))
+        {
+            return false;
         }
 
         if (modifiers == KeyModifiers.None)
@@ -121,15 +129,27 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     }
 
     /// <inheritdoc />
+    public bool OnTextInput(ReadOnlySpan<byte> utf8, FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleTextInput(arena, _host, utf8);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
     public bool OnPointerEvent(in PointerInputEvent e, FrameArena arena, ref SceneInvalidation invalidation)
     {
         bool handled = e.Kind switch
         {
             PointerEventKind.Move => _interaction.HandlePointerMove(arena, _host, e.X, e.Y, e.Modifiers),
-            PointerEventKind.Down when e.Button == PointerButton.Primary => _interaction.HandlePointerDown(arena, _host, e.X, e.Y, e.Modifiers),
+            PointerEventKind.Down when e.Button == PointerButton.Primary => _interaction.HandlePointerDown(arena, _host, e.X, e.Y, e.Modifiers, e.ClickCount),
             PointerEventKind.Up when e.Button == PointerButton.Primary => _interaction.HandlePointerUp(arena, _host, e.X, e.Y, e.Modifiers),
             PointerEventKind.Leave => _interaction.HandlePointerLeave(_host, e.Modifiers),
-            PointerEventKind.Scroll => _interaction.HandleScroll(arena, _host, e.X, e.Y, e.ScrollDeltaX, e.ScrollDeltaY, e.Modifiers),
+            PointerEventKind.Scroll => _interaction.HandleScroll(arena, _host, e.X, e.Y, e.ScrollDeltaX, e.ScrollDeltaY, e.Modifiers, e.ScrollPhase, e.Precise),
             _ => false,
         };
 
@@ -153,7 +173,7 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     /// <inheritdoc />
     public bool TickAnimations(float deltaTimeSeconds, ref SceneInvalidation invalidation)
     {
-        bool stepped = _host.Animations.Step(deltaTimeSeconds, _host);
+        bool stepped = _host.StepControlAnimations(deltaTimeSeconds);
         if (stepped)
         {
             invalidation.MarkDirty();
@@ -165,6 +185,7 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     /// <inheritdoc />
     public void OnAfterRender(FrameArena arena)
     {
+        _host.SyncPostLayoutMetrics(arena);
         _ = _interaction.ReconcileAfterRender(arena, _host);
     }
 

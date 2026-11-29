@@ -191,6 +191,178 @@ public unsafe ref struct FrameBuilder
     /// <summary>Closes the most recently opened button container.</summary>
     public void CloseButton() => _state.CloseContainer();
 
+    /// <summary>
+    /// Opens a 2-node <c>&lt;ScrollView&gt;</c> (outer viewport with clipping + inner unconstrained
+    /// scroll-content box) backed by <see cref="IComponentHost.ScrollStates"/>.
+    /// </summary>
+    public uint OpenScrollView(
+        in Style style,
+        ScrollDirection direction = ScrollDirection.Vertical,
+        bool showScrollbar = true,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.Scrollable,
+        ushort eventSlotId = ElementNode.NoEventSlot) =>
+        _state.OpenScrollView(in style, direction, showScrollbar, componentId, stableKey, interaction, eventSlotId);
+
+    /// <summary>Closes the active <c>&lt;ScrollView&gt;</c>, emitting optional overlay scrollbar thumbs.</summary>
+    public void CloseScrollView() => _state.CloseScrollView();
+
+    /// <summary>
+    /// Begins a variable-height <c>&lt;Virtualize&gt;</c> window inside an enclosing <c>&lt;ScrollView&gt;</c>,
+    /// emitting the top spacer and returning the visible item range with 0 B steady-state GC allocation.
+    /// </summary>
+    public VirtualizeWindow BeginVirtualize(
+        uint componentId,
+        uint stableKey,
+        int itemCount,
+        float estimatedItemSize = 40f,
+        int overscan = 3,
+        int resetKey = 0) =>
+        _state.BeginVirtualize(componentId, stableKey, itemCount, estimatedItemSize, overscan, resetKey);
+
+    /// <summary>Opens a thin <c>FlexShrink = 0</c> item wrapper for <paramref name="itemIndex"/> and records it for variable-height measurement.</summary>
+    public uint BeginVirtualizeItem(int slotIndex, int itemIndex) =>
+        _state.BeginVirtualizeItem(slotIndex, itemIndex);
+
+    /// <summary>Closes the active <c>&lt;Virtualize&gt;</c> item wrapper.</summary>
+    public void EndVirtualizeItem() => _state.EndVirtualizeItem();
+
+    /// <summary>Ends a <c>&lt;Virtualize&gt;</c> window, emitting the bottom spacer.</summary>
+    public void EndVirtualize(in VirtualizeWindow window) => _state.EndVirtualize(in window);
+
+    /// <summary>
+    /// Emits a single-line desktop <c>&lt;TextInput&gt;</c> backed by a zero-GC pooled UTF-8 editing buffer,
+    /// selection highlight quad, horizontal panning, and solid focused caret (0.0% idle CPU).
+    /// </summary>
+    public uint TextInput(
+        in Style style,
+        string? value = null,
+        bool hasControlledValue = false,
+        ReadOnlySpan<byte> placeholderUtf8 = default,
+        bool isPassword = false,
+        bool isReadOnly = false,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        bool applyDefaultFocusRing = true,
+        uint userKey = 0) =>
+        _state.TextInput(
+            in style,
+            value,
+            hasControlledValue,
+            placeholderUtf8,
+            isPassword,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
+
+    /// <summary>
+    /// Overload of <see cref="TextInput"/> accepting a dynamic managed <paramref name="placeholder"/> string
+    /// (encoded via stack UTF-8 buffer when <c>&lt;= 256</c> bytes).
+    /// </summary>
+    public uint TextInputWithPlaceholder(
+        in Style style,
+        string? value,
+        bool hasControlledValue,
+        string? placeholder,
+        bool isPassword = false,
+        bool isReadOnly = false,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        bool applyDefaultFocusRing = true,
+        uint userKey = 0)
+    {
+        if (string.IsNullOrEmpty(placeholder))
+        {
+            return _state.TextInput(
+                in style,
+                value,
+                hasControlledValue,
+                ReadOnlySpan<byte>.Empty,
+                isPassword,
+                isReadOnly,
+                componentId,
+                stableKey,
+                interaction,
+                eventSlotId,
+                applyDefaultFocusRing,
+                userKey);
+        }
+
+        int byteCount = System.Text.Encoding.UTF8.GetByteCount(placeholder);
+        if (byteCount <= 256)
+        {
+            Span<byte> buf = stackalloc byte[byteCount];
+            int written = System.Text.Encoding.UTF8.GetBytes(placeholder, buf);
+            return _state.TextInput(
+                in style,
+                value,
+                hasControlledValue,
+                buf[..written],
+                isPassword,
+                isReadOnly,
+                componentId,
+                stableKey,
+                interaction,
+                eventSlotId,
+                applyDefaultFocusRing,
+                userKey);
+        }
+
+        return _state.TextInput(
+            in style,
+            value,
+            hasControlledValue,
+            System.Text.Encoding.UTF8.GetBytes(placeholder),
+            isPassword,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
+    }
+
+    /// <summary>
+    /// Opens an in-arena <see cref="StyleFlags.OverlayPortal"/> container (<c>&lt;Popover&gt;</c> or
+    /// <c>&lt;Tooltip&gt;</c>) automatically anchored to the enclosing element, escaping ancestor clips
+    /// and laying out in the same frame in 1 GPU draw call.
+    /// </summary>
+    public uint OpenOverlay(
+        in Style style,
+        OverlayPlacement placement = OverlayPlacement.BottomStart,
+        short offsetPx = 6,
+        bool dismissOnOutsideClick = true,
+        bool trapFocus = false,
+        bool occludesPointer = true,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot) =>
+        _state.OpenOverlay(
+            in style,
+            placement,
+            offsetPx,
+            dismissOnOutsideClick,
+            trapFocus,
+            occludesPointer,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId);
+
+    /// <summary>Closes the active <see cref="StyleFlags.OverlayPortal"/> container.</summary>
+    public void CloseOverlay() => _state.CloseOverlay();
+
     /// <summary>Emits a leaf box container node.</summary>
     public uint Box(
         in Style style,

@@ -72,6 +72,12 @@ public enum ThemeColorId : ushort
 
     /// <summary>Warning or caution semantic color.</summary>
     Warning = 21,
+
+    /// <summary>Text selection highlight fill color.</summary>
+    Selection = 22,
+
+    /// <summary>ScrollView overlay scrollbar thumb color.</summary>
+    ScrollbarThumb = 23,
 }
 
 /// <summary>

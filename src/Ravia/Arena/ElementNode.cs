@@ -41,7 +41,8 @@ public enum InteractionFlags : byte
 }
 
 /// <summary>
-/// Flat-array scene graph node stored in <see cref="FrameArena"/> (<c>240</c> bytes, align <c>4</c>).
+/// Flat-array scene graph node stored in <see cref="FrameArena"/> (<c>256</c> bytes, align <c>4</c> —
+/// exact <c>4 × 64B</c> cache-line multiple).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct ElementNode
@@ -76,13 +77,22 @@ public struct ElementNode
     /// <summary>UTF-8 byte length for text nodes.</summary>
     public uint TextUtf8Length;
 
-    /// <summary>Owning component identifier (reserved for M1 invalidation).</summary>
+    /// <summary>Owning component identifier.</summary>
     public uint ComponentId;
 
     /// <summary>Stable diff/reconciliation key.</summary>
     public uint StableKey;
 
-    /// <summary>Inline Flexbox and visual style (<c>208</c> bytes).</summary>
+    /// <summary>Horizontal scroll translation subtracted from descendant coordinates (logical points, offset <c>32</c>).</summary>
+    public float ScrollOffsetX;
+
+    /// <summary>Vertical scroll translation subtracted from descendant coordinates (logical points, offset <c>36</c>).</summary>
+    public float ScrollOffsetY;
+
+    /// <summary>Anchor node index for <see cref="StyleFlags.OverlayPortal"/> nodes, or <see cref="NoneIndex"/> (offset <c>40</c>).</summary>
+    public uint OverlayAnchorIndex;
+
+    /// <summary>Inline Flexbox and visual style (<c>212</c> bytes, offset <c>44</c>).</summary>
     public Style Style;
 }
 

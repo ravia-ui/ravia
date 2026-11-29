@@ -5,7 +5,7 @@ namespace Ravia;
 /// <summary>
 /// Flat array-backed, ABA-safe generational component registry supporting zero-GC steady-state
 /// child reconciliation, dirty-subtree memoization, Blazor-style synchronous lifecycle hooks,
-/// spring animations, event dispatch, and thread-safe Hot Reload invalidation.
+/// spring animations, M2a control state tables, event dispatch, and thread-safe Hot Reload invalidation.
 /// </summary>
 /// <remarks>
 /// Slot <c>0</c> is reserved as sentinel. Active slots <c>1..N</c> use 16-bit generational
@@ -14,13 +14,19 @@ namespace Ravia;
 /// and <see cref="EnqueueHotReload"/> calls are marshaled via a lock-protected pending queue
 /// with a <c>Volatile.Read</c> zero-GC fast path.
 /// </remarks>
-public sealed class ComponentHost : IComponentHost
+public sealed partial class ComponentHost : IComponentHost
 {
     private const int InitialCapacity = 64;
     private const int MaxSlots = ushort.MaxValue;
 
     private readonly AnimationPool _animations;
+    private readonly ScrollStateTable _scrollStates = new();
+    private readonly VirtualizeStateTable _virtualizeStates = new();
+    private readonly TextInputStateTable _textInputStates = new();
     private readonly Lock _pendingLock = new();
+
+    private ITextMetricsProvider? _textMetrics;
+    private IClipboard? _clipboard;
 
     private ComponentEntry[] _entries;
     private int _allocatedSlots; // Highest 1-based slot allocated so far.
@@ -122,68 +128,6 @@ public sealed class ComponentHost : IComponentHost
         }
     }
 
-    /// <summary>
-    /// Renders the mounted root component into <paramref name="builder"/>, invoking initial
-    /// lifecycle hooks and recording its arena slice for memoization.
-    /// </summary>
-    public void RenderRoot(scoped ref FrameBuilder builder, ComponentId rootId)
-    {
-        if (!TryResolveSlot(rootId, out int slot))
-        {
-            throw new InvalidOperationException("Root ComponentId is not mounted on this ComponentHost.");
-        }
-
-        RaviaComponent instance = _entries[slot].Instance!;
-        _entries[slot].IsRendering = true;
-        _entries[slot].VisitedFrame = _currentFrame;
-        _entries[slot].RenderedBodyFrame = _currentFrame;
-
-        try
-        {
-            if (!_entries[slot].IsInitialized)
-            {
-                _entries[slot].IsInitialized = true;
-                instance.InvokeOnInitialized();
-                instance.InvokeOnParametersSet();
-            }
-
-            if (_entries[slot].IsDirty)
-            {
-                _entries[slot].IsDirty = false;
-                _dirtyCount--;
-            }
-
-            _entries[slot].HasDirtyDescendant = false;
-
-            int depthBefore = builder.Depth;
-            uint nodeStart = builder.NodeCount;
-            uint utf8Start = builder.Utf8ByteCount;
-
-            instance.Render(ref builder, rootId);
-
-            _entries[slot].HasDirtyDescendant = HasAnyDirtyChild(slot);
-            if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
-            {
-                _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
-                _entries[slot].CachedNodeStart = nodeStart;
-                _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
-                _entries[slot].CachedUtf8Start = utf8Start;
-                _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
-            }
-            else
-            {
-                _entries[slot].CachedArenaGeneration = 0;
-            }
-        }
-        finally
-        {
-            if (slot <= _allocatedSlots && _entries[slot].IsActive)
-            {
-                _entries[slot].IsRendering = false;
-            }
-        }
-    }
-
     /// <inheritdoc />
     public bool TryGetChild<TChild>(
         ComponentId parentId,
@@ -250,339 +194,6 @@ public sealed class ComponentHost : IComponentHost
         }
 
         return _entries[childSlot].Id;
-    }
-
-    /// <inheritdoc />
-    public void RenderChild(
-        scoped ref FrameBuilder builder,
-        RaviaComponent child,
-        ComponentId childId,
-        bool paramsChanged)
-    {
-        ArgumentNullException.ThrowIfNull(child);
-        if (!TryResolveSlot(childId, out int slot))
-        {
-            throw new InvalidOperationException("Child ComponentId is not mounted on this ComponentHost.");
-        }
-
-        if (!ReferenceEquals(_entries[slot].Instance, child))
-        {
-            throw new InvalidOperationException("Child instance does not match the component mounted at childId.");
-        }
-
-        // Memoized fast path: reuse contiguous previous half-arena slice with 0 Render / lifecycle calls.
-        ref ComponentEntry entry = ref _entries[slot];
-        if (entry.IsInitialized &&
-            !entry.IsDirty &&
-            !entry.HasDirtyDescendant &&
-            !paramsChanged &&
-            entry.CachedArenaGeneration != 0 &&
-            builder.Arena is not null &&
-            entry.CachedArenaGeneration == builder.Arena.PreviousGeneration)
-        {
-            uint prevGen = entry.CachedArenaGeneration;
-            uint prevNodeStart = entry.CachedNodeStart;
-            uint prevNodeCount = entry.CachedNodeCount;
-            uint prevUtf8Start = entry.CachedUtf8Start;
-            uint prevUtf8Length = entry.CachedUtf8Length;
-
-            if (builder.TryCopySubtreeFromPreviousHalf(
-                prevGen,
-                prevNodeStart,
-                prevNodeCount,
-                prevUtf8Start,
-                prevUtf8Length,
-                out uint dstNodeStart,
-                out uint dstUtf8Start))
-            {
-                // Mark visited for parent pruning WITHOUT updating RenderedBodyFrame so descendants remain safe.
-                entry.VisitedFrame = _currentFrame;
-                uint activeGen = builder.Arena.ActiveGeneration;
-                long nodeDelta = (long)dstNodeStart - prevNodeStart;
-                long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
-                entry.CachedArenaGeneration = activeGen;
-                entry.CachedNodeStart = dstNodeStart;
-                entry.CachedUtf8Start = dstUtf8Start;
-                RebaseDescendantCaches(slot, prevGen, activeGen, nodeDelta, utf8Delta);
-                _memoizedSubtreeHitCount++;
-                return;
-            }
-        }
-
-        // Full render path.
-        _entries[slot].IsRendering = true;
-        _entries[slot].VisitedFrame = _currentFrame;
-        _entries[slot].RenderedBodyFrame = _currentFrame;
-
-        try
-        {
-            if (!_entries[slot].IsInitialized)
-            {
-                _entries[slot].IsInitialized = true;
-                child.InvokeOnInitialized();
-                child.InvokeOnParametersSet();
-            }
-            else if (paramsChanged)
-            {
-                child.InvokeOnParametersSet();
-            }
-
-            if (_entries[slot].IsDirty)
-            {
-                _entries[slot].IsDirty = false;
-                _dirtyCount--;
-            }
-
-            _entries[slot].HasDirtyDescendant = false;
-
-            int depthBefore = builder.Depth;
-            uint nodeStart = builder.NodeCount;
-            uint utf8Start = builder.Utf8ByteCount;
-
-            child.Render(ref builder, childId);
-
-            _entries[slot].HasDirtyDescendant = HasAnyDirtyChild(slot);
-            if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
-            {
-                _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
-                _entries[slot].CachedNodeStart = nodeStart;
-                _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
-                _entries[slot].CachedUtf8Start = utf8Start;
-                _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
-            }
-            else
-            {
-                _entries[slot].CachedArenaGeneration = 0;
-            }
-        }
-        finally
-        {
-            if (slot <= _allocatedSlots && _entries[slot].IsActive)
-            {
-                _entries[slot].IsRendering = false;
-            }
-        }
-    }
-
-    /// <inheritdoc />
-    public void MarkComponentDirty(ComponentId id)
-    {
-        if (!id.IsValid)
-        {
-            return;
-        }
-
-        if (Environment.CurrentManagedThreadId != Volatile.Read(ref _uiThreadId))
-        {
-            Action? wakeup;
-            lock (_pendingLock)
-            {
-                _pendingCrossThreadDirtyIds ??= new List<ComponentId>(4);
-                _pendingCrossThreadDirtyIds.Add(id);
-                Volatile.Write(ref _hasPendingCrossThreadDirty, true);
-                wakeup = _crossThreadWakeup;
-            }
-
-            wakeup?.Invoke();
-            return;
-        }
-
-        MarkComponentDirtyOnUiThread(id);
-    }
-
-    /// <summary>
-    /// Thread-safely queues a Hot Reload invalidation notification for <paramref name="updatedTypes"/>
-    /// (<c>null</c> invalidates all mounted components) and wakes the host loop if registered.
-    /// </summary>
-    /// <returns><c>true</c> if this call invoked the host's cross-thread wakeup callback (or was an empty no-op); otherwise <c>false</c>.</returns>
-    public bool EnqueueHotReload(Type[]? updatedTypes)
-    {
-        if (updatedTypes is not null)
-        {
-            bool anyNonNull = false;
-            for (int i = 0; i < updatedTypes.Length; i++)
-            {
-                if (updatedTypes[i] is not null)
-                {
-                    anyNonNull = true;
-                    break;
-                }
-            }
-
-            if (!anyNonNull)
-            {
-                return true;
-            }
-        }
-
-        Action? wakeup;
-        lock (_pendingLock)
-        {
-            if (updatedTypes is null)
-            {
-                _pendingFullHotReload = true;
-                _pendingHotReloadTypes?.Clear();
-            }
-            else if (!_pendingFullHotReload)
-            {
-                _pendingHotReloadTypes ??= new List<Type>(updatedTypes.Length);
-                for (int i = 0; i < updatedTypes.Length; i++)
-                {
-                    Type? t = updatedTypes[i];
-                    if (t is not null && !_pendingHotReloadTypes.Contains(t))
-                    {
-                        _pendingHotReloadTypes.Add(t);
-                    }
-                }
-            }
-
-            Volatile.Write(ref _hasPendingHotReload, true);
-            wakeup = _crossThreadWakeup;
-        }
-
-        if (wakeup is not null)
-        {
-            wakeup.Invoke();
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Drains any pending Hot Reload invalidation on the UI thread using a zero-GC
-    /// <c>Volatile.Read</c> fast path.
-    /// </summary>
-    /// <returns><c>true</c> if any Hot Reload notification was processed; otherwise <c>false</c>.</returns>
-    public bool DrainPendingHotReload()
-    {
-        if (!Volatile.Read(ref _hasPendingHotReload))
-        {
-            return false;
-        }
-
-        bool full;
-        Type[]? types = null;
-        lock (_pendingLock)
-        {
-            if (!_hasPendingHotReload)
-            {
-                return false;
-            }
-
-            full = _pendingFullHotReload;
-            if (!full && _pendingHotReloadTypes is { Count: > 0 })
-            {
-                types = _pendingHotReloadTypes.ToArray();
-                _pendingHotReloadTypes.Clear();
-            }
-
-            _pendingFullHotReload = false;
-            Volatile.Write(ref _hasPendingHotReload, false);
-        }
-
-        if (full || types is not null)
-        {
-            _ = InvalidateForHotReload(full ? null : types);
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Drains both pending Hot Reload notifications and cross-thread <see cref="MarkComponentDirty"/>
-    /// requests on the UI thread with 0 B GC when none are pending.
-    /// </summary>
-    public bool DrainPendingUpdates()
-    {
-        bool any = DrainPendingHotReload();
-        if (!Volatile.Read(ref _hasPendingCrossThreadDirty))
-        {
-            return any;
-        }
-
-        ComponentId[]? ids = null;
-        lock (_pendingLock)
-        {
-            if (_hasPendingCrossThreadDirty)
-            {
-                if (_pendingCrossThreadDirtyIds is { Count: > 0 })
-                {
-                    ids = _pendingCrossThreadDirtyIds.ToArray();
-                    _pendingCrossThreadDirtyIds.Clear();
-                }
-
-                Volatile.Write(ref _hasPendingCrossThreadDirty, false);
-            }
-        }
-
-        if (ids is not null)
-        {
-            for (int i = 0; i < ids.Length; i++)
-            {
-                MarkComponentDirtyOnUiThread(ids[i]);
-            }
-
-            any = true;
-        }
-
-        return any;
-    }
-
-    /// <summary>
-    /// Synchronously invalidates mounted components affected by <paramref name="updatedTypes"/> on the UI thread,
-    /// clearing their cached memoization slices while preserving live component state.
-    /// </summary>
-    /// <returns>Number of mounted components marked dirty.</returns>
-    public int InvalidateForHotReload(Type[]? updatedTypes)
-    {
-        bool invalidateAll = updatedTypes is null;
-        if (!invalidateAll && updatedTypes is not null)
-        {
-            for (int i = 0; i < updatedTypes.Length; i++)
-            {
-                Type? t = updatedTypes[i];
-                if (t is not null && !typeof(RaviaComponent).IsAssignableFrom(t))
-                {
-                    // Updated non-component helper/style class may affect any mounted component.
-                    invalidateAll = true;
-                    break;
-                }
-            }
-        }
-
-        int count = 0;
-        for (int slot = 1; slot <= _allocatedSlots; slot++)
-        {
-            if (!_entries[slot].IsActive || _entries[slot].Instance is null)
-            {
-                continue;
-            }
-
-            bool match = invalidateAll;
-            if (!match && updatedTypes is not null)
-            {
-                Type instanceType = _entries[slot].Instance!.GetType();
-                for (int i = 0; i < updatedTypes.Length; i++)
-                {
-                    Type? updated = updatedTypes[i];
-                    if (updated is not null && updated.IsAssignableFrom(instanceType))
-                    {
-                        match = true;
-                        break;
-                    }
-                }
-            }
-
-            if (match)
-            {
-                MarkSlotDirty(slot);
-                count++;
-            }
-        }
-
-        return count;
     }
 
     /// <summary>Returns <c>true</c> if <paramref name="id"/> is mounted and currently marked dirty.</summary>
@@ -657,6 +268,8 @@ public sealed class ComponentHost : IComponentHost
                 RecomputeDirtyDescendantUpward(parentSlot);
             }
         }
+
+        PruneUnvisitedControlSlots();
     }
 
     /// <summary>
@@ -687,97 +300,10 @@ public sealed class ComponentHost : IComponentHost
         }
 
         _animations.Clear();
+        ClearControlStates();
         if (_activeCount == 0)
         {
             _dirtyCount = 0;
-        }
-    }
-
-    private void MarkComponentDirtyOnUiThread(ComponentId id)
-    {
-        if (!TryResolveSlot(id, out int slot))
-        {
-            return;
-        }
-
-        MarkSlotDirty(slot);
-    }
-
-    private void MarkSlotDirty(int slot)
-    {
-        _entries[slot].CachedArenaGeneration = 0;
-        if (!_entries[slot].IsDirty)
-        {
-            _entries[slot].IsDirty = true;
-            _dirtyCount++;
-        }
-
-        PropagateDirtyDescendant(_entries[slot].ParentSlot);
-    }
-
-    private void PropagateDirtyDescendant(int parentSlot)
-    {
-        int cursor = parentSlot;
-        while (cursor != 0)
-        {
-            ref ComponentEntry parent = ref _entries[cursor];
-            if (!parent.IsActive || parent.IsRendering || parent.HasDirtyDescendant)
-            {
-                break;
-            }
-
-            parent.HasDirtyDescendant = true;
-            cursor = parent.ParentSlot;
-        }
-    }
-
-    private bool HasAnyDirtyChild(int parentSlot)
-    {
-        int child = _entries[parentSlot].FirstChildSlot;
-        while (child != 0)
-        {
-            ref readonly ComponentEntry c = ref _entries[child];
-            if (c.IsActive && (c.IsDirty || c.HasDirtyDescendant))
-            {
-                return true;
-            }
-
-            child = c.NextSiblingSlot;
-        }
-
-        return false;
-    }
-
-    private void RecomputeDirtyDescendantUpward(int startSlot)
-    {
-        int cursor = startSlot;
-        while (cursor != 0 && _entries[cursor].IsActive && _entries[cursor].HasDirtyDescendant)
-        {
-            if (HasAnyDirtyChild(cursor))
-            {
-                break;
-            }
-
-            _entries[cursor].HasDirtyDescendant = false;
-            cursor = _entries[cursor].ParentSlot;
-        }
-    }
-
-    private void RebaseDescendantCaches(int parentSlot, uint prevGen, uint activeGen, long nodeDelta, long utf8Delta)
-    {
-        int child = _entries[parentSlot].FirstChildSlot;
-        while (child != 0)
-        {
-            ref ComponentEntry entry = ref _entries[child];
-            if (entry.IsActive && entry.CachedArenaGeneration == prevGen)
-            {
-                entry.CachedArenaGeneration = activeGen;
-                entry.CachedNodeStart = (uint)((long)entry.CachedNodeStart + nodeDelta);
-                entry.CachedUtf8Start = (uint)((long)entry.CachedUtf8Start + utf8Delta);
-                RebaseDescendantCaches(child, prevGen, activeGen, nodeDelta, utf8Delta);
-            }
-
-            child = entry.NextSiblingSlot;
         }
     }
 
@@ -878,6 +404,7 @@ public sealed class ComponentHost : IComponentHost
         }
 
         _animations.ReleaseForComponent(departingId);
+        ReleaseControlSlotsForComponent(departingId);
 
         entry.Instance = null;
         entry.Id = ComponentId.None;

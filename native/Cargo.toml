@@ -18,6 +18,9 @@ cast_possible_truncation = "allow"
 cast_sign_loss = "allow"
 module_name_repetitions = "allow"
 
+[profile.dev.package."*"]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

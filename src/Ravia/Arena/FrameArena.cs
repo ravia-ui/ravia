@@ -28,7 +28,7 @@ public sealed unsafe class FrameArena : IDisposable
     public const int NodesSectionOffset = 0;
 
     /// <summary>Byte offset of <see cref="LayoutBox"/> writeback storage within a half-arena.</summary>
-    public const int LayoutBoxesSectionOffset = MaxNodes * 240;
+    public const int LayoutBoxesSectionOffset = MaxNodes * 256;
 
     /// <summary>Byte offset of UTF-8 text slab storage within a half-arena.</summary>
     public const int Utf8SectionOffset = LayoutBoxesSectionOffset + (MaxNodes * 24);
@@ -42,6 +42,7 @@ public sealed unsafe class FrameArena : IDisposable
     private uint _nodeCount;
     private uint _utf8ByteCount;
     private uint _rootNodeIndex = ElementNode.NoneIndex;
+    private bool _hasOverlays;
     private uint _previousNodeCount;
     private uint _previousUtf8ByteCount;
     private uint _previousRootNodeIndex = ElementNode.NoneIndex;
@@ -77,6 +78,9 @@ public sealed unsafe class FrameArena : IDisposable
 
     /// <summary>Root node index of the active frame, or <see cref="ElementNode.NoneIndex"/> if empty.</summary>
     public uint RootNodeIndex => _rootNodeIndex;
+
+    /// <summary>True when at least one <see cref="StyleFlags.OverlayPortal"/> node exists in the active frame.</summary>
+    public bool HasOverlays => _hasOverlays;
 
     /// <summary>Number of nodes preserved in the previous half-arena for subtree memoization.</summary>
     public uint PreviousNodeCount => _previousNodeCount;
@@ -198,6 +202,7 @@ public sealed unsafe class FrameArena : IDisposable
         _nodeCount = 0;
         _utf8ByteCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
+        _hasOverlays = false;
         _logicalWidth = logicalWidth;
         _logicalHeight = logicalHeight;
         _dpiScale = dpiScale;
@@ -280,11 +285,15 @@ public sealed unsafe class FrameArena : IDisposable
     }
 
     /// <summary>Synchronizes builder counts back onto this arena.</summary>
-    internal void SyncCounts(uint nodeCount, uint utf8ByteCount, uint rootNodeIndex)
+    internal void SyncCounts(uint nodeCount, uint utf8ByteCount, uint rootNodeIndex, bool hasOverlays = false)
     {
         _nodeCount = nodeCount;
         _utf8ByteCount = utf8ByteCount;
         _rootNodeIndex = rootNodeIndex;
+        if (hasOverlays)
+        {
+            _hasOverlays = true;
+        }
     }
 
     /// <inheritdoc />

@@ -5,6 +5,7 @@ pub mod abi;
 pub mod atlas;
 pub mod gpu;
 pub mod layout;
+pub mod overlay;
 
 #[cfg(test)]
 mod tests;
@@ -368,6 +369,115 @@ pub unsafe extern "C" fn ravia_headless_set_theme_and_redraw_rgba8(
             unsafe {
                 *out_stats = stats;
             }
+        }
+        Ok(())
+    }))
+}
+
+/// Measures the logical X offset (in points) for a caret positioned at `byte_index` inside
+/// single-line UTF-8 text shaped at `font_size * dpi_scale`.
+///
+/// # Safety
+/// `ctx` and `out_caret_x` must be valid, aligned, non-null pointers. When `utf8_len > 0`,
+/// `utf8_ptr` must point to `utf8_len` readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_text_measure_caret_x(
+    ctx: *mut RaviaContext,
+    utf8_ptr: *const u8,
+    utf8_len: u32,
+    byte_index: u32,
+    font_size: f32,
+    line_height: f32,
+    font_weight: u16,
+    dpi_scale: f32,
+    out_caret_x: *mut f32,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(ctx.cast_const()) || !is_non_null_aligned(out_caret_x.cast_const())
+        {
+            return Err(RaviaStatus::NullPointer);
+        }
+        if !dpi_scale.is_finite() || dpi_scale <= 0.0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        let text = if utf8_len == 0 {
+            ""
+        } else {
+            if utf8_ptr.is_null() {
+                return Err(RaviaStatus::NullPointer);
+            }
+            // SAFETY: Non-null `utf8_ptr` and caller guarantees `utf8_len` readable bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(utf8_ptr, utf8_len as usize) };
+            std::str::from_utf8(bytes).map_err(|_| RaviaStatus::InvalidUtf8)?
+        };
+        // SAFETY: `ctx` verified non-null and aligned above.
+        let ctx_ref = unsafe { &mut *ctx };
+        let x = ctx_ref.atlas_mut().measure_caret_x(
+            text,
+            byte_index as usize,
+            font_size,
+            line_height,
+            font_weight,
+            dpi_scale,
+        );
+        // SAFETY: `out_caret_x` verified non-null and aligned above.
+        unsafe {
+            *out_caret_x = x;
+        }
+        Ok(())
+    }))
+}
+
+/// Hit-tests a logical X coordinate (in points) inside single-line UTF-8 text shaped at
+/// `font_size * dpi_scale`, returning the nearest valid UTF-8 scalar boundary byte index.
+///
+/// # Safety
+/// `ctx` and `out_byte_index` must be valid, aligned, non-null pointers. When `utf8_len > 0`,
+/// `utf8_ptr` must point to `utf8_len` readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_text_hit_test_x(
+    ctx: *mut RaviaContext,
+    utf8_ptr: *const u8,
+    utf8_len: u32,
+    logical_x: f32,
+    font_size: f32,
+    line_height: f32,
+    font_weight: u16,
+    dpi_scale: f32,
+    out_byte_index: *mut u32,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(ctx.cast_const())
+            || !is_non_null_aligned(out_byte_index.cast_const())
+        {
+            return Err(RaviaStatus::NullPointer);
+        }
+        if !dpi_scale.is_finite() || dpi_scale <= 0.0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        let text = if utf8_len == 0 {
+            ""
+        } else {
+            if utf8_ptr.is_null() {
+                return Err(RaviaStatus::NullPointer);
+            }
+            // SAFETY: Non-null `utf8_ptr` and caller guarantees `utf8_len` readable bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(utf8_ptr, utf8_len as usize) };
+            std::str::from_utf8(bytes).map_err(|_| RaviaStatus::InvalidUtf8)?
+        };
+        // SAFETY: `ctx` verified non-null and aligned above.
+        let ctx_ref = unsafe { &mut *ctx };
+        let idx = ctx_ref.atlas_mut().hit_test_x(
+            text,
+            logical_x,
+            font_size,
+            line_height,
+            font_weight,
+            dpi_scale,
+        );
+        // SAFETY: `out_byte_index` verified non-null and aligned above.
+        unsafe {
+            *out_byte_index = idx as u32;
         }
         Ok(())
     }))

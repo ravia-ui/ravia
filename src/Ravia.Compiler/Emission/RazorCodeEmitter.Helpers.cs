@@ -20,6 +20,10 @@ internal sealed partial class RazorCodeEmitter
         ["OnBlur"] = "Blur",
         ["OnKeyDown"] = "KeyDown",
         ["OnScroll"] = "Scroll",
+        ["OnInput"] = "Input",
+        ["OnChange"] = "Change",
+        ["OnSubmit"] = "Submit",
+        ["OnClose"] = "Close",
     };
 
     private string BuildStableKeyExpression(uint baseKey, string? explicitKeyExpr)
@@ -88,16 +92,82 @@ internal sealed partial class RazorCodeEmitter
         return true;
     }
 
+    private static bool HasDirectTooltipChild(EquatableArray<RazorNode> children)
+    {
+        for (int i = 0; i < children.Length; i++)
+        {
+            switch (children[i])
+            {
+                case RazorElementNode childEl:
+                    if (string.Equals(childEl.TagName, "Tooltip", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+
+                    break;
+
+                case RazorIfNode ifNode:
+                    for (int b = 0; b < ifNode.Branches.Length; b++)
+                    {
+                        if (HasDirectTooltipChild(ifNode.Branches[b].Body))
+                        {
+                            return true;
+                        }
+                    }
+
+                    if (!ifNode.ElseBody.IsEmpty && HasDirectTooltipChild(ifNode.ElseBody))
+                    {
+                        return true;
+                    }
+
+                    break;
+
+                case RazorSwitchNode switchNode:
+                    for (int s = 0; s < switchNode.Sections.Length; s++)
+                    {
+                        if (HasDirectTooltipChild(switchNode.Sections[s].Body))
+                        {
+                            return true;
+                        }
+                    }
+
+                    break;
+
+                case RazorForEachNode forEachNode:
+                    if (HasDirectTooltipChild(forEachNode.Body))
+                    {
+                        return true;
+                    }
+
+                    break;
+
+                case RazorForNode forNode:
+                    if (HasDirectTooltipChild(forNode.Body))
+                    {
+                        return true;
+                    }
+
+                    break;
+            }
+        }
+
+        return false;
+    }
+
     private static string ComputeInteractionFlagsExpr(
         bool isButton,
         List<BoundEvent> boundEvents,
-        ParsedClassAttribute parsedClass)
+        ParsedClassAttribute parsedClass,
+        bool forceHoverable = false,
+        bool forceScrollable = false,
+        bool forceTextInput = false)
     {
-        bool clickable = isButton;
-        bool hoverable = isButton || parsedClass.HasAnyHoverOrActive;
-        bool focusable = isButton || parsedClass.HasAnyFocus;
-        bool keyInput = false;
-        bool scrollable = false;
+        bool clickable = isButton || forceTextInput;
+        bool hoverable = isButton || forceHoverable || forceTextInput || parsedClass.HasAnyHoverOrActive;
+        bool focusable = isButton || forceTextInput || parsedClass.HasAnyFocus;
+        bool keyInput = forceTextInput;
+        bool scrollable = forceScrollable;
+        bool pointerCapture = forceTextInput;
 
         for (int i = 0; i < boundEvents.Count; i++)
         {
@@ -117,6 +187,9 @@ internal sealed partial class RazorCodeEmitter
                     focusable = true;
                     break;
                 case "KeyDown":
+                case "Input":
+                case "Change":
+                case "Submit":
                     focusable = true;
                     keyInput = true;
                     break;
@@ -126,12 +199,13 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        var parts = new List<string>(5);
+        var parts = new List<string>(6);
         if (clickable) parts.Add("global::Ravia.InteractionFlags.Clickable");
         if (hoverable) parts.Add("global::Ravia.InteractionFlags.Hoverable");
         if (focusable) parts.Add("global::Ravia.InteractionFlags.Focusable");
         if (scrollable) parts.Add("global::Ravia.InteractionFlags.Scrollable");
         if (keyInput) parts.Add("global::Ravia.InteractionFlags.KeyInput");
+        if (pointerCapture) parts.Add("global::Ravia.InteractionFlags.PointerCapture");
 
         return parts.Count == 0 ? "global::Ravia.InteractionFlags.None" : string.Join(" | ", parts);
     }

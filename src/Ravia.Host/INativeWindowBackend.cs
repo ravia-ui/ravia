@@ -28,6 +28,9 @@ public readonly ref struct AutoreleasePoolScope
     }
 }
 
+/// <summary>Zero-GC callback delivering UTF-8 printable text input from the native OS event loop.</summary>
+public delegate void TextInputCallback(ReadOnlySpan<byte> utf8);
+
 /// <summary>
 /// Thin platform window abstraction implemented natively per OS (AppKit + <c>CAMetalLayer</c> on macOS).
 /// </summary>
@@ -57,6 +60,25 @@ public interface INativeWindowBackend : IDisposable
         Action<KeyCode, KeyModifiers>? onKeyDown,
         Action<PointerInputEvent>? onPointer,
         Action? onWindowResignKey = null);
+
+    /// <summary>
+    /// Registers resize/DPI, consuming key-down (<c>bool consumed</c>), zero-GC UTF-8 text input,
+    /// pointer/scroll, and window-resign-key callbacks invoked synchronously from the OS event loop.
+    /// </summary>
+    void SetInteractiveCallbacks(
+        Action<ViewportMetrics>? onResize,
+        Func<KeyCode, KeyModifiers, bool>? onKeyDown,
+        TextInputCallback? onTextInput,
+        Action<PointerInputEvent>? onPointer,
+        Action? onWindowResignKey = null)
+    {
+        _ = onTextInput;
+        SetInputCallbacks(
+            onResize,
+            onKeyDown is null ? null : (k, m) => _ = onKeyDown(k, m),
+            onPointer,
+            onWindowResignKey);
+    }
 
     /// <summary>
     /// Thread-safely wakes a sleeping <see cref="WaitAndPumpEvents"/> call (used strictly for

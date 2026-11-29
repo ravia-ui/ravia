@@ -1,0 +1,30 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+
+<Col Class="w-full h-full p-2 gap-y-2 bg-app">
+    <Row Class="w-full gap-x-2 items-center">
+        <TextInput @key="_searchKey"
+                   Class="flex-1 h-[32px] px-2 bg-surface border border-subtle rounded-md text-primary"
+                   Placeholder="Filter..."
+                   OnInput="HandleInput(e)"
+                   OnSubmit="HandleSubmit" />
+        <Button Class="px-3 py-1 bg-accent text-primary rounded-md" OnClick="TogglePopover">
+            Menu
+            <Tooltip Class="px-2 py-1 bg-surface-elevated border border-subtle rounded-sm text-secondary" Placement="TopCenter" Offset="4">
+                Open menu
+            </Tooltip>
+            <Popover Open="@_menuOpen" Placement="BottomStart" Offset="6" TrapFocus="true" OnClose="ClosePopover"
+                     Class="w-[140px] p-2 bg-surface-elevated border border-subtle rounded-md shadow-md">
+                <Button Class="w-full px-2 py-1 bg-surface rounded-sm text-primary" OnClick="PickOption">Choose</Button>
+            </Popover>
+        </Button>
+    </Row>
+
+    <ScrollView Class="w-full flex-1 bg-surface border border-subtle rounded-md p-2 gap-y-1" Direction="Vertical" ShowScrollbar="true">
+        <Virtualize Items="_rows" ItemSize="36" Overscan="2" ResetKey="@_resetKey" Context="row">
+            <Row @key="row" Class="w-full h-[36px] px-2 items-center bg-surface-elevated rounded-sm">
+                <Text Class="text-primary">@($"Item #{row}")</Text>
+            </Row>
+        </Virtualize>
+    </ScrollView>
+</Col>

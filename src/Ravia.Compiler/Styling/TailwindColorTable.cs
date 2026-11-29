@@ -45,6 +45,8 @@ internal static class TailwindColorTable
         ["focus-ring"] = "FocusRing",
         ["danger"] = "Danger",
         ["warning"] = "Warning",
+        ["selection"] = "Selection",
+        ["scrollbar-thumb"] = "ScrollbarThumb",
     };
 
     private static readonly Dictionary<string, uint> NamedLiteralColors = new(StringComparer.Ordinal)

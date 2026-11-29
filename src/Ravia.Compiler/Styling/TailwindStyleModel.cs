@@ -72,6 +72,8 @@ internal sealed class StyleDelta
     public string? FlexWrap;
     public string? Position;
     public string? Overflow;
+    public string? OverflowY;
+    public bool OverflowYExplicit;
     public ushort? FontWeight;
 
     public TailwindDimension? Width;
@@ -145,6 +147,7 @@ internal sealed class StyleDelta
         FlexWrap is not null ||
         Position is not null ||
         Overflow is not null ||
+        OverflowY is not null ||
         FontWeight.HasValue ||
         Width.HasValue ||
         Height.HasValue ||

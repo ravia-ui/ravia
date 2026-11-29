@@ -100,6 +100,9 @@ fn default_style() -> Style {
             reserved: 0,
             literal_rgba8: 0,
         },
+        overflow_y: 0,
+        overlay_placement: 0,
+        overlay_offset_px: 0,
     }
 }
 
@@ -115,6 +118,9 @@ fn make_node(kind: u8, style: Style) -> ElementNode {
         text_utf8_length: 0,
         component_id: 0,
         stable_key: 0,
+        scroll_offset_x: 0.0,
+        scroll_offset_y: 0.0,
+        overlay_anchor_index: NONE_INDEX,
         style,
     }
 }
@@ -557,6 +563,7 @@ fn atlas_growth_and_unicode_shaping_work_cleanly() {
             max_width_logical: 200.0,
             dpi_scale: 1.0,
             origin_px: [0.0, 0.0],
+            no_wrap: false,
         },
         &mut glyphs,
     );
@@ -582,6 +589,7 @@ fn atlas_growth_and_unicode_shaping_work_cleanly() {
             max_width_logical: 300.0,
             dpi_scale: 1.0,
             origin_px: [0.0, 0.0],
+            no_wrap: false,
         },
         &mut fallback_glyphs,
     );
@@ -600,6 +608,7 @@ fn atlas_growth_and_unicode_shaping_work_cleanly() {
             max_width_logical: 300.0,
             dpi_scale: 2.0,
             origin_px: [12.0, 8.0],
+            no_wrap: false,
         },
         &mut gpos_glyphs,
     );
@@ -638,6 +647,7 @@ fn variable_font_weights_and_measure_cache_nan_stay_distinct() {
             max_width_logical: 200.0,
             dpi_scale: 2.0,
             origin_px: [0.0, 0.0],
+            no_wrap: false,
         },
         &mut reg_glyphs,
     );
@@ -656,6 +666,7 @@ fn variable_font_weights_and_measure_cache_nan_stay_distinct() {
             max_width_logical: 200.0,
             dpi_scale: 2.0,
             origin_px: [0.0, 0.0],
+            no_wrap: false,
         },
         &mut bold_glyphs,
     );
@@ -1228,4 +1239,441 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
             assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
         }
     });
+}
+
+#[test]
+fn m2a_validation_rejects_bad_overlay_anchor_root_portal_and_overflow_enums() {
+    use crate::abi::STYLE_FLAG_OVERLAY_PORTAL;
+
+    let mut root_portal = default_style();
+    root_portal.flags = STYLE_FLAG_OVERLAY_PORTAL;
+    let nodes = [make_node(0, root_portal)];
+    let mut boxes = [LayoutBox::default()];
+    let pkt = FramePacket {
+        nodes: nodes.as_ptr(),
+        layout_boxes_out: boxes.as_mut_ptr(),
+        utf8_bytes: std::ptr::null(),
+        node_count: 1,
+        utf8_byte_count: 0,
+        root_node_index: 0,
+        logical_width: 200.0,
+        logical_height: 200.0,
+        dpi_scale: 1.0,
+    };
+    // SAFETY: Stack pointers valid for call.
+    assert_eq!(
+        unsafe { validate_frame_packet(&raw const pkt) }.err(),
+        Some(RaviaStatus::InvalidPacket)
+    );
+
+    let mut bad_enum = default_style();
+    bad_enum.overflow_y = 4;
+    let nodes_bad_enum = [make_node(0, bad_enum)];
+    let pkt_bad_enum = FramePacket {
+        nodes: nodes_bad_enum.as_ptr(),
+        ..pkt
+    };
+    // SAFETY: Stack pointers valid for call.
+    assert_eq!(
+        unsafe { validate_frame_packet(&raw const pkt_bad_enum) }.err(),
+        Some(RaviaStatus::InvalidPacket)
+    );
+
+    let mut bad_anchor = make_node(0, default_style());
+    bad_anchor.overlay_anchor_index = 0; // self-anchor rejected
+    let nodes_self = [bad_anchor];
+    let pkt_self = FramePacket {
+        nodes: nodes_self.as_ptr(),
+        ..pkt
+    };
+    // SAFETY: Stack pointers valid for call.
+    assert_eq!(
+        unsafe { validate_frame_packet(&raw const pkt_self) }.err(),
+        Some(RaviaStatus::InvalidPacket)
+    );
+}
+
+#[test]
+fn m2a_scroll_offset_translation_and_per_axis_clipping_match_layout_and_gpu() {
+    let mut root_style = default_style();
+    root_style.direction = 1;
+    root_style.width = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 120.0,
+    };
+    root_style.height = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 80.0,
+    };
+    root_style.overflow = 1; // Clip X
+    root_style.overflow_y = 3; // Scroll Y
+
+    let mut inner_style = default_style();
+    inner_style.direction = 1;
+    inner_style.flex_shrink = 0.0;
+    inner_style.width = Dimension {
+        unit: DimensionUnit::Percent as u32,
+        value: 100.0,
+    };
+
+    let mut row_style = default_style();
+    row_style.height = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 60.0,
+    };
+    row_style.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0x00FF_00FF,
+    };
+
+    let mut nodes = [
+        make_node(0, root_style),
+        make_node(0, inner_style),
+        make_node(0, row_style),
+        make_node(0, row_style),
+    ];
+    nodes[0].first_child_index = 1;
+    nodes[0].child_count = 1;
+    nodes[1].first_child_index = 2;
+    nodes[1].child_count = 2;
+    nodes[1].scroll_offset_y = 50.0;
+    nodes[2].next_sibling_index = 3;
+
+    let mut boxes = [LayoutBox::default(); 4];
+    let pkt = FramePacket {
+        nodes: nodes.as_ptr(),
+        layout_boxes_out: boxes.as_mut_ptr(),
+        utf8_bytes: std::ptr::null(),
+        node_count: 4,
+        utf8_byte_count: 0,
+        root_node_index: 0,
+        logical_width: 120.0,
+        logical_height: 80.0,
+        dpi_scale: 1.0,
+    };
+
+    let mut ctx = RaviaContext::new();
+    // SAFETY: Stack buffers valid.
+    let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid packet");
+    ctx.compute_layout(&mut validated).expect("layout ok");
+
+    assert!((boxes[1].height - 120.0).abs() < 0.01);
+    assert!((boxes[2].y - (-50.0)).abs() < 0.01);
+    assert!((boxes[3].y - 10.0).abs() < 0.01);
+}
+
+#[test]
+fn m2a_overlay_place_box_auto_flips_and_clamps() {
+    use crate::overlay::{
+        place_overlay_box, PLACEMENT_BOTTOM_START, PLACEMENT_LEFT_CENTER, PLACEMENT_RIGHT_CENTER,
+        PLACEMENT_TOP_START, PLACEMENT_VIEWPORT_CENTER,
+    };
+
+    let bottom_anchor = LayoutBox {
+        x: 20.0,
+        y: 170.0,
+        width: 60.0,
+        height: 24.0,
+        content_width: 60.0,
+        content_height: 24.0,
+    };
+    let (fx, fy) = place_overlay_box(
+        bottom_anchor,
+        80.0,
+        50.0,
+        200.0,
+        200.0,
+        PLACEMENT_BOTTOM_START,
+        6,
+    );
+    assert!((fx - 20.0).abs() < 0.01);
+    assert!(
+        (fy - 114.0).abs() < 0.01,
+        "expected flip above anchor: {fy}"
+    );
+
+    let (_, ty) = place_overlay_box(
+        LayoutBox {
+            x: 10.0,
+            y: 5.0,
+            width: 50.0,
+            height: 20.0,
+            content_width: 50.0,
+            content_height: 20.0,
+        },
+        60.0,
+        40.0,
+        200.0,
+        200.0,
+        PLACEMENT_TOP_START,
+        4,
+    );
+    assert!((ty - 29.0).abs() < 0.01, "expected flip below anchor: {ty}");
+
+    let (lx, _) = place_overlay_box(
+        LayoutBox {
+            x: 10.0,
+            y: 80.0,
+            width: 40.0,
+            height: 20.0,
+            content_width: 40.0,
+            content_height: 20.0,
+        },
+        60.0,
+        20.0,
+        200.0,
+        200.0,
+        PLACEMENT_LEFT_CENTER,
+        4,
+    );
+    assert!((lx - 54.0).abs() < 0.01, "expected flip right: {lx}");
+
+    let (rx, _) = place_overlay_box(
+        LayoutBox {
+            x: 150.0,
+            y: 80.0,
+            width: 40.0,
+            height: 20.0,
+            content_width: 40.0,
+            content_height: 20.0,
+        },
+        60.0,
+        20.0,
+        200.0,
+        200.0,
+        PLACEMENT_RIGHT_CENTER,
+        4,
+    );
+    assert!((rx - 86.0).abs() < 0.01, "expected flip left: {rx}");
+
+    let (cx, cy) = place_overlay_box(
+        LayoutBox::default(),
+        60.0,
+        40.0,
+        200.0,
+        100.0,
+        PLACEMENT_VIEWPORT_CENTER,
+        0,
+    );
+    assert!((cx - 70.0).abs() < 0.01 && (cy - 30.0).abs() < 0.01);
+}
+
+#[test]
+fn m2a_overlay_portal_escapes_clip_nested_and_draws_in_one_call() {
+    use crate::abi::{STYLE_FLAG_OVERLAY_OCCLUDES_POINTER, STYLE_FLAG_OVERLAY_PORTAL};
+    use crate::overlay::{PLACEMENT_BOTTOM_START, PLACEMENT_RIGHT_CENTER};
+
+    // End-to-end headless GPU check: overlay inside a tiny 40x40 clipped container paints outside it in 1 draw call.
+    let mut root_style = default_style();
+    root_style.width = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 160.0,
+    };
+    root_style.height = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 120.0,
+    };
+
+    let mut clipped_box = default_style();
+    clipped_box.width = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 40.0,
+    };
+    clipped_box.height = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 40.0,
+    };
+    clipped_box.overflow = 1; // Clip
+
+    let mut popover_style = default_style();
+    popover_style.width = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 60.0,
+    };
+    popover_style.height = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 40.0,
+    };
+    popover_style.flags = STYLE_FLAG_OVERLAY_PORTAL | STYLE_FLAG_OVERLAY_OCCLUDES_POINTER;
+    popover_style.overlay_placement = PLACEMENT_BOTTOM_START;
+    popover_style.overlay_offset_px = 10;
+    popover_style.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0xFF00_00FF,
+    };
+
+    let mut nested_tip = default_style();
+    nested_tip.width = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 20.0,
+    };
+    nested_tip.height = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 20.0,
+    };
+    nested_tip.flags = STYLE_FLAG_OVERLAY_PORTAL;
+    nested_tip.overlay_placement = PLACEMENT_RIGHT_CENTER;
+    nested_tip.overlay_offset_px = 4;
+    nested_tip.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0x00FF_00FF,
+    };
+
+    let mut nodes = [
+        make_node(0, root_style),
+        make_node(0, clipped_box),
+        make_node(0, popover_style),
+        make_node(0, nested_tip),
+    ];
+    nodes[0].first_child_index = 1;
+    nodes[0].child_count = 1;
+    nodes[1].first_child_index = 2;
+    nodes[1].child_count = 1;
+    nodes[2].overlay_anchor_index = 1;
+    nodes[2].first_child_index = 3;
+    nodes[2].child_count = 1;
+    nodes[3].overlay_anchor_index = 2;
+
+    let mut boxes = [LayoutBox::default(); 4];
+    let pkt = FramePacket {
+        nodes: nodes.as_ptr(),
+        layout_boxes_out: boxes.as_mut_ptr(),
+        utf8_bytes: std::ptr::null(),
+        node_count: 4,
+        utf8_byte_count: 0,
+        root_node_index: 0,
+        logical_width: 160.0,
+        logical_height: 120.0,
+        dpi_scale: 1.0,
+    };
+
+    let mut ctx = RaviaContext::new();
+    let mut headless = RaviaHeadless::create(160, 120).expect("headless ok");
+    let mut rgba = vec![0_u8; 160 * 120 * 4];
+    // SAFETY: Stack packet valid.
+    let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid packet");
+    let stats = headless
+        .render_rgba8(&mut ctx, &mut validated, Some(&mut rgba))
+        .expect("render ok");
+    assert_eq!(stats.draw_calls, 1);
+    assert!((boxes[2].y - 50.0).abs() < 0.01);
+    assert!((boxes[3].x - 64.0).abs() < 0.01);
+    // Pixel (10, 60) is outside the 40x40 clipped box yet painted red by the escaped popover!
+    let off_pop = (60 * 160 + 10) * 4;
+    assert_eq!(rgba[off_pop], 255);
+    assert_eq!(rgba[off_pop + 1], 0);
+    // Pixel (70, 65) is painted green by the nested tooltip inside the popover!
+    let off_tip = (65 * 160 + 70) * 4;
+    assert_eq!(rgba[off_tip + 1], 255);
+}
+
+#[test]
+fn m2a_caret_measure_and_hit_test_ffi_handles_dpi_and_multibyte_utf8() {
+    let mut ctx_ptr: *mut RaviaContext = std::ptr::null_mut();
+    // SAFETY: Out pointer valid.
+    unsafe {
+        assert_eq!(ravia_context_create(&raw mut ctx_ptr), RaviaStatus::Ok);
+        let text = "Hello · 世界";
+        let mut x0 = -1.0_f32;
+        let mut x_mid = -1.0_f32;
+        let mut x_end = -1.0_f32;
+        assert_eq!(
+            ravia_text_measure_caret_x(
+                ctx_ptr,
+                text.as_ptr(),
+                text.len() as u32,
+                0,
+                16.0,
+                22.0,
+                400,
+                2.0,
+                &raw mut x0,
+            ),
+            RaviaStatus::Ok
+        );
+        assert!(x0.abs() < f32::EPSILON);
+        assert_eq!(
+            ravia_text_measure_caret_x(
+                ctx_ptr,
+                text.as_ptr(),
+                text.len() as u32,
+                6,
+                16.0,
+                22.0,
+                400,
+                2.0,
+                &raw mut x_mid,
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            ravia_text_measure_caret_x(
+                ctx_ptr,
+                text.as_ptr(),
+                text.len() as u32,
+                text.len() as u32,
+                16.0,
+                22.0,
+                400,
+                2.0,
+                &raw mut x_end,
+            ),
+            RaviaStatus::Ok
+        );
+        assert!(x_mid > 0.0 && x_end > x_mid);
+
+        // Round-trip hit-test at x_mid should land cleanly on a valid UTF-8 boundary near byte 6.
+        let mut hit_idx = u32::MAX;
+        assert_eq!(
+            ravia_text_hit_test_x(
+                ctx_ptr,
+                text.as_ptr(),
+                text.len() as u32,
+                x_mid,
+                16.0,
+                22.0,
+                400,
+                2.0,
+                &raw mut hit_idx,
+            ),
+            RaviaStatus::Ok
+        );
+        assert!(text.is_char_boundary(hit_idx as usize));
+        assert!((hit_idx.cast_signed() - 6).abs() <= 2);
+
+        // Invalid UTF-8 and bad dpi_scale rejected without panicking.
+        let bad_utf8 = [0xFF_u8, 0xFE_u8];
+        assert_eq!(
+            ravia_text_measure_caret_x(
+                ctx_ptr,
+                bad_utf8.as_ptr(),
+                2,
+                0,
+                16.0,
+                0.0,
+                400,
+                1.0,
+                &raw mut x0,
+            ),
+            RaviaStatus::InvalidUtf8
+        );
+        assert_eq!(
+            ravia_text_hit_test_x(
+                ctx_ptr,
+                text.as_ptr(),
+                text.len() as u32,
+                10.0,
+                16.0,
+                0.0,
+                400,
+                0.0,
+                &raw mut hit_idx,
+            ),
+            RaviaStatus::InvalidArgument
+        );
+        assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
+    }
 }

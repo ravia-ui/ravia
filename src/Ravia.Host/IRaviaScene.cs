@@ -14,6 +14,16 @@ public interface IRaviaScene
     /// <summary>True while at least one vsync-driven spring animation is active.</summary>
     bool HasActiveAnimations => false;
 
+    /// <summary>
+    /// Returns <c>true</c> when the scene contains post-layout reactive controls (<c>&lt;ScrollView&gt;</c>,
+    /// <c>&lt;Virtualize&gt;</c>, or <c>OverlayPortal</c>) that benefit from a bounded Frame-1 pre-present settle pass.
+    /// </summary>
+    bool NeedsInitialLayoutSettle(FrameArena arena)
+    {
+        _ = arena;
+        return false;
+    }
+
     /// <summary>Handles a key-down event, optionally marking layout or O(1) theme invalidation.</summary>
     /// <param name="key">Pressed key code.</param>
     /// <param name="invalidation">Zero-allocation invalidation sink.</param>
@@ -29,6 +39,21 @@ public interface IRaviaScene
         _ = modifiers;
         _ = arena;
         return OnKeyDown(key, ref invalidation);
+    }
+
+    /// <summary>Handles printable UTF-8 text input routed to a focused <c>&lt;TextInput&gt;</c>.</summary>
+    bool OnTextInput(ReadOnlySpan<byte> utf8, FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        _ = utf8;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Attaches platform text-metrics and clipboard services owned by the active host.</summary>
+    void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)
+    {
+        _ = textMetrics;
+        _ = clipboard;
     }
 
     /// <summary>Handles a pointer or scroll event against the active laid-out <see cref="FrameArena"/>.</summary>

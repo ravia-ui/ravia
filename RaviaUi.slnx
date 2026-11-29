@@ -8,6 +8,7 @@
   <Folder Name="/samples/">
     <Project Path="samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj" />
     <Project Path="samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj" />
+    <Project Path="samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />

@@ -138,6 +138,15 @@ internal static class StyleCodeEmitter
             sb.Append("        Overflow = global::Ravia.OverflowMode.").Append(d.Overflow).AppendLine(",");
         }
 
+        if (isVariantDelta && d.Overflow is not null && !d.OverflowYExplicit)
+        {
+            sb.AppendLine("        OverflowY = s.OverflowY == global::Ravia.OverflowAxis.Inherit ? (s.Overflow switch { global::Ravia.OverflowMode.Clip => global::Ravia.OverflowAxis.Clip, global::Ravia.OverflowMode.Scroll => global::Ravia.OverflowAxis.Scroll, _ => global::Ravia.OverflowAxis.Visible }) : s.OverflowY,");
+        }
+        else if (d.OverflowY is not null)
+        {
+            sb.Append("        OverflowY = global::Ravia.OverflowAxis.").Append(d.OverflowY).AppendLine(",");
+        }
+
         if (d.FontWeight.HasValue)
         {
             sb.Append("        FontWeight = ").Append(d.FontWeight.Value.ToString(CultureInfo.InvariantCulture)).AppendLine(",");

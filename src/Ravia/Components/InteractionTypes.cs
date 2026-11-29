@@ -1,6 +1,79 @@
 namespace Ravia;
 
 /// <summary>
+/// Portable virtual key codes shared across <see cref="UiEvent"/>, interaction routing,
+/// <c>.razor</c> <c>OnKeyDown</c> handlers, and desktop/mobile window hosts.
+/// </summary>
+public enum KeyCode : ushort
+{
+    /// <summary>Unmapped key.</summary>
+    Unknown = 0,
+
+    /// <summary>Letter T key (toggles O(1) Light/Dark theme in showcase scenes when not typing).</summary>
+    T = 1,
+
+    /// <summary>Letter Q key.</summary>
+    Q = 2,
+
+    /// <summary>Escape key.</summary>
+    Escape = 3,
+
+    /// <summary>Space bar key.</summary>
+    Space = 4,
+
+    /// <summary>Enter / Return (including Numpad Enter) key.</summary>
+    Enter = 5,
+
+    /// <summary>Tab key (cycles keyboard focus forward; backward with <see cref="KeyModifiers.Shift"/>).</summary>
+    Tab = 6,
+
+    /// <summary>Left arrow key.</summary>
+    Left = 7,
+
+    /// <summary>Right arrow key.</summary>
+    Right = 8,
+
+    /// <summary>Up arrow key.</summary>
+    Up = 9,
+
+    /// <summary>Down arrow key.</summary>
+    Down = 10,
+
+    /// <summary>Backspace / Delete backward key.</summary>
+    Backspace = 11,
+
+    /// <summary>Forward delete key.</summary>
+    Delete = 12,
+
+    /// <summary>Home key (jump to start).</summary>
+    Home = 13,
+
+    /// <summary>End key (jump to end).</summary>
+    End = 14,
+
+    /// <summary>Page Up key.</summary>
+    PageUp = 15,
+
+    /// <summary>Page Down key.</summary>
+    PageDown = 16,
+
+    /// <summary>Letter A key (used for Select All shortcut).</summary>
+    A = 17,
+
+    /// <summary>Letter C key (used for Copy shortcut).</summary>
+    C = 18,
+
+    /// <summary>Letter V key (used for Paste shortcut).</summary>
+    V = 19,
+
+    /// <summary>Letter X key (used for Cut shortcut).</summary>
+    X = 20,
+
+    /// <summary>Letter Z key.</summary>
+    Z = 21,
+}
+
+/// <summary>
 /// Portable keyboard modifier bitflags shared across <see cref="UiEvent"/>, interaction routing,
 /// and desktop/mobile window hosts.
 /// </summary>
@@ -57,6 +130,18 @@ public enum UiEventKind : byte
 
     /// <summary>Scroll wheel or trackpad gesture delta.</summary>
     Scroll = 9,
+
+    /// <summary>Interactive text buffer edited (fires on every <c>&lt;TextInput&gt;</c> mutation).</summary>
+    Input = 10,
+
+    /// <summary>Committed text change (fires on <c>&lt;TextInput&gt;</c> blur or submit when edited).</summary>
+    Change = 11,
+
+    /// <summary>Primary submission (fires on <c>Enter</c> inside a focused <c>&lt;TextInput&gt;</c>).</summary>
+    Submit = 12,
+
+    /// <summary>Overlay dismissal request (fires on outside click or <c>Escape</c> for <c>&lt;Popover&gt;</c>).</summary>
+    Close = 13,
 }
 
 /// <summary>

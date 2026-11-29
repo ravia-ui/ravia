@@ -80,6 +80,59 @@ public abstract class RaviaComponent : IRaviaComponent
     protected float UseSpring(scoped ref FrameBuilder b, uint key, float target) =>
         b.UseSpring(_id, key, target, SpringConfig.Default);
 
+    /// <summary>
+    /// Reads the current UTF-8 editing buffer of the <c>&lt;TextInput&gt;</c> that fired
+    /// <paramref name="e"/> with zero GC allocation.
+    /// </summary>
+    protected bool TryGetInputUtf8(in UiEvent e, out ReadOnlySpan<byte> utf8) =>
+        TryGetInputUtf8(e.StableKey, out utf8);
+
+    /// <summary>
+    /// Reads the current UTF-8 editing buffer of an uncontrolled <c>&lt;TextInput&gt;</c> owned by this
+    /// component (identified by <paramref name="stableKey"/>) with zero GC allocation.
+    /// </summary>
+    protected bool TryGetInputUtf8(uint stableKey, out ReadOnlySpan<byte> utf8)
+    {
+        if (!_id.IsValid || _host is null || stableKey == 0)
+        {
+            utf8 = ReadOnlySpan<byte>.Empty;
+            return false;
+        }
+
+        return _host.TextInputStates.TryGetTextUtf8(_id.Value, stableKey, out utf8);
+    }
+
+    /// <summary>
+    /// Decodes the current editing buffer of the <c>&lt;TextInput&gt;</c> that fired
+    /// <paramref name="e"/> as a managed <see cref="string"/>.
+    /// </summary>
+    protected string GetInputText(in UiEvent e) => GetInputText(e.StableKey);
+
+    /// <summary>
+    /// Decodes the current editing buffer of an uncontrolled <c>&lt;TextInput&gt;</c> owned by this
+    /// component (identified by <paramref name="stableKey"/>) as a managed <see cref="string"/>.
+    /// </summary>
+    protected string GetInputText(uint stableKey) =>
+        _id.IsValid && _host is not null && stableKey != 0
+            ? _host.TextInputStates.GetTextString(_id.Value, stableKey)
+            : string.Empty;
+
+    /// <summary>
+    /// Replaces the UTF-8 editing buffer of an uncontrolled <c>&lt;TextInput&gt;</c> owned by this
+    /// component (identified by <paramref name="stableKey"/>) with zero GC allocation.
+    /// </summary>
+    protected bool SetInputUtf8(uint stableKey, ReadOnlySpan<byte> utf8) =>
+        _id.IsValid && _host is not null && stableKey != 0 &&
+        _host.TextInputStates.SetTextUtf8(_id, stableKey, utf8, _host);
+
+    /// <summary>
+    /// Clears the editing buffer of an uncontrolled <c>&lt;TextInput&gt;</c> owned by this component
+    /// (identified by <paramref name="stableKey"/>) with zero GC allocation.
+    /// </summary>
+    protected bool ClearInput(uint stableKey) =>
+        _id.IsValid && _host is not null && stableKey != 0 &&
+        _host.TextInputStates.ClearText(_id, stableKey, _host);
+
     /// <inheritdoc />
     public abstract void Render(scoped ref FrameBuilder b, ComponentId selfId);
 

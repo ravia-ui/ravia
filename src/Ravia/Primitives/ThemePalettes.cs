@@ -36,6 +36,8 @@ public static class ThemePalettes
         p.SetColor(ThemeColorId.FocusRing, ThemeColorRgba.FromHexRgba(0x38BDF8CC));
         p.SetColor(ThemeColorId.Danger, ThemeColorRgba.FromHexRgba(0xF87171FF));
         p.SetColor(ThemeColorId.Warning, ThemeColorRgba.FromHexRgba(0xFBBF24FF));
+        p.SetColor(ThemeColorId.Selection, ThemeColorRgba.FromHexRgba(0x38BDF855));
+        p.SetColor(ThemeColorId.ScrollbarThumb, ThemeColorRgba.FromHexRgba(0x94A3B866));
         return p;
     }
 
@@ -64,6 +66,8 @@ public static class ThemePalettes
         p.SetColor(ThemeColorId.FocusRing, ThemeColorRgba.FromHexRgba(0x0284C7CC));
         p.SetColor(ThemeColorId.Danger, ThemeColorRgba.FromHexRgba(0xDC2626FF));
         p.SetColor(ThemeColorId.Warning, ThemeColorRgba.FromHexRgba(0xD97706FF));
+        p.SetColor(ThemeColorId.Selection, ThemeColorRgba.FromHexRgba(0x0284C744));
+        p.SetColor(ThemeColorId.ScrollbarThumb, ThemeColorRgba.FromHexRgba(0x64748B66));
         return p;
     }
 }

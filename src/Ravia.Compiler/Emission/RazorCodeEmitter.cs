@@ -56,6 +56,7 @@ internal sealed partial class RazorCodeEmitter
     private readonly List<EventDispatchCase> _eventCases = new();
     private readonly List<KeyScopeFrame> _keyScopes = new();
     private readonly List<TextStyleScopeFrame> _textStyleScopes = new();
+    private readonly List<string> _enclosingElementKeys = new();
 
     private int _styleCounter;
     private uint _keyCounter;
@@ -317,11 +318,21 @@ internal sealed partial class RazorCodeEmitter
             case "Button":
                 EmitPrimitive(el, indent);
                 break;
-            case "TextInput":
             case "ScrollView":
+                EmitScrollView(el, indent);
+                break;
             case "Virtualize":
+                EmitVirtualize(el, indent);
+                break;
+            case "TextInput":
+                EmitTextInput(el, indent);
+                break;
             case "Popover":
+                EmitPopover(el, indent);
+                break;
             case "Tooltip":
+                EmitTooltip(el, indent);
+                break;
             case "Image":
             case "Video":
             case "MapView":
@@ -419,7 +430,8 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton, boundEvents, parsedClass);
+        bool hasTooltipChild = HasDirectTooltipChild(el.Children);
+        string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton, boundEvents, parsedClass, forceHoverable: hasTooltipChild);
         bool isContainer = !isText && !(string.Equals(el.TagName, "Box", StringComparison.Ordinal) && el.Children.IsEmpty);
         if (isContainer || isText)
         {
@@ -427,7 +439,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         bool needsTextDynamicFallback = isText && NeedsInheritedDynamicTextFallback(parsedClass);
-        bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
+        bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
         bool needsBlock = parsedClass.IsConditional || parsedClass.Primary.HasAnyVariant ||
                           (parsedClass.FalseBranch is not null && parsedClass.FalseBranch.HasAnyVariant) ||
                           needsTextDynamicFallback || hasKeyVar;
@@ -489,7 +501,9 @@ internal sealed partial class RazorCodeEmitter
 
             KeyScopeFrame? shadowedBtnScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            _enclosingElementKeys.Add(keyArg);
             EmitNodeList(el.Children, innerIndent);
+            _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
             if (pushedTextScope)
             {
                 _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);
@@ -529,7 +543,9 @@ internal sealed partial class RazorCodeEmitter
                 .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            _enclosingElementKeys.Add(keyArg);
             EmitNodeList(el.Children, innerIndent);
+            _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
             if (pushedTextScope)
             {
                 _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);

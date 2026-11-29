@@ -116,11 +116,12 @@ public static class RaviaApp
         }
 
         using var surfaceScope = surface;
+        scene.AttachPlatformServices(context, OperatingSystem.IsMacOS() ? new MacOsClipboard() : null);
         var renderer = new SurfaceFrameRenderer(context, surface);
         var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
 
         // `MacOsWindowBackend.NotifyResizeFromAppKit` already wraps `_onResize` in an autorelease pool.
-        backend.SetInputCallbacks(
+        backend.SetInteractiveCallbacks(
             onResize: metrics => _ = controller.HandleResize(metrics),
             onKeyDown: (key, modifiers) =>
             {
@@ -128,8 +129,12 @@ public static class RaviaApp
                 if (!handled && key == KeyCode.Escape && modifiers == KeyModifiers.None)
                 {
                     backend.RequestClose();
+                    return true;
                 }
+
+                return handled;
             },
+            onTextInput: utf8 => _ = controller.HandleTextInput(utf8),
             onPointer: pointerEvent => _ = controller.HandlePointerEvent(in pointerEvent),
             onWindowResignKey: () => controller.HandleWindowResignKey());
 
@@ -171,6 +176,13 @@ public static class RaviaApp
                     wasAnimating = false;
                     if (controller.IsDirty)
                     {
+                        // Coalesce any queued scroll/pointer events before presenting a pending dirty frame.
+                        backend.WaitAndPumpEvents(timeoutSeconds: 0.0);
+                        if (backend.ShouldClose)
+                        {
+                            break;
+                        }
+
                         if (!TryStepInteractiveFrame(backend, controller, out _))
                         {
                             // Minimized/occluded drawable timeout: sleep briefly instead of spinning while IsDirty stays true.
@@ -277,6 +289,7 @@ public static class RaviaApp
         double gpuSwapchainMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
 
         var renderer = new SurfaceFrameRenderer(context, surface);
+        scene.AttachPlatformServices(context, new InMemoryClipboard());
         var controller = new FrameLoopController(scene, arena, renderer, metrics);
 
         FrameStepResult firstStep;
@@ -469,6 +482,7 @@ public static class RaviaApp
         double initMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
 
         var renderer = new HeadlessFrameRenderer(context, headless);
+        scene.AttachPlatformServices(context, new InMemoryClipboard());
         var controller = new FrameLoopController(scene, arena, renderer, metrics);
 
         FrameStepResult firstStep = controller.StepIfDirty();
@@ -591,6 +605,12 @@ public static class RaviaApp
 
         public RaviaRenderStats RenderFrame(FrameArena arena) => _surface.RenderFrame(_context, arena);
 
+        public bool ComputeLayoutOnly(FrameArena arena)
+        {
+            _context.ComputeLayout(arena);
+            return true;
+        }
+
         public RaviaRenderStats RedrawCached() => _surface.RedrawCached();
     }
 
@@ -629,6 +649,12 @@ public static class RaviaApp
             }
 
             return _headless.RenderFrame(_context, arena);
+        }
+
+        public bool ComputeLayoutOnly(FrameArena arena)
+        {
+            _context.ComputeLayout(arena);
+            return true;
         }
 
         public RaviaRenderStats RedrawCached()

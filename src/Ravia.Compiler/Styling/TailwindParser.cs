@@ -280,10 +280,47 @@ internal static class TailwindParser
             case "relative": d.Position = "Relative"; return true;
             case "absolute": d.Position = "Absolute"; return true;
 
-            case "overflow-visible": d.Overflow = "Visible"; return true;
+            case "overflow-visible":
+                d.Overflow = "Visible";
+                d.OverflowY = "Visible";
+                d.OverflowYExplicit = true;
+                return true;
             case "overflow-hidden":
             case "overflow-clip":
                 d.Overflow = "Clip";
+                d.OverflowY = "Clip";
+                d.OverflowYExplicit = true;
+                return true;
+            case "overflow-scroll":
+                d.Overflow = "Scroll";
+                d.OverflowY = "Scroll";
+                d.OverflowYExplicit = true;
+                return true;
+            case "overflow-x-visible":
+                d.Overflow = "Visible";
+                if (!d.OverflowYExplicit) d.OverflowY = "Visible";
+                return true;
+            case "overflow-x-hidden":
+            case "overflow-x-clip":
+                d.Overflow = "Clip";
+                if (!d.OverflowYExplicit) d.OverflowY = "Visible";
+                return true;
+            case "overflow-x-scroll":
+                d.Overflow = "Scroll";
+                if (!d.OverflowYExplicit) d.OverflowY = "Visible";
+                return true;
+            case "overflow-y-visible":
+                d.OverflowY = "Visible";
+                d.OverflowYExplicit = true;
+                return true;
+            case "overflow-y-hidden":
+            case "overflow-y-clip":
+                d.OverflowY = "Clip";
+                d.OverflowYExplicit = true;
+                return true;
+            case "overflow-y-scroll":
+                d.OverflowY = "Scroll";
+                d.OverflowYExplicit = true;
                 return true;
 
             case "border": d.BorderWidth = 1f; return true;

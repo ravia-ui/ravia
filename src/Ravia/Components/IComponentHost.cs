@@ -11,6 +11,24 @@ public interface IComponentHost
     /// <summary>Fixed-size zero-GC spring animation pool owned by this host.</summary>
     AnimationPool Animations { get; }
 
+    /// <summary>Zero-GC scroll state table owned by this host.</summary>
+    ScrollStateTable ScrollStates { get; }
+
+    /// <summary>Zero-GC variable-height virtualization prefix table owned by this host.</summary>
+    VirtualizeStateTable VirtualizeStates { get; }
+
+    /// <summary>Zero-GC single-line text input buffer table owned by this host.</summary>
+    TextInputStateTable TextInputStates { get; }
+
+    /// <summary>Optional proportional-font caret measurement and hit-testing provider (attached by host).</summary>
+    ITextMetricsProvider? TextMetrics { get; }
+
+    /// <summary>Optional platform clipboard provider (attached by host).</summary>
+    IClipboard? Clipboard { get; }
+
+    /// <summary>Current monotonic render frame counter.</summary>
+    uint CurrentFrame { get; }
+
     /// <summary>
     /// Looks up an already mounted child component matching
     /// (<paramref name="parentId"/>, <paramref name="callSiteId"/>, <paramref name="stableKey"/>)

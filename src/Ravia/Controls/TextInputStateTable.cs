@@ -1,0 +1,408 @@
+namespace Ravia;
+
+/// <summary>
+/// Pre-allocated zero-GC table of active <c>&lt;TextInput&gt;</c> editing buffers and layout/typography
+/// metadata owned by <see cref="ComponentHost"/>.
+/// </summary>
+public sealed class TextInputStateTable
+{
+    private const int InitialCapacity = 16;
+
+    private TextInputSlot?[] _slots = new TextInputSlot?[InitialCapacity];
+
+    /// <summary>
+    /// Acquires or updates the <see cref="TextInputSlot"/> for (<paramref name="ownerId"/>, <paramref name="stableKey"/>)
+    /// during <c>Render</c> with 0 B steady-state GC allocation.
+    /// </summary>
+    internal TextInputSlot AcquireForRender(
+        ComponentId ownerId,
+        uint stableKey,
+        string? controlledValue,
+        bool hasControlledValue,
+        bool isPassword,
+        bool isReadOnly,
+        ushort eventSlotId,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        uint currentFrame,
+        uint userKey = 0)
+    {
+        TextInputSlot slot = FindOrAllocate(ownerId, stableKey);
+        slot.UserKey = userKey;
+        slot.IsPassword = isPassword;
+        slot.IsReadOnly = isReadOnly;
+        slot.EventSlotId = eventSlotId;
+        slot.FontSize = fontSize;
+        slot.LineHeight = lineHeight;
+        slot.FontWeight = fontWeight;
+        slot.DpiScale = dpiScale > 0f && float.IsFinite(dpiScale) ? dpiScale : 1f;
+        slot.VisitedFrame = currentFrame;
+
+        if (hasControlledValue)
+        {
+            slot.Buffer.SyncExternalValue(controlledValue);
+        }
+
+        return slot;
+    }
+
+    /// <summary>Checks whether (<paramref name="componentId"/>, <paramref name="stableKey"/>) belongs to a mounted <c>&lt;TextInput&gt;</c>.</summary>
+    public bool Contains(uint componentId, uint stableKey) => FindByStableKey(componentId, stableKey) is not null;
+
+    /// <summary>Gets the active slot for (<paramref name="componentId"/>, <paramref name="stableKey"/>), or <c>null</c>.</summary>
+    internal TextInputSlot? TryGetSlot(uint componentId, uint stableKey) => FindByStableKey(componentId, stableKey);
+
+    /// <summary>Reads the UTF-8 editing buffer slice for (<paramref name="componentId"/>, <paramref name="stableKey"/>) with 0 B GC.</summary>
+    public bool TryGetTextUtf8(uint componentId, uint stableKey, out ReadOnlySpan<byte> utf8)
+    {
+        TextInputSlot? slot = FindByStableOrUserKey(componentId, stableKey);
+        if (slot is null)
+        {
+            utf8 = ReadOnlySpan<byte>.Empty;
+            return false;
+        }
+
+        utf8 = slot.Buffer.Utf8Span;
+        return true;
+    }
+
+    /// <summary>Decodes the editing buffer for (<paramref name="componentId"/>, <paramref name="stableKey"/>) as a managed <see cref="string"/>.</summary>
+    public string GetTextString(uint componentId, uint stableKey)
+    {
+        TextInputSlot? slot = FindByStableOrUserKey(componentId, stableKey);
+        return slot is null ? string.Empty : slot.Buffer.GetString();
+    }
+
+    /// <summary>Replaces the editing buffer for (<paramref name="ownerId"/>, <paramref name="stableKey"/>) with UTF-8 bytes (0 B GC).</summary>
+    public bool SetTextUtf8(ComponentId ownerId, uint stableKey, ReadOnlySpan<byte> utf8, IComponentHost host)
+    {
+        TextInputSlot? slot = FindByStableOrUserKey(ownerId.Value, stableKey);
+        if (slot is null)
+        {
+            return false;
+        }
+
+        slot.Buffer.SetUtf8(utf8);
+        host.MarkComponentDirty(ownerId);
+        return true;
+    }
+
+    /// <summary>Clears the editing buffer for (<paramref name="ownerId"/>, <paramref name="stableKey"/>) with 0 B GC.</summary>
+    public bool ClearText(ComponentId ownerId, uint stableKey, IComponentHost host)
+    {
+        TextInputSlot? slot = FindByStableOrUserKey(ownerId.Value, stableKey);
+        if (slot is null)
+        {
+            return false;
+        }
+
+        slot.Buffer.Clear();
+        host.MarkComponentDirty(ownerId);
+        return true;
+    }
+
+    /// <summary>
+    /// Measures logical caret X for <paramref name="byteIndex"/> inside <paramref name="slot"/>,
+    /// handling both proportional normal text (<see cref="ITextMetricsProvider"/>) and scalar-based
+    /// <c>·</c> password masking.
+    /// </summary>
+    internal static float MeasureCaretX(TextInputSlot slot, int byteIndex, ITextMetricsProvider? metrics)
+    {
+        if (slot.Buffer.LengthBytes == 0 || byteIndex <= 0)
+        {
+            return 0f;
+        }
+
+        if (slot.IsPassword)
+        {
+            int scalars = slot.Buffer.CountScalarsUpTo(byteIndex);
+            float glyphAdvance = MeasureSingleMaskAdvance(slot, metrics);
+            return scalars * glyphAdvance;
+        }
+
+        if (metrics is not null)
+        {
+            return metrics.MeasureCaretX(
+                slot.Buffer.Utf8Span,
+                byteIndex,
+                slot.FontSize,
+                slot.LineHeight,
+                slot.FontWeight,
+                slot.DpiScale);
+        }
+
+        // Deterministic fallback when no native metrics provider is attached (pure unit tests).
+        return slot.Buffer.CountScalarsUpTo(byteIndex) * (slot.FontSize * 0.6f);
+    }
+
+    /// <summary>
+    /// Hit-tests a logical X coordinate (relative to the text origin, already adjusted for horizontal scroll)
+    /// returning a valid UTF-8 scalar boundary byte offset.
+    /// </summary>
+    internal static int HitTestX(TextInputSlot slot, float textLocalX, ITextMetricsProvider? metrics)
+    {
+        if (slot.Buffer.LengthBytes == 0 || !float.IsFinite(textLocalX) || textLocalX <= 0f)
+        {
+            return 0;
+        }
+
+        if (slot.IsPassword)
+        {
+            float glyphAdvance = MathF.Max(1f, MeasureSingleMaskAdvance(slot, metrics));
+            int scalarIdx = (int)MathF.Round(textLocalX / glyphAdvance, MidpointRounding.AwayFromZero);
+            return slot.Buffer.ScalarIndexToByteOffset(scalarIdx);
+        }
+
+        if (metrics is not null)
+        {
+            return metrics.HitTestX(
+                slot.Buffer.Utf8Span,
+                textLocalX,
+                slot.FontSize,
+                slot.LineHeight,
+                slot.FontWeight,
+                slot.DpiScale);
+        }
+
+        float approxAdvance = MathF.Max(1f, slot.FontSize * 0.6f);
+        int approxScalar = (int)MathF.Round(textLocalX / approxAdvance, MidpointRounding.AwayFromZero);
+        return slot.Buffer.ScalarIndexToByteOffset(approxScalar);
+    }
+
+    /// <summary>Adjusts <see cref="TextInputBuffer.HorizontalScrollX"/> so the active caret stays visible inside the inner box.</summary>
+    internal static void EnsureCaretVisible(TextInputSlot slot, ITextMetricsProvider? metrics)
+    {
+        float caretX = MeasureCaretX(slot, slot.Buffer.CaretByteIndex, metrics);
+        float innerW = slot.InnerWidth;
+        if (innerW <= 4f)
+        {
+            slot.Buffer.HorizontalScrollX = 0f;
+            return;
+        }
+
+        const float CaretMargin = 2f;
+        float scrollX = slot.Buffer.HorizontalScrollX;
+        if (caretX < scrollX)
+        {
+            scrollX = MathF.Max(0f, caretX - CaretMargin);
+        }
+        else if (caretX > scrollX + innerW - CaretMargin)
+        {
+            scrollX = MathF.Max(0f, caretX - innerW + CaretMargin);
+        }
+
+        float totalW = MeasureCaretX(slot, slot.Buffer.LengthBytes, metrics);
+        float maxScroll = MathF.Max(0f, totalW - innerW + CaretMargin);
+        slot.Buffer.HorizontalScrollX = Math.Clamp(scrollX, 0f, maxScroll);
+    }
+
+    /// <summary>Updates inner clip width and screen-space text origin from <see cref="FrameArena.ActiveLayoutBoxes"/>.</summary>
+    public void SyncFromLayout(FrameArena arena, uint currentFrame = 0)
+    {
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        int count = nodes.Length;
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? slot = _slots[i];
+            if (slot is null ||
+                !slot.InUse ||
+                (currentFrame != 0 && slot.VisitedFrame != currentFrame) ||
+                slot.ContainerNodeIndex >= (uint)count)
+            {
+                continue;
+            }
+
+            ref readonly ElementNode containerNode = ref nodes[(int)slot.ContainerNodeIndex];
+            ref readonly LayoutBox containerBox = ref boxes[(int)slot.ContainerNodeIndex];
+            float border = float.IsFinite(containerNode.Style.BorderWidth) && containerNode.Style.BorderWidth > 0f
+                ? containerNode.Style.BorderWidth
+                : 0f;
+            float padL = float.IsFinite(containerNode.Style.Padding.Left) && containerNode.Style.Padding.Left > 0f
+                ? containerNode.Style.Padding.Left
+                : 0f;
+            float padR = float.IsFinite(containerNode.Style.Padding.Right) && containerNode.Style.Padding.Right > 0f
+                ? containerNode.Style.Padding.Right
+                : 0f;
+
+            slot.InnerLeftX = containerBox.X + border + padL;
+            slot.InnerWidth = MathF.Max(0f, containerBox.Width - (border * 2f) - padL - padR);
+        }
+    }
+
+    /// <summary>Rebases tracked node indices for a memoized component subtree.</summary>
+    public void RebaseForComponent(ComponentId ownerId, long nodeDelta, uint currentFrame)
+    {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? slot = _slots[i];
+            if (slot is null || !slot.InUse || slot.OwnerId.Value != ownerId.Value)
+            {
+                continue;
+            }
+
+            slot.VisitedFrame = currentFrame;
+            if (slot.ContainerNodeIndex != ElementNode.NoneIndex)
+            {
+                slot.ContainerNodeIndex = (uint)((long)slot.ContainerNodeIndex + nodeDelta);
+            }
+
+            if (slot.TextNodeIndex != ElementNode.NoneIndex)
+            {
+                slot.TextNodeIndex = (uint)((long)slot.TextNodeIndex + nodeDelta);
+            }
+        }
+    }
+
+    /// <summary>Prunes conditionally unrendered text-input slots whose <c>VisitedFrame</c> differs from <paramref name="currentFrame"/>.</summary>
+    public void PruneUnvisited(uint currentFrame)
+    {
+        if (currentFrame == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? slot = _slots[i];
+            if (slot is not null && slot.InUse && slot.VisitedFrame != currentFrame)
+            {
+                slot.InUse = false;
+                _slots[i] = null;
+            }
+        }
+    }
+
+    /// <summary>Releases all text-input buffers owned by an unmounted component.</summary>
+    public void ReleaseForComponent(ComponentId ownerId)
+    {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? slot = _slots[i];
+            if (slot is not null && slot.InUse && slot.OwnerId.Value == ownerId.Value)
+            {
+                slot.InUse = false;
+                _slots[i] = null;
+            }
+        }
+    }
+
+    /// <summary>Clears all text-input state.</summary>
+    public void Clear()
+    {
+        Array.Clear(_slots);
+    }
+
+    private static float MeasureSingleMaskAdvance(TextInputSlot slot, ITextMetricsProvider? metrics)
+    {
+        if (metrics is not null)
+        {
+            ReadOnlySpan<byte> mask = TextInputBuffer.PasswordMaskGlyphUtf8;
+            float w = metrics.MeasureCaretX(mask, mask.Length, slot.FontSize, slot.LineHeight, slot.FontWeight, slot.DpiScale);
+            if (w > 0f && float.IsFinite(w))
+            {
+                return w;
+            }
+        }
+
+        return slot.FontSize * 0.55f;
+    }
+
+    private TextInputSlot? FindByStableKey(uint componentId, uint stableKey)
+    {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? s = _slots[i];
+            if (s is not null && s.InUse && s.OwnerId.Value == componentId && s.StableKey == stableKey)
+            {
+                return s;
+            }
+        }
+
+        return null;
+    }
+
+    private TextInputSlot? FindByStableOrUserKey(uint componentId, uint key)
+    {
+        TextInputSlot? userMatch = null;
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? s = _slots[i];
+            if (s is null || !s.InUse || s.OwnerId.Value != componentId)
+            {
+                continue;
+            }
+
+            if (s.StableKey == key)
+            {
+                return s;
+            }
+
+            if (userMatch is null && key != 0 && s.UserKey == key)
+            {
+                userMatch = s;
+            }
+        }
+
+        return userMatch;
+    }
+
+    private TextInputSlot FindOrAllocate(ComponentId ownerId, uint stableKey)
+    {
+        int freeIdx = -1;
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? s = _slots[i];
+            if (s is not null && s.InUse && s.OwnerId.Value == ownerId.Value && s.StableKey == stableKey)
+            {
+                return s;
+            }
+
+            if (freeIdx < 0 && (s is null || !s.InUse))
+            {
+                freeIdx = i;
+            }
+        }
+
+        if (freeIdx < 0)
+        {
+            freeIdx = _slots.Length;
+            Array.Resize(ref _slots, _slots.Length * 2);
+        }
+
+        var created = new TextInputSlot
+        {
+            InUse = true,
+            OwnerId = ownerId,
+            StableKey = stableKey,
+            ContainerNodeIndex = ElementNode.NoneIndex,
+            TextNodeIndex = ElementNode.NoneIndex,
+        };
+        _slots[freeIdx] = created;
+        return created;
+    }
+
+    internal sealed class TextInputSlot
+    {
+        public bool InUse;
+        public ComponentId OwnerId;
+        public uint StableKey;
+        public uint UserKey;
+        public ushort EventSlotId;
+        public uint ContainerNodeIndex;
+        public uint TextNodeIndex;
+        public float FontSize = 14f;
+        public float LineHeight;
+        public ushort FontWeight = 400;
+        public float DpiScale = 1f;
+        public float InnerLeftX;
+        public float InnerWidth;
+        public bool IsPassword;
+        public bool IsReadOnly;
+        public uint VisitedFrame;
+        public readonly TextInputBuffer Buffer = new();
+    }
+}

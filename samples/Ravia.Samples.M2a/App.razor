@@ -1,0 +1,68 @@
+@namespace Ravia.Samples.M2a
+@using Ravia
+
+<Col Class="w-full h-full p-6 gap-y-4 bg-app text-primary">
+    <Row Class="w-full items-center justify-between gap-x-3">
+        <TextInput @key="_searchKey"
+                   Class="flex-1 px-3 py-2 bg-surface-elevated border border-subtle focus:ring-2 rounded-md text-primary"
+                   Value="@_filter"
+                   Placeholder="Filter 5,000 variable-height rows..."
+                   OnInput="HandleFilterInput(e)"
+                   OnSubmit="HandleFilterSubmit" />
+
+        <Button Class="px-3 py-2 bg-accent hover:bg-accent-hover rounded-md font-semibold"
+                OnClick="ToggleFilterPopover">
+            Filters
+            <Tooltip Placement="TopCenter" Offset="6"
+                     Class="px-2 py-1 bg-surface-elevated border border-subtle rounded-sm text-xs text-secondary shadow-sm">
+                Open filter options
+            </Tooltip>
+            <Popover Open="@_filtersOpen"
+                     Placement="BottomEnd"
+                     Offset="8"
+                     CloseOnOutsideClick="true"
+                     TrapFocus="true"
+                     OnClose="CloseFilterPopover"
+                     Class="w-56 p-3 bg-surface border border-subtle rounded-lg shadow-lg">
+                <Col Class="w-full gap-y-2">
+                    <Text Class="text-xs font-semibold text-secondary">Quick Actions</Text>
+                    <Button Class="w-full px-2.5 py-1.5 bg-surface-elevated hover:bg-surface-hover rounded-sm text-sm"
+                            OnClick="ClearFilter">
+                        Clear Search
+                    </Button>
+                    <Button Class="w-full px-2.5 py-1.5 bg-surface-elevated hover:bg-surface-hover rounded-sm text-sm"
+                            OnClick="CloseFilterPopover">
+                        Done
+                    </Button>
+                </Col>
+            </Popover>
+        </Button>
+    </Row>
+
+    <Row Class="w-full items-center justify-between">
+        <Text Class="text-xs text-secondary">Showing @_visibleRows.Count of @_allRows.Count rows (Press T outside input to swap Light/Dark)</Text>
+    </Row>
+
+    <ScrollView Class="w-full flex-1 p-3 gap-y-2 bg-surface border border-subtle rounded-xl"
+                Direction="Vertical"
+                ShowScrollbar="true">
+        <Virtualize Items="@_visibleRows" ItemSize="56" Overscan="4" ResetKey="@_filterVersion" Context="row">
+            <Row @key="row.Id" Class="w-full px-4 py-3 bg-surface-elevated border border-subtle rounded-lg items-center justify-between gap-x-3">
+                <Col Class="flex-1 gap-y-1">
+                    <Text Class="text-sm font-semibold text-primary">@($"Item #{row.Id:D4} — Ravia GPU Control")</Text>
+                    @if (row.HasNotes)
+                    {
+                        <Text Class="text-xs text-secondary">@($"Variable-height row #{row.Id}: measured dynamically via LayoutBox writeback.")</Text>
+                    }
+                </Col>
+                <Button Class="px-2 py-1 bg-surface hover:bg-surface-hover border border-subtle rounded-sm text-xs">
+                    Info
+                    <Tooltip Placement="LeftCenter" Offset="6"
+                             Class="px-2 py-1 bg-surface-elevated border border-subtle rounded-sm text-xs shadow-sm">
+                        Row #@row.Id
+                    </Tooltip>
+                </Button>
+            </Row>
+        </Virtualize>
+    </ScrollView>
+</Col>

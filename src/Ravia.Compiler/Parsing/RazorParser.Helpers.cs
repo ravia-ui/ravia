@@ -37,12 +37,7 @@ internal sealed partial class RazorParser
 
     private static readonly Dictionary<string, string> ReservedPrimitives = new(StringComparer.Ordinal)
     {
-        ["TextInput"] = "M2",
-        ["ScrollView"] = "M2",
-        ["Virtualize"] = "M2",
-        ["Popover"] = "M2",
-        ["Tooltip"] = "M2",
-        ["Image"] = "M2",
+        ["Image"] = "M2a.2",
         ["Video"] = "M3",
         ["MapView"] = "M3",
         ["MapMarker"] = "M3",
