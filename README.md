@@ -1,3 +1,11 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/ravia-lockup-horizontal-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/ravia-lockup-horizontal-light.svg" />
+    <img alt="Ravia UI" src="assets/brand/ravia-lockup-horizontal-light.svg" height="64" />
+  </picture>
+</p>
+
 # Ravia UI
 
 > **Ra**zor **via** GPU (`RAY-vee-ah`, `/ˈreɪ.vi.ə/`) — Blazor's `.razor` component ergonomics and Tailwind-style Flexbox layout compiled straight to native Metal, Direct3D 12, and Vulkan frames with **zero embedded browser**.

@@ -36,9 +36,11 @@
 
   <PropertyGroup Condition="'$(IsPackable)' != 'false'">
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>ravia-nuget-icon-128.png</PackageIcon>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(IsPackable)' != 'false'">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)assets/brand/ravia-nuget-icon-128.png" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 </Project>
