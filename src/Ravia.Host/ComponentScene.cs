@@ -65,13 +65,25 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     public bool HasActiveAnimations => _host.HasActiveControlAnimations;
 
     /// <inheritdoc />
+    public int PendingImageDecodeCount => _host.Images?.PendingDecodeCount ?? 0;
+
+    /// <inheritdoc />
     public bool NeedsInitialLayoutSettle(FrameArena arena) =>
-        arena.HasOverlays || _host.ScrollStates.HasAnySlots || _host.VirtualizeStates.HasAnySlots;
+        arena.HasOverlays || _host.ScrollStates.HasAnySlots || _host.VirtualizeStates.HasAnySlots || _host.ImageSlots.HasAnySlots;
 
     /// <inheritdoc />
     public void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)
     {
         _host.AttachPlatformServices(textMetrics, clipboard);
+    }
+
+    /// <inheritdoc />
+    public void AttachPlatformServices(
+        ITextMetricsProvider? textMetrics,
+        IClipboard? clipboard,
+        ImageCacheManager? images)
+    {
+        _host.AttachPlatformServices(textMetrics, clipboard, images);
     }
 
     /// <summary>
@@ -138,6 +150,97 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
         }
 
         return handled;
+    }
+
+    /// <inheritdoc />
+    public ImeFocusState GetImeFocusState() => _interaction.GetFocusedImeState(_host);
+
+    /// <inheritdoc />
+    public bool TryGetImeCaretRect(out float x, out float y, out float width, out float height) =>
+        _interaction.TryGetImeCaretRect(_host, out x, out y, out width, out height);
+
+    /// <inheritdoc />
+    public bool TryGetImeSelectionUtf16(out int locationUtf16, out int lengthUtf16) =>
+        _interaction.TryGetImeSelectionUtf16(_host, out locationUtf16, out lengthUtf16);
+
+    /// <inheritdoc />
+    public bool TryGetImeMarkedRangeUtf16(out int locationUtf16, out int lengthUtf16) =>
+        _interaction.TryGetImeMarkedRangeUtf16(_host, out locationUtf16, out lengthUtf16);
+
+    /// <inheritdoc />
+    public bool TryCopyImeSubstringUtf8(
+        int locationUtf16,
+        int lengthUtf16,
+        Span<byte> destination,
+        out int bytesWritten,
+        out int actualLocationUtf16,
+        out int actualLengthUtf16) =>
+        _interaction.TryCopyImeSubstringUtf8(
+            _host,
+            locationUtf16,
+            lengthUtf16,
+            destination,
+            out bytesWritten,
+            out actualLocationUtf16,
+            out actualLengthUtf16);
+
+    /// <inheritdoc />
+    public bool OnImeSetMarkedText(
+        ReadOnlySpan<byte> utf8,
+        int selectedLocationUtf16,
+        int selectedLengthUtf16,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleImeSetMarkedText(
+            _host,
+            utf8,
+            selectedLocationUtf16,
+            selectedLengthUtf16,
+            replaceLocationUtf16,
+            replaceLengthUtf16);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnImeCommitText(
+        ReadOnlySpan<byte> utf8,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleImeCommitText(_host, utf8, replaceLocationUtf16, replaceLengthUtf16);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnImeUnmarkText(ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleImeUnmarkText(_host);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public void SetDiscardImeHandler(Action? handler)
+    {
+        _interaction.SetDiscardImeHandler(handler);
+        _host.TextInputStates.SetExternalImeResetHandler(handler);
     }
 
     /// <inheritdoc />

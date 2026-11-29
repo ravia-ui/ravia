@@ -119,6 +119,7 @@ internal static class TailwindTokenTables
         "bg-accent-pressed", "bg-accent-muted", "bg-badge", "bg-success", "bg-danger", "bg-warning", "bg-selection", "bg-scrollbar-thumb", "bg-transparent",
         "text-primary", "text-secondary", "text-muted", "text-accent", "text-badge", "text-success", "text-danger", "text-warning",
         "border-subtle", "border-strong", "border-accent", "border-badge", "border-focus-ring",
+        "object-fill", "object-cover", "object-contain", "object-none",
     };
 
     public static bool TryParseSpacingValue(

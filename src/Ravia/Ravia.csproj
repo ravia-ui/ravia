@@ -5,4 +5,8 @@
     <PackageId>Ravia</PackageId>
     <Description>Zero-GC core primitives, Style, ThemePalette, HiDPI pixel snapping, UTF-8 ArenaInterpolatedStringHandler, and 4 MB Ping-Pong FrameArena for Ravia UI (Razor via GPU) on .NET NativeAOT.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
 </Project>

@@ -7,6 +7,7 @@ internal static class RaviaDiagnostics
     private const string RazorCategory = "Ravia.Razor";
     private const string TailwindCategory = "Ravia.Tailwind";
     private const string EventsCategory = "Ravia.Events";
+    private const string AssetsCategory = "Ravia.Assets";
 
     public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
         id: "RAV001",
@@ -80,6 +81,14 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MissingEmbeddedAsset = new(
+        id: "RAV021",
+        title: "Embedded image asset not found in <RaviaAsset> items",
+        messageFormat: "Embedded image asset '{0}' was not found in '<RaviaAsset>' items{1}; declare it via '<RaviaAsset Include=\"...\" />' in your .csproj or prefix with 'file://' for an external filesystem path",
+        category: AssetsCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -91,6 +100,7 @@ internal static class RaviaDiagnostics
         "RAV011" => UnsupportedTailwindVariant,
         "RAV012" => MalformedTailwindValue,
         "RAV020" => InvalidEventHandler,
+        "RAV021" => MissingEmbeddedAsset,
         _ => SyntaxError,
     };
 }

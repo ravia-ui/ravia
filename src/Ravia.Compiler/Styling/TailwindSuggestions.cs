@@ -33,7 +33,35 @@ internal static class TailwindSuggestions
         return best is null ? string.Empty : $" (did you mean '{best}'?)";
     }
 
-    private static int ComputeDistance(string a, string b)
+    public static string FormatDidYouMeanFromList(string unknown, string[] candidates, int maxDistance = 3)
+    {
+        string? best = null;
+        int bestDist = maxDistance + 1;
+
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            string candidate = candidates[i];
+            if (Math.Abs(candidate.Length - unknown.Length) >= bestDist)
+            {
+                continue;
+            }
+
+            int dist = ComputeDistance(unknown, candidate);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                best = candidate;
+                if (dist == 1)
+                {
+                    break;
+                }
+            }
+        }
+
+        return best is null ? string.Empty : $" (did you mean '{best}'?)";
+    }
+
+    internal static int ComputeDistance(string a, string b)
     {
         int m = a.Length;
         int n = b.Length;

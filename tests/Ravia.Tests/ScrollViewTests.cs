@@ -381,6 +381,107 @@ public sealed class ScrollViewTests
         }
     }
 
+    [Fact]
+    public void ReverseFlexDirections_WorkOnCol_Row_And_ScrollView()
+    {
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+
+        uint colFirstIdx;
+        uint colSecondIdx;
+        uint rowFirstIdx;
+        uint rowSecondIdx;
+        uint vScrollFirstIdx;
+        uint vScrollSecondIdx;
+        uint hScrollFirstIdx;
+        uint hScrollSecondIdx;
+        uint bothScrollContentIdx;
+
+        FrameBuilder b = arena.BeginFrame(400f, 300f, 1f);
+        b.OpenCol(Style.Default with { Width = Dimension.Px(400f), Height = Dimension.Px(300f) });
+
+        // 1. <Col Class="flex-col-reverse">
+        b.OpenCol(Style.Default with
+        {
+            Direction = FlexDirection.ColumnReverse,
+            Width = Dimension.Px(120f),
+            Height = Dimension.Px(60f),
+        });
+        colFirstIdx = b.Box(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(20f) });
+        colSecondIdx = b.Box(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(20f) });
+        b.CloseCol();
+
+        // 2. <Row Class="flex-row-reverse">
+        b.OpenRow(Style.Default with
+        {
+            Direction = FlexDirection.RowReverse,
+            Width = Dimension.Px(120f),
+            Height = Dimension.Px(30f),
+        });
+        rowFirstIdx = b.Box(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(20f) });
+        rowSecondIdx = b.Box(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(20f) });
+        b.CloseRow();
+
+        // 3. <ScrollView Class="flex-col-reverse"> (Vertical)
+        b.OpenScrollView(
+            Style.Default with
+            {
+                Direction = FlexDirection.ColumnReverse,
+                Width = Dimension.Px(120f),
+                Height = Dimension.Px(80f),
+            },
+            ScrollDirection.Vertical,
+            showScrollbar: false);
+        vScrollFirstIdx = b.Box(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Px(25f) });
+        vScrollSecondIdx = b.Box(Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Px(25f) });
+        b.CloseScrollView();
+
+        // 4. <ScrollView Direction="Horizontal" Class="flex-row-reverse">
+        b.OpenScrollView(
+            Style.Default with
+            {
+                Direction = FlexDirection.RowReverse,
+                Width = Dimension.Px(120f),
+                Height = Dimension.Px(40f),
+            },
+            ScrollDirection.Horizontal,
+            showScrollbar: false);
+        hScrollFirstIdx = b.Box(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Percent(100f) });
+        hScrollSecondIdx = b.Box(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Percent(100f) });
+        b.CloseScrollView();
+
+        // 5. <ScrollView Direction="Both" Class="flex-col-reverse">
+        uint bothVpIdx = b.OpenScrollView(
+            Style.Default with
+            {
+                Direction = FlexDirection.ColumnReverse,
+                Width = Dimension.Px(120f),
+                Height = Dimension.Px(40f),
+            },
+            ScrollDirection.Both,
+            showScrollbar: false);
+        bothScrollContentIdx = arena.ActiveNodes[(int)bothVpIdx].FirstChildIndex;
+        b.Box(Style.Default with { Width = Dimension.Px(40f), Height = Dimension.Px(20f) });
+        b.CloseScrollView();
+
+        b.CloseCol();
+
+        Assert.Equal(RaviaStatus.Ok, gpu.TryComputeLayout(arena));
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+
+        // ColumnReverse places child 0 below child 1.
+        Assert.True(boxes[(int)colFirstIdx].Y > boxes[(int)colSecondIdx].Y);
+        Assert.True(boxes[(int)vScrollFirstIdx].Y > boxes[(int)vScrollSecondIdx].Y);
+
+        // RowReverse places child 0 to the right of child 1.
+        Assert.True(boxes[(int)rowFirstIdx].X > boxes[(int)rowSecondIdx].X);
+        Assert.True(boxes[(int)hScrollFirstIdx].X > boxes[(int)hScrollSecondIdx].X);
+
+        // Direction="Both" preserves ColumnReverse on the inner scroll content box.
+        Assert.Equal(FlexDirection.ColumnReverse, nodes[(int)bothScrollContentIdx].Style.Direction);
+    }
+
     private static float GetScrollY(ComponentHost host, ComponentId ownerId, uint stableKey)
     {
         for (int i = 0; i < 64; i++)

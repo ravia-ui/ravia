@@ -1,0 +1,330 @@
+namespace Ravia;
+
+/// <summary>
+/// Flat, zero-GC per-node <c>&lt;Image&gt;</c> state table mirroring <see cref="ScrollStateTable"/>
+/// and <see cref="TextInputStateTable"/>. Resolves exact physical target buckets for <c>Percent</c>
+/// and <c>Auto</c> sized images right after Taffy layout (eliminating Frame-1 double-decodes).
+/// </summary>
+public sealed class ImageSlotTable
+{
+    private const int InitialCapacity = 32;
+
+    internal struct ImageSlot
+    {
+        public bool Active;
+        public ComponentId OwnerId;
+        public uint StableKey;
+        public uint NodeIndex;
+        public ushort EventSlotId;
+        public ImageSource Source;
+        public ushort TargetBucketPx;
+        public ushort LastBucketPx;
+        public bool NeedsPostLayoutBucket;
+        public uint LastVisitedFrame;
+        public ImageHandle LastHandle;
+        public ImageLoadStatus LastNotifiedStatus;
+    }
+
+    private ImageSlot[] _slots = new ImageSlot[InitialCapacity];
+    private int _count;
+
+    /// <summary>True when at least one active <c>&lt;Image&gt;</c> slot is tracked.</summary>
+    public bool HasAnySlots => _count > 0;
+
+    /// <summary>
+    /// Quantizes a requested physical longest-edge pixel size into stable power-of-two cache buckets
+    /// (<c>128, 256, 512, 1024, 2048</c>) so live resize and springs never thrash the texture cache.
+    /// </summary>
+    public static ushort QuantizeBucket(float maxPhysicalPx)
+    {
+        if (!float.IsFinite(maxPhysicalPx) || maxPhysicalPx <= 128f)
+        {
+            return 128;
+        }
+
+        if (maxPhysicalPx <= 256f) return 256;
+        if (maxPhysicalPx <= 512f) return 512;
+        if (maxPhysicalPx <= 1024f) return 1024;
+        return 2048;
+    }
+
+    internal int AcquireForRender(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort eventSlotId,
+        in ImageSource source,
+        ushort immediateBucketPx,
+        bool needsPostLayoutBucket,
+        uint currentFrame)
+    {
+        int existingIdx = FindSlotIndex(ownerId.Value, stableKey);
+        if (existingIdx >= 0)
+        {
+            ref ImageSlot existing = ref _slots[existingIdx];
+            if (existing.Source != source)
+            {
+                existing.Source = source;
+                existing.LastHandle = ImageHandle.None;
+                existing.LastNotifiedStatus = ImageLoadStatus.Idle;
+            }
+
+            existing.EventSlotId = eventSlotId;
+            existing.NeedsPostLayoutBucket = needsPostLayoutBucket;
+            if (!needsPostLayoutBucket && immediateBucketPx > 0)
+            {
+                existing.TargetBucketPx = immediateBucketPx;
+            }
+            else if (existing.TargetBucketPx == 0 && existing.LastBucketPx > 0)
+            {
+                existing.TargetBucketPx = existing.LastBucketPx;
+            }
+
+            existing.LastVisitedFrame = currentFrame;
+            return existingIdx;
+        }
+
+        int freeIdx = -1;
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (!_slots[i].Active)
+            {
+                freeIdx = i;
+                break;
+            }
+        }
+
+        if (freeIdx < 0)
+        {
+            freeIdx = _slots.Length;
+            Array.Resize(ref _slots, _slots.Length * 2);
+        }
+
+        _slots[freeIdx] = new ImageSlot
+        {
+            Active = true,
+            OwnerId = ownerId,
+            StableKey = stableKey,
+            NodeIndex = ElementNode.NoneIndex,
+            EventSlotId = eventSlotId,
+            Source = source,
+            TargetBucketPx = needsPostLayoutBucket ? (ushort)0 : immediateBucketPx,
+            NeedsPostLayoutBucket = needsPostLayoutBucket,
+            LastVisitedFrame = currentFrame,
+        };
+        _count++;
+        return freeIdx;
+    }
+
+    internal ref ImageSlot GetSlotRef(int slotIndex) => ref _slots[slotIndex];
+
+    /// <summary>
+    /// Synchronizes post-layout <see cref="LayoutBox"/> sizes for <c>Percent</c>/<c>Auto</c>
+    /// <c>&lt;Image&gt;</c> nodes and enqueues async decodes at the exact physical bucket.
+    /// </summary>
+    public void SyncFromLayout(FrameArena arena, ComponentHost host, uint currentFrame)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        ImageCacheManager? manager = host.Images;
+        if (manager is null)
+        {
+            return;
+        }
+
+        ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        float dpi = float.IsFinite(arena.DpiScale) && arena.DpiScale > 0f ? arena.DpiScale : 1f;
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref ImageSlot slot = ref _slots[i];
+            if (!slot.Active || slot.LastVisitedFrame != currentFrame || slot.Source.IsEmpty)
+            {
+                continue;
+            }
+
+            uint idx = slot.NodeIndex;
+            if (idx >= (uint)boxes.Length)
+            {
+                continue;
+            }
+
+            LayoutBox box = boxes[(int)idx];
+            float maxPhys = MathF.Max(box.Width, box.Height) * dpi;
+            ushort laidOutBucket;
+            if (maxPhys <= 0.5f)
+            {
+                if (slot.TargetBucketPx != 0)
+                {
+                    continue;
+                }
+
+                // Auto-sized <Image> laid out as 0x0 before natural dimensions are known: kick off an
+                // initial bounded decode so Taffy receives natural intrinsic aspect ratio on next frame.
+                float fallbackPx = MathF.Min(MathF.Max(arena.LogicalWidth, arena.LogicalHeight) * dpi, 1024f);
+                laidOutBucket = QuantizeBucket(fallbackPx > 0.5f ? fallbackPx : 512f);
+            }
+            else
+            {
+                laidOutBucket = QuantizeBucket(maxPhys);
+            }
+
+            bool shouldUpgrade = slot.TargetBucketPx == 0 ||
+                (slot.NeedsPostLayoutBucket && maxPhys > slot.TargetBucketPx * 1.25f && laidOutBucket > slot.TargetBucketPx);
+
+            if (shouldUpgrade)
+            {
+                slot.TargetBucketPx = laidOutBucket;
+                slot.LastBucketPx = laidOutBucket;
+                ImageLookupResult result = manager.ResolveOrRequest(
+                    in slot.Source,
+                    laidOutBucket,
+                    slot.OwnerId,
+                    slot.StableKey,
+                    slot.EventSlotId,
+                    currentFrame);
+                if (result.Status == ImageLoadStatus.Ready && result.Handle != slot.LastHandle)
+                {
+                    slot.LastHandle = result.Handle;
+                    host.MarkComponentDirty(slot.OwnerId);
+                }
+            }
+        }
+
+        DispatchPendingStatusEvents(host, manager);
+    }
+
+    /// <summary>
+    /// Dispatches <see cref="UiEventKind.ImageLoad"/> / <see cref="UiEventKind.ImageError"/> for active
+    /// slots whose resolved cache status transitioned to <see cref="ImageLoadStatus.Ready"/> or
+    /// <see cref="ImageLoadStatus.Failed"/>, using each slot's live <see cref="ImageSlot.EventSlotId"/>
+    /// (Hot Reload safe and fires reliably on cache hits as well as async completions; 0 B GC).
+    /// </summary>
+    internal void DispatchPendingStatusEvents(ComponentHost host, ImageCacheManager manager)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (!_slots[i].Active ||
+                _slots[i].EventSlotId == ElementNode.NoEventSlot ||
+                _slots[i].Source.IsEmpty ||
+                _slots[i].TargetBucketPx == 0)
+            {
+                continue;
+            }
+
+            ImageLookupResult current = manager.TryLookupCurrent(in _slots[i].Source, _slots[i].TargetBucketPx);
+            if ((current.Status == ImageLoadStatus.Ready || current.Status == ImageLoadStatus.Failed) &&
+                _slots[i].LastNotifiedStatus != current.Status)
+            {
+                _slots[i].LastNotifiedStatus = current.Status;
+                if (current.Status == ImageLoadStatus.Ready)
+                {
+                    _slots[i].LastHandle = current.Handle;
+                }
+
+                ComponentId ownerId = _slots[i].OwnerId;
+                ushort eventSlotId = _slots[i].EventSlotId;
+                uint stableKey = _slots[i].StableKey;
+                UiEventKind kind = current.Status == ImageLoadStatus.Ready
+                    ? UiEventKind.ImageLoad
+                    : UiEventKind.ImageError;
+                _ = host.DispatchEvent(
+                    ownerId,
+                    eventSlotId,
+                    new UiEvent(kind, stableKey: stableKey));
+            }
+            else if (current.Status == ImageLoadStatus.Loading && _slots[i].LastNotifiedStatus != ImageLoadStatus.Loading)
+            {
+                _slots[i].LastNotifiedStatus = ImageLoadStatus.Loading;
+            }
+        }
+    }
+
+    /// <summary>Updates cached node indices when a memoized component subtree is copied into the active arena.</summary>
+    public void RebaseForComponent(ComponentId ownerId, long nodeDelta, uint currentFrame)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref ImageSlot slot = ref _slots[i];
+            if (!slot.Active || slot.OwnerId != ownerId)
+            {
+                continue;
+            }
+
+            slot.LastVisitedFrame = currentFrame;
+            if (slot.NodeIndex != ElementNode.NoneIndex)
+            {
+                long next = slot.NodeIndex + nodeDelta;
+                slot.NodeIndex = next >= 0 && next < FrameArena.MaxNodes ? (uint)next : ElementNode.NoneIndex;
+            }
+        }
+    }
+
+    /// <summary>Removes slots not visited during <paramref name="currentFrame"/>.</summary>
+    public void PruneUnvisited(uint currentFrame)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Active && _slots[i].LastVisitedFrame != currentFrame)
+            {
+                _slots[i] = default;
+                _count--;
+            }
+        }
+    }
+
+    /// <summary>Releases all image slots owned by <paramref name="ownerId"/>.</summary>
+    public void ReleaseForComponent(ComponentId ownerId)
+    {
+        if (_count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Active && _slots[i].OwnerId == ownerId)
+            {
+                _slots[i] = default;
+                _count--;
+            }
+        }
+    }
+
+    /// <summary>Clears all slots.</summary>
+    public void Clear()
+    {
+        Array.Clear(_slots);
+        _count = 0;
+    }
+
+    private int FindSlotIndex(uint ownerId, uint stableKey)
+    {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Active && _slots[i].OwnerId.Value == ownerId && _slots[i].StableKey == stableKey)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}

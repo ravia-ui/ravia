@@ -1,7 +1,8 @@
 //! Live native OS swapchain surface (`CAMetalLayer` on macOS/iOS).
 
 use crate::abi::{
-    RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette, ValidatedFramePacket,
+    RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette,
+    ValidatedFramePacket,
 };
 use crate::layout::RaviaContext;
 
@@ -146,6 +147,23 @@ impl RaviaSurface {
         self.renderer.set_theme(palette);
     }
 
+    /// Updates the configured GPU image cache byte budget (`MaxImageCacheBytes`).
+    pub fn set_image_cache_budget(&mut self, max_bytes: u64) {
+        self.renderer.set_image_cache_budget(max_bytes);
+    }
+
+    /// Trims GPU image cache memory (`aggressive == true` drops all resident textures and resets
+    /// the shelf atlas to `1×1`, invalidating cached batches so the next frame runs a full render).
+    pub fn trim_image_cache(&mut self, ctx: &mut RaviaContext, aggressive: bool) {
+        self.renderer.trim_image_cache(ctx, aggressive);
+    }
+
+    /// Returns current GPU image cache telemetry.
+    #[must_use]
+    pub fn image_cache_stats(&self) -> RaviaImageCacheStats {
+        self.renderer.image_cache_stats()
+    }
+
     /// Computes layout, updates instances, and presents a frame to the swapchain.
     ///
     /// # Errors
@@ -163,8 +181,12 @@ impl RaviaSurface {
     /// Re-presents the cached instance buffer with the current `ThemePalette` UBO (zero relayout).
     ///
     /// # Errors
-    /// Returns [`RaviaStatus::SurfaceLost`] or [`RaviaStatus::RenderFailed`] on swapchain error.
+    /// Returns [`RaviaStatus::CacheInvalidated`], [`RaviaStatus::SurfaceLost`], or
+    /// [`RaviaStatus::RenderFailed`] on error.
     pub fn redraw_cached(&mut self) -> Result<RaviaRenderStats, RaviaStatus> {
+        if self.renderer.is_cached_frame_invalidated() {
+            return Err(RaviaStatus::CacheInvalidated);
+        }
         let output = match self.surface.get_current_texture() {
             Ok(tex) => tex,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {

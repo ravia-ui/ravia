@@ -515,6 +515,11 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
+        if (key == KeyCode.Escape && TryCancelImeOnEscape(host))
+        {
+            return true;
+        }
+
         if (key == KeyCode.Escape && TryDismissOverlayOnEscape(arena, host, modifiers))
         {
             return true;

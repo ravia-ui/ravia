@@ -334,4 +334,25 @@ public static class FrameBuilderFluentExtensions
         builder._state.OpenButton(in style, componentId.Value, stableKey, interaction, eventSlotId, applyDefaultFocusRing);
         return new FrameContainerScope(ref builder._state);
     }
+
+    /// <summary>Emits a zero-GC leaf <c>&lt;Image&gt;</c> node with <see cref="ComponentId"/> ergonomics.</summary>
+    public static uint Image(
+        this ref FrameBuilder builder,
+        in Style style,
+        in ImageSource source,
+        ImageFit? fitOverride = null,
+        ColorToken placeholderBackground = default,
+        ComponentId componentId = default,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot) =>
+        builder._state.Image(
+            in style,
+            in source,
+            fitOverride,
+            placeholderBackground,
+            componentId.Value,
+            stableKey,
+            interaction,
+            eventSlotId);
 }

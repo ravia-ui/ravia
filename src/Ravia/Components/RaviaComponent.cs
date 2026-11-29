@@ -133,6 +133,12 @@ public abstract class RaviaComponent : IRaviaComponent
         _id.IsValid && _host is not null && stableKey != 0 &&
         _host.TextInputStates.ClearText(_id, stableKey, _host);
 
+    /// <summary>
+    /// Requests GPU image cache trimming on the owning host (<paramref name="aggressive"/> drops all
+    /// resident textures and resets the shelf atlas back to its <c>1×1</c> placeholder).
+    /// </summary>
+    protected void TrimImageCache(bool aggressive = false) => _host?.TrimImageCache(aggressive);
+
     /// <inheritdoc />
     public abstract void Render(scoped ref FrameBuilder b, ComponentId selfId);
 

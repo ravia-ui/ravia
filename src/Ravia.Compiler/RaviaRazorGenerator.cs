@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Ravia.Compiler.Diagnostics;
 using Ravia.Compiler.Emission;
@@ -21,7 +22,8 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             {
                 provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
                 provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out string? projectDir);
-                return new ProjectOptionsModel(rootNs, projectDir);
+                provider.GlobalOptions.TryGetValue("build_property._RaviaAssetManifest", out string? assetManifest);
+                return new ProjectOptionsModel(rootNs, projectDir, ParseAssetManifest(assetManifest));
             });
 
         IncrementalValuesProvider<RazorSourceFile> razorFiles = context.AdditionalTextsProvider
@@ -37,7 +39,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 RazorSourceFile file = pair.Left;
                 ProjectOptionsModel opts = pair.Right;
                 RazorDocumentModel parsed = RazorParser.Parse(file.Path, file.Content, opts.RootNamespace, opts.ProjectDir);
-                return RazorCodeEmitter.Emit(parsed);
+                return RazorCodeEmitter.Emit(parsed, opts.Assets);
             });
 
         context.RegisterSourceOutput(generated, static (spc, result) =>
@@ -60,20 +62,46 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
         });
     }
 
+    private static EquatableArray<string> ParseAssetManifest(string? manifest)
+    {
+        if (string.IsNullOrWhiteSpace(manifest))
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        string[] parts = manifest!.Split(';');
+        var list = new List<string>(parts.Length);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string normalized = RazorCodeEmitter.NormalizeAssetPath(parts[i].Trim());
+            if (normalized.Length > 0 && seen.Add(normalized))
+            {
+                list.Add(normalized);
+            }
+        }
+
+        list.Sort(StringComparer.Ordinal);
+        return EquatableArray<string>.FromList(list);
+    }
+
     private readonly struct ProjectOptionsModel : IEquatable<ProjectOptionsModel>
     {
         public readonly string? RootNamespace;
         public readonly string? ProjectDir;
+        public readonly EquatableArray<string> Assets;
 
-        public ProjectOptionsModel(string? rootNamespace, string? projectDir)
+        public ProjectOptionsModel(string? rootNamespace, string? projectDir, EquatableArray<string> assets)
         {
             RootNamespace = rootNamespace;
             ProjectDir = projectDir;
+            Assets = assets;
         }
 
         public bool Equals(ProjectOptionsModel other) =>
             string.Equals(RootNamespace, other.RootNamespace, StringComparison.Ordinal) &&
-            string.Equals(ProjectDir, other.ProjectDir, StringComparison.Ordinal);
+            string.Equals(ProjectDir, other.ProjectDir, StringComparison.Ordinal) &&
+            Assets.Equals(other.Assets);
 
         public override bool Equals(object? obj) => obj is ProjectOptionsModel other && Equals(other);
 
@@ -83,6 +111,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             {
                 int h = RootNamespace is null ? 0 : StringComparer.Ordinal.GetHashCode(RootNamespace);
                 h = (h * 397) ^ (ProjectDir is null ? 0 : StringComparer.Ordinal.GetHashCode(ProjectDir));
+                h = (h * 397) ^ Assets.GetHashCode();
                 return h;
             }
         }

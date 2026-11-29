@@ -32,6 +32,15 @@ public enum RaviaStatus : uint
     /// <summary>A text node referenced invalid UTF-8 bytes.</summary>
     InvalidUtf8 = 8,
 
+    /// <summary>Compressed image bytes were malformed or used an unsupported codec.</summary>
+    ImageDecodeFailed = 9,
+
+    /// <summary>Image dimensions or decoded byte size exceeded safety guardrails.</summary>
+    ImageTooLarge = 10,
+
+    /// <summary>Cached GPU frame instances/batches were invalidated and require a full render.</summary>
+    CacheInvalidated = 11,
+
     /// <summary>An internal Rust panic was safely trapped at the FFI boundary.</summary>
     InternalPanic = 255,
 }

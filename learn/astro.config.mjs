@@ -1,0 +1,98 @@
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+import { remarkRaviaSnippets } from './plugins/remark-ravia-snippets.mjs';
+
+export default defineConfig({
+  site: 'https://ravia-ui.dev',
+  outDir: './_site',
+  markdown: {
+    remarkPlugins: [remarkRaviaSnippets],
+  },
+  integrations: [
+    starlight({
+      title: 'Ravia UI',
+      description: 'GPU-accelerated declarative .razor UI for C# 15 / .NET 11+ NativeAOT.',
+      logo: {
+        src: './src/assets/ravia-logo.svg',
+      },
+      customCss: ['./src/styles/ravia.css'],
+      expressiveCode: {
+        themes: ['github-dark-default', 'github-light-default'],
+        styleOverrides: {
+          borderRadius: '0.6rem',
+        },
+      },
+      social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/ravia-ui/ravia' },
+      ],
+      sidebar: [
+        {
+          label: 'Overview',
+          items: [
+            { label: 'Overview of Ravia UI', slug: 'overview' },
+            { label: 'Architecture & Rendering', slug: 'overview/architecture' },
+            { label: "What's New & Roadmap", slug: 'overview/whats-new' },
+          ],
+        },
+        {
+          label: 'Tutorials',
+          items: [
+            { label: 'Build your first app', slug: 'tutorials/first-app' },
+            { label: 'Searchable 5,000-row list', slug: 'tutorials/interactive-list' },
+            { label: 'Bounded image gallery & IME', slug: 'tutorials/image-gallery' },
+          ],
+        },
+        {
+          label: 'Components & Controls',
+          items: [
+            { label: 'Razor components (.razor)', slug: 'components' },
+            { label: 'Lifecycle, state & @key', slug: 'components/lifecycle-and-state' },
+            { label: 'Events, focus & keyboard', slug: 'components/events-and-focus' },
+            { label: 'Fluent FrameBuilder API', slug: 'components/fluent-builder' },
+            {
+              label: 'Built-in Controls',
+              items: [
+                { label: 'Layout, Text & Bare Markup', slug: 'components/controls/layout-primitives' },
+                { label: 'Button', slug: 'components/controls/button' },
+                { label: 'ScrollView', slug: 'components/controls/scroll-view' },
+                { label: 'Virtualize', slug: 'components/controls/virtualize' },
+                { label: 'TextInput & macOS IME', slug: 'components/controls/text-input' },
+                { label: 'Popover & Tooltip', slug: 'components/controls/overlays' },
+                { label: 'Image & GPU Cache', slug: 'components/controls/image' },
+              ],
+            },
+          ],
+        },
+        {
+          label: 'Styling & Motion',
+          items: [
+            { label: 'Tailwind utility reference', slug: 'styling/tailwind-tokens' },
+            { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
+            { label: 'Spring animations', slug: 'styling/animations' },
+          ],
+        },
+        {
+          label: 'Fundamentals',
+          items: [
+            { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },
+            { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },
+            { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },
+            { label: 'Zero-GC authoring guide', slug: 'fundamentals/zero-gc-guide' },
+          ],
+        },
+        {
+          label: 'Reference',
+          items: [
+            { label: 'Compiler diagnostics (RAV)', slug: 'reference/compiler-diagnostics' },
+            { label: 'Smoke-check telemetry gates', slug: 'reference/smoke-check' },
+          ],
+        },
+        {
+          label: 'API Reference',
+          collapsed: true,
+          autogenerate: { directory: 'api' },
+        },
+      ],
+    }),
+  ],
+});

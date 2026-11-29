@@ -1,14 +1,34 @@
 namespace Ravia.Host;
 
 /// <summary>
+/// Opt-in telemetry overrides for image-populated <c>--smoke-check</c> showcases (e.g., <c>M2a.2</c>),
+/// leaving default <c>M0</c>–<c>M2a</c> strict gates (<c>1</c> draw call, <c>&lt; 35 MiB</c>) untouched.
+/// </summary>
+public readonly record struct SmokeCheckOptions(
+    bool AwaitInitialImages = true,
+    uint MaxExpectedDrawCalls = 4,
+    double MaxIdleFootprintMiB = 72.0,
+    double MaxActiveFootprintMiB = 80.0,
+    bool VerifyAggressiveImageTrim = true);
+
+/// <summary>
 /// Configuration options for launching a Ravia UI native window or deterministic smoke check.
 /// </summary>
 /// <param name="Title">Initial window title.</param>
 /// <param name="LogicalWidth">Initial logical width in points.</param>
 /// <param name="LogicalHeight">Initial logical height in points.</param>
 /// <param name="SmokeCheckMode">When <c>true</c>, runs the deterministic NativeAOT telemetry gate and exits.</param>
+/// <param name="MaxImageCacheBytes">Configured GPU image cache byte budget (defaults to <c>48 MiB</c>).</param>
+/// <param name="SmokeCheckOptions">Optional overrides for image-populated smoke checks.</param>
+/// <param name="ImageFetcherFactory">
+/// Optional lazy factory for remote HTTP(S) image fetching (e.g., <see cref="HttpImageFetcher.CreateDefault"/>).
+/// Left <c>null</c> by default so local-only apps avoid linking <c>System.Net.Http</c> / TLS frameworks into NativeAOT binaries.
+/// </param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
     float LogicalHeight = 620f,
-    bool SmokeCheckMode = false);
+    bool SmokeCheckMode = false,
+    ulong MaxImageCacheBytes = 48UL * 1024 * 1024,
+    SmokeCheckOptions? SmokeCheckOptions = null,
+    Func<IImageFetcher>? ImageFetcherFactory = null);

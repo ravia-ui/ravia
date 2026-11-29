@@ -7,7 +7,7 @@ namespace Ravia;
 /// Reusable zero-GC single-line UTF-8 editing buffer supporting scalar-boundary caret motion,
 /// selection, word navigation, password masking (<c>·</c> U+00B7), and controlled external value sync.
 /// </summary>
-public sealed class TextInputBuffer
+public sealed partial class TextInputBuffer
 {
     private const int InitialCapacity = 256;
 
@@ -58,46 +58,63 @@ public sealed class TextInputBuffer
     /// <summary>
     /// Synchronizes external controlled <paramref name="value"/> into this buffer only when the caller
     /// explicitly changed <paramref name="value"/> since the previous sync (0 B GC when unchanged).
+    /// Returns <c>true</c> if a programmatic value change interrupted an active IME composition.
     /// </summary>
-    public void SyncExternalValue(string? value)
+    public bool SyncExternalValue(string? value)
     {
         if (_hasExternalValue)
         {
             if (ReferenceEquals(value, _lastExternalValue))
             {
-                return;
+                return false;
             }
 
             if (value is not null && _lastExternalValue is not null &&
                 string.Equals(value, _lastExternalValue, StringComparison.Ordinal))
             {
                 _lastExternalValue = value;
-                return;
+                return false;
             }
         }
 
+        bool interruptedIme = HasMarkedText;
         _hasExternalValue = true;
         _lastExternalValue = value;
-        if (string.IsNullOrEmpty(value))
+
+        // Check if current UTF-8 buffer (or committed non-marked portion while composing) already matches `value`
+        // BEFORE clearing (prevents empty-string echo-back from wiping an active IME composition).
+        string normalized = value ?? string.Empty;
+        if (HasMarkedText && Utf8WithoutMarkedEqualsString(normalized))
         {
+            return false;
+        }
+
+        if (normalized.Length == 0)
+        {
+            if (!HasMarkedText && _length == 0)
+            {
+                return false;
+            }
+
             ClearCore();
-            return;
+            return interruptedIme;
         }
 
-        // Check if current UTF-8 buffer already matches `value` (common echo-back from OnInput -> Value).
-        if (Utf8EqualsString(Utf8Span, value))
+        if (!HasMarkedText && Utf8EqualsString(Utf8Span, normalized))
         {
-            return;
+            return false;
         }
 
-        int byteCount = Encoding.UTF8.GetByteCount(value);
+        ClearMarkedStateCore();
+        int byteCount = Encoding.UTF8.GetByteCount(normalized);
         EnsureCapacity(byteCount);
-        int written = Encoding.UTF8.GetBytes(value, _bytes);
+        int written = Encoding.UTF8.GetBytes(normalized, _bytes);
         _length = SanitizeSingleLineInPlace(_bytes.AsSpan(0, written));
         _caret = Math.Min(_caret, _length);
         _caret = ClampToScalarBoundary(_bytes.AsSpan(0, _length), _caret);
         _selectionAnchor = _caret;
         HorizontalScrollX = 0f;
+        return interruptedIme;
     }
 
     /// <summary>Replaces buffer contents with sanitized single-line UTF-8 bytes (0 B GC in steady state).</summary>
@@ -116,6 +133,7 @@ public sealed class TextInputBuffer
             return;
         }
 
+        ClearMarkedStateCore();
         EnsureCapacity(utf8.Length);
         utf8.CopyTo(_bytes);
         _length = SanitizeSingleLineInPlace(_bytes.AsSpan(0, utf8.Length));
@@ -138,6 +156,7 @@ public sealed class TextInputBuffer
         _caret = 0;
         _selectionAnchor = 0;
         HorizontalScrollX = 0f;
+        ClearMarkedStateCore();
     }
 
     /// <summary>Inserts valid single-line UTF-8 bytes at the caret, replacing any active selection.</summary>

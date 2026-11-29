@@ -67,9 +67,22 @@ internal unsafe partial struct FrameBuilderState
         uint viewportIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId);
 
         // Inner scroll-content node has `FlexShrink = 0`, unconstrained main axis, user padding/gap, and scroll offsets.
+        FlexDirection innerDirection = direction switch
+        {
+            ScrollDirection.Horizontal => style.Direction == FlexDirection.RowReverse
+                ? FlexDirection.RowReverse
+                : FlexDirection.Row,
+            ScrollDirection.Vertical => style.Direction == FlexDirection.ColumnReverse
+                ? FlexDirection.ColumnReverse
+                : FlexDirection.Column,
+            _ => style.Direction is FlexDirection.ColumnReverse or FlexDirection.RowReverse
+                ? style.Direction
+                : FlexDirection.Column,
+        };
+
         Style innerStyle = Style.Default with
         {
-            Direction = direction == ScrollDirection.Horizontal ? FlexDirection.Row : FlexDirection.Column,
+            Direction = innerDirection,
             JustifyContent = style.JustifyContent,
             AlignItems = style.AlignItems,
             FlexWrap = style.FlexWrap,
@@ -414,6 +427,42 @@ internal unsafe partial struct FrameBuilderState
             textIdx = Text(in textStyle, ReadOnlySpan<byte>.Empty);
         }
 
+        // IME preedit underline quads when composing (0 B GC).
+        if (focused && !isPassword && slot is not null && slot.Buffer.HasMarkedText)
+        {
+            float markedStartX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.MarkedStartByte, metrics);
+            float markedEndX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.MarkedEndByte, metrics);
+            float markedW = MathF.Max(2f, markedEndX - markedStartX);
+            float underlineTop = MathF.Max(0f, lineHeight - 2f);
+            Style markedUnderline = Style.Default with
+            {
+                Position = PositionMode.Absolute,
+                Inset = new Edges(underlineTop, float.NaN, float.NaN, markedStartX),
+                Width = Dimension.Px(markedW),
+                Height = Dimension.Px(1.5f),
+                Background = ColorToken.FromTheme(ThemeColorId.TextMuted),
+            };
+            _ = Box(in markedUnderline);
+
+            if (slot.Buffer.MarkedSelectedLengthByte > 0)
+            {
+                int clauseStart = slot.Buffer.MarkedStartByte + slot.Buffer.MarkedSelectedOffsetByte;
+                int clauseEnd = clauseStart + slot.Buffer.MarkedSelectedLengthByte;
+                float clauseStartX = TextInputStateTable.MeasureCaretX(slot, clauseStart, metrics);
+                float clauseEndX = TextInputStateTable.MeasureCaretX(slot, clauseEnd, metrics);
+                float clauseW = MathF.Max(2f, clauseEndX - clauseStartX);
+                Style clauseUnderline = Style.Default with
+                {
+                    Position = PositionMode.Absolute,
+                    Inset = new Edges(MathF.Max(0f, lineHeight - 2.5f), float.NaN, float.NaN, clauseStartX),
+                    Width = Dimension.Px(clauseW),
+                    Height = Dimension.Px(2f),
+                    Background = ColorToken.FromTheme(ThemeColorId.Accent),
+                };
+                _ = Box(in clauseUnderline);
+            }
+        }
+
         // Solid focused caret quad (`0` timers -> 0.0% idle CPU).
         if (focused && !isReadOnly && slot is not null)
         {
@@ -571,6 +620,92 @@ internal unsafe partial struct FrameBuilderState
         {
             _utf8ByteCount = offset;
             _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
+        }
+
+        return nodeIdx;
+    }
+
+    internal uint Image(
+        in Style style,
+        in ImageSource source,
+        ImageFit? fitOverride,
+        ColorToken placeholderBackground,
+        uint componentId,
+        uint stableKey,
+        InteractionFlags interaction,
+        ushort eventSlotId)
+    {
+        EnsureActive();
+
+        Style imgStyle = style;
+        if (fitOverride.HasValue)
+        {
+            imgStyle.ImageFit = fitOverride.Value;
+        }
+
+        ImageHandle handle = ImageHandle.None;
+        bool isReady = false;
+        int slotIndex = -1;
+
+        if (_componentHost is not null && !source.IsEmpty)
+        {
+            bool hasFixedWidth = imgStyle.Width.Unit == DimensionUnit.Pixels && imgStyle.Width.Value > 0f;
+            bool hasFixedHeight = imgStyle.Height.Unit == DimensionUnit.Pixels && imgStyle.Height.Value > 0f;
+            bool needsPostLayout = !(hasFixedWidth && hasFixedHeight);
+            float dpi = float.IsFinite(_arena.DpiScale) && _arena.DpiScale > 0f ? _arena.DpiScale : 1f;
+            ushort immediateBucket = !needsPostLayout
+                ? ImageSlotTable.QuantizeBucket(MathF.Max(imgStyle.Width.Value, imgStyle.Height.Value) * dpi)
+                : (ushort)0;
+
+            uint effectiveKey = stableKey != 0 ? stableKey : (uint)(_nodeCount + 1);
+            slotIndex = _componentHost.ImageSlots.AcquireForRender(
+                new ComponentId(componentId),
+                effectiveKey,
+                eventSlotId,
+                in source,
+                immediateBucket,
+                needsPostLayout,
+                _componentHost.CurrentFrame);
+
+            ref ImageSlotTable.ImageSlot slot = ref _componentHost.ImageSlots.GetSlotRef(slotIndex);
+            ushort queryBucket = slot.TargetBucketPx;
+            if (queryBucket > 0 && _componentHost.Images is not null)
+            {
+                ImageLookupResult lookup = _componentHost.Images.ResolveOrRequest(
+                    in source,
+                    queryBucket,
+                    new ComponentId(componentId),
+                    effectiveKey,
+                    eventSlotId,
+                    _componentHost.CurrentFrame);
+                if (lookup.Status == ImageLoadStatus.Ready && lookup.Handle.IsValid)
+                {
+                    handle = lookup.Handle;
+                    isReady = true;
+                    slot.LastHandle = handle;
+                }
+            }
+        }
+
+        // Apply Placeholder background strictly while loading/errored; once Ready, Class="bg-*" applies.
+        if (!isReady && placeholderBackground.IsVisible)
+        {
+            imgStyle.Background = placeholderBackground;
+        }
+
+        uint nodeIdx = EmitNode(
+            ElementKind.Image,
+            in imgStyle,
+            handle.Id,
+            handle.Generation,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId);
+
+        if (slotIndex >= 0 && _componentHost is not null)
+        {
+            _componentHost.ImageSlots.GetSlotRef(slotIndex).NodeIndex = nodeIdx;
         }
 
         return nodeIdx;

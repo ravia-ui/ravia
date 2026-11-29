@@ -22,6 +22,7 @@
     <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
     <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
     <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
+    <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
     <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
     <RaviaRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
   </ItemGroup>

@@ -140,6 +140,8 @@ internal sealed class StyleDelta
     public bool HasAnyRadius =>
         RadiusTopLeft.HasValue || RadiusTopRight.HasValue || RadiusBottomRight.HasValue || RadiusBottomLeft.HasValue;
 
+    public string? ImageFit;
+
     public bool HasAnyChanges =>
         Direction is not null ||
         JustifyContent is not null ||
@@ -148,6 +150,7 @@ internal sealed class StyleDelta
         Position is not null ||
         Overflow is not null ||
         OverflowY is not null ||
+        ImageFit is not null ||
         FontWeight.HasValue ||
         Width.HasValue ||
         Height.HasValue ||

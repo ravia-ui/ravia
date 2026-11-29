@@ -113,6 +113,63 @@ public sealed unsafe class RaviaHeadlessRenderer : IDisposable
         return stats;
     }
 
+    /// <summary>
+    /// Attempts O(1) cached theme redraw; returns <c>false</c> when cached GPU batches were
+    /// invalidated by an aggressive image cache trim and require a full render.
+    /// </summary>
+    public bool TrySetThemeAndRedraw(
+        in ThemePalette palette,
+        out RaviaRenderStats stats,
+        Span<byte> rgbaOutput = default)
+    {
+        ThemePalette localPalette = palette;
+        RaviaRenderStats localStats = default;
+
+        fixed (byte* dstPtr = rgbaOutput)
+        {
+            RaviaStatus status = NativeMethods.HeadlessSetThemeAndRedrawRgba8(
+                GetHandle(),
+                &localPalette,
+                rgbaOutput.IsEmpty ? null : dstPtr,
+                (uint)rgbaOutput.Length,
+                &localStats);
+            if (status == RaviaStatus.CacheInvalidated)
+            {
+                stats = default;
+                return false;
+            }
+
+            RaviaNativeException.ThrowIfFailed("ravia_headless_set_theme_and_redraw_rgba8", status);
+        }
+
+        stats = localStats;
+        return true;
+    }
+
+    /// <summary>Configures the GPU image cache byte budget (<c>MaxImageCacheBytes</c>).</summary>
+    public void SetImageCacheBudget(ulong maxBytes)
+    {
+        RaviaStatus status = NativeMethods.HeadlessSetImageCacheBudget(GetHandle(), maxBytes);
+        RaviaNativeException.ThrowIfFailed("ravia_headless_set_image_cache_budget", status);
+    }
+
+    /// <summary>Trims GPU image cache memory (<paramref name="aggressive"/> drops all resident textures and resets the shelf atlas).</summary>
+    public void TrimImageCache(RaviaGpuContext context, bool aggressive)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        RaviaStatus status = NativeMethods.HeadlessTrimImageCache(GetHandle(), context.Handle, aggressive ? (byte)1 : (byte)0);
+        RaviaNativeException.ThrowIfFailed("ravia_headless_trim_image_cache", status);
+    }
+
+    /// <summary>Returns current GPU image cache telemetry.</summary>
+    public RaviaImageCacheStats GetImageCacheStats()
+    {
+        RaviaImageCacheStats stats = default;
+        RaviaStatus status = NativeMethods.HeadlessGetImageCacheStats(GetHandle(), &stats);
+        RaviaNativeException.ThrowIfFailed("ravia_headless_get_image_cache_stats", status);
+        return stats;
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

@@ -53,6 +53,26 @@ internal static unsafe partial class ObjCRuntime
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct NSRange
+    {
+        /// <summary>64-bit macOS <c>NSNotFound</c> sentinel (<c>NSIntegerMax == 0x7FFF_FFFF_FFFF_FFFF</c>).</summary>
+        public const ulong NotFound = long.MaxValue;
+
+        public readonly ulong Location;
+        public readonly ulong Length;
+
+        public NSRange(ulong location, ulong length)
+        {
+            Location = location;
+            Length = length;
+        }
+
+        public bool IsNotFound => Location == NotFound || Location == ulong.MaxValue;
+
+        public static NSRange EmptyNotFound => new(NotFound, 0);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct ObjcSuper
     {
         public nint Receiver;
@@ -97,6 +117,13 @@ internal static unsafe partial class ObjCRuntime
     [LibraryImport(LibObjc, EntryPoint = "class_addMethod", StringMarshalling = StringMarshalling.Utf8)]
     [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool AddMethod(nint cls, nint selector, nint imp, string types);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_getProtocol", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint GetProtocol(string name);
+
+    [LibraryImport(LibObjc, EntryPoint = "class_addProtocol")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool AddProtocol(nint cls, nint protocol);
 
     [LibraryImport(LibObjc, EntryPoint = "object_getClass")]
     internal static partial nint ObjectGetClass(nint obj);
@@ -219,6 +246,24 @@ internal static unsafe partial class ObjCRuntime
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial CGRect MsgSend_CGRect(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial CGRect MsgSend_CGRect_CGRect_IntPtr(nint receiver, nint selector, CGRect rect, nint view);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial CGRect MsgSend_CGRect_CGRect(nint receiver, nint selector, CGRect rect);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool MsgSend_Bool_IntPtr(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Bytes_Nuint_Ulong(
+        nint receiver,
+        nint selector,
+        byte* bytes,
+        nuint length,
+        ulong encoding);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial ulong MsgSend_Ulong(nint receiver, nint selector);

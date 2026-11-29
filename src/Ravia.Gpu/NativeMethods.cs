@@ -1,4 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+
+[assembly: DisableRuntimeMarshalling]
 
 namespace Ravia.Gpu;
 
@@ -90,4 +93,52 @@ internal static unsafe partial class NativeMethods
         ushort fontWeight,
         float dpiScale,
         uint* outByteIndex);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_image_decode")]
+    internal static partial RaviaStatus ImageDecode(
+        byte* encodedBytes,
+        nuint encodedLen,
+        uint maxTargetPx,
+        RaviaImageDecoderMode decoderMode,
+        nint* outDecoded,
+        RaviaDecodedImageInfo* outInfo);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_decoded_image_free")]
+    internal static partial RaviaStatus DecodedImageFree(nint decoded);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_image_stage")]
+    internal static partial RaviaStatus ImageStage(
+        nint context,
+        nint decoded,
+        ImageHandle* outHandle);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_image_release")]
+    internal static partial RaviaStatus ImageRelease(
+        nint context,
+        ImageHandle handle);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_context_drain_evicted_images")]
+    internal static partial RaviaStatus ContextDrainEvictedImages(
+        nint context,
+        ImageHandle* outHandles,
+        uint capacity,
+        uint* outCount);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_set_image_cache_budget")]
+    internal static partial RaviaStatus SurfaceSetImageCacheBudget(nint surface, ulong maxBytes);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_trim_image_cache")]
+    internal static partial RaviaStatus SurfaceTrimImageCache(nint surface, nint context, byte aggressive);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_get_image_cache_stats")]
+    internal static partial RaviaStatus SurfaceGetImageCacheStats(nint surface, RaviaImageCacheStats* outStats);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_set_image_cache_budget")]
+    internal static partial RaviaStatus HeadlessSetImageCacheBudget(nint headless, ulong maxBytes);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_trim_image_cache")]
+    internal static partial RaviaStatus HeadlessTrimImageCache(nint headless, nint context, byte aggressive);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_get_image_cache_stats")]
+    internal static partial RaviaStatus HeadlessGetImageCacheStats(nint headless, RaviaImageCacheStats* outStats);
 }

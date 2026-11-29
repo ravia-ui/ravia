@@ -1,0 +1,18 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+
+<Col Class="w-full h-full">
+    <Image Src="assets/images/test-badge.png"
+           Fit="ImageFit.Contain"
+           OnLoad="@HandleLoaded"
+           Class="w-8 h-8 rounded-md" />
+</Col>
+
+@code {
+    public int LoadedCount { get; private set; }
+
+    private void HandleLoaded()
+    {
+        LoadedCount++;
+    }
+}

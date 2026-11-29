@@ -142,6 +142,22 @@ public enum OverlayPlacement : byte
     ViewportCenter = 9,
 }
 
+/// <summary>Image fitting strategy inside a laid-out <c>&lt;Image&gt;</c> box (CSS <c>object-fit</c>).</summary>
+public enum ImageFit : byte
+{
+    /// <summary>Stretch to fill the image box (CSS <c>object-fit: fill</c> default).</summary>
+    Fill = 0,
+
+    /// <summary>Scale uniformly to cover the box, cropping overflow symmetrically.</summary>
+    Cover = 1,
+
+    /// <summary>Scale uniformly to fit inside the box without cropping.</summary>
+    Contain = 2,
+
+    /// <summary>Render at natural logical size centered inside the box, clipped to bounds.</summary>
+    None = 3,
+}
+
 /// <summary>Bitflags modifying layout, overlay, text wrapping, and rendering behavior.</summary>
 [Flags]
 public enum StyleFlags : uint
@@ -166,6 +182,18 @@ public enum StyleFlags : uint
 
     /// <summary>Disables line wrapping (<c>Wrap::None</c>, used by single-line <c>&lt;TextInput&gt;</c>).</summary>
     TextNoWrap = 1u << 5,
+
+    /// <summary>3-bit bitmask storing <see cref="ImageFit"/> in bits <c>6..8</c>.</summary>
+    ImageFitMask = 0b111u << 6,
+
+    /// <summary>Bitmask encoding <see cref="ImageFit.Cover"/> inside <see cref="Style.Flags"/>.</summary>
+    ImageFitCover = (uint)ImageFit.Cover << 6,
+
+    /// <summary>Bitmask encoding <see cref="ImageFit.Contain"/> inside <see cref="Style.Flags"/>.</summary>
+    ImageFitContain = (uint)ImageFit.Contain << 6,
+
+    /// <summary>Bitmask encoding <see cref="ImageFit.None"/> inside <see cref="Style.Flags"/>.</summary>
+    ImageFitNone = (uint)ImageFit.None << 6,
 }
 
 /// <summary>
@@ -301,6 +329,17 @@ public struct Style
         OverflowAxis.Scroll => OverflowMode.Scroll,
         _ => EffectiveOverflowX,
     };
+
+    /// <summary>Gets or sets the packed <see cref="Ravia.ImageFit"/> mode inside <see cref="Flags"/> bits <c>6..8</c>.</summary>
+    public ImageFit ImageFit
+    {
+        readonly get
+        {
+            uint raw = ((uint)Flags & (uint)StyleFlags.ImageFitMask) >> 6;
+            return raw <= (uint)ImageFit.None ? (ImageFit)raw : ImageFit.Fill;
+        }
+        set => Flags = (StyleFlags)(((uint)Flags & ~(uint)StyleFlags.ImageFitMask) | (((uint)value & 0b111u) << 6));
+    }
 
     /// <summary>
     /// Returns the canonical default style with <see cref="Inset"/> set to <see cref="Edges.Auto"/>

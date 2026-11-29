@@ -104,6 +104,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _selBounds = ObjCRuntime.RegisterSelector("bounds");
             _selBackingScaleFactor = ObjCRuntime.RegisterSelector("backingScaleFactor");
             _selSetContentsScale = ObjCRuntime.RegisterSelector("setContentsScale:");
+            InitializeImeSelectors();
 
             nint nsAppClass = ObjCRuntime.GetClass("NSApplication");
             _nsApp = ObjCRuntime.MsgSend_IntPtr(nsAppClass, ObjCRuntime.RegisterSelector("sharedApplication"));
@@ -361,6 +362,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             {
                 ObjCRuntime.MsgSend_Void(_defaultRunLoopMode, ObjCRuntime.RegisterSelector("release"));
             }
+
+            ReleaseImeResources();
         }
         finally
         {
@@ -451,6 +454,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _ = ObjCRuntime.AddMethod(viewCls, ObjCRuntime.RegisterSelector("viewDidChangeBackingProperties"), (nint)backingPropsImp, "v@:");
             _ = ObjCRuntime.AddMethod(viewCls, ObjCRuntime.RegisterSelector("acceptsFirstResponder"), (nint)acceptsFirstImp, "B@:");
             _ = ObjCRuntime.AddMethod(viewCls, ObjCRuntime.RegisterSelector("keyDown:"), (nint)keyDownImp, "v@:@");
+            RegisterImeProtocolAndMethods(viewCls);
 
             ObjCRuntime.RegisterClassPair(viewCls);
         }

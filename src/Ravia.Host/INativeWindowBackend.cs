@@ -32,6 +32,51 @@ public readonly ref struct AutoreleasePoolScope
 public delegate void TextInputCallback(ReadOnlySpan<byte> utf8);
 
 /// <summary>
+/// Zero-GC bridge between a native OS IME host (e.g., macOS <c>NSTextInputClient</c>) and
+/// <see cref="FrameLoopController"/>.
+/// </summary>
+public interface IImeHostTarget
+{
+    /// <summary>Queries the focused <c>&lt;TextInput&gt;</c>'s IME focus, password, read-only, and marked state.</summary>
+    ImeFocusState GetImeFocusState();
+
+    /// <summary>Gets the view-local logical caret/marked rectangle for candidate window positioning.</summary>
+    bool TryGetImeCaretRect(out float x, out float y, out float width, out float height);
+
+    /// <summary>Returns the current selection range in UTF-16 code units.</summary>
+    bool TryGetImeSelectionUtf16(out int locationUtf16, out int lengthUtf16);
+
+    /// <summary>Returns the active IME marked text range in UTF-16 code units.</summary>
+    bool TryGetImeMarkedRangeUtf16(out int locationUtf16, out int lengthUtf16);
+
+    /// <summary>Copies a UTF-16 addressed substring from the focused <c>&lt;TextInput&gt;</c> into UTF-8 bytes.</summary>
+    bool TryCopyImeSubstringUtf8(
+        int locationUtf16,
+        int lengthUtf16,
+        Span<byte> destination,
+        out int bytesWritten,
+        out int actualLocationUtf16,
+        out int actualLengthUtf16);
+
+    /// <summary>Updates IME marked preedit text on the focused <c>&lt;TextInput&gt;</c>.</summary>
+    bool HandleImeSetMarkedText(
+        ReadOnlySpan<byte> utf8,
+        int selectedLocationUtf16,
+        int selectedLengthUtf16,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16);
+
+    /// <summary>Commits final IME text into the focused <c>&lt;TextInput&gt;</c>.</summary>
+    bool HandleImeCommitText(
+        ReadOnlySpan<byte> utf8,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16);
+
+    /// <summary>Commits the active IME marked text in-place.</summary>
+    bool HandleImeUnmarkText();
+}
+
+/// <summary>
 /// Thin platform window abstraction implemented natively per OS (AppKit + <c>CAMetalLayer</c> on macOS).
 /// </summary>
 public interface INativeWindowBackend : IDisposable
@@ -97,4 +142,15 @@ public interface INativeWindowBackend : IDisposable
 
     /// <summary>Enters a zero-allocation platform autorelease pool scope (disposed via <c>using</c>).</summary>
     AutoreleasePoolScope EnterAutoreleasePool();
+
+    /// <summary>Registers the zero-GC IME host target for OS text-input composition (<c>NSTextInputClient</c> on macOS).</summary>
+    void SetImeTarget(IImeHostTarget? target)
+    {
+        _ = target;
+    }
+
+    /// <summary>Discards any native OS marked-text composition session when focus or external state interrupts IME.</summary>
+    void DiscardImeMarkedText()
+    {
+    }
 }

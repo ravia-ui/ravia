@@ -137,7 +137,10 @@ public unsafe ref struct FrameBuilder
         host.RenderChild(ref this, child, childId, paramsChanged);
     }
 
-    /// <summary>Opens a horizontal row container, forcing <see cref="Style.Direction"/> to <see cref="FlexDirection.Row"/>.</summary>
+    /// <summary>
+    /// Opens a horizontal row container, defaulting <see cref="Style.Direction"/> to <see cref="FlexDirection.Row"/>
+    /// while preserving explicit <see cref="FlexDirection.RowReverse"/> (<c>flex-row-reverse</c>).
+    /// </summary>
     public uint OpenRow(
         in Style style,
         uint componentId = 0,
@@ -146,7 +149,10 @@ public unsafe ref struct FrameBuilder
         ushort eventSlotId = ElementNode.NoEventSlot) =>
         _state.OpenRow(in style, componentId, stableKey, interaction, eventSlotId);
 
-    /// <summary>Opens a vertical column container, forcing <see cref="Style.Direction"/> to <see cref="FlexDirection.Column"/>.</summary>
+    /// <summary>
+    /// Opens a vertical column container, defaulting <see cref="Style.Direction"/> to <see cref="FlexDirection.Column"/>
+    /// while preserving explicit <see cref="FlexDirection.ColumnReverse"/> (<c>flex-col-reverse</c>).
+    /// </summary>
     public uint OpenCol(
         in Style style,
         uint componentId = 0,
@@ -371,6 +377,28 @@ public unsafe ref struct FrameBuilder
         InteractionFlags interaction = InteractionFlags.None,
         ushort eventSlotId = ElementNode.NoEventSlot) =>
         _state.Box(in style, componentId, stableKey, interaction, eventSlotId);
+
+    /// <summary>
+    /// Emits a zero-GC leaf <c>&lt;Image&gt;</c> node backed by the 2-tier bounded GPU texture cache.
+    /// </summary>
+    public uint Image(
+        in Style style,
+        in ImageSource source,
+        ImageFit? fitOverride = null,
+        ColorToken placeholderBackground = default,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot) =>
+        _state.Image(
+            in style,
+            in source,
+            fitOverride,
+            placeholderBackground,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId);
 
     /// <summary>Emits a UTF-8 text leaf node from a pre-encoded UTF-8 byte span.</summary>
     public uint Text(

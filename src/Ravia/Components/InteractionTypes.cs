@@ -142,6 +142,12 @@ public enum UiEventKind : byte
 
     /// <summary>Overlay dismissal request (fires on outside click or <c>Escape</c> for <c>&lt;Popover&gt;</c>).</summary>
     Close = 13,
+
+    /// <summary>Asynchronous <c>&lt;Image&gt;</c> finished decoding and staged for GPU upload (UI thread).</summary>
+    ImageLoad = 14,
+
+    /// <summary>Asynchronous <c>&lt;Image&gt;</c> fetch or decode failed (UI thread).</summary>
+    ImageError = 15,
 }
 
 /// <summary>

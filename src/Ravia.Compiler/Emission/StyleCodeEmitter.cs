@@ -216,6 +216,22 @@ internal static class StyleCodeEmitter
             sb.Append("        LineHeight = ").Append(FormatFloat(d.LineHeight.Value)).AppendLine(",");
         }
 
+        if (d.ImageFit is not null)
+        {
+            if (isVariantDelta)
+            {
+                sb.Append("        Flags = (global::Ravia.StyleFlags)(((uint)s.Flags & ~(uint)global::Ravia.StyleFlags.ImageFitMask) | ((uint)global::Ravia.ImageFit.")
+                    .Append(d.ImageFit)
+                    .AppendLine(" << 6)),");
+            }
+            else
+            {
+                sb.Append("        Flags = (global::Ravia.StyleFlags)((uint)global::Ravia.ImageFit.")
+                    .Append(d.ImageFit)
+                    .AppendLine(" << 6),");
+            }
+        }
+
         EmitColor(sb, "Background", d.Background);
         EmitColor(sb, "BorderColor", d.BorderColor);
         EmitColor(sb, "TextColor", d.TextColor);

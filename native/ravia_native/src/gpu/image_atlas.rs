@@ -1,0 +1,701 @@
+//! Two-tier bounded GPU image texture cache (`2048×2048` lazy shelf atlas for `<= 256 px` tiles
+//! + standalone `wgpu::Texture` pool for `> 256 px` hero images) with frame-pinned LRU eviction.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use etagere::{size2, AllocId, AtlasAllocator};
+
+use crate::abi::{ElementNode, RaviaImageCacheStats, RaviaImageHandle, ELEMENT_KIND_IMAGE};
+use crate::image_cache::ImageStagingStore;
+
+/// Fixed dimension of the lazy small-image shelf atlas (`2048 × 2048 × 4 = 16 MiB`).
+pub const IMAGE_ATLAS_DIM: u32 = 2048;
+
+/// Byte footprint of the allocated shelf atlas (`16 MiB`).
+pub const IMAGE_ATLAS_BYTES: u64 = (IMAGE_ATLAS_DIM as u64) * (IMAGE_ATLAS_DIM as u64) * 4;
+
+/// Maximum width/height eligible for the shared shelf atlas (`<= 256 × 256` px).
+pub const IMAGE_ATLAS_TILE_MAX_DIM: u32 = 256;
+
+/// Default desktop GPU image cache budget (`48 MiB`).
+pub const DEFAULT_IMAGE_CACHE_BUDGET_BYTES: u64 = 48 * 1024 * 1024;
+
+static NEXT_RENDERER_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Resolved resident image reference ready for GPU primitive emission.
+#[derive(Copy, Clone, Debug)]
+pub struct ResolvedImage {
+    /// Natural logical width in CSS pixels.
+    pub natural_width: u32,
+    /// Natural logical height in CSS pixels.
+    pub natural_height: u32,
+    /// Half-texel-inset normalized UV rectangle `[u0, v0, u1, v1]`.
+    pub uv_rect: [f32; 4],
+    /// `true` when backed by a standalone `@group(1)` texture; `false` when in the shared shelf atlas.
+    pub is_standalone: bool,
+}
+
+struct AtlasTileEntry {
+    alloc_id: AllocId,
+    natural_width: u32,
+    natural_height: u32,
+    uv_rect: [f32; 4],
+    last_used_frame: u64,
+}
+
+struct StandaloneEntry {
+    _texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+    natural_width: u32,
+    natural_height: u32,
+    byte_size: u64,
+    last_used_frame: u64,
+}
+
+/// Bounded, frame-pinned 2-tier GPU image texture cache owned by `SharedRenderer`.
+pub struct ImageGpuCache {
+    renderer_id: u64,
+    budget_bytes: u64,
+    max_texture_dim: u32,
+    atlas_texture: wgpu::Texture,
+    atlas_allocated: bool,
+    atlas_allocator: Option<AtlasAllocator>,
+    atlas_tiles: BTreeMap<RaviaImageHandle, AtlasTileEntry>,
+    standalone_textures: BTreeMap<RaviaImageHandle, StandaloneEntry>,
+    standalone_bytes: u64,
+    dummy_standalone_bind_group: wgpu::BindGroup,
+    gutter_scratch: Vec<u8>,
+    pending_ids_scratch: Vec<u32>,
+    released_scratch: Vec<RaviaImageHandle>,
+}
+
+impl ImageGpuCache {
+    /// Creates a zero-overhead cache starting with a `1×1` (4-byte) placeholder atlas texture.
+    #[must_use]
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        standalone_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
+        let atlas_texture = create_rgba8_texture(device, 1, 1, "ravia_image_atlas_placeholder");
+        let zero_px = [0_u8; 4];
+        write_rgba8_full(queue, &atlas_texture, 1, 1, &zero_px);
+
+        let dummy_tex = create_rgba8_texture(device, 1, 1, "ravia_image_standalone_dummy");
+        write_rgba8_full(queue, &dummy_tex, 1, 1, &zero_px);
+        let dummy_view = dummy_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let dummy_standalone_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ravia_image_standalone_dummy_bg"),
+            layout: standalone_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&dummy_view),
+            }],
+        });
+
+        Self {
+            renderer_id: NEXT_RENDERER_ID.fetch_add(1, Ordering::Relaxed),
+            budget_bytes: DEFAULT_IMAGE_CACHE_BUDGET_BYTES,
+            max_texture_dim: device.limits().max_texture_dimension_2d,
+            atlas_texture,
+            atlas_allocated: false,
+            atlas_allocator: None,
+            atlas_tiles: BTreeMap::new(),
+            standalone_textures: BTreeMap::new(),
+            standalone_bytes: 0,
+            dummy_standalone_bind_group,
+            gutter_scratch: Vec::new(),
+            pending_ids_scratch: Vec::new(),
+            released_scratch: Vec::new(),
+        }
+    }
+
+    /// Reference to the active shelf atlas texture (`1×1` placeholder until first small-image upload).
+    #[must_use]
+    pub const fn atlas_texture(&self) -> &wgpu::Texture {
+        &self.atlas_texture
+    }
+
+    /// Reference to the shared `1×1` fallback standalone bind group for `@group(1)`.
+    #[must_use]
+    pub const fn dummy_standalone_bind_group(&self) -> &wgpu::BindGroup {
+        &self.dummy_standalone_bind_group
+    }
+
+    /// Looks up the `@group(1)` bind group for a standalone handle, falling back to the `1×1` dummy.
+    #[must_use]
+    pub fn standalone_bind_group(&self, handle: RaviaImageHandle) -> &wgpu::BindGroup {
+        self.standalone_textures
+            .get(&handle)
+            .map_or(&self.dummy_standalone_bind_group, |entry| &entry.bind_group)
+    }
+
+    /// Total resident GPU image bytes (`16 MiB` if shelf atlas is allocated + standalone textures).
+    #[must_use]
+    pub const fn resident_bytes(&self) -> u64 {
+        let atlas_bytes = if self.atlas_allocated {
+            IMAGE_ATLAS_BYTES
+        } else {
+            0
+        };
+        atlas_bytes + self.standalone_bytes
+    }
+
+    /// Returns current GPU image cache telemetry.
+    #[must_use]
+    pub fn stats(&self) -> RaviaImageCacheStats {
+        RaviaImageCacheStats {
+            resident_bytes: self.resident_bytes(),
+            budget_bytes: self.budget_bytes,
+            atlas_image_count: self.atlas_tiles.len() as u32,
+            standalone_image_count: self.standalone_textures.len() as u32,
+            atlas_allocated: u32::from(self.atlas_allocated),
+            reserved: 0,
+        }
+    }
+
+    /// Updates the configured byte budget (`0` clamps to `1 MiB` minimum).
+    pub fn set_budget_bytes(&mut self, max_bytes: u64) {
+        self.budget_bytes = max_bytes.max(1024 * 1024);
+    }
+
+    /// Pre-pins all resident GPU handles referenced by `nodes` for `current_frame` before
+    /// `sync_from_store` uploads newly staged textures, preventing same-frame LRU eviction.
+    pub fn pin_frame_handles(&mut self, nodes: &[ElementNode], current_frame: u64) {
+        if self.atlas_tiles.is_empty() && self.standalone_textures.is_empty() {
+            return;
+        }
+        for node in nodes {
+            if node.kind != ELEMENT_KIND_IMAGE {
+                continue;
+            }
+            let handle = RaviaImageHandle {
+                id: node.text_utf8_offset,
+                generation: node.text_utf8_length,
+            };
+            if !handle.is_valid() {
+                continue;
+            }
+            if let Some(tile) = self.atlas_tiles.get_mut(&handle) {
+                tile.last_used_frame = current_frame;
+            } else if let Some(standalone) = self.standalone_textures.get_mut(&handle) {
+                standalone.last_used_frame = current_frame;
+            }
+        }
+    }
+
+    /// Drains explicitly released handles and pending staged uploads from `store` onto the GPU.
+    /// Returns `true` if `atlas_texture` was newly allocated or reset (requiring `@group(0)` rebuild).
+    pub fn sync_from_store(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        standalone_layout: &wgpu::BindGroupLayout,
+        store: &mut ImageStagingStore,
+        current_frame: u64,
+    ) -> bool {
+        let mut atlas_recreated = false;
+
+        // 1. Destroy explicitly released handles immediately.
+        store.take_released_handles(&mut self.released_scratch);
+        for i in 0..self.released_scratch.len() {
+            let handle = self.released_scratch[i];
+            self.remove_entry_without_eviction_record(handle);
+        }
+
+        // 2. Upload newly staged images and drop CPU staging bytes immediately upon GPU transfer.
+        store.take_pending_uploads(&mut self.pending_ids_scratch);
+        for i in 0..self.pending_ids_scratch.len() {
+            let id = self.pending_ids_scratch[i];
+            let Some(entry) = store.get_mut(id) else {
+                continue;
+            };
+            let Some(rgba) = entry.pending_rgba8.take() else {
+                continue;
+            };
+            let handle = entry.handle;
+            let dec_w = entry.decoded_width;
+            let dec_h = entry.decoded_height;
+            let nat_w = entry.natural_width;
+            let nat_h = entry.natural_height;
+
+            if dec_w == 0
+                || dec_h == 0
+                || dec_w > self.max_texture_dim
+                || dec_h > self.max_texture_dim
+            {
+                store.record_evicted(handle);
+                continue;
+            }
+
+            let uploaded = if dec_w <= IMAGE_ATLAS_TILE_MAX_DIM && dec_h <= IMAGE_ATLAS_TILE_MAX_DIM
+            {
+                let (ok, recreated) = self.upload_atlas_tile(
+                    device,
+                    queue,
+                    store,
+                    handle,
+                    nat_w,
+                    nat_h,
+                    dec_w,
+                    dec_h,
+                    &rgba,
+                    current_frame,
+                );
+                atlas_recreated |= recreated;
+                ok
+            } else {
+                let (ok, recreated) = self.upload_standalone(
+                    device,
+                    queue,
+                    standalone_layout,
+                    store,
+                    handle,
+                    nat_w,
+                    nat_h,
+                    dec_w,
+                    dec_h,
+                    &rgba,
+                    current_frame,
+                );
+                atlas_recreated |= recreated;
+                ok
+            };
+
+            if uploaded {
+                if let Some(entry_mut) = store.get_mut(id) {
+                    entry_mut.uploaded_renderer_id = self.renderer_id;
+                }
+            } else {
+                store.record_evicted(handle);
+            }
+        }
+
+        atlas_recreated
+    }
+
+    /// Resolves a handle for the current frame, pinning it (`last_used_frame = current_frame`).
+    /// Returns `None` if evicted or unknown to this renderer (recording eviction for C# recovery).
+    pub fn resolve_and_pin(
+        &mut self,
+        handle: RaviaImageHandle,
+        current_frame: u64,
+        store: &mut ImageStagingStore,
+    ) -> Option<ResolvedImage> {
+        if !handle.is_valid() {
+            return None;
+        }
+        if let Some(tile) = self.atlas_tiles.get_mut(&handle) {
+            tile.last_used_frame = current_frame;
+            return Some(ResolvedImage {
+                natural_width: tile.natural_width,
+                natural_height: tile.natural_height,
+                uv_rect: tile.uv_rect,
+                is_standalone: false,
+            });
+        }
+        if let Some(standalone) = self.standalone_textures.get_mut(&handle) {
+            standalone.last_used_frame = current_frame;
+            return Some(ResolvedImage {
+                natural_width: standalone.natural_width,
+                natural_height: standalone.natural_height,
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                is_standalone: true,
+            });
+        }
+
+        // Handle is either evicted or belonged to a different renderer; notify C# to re-stage.
+        store.record_evicted(handle);
+        None
+    }
+
+    /// Trims GPU image memory.
+    ///
+    /// - `aggressive == false`: evicts strictly entries with `last_used_frame < current_frame`,
+    ///   and resets the shelf atlas to `1×1` if zero atlas tiles remain.
+    /// - `aggressive == true`: unconditionally drops ALL standalone textures AND resets the shelf
+    ///   atlas to `1×1` (`resident_bytes == 0`), recording every evicted handle into `store`.
+    ///
+    /// Returns `(atlas_recreated, evicted_any)`.
+    pub fn trim(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        store: &mut ImageStagingStore,
+        current_frame: u64,
+        aggressive: bool,
+    ) -> (bool, bool) {
+        if aggressive {
+            let had_any = self.atlas_allocated
+                || !self.atlas_tiles.is_empty()
+                || !self.standalone_textures.is_empty();
+            for handle in self.atlas_tiles.keys().copied() {
+                store.record_evicted(handle);
+            }
+            for handle in self.standalone_textures.keys().copied() {
+                store.record_evicted(handle);
+            }
+            self.atlas_tiles.clear();
+            self.standalone_textures.clear();
+            self.standalone_bytes = 0;
+            self.atlas_allocator = None;
+
+            let atlas_recreated = if self.atlas_allocated {
+                self.reset_atlas_to_placeholder(device, queue);
+                true
+            } else {
+                false
+            };
+            return (atlas_recreated, had_any);
+        }
+
+        let mut evicted_any = false;
+
+        let stale_standalone: Vec<RaviaImageHandle> = self
+            .standalone_textures
+            .iter()
+            .filter(|(_, e)| e.last_used_frame < current_frame)
+            .map(|(k, _)| *k)
+            .collect();
+        for handle in stale_standalone {
+            if let Some(entry) = self.standalone_textures.remove(&handle) {
+                self.standalone_bytes = self.standalone_bytes.saturating_sub(entry.byte_size);
+                store.record_evicted(handle);
+                evicted_any = true;
+            }
+        }
+
+        let stale_tiles: Vec<RaviaImageHandle> = self
+            .atlas_tiles
+            .iter()
+            .filter(|(_, e)| e.last_used_frame < current_frame)
+            .map(|(k, _)| *k)
+            .collect();
+        for handle in stale_tiles {
+            if let Some(tile) = self.atlas_tiles.remove(&handle) {
+                if let Some(alloc) = self.atlas_allocator.as_mut() {
+                    alloc.deallocate(tile.alloc_id);
+                }
+                store.record_evicted(handle);
+                evicted_any = true;
+            }
+        }
+
+        let atlas_recreated = if self.atlas_allocated && self.atlas_tiles.is_empty() {
+            self.atlas_allocator = None;
+            self.reset_atlas_to_placeholder(device, queue);
+            true
+        } else {
+            false
+        };
+
+        (atlas_recreated, evicted_any)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upload_atlas_tile(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        store: &mut ImageStagingStore,
+        handle: RaviaImageHandle,
+        nat_w: u32,
+        nat_h: u32,
+        dec_w: u32,
+        dec_h: u32,
+        rgba: &[u8],
+        current_frame: u64,
+    ) -> (bool, bool) {
+        let atlas_recreated = if self.atlas_allocated {
+            false
+        } else {
+            let _ = self.evict_for_budget(device, queue, IMAGE_ATLAS_BYTES, current_frame, store);
+            self.atlas_texture = create_rgba8_texture(
+                device,
+                IMAGE_ATLAS_DIM,
+                IMAGE_ATLAS_DIM,
+                "ravia_image_shelf_atlas",
+            );
+            self.atlas_allocator = Some(AtlasAllocator::new(size2(
+                IMAGE_ATLAS_DIM.cast_signed(),
+                IMAGE_ATLAS_DIM.cast_signed(),
+            )));
+            self.atlas_allocated = true;
+            true
+        };
+
+        let alloc_w = (dec_w + 2).cast_signed();
+        let alloc_h = (dec_h + 2).cast_signed();
+        let allocation = loop {
+            if let Some(alloc) = self
+                .atlas_allocator
+                .as_mut()
+                .and_then(|a| a.allocate(size2(alloc_w, alloc_h)))
+            {
+                break Some(alloc);
+            }
+            if !self.evict_one_oldest_atlas_tile(current_frame, store) {
+                break None;
+            }
+        };
+
+        let Some(alloc) = allocation else {
+            return (false, atlas_recreated);
+        };
+
+        let padded_w = dec_w + 2;
+        let padded_h = dec_h + 2;
+        build_edge_replicated_tile(rgba, dec_w, dec_h, &mut self.gutter_scratch);
+
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.atlas_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: alloc.rectangle.min.x as u32,
+                    y: alloc.rectangle.min.y as u32,
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &self.gutter_scratch,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_w * 4),
+                rows_per_image: Some(padded_h),
+            },
+            wgpu::Extent3d {
+                width: padded_w,
+                height: padded_h,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        let inv = 1.0 / (IMAGE_ATLAS_DIM as f32);
+        let ax = alloc.rectangle.min.x as f32;
+        let ay = alloc.rectangle.min.y as f32;
+        // Half-texel-inset UVs inside the 1 px edge-replicated tile (zero dark or neighbor fringes).
+        let u0 = (ax + 1.5) * inv;
+        let v0 = (ay + 1.5) * inv;
+        let u1 = (ax + 1.0 + (dec_w as f32) - 0.5).max(ax + 1.5) * inv;
+        let v1 = (ay + 1.0 + (dec_h as f32) - 0.5).max(ay + 1.5) * inv;
+
+        self.atlas_tiles.insert(
+            handle,
+            AtlasTileEntry {
+                alloc_id: alloc.id,
+                natural_width: nat_w,
+                natural_height: nat_h,
+                uv_rect: [u0, v0, u1, v1],
+                last_used_frame: current_frame,
+            },
+        );
+        (true, atlas_recreated)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upload_standalone(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        standalone_layout: &wgpu::BindGroupLayout,
+        store: &mut ImageStagingStore,
+        handle: RaviaImageHandle,
+        nat_w: u32,
+        nat_h: u32,
+        dec_w: u32,
+        dec_h: u32,
+        rgba: &[u8],
+        current_frame: u64,
+    ) -> (bool, bool) {
+        let byte_size = u64::from(dec_w) * u64::from(dec_h) * 4;
+        let atlas_recreated = self.evict_for_budget(device, queue, byte_size, current_frame, store);
+
+        let texture = create_rgba8_texture(device, dec_w, dec_h, "ravia_image_standalone");
+        write_rgba8_full(queue, &texture, dec_w, dec_h, rgba);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ravia_image_standalone_bg"),
+            layout: standalone_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
+        });
+
+        self.standalone_bytes = self.standalone_bytes.saturating_add(byte_size);
+        self.standalone_textures.insert(
+            handle,
+            StandaloneEntry {
+                _texture: texture,
+                bind_group,
+                natural_width: nat_w,
+                natural_height: nat_h,
+                byte_size,
+                last_used_frame: current_frame,
+            },
+        );
+        (true, atlas_recreated)
+    }
+
+    fn evict_for_budget(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        incoming_bytes: u64,
+        current_frame: u64,
+        store: &mut ImageStagingStore,
+    ) -> bool {
+        while self.resident_bytes().saturating_add(incoming_bytes) > self.budget_bytes {
+            let oldest = self
+                .standalone_textures
+                .iter()
+                .filter(|(_, e)| e.last_used_frame < current_frame)
+                .min_by_key(|(k, e)| (e.last_used_frame, *k))
+                .map(|(k, _)| *k);
+            let Some(victim) = oldest else {
+                break;
+            };
+            if let Some(entry) = self.standalone_textures.remove(&victim) {
+                self.standalone_bytes = self.standalone_bytes.saturating_sub(entry.byte_size);
+                store.record_evicted(victim);
+            }
+        }
+
+        // If standalone eviction alone did not satisfy `budget_bytes`, reclaim an idle 16 MiB
+        // shelf atlas when zero atlas tiles are pinned by `current_frame`.
+        if self.resident_bytes().saturating_add(incoming_bytes) > self.budget_bytes
+            && self.atlas_allocated
+            && self
+                .atlas_tiles
+                .values()
+                .all(|t| t.last_used_frame < current_frame)
+        {
+            for handle in self.atlas_tiles.keys().copied() {
+                store.record_evicted(handle);
+            }
+            self.atlas_tiles.clear();
+            self.atlas_allocator = None;
+            self.reset_atlas_to_placeholder(device, queue);
+            return true;
+        }
+
+        false
+    }
+
+    fn evict_one_oldest_atlas_tile(
+        &mut self,
+        current_frame: u64,
+        store: &mut ImageStagingStore,
+    ) -> bool {
+        let oldest = self
+            .atlas_tiles
+            .iter()
+            .filter(|(_, e)| e.last_used_frame < current_frame)
+            .min_by_key(|(k, e)| (e.last_used_frame, *k))
+            .map(|(k, _)| *k);
+        let Some(victim) = oldest else {
+            return false;
+        };
+        if let Some(tile) = self.atlas_tiles.remove(&victim) {
+            if let Some(alloc) = self.atlas_allocator.as_mut() {
+                alloc.deallocate(tile.alloc_id);
+            }
+            store.record_evicted(victim);
+            return true;
+        }
+        false
+    }
+
+    fn remove_entry_without_eviction_record(&mut self, handle: RaviaImageHandle) {
+        if let Some(tile) = self.atlas_tiles.remove(&handle) {
+            if let Some(alloc) = self.atlas_allocator.as_mut() {
+                alloc.deallocate(tile.alloc_id);
+            }
+        }
+        if let Some(standalone) = self.standalone_textures.remove(&handle) {
+            self.standalone_bytes = self.standalone_bytes.saturating_sub(standalone.byte_size);
+        }
+    }
+
+    fn reset_atlas_to_placeholder(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.atlas_texture = create_rgba8_texture(device, 1, 1, "ravia_image_atlas_placeholder");
+        let zero_px = [0_u8; 4];
+        write_rgba8_full(queue, &self.atlas_texture, 1, 1, &zero_px);
+        self.atlas_allocated = false;
+    }
+}
+
+fn create_rgba8_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    label: &str,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+fn write_rgba8_full(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+/// Copies `w × h` `RGBA8` pixels into a `(w + 2) × (h + 2)` buffer replicating edge texels into
+/// the 1 px gutter rim so bilinear filtering never samples transparent zeros or neighboring tiles.
+fn build_edge_replicated_tile(src: &[u8], w: u32, h: u32, out: &mut Vec<u8>) {
+    let sw = w as usize;
+    let sh = h as usize;
+    let pw = sw + 2;
+    let ph = sh + 2;
+    let total = pw * ph * 4;
+    out.resize(total, 0);
+
+    for py in 0..ph {
+        let sy = py.saturating_sub(1).min(sh - 1);
+        let src_row = &src[sy * sw * 4..(sy + 1) * sw * 4];
+        let dst_row = &mut out[py * pw * 4..(py + 1) * pw * 4];
+        // Left gutter = first pixel of row.
+        dst_row[0..4].copy_from_slice(&src_row[0..4]);
+        // Center span = exact row pixels.
+        dst_row[4..(sw + 1) * 4].copy_from_slice(src_row);
+        // Right gutter = last pixel of row.
+        dst_row[(sw + 1) * 4..(sw + 2) * 4].copy_from_slice(&src_row[(sw - 1) * 4..sw * 4]);
+    }
+}

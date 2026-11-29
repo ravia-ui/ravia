@@ -1,0 +1,22 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-6 gap-y-4 items-start">
+    <Text Class="text-2xl font-bold text-primary">Hello, Ravia UI</Text>
+    <Text Class="text-sm text-secondary">
+        Rendered directly on the GPU at 120 Hz.<Br />
+        Press T to swap Light and Dark themes in O(1) time.
+    </Text>
+
+    <Row Class="items-center gap-x-3 p-4 bg-surface border border-subtle rounded-lg shadow-sm">
+        <Text Class="text-base font-semibold text-primary">Count: @_count</Text>
+        <Button OnClick="Increment"
+                Class="px-3 py-1.5 bg-accent hover:bg-accent-hover active:bg-accent-pressed focus:ring-2 rounded-md text-sm font-semibold text-primary">
+            +1
+        </Button>
+        <Button OnClick="Reset"
+                Class="px-3 py-1.5 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-md text-sm text-secondary">
+            Reset
+        </Button>
+    </Row>
+</Col>

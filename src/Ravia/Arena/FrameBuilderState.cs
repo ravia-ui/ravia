@@ -141,7 +141,11 @@ internal unsafe partial struct FrameBuilderState
         ushort eventSlotId = ElementNode.NoEventSlot)
     {
         Style rowStyle = style;
-        rowStyle.Direction = FlexDirection.Row;
+        if (rowStyle.Direction != FlexDirection.RowReverse)
+        {
+            rowStyle.Direction = FlexDirection.Row;
+        }
+
         return OpenContainer(in rowStyle, componentId, stableKey, interaction, eventSlotId);
     }
 
@@ -153,7 +157,11 @@ internal unsafe partial struct FrameBuilderState
         ushort eventSlotId = ElementNode.NoEventSlot)
     {
         Style colStyle = style;
-        colStyle.Direction = FlexDirection.Column;
+        if (colStyle.Direction != FlexDirection.ColumnReverse)
+        {
+            colStyle.Direction = FlexDirection.Column;
+        }
+
         return OpenContainer(in colStyle, componentId, stableKey, interaction, eventSlotId);
     }
 

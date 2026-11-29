@@ -1,6 +1,7 @@
 // Ravia UI single-pass instanced WGSL shader (perceptual sRGB Unorm pipeline).
 // Renders analytic Gaussian SDF shadows (kind=0), rounded quads with inner hairline borders
-// (kind=1), and 4-bin subpixel R8Unorm glyph sprites (kind=2) in 1 render pass / 1 draw call.
+// (kind=1), 4-bin subpixel R8Unorm glyph sprites (kind=2), and rounded Rgba8Unorm images (kind=3)
+// in 1 render pass.
 
 struct ViewportUniform {
     viewport_px: vec2<f32>,
@@ -22,6 +23,15 @@ var glyph_atlas: texture_2d<f32>;
 
 @group(0) @binding(3)
 var glyph_sampler: sampler;
+
+@group(0) @binding(4)
+var image_atlas: texture_2d<f32>;
+
+@group(0) @binding(5)
+var image_sampler: sampler;
+
+@group(1) @binding(0)
+var standalone_image: texture_2d<f32>;
 
 struct InstanceInput {
     @location(0) rect_px: vec4<f32>,
@@ -70,9 +80,9 @@ fn vs_main(
         let expand = max(0.0, spread_px) + 3.0 * blur_px + 1.0;
         quad_min = shadow_origin - vec2<f32>(expand);
         quad_max = shadow_origin + inst.rect_px.zw + vec2<f32>(expand);
-    } else if kind == 1u {
-        // Expand SDF quad geometry by 1 px so fractional `ActiveMotionNoSnap` edges cover adjacent
-        // pixel centers (`0.5 - dist > 0`); integer-snapped edges evaluate `dist == 0.5 -> alpha 0`
+    } else if kind == 1u || kind == 3u {
+        // Expand SDF quad/image geometry by 1 px so fractional `ActiveMotionNoSnap` edges cover
+        // adjacent pixel centers (`0.5 - dist > 0`); integer-snapped edges evaluate `dist == 0.5 -> alpha 0`
         // outside the rect and `discard` cleanly with zero bleed.
         quad_min = quad_min - vec2<f32>(1.0);
         quad_max = quad_max + vec2<f32>(1.0);
@@ -91,7 +101,12 @@ fn vs_main(
     out.clip_rect_px = inst.clip_rect_px;
     out.params = inst.params;
     out.packed_colors = inst.packed_colors;
-    out.uv = mix(inst.radii_or_uv.xy, inst.radii_or_uv.zw, corner);
+    if kind == 3u {
+        let local_t = (pos_px - inst.rect_px.xy) / max(inst.rect_px.zw, vec2<f32>(1.0, 1.0));
+        out.uv = mix(inst.radii_or_uv.xy, inst.radii_or_uv.zw, local_t);
+    } else {
+        out.uv = mix(inst.radii_or_uv.xy, inst.radii_or_uv.zw, corner);
+    }
     return out;
 }
 
@@ -155,6 +170,32 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             discard;
         }
         return vec4<f32>(primary_color.rgb, out_alpha);
+    }
+
+    if kind == 3u {
+        let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
+        let center = in.rect_px.xy + in.rect_px.zw * 0.5;
+        let p = in.pos_px - center;
+        let dist = sd_rounded_box(p, half_size, in.params);
+        let outer_alpha = clamp(0.5 - dist, 0.0, 1.0);
+        if outer_alpha <= 0.001 {
+            discard;
+        }
+
+        let uv_clamped = clamp(in.uv, in.radii_or_uv.xy, in.radii_or_uv.zw);
+        let tex_tier = (in.packed_colors.x >> 24u) & 0xFFu;
+        var texel: vec4<f32>;
+        if tex_tier == 1u {
+            texel = textureSampleLevel(standalone_image, image_sampler, uv_clamped, 0.0);
+        } else {
+            texel = textureSampleLevel(image_atlas, image_sampler, uv_clamped, 0.0);
+        }
+
+        let final_a = texel.a * outer_alpha;
+        if final_a <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(texel.rgb, final_a);
     }
 
     if kind == 0u {

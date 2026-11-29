@@ -10,6 +10,50 @@ public enum ElementKind : byte
 
     /// <summary>Leaf UTF-8 text element.</summary>
     Text = 1,
+
+    /// <summary>Leaf raster image element referencing a native <see cref="ImageHandle"/>.</summary>
+    Image = 2,
+}
+
+/// <summary>
+/// Generation-tagged handle referencing a native staged/resident raster image (<c>8</c> bytes, align <c>4</c>).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct ImageHandle : IEquatable<ImageHandle>
+{
+    /// <summary>Empty handle denoting no ready image (render placeholder only).</summary>
+    public static readonly ImageHandle None;
+
+    /// <summary>Non-zero native slot identifier (<c>0</c> = none).</summary>
+    public readonly uint Id;
+
+    /// <summary>Monotonic generation preventing stale-handle aliasing across cache evictions.</summary>
+    public readonly uint Generation;
+
+    /// <summary>Creates a generation-tagged <see cref="ImageHandle"/>.</summary>
+    public ImageHandle(uint id, uint generation)
+    {
+        Id = id;
+        Generation = generation;
+    }
+
+    /// <summary>True when both <see cref="Id"/> and <see cref="Generation"/> are non-zero.</summary>
+    public bool IsValid => Id != 0 && Generation != 0;
+
+    /// <inheritdoc />
+    public bool Equals(ImageHandle other) => Id == other.Id && Generation == other.Generation;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is ImageHandle other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Id, Generation);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(ImageHandle left, ImageHandle right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(ImageHandle left, ImageHandle right) => !left.Equals(right);
 }
 
 /// <summary>
@@ -94,6 +138,17 @@ public struct ElementNode
 
     /// <summary>Inline Flexbox and visual style (<c>212</c> bytes, offset <c>44</c>).</summary>
     public Style Style;
+
+    /// <summary>Gets or sets the packed <see cref="Ravia.ImageHandle"/> for <see cref="ElementKind.Image"/> nodes.</summary>
+    public ImageHandle ImageHandle
+    {
+        readonly get => new(TextUtf8Offset, TextUtf8Length);
+        set
+        {
+            TextUtf8Offset = value.Id;
+            TextUtf8Length = value.Generation;
+        }
+    }
 }
 
 /// <summary>

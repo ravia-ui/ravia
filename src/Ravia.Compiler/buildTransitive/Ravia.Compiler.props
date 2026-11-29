@@ -9,6 +9,7 @@
   <ItemGroup>
     <CompilerVisibleProperty Include="RootNamespace" />
     <CompilerVisibleProperty Include="ProjectDir" />
+    <CompilerVisibleProperty Include="_RaviaAssetManifest" />
     <!-- Deduplicate .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
     <AdditionalFiles Remove="**\*.razor" />
     <AdditionalFiles Include="**\*.razor" Exclude="$(_RaviaRazorExcludes)" />
@@ -17,4 +18,30 @@
       <DependentUpon>%(Filename)</DependentUpon>
     </Compile>
   </ItemGroup>
+
+  <!--
+    Embeds <RaviaAsset Include="assets/**" /> items as assembly resources with normalized forward-slash
+    logical names (e.g. "assets/images/testimg.jpg") and publishes the manifest to Ravia.Compiler for
+    compile-time RAV021 validation without passing binary image files as Roslyn AdditionalFiles.
+  -->
+  <Target Name="_RaviaPrepareAssets"
+          BeforeTargets="AssignTargetPaths;PrepareResourceNames;GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          Condition="'@(RaviaAsset)' != ''">
+    <PropertyGroup>
+      <_RaviaProjectDirWithSlash>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))</_RaviaProjectDirWithSlash>
+    </PropertyGroup>
+    <ItemGroup>
+      <_RaviaAssetResolved Remove="@(_RaviaAssetResolved)" />
+      <_RaviaAssetResolved Include="@(RaviaAsset)">
+        <_RaviaLogicalName Condition="'%(RaviaAsset.LogicalName)' != ''">$([System.String]::Copy('%(RaviaAsset.LogicalName)').Replace('\', '/').TrimStart('/'))</_RaviaLogicalName>
+        <_RaviaLogicalName Condition="'%(RaviaAsset.LogicalName)' == '' and '%(RaviaAsset.Link)' != ''">$([System.String]::Copy('%(RaviaAsset.Link)').Replace('\', '/').TrimStart('/'))</_RaviaLogicalName>
+        <_RaviaLogicalName Condition="'%(RaviaAsset.LogicalName)' == '' and '%(RaviaAsset.Link)' == ''">$([System.String]::Copy($([MSBuild]::MakeRelative('$(_RaviaProjectDirWithSlash)', '%(RaviaAsset.FullPath)'))).Replace('\', '/').TrimStart('/'))</_RaviaLogicalName>
+      </_RaviaAssetResolved>
+      <EmbeddedResource Remove="@(_RaviaAssetResolved)" />
+      <EmbeddedResource Include="@(_RaviaAssetResolved)" LogicalName="%(_RaviaAssetResolved._RaviaLogicalName)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_RaviaAssetManifest>@(_RaviaAssetResolved->'%(_RaviaLogicalName)', ';')</_RaviaAssetManifest>
+    </PropertyGroup>
+  </Target>
 </Project>

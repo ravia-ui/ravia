@@ -97,13 +97,21 @@ internal sealed unsafe partial class MacOsWindowBackend
             KeyModifiers modifiers = TranslateModifiers(rawMods);
             KeyCode mapped = TranslateKeyCode(keyCode);
 
-            // Route command/navigation/shortcut keys first; if consumed, skip AppKit sendEvent: (prevents beep).
+            // When a non-password <TextInput> is focused and no Meta/Control shortcut is held, route
+            // through AppKit's NSTextInputClient (`interpretKeyEvents:`) FIRST so dead keys, press-and-hold
+            // accents, and CJK candidate-popup navigation work natively.
+            if ((modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) == 0 && HandleImeKeyEvent(ev))
+            {
+                return;
+            }
+
+            // Route command/navigation/shortcut keys; if consumed, skip AppKit sendEvent: (prevents beep).
             if (mapped != KeyCode.Unknown && _onKeyDown is not null && _onKeyDown(mapped, modifiers))
             {
                 return;
             }
 
-            // Deliver printable UTF-8 text (including T/A/C/V/X/Z/Space and Alt+<char> symbols) with 0 B GC.
+            // Fallback UTF-8 text delivery for password fields or hosts without an IME target.
             if (_onTextInput is not null && (modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) == 0)
             {
                 ForwardKeyEventText(ev);

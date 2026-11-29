@@ -19,6 +19,7 @@
     <LinkerArg Include="-Wl,-framework,CoreGraphics" />
     <LinkerArg Include="-Wl,-framework,CoreText" />
     <LinkerArg Include="-Wl,-framework,CoreFoundation" />
+    <LinkerArg Include="-Wl,-framework,ImageIO" />
     <LinkerArg Include="-Wl,-framework,IOSurface" />
     <LinkerArg Include="-Wl,-framework,Foundation" />
     <LinkerArg Include="-lobjc" />

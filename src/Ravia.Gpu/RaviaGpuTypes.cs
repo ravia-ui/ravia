@@ -99,3 +99,100 @@ public readonly struct RaviaRenderStats : IEquatable<RaviaRenderStats>
     /// <summary>Inequality operator.</summary>
     public static bool operator !=(RaviaRenderStats left, RaviaRenderStats right) => !left.Equals(right);
 }
+
+/// <summary>Image decoder backend selector passed to <c>ravia_image_decode</c>.</summary>
+public enum RaviaImageDecoderMode : uint
+{
+    /// <summary>Prefer OS subsampled fast-path (<c>CGImageSource</c> on Apple) with pure Rust fallback.</summary>
+    Auto = 0,
+
+    /// <summary>Force pure Rust decoders (<c>png</c> / <c>zune-jpeg</c> / <c>image-webp</c>).</summary>
+    PureRust = 1,
+}
+
+/// <summary>
+/// Metadata returned by stateless <c>ravia_image_decode</c> (<c>16</c> bytes, align <c>4</c>).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct RaviaDecodedImageInfo : IEquatable<RaviaDecodedImageInfo>
+{
+    /// <summary>Original EXIF-oriented natural width in logical pixels.</summary>
+    public readonly uint NaturalWidth;
+
+    /// <summary>Original EXIF-oriented natural height in logical pixels.</summary>
+    public readonly uint NaturalHeight;
+
+    /// <summary>Decoded (possibly subsampled) pixel width ready for GPU upload.</summary>
+    public readonly uint DecodedWidth;
+
+    /// <summary>Decoded (possibly subsampled) pixel height ready for GPU upload.</summary>
+    public readonly uint DecodedHeight;
+
+    /// <inheritdoc />
+    public bool Equals(RaviaDecodedImageInfo other) =>
+        NaturalWidth == other.NaturalWidth &&
+        NaturalHeight == other.NaturalHeight &&
+        DecodedWidth == other.DecodedWidth &&
+        DecodedHeight == other.DecodedHeight;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is RaviaDecodedImageInfo other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(NaturalWidth, NaturalHeight, DecodedWidth, DecodedHeight);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(RaviaDecodedImageInfo left, RaviaDecodedImageInfo right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(RaviaDecodedImageInfo left, RaviaDecodedImageInfo right) => !left.Equals(right);
+}
+
+/// <summary>
+/// Telemetry returned by GPU image cache queries (<c>32</c> bytes, align <c>8</c>).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct RaviaImageCacheStats : IEquatable<RaviaImageCacheStats>
+{
+    /// <summary>Total resident GPU bytes (lazy shelf atlas when allocated + standalone textures).</summary>
+    public readonly ulong ResidentBytes;
+
+    /// <summary>Configured GPU image cache byte budget.</summary>
+    public readonly ulong BudgetBytes;
+
+    /// <summary>Number of tiles resident in the shared <c>2048×2048</c> shelf atlas.</summary>
+    public readonly uint AtlasImageCount;
+
+    /// <summary>Number of standalone <c>&gt; 256px</c> textures resident.</summary>
+    public readonly uint StandaloneImageCount;
+
+    /// <summary><c>1</c> when the lazy <c>2048×2048</c> shelf atlas is allocated; <c>0</c> when <c>1×1</c> placeholder.</summary>
+    public readonly uint AtlasAllocated;
+
+    /// <summary>Reserved alignment padding.</summary>
+    public readonly uint Reserved;
+
+    /// <summary>True when the lazy <c>2048×2048</c> shelf atlas is allocated on the GPU.</summary>
+    public bool IsAtlasAllocated => AtlasAllocated != 0;
+
+    /// <inheritdoc />
+    public bool Equals(RaviaImageCacheStats other) =>
+        ResidentBytes == other.ResidentBytes &&
+        BudgetBytes == other.BudgetBytes &&
+        AtlasImageCount == other.AtlasImageCount &&
+        StandaloneImageCount == other.StandaloneImageCount &&
+        AtlasAllocated == other.AtlasAllocated;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is RaviaImageCacheStats other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() =>
+        HashCode.Combine(ResidentBytes, BudgetBytes, AtlasImageCount, StandaloneImageCount, AtlasAllocated);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(RaviaImageCacheStats left, RaviaImageCacheStats right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(RaviaImageCacheStats left, RaviaImageCacheStats right) => !left.Equals(right);
+}

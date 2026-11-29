@@ -64,7 +64,8 @@ Feature work is **not done** until all quality gates pass cleanly from the repos
 2. `make lint` — zero compiler/analyzer/trim/AOT warnings (`TreatWarningsAsErrors=true`, plus `clippy` `pedantic` + `nursery` for Rust)
 3. `make coverage` — all tests pass (including `0`-byte GC allocation assertions on render/layout/input paths) with **≥90% line coverage**
 4. `make aot-check` — Release `PublishAot=true` succeeds cleanly when touching AOT-sensitive runtime, compiler, host, or FFI paths
-5. **Modular File Size (`≤ 1,000` lines per non-test file):** Non-test source files must never exceed **1,000 lines** (excluding test files/modules); treat > 1,000-line files as a monolithic design smell and split them into smaller, cohesive files.
+5. `make docs` — Ravia UI Learn documentation (`learn/`, separate from internal design notes in `doc/`) builds cleanly via `dotnet docfx metadata` + Astro Starlight with zero warnings or broken snippets whenever public APIs, primitives, Tailwind tokens, diagnostics, or hosting options change (keep `learn/snippets/Ravia.Learn.Snippets/` compile-checked!)
+6. **Modular File Size (`≤ 1,000` lines per non-test file):** Non-test source files must never exceed **1,000 lines** (excluding test files/modules); treat > 1,000-line files as a monolithic design smell and split them into smaller, cohesive files.
 
 Run the standard CI gate via:
 
@@ -72,4 +73,4 @@ Run the standard CI gate via:
 make ci
 ```
 
-Other common targets: `make help`, `make build`, `make build-release`, `make test`, `make bench`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only.
+Other common targets: `make help`, `make build`, `make build-release`, `make test`, `make docs`, `make docs-serve`, `make bench`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only.

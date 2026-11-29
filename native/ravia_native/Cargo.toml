@@ -15,9 +15,12 @@ workspace = true
 bytemuck = { version = "1.21", features = ["derive"] }
 cosmic-text = "0.13"
 etagere = "0.2"
+image-webp = "0.2"
 memmap2 = "0.9"
+png = "0.17"
 pollster = "0.4"
 raw-window-handle = "0.6"
 swash = "0.2"
 taffy = "0.7"
 wgpu = "24"
+zune-jpeg = "0.4"

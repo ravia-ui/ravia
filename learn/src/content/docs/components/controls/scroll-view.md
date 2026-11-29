@@ -1,0 +1,34 @@
+---
+title: "ScrollView"
+description: "Hardware-clipped scrollable viewport with smooth trackpad momentum, rubber-band overscroll, overlay scrollbars, and clip-aware hit-testing."
+---
+
+`<ScrollView>` provides a clipped, scrollable container backed by [`ScrollStateTable`](/api/ravia/scrollstatetable/) with smooth macOS trackpad momentum, spring rubber-band overscroll, overlay scrollbars, and clip-aware pointer hit-testing.
+
+## Example
+
+[!code-razor[VirtualFeedExample.razor](../../../../../snippets/Ravia.Learn.Snippets/VirtualFeedExample.razor)]
+
+## Attributes & Events
+
+| Attribute | Type | Default | Description |
+|---|---|---|---|
+| `Direction` | `ScrollDirection` (`Vertical`, `Horizontal`, `Both`) | `Vertical` | Enabled scroll axes and automatic overflow clipping. |
+| `ShowScrollbar` | `bool` | `true` | Draws a themed overlay scrollbar thumb (`bg-scrollbar-thumb`) when content exceeds the viewport. |
+| `Class` | `string` | — | Tailwind utilities. Give `<ScrollView>` a bounded size (such as `flex-1` inside a full-height `<Col>` or explicit `h-64`). Supports `flex-col-reverse` (vertical / both) and `flex-row-reverse` (horizontal / both) on the scroll content container. |
+| `@key` | `int` / `uint` / `string` | auto | Stable identity key preserving scroll offset across conditional rerenders. |
+| `OnScroll` | Method name (`Handler` or `Handler(e)`) | — | Dispatched when scroll offsets change. |
+
+## How It Works Under the Hood
+
+1. **Zero-copy ABI:** Scroll offsets travel directly on `ElementNode.ScrollOffsetX` / `ScrollOffsetY`. Rust Taffy translates descendant `LayoutBox` coordinates and clips GPU instances along the enabled axes—so GPU pixels and C# [`HitTester`](/api/ravia/hittester/) stay 100% synchronized.
+2. **Demand-driven physics:** Trackpad inertia and rubber-band springs tick inside `ScrollStateTable.Step(dt)` only while velocity or overscroll is non-zero, returning to **0% idle CPU** immediately when settled.
+
+:::caution[Important]
+Always give `<ScrollView>` a bounded height/width (e.g. `Class="w-full flex-1"` inside `<Col Class="w-full h-full">`). An unconstrained `<ScrollView>` expands to fit all its children and will not scroll.
+:::
+
+## Next Steps
+
+- [Virtualize](/components/controls/virtualize/) — Render thousands of rows inside `<ScrollView>` at 120 Hz.
+- [Tutorial: Searchable 5,000-row virtualized list](/tutorials/interactive-list/)

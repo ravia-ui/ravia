@@ -1,0 +1,21 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Col Class="w-full p-6 gap-y-3 bg-app">
+    <TextInput @key="_searchKey"
+               Value="@_query"
+               Placeholder="Search (supports macOS dead keys & CJK IME)..."
+               OnInput="HandleSearchInput(e)"
+               OnSubmit="HandleSubmit"
+               Class="w-full h-10 px-3 bg-surface border border-subtle focus:ring-2 rounded-lg text-primary" />
+
+    <TextInput @key="_passwordKey"
+               IsPassword="true"
+               Placeholder="Password (IME automatically suppressed)"
+               OnChange="HandlePasswordChange(e)"
+               Class="w-full h-10 px-3 bg-surface border border-subtle focus:ring-2 rounded-lg text-primary" />
+
+    <TextInput Value="Read-only token: ravia-v0.1"
+               ReadOnly="true"
+               Class="w-full h-10 px-3 bg-surface-elevated border border-subtle rounded-lg text-secondary" />
+</Col>

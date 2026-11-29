@@ -63,6 +63,49 @@ public sealed unsafe class RaviaGpuSurface : IDisposable
         return stats;
     }
 
+    /// <summary>
+    /// Attempts to re-present cached GPU instances; returns <c>false</c> when cached batches were
+    /// invalidated (e.g., aggressive image cache trim) and the caller must perform a full render.
+    /// </summary>
+    public bool TryRedrawCached(out RaviaRenderStats stats)
+    {
+        RaviaRenderStats local = default;
+        RaviaStatus status = NativeMethods.SurfaceRedrawCached(GetHandle(), &local);
+        if (status == RaviaStatus.CacheInvalidated)
+        {
+            stats = default;
+            return false;
+        }
+
+        RaviaNativeException.ThrowIfFailed("ravia_surface_redraw_cached", status);
+        stats = local;
+        return true;
+    }
+
+    /// <summary>Configures the GPU image cache byte budget (<c>MaxImageCacheBytes</c>).</summary>
+    public void SetImageCacheBudget(ulong maxBytes)
+    {
+        RaviaStatus status = NativeMethods.SurfaceSetImageCacheBudget(GetHandle(), maxBytes);
+        RaviaNativeException.ThrowIfFailed("ravia_surface_set_image_cache_budget", status);
+    }
+
+    /// <summary>Trims GPU image cache memory (<paramref name="aggressive"/> drops all resident textures and resets the shelf atlas).</summary>
+    public void TrimImageCache(RaviaGpuContext context, bool aggressive)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        RaviaStatus status = NativeMethods.SurfaceTrimImageCache(GetHandle(), context.Handle, aggressive ? (byte)1 : (byte)0);
+        RaviaNativeException.ThrowIfFailed("ravia_surface_trim_image_cache", status);
+    }
+
+    /// <summary>Returns current GPU image cache telemetry.</summary>
+    public RaviaImageCacheStats GetImageCacheStats()
+    {
+        RaviaImageCacheStats stats = default;
+        RaviaStatus status = NativeMethods.SurfaceGetImageCacheStats(GetHandle(), &stats);
+        RaviaNativeException.ThrowIfFailed("ravia_surface_get_image_cache_stats", status);
+        return stats;
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

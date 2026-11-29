@@ -24,6 +24,8 @@ internal sealed partial class RazorCodeEmitter
         ["OnChange"] = "Change",
         ["OnSubmit"] = "Submit",
         ["OnClose"] = "Close",
+        ["OnLoad"] = "ImageLoad",
+        ["OnError"] = "ImageError",
     };
 
     private string BuildStableKeyExpression(uint baseKey, string? explicitKeyExpr)

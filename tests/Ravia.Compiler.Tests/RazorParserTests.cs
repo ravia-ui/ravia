@@ -48,14 +48,14 @@ public sealed class RazorParserTests
             """);
         Assert.Contains(dynClassRun.Diagnostics, d => d.Id == "RAV004");
 
-        // 5. RAV005: Reserved M2a.2 / M3 primitives
+        // 5. RAV005: Reserved M3 primitives (<Image> unlocked in M2a.2)
         GeneratorDriverRunResult futureRun = RunGenerator("FutureView.razor", """
             <Col>
-                <Image />
+                <Video />
                 <MapView />
             </Col>
             """);
-        Assert.Contains(futureRun.Diagnostics, d => d.Id == "RAV005" && d.GetMessage().Contains("Image") && d.GetMessage().Contains("M2a.2"));
+        Assert.Contains(futureRun.Diagnostics, d => d.Id == "RAV005" && d.GetMessage().Contains("Video") && d.GetMessage().Contains("M3"));
         Assert.Contains(futureRun.Diagnostics, d => d.Id == "RAV005" && d.GetMessage().Contains("MapView") && d.GetMessage().Contains("M3"));
 
         // 6. RAV020: Anonymous event lambda forbidden for Hot Reload safety

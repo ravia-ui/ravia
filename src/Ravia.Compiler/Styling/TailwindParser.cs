@@ -263,6 +263,11 @@ internal static class TailwindParser
 
             case "flex-nowrap": d.FlexWrap = "NoWrap"; return true;
             case "flex-wrap": d.FlexWrap = "Wrap"; return true;
+
+            case "object-fill": d.ImageFit = "Fill"; return true;
+            case "object-cover": d.ImageFit = "Cover"; return true;
+            case "object-contain": d.ImageFit = "Contain"; return true;
+            case "object-none": d.ImageFit = "None"; return true;
             case "flex-wrap-reverse": d.FlexWrap = "WrapReverse"; return true;
 
             case "justify-start": d.JustifyContent = "FlexStart"; return true;

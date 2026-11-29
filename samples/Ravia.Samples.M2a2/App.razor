@@ -1,0 +1,51 @@
+@namespace Ravia.Samples.M2a2
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-4 gap-3">
+    <Row Class="items-center gap-3">
+        <Image Src="assets/images/ravia-logo.png"
+               Fit="ImageFit.Contain"
+               Alt="Ravia Logo"
+               Placeholder="bg-surface"
+               Class="w-8 h-8 rounded-md bg-surface shrink-0" />
+
+        <TextInput @key="@SearchInputKey"
+                   Value="@_query"
+                   Placeholder="Search feed (try Option+E, press-and-hold accents, or CJK IME)..."
+                   OnInput="HandleSearchInput(e)"
+                   Class="flex-1 h-10 px-3 bg-surface border border-subtle rounded-lg text-primary" />
+
+        <Button OnClick="@HandleTrimCache"
+                Class="px-3 h-10 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-sm text-primary items-center justify-center">
+            Trim Image Cache
+        </Button>
+    </Row>
+
+    <Image Src="@_heroSource"
+           Alt="Mountain Banner"
+           Placeholder="bg-surface-elevated"
+           OnLoad="@HandleHeroLoaded"
+           OnError="@HandleImageError"
+           Class="w-full h-40 rounded-xl object-cover border border-subtle shrink-0" />
+
+    <Row Class="items-center justify-between">
+        <Text Class="text-xs text-secondary">Showing @_visibleItems.Count of @_allItems.Count items (T outside input swaps theme)</Text>
+        <Text Class="text-xs text-muted">@_statusText</Text>
+    </Row>
+
+    <ScrollView Class="w-full flex-1 bg-surface rounded-lg border border-subtle p-2 gap-y-2"
+                Direction="Vertical"
+                ShowScrollbar="true">
+        <Virtualize Items="@_visibleItems" ItemSize="64" Overscan="4" ResetKey="@_filterVersion" Context="item">
+            <Row @key="@item.Id" Class="w-full h-16 px-3 items-center gap-3 bg-surface-elevated rounded-lg">
+                <Image Src="@item.AvatarSource"
+                       Placeholder="bg-badge"
+                       Class="w-12 h-12 rounded-full object-cover border border-subtle shrink-0" />
+                <Col Class="flex-1">
+                    <Text Class="text-sm font-semibold text-primary">@item.Title</Text>
+                    <Text Class="text-xs text-secondary">@item.Subtitle</Text>
+                </Col>
+            </Row>
+        </Virtualize>
+    </ScrollView>
+</Col>

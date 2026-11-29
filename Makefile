@@ -1,11 +1,12 @@
 .DEFAULT_GOAL := help
 
 COVERAGE_MIN := 90
+DOCS_PORT ?= 9099
 DOTNET_SLN := $(firstword $(wildcard *.slnx *.sln))
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj
 
-.PHONY: help build build-release check fmt fmt-check lint test coverage aot-check pack bench ci clean
+.PHONY: help build build-release check fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -126,6 +127,19 @@ aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 		echo "No AOT_PROJECTS configured in Makefile yet (wire M0 host/sample here)."; \
 	fi
 
+docs: ## Build Ravia UI Learn site and API reference (DocFX metadata + Astro Starlight)
+	dotnet tool restore
+	dotnet docfx metadata learn/docfx.json --warningsAsErrors
+	@if [ ! -d learn/node_modules ]; then pnpm --dir learn install --frozen-lockfile; fi
+	pnpm --dir learn run build
+
+docs-serve: ## Build and serve Ravia UI Learn locally at http://localhost:$(DOCS_PORT)
+	dotnet tool restore
+	dotnet docfx metadata learn/docfx.json --warningsAsErrors
+	@if [ ! -d learn/node_modules ]; then pnpm --dir learn install --frozen-lockfile; fi
+	pnpm --dir learn run api:gen
+	ASTRO_TELEMETRY_DISABLED=1 pnpm --dir learn exec astro dev --port $(DOCS_PORT) --host 127.0.0.1
+
 pack: ## Pack NuGet packages into artifacts/nuget/
 	dotnet pack $(DOTNET_SLN) -c Release -o artifacts/nuget
 
@@ -148,4 +162,4 @@ clean: ## Remove .NET, Rust, and coverage build artifacts
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet clean $(DOTNET_SLN); \
 	fi
-	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts *.profraw *.profdata
+	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts *.profraw *.profdata learn/_site learn/.astro learn/api/*.yml learn/api/.manifest learn/src/content/docs/api learn/obj

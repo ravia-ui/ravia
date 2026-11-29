@@ -29,6 +29,16 @@ public interface IFrameRenderer
 
     /// <summary>Re-renders cached GPU instances using the current theme palette without relayout.</summary>
     RaviaRenderStats RedrawCached();
+
+    /// <summary>
+    /// Attempts cached GPU redraw; returns <c>false</c> when cached GPU batches were invalidated
+    /// (e.g., aggressive image cache trim) and require a full render instead.
+    /// </summary>
+    bool TryRedrawCached(out RaviaRenderStats stats)
+    {
+        stats = RedrawCached();
+        return true;
+    }
 }
 
 /// <summary>
@@ -55,7 +65,7 @@ public readonly record struct FrameStepResult(FrameStepKind Kind, RaviaRenderSta
 /// Pure demand-driven frame loop state machine guaranteeing 0 idle renders when clean,
 /// O(1) theme swaps without Flexbox relayout, reactive input routing, and spring ticking.
 /// </summary>
-public sealed class FrameLoopController
+public sealed class FrameLoopController : IImeHostTarget
 {
     private readonly IRaviaScene _scene;
     private readonly FrameArena _arena;
@@ -136,6 +146,81 @@ public sealed class FrameLoopController
         MergeInvalidation(in invalidation);
         return handled;
     }
+
+    /// <inheritdoc />
+    public ImeFocusState GetImeFocusState() => _scene.GetImeFocusState();
+
+    /// <inheritdoc />
+    public bool TryGetImeCaretRect(out float x, out float y, out float width, out float height) =>
+        _scene.TryGetImeCaretRect(out x, out y, out width, out height);
+
+    /// <inheritdoc />
+    public bool TryGetImeSelectionUtf16(out int locationUtf16, out int lengthUtf16) =>
+        _scene.TryGetImeSelectionUtf16(out locationUtf16, out lengthUtf16);
+
+    /// <inheritdoc />
+    public bool TryGetImeMarkedRangeUtf16(out int locationUtf16, out int lengthUtf16) =>
+        _scene.TryGetImeMarkedRangeUtf16(out locationUtf16, out lengthUtf16);
+
+    /// <inheritdoc />
+    public bool TryCopyImeSubstringUtf8(
+        int locationUtf16,
+        int lengthUtf16,
+        Span<byte> destination,
+        out int bytesWritten,
+        out int actualLocationUtf16,
+        out int actualLengthUtf16) =>
+        _scene.TryCopyImeSubstringUtf8(
+            locationUtf16,
+            lengthUtf16,
+            destination,
+            out bytesWritten,
+            out actualLocationUtf16,
+            out actualLengthUtf16);
+
+    /// <inheritdoc />
+    public bool HandleImeSetMarkedText(
+        ReadOnlySpan<byte> utf8,
+        int selectedLocationUtf16,
+        int selectedLengthUtf16,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnImeSetMarkedText(
+            utf8,
+            selectedLocationUtf16,
+            selectedLengthUtf16,
+            replaceLocationUtf16,
+            replaceLengthUtf16,
+            ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool HandleImeCommitText(
+        ReadOnlySpan<byte> utf8,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnImeCommitText(utf8, replaceLocationUtf16, replaceLengthUtf16, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool HandleImeUnmarkText()
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnImeUnmarkText(ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <summary>Registers the host callback discarding OS IME marked text when focus/programmatic edits interrupt composition.</summary>
+    public void SetDiscardImeHandler(Action? handler) => _scene.SetDiscardImeHandler(handler);
 
     /// <summary>Dispatches a pointer or scroll event to the scene against the active laid-out arena.</summary>
     public bool HandlePointerEvent(in PointerInputEvent e)
@@ -250,10 +335,16 @@ public sealed class FrameLoopController
         if (_themeDirty)
         {
             _renderer.SetTheme(in _activePalette);
-            RaviaRenderStats stats = _renderer.RedrawCached();
-            _themeDirty = false;
-            CachedRedrawCount++;
-            return new FrameStepResult(FrameStepKind.CachedThemeRedraw, stats);
+            if (_renderer.TryRedrawCached(out RaviaRenderStats stats))
+            {
+                _themeDirty = false;
+                CachedRedrawCount++;
+                return new FrameStepResult(FrameStepKind.CachedThemeRedraw, stats);
+            }
+
+            // Cached batches were invalidated (e.g., aggressive image cache trim); fall back to full render.
+            _layoutDirty = true;
+            return StepIfDirty();
         }
 
         return new FrameStepResult(FrameStepKind.Idle, default);

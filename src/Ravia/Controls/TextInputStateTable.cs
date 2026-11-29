@@ -9,6 +9,10 @@ public sealed class TextInputStateTable
     private const int InitialCapacity = 16;
 
     private TextInputSlot?[] _slots = new TextInputSlot?[InitialCapacity];
+    private Action? _onExternalImeReset;
+
+    /// <summary>Registers a host callback invoked when a programmatic <c>Value</c> change interrupts active IME composition.</summary>
+    public void SetExternalImeResetHandler(Action? handler) => _onExternalImeReset = handler;
 
     /// <summary>
     /// Acquires or updates the <see cref="TextInputSlot"/> for (<paramref name="ownerId"/>, <paramref name="stableKey"/>)
@@ -40,9 +44,15 @@ public sealed class TextInputStateTable
         slot.DpiScale = dpiScale > 0f && float.IsFinite(dpiScale) ? dpiScale : 1f;
         slot.VisitedFrame = currentFrame;
 
-        if (hasControlledValue)
+        if ((isPassword || isReadOnly) && slot.Buffer.HasMarkedText)
         {
-            slot.Buffer.SyncExternalValue(controlledValue);
+            _ = slot.Buffer.CancelMarkedText();
+            _onExternalImeReset?.Invoke();
+        }
+
+        if (hasControlledValue && slot.Buffer.SyncExternalValue(controlledValue))
+        {
+            _onExternalImeReset?.Invoke();
         }
 
         return slot;
@@ -84,7 +94,13 @@ public sealed class TextInputStateTable
             return false;
         }
 
+        bool hadMarked = slot.Buffer.HasMarkedText;
         slot.Buffer.SetUtf8(utf8);
+        if (hadMarked && !slot.Buffer.HasMarkedText)
+        {
+            _onExternalImeReset?.Invoke();
+        }
+
         host.MarkComponentDirty(ownerId);
         return true;
     }
@@ -98,7 +114,13 @@ public sealed class TextInputStateTable
             return false;
         }
 
+        bool hadMarked = slot.Buffer.HasMarkedText;
         slot.Buffer.Clear();
+        if (hadMarked)
+        {
+            _onExternalImeReset?.Invoke();
+        }
+
         host.MarkComponentDirty(ownerId);
         return true;
     }
@@ -228,8 +250,17 @@ public sealed class TextInputStateTable
                 ? containerNode.Style.Padding.Right
                 : 0f;
 
+            float padT = float.IsFinite(containerNode.Style.Padding.Top) && containerNode.Style.Padding.Top > 0f
+                ? containerNode.Style.Padding.Top
+                : 0f;
+            float padB = float.IsFinite(containerNode.Style.Padding.Bottom) && containerNode.Style.Padding.Bottom > 0f
+                ? containerNode.Style.Padding.Bottom
+                : 0f;
+
             slot.InnerLeftX = containerBox.X + border + padL;
             slot.InnerWidth = MathF.Max(0f, containerBox.Width - (border * 2f) - padL - padR);
+            slot.InnerTopY = containerBox.Y + border + padT;
+            slot.InnerHeight = MathF.Max(0f, containerBox.Height - (border * 2f) - padT - padB);
         }
     }
 
@@ -265,35 +296,72 @@ public sealed class TextInputStateTable
             return;
         }
 
+        bool hadMarked = false;
         for (int i = 0; i < _slots.Length; i++)
         {
             TextInputSlot? slot = _slots[i];
             if (slot is not null && slot.InUse && slot.VisitedFrame != currentFrame)
             {
+                if (slot.Buffer.HasMarkedText)
+                {
+                    hadMarked = true;
+                }
+
                 slot.InUse = false;
                 _slots[i] = null;
             }
+        }
+
+        if (hadMarked)
+        {
+            _onExternalImeReset?.Invoke();
         }
     }
 
     /// <summary>Releases all text-input buffers owned by an unmounted component.</summary>
     public void ReleaseForComponent(ComponentId ownerId)
     {
+        bool hadMarked = false;
         for (int i = 0; i < _slots.Length; i++)
         {
             TextInputSlot? slot = _slots[i];
             if (slot is not null && slot.InUse && slot.OwnerId.Value == ownerId.Value)
             {
+                if (slot.Buffer.HasMarkedText)
+                {
+                    hadMarked = true;
+                }
+
                 slot.InUse = false;
                 _slots[i] = null;
             }
+        }
+
+        if (hadMarked)
+        {
+            _onExternalImeReset?.Invoke();
         }
     }
 
     /// <summary>Clears all text-input state.</summary>
     public void Clear()
     {
+        bool hadMarked = false;
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            TextInputSlot? slot = _slots[i];
+            if (slot is not null && slot.InUse && slot.Buffer.HasMarkedText)
+            {
+                hadMarked = true;
+                break;
+            }
+        }
+
         Array.Clear(_slots);
+        if (hadMarked)
+        {
+            _onExternalImeReset?.Invoke();
+        }
     }
 
     private static float MeasureSingleMaskAdvance(TextInputSlot slot, ITextMetricsProvider? metrics)
@@ -400,6 +468,8 @@ public sealed class TextInputStateTable
         public float DpiScale = 1f;
         public float InnerLeftX;
         public float InnerWidth;
+        public float InnerTopY;
+        public float InnerHeight;
         public bool IsPassword;
         public bool IsReadOnly;
         public uint VisitedFrame;

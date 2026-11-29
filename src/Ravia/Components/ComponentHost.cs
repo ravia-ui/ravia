@@ -23,10 +23,12 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly ScrollStateTable _scrollStates = new();
     private readonly VirtualizeStateTable _virtualizeStates = new();
     private readonly TextInputStateTable _textInputStates = new();
+    private readonly ImageSlotTable _imageSlots = new();
     private readonly Lock _pendingLock = new();
 
     private ITextMetricsProvider? _textMetrics;
     private IClipboard? _clipboard;
+    private ImageCacheManager? _images;
 
     private ComponentEntry[] _entries;
     private int _allocatedSlots; // Highest 1-based slot allocated so far.
@@ -77,9 +79,11 @@ public sealed partial class ComponentHost : IComponentHost
     /// <summary>True when a background Hot Reload notification is queued for the UI thread.</summary>
     public bool HasPendingHotReload => Volatile.Read(ref _hasPendingHotReload);
 
-    /// <summary>True when either a Hot Reload or cross-thread <see cref="MarkComponentDirty"/> update is queued.</summary>
+    /// <summary>True when a Hot Reload, cross-thread <see cref="MarkComponentDirty"/>, or async image completion is queued.</summary>
     public bool HasPendingExternalUpdates =>
-        Volatile.Read(ref _hasPendingHotReload) || Volatile.Read(ref _hasPendingCrossThreadDirty);
+        Volatile.Read(ref _hasPendingHotReload) ||
+        Volatile.Read(ref _hasPendingCrossThreadDirty) ||
+        HasPendingImageCompletions;
 
     /// <summary>Current monotonic render frame counter.</summary>
     public uint CurrentFrame => _currentFrame;
@@ -94,6 +98,8 @@ public sealed partial class ComponentHost : IComponentHost
         {
             _crossThreadWakeup = wakeup;
         }
+
+        _images?.SetWakeup(wakeup);
     }
 
     /// <summary>Mounts <paramref name="root"/> as the root component of this host.</summary>
@@ -117,7 +123,8 @@ public sealed partial class ComponentHost : IComponentHost
     public void BeginRenderFrame()
     {
         Volatile.Write(ref _uiThreadId, Environment.CurrentManagedThreadId);
-        _ = DrainPendingUpdates();
+        bool drainedUpdates = DrainPendingUpdates();
+        _ = DrainImageCompletions(dispatchStatusEvents: !drainedUpdates);
         unchecked
         {
             _currentFrame++;

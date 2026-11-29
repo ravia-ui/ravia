@@ -54,6 +54,11 @@ public sealed partial class InteractionController
 
         if (primaryShortcut)
         {
+            if (slot.Buffer.HasMarkedText && key is KeyCode.A or KeyCode.V or KeyCode.X or KeyCode.Backspace)
+            {
+                CommitActiveImeForSlot(host, slot);
+            }
+
             switch (key)
             {
                 case KeyCode.A:
@@ -229,6 +234,11 @@ public sealed partial class InteractionController
             return false;
         }
 
+        if (slot.Buffer.HasMarkedText)
+        {
+            CommitActiveImeForSlot(host, slot);
+        }
+
         bool changed;
         if (clickCount >= 3)
         {
@@ -303,7 +313,7 @@ public sealed partial class InteractionController
         return true;
     }
 
-    private static void FlushTextInputBlurChange(
+    private void FlushTextInputBlurChange(
         ComponentHost host,
         uint prevFocusedComp,
         uint prevFocusedKey,
@@ -316,7 +326,21 @@ public sealed partial class InteractionController
         }
 
         TextInputStateTable.TextInputSlot? slot = host.TextInputStates.TryGetSlot(prevFocusedComp, prevFocusedKey);
-        if (slot is null || !slot.Buffer.IsDirtySinceFocus)
+        if (slot is null)
+        {
+            return;
+        }
+
+        if (slot.Buffer.HasMarkedText)
+        {
+            CommitActiveImeForSlot(host, slot);
+        }
+        else
+        {
+            _onDiscardIme?.Invoke();
+        }
+
+        if (!slot.Buffer.IsDirtySinceFocus)
         {
             return;
         }

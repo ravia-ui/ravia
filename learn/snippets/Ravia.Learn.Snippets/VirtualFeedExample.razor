@@ -1,0 +1,19 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<ScrollView Class="w-full flex-1 p-3 gap-y-2 bg-surface border border-subtle rounded-xl"
+            Direction="Vertical"
+            ShowScrollbar="true">
+    <Virtualize Items="@_rows" ItemSize="56" Overscan="4" ResetKey="@_version" Context="row">
+        <Row @key="row.Id"
+             Class="w-full px-4 py-3 bg-surface-elevated border border-subtle rounded-lg items-center justify-between">
+            <Col Class="flex-1 gap-y-1">
+                <Text Class="text-sm font-semibold text-primary">@($"Row #{row.Id:D4}")</Text>
+                @if (row.HasSubtitle)
+                {
+                    <Text Class="text-xs text-secondary">Variable-height row measured via LayoutBox writeback.</Text>
+                }
+            </Col>
+        </Row>
+    </Virtualize>
+</ScrollView>

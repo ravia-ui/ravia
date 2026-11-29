@@ -1,0 +1,43 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-6 gap-y-4">
+    <Row Class="items-center gap-x-4">
+        @* 1. Embedded project asset (<RaviaAsset Include="assets/**" /> — validated at compile time) *@
+        <Image Src="assets/images/sample-logo.png"
+               Fit="ImageFit.Contain"
+               Alt="Embedded Logo"
+               Placeholder="bg-surface"
+               Class="w-12 h-12 rounded-md border border-subtle shrink-0" />
+
+        @* 2. External local filesystem file (explicit file:// bypasses <RaviaAsset> checks) *@
+        <Image Src="file://photos/user-avatar.jpg"
+               Fit="ImageFit.Cover"
+               Alt="External File"
+               Placeholder="bg-surface"
+               Class="w-12 h-12 rounded-md border border-subtle shrink-0" />
+
+        @* 3. Pre-loaded in-memory bytes keyed by a stable cache key *@
+        <Image Src="@_badgeSource"
+               Fit="ImageFit.Cover"
+               Alt="Memory Badge"
+               Placeholder="bg-badge"
+               Class="w-12 h-12 rounded-full border border-subtle shrink-0" />
+
+        @* 4. Remote HTTPS URL (requires WindowOptions.ImageFetcherFactory) *@
+        <Image Src="https://example.com/banner.jpg"
+               Alt="Remote Hero"
+               Placeholder="bg-surface-elevated"
+               OnLoad="HandleLoaded"
+               OnError="HandleError"
+               Class="flex-1 h-24 rounded-xl object-cover border border-subtle" />
+    </Row>
+
+    <Row Class="items-center justify-between">
+        <Text Class="text-xs text-secondary">@_status</Text>
+        <Button OnClick="ClearGpuImages"
+                Class="px-3 py-1.5 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-md text-xs text-primary">
+            Trim Image Cache
+        </Button>
+    </Row>
+</Col>

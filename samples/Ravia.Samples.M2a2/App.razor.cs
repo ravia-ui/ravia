@@ -1,0 +1,105 @@
+using Ravia;
+
+namespace Ravia.Samples.M2a2;
+
+internal sealed record FeedRow(int Id, string Title, string Subtitle, ImageSource AvatarSource);
+
+/// <summary>Root showcase component for Milestone 2a.2 bounded images and macOS IME composition.</summary>
+public sealed partial class App : RaviaComponent
+{
+    private const uint SearchInputKey = 101u;
+
+    private readonly ImageSource _heroSource;
+    private readonly List<FeedRow> _allItems;
+    private readonly List<FeedRow> _visibleItems;
+
+    private string _query = string.Empty;
+    private string _statusText = "Hero loading...";
+    private int _filterVersion;
+    private int _trimCount;
+
+    /// <summary>Initializes the M2a.2 sample gallery with procedural PNG assets.</summary>
+    public App()
+    {
+        _heroSource = ImageSource.FromBytes("ravia://m2a2/hero", ProceduralPngs.CreateHeroBannerPng());
+
+        // Pre-generate 24 distinct 64x64 shelf-atlas avatar tiles reused across 1,000 rows.
+        ImageSource[] avatars = new ImageSource[24];
+        for (int i = 0; i < avatars.Length; i++)
+        {
+            avatars[i] = ImageSource.FromBytes($"ravia://m2a2/avatar/{i}", ProceduralPngs.CreateAvatarPng(i));
+        }
+
+        _allItems = new List<FeedRow>(1000);
+        for (int i = 0; i < 1000; i++)
+        {
+            string category = (i % 4) switch
+            {
+                0 => "GPU Pipeline",
+                1 => "Shelf Atlas",
+                2 => "IME Composition",
+                _ => "Zero-GC Layout",
+            };
+            _allItems.Add(new FeedRow(
+                i + 1,
+                $"Asset #{i + 1:D4} — {category}",
+                $"Tier-1 64x64 shelf avatar #{(i % avatars.Length) + 1} • 1 single-pass draw call",
+                avatars[i % avatars.Length]));
+        }
+
+        _visibleItems = new List<FeedRow>(_allItems);
+    }
+
+    private void HandleSearchInput(in UiEvent e)
+    {
+        string next = GetInputText(in e);
+        if (string.Equals(next, _query, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _query = next;
+        _visibleItems.Clear();
+        if (string.IsNullOrWhiteSpace(_query))
+        {
+            _visibleItems.AddRange(_allItems);
+        }
+        else
+        {
+            for (int i = 0; i < _allItems.Count; i++)
+            {
+                FeedRow row = _allItems[i];
+                if (row.Title.Contains(_query, StringComparison.OrdinalIgnoreCase) ||
+                    row.Subtitle.Contains(_query, StringComparison.OrdinalIgnoreCase))
+                {
+                    _visibleItems.Add(row);
+                }
+            }
+        }
+
+        _filterVersion++;
+        StateHasChanged();
+    }
+
+    private void HandleHeroLoaded()
+    {
+        _statusText = _trimCount > 0
+            ? $"Trim #{_trimCount} complete — visible textures re-staged (640x200 standalone tier)"
+            : "Hero decoded & staged (640x200 standalone tier)";
+        StateHasChanged();
+    }
+
+    private void HandleImageError()
+    {
+        _statusText = "Image decode error";
+        StateHasChanged();
+    }
+
+    private void HandleTrimCache()
+    {
+        _trimCount++;
+        TrimImageCache(aggressive: true);
+        _statusText = $"Aggressive GPU image cache trim #{_trimCount} executed";
+        StateHasChanged();
+    }
+}

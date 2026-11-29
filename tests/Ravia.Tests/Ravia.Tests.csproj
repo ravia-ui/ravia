@@ -21,6 +21,10 @@
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
 
   <ItemGroup>
+    <RaviaAsset Include="assets/**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />

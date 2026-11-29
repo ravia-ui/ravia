@@ -4,6 +4,10 @@
 pub mod abi;
 pub mod atlas;
 pub mod gpu;
+pub mod image_cache;
+pub mod image_decode;
+#[cfg(target_vendor = "apple")]
+pub mod image_decode_apple;
 pub mod layout;
 pub mod overlay;
 
@@ -13,10 +17,11 @@ mod tests;
 use std::panic::AssertUnwindSafe;
 
 use crate::abi::{
-    ffi_catch, validate_frame_packet, FramePacket, RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc,
-    ThemePalette,
+    ffi_catch, validate_frame_packet, FramePacket, RaviaDecodedImageInfo, RaviaImageCacheStats,
+    RaviaImageHandle, RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette,
 };
 use crate::gpu::{RaviaHeadless, RaviaSurface};
+use crate::image_decode::{decode_image, RaviaDecodedImage};
 use crate::layout::RaviaContext;
 
 #[inline]
@@ -498,6 +503,296 @@ pub unsafe extern "C" fn ravia_headless_destroy(headless: *mut RaviaHeadless) ->
             unsafe {
                 drop(Box::from_raw(headless));
             }
+        }
+        Ok(())
+    }))
+}
+
+/// Statelessly decodes compressed image bytes into an owned [`RaviaDecodedImage`].
+///
+/// Supports `PNG`, `JPEG`, `WebP`, and Apple `ImageIO` formats, downsampling to `max_target_px`
+/// without upscaling. Touches zero `RaviaContext` state and is safe on background worker threads.
+///
+/// # Safety
+/// `encoded_bytes` must point to `encoded_len` readable bytes; `out_decoded` must be non-null and
+/// aligned; `out_info` may be null or aligned.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_image_decode(
+    encoded_bytes: *const u8,
+    encoded_len: usize,
+    max_target_px: u32,
+    decoder_mode: u32,
+    out_decoded: *mut *mut RaviaDecodedImage,
+    out_info: *mut RaviaDecodedImageInfo,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if encoded_bytes.is_null()
+            || !is_non_null_aligned(out_decoded.cast_const())
+            || !is_null_or_aligned(out_info.cast_const())
+        {
+            return Err(RaviaStatus::NullPointer);
+        }
+        if encoded_len == 0 {
+            return Err(RaviaStatus::ImageDecodeFailed);
+        }
+        // SAFETY: Non-null `encoded_bytes` with caller-guaranteed `encoded_len` readable bytes.
+        let slice = unsafe { std::slice::from_raw_parts(encoded_bytes, encoded_len) };
+        let decoded = decode_image(slice, max_target_px, decoder_mode)?;
+        let info = decoded.info();
+        // SAFETY: `out_decoded` verified non-null and aligned above.
+        unsafe {
+            *out_decoded = Box::into_raw(Box::new(decoded));
+        }
+        if !out_info.is_null() {
+            // SAFETY: `out_info` verified non-null and aligned above.
+            unsafe {
+                *out_info = info;
+            }
+        }
+        Ok(())
+    }))
+}
+
+/// Frees an unstaged [`RaviaDecodedImage`] returned by [`ravia_image_decode`].
+///
+/// # Safety
+/// `decoded` must be null or an unstaged pointer previously returned by [`ravia_image_decode`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_decoded_image_free(decoded: *mut RaviaDecodedImage) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_null_or_aligned(decoded.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        if !decoded.is_null() {
+            // SAFETY: Caller transfers exclusive ownership of a live, unstaged decoded buffer.
+            unsafe {
+                drop(Box::from_raw(decoded));
+            }
+        }
+        Ok(())
+    }))
+}
+
+/// Transfers ownership of `decoded` into `ctx`'s UI-thread image staging store and returns a unique
+/// generation-tagged [`RaviaImageHandle`]. Consumes `decoded` even if `ctx` validation fails.
+///
+/// # Safety
+/// `ctx`, `decoded`, and `out_handle` must be valid, aligned, non-null pointers on the UI thread.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_image_stage(
+    ctx: *mut RaviaContext,
+    decoded: *mut RaviaDecodedImage,
+    out_handle: *mut RaviaImageHandle,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(decoded.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Caller transfers exclusive ownership of `decoded`; materialize Box before any error return.
+        let owned = unsafe { Box::from_raw(decoded) };
+        if !is_non_null_aligned(ctx.cast_const()) || !is_non_null_aligned(out_handle.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `ctx` verified non-null and aligned on the UI thread.
+        let ctx_ref = unsafe { &mut *ctx };
+        let handle = ctx_ref.image_store_mut().stage(*owned);
+        // SAFETY: `out_handle` verified non-null and aligned.
+        unsafe {
+            *out_handle = handle;
+        }
+        Ok(())
+    }))
+}
+
+/// Explicitly releases a staged or resident image handle on the UI thread.
+///
+/// # Safety
+/// `ctx` must be a valid handle created by [`ravia_context_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_image_release(
+    ctx: *mut RaviaContext,
+    handle: RaviaImageHandle,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(ctx.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `ctx` verified non-null and aligned on the UI thread.
+        let ctx_ref = unsafe { &mut *ctx };
+        ctx_ref.image_store_mut().release(handle);
+        Ok(())
+    }))
+}
+
+/// Drains up to `capacity` GPU-evicted image handles into `out_handles` on the UI thread (0 B GC).
+///
+/// # Safety
+/// `ctx` and `out_count` must be non-null and aligned; when `capacity > 0`, `out_handles` must
+/// point to `capacity` writable [`RaviaImageHandle`] elements.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_context_drain_evicted_images(
+    ctx: *mut RaviaContext,
+    out_handles: *mut RaviaImageHandle,
+    capacity: u32,
+    out_count: *mut u32,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(ctx.cast_const()) || !is_non_null_aligned(out_count.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        if capacity > 0 && !is_non_null_aligned(out_handles.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `ctx` verified non-null and aligned.
+        let ctx_ref = unsafe { &mut *ctx };
+        let drained = if capacity == 0 {
+            0
+        } else {
+            // SAFETY: Non-null, aligned `out_handles` with caller-provided `capacity`.
+            let dst = unsafe { std::slice::from_raw_parts_mut(out_handles, capacity as usize) };
+            ctx_ref.image_store_mut().drain_evicted(dst)
+        };
+        // SAFETY: `out_count` verified non-null and aligned.
+        unsafe {
+            *out_count = drained as u32;
+        }
+        Ok(())
+    }))
+}
+
+/// Configures the GPU image cache byte budget (`MaxImageCacheBytes`) on a live surface.
+///
+/// # Safety
+/// `surface` must be a valid handle created by [`ravia_surface_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_surface_set_image_cache_budget(
+    surface: *mut RaviaSurface,
+    max_bytes: u64,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(surface.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `surface` verified non-null and aligned.
+        let surf = unsafe { &mut *surface };
+        surf.set_image_cache_budget(max_bytes);
+        Ok(())
+    }))
+}
+
+/// Trims GPU image cache memory on a live surface (`aggressive != 0` drops all textures & resets atlas).
+///
+/// # Safety
+/// `surface` and `ctx` must be valid non-null handles on the UI thread.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_surface_trim_image_cache(
+    surface: *mut RaviaSurface,
+    ctx: *mut RaviaContext,
+    aggressive: u8,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(surface.cast_const()) || !is_non_null_aligned(ctx.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Both handles verified non-null and aligned.
+        let surf = unsafe { &mut *surface };
+        // SAFETY: `ctx` verified non-null and aligned.
+        let ctx_ref = unsafe { &mut *ctx };
+        surf.trim_image_cache(ctx_ref, aggressive != 0);
+        Ok(())
+    }))
+}
+
+/// Queries GPU image cache telemetry on a live surface.
+///
+/// # Safety
+/// `surface` and `out_stats` must be valid, aligned, non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_surface_get_image_cache_stats(
+    surface: *mut RaviaSurface,
+    out_stats: *mut RaviaImageCacheStats,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(surface.cast_const())
+            || !is_non_null_aligned(out_stats.cast_const())
+        {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `surface` verified non-null and aligned.
+        let surf = unsafe { &*surface };
+        let stats = surf.image_cache_stats();
+        // SAFETY: `out_stats` verified non-null and aligned.
+        unsafe {
+            *out_stats = stats;
+        }
+        Ok(())
+    }))
+}
+
+/// Configures the GPU image cache byte budget (`MaxImageCacheBytes`) on a headless renderer.
+///
+/// # Safety
+/// `headless` must be a valid handle created by [`ravia_headless_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_headless_set_image_cache_budget(
+    headless: *mut RaviaHeadless,
+    max_bytes: u64,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(headless.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `headless` verified non-null and aligned.
+        let renderer = unsafe { &mut *headless };
+        renderer.set_image_cache_budget(max_bytes);
+        Ok(())
+    }))
+}
+
+/// Trims GPU image cache memory on a headless renderer (`aggressive != 0` drops all textures & resets atlas).
+///
+/// # Safety
+/// `headless` and `ctx` must be valid non-null handles on the UI thread.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_headless_trim_image_cache(
+    headless: *mut RaviaHeadless,
+    ctx: *mut RaviaContext,
+    aggressive: u8,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(headless.cast_const()) || !is_non_null_aligned(ctx.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Both handles verified non-null and aligned.
+        let renderer = unsafe { &mut *headless };
+        // SAFETY: `ctx` verified non-null and aligned.
+        let ctx_ref = unsafe { &mut *ctx };
+        renderer.trim_image_cache(ctx_ref, aggressive != 0);
+        Ok(())
+    }))
+}
+
+/// Queries GPU image cache telemetry on a headless renderer.
+///
+/// # Safety
+/// `headless` and `out_stats` must be valid, aligned, non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_headless_get_image_cache_stats(
+    headless: *mut RaviaHeadless,
+    out_stats: *mut RaviaImageCacheStats,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(headless.cast_const())
+            || !is_non_null_aligned(out_stats.cast_const())
+        {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `headless` verified non-null and aligned.
+        let renderer = unsafe { &*headless };
+        let stats = renderer.image_cache_stats();
+        // SAFETY: `out_stats` verified non-null and aligned.
+        unsafe {
+            *out_stats = stats;
         }
         Ok(())
     }))

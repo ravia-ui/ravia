@@ -1,0 +1,46 @@
+---
+title: "Events, Focus & Keyboard Navigation"
+description: "Bind zero-allocation UI events in .razor, inspect UiEvent payloads, and work with keyboard focus rings and Tab/Escape traversal."
+---
+
+Ravia UI routes all pointer, keyboard, focus, scroll, text input, overlay, and image lifecycle events through [`InteractionController`](/api/ravia/interactioncontroller/) and [`ComponentHost.DispatchEvent`](/api/ravia/componenthost/#dispatchevent-componentid-int-in-uievent) with **0 bytes of GC allocation**.
+
+## Binding Event Handlers in `.razor`
+
+Bind any supported event attribute to a **named method** in your `.razor.cs` or `@code` block:
+
+- **Parameterless handler:** `OnClick="Increment"` or `OnClick="@Increment"` → calls `Increment()`.
+- **Handler with `in UiEvent e`:** `OnInput="HandleSearchInput(e)"` → calls `HandleSearchInput(in e)`.
+
+:::caution[Important]
+Anonymous lambdas such as `OnClick="() => _count++"` are intentionally disallowed (**`RAV020`**) because closures allocate on the GC heap and trigger .NET Hot Reload rude edits. Always bind a named method.
+:::
+
+## Supported Event Attributes
+
+| `.razor` Attribute | `UiEventKind` | Typical Controls |
+|---|---|---|
+| `OnClick` | `Click` | `<Button>`, `<Row>`, `<Box>`, `<Image>` |
+| `OnPointerEnter` / `OnPointerLeave` | `PointerEnter` / `PointerLeave` | Any element |
+| `OnPointerDown` / `OnPointerUp` | `PointerDown` / `PointerUp` | Any element |
+| `OnFocus` / `OnBlur` | `Focus` / `Blur` | `<Button>`, `<TextInput>`, focusable elements |
+| `OnKeyDown` | `KeyDown` | Focused elements |
+| `OnScroll` | `Scroll` | `<ScrollView>` |
+| `OnInput` | `Input` | `<TextInput>` (fires on committed text & IME commit) |
+| `OnChange` | `Change` | `<TextInput>` (fires on blur / submit when modified) |
+| `OnSubmit` | `Submit` | `<TextInput>` (Enter key) |
+| `OnClose` | `Close` | `<Popover>` (outside click or Escape) |
+| `OnLoad` / `OnError` | `ImageLoad` / `ImageError` | `<Image>` |
+
+## Focus Traversal & Keyboard Activation
+
+- **`Tab` / `Shift+Tab`:** Cycles keyboard focus across focusable elements (`<Button>`, `<TextInput>`) in tree order. When a `<Popover TrapFocus="true">` is open, `Tab` wraps strictly inside the popover subtree and restores focus to the trigger when closed.
+- **Focus Ring:** Focused `<Button>` and `<TextInput>` controls automatically activate `focus:` Tailwind variants (e.g., `focus:ring-2`).
+- **`Enter` / `Space`:** Activates a focused `<Button>` (`OnClick`); `Enter` inside `<TextInput>` dispatches `OnSubmit`.
+- **`Escape`:** Cancels active IME preedit first → closes an open `<Popover>` → blurs focus → or closes the window if unhandled.
+
+## Next Steps
+
+- [Button](/components/controls/button/)
+- [TextInput & macOS IME](/components/controls/text-input/)
+- [Popover & Tooltip](/components/controls/overlays/)

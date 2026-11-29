@@ -1235,6 +1235,20 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
                 RaviaStatus::Ok
             );
             assert_eq!(cached_stats.draw_calls, 1);
+            let mut img_stats = RaviaImageCacheStats::default();
+            assert_eq!(
+                ravia_surface_get_image_cache_stats(surface_ptr, &raw mut img_stats),
+                RaviaStatus::Ok
+            );
+            assert_eq!(img_stats.atlas_allocated, 0);
+            assert_eq!(
+                ravia_surface_set_image_cache_budget(surface_ptr, 16 * 1024 * 1024),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_surface_trim_image_cache(surface_ptr, ctx_ptr, 0),
+                RaviaStatus::Ok
+            );
             assert_eq!(ravia_surface_destroy(surface_ptr), RaviaStatus::Ok);
             assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
         }
@@ -1674,6 +1688,799 @@ fn m2a_caret_measure_and_hit_test_ffi_handles_dpi_and_multibyte_utf8() {
             ),
             RaviaStatus::InvalidArgument
         );
+        assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
+    }
+}
+
+fn encode_test_png(w: u32, h: u32, color_type: png::ColorType, rgba_or_raw: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut buf, w, h);
+        encoder.set_color(color_type);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().expect("png header");
+        writer.write_image_data(rgba_or_raw).expect("png data");
+    }
+    buf
+}
+
+fn solid_rgba(w: u32, h: u32, px: [u8; 4]) -> Vec<u8> {
+    let mut out = vec![0_u8; (w as usize) * (h as usize) * 4];
+    for chunk in out.chunks_exact_mut(4) {
+        chunk.copy_from_slice(&px);
+    }
+    out
+}
+
+#[test]
+fn image_decoders_parity_subsampling_and_bomb_guardrails() {
+    use crate::image_decode::{
+        compute_subsampled_size, decode_image, validate_image_dimensions, DECODER_MODE_AUTO,
+        DECODER_MODE_PURE_RUST, MAX_IMAGE_DIMENSION,
+    };
+
+    // Subsampling math never upscales and preserves aspect ratio.
+    assert_eq!(compute_subsampled_size(64, 32, 128), (64, 32));
+    assert_eq!(compute_subsampled_size(512, 256, 128), (128, 64));
+    assert_eq!(compute_subsampled_size(256, 512, 128), (64, 128));
+    assert_eq!(
+        validate_image_dimensions(0, 10),
+        Err(RaviaStatus::ImageDecodeFailed)
+    );
+    assert_eq!(
+        validate_image_dimensions(MAX_IMAGE_DIMENSION + 1, 16),
+        Err(RaviaStatus::ImageTooLarge)
+    );
+
+    // Semi-transparent 320x160 RGBA PNG decoded via PureRust AND Auto (Apple CGImageSource on macOS).
+    let rgba = solid_rgba(320, 160, [40, 200, 120, 180]);
+    let png_bytes = encode_test_png(320, 160, png::ColorType::Rgba, &rgba);
+
+    let rust_img = decode_image(&png_bytes, 128, DECODER_MODE_PURE_RUST).expect("pure rust png");
+    assert_eq!(
+        (rust_img.natural_width, rust_img.natural_height),
+        (320, 160)
+    );
+    assert_eq!((rust_img.decoded_width, rust_img.decoded_height), (128, 64));
+    assert_eq!(rust_img.rgba8.len(), 128 * 64 * 4);
+
+    let auto_img = decode_image(&png_bytes, 128, DECODER_MODE_AUTO).expect("auto png");
+    assert_eq!(
+        (auto_img.natural_width, auto_img.natural_height),
+        (320, 160)
+    );
+    assert!(auto_img.decoded_width <= 128 && auto_img.decoded_height <= 64);
+
+    // Straight-alpha parity within +/- 3 channel rounding tolerance.
+    let mid_r = rust_img.rgba8[(32 * 128 + 64) * 4..][..4].to_vec();
+    let mid_a = auto_img.rgba8[((auto_img.decoded_height as usize / 2)
+        * (auto_img.decoded_width as usize)
+        + (auto_img.decoded_width as usize / 2))
+        * 4..][..4]
+        .to_vec();
+    for ch in 0..4 {
+        let diff = (i32::from(mid_r[ch]) - i32::from(mid_a[ch])).abs();
+        assert!(
+            diff <= 3,
+            "channel {ch} mismatch: rust={mid_r:?} auto={mid_a:?}"
+        );
+    }
+
+    // Opaque RGB, Grayscale, GrayscaleAlpha PNG variants decode cleanly.
+    let rgb_png = encode_test_png(16, 16, png::ColorType::Rgb, &vec![220_u8; 16 * 16 * 3]);
+    let dec_rgb = decode_image(&rgb_png, 128, DECODER_MODE_PURE_RUST).expect("rgb png");
+    assert_eq!(&dec_rgb.rgba8[0..4], &[220, 220, 220, 255]);
+
+    let gray_png = encode_test_png(8, 8, png::ColorType::Grayscale, &[99_u8; 64]);
+    let dec_gray = decode_image(&gray_png, 128, DECODER_MODE_PURE_RUST).expect("gray png");
+    assert_eq!(&dec_gray.rgba8[0..4], &[99, 99, 99, 255]);
+
+    let ga_png = encode_test_png(8, 8, png::ColorType::GrayscaleAlpha, &[77, 128].repeat(64));
+    let dec_ga = decode_image(&ga_png, 128, DECODER_MODE_PURE_RUST).expect("ga png");
+    assert_eq!(&dec_ga.rgba8[0..4], &[77, 77, 77, 128]);
+
+    // Corrupt header, empty input, and invalid mode fail safely without panicking.
+    assert_eq!(
+        decode_image(&[], 128, 0).unwrap_err(),
+        RaviaStatus::ImageDecodeFailed
+    );
+    assert_eq!(
+        decode_image(b"NOT_AN_IMAGE", 128, 1).unwrap_err(),
+        RaviaStatus::ImageDecodeFailed
+    );
+    assert_eq!(
+        decode_image(&png_bytes, 128, 99).unwrap_err(),
+        RaviaStatus::InvalidArgument
+    );
+}
+
+fn stage_solid_png(
+    ctx_ptr: *mut RaviaContext,
+    w: u32,
+    h: u32,
+    rgba: [u8; 4],
+    max_target_px: u32,
+) -> RaviaImageHandle {
+    let png = encode_test_png(w, h, png::ColorType::Rgba, &solid_rgba(w, h, rgba));
+    let mut decoded_ptr = std::ptr::null_mut();
+    let mut info = RaviaDecodedImageInfo::default();
+    let mut handle = RaviaImageHandle::NONE;
+    unsafe {
+        assert_eq!(
+            ravia_image_decode(
+                png.as_ptr(),
+                png.len(),
+                max_target_px,
+                1,
+                &raw mut decoded_ptr,
+                &raw mut info,
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            ravia_image_stage(ctx_ptr, decoded_ptr, &raw mut handle),
+            RaviaStatus::Ok
+        );
+    }
+    assert!(handle.is_valid());
+    handle
+}
+
+fn make_linked_node(
+    kind: u8,
+    first_child: u32,
+    next_sib: u32,
+    child_count: u32,
+    style: Style,
+) -> ElementNode {
+    ElementNode {
+        kind,
+        interaction_flags: 0,
+        event_slot_id: 0,
+        first_child_index: first_child,
+        next_sibling_index: next_sib,
+        child_count,
+        text_utf8_offset: 0,
+        text_utf8_length: 0,
+        component_id: 1,
+        stable_key: 1,
+        scroll_offset_x: 0.0,
+        scroll_offset_y: 0.0,
+        overlay_anchor_index: NONE_INDEX,
+        style,
+    }
+}
+
+fn px_dim(value: f32) -> Dimension {
+    Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value,
+    }
+}
+
+fn make_image_node(handle: RaviaImageHandle, next_sibling_index: u32, style: Style) -> ElementNode {
+    let mut node = make_linked_node(
+        crate::abi::ELEMENT_KIND_IMAGE,
+        NONE_INDEX,
+        next_sibling_index,
+        0,
+        style,
+    );
+    node.text_utf8_offset = handle.id;
+    node.text_utf8_length = handle.generation;
+    node
+}
+
+unsafe fn render_headless_nodes(
+    headless_ptr: *mut RaviaHeadless,
+    ctx_ptr: *mut RaviaContext,
+    nodes: &[ElementNode],
+    width: u32,
+    height: u32,
+    pixels: &mut [u8],
+) -> RaviaRenderStats {
+    let mut layout_out = vec![LayoutBox::default(); nodes.len()];
+    let packet = FramePacket {
+        nodes: nodes.as_ptr(),
+        layout_boxes_out: layout_out.as_mut_ptr(),
+        utf8_bytes: std::ptr::null(),
+        node_count: nodes.len() as u32,
+        utf8_byte_count: 0,
+        root_node_index: 0,
+        logical_width: width as f32,
+        logical_height: height as f32,
+        dpi_scale: 1.0,
+    };
+    let palette = ThemePalette::default();
+    let mut render_stats = RaviaRenderStats::default();
+    assert_eq!(
+        unsafe {
+            ravia_headless_render_rgba8(
+                headless_ptr,
+                ctx_ptr,
+                &raw const packet,
+                &raw const palette,
+                pixels.as_mut_ptr(),
+                pixels.len() as u32,
+                &raw mut render_stats,
+            )
+        },
+        RaviaStatus::Ok
+    );
+    render_stats
+}
+
+#[test]
+fn headless_image_atlas_single_draw_call_and_borders() {
+    use crate::abi::{
+        IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_NONE, STYLE_FLAG_IMAGE_FIT_SHIFT,
+    };
+
+    let mut ctx_ptr = std::ptr::null_mut();
+    let mut headless_ptr = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(ravia_context_create(&raw mut ctx_ptr), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_headless_create(320, 240, &raw mut headless_ptr),
+            RaviaStatus::Ok
+        );
+
+        let mut stats = RaviaImageCacheStats::default();
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!((stats.atlas_allocated, stats.resident_bytes), (0, 0));
+
+        let mut root_style = default_style();
+        root_style.flex_wrap = 1;
+        root_style.width = px_dim(320.0);
+        root_style.height = px_dim(240.0);
+        root_style.background = ColorToken {
+            palette_index: LITERAL_PALETTE_SENTINEL,
+            reserved: 0,
+            literal_rgba8: 0x10_10_10_FF,
+        };
+        let mut nodes = vec![make_linked_node(0, 1, NONE_INDEX, 12, root_style)];
+
+        for i in 0_u8..12 {
+            let color = [20 + i * 18, 220 - i * 12, 80 + i * 10, 255];
+            let handle = stage_solid_png(ctx_ptr, 32, 32, color, 128);
+            let mut st = default_style();
+            st.width = px_dim(48.0);
+            st.height = px_dim(48.0);
+            st.border_radius = Corners {
+                top_left: 24.0,
+                top_right: 24.0,
+                bottom_right: 24.0,
+                bottom_left: 24.0,
+            };
+            st.border_width = 2.0;
+            st.border_color = ColorToken {
+                palette_index: LITERAL_PALETTE_SENTINEL,
+                reserved: 0,
+                literal_rgba8: 0xFF_FF_FF_FF,
+            };
+            let fit = match i % 4 {
+                1 => IMAGE_FIT_COVER,
+                2 => IMAGE_FIT_CONTAIN,
+                3 => IMAGE_FIT_NONE,
+                _ => 0,
+            };
+            st.flags = u32::from(fit) << STYLE_FLAG_IMAGE_FIT_SHIFT;
+            let next = if i < 11 { u32::from(i) + 2 } else { NONE_INDEX };
+            nodes.push(make_image_node(handle, next, st));
+        }
+
+        let mut pixels = vec![0_u8; 320 * 240 * 4];
+        let render_stats =
+            render_headless_nodes(headless_ptr, ctx_ptr, &nodes, 320, 240, &mut pixels);
+        assert_eq!(render_stats.draw_calls, 1);
+
+        let center_px = &pixels[(24 * 320 + 24) * 4..][..4];
+        assert!(
+            center_px[1] > 180 && center_px[0] < 60,
+            "tile center={center_px:?}"
+        );
+        let corner_px = &pixels[(320 + 1) * 4..][..4];
+        assert!(
+            corner_px[0] < 40 && corner_px[1] < 40,
+            "rounded corner={corner_px:?}"
+        );
+        let border_px = &pixels[(320 + 24) * 4..][..4];
+        assert!(
+            border_px[0] > 200 && border_px[1] > 200 && border_px[2] > 200,
+            "border={border_px:?}"
+        );
+
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            (
+                stats.atlas_allocated,
+                stats.atlas_image_count,
+                stats.standalone_image_count
+            ),
+            (1, 12, 0)
+        );
+        assert_eq!(ravia_headless_destroy(headless_ptr), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn headless_standalone_hero_popover_z_order_lru_and_trim() {
+    use crate::abi::{IMAGE_FIT_COVER, STYLE_FLAG_IMAGE_FIT_SHIFT, STYLE_FLAG_OVERLAY_PORTAL};
+
+    let mut ctx_ptr = std::ptr::null_mut();
+    let mut headless_ptr = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(ravia_context_create(&raw mut ctx_ptr), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_headless_create(320, 240, &raw mut headless_ptr),
+            RaviaStatus::Ok
+        );
+
+        let mut root_style = default_style();
+        root_style.width = px_dim(320.0);
+        root_style.height = px_dim(240.0);
+
+        let tile1 = stage_solid_png(ctx_ptr, 32, 32, [40, 200, 80, 255], 128);
+        let tile2 = stage_solid_png(ctx_ptr, 32, 32, [200, 80, 40, 255], 128);
+        let mut t_st = default_style();
+        t_st.width = px_dim(32.0);
+        t_st.height = px_dim(32.0);
+        let f1_nodes = [
+            make_linked_node(0, 1, NONE_INDEX, 2, root_style),
+            make_image_node(tile1, 2, t_st),
+            make_image_node(tile2, NONE_INDEX, t_st),
+        ];
+        let mut pixels = vec![0_u8; 320 * 240 * 4];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f1_nodes, 320, 240, &mut pixels);
+
+        let hero_handle = stage_solid_png(ctx_ptr, 300, 300, [0, 80, 240, 255], 512);
+        let mut hero_st = root_style;
+        hero_st.flags = u32::from(IMAGE_FIT_COVER) << STYLE_FLAG_IMAGE_FIT_SHIFT;
+        let mut pop_st = default_style();
+        pop_st.width = px_dim(100.0);
+        pop_st.height = px_dim(80.0);
+        pop_st.flags = STYLE_FLAG_OVERLAY_PORTAL;
+        pop_st.overlay_placement = 9;
+        pop_st.background = ColorToken {
+            palette_index: LITERAL_PALETTE_SENTINEL,
+            reserved: 0,
+            literal_rgba8: 0xF0_20_20_FF,
+        };
+        let f2_nodes = [
+            make_linked_node(0, 1, NONE_INDEX, 2, root_style),
+            make_image_node(hero_handle, 2, hero_st),
+            make_linked_node(0, NONE_INDEX, NONE_INDEX, 0, pop_st),
+        ];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f2_nodes, 320, 240, &mut pixels);
+        assert!(pixels[(20 * 320 + 20) * 4 + 2] > 200);
+        assert!(pixels[(120 * 320 + 160) * 4] > 200);
+
+        assert_eq!(
+            ravia_headless_trim_image_cache(headless_ptr, ctx_ptr, 0),
+            RaviaStatus::Ok
+        );
+        let mut stats = RaviaImageCacheStats::default();
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            (
+                stats.atlas_allocated,
+                stats.atlas_image_count,
+                stats.standalone_image_count
+            ),
+            (0, 0, 1)
+        );
+
+        let mut evicted = [RaviaImageHandle::NONE; 8];
+        let mut evicted_count = 0_u32;
+        assert_eq!(
+            ravia_context_drain_evicted_images(
+                ctx_ptr,
+                evicted.as_mut_ptr(),
+                8,
+                &raw mut evicted_count
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(evicted_count, 2);
+
+        assert_eq!(
+            ravia_headless_trim_image_cache(headless_ptr, ctx_ptr, 1),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!((stats.resident_bytes, stats.standalone_image_count), (0, 0));
+        let palette = ThemePalette::default();
+        let mut render_stats = RaviaRenderStats::default();
+        assert_eq!(
+            ravia_headless_set_theme_and_redraw_rgba8(
+                headless_ptr,
+                &raw const palette,
+                pixels.as_mut_ptr(),
+                pixels.len() as u32,
+                &raw mut render_stats
+            ),
+            RaviaStatus::CacheInvalidated
+        );
+
+        assert_eq!(ravia_headless_destroy(headless_ptr), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn image_intrinsic_aspect_ratio_layout_and_ffi_safety() {
+    let mut ctx_ptr = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(ravia_context_create(&raw mut ctx_ptr), RaviaStatus::Ok);
+
+        let png = encode_test_png(
+            200,
+            100,
+            png::ColorType::Rgba,
+            &solid_rgba(200, 100, [10, 20, 30, 255]),
+        );
+        let mut dec = std::ptr::null_mut();
+        assert_eq!(
+            ravia_image_decode(
+                png.as_ptr(),
+                png.len(),
+                256,
+                1,
+                &raw mut dec,
+                std::ptr::null_mut()
+            ),
+            RaviaStatus::Ok
+        );
+        let mut dec2 = std::ptr::null_mut();
+        assert_eq!(
+            ravia_image_decode(
+                png.as_ptr(),
+                png.len(),
+                256,
+                1,
+                &raw mut dec2,
+                std::ptr::null_mut()
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(ravia_decoded_image_free(dec2), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_decoded_image_free(std::ptr::null_mut()),
+            RaviaStatus::Ok
+        );
+
+        let mut handle = RaviaImageHandle::NONE;
+        assert_eq!(
+            ravia_image_stage(ctx_ptr, dec, &raw mut handle),
+            RaviaStatus::Ok
+        );
+
+        let mut root_st = default_style();
+        root_st.direction = 1;
+        root_st.align_items = 1;
+        root_st.width = px_dim(400.0);
+        root_st.height = px_dim(300.0);
+        let mut img_st = default_style();
+        img_st.width = px_dim(100.0);
+
+        let nodes = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(handle, NONE_INDEX, img_st),
+        ];
+        let mut boxes = [LayoutBox::default(); 2];
+        let packet = FramePacket {
+            nodes: nodes.as_ptr(),
+            layout_boxes_out: boxes.as_mut_ptr(),
+            utf8_bytes: std::ptr::null(),
+            node_count: 2,
+            utf8_byte_count: 0,
+            root_node_index: 0,
+            logical_width: 400.0,
+            logical_height: 300.0,
+            dpi_scale: 1.0,
+        };
+        assert_eq!(
+            ravia_layout_compute(ctx_ptr, &raw const packet),
+            RaviaStatus::Ok
+        );
+        assert!((boxes[1].width - 100.0).abs() < 0.01);
+        assert!(
+            (boxes[1].height - 50.0).abs() < 0.01,
+            "expected 50, got {}",
+            boxes[1].height
+        );
+
+        assert_eq!(ravia_image_release(ctx_ptr, handle), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_image_release(std::ptr::null_mut(), handle),
+            RaviaStatus::NullPointer
+        );
+        assert_eq!(
+            ravia_image_decode(
+                std::ptr::null(),
+                10,
+                128,
+                0,
+                &raw mut dec2,
+                std::ptr::null_mut()
+            ),
+            RaviaStatus::NullPointer
+        );
+        assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
+    }
+}
+
+// Genuine 2x2 baseline RGB JPEG fixture for pure-Rust `zune-jpeg` and Apple `CGImageSource` tests.
+const TINY_JPEG_2X2: &[u8] = &[
+    0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x48,
+    0x00, 0x48, 0x00, 0x00, 0xFF, 0xE1, 0x00, 0x4C, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x4D, 0x4D,
+    0x00, 0x2A, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01, 0x87, 0x69, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01,
+    0x00, 0x00, 0x00, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xA0, 0x01, 0x00, 0x03, 0x00, 0x00,
+    0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xA0, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+    0x00, 0x02, 0xA0, 0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
+    0x00, 0x00, 0xFF, 0xED, 0x00, 0x38, 0x50, 0x68, 0x6F, 0x74, 0x6F, 0x73, 0x68, 0x6F, 0x70, 0x20,
+    0x33, 0x2E, 0x30, 0x00, 0x38, 0x42, 0x49, 0x4D, 0x04, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x38, 0x42, 0x49, 0x4D, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0xD4, 0x1D, 0x8C, 0xD9,
+    0x8F, 0x00, 0xB2, 0x04, 0xE9, 0x80, 0x09, 0x98, 0xEC, 0xF8, 0x42, 0x7E, 0xFF, 0xC0, 0x00, 0x11,
+    0x08, 0x00, 0x02, 0x00, 0x02, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF,
+    0xC4, 0x00, 0x1F, 0x00, 0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+    0xFF, 0xC4, 0x00, 0xB5, 0x10, 0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05, 0x05, 0x04,
+    0x04, 0x00, 0x00, 0x01, 0x7D, 0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41,
+    0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1,
+    0xC1, 0x15, 0x52, 0xD1, 0xF0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19,
+    0x1A, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44,
+    0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64,
+    0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84,
+    0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2,
+    0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9,
+    0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7,
+    0xD8, 0xD9, 0xDA, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3,
+    0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFF, 0xC4, 0x00, 0x1F, 0x01, 0x00, 0x03, 0x01, 0x01,
+    0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03,
+    0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0xFF, 0xC4, 0x00, 0xB5, 0x11, 0x00, 0x02, 0x01,
+    0x02, 0x04, 0x04, 0x03, 0x04, 0x07, 0x05, 0x04, 0x04, 0x00, 0x01, 0x02, 0x77, 0x00, 0x01, 0x02,
+    0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22, 0x32,
+    0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0, 0x15, 0x62, 0x72,
+    0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26, 0x27, 0x28, 0x29,
+    0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x53,
+    0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x73,
+    0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A,
+    0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8,
+    0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6,
+    0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE2, 0xE3, 0xE4,
+    0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFF,
+    0xDB, 0x00, 0x43, 0x00, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x03, 0x02, 0x02, 0x03, 0x05, 0x03,
+    0x03, 0x03, 0x05, 0x06, 0x05, 0x05, 0x05, 0x05, 0x06, 0x08, 0x06, 0x06, 0x06, 0x06, 0x06, 0x08,
+    0x0A, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x0C,
+    0x0C, 0x0C, 0x0C, 0x0C, 0x0C, 0x0E, 0x0E, 0x0E, 0x0E, 0x0E, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F,
+    0x0F, 0x0F, 0x0F, 0x0F, 0xFF, 0xDB, 0x00, 0x43, 0x01, 0x02, 0x02, 0x02, 0x04, 0x04, 0x04, 0x07,
+    0x04, 0x04, 0x07, 0x10, 0x0B, 0x09, 0x0B, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10,
+    0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10,
+    0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10,
+    0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0xFF, 0xDD, 0x00, 0x04, 0x00, 0x01, 0xFF,
+    0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0xE3, 0xE8, 0xA2,
+    0x8A, 0xFE, 0xAC, 0x3F, 0x9A, 0xCF, 0xFF, 0xD9,
+];
+
+#[test]
+fn image_webp_jpeg_and_lru_budget_eviction() {
+    use crate::image_decode::{decode_image, DECODER_MODE_PURE_RUST};
+
+    let mut webp_rgba = Vec::new();
+    let rgba_px = solid_rgba(8, 8, [30, 140, 220, 180]);
+    image_webp::WebPEncoder::new(&mut webp_rgba)
+        .encode(&rgba_px, 8, 8, image_webp::ColorType::Rgba8)
+        .expect("encode rgba webp");
+    let dec_webp_rgba = decode_image(&webp_rgba, 64, DECODER_MODE_PURE_RUST).expect("webp rgba");
+    assert_eq!(
+        (dec_webp_rgba.decoded_width, dec_webp_rgba.decoded_height),
+        (8, 8)
+    );
+    assert_eq!(&dec_webp_rgba.rgba8[0..4], &[30, 140, 220, 180]);
+
+    let mut webp_rgb = Vec::new();
+    let opaque_pixels = vec![120_u8; 8 * 8 * 3];
+    image_webp::WebPEncoder::new(&mut webp_rgb)
+        .encode(&opaque_pixels, 8, 8, image_webp::ColorType::Rgb8)
+        .expect("encode rgb webp");
+    let dec_webp_rgb = decode_image(&webp_rgb, 64, DECODER_MODE_PURE_RUST).expect("webp rgb");
+    assert_eq!(&dec_webp_rgb.rgba8[0..4], &[120, 120, 120, 255]);
+
+    let dec_jpg = decode_image(TINY_JPEG_2X2, 64, DECODER_MODE_PURE_RUST).expect("tiny jpeg");
+    assert_eq!((dec_jpg.decoded_width, dec_jpg.decoded_height), (2, 2));
+    assert_eq!(dec_jpg.rgba8[3], 255);
+    assert_eq!(
+        decode_image(&[0xFF, 0xD8, 0xFF, 0x00], 64, DECODER_MODE_PURE_RUST).unwrap_err(),
+        RaviaStatus::ImageDecodeFailed
+    );
+}
+
+#[test]
+fn headless_lru_budget_eviction_and_surface_null_guards() {
+    let mut ctx_ptr = std::ptr::null_mut();
+    let mut headless_ptr = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(ravia_context_create(&raw mut ctx_ptr), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_headless_create(320, 240, &raw mut headless_ptr),
+            RaviaStatus::Ok
+        );
+        // Set 1 MiB budget (minimum floor); each 600x400 standalone texture is 960 KiB.
+        assert_eq!(
+            ravia_headless_set_image_cache_budget(headless_ptr, 1024 * 1024),
+            RaviaStatus::Ok
+        );
+
+        let mut root_st = default_style();
+        root_st.width = px_dim(320.0);
+        root_st.height = px_dim(240.0);
+        let mut pixels = vec![0_u8; 320 * 240 * 4];
+
+        // Frame 1: upload hero_a (960 KiB) -> fits within 1 MiB.
+        let hero_a = stage_solid_png(ctx_ptr, 600, 400, [200, 40, 40, 255], 1024);
+        let f1 = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(hero_a, NONE_INDEX, root_st),
+        ];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f1, 320, 240, &mut pixels);
+
+        // Frame 2: stage & upload hero_b (960 KiB) -> evicts unpinned hero_a from Frame 1.
+        let hero_b = stage_solid_png(ctx_ptr, 600, 400, [40, 200, 40, 255], 1024);
+        let f2 = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(hero_b, NONE_INDEX, root_st),
+        ];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f2, 320, 240, &mut pixels);
+
+        let mut stats = RaviaImageCacheStats::default();
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(stats.standalone_image_count, 1);
+        assert!(stats.resident_bytes <= 1024 * 1024);
+
+        let mut evicted = [RaviaImageHandle::NONE; 4];
+        let mut evicted_count = 0_u32;
+        assert_eq!(
+            ravia_context_drain_evicted_images(
+                ctx_ptr,
+                evicted.as_mut_ptr(),
+                4,
+                &raw mut evicted_count
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(evicted_count, 1);
+        assert_eq!(evicted[0], hero_a);
+
+        assert_eq!(
+            ravia_surface_set_image_cache_budget(std::ptr::null_mut(), 1024),
+            RaviaStatus::NullPointer
+        );
+        assert_eq!(
+            ravia_surface_trim_image_cache(std::ptr::null_mut(), ctx_ptr, 0),
+            RaviaStatus::NullPointer
+        );
+        assert_eq!(
+            ravia_surface_get_image_cache_stats(std::ptr::null_mut(), &raw mut stats),
+            RaviaStatus::NullPointer
+        );
+
+        assert_eq!(ravia_headless_destroy(headless_ptr), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn headless_same_frame_prepin_idle_atlas_reclaim_and_fit_none_rounded_clip() {
+    use crate::abi::{IMAGE_FIT_NONE, STYLE_FLAG_IMAGE_FIT_SHIFT};
+
+    let mut ctx_ptr = std::ptr::null_mut();
+    let mut headless_ptr = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(ravia_context_create(&raw mut ctx_ptr), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_headless_create(120, 120, &raw mut headless_ptr),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            ravia_headless_set_image_cache_budget(headless_ptr, 1024 * 1024),
+            RaviaStatus::Ok
+        );
+
+        let mut root_st = default_style();
+        root_st.width = px_dim(120.0);
+        root_st.height = px_dim(120.0);
+        root_st.background = ColorToken {
+            palette_index: LITERAL_PALETTE_SENTINEL,
+            reserved: 0,
+            literal_rgba8: 0x10_10_10_FF,
+        };
+        let mut pixels = vec![0_u8; 120 * 120 * 4];
+
+        // Frame 1: upload hero_a (960 KiB).
+        let hero_a = stage_solid_png(ctx_ptr, 600, 400, [220, 40, 40, 255], 1024);
+        let f1 = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(hero_a, NONE_INDEX, root_st),
+        ];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f1, 120, 120, &mut pixels);
+
+        // Frame 2: render BOTH hero_a AND newly staged hero_b -> pre-pinning protects hero_a from same-frame eviction!
+        let hero_b = stage_solid_png(ctx_ptr, 600, 400, [40, 220, 40, 255], 1024);
+        let mut half_st = default_style();
+        half_st.width = px_dim(60.0);
+        half_st.height = px_dim(60.0);
+        let f2 = [
+            make_linked_node(0, 1, NONE_INDEX, 2, root_st),
+            make_image_node(hero_a, 2, half_st),
+            make_image_node(hero_b, NONE_INDEX, half_st),
+        ];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f2, 120, 120, &mut pixels);
+
+        let mut stats = RaviaImageCacheStats::default();
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(stats.standalone_image_count, 2);
+
+        // Frame 3: allocate 16 MiB shelf atlas with a 100x100 red image rendered via overflowing ImageFit::None inside 40x40 circle.
+        let red_tile = stage_solid_png(ctx_ptr, 100, 100, [240, 20, 20, 255], 256);
+        let mut circle_st = default_style();
+        circle_st.width = px_dim(40.0);
+        circle_st.height = px_dim(40.0);
+        circle_st.border_radius = Corners {
+            top_left: 20.0,
+            top_right: 20.0,
+            bottom_right: 20.0,
+            bottom_left: 20.0,
+        };
+        circle_st.flags = u32::from(IMAGE_FIT_NONE) << STYLE_FLAG_IMAGE_FIT_SHIFT;
+        let f3 = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(red_tile, NONE_INDEX, circle_st),
+        ];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f3, 120, 120, &mut pixels);
+        // Center of 40x40 circle is red; outer corner (1, 1) must stay dark background (rounded SDF clipped!).
+        assert!(pixels[(20 * 120 + 20) * 4] > 200);
+        assert!(
+            pixels[(120 + 1) * 4] < 40,
+            "overflowing ImageFit::None corner not rounded"
+        );
+
+        // Frame 4: upload standalone hero_c -> idle 16 MiB shelf atlas from Frame 3 must be reclaimed under 1 MiB budget!
+        let hero_c = stage_solid_png(ctx_ptr, 300, 300, [20, 80, 240, 255], 512);
+        let f4 = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(hero_c, NONE_INDEX, root_st),
+        ];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &f4, 120, 120, &mut pixels);
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            (stats.atlas_allocated, stats.standalone_image_count),
+            (0, 1)
+        );
+
+        assert_eq!(ravia_headless_destroy(headless_ptr), RaviaStatus::Ok);
         assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
     }
 }

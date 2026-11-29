@@ -61,3 +61,12 @@ temp/
 
 doc/plans
 doc/plans/**/*
+
+# Generated Ravia Learn (Astro Starlight + DocFX API metadata) outputs
+learn/_site/
+learn/.astro/
+learn/node_modules/
+learn/api/*.yml
+learn/api/.manifest
+learn/src/content/docs/api/
+learn/obj/

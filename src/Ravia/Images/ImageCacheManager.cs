@@ -1,0 +1,731 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+
+namespace Ravia;
+
+/// <summary>Lifecycle status of a cached <c>&lt;Image&gt;</c> entry.</summary>
+public enum ImageLoadStatus : byte
+{
+    /// <summary>Not yet requested.</summary>
+    Idle = 0,
+
+    /// <summary>Fetch or off-thread decode is in flight.</summary>
+    Loading = 1,
+
+    /// <summary>Decoded and staged for GPU upload / resident on GPU.</summary>
+    Ready = 2,
+
+    /// <summary>Fetch or decode failed.</summary>
+    Failed = 3,
+}
+
+/// <summary>Zero-allocation lookup result returned during <see cref="FrameBuilder.Image"/>.</summary>
+public readonly struct ImageLookupResult
+{
+    /// <summary>Current load status.</summary>
+    public readonly ImageLoadStatus Status;
+
+    /// <summary>Valid native handle when <see cref="Status"/> is <see cref="ImageLoadStatus.Ready"/>.</summary>
+    public readonly ImageHandle Handle;
+
+    /// <summary>Creates an <see cref="ImageLookupResult"/>.</summary>
+    public ImageLookupResult(ImageLoadStatus status, ImageHandle handle)
+    {
+        Status = status;
+        Handle = handle;
+    }
+}
+
+/// <summary>
+/// Bounded (<c>1024</c> entries), zero-GC steady-state image cache coordinator managing deduplicated
+/// LIFO visible-first background fetches/decodes, UI-thread native staging, GPU eviction recovery,
+/// and UI-thread <see cref="UiEventKind.ImageLoad"/> / <see cref="UiEventKind.ImageError"/> dispatch.
+/// </summary>
+public sealed class ImageCacheManager : IDisposable
+{
+    /// <summary>Maximum number of managed cache entries retained before LRU pruning.</summary>
+    public const int MaxCacheEntries = 1024;
+
+    /// <summary>Default maximum compressed payload size per image fetch (<c>16 MiB</c>).</summary>
+    public const int DefaultMaxDownloadBytes = 16 * 1024 * 1024;
+
+    private const int MaxConcurrentDecodes = 4;
+
+    private readonly struct CacheKey : IEquatable<CacheKey>
+    {
+        public readonly ImageSourceKind Kind;
+        public readonly object? ResourceOwner;
+        public readonly string Location;
+        public readonly ushort BucketPx;
+
+        public CacheKey(ImageSourceKind kind, object? resourceOwner, string location, ushort bucketPx)
+        {
+            Kind = kind;
+            ResourceOwner = resourceOwner;
+            Location = location;
+            BucketPx = bucketPx;
+        }
+
+        public bool Equals(CacheKey other) =>
+            Kind == other.Kind &&
+            BucketPx == other.BucketPx &&
+            ReferenceEquals(ResourceOwner, other.ResourceOwner) &&
+            string.Equals(Location, other.Location, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is CacheKey other && Equals(other);
+
+        public override int GetHashCode() =>
+            HashCode.Combine(
+                (byte)Kind,
+                RuntimeHelpers.GetHashCode(ResourceOwner),
+                StringComparer.Ordinal.GetHashCode(Location),
+                BucketPx);
+    }
+
+    private sealed class CacheEntry
+    {
+        public CacheKey Key;
+        public ImageSource Source;
+        public ImageLoadStatus Status;
+        public ImageHandle Handle;
+        public DecodedImageMetadata Metadata;
+        public uint LastAccessedFrame;
+        public readonly List<ComponentId> SubscriberComponents = new(2);
+    }
+
+    private readonly struct WorkItem
+    {
+        public readonly CacheKey Key;
+        public readonly ImageSource Source;
+        public readonly uint EnqueuedFrame;
+
+        public WorkItem(CacheKey key, ImageSource source, uint enqueuedFrame)
+        {
+            Key = key;
+            Source = source;
+            EnqueuedFrame = enqueuedFrame;
+        }
+    }
+
+    private readonly struct DecodeCompletion
+    {
+        public readonly CacheKey Key;
+        public readonly nint DecodedPtr;
+        public readonly DecodedImageMetadata Metadata;
+        public readonly bool Success;
+
+        public DecodeCompletion(CacheKey key, nint decodedPtr, DecodedImageMetadata metadata, bool success)
+        {
+            Key = key;
+            DecodedPtr = decodedPtr;
+            Metadata = metadata;
+            Success = success;
+        }
+    }
+
+    private readonly IImageDecoderBackend _decoder;
+    private readonly IImageFetcher _localFetcher;
+    private readonly Func<IImageFetcher>? _remoteFetcherFactory;
+    private IImageFetcher? _remoteFetcher;
+    private readonly int _maxDownloadBytes;
+    private readonly Lock _workLock = new();
+    private readonly Lock _completionLock = new();
+    private readonly Dictionary<CacheKey, CacheEntry> _entries = new(64);
+    private readonly Dictionary<ImageHandle, CacheKey> _handleToKey = new(64);
+    private readonly List<WorkItem> _lifoWorkStack = new(32);
+    private readonly List<DecodeCompletion> _completions = new(16);
+    private readonly List<DecodeCompletion> _drainScratch = new(16);
+    private readonly List<ComponentId> _dirtyScratch = new(8);
+    private readonly CancellationTokenSource _cts = new();
+
+    private Action? _postWakeup;
+    private Action<bool>? _trimGpuCache;
+    private int _activeWorkers;
+    private int _pendingCount;
+    private uint _latestFrame;
+    private bool _hasCompletions;
+    private bool _disposed;
+
+    /// <summary>Creates an <see cref="ImageCacheManager"/> backed by <paramref name="decoder"/>.</summary>
+    public ImageCacheManager(
+        IImageDecoderBackend decoder,
+        IImageFetcher? localFetcher = null,
+        Func<IImageFetcher>? remoteFetcherFactory = null,
+        int maxDownloadBytes = DefaultMaxDownloadBytes)
+    {
+        ArgumentNullException.ThrowIfNull(decoder);
+        _decoder = decoder;
+        _localFetcher = localFetcher ?? new LocalFileImageFetcher();
+        _remoteFetcherFactory = remoteFetcherFactory;
+        _maxDownloadBytes = Math.Max(64 * 1024, maxDownloadBytes);
+    }
+
+    /// <summary>Number of image fetches/decodes currently queued or executing off-thread.</summary>
+    public int PendingDecodeCount => Volatile.Read(ref _pendingCount);
+
+    /// <summary>True when decoded images are waiting to be staged on the UI thread.</summary>
+    public bool HasPendingCompletions => Volatile.Read(ref _hasCompletions);
+
+    /// <summary>Current number of entries tracked in the bounded managed table.</summary>
+    public int EntryCount => _entries.Count;
+
+    /// <summary>Attaches the thread-safe host wakeup callback invoked when background decodes complete.</summary>
+    public void SetWakeup(Action? postWakeup) => Volatile.Write(ref _postWakeup, postWakeup);
+
+    /// <summary>Attaches the GPU cache trim handler owned by the active surface or headless renderer.</summary>
+    public void SetTrimGpuCacheHandler(Action<bool>? trimHandler) => _trimGpuCache = trimHandler;
+
+    /// <summary>Invokes the attached GPU image cache trim handler (<paramref name="aggressive"/> drops all textures).</summary>
+    public void TrimGpuCache(bool aggressive) => _trimGpuCache?.Invoke(aggressive);
+
+    /// <summary>
+    /// Resolves <paramref name="source"/> at quantized <paramref name="bucketPx"/> with 0 B GC on
+    /// steady-state cache hits, or schedules an off-thread LIFO fetch+decode on cache miss.
+    /// </summary>
+    public ImageLookupResult ResolveOrRequest(
+        in ImageSource source,
+        ushort bucketPx,
+        ComponentId ownerId,
+        uint stableKey,
+        ushort eventSlotId,
+        uint currentFrame)
+    {
+        if (_disposed || source.IsEmpty || string.IsNullOrEmpty(source.Location))
+        {
+            return new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
+        }
+
+        _latestFrame = Math.Max(_latestFrame, currentFrame);
+        var key = new CacheKey(source.Kind, source.ResourceOwner, source.Location, bucketPx);
+
+        if (_entries.TryGetValue(key, out CacheEntry? entry))
+        {
+            entry.LastAccessedFrame = currentFrame;
+            AddSubscriberComponentIfMissing(entry, ownerId);
+            return new ImageLookupResult(entry.Status, entry.Handle);
+        }
+
+        PruneIfAtCapacity(currentFrame);
+
+        var created = new CacheEntry
+        {
+            Key = key,
+            Source = source,
+            Status = ImageLoadStatus.Loading,
+            Handle = ImageHandle.None,
+            LastAccessedFrame = currentFrame,
+        };
+        AddSubscriberComponentIfMissing(created, ownerId);
+        _entries[key] = created;
+        EnqueueWork(new WorkItem(key, source, currentFrame));
+        return new ImageLookupResult(ImageLoadStatus.Loading, ImageHandle.None);
+    }
+
+    /// <summary>Zero-GC read-only status lookup without enqueuing new work.</summary>
+    internal ImageLookupResult TryLookupCurrent(in ImageSource source, ushort bucketPx)
+    {
+        if (_disposed || source.IsEmpty || string.IsNullOrEmpty(source.Location) || bucketPx == 0)
+        {
+            return new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
+        }
+
+        var key = new CacheKey(source.Kind, source.ResourceOwner, source.Location, bucketPx);
+        return _entries.TryGetValue(key, out CacheEntry? entry)
+            ? new ImageLookupResult(entry.Status, entry.Handle)
+            : new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
+    }
+
+    /// <summary>
+    /// UI-thread only: drains completed off-thread decodes, stages them into the native context,
+    /// marks subscribed components dirty, and optionally dispatches <see cref="UiEventKind.ImageLoad"/> /
+    /// <see cref="UiEventKind.ImageError"/> synchronously on the UI thread (0 B steady-state GC).
+    /// </summary>
+    public bool DrainCompletionsOnUiThread(ComponentHost host, bool dispatchStatusEvents = true)
+    {
+        if (!Volatile.Read(ref _hasCompletions))
+        {
+            return false;
+        }
+
+        _drainScratch.Clear();
+        lock (_completionLock)
+        {
+            if (_completions.Count > 0)
+            {
+                for (int i = 0; i < _completions.Count; i++)
+                {
+                    _drainScratch.Add(_completions[i]);
+                }
+
+                _completions.Clear();
+            }
+
+            Volatile.Write(ref _hasCompletions, false);
+        }
+
+        if (_drainScratch.Count == 0)
+        {
+            return false;
+        }
+
+        bool anyChanged = false;
+        for (int i = 0; i < _drainScratch.Count; i++)
+        {
+            DecodeCompletion item = _drainScratch[i];
+            if (_disposed || !_entries.TryGetValue(item.Key, out CacheEntry? entry))
+            {
+                if (item.DecodedPtr != 0)
+                {
+                    _decoder.FreeDecoded(item.DecodedPtr);
+                }
+
+                continue;
+            }
+
+            if (item.Success && item.DecodedPtr != 0 &&
+                _decoder.TryStageOnUiThread(item.DecodedPtr, out ImageHandle handle) &&
+                handle.IsValid)
+            {
+                entry.Status = ImageLoadStatus.Ready;
+                entry.Handle = handle;
+                entry.Metadata = item.Metadata;
+                _handleToKey[handle] = item.Key;
+                anyChanged = true;
+                MarkSubscribersDirty(host, entry);
+            }
+            else
+            {
+                if (item.DecodedPtr != 0 && !item.Success)
+                {
+                    _decoder.FreeDecoded(item.DecodedPtr);
+                }
+
+                entry.Status = ImageLoadStatus.Failed;
+                entry.Handle = ImageHandle.None;
+                anyChanged = true;
+                MarkSubscribersDirty(host, entry);
+            }
+        }
+
+        _drainScratch.Clear();
+
+        if (anyChanged && dispatchStatusEvents)
+        {
+            host.ImageSlots.DispatchPendingStatusEvents(host, this);
+        }
+
+        return anyChanged;
+    }
+
+    /// <summary>
+    /// UI-thread only: drains GPU-evicted handles once per frame (0 B GC) and marks subscribed
+    /// components dirty so memoized subtrees re-render and re-stage evicted images cleanly.
+    /// </summary>
+    public int DrainEvictionsOnUiThread(ComponentHost host)
+    {
+        if (_disposed || _handleToKey.Count == 0)
+        {
+            return 0;
+        }
+
+        Span<ImageHandle> evicted = stackalloc ImageHandle[64];
+        int totalEvicted = 0;
+        while (true)
+        {
+            int count = _decoder.DrainEvictedImages(evicted);
+            if (count <= 0)
+            {
+                break;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                ImageHandle handle = evicted[i];
+                if (_handleToKey.Remove(handle, out CacheKey key) &&
+                    _entries.TryGetValue(key, out CacheEntry? entry) &&
+                    entry.Handle == handle)
+                {
+                    _entries.Remove(key);
+                    for (int s = 0; s < entry.SubscriberComponents.Count; s++)
+                    {
+                        host.MarkComponentDirty(entry.SubscriberComponents[s]);
+                    }
+                }
+
+                totalEvicted++;
+            }
+
+            if (count < evicted.Length)
+            {
+                break;
+            }
+        }
+
+        return totalEvicted;
+    }
+
+    private void MarkSubscribersDirty(ComponentHost host, CacheEntry entry)
+    {
+        _dirtyScratch.Clear();
+        for (int i = 0; i < entry.SubscriberComponents.Count; i++)
+        {
+            _dirtyScratch.Add(entry.SubscriberComponents[i]);
+        }
+
+        for (int i = 0; i < _dirtyScratch.Count; i++)
+        {
+            host.MarkComponentDirty(_dirtyScratch[i]);
+        }
+    }
+
+    private static void AddSubscriberComponentIfMissing(CacheEntry entry, ComponentId ownerId)
+    {
+        if (!ownerId.IsValid)
+        {
+            return;
+        }
+
+        for (int i = 0; i < entry.SubscriberComponents.Count; i++)
+        {
+            if (entry.SubscriberComponents[i].SlotIndex == ownerId.SlotIndex)
+            {
+                entry.SubscriberComponents[i] = ownerId;
+                return;
+            }
+        }
+
+        entry.SubscriberComponents.Add(ownerId);
+    }
+
+    private void PruneIfAtCapacity(uint currentFrame)
+    {
+        if (_entries.Count < MaxCacheEntries)
+        {
+            return;
+        }
+
+        CacheKey oldestKey = default;
+        CacheEntry? oldest = null;
+        foreach (KeyValuePair<CacheKey, CacheEntry> kv in _entries)
+        {
+            if (kv.Value.Status == ImageLoadStatus.Loading || kv.Value.LastAccessedFrame == currentFrame)
+            {
+                continue;
+            }
+
+            if (oldest is null || kv.Value.LastAccessedFrame < oldest.LastAccessedFrame)
+            {
+                oldest = kv.Value;
+                oldestKey = kv.Key;
+            }
+        }
+
+        if (oldest is not null)
+        {
+            _entries.Remove(oldestKey);
+            if (oldest.Handle.IsValid)
+            {
+                _handleToKey.Remove(oldest.Handle);
+                _decoder.ReleaseImage(oldest.Handle);
+            }
+        }
+    }
+
+    private void EnqueueWork(WorkItem item)
+    {
+        bool spawnWorker = false;
+        lock (_workLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _lifoWorkStack.Add(item);
+            Interlocked.Increment(ref _pendingCount);
+            if (_activeWorkers < MaxConcurrentDecodes)
+            {
+                _activeWorkers++;
+                spawnWorker = true;
+            }
+        }
+
+        if (spawnWorker)
+        {
+            _ = Task.Run(WorkerLoopAsync);
+        }
+    }
+
+    private async Task WorkerLoopAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                WorkItem item;
+                lock (_workLock)
+                {
+                    if (_disposed || _lifoWorkStack.Count == 0)
+                    {
+                        _activeWorkers--;
+                        return;
+                    }
+
+                    // LIFO pop: prioritizes currently visible images on fast virtualized scrolls.
+                    int last = _lifoWorkStack.Count - 1;
+                    item = _lifoWorkStack[last];
+                    _lifoWorkStack.RemoveAt(last);
+                }
+
+                await ProcessWorkItemAsync(item).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            lock (_workLock)
+            {
+                if (_activeWorkers > 0)
+                {
+                    _activeWorkers--;
+                }
+            }
+        }
+    }
+
+    private async Task ProcessWorkItemAsync(WorkItem item)
+    {
+        nint decodedPtr = 0;
+        DecodedImageMetadata metadata = default;
+        bool success = false;
+        try
+        {
+            CancellationToken ct = _cts.Token;
+            if (!ct.IsCancellationRequested)
+            {
+                if (item.Source.Kind == ImageSourceKind.Memory)
+                {
+                    success = _decoder.TryDecodeOffThread(
+                        item.Source.Bytes.Span,
+                        item.Key.BucketPx,
+                        out decodedPtr,
+                        out metadata);
+                }
+                else if (item.Source.Kind == ImageSourceKind.Embedded)
+                {
+                    await using Stream? embeddedStream = item.Source.OpenEmbeddedStream();
+                    if (embeddedStream is not null && !ct.IsCancellationRequested &&
+                        await TryDecodeStreamAsync(embeddedStream, item.Key.BucketPx, ct)
+                            .ConfigureAwait(false) is { Success: true } embeddedResult)
+                    {
+                        success = AssignDecoded(embeddedResult, out decodedPtr, out metadata);
+                    }
+                }
+                else
+                {
+                    IImageFetcher? fetcher = item.Source.Kind == ImageSourceKind.Uri
+                        ? GetOrCreateRemoteFetcher()
+                        : _localFetcher;
+                    if (fetcher is not null)
+                    {
+                        using UnmanagedByteBuffer? raw = await fetcher
+                            .FetchAsync(item.Source, _maxDownloadBytes, ct)
+                            .ConfigureAwait(false);
+                        if (raw is not null && raw.Length > 0 && !ct.IsCancellationRequested)
+                        {
+                            success = _decoder.TryDecodeOffThread(
+                                raw.WrittenSpan,
+                                item.Key.BucketPx,
+                                out decodedPtr,
+                                out metadata);
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            if (decodedPtr != 0)
+            {
+                _decoder.FreeDecoded(decodedPtr);
+                decodedPtr = 0;
+            }
+
+            success = false;
+        }
+        finally
+        {
+            lock (_completionLock)
+            {
+                if (_disposed)
+                {
+                    if (decodedPtr != 0)
+                    {
+                        _decoder.FreeDecoded(decodedPtr);
+                    }
+                }
+                else
+                {
+                    _completions.Add(new DecodeCompletion(item.Key, decodedPtr, metadata, success));
+                    Volatile.Write(ref _hasCompletions, true);
+                }
+            }
+
+            Interlocked.Decrement(ref _pendingCount);
+            Volatile.Read(ref _postWakeup)?.Invoke();
+        }
+    }
+
+    internal readonly record struct EmbeddedDecodeOutcome(bool Success, nint DecodedPtr, DecodedImageMetadata Metadata);
+
+    private static bool AssignDecoded(
+        EmbeddedDecodeOutcome outcome,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata)
+    {
+        decodedPtr = outcome.DecodedPtr;
+        metadata = outcome.Metadata;
+        return outcome.Success;
+    }
+
+    internal async ValueTask<EmbeddedDecodeOutcome> TryDecodeStreamAsync(
+        Stream stream,
+        ushort bucketPx,
+        CancellationToken ct)
+    {
+        // Fast zero-copy path: .NET & NativeAOT manifest resource streams are UnmanagedMemoryStreams
+        // backed directly by the read-only resource section of the mapped binary.
+        if (stream is UnmanagedMemoryStream ums)
+        {
+            long length = ums.Length;
+            if (length <= 0 || length > _maxDownloadBytes)
+            {
+                return default;
+            }
+
+            if (TryDecodeUnmanagedMemoryStream(ums, (int)length, bucketPx, out nint ptr, out DecodedImageMetadata meta))
+            {
+                return new EmbeddedDecodeOutcome(true, ptr, meta);
+            }
+
+            return default;
+        }
+
+        // Fallback zero-LOH path for any non-UnmanagedMemoryStream implementation.
+        int initialCap = stream.CanSeek && stream.Length > 0 && stream.Length <= _maxDownloadBytes
+            ? (int)stream.Length
+            : 16 * 1024;
+        using var buffer = new UnmanagedByteBuffer(initialCap);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            while (true)
+            {
+                int read = await stream.ReadAsync(chunk.AsMemory(0, chunk.Length), ct).ConfigureAwait(false);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                if (!buffer.TryAppend(chunk.AsSpan(0, read), _maxDownloadBytes))
+                {
+                    return default;
+                }
+            }
+
+            if (buffer.Length == 0 || ct.IsCancellationRequested)
+            {
+                return default;
+            }
+
+            if (_decoder.TryDecodeOffThread(buffer.WrittenSpan, bucketPx, out nint decodedPtr, out DecodedImageMetadata metadata))
+            {
+                return new EmbeddedDecodeOutcome(true, decodedPtr, metadata);
+            }
+
+            return default;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
+    }
+
+    private unsafe bool TryDecodeUnmanagedMemoryStream(
+        UnmanagedMemoryStream stream,
+        int length,
+        ushort bucketPx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata)
+    {
+        var span = new ReadOnlySpan<byte>(stream.PositionPointer, length);
+        return _decoder.TryDecodeOffThread(span, bucketPx, out decodedPtr, out metadata);
+    }
+
+    private IImageFetcher? GetOrCreateRemoteFetcher()
+    {
+        IImageFetcher? existing = Volatile.Read(ref _remoteFetcher);
+        if (existing is not null || _remoteFetcherFactory is null || Volatile.Read(ref _disposed))
+        {
+            return existing;
+        }
+
+        lock (_workLock)
+        {
+            if (_disposed)
+            {
+                return null;
+            }
+
+            _remoteFetcher ??= _remoteFetcherFactory();
+            return _remoteFetcher;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        IImageFetcher? fetcherToDispose;
+        lock (_workLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            Volatile.Write(ref _postWakeup, null);
+            int dropped = _lifoWorkStack.Count;
+            _lifoWorkStack.Clear();
+            if (dropped > 0)
+            {
+                Interlocked.Add(ref _pendingCount, -dropped);
+            }
+
+            fetcherToDispose = _remoteFetcher;
+            _remoteFetcher = null;
+        }
+
+        _cts.Cancel();
+
+        lock (_completionLock)
+        {
+            for (int i = 0; i < _completions.Count; i++)
+            {
+                if (_completions[i].DecodedPtr != 0)
+                {
+                    _decoder.FreeDecoded(_completions[i].DecodedPtr);
+                }
+            }
+
+            _completions.Clear();
+            Volatile.Write(ref _hasCompletions, false);
+        }
+
+        if (fetcherToDispose is IDisposable disposableFetcher)
+        {
+            disposableFetcher.Dispose();
+        }
+
+        _cts.Dispose();
+    }
+}

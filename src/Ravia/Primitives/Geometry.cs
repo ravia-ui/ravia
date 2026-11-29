@@ -159,6 +159,9 @@ public readonly struct ColorToken : IEquatable<ColorToken>
     /// <summary>Returns <c>true</c> when this token carries a literal RGBA8 value rather than a palette slot.</summary>
     public bool IsLiteral => PaletteIndex == LiteralPaletteSentinel;
 
+    /// <summary>Returns <c>true</c> when this token resolves to a non-transparent color.</summary>
+    public bool IsVisible => IsLiteral ? (LiteralRgba8 & 0xFF) != 0 : PaletteIndex != 0;
+
     /// <summary>Creates a color token referencing a <see cref="ThemePalette"/> slot for O(1) theme swaps.</summary>
     public static ColorToken FromTheme(ThemeColorId colorId) => new((ushort)colorId, 0, 0);
 

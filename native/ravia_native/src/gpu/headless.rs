@@ -1,6 +1,8 @@
 //! Deterministic offscreen `Rgba8Unorm` renderer for headless CI and pixel tests.
 
-use crate::abi::{RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket};
+use crate::abi::{
+    RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket,
+};
 use crate::layout::RaviaContext;
 
 use super::SharedRenderer;
@@ -108,6 +110,22 @@ impl RaviaHeadless {
         self.renderer.set_theme(palette);
     }
 
+    /// Updates the configured GPU image cache byte budget (`MaxImageCacheBytes`).
+    pub fn set_image_cache_budget(&mut self, max_bytes: u64) {
+        self.renderer.set_image_cache_budget(max_bytes);
+    }
+
+    /// Trims GPU image cache memory.
+    pub fn trim_image_cache(&mut self, ctx: &mut RaviaContext, aggressive: bool) {
+        self.renderer.trim_image_cache(ctx, aggressive);
+    }
+
+    /// Returns current GPU image cache telemetry.
+    #[must_use]
+    pub fn image_cache_stats(&self) -> RaviaImageCacheStats {
+        self.renderer.image_cache_stats()
+    }
+
     /// Validates that `out_rgba` (when `Some`) has at least `width * height * 4` bytes.
     pub(crate) const fn validate_readback_len(
         &self,
@@ -141,7 +159,7 @@ impl RaviaHeadless {
     /// Updates the theme UBO in O(1), re-renders cached instances with zero relayout, and reads back `Rgba8Unorm`.
     ///
     /// # Errors
-    /// Returns [`RaviaStatus::OutOfMemory`] or [`RaviaStatus::RenderFailed`].
+    /// Returns [`RaviaStatus::CacheInvalidated`], [`RaviaStatus::OutOfMemory`], or [`RaviaStatus::RenderFailed`].
     pub fn set_theme_and_redraw_rgba8(
         &mut self,
         palette: &ThemePalette,
@@ -149,6 +167,9 @@ impl RaviaHeadless {
     ) -> Result<RaviaRenderStats, RaviaStatus> {
         self.validate_readback_len(out_rgba.as_deref())?;
         self.renderer.set_theme(palette);
+        if self.renderer.is_cached_frame_invalidated() {
+            return Err(RaviaStatus::CacheInvalidated);
+        }
         self.redraw_and_readback(out_rgba)
     }
 

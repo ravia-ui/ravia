@@ -14,6 +14,9 @@ public interface IRaviaScene
     /// <summary>True while at least one vsync-driven spring animation is active.</summary>
     bool HasActiveAnimations => false;
 
+    /// <summary>Number of background image fetch/decode jobs currently in flight.</summary>
+    int PendingImageDecodeCount => 0;
+
     /// <summary>
     /// Returns <c>true</c> when the scene contains post-layout reactive controls (<c>&lt;ScrollView&gt;</c>,
     /// <c>&lt;Virtualize&gt;</c>, or <c>OverlayPortal</c>) that benefit from a bounded Frame-1 pre-present settle pass.
@@ -49,11 +52,101 @@ public interface IRaviaScene
         return false;
     }
 
+    /// <summary>Queries the focused <c>&lt;TextInput&gt;</c>'s IME focus, password, read-only, and marked state.</summary>
+    ImeFocusState GetImeFocusState() => default;
+
+    /// <summary>Gets the view-local logical caret/marked rectangle for OS IME candidate window positioning.</summary>
+    bool TryGetImeCaretRect(out float x, out float y, out float width, out float height)
+    {
+        x = y = width = height = 0f;
+        return false;
+    }
+
+    /// <summary>Returns the current selection range in UTF-16 code units for OS IME queries.</summary>
+    bool TryGetImeSelectionUtf16(out int locationUtf16, out int lengthUtf16)
+    {
+        locationUtf16 = 0;
+        lengthUtf16 = 0;
+        return false;
+    }
+
+    /// <summary>Returns the active IME marked text range in UTF-16 code units.</summary>
+    bool TryGetImeMarkedRangeUtf16(out int locationUtf16, out int lengthUtf16)
+    {
+        locationUtf16 = 0;
+        lengthUtf16 = 0;
+        return false;
+    }
+
+    /// <summary>Copies a UTF-16 addressed substring from the focused <c>&lt;TextInput&gt;</c> into UTF-8 bytes.</summary>
+    bool TryCopyImeSubstringUtf8(
+        int locationUtf16,
+        int lengthUtf16,
+        Span<byte> destination,
+        out int bytesWritten,
+        out int actualLocationUtf16,
+        out int actualLengthUtf16)
+    {
+        bytesWritten = 0;
+        actualLocationUtf16 = 0;
+        actualLengthUtf16 = 0;
+        return false;
+    }
+
+    /// <summary>Updates IME marked preedit text on the focused <c>&lt;TextInput&gt;</c>.</summary>
+    bool OnImeSetMarkedText(
+        ReadOnlySpan<byte> utf8,
+        int selectedLocationUtf16,
+        int selectedLengthUtf16,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16,
+        ref SceneInvalidation invalidation)
+    {
+        _ = utf8;
+        _ = selectedLocationUtf16;
+        _ = selectedLengthUtf16;
+        _ = replaceLocationUtf16;
+        _ = replaceLengthUtf16;
+        return false;
+    }
+
+    /// <summary>Commits final IME text into the focused <c>&lt;TextInput&gt;</c>.</summary>
+    bool OnImeCommitText(
+        ReadOnlySpan<byte> utf8,
+        int replaceLocationUtf16,
+        int replaceLengthUtf16,
+        ref SceneInvalidation invalidation)
+    {
+        _ = utf8;
+        _ = replaceLocationUtf16;
+        _ = replaceLengthUtf16;
+        return false;
+    }
+
+    /// <summary>Commits the active IME marked text in-place.</summary>
+    bool OnImeUnmarkText(ref SceneInvalidation invalidation) => false;
+
+    /// <summary>Registers the host callback discarding OS IME marked text on focus/programmatic interrupts.</summary>
+    void SetDiscardImeHandler(Action? handler)
+    {
+        _ = handler;
+    }
+
     /// <summary>Attaches platform text-metrics and clipboard services owned by the active host.</summary>
     void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)
     {
         _ = textMetrics;
         _ = clipboard;
+    }
+
+    /// <summary>Attaches platform text-metrics, clipboard, and optional bounded image cache manager.</summary>
+    void AttachPlatformServices(
+        ITextMetricsProvider? textMetrics,
+        IClipboard? clipboard,
+        ImageCacheManager? images)
+    {
+        _ = images;
+        AttachPlatformServices(textMetrics, clipboard);
     }
 
     /// <summary>Handles a pointer or scroll event against the active laid-out <see cref="FrameArena"/>.</summary>

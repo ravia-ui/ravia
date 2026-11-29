@@ -1,0 +1,101 @@
+---
+title: Ravia UI Documentation
+description: GPU-accelerated declarative .razor UI framework for C# 15 and .NET 11+ NativeAOT with zero GC per frame and ~33 MiB idle memory.
+template: splash
+hero:
+  title: Ravia UI
+  tagline: Write Blazor-style .razor components and Tailwind utilities—compile straight to NativeAOT and a single-pass GPU renderer with 0 B GC per frame and zero WebView.
+  image:
+    file: ../../assets/ravia-logo.svg
+    alt: Ravia UI logo
+  actions:
+    - text: Build your first app
+      link: /tutorials/first-app/
+      icon: right-arrow
+      variant: primary
+    - text: Explore Overview
+      link: /overview/
+      icon: open-book
+      variant: secondary
+    - text: API Reference
+      link: /api/
+      icon: document
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<div class="ravia-metrics">
+  <div class="ravia-metric">
+    <strong>~33 MiB</strong>
+    <span>Measured NativeAOT idle RAM (<code>phys_footprint</code>)</span>
+  </div>
+  <div class="ravia-metric">
+    <strong>0 B / frame</strong>
+    <span>Managed GC heap allocations in render &amp; input</span>
+  </div>
+  <div class="ravia-metric">
+    <strong>120 Hz</strong>
+    <span>Single-pass Metal / Vulkan / DX12 GPU pipeline</span>
+  </div>
+  <div class="ravia-metric">
+    <strong>0.0% CPU</strong>
+    <span>Demand-driven OS event loop when idle</span>
+  </div>
+  <div class="ravia-metric">
+    <strong>&lt; 100 ms</strong>
+    <span>NativeAOT cold start — zero browser engine</span>
+  </div>
+</div>
+
+## Why Ravia UI?
+
+<CardGrid stagger>
+  <Card title="Compile-Time .razor & Tailwind" icon="rocket">
+    <code>Ravia.Compiler</code> compiles every <code>.razor</code> component and Tailwind utility token at build time into zero-allocation C#—catching typos with <code>RAV010</code> suggestions and eliminating runtime reflection.
+  </Card>
+  <Card title="Zero-GC Ping-Pong FrameArena" icon="setting">
+    Layouts, UTF-8 text formatting, hit-testing, <code>&lt;Virtualize&gt;</code> Fenwick windows, and animations run inside a reusable 4 MiB unmanaged arena with zero per-frame managed heap allocations.
+  </Card>
+  <Card title="Direct GPU & Bounded Image Cache" icon="laptop">
+    Instanced rounded-rect SDF shaders, subpixel glyph atlas, and a 2-tier bounded GPU texture cache (<code>&lt;Image&gt;</code>) keep draw calls minimal and VRAM strictly capped.
+  </Card>
+  <Card title="Desktop & Native IME Ready" icon="star">
+    Demand-driven frame loop with <code>&lt;ScrollView&gt;</code>, <code>&lt;Virtualize&gt;</code>, <code>&lt;TextInput&gt;</code> (including macOS <code>NSTextInputClient</code> IME), <code>&lt;Popover&gt;</code>, <code>&lt;Tooltip&gt;</code>, and live Hot Reload.
+  </Card>
+</CardGrid>
+
+## Start Learning
+
+<CardGrid>
+  <LinkCard
+    title="Overview & Architecture"
+    description="Understand how .razor compiles to FrameArena, Taffy Flexbox layout, and single-pass wgpu rendering."
+    href="/overview/"
+  />
+  <LinkCard
+    title="Tutorials"
+    description="Step-by-step guides: your first app, a searchable 5,000-row virtualized list, and a bounded image gallery with IME."
+    href="/tutorials/first-app/"
+  />
+  <LinkCard
+    title="Components & Controls"
+    description="Master RaviaComponent, lifecycle, @key memoization, events, ScrollView, Virtualize, TextInput, Overlays, and Image."
+    href="/components/"
+  />
+  <LinkCard
+    title="Styling, Themes & Motion"
+    description="Explore compile-time validated Tailwind utilities, O(1) GPU palette swaps, and 120 Hz spring animations."
+    href="/styling/tailwind-tokens/"
+  />
+  <LinkCard
+    title="Fundamentals & NativeAOT"
+    description="Configure WindowOptions, Hot Reload, zero-GC authoring rules, and NativeAOT smoke-check telemetry gates."
+    href="/fundamentals/startup-and-hosting/"
+  />
+  <LinkCard
+    title="C# API Reference"
+    description="Complete auto-generated reference for Ravia, Ravia.Gpu, and Ravia.Host directly from XML doc comments."
+    href="/api/"
+  />
+</CardGrid>

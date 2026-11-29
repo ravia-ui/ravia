@@ -39,6 +39,33 @@ pub const STYLE_FLAG_OVERLAY_OCCLUDES_POINTER: u32 = 1 << 4;
 /// Bitflag on [`Style::flags`] disabling text line wrapping (`Wrap::None`, single-line `<TextInput>`).
 pub const STYLE_FLAG_TEXT_NO_WRAP: u32 = 1 << 5;
 
+/// Bit shift of the 3-bit `ImageFit` discriminant packed inside [`Style::flags`].
+pub const STYLE_FLAG_IMAGE_FIT_SHIFT: u32 = 6;
+
+/// Bit mask of the 3-bit `ImageFit` discriminant packed inside [`Style::flags`].
+pub const STYLE_FLAG_IMAGE_FIT_MASK: u32 = 0b111 << STYLE_FLAG_IMAGE_FIT_SHIFT;
+
+/// Image fit mode: stretch to fill the box (CSS `object-fit: fill` default).
+pub const IMAGE_FIT_FILL: u8 = 0;
+
+/// Image fit mode: scale uniformly to cover the box, cropping overflow.
+pub const IMAGE_FIT_COVER: u8 = 1;
+
+/// Image fit mode: scale uniformly to fit inside the box without cropping.
+pub const IMAGE_FIT_CONTAIN: u8 = 2;
+
+/// Image fit mode: render at natural pixel size centered in the box.
+pub const IMAGE_FIT_NONE: u8 = 3;
+
+/// Element kind: container or visual box.
+pub const ELEMENT_KIND_CONTAINER: u8 = 0;
+
+/// Element kind: leaf UTF-8 text.
+pub const ELEMENT_KIND_TEXT: u8 = 1;
+
+/// Element kind: leaf raster image referencing a native [`RaviaImageHandle`].
+pub const ELEMENT_KIND_IMAGE: u8 = 2;
+
 /// Structured status codes returned by every `extern "C"` entrypoint.
 #[repr(u32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -61,6 +88,12 @@ pub enum RaviaStatus {
     RenderFailed = 7,
     /// A text node referenced invalid UTF-8 bytes.
     InvalidUtf8 = 8,
+    /// Compressed image bytes were malformed or used an unsupported codec/pixel layout.
+    ImageDecodeFailed = 9,
+    /// Image dimensions or decoded byte size exceeded safety limits.
+    ImageTooLarge = 10,
+    /// Cached GPU frame instances/batches were invalidated (e.g., aggressive image cache trim); caller must run a full render.
+    CacheInvalidated = 11,
     /// An unexpected Rust panic was caught at the FFI boundary.
     InternalPanic = 255,
 }
@@ -267,6 +300,75 @@ impl Style {
             _ => self.effective_overflow_x(),
         }
     }
+
+    /// Extracts the `ImageFit` discriminant from [`Style::flags`] bits `6..=8`
+    /// (`0` = Fill, `1` = Cover, `2` = Contain, `3` = None).
+    #[must_use]
+    pub const fn image_fit(&self) -> u8 {
+        let raw = ((self.flags & STYLE_FLAG_IMAGE_FIT_MASK) >> STYLE_FLAG_IMAGE_FIT_SHIFT) as u8;
+        if raw <= IMAGE_FIT_NONE {
+            raw
+        } else {
+            IMAGE_FIT_FILL
+        }
+    }
+}
+
+/// Generation-tagged native image handle (`8` bytes, align `4`) packed into
+/// [`ElementNode::text_utf8_offset`] (`id`) and [`ElementNode::text_utf8_length`] (`generation`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub struct RaviaImageHandle {
+    /// Non-zero slot identifier (`0` = none / placeholder).
+    pub id: u32,
+    /// Monotonic generation tag preventing stale-handle aliasing across evictions.
+    pub generation: u32,
+}
+
+impl RaviaImageHandle {
+    /// Sentinel empty handle denoting no uploaded image (render placeholder only).
+    pub const NONE: Self = Self {
+        id: 0,
+        generation: 0,
+    };
+
+    /// Returns `true` when this handle refers to a non-zero slot and generation.
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        self.id != 0 && self.generation != 0
+    }
+}
+
+/// Metadata returned by stateless [`crate::ravia_image_decode`] (`16` bytes, align `4`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct RaviaDecodedImageInfo {
+    /// Original EXIF-oriented natural width in pixels.
+    pub natural_width: u32,
+    /// Original EXIF-oriented natural height in pixels.
+    pub natural_height: u32,
+    /// Decoded (possibly subsampled) width in pixels ready for GPU upload.
+    pub decoded_width: u32,
+    /// Decoded (possibly subsampled) height in pixels ready for GPU upload.
+    pub decoded_height: u32,
+}
+
+/// Telemetry returned by GPU image cache queries (`32` bytes, align `8`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct RaviaImageCacheStats {
+    /// Total resident GPU bytes (lazy shelf atlas when allocated + standalone textures).
+    pub resident_bytes: u64,
+    /// Configured byte budget (`MaxImageCacheBytes`).
+    pub budget_bytes: u64,
+    /// Number of tiles currently resident in the `2048×2048` shelf atlas.
+    pub atlas_image_count: u32,
+    /// Number of standalone `> 256px` textures currently resident.
+    pub standalone_image_count: u32,
+    /// `1` if the lazy `2048×2048` shelf atlas is currently allocated on the GPU, `0` if `1×1` placeholder.
+    pub atlas_allocated: u32,
+    /// Reserved alignment padding.
+    pub reserved: u32,
 }
 
 /// Flat-array scene graph node (`256` bytes, align `4` — exact `4 × 64B` cache-line multiple).
@@ -301,6 +403,17 @@ pub struct ElementNode {
     pub overlay_anchor_index: u32,
     /// Inline visual and Flexbox style (`212` bytes).
     pub style: Style,
+}
+
+impl ElementNode {
+    /// Returns the packed [`RaviaImageHandle`] for [`ELEMENT_KIND_IMAGE`] nodes.
+    #[must_use]
+    pub const fn image_handle(&self) -> RaviaImageHandle {
+        RaviaImageHandle {
+            id: self.text_utf8_offset,
+            generation: self.text_utf8_length,
+        }
+    }
 }
 
 /// Computed global logical bounding box written back into `FrameArena` (`24` bytes, align `4`).
@@ -427,6 +540,12 @@ const _: () = {
     assert!(offset_of!(RaviaSurfaceDesc, dpi_scale) == 32);
     assert!(size_of::<RaviaRenderStats>() == 16);
     assert!(align_of::<RaviaRenderStats>() == 4);
+    assert!(size_of::<RaviaImageHandle>() == 8);
+    assert!(align_of::<RaviaImageHandle>() == 4);
+    assert!(size_of::<RaviaDecodedImageInfo>() == 16);
+    assert!(align_of::<RaviaDecodedImageInfo>() == 4);
+    assert!(size_of::<RaviaImageCacheStats>() == 32);
+    assert!(align_of::<RaviaImageCacheStats>() == 8);
 };
 
 /// Validated, safe Rust view over a caller-provided [`FramePacket`].
@@ -629,7 +748,7 @@ fn validate_scene_tree(
         visited_count += 1;
 
         let node = &nodes[idx];
-        if node.kind > 1
+        if node.kind > ELEMENT_KIND_IMAGE
             || node.style.overflow > 2
             || node.style.overflow_y > 3
             || node.style.overlay_placement > 9
@@ -642,7 +761,7 @@ fn validate_scene_tree(
         {
             return Err(RaviaStatus::InvalidPacket);
         }
-        if node.kind == 1 {
+        if node.kind == ELEMENT_KIND_TEXT {
             if node.first_child_index != NONE_INDEX {
                 return Err(RaviaStatus::InvalidPacket);
             }
@@ -657,6 +776,8 @@ fn validate_scene_tree(
                     return Err(RaviaStatus::InvalidUtf8);
                 }
             }
+        } else if node.kind == ELEMENT_KIND_IMAGE && node.first_child_index != NONE_INDEX {
+            return Err(RaviaStatus::InvalidPacket);
         }
 
         let mut child = node.first_child_index;

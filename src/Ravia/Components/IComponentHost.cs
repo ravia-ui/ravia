@@ -20,11 +20,20 @@ public interface IComponentHost
     /// <summary>Zero-GC single-line text input buffer table owned by this host.</summary>
     TextInputStateTable TextInputStates { get; }
 
+    /// <summary>Zero-GC per-node <c>&lt;Image&gt;</c> slot table for post-layout bucket sizing.</summary>
+    ImageSlotTable ImageSlots { get; }
+
+    /// <summary>Optional bounded zero-LOH image cache manager attached by the active host.</summary>
+    ImageCacheManager? Images { get; }
+
     /// <summary>Optional proportional-font caret measurement and hit-testing provider (attached by host).</summary>
     ITextMetricsProvider? TextMetrics { get; }
 
     /// <summary>Optional platform clipboard provider (attached by host).</summary>
     IClipboard? Clipboard { get; }
+
+    /// <summary>Requests GPU image cache trimming (<paramref name="aggressive"/> drops all resident textures and resets the shelf atlas).</summary>
+    void TrimImageCache(bool aggressive = false);
 
     /// <summary>Current monotonic render frame counter.</summary>
     uint CurrentFrame { get; }

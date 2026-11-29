@@ -50,8 +50,10 @@ internal readonly struct GeneratedRazorResult : IEquatable<GeneratedRazorResult>
 internal sealed partial class RazorCodeEmitter
 {
     private readonly RazorDocumentModel _doc;
+    private readonly EquatableArray<string> _assets;
     private readonly List<RazorDiagnosticInfo> _diagnostics = new();
     private readonly StringBuilder _renderBody = new();
+    private readonly StringBuilder _staticFields = new();
     private readonly StringBuilder _styleMethods = new();
     private readonly List<EventDispatchCase> _eventCases = new();
     private readonly List<KeyScopeFrame> _keyScopes = new();
@@ -64,18 +66,19 @@ internal sealed partial class RazorCodeEmitter
     private int _eventSlotCounter;
     private int _loopCounter;
 
-    private RazorCodeEmitter(RazorDocumentModel doc)
+    private RazorCodeEmitter(RazorDocumentModel doc, EquatableArray<string> assets)
     {
         _doc = doc;
+        _assets = assets;
         for (int i = 0; i < doc.Diagnostics.Length; i++)
         {
             _diagnostics.Add(doc.Diagnostics[i]);
         }
     }
 
-    public static GeneratedRazorResult Emit(RazorDocumentModel doc)
+    public static GeneratedRazorResult Emit(RazorDocumentModel doc, EquatableArray<string> assets = default)
     {
-        var emitter = new RazorCodeEmitter(doc);
+        var emitter = new RazorCodeEmitter(doc, assets);
         string? source = emitter.BuildSource();
         return new GeneratedRazorResult(
             doc.FilePath,
@@ -127,6 +130,12 @@ internal sealed partial class RazorCodeEmitter
         sb.AppendLine();
         sb.Append("public partial class ").Append(_doc.ComponentName).AppendLine(" : global::Ravia.RaviaComponent");
         sb.AppendLine("{");
+        if (_staticFields.Length > 0)
+        {
+            sb.Append(_staticFields);
+            sb.AppendLine();
+        }
+
         sb.AppendLine("    /// <inheritdoc />");
         sb.AppendLine("    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId)");
         sb.AppendLine("    {");
@@ -334,6 +343,8 @@ internal sealed partial class RazorCodeEmitter
                 EmitTooltip(el, indent);
                 break;
             case "Image":
+                EmitImage(el, indent);
+                break;
             case "Video":
             case "MapView":
             case "MapMarker":

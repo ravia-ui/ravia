@@ -1,0 +1,154 @@
+using System.Buffers;
+
+namespace Ravia;
+
+/// <summary>Metadata produced by stateless off-thread image decoding.</summary>
+public readonly record struct DecodedImageMetadata(
+    uint NaturalWidth,
+    uint NaturalHeight,
+    uint DecodedWidth,
+    uint DecodedHeight);
+
+/// <summary>
+/// Platform-agnostic byte fetcher returning compressed image bytes in an unmanaged
+/// <see cref="UnmanagedByteBuffer"/> (zero managed LOH <c>byte[]</c> allocations).
+/// </summary>
+public interface IImageFetcher
+{
+    /// <summary>
+    /// Fetches compressed image bytes for <paramref name="source"/> capped at <paramref name="maxBytes"/>.
+    /// Returns <c>null</c> on unsupported source, missing file, HTTP error, or size cap violation.
+    /// </summary>
+    ValueTask<UnmanagedByteBuffer?> FetchAsync(ImageSource source, int maxBytes, CancellationToken ct);
+}
+
+/// <summary>
+/// Native decoder and UI-thread staging seam implemented by <c>Ravia.Gpu.RaviaGpuContext</c>
+/// (and mockable in unit tests without GPU hardware).
+/// </summary>
+public interface IImageDecoderBackend
+{
+    /// <summary>
+    /// Statelessly decodes compressed image bytes off-thread into an owned opaque native buffer
+    /// (<paramref name="decodedPtr"/>). Touches zero UI-thread context state.
+    /// </summary>
+    bool TryDecodeOffThread(
+        ReadOnlySpan<byte> encodedBytes,
+        uint maxTargetPx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata);
+
+    /// <summary>Frees an unstaged native buffer returned by <see cref="TryDecodeOffThread"/>.</summary>
+    void FreeDecoded(nint decodedPtr);
+
+    /// <summary>
+    /// UI-thread only: transfers ownership of <paramref name="decodedPtr"/> into the native staging
+    /// store and returns its unique generation-tagged <see cref="ImageHandle"/>.
+    /// </summary>
+    bool TryStageOnUiThread(nint decodedPtr, out ImageHandle handle);
+
+    /// <summary>UI-thread only: explicitly releases a staged/cached image handle.</summary>
+    void ReleaseImage(ImageHandle handle);
+
+    /// <summary>
+    /// UI-thread only: drains GPU-evicted image handles into <paramref name="destination"/> with 0 B GC.
+    /// </summary>
+    int DrainEvictedImages(Span<ImageHandle> destination);
+}
+
+/// <summary>
+/// Zero-LOH local filesystem image fetcher streaming bytes directly into <see cref="UnmanagedByteBuffer"/>.
+/// </summary>
+public sealed class LocalFileImageFetcher : IImageFetcher
+{
+    private const int ChunkSize = 16 * 1024;
+
+    /// <inheritdoc />
+    public async ValueTask<UnmanagedByteBuffer?> FetchAsync(ImageSource source, int maxBytes, CancellationToken ct)
+    {
+        if (source.Kind != ImageSourceKind.File || string.IsNullOrWhiteSpace(source.Location))
+        {
+            return null;
+        }
+
+        string? path = ResolveLocalPath(source.Location);
+        if (path is null)
+        {
+            return null;
+        }
+
+        FileInfo info = new(path);
+        if (info.Length <= 0 || info.Length > maxBytes)
+        {
+            return null;
+        }
+
+        var buffer = new UnmanagedByteBuffer((int)info.Length);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(ChunkSize);
+        try
+        {
+            await using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                ChunkSize,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+            while (true)
+            {
+                int read = await stream.ReadAsync(chunk.AsMemory(0, ChunkSize), ct).ConfigureAwait(false);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                if (!buffer.TryAppend(chunk.AsSpan(0, read), maxBytes))
+                {
+                    buffer.Dispose();
+                    return null;
+                }
+            }
+
+            if (buffer.Length == 0)
+            {
+                buffer.Dispose();
+                return null;
+            }
+
+            return buffer;
+        }
+        catch
+        {
+            buffer.Dispose();
+            return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
+    }
+
+    internal static string? ResolveLocalPath(string location)
+    {
+        if (File.Exists(location))
+        {
+            return location;
+        }
+
+        if (!Path.IsPathRooted(location))
+        {
+            string baseDir = AppContext.BaseDirectory;
+            if (!string.IsNullOrEmpty(baseDir))
+            {
+                string candidate = Path.Combine(baseDir, location);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+}

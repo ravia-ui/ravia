@@ -1,0 +1,28 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Row Class="p-6 bg-app items-center gap-x-3">
+    <Button OnClick="ToggleMenu"
+            Class="px-3 py-2 bg-accent hover:bg-accent-hover rounded-md text-sm font-semibold text-primary">
+        Options
+        <Tooltip Placement="TopCenter" Offset="6"
+                 Class="px-2 py-1 bg-surface-elevated border border-subtle rounded-sm text-xs text-secondary shadow-sm">
+            Open quick actions
+        </Tooltip>
+        <Popover Open="@_menuOpen"
+                 Placement="BottomEnd"
+                 Offset="8"
+                 CloseOnOutsideClick="true"
+                 TrapFocus="true"
+                 OnClose="CloseMenu"
+                 Class="w-56 p-3 bg-surface border border-subtle rounded-lg shadow-lg">
+            <Col Class="w-full gap-y-2">
+                <Text Class="text-xs font-semibold text-secondary">Actions</Text>
+                <Button OnClick="CloseMenu"
+                        Class="w-full px-2.5 py-1.5 bg-surface-elevated hover:bg-surface-hover rounded-sm text-sm text-primary">
+                    Apply & Close
+                </Button>
+            </Col>
+        </Popover>
+    </Button>
+</Row>

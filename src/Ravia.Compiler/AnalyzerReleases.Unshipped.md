@@ -14,3 +14,4 @@ RAV010 | Ravia.Tailwind | Error | Unknown Tailwind utility token
 RAV011 | Ravia.Tailwind | Error | Unsupported Tailwind state variant prefix
 RAV012 | Ravia.Tailwind | Error | Malformed Tailwind arbitrary value or hex color token
 RAV020 | Ravia.Events | Error | Invalid or anonymous lambda event handler binding
+RAV021 | Ravia.Assets | Error | Embedded image asset not found in RaviaAsset items

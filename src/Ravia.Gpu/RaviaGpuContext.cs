@@ -6,7 +6,7 @@ namespace Ravia.Gpu;
 /// <remarks>
 /// Allocate once per UI thread and reuse across all frames for 0 steady-state GC and Rust heap allocations.
 /// </remarks>
-public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IDisposable
+public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoderBackend, IDisposable
 {
     private nint _handle;
 
@@ -120,6 +120,130 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IDisposable
         }
 
         return (int)Math.Min(byteIndex, (uint)utf8Text.Length);
+    }
+
+    /// <summary>
+    /// Statelessly decodes compressed image bytes off-thread into an owned opaque native buffer.
+    /// Touches zero <see cref="RaviaGpuContext"/> state and is safe from concurrent worker threads.
+    /// </summary>
+    public static bool TryDecodeImageOffThread(
+        ReadOnlySpan<byte> encodedBytes,
+        uint maxTargetPx,
+        RaviaImageDecoderMode mode,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata)
+    {
+        decodedPtr = 0;
+        metadata = default;
+        if (encodedBytes.IsEmpty)
+        {
+            return false;
+        }
+
+        nint nativeDecoded = 0;
+        RaviaDecodedImageInfo info = default;
+        fixed (byte* ptr = encodedBytes)
+        {
+            RaviaStatus status = NativeMethods.ImageDecode(
+                ptr,
+                (nuint)encodedBytes.Length,
+                maxTargetPx,
+                mode,
+                &nativeDecoded,
+                &info);
+            if (status != RaviaStatus.Ok || nativeDecoded == 0)
+            {
+                return false;
+            }
+        }
+
+        decodedPtr = nativeDecoded;
+        metadata = new DecodedImageMetadata(
+            info.NaturalWidth,
+            info.NaturalHeight,
+            info.DecodedWidth,
+            info.DecodedHeight);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TryDecodeOffThread(
+        ReadOnlySpan<byte> encodedBytes,
+        uint maxTargetPx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata) =>
+        TryDecodeImageOffThread(encodedBytes, maxTargetPx, RaviaImageDecoderMode.Auto, out decodedPtr, out metadata);
+
+    /// <inheritdoc />
+    public void FreeDecoded(nint decodedPtr)
+    {
+        if (decodedPtr != 0)
+        {
+            _ = NativeMethods.DecodedImageFree(decodedPtr);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TryStageOnUiThread(nint decodedPtr, out ImageHandle handle)
+    {
+        handle = ImageHandle.None;
+        if (decodedPtr == 0)
+        {
+            return false;
+        }
+
+        nint ctxHandle = _handle;
+        if (ctxHandle == 0)
+        {
+            _ = NativeMethods.DecodedImageFree(decodedPtr);
+            return false;
+        }
+
+        ImageHandle staged = default;
+        RaviaStatus status = NativeMethods.ImageStage(ctxHandle, decodedPtr, &staged);
+        if (status != RaviaStatus.Ok || !staged.IsValid)
+        {
+            return false;
+        }
+
+        handle = staged;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public void ReleaseImage(ImageHandle handle)
+    {
+        nint ctxHandle = _handle;
+        if (ctxHandle != 0 && handle.IsValid)
+        {
+            _ = NativeMethods.ImageRelease(ctxHandle, handle);
+        }
+    }
+
+    /// <inheritdoc />
+    public int DrainEvictedImages(Span<ImageHandle> destination)
+    {
+        nint ctxHandle = _handle;
+        if (ctxHandle == 0 || destination.IsEmpty)
+        {
+            return 0;
+        }
+
+        uint drained = 0;
+        fixed (ImageHandle* ptr = destination)
+        {
+            RaviaStatus status = NativeMethods.ContextDrainEvictedImages(
+                ctxHandle,
+                ptr,
+                (uint)destination.Length,
+                &drained);
+            if (status != RaviaStatus.Ok)
+            {
+                return 0;
+            }
+        }
+
+        return (int)Math.Min(drained, (uint)destination.Length);
     }
 
     /// <inheritdoc />

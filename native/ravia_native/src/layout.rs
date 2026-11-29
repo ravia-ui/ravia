@@ -9,9 +9,11 @@ use taffy::{Overflow, Point};
 
 use crate::abi::{
     Dimension, DimensionUnit, Edges, LayoutBox, RaviaStatus, Style, ValidatedFramePacket,
-    NONE_INDEX, STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_NO_WRAP,
+    ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, NONE_INDEX, STYLE_FLAG_OVERLAY_PORTAL,
+    STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::atlas::GlyphAtlas;
+use crate::image_cache::ImageStagingStore;
 use crate::overlay::place_overlay_box;
 
 /// Per-node text measurement context attached to `taffy` leaf nodes.
@@ -23,6 +25,16 @@ struct NodeTextContext {
     line_height: f32,
     font_weight: u16,
     no_wrap: bool,
+}
+
+/// Per-node custom measurement context attached to `taffy` leaf nodes (text or intrinsic image).
+#[derive(Copy, Clone, Debug)]
+enum NodeMeasureContext {
+    Text(NodeTextContext),
+    Image {
+        natural_width_logical: f32,
+        natural_height_logical: f32,
+    },
 }
 
 /// Physical pixel rectangle produced by global-edge `HiDPI` snapping.
@@ -38,17 +50,18 @@ pub struct PhysicalRect {
     pub height: f32,
 }
 
-/// Persistent native layout & typography context reused across frames with zero steady-state heap allocations.
+/// Persistent native layout, typography, and image staging context reused across frames.
 pub struct RaviaContext {
-    taffy: TaffyTree<NodeTextContext>,
+    taffy: TaffyTree<NodeMeasureContext>,
     node_ids: Vec<NodeId>,
     child_scratch: Vec<NodeId>,
     overlay_roots: Vec<u32>,
     atlas: GlyphAtlas,
+    image_store: ImageStagingStore,
 }
 
 impl RaviaContext {
-    /// Creates a new reusable layout and typography context.
+    /// Creates a new reusable layout, typography, and image staging context.
     #[must_use]
     pub fn new() -> Self {
         let mut taffy = TaffyTree::with_capacity(256);
@@ -62,6 +75,7 @@ impl RaviaContext {
             child_scratch: Vec::with_capacity(64),
             overlay_roots: Vec::with_capacity(16),
             atlas: GlyphAtlas::new(),
+            image_store: ImageStagingStore::new(),
         }
     }
 
@@ -74,6 +88,17 @@ impl RaviaContext {
     #[must_use]
     pub const fn atlas(&self) -> &GlyphAtlas {
         &self.atlas
+    }
+
+    /// Mutable access to the UI-thread image staging and eviction store.
+    pub const fn image_store_mut(&mut self) -> &mut ImageStagingStore {
+        &mut self.image_store
+    }
+
+    /// Immutable access to the UI-thread image staging and eviction store.
+    #[must_use]
+    pub const fn image_store(&self) -> &ImageStagingStore {
+        &self.image_store
     }
 
     /// Computes Flexbox layout for `packet` and writes global logical [`LayoutBox`] bounds directly
@@ -100,18 +125,34 @@ impl RaviaContext {
             } else {
                 to_taffy_style(&node.style)
             };
-            let id = if node.kind == 1 {
-                let ctx = NodeTextContext {
+            let id = if node.kind == ELEMENT_KIND_TEXT {
+                let ctx = NodeMeasureContext::Text(NodeTextContext {
                     text_offset: node.text_utf8_offset,
                     text_length: node.text_utf8_length,
                     font_size: node.style.font_size,
                     line_height: node.style.line_height,
                     font_weight: node.style.font_weight,
                     no_wrap: (node.style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
-                };
+                });
                 self.taffy
                     .new_leaf_with_context(taffy_style, ctx)
                     .map_err(|_| RaviaStatus::InvalidPacket)?
+            } else if node.kind == ELEMENT_KIND_IMAGE {
+                if let Some((nat_w, nat_h)) =
+                    self.image_store.natural_dimensions(node.image_handle())
+                {
+                    let ctx = NodeMeasureContext::Image {
+                        natural_width_logical: nat_w as f32,
+                        natural_height_logical: nat_h as f32,
+                    };
+                    self.taffy
+                        .new_leaf_with_context(taffy_style, ctx)
+                        .map_err(|_| RaviaStatus::InvalidPacket)?
+                } else {
+                    self.taffy
+                        .new_leaf(taffy_style)
+                        .map_err(|_| RaviaStatus::InvalidPacket)?
+                }
             } else {
                 self.taffy
                     .new_leaf(taffy_style)
@@ -230,7 +271,7 @@ impl RaviaContext {
     }
 
     fn compute_subtree_layout(
-        taffy: &mut TaffyTree<NodeTextContext>,
+        taffy: &mut TaffyTree<NodeMeasureContext>,
         atlas: &mut GlyphAtlas,
         utf8_bytes: &[u8],
         root_id: NodeId,
@@ -241,36 +282,49 @@ impl RaviaContext {
                 root_id,
                 available,
                 |known_dims, avail_space, _node_id, node_context, _style| {
-                    let Some(ctx) = node_context else {
+                    let Some(measure_ctx) = node_context else {
                         return Size::ZERO;
                     };
-                    let start = ctx.text_offset as usize;
-                    let end = start + ctx.text_length as usize;
-                    let text = utf8_bytes
-                        .get(start..end)
-                        .and_then(|s| std::str::from_utf8(s).ok())
-                        .unwrap_or("");
+                    match *measure_ctx {
+                        NodeMeasureContext::Text(ctx) => {
+                            let start = ctx.text_offset as usize;
+                            let end = start + ctx.text_length as usize;
+                            let text = utf8_bytes
+                                .get(start..end)
+                                .and_then(|s| std::str::from_utf8(s).ok())
+                                .unwrap_or("");
 
-                    let constraint_w = if ctx.no_wrap {
-                        None
-                    } else {
-                        known_dims.width.or(match avail_space.width {
-                            AvailableSpace::Definite(w) => Some(w),
-                            AvailableSpace::MinContent => Some(0.0),
-                            AvailableSpace::MaxContent => None,
-                        })
-                    };
+                            let constraint_w = if ctx.no_wrap {
+                                None
+                            } else {
+                                known_dims.width.or(match avail_space.width {
+                                    AvailableSpace::Definite(w) => Some(w),
+                                    AvailableSpace::MinContent => Some(0.0),
+                                    AvailableSpace::MaxContent => None,
+                                })
+                            };
 
-                    let (w, h) = atlas.measure_text(
-                        text,
-                        ctx.font_size,
-                        ctx.line_height,
-                        ctx.font_weight,
-                        constraint_w,
-                    );
-                    Size {
-                        width: known_dims.width.unwrap_or(w),
-                        height: known_dims.height.unwrap_or(h),
+                            let (w, h) = atlas.measure_text(
+                                text,
+                                ctx.font_size,
+                                ctx.line_height,
+                                ctx.font_weight,
+                                constraint_w,
+                            );
+                            Size {
+                                width: known_dims.width.unwrap_or(w),
+                                height: known_dims.height.unwrap_or(h),
+                            }
+                        }
+                        NodeMeasureContext::Image {
+                            natural_width_logical,
+                            natural_height_logical,
+                        } => measure_intrinsic_image(
+                            natural_width_logical,
+                            natural_height_logical,
+                            known_dims,
+                            avail_space,
+                        ),
                     }
                 },
             )
@@ -561,4 +615,55 @@ fn to_taffy_overlay_style(s: &Style, viewport_w: f32, viewport_h: f32) -> TaffyS
         height: clamp_overlay_max_dim(s.max_height, viewport_h),
     };
     style
+}
+
+fn measure_intrinsic_image(
+    natural_w: f32,
+    natural_h: f32,
+    known_dims: Size<Option<f32>>,
+    avail_space: Size<AvailableSpace>,
+) -> Size<f32> {
+    if natural_w <= 0.0 || natural_h <= 0.0 {
+        return Size {
+            width: known_dims.width.unwrap_or(0.0),
+            height: known_dims.height.unwrap_or(0.0),
+        };
+    }
+
+    match (known_dims.width, known_dims.height) {
+        (Some(w), Some(h)) => Size {
+            width: w,
+            height: h,
+        },
+        (Some(w), None) => Size {
+            width: w,
+            height: w * (natural_h / natural_w),
+        },
+        (None, Some(h)) => Size {
+            width: h * (natural_w / natural_h),
+            height: h,
+        },
+        (None, None) => {
+            let mut w = natural_w;
+            let mut h = natural_h;
+            if let AvailableSpace::Definite(avail_w) = avail_space.width {
+                if avail_w > 0.0 && w > avail_w {
+                    let scale = avail_w / w;
+                    w = avail_w;
+                    h *= scale;
+                }
+            }
+            if let AvailableSpace::Definite(avail_h) = avail_space.height {
+                if avail_h > 0.0 && h > avail_h {
+                    let scale = avail_h / h;
+                    h = avail_h;
+                    w *= scale;
+                }
+            }
+            Size {
+                width: w,
+                height: h,
+            }
+        }
+    }
 }

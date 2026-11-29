@@ -1,7 +1,7 @@
 @namespace Ravia.Samples.M2a
 @using Ravia
 
-<Col Class="w-full h-full p-6 gap-y-4 bg-app text-primary">
+<Column Class="w-full h-full p-6 gap-y-4 bg-app text-primary">
     <Row Class="w-full items-center justify-between gap-x-3">
         <TextInput @key="_searchKey"
                    Class="flex-1 px-3 py-2 bg-surface-elevated border border-subtle focus:ring-2 rounded-md text-primary"
@@ -24,7 +24,7 @@
                      TrapFocus="true"
                      OnClose="CloseFilterPopover"
                      Class="w-56 p-3 bg-surface border border-subtle rounded-lg shadow-lg">
-                <Col Class="w-full gap-y-2">
+                <Column Class="w-full gap-y-2">
                     <Text Class="text-xs font-semibold text-secondary">Quick Actions</Text>
                     <Button Class="w-full px-2.5 py-1.5 bg-surface-elevated hover:bg-surface-hover rounded-sm text-sm"
                             OnClick="ClearFilter">
@@ -34,7 +34,7 @@
                             OnClick="CloseFilterPopover">
                         Done
                     </Button>
-                </Col>
+                </Column>
             </Popover>
         </Button>
     </Row>
@@ -65,4 +65,4 @@
             </Row>
         </Virtualize>
     </ScrollView>
-</Col>
+</Column>
