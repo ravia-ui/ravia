@@ -2,13 +2,13 @@
 @using Ravia
 @using Ravia.Bridge
 
-<Col Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-4"
-     AriaLabel="Ravia M2c Mobile Showcase">
+<Column Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-4"
+        AriaLabel="Ravia M2c Mobile Showcase">
     <Row Class="flex-wrap items-center justify-between gap-3">
-        <Col Class="min-w-0 gap-1">
+        <Column Class="min-w-0 gap-1">
             <Text Class="text-xl font-bold text-primary truncate">Ravia Mobile &amp; Safe Area (M2c)</Text>
             <Text Class="text-xs text-secondary truncate">@_statusLine</Text>
-        </Col>
+        </Column>
 
         <Row Class="flex-wrap gap-2">
             <Button OnClick="@TriggerSelectionHaptic"
@@ -56,7 +56,7 @@
         <TextInput Value="@_draftMessage"
                    Placeholder="Message (pooled native UITextField / EditText on mobile)..."
                    AriaLabel="Chat message input"
-                   OnInput="HandleMessageInput(e)"
+                   OnInput="@HandleMessageInput"
                    OnSubmit="@HandleSend"
                    Class="flex-1 h-11 px-3 bg-surface border border-subtle rounded-lg text-primary" />
         <Button OnClick="@HandleSend"
@@ -65,4 +65,4 @@
             Send
         </Button>
     </Row>
-</Col>
+</Column>

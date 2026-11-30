@@ -1,0 +1,310 @@
+using System.Collections.Immutable;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Ravia.Compiler.Parsing;
+
+namespace Ravia.Compiler.Emission;
+
+internal enum EventHandlerParamKind : byte
+{
+    None = 0,
+    InUiEvent = 1,
+    ByValueUiEvent = 2,
+}
+
+internal readonly struct PartialMethodSignature : IEquatable<PartialMethodSignature>, IComparable<PartialMethodSignature>
+{
+    public readonly string Namespace;
+    public readonly string ClassName;
+    public readonly string MethodName;
+    public readonly EventHandlerParamKind ParamKind;
+
+    public PartialMethodSignature(
+        string @namespace,
+        string className,
+        string methodName,
+        EventHandlerParamKind paramKind)
+    {
+        Namespace = @namespace;
+        ClassName = className;
+        MethodName = methodName;
+        ParamKind = paramKind;
+    }
+
+    public bool Equals(PartialMethodSignature other) =>
+        ParamKind == other.ParamKind &&
+        string.Equals(Namespace, other.Namespace, StringComparison.Ordinal) &&
+        string.Equals(ClassName, other.ClassName, StringComparison.Ordinal) &&
+        string.Equals(MethodName, other.MethodName, StringComparison.Ordinal);
+
+    public override bool Equals(object? obj) => obj is PartialMethodSignature other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = StringComparer.Ordinal.GetHashCode(Namespace);
+            h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(ClassName);
+            h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(MethodName);
+            h = (h * 397) ^ (int)ParamKind;
+            return h;
+        }
+    }
+
+    public int CompareTo(PartialMethodSignature other)
+    {
+        int c = StringComparer.Ordinal.Compare(Namespace, other.Namespace);
+        if (c != 0) return c;
+        c = StringComparer.Ordinal.Compare(ClassName, other.ClassName);
+        if (c != 0) return c;
+        c = StringComparer.Ordinal.Compare(MethodName, other.MethodName);
+        if (c != 0) return c;
+        return ((byte)ParamKind).CompareTo((byte)other.ParamKind);
+    }
+}
+
+internal static class EventHandlerSignatureTable
+{
+    public static PartialMethodSignature? TryExtract(MethodDeclarationSyntax method)
+    {
+        if (method.Parent is not ClassDeclarationSyntax cls || !cls.Modifiers.Any(SyntaxKind.PartialKeyword))
+        {
+            return null;
+        }
+
+        if (!TryClassifyParameters(method.ParameterList.Parameters, out EventHandlerParamKind kind))
+        {
+            return null;
+        }
+
+        string ns = ExtractEnclosingNamespace(cls);
+        return new PartialMethodSignature(ns, cls.Identifier.ValueText, method.Identifier.ValueText, kind);
+    }
+
+    public static EquatableArray<PartialMethodSignature> Normalize(ImmutableArray<PartialMethodSignature> raw)
+    {
+        if (raw.IsDefaultOrEmpty)
+        {
+            return EquatableArray<PartialMethodSignature>.Empty;
+        }
+
+        var list = new List<PartialMethodSignature>(raw.Length);
+        var seen = new HashSet<PartialMethodSignature>();
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (seen.Add(raw[i]))
+            {
+                list.Add(raw[i]);
+            }
+        }
+
+        list.Sort();
+        return EquatableArray<PartialMethodSignature>.FromList(list);
+    }
+
+    public static List<PartialMethodSignature> ExtractFromCodeBlocks(
+        EquatableArray<RazorCodeBlock> codeBlocks,
+        string ns,
+        string componentName)
+    {
+        var results = new List<PartialMethodSignature>();
+        if (codeBlocks.IsEmpty)
+        {
+            return results;
+        }
+
+        for (int i = 0; i < codeBlocks.Length; i++)
+        {
+            string code = codeBlocks[i].Code;
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                continue;
+            }
+
+            SyntaxTree tree = CSharpSyntaxTree.ParseText("partial class __RaviaCodeBlock {\n" + code + "\n}");
+            if (tree.GetRoot() is not CompilationUnitSyntax cu)
+            {
+                continue;
+            }
+
+            foreach (MemberDeclarationSyntax member in cu.Members)
+            {
+                if (member is not ClassDeclarationSyntax cls)
+                {
+                    continue;
+                }
+
+                foreach (MemberDeclarationSyntax clsMember in cls.Members)
+                {
+                    if (clsMember is MethodDeclarationSyntax m &&
+                        TryClassifyParameters(m.ParameterList.Parameters, out EventHandlerParamKind kind))
+                    {
+                        results.Add(new PartialMethodSignature(ns, componentName, m.Identifier.ValueText, kind));
+                    }
+                }
+            }
+        }
+
+        return results;
+    }
+
+    public static string ResolveCallArgs(
+        string handlerName,
+        bool explicitPassEvent,
+        string ns,
+        string componentName,
+        EquatableArray<PartialMethodSignature> externalMethods,
+        List<PartialMethodSignature> localMethods)
+    {
+        if (explicitPassEvent)
+        {
+            return "(in e)";
+        }
+
+        string lookup = handlerName.StartsWith("this.", StringComparison.Ordinal)
+            ? handlerName.Substring(5)
+            : handlerName;
+        if (lookup.IndexOf('.') >= 0)
+        {
+            return "()";
+        }
+
+        bool hasZeroParam = false;
+        bool hasInUiEvent = false;
+        bool hasByValueUiEvent = false;
+
+        ScanList(localMethods, ns, componentName, lookup, ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent);
+        for (int i = 0; i < externalMethods.Length; i++)
+        {
+            PartialMethodSignature sig = externalMethods[i];
+            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+                string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
+                string.Equals(sig.MethodName, lookup, StringComparison.Ordinal))
+            {
+                RecordKind(sig.ParamKind, ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent);
+            }
+        }
+
+        if (hasZeroParam)
+        {
+            return "()";
+        }
+
+        if (hasInUiEvent)
+        {
+            return "(in e)";
+        }
+
+        if (hasByValueUiEvent)
+        {
+            return "(e)";
+        }
+
+        return "()";
+    }
+
+    private static void ScanList(
+        List<PartialMethodSignature> list,
+        string ns,
+        string componentName,
+        string methodName,
+        ref bool hasZeroParam,
+        ref bool hasInUiEvent,
+        ref bool hasByValueUiEvent)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            PartialMethodSignature sig = list[i];
+            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+                string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
+                string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
+            {
+                RecordKind(sig.ParamKind, ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent);
+            }
+        }
+    }
+
+    private static void RecordKind(
+        EventHandlerParamKind kind,
+        ref bool hasZeroParam,
+        ref bool hasInUiEvent,
+        ref bool hasByValueUiEvent)
+    {
+        switch (kind)
+        {
+            case EventHandlerParamKind.None:
+                hasZeroParam = true;
+                break;
+            case EventHandlerParamKind.InUiEvent:
+                hasInUiEvent = true;
+                break;
+            case EventHandlerParamKind.ByValueUiEvent:
+                hasByValueUiEvent = true;
+                break;
+        }
+    }
+
+    private static bool TryClassifyParameters(
+        SeparatedSyntaxList<ParameterSyntax> parameters,
+        out EventHandlerParamKind kind)
+    {
+        if (parameters.Count == 0)
+        {
+            kind = EventHandlerParamKind.None;
+            return true;
+        }
+
+        if (parameters.Count == 1)
+        {
+            ParameterSyntax p = parameters[0];
+            if (p.Type is not null && IsUiEventTypeSyntax(p.Type))
+            {
+                bool isIn = p.Modifiers.Any(SyntaxKind.InKeyword) ||
+                    (p.Modifiers.Any(SyntaxKind.RefKeyword) && p.Modifiers.Any(SyntaxKind.ReadOnlyKeyword));
+                if (isIn)
+                {
+                    kind = EventHandlerParamKind.InUiEvent;
+                    return true;
+                }
+
+                if (!p.Modifiers.Any(SyntaxKind.RefKeyword) && !p.Modifiers.Any(SyntaxKind.OutKeyword))
+                {
+                    kind = EventHandlerParamKind.ByValueUiEvent;
+                    return true;
+                }
+            }
+        }
+
+        kind = EventHandlerParamKind.None;
+        return false;
+    }
+
+    private static bool IsUiEventTypeSyntax(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax id => string.Equals(id.Identifier.ValueText, "UiEvent", StringComparison.Ordinal),
+        QualifiedNameSyntax q => string.Equals(q.Right.Identifier.ValueText, "UiEvent", StringComparison.Ordinal),
+        AliasQualifiedNameSyntax a => string.Equals(a.Name.Identifier.ValueText, "UiEvent", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    private static string ExtractEnclosingNamespace(SyntaxNode node)
+    {
+        var parts = new List<string>(2);
+        for (SyntaxNode? cur = node.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is BaseNamespaceDeclarationSyntax ns)
+            {
+                parts.Add(ns.Name.ToString());
+            }
+        }
+
+        if (parts.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        parts.Reverse();
+        return string.Join(".", parts);
+    }
+}

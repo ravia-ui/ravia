@@ -1,4 +1,6 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Ravia.Compiler.Diagnostics;
 using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
@@ -30,14 +32,28 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 text.Path,
                 text.GetText(ct)?.ToString() ?? string.Empty));
 
+        IncrementalValueProvider<EquatableArray<PartialMethodSignature>> partialMethods = context.SyntaxProvider
+            .CreateSyntaxProvider(
+                predicate: static (node, _) =>
+                    node is MethodDeclarationSyntax m &&
+                    m.ParameterList.Parameters.Count <= 1 &&
+                    m.Parent is ClassDeclarationSyntax cls &&
+                    cls.Modifiers.Any(SyntaxKind.PartialKeyword),
+                transform: static (ctx, _) => EventHandlerSignatureTable.TryExtract((MethodDeclarationSyntax)ctx.Node))
+            .Where(static sig => sig.HasValue)
+            .Select(static (sig, _) => sig!.Value)
+            .Collect()
+            .Select(static (arr, _) => EventHandlerSignatureTable.Normalize(arr));
+
         IncrementalValuesProvider<GeneratedRazorResult> generated = razorFiles
-            .Combine(projectOptions)
+            .Combine(projectOptions.Combine(partialMethods))
             .Select(static (pair, _) =>
             {
                 RazorSourceFile file = pair.Left;
-                ProjectOptionsModel opts = pair.Right;
+                ProjectOptionsModel opts = pair.Right.Left;
+                EquatableArray<PartialMethodSignature> methods = pair.Right.Right;
                 RazorDocumentModel parsed = RazorParser.Parse(file.Path, file.Content, opts.RootNamespace, opts.ProjectDir);
-                return RazorCodeEmitter.Emit(parsed, opts.Assets);
+                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods);
             });
 
         context.RegisterSourceOutput(generated, static (spc, result) =>

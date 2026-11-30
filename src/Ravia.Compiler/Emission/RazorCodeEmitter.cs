@@ -49,6 +49,8 @@ internal sealed partial class RazorCodeEmitter
 {
     private readonly RazorDocumentModel _doc;
     private readonly EquatableArray<string> _assets;
+    private readonly EquatableArray<PartialMethodSignature> _partialMethods;
+    private readonly List<PartialMethodSignature> _localMethods;
     private readonly List<RazorDiagnosticInfo> _diagnostics = new();
     private readonly StringBuilder _renderBody = new();
     private readonly StringBuilder _staticFields = new();
@@ -64,19 +66,27 @@ internal sealed partial class RazorCodeEmitter
     private int _eventSlotCounter;
     private int _loopCounter;
 
-    private RazorCodeEmitter(RazorDocumentModel doc, EquatableArray<string> assets)
+    private RazorCodeEmitter(
+        RazorDocumentModel doc,
+        EquatableArray<string> assets,
+        EquatableArray<PartialMethodSignature> partialMethods)
     {
         _doc = doc;
         _assets = assets;
+        _partialMethods = partialMethods;
+        _localMethods = EventHandlerSignatureTable.ExtractFromCodeBlocks(doc.CodeBlocks, doc.Namespace, doc.ComponentName);
         for (int i = 0; i < doc.Diagnostics.Length; i++)
         {
             _diagnostics.Add(doc.Diagnostics[i]);
         }
     }
 
-    public static GeneratedRazorResult Emit(RazorDocumentModel doc, EquatableArray<string> assets = default)
+    public static GeneratedRazorResult Emit(
+        RazorDocumentModel doc,
+        EquatableArray<string> assets = default,
+        EquatableArray<PartialMethodSignature> partialMethods = default)
     {
-        var emitter = new RazorCodeEmitter(doc, assets);
+        var emitter = new RazorCodeEmitter(doc, assets, partialMethods);
         string? source = emitter.BuildSource();
         return new GeneratedRazorResult(
             doc.FilePath,
@@ -151,10 +161,16 @@ internal sealed partial class RazorCodeEmitter
             for (int i = 0; i < _eventCases.Count; i++)
             {
                 EventDispatchCase c = _eventCases[i];
+                string callArgs = EventHandlerSignatureTable.ResolveCallArgs(
+                    c.HandlerName,
+                    c.PassEvent,
+                    _doc.Namespace,
+                    _doc.ComponentName,
+                    _partialMethods,
+                    _localMethods);
                 sb.Append("            case ").Append(c.SlotId.ToString(CultureInfo.InvariantCulture))
                     .Append(" when e.Kind == global::Ravia.UiEventKind.").Append(c.EventKind).AppendLine(":");
-                sb.Append("                ").Append(c.HandlerName)
-                    .AppendLine(c.PassEvent ? "(in e);" : "();");
+                sb.Append("                ").Append(c.HandlerName).Append(callArgs).AppendLine(";");
                 sb.AppendLine("                break;");
             }
 

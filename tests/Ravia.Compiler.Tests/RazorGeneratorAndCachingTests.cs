@@ -1259,4 +1259,95 @@ public sealed class RazorGeneratorAndCachingTests
         Assert.Contains("$\"{(\"Ready\")}\\n{(_label)}\"", generated);
         Assert.Contains("$\"@\\n{(_label)}\"", generated);
     }
+
+    [Fact]
+    public void MethodGroupEventHandlers_InferUiEventSignatures_AndPreserveIncrementalCache()
+    {
+        const string razor = """
+            @namespace TestApp
+            @using Ravia
+            <Column Class="p-2 gap-2">
+                <TextInput Value="@_draft"
+                           OnInput="@HandleInEvent"
+                           OnSubmit="@HandleZero"
+                           Class="h-10 px-3" />
+                <Button OnClick="@HandleByValue" Class="h-9 px-3">ByVal</Button>
+                <Button OnClick="HandleExplicit(e)" Class="h-9 px-3">Explicit</Button>
+                <Button OnClick="@this.HandleInEvent" Class="h-9 px-3">ThisQualified</Button>
+            </Column>
+            @code {
+                private void HandleByValue(UiEvent e) { _ = e.StableKey; }
+            }
+            """;
+
+        const string codeBehind1 = """
+            using Ravia;
+            namespace TestApp;
+            public partial class ChatComposer
+            {
+                private string _draft = string.Empty;
+                private void HandleInEvent(in UiEvent e) { _draft = GetInputText(in e); }
+                private void HandleZero() { _draft = string.Empty; }
+                private void HandleExplicit(in UiEvent e) { _ = e.StableKey; }
+            }
+            """;
+
+        const string codeBehind2 = """
+            using Ravia;
+            namespace TestApp;
+            public partial class ChatComposer
+            {
+                private string _draft = "changed-body-only";
+                private void HandleInEvent(in UiEvent e) { _draft = GetInputText(in e).Trim(); }
+                private void HandleZero() { _draft = "cleared"; }
+                private void HandleExplicit(in UiEvent e) { _ = e.Kind; }
+            }
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp1 = RazorParserTests.CreateBaseCompilation(
+            CSharpSyntaxTree.ParseText(codeBehind1, parseOpts));
+
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/ChatComposer.razor", razor));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts,
+            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp1, out Compilation outComp1, out ImmutableArray<Diagnostic> genDiags1);
+        Assert.Empty(genDiags1);
+
+        Diagnostic[] errors = outComp1.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
+        string generated = driver.GetRunResult().GeneratedTrees.Single().ToString();
+        Assert.True(errors.Length == 0, string.Join("\n", errors.Select(d => d.ToString())) + "\n" + generated);
+
+        Assert.Contains("HandleInEvent(in e);", generated);
+        Assert.Contains("HandleZero();", generated);
+        Assert.Contains("HandleByValue(e);", generated);
+        Assert.Contains("HandleExplicit(in e);", generated);
+        Assert.Contains("this.HandleInEvent(in e);", generated);
+
+        // Editing method bodies in code-behind without changing signatures keeps generator output Cached/Unchanged!
+        SyntaxTree updatedTree = CSharpSyntaxTree.ParseText(codeBehind2, parseOpts);
+        CSharpCompilation comp2 = comp1.ReplaceSyntaxTree(comp1.SyntaxTrees.Single(), updatedTree);
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp2, out Compilation outComp2, out ImmutableArray<Diagnostic> genDiags2);
+        Assert.Empty(genDiags2);
+        Assert.Empty(outComp2.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning));
+
+        GeneratorRunResult run2 = driver.GetRunResult().Results.Single();
+        var outputReasons = run2.TrackedOutputSteps
+            .SelectMany(kvp => kvp.Value)
+            .SelectMany(step => step.Outputs)
+            .Select(o => o.Reason)
+            .ToList();
+        Assert.NotEmpty(outputReasons);
+        Assert.All(outputReasons, r => Assert.True(
+            r == IncrementalStepRunReason.Cached || r == IncrementalStepRunReason.Unchanged,
+            $"Expected Cached/Unchanged on code-behind body edit, got {r}"));
+    }
 }
