@@ -18,6 +18,10 @@ public sealed partial class InteractionController
     private ushort _capturedEventSlotId;
     private ushort _hoveredEventSlotId;
     private ushort _focusedEventSlotId;
+    private uint _deferredFocusComponentId;
+    private uint _deferredFocusStableKey;
+    private ushort _deferredFocusEventSlotId;
+    private uint _deferredFocusNodeIndex = ElementNode.NoneIndex;
     private bool _suppressTextDragSelection;
 
     private FocusTrapStack _focusTrapStack;
@@ -80,7 +84,9 @@ public sealed partial class InteractionController
                 return true;
             }
 
-            if (TryHandleTextInputDrag(host, x))
+            bool suppressDesktopTextDrag = host.TextInputStates.UseNativeTextInputOverlay &&
+                (_deferredFocusComponentId != 0 || host.TextInputStates.SuppressNativeOverlayActivation);
+            if (!suppressDesktopTextDrag && TryHandleTextInputDrag(host, x))
             {
                 return true;
             }
@@ -172,13 +178,17 @@ public sealed partial class InteractionController
         if (!clickHit.Found)
         {
             bool changed = UpdateHoverAt(arena, host, x, y, modifiers);
-            changed |= ApplyFocusTarget(
-                host,
-                focusHit.Found ? focusHit.ComponentId : 0u,
-                focusHit.Found ? focusHit.StableKey : 0u,
-                focusHit.Found ? focusHit.EventSlotId : ElementNode.NoEventSlot,
-                focusHit.Found ? focusHit.NodeIndex : ElementNode.NoneIndex,
-                modifiers);
+            if (!TryDeferMobileTextInputFocus(arena, host, in focusHit))
+            {
+                changed |= ApplyFocusTarget(
+                    host,
+                    focusHit.Found ? focusHit.ComponentId : 0u,
+                    focusHit.Found ? focusHit.StableKey : 0u,
+                    focusHit.Found ? focusHit.EventSlotId : ElementNode.NoEventSlot,
+                    focusHit.Found ? focusHit.NodeIndex : ElementNode.NoneIndex,
+                    modifiers);
+            }
+
             return changed;
         }
 
@@ -222,13 +232,16 @@ public sealed partial class InteractionController
             }
         }
 
-        _ = ApplyFocusTarget(
-            host,
-            focusHit.Found ? focusHit.ComponentId : 0u,
-            focusHit.Found ? focusHit.StableKey : 0u,
-            focusHit.Found ? focusHit.EventSlotId : ElementNode.NoEventSlot,
-            focusHit.Found ? focusHit.NodeIndex : ElementNode.NoneIndex,
-            modifiers);
+        if (!TryDeferMobileTextInputFocus(arena, host, in focusHit))
+        {
+            _ = ApplyFocusTarget(
+                host,
+                focusHit.Found ? focusHit.ComponentId : 0u,
+                focusHit.Found ? focusHit.StableKey : 0u,
+                focusHit.Found ? focusHit.EventSlotId : ElementNode.NoEventSlot,
+                focusHit.Found ? focusHit.NodeIndex : ElementNode.NoneIndex,
+                modifiers);
+        }
 
         _capturedComponentId = clickHit.ComponentId;
         _capturedStableKey = clickHit.StableKey;
@@ -244,7 +257,9 @@ public sealed partial class InteractionController
                 _snapshot.FocusedComponentId,
                 _snapshot.FocusedStableKey));
 
-        if (!host.ScrollStates.TryBeginThumbDrag(clickHit.ComponentId, clickHit.StableKey, x, y))
+        if (!host.ScrollStates.TryBeginThumbDrag(clickHit.ComponentId, clickHit.StableKey, x, y) &&
+            !(host.TextInputStates.UseNativeTextInputOverlay &&
+              (_deferredFocusComponentId != 0 || host.TextInputStates.SuppressNativeOverlayActivation)))
         {
             _ = TryHandleTextInputPointerDown(host, clickHit.ComponentId, clickHit.StableKey, x, modifiers, clickCount);
         }
@@ -279,6 +294,7 @@ public sealed partial class InteractionController
 
         if (!HasPointerCapture)
         {
+            ClearDeferredTouchFocus();
             return UpdateHoverAt(arena, host, x, y, modifiers);
         }
 
@@ -332,6 +348,17 @@ public sealed partial class InteractionController
                         nodeIndex: hitNodeIdx,
                         stableKey: capturedKey));
             }
+        }
+
+        uint deferredFocusComp = _deferredFocusComponentId;
+        uint deferredFocusKey = _deferredFocusStableKey;
+        ushort deferredFocusSlot = _deferredFocusEventSlotId;
+        uint deferredFocusNode = _deferredFocusNodeIndex;
+        ClearDeferredTouchFocus();
+
+        if (deferredFocusComp != 0 && insideCaptured)
+        {
+            _ = ApplyFocusTarget(host, deferredFocusComp, deferredFocusKey, deferredFocusSlot, deferredFocusNode, modifiers);
         }
 
         _ = UpdateHoverAt(arena, host, x, y, modifiers);

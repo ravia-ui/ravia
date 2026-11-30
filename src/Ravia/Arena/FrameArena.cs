@@ -50,6 +50,8 @@ public sealed unsafe class FrameArena : IDisposable
     private float _logicalWidth;
     private float _logicalHeight;
     private float _dpiScale = 1f;
+    private SafeAreaInsets _safeArea;
+    private uint _safeAreaEpoch = 1;
     private uint _generation;
     private bool _disposed;
 
@@ -99,6 +101,12 @@ public sealed unsafe class FrameArena : IDisposable
 
     /// <summary>Per-window DPI scale factor of the active frame.</summary>
     public float DpiScale => _dpiScale;
+
+    /// <summary>Current logical safe-area and software keyboard insets of the active frame.</summary>
+    public ref readonly SafeAreaInsets SafeAreaInsets => ref _safeArea;
+
+    /// <summary>Monotonic non-zero epoch incremented whenever <see cref="SafeAreaInsets"/> changes between frames.</summary>
+    public uint SafeAreaEpoch => _safeAreaEpoch;
 
     /// <summary>Active half-arena <see cref="ElementNode"/> span.</summary>
     public ReadOnlySpan<ElementNode> ActiveNodes
@@ -153,7 +161,22 @@ public sealed unsafe class FrameArena : IDisposable
     public FrameBuilder BeginFrame(float logicalWidth, float logicalHeight, float dpiScale)
     {
         InteractionSnapshot empty = default;
-        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in empty, null);
+        SafeAreaInsets zero = SafeAreaInsets.Zero;
+        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in empty, null, in zero);
+    }
+
+    /// <summary>
+    /// Flips to the opposite 2 MB half-arena and resets counters in O(1), recording <paramref name="safeArea"/>
+    /// insets for the active frame with 0 B GC allocation.
+    /// </summary>
+    public FrameBuilder BeginFrame(
+        float logicalWidth,
+        float logicalHeight,
+        float dpiScale,
+        scoped in SafeAreaInsets safeArea)
+    {
+        InteractionSnapshot empty = default;
+        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in empty, null, in safeArea);
     }
 
     /// <summary>
@@ -173,6 +196,23 @@ public sealed unsafe class FrameArena : IDisposable
         scoped in InteractionSnapshot interaction,
         IComponentHost? componentHost = null)
     {
+        SafeAreaInsets zero = SafeAreaInsets.Zero;
+        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in interaction, componentHost, in zero);
+    }
+
+    /// <summary>
+    /// Flips to the opposite 2 MB half-arena and resets counters in O(1), returning a stack-only
+    /// <see cref="FrameBuilder"/> bound to <paramref name="interaction"/>, <paramref name="componentHost"/>,
+    /// and <paramref name="safeArea"/> insets.
+    /// </summary>
+    public FrameBuilder BeginFrame(
+        float logicalWidth,
+        float logicalHeight,
+        float dpiScale,
+        scoped in InteractionSnapshot interaction,
+        IComponentHost? componentHost,
+        scoped in SafeAreaInsets safeArea)
+    {
         ThrowIfDisposed();
         if (logicalWidth < 0f || !float.IsFinite(logicalWidth))
         {
@@ -188,6 +228,26 @@ public sealed unsafe class FrameArena : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(dpiScale));
         }
+
+        SafeAreaInsets sanitized = SafeAreaInsets.Sanitize(
+            safeArea.Top,
+            safeArea.Right,
+            safeArea.Bottom,
+            safeArea.Left,
+            safeArea.KeyboardBottom);
+        if (_generation != 0 && !sanitized.ApproximatelyEquals(in _safeArea))
+        {
+            unchecked
+            {
+                _safeAreaEpoch++;
+                if (_safeAreaEpoch == 0)
+                {
+                    _safeAreaEpoch = 1;
+                }
+            }
+        }
+
+        _safeArea = sanitized;
 
         if (_generation != 0)
         {

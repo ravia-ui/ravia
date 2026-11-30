@@ -72,6 +72,7 @@ struct ShapedCacheKey {
     max_w_px_bits: Option<u32>,
     font_weight: u16,
     no_wrap: bool,
+    ellipsis: bool,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -138,8 +139,10 @@ pub struct TextShapeRequest {
     pub dpi_scale: f32,
     /// Physical `[x, y]` origin in viewport pixels.
     pub origin_px: [f32; 2],
-    /// When `true`, disables line wrapping (`Wrap::None`, single-line `<TextInput>`).
+    /// When `true`, disables line wrapping (`Wrap::None`, single-line `<TextInput>` / `whitespace-nowrap`).
     pub no_wrap: bool,
+    /// When `true` alongside `no_wrap`, truncates overflowing text with an ellipsis (`…`).
+    pub ellipsis: bool,
 }
 
 /// Shaped and rasterized glyph ready for GPU instance emission.
@@ -178,9 +181,10 @@ struct SingleLineCaretCache {
 
 /// Owns `cosmic-text` shaping state and a bounded, multi-renderer-safe `R8Unorm` glyph shelf atlas.
 pub struct GlyphAtlas {
-    font_system: FontSystem,
+    pub(crate) font_system: FontSystem,
     scale_context: ScaleContext,
-    scratch_buffer: Buffer,
+    pub(crate) scratch_buffer: Buffer,
+    pub(crate) ellipsis_scratch: String,
     shaped_scratch: Vec<(CacheKey, GlyphAtlasKey, i32, i32)>,
     measure_text_arena: String,
     measure_cache: BTreeMap<MeasureCacheKey, MeasureCacheEntry>,
@@ -199,41 +203,13 @@ pub struct GlyphAtlas {
 }
 
 impl GlyphAtlas {
-    /// Initializes the glyph atlas, memory-mapping macOS system fonts when available (`0 B` dirty
+    /// Initializes the glyph atlas, memory-mapping OS system fonts when available (`0 B` dirty
     /// `phys_footprint` via `Source::SharedFile` + `memmap2`) and registering the embedded
     /// Apache-2.0 fallback font.
     #[must_use]
     pub fn new() -> Self {
         let mut db = fontdb::Database::new();
-        let mut primary_family: Option<String> = None;
-
-        #[cfg(target_os = "macos")]
-        {
-            for candidate in [
-                "/System/Library/Fonts/SFNS.ttf",
-                "/System/Library/Fonts/Helvetica.ttc",
-            ] {
-                let path = std::path::Path::new(candidate);
-                if let Ok(file) = std::fs::File::open(path) {
-                    // SAFETY: Read-only OS system font file under `/System/Library/Fonts` is immutable.
-                    if let Ok(mmap) = unsafe { memmap2::Mmap::map(&file) } {
-                        let shared: Arc<dyn AsRef<[u8]> + Sync + Send> = Arc::new(mmap);
-                        let ids = db.load_font_source(fontdb::Source::SharedFile(
-                            path.to_path_buf(),
-                            shared,
-                        ));
-                        if let Some(first_id) = ids.first().copied() {
-                            if let Some(face) = db.face(first_id) {
-                                if let Some((family, _)) = face.families.first() {
-                                    primary_family = Some(family.clone());
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let primary_family = crate::system_fonts::load_primary_system_font(&mut db);
 
         // Always load the deterministic Apache-2.0 fallback font so stripped CI environments
         // render crisp ASCII + middle dot glyphs without external font files.
@@ -254,6 +230,7 @@ impl GlyphAtlas {
             font_system,
             scale_context,
             scratch_buffer,
+            ellipsis_scratch: String::with_capacity(128),
             shaped_scratch: Vec::with_capacity(128),
             measure_text_arena: String::with_capacity(4096),
             measure_cache: BTreeMap::new(),
@@ -613,12 +590,17 @@ impl GlyphAtlas {
         };
         let safe_line_height_px = (safe_logical_line_height * req.dpi_scale).clamp(1.0, 2048.0);
 
-        let max_w_px =
-            if !req.no_wrap && req.max_width_logical.is_finite() && req.max_width_logical > 0.0 {
-                Some((req.max_width_logical * req.dpi_scale).ceil() + 2.0)
-            } else {
-                None
-            };
+        let apply_ellipsis = req.ellipsis
+            && req.no_wrap
+            && req.max_width_logical.is_finite()
+            && req.max_width_logical > 0.0;
+        let max_w_px = if apply_ellipsis {
+            Some((req.max_width_logical * req.dpi_scale).ceil().max(1.0))
+        } else if !req.no_wrap && req.max_width_logical.is_finite() && req.max_width_logical > 0.0 {
+            Some((req.max_width_logical * req.dpi_scale).ceil() + 2.0)
+        } else {
+            None
+        };
         let clamped_weight = req.font_weight.clamp(100, 900);
         self.populate_shaped_scratch(
             text,
@@ -628,6 +610,7 @@ impl GlyphAtlas {
             max_w_px,
             clamped_weight,
             req.no_wrap,
+            apply_ellipsis,
             req.origin_px,
         );
 
@@ -697,6 +680,7 @@ impl GlyphAtlas {
         max_w_px: Option<f32>,
         clamped_weight: u16,
         no_wrap: bool,
+        ellipsis: bool,
         origin_px: [f32; 2],
     ) {
         let shaped_key = ShapedCacheKey {
@@ -708,6 +692,7 @@ impl GlyphAtlas {
             max_w_px_bits: max_w_px.map(f32::to_bits),
             font_weight: clamped_weight,
             no_wrap,
+            ellipsis,
         };
 
         self.shaped_scratch.clear();
@@ -718,22 +703,25 @@ impl GlyphAtlas {
         let metrics = Metrics::new(safe_size_px, safe_line_height_px);
         self.scratch_buffer
             .set_metrics(&mut self.font_system, metrics);
-        self.scratch_buffer.set_wrap(
-            &mut self.font_system,
-            if no_wrap {
-                Wrap::None
-            } else {
-                Wrap::WordOrGlyph
-            },
-        );
-        self.scratch_buffer
-            .set_size(&mut self.font_system, max_w_px, None);
-
         let attrs = Attrs::new().family(family).weight(Weight(clamped_weight));
-        self.scratch_buffer
-            .set_text(&mut self.font_system, text, attrs, select_shaping(text));
-        self.scratch_buffer
-            .shape_until_scroll(&mut self.font_system, false);
+        if let Some(limit_px) = max_w_px.filter(|_| ellipsis && no_wrap) {
+            self.shape_single_line_with_ellipsis(text, attrs, limit_px);
+        } else {
+            self.scratch_buffer.set_wrap(
+                &mut self.font_system,
+                if no_wrap {
+                    Wrap::None
+                } else {
+                    Wrap::WordOrGlyph
+                },
+            );
+            self.scratch_buffer
+                .set_size(&mut self.font_system, max_w_px, None);
+            self.scratch_buffer
+                .set_text(&mut self.font_system, text, attrs, select_shaping(text));
+            self.scratch_buffer
+                .shape_until_scroll(&mut self.font_system, false);
+        }
 
         let glyph_start_idx = self.shaped_glyphs_arena.len();
         let mut run_glyph_count = 0_usize;

@@ -96,6 +96,58 @@ public readonly struct PointerInputEvent
     }
 }
 
+/// <summary>Discriminant identifying a raw mobile touch contact phase.</summary>
+public enum TouchEventKind : byte
+{
+    /// <summary>Finger touched down on screen.</summary>
+    Down = 0,
+
+    /// <summary>Active finger moved on screen.</summary>
+    Move = 1,
+
+    /// <summary>Finger lifted from screen.</summary>
+    Up = 2,
+
+    /// <summary>OS cancelled the active touch sequence (e.g., system gesture or call interruption).</summary>
+    Cancel = 3,
+}
+
+/// <summary>
+/// Zero-GC mobile touch contact payload delivered from iOS/Android hosts into <c>TouchScrollGestureRecognizer</c>.
+/// </summary>
+public readonly struct TouchInputEvent
+{
+    /// <summary>Touch contact phase.</summary>
+    public readonly TouchEventKind Kind;
+
+    /// <summary>Platform-assigned pointer/finger identifier.</summary>
+    public readonly int PointerId;
+
+    /// <summary>View-local logical X coordinate in points.</summary>
+    public readonly float X;
+
+    /// <summary>View-local logical Y coordinate in points.</summary>
+    public readonly float Y;
+
+    /// <summary>Monotonic event timestamp in seconds (used for fling velocity estimation).</summary>
+    public readonly double TimestampSeconds;
+
+    /// <summary>Creates a <see cref="TouchInputEvent"/>.</summary>
+    public TouchInputEvent(
+        TouchEventKind kind,
+        int pointerId,
+        float x,
+        float y,
+        double timestampSeconds)
+    {
+        Kind = kind;
+        PointerId = pointerId;
+        X = x;
+        Y = y;
+        TimestampSeconds = timestampSeconds;
+    }
+}
+
 /// <summary>
 /// Per-window logical and physical viewport metrics (never stored as a static global).
 /// </summary>
@@ -104,18 +156,41 @@ public readonly record struct ViewportMetrics(
     float LogicalHeight,
     float DpiScale,
     uint PhysicalWidth,
-    uint PhysicalHeight)
+    uint PhysicalHeight,
+    SafeAreaInsets SafeArea = default)
 {
     /// <summary>Creates viewport metrics computing snapped physical pixel dimensions from logical size and DPI.</summary>
-    public static ViewportMetrics FromLogical(float logicalWidth, float logicalHeight, float dpiScale)
+    public static ViewportMetrics FromLogical(
+        float logicalWidth,
+        float logicalHeight,
+        float dpiScale,
+        SafeAreaInsets safeArea = default)
     {
         float safeScale = dpiScale > 0f && float.IsFinite(dpiScale) ? dpiScale : 1f;
         float safeW = float.IsFinite(logicalWidth) ? MathF.Max(1f, logicalWidth) : 1f;
         float safeH = float.IsFinite(logicalHeight) ? MathF.Max(1f, logicalHeight) : 1f;
         uint physW = (uint)MathF.Max(1f, MathF.Round(safeW * safeScale, MidpointRounding.AwayFromZero));
         uint physH = (uint)MathF.Max(1f, MathF.Round(safeH * safeScale, MidpointRounding.AwayFromZero));
-        return new ViewportMetrics(safeW, safeH, safeScale, physW, physH);
+        SafeAreaInsets sanitized = SafeAreaInsets.Sanitize(
+            safeArea.Top,
+            safeArea.Right,
+            safeArea.Bottom,
+            safeArea.Left,
+            safeArea.KeyboardBottom);
+        return new ViewportMetrics(safeW, safeH, safeScale, physW, physH, sanitized);
     }
+
+    /// <summary>Returns a copy of these metrics with sanitized <paramref name="safeArea"/> insets.</summary>
+    public ViewportMetrics WithSafeArea(SafeAreaInsets safeArea) =>
+        this with
+        {
+            SafeArea = SafeAreaInsets.Sanitize(
+                safeArea.Top,
+                safeArea.Right,
+                safeArea.Bottom,
+                safeArea.Left,
+                safeArea.KeyboardBottom),
+        };
 }
 
 /// <summary>

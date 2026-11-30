@@ -203,6 +203,9 @@ public enum StyleFlags : uint
 
     /// <summary>Semantic accessibility role hint identifying a <c>&lt;ScrollView&gt;</c> viewport.</summary>
     RoleScrollArea = 1u << 11,
+
+    /// <summary>Truncates overflowing single-line text with an ellipsis (<c>…</c>) when paired with <see cref="TextNoWrap"/>.</summary>
+    TextEllipsis = 1u << 12,
 }
 
 /// <summary>

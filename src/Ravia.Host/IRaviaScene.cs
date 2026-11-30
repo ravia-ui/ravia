@@ -29,6 +29,12 @@ public interface IRaviaScene
         return false;
     }
 
+    /// <summary>
+    /// True when a mounted control requires a pre-present layout-only settle pass on the current frame
+    /// (for example, when <c>&lt;ScrollView ScrollToEndKey&gt;</c> changed and needs post-layout max scroll bounds).
+    /// </summary>
+    bool HasPendingPostLayoutSettle => false;
+
     /// <summary>Handles a key-down event, optionally marking layout or O(1) theme invalidation.</summary>
     /// <param name="key">Pressed key code.</param>
     /// <param name="invalidation">Zero-allocation invalidation sink.</param>
@@ -243,6 +249,120 @@ public interface IRaviaScene
     /// <summary>Invoked when the host window resigns key focus (cancels pointer capture and blurs focus).</summary>
     void OnWindowResignKey(ref SceneInvalidation invalidation)
     {
+    }
+
+    /// <summary>Cancels active pointer capture/hover/press without firing click or blurring focus (mobile touch-to-scroll).</summary>
+    bool OnPointerCancel(ref SceneInvalidation invalidation) => false;
+
+    /// <summary>Launches a mobile touch fling velocity against the deepest scrollable container at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    bool OnTouchFling(
+        float x,
+        float y,
+        float velocityX,
+        float velocityY,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        _ = x;
+        _ = y;
+        _ = velocityX;
+        _ = velocityY;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Broadcasts an OS application lifecycle state change to mounted components.</summary>
+    void OnLifecycleChanged(AppLifecycleState state, ref SceneInvalidation invalidation)
+    {
+        _ = state;
+    }
+
+    /// <summary>Broadcasts an OS memory-pressure warning to mounted components.</summary>
+    void OnMemoryPressure(MemoryPressureLevel level, ref SceneInvalidation invalidation)
+    {
+        _ = level;
+    }
+
+    /// <summary>Requests GPU image cache trimming (<paramref name="aggressive"/> drops all resident textures and resets the shelf atlas).</summary>
+    void TrimImageCache(bool aggressive)
+    {
+        _ = aggressive;
+    }
+
+    /// <summary>Enables or disables opt-in mobile pooled native <c>&lt;TextInput&gt;</c> overlay rendering suppression.</summary>
+    void SetUseNativeTextInputOverlay(bool enabled)
+    {
+        _ = enabled;
+    }
+
+    /// <summary>Temporarily suppresses mobile native <c>&lt;TextInput&gt;</c> focus activation and GPU text hiding during touch-slop disambiguation.</summary>
+    void SetSuppressNativeOverlayActivation(bool suppress, ref SceneInvalidation invalidation)
+    {
+        _ = suppress;
+    }
+
+    /// <summary>Records the currently visible pooled native mobile <c>&lt;TextInput&gt;</c> overlay target (<c>0, 0</c> when hidden).</summary>
+    void SetActiveNativeOverlayTarget(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+    }
+
+    /// <summary>Configures the platform-matched scroll physics profile (<see cref="ScrollPhysicsProfile.AppleRubberBand"/> or <see cref="ScrollPhysicsProfile.AndroidSplineFling"/>).</summary>
+    void SetScrollPhysicsProfile(ScrollPhysicsProfile profile)
+    {
+        _ = profile;
+    }
+
+    /// <summary>Queries the zero-GC <see cref="NativeTextInputOverlaySpec"/> for the focused <c>&lt;TextInput&gt;</c>.</summary>
+    bool TryGetNativeTextInputOverlaySpec(in ThemePalette palette, out NativeTextInputOverlaySpec spec)
+    {
+        _ = palette;
+        spec = default;
+        return false;
+    }
+
+    /// <summary>Decodes focused <c>&lt;TextInput&gt;</c> text and optional placeholder strictly on overlay target switch or revision mismatch.</summary>
+    bool TryGetFocusedTextInputTextAndPlaceholder(out string text, out string? placeholder)
+    {
+        text = string.Empty;
+        placeholder = null;
+        return false;
+    }
+
+    /// <summary>Applies a UTF-8 edit originating from the pooled native mobile <c>UITextField</c>/<c>EditText</c> overlay.</summary>
+    bool OnNativeOverlayEdit(
+        uint componentId,
+        uint stableKey,
+        ReadOnlySpan<byte> utf8,
+        int selectionStartUtf16,
+        int selectionLengthUtf16,
+        out uint newRevision,
+        ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        _ = utf8;
+        _ = selectionStartUtf16;
+        _ = selectionLengthUtf16;
+        newRevision = 0;
+        return false;
+    }
+
+    /// <summary>Handles a target-scoped native overlay blur without disturbing newly focused controls.</summary>
+    bool OnNativeOverlayBlur(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        return false;
+    }
+
+    /// <summary>Handles a native soft-keyboard return/submit action.</summary>
+    bool OnNativeOverlaySubmit(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        return false;
     }
 
     /// <summary>Advances active vsync spring animations by <paramref name="deltaTimeSeconds"/>.</summary>

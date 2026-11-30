@@ -3,6 +3,7 @@
 
 pub mod abi;
 pub mod atlas;
+mod atlas_ellipsis;
 pub mod gpu;
 pub mod image_cache;
 pub mod image_decode;
@@ -10,6 +11,7 @@ pub mod image_decode;
 pub mod image_decode_apple;
 pub mod layout;
 pub mod overlay;
+mod system_fonts;
 
 #[cfg(test)]
 mod tests;

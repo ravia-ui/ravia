@@ -36,6 +36,7 @@ Unsupported variant prefixes (such as `dark:` or `md:`) emit **`RAV011`**. For L
 | Category | Supported Tokens |
 |---|---|
 | **Padding** | `p-*`, `px-*`, `py-*`, `pt-*`, `pr-*`, `pb-*`, `pl-*` |
+| **Safe-Area & Keyboard Padding** | `p-safe`, `px-safe`, `py-safe`, `pt-safe`, `pr-safe`, `pb-safe`, `pl-safe`, `pb-keyboard` — compose **additively** with fixed padding (`p-4 pt-safe` = `16 + safe.Top`; `pb-keyboard` uses `max(Bottom, KeyboardBottom)`). State variants (`hover:pt-safe`) are rejected with **`RAV012`**. |
 | **Margin** | `m-*`, `mx-*`, `my-*`, `mt-*`, `mr-*`, `mb-*`, `ml-*` |
 | **Gap** | `gap-*`, `gap-x-*`, `gap-y-*` |
 | **Width / Height** | `w-*`, `h-*`, `min-w-*`, `min-h-*`, `max-w-*`, `max-h-*`, `basis-*` with `auto`, `full`, `1/2`, `1/3`, `2/3`, `1/4`, `3/4`, spacing scale, or arbitrary `[120px]` / `[50%]` |
@@ -55,6 +56,7 @@ Unsupported variant prefixes (such as `dark:` or `md:`) emit **`RAV011`**. For L
 |---|---|
 | **Font Size** | `text-xs` (12 px), `text-sm` (13 px), `text-base` (14 px), `text-lg` (16 px), `text-xl` (20 px), `text-2xl` (24 px), `text-3xl` (28 px) |
 | **Font Weight** | `font-normal` (400), `font-medium` (500), `font-semibold` (600), `font-bold` (700) |
+| **Text Wrapping & Ellipsis** | `whitespace-normal`, `whitespace-nowrap`, `text-ellipsis`, `text-clip`, `truncate` (`overflow-hidden whitespace-nowrap text-ellipsis`; propagates to `<Button>` label text) |
 | **Image Fit (`<Image>`)** | `object-fill`, `object-cover`, `object-contain`, `object-none` (also supports `hover:object-*` / `focus:object-*`) |
 
 ## Colors (Semantic & Literal)

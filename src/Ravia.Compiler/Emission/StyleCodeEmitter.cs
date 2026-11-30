@@ -15,14 +15,15 @@ internal static class StyleCodeEmitter
         string baseExpr = isButton
             ? "global::Ravia.FrameBuilder.ButtonDefaultStyle"
             : "global::Ravia.Style.Default";
+        string paramList = delta.HasAnySafePadding ? "in global::Ravia.SafeAreaInsets safe" : string.Empty;
 
         if (!delta.HasAnyChanges)
         {
-            sb.Append("    private static global::Ravia.Style ").Append(methodName).Append("() => ").Append(baseExpr).AppendLine(";");
+            sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(').Append(paramList).Append(") => ").Append(baseExpr).AppendLine(";");
             return;
         }
 
-        sb.Append("    private static global::Ravia.Style ").Append(methodName).Append("() => ").Append(baseExpr).AppendLine(" with");
+        sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(').Append(paramList).Append(") => ").Append(baseExpr).AppendLine(" with");
         sb.AppendLine("    {");
         EmitDeltaProperties(sb, delta, isVariantDelta: false);
         sb.AppendLine("    };");
@@ -50,7 +51,11 @@ internal static class StyleCodeEmitter
         float? staticLineHeight,
         int dynamicLineHeightParamIndex,
         TailwindColor? staticTextColor,
-        int dynamicTextColorParamIndex)
+        int dynamicTextColorParamIndex,
+        bool? staticTextNoWrap = null,
+        int dynamicTextNoWrapParamIndex = -1,
+        bool? staticTextEllipsis = null,
+        int dynamicTextEllipsisParamIndex = -1)
     {
         sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(');
         for (int i = 0; i < dynamicParamNames.Count; i++)
@@ -100,6 +105,40 @@ internal static class StyleCodeEmitter
         else if (staticTextColor.HasValue)
         {
             EmitColor(sb, "TextColor", staticTextColor);
+        }
+
+        var flagParts = new List<string>(2);
+        if (dynamicTextNoWrapParamIndex >= 0)
+        {
+            flagParts.Add("(" + dynamicParamNames[dynamicTextNoWrapParamIndex] + ".Flags & global::Ravia.StyleFlags.TextNoWrap)");
+        }
+        else if (staticTextNoWrap == true)
+        {
+            flagParts.Add("global::Ravia.StyleFlags.TextNoWrap");
+        }
+
+        if (dynamicTextEllipsisParamIndex >= 0)
+        {
+            flagParts.Add("(" + dynamicParamNames[dynamicTextEllipsisParamIndex] + ".Flags & global::Ravia.StyleFlags.TextEllipsis)");
+        }
+        else if (staticTextEllipsis == true)
+        {
+            flagParts.Add("global::Ravia.StyleFlags.TextEllipsis");
+        }
+
+        if (flagParts.Count > 0)
+        {
+            sb.Append("        Flags = ").Append(string.Join(" | ", flagParts)).AppendLine(",");
+        }
+
+        if (dynamicTextEllipsisParamIndex >= 0)
+        {
+            sb.Append("        Overflow = (").Append(dynamicParamNames[dynamicTextEllipsisParamIndex])
+                .AppendLine(".Flags & global::Ravia.StyleFlags.TextEllipsis) != 0 ? global::Ravia.OverflowMode.Clip : global::Ravia.OverflowMode.Visible,");
+        }
+        else if (staticTextEllipsis == true)
+        {
+            sb.AppendLine("        Overflow = global::Ravia.OverflowMode.Clip,");
         }
 
         sb.AppendLine("    };");
@@ -160,7 +199,7 @@ internal static class StyleCodeEmitter
 
         if (d.HasAnyPadding)
         {
-            EmitEdges(sb, "Padding", d.PaddingTop, d.PaddingRight, d.PaddingBottom, d.PaddingLeft, defaultZero: true, isVariantDelta);
+            EmitPaddingEdges(sb, d, isVariantDelta);
         }
 
         if (d.HasAnyMargin)
@@ -215,20 +254,9 @@ internal static class StyleCodeEmitter
             sb.Append("        LineHeight = ").Append(FormatFloat(d.LineHeight.Value)).AppendLine(",");
         }
 
-        if (d.ImageFit is not null)
+        if (d.HasAnyFlagsChanges)
         {
-            if (isVariantDelta)
-            {
-                sb.Append("        Flags = (global::Ravia.StyleFlags)(((uint)s.Flags & ~(uint)global::Ravia.StyleFlags.ImageFitMask) | ((uint)global::Ravia.ImageFit.")
-                    .Append(d.ImageFit)
-                    .AppendLine(" << 6)),");
-            }
-            else
-            {
-                sb.Append("        Flags = (global::Ravia.StyleFlags)((uint)global::Ravia.ImageFit.")
-                    .Append(d.ImageFit)
-                    .AppendLine(" << 6),");
-            }
+            EmitFlagsProperty(sb, d, isVariantDelta);
         }
 
         EmitColor(sb, "Background", d.Background);
@@ -281,6 +309,48 @@ internal static class StyleCodeEmitter
         }
     }
 
+    private static void EmitPaddingEdges(
+        StringBuilder sb,
+        StyleDelta d,
+        bool isVariantDelta)
+    {
+        if (!d.HasAnySafePadding)
+        {
+            EmitEdges(sb, "Padding", d.PaddingTop, d.PaddingRight, d.PaddingBottom, d.PaddingLeft, defaultZero: true, isVariantDelta);
+            return;
+        }
+
+        string t = FormatSafePaddingSide(d.PaddingTop, d.SafePaddingTop ? "safe.Top" : null);
+        string r = FormatSafePaddingSide(d.PaddingRight, d.SafePaddingRight ? "safe.Right" : null);
+        string? bottomSafeExpr = d.SafePaddingBottomMode switch
+        {
+            SafeBottomMode.Safe => "safe.Bottom",
+            SafeBottomMode.Keyboard => "safe.EffectiveBottom",
+            _ => null,
+        };
+        string b = FormatSafePaddingSide(d.PaddingBottom, bottomSafeExpr);
+        string l = FormatSafePaddingSide(d.PaddingLeft, d.SafePaddingLeft ? "safe.Left" : null);
+
+        sb.Append("        Padding = new global::Ravia.Edges(")
+            .Append(t).Append(", ").Append(r).Append(", ").Append(b).Append(", ").Append(l)
+            .AppendLine("),");
+    }
+
+    private static string FormatSafePaddingSide(float? fixedPx, string? safeExpr)
+    {
+        if (safeExpr is null)
+        {
+            return fixedPx.HasValue ? FormatFloat(fixedPx.Value) : "0f";
+        }
+
+        if (!fixedPx.HasValue || fixedPx.Value == 0f)
+        {
+            return safeExpr;
+        }
+
+        return FormatFloat(fixedPx.Value) + " + " + safeExpr;
+    }
+
     private static void EmitEdges(
         StringBuilder sb,
         string propertyName,
@@ -323,6 +393,64 @@ internal static class StyleCodeEmitter
         sb.Append("        BorderRadius = new global::Ravia.Corners(")
             .Append(cTl).Append(", ").Append(cTr).Append(", ").Append(cBr).Append(", ").Append(cBl)
             .AppendLine("),");
+    }
+
+    private static void EmitFlagsProperty(StringBuilder sb, StyleDelta d, bool isVariantDelta)
+    {
+        var setParts = new List<string>(3);
+        if (d.ImageFit is not null)
+        {
+            setParts.Add("((uint)global::Ravia.ImageFit." + d.ImageFit + " << 6)");
+        }
+
+        if (d.TextNoWrap == true)
+        {
+            setParts.Add("(uint)global::Ravia.StyleFlags.TextNoWrap");
+        }
+
+        if (d.TextEllipsis == true)
+        {
+            setParts.Add("(uint)global::Ravia.StyleFlags.TextEllipsis");
+        }
+
+        if (!isVariantDelta)
+        {
+            if (setParts.Count == 0)
+            {
+                return;
+            }
+
+            sb.Append("        Flags = (global::Ravia.StyleFlags)(")
+                .Append(string.Join(" | ", setParts))
+                .AppendLine("),");
+            return;
+        }
+
+        var clearParts = new List<string>(3);
+        if (d.ImageFit is not null)
+        {
+            clearParts.Add("(uint)global::Ravia.StyleFlags.ImageFitMask");
+        }
+
+        if (d.TextNoWrap.HasValue)
+        {
+            clearParts.Add("(uint)global::Ravia.StyleFlags.TextNoWrap");
+        }
+
+        if (d.TextEllipsis.HasValue)
+        {
+            clearParts.Add("(uint)global::Ravia.StyleFlags.TextEllipsis");
+        }
+
+        sb.Append("        Flags = (global::Ravia.StyleFlags)(((uint)s.Flags & ~(")
+            .Append(string.Join(" | ", clearParts))
+            .Append("))");
+        if (setParts.Count > 0)
+        {
+            sb.Append(" | (").Append(string.Join(" | ", setParts)).Append(')');
+        }
+
+        sb.AppendLine("),");
     }
 
     private static void EmitColor(StringBuilder sb, string propertyName, TailwindColor? color)

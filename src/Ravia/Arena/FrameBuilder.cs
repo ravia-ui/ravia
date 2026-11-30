@@ -50,6 +50,9 @@ public unsafe ref struct FrameBuilder
     /// <summary>Active interaction snapshot queried by <see cref="IsHovered"/>, <see cref="IsPressed"/>, and <see cref="IsFocused"/>.</summary>
     public readonly InteractionSnapshot Interaction => _state.Interaction;
 
+    /// <summary>Active per-frame logical safe-area and software keyboard insets (0 B GC).</summary>
+    public readonly ref readonly SafeAreaInsets SafeAreaInsets => ref _state.SafeAreaInsets;
+
     /// <summary>Raw unmanaged base pointer of the active UTF-8 slab (<c>null</c> if disposed or stale).</summary>
     internal readonly byte* Utf8BasePointer => _state.Utf8BasePointer;
 
@@ -208,8 +211,9 @@ public unsafe ref struct FrameBuilder
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.Scrollable,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
-        _state.OpenScrollView(in style, direction, showScrollbar, componentId, stableKey, interaction, eventSlotId);
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        int scrollToEndKey = 0) =>
+        _state.OpenScrollView(in style, direction, showScrollbar, componentId, stableKey, interaction, eventSlotId, scrollToEndKey);
 
     /// <summary>Closes the active <c>&lt;ScrollView&gt;</c>, emitting optional overlay scrollbar thumbs.</summary>
     public void CloseScrollView() => _state.CloseScrollView();

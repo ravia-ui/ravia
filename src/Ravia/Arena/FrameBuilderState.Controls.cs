@@ -12,9 +12,27 @@ internal unsafe partial struct FrameBuilderState
         uint componentId,
         uint stableKey,
         InteractionFlags interaction,
-        ushort eventSlotId)
+        ushort eventSlotId,
+        int scrollToEndKey = 0)
     {
         EnsureActive();
+
+        // Inner scroll-content direction is computed upfront so vertical/2D `flex-col-reverse`
+        // scroll views opt into native bottom-anchored scroll physics.
+        FlexDirection innerDirection = direction switch
+        {
+            ScrollDirection.Horizontal => style.Direction == FlexDirection.RowReverse
+                ? FlexDirection.RowReverse
+                : FlexDirection.Row,
+            ScrollDirection.Vertical => style.Direction == FlexDirection.ColumnReverse
+                ? FlexDirection.ColumnReverse
+                : FlexDirection.Column,
+            _ => style.Direction is FlexDirection.ColumnReverse or FlexDirection.RowReverse
+                ? style.Direction
+                : FlexDirection.Column,
+        };
+        bool anchorBottom = innerDirection == FlexDirection.ColumnReverse &&
+            direction is ScrollDirection.Vertical or ScrollDirection.Both;
 
         int scrollSlotIdx = -1;
         float offsetX = 0f;
@@ -36,7 +54,9 @@ internal unsafe partial struct FrameBuilderState
                 _componentHost.CurrentFrame,
                 out offsetX,
                 out offsetY,
-                out isAnimating);
+                out isAnimating,
+                scrollToEndKey,
+                anchorBottom);
             _ = _componentHost.ScrollStates.TryGetMetrics(
                 scrollSlotIdx,
                 out _,
@@ -68,19 +88,6 @@ internal unsafe partial struct FrameBuilderState
         uint viewportIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId);
 
         // Inner scroll-content node has `FlexShrink = 0`, unconstrained main axis, user padding/gap, and scroll offsets.
-        FlexDirection innerDirection = direction switch
-        {
-            ScrollDirection.Horizontal => style.Direction == FlexDirection.RowReverse
-                ? FlexDirection.RowReverse
-                : FlexDirection.Row,
-            ScrollDirection.Vertical => style.Direction == FlexDirection.ColumnReverse
-                ? FlexDirection.ColumnReverse
-                : FlexDirection.Column,
-            _ => style.Direction is FlexDirection.ColumnReverse or FlexDirection.RowReverse
-                ? style.Direction
-                : FlexDirection.Column,
-        };
-
         Style innerStyle = Style.Default with
         {
             Direction = innerDirection,
@@ -285,6 +292,13 @@ internal unsafe partial struct FrameBuilderState
         outerStyle.Direction = FlexDirection.Row;
         outerStyle.AlignItems = AlignItems.Center;
         outerStyle.Flags |= StyleFlags.RoleTextInput;
+        if (outerStyle.MinWidth.Unit == DimensionUnit.Auto)
+        {
+            // Allow flex-1 / constrained inputs to shrink cleanly below placeholder or typed text width
+            // instead of pushing sibling buttons outside the viewport (preserves explicit `min-w-*`).
+            outerStyle.MinWidth = Dimension.Px(0f);
+        }
+
         if (applyDefaultFocusRing && focused)
         {
             outerStyle.ShadowOffsetX = 0f;
@@ -328,7 +342,10 @@ internal unsafe partial struct FrameBuilderState
 
         uint containerIdx = OpenContainer(in outerStyle, componentId, stableKey, flags, eventSlotId);
 
-        float scrollX = slot?.Buffer.HorizontalScrollX ?? 0f;
+        bool showingPlaceholder = (slot is null || slot.Buffer.LengthBytes == 0) &&
+            (slot is not null || string.IsNullOrEmpty(value)) &&
+            !placeholderUtf8.IsEmpty;
+        float scrollX = showingPlaceholder ? 0f : (slot?.Buffer.HorizontalScrollX ?? 0f);
         Style innerStyle = Style.Default with
         {
             Direction = FlexDirection.Row,
@@ -350,134 +367,148 @@ internal unsafe partial struct FrameBuilderState
             scrollOffsetY: 0f);
 
         ITextMetricsProvider? metrics = _componentHost?.TextMetrics;
-
-        // Selection highlight quad behind text when focused and selection is non-empty.
-        if (focused && slot is not null && slot.Buffer.HasSelection)
+        bool suppressGpuText = focused && !isReadOnly &&
+            (_componentHost?.TextInputStates.ShouldSuppressGpuTextForNativeOverlay(slot) ?? false);
+        if (slot is not null)
         {
-            float selStartX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.SelectionStart, metrics);
-            float selEndX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.SelectionEnd, metrics);
-            float selW = MathF.Max(2f, selEndX - selStartX);
-            Style selStyle = Style.Default with
-            {
-                Position = PositionMode.Absolute,
-                Inset = new Edges(0f, float.NaN, float.NaN, selStartX),
-                Width = Dimension.Px(selW),
-                Height = Dimension.Px(lineHeight),
-                Background = ColorToken.FromTheme(ThemeColorId.Selection),
-                BorderRadius = Corners.All(2f),
-            };
-            _ = Box(in selStyle);
+            slot.WasFocusedDuringRender = focused;
+            slot.WasGpuTextSuppressed = suppressGpuText;
         }
 
-        // Single-line text leaf (`StyleFlags.TextNoWrap`).
-        Style textStyle = Style.Default with
+        uint textIdx = ElementNode.NoneIndex;
+        if (!suppressGpuText)
         {
-            FontSize = fontSize,
-            LineHeight = lineHeight,
-            FontWeight = fontWeight,
-            TextColor = style.TextColor,
-            Flags = StyleFlags.TextNoWrap,
-            FlexShrink = 0f,
-        };
-
-        uint textIdx;
-        if (slot is not null && slot.Buffer.LengthBytes > 0)
-        {
-            if (isPassword)
+            // Selection highlight quad behind text when focused and selection is non-empty.
+            if (focused && slot is not null && slot.Buffer.HasSelection)
             {
-                int maskLen = slot.Buffer.GetPasswordMaskByteLength();
-                if (maskLen <= 512)
+                float selStartX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.SelectionStart, metrics);
+                float selEndX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.SelectionEnd, metrics);
+                float selW = MathF.Max(2f, selEndX - selStartX);
+                Style selStyle = Style.Default with
                 {
-                    Span<byte> maskBuf = stackalloc byte[maskLen];
-                    int written = slot.Buffer.WritePasswordMaskUtf8(maskBuf);
-                    textIdx = Text(in textStyle, maskBuf[..written]);
+                    Position = PositionMode.Absolute,
+                    Inset = new Edges(0f, float.NaN, float.NaN, selStartX),
+                    Width = Dimension.Px(selW),
+                    Height = Dimension.Px(lineHeight),
+                    Background = ColorToken.FromTheme(ThemeColorId.Selection),
+                    BorderRadius = Corners.All(2f),
+                };
+                _ = Box(in selStyle);
+            }
+
+            // Single-line text leaf (`StyleFlags.TextNoWrap`).
+            Style textStyle = Style.Default with
+            {
+                FontSize = fontSize,
+                LineHeight = lineHeight,
+                FontWeight = fontWeight,
+                TextColor = style.TextColor,
+                Flags = StyleFlags.TextNoWrap,
+                FlexShrink = 0f,
+            };
+
+            if (slot is not null && slot.Buffer.LengthBytes > 0)
+            {
+                if (isPassword)
+                {
+                    int maskLen = slot.Buffer.GetPasswordMaskByteLength();
+                    if (maskLen <= 512)
+                    {
+                        Span<byte> maskBuf = stackalloc byte[maskLen];
+                        int written = slot.Buffer.WritePasswordMaskUtf8(maskBuf);
+                        textIdx = Text(in textStyle, maskBuf[..written]);
+                    }
+                    else
+                    {
+                        textIdx = EmitPasswordTextDirect(in textStyle, slot.Buffer);
+                    }
                 }
                 else
                 {
-                    textIdx = EmitPasswordTextDirect(in textStyle, slot.Buffer);
+                    textIdx = Text(in textStyle, slot.Buffer.Utf8Span);
                 }
             }
+            else if (slot is null && !string.IsNullOrEmpty(value))
+            {
+                Span<byte> stackUtf8 = stackalloc byte[256];
+                int count = Encoding.UTF8.GetByteCount(value);
+                if (count <= stackUtf8.Length)
+                {
+                    int written = Encoding.UTF8.GetBytes(value, stackUtf8);
+                    textIdx = Text(in textStyle, stackUtf8[..written]);
+                }
+                else
+                {
+                    textIdx = Text(in textStyle, Encoding.UTF8.GetBytes(value));
+                }
+            }
+            else if (!placeholderUtf8.IsEmpty)
+            {
+                Style placeholderStyle = textStyle with
+                {
+                    TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
+                    Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
+                    Overflow = OverflowMode.Clip,
+                    FlexShrink = 1f,
+                    MinWidth = Dimension.Px(0f),
+                };
+                textIdx = Text(in placeholderStyle, placeholderUtf8);
+            }
             else
             {
-                textIdx = Text(in textStyle, slot.Buffer.Utf8Span);
+                textIdx = Text(in textStyle, ReadOnlySpan<byte>.Empty);
             }
-        }
-        else if (slot is null && !string.IsNullOrEmpty(value))
-        {
-            Span<byte> stackUtf8 = stackalloc byte[256];
-            int count = Encoding.UTF8.GetByteCount(value);
-            if (count <= stackUtf8.Length)
-            {
-                int written = Encoding.UTF8.GetBytes(value, stackUtf8);
-                textIdx = Text(in textStyle, stackUtf8[..written]);
-            }
-            else
-            {
-                textIdx = Text(in textStyle, Encoding.UTF8.GetBytes(value));
-            }
-        }
-        else if (!placeholderUtf8.IsEmpty)
-        {
-            Style placeholderStyle = textStyle with
-            {
-                TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
-            };
-            textIdx = Text(in placeholderStyle, placeholderUtf8);
-        }
-        else
-        {
-            textIdx = Text(in textStyle, ReadOnlySpan<byte>.Empty);
-        }
 
-        // IME preedit underline quads when composing (0 B GC).
-        if (focused && !isPassword && slot is not null && slot.Buffer.HasMarkedText)
-        {
-            float markedStartX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.MarkedStartByte, metrics);
-            float markedEndX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.MarkedEndByte, metrics);
-            float markedW = MathF.Max(2f, markedEndX - markedStartX);
-            float underlineTop = MathF.Max(0f, lineHeight - 2f);
-            Style markedUnderline = Style.Default with
+            // IME preedit underline quads when composing (0 B GC).
+            if (focused && !isPassword && slot is not null && slot.Buffer.HasMarkedText)
             {
-                Position = PositionMode.Absolute,
-                Inset = new Edges(underlineTop, float.NaN, float.NaN, markedStartX),
-                Width = Dimension.Px(markedW),
-                Height = Dimension.Px(1.5f),
-                Background = ColorToken.FromTheme(ThemeColorId.TextMuted),
-            };
-            _ = Box(in markedUnderline);
-
-            if (slot.Buffer.MarkedSelectedLengthByte > 0)
-            {
-                int clauseStart = slot.Buffer.MarkedStartByte + slot.Buffer.MarkedSelectedOffsetByte;
-                int clauseEnd = clauseStart + slot.Buffer.MarkedSelectedLengthByte;
-                float clauseStartX = TextInputStateTable.MeasureCaretX(slot, clauseStart, metrics);
-                float clauseEndX = TextInputStateTable.MeasureCaretX(slot, clauseEnd, metrics);
-                float clauseW = MathF.Max(2f, clauseEndX - clauseStartX);
-                Style clauseUnderline = Style.Default with
+                float markedStartX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.MarkedStartByte, metrics);
+                float markedEndX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.MarkedEndByte, metrics);
+                float markedW = MathF.Max(2f, markedEndX - markedStartX);
+                float underlineTop = MathF.Max(0f, lineHeight - 2f);
+                Style markedUnderline = Style.Default with
                 {
                     Position = PositionMode.Absolute,
-                    Inset = new Edges(MathF.Max(0f, lineHeight - 2.5f), float.NaN, float.NaN, clauseStartX),
-                    Width = Dimension.Px(clauseW),
-                    Height = Dimension.Px(2f),
+                    Inset = new Edges(underlineTop, float.NaN, float.NaN, markedStartX),
+                    Width = Dimension.Px(markedW),
+                    Height = Dimension.Px(1.5f),
+                    Background = ColorToken.FromTheme(ThemeColorId.TextMuted),
+                };
+                _ = Box(in markedUnderline);
+
+                if (slot.Buffer.MarkedSelectedLengthByte > 0)
+                {
+                    int clauseStart = slot.Buffer.MarkedStartByte + slot.Buffer.MarkedSelectedOffsetByte;
+                    int clauseEnd = clauseStart + slot.Buffer.MarkedSelectedLengthByte;
+                    float clauseStartX = TextInputStateTable.MeasureCaretX(slot, clauseStart, metrics);
+                    float clauseEndX = TextInputStateTable.MeasureCaretX(slot, clauseEnd, metrics);
+                    float clauseW = MathF.Max(2f, clauseEndX - clauseStartX);
+                    Style clauseUnderline = Style.Default with
+                    {
+                        Position = PositionMode.Absolute,
+                        Inset = new Edges(MathF.Max(0f, lineHeight - 2.5f), float.NaN, float.NaN, clauseStartX),
+                        Width = Dimension.Px(clauseW),
+                        Height = Dimension.Px(2f),
+                        Background = ColorToken.FromTheme(ThemeColorId.Accent),
+                    };
+                    _ = Box(in clauseUnderline);
+                }
+            }
+
+            // Solid focused caret quad (`0` timers -> 0.0% idle CPU).
+            if (focused && !isReadOnly && slot is not null)
+            {
+                float caretX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.CaretByteIndex, metrics);
+                Style caretStyle = Style.Default with
+                {
+                    Position = PositionMode.Absolute,
+                    Inset = new Edges(0f, float.NaN, float.NaN, caretX),
+                    Width = Dimension.Px(1.5f),
+                    Height = Dimension.Px(lineHeight),
                     Background = ColorToken.FromTheme(ThemeColorId.Accent),
                 };
-                _ = Box(in clauseUnderline);
+                _ = Box(in caretStyle);
             }
-        }
-
-        // Solid focused caret quad (`0` timers -> 0.0% idle CPU).
-        if (focused && !isReadOnly && slot is not null)
-        {
-            float caretX = TextInputStateTable.MeasureCaretX(slot, slot.Buffer.CaretByteIndex, metrics);
-            Style caretStyle = Style.Default with
-            {
-                Position = PositionMode.Absolute,
-                Inset = new Edges(0f, float.NaN, float.NaN, caretX),
-                Width = Dimension.Px(1.5f),
-                Height = Dimension.Px(lineHeight),
-                Background = ColorToken.FromTheme(ThemeColorId.Accent),
-            };
-            _ = Box(in caretStyle);
         }
 
         CloseContainer(); // inner clipped box
@@ -487,6 +518,7 @@ internal unsafe partial struct FrameBuilderState
         {
             slot.ContainerNodeIndex = containerIdx;
             slot.TextNodeIndex = textIdx;
+            slot.TextColor = style.TextColor;
         }
 
         if (_componentHost is not null && containerIdx != ElementNode.NoneIndex &&

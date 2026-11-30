@@ -39,6 +39,9 @@ pub const STYLE_FLAG_OVERLAY_OCCLUDES_POINTER: u32 = 1 << 4;
 /// Bitflag on [`Style::flags`] disabling text line wrapping (`Wrap::None`, single-line `<TextInput>`).
 pub const STYLE_FLAG_TEXT_NO_WRAP: u32 = 1 << 5;
 
+/// Bitflag on [`Style::flags`] truncating overflowing single-line text with an ellipsis (`…`).
+pub const STYLE_FLAG_TEXT_ELLIPSIS: u32 = 1 << 12;
+
 /// Bit shift of the 3-bit `ImageFit` discriminant packed inside [`Style::flags`].
 pub const STYLE_FLAG_IMAGE_FIT_SHIFT: u32 = 6;
 
@@ -65,6 +68,12 @@ pub const ELEMENT_KIND_TEXT: u8 = 1;
 
 /// Element kind: leaf raster image referencing a native [`RaviaImageHandle`].
 pub const ELEMENT_KIND_IMAGE: u8 = 2;
+
+/// Native surface kind: Apple macOS / iOS `CAMetalLayer*`.
+pub const SURFACE_KIND_CORE_ANIMATION_LAYER: u32 = 1;
+
+/// Native surface kind: Android `ANativeWindow*` acquired from `SurfaceView`.
+pub const SURFACE_KIND_ANDROID_NATIVE_WINDOW: u32 = 2;
 
 /// Structured status codes returned by every `extern "C"` entrypoint.
 #[repr(u32)]

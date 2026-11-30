@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.Host.Android</AssemblyName>
+    <RootNamespace>Ravia.Host.Android</RootNamespace>
+    <PackageId>Ravia.Host.Android</PackageId>
+    <Description>Bare net11.0-android SurfaceView + ANativeWindow Vulkan host for Ravia UI (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
+    <IsPackable>false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AndroidNativeLibrary Condition="Exists('$(MSBuildThisFileDirectory)../../native/target/aarch64-linux-android/$(RaviaNativeTargetProfile)/libravia_native.so')"
+                          Include="$(MSBuildThisFileDirectory)../../native/target/aarch64-linux-android/$(RaviaNativeTargetProfile)/libravia_native.so"
+                          Abi="arm64-v8a" />
+  </ItemGroup>
+</Project>

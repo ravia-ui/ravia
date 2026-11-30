@@ -2,7 +2,7 @@ using Ravia.Compiler.Parsing;
 
 namespace Ravia.Compiler.Styling;
 
-internal static class TailwindParser
+internal static partial class TailwindParser
 {
     /// <summary>
     /// Parses a <c>Class="..."</c> attribute value supporting pure static utility lists,
@@ -212,6 +212,18 @@ internal static class TailwindParser
             token = remainder;
         }
 
+        bool isVariant = colonIdx >= 0;
+        if (TryApplySafeAreaToken(token, target, isVariant, out string? safeMalformed))
+        {
+            return;
+        }
+
+        if (safeMalformed is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, safeMalformed));
+            return;
+        }
+
         if (ApplyToken(token, target, out string? malformedReason))
         {
             return;
@@ -324,6 +336,26 @@ internal static class TailwindParser
             case "overflow-y-scroll":
                 d.OverflowY = "Scroll";
                 d.OverflowYExplicit = true;
+                return true;
+
+            case "whitespace-normal":
+                d.TextNoWrap = false;
+                return true;
+            case "whitespace-nowrap":
+                d.TextNoWrap = true;
+                return true;
+            case "text-ellipsis":
+                d.TextEllipsis = true;
+                return true;
+            case "text-clip":
+                d.TextEllipsis = false;
+                return true;
+            case "truncate":
+                d.Overflow = "Clip";
+                d.OverflowY = "Clip";
+                d.OverflowYExplicit = true;
+                d.TextNoWrap = true;
+                d.TextEllipsis = true;
                 return true;
 
             case "border": d.BorderWidth = 1f; return true;

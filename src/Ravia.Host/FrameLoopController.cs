@@ -69,12 +69,15 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
 {
     private readonly IRaviaScene _scene;
     private readonly FrameArena _arena;
-    private readonly IFrameRenderer _renderer;
+    private IFrameRenderer _renderer;
     private ViewportMetrics _metrics;
     private ThemePalette _activePalette;
     private bool _hasRenderedInitialFrame;
     private bool _layoutDirty;
     private bool _themeDirty;
+    private bool _surfaceAttached = true;
+    private AppLifecycleState _lifecycleState = AppLifecycleState.Active;
+    private Action? _afterRenderSync;
     private uint _accessibilityVersion;
     private Action<AccessibilityNotificationKind>? _a11yNotify;
     private uint _lastA11yFocusedComp;
@@ -102,6 +105,15 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     /// <summary>Current per-window viewport metrics.</summary>
     public ViewportMetrics CurrentMetrics => _metrics;
 
+    /// <summary>Current host application foreground/background lifecycle state.</summary>
+    public AppLifecycleState CurrentLifecycleState => _lifecycleState;
+
+    /// <summary>True when a live GPU swapchain surface is currently attached and safe to render into.</summary>
+    public bool IsSurfaceAttached => _surfaceAttached;
+
+    /// <summary>Current active GPU <see cref="ThemePalette"/>.</summary>
+    public ThemePalette ActivePalette => _activePalette;
+
     /// <summary>Total full layout+render frames executed.</summary>
     public int FullRenderCount { get; private set; }
 
@@ -112,10 +124,184 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     public int TotalPresentedFrames => FullRenderCount + CachedRedrawCount;
 
     /// <summary>True when layout, theme, component state, or Hot Reload invalidations require a frame.</summary>
-    public bool IsDirty => !_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates;
+    public bool IsDirty =>
+        _surfaceAttached &&
+        _lifecycleState != AppLifecycleState.Background &&
+        (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates);
 
-    /// <summary>True while at least one spring animation in the scene is still converging.</summary>
-    public bool HasActiveAnimations => _scene.HasActiveAnimations;
+    /// <summary>True while at least one spring or scroll animation is active and the host is foregrounded with an attached surface.</summary>
+    public bool HasActiveAnimations =>
+        _surfaceAttached &&
+        _lifecycleState != AppLifecycleState.Background &&
+        _scene.HasActiveAnimations;
+
+    /// <summary>
+    /// Detaches the active GPU surface (e.g., Android <c>SurfaceHolder.Callback.SurfaceDestroyed</c>),
+    /// blocking rendering while preserving dirty layout/theme flags for clean recreation on resume.
+    /// </summary>
+    public void SuspendSurface()
+    {
+        _surfaceAttached = false;
+        _layoutDirty = true;
+        _themeDirty = true;
+        _afterRenderSync?.Invoke();
+    }
+
+    /// <summary>
+    /// Re-attaches a newly created <see cref="IFrameRenderer"/> after <see cref="SuspendSurface"/>
+    /// (e.g., Android <c>SurfaceHolder.Callback.SurfaceCreated</c>) and marks layout + theme dirty.
+    /// </summary>
+    public void ResumeSurface(IFrameRenderer renderer)
+    {
+        ArgumentNullException.ThrowIfNull(renderer);
+        _renderer = renderer;
+        _surfaceAttached = true;
+        _layoutDirty = true;
+        _themeDirty = true;
+    }
+
+    /// <summary>
+    /// Updates safe-area and software keyboard insets without reconfiguring the GPU swapchain.
+    /// </summary>
+    public FrameStepResult HandleSafeAreaChanged(SafeAreaInsets safeArea) =>
+        HandleResize(_metrics.WithSafeArea(safeArea));
+
+    /// <summary>
+    /// Handles a host <see cref="AppLifecycleState"/> transition: aggressively trims GPU image caches
+    /// and pauses rendering/animations when entering <see cref="AppLifecycleState.Background"/>,
+    /// and forces a fresh repaint when returning to <see cref="AppLifecycleState.Active"/>.
+    /// </summary>
+    public void HandleLifecycleChanged(AppLifecycleState state)
+    {
+        AppLifecycleState previous = _lifecycleState;
+        _lifecycleState = state;
+
+        SceneInvalidation invalidation = default;
+        _scene.OnLifecycleChanged(state, ref invalidation);
+        MergeInvalidation(in invalidation);
+
+        if (state == AppLifecycleState.Background)
+        {
+            _scene.TrimImageCache(aggressive: true);
+            _layoutDirty = true;
+            _themeDirty = true;
+            _afterRenderSync?.Invoke();
+        }
+        else if (state == AppLifecycleState.Active && previous == AppLifecycleState.Background)
+        {
+            _layoutDirty = true;
+        }
+    }
+
+    /// <summary>
+    /// Handles an OS <see cref="MemoryPressureLevel"/> warning, trimming offscreen GPU image caches on
+    /// <see cref="MemoryPressureLevel.Warning"/> or purging 100% of GPU image textures on
+    /// <see cref="MemoryPressureLevel.Critical"/>.
+    /// </summary>
+    public void HandleMemoryPressure(MemoryPressureLevel level)
+    {
+        SceneInvalidation invalidation = default;
+        _scene.OnMemoryPressure(level, ref invalidation);
+        MergeInvalidation(in invalidation);
+
+        if (level == MemoryPressureLevel.Warning)
+        {
+            _scene.TrimImageCache(aggressive: false);
+        }
+        else if (level == MemoryPressureLevel.Critical)
+        {
+            _scene.TrimImageCache(aggressive: true);
+            _layoutDirty = true;
+        }
+    }
+
+    /// <summary>Cancels active pointer press/hover/capture without firing click or blurring focus.</summary>
+    public bool HandlePointerCancel()
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnPointerCancel(ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <summary>Launches a mobile touch fling velocity at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public bool HandleTouchFling(float x, float y, float velocityX, float velocityY)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnTouchFling(x, y, velocityX, velocityY, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <summary>Enables or disables opt-in mobile pooled native <c>&lt;TextInput&gt;</c> overlay suppression on the scene.</summary>
+    public void SetUseNativeTextInputOverlay(bool enabled) => _scene.SetUseNativeTextInputOverlay(enabled);
+
+    /// <summary>Temporarily suppresses mobile native <c>&lt;TextInput&gt;</c> focus activation and GPU text hiding during touch-slop disambiguation.</summary>
+    public void SetSuppressNativeOverlayActivation(bool suppress)
+    {
+        SceneInvalidation invalidation = default;
+        _scene.SetSuppressNativeOverlayActivation(suppress, ref invalidation);
+        MergeInvalidation(in invalidation);
+    }
+
+    /// <summary>Records the currently visible pooled native mobile <c>&lt;TextInput&gt;</c> overlay target (<c>0, 0</c> when hidden).</summary>
+    public void SetActiveNativeOverlayTarget(uint componentId, uint stableKey)
+    {
+        SceneInvalidation invalidation = default;
+        _scene.SetActiveNativeOverlayTarget(componentId, stableKey, ref invalidation);
+        MergeInvalidation(in invalidation);
+    }
+
+    /// <summary>Registers an optional callback invoked after each full render (used by <c>NativeTextInputOverlayCoordinator</c>).</summary>
+    public void SetAfterRenderSyncHandler(Action? handler) => _afterRenderSync = handler;
+
+    /// <summary>Queries the zero-GC <see cref="NativeTextInputOverlaySpec"/> for the focused <c>&lt;TextInput&gt;</c>.</summary>
+    public bool TryGetNativeTextInputOverlaySpec(out NativeTextInputOverlaySpec spec) =>
+        _scene.TryGetNativeTextInputOverlaySpec(in _activePalette, out spec);
+
+    /// <summary>Decodes focused <c>&lt;TextInput&gt;</c> text and optional placeholder strictly on target switch or revision mismatch.</summary>
+    public bool TryGetFocusedTextInputTextAndPlaceholder(out string text, out string? placeholder) =>
+        _scene.TryGetFocusedTextInputTextAndPlaceholder(out text, out placeholder);
+
+    /// <summary>Applies a UTF-8 edit from the pooled native mobile text-input overlay.</summary>
+    public bool HandleNativeOverlayEdit(
+        uint componentId,
+        uint stableKey,
+        ReadOnlySpan<byte> utf8,
+        int selectionStartUtf16,
+        int selectionLengthUtf16,
+        out uint newRevision)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnNativeOverlayEdit(
+            componentId,
+            stableKey,
+            utf8,
+            selectionStartUtf16,
+            selectionLengthUtf16,
+            out newRevision,
+            ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <summary>Handles a target-scoped blur from the pooled native mobile text-input overlay.</summary>
+    public bool HandleNativeOverlayBlur(uint componentId, uint stableKey)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnNativeOverlayBlur(componentId, stableKey, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <summary>Handles a return/submit key from the pooled native mobile text-input overlay.</summary>
+    public bool HandleNativeOverlaySubmit(uint componentId, uint stableKey)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnNativeOverlaySubmit(componentId, stableKey, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
 
     /// <summary>Marks the scene dirty for a full rebuild and Flexbox relayout on the next step.</summary>
     public void MarkDirty()
@@ -355,30 +541,41 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     /// </summary>
     public FrameStepResult HandleResize(ViewportMetrics newMetrics)
     {
-        bool changed =
+        bool sizeChanged =
             newMetrics.PhysicalWidth != _metrics.PhysicalWidth ||
             newMetrics.PhysicalHeight != _metrics.PhysicalHeight ||
             MathF.Abs(newMetrics.LogicalWidth - _metrics.LogicalWidth) > 0.001f ||
             MathF.Abs(newMetrics.LogicalHeight - _metrics.LogicalHeight) > 0.001f ||
             MathF.Abs(newMetrics.DpiScale - _metrics.DpiScale) > 0.0001f;
+        SafeAreaInsets currentSafeArea = _metrics.SafeArea;
+        bool safeAreaChanged = !newMetrics.SafeArea.ApproximatelyEquals(in currentSafeArea);
 
         _metrics = newMetrics;
-        if (!changed)
+        if (!sizeChanged && !safeAreaChanged)
         {
             return new FrameStepResult(FrameStepKind.Idle, default);
         }
 
-        _renderer.Resize(newMetrics.PhysicalWidth, newMetrics.PhysicalHeight);
+        if (sizeChanged && _surfaceAttached)
+        {
+            _renderer.Resize(newMetrics.PhysicalWidth, newMetrics.PhysicalHeight);
+        }
+
         _layoutDirty = true;
         return StepIfDirty();
     }
 
     /// <summary>
     /// Executes at most one frame if dirty, or returns <see cref="FrameStepKind.Idle"/> (0 GPU work)
-    /// when the scene is clean.
+    /// when the scene is clean, backgrounded, or detached from a live GPU surface.
     /// </summary>
     public FrameStepResult StepIfDirty()
     {
+        if (!_surfaceAttached || _lifecycleState == AppLifecycleState.Background)
+        {
+            return new FrameStepResult(FrameStepKind.Idle, default);
+        }
+
         if (!_hasRenderedInitialFrame || _layoutDirty || _scene.HasPendingUpdates)
         {
             // Mark layout dirty before _scene.Render drains pending updates so a transient
@@ -390,16 +587,19 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                 _renderer.SetTheme(in _activePalette);
             }
 
+            SafeAreaInsets activeSafeArea = _metrics.SafeArea;
             FrameBuilder builder = _arena.BeginFrame(
                 _metrics.LogicalWidth,
                 _metrics.LogicalHeight,
-                _metrics.DpiScale);
+                _metrics.DpiScale,
+                in activeSafeArea);
             _scene.Render(ref builder, _metrics);
 
             // Bounded Frame-1 pre-present layout-settle pass (max 2 layout-only passes) so newly mounted
             // variable-height <Virtualize> / <ScrollView> / OverlayFocusTrap scenes converge before the first GPU present
             // without running any extra layout/Render work on simple scenes.
-            if (!_hasRenderedInitialFrame && _scene.NeedsInitialLayoutSettle(_arena))
+            if ((!_hasRenderedInitialFrame && _scene.NeedsInitialLayoutSettle(_arena)) ||
+                _scene.HasPendingPostLayoutSettle)
             {
                 const int MaxInitialSettlePasses = 2;
                 for (int settle = 0; settle < MaxInitialSettlePasses; settle++)
@@ -418,7 +618,8 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                     FrameBuilder settleBuilder = _arena.BeginFrame(
                         _metrics.LogicalWidth,
                         _metrics.LogicalHeight,
-                        _metrics.DpiScale);
+                        _metrics.DpiScale,
+                        in activeSafeArea);
                     _scene.Render(ref settleBuilder, _metrics);
                 }
             }
@@ -442,6 +643,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                 }
             }
 
+            _afterRenderSync?.Invoke();
             return new FrameStepResult(FrameStepKind.FullRender, stats);
         }
 
@@ -452,6 +654,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
             {
                 _themeDirty = false;
                 CachedRedrawCount++;
+                _afterRenderSync?.Invoke();
                 return new FrameStepResult(FrameStepKind.CachedThemeRedraw, stats);
             }
 

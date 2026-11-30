@@ -72,6 +72,9 @@ public interface IRaviaBridge
 
     /// <summary>Desktop system tray / menu-bar status item.</summary>
     ITrayIcon TrayIcon { get; }
+
+    /// <summary>Platform tactile haptic feedback (0 B GC synchronous impulse).</summary>
+    IHaptics Haptics => UnsupportedHaptics.Instance;
 }
 
 /// <summary>
@@ -93,6 +96,7 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
     private readonly Func<INotifications>? _notificationsFactory;
     private readonly Func<IMenuBar>? _menuBarFactory;
     private readonly Func<ITrayIcon>? _trayIconFactory;
+    private readonly Func<IHaptics>? _hapticsFactory;
 
     private IClipboard? _clipboard;
     private IFileDialog? _fileDialog;
@@ -101,6 +105,7 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
     private INotifications? _notifications;
     private IMenuBar? _menuBar;
     private ITrayIcon? _trayIcon;
+    private IHaptics? _haptics;
     private bool _disposed;
 
     /// <summary>
@@ -121,7 +126,9 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
         IMenuBar? menuBar = null,
         Func<IMenuBar>? menuBarFactory = null,
         ITrayIcon? trayIcon = null,
-        Func<ITrayIcon>? trayIconFactory = null)
+        Func<ITrayIcon>? trayIconFactory = null,
+        IHaptics? haptics = null,
+        Func<IHaptics>? hapticsFactory = null)
     {
         _clipboard = clipboard;
         _clipboardFactory = clipboardFactory;
@@ -137,6 +144,8 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
         _menuBarFactory = menuBarFactory;
         _trayIcon = trayIcon;
         _trayIconFactory = trayIconFactory;
+        _haptics = haptics;
+        _hapticsFactory = hapticsFactory;
     }
 
     /// <summary>Creates a lightweight bridge wrapping only a custom <paramref name="clipboard"/>.</summary>
@@ -167,6 +176,9 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
     /// <inheritdoc />
     public ITrayIcon TrayIcon => GetOrCreate(ref _trayIcon, _trayIconFactory, UnsupportedTrayIcon.Instance);
 
+    /// <inheritdoc />
+    public IHaptics Haptics => GetOrCreate(ref _haptics, _hapticsFactory, UnsupportedHaptics.Instance);
+
     /// <summary>Disposes any instantiated bridge services that implement <see cref="IDisposable"/> without triggering uninitialized factories.</summary>
     public void Dispose()
     {
@@ -177,6 +189,7 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
         INotifications? notifications;
         IMenuBar? menuBar;
         ITrayIcon? trayIcon;
+        IHaptics? haptics;
 
         lock (_initLock)
         {
@@ -193,6 +206,7 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
             notifications = _notifications;
             menuBar = _menuBar;
             trayIcon = _trayIcon;
+            haptics = _haptics;
             _clipboard = null;
             _fileDialog = null;
             _secureStore = null;
@@ -200,8 +214,10 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
             _notifications = null;
             _menuBar = null;
             _trayIcon = null;
+            _haptics = null;
         }
 
+        DisposeIfOwned(haptics);
         DisposeIfOwned(trayIcon);
         DisposeIfOwned(menuBar);
         DisposeIfOwned(notifications);

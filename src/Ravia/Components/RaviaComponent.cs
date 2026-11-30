@@ -194,6 +194,24 @@ public abstract class RaviaComponent : IRaviaComponent
     }
 
     /// <summary>
+    /// Invoked when the host transitions between foreground, inactive, and background lifecycle states
+    /// (0 B GC broadcast on the owning UI thread).
+    /// </summary>
+    protected virtual void OnLifecycleChanged(AppLifecycleState state)
+    {
+        _ = state;
+    }
+
+    /// <summary>
+    /// Invoked when the host reports OS memory pressure (<see cref="MemoryPressureLevel.Warning"/> or
+    /// <see cref="MemoryPressureLevel.Critical"/>) so components can release optional caches.
+    /// </summary>
+    protected virtual void OnMemoryPressure(MemoryPressureLevel level)
+    {
+        _ = level;
+    }
+
+    /// <summary>
     /// Invoked once when this component is unmounted and pruned from its <see cref="IComponentHost"/>
     /// (followed automatically by <see cref="IDisposable.Dispose"/> when implemented).
     /// </summary>
@@ -220,4 +238,10 @@ public abstract class RaviaComponent : IRaviaComponent
 
     /// <summary>Invokes <see cref="OnParametersSet"/> from <see cref="ComponentHost"/>.</summary>
     internal void InvokeOnParametersSet() => OnParametersSet();
+
+    /// <summary>Invokes <see cref="OnLifecycleChanged"/> from <see cref="ComponentHost"/>.</summary>
+    internal void InvokeOnLifecycleChanged(AppLifecycleState state) => OnLifecycleChanged(state);
+
+    /// <summary>Invokes <see cref="OnMemoryPressure"/> from <see cref="ComponentHost"/>.</summary>
+    internal void InvokeOnMemoryPressure(MemoryPressureLevel level) => OnMemoryPressure(level);
 }

@@ -1,0 +1,40 @@
+namespace Ravia.Host.iOS;
+
+/// <summary>
+/// UIKit <see cref="UIWindowSceneDelegate"/> wiring the iOS 13+/27+ scene lifecycle directly into
+/// <see cref="IosRaviaAppDelegate"/> without <c>Microsoft.Maui.Controls</c>.
+/// </summary>
+[Register("RaviaSceneDelegate")]
+public sealed class IosRaviaSceneDelegate : UIWindowSceneDelegate
+{
+    /// <inheritdoc />
+    public override UIWindow? Window { get; set; }
+
+    /// <inheritdoc />
+    public override void WillConnect(UIScene scene, UISceneSession session, UISceneConnectionOptions connectionOptions)
+    {
+        if (scene is UIWindowScene windowScene &&
+            UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
+        {
+            Window = appDelegate.AttachWindowScene(windowScene, UIApplication.SharedApplication);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void DidEnterBackground(UIScene scene)
+    {
+        if (UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
+        {
+            appDelegate.HandleDidEnterBackground();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void WillEnterForeground(UIScene scene)
+    {
+        if (UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
+        {
+            appDelegate.HandleWillEnterForeground();
+        }
+    }
+}

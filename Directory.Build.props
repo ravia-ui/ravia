@@ -25,6 +25,10 @@
     <PackageTags>ravia;ui;gpu;razor;nativeaot;flexbox;cross-platform;csharp</PackageTags>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">
+    <AndroidSdkDirectory>$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(IsTestProject)' == 'true' or $(MSBuildProjectName.EndsWith('.Tests')) or $(MSBuildProjectName.Contains('.Samples.'))">
     <IsPackable>false</IsPackable>
   </PropertyGroup>

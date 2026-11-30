@@ -10,6 +10,9 @@ public enum RaviaSurfaceKind : uint
 
     /// <summary>macOS / iOS <c>CAMetalLayer*</c> handle.</summary>
     CoreAnimationLayer = 1,
+
+    /// <summary>Android <c>ANativeWindow*</c> handle acquired from <c>SurfaceView</c>.</summary>
+    AndroidNativeWindow = 2,
 }
 
 /// <summary>Swapchain presentation mode.</summary>

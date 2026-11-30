@@ -227,3 +227,24 @@ public sealed class UnsupportedTrayIcon : ITrayIcon
     {
     }
 }
+
+/// <summary>Allocation-free fallback <see cref="IHaptics"/> for unsupported or desktop hosts.</summary>
+public sealed class UnsupportedHaptics : IHaptics
+{
+    /// <summary>Shared singleton instance.</summary>
+    public static UnsupportedHaptics Instance { get; } = new();
+
+    private UnsupportedHaptics()
+    {
+    }
+
+    /// <inheritdoc />
+    public bool IsSupported => false;
+
+    /// <inheritdoc />
+    public bool Trigger(HapticFeedbackKind kind)
+    {
+        _ = kind;
+        return false;
+    }
+}

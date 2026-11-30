@@ -267,6 +267,67 @@ public sealed unsafe partial class HeadlessLayoutAndGpuTests
     }
 
     [Fact]
+    public void TruncateAndNoWrapText_LayoutSingleLineAndRenderClippedEllipsisWithoutOverflow()
+    {
+        const uint width = 180;
+        const uint height = 90;
+        using var arena = new FrameArena();
+        using var ctx = new RaviaGpuContext();
+        using var headless = new RaviaHeadlessRenderer(width, height);
+        byte[] pixels = new byte[width * height * 4];
+
+        FrameBuilder b = arena.BeginFrame(width, height, dpiScale: 1f);
+        b.OpenCol(Style.Default with
+        {
+            Width = Dimension.Px(width),
+            Height = Dimension.Px(height),
+            Padding = Edges.All(10f),
+            GapRow = 10f,
+            Background = ColorToken.FromRgba(0x00, 0x00, 0x00, 0xFF),
+        });
+
+        // Fixed-width button (80px wide, 32px tall) with `truncate` text label: must stay 1 line and never bleed outside!
+        uint btnIdx = b.OpenButton(FrameBuilder.ButtonDefaultStyle with
+        {
+            Width = Dimension.Px(80f),
+            Height = Dimension.Px(32f),
+            Padding = new Edges(0f, 8f, 0f, 8f),
+            Overflow = OverflowMode.Clip,
+            OverflowY = OverflowAxis.Clip,
+            Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
+            Background = ColorToken.FromRgba(0x00, 0x00, 0x00, 0xFF),
+        });
+        uint labelIdx = b.Text(
+            Style.Default with
+            {
+                FontSize = 14f,
+                LineHeight = 20f,
+                Overflow = OverflowMode.Clip,
+                Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
+                TextColor = ColorToken.FromRgba(0xFF, 0xFF, 0xFF, 0xFF),
+            },
+            "Pulse Success Very Long Button Text"u8);
+        b.CloseButton();
+        b.CloseCol();
+
+        RaviaRenderStats stats = headless.RenderFrame(ctx, arena, pixels);
+        Assert.True(stats.GlyphCount > 0);
+
+        LayoutBox btnBox = arena.ActiveLayoutBoxes[(int)btnIdx];
+        LayoutBox labelBox = arena.ActiveLayoutBoxes[(int)labelIdx];
+        Assert.Equal(80f, btnBox.Width, precision: 1);
+        Assert.Equal(32f, btnBox.Height, precision: 1);
+        // Single-line height (20px) and bounded width (<= 64px inner button content width).
+        Assert.Equal(20f, labelBox.Height, precision: 1);
+        Assert.True(labelBox.Width <= 64.5f, $"Expected truncated label width <= 64px, got {labelBox.Width}");
+
+        // Visible bright pixels inside the button bounds (`x=16..84, y=10..42`) and 0 pixels bleeding outside!
+        Assert.True(CountBrightPixelsInRect(pixels, (int)width, 16, 10, 68, 32, minLuma: 60) > 10);
+        Assert.Equal(0, CountBrightPixelsInRect(pixels, (int)width, 92, 0, (int)width - 92, (int)height, minLuma: 20));
+        Assert.Equal(0, CountBrightPixelsInRect(pixels, (int)width, 0, 44, (int)width, (int)height - 44, minLuma: 20));
+    }
+
+    [Fact]
     public void MacOsMetalSurfaceWrapper_PresentsResizesAndSwapsThemeCleanly()
     {
         if (!OperatingSystem.IsMacOS())

@@ -231,8 +231,27 @@ public sealed class BridgeContractsAndInMemoryTests
         bridge.TrayIcon.Hide();
         Assert.False(bridge.TrayIcon.IsVisible);
 
+        // Haptics
+        Assert.True(bridge.Haptics.IsSupported);
+        Assert.True(bridge.Haptics.Trigger(HapticFeedbackKind.Selection));
+        Assert.True(bridge.Haptics.Trigger(HapticFeedbackKind.Success));
+        Assert.Equal(2, mem.Haptics.TriggerCount);
+        Assert.Equal(HapticFeedbackKind.Success, mem.Haptics.LastTriggered);
+        Span<HapticFeedbackKind> recentHaptics = stackalloc HapticFeedbackKind[4];
+        Assert.Equal(2, mem.Haptics.CopyRecent(recentHaptics));
+        Assert.Equal(HapticFeedbackKind.Selection, recentHaptics[0]);
+        Assert.Equal(HapticFeedbackKind.Success, recentHaptics[1]);
+        mem.Haptics.IsSupported = false;
+        Assert.False(bridge.Haptics.Trigger(HapticFeedbackKind.Error));
+        mem.Haptics.IsSupported = true;
+        mem.Haptics.Reset();
+        Assert.Equal(0, mem.Haptics.TriggerCount);
+        Assert.Null(mem.Haptics.LastTriggered);
+
         // 3. Unsupported singletons via RaviaBridgeServices.Empty
         IRaviaBridge empty = RaviaBridgeServices.Empty;
+        Assert.False(empty.Haptics.IsSupported);
+        Assert.False(empty.Haptics.Trigger(HapticFeedbackKind.ImpactMedium));
         Assert.Null(empty.Clipboard.GetText());
         Assert.False(empty.Clipboard.Clear());
         Assert.False(empty.FileDialog.IsSupported);

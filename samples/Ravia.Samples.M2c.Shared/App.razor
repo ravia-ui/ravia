@@ -1,0 +1,68 @@
+@namespace Ravia.Samples.M2c.Shared
+@using Ravia
+@using Ravia.Bridge
+
+<Col Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-4"
+     AriaLabel="Ravia M2c Mobile Showcase">
+    <Row Class="flex-wrap items-center justify-between gap-3">
+        <Col Class="min-w-0 gap-1">
+            <Text Class="text-xl font-bold text-primary truncate">Ravia Mobile &amp; Safe Area (M2c)</Text>
+            <Text Class="text-xs text-secondary truncate">@_statusLine</Text>
+        </Col>
+
+        <Row Class="flex-wrap gap-2">
+            <Button OnClick="@TriggerSelectionHaptic"
+                    AriaLabel="Trigger Selection Haptic"
+                    Class="shrink-0 px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary whitespace-nowrap overflow-hidden">
+                Tick
+            </Button>
+            <Button OnClick="@TriggerSuccessHaptic"
+                    AriaLabel="Trigger Success Haptic"
+                    Class="shrink-0 px-3 h-9 bg-accent rounded-lg text-sm font-semibold text-white whitespace-nowrap overflow-hidden">
+                Pulse Success
+            </Button>
+            <Button OnClick="@SimulateMemoryTrim"
+                    AriaLabel="Trim GPU Image Cache"
+                    Class="shrink-0 px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary whitespace-nowrap overflow-hidden">
+                Trim RAM
+            </Button>
+        </Row>
+    </Row>
+
+    <ScrollView Class="flex-1 flex-col-reverse bg-surface border border-subtle rounded-xl p-3 gap-2">
+        @foreach (ChatMessage msg in _messages)
+        {
+            @if (msg.IsUser)
+            {
+                <Row @key="msg.Id" Class="justify-end">
+                    <Box Class="p-3 bg-accent rounded-xl max-w-[320px]">
+                        <Column Class="gap-1">
+                            <Text Class="text-xs font-semibold text-white">You</Text>
+                            <Text Class="text-sm text-white">@msg.Body</Text>
+                        </Column>
+                    </Box>
+                </Row>
+            }
+            else
+            {
+                <Box @key="msg.Id" Class="p-3 bg-surface-elevated border border-subtle rounded-lg">
+                    <Text Class="text-sm text-primary">@msg.Body</Text>
+                </Box>
+            }
+        }
+    </ScrollView>
+
+    <Row Class="gap-2">
+        <TextInput Value="@_draftMessage"
+                   Placeholder="Message (pooled native UITextField / EditText on mobile)..."
+                   AriaLabel="Chat message input"
+                   OnInput="HandleMessageInput(e)"
+                   OnSubmit="@HandleSend"
+                   Class="flex-1 h-11 px-3 bg-surface border border-subtle rounded-lg text-primary" />
+        <Button OnClick="@HandleSend"
+                AriaLabel="Send Message"
+                Class="shrink-0 px-4 h-11 bg-accent rounded-lg text-sm font-semibold text-white whitespace-nowrap overflow-hidden">
+            Send
+        </Button>
+    </Row>
+</Col>

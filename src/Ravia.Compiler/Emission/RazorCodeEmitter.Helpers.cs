@@ -325,6 +325,24 @@ internal sealed partial class RazorCodeEmitter
                 parsedClass.FalseBranch.Base.TextColor ??= parent.StaticTextColor;
             }
         }
+
+        if ((seedAllUnsetBase || parsedClass.HasDynamicTextNoWrap) && parent.DynamicTextNoWrapVar is null && parent.StaticTextNoWrap.HasValue)
+        {
+            parsedClass.Primary.Base.TextNoWrap ??= parent.StaticTextNoWrap;
+            if (parsedClass.FalseBranch is not null)
+            {
+                parsedClass.FalseBranch.Base.TextNoWrap ??= parent.StaticTextNoWrap;
+            }
+        }
+
+        if ((seedAllUnsetBase || parsedClass.HasDynamicTextEllipsis) && parent.DynamicTextEllipsisVar is null && parent.StaticTextEllipsis.HasValue)
+        {
+            parsedClass.Primary.Base.TextEllipsis ??= parent.StaticTextEllipsis;
+            if (parsedClass.FalseBranch is not null)
+            {
+                parsedClass.FalseBranch.Base.TextEllipsis ??= parent.StaticTextEllipsis;
+            }
+        }
     }
 
     private bool NeedsInheritedDynamicTextFallback(ParsedClassAttribute parsedClass)
@@ -343,7 +361,11 @@ internal sealed partial class RazorCodeEmitter
                (parent.DynamicLineHeightVar is not null &&
                 (!parsedClass.Primary.Base.LineHeight.HasValue || (conditional && !parsedClass.FalseBranch!.Base.LineHeight.HasValue))) ||
                (parent.DynamicTextColorVar is not null &&
-                (!parsedClass.Primary.Base.TextColor.HasValue || (conditional && !parsedClass.FalseBranch!.Base.TextColor.HasValue)));
+                (!parsedClass.Primary.Base.TextColor.HasValue || (conditional && !parsedClass.FalseBranch!.Base.TextColor.HasValue))) ||
+               (parent.DynamicTextNoWrapVar is not null &&
+                (!parsedClass.Primary.Base.TextNoWrap.HasValue || (conditional && !parsedClass.FalseBranch!.Base.TextNoWrap.HasValue))) ||
+               (parent.DynamicTextEllipsisVar is not null &&
+                (!parsedClass.Primary.Base.TextEllipsis.HasValue || (conditional && !parsedClass.FalseBranch!.Base.TextEllipsis.HasValue)));
     }
 
     private void EmitInheritedDynamicTextFallbacks(
@@ -363,6 +385,58 @@ internal sealed partial class RazorCodeEmitter
         EmitDynamicTextPropFallback(applyToAllUnsetBase || parsedClass.HasDynamicFontWeight, parsedClass.Primary.Base.FontWeight.HasValue, parsedClass.FalseBranch?.Base.FontWeight.HasValue ?? false, parent.DynamicFontWeightVar, "FontWeight", condVar, styleVar, indent);
         EmitDynamicTextPropFallback(applyToAllUnsetBase || parsedClass.HasDynamicLineHeight, parsedClass.Primary.Base.LineHeight.HasValue, parsedClass.FalseBranch?.Base.LineHeight.HasValue ?? false, parent.DynamicLineHeightVar, "LineHeight", condVar, styleVar, indent);
         EmitDynamicTextPropFallback(applyToAllUnsetBase || parsedClass.HasDynamicTextColor, parsedClass.Primary.Base.TextColor.HasValue, parsedClass.FalseBranch?.Base.TextColor.HasValue ?? false, parent.DynamicTextColorVar, "TextColor", condVar, styleVar, indent);
+        EmitDynamicTextFlagFallback(applyToAllUnsetBase || parsedClass.HasDynamicTextNoWrap, parsedClass.Primary.Base.TextNoWrap.HasValue, parsedClass.FalseBranch?.Base.TextNoWrap.HasValue ?? false, parent.DynamicTextNoWrapVar, "TextNoWrap", condVar, styleVar, indent);
+        EmitDynamicTextFlagFallback(applyToAllUnsetBase || parsedClass.HasDynamicTextEllipsis, parsedClass.Primary.Base.TextEllipsis.HasValue, parsedClass.FalseBranch?.Base.TextEllipsis.HasValue ?? false, parent.DynamicTextEllipsisVar, "TextEllipsis", condVar, styleVar, indent);
+    }
+
+    private void EmitDynamicTextFlagFallback(
+        bool propIsDynamicOnSelf,
+        bool trueSetsBase,
+        bool falseSetsBase,
+        string? parentDynamicVar,
+        string flagMemberName,
+        string? condVar,
+        string styleVar,
+        int indent)
+    {
+        if (!propIsDynamicOnSelf || parentDynamicVar is null)
+        {
+            return;
+        }
+
+        string copyStmt =
+            styleVar + ".Flags = (" + styleVar + ".Flags & ~global::Ravia.StyleFlags." + flagMemberName + ") | (" +
+            parentDynamicVar + ".Flags & global::Ravia.StyleFlags." + flagMemberName + ");";
+
+        if (condVar is null)
+        {
+            if (!trueSetsBase)
+            {
+                AppendIndent(indent);
+                _renderBody.AppendLine(copyStmt);
+            }
+
+            return;
+        }
+
+        if (trueSetsBase && falseSetsBase)
+        {
+            return;
+        }
+
+        AppendIndent(indent);
+        if (!trueSetsBase && !falseSetsBase)
+        {
+            _renderBody.AppendLine(copyStmt);
+        }
+        else if (!trueSetsBase)
+        {
+            _renderBody.Append("if (").Append(condVar).Append(") { ").Append(copyStmt).AppendLine(" }");
+        }
+        else
+        {
+            _renderBody.Append("if (!").Append(condVar).Append(") { ").Append(copyStmt).AppendLine(" }");
+        }
     }
 
     private void EmitDynamicTextPropFallback(
@@ -422,7 +496,9 @@ internal sealed partial class RazorCodeEmitter
         if (!parsedClass.HasTextFontSize &&
             !parsedClass.HasTextFontWeight &&
             !parsedClass.HasTextLineHeight &&
-            !parsedClass.HasTextColor)
+            !parsedClass.HasTextColor &&
+            !parsedClass.HasTextNoWrap &&
+            !parsedClass.HasTextEllipsis)
         {
             return false;
         }
@@ -481,6 +557,32 @@ internal sealed partial class RazorCodeEmitter
             dynTextColor = null;
         }
 
+        bool? textNoWrap = parent?.StaticTextNoWrap;
+        string? dynTextNoWrap = parent?.DynamicTextNoWrapVar;
+        if (parsedClass.HasDynamicTextNoWrap)
+        {
+            textNoWrap = null;
+            dynTextNoWrap = styleVar;
+        }
+        else if (parsedClass.Primary.Base.TextNoWrap.HasValue)
+        {
+            textNoWrap = parsedClass.Primary.Base.TextNoWrap;
+            dynTextNoWrap = null;
+        }
+
+        bool? textEllipsis = parent?.StaticTextEllipsis;
+        string? dynTextEllipsis = parent?.DynamicTextEllipsisVar;
+        if (parsedClass.HasDynamicTextEllipsis)
+        {
+            textEllipsis = null;
+            dynTextEllipsis = styleVar;
+        }
+        else if (parsedClass.Primary.Base.TextEllipsis.HasValue)
+        {
+            textEllipsis = parsedClass.Primary.Base.TextEllipsis;
+            dynTextEllipsis = null;
+        }
+
         _textStyleScopes.Add(new TextStyleScopeFrame(
             stylePrefix + "_Text",
             fontSize,
@@ -490,7 +592,11 @@ internal sealed partial class RazorCodeEmitter
             lineHeight,
             dynLineHeight,
             textColor,
-            dynTextColor));
+            dynTextColor,
+            textNoWrap,
+            dynTextNoWrap,
+            textEllipsis,
+            dynTextEllipsis));
         return true;
     }
 
@@ -532,6 +638,8 @@ internal sealed partial class RazorCodeEmitter
         int fwIdx = AddDynamicParam(scope.DynamicFontWeightVar);
         int lhIdx = AddDynamicParam(scope.DynamicLineHeightVar);
         int tcIdx = AddDynamicParam(scope.DynamicTextColorVar);
+        int nwIdx = AddDynamicParam(scope.DynamicTextNoWrapVar);
+        int elIdx = AddDynamicParam(scope.DynamicTextEllipsisVar);
 
         StyleCodeEmitter.EmitInheritedTextStyleMethod(
             _styleMethods,
@@ -544,7 +652,11 @@ internal sealed partial class RazorCodeEmitter
             scope.StaticLineHeight,
             lhIdx,
             scope.StaticTextColor,
-            tcIdx);
+            tcIdx,
+            scope.StaticTextNoWrap,
+            nwIdx,
+            scope.StaticTextEllipsis,
+            elIdx);
 
         var call = new StringBuilder(scope.MethodName.Length + 16);
         call.Append(scope.MethodName).Append('(');
@@ -629,6 +741,10 @@ internal sealed partial class RazorCodeEmitter
         public readonly string? DynamicLineHeightVar;
         public readonly TailwindColor? StaticTextColor;
         public readonly string? DynamicTextColorVar;
+        public readonly bool? StaticTextNoWrap;
+        public readonly string? DynamicTextNoWrapVar;
+        public readonly bool? StaticTextEllipsis;
+        public readonly string? DynamicTextEllipsisVar;
         public string? CachedCallExpression;
 
         public TextStyleScopeFrame(
@@ -640,7 +756,11 @@ internal sealed partial class RazorCodeEmitter
             float? staticLineHeight,
             string? dynamicLineHeightVar,
             TailwindColor? staticTextColor,
-            string? dynamicTextColorVar)
+            string? dynamicTextColorVar,
+            bool? staticTextNoWrap,
+            string? dynamicTextNoWrapVar,
+            bool? staticTextEllipsis,
+            string? dynamicTextEllipsisVar)
         {
             MethodName = methodName;
             StaticFontSize = staticFontSize;
@@ -651,6 +771,10 @@ internal sealed partial class RazorCodeEmitter
             DynamicLineHeightVar = dynamicLineHeightVar;
             StaticTextColor = staticTextColor;
             DynamicTextColorVar = dynamicTextColorVar;
+            StaticTextNoWrap = staticTextNoWrap;
+            DynamicTextNoWrapVar = dynamicTextNoWrapVar;
+            StaticTextEllipsis = staticTextEllipsis;
+            DynamicTextEllipsisVar = dynamicTextEllipsisVar;
         }
     }
 

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.Samples.M2c.iOS</AssemblyName>
+    <RootNamespace>Ravia.Samples.M2c.iOS</RootNamespace>
+    <ApplicationId>dev.raviaui.samples.m2c</ApplicationId>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
+    <ProjectReference Include="../../src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
+    <ProjectReference Include="../Ravia.Samples.M2c.Shared/Ravia.Samples.M2c.Shared.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,10 +1,13 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <Project Path="src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
     <Project Path="src/Ravia/Ravia.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <Project Path="src/Ravia.Host/Ravia.Host.csproj" />
+    <Project Path="src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
+    <Project Path="src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj" />
@@ -12,6 +15,10 @@
     <Project Path="samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj" />
     <Project Path="samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj" />
     <Project Path="samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj" />
+    <Project Path="samples/Ravia.Samples.M2c.Shared/Ravia.Samples.M2c.Shared.csproj" />
+    <Project Path="samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj" />
+    <Project Path="samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj" />
+    <Project Path="samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />

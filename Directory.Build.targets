@@ -4,15 +4,34 @@
     <RaviaNativeTargetProfile Condition="'$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>
     <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
     <RaviaNativeTargetDir>$(MSBuildThisFileDirectory)native/target/$(RaviaNativeTargetProfile)</RaviaNativeTargetDir>
+    <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
+    <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
+    <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true'">
+  <Target Name="IncludeDesktopRaviaNativeDynamicLib"
+          BeforeTargets="GetCopyToOutputDirectoryItems"
+          Condition="'$(PublishAot)' != 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and ('$(OutputType)' == 'Exe' or '$(IsTestProject)' == 'true' or $(MSBuildProjectName.EndsWith('.Tests')))">
+    <ItemGroup Condition="Exists('$(RaviaNativeTargetDir)/$(RaviaDesktopNativeDynamicLib)')">
+      <ContentWithTargetPath Include="$(RaviaNativeTargetDir)/$(RaviaDesktopNativeDynamicLib)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>$(RaviaDesktopNativeDynamicLib)</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
     <DirectPInvoke Include="ravia_native" />
     <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeTargetDir)/libravia_native.a" />
     <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeTargetDir)/ravia_native.lib" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and $([MSBuild]::IsOSPlatform('OSX'))">
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(RaviaTargetPlatform)' == 'ios'">
+    <DirectPInvoke Include="ravia_native" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">
     <LinkerArg Include="-Wl,-framework,Metal" />
     <LinkerArg Include="-Wl,-framework,QuartzCore" />
     <LinkerArg Include="-Wl,-framework,AppKit" />
@@ -32,6 +51,26 @@
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
                              Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RemoveDesktopRaviaNativeLibForMobile"
+          AfterTargets="_GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences;GetCopyToOutputDirectoryItems;ComputeResolvedFilesToPublishList;_ComputeNativeReferences"
+          BeforeTargets="CopyFilesToOutputDirectory;_ComputeDynamicLibrariesToReidentify"
+          Condition="'$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android'">
+    <ItemGroup>
+      <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)"
+                                           Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_SourceItemsToCopyToOutputDirectoryAlways)"
+                                                 Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <ContentWithTargetPath Remove="@(ContentWithTargetPath)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_FileNativeReference Remove="@(_FileNativeReference)"
+                            Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <NativeReference Remove="@(NativeReference)"
+                       Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
     </ItemGroup>
   </Target>
 </Project>

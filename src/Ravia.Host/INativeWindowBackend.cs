@@ -172,4 +172,13 @@ public interface INativeWindowBackend : IDisposable
         ArgumentNullException.ThrowIfNull(action);
         action();
     }
+
+    /// <summary>Registers optional OS lifecycle and memory-pressure callbacks (primarily used by mobile hosts).</summary>
+    void SetLifecycleCallbacks(
+        Action<AppLifecycleState>? onLifecycleChanged,
+        Action<MemoryPressureLevel>? onMemoryPressure)
+    {
+        _ = onLifecycleChanged;
+        _ = onMemoryPressure;
+    }
 }

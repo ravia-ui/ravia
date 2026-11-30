@@ -14,7 +14,7 @@ use crate::abi::{
     RaviaImageCacheStats, RaviaImageHandle, RaviaRenderStats, RaviaStatus, ThemePalette,
     ValidatedFramePacket, ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, IMAGE_FIT_CONTAIN,
     IMAGE_FIT_COVER, IMAGE_FIT_NONE, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP,
-    STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_NO_WRAP,
+    STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::atlas::{PositionedGlyph, TextShapeRequest, INITIAL_ATLAS_DIM};
 use crate::layout::{snap_hairline, snap_rect, PhysicalRect, RaviaContext};
@@ -28,6 +28,8 @@ use self::pipeline::{
 pub use self::headless::RaviaHeadless;
 #[cfg(test)]
 pub(crate) use self::pipeline::select_present_mode;
+#[cfg(test)]
+pub(crate) use self::surface::select_surface_format;
 pub use self::surface::RaviaSurface;
 
 const INITIAL_INSTANCE_CAPACITY: usize = 512;
@@ -614,6 +616,7 @@ impl SharedRenderer {
                     dpi_scale: scale,
                     origin_px: [content_phys.x, content_phys.y],
                     no_wrap: (style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
+                    ellipsis: (style.flags & STYLE_FLAG_TEXT_ELLIPSIS) != 0,
                 },
                 style.text_color,
                 clip_rect_px,

@@ -331,4 +331,61 @@ public sealed class TailwindParserTests
         int b6BaseEnd = bleedSrc.IndexOf("};", b6BaseStart, StringComparison.Ordinal);
         Assert.Contains("ThemeColorId.FocusRing", bleedSrc.Substring(b6BaseStart, b6BaseEnd - b6BaseStart));
     }
+
+    [Fact]
+    public void TextWrappingAndTruncateTokens_EmitFlagsAndPropagateToButtonLabels()
+    {
+        GeneratorDriverRunResult run = RazorParserTests.RunGenerator("TruncateTokens.razor", """
+            @namespace TestApp
+            <Col Class="p-2">
+                <Text Class="truncate">Long Title</Text>
+                <Text Class="whitespace-nowrap text-ellipsis">Manual Ellipsis</Text>
+                <Text Class="whitespace-normal text-clip hover:truncate">Hover Truncate</Text>
+                <Button Class="w-24 h-9 px-3 truncate" OnClick="Go">Pulse Success</Button>
+                <Button Class="@(_clip ? "truncate" : "whitespace-nowrap")" OnClick="Go">Dynamic</Button>
+                <Col Class="@(_clip ? "whitespace-nowrap" : "whitespace-normal")">
+                    <Text Class="text-sm">Inherited Dynamic</Text>
+                    <Text Class="whitespace-normal">Overridden</Text>
+                </Col>
+            </Col>
+            @code {
+                private bool _clip;
+                private void Go() { }
+            }
+            """);
+
+        Assert.Empty(run.Diagnostics);
+        string src = Assert.Single(run.GeneratedTrees).ToString();
+
+        // N1 (<Text Class="truncate">): sets Overflow=Clip, OverflowY=Clip, TextNoWrap | TextEllipsis.
+        int n1Start = src.IndexOf("private static global::Ravia.Style Style_N1()", StringComparison.Ordinal);
+        int n1End = src.IndexOf("};", n1Start, StringComparison.Ordinal);
+        string n1 = src.Substring(n1Start, n1End - n1Start);
+        Assert.Contains("Overflow = global::Ravia.OverflowMode.Clip", n1);
+        Assert.Contains("OverflowY = global::Ravia.OverflowAxis.Clip", n1);
+        Assert.Contains("StyleFlags.TextNoWrap", n1);
+        Assert.Contains("StyleFlags.TextEllipsis", n1);
+
+        // N3 (hover:truncate): preserves unrelated bits and toggles TextNoWrap | TextEllipsis on hover.
+        int n3HoverStart = src.IndexOf("private static global::Ravia.Style Style_N3_Hover", StringComparison.Ordinal);
+        int n3HoverEnd = src.IndexOf("};", n3HoverStart, StringComparison.Ordinal);
+        string n3Hover = src.Substring(n3HoverStart, n3HoverEnd - n3HoverStart);
+        Assert.Contains("StyleFlags.TextNoWrap", n3Hover);
+        Assert.Contains("StyleFlags.TextEllipsis", n3Hover);
+
+        // N4 (<Button Class="... truncate">): propagates TextNoWrap | TextEllipsis + Overflow=Clip to bare text child.
+        int n4TextStart = src.IndexOf("private static global::Ravia.Style Style_N4_Text()", StringComparison.Ordinal);
+        int n4TextEnd = src.IndexOf("};", n4TextStart, StringComparison.Ordinal);
+        string n4Text = src.Substring(n4TextStart, n4TextEnd - n4TextStart);
+        Assert.Contains("StyleFlags.TextNoWrap", n4Text);
+        Assert.Contains("StyleFlags.TextEllipsis", n4Text);
+        Assert.Contains("Overflow = global::Ravia.OverflowMode.Clip", n4Text);
+
+        // N5 (conditional dynamic Button): copies TextNoWrap & TextEllipsis dynamically into label text.
+        int n5TextStart = src.IndexOf("private static global::Ravia.Style Style_N5_Text(", StringComparison.Ordinal);
+        int n5TextEnd = src.IndexOf("};", n5TextStart, StringComparison.Ordinal);
+        string n5Text = src.Substring(n5TextStart, n5TextEnd - n5TextStart);
+        Assert.Contains("StyleFlags.TextNoWrap", n5Text);
+        Assert.Contains("StyleFlags.TextEllipsis", n5Text);
+    }
 }

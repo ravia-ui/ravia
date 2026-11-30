@@ -29,23 +29,12 @@
 
   <Target Name="BuildRaviaNative"
           BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems"
+          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true'"
           Inputs="@(RaviaRustInputs)"
           Outputs="$(RaviaNativeTargetDir)/$(RaviaNativeDynamicLib);$(RaviaNativeTargetDir)/$(RaviaNativeStaticLib)">
     <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
           Command="env -u CARGO_TARGET_DIR cargo build --manifest-path &quot;$(RaviaNativeManifestPath)&quot; -p ravia_native $(RaviaNativeCargoFlag)" />
     <Exec Condition="$([MSBuild]::IsOSPlatform('Windows'))"
           Command="cargo build --manifest-path &quot;$(RaviaNativeManifestPath)&quot; -p ravia_native $(RaviaNativeCargoFlag)" />
-  </Target>
-
-  <Target Name="IncludeRaviaNativeDynamicLib"
-          BeforeTargets="GetCopyToOutputDirectoryItems"
-          DependsOnTargets="BuildRaviaNative"
-          Condition="'$(PublishAot)' != 'true'">
-    <ItemGroup>
-      <ContentWithTargetPath Include="$(RaviaNativeTargetDir)/$(RaviaNativeDynamicLib)">
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        <TargetPath>$(RaviaNativeDynamicLib)</TargetPath>
-      </ContentWithTargetPath>
-    </ItemGroup>
   </Target>
 </Project>

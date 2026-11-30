@@ -94,6 +94,37 @@ public sealed partial class ComponentHost : IComponentHost
     /// <summary>Cumulative count of clean child subtrees reused via ping-pong arena copy without invoking <c>Render</c>.</summary>
     public long MemoizedSubtreeHitCount => _memoizedSubtreeHitCount;
 
+    /// <summary>Active platform scroll physics profile for all <c>&lt;ScrollView&gt;</c> slots hosted here.</summary>
+    public ScrollPhysicsProfile ScrollPhysicsProfile
+    {
+        get => _scrollStates.PhysicsProfile;
+        set => _scrollStates.PhysicsProfile = value;
+    }
+
+    /// <summary>Broadcasts a host <see cref="AppLifecycleState"/> transition to all live mounted components (0 B GC).</summary>
+    public void NotifyLifecycleChanged(AppLifecycleState state)
+    {
+        for (int i = 1; i <= _allocatedSlots; i++)
+        {
+            if (_entries[i].IsActive && _entries[i].IsInitialized)
+            {
+                _entries[i].Instance?.InvokeOnLifecycleChanged(state);
+            }
+        }
+    }
+
+    /// <summary>Broadcasts an OS <see cref="MemoryPressureLevel"/> warning to all live mounted components (0 B GC).</summary>
+    public void NotifyMemoryPressure(MemoryPressureLevel level)
+    {
+        for (int i = 1; i <= _allocatedSlots; i++)
+        {
+            if (_entries[i].IsActive && _entries[i].IsInitialized)
+            {
+                _entries[i].Instance?.InvokeOnMemoryPressure(level);
+            }
+        }
+    }
+
     /// <summary>Binds or clears the wakeup callback invoked strictly on cross-thread invalidations.</summary>
     public void SetCrossThreadWakeup(Action? wakeup)
     {
@@ -427,6 +458,7 @@ public sealed partial class ComponentHost : IComponentHost
         entry.VisitedFrame = 0;
         entry.RenderedBodyFrame = 0;
         entry.CachedArenaGeneration = 0;
+        entry.CachedSafeAreaEpoch = 0;
         entry.CachedNodeStart = 0;
         entry.CachedNodeCount = 0;
         entry.CachedUtf8Start = 0;
@@ -481,6 +513,7 @@ public sealed partial class ComponentHost : IComponentHost
         public uint VisitedFrame;
         public uint RenderedBodyFrame;
         public uint CachedArenaGeneration;
+        public uint CachedSafeAreaEpoch;
         public uint CachedNodeStart;
         public uint CachedNodeCount;
         public uint CachedUtf8Start;

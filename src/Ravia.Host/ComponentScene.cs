@@ -74,6 +74,9 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
         arena.HasOverlays || _host.ScrollStates.HasAnySlots || _host.VirtualizeStates.HasAnySlots || _host.ImageSlots.HasAnySlots;
 
     /// <inheritdoc />
+    public bool HasPendingPostLayoutSettle => _host.ScrollStates.HasPendingPostLayoutSettle;
+
+    /// <inheritdoc />
     public void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)
     {
         _host.AttachPlatformServices(textMetrics, clipboard);
@@ -368,6 +371,149 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
         {
             invalidation.MarkDirty();
         }
+    }
+
+    /// <inheritdoc />
+    public bool OnPointerCancel(ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandlePointerCancel(_host);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnTouchFling(
+        float x,
+        float y,
+        float velocityX,
+        float velocityY,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleTouchFling(arena, _host, x, y, velocityX, velocityY);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public void OnLifecycleChanged(AppLifecycleState state, ref SceneInvalidation invalidation)
+    {
+        _host.NotifyLifecycleChanged(state);
+        if (_host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnMemoryPressure(MemoryPressureLevel level, ref SceneInvalidation invalidation)
+    {
+        _host.NotifyMemoryPressure(level);
+        if (_host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+    }
+
+    /// <inheritdoc />
+    public void TrimImageCache(bool aggressive) => _host.TrimImageCache(aggressive);
+
+    /// <inheritdoc />
+    public void SetUseNativeTextInputOverlay(bool enabled)
+    {
+        _host.TextInputStates.UseNativeTextInputOverlay = enabled;
+    }
+
+    /// <inheritdoc />
+    public void SetSuppressNativeOverlayActivation(bool suppress, ref SceneInvalidation invalidation)
+    {
+        _host.TextInputStates.SetSuppressNativeOverlayActivation(suppress, _host);
+        if (_host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetActiveNativeOverlayTarget(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
+    {
+        _host.TextInputStates.SetActiveNativeOverlayTarget(componentId, stableKey, _host);
+        if (_host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetScrollPhysicsProfile(ScrollPhysicsProfile profile)
+    {
+        _host.ScrollPhysicsProfile = profile;
+    }
+
+    /// <inheritdoc />
+    public bool TryGetNativeTextInputOverlaySpec(in ThemePalette palette, out NativeTextInputOverlaySpec spec) =>
+        _interaction.TryGetNativeTextInputOverlaySpec(_host, in palette, out spec);
+
+    /// <inheritdoc />
+    public bool TryGetFocusedTextInputTextAndPlaceholder(out string text, out string? placeholder) =>
+        _interaction.TryGetFocusedTextInputTextAndPlaceholder(_host, out text, out placeholder);
+
+    /// <inheritdoc />
+    public bool OnNativeOverlayEdit(
+        uint componentId,
+        uint stableKey,
+        ReadOnlySpan<byte> utf8,
+        int selectionStartUtf16,
+        int selectionLengthUtf16,
+        out uint newRevision,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleNativeOverlayEdit(
+            _host,
+            componentId,
+            stableKey,
+            utf8,
+            selectionStartUtf16,
+            selectionLengthUtf16,
+            out newRevision);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnNativeOverlayBlur(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleNativeOverlayBlur(_host, componentId, stableKey);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnNativeOverlaySubmit(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleNativeOverlaySubmit(_host, componentId, stableKey);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
     }
 
     /// <inheritdoc />

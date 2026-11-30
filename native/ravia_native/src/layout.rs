@@ -10,7 +10,7 @@ use taffy::{Overflow, Point};
 use crate::abi::{
     Dimension, DimensionUnit, Edges, LayoutBox, RaviaStatus, Style, ValidatedFramePacket,
     ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, NONE_INDEX, STYLE_FLAG_OVERLAY_PORTAL,
-    STYLE_FLAG_TEXT_NO_WRAP,
+    STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::atlas::GlyphAtlas;
 use crate::image_cache::ImageStagingStore;
@@ -25,6 +25,7 @@ struct NodeTextContext {
     line_height: f32,
     font_weight: u16,
     no_wrap: bool,
+    ellipsis: bool,
 }
 
 /// Per-node custom measurement context attached to `taffy` leaf nodes (text or intrinsic image).
@@ -133,6 +134,7 @@ impl RaviaContext {
                     line_height: node.style.line_height,
                     font_weight: node.style.font_weight,
                     no_wrap: (node.style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
+                    ellipsis: (node.style.flags & STYLE_FLAG_TEXT_ELLIPSIS) != 0,
                 });
                 self.taffy
                     .new_leaf_with_context(taffy_style, ctx)
@@ -311,8 +313,21 @@ impl RaviaContext {
                                 ctx.font_weight,
                                 constraint_w,
                             );
+                            let resolved_w = known_dims.width.unwrap_or_else(|| {
+                                if ctx.ellipsis && ctx.no_wrap {
+                                    match avail_space.width {
+                                        AvailableSpace::Definite(avail_w) => {
+                                            w.min(avail_w.max(0.0))
+                                        }
+                                        AvailableSpace::MinContent => 0.0,
+                                        AvailableSpace::MaxContent => w,
+                                    }
+                                } else {
+                                    w
+                                }
+                            });
                             Size {
-                                width: known_dims.width.unwrap_or(w),
+                                width: resolved_w,
                                 height: known_dims.height.unwrap_or(h),
                             }
                         }

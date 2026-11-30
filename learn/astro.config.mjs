@@ -78,6 +78,7 @@ export default defineConfig({
           label: 'Fundamentals',
           items: [
             { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },
+            { label: 'Mobile hosts (iOS & Android)', slug: 'fundamentals/mobile-hosts' },
             { label: 'Platform bridge (Ravia.Bridge)', slug: 'fundamentals/platform-bridge' },
             { label: 'On-demand accessibility', slug: 'fundamentals/accessibility' },
             { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },

@@ -91,7 +91,7 @@ public sealed partial class ComponentHost
         ArgumentNullException.ThrowIfNull(arena);
         _scrollStates.SyncFromLayout(arena, this, _currentFrame);
         _virtualizeStates.SyncFromLayout(arena, _scrollStates, this, _currentFrame);
-        _textInputStates.SyncFromLayout(arena, _currentFrame);
+        _textInputStates.SyncFromLayout(arena, _currentFrame, this);
         _imageSlots.SyncFromLayout(arena, this, _currentFrame);
         _ = _images?.DrainEvictionsOnUiThread(this);
     }

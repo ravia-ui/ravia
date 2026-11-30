@@ -55,6 +55,7 @@ public sealed partial class TextInputBuffer
             {
                 ApplyExplicitReplacementRange(replaceStartByte, replaceLengthByte);
                 ClearMarkedStateCore();
+                BumpTextRevision();
                 return true;
             }
 
@@ -81,6 +82,7 @@ public sealed partial class TextInputBuffer
 
         _caret = _markedStartByte + selEnd;
         _selectionAnchor = _caret;
+        BumpTextRevision();
         return true;
     }
 
@@ -112,6 +114,7 @@ public sealed partial class TextInputBuffer
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
+        BumpTextRevision();
         return true;
     }
 
@@ -153,6 +156,7 @@ public sealed partial class TextInputBuffer
         _caret = start;
         _selectionAnchor = start;
         ClearMarkedStateCore();
+        BumpTextRevision();
         return true;
     }
 

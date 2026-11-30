@@ -2,11 +2,11 @@
 
 COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
-DOTNET_SLN := $(firstword $(wildcard *.slnx *.sln))
+DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj
 
-.PHONY: help build build-release check fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
+.PHONY: help build build-release check check-rust-mobile build-ios build-android build-mobile fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -40,6 +40,20 @@ check: ## Type-check C# and Rust targets without full packaging
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
+
+check-rust-mobile: ## Cross-check ravia_native Rust compilation for iOS, iOS Simulator, and Android
+	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios
+	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios-sim
+	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-linux-android
+
+build-ios: ## Build net11.0-ios host, MauiEssentials bridge, and M2c iOS sample (requires maui-mobile workload)
+	env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --release --target aarch64-apple-ios-sim
+	dotnet build samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj -c Release
+
+build-android: ## Build net11.0-android host, MauiEssentials bridge, and M2c Android sample (requires maui-mobile workload)
+	dotnet build samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj -c Release
+
+build-mobile: build-ios build-android ## Build iOS and Android M2c mobile heads (requires maui-mobile workload)
 
 fmt: ## Format C# (dotnet format) and Rust (rustfmt) source files
 	@if [ -n "$(RUST_MANIFEST)" ]; then \

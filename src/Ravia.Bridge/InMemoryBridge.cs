@@ -389,13 +389,64 @@ public sealed class InMemoryTrayIcon : ITrayIcon
     }
 }
 
+/// <summary>Deterministic, zero-GC in-memory <see cref="IHaptics"/> test double.</summary>
+public sealed class InMemoryHaptics : IHaptics
+{
+    private readonly HapticFeedbackKind[] _ring = new HapticFeedbackKind[64];
+    private int _count;
+
+    /// <summary>When <c>false</c>, <see cref="Trigger"/> simulates an unsupported device and returns <c>false</c>.</summary>
+    public bool IsSupported { get; set; } = true;
+
+    /// <summary>Total number of haptics triggered since creation or <see cref="Reset"/>.</summary>
+    public int TriggerCount => _count;
+
+    /// <summary>Most recently triggered <see cref="HapticFeedbackKind"/>, or <c>null</c> if none.</summary>
+    public HapticFeedbackKind? LastTriggered { get; private set; }
+
+    /// <inheritdoc />
+    public bool Trigger(HapticFeedbackKind kind)
+    {
+        if (!IsSupported)
+        {
+            return false;
+        }
+
+        _ring[_count & (_ring.Length - 1)] = kind;
+        _count++;
+        LastTriggered = kind;
+        return true;
+    }
+
+    /// <summary>Copies up to the last 64 triggered haptic kinds into <paramref name="destination"/> (0 B GC).</summary>
+    public int CopyRecent(Span<HapticFeedbackKind> destination)
+    {
+        int available = Math.Min(_count, _ring.Length);
+        int toCopy = Math.Min(available, destination.Length);
+        int start = _count - toCopy;
+        for (int i = 0; i < toCopy; i++)
+        {
+            destination[i] = _ring[(start + i) & (_ring.Length - 1)];
+        }
+
+        return toCopy;
+    }
+
+    /// <summary>Resets recorded trigger history.</summary>
+    public void Reset()
+    {
+        _count = 0;
+        LastTriggered = null;
+    }
+}
+
 /// <summary>
-/// Convenience aggregate exposing strongly typed in-memory implementations of all seven
+/// Convenience aggregate exposing strongly typed in-memory implementations of all eight
 /// <see cref="IRaviaBridge"/> capabilities for deterministic unit and integration testing.
 /// </summary>
 public sealed class InMemoryRaviaBridge : IRaviaBridge, IDisposable
 {
-    /// <summary>Creates a fresh <see cref="InMemoryRaviaBridge"/> with all 7 in-memory doubles.</summary>
+    /// <summary>Creates a fresh <see cref="InMemoryRaviaBridge"/> with all 8 in-memory doubles.</summary>
     public InMemoryRaviaBridge()
     {
         Clipboard = new InMemoryClipboard();
@@ -405,6 +456,7 @@ public sealed class InMemoryRaviaBridge : IRaviaBridge, IDisposable
         Notifications = new InMemoryNotifications();
         MenuBar = new InMemoryMenuBar();
         TrayIcon = new InMemoryTrayIcon();
+        Haptics = new InMemoryHaptics();
     }
 
     /// <summary>Strongly typed in-memory clipboard.</summary>
@@ -428,6 +480,9 @@ public sealed class InMemoryRaviaBridge : IRaviaBridge, IDisposable
     /// <summary>Strongly typed in-memory tray icon.</summary>
     public InMemoryTrayIcon TrayIcon { get; }
 
+    /// <summary>Strongly typed in-memory haptics feedback double.</summary>
+    public InMemoryHaptics Haptics { get; }
+
     IClipboard IRaviaBridge.Clipboard => Clipboard;
     IFileDialog IRaviaBridge.FileDialog => FileDialog;
     ISecureStore IRaviaBridge.SecureStore => SecureStore;
@@ -435,6 +490,7 @@ public sealed class InMemoryRaviaBridge : IRaviaBridge, IDisposable
     INotifications IRaviaBridge.Notifications => Notifications;
     IMenuBar IRaviaBridge.MenuBar => MenuBar;
     ITrayIcon IRaviaBridge.TrayIcon => TrayIcon;
+    IHaptics IRaviaBridge.Haptics => Haptics;
 
     /// <inheritdoc />
     public void Dispose() => TrayIcon.Dispose();

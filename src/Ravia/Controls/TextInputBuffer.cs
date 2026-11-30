@@ -18,8 +18,12 @@ public sealed partial class TextInputBuffer
     private int _length;
     private int _caret;
     private int _selectionAnchor;
+    private uint _textRevision = 1;
     private string? _lastExternalValue;
     private bool _hasExternalValue;
+
+    /// <summary>Monotonic non-zero revision bumped whenever UTF-8 text bytes mutate.</summary>
+    public uint TextRevision => _textRevision;
 
     /// <summary>Current UTF-8 byte length.</summary>
     public int LengthBytes => _length;
@@ -114,6 +118,7 @@ public sealed partial class TextInputBuffer
         _caret = ClampToScalarBoundary(_bytes.AsSpan(0, _length), _caret);
         _selectionAnchor = _caret;
         HorizontalScrollX = 0f;
+        BumpTextRevision();
         return interruptedIme;
     }
 
@@ -133,6 +138,7 @@ public sealed partial class TextInputBuffer
             return;
         }
 
+        bool unchanged = !HasMarkedText && _length == utf8.Length && _bytes.AsSpan(0, _length).SequenceEqual(utf8);
         ClearMarkedStateCore();
         EnsureCapacity(utf8.Length);
         utf8.CopyTo(_bytes);
@@ -140,6 +146,74 @@ public sealed partial class TextInputBuffer
         _caret = _length;
         _selectionAnchor = _length;
         HorizontalScrollX = 0f;
+        if (!unchanged)
+        {
+            BumpTextRevision();
+        }
+    }
+
+    /// <summary>
+    /// Replaces buffer contents and UTF-16 selection from a pooled native mobile overlay edit with 0 B GC,
+    /// returning <c>true</c> if text bytes or selection changed.
+    /// </summary>
+    public bool ApplyNativeOverlayUtf8(ReadOnlySpan<byte> utf8, int selectionStartUtf16, int selectionLengthUtf16)
+    {
+        if (!utf8.IsEmpty && !Utf8.IsValid(utf8))
+        {
+            return false;
+        }
+
+        bool textChanged;
+        if (utf8.IsEmpty)
+        {
+            textChanged = _length > 0 || HasMarkedText;
+            if (textChanged)
+            {
+                ClearCore();
+            }
+        }
+        else
+        {
+            int sanitizedLen = CountSingleLineUtf8Length(utf8);
+            bool bytesEqual = !HasMarkedText && sanitizedLen == _length &&
+                SanitizedUtf8EqualsCurrent(utf8);
+            textChanged = !bytesEqual;
+            if (textChanged)
+            {
+                ClearMarkedStateCore();
+                EnsureCapacity(sanitizedLen);
+                int dst = 0;
+                for (int i = 0; i < utf8.Length; i++)
+                {
+                    byte b = utf8[i];
+                    if (b != (byte)'\r' && b != (byte)'\n')
+                    {
+                        _bytes[dst++] = b;
+                    }
+                }
+
+                _length = dst;
+                BumpTextRevision();
+            }
+        }
+
+        int clampedStartUtf16 = Math.Max(0, selectionStartUtf16);
+        int clampedEndUtf16 = clampedStartUtf16 + Math.Max(0, selectionLengthUtf16);
+        ReadOnlySpan<byte> span = Utf8Span;
+        int startByte = Utf16IndexToUtf8Byte(span, clampedStartUtf16);
+        int endByte = Utf16IndexToUtf8Byte(span, clampedEndUtf16);
+        bool selectionChanged = _selectionAnchor != startByte || _caret != endByte;
+        _selectionAnchor = startByte;
+        _caret = endByte;
+
+        if (textChanged)
+        {
+            _hasExternalValue = false;
+            _lastExternalValue = null;
+            IsDirtySinceFocus = true;
+        }
+
+        return textChanged || selectionChanged;
     }
 
     /// <summary>Clears all text, selection, and horizontal scroll state with 0 B GC.</summary>
@@ -152,11 +226,50 @@ public sealed partial class TextInputBuffer
 
     private void ClearCore()
     {
+        bool hadContent = _length > 0 || HasMarkedText;
         _length = 0;
         _caret = 0;
         _selectionAnchor = 0;
         HorizontalScrollX = 0f;
         ClearMarkedStateCore();
+        if (hadContent)
+        {
+            BumpTextRevision();
+        }
+    }
+
+    private void BumpTextRevision()
+    {
+        unchecked
+        {
+            _textRevision++;
+            if (_textRevision == 0)
+            {
+                _textRevision = 1;
+            }
+        }
+    }
+
+    private bool SanitizedUtf8EqualsCurrent(ReadOnlySpan<byte> utf8)
+    {
+        int idx = 0;
+        for (int i = 0; i < utf8.Length; i++)
+        {
+            byte b = utf8[i];
+            if (b == (byte)'\r' || b == (byte)'\n')
+            {
+                continue;
+            }
+
+            if (idx >= _length || _bytes[idx] != b)
+            {
+                return false;
+            }
+
+            idx++;
+        }
+
+        return idx == _length;
     }
 
     /// <summary>Inserts valid single-line UTF-8 bytes at the caret, replacing any active selection.</summary>
@@ -209,6 +322,7 @@ public sealed partial class TextInputBuffer
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
+        BumpTextRevision();
         return true;
     }
 
@@ -221,6 +335,7 @@ public sealed partial class TextInputBuffer
             _hasExternalValue = false;
             _lastExternalValue = null;
             IsDirtySinceFocus = true;
+            BumpTextRevision();
             return true;
         }
 
@@ -236,6 +351,7 @@ public sealed partial class TextInputBuffer
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
+        BumpTextRevision();
         return true;
     }
 
@@ -248,6 +364,7 @@ public sealed partial class TextInputBuffer
             _hasExternalValue = false;
             _lastExternalValue = null;
             IsDirtySinceFocus = true;
+            BumpTextRevision();
             return true;
         }
 
@@ -262,6 +379,7 @@ public sealed partial class TextInputBuffer
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
+        BumpTextRevision();
         return true;
     }
 
@@ -277,6 +395,7 @@ public sealed partial class TextInputBuffer
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
+        BumpTextRevision();
         return true;
     }
 

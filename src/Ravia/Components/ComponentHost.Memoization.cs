@@ -45,6 +45,7 @@ public sealed partial class ComponentHost
             if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
             {
                 _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
+                _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
                 _entries[slot].CachedNodeStart = nodeStart;
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
@@ -53,6 +54,7 @@ public sealed partial class ComponentHost
             else
             {
                 _entries[slot].CachedArenaGeneration = 0;
+                _entries[slot].CachedSafeAreaEpoch = 0;
             }
         }
         finally
@@ -90,7 +92,8 @@ public sealed partial class ComponentHost
             !paramsChanged &&
             entry.CachedArenaGeneration != 0 &&
             builder.Arena is not null &&
-            entry.CachedArenaGeneration == builder.Arena.PreviousGeneration)
+            entry.CachedArenaGeneration == builder.Arena.PreviousGeneration &&
+            entry.CachedSafeAreaEpoch == builder.Arena.SafeAreaEpoch)
         {
             uint prevGen = entry.CachedArenaGeneration;
             uint prevNodeStart = entry.CachedNodeStart;
@@ -158,6 +161,7 @@ public sealed partial class ComponentHost
             if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
             {
                 _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
+                _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
                 _entries[slot].CachedNodeStart = nodeStart;
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
@@ -166,6 +170,7 @@ public sealed partial class ComponentHost
             else
             {
                 _entries[slot].CachedArenaGeneration = 0;
+                _entries[slot].CachedSafeAreaEpoch = 0;
             }
         }
         finally

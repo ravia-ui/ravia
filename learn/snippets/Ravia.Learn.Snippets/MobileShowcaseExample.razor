@@ -1,0 +1,28 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+@using Ravia.Bridge
+
+<Col Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-3"
+     AriaLabel="Mobile Safe-Area Example">
+    <Row Class="items-center justify-between gap-2">
+        <Text Class="text-lg font-bold text-primary">Mobile Chat</Text>
+        <Button OnClick="@PulseSuccess"
+                Class="px-3 h-9 bg-accent rounded-lg text-sm font-semibold text-white">
+            Pulse Haptic
+        </Button>
+    </Row>
+
+    <ScrollView Class="flex-1 bg-surface border border-subtle rounded-xl p-3 gap-2">
+        <Text Class="text-sm text-secondary">@_status</Text>
+    </ScrollView>
+
+    <Row Class="gap-2">
+        <TextInput Value="@_draft"
+                   Placeholder="Type a message..."
+                   OnInput="HandleInput(e)"
+                   Class="flex-1 h-10 px-3 bg-surface border border-subtle rounded-lg text-primary" />
+        <Button OnClick="@Send" Class="px-4 h-10 bg-accent rounded-lg text-sm text-white">
+            Send
+        </Button>
+    </Row>
+</Col>

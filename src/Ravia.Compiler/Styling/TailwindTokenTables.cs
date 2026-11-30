@@ -112,12 +112,14 @@ internal static class TailwindTokenTables
         "shadow-none", "shadow-sm", "shadow", "shadow-md", "shadow-lg", "shadow-xl",
         "ring", "ring-0", "ring-1", "ring-2", "ring-4", "ring-focus-ring", "ring-accent",
         "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl",
+        "whitespace-normal", "whitespace-nowrap", "text-ellipsis", "text-clip", "truncate",
         "font-normal", "font-medium", "font-semibold", "font-bold",
         "bg-app", "bg-surface", "bg-surface-elevated", "bg-surface-hover", "bg-accent", "bg-accent-hover",
         "bg-accent-pressed", "bg-accent-muted", "bg-badge", "bg-success", "bg-danger", "bg-warning", "bg-selection", "bg-scrollbar-thumb", "bg-transparent",
         "text-primary", "text-secondary", "text-muted", "text-accent", "text-badge", "text-success", "text-danger", "text-warning",
         "border-subtle", "border-strong", "border-accent", "border-badge", "border-focus-ring",
         "object-fill", "object-cover", "object-contain", "object-none",
+        "pt-safe", "pr-safe", "pb-safe", "pl-safe", "p-safe", "px-safe", "py-safe", "pb-keyboard",
     };
 
     public static bool TryParseSpacingValue(

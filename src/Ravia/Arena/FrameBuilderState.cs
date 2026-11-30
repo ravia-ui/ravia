@@ -11,6 +11,7 @@ namespace Ravia;
 internal unsafe partial struct FrameBuilderState
 {
     private const int MaxScrollDepth = 8;
+    private static readonly SafeAreaInsets ZeroSafeArea = SafeAreaInsets.Zero;
 
     private readonly FrameArena _arena;
     private readonly ElementNode* _nodes;
@@ -60,6 +61,9 @@ internal unsafe partial struct FrameBuilderState
     internal readonly int Depth => _depth;
     internal readonly bool Truncated => _truncated;
     internal readonly InteractionSnapshot Interaction => _interaction;
+
+    internal readonly ref readonly SafeAreaInsets SafeAreaInsets =>
+        ref (_arena is not null ? ref _arena.SafeAreaInsets : ref ZeroSafeArea);
 
     internal readonly byte* Utf8BasePointer =>
         _arena is not null && _arena.IsBuilderActive(_generation) ? _utf8Base : null;

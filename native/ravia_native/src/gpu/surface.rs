@@ -1,17 +1,77 @@
-//! Live native OS swapchain surface (`CAMetalLayer` on macOS/iOS).
+//! Live native OS swapchain surface (`CAMetalLayer` on macOS/iOS, `ANativeWindow` on Android).
 
 use crate::abi::{
     RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, RaviaSurfaceDesc, ThemePalette,
-    ValidatedFramePacket,
+    ValidatedFramePacket, SURFACE_KIND_ANDROID_NATIVE_WINDOW, SURFACE_KIND_CORE_ANIMATION_LAYER,
 };
 use crate::layout::RaviaContext;
 
 use super::pipeline::select_present_mode;
 use super::SharedRenderer;
 
-const SURFACE_KIND_CORE_ANIMATION_LAYER: u32 = 1;
+/// Selects the preferred non-sRGB swapchain texture format so perceptual sRGB theme colors render
+/// identically across Metal (`Bgra8Unorm`) and Android Vulkan (`Rgba8Unorm`) without double-gamma shift.
+#[must_use]
+pub fn select_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    if formats.contains(&wgpu::TextureFormat::Bgra8Unorm) {
+        Some(wgpu::TextureFormat::Bgra8Unorm)
+    } else if formats.contains(&wgpu::TextureFormat::Rgba8Unorm) {
+        Some(wgpu::TextureFormat::Rgba8Unorm)
+    } else {
+        formats.first().copied()
+    }
+}
 
-/// Live native swapchain surface (`Bgra8Unorm`, `desired_maximum_frame_latency = 1`).
+unsafe fn create_wgpu_surface(
+    instance: &wgpu::Instance,
+    desc: &RaviaSurfaceDesc,
+) -> Result<wgpu::Surface<'static>, RaviaStatus> {
+    match desc.kind {
+        SURFACE_KIND_CORE_ANIMATION_LAYER => {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                let target =
+                    wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(desc.native_handle_primary);
+                // SAFETY: Caller guarantees `native_handle_primary` is a live `CAMetalLayer*`.
+                unsafe { instance.create_surface_unsafe(target) }
+                    .map_err(|_| RaviaStatus::GpuInitFailed)
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+            {
+                Err(RaviaStatus::InvalidArgument)
+            }
+        }
+        SURFACE_KIND_ANDROID_NATIVE_WINDOW => {
+            #[cfg(target_os = "android")]
+            {
+                let Some(window_ptr) = std::ptr::NonNull::new(desc.native_handle_primary) else {
+                    return Err(RaviaStatus::InvalidArgument);
+                };
+                let raw_display_handle = raw_window_handle::RawDisplayHandle::Android(
+                    raw_window_handle::AndroidDisplayHandle::new(),
+                );
+                let raw_window_handle = raw_window_handle::RawWindowHandle::AndroidNdk(
+                    raw_window_handle::AndroidNdkWindowHandle::new(window_ptr),
+                );
+                let target = wgpu::SurfaceTargetUnsafe::RawHandle {
+                    raw_display_handle,
+                    raw_window_handle,
+                };
+                // SAFETY: Caller guarantees `native_handle_primary` is a live `ANativeWindow*`
+                // acquired via `ANativeWindow_fromSurface` that outlives this `RaviaSurface`.
+                unsafe { instance.create_surface_unsafe(target) }
+                    .map_err(|_| RaviaStatus::GpuInitFailed)
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                Err(RaviaStatus::InvalidArgument)
+            }
+        }
+        _ => Err(RaviaStatus::InvalidArgument),
+    }
+}
+
+/// Live native swapchain surface (`Bgra8Unorm`/`Rgba8Unorm`, `desired_maximum_frame_latency = 1`).
 pub struct RaviaSurface {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -21,11 +81,12 @@ pub struct RaviaSurface {
 }
 
 impl RaviaSurface {
-    /// Creates a `wgpu` surface bound to an OS layer handle (`CAMetalLayer*` on macOS).
+    /// Creates a `wgpu` surface bound to an OS layer handle (`CAMetalLayer*` on macOS/iOS,
+    /// `ANativeWindow*` on Android).
     ///
     /// # Safety
-    /// `desc.native_handle_primary` must be a valid, live `CAMetalLayer*` (when `kind == 1`) that
-    /// outlives the returned [`RaviaSurface`].
+    /// `desc.native_handle_primary` must be a valid, live `CAMetalLayer*` (when `kind == 1`) or
+    /// `ANativeWindow*` (when `kind == 2`) that outlives the returned [`RaviaSurface`].
     ///
     /// # Errors
     /// Returns [`RaviaStatus::InvalidArgument`] or [`RaviaStatus::GpuInitFailed`] on failure.
@@ -37,32 +98,21 @@ impl RaviaSurface {
             return Err(RaviaStatus::InvalidArgument);
         }
 
+        let backends = if cfg!(any(target_os = "macos", target_os = "ios")) {
+            wgpu::Backends::METAL
+        } else if cfg!(target_os = "android") {
+            wgpu::Backends::VULKAN
+        } else {
+            wgpu::Backends::PRIMARY
+        };
+
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: if cfg!(target_os = "macos") {
-                wgpu::Backends::METAL
-            } else {
-                wgpu::Backends::PRIMARY
-            },
+            backends,
             ..wgpu::InstanceDescriptor::default()
         });
 
-        let surface = match desc.kind {
-            SURFACE_KIND_CORE_ANIMATION_LAYER => {
-                #[cfg(target_os = "macos")]
-                {
-                    let target =
-                        wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(desc.native_handle_primary);
-                    // SAFETY: Caller guarantees `native_handle_primary` is a live `CAMetalLayer*`.
-                    unsafe { instance.create_surface_unsafe(target) }
-                        .map_err(|_| RaviaStatus::GpuInitFailed)?
-                }
-                #[cfg(not(target_os = "macos"))]
-                {
-                    return Err(RaviaStatus::InvalidArgument);
-                }
-            }
-            _ => return Err(RaviaStatus::InvalidArgument),
-        };
+        // SAFETY: Caller upholds handle validity/lifetime contract documented on `Self::create`.
+        let surface = unsafe { create_wgpu_surface(&instance, desc)? };
 
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
@@ -85,14 +135,7 @@ impl RaviaSurface {
         let max_texture_dim = device.limits().max_texture_dimension_2d;
 
         let caps = surface.get_capabilities(&adapter);
-        let format = if caps.formats.contains(&wgpu::TextureFormat::Bgra8Unorm) {
-            wgpu::TextureFormat::Bgra8Unorm
-        } else {
-            caps.formats
-                .first()
-                .copied()
-                .ok_or(RaviaStatus::GpuInitFailed)?
-        };
+        let format = select_surface_format(&caps.formats).ok_or(RaviaStatus::GpuInitFailed)?;
 
         let present_mode = select_present_mode(&caps.present_modes, desc.present_mode);
         let config = wgpu::SurfaceConfiguration {

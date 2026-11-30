@@ -1,11 +1,18 @@
 ---
 title: "What's New & Roadmap"
-description: "Summary of shipped Ravia UI milestones through M2b and upcoming mobile/viewport milestones."
+description: "Summary of shipped Ravia UI milestones through M2c and upcoming viewport/media milestones."
 ---
 
 Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every feature documented in **Ravia UI Learn** is shipped and verified by `make ci` (`>= 90%` line coverage) and `make aot-check`.
 
 ## Shipped Milestones
+
+### Milestone 2c — Bare Mobile Hosts (`iOS` & `Android`), Hybrid `<TextInput>` Overlay, Safe-Area Insets, `IHaptics` & `Ravia.Bridge.MauiEssentials`
+- **Cross-platform mobile primitives (`0 B` GC):** `IHaptics` (`HapticFeedbackKind`, `UnsupportedHaptics`, `InMemoryHaptics`) on `IRaviaBridge`; reactive [`SafeAreaInsets`](/api/ravia/safeareainsets/) (`Top`, `Right`, `Bottom`, `Left`, `KeyboardBottom`, `EffectiveBottom`) with `SafeAreaEpoch` memoization invalidation and non-swapchain-resize keyboard updates; additive Tailwind safe-area tokens (`pt-safe`, `pr-safe`, `pb-safe`, `pl-safe`, `p-safe`, `px-safe`, `py-safe`, `pb-keyboard` with `RAV010`/`RAV012`); `AppLifecycleState` / `MemoryPressureLevel` hooks (`Background`/`Critical` -> `TrimImageCache(aggressive: true)` + animation pause); `ScrollPhysicsProfile` (`AppleRubberBand` vs. `AndroidSplineFling`) + `TouchScrollGestureRecognizer` (`InteractionController.HandlePointerCancel`).
+- **Single pooled native `<TextInput>` overlay:** Opt-in mobile `NativeTextInputOverlayCoordinator` + `INativeTextInputOverlayHost` suppressing GPU text/caret painting inside the single focused editable box, clipping against scroll/overlay occlusion, resolving Dark/Light palette text colors, and preventing focus-transfer blur races (`0` overlays allocated unfocused).
+- **Rust mobile surfaces (`ravia_native`):** `CoreAnimationLayer` (`ios` Metal) and `AndroidNativeWindow` (`android` Vulkan) with `Bgra8Unorm` -> `Rgba8Unorm` format selection (`ElementNode == 256 B`, `Style == 212 B`), cross-checked via `make check-rust-mobile`.
+- **Bare mobile hosts & `Ravia.Bridge.MauiEssentials` (unified in `RaviaUi.slnx`):** `Ravia.Host.iOS` (`UIView` + `CAMetalLayer` + `CADisplayLink` + `IosRaviaSceneDelegate` + pooled `UITextField` + on-demand `UIAccessibility`), `Ravia.Host.Android` (bare `Activity` + `SurfaceView`/`ANativeWindow` Vulkan lifecycle + `Choreographer` + pooled `EditText` + TalkBack `AccessibilityNodeProvider`), and standalone `<UseMauiEssentials>true</UseMauiEssentials>` bridge (strictly zero `Microsoft.Maui.Controls`).
+- **Sample:** `samples/Ravia.Samples.M2c.Shared` + desktop `Ravia.Samples.M2c` (`< 35 MiB` NativeAOT idle gate) + mobile heads `Ravia.Samples.M2c.iOS` / `Ravia.Samples.M2c.Android`.
 
 ### Milestone 2b — `Ravia.Bridge`, Native macOS OS Capabilities & On-Demand VoiceOver (`NSAccessibility`)
 - **`Ravia.Bridge` contracts:** Zero-dependency, NativeAOT-safe interfaces (`IClipboard`, `IFileDialog`, `ISecureStore`, `IShare`, `INotifications`, `IMenuBar`, `ITrayIcon`), lazy `RaviaBridgeServices`, `InMemoryRaviaBridge` test doubles, and `RaviaComponent.Bridge` + `RunAsync` backed by `RaviaUiSynchronizationContext`.
@@ -42,5 +49,4 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 Primitives reserved for upcoming milestones (`<Video>`, `<MapView>`, `<MapMarker>`, `<GpuViewport>`, `<NativeHost>`) currently emit compiler diagnostic **`RAV005`** until implemented.
 :::
 
-- **Milestone 2c — Mobile Hosts & `Maui.Essentials` Bridge:** Bare `net11.0-ios` (`CAMetalLayer` + native `UITextField` overlay) and `net11.0-android` (`SurfaceView` + `EditText` overlay) hosts, plus mobile `Ravia.Bridge` implementations backed by standalone `Maui.Essentials`.
 - **Milestone 3 — `<GpuViewport>` & Zero-Copy Media:** Embedded `<MapView>` (MapLibre) and zero-copy hardware `<Video>` textures composited inside the single-pass GPU scene.

@@ -174,6 +174,19 @@ public unsafe struct ThemePalette
     /// <summary>Gets the RGBA color stored at <paramref name="colorId"/>.</summary>
     public readonly ThemeColorRgba GetColor(ThemeColorId colorId) => GetColor((int)colorId);
 
+    /// <summary>Resolves a <see cref="ColorToken"/> (palette slot or inline literal) to its perceptual sRGB RGBA color.</summary>
+    public readonly ThemeColorRgba Resolve(ColorToken token)
+    {
+        if (token.IsLiteral)
+        {
+            return ThemeColorRgba.FromHexRgba(token.LiteralRgba8);
+        }
+
+        return token.PaletteIndex < SlotCount
+            ? GetColor(token.PaletteIndex)
+            : default;
+    }
+
     /// <summary>Sets the RGBA color stored at <paramref name="slotIndex"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="slotIndex"/> is outside <c>0..63</c>.</exception>
     public void SetColor(int slotIndex, ThemeColorRgba color)

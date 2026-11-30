@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.Host.iOS</AssemblyName>
+    <RootNamespace>Ravia.Host.iOS</RootNamespace>
+    <PackageId>Ravia.Host.iOS</PackageId>
+    <Description>Bare net11.0-ios CAMetalLayer host for Ravia UI (zero Microsoft.Maui.Controls).</Description>
+    <IsPackable>false</IsPackable>
+    <RaviaIosRustTriple Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">aarch64-apple-ios</RaviaIosRustTriple>
+    <RaviaIosRustTriple Condition="'$(RaviaIosRustTriple)' == ''">aarch64-apple-ios-sim</RaviaIosRustTriple>
+    <RaviaIosCargoFlag Condition="'$(Configuration)' == 'Release'">--release</RaviaIosCargoFlag>
+    <RaviaIosProfile Condition="'$(Configuration)' == 'Release'">release</RaviaIosProfile>
+    <RaviaIosProfile Condition="'$(RaviaIosProfile)' == ''">debug</RaviaIosProfile>
+    <RaviaIosStaticLib>$(MSBuildThisFileDirectory)../../native/target/$(RaviaIosRustTriple)/$(RaviaIosProfile)/libravia_native.a</RaviaIosStaticLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
+  </ItemGroup>
+
+  <Target Name="BuildRaviaNativeIos"
+          BeforeTargets="BeforeBuild;ResolveNativeReferences"
+          Inputs="@(RaviaIosRustInputs)"
+          Outputs="$(RaviaIosStaticLib)">
+    <Exec Command="env -u CARGO_TARGET_DIR cargo build --manifest-path &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; -p ravia_native --lib $(RaviaIosCargoFlag) --target $(RaviaIosRustTriple)" />
+  </Target>
+
+  <ItemGroup>
+    <DirectPInvoke Include="ravia_native" />
+    <NativeReference Include="$(RaviaIosStaticLib)">
+      <Kind>Static</Kind>
+      <ForceLoad>true</ForceLoad>
+      <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation ImageIO IOSurface Foundation</Frameworks>
+    </NativeReference>
+  </ItemGroup>
+</Project>

@@ -502,4 +502,95 @@ public sealed class TextInputTests
             }
         }
     }
+
+    [Fact]
+    public void TextInput_ShrinksBelowLongPlaceholderAndTypedText_TruncatingPlaceholderWithoutPushingSiblings()
+    {
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+
+        // 1. Long placeholder inside a narrow 260px composer row alongside a fixed-width Send button.
+        FrameBuilder b = arena.BeginFrame(260f, 80f, dpiScale: 1f);
+        b.OpenRow(Style.Default with
+        {
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(44f),
+            GapColumn = 8f,
+        });
+        uint inputIdx = b.TextInput(
+            Style.Default with
+            {
+                FlexGrow = 1f,
+                FlexShrink = 1f,
+                FlexBasis = Dimension.Px(0f),
+                Height = Dimension.Px(44f),
+                Padding = new Edges(0f, 12f, 0f, 12f),
+                BorderWidth = 1f,
+            },
+            value: null,
+            hasControlledValue: false,
+            placeholderUtf8: "Message (pooled native UITextField / EditText on mobile with very long hint text)..."u8);
+        uint sendBtnIdx = b.OpenButton(FrameBuilder.ButtonDefaultStyle with
+        {
+            FlexShrink = 0f,
+            Width = Dimension.Px(72f),
+            Height = Dimension.Px(44f),
+        });
+        b.Text(Style.Default, "Send"u8);
+        b.CloseButton();
+        b.CloseRow();
+
+        Assert.Equal(RaviaStatus.Ok, gpu.TryComputeLayout(arena));
+
+        LayoutBox inputBox = arena.ActiveLayoutBoxes[(int)inputIdx];
+        LayoutBox sendBox = arena.ActiveLayoutBoxes[(int)sendBtnIdx];
+        uint innerIdx = arena.ActiveNodes[(int)inputIdx].FirstChildIndex;
+        uint placeholderIdx = arena.ActiveNodes[(int)innerIdx].FirstChildIndex;
+        ElementNode placeholderNode = arena.ActiveNodes[(int)placeholderIdx];
+        LayoutBox placeholderBox = arena.ActiveLayoutBoxes[(int)placeholderIdx];
+
+        // Send button stays strictly inside the 260px viewport (`188..260`) and TextInput shrinks to `180px`.
+        Assert.Equal(180f, inputBox.Width, precision: 1);
+        Assert.Equal(188f, sendBox.X, precision: 1);
+        Assert.Equal(260f, sendBox.X + sendBox.Width, precision: 1);
+
+        // Placeholder text automatically enables single-line ellipsis and fits inside inner content width (`180 - 24 - 2 = 154px`).
+        Assert.True((placeholderNode.Style.Flags & StyleFlags.TextNoWrap) != 0);
+        Assert.True((placeholderNode.Style.Flags & StyleFlags.TextEllipsis) != 0);
+        Assert.True(placeholderBox.Width <= 154.5f, $"Expected truncated placeholder width <= 154px, got {placeholderBox.Width}");
+
+        // 2. Long typed text also respects shrinking without pushing the Send button outside 260px.
+        FrameBuilder b2 = arena.BeginFrame(260f, 80f, dpiScale: 1f);
+        b2.OpenRow(Style.Default with
+        {
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(44f),
+            GapColumn = 8f,
+        });
+        uint typedInputIdx = b2.TextInput(
+            Style.Default with
+            {
+                FlexGrow = 1f,
+                FlexShrink = 1f,
+                FlexBasis = Dimension.Px(0f),
+                Height = Dimension.Px(44f),
+                Padding = new Edges(0f, 12f, 0f, 12f),
+                BorderWidth = 1f,
+            },
+            value: "This is a very long typed chat message that must pan inside TextInput without pushing Send off-screen",
+            hasControlledValue: true);
+        uint sendBtnIdx2 = b2.OpenButton(FrameBuilder.ButtonDefaultStyle with
+        {
+            FlexShrink = 0f,
+            Width = Dimension.Px(72f),
+            Height = Dimension.Px(44f),
+        });
+        b2.Text(Style.Default, "Send"u8);
+        b2.CloseButton();
+        b2.CloseRow();
+
+        Assert.Equal(RaviaStatus.Ok, gpu.TryComputeLayout(arena));
+        Assert.Equal(180f, arena.ActiveLayoutBoxes[(int)typedInputIdx].Width, precision: 1);
+        Assert.Equal(260f, arena.ActiveLayoutBoxes[(int)sendBtnIdx2].X + arena.ActiveLayoutBoxes[(int)sendBtnIdx2].Width, precision: 1);
+    }
 }

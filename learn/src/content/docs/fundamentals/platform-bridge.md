@@ -15,17 +15,18 @@ Pass [`MacOsBridge.CreateDefault`](/api/ravia-host/macosbridge/) to [`WindowOpti
 Leaving `BridgeFactory` as `null` allows NativeAOT to trim optional OS bridge adapters completely out of minimal apps. Even when `MacOsBridge.CreateDefault` is enabled, optional Apple frameworks (`Security.framework`, `UserNotifications.framework`, `UniformTypeIdentifiers.framework`) and `NSStatusItem` are loaded **strictly lazily on first use**, keeping idle `phys_footprint` under `35 MiB`.
 :::
 
-## Seven Built-In Capabilities
+## Eight Built-In Capabilities
 
-| Interface | macOS Cocoa Implementation | Key Notes |
+| Interface | Desktop / Mobile Implementation | Key Notes |
 |---|---|---|
-| [`IClipboard`](/api/ravia-bridge/iclipboard/) | `NSPasteboard` | Zero-GC `TryReadUtf8` / `WriteUtf8` for `<TextInput>`, plus full-length `GetText()` / `SetText()` / `Clear()`. |
-| [`IFileDialog`](/api/ravia-bridge/ifiledialog/) | `NSOpenPanel` / `NSSavePanel` | Deferred to top-level UI event loop (zero `DispatchEvent` reentrancy) with lazy `UTType` extension filters. |
-| [`ISecureStore`](/api/ravia-bridge/isecurestore/) | Keychain Services (`SecItem*`) | Lazy `Security.framework`, atomic upsert (`SecItemAdd` → `SecItemUpdate`), off-UI-thread execution, unmanaged buffer zeroing. |
-| [`IShare`](/api/ravia-bridge/ishare/) | `NSSharingServicePicker` | Anchored to logical window rectangles (`ShareAnchorRect`) with delegate completion (`Presented` / `Cancelled`). |
-| [`INotifications`](/api/ravia-bridge/inotifications/) | `UNUserNotificationCenter` | Checks `CFBundleIdentifier` first; returns `RequiresAppBundle` cleanly when launched as a bare CLI binary. |
+| [`IClipboard`](/api/ravia-bridge/iclipboard/) | `NSPasteboard` / `Maui.Essentials` | Zero-GC `TryReadUtf8` / `WriteUtf8` for `<TextInput>`, plus full-length `GetText()` / `SetText()` / `Clear()`. |
+| [`IFileDialog`](/api/ravia-bridge/ifiledialog/) | `NSOpenPanel` / `NSSavePanel` / `FilePicker` | Deferred to top-level UI event loop (zero `DispatchEvent` reentrancy) with lazy `UTType`/extension filters. |
+| [`ISecureStore`](/api/ravia-bridge/isecurestore/) | Keychain Services / `SecureStorage` | Lazy `Security.framework`, atomic upsert, off-UI-thread execution, collision-free composite keys on mobile. |
+| [`IShare`](/api/ravia-bridge/ishare/) | `NSSharingServicePicker` / `Share` | Anchored to logical window rectangles (`ShareAnchorRect`) with delegate completion (`Presented` / `Cancelled`). |
+| [`INotifications`](/api/ravia-bridge/inotifications/) | `UNUserNotificationCenter` | Checks `CFBundleIdentifier` on macOS; returns `RequiresAppBundle` cleanly when launched unbundled. |
 | [`IMenuBar`](/api/ravia-bridge/imenubar/) | `NSApplication.mainMenu` | Automatically synthesizes the macOS index-0 Application menu (`Quit Cmd+Q`) ahead of your `MenuSection`s. |
 | [`ITrayIcon`](/api/ravia-bridge/itrayicon/) | `NSStatusItem` | Strictly lazy; supports text titles, 18×18 pt PNG template icons, direct clicks, or dropdown menus. |
+| [`IHaptics`](/api/ravia-bridge/ihaptics/) | UIKit Feedback Generators / Android `HapticFeedbackConstants` | Zero-GC synchronous `bool Trigger(HapticFeedbackKind)` across `Selection`, `ImpactLight/Medium/Heavy`, `Success`, `Warning`, and `Error`. |
 
 ## Using `Bridge` and `RunAsync` Inside Components
 
@@ -37,7 +38,7 @@ Use `RaviaComponent.RunAsync(Func<Task>)` instead of raw `async void` in UI even
 
 ## Deterministic Unit Testing (`InMemoryRaviaBridge`)
 
-[`InMemoryRaviaBridge`](/api/ravia-bridge/inmemoryraviabridge/) provides zero-dependency in-memory doubles for all seven interfaces (`InMemoryClipboard`, `InMemoryFileDialog`, `InMemorySecureStore`, `InMemoryShare`, `InMemoryNotifications`, `InMemoryMenuBar`, `InMemoryTrayIcon`) so application workflows test cleanly on headless CI without popping OS modals or touching the login Keychain.
+[`InMemoryRaviaBridge`](/api/ravia-bridge/inmemoryraviabridge/) provides zero-dependency in-memory doubles for all eight interfaces (`InMemoryClipboard`, `InMemoryFileDialog`, `InMemorySecureStore`, `InMemoryShare`, `InMemoryNotifications`, `InMemoryMenuBar`, `InMemoryTrayIcon`, `InMemoryHaptics`) so application workflows test cleanly on headless CI without popping OS modals or touching the login Keychain.
 
 ## Next Steps
 

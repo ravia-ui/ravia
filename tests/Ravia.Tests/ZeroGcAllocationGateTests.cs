@@ -550,4 +550,77 @@ public sealed class ZeroGcAllocationGateTests
         Assert.Equal(0L, gcDelta);
         Assert.Equal(0, lazyFactoryInvocations);
     }
+
+    [Fact]
+    public void ZeroGcAllocationGate_MobileSafeAreaHapticsTouchAndOverlaySteadyState_AllocatesZeroBytes()
+    {
+        using var bridge = new InMemoryRaviaBridge();
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+        var root = new MobileZeroGcRoot();
+        var scene = new ComponentScene<MobileZeroGcRoot>(root);
+        scene.AttachBridge(bridge);
+        scene.AttachPlatformServices(gpu, clipboard: null);
+
+        var metrics = ViewportMetrics.FromLogical(
+            390f,
+            844f,
+            3f,
+            new SafeAreaInsets(Top: 59f, Bottom: 34f, KeyboardBottom: 280f));
+        var controller = new FrameLoopController(scene, arena, new ZeroGcLayoutRenderer(gpu), metrics);
+        using var overlayHost = new InMemoryTextInputOverlayHost();
+        using var coordinator = new NativeTextInputOverlayCoordinator(controller, overlayHost);
+        var touch = new TouchScrollGestureRecognizer(controller, coordinator);
+
+        // Warmup: initial render, focus single pooled overlay once, warm up haptics + lifecycle + touch paths.
+        _ = controller.StepIfDirty();
+        var down = new PointerInputEvent(PointerEventKind.Down, 60f, 110f, PointerButton.Primary);
+        var up = new PointerInputEvent(PointerEventKind.Up, 60f, 110f, PointerButton.Primary);
+        _ = controller.HandlePointerEvent(in down);
+        _ = controller.HandlePointerEvent(in up);
+        _ = controller.StepIfDirty();
+        _ = bridge.Haptics.Trigger(HapticFeedbackKind.Selection);
+        controller.HandleLifecycleChanged(AppLifecycleState.Active);
+        _ = touch.ProcessTouch(new TouchInputEvent(TouchEventKind.Move, 99, 10f, 10f, 1.0));
+
+        long gcBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < 120; frame++)
+        {
+            _ = bridge.Haptics.Trigger(HapticFeedbackKind.Selection);
+            controller.HandleLifecycleChanged(AppLifecycleState.Active);
+            _ = touch.ProcessTouch(new TouchInputEvent(TouchEventKind.Move, 99, 10f, 10f, 1.0 + (frame * 0.016)));
+            controller.MarkDirty();
+            _ = controller.StepIfDirty();
+            coordinator.Sync();
+        }
+
+        long gcDelta = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
+        Assert.Equal(0L, gcDelta);
+        Assert.Equal(1, overlayHost.AllocationCount);
+    }
+
+    private sealed class MobileZeroGcRoot : RaviaComponent
+    {
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            ref readonly SafeAreaInsets safe = ref b.SafeAreaInsets;
+            b.OpenCol(
+                Style.Default with
+                {
+                    Width = Dimension.Percent(100f),
+                    Height = Dimension.Percent(100f),
+                    Padding = new Edges(16f + safe.Top, 16f + safe.Right, 16f + safe.EffectiveBottom, 16f + safe.Left),
+                    GapRow = 12f,
+                },
+                selfId.Value,
+                1u);
+            b.Text(Style.Default, "Mobile Zero-GC"u8, selfId.Value, 2u);
+            b.TextInput(
+                Style.Default with { Width = Dimension.Px(300f), Height = Dimension.Px(40f), Padding = Edges.All(8f) },
+                placeholderUtf8: "Hint"u8,
+                componentId: selfId.Value,
+                stableKey: 10u);
+            b.CloseCol();
+        }
+    }
 }

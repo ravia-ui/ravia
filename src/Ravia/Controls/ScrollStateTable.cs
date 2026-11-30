@@ -43,16 +43,20 @@ public enum ScrollPhase : byte
 /// layout-synced viewport/content metrics, nested wheel chaining, macOS rubber-band snap-back, and
 /// discrete-wheel smooth deceleration with automatic 0.0% idle sleep on settle.
 /// </summary>
-public sealed class ScrollStateTable
+public sealed partial class ScrollStateTable
 {
     private const int InitialCapacity = 32;
     private const float MaxSubStep = 1f / 240f;
     private const float RubberBandStiffness = 280f;
     private const float RubberBandDamping = 30f;
     private const float DiscreteDecelRate = 8f;
+    private const float AppleFlingDecelRate = 2.0f;
+    private const float AndroidFlingDecelRate = 3.2f;
+    private const float AndroidLinearFriction = 180f;
     private const float MaxDiscreteVelocity = 14_000f;
     private const float PositionEpsilon = 0.25f;
     private const float VelocityEpsilon = 2f;
+    private const float BottomPinEpsilon = 1.0f;
     private const float ScrollbarTrackMargin = 2f;
     private const float ScrollbarMinThumbLength = 24f;
     private const uint VerticalThumbKeySalt = 0x5654484Du;
@@ -64,6 +68,13 @@ public sealed class ScrollStateTable
     private bool _draggingVertical;
     private float _dragStartPointer;
     private float _dragStartOffset;
+
+    /// <summary>
+    /// Platform-matched scroll physics profile controlling phased finger drag overscroll and fling deceleration.
+    /// Defaults to <see cref="ScrollPhysicsProfile.AppleRubberBand"/> (macOS/iOS); Android hosts set
+    /// <see cref="ScrollPhysicsProfile.AndroidSplineFling"/>.
+    /// </summary>
+    public ScrollPhysicsProfile PhysicsProfile { get; set; } = ScrollPhysicsProfile.AppleRubberBand;
 
     /// <summary>Computes the deterministic stable key for a <c>&lt;ScrollView&gt;</c>'s vertical scrollbar thumb.</summary>
     internal static uint GetVerticalThumbKey(uint scrollStableKey) =>
@@ -93,6 +104,50 @@ public sealed class ScrollStateTable
         }
     }
 
+    /// <summary>True when at least one <c>&lt;ScrollView&gt;</c> slot has a pending programmatic scroll-to-end request awaiting layout.</summary>
+    public bool HasPendingScrollToEnd
+    {
+        get
+        {
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i].InUse && _slots[i].PendingScrollToEnd)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when at least one <c>&lt;ScrollView&gt;</c> slot requires a bounded pre-present layout-settle pass
+    /// (pending programmatic scroll-to-end or an idle bottom-anchored <c>flex-col-reverse</c> scroll container).
+    /// </summary>
+    public bool HasPendingPostLayoutSettle
+    {
+        get
+        {
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                ref readonly ScrollSlot slot = ref _slots[i];
+                if (!slot.InUse)
+                {
+                    continue;
+                }
+
+                if (slot.PendingScrollToEnd ||
+                    (slot.AnchorBottom && !slot.IsGestureActive && !slot.IsAnimating && _draggingSlotIndex != i))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>
     /// Acquires or looks up the scroll slot for (<paramref name="ownerId"/>, <paramref name="stableKey"/>),
     /// seeding initial viewport metrics from the active arena before the first layout writeback.
@@ -106,16 +161,39 @@ public sealed class ScrollStateTable
         uint currentFrame,
         out float offsetX,
         out float offsetY,
-        out bool isAnimating)
+        out bool isAnimating,
+        int scrollToEndKey = 0,
+        bool anchorBottom = false)
     {
         int idx = FindOrAllocate(ownerId, stableKey);
         ref ScrollSlot slot = ref _slots[idx];
         slot.Direction = direction;
         slot.VisitedFrame = currentFrame;
+        bool effectiveAnchorBottom = anchorBottom && slot.AllowsY;
+        if (effectiveAnchorBottom && !slot.AnchorBottom && slot.HasMeasuredLayout)
+        {
+            slot.PendingScrollToEnd = true;
+        }
+
+        slot.AnchorBottom = effectiveAnchorBottom;
+        if (!effectiveAnchorBottom)
+        {
+            slot.IsPinnedToBottom = false;
+        }
+
         if (!slot.HasMeasuredLayout)
         {
             slot.ViewportWidth = float.IsFinite(arenaLogicalWidth) && arenaLogicalWidth > 0f ? arenaLogicalWidth : 0f;
             slot.ViewportHeight = float.IsFinite(arenaLogicalHeight) && arenaLogicalHeight > 0f ? arenaLogicalHeight : 0f;
+        }
+
+        if (scrollToEndKey != slot.LastScrollToEndKey)
+        {
+            slot.LastScrollToEndKey = scrollToEndKey;
+            if (scrollToEndKey != 0)
+            {
+                slot.PendingScrollToEnd = true;
+            }
         }
 
         offsetX = slot.OffsetX;
@@ -162,6 +240,21 @@ public sealed class ScrollStateTable
         return true;
     }
 
+    /// <summary>Reads current viewport/content metrics for (<paramref name="ownerId"/>, <paramref name="stableKey"/>) without mutating slot state.</summary>
+    public bool TryGetMetrics(
+        ComponentId ownerId,
+        uint stableKey,
+        out float offsetX,
+        out float offsetY,
+        out float viewportWidth,
+        out float viewportHeight,
+        out float contentWidth,
+        out float contentHeight)
+    {
+        int idx = Find(ownerId.Value, stableKey);
+        return TryGetMetrics(idx, out offsetX, out offsetY, out viewportWidth, out viewportHeight, out contentWidth, out contentHeight);
+    }
+
     /// <summary>Directly sets a scroll slot's clamped offset (used by tests or programmatic scroll-to).</summary>
     public void SetScrollOffset(ComponentId ownerId, uint stableKey, float x, float y, IComponentHost? host = null)
     {
@@ -186,6 +279,7 @@ public sealed class ScrollStateTable
             slot.IsGestureActive = false;
             slot.IsRubberBanding = false;
             SetAnimating(ref slot, false);
+            UpdatePinnedToBottom(ref slot, maxY);
             host?.MarkComponentDirty(slot.OwnerId);
         }
     }
@@ -205,6 +299,7 @@ public sealed class ScrollStateTable
         }
 
         slot.OffsetY = MathF.Max(0f, slot.OffsetY + deltaY);
+        UpdatePinnedToBottom(ref slot, MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight));
     }
 
     /// <summary>
@@ -254,9 +349,12 @@ public sealed class ScrollStateTable
             }
 
             bool moved = false;
+            bool allowRubberBand = PhysicsProfile == ScrollPhysicsProfile.AppleRubberBand;
             if (MathF.Abs(safeDx) > 0.0001f && maxX > 0f)
             {
-                float nextX = ApplyRubberBandDelta(slot.OffsetX, -safeDx, maxX, slot.ViewportWidth);
+                float nextX = allowRubberBand
+                    ? ApplyRubberBandDelta(slot.OffsetX, -safeDx, maxX, slot.ViewportWidth)
+                    : Math.Clamp(slot.OffsetX - safeDx, 0f, maxX);
                 if (MathF.Abs(nextX - slot.OffsetX) > 0.0001f)
                 {
                     slot.OffsetX = nextX;
@@ -266,7 +364,9 @@ public sealed class ScrollStateTable
 
             if (MathF.Abs(safeDy) > 0.0001f && maxY > 0f)
             {
-                float nextY = ApplyRubberBandDelta(slot.OffsetY, -safeDy, maxY, slot.ViewportHeight);
+                float nextY = allowRubberBand
+                    ? ApplyRubberBandDelta(slot.OffsetY, -safeDy, maxY, slot.ViewportHeight)
+                    : Math.Clamp(slot.OffsetY - safeDy, 0f, maxY);
                 if (MathF.Abs(nextY - slot.OffsetY) > 0.0001f)
                 {
                     slot.OffsetY = nextY;
@@ -277,9 +377,10 @@ public sealed class ScrollStateTable
             if (phase is ScrollPhase.Ended or ScrollPhase.Cancelled or ScrollPhase.MomentumEnded)
             {
                 slot.IsGestureActive = false;
-                if (IsOutOfBounds(in slot, maxX, maxY))
+                if (allowRubberBand && IsOutOfBounds(in slot, maxX, maxY))
                 {
                     slot.IsRubberBanding = true;
+                    slot.IsTouchFling = false;
                     SetAnimating(ref slot, true);
                     moved = true;
                 }
@@ -287,6 +388,7 @@ public sealed class ScrollStateTable
 
             if (moved)
             {
+                UpdatePinnedToBottom(ref slot, maxY);
                 consumed = true;
                 host.MarkComponentDirty(slot.OwnerId);
             }
@@ -314,6 +416,7 @@ public sealed class ScrollStateTable
 
             slot.OffsetX = nextX;
             slot.OffsetY = nextY;
+            UpdatePinnedToBottom(ref slot, maxY);
             consumed = true;
             host.MarkComponentDirty(slot.OwnerId);
             return true;
@@ -339,6 +442,7 @@ public sealed class ScrollStateTable
 
         slot.OffsetX = targetX;
         slot.OffsetY = targetY;
+        UpdatePinnedToBottom(ref slot, maxY);
         slot.VelocityX = canMoveX && targetX > 0.01f && targetX < maxX - 0.01f
             ? AccumulateDiscreteVelocity(slot.VelocityX, stepX)
             : 0f;
@@ -347,6 +451,7 @@ public sealed class ScrollStateTable
             : 0f;
         slot.IsGestureActive = false;
         slot.IsRubberBanding = false;
+        slot.IsTouchFling = false;
         SetAnimating(ref slot, MathF.Abs(slot.VelocityX) > VelocityEpsilon || MathF.Abs(slot.VelocityY) > VelocityEpsilon);
         consumed = true;
         host.MarkComponentDirty(slot.OwnerId);
@@ -423,6 +528,7 @@ public sealed class ScrollStateTable
             if (MathF.Abs(nextY - slot.OffsetY) > 0.01f)
             {
                 slot.OffsetY = nextY;
+                UpdatePinnedToBottom(ref slot, maxScroll);
                 host.MarkComponentDirty(slot.OwnerId);
             }
 
@@ -481,13 +587,15 @@ public sealed class ScrollStateTable
         slot.IsGestureActive = false;
         slot.IsRubberBanding = false;
         SetAnimating(ref slot, false);
+        UpdatePinnedToBottom(ref slot, maxY);
         host.MarkComponentDirty(slot.OwnerId);
         return true;
     }
 
     /// <summary>
     /// Synchronizes measured viewport and content dimensions from <see cref="FrameArena.ActiveLayoutBoxes"/>
-    /// after layout completes, clamping offsets only when no gesture or rubber-band animation is active.
+    /// after layout completes, anchoring <c>flex-col-reverse</c> scroll containers at the bottom and
+    /// clamping offsets only when no gesture or rubber-band animation is active.
     /// </summary>
     public void SyncFromLayout(FrameArena arena, IComponentHost host, uint currentFrame = 0)
     {
@@ -518,12 +626,19 @@ public sealed class ScrollStateTable
             float contentW = MathF.Max(vpW, contentBox.Width);
             float contentH = MathF.Max(vpH, contentBox.Height);
 
+            float prevVpH = slot.ViewportHeight;
+            float prevContentH = slot.ContentHeight;
             bool wasMeasured = slot.HasMeasuredLayout;
+            float prevMaxY = wasMeasured ? MathF.Max(0f, prevContentH - prevVpH) : 0f;
+
             slot.ViewportWidth = vpW;
             slot.ViewportHeight = vpH;
             slot.ContentWidth = contentW;
             slot.ContentHeight = contentH;
             slot.HasMeasuredLayout = true;
+
+            float maxX = MathF.Max(0f, contentW - vpW);
+            float maxY = MathF.Max(0f, contentH - vpH);
 
             if (!wasMeasured &&
                 ((slot.AllowsY && contentH > vpH + 0.5f) ||
@@ -533,98 +648,74 @@ public sealed class ScrollStateTable
                 host.MarkComponentDirty(slot.OwnerId);
             }
 
-            if (!slot.IsGestureActive && !slot.IsAnimating)
+            if (slot.PendingScrollToEnd)
             {
-                float maxX = MathF.Max(0f, contentW - vpW);
-                float maxY = MathF.Max(0f, contentH - vpH);
-                float clampedX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
-                float clampedY = slot.AllowsY ? Math.Clamp(slot.OffsetY, 0f, maxY) : 0f;
-                if (MathF.Abs(clampedX - slot.OffsetX) > 0.01f || MathF.Abs(clampedY - slot.OffsetY) > 0.01f)
-                {
-                    slot.OffsetX = clampedX;
-                    slot.OffsetY = clampedY;
-                    host.MarkComponentDirty(slot.OwnerId);
-                }
-            }
-        }
-    }
-
-    /// <summary>Advances active scroll deceleration and rubber-band snap-back springs, returning <c>true</c> if any slot stepped.</summary>
-    public bool Step(float deltaTimeSeconds, IComponentHost host)
-    {
-        if (_activeAnimationCount == 0 || !float.IsFinite(deltaTimeSeconds) || deltaTimeSeconds <= 0f)
-        {
-            return false;
-        }
-
-        float dt = Math.Clamp(deltaTimeSeconds, 0f, 0.05f);
-        bool anyStepped = false;
-
-        for (int i = 0; i < _slots.Length; i++)
-        {
-            ref ScrollSlot slot = ref _slots[i];
-            if (!slot.InUse || !slot.IsAnimating)
-            {
-                continue;
-            }
-
-            float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
-            float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
-            float remaining = dt;
-
-            while (remaining > 0f)
-            {
-                float subDt = MathF.Min(remaining, MaxSubStep);
-                remaining -= subDt;
-
-                if (slot.IsRubberBanding)
-                {
-                    StepRubberAxis(ref slot.OffsetX, ref slot.VelocityX, 0f, maxX, subDt);
-                    StepRubberAxis(ref slot.OffsetY, ref slot.VelocityY, 0f, maxY, subDt);
-                }
-                else
-                {
-                    float decay = MathF.Exp(-DiscreteDecelRate * subDt);
-                    slot.OffsetX = Math.Clamp(slot.OffsetX + (slot.VelocityX * subDt), 0f, maxX);
-                    slot.OffsetY = Math.Clamp(slot.OffsetY + (slot.VelocityY * subDt), 0f, maxY);
-                    slot.VelocityX *= decay;
-                    slot.VelocityY *= decay;
-                    if (slot.OffsetX <= 0f || slot.OffsetX >= maxX)
-                    {
-                        slot.VelocityX = 0f;
-                    }
-
-                    if (slot.OffsetY <= 0f || slot.OffsetY >= maxY)
-                    {
-                        slot.VelocityY = 0f;
-                    }
-                }
-            }
-
-            bool settledX = !slot.AllowsX || (
-                slot.OffsetX >= -PositionEpsilon &&
-                slot.OffsetX <= maxX + PositionEpsilon &&
-                MathF.Abs(slot.VelocityX) <= VelocityEpsilon);
-            bool settledY = !slot.AllowsY || (
-                slot.OffsetY >= -PositionEpsilon &&
-                slot.OffsetY <= maxY + PositionEpsilon &&
-                MathF.Abs(slot.VelocityY) <= VelocityEpsilon);
-
-            if (settledX && settledY)
-            {
-                slot.OffsetX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
-                slot.OffsetY = slot.AllowsY ? Math.Clamp(slot.OffsetY, 0f, maxY) : 0f;
+                slot.PendingScrollToEnd = false;
+                float targetX = slot.AllowsX && !slot.AllowsY ? maxX : (slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f);
+                float targetY = slot.AllowsY ? maxY : 0f;
                 slot.VelocityX = 0f;
                 slot.VelocityY = 0f;
                 slot.IsRubberBanding = false;
+                slot.IsTouchFling = false;
                 SetAnimating(ref slot, false);
+                if (MathF.Abs(targetX - slot.OffsetX) > 0.01f || MathF.Abs(targetY - slot.OffsetY) > 0.01f)
+                {
+                    slot.OffsetX = targetX;
+                    slot.OffsetY = targetY;
+                    host.MarkComponentDirty(slot.OwnerId);
+                }
+
+                UpdatePinnedToBottom(ref slot, maxY);
             }
+            else if (!wasMeasured && slot.AnchorBottom)
+            {
+                float clampedX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
+                if (MathF.Abs(clampedX - slot.OffsetX) > 0.01f || MathF.Abs(maxY - slot.OffsetY) > 0.01f)
+                {
+                    slot.OffsetX = clampedX;
+                    slot.OffsetY = maxY;
+                    host.MarkComponentDirty(slot.OwnerId);
+                }
 
-            host.MarkComponentDirty(slot.OwnerId);
-            anyStepped = true;
+                slot.IsPinnedToBottom = true;
+            }
+            else if (!slot.IsGestureActive && !slot.IsAnimating && _draggingSlotIndex != i)
+            {
+                float clampedX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
+                float targetY;
+                if (slot.AnchorBottom)
+                {
+                    float deltaVpH = prevVpH - vpH;
+                    bool metricsChanged =
+                        MathF.Abs(contentH - prevContentH) > 0.01f ||
+                        MathF.Abs(deltaVpH) > 0.01f;
+                    if (metricsChanged)
+                    {
+                        bool wasPinned = slot.OffsetY >= prevMaxY - BottomPinEpsilon;
+                        targetY = wasPinned
+                            ? maxY
+                            : Math.Clamp(slot.OffsetY + deltaVpH, 0f, maxY);
+                    }
+                    else
+                    {
+                        targetY = Math.Clamp(slot.OffsetY, 0f, maxY);
+                    }
+                }
+                else
+                {
+                    targetY = slot.AllowsY ? Math.Clamp(slot.OffsetY, 0f, maxY) : 0f;
+                }
+
+                if (MathF.Abs(clampedX - slot.OffsetX) > 0.01f || MathF.Abs(targetY - slot.OffsetY) > 0.01f)
+                {
+                    slot.OffsetX = clampedX;
+                    slot.OffsetY = targetY;
+                    host.MarkComponentDirty(slot.OwnerId);
+                }
+
+                UpdatePinnedToBottom(ref slot, maxY);
+            }
         }
-
-        return anyStepped;
     }
 
     /// <summary>Rebases node indices and refreshes visited frames for a memoized component subtree.</summary>
@@ -692,15 +783,6 @@ public sealed class ScrollStateTable
         _draggingSlotIndex = -1;
     }
 
-    private static float AccumulateDiscreteVelocity(float currentVelocity, float stepPx)
-    {
-        float impulse = stepPx * 10f;
-        float combined = currentVelocity != 0f && MathF.Sign(currentVelocity) == MathF.Sign(stepPx)
-            ? (currentVelocity * 1.3f) + impulse
-            : impulse;
-        return Math.Clamp(combined, -MaxDiscreteVelocity, MaxDiscreteVelocity);
-    }
-
     private int Find(uint ownerRawId, uint stableKey)
     {
         for (int i = 0; i < _slots.Length; i++)
@@ -761,36 +843,9 @@ public sealed class ScrollStateTable
         }
     }
 
-    private static float ApplyRubberBandDelta(float current, float delta, float maxScroll, float viewport)
+    private static void UpdatePinnedToBottom(ref ScrollSlot slot, float maxY)
     {
-        float next = current + delta;
-        if (next >= 0f && next <= maxScroll)
-        {
-            return next;
-        }
-
-        float overscroll = next < 0f ? -next : next - maxScroll;
-        float vp = MathF.Max(1f, viewport);
-        float damped = delta * (0.55f / (1f + (overscroll / vp)));
-        return current + damped;
-    }
-
-    private static bool IsOutOfBounds(in ScrollSlot slot, float maxX, float maxY) =>
-        (slot.AllowsX && (slot.OffsetX < -0.01f || slot.OffsetX > maxX + 0.01f)) ||
-        (slot.AllowsY && (slot.OffsetY < -0.01f || slot.OffsetY > maxY + 0.01f));
-
-    private static void StepRubberAxis(ref float offset, ref float velocity, float min, float max, float subDt)
-    {
-        float target = Math.Clamp(offset, min, max);
-        float displacement = offset - target;
-        float acc = (-RubberBandStiffness * displacement) - (RubberBandDamping * velocity);
-        velocity += acc * subDt;
-        offset += velocity * subDt;
-        if (!float.IsFinite(offset) || !float.IsFinite(velocity))
-        {
-            offset = target;
-            velocity = 0f;
-        }
+        slot.IsPinnedToBottom = slot.AnchorBottom && slot.OffsetY >= maxY - BottomPinEpsilon;
     }
 
     private struct ScrollSlot
@@ -810,9 +865,14 @@ public sealed class ScrollStateTable
         public float ContentWidth;
         public float ContentHeight;
         public uint VisitedFrame;
+        public int LastScrollToEndKey;
+        public bool PendingScrollToEnd;
+        public bool AnchorBottom;
+        public bool IsPinnedToBottom;
         public bool HasMeasuredLayout;
         public bool IsGestureActive;
         public bool IsRubberBanding;
+        public bool IsTouchFling;
         public bool IsAnimating;
 
         public readonly bool AllowsX => Direction is ScrollDirection.Horizontal or ScrollDirection.Both;

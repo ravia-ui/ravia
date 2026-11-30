@@ -564,6 +564,7 @@ fn atlas_growth_and_unicode_shaping_work_cleanly() {
             dpi_scale: 1.0,
             origin_px: [0.0, 0.0],
             no_wrap: false,
+            ellipsis: false,
         },
         &mut glyphs,
     );
@@ -590,6 +591,7 @@ fn atlas_growth_and_unicode_shaping_work_cleanly() {
             dpi_scale: 1.0,
             origin_px: [0.0, 0.0],
             no_wrap: false,
+            ellipsis: false,
         },
         &mut fallback_glyphs,
     );
@@ -609,6 +611,7 @@ fn atlas_growth_and_unicode_shaping_work_cleanly() {
             dpi_scale: 2.0,
             origin_px: [12.0, 8.0],
             no_wrap: false,
+            ellipsis: false,
         },
         &mut gpos_glyphs,
     );
@@ -648,6 +651,7 @@ fn variable_font_weights_and_measure_cache_nan_stay_distinct() {
             dpi_scale: 2.0,
             origin_px: [0.0, 0.0],
             no_wrap: false,
+            ellipsis: false,
         },
         &mut reg_glyphs,
     );
@@ -667,6 +671,7 @@ fn variable_font_weights_and_measure_cache_nan_stay_distinct() {
             dpi_scale: 2.0,
             origin_px: [0.0, 0.0],
             no_wrap: false,
+            ellipsis: false,
         },
         &mut bold_glyphs,
     );
@@ -2483,4 +2488,220 @@ fn headless_same_frame_prepin_idle_atlas_reclaim_and_fit_none_rounded_clip() {
         assert_eq!(ravia_headless_destroy(headless_ptr), RaviaStatus::Ok);
         assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
     }
+}
+
+#[test]
+fn select_surface_format_prefers_non_srgb_bgra_then_rgba_for_mobile_vulkan() {
+    use crate::gpu::select_surface_format;
+
+    // Android Vulkan commonly advertises Rgba8UnormSrgb before Rgba8Unorm; Ravia outputs perceptual sRGB directly.
+    assert_eq!(
+        select_surface_format(&[
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureFormat::Rgba8Unorm,
+        ]),
+        Some(wgpu::TextureFormat::Rgba8Unorm)
+    );
+
+    // Apple Metal advertises Bgra8Unorm; prefer it over Rgba8Unorm.
+    assert_eq!(
+        select_surface_format(&[
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Bgra8Unorm,
+        ]),
+        Some(wgpu::TextureFormat::Bgra8Unorm)
+    );
+
+    // Fallback when neither Bgra8Unorm nor Rgba8Unorm is advertised.
+    assert_eq!(
+        select_surface_format(&[wgpu::TextureFormat::Bgra8UnormSrgb]),
+        Some(wgpu::TextureFormat::Bgra8UnormSrgb)
+    );
+    assert_eq!(select_surface_format(&[]), None);
+}
+
+#[test]
+fn android_surface_kind_rejected_cleanly_on_non_android_hosts() {
+    use crate::abi::SURFACE_KIND_ANDROID_NATIVE_WINDOW;
+
+    let mut dummy = 0_u8;
+    let desc = RaviaSurfaceDesc {
+        native_handle_primary: (&raw mut dummy).cast::<std::ffi::c_void>(),
+        native_handle_secondary: std::ptr::null_mut(),
+        kind: SURFACE_KIND_ANDROID_NATIVE_WINDOW,
+        present_mode: 0,
+        physical_width: 64,
+        physical_height: 64,
+        dpi_scale: 2.0,
+        reserved: 0,
+    };
+    let mut out_surface: *mut RaviaSurface = std::ptr::null_mut();
+    // SAFETY: Non-null dummy handle is validated and rejected by platform surface-kind guard before dereference.
+    let status = unsafe { ravia_surface_create(&raw const desc, &raw mut out_surface) };
+    assert_eq!(status, RaviaStatus::InvalidArgument);
+    assert!(out_surface.is_null());
+}
+
+#[test]
+fn text_ellipsis_truncates_overflow_preserves_fitting_text_and_handles_fallback_font() {
+    let mut atlas = GlyphAtlas::new();
+    let long_label = "Pulse Success Long Button Label";
+
+    // 1. Full unconstrained no-wrap baseline.
+    let mut full_glyphs = Vec::new();
+    atlas.shape_and_rasterize(
+        long_label,
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 600,
+            max_width_logical: 60.0,
+            dpi_scale: 2.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: false,
+        },
+        &mut full_glyphs,
+    );
+    let full_max_x = full_glyphs
+        .iter()
+        .map(|g| g.rect_px[0] + g.rect_px[2])
+        .fold(0.0_f32, f32::max);
+    assert!(full_max_x > 160.0);
+
+    // 2. Ellipsized to 60 logical px (120 physical px at 2x DPI): stays strictly bounded and has fewer glyphs.
+    let mut trunc_glyphs = Vec::new();
+    atlas.shape_and_rasterize(
+        long_label,
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 600,
+            max_width_logical: 60.0,
+            dpi_scale: 2.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: true,
+        },
+        &mut trunc_glyphs,
+    );
+    assert!(!trunc_glyphs.is_empty());
+    assert!(trunc_glyphs.len() < full_glyphs.len());
+    let trunc_max_x = trunc_glyphs
+        .iter()
+        .map(|g| g.rect_px[0] + g.rect_px[2])
+        .fold(0.0_f32, f32::max);
+    assert!(
+        trunc_max_x <= 122.0,
+        "truncated glyphs right edge ({trunc_max_x}) must fit within 120px physical budget"
+    );
+
+    // 3. Cache hit returns identical glyph count & positions.
+    let mut cached_glyphs = Vec::new();
+    atlas.shape_and_rasterize(
+        long_label,
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 600,
+            max_width_logical: 60.0,
+            dpi_scale: 2.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: true,
+        },
+        &mut cached_glyphs,
+    );
+    assert_eq!(trunc_glyphs.len(), cached_glyphs.len());
+
+    // 4. Short text that already fits is NOT truncated.
+    let mut short_plain = Vec::new();
+    let mut short_ellip = Vec::new();
+    atlas.shape_and_rasterize(
+        "Tick",
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 400,
+            max_width_logical: 100.0,
+            dpi_scale: 2.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: false,
+        },
+        &mut short_plain,
+    );
+    atlas.shape_and_rasterize(
+        "Tick",
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 400,
+            max_width_logical: 100.0,
+            dpi_scale: 2.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: true,
+        },
+        &mut short_ellip,
+    );
+    assert_eq!(short_plain.len(), short_ellip.len());
+}
+
+#[test]
+fn text_ellipsis_handles_fallback_utf8_newlines_and_tiny_widths() {
+    let mut atlas = GlyphAtlas::new();
+
+    // Fallback font (lacks U+2026) gracefully uses ASCII `...`, plus multibyte UTF-8, `\n`, and ultra-narrow widths.
+    let mut fallback_trunc = Vec::new();
+    atlas.shape_and_rasterize_with_family(
+        "RaviaFallbackLongTitle",
+        cosmic_text::Family::Name("RaviaFallback"),
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 400,
+            max_width_logical: 70.0,
+            dpi_scale: 1.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: true,
+        },
+        &mut fallback_trunc,
+    );
+    assert!(fallback_trunc.len() >= 3);
+
+    let mut utf8_and_nl = Vec::new();
+    atlas.shape_and_rasterize(
+        "Café Ωmega\nSecond Line",
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 400,
+            max_width_logical: 45.0,
+            dpi_scale: 1.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: true,
+        },
+        &mut utf8_and_nl,
+    );
+    assert!(!utf8_and_nl.is_empty());
+
+    let mut tiny_box = Vec::new();
+    atlas.shape_and_rasterize(
+        "Overflowing",
+        TextShapeRequest {
+            font_size: 14.0,
+            line_height: 20.0,
+            font_weight: 400,
+            max_width_logical: 3.0,
+            dpi_scale: 1.0,
+            origin_px: [0.0, 0.0],
+            no_wrap: true,
+            ellipsis: true,
+        },
+        &mut tiny_box,
+    );
+    assert!(!tiny_box.is_empty());
 }

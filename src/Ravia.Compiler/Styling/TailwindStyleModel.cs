@@ -62,6 +62,13 @@ internal readonly struct TailwindColor : IEquatable<TailwindColor>
     }
 }
 
+internal enum SafeBottomMode : byte
+{
+    None = 0,
+    Safe = 1,
+    Keyboard = 2,
+}
+
 internal sealed class StyleDelta
 {
     public string? Direction;
@@ -85,6 +92,11 @@ internal sealed class StyleDelta
     public float? PaddingRight;
     public float? PaddingBottom;
     public float? PaddingLeft;
+
+    public bool SafePaddingTop;
+    public bool SafePaddingRight;
+    public bool SafePaddingLeft;
+    public SafeBottomMode SafePaddingBottomMode;
 
     public float? MarginTop;
     public float? MarginRight;
@@ -126,8 +138,11 @@ internal sealed class StyleDelta
     public bool HasShadowPreset;
     public bool HasRingPreset;
 
+    public bool HasAnySafePadding =>
+        SafePaddingTop || SafePaddingRight || SafePaddingLeft || SafePaddingBottomMode != SafeBottomMode.None;
+
     public bool HasAnyPadding =>
-        PaddingTop.HasValue || PaddingRight.HasValue || PaddingBottom.HasValue || PaddingLeft.HasValue;
+        PaddingTop.HasValue || PaddingRight.HasValue || PaddingBottom.HasValue || PaddingLeft.HasValue || HasAnySafePadding;
 
     public bool HasAnyMargin =>
         MarginTop.HasValue || MarginRight.HasValue || MarginBottom.HasValue || MarginLeft.HasValue;
@@ -139,6 +154,11 @@ internal sealed class StyleDelta
         RadiusTopLeft.HasValue || RadiusTopRight.HasValue || RadiusBottomRight.HasValue || RadiusBottomLeft.HasValue;
 
     public string? ImageFit;
+    public bool? TextNoWrap;
+    public bool? TextEllipsis;
+
+    public bool HasAnyFlagsChanges =>
+        ImageFit is not null || TextNoWrap.HasValue || TextEllipsis.HasValue;
 
     public bool HasAnyChanges =>
         Direction is not null ||
@@ -148,7 +168,7 @@ internal sealed class StyleDelta
         Position is not null ||
         Overflow is not null ||
         OverflowY is not null ||
-        ImageFit is not null ||
+        HasAnyFlagsChanges ||
         FontWeight.HasValue ||
         Width.HasValue ||
         Height.HasValue ||
@@ -225,6 +245,8 @@ internal sealed class ParsedClassAttribute
     public bool HasTextFontWeight => SpecHasFontWeight(Primary) || (FalseBranch is not null && SpecHasFontWeight(FalseBranch));
     public bool HasTextLineHeight => SpecHasLineHeight(Primary) || (FalseBranch is not null && SpecHasLineHeight(FalseBranch));
     public bool HasTextColor => SpecHasTextColor(Primary) || (FalseBranch is not null && SpecHasTextColor(FalseBranch));
+    public bool HasTextNoWrap => SpecHasTextNoWrap(Primary) || (FalseBranch is not null && SpecHasTextNoWrap(FalseBranch));
+    public bool HasTextEllipsis => SpecHasTextEllipsis(Primary) || (FalseBranch is not null && SpecHasTextEllipsis(FalseBranch));
 
     public bool HasDynamicFontSize =>
         (IsConditional && HasTextFontSize) ||
@@ -246,6 +268,16 @@ internal sealed class ParsedClassAttribute
         Primary.Hover.TextColor.HasValue || Primary.Focus.TextColor.HasValue || Primary.Active.TextColor.HasValue ||
         (FalseBranch is not null && (FalseBranch.Hover.TextColor.HasValue || FalseBranch.Focus.TextColor.HasValue || FalseBranch.Active.TextColor.HasValue));
 
+    public bool HasDynamicTextNoWrap =>
+        (IsConditional && HasTextNoWrap) ||
+        Primary.Hover.TextNoWrap.HasValue || Primary.Focus.TextNoWrap.HasValue || Primary.Active.TextNoWrap.HasValue ||
+        (FalseBranch is not null && (FalseBranch.Hover.TextNoWrap.HasValue || FalseBranch.Focus.TextNoWrap.HasValue || FalseBranch.Active.TextNoWrap.HasValue));
+
+    public bool HasDynamicTextEllipsis =>
+        (IsConditional && HasTextEllipsis) ||
+        Primary.Hover.TextEllipsis.HasValue || Primary.Focus.TextEllipsis.HasValue || Primary.Active.TextEllipsis.HasValue ||
+        (FalseBranch is not null && (FalseBranch.Hover.TextEllipsis.HasValue || FalseBranch.Focus.TextEllipsis.HasValue || FalseBranch.Active.TextEllipsis.HasValue));
+
     private static bool SpecHasFontSize(CompiledStyleSpec spec) =>
         spec.Base.FontSize.HasValue || spec.Hover.FontSize.HasValue || spec.Focus.FontSize.HasValue || spec.Active.FontSize.HasValue;
 
@@ -257,6 +289,12 @@ internal sealed class ParsedClassAttribute
 
     private static bool SpecHasTextColor(CompiledStyleSpec spec) =>
         spec.Base.TextColor.HasValue || spec.Hover.TextColor.HasValue || spec.Focus.TextColor.HasValue || spec.Active.TextColor.HasValue;
+
+    private static bool SpecHasTextNoWrap(CompiledStyleSpec spec) =>
+        spec.Base.TextNoWrap.HasValue || spec.Hover.TextNoWrap.HasValue || spec.Focus.TextNoWrap.HasValue || spec.Active.TextNoWrap.HasValue;
+
+    private static bool SpecHasTextEllipsis(CompiledStyleSpec spec) =>
+        spec.Base.TextEllipsis.HasValue || spec.Hover.TextEllipsis.HasValue || spec.Focus.TextEllipsis.HasValue || spec.Active.TextEllipsis.HasValue;
 
     private static bool SpecHasDirection(CompiledStyleSpec spec) =>
         spec.Base.Direction is not null ||

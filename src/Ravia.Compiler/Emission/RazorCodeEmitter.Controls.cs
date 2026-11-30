@@ -13,6 +13,7 @@ internal sealed partial class RazorCodeEmitter
         string? ariaLabelExpr = null;
         string directionExpr = "global::Ravia.ScrollDirection.Vertical";
         string showScrollbarExpr = "true";
+        string? scrollToEndKeyExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -36,6 +37,10 @@ internal sealed partial class RazorCodeEmitter
             else if (string.Equals(attr.Name, "ShowScrollbar", StringComparison.Ordinal))
             {
                 showScrollbarExpr = ParseBoolAttr(attr, "ShowScrollbar", "ScrollView");
+            }
+            else if (string.Equals(attr.Name, "ScrollToEndKey", StringComparison.Ordinal))
+            {
+                scrollToEndKeyExpr = ParseIntAttr(attr, "ScrollToEndKey", "ScrollView");
             }
             else if (TryBindEventAttribute(attr, boundEvents))
             {
@@ -76,7 +81,13 @@ internal sealed partial class RazorCodeEmitter
             .Append(", ").Append(showScrollbarExpr)
             .Append(", selfId.Value, ").Append(keyArg)
             .Append(", ").Append(interactionFlagsExpr)
-            .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+            .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
+        if (scrollToEndKeyExpr is not null)
+        {
+            _renderBody.Append(", ").Append(scrollToEndKeyExpr);
+        }
+
+        _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
 
         KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;

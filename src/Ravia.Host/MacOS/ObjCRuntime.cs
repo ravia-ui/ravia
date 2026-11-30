@@ -10,9 +10,12 @@ namespace Ravia.Host.MacOS;
 internal static unsafe partial class ObjCRuntime
 {
     private const string LibObjc = "/usr/lib/libobjc.A.dylib";
-    private const string AppKit = "/System/Library/Frameworks/AppKit.framework/AppKit";
+    private const string AppKitPath = "/System/Library/Frameworks/AppKit.framework/AppKit";
     private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
     private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+
+    private static nint s_nsAccessibilityPostNotification;
+    private static bool s_nsAccessibilityResolved;
 
     [StructLayout(LayoutKind.Sequential)]
     internal readonly struct CGPoint
@@ -124,8 +127,25 @@ internal static unsafe partial class ObjCRuntime
     [LibraryImport(CoreFoundation, EntryPoint = "CFDictionarySetValue")]
     internal static partial void CFDictionarySetValue(nint dict, nint key, nint value);
 
-    [LibraryImport(AppKit, EntryPoint = "NSAccessibilityPostNotification")]
-    internal static partial void NSAccessibilityPostNotification(nint element, nint notification);
+    internal static void NSAccessibilityPostNotification(nint element, nint notification)
+    {
+        if (!s_nsAccessibilityResolved)
+        {
+            if (NativeLibrary.TryLoad(AppKitPath, out nint appKitHandle) &&
+                NativeLibrary.TryGetExport(appKitHandle, "NSAccessibilityPostNotification", out nint symbol))
+            {
+                s_nsAccessibilityPostNotification = symbol;
+            }
+
+            s_nsAccessibilityResolved = true;
+        }
+
+        nint fn = s_nsAccessibilityPostNotification;
+        if (fn != 0)
+        {
+            ((delegate* unmanaged[Cdecl]<nint, nint, void>)fn)(element, notification);
+        }
+    }
 
     [LibraryImport(LibObjc, EntryPoint = "objc_autoreleasePoolPush")]
     internal static partial nint AutoreleasePoolPush();
