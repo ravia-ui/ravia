@@ -25,7 +25,7 @@ if (buf.TryWrite($"Item #{Id:D4}", out int written))
 
 ## 2. Rely on `ArenaInterpolatedStringHandler` for Dynamic Text
 
-Inside `.razor`, interpolated expressions such as `@($"Row #{row.Id:D4}")` and mixed text runs like `Count: @_count` are compiled by `Ravia.Compiler` into [`FrameBuilder.Text`](/api/ravia/framebuilder/#text-in-style-scoped-arenainterpolatedstringhandler-uint-uint-interactionflags-ushort) using a `ref struct` interpolated string handler that encodes UTF-8 straight into the unmanaged `FrameArena` (**0 B GC**).
+Inside `.ravia` (or `.razor`), interpolated expressions such as `@($"Row #{row.Id:D4}")` and mixed text runs like `Count: @_count` are compiled by `Ravia.Compiler` into [`FrameBuilder.Text`](/api/ravia/framebuilder/#text-in-style-scoped-arenainterpolatedstringhandler-uint-uint-interactionflags-ushort) using a `ref struct` interpolated string handler that encodes UTF-8 straight into the unmanaged `FrameArena` (**0 B GC**).
 
 :::danger[Warning]
 Avoid `string.Format(...)`, `$"..."` stored into a local `string` variable during `Render`, or LINQ queries (`.Where().ToList()`) inside `Render`—those allocate on the managed heap every frame.

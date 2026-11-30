@@ -1,0 +1,22 @@
+{
+  "name": "ravia-textmate",
+  "displayName": "Ravia UI",
+  "version": "0.1.0",
+  "contributes": {
+    "languages": [
+      {
+        "id": "ravia",
+        "aliases": ["Ravia", "ravia"],
+        "extensions": [".ravia"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ravia",
+        "scopeName": "source.ravia",
+        "path": "./syntaxes/ravia.tmLanguage.json"
+      }
+    ]
+  }
+}

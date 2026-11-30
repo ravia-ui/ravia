@@ -42,7 +42,7 @@ All Ravia sample apps enable the following Release NativeAOT properties:
 | Sample | Idle `phys_footprint` | Active Retina `phys_footprint` | Notes |
 |---|---|---|---|
 | `Ravia.Samples.M0` | **~33.3 MiB** (`< 35 MiB`) | **~36.1 MiB** (`< 45 MiB`) | Base engine + 2×4 MB `FrameArena` + glyph atlas |
-| `Ravia.Samples.M1` | **~33.6 MiB** (`< 35 MiB`) | **~36.4 MiB** (`< 45 MiB`) | `.razor` components + springs + Hot Reload hooks |
+| `Ravia.Samples.M1` | **~33.6 MiB** (`< 35 MiB`) | **~36.4 MiB** (`< 45 MiB`) | `.ravia` / `.razor` components + springs + Hot Reload hooks |
 | `Ravia.Samples.M2a` | **~33.4 MiB** (`< 35 MiB`) | **~36.3 MiB** (`< 45 MiB`) | 5,000-row `<Virtualize>` + `<TextInput>` + `<Popover>` |
 | `Ravia.Samples.M2a2` | **~75.6 MiB** (`< 80 MiB`) | **~75.0 MiB** (`< 85 MiB`) | `2240×1520` Retina + `16.5 MiB` resident GPU textures + `HttpImageFetcher` |
 

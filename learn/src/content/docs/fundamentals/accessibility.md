@@ -5,7 +5,7 @@ description: "Expose Ravia UI's FrameArena scene graph on demand to macOS VoiceO
 
 Ravia UI renders directly to Metal via `wgpu`, so screen readers cannot inspect raw GPU pixels unless backed by a semantic accessibility tree. Ravia projects its laid-out [`FrameArena`](/api/ravia/framearena/) into an [`AccessibilityTree`](/api/ravia/accessibilitytree/) **strictly on demand**—materializing zero accessibility objects and allocating **0 bytes** on the GC heap while VoiceOver or Accessibility Inspector is inactive.
 
-## Authoring Accessible `.razor` Components
+## Authoring Accessible `.ravia` / `.razor` Components
 
 All Ravia primitives automatically project semantic roles, focus state, clip-aware bounds, and actions:
 

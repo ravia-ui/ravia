@@ -1,0 +1,102 @@
+{
+  "name": "ravia-ui",
+  "displayName": "Ravia UI",
+  "description": "First-class Ravia UI (.ravia) support: syntax highlighting, live RAV001-RAV021 diagnostics, Tailwind completion & quick-fixes, and Roslyn C# navigation into .ravia.cs code-behind files.",
+  "version": "0.1.0",
+  "publisher": "ravia-ui",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ravia-ui/ravia"
+  },
+  "icon": "icons/ravia-extension-icon.png",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:ravia",
+    "workspaceContains:**/*.ravia"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "ravia",
+        "aliases": [
+          "Ravia",
+          "ravia"
+        ],
+        "extensions": [
+          ".ravia"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/raviaFile.svg",
+          "dark": "./icons/raviaFile_dark.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ravia",
+        "scopeName": "source.ravia",
+        "path": "./syntaxes/ravia.tmLanguage.json"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "ravia",
+        "scopes": {
+          "struct": [
+            "entity.name.type.struct.cs"
+          ],
+          "field": [
+            "variable.other.object.property.cs"
+          ]
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "ravia.restartLanguageServer",
+        "title": "Ravia UI: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "Ravia UI",
+      "properties": {
+        "ravia.languageServer.path": {
+          "type": "string",
+          "default": "",
+          "description": "Optional override path to Ravia.LanguageServer.dll (defaults to RAVIA_LSP_PATH, workspace build, or bundled server)."
+        },
+        "ravia.dotnetPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit path to the .NET 11+ dotnet executable."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "stage": "node scripts/stage-assets.mjs",
+    "compile": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
+    "typecheck": "tsc --noEmit",
+    "package": "pnpm run stage && pnpm run typecheck && pnpm run compile && vsce package --no-dependencies --out ravia-ui-0.1.0.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.3.2",
+    "esbuild": "^0.25.1",
+    "typescript": "^5.8.2"
+  }
+}

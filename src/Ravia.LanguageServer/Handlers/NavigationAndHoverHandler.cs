@@ -1,0 +1,306 @@
+using System.Xml.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Ravia.LanguageServer.Projection;
+using Ravia.LanguageServer.Protocol;
+using Ravia.LanguageServer.Workspace;
+using Ravia.Compiler.Styling;
+
+namespace Ravia.LanguageServer.Handlers;
+
+internal static class NavigationAndHoverHandler
+{
+    public static async Task<LspLocation?> HandleDefinitionAsync(
+        OpenDocument document,
+        LspPosition position,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        int offset = document.Positions.GetOffset(position);
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+        if (snapshot is not null && snapshot.Projected.SpanMap.TryMapRaviaToProjected(offset, out int projOffset))
+        {
+            ISymbol? symbol = await ResolveSymbolAtProjectedOffsetAsync(snapshot, projOffset, ct).ConfigureAwait(false);
+            if (symbol is not null)
+            {
+                // If navigating to a Ravia component type (e.g. `<CounterCard>`), jump directly to `CounterCard.ravia`!
+                if (symbol is INamedTypeSymbol namedType &&
+                    snapshot.PeerRaviaFilesByComponent.TryGetValue(namedType.Name, out string? peerRaviaPath))
+                {
+                    return new LspLocation(
+                        PositionMapper.FilePathToUri(peerRaviaPath),
+                        new LspRange(new LspPosition(0, 0), new LspPosition(0, 0)));
+                }
+
+                LspLocation? loc = TryResolveSymbolSourceLocation(symbol, document, snapshot);
+                if (loc is not null)
+                {
+                    return loc;
+                }
+            }
+        }
+
+        // Fast syntax fallback scanning paired code-behind (`App.ravia.cs`) while MSBuild warms up.
+        return TrySyntaxFallbackDefinition(document, offset);
+    }
+
+    public static async Task<LspHover?> HandleHoverAsync(
+        OpenDocument document,
+        LspPosition position,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        int offset = document.Positions.GetOffset(position);
+
+        // 1. Tailwind token hover inside `Class="..."`.
+        CursorContext ctx = IncompleteCursorScanner.Detect(document.Text, offset);
+        if (ctx.Kind == CursorContextKind.TailwindClass)
+        {
+            string fullToken = ReadWholeTokenAt(document.Text, offset, stopOnQuote: true);
+            if (fullToken.Length > 0)
+            {
+                return new LspHover
+                {
+                    Contents = new LspMarkupContent
+                    {
+                        Value = $"**`{fullToken}`**\n\n{TailwindTokenDescriptions.DescribeToken(fullToken)}",
+                    },
+                };
+            }
+        }
+
+        // 2. Ravia primitive tag hover.
+        if (ctx.Kind == CursorContextKind.TagName)
+        {
+            string tag = ReadWholeTokenAt(document.Text, offset, stopOnQuote: false);
+            if (TailwindTokenDescriptions.TryGetPrimitive(tag, out RaviaPrimitiveMetadata prim))
+            {
+                return new LspHover
+                {
+                    Contents = new LspMarkupContent
+                    {
+                        Value = $"**`<{prim.Name}>`**\n\n{prim.Summary}",
+                    },
+                };
+            }
+        }
+
+        // 3. Roslyn C# symbol hover.
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+        if (snapshot is not null && snapshot.Projected.SpanMap.TryMapRaviaToProjected(offset, out int projOffset))
+        {
+            ISymbol? symbol = await ResolveSymbolAtProjectedOffsetAsync(snapshot, projOffset, ct).ConfigureAwait(false);
+            if (symbol is not null)
+            {
+                string signature = symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+                string? summary = ExtractXmlSummary(symbol.GetDocumentationCommentXml(cancellationToken: ct));
+                string md = string.IsNullOrWhiteSpace(summary)
+                    ? $"```csharp\n{signature}\n```"
+                    : $"```csharp\n{signature}\n```\n\n{summary}";
+                return new LspHover
+                {
+                    Contents = new LspMarkupContent { Value = md },
+                };
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<ISymbol?> ResolveSymbolAtProjectedOffsetAsync(
+        SemanticSnapshot snapshot,
+        int projectedOffset,
+        CancellationToken ct)
+    {
+        SyntaxNode root = await snapshot.ProjectedTree.GetRootAsync(ct).ConfigureAwait(false);
+        int clamped = Math.Clamp(projectedOffset, 0, Math.Max(0, root.FullSpan.End - 1));
+        SyntaxToken token = root.FindToken(clamped);
+        if (clamped > 0 && (!token.Span.IntersectsWith(clamped) || !token.IsKind(SyntaxKind.IdentifierToken)))
+        {
+            SyntaxToken prev = root.FindToken(clamped - 1);
+            if (prev.IsKind(SyntaxKind.IdentifierToken) && prev.Span.End >= clamped)
+            {
+                token = prev;
+            }
+            else if (!token.Span.IntersectsWith(clamped))
+            {
+                token = prev;
+            }
+        }
+
+        SyntaxNode? node = token.Parent;
+        if (node is null)
+        {
+            return null;
+        }
+
+        SymbolInfo info = snapshot.SemanticModel.GetSymbolInfo(node, ct);
+        ISymbol? symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+        symbol ??= snapshot.SemanticModel.GetDeclaredSymbol(node, ct);
+        if (symbol is null && node.Parent is not null)
+        {
+            SymbolInfo parentInfo = snapshot.SemanticModel.GetSymbolInfo(node.Parent, ct);
+            symbol = parentInfo.Symbol ?? parentInfo.CandidateSymbols.FirstOrDefault()
+                ?? snapshot.SemanticModel.GetDeclaredSymbol(node.Parent, ct);
+        }
+
+        return symbol;
+    }
+
+    private static LspLocation? TryResolveSymbolSourceLocation(
+        ISymbol symbol,
+        OpenDocument document,
+        SemanticSnapshot snapshot)
+    {
+        foreach (Location loc in symbol.Locations)
+        {
+            if (!loc.IsInSource || loc.SourceTree is null)
+            {
+                continue;
+            }
+
+            if (loc.SourceTree == snapshot.ProjectedTree)
+            {
+                if (snapshot.Projected.SpanMap.TryMapProjectedSpanToRavia(
+                    loc.SourceSpan.Start,
+                    loc.SourceSpan.Length,
+                    out int rStart,
+                    out int rLen))
+                {
+                    return new LspLocation(document.Uri, document.Positions.GetRange(rStart, rLen));
+                }
+
+                continue;
+            }
+
+            string path = loc.SourceTree.FilePath;
+            if (string.IsNullOrEmpty(path))
+            {
+                continue;
+            }
+
+            FileLinePositionSpan lineSpan = loc.GetLineSpan();
+            return new LspLocation(
+                PositionMapper.FilePathToUri(path),
+                new LspRange(
+                    new LspPosition(lineSpan.StartLinePosition.Line, lineSpan.StartLinePosition.Character),
+                    new LspPosition(lineSpan.EndLinePosition.Line, lineSpan.EndLinePosition.Character)));
+        }
+
+        return null;
+    }
+
+    private static LspLocation? TrySyntaxFallbackDefinition(OpenDocument document, int offset)
+    {
+        string ident = ReadIdentifierAt(document.Text, offset);
+        if (ident.Length == 0)
+        {
+            return null;
+        }
+
+        string codeBehindPath = document.FilePath + ".cs";
+        if (!File.Exists(codeBehindPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            string cbText = File.ReadAllText(codeBehindPath);
+            SyntaxTree tree = CSharpSyntaxTree.ParseText(cbText, path: codeBehindPath);
+            SyntaxNode root = tree.GetRoot();
+            foreach (SyntaxNode node in root.DescendantNodes())
+            {
+                SyntaxToken? idToken = node switch
+                {
+                    BaseTypeDeclarationSyntax t when t.Identifier.ValueText == ident => t.Identifier,
+                    MethodDeclarationSyntax m when m.Identifier.ValueText == ident => m.Identifier,
+                    PropertyDeclarationSyntax p when p.Identifier.ValueText == ident => p.Identifier,
+                    VariableDeclaratorSyntax v when v.Identifier.ValueText == ident => v.Identifier,
+                    _ => null,
+                };
+
+                if (idToken.HasValue)
+                {
+                    FileLinePositionSpan span = tree.GetLineSpan(idToken.Value.Span);
+                    return new LspLocation(
+                        PositionMapper.FilePathToUri(codeBehindPath),
+                        new LspRange(
+                            new LspPosition(span.StartLinePosition.Line, span.StartLinePosition.Character),
+                            new LspPosition(span.EndLinePosition.Line, span.EndLinePosition.Character)));
+                }
+            }
+        }
+        catch
+        {
+            // Ignore transient IO failures during fallback scan.
+        }
+
+        return null;
+    }
+
+    private static string ReadIdentifierAt(string text, int offset)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        int p = Math.Clamp(offset, 0, text.Length);
+        if (p == text.Length && p > 0) p--;
+        if (!IsIdentChar(text[p]) && p > 0 && IsIdentChar(text[p - 1])) p--;
+        if (!IsIdentChar(text[p])) return string.Empty;
+
+        int start = p;
+        while (start > 0 && IsIdentChar(text[start - 1])) start--;
+        int end = p + 1;
+        while (end < text.Length && IsIdentChar(text[end])) end++;
+        return text.Substring(start, end - start);
+    }
+
+    private static string ReadWholeTokenAt(string text, int offset, bool stopOnQuote)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        int p = Math.Clamp(offset, 0, text.Length);
+        if (p == text.Length && p > 0) p--;
+        int start = p;
+        while (start > 0 && !char.IsWhiteSpace(text[start - 1]) && text[start - 1] != '<' && (!stopOnQuote || text[start - 1] != '"'))
+        {
+            start--;
+        }
+
+        int end = p;
+        while (end < text.Length && !char.IsWhiteSpace(text[end]) && text[end] != '>' && text[end] != '/' && (!stopOnQuote || text[end] != '"'))
+        {
+            end++;
+        }
+
+        return end > start ? text.Substring(start, end - start) : string.Empty;
+    }
+
+    private static bool IsIdentChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    private static string? ExtractXmlSummary(string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml))
+        {
+            return null;
+        }
+
+        try
+        {
+            XDocument doc = XDocument.Parse(xml!);
+            string? val = doc.Descendants("summary").FirstOrDefault()?.Value?.Trim();
+            return string.IsNullOrWhiteSpace(val) ? null : val;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

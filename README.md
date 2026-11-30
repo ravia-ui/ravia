@@ -8,13 +8,16 @@
 
 # Ravia UI
 
-> **Ra**zor **via** GPU (`RAY-vee-ah`, `/ˈreɪ.vi.ə/`) — Blazor's `.razor` component ergonomics and Tailwind-style Flexbox layout compiled straight to native Metal, Direct3D 12, and Vulkan frames with **zero embedded browser**.
+> **Ra**zor **via** GPU (`RAY-vee-ah`, `/ˈreɪ.vi.ə/`) — Blazor/Razor-style **`.ravia`** components and Tailwind-style Flexbox layout compiled straight to native Metal, Direct3D 12, and Vulkan frames with **zero embedded browser**.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/ravia-ui/ravia/blob/main/LICENSE)
 
 **Ravia UI** is an open-source (Apache 2.0), GPU-accelerated declarative UI framework for **C# 15 / .NET 11+ NativeAOT** targeting **Windows, macOS, Linux, iOS, and Android** (with Phase-2 Web targets).
 
-It combines the productive `.razor` component model and CSS Flexbox / Tailwind-style utility classes of Blazor with a [`gpui`](https://www.gpui.rs/)-inspired direct-to-GPU architecture — eliminating embedded web engines (`WebView2` / `WebKit`), DOM/CSS trees, runtime reflection, and per-frame garbage collection allocations.
+It builds on Razor's declarative component ergonomics (`@namespace`, `@using`, `@if`, `@for`, `@foreach`, `@key`, `@code`, and code-behind) and CSS Flexbox / Tailwind-style utility classes, using its own dedicated **`.ravia`** file extension (`App.ravia` + `App.ravia.cs`, with backward-compatible `.razor` support) paired with a [`gpui`](https://www.gpui.rs/)-inspired direct-to-GPU architecture — eliminating embedded web engines (`WebView2` / `WebKit`), DOM/CSS trees, runtime reflection, and per-frame garbage collection allocations.
+
+> **Why `.ravia` instead of `.razor`?**
+> Even though Ravia UI's markup syntax is based on Razor, standard `.razor` files trigger built-in ASP.NET / Blazor HTML analyzers in IDEs (treating `<Col>` as HTML's void `<col>` table tag and expecting `ComponentBase` instead of `RaviaComponent`). Using **`.ravia`** + **`.ravia.cs`** avoids HTML/Blazor analyzer conflicts cleanly and unlocks first-class IDE support via `Ravia.LanguageServer` (JetBrains Rider plugin + VS Code extension), while `Ravia.Compiler` continues to accept `.razor` files for seamless migration.
 
 ---
 
@@ -36,8 +39,9 @@ Ravia UI is built from first principles around five non-negotiable engineering t
 
 ## Architecture Highlights
 
-1. **Compile-Time `.razor` & Tailwind Source Generator (`Ravia.Compiler`):**
-   - Compiles `.razor` components (`<Row>`, `<Col>`, `<Box>`, `<Text>`, `<Button>`, `<ScrollView>`, `<TextInput>`, `<Video>`, `<MapView>`) and validated Tailwind tokens (`flex-row gap-4 p-6 rounded-xl bg-surface text-primary`) into reflection-free C# at build time.
+1. **Compile-Time `.ravia` (Razor-Based) & Tailwind Source Generator (`Ravia.Compiler`) + IDE LSP (`Ravia.LanguageServer`):**
+   - Compiles `.ravia` (and backward-compatible `.razor`) components (`<Row>`, `<Col>`, `<Box>`, `<Text>`, `<Button>`, `<ScrollView>`, `<Virtualize>`, `<TextInput>`, `<Popover>`, `<Tooltip>`, `<Image>`) and validated Tailwind tokens (`flex-row gap-4 p-6 rounded-xl bg-surface text-primary`) into reflection-free C# at build time.
+   - Ships `Ravia.LanguageServer` (Roslyn-backed LSP 3.17) plus installable **JetBrains Rider** (`tools/rider-plugin/`) and **VS Code** (`tools/vscode-extension/`) extensions with syntax highlighting, live `RAV001`–`RAV021` + C# diagnostics, quick-fixes, completion, hover, and Go-to-Definition into `.ravia.cs`.
    - Runs on CoreCLR JIT in `Debug` with **sub-200 ms stateful Hot Reload** (`[MetadataUpdateHandler]`) and compiles to standalone **`PublishAot=true` native machine code** in `Release` with zero trim/AOT warnings.
 2. **Zero-GC 4 MB Ping-Pong `FrameArena`:**
    - Pre-allocates two 64-byte-aligned 2 MB unmanaged half-arenas (`ElementNode[4096]`, `LayoutBox[4096]` bidirectional writeback, and a contiguous UTF-8 text slab).
@@ -55,8 +59,8 @@ Ravia UI is built from first principles around five non-negotiable engineering t
 ## Project Roadmap
 
 - [x] **Milestone 0 (`M0`) — The "35 MB / 120 Hz" Walking Skeleton:** 4 MB Ping-Pong `FrameArena`, zero-GC UTF-8 `ArenaInterpolatedStringHandler`, `ravia_native` (`wgpu` + `taffy` + `cosmic-text`/`swash` variable-font atlas), single-pass WGSL shader, `O(1)` theme swapping, raw macOS `AppKit` + `CAMetalLayer` NativeAOT host, and `--smoke-check` CI gate.
-- [ ] **Milestone 1 (`M1`) — Roslyn `.razor` Source Generator & Reactive Core:** `Ravia.Compiler` incremental `.razor` + Tailwind compiler, `ComponentId` dirty-subtree memoization, pointer hit-testing, keyboard focus, zero-GC spring animations, and `Debug` Hot Reload.
-- [ ] **Milestone 2 (`M2`) — Core Control Suite, Mobile Hosts & `Ravia.Bridge`:** `<ScrollView>`, `<Virtualize>`, `<TextInput>`, `<Image>` (subsampled unmanaged decode + byte-capped LRU atlas), bare `net11.0-ios` / `net11.0-android` hosts, VoiceOver/TalkBack accessibility, and `Ravia.Bridge`.
+- [x] **Milestone 1 (`M1`) — Roslyn `.ravia`/`.razor` Source Generator & Reactive Core:** `Ravia.Compiler` incremental Razor-based + Tailwind compiler, `ComponentId` dirty-subtree memoization, pointer hit-testing, keyboard focus, zero-GC spring animations, and `Debug` Hot Reload.
+- [x] **Milestone 2 (`M2a`–`M2c`) — Core Control Suite, Mobile Hosts, `Ravia.Bridge` & IDE Tooling:** `<ScrollView>`, `<Virtualize>`, `<TextInput>` (macOS IME + pooled mobile native overlay), `<Popover>`/`<Tooltip>`, `<Image>` (subsampled unmanaged decode + byte-capped LRU atlas), bare `net11.0-ios` / `net11.0-android` hosts, on-demand VoiceOver/TalkBack accessibility, `Ravia.Bridge` + standalone `Maui.Essentials`, and first-class `.ravia` IDE tooling (`Ravia.LanguageServer`, Rider plugin, VS Code extension).
 - [ ] **Milestone 3 (`M3`) — `<GpuViewport>` Rich Media, Maps & Phase-2 Web:** Zero-copy hardware YUV `<Video>`, `Ravia.MapLibre`, and Phase-2 Web targets (`Ravia.Web` / `Ravia.WebGpu`).
 
 ---
@@ -66,13 +70,24 @@ Ravia UI is built from first principles around five non-negotiable engineering t
 ```text
 RaviaUi/
 ├── doc/                        # Architecture & roadmap specifications (01 through 05)
+├── learn/                      # Ravia UI Learn docs site (Astro Starlight + DocFX API reference)
 ├── native/ravia_native/        # Thin Rust GPU/layout staticlib & cdylib (wgpu, taffy, cosmic-text)
 ├── src/
 │   ├── Ravia/                  # Core zero-GC primitives, Style, ThemePalette, FrameArena, FrameBuilder
+│   ├── Ravia.Compiler/         # Incremental Roslyn Source Generator for .ravia / .razor & Tailwind
 │   ├── Ravia.Gpu/              # Safe [LibraryImport] bindings for live surfaces & headless rendering
-│   └── Ravia.Host/             # Demand-driven frame loop, diagnostics, and native OS window host
-├── samples/Ravia.Samples.M0/   # M0 120 Hz showcase app + NativeAOT --smoke-check telemetry gate
-└── tests/Ravia.Tests/          # ABI parity, 0-GC allocation gates, HiDPI snapping & headless GPU tests
+│   ├── Ravia.Host/             # Demand-driven frame loop, diagnostics, and native desktop window host
+│   ├── Ravia.Host.iOS/         # Bare net11.0-ios CAMetalLayer host (zero Maui.Controls)
+│   ├── Ravia.Host.Android/     # Bare net11.0-android SurfaceView/Vulkan host (zero Maui.Controls)
+│   ├── Ravia.Bridge/           # NativeAOT-safe OS capability contracts (clipboard, dialogs, haptics, ...)
+│   ├── Ravia.Bridge.MauiEssentials/ # Standalone UseMauiEssentials=true mobile bridge adapter
+│   └── Ravia.LanguageServer/   # Roslyn-backed LSP 3.17 language server for .ravia / .razor files
+├── tools/
+│   ├── grammar/                # Shared TextMate grammar & icons for .ravia files
+│   ├── rider-plugin/           # JetBrains Rider plugin bundling Ravia.LanguageServer
+│   └── vscode-extension/       # VS Code / Cursor VSIX extension bundling Ravia.LanguageServer
+├── samples/                    # M0–M2c desktop & mobile showcase apps + --smoke-check gates
+└── tests/                      # ABI parity, 0-GC allocation, compiler, and LSP test suites
 ```
 
 ---
@@ -99,6 +114,13 @@ make aot-check
 
 # Run the interactive M0 showcase window (press 'T' to toggle Dark/Light theme in O(1), 'Esc' to quit)
 dotnet run --project samples/Ravia.Samples.M0
+
+# Build the Ravia UI Learn documentation site (DocFX API metadata + Astro Starlight)
+make docs
+
+# Package the JetBrains Rider plugin (.zip) and VS Code extension (.vsix) for .ravia files
+make build-rider-plugin
+make build-vscode-extension
 ```
 
 ---

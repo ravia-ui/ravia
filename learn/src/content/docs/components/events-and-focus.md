@@ -1,13 +1,13 @@
 ---
 title: "Events, Focus & Keyboard Navigation"
-description: "Bind zero-allocation UI events in .razor, inspect UiEvent payloads, and work with keyboard focus rings and Tab/Escape traversal."
+description: "Bind zero-allocation UI events in .ravia / .razor, inspect UiEvent payloads, and work with keyboard focus rings and Tab/Escape traversal."
 ---
 
 Ravia UI routes all pointer, keyboard, focus, scroll, text input, overlay, and image lifecycle events through [`InteractionController`](/api/ravia/interactioncontroller/) and [`ComponentHost.DispatchEvent`](/api/ravia/componenthost/#dispatchevent-componentid-int-in-uievent) with **0 bytes of GC allocation**.
 
-## Binding Event Handlers in `.razor`
+## Binding Event Handlers in `.ravia` / `.razor`
 
-Bind any supported event attribute to a **named method** in your `.razor.cs` or `@code` block:
+Bind any supported event attribute to a **named method** in your `.ravia.cs` / `.razor.cs` or `@code` block:
 
 - **Parameterless handler:** `OnClick="Increment"` or `OnClick="@Increment"` → calls `Increment()`.
 - **Handler with `in UiEvent e`:** `OnInput="HandleSearchInput(e)"` → calls `HandleSearchInput(in e)`.
@@ -18,7 +18,7 @@ Anonymous lambdas such as `OnClick="() => _count++"` are intentionally disallowe
 
 ## Supported Event Attributes
 
-| `.razor` Attribute | `UiEventKind` | Typical Controls |
+| `.ravia` / `.razor` Attribute | `UiEventKind` | Typical Controls |
 |---|---|---|
 | `OnClick` | `Click` | `<Button>`, `<Row>`, `<Box>`, `<Image>` |
 | `OnPointerEnter` / `OnPointerLeave` | `PointerEnter` / `PointerLeave` | Any element |

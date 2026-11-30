@@ -37,7 +37,7 @@ Leave `ImageFetcherFactory` as `null` when your app only loads local files or `I
 Unlike game engines that spin a `while (true)` loop at 60–120 FPS, [`FrameLoopController`](/api/ravia-host/frameloopcontroller/) parks the main thread inside the OS event loop (`NSApplication.nextEventMatchingMask`) whenever the UI is idle:
 
 - **Idle state:** `0` frames rendered, `0.0%` CPU usage.
-- **Wakeup triggers:** OS pointer/keyboard/scroll/IME events, window resize/DPI changes, active `UseSpring` or scroll momentum/rubber-band ticks, `.razor` Hot Reload updates, or cross-thread `StateHasChanged()` / completed background image decodes via `backend.PostWakeup()`.
+- **Wakeup triggers:** OS pointer/keyboard/scroll/IME events, window resize/DPI changes, active `UseSpring` or scroll momentum/rubber-band ticks, `.ravia` / `.razor` Hot Reload updates, or cross-thread `StateHasChanged()` / completed background image decodes via `backend.PostWakeup()`.
 - **O(1) theme swap shortcut:** Pressing **T** (when no `<TextInput>` is focused) swaps `ThemePalettes.Dark` ↔ `ThemePalettes.Light` via a single GPU uniform upload without relayout.
 
 ## Next Steps

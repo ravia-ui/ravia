@@ -21,7 +21,7 @@ To bundle images directly inside your assembly / single-file NativeAOT executabl
 </ItemGroup>
 ```
 
-Then reference the image directly by its project-relative path in `.razor`:
+Then reference the image directly by its project-relative path in `.ravia` (or `.razor`):
 
 ```razor
 <Image Src="assets/images/testimg.jpg" Class="w-40 h-32 rounded-lg object-cover" />

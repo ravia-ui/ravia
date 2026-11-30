@@ -1,9 +1,9 @@
 ---
 title: "Live Hot Reload"
-description: "Edit .razor markup, Tailwind Class tokens, and .razor.cs code-behind live without restarting your Ravia UI window."
+description: "Edit .ravia (or .razor) markup, Tailwind Class tokens, and .ravia.cs code-behind live without restarting your Ravia UI window."
 ---
 
-Ravia UI supports live .NET Hot Reload (`dotnet watch`) for both `.razor` markup/styles and `.razor.cs` code-behind while preserving live component state, focus, and scroll offsets.
+Ravia UI supports live .NET Hot Reload (`dotnet watch`) for both `.ravia` / `.razor` markup and `.ravia.cs` / `.razor.cs` code-behind while preserving live component state, focus, and scroll offsets.
 
 ## Running with Hot Reload
 
@@ -11,7 +11,7 @@ Ravia UI supports live .NET Hot Reload (`dotnet watch`) for both `.razor` markup
 dotnet watch --project samples/Ravia.Samples.M2a2
 ```
 
-When you save a `.razor` or `.razor.cs` file:
+When you save a `.ravia` / `.razor` or code-behind (`.ravia.cs` / `.razor.cs`) file:
 
 1. Roslyn incrementally re-runs `Ravia.Compiler` and regenerates the component's `.ravia.g.cs` file.
 2. .NET applies the EnC (Edit-and-Continue) metadata delta and invokes Ravia's `[MetadataUpdateHandler(typeof(RaviaHotReload))]` hook.

@@ -7,6 +7,11 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 ## Shipped Milestones
 
+### First-Class `.ravia` Extension & IDE Tooling (`Ravia.LanguageServer`, JetBrains Rider & VS Code)
+- **Dedicated `.ravia` component extension:** Built on Razor markup syntax with paired `.ravia.cs` code-behind (`Ravia.Compiler` registers both `**/*.ravia` and `**/*.razor` for 100% backward compatibility) to avoid ASP.NET/HTML IDE analyzer conflicts.
+- **Roslyn-backed LSP (`src/Ravia.LanguageServer`):** Live `RAV001`–`RAV021` + C# diagnostics with exact per-token spans, 1-click `RAV010` Tailwind typo quick-fixes, Tailwind/primitive/C# completion, hover tooltips, semantic highlighting, and Go-to-Definition into `.ravia.cs` and peer `.ravia` components.
+- **Installable IDE packages:** Bundled JetBrains Rider plugin (`make build-rider-plugin`) and VS Code / Cursor VSIX extension (`make build-vscode-extension`) sharing `tools/grammar/ravia.tmLanguage.json`.
+
 ### Milestone 2c — Bare Mobile Hosts (`iOS` & `Android`), Hybrid `<TextInput>` Overlay, Safe-Area Insets, `IHaptics` & `Ravia.Bridge.MauiEssentials`
 - **Cross-platform mobile primitives (`0 B` GC):** `IHaptics` (`HapticFeedbackKind`, `UnsupportedHaptics`, `InMemoryHaptics`) on `IRaviaBridge`; reactive [`SafeAreaInsets`](/api/ravia/safeareainsets/) (`Top`, `Right`, `Bottom`, `Left`, `KeyboardBottom`, `EffectiveBottom`) with `SafeAreaEpoch` memoization invalidation and non-swapchain-resize keyboard updates; additive Tailwind safe-area tokens (`pt-safe`, `pr-safe`, `pb-safe`, `pl-safe`, `p-safe`, `px-safe`, `py-safe`, `pb-keyboard` with `RAV010`/`RAV012`); `AppLifecycleState` / `MemoryPressureLevel` hooks (`Background`/`Critical` -> `TrimImageCache(aggressive: true)` + animation pause); `ScrollPhysicsProfile` (`AppleRubberBand` vs. `AndroidSplineFling`) + `TouchScrollGestureRecognizer` (`InteractionController.HandlePointerCancel`).
 - **Single pooled native `<TextInput>` overlay:** Opt-in mobile `NativeTextInputOverlayCoordinator` + `INativeTextInputOverlayHost` suppressing GPU text/caret painting inside the single focused editable box, clipping against scroll/overlay occlusion, resolving Dark/Light palette text colors, and preventing focus-transfer blur races (`0` overlays allocated unfocused).

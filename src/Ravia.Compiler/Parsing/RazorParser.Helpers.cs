@@ -315,9 +315,15 @@ internal sealed partial class RazorParser
         }
 
         string hint = sb.ToString();
-        if (hint.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))
+        string suffix = ".ravia.g.cs";
+        if (hint.EndsWith(".ravia", StringComparison.OrdinalIgnoreCase))
+        {
+            hint = hint.Substring(0, hint.Length - ".ravia".Length);
+        }
+        else if (hint.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))
         {
             hint = hint.Substring(0, hint.Length - ".razor".Length);
+            suffix = ".razor.ravia.g.cs";
         }
 
         // Never emit a ".razor.g.cs" (or ".cshtml.g.cs" / ".g.i.cs") suffix: Roslyn's
@@ -326,10 +332,10 @@ internal sealed partial class RazorParser
         if (replacedAny)
         {
             uint hash = ComputeFnv1a32(relPath);
-            return hint + "_" + hash.ToString("x8", System.Globalization.CultureInfo.InvariantCulture) + ".ravia.g.cs";
+            return hint + "_" + hash.ToString("x8", System.Globalization.CultureInfo.InvariantCulture) + suffix;
         }
 
-        return hint + ".ravia.g.cs";
+        return hint + suffix;
     }
 
     private static uint ComputeFnv1a32(string text)

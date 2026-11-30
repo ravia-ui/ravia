@@ -1,10 +1,10 @@
 ---
 title: Ravia UI Documentation
-description: GPU-accelerated declarative .razor UI framework for C# 15 and .NET 11+ NativeAOT with zero GC per frame and ~33 MiB idle memory.
+description: GPU-accelerated declarative .ravia (Razor-based) UI framework for C# 15 and .NET 11+ NativeAOT with zero GC per frame and ~33 MiB idle memory.
 template: splash
 hero:
   title: Ravia UI
-  tagline: Write Blazor-style .razor components and Tailwind utilities—compile straight to NativeAOT and a single-pass GPU renderer with 0 B GC per frame and zero WebView.
+  tagline: Write Razor-based .ravia components and Tailwind utilities—compile straight to NativeAOT and a single-pass GPU renderer with 0 B GC per frame and zero WebView.
   image:
     dark: ../../assets/ravia-icon-dark.svg
     light: ../../assets/ravia-icon-light.svg
@@ -52,8 +52,8 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 ## Why Ravia UI?
 
 <CardGrid stagger>
-  <Card title="Compile-Time .razor & Tailwind" icon="rocket">
-    <code>Ravia.Compiler</code> compiles every <code>.razor</code> component and Tailwind utility token at build time into zero-allocation C#—catching typos with <code>RAV010</code> suggestions and eliminating runtime reflection.
+  <Card title="Compile-Time .ravia & Tailwind" icon="rocket">
+    Based on Razor syntax with its own <code>.ravia</code> extension (plus backward-compatible <code>.razor</code> support), <code>Ravia.Compiler</code> compiles components and Tailwind tokens at build time into zero-allocation C#—with live IDE tooling via <code>Ravia.LanguageServer</code>.
   </Card>
   <Card title="Zero-GC Ping-Pong FrameArena" icon="setting">
     Layouts, UTF-8 text formatting, hit-testing, <code>&lt;Virtualize&gt;</code> Fenwick windows, and animations run inside a reusable 4 MiB unmanaged arena with zero per-frame managed heap allocations.
@@ -71,7 +71,7 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 <CardGrid>
   <LinkCard
     title="Overview & Architecture"
-    description="Understand how .razor compiles to FrameArena, Taffy Flexbox layout, and single-pass wgpu rendering."
+    description="Understand how .ravia compiles to FrameArena, Taffy Flexbox layout, and single-pass wgpu rendering."
     href="/overview/"
   />
   <LinkCard

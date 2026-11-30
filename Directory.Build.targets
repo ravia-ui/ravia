@@ -12,7 +12,7 @@
 
   <Target Name="IncludeDesktopRaviaNativeDynamicLib"
           BeforeTargets="GetCopyToOutputDirectoryItems"
-          Condition="'$(PublishAot)' != 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and ('$(OutputType)' == 'Exe' or '$(IsTestProject)' == 'true' or $(MSBuildProjectName.EndsWith('.Tests')))">
+          Condition="'$(RaviaSkipNativeLib)' != 'true' and '$(PublishAot)' != 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and ('$(OutputType)' == 'Exe' or '$(IsTestProject)' == 'true' or $(MSBuildProjectName.EndsWith('.Tests')))">
     <ItemGroup Condition="Exists('$(RaviaNativeTargetDir)/$(RaviaDesktopNativeDynamicLib)')">
       <ContentWithTargetPath Include="$(RaviaNativeTargetDir)/$(RaviaDesktopNativeDynamicLib)">
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

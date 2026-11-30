@@ -6,7 +6,7 @@ description: "Understand Ravia UI's compile-time Roslyn source generator, 4 MB p
 Every Ravia UI frame flows through a deterministic, zero-allocation pipeline designed so that **0 bytes** are allocated on the managed GC heap during steady-state rendering, layout, hit-testing, and GPU submission.
 
 ```text
-  .razor + .razor.cs
+  .ravia + .ravia.cs (or .razor + .razor.cs)
          │  (Build time — Ravia.Compiler Roslyn Source Generator)
          ▼
   C# Render(ref FrameBuilder) + static Style methods + switch DispatchEvent
@@ -23,7 +23,7 @@ Every Ravia UI frame flows through a deterministic, zero-allocation pipeline des
 
 ## 1. Build-Time Compilation (`Ravia.Compiler`)
 
-The `Ravia.Compiler` incremental Roslyn Source Generator transforms every `.razor` file into a partial class (`.ravia.g.cs`) inheriting from [`RaviaComponent`](/api/ravia/raviacomponent/):
+The `Ravia.Compiler` incremental Roslyn Source Generator transforms every `.ravia` (and backward-compatible `.razor`) file into a partial class (`.ravia.g.cs`) inheriting from [`RaviaComponent`](/api/ravia/raviacomponent/):
 
 - **Tailwind `Class="..."` parsing:** Every utility token (`p-4`, `bg-surface`, `hover:bg-accent-hover`, `object-cover`, `rounded-xl`) compiles into **static style factory methods** returning a `212`-byte blittable [`Style`](/api/ravia/style/) struct. No CSS parser runs at runtime.
 - **Zero-lambda event routing:** Event bindings (`OnClick="Increment"`, `OnInput="HandleInput(e)"`) compile into an integer `eventSlotId` and a `switch` statement inside `DispatchEvent(int slotId, in UiEvent e)`. Zero `Action` delegates or closure objects are allocated per frame, and .NET Hot Reload never encounters rude edits.

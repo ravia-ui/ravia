@@ -215,6 +215,7 @@ internal sealed class ParsedClassAttribute
 {
     public bool IsConditional { get; }
     public string? ConditionExpression { get; }
+    public Parsing.SourceSpan ConditionSpan { get; }
     public CompiledStyleSpec Primary { get; }
     public CompiledStyleSpec? FalseBranch { get; }
 
@@ -224,10 +225,15 @@ internal sealed class ParsedClassAttribute
         Primary = primary;
     }
 
-    public ParsedClassAttribute(string conditionExpression, CompiledStyleSpec trueBranch, CompiledStyleSpec falseBranch)
+    public ParsedClassAttribute(
+        string conditionExpression,
+        CompiledStyleSpec trueBranch,
+        CompiledStyleSpec falseBranch,
+        Parsing.SourceSpan conditionSpan = default)
     {
         IsConditional = true;
         ConditionExpression = conditionExpression;
+        ConditionSpan = conditionSpan;
         Primary = trueBranch;
         FalseBranch = falseBranch;
     }

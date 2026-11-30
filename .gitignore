@@ -70,3 +70,18 @@ learn/api/*.yml
 learn/api/.manifest
 learn/src/content/docs/api/
 learn/obj/
+
+# Rider plugin Gradle / IntelliJ Platform build outputs
+tools/rider-plugin/build/
+tools/rider-plugin/.intellijPlatform/
+.intellijPlatform/
+
+# VS Code extension staged / packaged build outputs
+tools/vscode-extension/node_modules/
+tools/vscode-extension/dist/
+tools/vscode-extension/lsp/
+tools/vscode-extension/syntaxes/
+tools/vscode-extension/icons/
+tools/vscode-extension/language-configuration.json
+tools/vscode-extension/LICENSE
+tools/vscode-extension/*.vsix

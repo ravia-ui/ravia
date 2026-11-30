@@ -27,7 +27,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             });
 
         IncrementalValuesProvider<RazorSourceFile> razorFiles = context.AdditionalTextsProvider
-            .Where(static text => text.Path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))
+            .Where(static text => IsRaviaMarkupFile(text.Path))
             .Select(static (text, ct) => new RazorSourceFile(
                 text.Path,
                 text.GetText(ct)?.ToString() ?? string.Empty));
@@ -75,6 +75,10 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             }
         });
     }
+
+    internal static bool IsRaviaMarkupFile(string path) =>
+        path.EndsWith(".ravia", StringComparison.OrdinalIgnoreCase) ||
+        path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase);
 
     private static EquatableArray<string> ParseAssetManifest(string? manifest)
     {

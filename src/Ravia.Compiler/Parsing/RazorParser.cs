@@ -132,6 +132,9 @@ internal sealed partial class RazorParser
 
         if (_lexer.Peek() == '(')
         {
+            int openPos = _lexer.Position;
+            int openLine = _lexer.Line;
+            int openCol = _lexer.Column;
             if (!_lexer.TryReadBalancedCSharp('(', ')', out string inner, out _))
             {
                 AddDiag("RAV003", _lexer.CreateSpan(start, line, col), "Unterminated '@(...)' expression.");
@@ -151,7 +154,8 @@ internal sealed partial class RazorParser
             }
 
             bool isInterpolated = RazorLexer.IsStandaloneInterpolatedString(trimmed);
-            nodes.Add(new RazorExpressionNode(trimmed, isInterpolated, _lexer.CreateSpan(start, line, col)));
+            SourceSpan exprSpan = ComputeTrimmedInnerSpan(openPos, openLine, openCol, inner, trimmed);
+            nodes.Add(new RazorExpressionNode(trimmed, isInterpolated, _lexer.CreateSpan(start, line, col), exprSpan));
             return true;
         }
 
@@ -262,7 +266,8 @@ internal sealed partial class RazorParser
                         AddDiag("RAV002", _lexer.CreateSpan(start, line, col), jsToken);
                     }
 
-                    nodes.Add(new RazorExpressionNode(expr, false, _lexer.CreateSpan(start, line, col)));
+                    SourceSpan exprSpan = new SourceSpan(start + 1, expr.Length, line, col + 1);
+                    nodes.Add(new RazorExpressionNode(expr, false, _lexer.CreateSpan(start, line, col), exprSpan));
                     return true;
                 }
         }
@@ -345,7 +350,7 @@ internal sealed partial class RazorParser
             AddDiag("RAV002", new SourceSpan(bodyOffset + jsCharOffset, jsToken.Length, startLine + jsLineOffset, 1), jsToken);
         }
 
-        _codeBlocks.Add(new RazorCodeBlock(normalized, startLine));
+        _codeBlocks.Add(new RazorCodeBlock(normalized, startLine, bodyOffset));
     }
 
     private RazorIfNode ParseIfStatement(int start, int line, int col, string? parentTag)
@@ -355,6 +360,9 @@ internal sealed partial class RazorParser
         bool hasElse = false;
 
         SkipWhitespaceAndRazorComments();
+        int condOpenPos = _lexer.Position;
+        int condOpenLine = _lexer.Line;
+        int condOpenCol = _lexer.Column;
         if (!_lexer.TryReadBalancedCSharp('(', ')', out string cond, out _))
         {
             AddDiag("RAV003", _lexer.CreateSpan(start, line, col), "Expected '(condition)' after '@if'.");
@@ -363,8 +371,9 @@ internal sealed partial class RazorParser
 
         List<RazorNode> body = ParseBracedMarkupBlock(start, line, col, "'@if'", parentTag);
         string condTrimmed = RazorLexer.TrimCSharpExpression(cond);
+        SourceSpan condSpan = ComputeTrimmedInnerSpan(condOpenPos, condOpenLine, condOpenCol, cond, condTrimmed);
         CheckForbiddenJsInterop(condTrimmed, _lexer.CreateSpan(start, line, col));
-        branches.Add(new RazorIfBranch(condTrimmed, EquatableArray<RazorNode>.FromList(body), _lexer.CreateSpan(start, line, col)));
+        branches.Add(new RazorIfBranch(condTrimmed, EquatableArray<RazorNode>.FromList(body), _lexer.CreateSpan(start, line, col), condSpan));
 
         while (true)
         {
@@ -388,6 +397,9 @@ internal sealed partial class RazorParser
                 _lexer.Advance();
                 _lexer.Advance();
                 SkipWhitespaceAndRazorComments();
+                int eiOpenPos = _lexer.Position;
+                int eiOpenLine = _lexer.Line;
+                int eiOpenCol = _lexer.Column;
                 if (!_lexer.TryReadBalancedCSharp('(', ')', out string elseIfCond, out _))
                 {
                     AddDiag("RAV003", _lexer.CreateSpan(elseStart, elseLine, elseCol), "Expected '(condition)' after 'else if'.");
@@ -396,8 +408,9 @@ internal sealed partial class RazorParser
 
                 List<RazorNode> elseIfBody = ParseBracedMarkupBlock(elseStart, elseLine, elseCol, "'else if'", parentTag);
                 string elseIfTrimmed = RazorLexer.TrimCSharpExpression(elseIfCond);
+                SourceSpan eiSpan = ComputeTrimmedInnerSpan(eiOpenPos, eiOpenLine, eiOpenCol, elseIfCond, elseIfTrimmed);
                 CheckForbiddenJsInterop(elseIfTrimmed, _lexer.CreateSpan(elseStart, elseLine, elseCol));
-                branches.Add(new RazorIfBranch(elseIfTrimmed, EquatableArray<RazorNode>.FromList(elseIfBody), _lexer.CreateSpan(elseStart, elseLine, elseCol)));
+                branches.Add(new RazorIfBranch(elseIfTrimmed, EquatableArray<RazorNode>.FromList(elseIfBody), _lexer.CreateSpan(elseStart, elseLine, elseCol), eiSpan));
             }
             else
             {
@@ -418,6 +431,9 @@ internal sealed partial class RazorParser
     {
         string kw = isForEach ? "@foreach" : "@for";
         SkipWhitespaceAndRazorComments();
+        int hdrOpenPos = _lexer.Position;
+        int hdrOpenLine = _lexer.Line;
+        int hdrOpenCol = _lexer.Column;
         if (!_lexer.TryReadBalancedCSharp('(', ')', out string header, out _))
         {
             AddDiag("RAV003", _lexer.CreateSpan(start, line, col), $"Expected '(...)' header after '{kw}'.");
@@ -427,16 +443,20 @@ internal sealed partial class RazorParser
         }
 
         string headerTrimmed = RazorLexer.TrimCSharpExpression(header);
+        SourceSpan hdrSpan = ComputeTrimmedInnerSpan(hdrOpenPos, hdrOpenLine, hdrOpenCol, header, headerTrimmed);
         CheckForbiddenJsInterop(headerTrimmed, _lexer.CreateSpan(start, line, col));
         List<RazorNode> body = ParseBracedMarkupBlock(start, line, col, $"'{kw}'", parentTag);
         return isForEach
-            ? new RazorForEachNode(headerTrimmed, EquatableArray<RazorNode>.FromList(body), _lexer.CreateSpan(start, line, col))
-            : new RazorForNode(headerTrimmed, EquatableArray<RazorNode>.FromList(body), _lexer.CreateSpan(start, line, col));
+            ? new RazorForEachNode(headerTrimmed, EquatableArray<RazorNode>.FromList(body), _lexer.CreateSpan(start, line, col), hdrSpan)
+            : new RazorForNode(headerTrimmed, EquatableArray<RazorNode>.FromList(body), _lexer.CreateSpan(start, line, col), hdrSpan);
     }
 
     private RazorSwitchNode ParseSwitchStatement(int start, int line, int col, string? parentTag)
     {
         SkipWhitespaceAndRazorComments();
+        int swOpenPos = _lexer.Position;
+        int swOpenLine = _lexer.Line;
+        int swOpenCol = _lexer.Column;
         if (!_lexer.TryReadBalancedCSharp('(', ')', out string expr, out _))
         {
             AddDiag("RAV003", _lexer.CreateSpan(start, line, col), "Expected '(expression)' after '@switch'.");
@@ -444,13 +464,14 @@ internal sealed partial class RazorParser
         }
 
         string exprTrimmed = RazorLexer.TrimCSharpExpression(expr);
+        SourceSpan swSpan = ComputeTrimmedInnerSpan(swOpenPos, swOpenLine, swOpenCol, expr, exprTrimmed);
         CheckForbiddenJsInterop(exprTrimmed, _lexer.CreateSpan(start, line, col));
 
         SkipWhitespaceAndRazorComments();
         if (_lexer.Peek() != '{')
         {
             AddDiag("RAV003", _lexer.CreateSpan(start, line, col), "Expected '{' after '@switch (...)'.");
-            return new RazorSwitchNode(exprTrimmed, EquatableArray<RazorSwitchSection>.Empty, _lexer.CreateSpan(start, line, col));
+            return new RazorSwitchNode(exprTrimmed, EquatableArray<RazorSwitchSection>.Empty, _lexer.CreateSpan(start, line, col), swSpan);
         }
 
         _lexer.Advance(); // '{'
@@ -600,7 +621,7 @@ internal sealed partial class RazorParser
             AddDiag("RAV003", _lexer.CreateSpan(start, line, col), "Missing closing '}' for '@switch' block.");
         }
 
-        return new RazorSwitchNode(exprTrimmed, EquatableArray<RazorSwitchSection>.FromList(sections), _lexer.CreateSpan(start, line, col));
+        return new RazorSwitchNode(exprTrimmed, EquatableArray<RazorSwitchSection>.FromList(sections), _lexer.CreateSpan(start, line, col), swSpan);
     }
 
     private bool IsNullForgivingContinuation()
@@ -734,6 +755,9 @@ internal sealed partial class RazorParser
             _lexer.Advance(); // '='
             _lexer.SkipWhitespace();
 
+            int quotePos = _lexer.Position;
+            int quoteLine = _lexer.Line;
+            int quoteCol = _lexer.Column;
             bool isKeyAttr = string.Equals(attrName, "@key", StringComparison.Ordinal);
             bool isClassAttr = string.Equals(attrName, "Class", StringComparison.Ordinal);
             if (!_lexer.TryReadQuotedAttributeValue(out string rawValue, isKeyAttribute: isKeyAttr, isClassAttribute: isClassAttr))
@@ -756,7 +780,8 @@ internal sealed partial class RazorParser
 
             if (isClassAttr)
             {
-                attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Literal, rawValue, attrSpan));
+                SourceSpan valSpan = new SourceSpan(quotePos + 1, rawValue.Length, quoteLine, quoteCol + 1);
+                attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Literal, rawValue, attrSpan, valSpan));
             }
             else if (isKeyAttr)
             {
@@ -768,7 +793,8 @@ internal sealed partial class RazorParser
                 else
                 {
                     CheckForbiddenJsInterop(keyExpr, attrSpan);
-                    attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, keyExpr, attrSpan));
+                    SourceSpan valSpan = ComputeAttributeValueSpan(quotePos, quoteLine, quoteCol, rawValue, keyExpr, stripAt: true);
+                    attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, keyExpr, attrSpan, valSpan));
                 }
             }
             else if (rawValue.StartsWith("@", StringComparison.Ordinal) && !rawValue.StartsWith("@@", StringComparison.Ordinal))
@@ -781,13 +807,15 @@ internal sealed partial class RazorParser
                 else
                 {
                     CheckForbiddenJsInterop(expr, attrSpan);
-                    attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, expr, attrSpan));
+                    SourceSpan valSpan = ComputeAttributeValueSpan(quotePos, quoteLine, quoteCol, rawValue, expr, stripAt: true);
+                    attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, expr, attrSpan, valSpan));
                 }
             }
             else
             {
                 string unescaped = ProcessLiteralAttributeValue(rawValue, attrName, tagName, attrSpan);
-                attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Literal, unescaped, attrSpan));
+                SourceSpan valSpan = new SourceSpan(quotePos + 1, rawValue.Length, quoteLine, quoteCol + 1);
+                attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Literal, unescaped, attrSpan, valSpan));
             }
         }
 

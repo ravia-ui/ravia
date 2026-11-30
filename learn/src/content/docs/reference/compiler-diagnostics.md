@@ -3,13 +3,13 @@ title: "Compiler Diagnostics (RAV001–RAV021)"
 description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
 ---
 
-`Ravia.Compiler` validates `.razor` syntax, portable primitives, Tailwind tokens, and event bindings at compile time. All diagnostics default to **Error** so invalid markup or non-portable web APIs can never slip into a build.
+`Ravia.Compiler` validates `.ravia` (and backward-compatible `.razor`) syntax, portable primitives, Tailwind tokens, and event bindings at compile time. All diagnostics default to **Error** so invalid markup or non-portable web APIs can never slip into a build.
 
 | Code | Category | Summary | How to Fix |
 |---|---|---|---|
 | **`RAV001`** | `Ravia.Razor` | Raw HTML tag forbidden (`<div>`, `<span>`, `<p>`, `<input>`, `<img>`, `<table>`, etc.) | Replace with the suggested Ravia primitive (`<Box>`, `<Row>`, `<Col>`, `<Text>`, `<Button>`, `<TextInput>`, `<Image>`). |
 | **`RAV002`** | `Ravia.Razor` | `IJSRuntime` / JS interop forbidden | Remove browser JS interop references—`Ravia.Gpu` has no embedded browser runtime. |
-| **`RAV003`** | `Ravia.Razor` | Invalid `.razor` syntax (unclosed tags, mismatched end tags, child elements inside leaf `<Image>` / `<TextInput>` / `<Br />`) | Fix tag balancing or remove children from leaf controls. |
+| **`RAV003`** | `Ravia.Razor` | Invalid `.ravia` / `.razor` syntax (unclosed tags, mismatched end tags, child elements inside leaf `<Image>` / `<TextInput>` / `<Br />`) | Fix tag balancing or remove children from leaf controls. |
 | **`RAV004`** | `Ravia.Razor` | Unsupported attribute, dynamic `@Class` expression, missing required attribute (`Src` on `<Image>`, `Items` on `<Virtualize>`, `Open` on `<Popover>`), or invalid enum literal (e.g., `Fit="Stretch"`) | Use a compile-time literal `Class="..."`, supply required attributes, and use valid enum literals (`Fill`, `Cover`, `Contain`, `None`). |
 | **`RAV005`** | `Ravia.Razor` | Reserved future primitive (`<Video>`, `<MapView>`, `<MapMarker>`, `<GpuViewport>`, `<NativeHost>`) | Wait for Milestone `M3` (these tags are reserved so apps don't collide with future core controls). |
 | **`RAV010`** | `Ravia.Tailwind` | Unknown Tailwind utility token (includes *"Did you mean...?"* edit-distance suggestion) | Fix the typo or consult the [Tailwind Utility Reference](/styling/tailwind-tokens/). |
@@ -52,6 +52,7 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 
 ## Next Steps
 
-- [Razor components (.razor & .razor.cs)](/components/)
+- [Components (`.ravia` & `.ravia.cs`)](/components/)
+- [IDE Tooling (`.ravia`, Rider & VS Code)](/fundamentals/ide-tooling/)
 - [Tailwind utility reference](/styling/tailwind-tokens/)
 - [Live Hot Reload](/fundamentals/hot-reload/)

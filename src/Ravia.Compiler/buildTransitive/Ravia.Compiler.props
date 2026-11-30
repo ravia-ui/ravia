@@ -10,10 +10,15 @@
     <CompilerVisibleProperty Include="RootNamespace" />
     <CompilerVisibleProperty Include="ProjectDir" />
     <CompilerVisibleProperty Include="_RaviaAssetManifest" />
-    <!-- Deduplicate .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
+    <!-- Deduplicate .ravia / .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
+    <AdditionalFiles Remove="**\*.ravia" />
+    <AdditionalFiles Include="**\*.ravia" Exclude="$(_RaviaRazorExcludes)" />
     <AdditionalFiles Remove="**\*.razor" />
     <AdditionalFiles Include="**\*.razor" Exclude="$(_RaviaRazorExcludes)" />
-    <!-- Nest Blazor-style *.razor.cs code-behind files under their paired *.razor files in IDEs. -->
+    <!-- Nest code-behind files under their paired *.ravia and *.razor files in IDEs. -->
+    <Compile Update="**\*.ravia.cs">
+      <DependentUpon>%(Filename)</DependentUpon>
+    </Compile>
     <Compile Update="**\*.razor.cs">
       <DependentUpon>%(Filename)</DependentUpon>
     </Compile>

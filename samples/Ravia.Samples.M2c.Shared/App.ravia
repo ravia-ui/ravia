@@ -2,13 +2,13 @@
 @using Ravia
 @using Ravia.Bridge
 
-<Column Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-4"
-        AriaLabel="Ravia M2c Mobile Showcase">
+<Col Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-4"
+     AriaLabel="Ravia M2c Mobile Showcase">
     <Row Class="flex-wrap items-center justify-between gap-3">
-        <Column Class="min-w-0 gap-1">
+        <Col Class="min-w-0 gap-1">
             <Text Class="text-xl font-bold text-primary truncate">Ravia Mobile &amp; Safe Area (M2c)</Text>
             <Text Class="text-xs text-secondary truncate">@_statusLine</Text>
-        </Column>
+        </Col>
 
         <Row Class="flex-wrap gap-2">
             <Button OnClick="@TriggerSelectionHaptic"
@@ -36,10 +36,10 @@
             {
                 <Row @key="msg.Id" Class="justify-end">
                     <Box Class="p-3 bg-accent rounded-xl max-w-[320px]">
-                        <Column Class="gap-1">
+                        <Col Class="gap-1">
                             <Text Class="text-xs font-semibold text-white">You</Text>
                             <Text Class="text-sm text-white">@msg.Body</Text>
-                        </Column>
+                        </Col>
                     </Box>
                 </Row>
             }
@@ -65,4 +65,4 @@
             Send
         </Button>
     </Row>
-</Column>
+</Col>

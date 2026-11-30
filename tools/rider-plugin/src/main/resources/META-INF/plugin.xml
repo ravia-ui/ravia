@@ -1,0 +1,32 @@
+<idea-plugin>
+    <id>dev.raviaui.rider</id>
+    <name>Ravia UI</name>
+    <vendor url="https://github.com/ravia-ui">Ravia UI</vendor>
+    <description><![CDATA[
+        First-class JetBrains Rider support for Ravia UI (.ravia) declarative GPU components:
+        TextMate syntax highlighting, live RAV001-RAV021 diagnostics, Tailwind CSS utility completion
+        and quick-fixes, Ravia primitive completion, and Roslyn C# Go-to-Definition, Hover,
+        Semantic Highlighting, and Completion into .ravia.cs code-behind files.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.ultimate</depends>
+    <depends>com.intellij.modules.rider</depends>
+    <depends>org.jetbrains.plugins.textmate</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <platform.lsp.serverSupportProvider
+            implementation="dev.raviaui.rider.RaviaLspServerSupportProvider"/>
+        <textmate.bundleProvider
+            implementation="dev.raviaui.rider.RaviaTextMateBundleProvider"/>
+        <gotoDeclarationHandler
+            implementation="dev.raviaui.rider.RaviaGotoDeclarationHandler"
+            order="first"/>
+        <fileIconProvider
+            implementation="dev.raviaui.rider.RaviaFileIconProvider"
+            order="first"/>
+        <iconProvider
+            implementation="dev.raviaui.rider.RaviaIconProvider"
+            order="first"/>
+    </extensions>
+</idea-plugin>

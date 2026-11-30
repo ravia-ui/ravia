@@ -1,9 +1,13 @@
 ---
-title: "Razor Components (.razor & .razor.cs)"
-description: "Author declarative Ravia UI components using .razor markup, .razor.cs code-behind, @code blocks, control flow, and child components."
+title: "Components (.ravia & .ravia.cs)"
+description: "Author declarative Ravia UI components using Razor-based .ravia markup, .ravia.cs code-behind, @code blocks, control flow, and child components (with backward-compatible .razor support)."
 ---
 
-Every `.razor` file in a Ravia UI project is compiled at build time by `Ravia.Compiler` into a `partial class` deriving from [`RaviaComponent`](/api/ravia/raviacomponent/).
+Ravia UI's component markup is **based on Razor syntax**, using Ravia's own dedicated **`.ravia`** file extension (paired with **`.ravia.cs`** code-behind). Every `.ravia` (or backward-compatible `.razor`) file in a Ravia UI project is compiled at build time by `Ravia.Compiler` into a `partial class` deriving from [`RaviaComponent`](/api/ravia/raviacomponent/).
+
+:::tip[Why `.ravia`?]
+Using `.ravia` + `.ravia.cs` keeps standard ASP.NET / Blazor HTML analyzers out of your way and activates full Ravia IntelliSense via `Ravia.LanguageServer` in JetBrains Rider and VS Code. Existing `.razor` + `.razor.cs` files continue to compile identically. See [IDE Tooling (`.ravia`, Rider & VS Code)](/fundamentals/ide-tooling/).
+:::
 
 ## Directives
 
@@ -14,21 +18,21 @@ Every `.razor` file in a Ravia UI project is compiled at build time by `Ravia.Co
 | `@code { ... }` | Inline C# fields, properties, lifecycle overrides, and handlers | `@code { private int _count; }` |
 | `@* ... *@` | Razor comments (stripped at compile time) | `@* GPU card *@` |
 
-## Code-Behind (`.razor.cs`) vs `@code`
+## Code-Behind (`.ravia.cs` / `.razor.cs`) vs `@code`
 
-Both inline `@code` blocks and `.razor.cs` code-behind files are supported. Code-behind pairs `CounterCard.razor` with `CounterCard.razor.cs` in the same namespace:
+Both inline `@code` blocks and code-behind files are supported. Code-behind pairs `CounterCard.ravia` with `CounterCard.ravia.cs` (or `CounterCard.razor` with `CounterCard.razor.cs`) in the same namespace:
 
 [!code-razor[CounterCard.razor](../../../../snippets/Ravia.Learn.Snippets/CounterCard.razor)]
 
 [!code-csharp[CounterCard.razor.cs](../../../../snippets/Ravia.Learn.Snippets/CounterCard.razor.cs)]
 
 :::note
-The generated partial class always emits `: global::Ravia.RaviaComponent`, so your `.razor.cs` file can declare either `public partial class CounterCard` or `public sealed partial class CounterCard : RaviaComponent`.
+The generated partial class always emits `: global::Ravia.RaviaComponent`, so your `.ravia.cs` / `.razor.cs` file can declare either `public partial class CounterCard` or `public sealed partial class CounterCard : RaviaComponent`.
 :::
 
 ## Control Flow & Expressions
 
-Ravia `.razor` supports standard C# control flow compiled straight into `Render(scoped ref FrameBuilder b, ComponentId selfId)`:
+Ravia `.ravia` / `.razor` markup supports standard C# control flow compiled straight into `Render(scoped ref FrameBuilder b, ComponentId selfId)`:
 
 - **Conditionals:** `@if (...) { ... } else if (...) { ... } else { ... }`
 - **Loops:** `@for (...) { ... }` and `@foreach (var item in items) { ... }` (add `@key="item.Id"` so component/control state follows items across reorders)

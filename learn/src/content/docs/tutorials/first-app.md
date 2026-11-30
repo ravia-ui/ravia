@@ -3,7 +3,7 @@ title: "Build your first Ravia UI app"
 description: "Step-by-step tutorial to create, run, and NativeAOT-publish your first GPU-accelerated Ravia UI application."
 ---
 
-In this tutorial, you create a GPU-accelerated counter application using `.razor` markup, `.razor.cs` code-behind, compile-time Tailwind styling, and NativeAOT publishing.
+In this tutorial, you create a GPU-accelerated counter application using Razor-based `.ravia` markup (`.razor` is also supported), code-behind, compile-time Tailwind styling, and NativeAOT publishing.
 
 ## Prerequisites
 
@@ -13,7 +13,7 @@ In this tutorial, you create a GPU-accelerated counter application using `.razor
 
 ## Step 1: Configure the `.csproj`
 
-A Ravia UI application references `Ravia`, `Ravia.Gpu`, `Ravia.Host`, and attaches `Ravia.Compiler` as a Roslyn Source Generator (`OutputItemType="Analyzer"`). Importing `Ravia.Compiler.props` automatically registers all `**/*.razor` files as `AdditionalFiles`:
+A Ravia UI application references `Ravia`, `Ravia.Gpu`, `Ravia.Host`, and attaches `Ravia.Compiler` as a Roslyn Source Generator (`OutputItemType="Analyzer"`). Importing `Ravia.Compiler.props` automatically registers both `**/*.ravia` (recommended for first-class Rider/VS Code LSP tooling) and `**/*.razor` files as `AdditionalFiles`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -41,9 +41,9 @@ A Ravia UI application references `Ravia`, `Ravia.Gpu`, `Ravia.Host`, and attach
 </Project>
 ```
 
-## Step 2: Author the Component (`CounterCard.razor` + `CounterCard.razor.cs`)
+## Step 2: Author the Component (`CounterCard.ravia` + `CounterCard.ravia.cs`)
 
-Create the declarative view using Ravia primitives (`<Col>`, `<Row>`, `<Text>`, `<Br />`, `<Button>`) and compile-time Tailwind classes:
+Create the declarative view using Ravia primitives (`<Col>`, `<Row>`, `<Text>`, `<Br />`, `<Button>`) and compile-time Tailwind classes (the same markup works identically in `.ravia` and `.razor` files):
 
 [!code-razor[CounterCard.razor](../../../../snippets/Ravia.Learn.Snippets/CounterCard.razor)]
 
@@ -52,7 +52,7 @@ Pair it with a partial code-behind file holding state and event handlers. Callin
 [!code-csharp[CounterCard.razor.cs](../../../../snippets/Ravia.Learn.Snippets/CounterCard.razor.cs)]
 
 :::tip
-You can also put C# state directly inside an `@code { ... }` block in the `.razor` file. Code-behind (`.razor.cs`) is recommended for larger components and full IDE refactoring support.
+You can also put C# state directly inside an `@code { ... }` block in the `.ravia` file. Code-behind (`.ravia.cs`) is recommended for larger components and full IDE refactoring support. See [IDE Tooling (`.ravia`, Rider & VS Code)](/fundamentals/ide-tooling/) to install the Rider plugin or VS Code extension.
 :::
 
 ## Step 3: Wire `Program.cs`
@@ -80,5 +80,6 @@ dotnet publish samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj -c Release -o ou
 ## Next Steps
 
 - [Tutorial: Searchable 5,000-row virtualized list](/tutorials/interactive-list/)
-- [Razor components (.razor & .razor.cs)](/components/)
+- [Components (`.ravia` & `.ravia.cs`)](/components/)
+- [IDE Tooling (`.ravia`, Rider & VS Code)](/fundamentals/ide-tooling/)
 - [Tailwind utility reference](/styling/tailwind-tokens/)

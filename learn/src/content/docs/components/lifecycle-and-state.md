@@ -11,7 +11,7 @@ description: "Understand RaviaComponent lifecycle hooks, StateHasChanged, @key r
 |---|---|---|
 | `OnInitialized()` | Once immediately after the component is first mounted. | Initialize collections, default state, or subscriptions. |
 | `OnParametersSet()` | After `OnInitialized()` and whenever a parent supplies updated `[Parameter]` values. | Recompute derived view state from changed parameters. |
-| `Render(scoped ref FrameBuilder b, ComponentId selfId)` | Generated from `.razor` (or overridden manually); runs only when the component or a descendant is dirty. | Emit `ElementNode`s into `FrameArena`. |
+| `Render(scoped ref FrameBuilder b, ComponentId selfId)` | Generated from `.ravia` / `.razor` (or overridden manually); runs only when the component or a descendant is dirty. | Emit `ElementNode`s into `FrameArena`. |
 | `DispatchEvent(int slotId, in UiEvent e)` | Synchronously on the UI thread when an interactive event targets this component. | Handle clicks, text input, focus, scroll, or image load/error. |
 | `OnUnmount()` | Once when the component is pruned from the tree (followed automatically by `IDisposable.Dispose()` if implemented). | Release timers, external subscriptions, or unmanaged resources. |
 

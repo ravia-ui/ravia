@@ -1,0 +1,425 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Ravia.Compiler.Styling;
+using Ravia.LanguageServer.Projection;
+using Ravia.LanguageServer.Protocol;
+using Ravia.LanguageServer.Workspace;
+
+namespace Ravia.LanguageServer.Handlers;
+
+internal static class CompletionHandler
+{
+    private static readonly string[] VariantPrefixes = { "hover:", "focus:", "active:" };
+
+    public static async Task<LspCompletionList> HandleAsync(
+        OpenDocument document,
+        LspPosition position,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        int offset = document.Positions.GetOffset(position);
+        CursorContext ctx = IncompleteCursorScanner.Detect(document.Text, offset);
+
+        return ctx.Kind switch
+        {
+            CursorContextKind.TailwindClass => CompleteTailwind(ctx.Prefix, document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength)),
+            CursorContextKind.TagName => await CompleteTagNamesAsync(document, ctx.Prefix, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.AttributeName => await CompleteAttributesAsync(document, ctx.TargetTagName, ctx.Prefix, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.CSharpMemberAccess => await CompleteCSharpMembersAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.CSharpExpression => await CompleteCSharpSymbolsAsync(document, offset, ctx.Prefix, workspace, ct).ConfigureAwait(false),
+            _ => await TryCompleteProjectedCSharpAsync(document, offset, workspace, ct).ConfigureAwait(false),
+        };
+    }
+
+    private static LspCompletionList CompleteTailwind(string rawPrefix, LspRange replaceRange)
+    {
+        var items = new List<LspCompletionItem>(64);
+        string variantPrefix = string.Empty;
+        string tokenPrefix = rawPrefix;
+
+        int colonIdx = rawPrefix.IndexOf(':');
+        if (colonIdx >= 0)
+        {
+            variantPrefix = rawPrefix.Substring(0, colonIdx + 1);
+            tokenPrefix = rawPrefix.Substring(colonIdx + 1);
+        }
+        else
+        {
+            for (int i = 0; i < VariantPrefixes.Length; i++)
+            {
+                if (VariantPrefixes[i].StartsWith(rawPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    items.Add(new LspCompletionItem
+                    {
+                        Label = VariantPrefixes[i],
+                        Kind = LspCompletionItemKind.Keyword,
+                        Detail = "Ravia interactive state variant",
+                        TextEdit = new LspTextEdit { Range = replaceRange, NewText = VariantPrefixes[i] },
+                        SortText = "0_" + VariantPrefixes[i],
+                    });
+                }
+            }
+        }
+
+        string[] vocab = TailwindTokenTables.KnownSuggestionVocabulary;
+        for (int i = 0; i < vocab.Length; i++)
+        {
+            string tok = vocab[i];
+            if (tokenPrefix.Length > 0 && !tok.StartsWith(tokenPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string fullLabel = variantPrefix + tok;
+            bool isColor = tok.StartsWith("bg-", StringComparison.Ordinal) ||
+                tok.StartsWith("text-", StringComparison.Ordinal) ||
+                tok.StartsWith("border-", StringComparison.Ordinal);
+            items.Add(new LspCompletionItem
+            {
+                Label = fullLabel,
+                Kind = isColor ? LspCompletionItemKind.Color : LspCompletionItemKind.Value,
+                Detail = "Ravia Tailwind utility",
+                Documentation = new LspMarkupContent { Value = TailwindTokenDescriptions.DescribeToken(fullLabel) },
+                TextEdit = new LspTextEdit { Range = replaceRange, NewText = fullLabel },
+                SortText = "1_" + fullLabel,
+            });
+        }
+
+        return new LspCompletionList { Items = items };
+    }
+
+    private static async Task<LspCompletionList> CompleteTagNamesAsync(
+        OpenDocument document,
+        string prefix,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        var items = new List<LspCompletionItem>(24);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        for (int i = 0; i < TailwindTokenDescriptions.Primitives.Length; i++)
+        {
+            RaviaPrimitiveMetadata p = TailwindTokenDescriptions.Primitives[i];
+            if (prefix.Length > 0 && !p.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            seen.Add(p.Name);
+            items.Add(new LspCompletionItem
+            {
+                Label = p.Name,
+                Kind = LspCompletionItemKind.Class,
+                Detail = "Ravia primitive",
+                Documentation = new LspMarkupContent { Value = p.Summary },
+                SortText = "0_" + p.Name,
+            });
+        }
+
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+        if (snapshot is not null)
+        {
+            foreach (KeyValuePair<string, string> peer in snapshot.PeerRaviaFilesByComponent)
+            {
+                if (seen.Contains(peer.Key) ||
+                    (prefix.Length > 0 && !peer.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                seen.Add(peer.Key);
+                items.Add(new LspCompletionItem
+                {
+                    Label = peer.Key,
+                    Kind = LspCompletionItemKind.Class,
+                    Detail = "Ravia component (.ravia)",
+                    SortText = "1_" + peer.Key,
+                });
+            }
+        }
+
+        return new LspCompletionList { Items = items };
+    }
+
+    private static async Task<LspCompletionList> CompleteAttributesAsync(
+        OpenDocument document,
+        string? tagName,
+        string prefix,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        var items = new List<LspCompletionItem>(20);
+        if (tagName is not null && TailwindTokenDescriptions.TryGetPrimitive(tagName, out RaviaPrimitiveMetadata prim))
+        {
+            for (int i = 0; i < prim.Attributes.Length; i++)
+            {
+                string attr = prim.Attributes[i];
+                if (prefix.Length > 0 && !attr.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                items.Add(new LspCompletionItem
+                {
+                    Label = attr,
+                    Kind = attr.StartsWith("On", StringComparison.Ordinal)
+                        ? LspCompletionItemKind.Event
+                        : LspCompletionItemKind.Property,
+                    Detail = $"<{prim.Name}> attribute",
+                });
+            }
+
+            return new LspCompletionList { Items = items };
+        }
+
+        // Custom component: look up `[Parameter]` properties via Roslyn.
+        if (!string.IsNullOrWhiteSpace(tagName))
+        {
+            SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+            if (snapshot is not null)
+            {
+                string effectiveNs = snapshot.EffectiveNamespace ?? document.Parsed.Namespace;
+                INamedTypeSymbol? compType = ResolveComponentType(
+                    snapshot.SemanticModel.Compilation,
+                    effectiveNs,
+                    document.Parsed.Usings,
+                    tagName!);
+                if (compType is not null)
+                {
+                    foreach (ISymbol member in compType.GetMembers())
+                    {
+                        if (member is IPropertySymbol prop &&
+                            prop.DeclaredAccessibility == Accessibility.Public &&
+                            prop.GetAttributes().Any(a => a.AttributeClass?.Name is "ParameterAttribute" or "Parameter") &&
+                            (prefix.Length == 0 || prop.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            items.Add(new LspCompletionItem
+                            {
+                                Label = prop.Name,
+                                Kind = LspCompletionItemKind.Property,
+                                Detail = prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        return new LspCompletionList { Items = items };
+    }
+
+    private static async Task<LspCompletionList> CompleteCSharpMembersAsync(
+        OpenDocument document,
+        int raviaOffset,
+        CursorContext ctx,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(ctx.ReceiverExpression))
+        {
+            return new LspCompletionList();
+        }
+
+        string probeExpr = ctx.ReceiverExpression + ".__ravia_cursor";
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(
+            document,
+            probeRaviaOffset: raviaOffset,
+            probeExpression: probeExpr,
+            ct: ct).ConfigureAwait(false);
+        if (snapshot is null || snapshot.Projected.CursorProbeProjectedOffset < 0)
+        {
+            return new LspCompletionList();
+        }
+
+        SyntaxNode root = await snapshot.ProjectedTree.GetRootAsync(ct).ConfigureAwait(false);
+        int probePos = Math.Clamp(snapshot.Projected.CursorProbeProjectedOffset - 1, 0, root.FullSpan.End);
+        SyntaxToken tok = root.FindToken(probePos);
+        MemberAccessExpressionSyntax? memberAccess = tok.Parent?.AncestorsAndSelf().OfType<MemberAccessExpressionSyntax>().FirstOrDefault();
+        if (memberAccess is null)
+        {
+            return new LspCompletionList();
+        }
+
+        ITypeSymbol? receiverType = snapshot.SemanticModel.GetTypeInfo(memberAccess.Expression, ct).Type;
+        if (receiverType is null || receiverType.TypeKind == TypeKind.Error)
+        {
+            ISymbol? sym = snapshot.SemanticModel.GetSymbolInfo(memberAccess.Expression, ct).Symbol;
+            receiverType = sym as ITypeSymbol;
+        }
+
+        if (receiverType is null)
+        {
+            return new LspCompletionList();
+        }
+
+        var items = new List<LspCompletionItem>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ISymbol member in snapshot.SemanticModel.LookupSymbols(memberAccess.SpanStart, container: receiverType, includeReducedExtensionMethods: true))
+        {
+            if (member.IsImplicitlyDeclared || member.Name.StartsWith("<", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (ctx.Prefix.Length > 0 && !member.Name.StartsWith(ctx.Prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!seen.Add(member.Name))
+            {
+                continue;
+            }
+
+            items.Add(SymbolToCompletionItem(member));
+        }
+
+        return new LspCompletionList { Items = items };
+    }
+
+    private static async Task<LspCompletionList> CompleteCSharpSymbolsAsync(
+        OpenDocument document,
+        int raviaOffset,
+        string prefix,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(
+            document,
+            probeRaviaOffset: raviaOffset,
+            probeExpression: "this",
+            ct: ct).ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            return new LspCompletionList();
+        }
+
+        int lookupPos = snapshot.Projected.SpanMap.TryMapRaviaToProjected(raviaOffset, out int mapped)
+            ? mapped
+            : snapshot.Projected.CursorProbeProjectedOffset;
+        if (lookupPos < 0)
+        {
+            return new LspCompletionList();
+        }
+
+        return LookupRoslynSymbols(snapshot.SemanticModel, lookupPos, prefix);
+    }
+
+    private static async Task<LspCompletionList> TryCompleteProjectedCSharpAsync(
+        OpenDocument document,
+        int raviaOffset,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        if (!document.Projected.SpanMap.TryMapRaviaToProjected(raviaOffset, out int projOffset))
+        {
+            return new LspCompletionList();
+        }
+
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            return new LspCompletionList();
+        }
+
+        int wordStart = raviaOffset;
+        while (wordStart > 0 && (char.IsLetterOrDigit(document.Text[wordStart - 1]) || document.Text[wordStart - 1] == '_'))
+        {
+            wordStart--;
+        }
+
+        string prefix = document.Text.Substring(wordStart, raviaOffset - wordStart);
+        return LookupRoslynSymbols(snapshot.SemanticModel, projOffset, prefix);
+    }
+
+    private static LspCompletionList LookupRoslynSymbols(SemanticModel model, int position, string prefix)
+    {
+        var items = new List<LspCompletionItem>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ISymbol sym in model.LookupSymbols(position))
+        {
+            if (sym.IsImplicitlyDeclared || sym.Name.StartsWith("__Ravia", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (prefix.Length > 0 && !sym.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!seen.Add(sym.Name))
+            {
+                continue;
+            }
+
+            items.Add(SymbolToCompletionItem(sym));
+            if (items.Count >= 120)
+            {
+                break;
+            }
+        }
+
+        return new LspCompletionList { Items = items };
+    }
+
+    private static LspCompletionItem SymbolToCompletionItem(ISymbol sym)
+    {
+        int kind = sym switch
+        {
+            IMethodSymbol => LspCompletionItemKind.Method,
+            IPropertySymbol => LspCompletionItemKind.Property,
+            IFieldSymbol => LspCompletionItemKind.Field,
+            ILocalSymbol or IParameterSymbol => LspCompletionItemKind.Variable,
+            INamedTypeSymbol nt when nt.TypeKind == TypeKind.Struct => LspCompletionItemKind.Struct,
+            INamedTypeSymbol nt when nt.TypeKind == TypeKind.Enum => LspCompletionItemKind.Enum,
+            INamedTypeSymbol nt when nt.TypeKind == TypeKind.Interface => LspCompletionItemKind.Interface,
+            INamedTypeSymbol => LspCompletionItemKind.Class,
+            _ => LspCompletionItemKind.Variable,
+        };
+
+        return new LspCompletionItem
+        {
+            Label = sym.Name,
+            Kind = kind,
+            Detail = sym.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+        };
+    }
+
+    private static INamedTypeSymbol? ResolveComponentType(
+        Compilation compilation,
+        string currentNs,
+        Ravia.Compiler.Parsing.EquatableArray<string> usings,
+        string tagName)
+    {
+        if (tagName.IndexOf('.') >= 0)
+        {
+            return compilation.GetTypeByMetadataName(tagName);
+        }
+
+        if (!string.IsNullOrEmpty(currentNs))
+        {
+            INamedTypeSymbol? inCurrent = compilation.GetTypeByMetadataName(currentNs + "." + tagName);
+            if (inCurrent is not null)
+            {
+                return inCurrent;
+            }
+        }
+
+        for (int i = 0; i < usings.Length; i++)
+        {
+            string u = usings[i];
+            if (!string.IsNullOrWhiteSpace(u))
+            {
+                INamedTypeSymbol? inUsing = compilation.GetTypeByMetadataName(u + "." + tagName);
+                if (inUsing is not null)
+                {
+                    return inUsing;
+                }
+            }
+        }
+
+        return compilation.GetTypeByMetadataName(tagName);
+    }
+}

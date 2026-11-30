@@ -3,7 +3,7 @@ title: "Programmatic FrameBuilder & Fluent API"
 description: "Build components directly in C# using FrameBuilder, FluentFrameBuilder, and RAII FrameContainerScope blocks with zero GC allocation."
 ---
 
-While `.razor` files are the recommended way to build views, every Ravia component ultimately compiles down to `Render(scoped ref FrameBuilder b, ComponentId selfId)`. You can author pure-C# components directly using [`FrameBuilder`](/api/ravia/framebuilder/) or the ergonomic [`FluentFrameBuilder`](/api/ravia/fluentframebuilder/) (`b.Fluent(selfId)`).
+While `.ravia` (or `.razor`) files are the recommended way to build views, every Ravia component ultimately compiles down to `Render(scoped ref FrameBuilder b, ComponentId selfId)`. You can author pure-C# components directly using [`FrameBuilder`](/api/ravia/framebuilder/) or the ergonomic [`FluentFrameBuilder`](/api/ravia/fluentframebuilder/) (`b.Fluent(selfId)`).
 
 ## Example: Scoped Containers & Spring Animation
 
@@ -15,12 +15,12 @@ While `.razor` files are the recommended way to build views, every Ravia compone
 
 | Pattern | When to use |
 |---|---|
-| **`.razor` + `.razor.cs`** | Default for application UI—compile-time Tailwind validation, Hot Reload, minimal boilerplate. |
+| **`.ravia` + `.ravia.cs`** (or `.razor`) | Default for application UI—compile-time Tailwind validation, Rider/VS Code LSP tooling, Hot Reload, minimal boilerplate. |
 | **`b.Fluent(selfId)` (`FluentFrameBuilder`)** | Custom procedural/reusable C# primitives, dynamic data-driven visualizations, or unit tests where RAII `using (ui.ScopeCol(...))` eliminates mismatched `Close*()` calls. |
 | **Raw `FrameBuilder`** | Low-level generated code or control primitives needing explicit `Open*`/`Close*` control. |
 
 :::tip
-Just like `.razor`, `FluentFrameBuilder.Text(in style, $"Count: {count}")` accepts interpolated strings via [`ArenaInterpolatedStringHandler`](/api/ravia/arenainterpolatedstringhandler/) and encodes UTF-8 directly into the unmanaged `FrameArena` with **0 B GC**.
+Just like `.ravia` / `.razor`, `FluentFrameBuilder.Text(in style, $"Count: {count}")` accepts interpolated strings via [`ArenaInterpolatedStringHandler`](/api/ravia/arenainterpolatedstringhandler/) and encodes UTF-8 directly into the unmanaged `FrameArena` with **0 B GC**.
 :::
 
 ## Next Steps

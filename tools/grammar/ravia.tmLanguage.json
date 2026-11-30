@@ -1,0 +1,197 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Ravia",
+  "scopeName": "source.ravia",
+  "fileTypes": ["ravia"],
+  "patterns": [
+    { "include": "#ravia-comment" },
+    { "include": "#ravia-code-block" },
+    { "include": "#ravia-directives" },
+    { "include": "#ravia-control-flow" },
+    { "include": "#ravia-tag" },
+    { "include": "#ravia-expression" }
+  ],
+  "repository": {
+    "ravia-comment": {
+      "name": "comment.block.ravia",
+      "begin": "@\\*",
+      "end": "\\*@"
+    },
+    "ravia-code-block": {
+      "begin": "(@code)\\s*(\\{)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.directive.ravia" },
+        "2": { "name": "punctuation.section.block.begin.ravia" }
+      },
+      "end": "(\\})",
+      "endCaptures": {
+        "1": { "name": "punctuation.section.block.end.ravia" }
+      },
+      "patterns": [
+        { "include": "#csharp-nested-braces" },
+        { "include": "#csharp-tokens" }
+      ]
+    },
+    "csharp-nested-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        { "include": "#csharp-nested-braces" },
+        { "include": "#csharp-tokens" }
+      ]
+    },
+    "ravia-directives": {
+      "match": "^\\s*(@(?:namespace|using))\\s+([^\\r\\n]+)",
+      "captures": {
+        "1": { "name": "keyword.control.directive.ravia" },
+        "2": { "name": "entity.name.namespace.ravia" }
+      }
+    },
+    "ravia-control-flow": {
+      "patterns": [
+        {
+          "match": "(@(?:if|foreach|for|switch))\\b",
+          "captures": {
+            "1": { "name": "keyword.control.flow.ravia" }
+          }
+        },
+        {
+          "match": "\\b(else\\s+if|else|case|default|break)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.flow.ravia" }
+          }
+        }
+      ]
+    },
+    "ravia-tag": {
+      "patterns": [
+        {
+          "name": "meta.tag.close.ravia",
+          "match": "(</)([A-Z][A-Za-z0-9_.]*|br|Br)\\s*(>)",
+          "captures": {
+            "1": { "name": "punctuation.definition.tag.begin.ravia" },
+            "2": { "name": "entity.name.tag.ravia" },
+            "3": { "name": "punctuation.definition.tag.end.ravia" }
+          }
+        },
+        {
+          "name": "meta.tag.open.ravia",
+          "begin": "(<)([A-Z][A-Za-z0-9_.]*|br|Br)\\b",
+          "beginCaptures": {
+            "1": { "name": "punctuation.definition.tag.begin.ravia" },
+            "2": { "name": "entity.name.tag.ravia" }
+          },
+          "end": "(/?>)",
+          "endCaptures": {
+            "1": { "name": "punctuation.definition.tag.end.ravia" }
+          },
+          "patterns": [
+            { "include": "#ravia-attribute" }
+          ]
+        }
+      ]
+    },
+    "ravia-attribute": {
+      "patterns": [
+        {
+          "begin": "(Class)\\s*(=)\\s*(\")",
+          "beginCaptures": {
+            "1": { "name": "entity.other.attribute-name.ravia" },
+            "2": { "name": "punctuation.separator.key-value.ravia" },
+            "3": { "name": "punctuation.definition.string.begin.ravia" }
+          },
+          "end": "(\")",
+          "endCaptures": {
+            "1": { "name": "punctuation.definition.string.end.ravia" }
+          },
+          "contentName": "string.quoted.double.tailwind.ravia",
+          "patterns": [
+            {
+              "match": "\\b(?:hover|focus|active):",
+              "name": "keyword.operator.variant.ravia"
+            },
+            {
+              "include": "#ravia-explicit-expression"
+            }
+          ]
+        },
+        {
+          "begin": "(@?[A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*(\")",
+          "beginCaptures": {
+            "1": { "name": "entity.other.attribute-name.ravia" },
+            "2": { "name": "punctuation.separator.key-value.ravia" },
+            "3": { "name": "punctuation.definition.string.begin.ravia" }
+          },
+          "end": "(\")",
+          "endCaptures": {
+            "1": { "name": "punctuation.definition.string.end.ravia" }
+          },
+          "contentName": "string.quoted.double.ravia",
+          "patterns": [
+            {
+              "match": "(@)([A-Za-z_][A-Za-z0-9_.]*)",
+              "captures": {
+                "1": { "name": "keyword.operator.at.ravia" },
+                "2": { "name": "variable.other.csharp.ravia" }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "ravia-expression": {
+      "patterns": [
+        { "include": "#ravia-explicit-expression" },
+        {
+          "match": "(@)([A-Za-z_][A-Za-z0-9_.]*)",
+          "captures": {
+            "1": { "name": "keyword.operator.at.ravia" },
+            "2": { "name": "variable.other.csharp.ravia" }
+          }
+        }
+      ]
+    },
+    "ravia-explicit-expression": {
+      "begin": "(@)(\\()",
+      "beginCaptures": {
+        "1": { "name": "keyword.operator.at.ravia" },
+        "2": { "name": "punctuation.section.parens.begin.ravia" }
+      },
+      "end": "(\\))",
+      "endCaptures": {
+        "1": { "name": "punctuation.section.parens.end.ravia" }
+      },
+      "patterns": [
+        { "include": "#csharp-tokens" }
+      ]
+    },
+    "csharp-tokens": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.cs",
+          "match": "//.*$"
+        },
+        {
+          "name": "string.quoted.double.cs",
+          "begin": "\\$?\"",
+          "end": "\"",
+          "patterns": [
+            { "match": "\\\\.", "name": "constant.character.escape.cs" }
+          ]
+        },
+        {
+          "name": "keyword.control.cs",
+          "match": "\\b(?:public|private|protected|internal|static|readonly|partial|override|virtual|async|await|void|var|new|return|if|else|foreach|for|in|switch|case|default|break|class|struct|record|enum|interface|true|false|null|this|nameof|typeof)\\b"
+        },
+        {
+          "name": "storage.type.cs",
+          "match": "\\b(?:string|int|uint|long|float|double|bool|byte|char|object|decimal)\\b"
+        },
+        {
+          "name": "constant.numeric.cs",
+          "match": "\\b[0-9]+(?:\\.[0-9]+)?[fFuUlLmM]?\\b"
+        }
+      ]
+    }
+  }
+}

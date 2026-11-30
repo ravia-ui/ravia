@@ -997,10 +997,10 @@ public sealed class RazorGeneratorAndCachingTests
         string allGenerated = string.Join("\n// ---\n", driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()));
         Assert.True(compErrors.Length == 0, string.Join("\n", compErrors.Select(d => d.ToString())) + "\n" + allGenerated);
 
-        string rootSrc = driver.GetRunResult().Results.Single().GeneratedSources.Single(s => s.HintName == "RootBare.ravia.g.cs").SourceText.ToString();
+        string rootSrc = driver.GetRunResult().Results.Single().GeneratedSources.Single(s => s.HintName == "RootBare.razor.ravia.g.cs").SourceText.ToString();
         Assert.Contains("b.Text(global::Ravia.Style.Default, $\"Hello {(_who)}!\"", rootSrc);
 
-        string richSrc = driver.GetRunResult().Results.Single().GeneratedSources.Single(s => s.HintName == "RichBare.ravia.g.cs").SourceText.ToString();
+        string richSrc = driver.GetRunResult().Results.Single().GeneratedSources.Single(s => s.HintName == "RichBare.razor.ravia.g.cs").SourceText.ToString();
         // Whitespace-only <Box>\n</Box> must still emit leaf b.Box(...)
         Assert.Contains("b.Box(Style_N1()", richSrc);
         // Bare text inside <Col Class="p-4 text-sm text-secondary"> inherits FontSize/LineHeight/TextColor
@@ -1349,5 +1349,64 @@ public sealed class RazorGeneratorAndCachingTests
         Assert.All(outputReasons, r => Assert.True(
             r == IncrementalStepRunReason.Cached || r == IncrementalStepRunReason.Unchanged,
             $"Expected Cached/Unchanged on code-behind body edit, got {r}"));
+    }
+
+    [Fact]
+    public void RaviaExtension_CompilesAlongsideRazor_WithEnc0080SafeHintNames_AndExactPerTokenSpans()
+    {
+        const string raviaSrc = """
+            @namespace TestApp
+            @using Ravia
+            <Col Class="flex-1 bg-app p-4">
+                <Text>@_title</Text>
+            </Col>
+            @code {
+                private string _title = "Ravia";
+            }
+            """;
+        const string razorSrc = """
+            @namespace TestApp.Legacy
+            <Col Class="p-2">
+                <Text>Legacy Razor</Text>
+            </Col>
+            """;
+
+        CSharpParseOptions parseOpts = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        CSharpCompilation comp = RazorParserTests.CreateBaseCompilation();
+        var texts = ImmutableArray.Create<AdditionalText>(
+            new RazorParserTests.InMemoryAdditionalText("/proj/App.ravia", raviaSrc),
+            new RazorParserTests.InMemoryAdditionalText("/proj/Legacy/App.razor", razorSrc));
+        var opts = new RazorParserTests.TestAnalyzerConfigOptionsProvider("TestApp", "/proj");
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new RaviaRazorGenerator().AsSourceGenerator()],
+            additionalTexts: texts,
+            parseOptions: parseOpts,
+            optionsProvider: opts);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(comp, out Compilation outComp, out ImmutableArray<Diagnostic> genDiags);
+        Assert.Empty(genDiags);
+        Assert.Empty(outComp.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning));
+
+        GeneratedSourceResult[] sources = driver.GetRunResult().Results.Single().GeneratedSources.ToArray();
+        Assert.Equal(2, sources.Length);
+        Assert.Contains(sources, s => s.HintName == "App.ravia.g.cs");
+        Assert.Contains(sources, s => s.HintName.EndsWith(".razor.ravia.g.cs", StringComparison.Ordinal));
+        Assert.All(sources, s =>
+        {
+            Assert.EndsWith(".ravia.g.cs", s.HintName, StringComparison.Ordinal);
+            Assert.False(s.HintName.EndsWith(".razor.g.cs", StringComparison.OrdinalIgnoreCase), s.HintName);
+        });
+
+        // Per-token RAV010 span: only the misspelled token `bg-acccent` is highlighted, NOT the whole Class attribute!
+        const string badTokenRavia = """
+            @namespace TestApp
+            <Box Class="flex-1 bg-acccent p-4" />
+            """;
+        GeneratorDriverRunResult badRun = RazorParserTests.RunGenerator("BadToken.ravia", badTokenRavia);
+        Diagnostic rav010 = Assert.Single(badRun.Diagnostics, d => d.Id == "RAV010");
+        int expectedStart = badTokenRavia.IndexOf("bg-acccent", StringComparison.Ordinal);
+        Assert.Equal(expectedStart, rav010.Location.SourceSpan.Start);
+        Assert.Equal("bg-acccent".Length, rav010.Location.SourceSpan.Length);
     }
 }

@@ -42,7 +42,8 @@ internal static partial class TailwindParser
             return new ParsedClassAttribute(new CompiledStyleSpec());
         }
 
-        string suffix = rawValue.Substring(atIdx + 1 + scanner.Position);
+        int suffixOffset = atIdx + 1 + scanner.Position;
+        string suffix = rawValue.Substring(suffixOffset);
         if (suffix.IndexOf('@') >= 0)
         {
             diagnostics.Add(new RazorDiagnosticInfo(
@@ -61,26 +62,40 @@ internal static partial class TailwindParser
             return new ParsedClassAttribute(new CompiledStyleSpec());
         }
 
+        bool hasSubSpans = TryLocateConditionalSubSpans(
+            rawValue,
+            atIdx,
+            innerExpr,
+            condExpr,
+            trueTokens,
+            falseTokens,
+            out int condOffset,
+            out int trueOffset,
+            out int falseOffset);
+        SourceSpan condSpan = hasSubSpans
+            ? ComputeSubSpan(attrSpan, rawValue, condOffset, condExpr.Length)
+            : attrSpan;
+
         if (RazorLexer.ContainsForbiddenJsInterop(condExpr, out string jsToken, out _, out _))
         {
-            diagnostics.Add(new RazorDiagnosticInfo("RAV002", attrSpan, jsToken));
+            diagnostics.Add(new RazorDiagnosticInfo("RAV002", condSpan, jsToken));
         }
 
         var trueSpec = new CompiledStyleSpec();
         var falseSpec = new CompiledStyleSpec();
 
         // Parse prefix/suffix once with diagnostics into trueSpec and silently into falseSpec so typos aren't reported twice.
-        ApplyTokenList(prefix, trueSpec, attrSpan, diagnostics);
-        ApplyTokenList(trueTokens, trueSpec, attrSpan, diagnostics);
-        ApplyTokenList(suffix, trueSpec, attrSpan, diagnostics);
+        ApplyTokenListWithSpans(prefix, trueSpec, attrSpan, 0, rawValue, diagnostics);
+        ApplyTokenListWithSpans(trueTokens, trueSpec, attrSpan, hasSubSpans ? trueOffset : -1, rawValue, diagnostics);
+        ApplyTokenListWithSpans(suffix, trueSpec, attrSpan, suffixOffset, rawValue, diagnostics);
         FinalizeShadowColors(trueSpec);
 
-        ApplyTokenList(prefix, falseSpec, attrSpan, diagnostics: null);
-        ApplyTokenList(falseTokens, falseSpec, attrSpan, diagnostics);
-        ApplyTokenList(suffix, falseSpec, attrSpan, diagnostics: null);
+        ApplyTokenListWithSpans(prefix, falseSpec, attrSpan, 0, rawValue, diagnostics: null);
+        ApplyTokenListWithSpans(falseTokens, falseSpec, attrSpan, hasSubSpans ? falseOffset : -1, rawValue, diagnostics);
+        ApplyTokenListWithSpans(suffix, falseSpec, attrSpan, suffixOffset, rawValue, diagnostics: null);
         FinalizeShadowColors(falseSpec);
 
-        return new ParsedClassAttribute(condExpr, trueSpec, falseSpec);
+        return new ParsedClassAttribute(condExpr, trueSpec, falseSpec, condSpan);
     }
 
     public static CompiledStyleSpec ParseTokenList(
@@ -89,7 +104,7 @@ internal static partial class TailwindParser
         List<RazorDiagnosticInfo> diagnostics)
     {
         var spec = new CompiledStyleSpec();
-        ApplyTokenList(tokenList, spec, attrSpan, diagnostics);
+        ApplyTokenListWithSpans(tokenList, spec, attrSpan, 0, tokenList, diagnostics);
         FinalizeShadowColors(spec);
         return spec;
     }
@@ -154,24 +169,6 @@ internal static partial class TailwindParser
         color.HasValue &&
         (color.Value.IsLiteral ||
          !string.Equals(color.Value.ThemeEnumMember, "Transparent", StringComparison.Ordinal));
-
-    private static void ApplyTokenList(
-        string tokenList,
-        CompiledStyleSpec spec,
-        SourceSpan attrSpan,
-        List<RazorDiagnosticInfo>? diagnostics)
-    {
-        if (string.IsNullOrWhiteSpace(tokenList))
-        {
-            return;
-        }
-
-        string[] tokens = tokenList.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-        for (int i = 0; i < tokens.Length; i++)
-        {
-            ParseSingleToken(tokens[i], spec, attrSpan, diagnostics);
-        }
-    }
 
     private static void ParseSingleToken(
         string fullToken,

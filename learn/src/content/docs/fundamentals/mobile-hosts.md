@@ -1,11 +1,11 @@
 ---
 title: "Mobile Hosts (iOS & Android)"
-description: "Run portable .razor views on bare net11.0-ios (CAMetalLayer) and net11.0-android (SurfaceView/Vulkan) hosts with safe-area tokens, pooled native TextInput overlays, IHaptics, and standalone Maui.Essentials."
+description: "Run portable .ravia (Razor-based) views on bare net11.0-ios (CAMetalLayer) and net11.0-android (SurfaceView/Vulkan) hosts with safe-area tokens, pooled native TextInput overlays, IHaptics, and standalone Maui.Essentials."
 ---
 
-Ravia UI targets **iOS (`net11.0-ios`)** and **Android (`net11.0-android`)** using bare OS hosts (**zero `Microsoft.Maui.Controls`** and zero `AppCompatActivity`), sharing the exact same `.razor` components, Flexbox engine, and single-pass `wgpu` shaders as desktop.
+Ravia UI targets **iOS (`net11.0-ios`)** and **Android (`net11.0-android`)** using bare OS hosts (**zero `Microsoft.Maui.Controls`** and zero `AppCompatActivity`), sharing the exact same `.ravia` (or `.razor`) components, Flexbox engine, and single-pass `wgpu` shaders as desktop.
 
-## Portable `.razor` with Safe-Area & Keyboard Tokens
+## Portable `.ravia` / `.razor` with Safe-Area & Keyboard Tokens
 
 Use compile-time safe-area tokens (`pt-safe`, `pr-safe`, `pb-safe`, `pl-safe`, `p-safe`, `px-safe`, `py-safe`, and `pb-keyboard`) to adapt additively to notches, Dynamic Island, home indicators, and animated software keyboards with **0 B GC allocation per frame**:
 

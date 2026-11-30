@@ -4,7 +4,7 @@
 
 **Ravia UI** is a cross-platform, GPU-accelerated declarative UI framework for modern **C# (.NET 11+ / C# 15 NativeAOT)** targeting **Windows, macOS, Linux, iOS, and Android** (with Phase-2 Web targets).
 
-It combines the productive `.razor` component model and CSS Flexbox/Tailwind-style layout ergonomics of Blazor with the direct-to-GPU architecture and ~35–45 MB memory footprint of Rust's `gpui`—eliminating embedded browsers (`WebView2` / `WebKit`), DOM/CSS engines, and per-frame garbage collection allocations.
+It builds on the productive Razor component model and CSS Flexbox/Tailwind-style layout ergonomics of Blazor—using Ravia's own dedicated **`.ravia`** component extension (`.ravia` + `.ravia.cs`, with backward-compatible `.razor` support) to avoid ASP.NET/HTML IDE analyzer conflicts—paired with the direct-to-GPU architecture and ~35–45 MB memory footprint of Rust's `gpui`, eliminating embedded browsers (`WebView2` / `WebKit`), DOM/CSS engines, and per-frame garbage collection allocations.
 
 ---
 
@@ -13,8 +13,9 @@ It combines the productive `.razor` component model and CSS Flexbox/Tailwind-sty
 * **Name:** **Ravia** / **Ravia UI**
 * **Origin:** **Ra**zor **via** GPU (direct native frame rendering without a web browser).
 * **Pronunciation:** **RAY-vee-ah** (`/ˈreɪ.vi.ə/` — matching the *Ra-* in *Razor*, which also cleanly avoids the Spanish *rabia* homophone).
+* **Component File Extension:** **`.ravia`** (paired with **`.ravia.cs`** code-behind), based on Razor markup syntax (`@namespace`, `@using`, `@if`, `@for`, `@foreach`, `@key`, `@code`) with dedicated Roslyn-backed IDE tooling (`Ravia.LanguageServer`, Rider plugin, VS Code extension). Existing `.razor` / `.razor.cs` files remain supported by `Ravia.Compiler` for backward compatibility.
 * **Ecosystem & CLI Conventions:**
-  * Core packages: `Ravia`, `Ravia.UI`, `Ravia.Gpu`, `Ravia.Host`, `Ravia.Bridge`, `Ravia.Compiler`
+  * Core packages: `Ravia`, `Ravia.UI`, `Ravia.Gpu`, `Ravia.Host`, `Ravia.Bridge`, `Ravia.Compiler`, `Ravia.LanguageServer`
   * Project template: `dotnet new ravia`
   * **Early Name Reservation Reminder:** Reserve the GitHub organization (e.g., `ravia-ui`) early, and **as soon as Milestone 0 (`M0`) works, publish an `0.0.1-alpha` placeholder to claim `Ravia` (and apply for `Ravia.*` ID prefix reservation) on NuGet.org**—clean 5-letter names get claimed quickly!
 * **Repository & Open-Source Strategy:**

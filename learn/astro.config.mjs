@@ -11,7 +11,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Ravia UI',
-      description: 'GPU-accelerated declarative .razor UI for C# 15 / .NET 11+ NativeAOT.',
+      description: 'GPU-accelerated declarative .ravia (Razor-based) UI for C# 15 / .NET 11+ NativeAOT.',
       favicon: '/favicon.svg',
       logo: {
         light: './src/assets/ravia-lockup-horizontal-light.svg',
@@ -48,7 +48,7 @@ export default defineConfig({
         {
           label: 'Components & Controls',
           items: [
-            { label: 'Razor components (.razor)', slug: 'components' },
+            { label: 'Components (.ravia / .razor)', slug: 'components' },
             { label: 'Lifecycle, state & @key', slug: 'components/lifecycle-and-state' },
             { label: 'Events, focus & keyboard', slug: 'components/events-and-focus' },
             { label: 'Fluent FrameBuilder API', slug: 'components/fluent-builder' },
@@ -84,6 +84,7 @@ export default defineConfig({
             { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },
             { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },
             { label: 'Zero-GC authoring guide', slug: 'fundamentals/zero-gc-guide' },
+            { label: 'IDE Tooling (.ravia, Rider & VS Code)', slug: 'fundamentals/ide-tooling' },
           ],
         },
         {

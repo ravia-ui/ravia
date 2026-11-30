@@ -10,7 +10,8 @@ internal sealed record RazorAttributeNode(
     string Name,
     RazorAttributeValueKind ValueKind,
     string Value,
-    SourceSpan Span);
+    SourceSpan Span,
+    SourceSpan ValueSpan = default);
 
 internal abstract record RazorNode(SourceSpan Span);
 
@@ -31,12 +32,14 @@ internal sealed record RazorLineBreakNode(
 internal sealed record RazorExpressionNode(
     string Expression,
     bool IsInterpolatedString,
-    SourceSpan Span) : RazorNode(Span);
+    SourceSpan Span,
+    SourceSpan ExpressionSpan = default) : RazorNode(Span);
 
 internal sealed record RazorIfBranch(
     string Condition,
     EquatableArray<RazorNode> Body,
-    SourceSpan Span);
+    SourceSpan Span,
+    SourceSpan ExpressionSpan = default);
 
 internal sealed record RazorIfNode(
     EquatableArray<RazorIfBranch> Branches,
@@ -47,12 +50,14 @@ internal sealed record RazorIfNode(
 internal sealed record RazorForEachNode(
     string Header,
     EquatableArray<RazorNode> Body,
-    SourceSpan Span) : RazorNode(Span);
+    SourceSpan Span,
+    SourceSpan ExpressionSpan = default) : RazorNode(Span);
 
 internal sealed record RazorForNode(
     string Header,
     EquatableArray<RazorNode> Body,
-    SourceSpan Span) : RazorNode(Span);
+    SourceSpan Span,
+    SourceSpan ExpressionSpan = default) : RazorNode(Span);
 
 internal sealed record RazorSwitchSection(
     EquatableArray<string> CaseLabels,
@@ -62,11 +67,13 @@ internal sealed record RazorSwitchSection(
 internal sealed record RazorSwitchNode(
     string Expression,
     EquatableArray<RazorSwitchSection> Sections,
-    SourceSpan Span) : RazorNode(Span);
+    SourceSpan Span,
+    SourceSpan ExpressionSpan = default) : RazorNode(Span);
 
 internal sealed record RazorCodeBlock(
     string Code,
-    int StartLine);
+    int StartLine,
+    int StartOffset = 0);
 
 internal sealed record RazorDocumentModel(
     string FilePath,
