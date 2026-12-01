@@ -916,4 +916,54 @@ public sealed class LspEndToEndFeatureTests
         int exitCode = await serverTask.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(0, exitCode);
     }
+
+    [Fact]
+    public async Task GpuViewport_CompletionHoverAndVirtualProjection_WorkEndToEnd()
+    {
+        // 1. Tag completion includes GpuViewport.
+        string tagSrc = "<Col><Gpu";
+        (OpenDocument d1, DirectCompilationWorkspace ws1, _, _) = CreateOpenSample(tagSrc);
+        using (ws1)
+        {
+            LspCompletionList list = await CompletionHandler.HandleAsync(d1, d1.Positions.GetPosition(tagSrc.Length), ws1, CancellationToken.None);
+            Assert.Contains(list.Items, i => i.Label == "GpuViewport");
+        }
+
+        // 2. Attribute completion on <GpuViewport includes Viewport and OnPointerMove.
+        string attrVp = "<GpuViewport Vi";
+        (OpenDocument d2, DirectCompilationWorkspace ws2, _, _) = CreateOpenSample(attrVp);
+        using (ws2)
+        {
+            LspCompletionList list = await CompletionHandler.HandleAsync(d2, d2.Positions.GetPosition(attrVp.Length), ws2, CancellationToken.None);
+            Assert.Contains(list.Items, i => i.Label == "Viewport");
+        }
+
+        string attrMove = "<GpuViewport OnPointerM";
+        (OpenDocument d3, DirectCompilationWorkspace ws3, _, _) = CreateOpenSample(attrMove);
+        using (ws3)
+        {
+            LspCompletionList list = await CompletionHandler.HandleAsync(d3, d3.Positions.GetPosition(attrMove.Length), ws3, CancellationToken.None);
+            Assert.Contains(list.Items, i => i.Label == "OnPointerMove");
+        }
+
+        // 3. Hover on <GpuViewport> returns documentation.
+        string hoverSrc = "<GpuViewport Class=\"flex-1\" />";
+        int hoverPos = hoverSrc.IndexOf("GpuViewport", StringComparison.Ordinal) + 3;
+        (OpenDocument d4, DirectCompilationWorkspace ws4, _, _) = CreateOpenSample(hoverSrc);
+        using (ws4)
+        {
+            LspHover? hover = await NavigationAndHoverHandler.HandleHoverAsync(d4, d4.Positions.GetPosition(hoverPos), ws4, CancellationToken.None);
+            Assert.NotNull(hover);
+            Assert.Contains("IGpuViewport", hover!.Contents.Value, StringComparison.Ordinal);
+        }
+
+        // 4. VirtualCSharpProjector projects Viewport="@_vp" to global::Ravia.IGpuViewport?.
+        string projSrc = "<GpuViewport Viewport=\"@_vp\" OnPointerMove=\"@OnMove\"><Text>HUD</Text></GpuViewport>";
+        (OpenDocument d5, DirectCompilationWorkspace ws5, _, _) = CreateOpenSample(projSrc);
+        using (ws5)
+        {
+            Assert.Contains("global::Ravia.IGpuViewport?", d5.Projected.ProjectedCode, StringComparison.Ordinal);
+            Assert.Contains("_vp", d5.Projected.ProjectedCode, StringComparison.Ordinal);
+        }
+    }
 }

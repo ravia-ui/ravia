@@ -1,0 +1,45 @@
+@namespace Ravia.Samples.M3a
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia M3a GpuViewport Showcase">
+    <Row Class="items-center justify-between gap-3">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">Ravia &lt;GpuViewport&gt; (M3a)</Text>
+            <Text Class="text-xs text-secondary">Drag to pan, scroll to zoom, press T for O(1) theme swap, or toggle 120 Hz WGSL animation.</Text>
+        </Col>
+
+        <Row Class="gap-2">
+            <Button OnClick="@ToggleAnimate"
+                    AriaLabel="Toggle 120 Hz Animation"
+                    Class="px-3 h-9 bg-accent rounded-lg text-sm font-semibold text-white">
+                @(_isAnimating ? "Pause 120 Hz" : "Animate")
+            </Button>
+            <Button OnClick="@ResetCamera"
+                    AriaLabel="Reset Camera"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+                Reset View
+            </Button>
+        </Row>
+    </Row>
+
+    <GpuViewport Viewport="@_shaderViewport"
+                 AriaLabel="Interactive Custom WGSL Viewport"
+                 OnPointerDown="@HandleViewportDown(e)"
+                 OnPointerMove="@HandleViewportMove(e)"
+                 OnPointerUp="@HandleViewportUp(e)"
+                 OnScroll="@HandleViewportScroll(e)"
+                 Class="relative flex-1 rounded-xl border border-subtle overflow-hidden bg-surface">
+        <Row Class="absolute top-3 left-3 px-3 py-1.5 bg-surface border border-subtle rounded-full items-center gap-2">
+            <Text Class="text-xs font-semibold text-primary">WGSL Offscreen Pass</Text>
+            <Text Class="text-xs text-secondary">Zoom: @_zoomPercent%</Text>
+        </Row>
+
+        <Row Class="absolute bottom-3 right-3 gap-2">
+            <Button OnClick="@CycleShaderMode"
+                    AriaLabel="Cycle Shader Mode"
+                    Class="px-3 py-1.5 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
+                Mode: @_modeLabel
+            </Button>
+        </Row>
+    </GpuViewport>
+</Col>

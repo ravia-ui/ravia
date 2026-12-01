@@ -140,6 +140,7 @@ public sealed class ImageCacheManager : IDisposable
 
     private Action? _postWakeup;
     private Action<bool>? _trimGpuCache;
+    private ComponentHost? _attachedHost;
     private int _activeWorkers;
     private int _pendingCount;
     private uint _latestFrame;
@@ -147,6 +148,10 @@ public sealed class ImageCacheManager : IDisposable
     private bool _disposed;
 
     /// <summary>Creates an <see cref="ImageCacheManager"/> backed by <paramref name="decoder"/>.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when another active <see cref="ImageCacheManager"/> is already bound to <paramref name="decoder"/>.
+    /// Each <see cref="IImageDecoderBackend"/> context and <see cref="ComponentHost"/> owns at most one active manager.
+    /// </exception>
     public ImageCacheManager(
         IImageDecoderBackend decoder,
         IImageFetcher? localFetcher = null,
@@ -154,6 +159,13 @@ public sealed class ImageCacheManager : IDisposable
         int maxDownloadBytes = DefaultMaxDownloadBytes)
     {
         ArgumentNullException.ThrowIfNull(decoder);
+        if (!decoder.TryClaimImageManagerOwner(this))
+        {
+            throw new InvalidOperationException(
+                "An active ImageCacheManager is already attached to this IImageDecoderBackend context. " +
+                "Each RaviaGpuContext and ComponentHost owns at most one active ImageCacheManager; dispose the existing manager first.");
+        }
+
         _decoder = decoder;
         _localFetcher = localFetcher ?? new LocalFileImageFetcher();
         _remoteFetcherFactory = remoteFetcherFactory;
@@ -171,6 +183,19 @@ public sealed class ImageCacheManager : IDisposable
 
     /// <summary>Attaches the thread-safe host wakeup callback invoked when background decodes complete.</summary>
     public void SetWakeup(Action? postWakeup) => Volatile.Write(ref _postWakeup, postWakeup);
+
+    internal bool TryAttachHost(ComponentHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ComponentHost? previous = Interlocked.CompareExchange(ref _attachedHost, host, null);
+        return previous is null || ReferenceEquals(previous, host);
+    }
+
+    internal void DetachHost(ComponentHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        _ = Interlocked.CompareExchange(ref _attachedHost, null, host);
+    }
 
     /// <summary>Attaches the GPU cache trim handler owned by the active surface or headless renderer.</summary>
     public void SetTrimGpuCacheHandler(Action<bool>? trimHandler) => _trimGpuCache = trimHandler;
@@ -705,6 +730,8 @@ public sealed class ImageCacheManager : IDisposable
             _remoteFetcher = null;
         }
 
+        Volatile.Write(ref _attachedHost, null);
+        _decoder.ReleaseImageManagerOwner(this);
         _cts.Cancel();
 
         lock (_completionLock)

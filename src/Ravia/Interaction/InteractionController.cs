@@ -59,6 +59,7 @@ public sealed partial class InteractionController
         _capturedComponentId = next.PressedComponentId;
         _capturedStableKey = next.PressedStableKey;
         _capturedEventSlotId = 0;
+        _capturedFlags = InteractionFlags.None;
         _hoveredEventSlotId = 0;
         _focusedEventSlotId = 0;
 
@@ -91,7 +92,7 @@ public sealed partial class InteractionController
                 return true;
             }
 
-            HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable);
+            HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable | InteractionFlags.PointerCapture);
             bool insideCaptured = hit.Found &&
                 hit.ComponentId == _capturedComponentId &&
                 hit.StableKey == _capturedStableKey;
@@ -112,7 +113,12 @@ public sealed partial class InteractionController
 
             if (!hoverChanged && !pressChanged)
             {
-                return false;
+                return DispatchCapturedPointerMove(
+                    host,
+                    x,
+                    y,
+                    modifiers,
+                    insideCaptured ? hit.NodeIndex : ElementNode.NoneIndex);
             }
 
             uint prevHoveredComp = _snapshot.HoveredComponentId;
@@ -149,10 +155,18 @@ public sealed partial class InteractionController
                 }
             }
 
+            _ = DispatchCapturedPointerMove(
+                host,
+                x,
+                y,
+                modifiers,
+                insideCaptured ? hit.NodeIndex : ElementNode.NoneIndex);
             return true;
         }
 
-        return UpdateHoverAt(arena, host, x, y, modifiers);
+        bool hoverHandled = UpdateHoverAt(arena, host, x, y, modifiers);
+        bool moveHandled = DispatchHoveredPointerMove(arena, host, x, y, modifiers);
+        return hoverHandled || moveHandled;
     }
 
     /// <summary>Handles a primary pointer button press in logical viewport coordinates.</summary>
@@ -172,7 +186,7 @@ public sealed partial class InteractionController
             return true;
         }
 
-        HitTestMatch clickHit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable);
+        HitTestMatch clickHit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable | InteractionFlags.PointerCapture);
         HitTestMatch focusHit = HitTester.HitTest(arena, x, y, InteractionFlags.Focusable);
 
         if (!clickHit.Found)
@@ -246,6 +260,7 @@ public sealed partial class InteractionController
         _capturedComponentId = clickHit.ComponentId;
         _capturedStableKey = clickHit.StableKey;
         _capturedEventSlotId = clickHit.EventSlotId;
+        _capturedFlags = clickHit.Flags;
 
         UpdateSnapshotAndDirty(
             host,
@@ -301,14 +316,16 @@ public sealed partial class InteractionController
         uint capturedComp = _capturedComponentId;
         uint capturedKey = _capturedStableKey;
         ushort capturedSlot = _capturedEventSlotId;
+        InteractionFlags capturedFlags = _capturedFlags;
 
         _capturedComponentId = 0;
         _capturedStableKey = 0;
         _capturedEventSlotId = 0;
+        _capturedFlags = InteractionFlags.None;
         _suppressTextDragSelection = false;
         host.ScrollStates.EndThumbDrag();
 
-        HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable);
+        HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable | InteractionFlags.PointerCapture);
         bool insideCaptured = hit.Found && hit.ComponentId == capturedComp && hit.StableKey == capturedKey;
 
         UpdateSnapshotAndDirty(
@@ -335,7 +352,7 @@ public sealed partial class InteractionController
                     nodeIndex: hitNodeIdx,
                     stableKey: capturedKey));
 
-            if (insideCaptured)
+            if (insideCaptured && (capturedFlags & InteractionFlags.Clickable) != 0)
             {
                 _ = host.DispatchEvent(
                     new ComponentId(capturedComp),
@@ -428,6 +445,7 @@ public sealed partial class InteractionController
         _capturedComponentId = 0;
         _capturedStableKey = 0;
         _capturedEventSlotId = 0;
+        _capturedFlags = InteractionFlags.None;
         _suppressTextDragSelection = false;
         host.ScrollStates.EndThumbDrag();
         _hoveredEventSlotId = 0;
@@ -672,12 +690,14 @@ public sealed partial class InteractionController
             if (HitTester.TryFindNodeByKey(nodes, root, _capturedComponentId, _capturedStableKey, out HitTestMatch m))
             {
                 _capturedEventSlotId = m.EventSlotId;
+                _capturedFlags = m.Flags;
             }
             else
             {
                 _capturedComponentId = 0;
                 _capturedStableKey = 0;
                 _capturedEventSlotId = 0;
+                _capturedFlags = InteractionFlags.None;
                 prsComp = 0;
                 prsKey = 0;
                 changed = true;

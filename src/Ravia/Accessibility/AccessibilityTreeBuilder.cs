@@ -304,13 +304,17 @@ public static class AccessibilityTreeBuilder
         bool isScrollArea = (node.Style.Flags & StyleFlags.RoleScrollArea) != 0;
         bool isText = node.Kind == ElementKind.Text;
         bool isImage = node.Kind == ElementKind.Image;
-        bool isClickableCustom = !isButton && !isTextInput && !isScrollArea && !isOverlayNode &&
+        bool isGpuViewport = node.Kind == ElementKind.GpuViewport;
+        bool isClickableCustom = !isButton && !isTextInput && !isScrollArea && !isOverlayNode && !isGpuViewport &&
             (node.InteractionFlags & InteractionFlags.Clickable) != 0 &&
             node.EventSlotId != ElementNode.NoEventSlot;
         bool hasExplicitLabel = !string.IsNullOrWhiteSpace(explicitLabel);
+        bool isSemanticViewport = isGpuViewport &&
+            (hasExplicitLabel ||
+             (node.InteractionFlags & (InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.PointerMove)) != 0);
 
         bool isSemantic = isButton || isTextInput || isScrollArea || isOverlayNode ||
-            isText || isImage || isClickableCustom || hasExplicitLabel;
+            isText || isImage || isClickableCustom || isSemanticViewport || hasExplicitLabel;
 
         // Skip empty text leaves or decorative images with no Alt/AriaLabel and no interaction.
         if (isText && !hasExplicitLabel && node.TextUtf8Length == 0)

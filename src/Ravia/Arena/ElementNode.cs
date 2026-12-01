@@ -13,6 +13,9 @@ public enum ElementKind : byte
 
     /// <summary>Leaf raster image element referencing a native <see cref="ImageHandle"/>.</summary>
     Image = 2,
+
+    /// <summary>Offscreen GPU viewport container referencing a native <see cref="GpuViewportHandle"/>.</summary>
+    GpuViewport = 3,
 }
 
 /// <summary>
@@ -82,6 +85,9 @@ public enum InteractionFlags : byte
 
     /// <summary>Captures pointer movement while pressed.</summary>
     PointerCapture = 1 << 5,
+
+    /// <summary>Explicitly subscribed to unpressed/pressed <see cref="UiEventKind.PointerMove"/> notifications.</summary>
+    PointerMove = 1 << 6,
 }
 
 /// <summary>
@@ -141,6 +147,17 @@ public struct ElementNode
 
     /// <summary>Gets or sets the packed <see cref="Ravia.ImageHandle"/> for <see cref="ElementKind.Image"/> nodes.</summary>
     public ImageHandle ImageHandle
+    {
+        readonly get => new(TextUtf8Offset, TextUtf8Length);
+        set
+        {
+            TextUtf8Offset = value.Id;
+            TextUtf8Length = value.Generation;
+        }
+    }
+
+    /// <summary>Gets or sets the packed <see cref="Ravia.GpuViewportHandle"/> for <see cref="ElementKind.GpuViewport"/> nodes.</summary>
+    public GpuViewportHandle ViewportHandle
     {
         readonly get => new(TextUtf8Offset, TextUtf8Length);
         set

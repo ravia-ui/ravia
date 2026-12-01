@@ -19,7 +19,7 @@ internal static class TailwindTokenDescriptions
     private static readonly string[] CommonAttrs =
     {
         "Class", "@key", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave",
-        "OnPointerDown", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown",
+        "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown",
     };
 
     public static readonly RaviaPrimitiveMetadata[] Primitives =
@@ -42,6 +42,8 @@ internal static class TailwindTokenDescriptions
             new[] { "Class", "@key", "Placement", "Offset" }),
         new("Image", "Zero-LOH async decoded image (`object-cover`/`contain`/`fill`/`none`) with bounded LRU GPU cache.",
             new[] { "Class", "@key", "Alt", "AriaLabel", "Src", "Asset", "Placeholder", "OnLoad", "OnError" }),
+        new("GpuViewport", "Zero-copy offscreen `wgpu` texture & custom WGSL render-pass container (`IGpuViewport`) supporting direct `.ravia` HUD overlays at 120 Hz.",
+            new[] { "Class", "@key", "Viewport", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
     };
 
     private static readonly Dictionary<string, string> ExactDescriptions = new(StringComparer.Ordinal)

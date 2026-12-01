@@ -24,6 +24,9 @@ public interface IComponentHost
     /// <summary>Zero-GC per-node <c>&lt;Image&gt;</c> slot table for post-layout bucket sizing.</summary>
     ImageSlotTable ImageSlots { get; }
 
+    /// <summary>Zero-GC per-node <c>&lt;GpuViewport&gt;</c> slot table for offscreen GPU viewports.</summary>
+    GpuViewportSlotTable ViewportSlots { get; }
+
     /// <summary>Zero-GC per-node accessibility metadata table (<c>AriaLabel</c>, <c>&lt;Image Alt&gt;</c>, placeholders).</summary>
     AccessibilityMetadataTable AccessibilityMetadata { get; }
 

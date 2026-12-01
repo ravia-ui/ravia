@@ -30,6 +30,7 @@ public readonly record struct SmokeCheckOptions(
 /// Optional factory wiring platform <see cref="IRaviaBridge"/> capabilities (e.g., <see cref="MacOsBridge.CreateDefault"/>).
 /// Left <c>null</c> by default so minimal apps avoid rooting optional OS bridge adapters and stay under the <c>35 MiB</c> NativeAOT budget.
 /// </param>
+/// <param name="MaxViewportBytes">Configured offscreen <c>&lt;GpuViewport&gt;</c> VRAM byte budget (defaults to <c>64 MiB</c> on desktop).</param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
@@ -38,4 +39,5 @@ public readonly record struct WindowOptions(
     ulong MaxImageCacheBytes = 48UL * 1024 * 1024,
     SmokeCheckOptions? SmokeCheckOptions = null,
     Func<IImageFetcher>? ImageFetcherFactory = null,
-    Func<IBridgeHostContext, IRaviaBridge>? BridgeFactory = null);
+    Func<IBridgeHostContext, IRaviaBridge>? BridgeFactory = null,
+    ulong MaxViewportBytes = 64UL * 1024 * 1024);

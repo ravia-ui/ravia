@@ -38,7 +38,6 @@ internal sealed partial class RazorParser
         ["Video"] = "M3",
         ["MapView"] = "M3",
         ["MapMarker"] = "M3",
-        ["GpuViewport"] = "M3",
         ["NativeHost"] = "M3",
     };
 

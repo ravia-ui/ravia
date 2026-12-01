@@ -407,6 +407,30 @@ public unsafe ref struct FrameBuilder
             altText);
 
     /// <summary>
+    /// Opens a zero-GC <c>&lt;GpuViewport&gt;</c> container hosting an offscreen <see cref="IGpuViewport"/>
+    /// texture with optional <c>.ravia</c> overlay children composited seamlessly on top.
+    /// </summary>
+    public uint OpenGpuViewport(
+        in Style style,
+        IGpuViewport? viewport,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        string? ariaLabel = null) =>
+        _state.OpenGpuViewport(
+            in style,
+            viewport,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            ariaLabel);
+
+    /// <summary>Closes the active <c>&lt;GpuViewport&gt;</c> container.</summary>
+    public void CloseGpuViewport() => _state.CloseGpuViewport();
+
+    /// <summary>
     /// Attaches an explicit accessibility label (<c>AriaLabel</c> or <c>&lt;Image Alt&gt;</c>) to
     /// <paramref name="nodeIndex"/> in the host's zero-GC metadata table (0 B GC for literal strings).
     /// </summary>

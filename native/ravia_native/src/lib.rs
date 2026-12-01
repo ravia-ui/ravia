@@ -2,8 +2,10 @@
 //! (`cosmic-text` + `etagere`) core exposed to C# 15 `NativeAOT` over a panic-safe C ABI.
 
 pub mod abi;
+pub mod abi_viewport;
 pub mod atlas;
 mod atlas_ellipsis;
+mod ffi_viewport;
 pub mod gpu;
 pub mod image_cache;
 pub mod image_decode;
@@ -15,6 +17,8 @@ mod system_fonts;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_viewport;
 
 use std::panic::AssertUnwindSafe;
 
@@ -796,6 +800,54 @@ pub unsafe extern "C" fn ravia_headless_get_image_cache_stats(
         unsafe {
             *out_stats = stats;
         }
+        Ok(())
+    }))
+}
+
+/// Detaches a context from a live GPU surface, releasing its cached images and glyph atlas.
+///
+/// Reports removed image handles into `ctx`'s eviction queue and invalidates affected cached batches.
+///
+/// # Safety
+/// `surface` and `ctx` must be valid, aligned, non-null handles.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_surface_detach_context(
+    surface: *mut RaviaSurface,
+    ctx: *mut RaviaContext,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(surface.cast_const()) || !is_non_null_aligned(ctx.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Both handles verified non-null and aligned.
+        let surf = unsafe { &mut *surface };
+        // SAFETY: `ctx` verified non-null and aligned.
+        let ctx_ref = unsafe { &mut *ctx };
+        surf.detach_context(ctx_ref);
+        Ok(())
+    }))
+}
+
+/// Detaches a context from a headless GPU renderer, releasing its cached images and glyph atlas.
+///
+/// Reports removed image handles into `ctx`'s eviction queue and invalidates affected cached batches.
+///
+/// # Safety
+/// `headless` and `ctx` must be valid, aligned, non-null handles.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_headless_detach_context(
+    headless: *mut RaviaHeadless,
+    ctx: *mut RaviaContext,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(headless.cast_const()) || !is_non_null_aligned(ctx.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Both handles verified non-null and aligned.
+        let renderer = unsafe { &mut *headless };
+        // SAFETY: `ctx` verified non-null and aligned.
+        let ctx_ref = unsafe { &mut *ctx };
+        renderer.detach_context(ctx_ref);
         Ok(())
     }))
 }

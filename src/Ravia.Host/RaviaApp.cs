@@ -44,7 +44,16 @@ public static partial class RaviaApp
     /// </summary>
     /// <returns><c>0</c> on success.</returns>
     [ExcludeFromCodeCoverage]
-    public static int WarmupShaderCache()
+    public static int WarmupShaderCache() => WarmupShaderCache(scene: null);
+
+    /// <summary>
+    /// Pre-warms the OS GPU shader binary cache for Ravia's built-in shaders and—when
+    /// <paramref name="scene"/> is supplied—any custom <see cref="IGpuViewport"/> WGSL pipelines
+    /// mounted by the scene, without opening a window.
+    /// </summary>
+    /// <returns><c>0</c> on success.</returns>
+    [ExcludeFromCodeCoverage]
+    public static int WarmupShaderCache(IRaviaScene? scene)
     {
         if (IsSupportedMacOsHost())
         {
@@ -67,7 +76,8 @@ public static partial class RaviaApp
                         DpiScale = 1f,
                         Reserved = 0,
                     };
-                    using var _ = new RaviaGpuSurface(in desc);
+                    using var surface = new RaviaGpuSurface(in desc);
+                    WarmupSceneViewports(scene, surface);
                 }
             }
             finally
@@ -77,7 +87,37 @@ public static partial class RaviaApp
         }
 
         using var headless = new RaviaHeadlessRenderer(64, 64);
+        WarmupSceneViewports(scene, headless);
         return 0;
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static void WarmupSceneViewports(IRaviaScene? scene, IGpuViewportBackend backend)
+    {
+        if (scene is null)
+        {
+            return;
+        }
+
+        using var arena = new FrameArena();
+        using var context = new RaviaGpuContext();
+        using var vpManager = new GpuViewportManager(backend);
+        scene.AttachViewportManager(vpManager);
+        try
+        {
+            ViewportMetrics metrics = ViewportMetrics.FromLogical(64f, 64f, 1f);
+            FrameBuilder builder = arena.BeginFrame(metrics.LogicalWidth, metrics.LogicalHeight, metrics.DpiScale);
+            scene.Render(ref builder, metrics);
+            if (scene.HasGpuViewports)
+            {
+                context.ComputeLayout(arena);
+                scene.PrepareGpuViewports(arena);
+            }
+        }
+        finally
+        {
+            scene.AttachViewportManager(null);
+        }
     }
 
     [ExcludeFromCodeCoverage]
@@ -118,6 +158,8 @@ public static partial class RaviaApp
 
         using var surfaceScope = surface;
         surface.SetImageCacheBudget(options.MaxImageCacheBytes);
+        surface.SetViewportBudget(options.MaxViewportBytes);
+        using var viewportManager = new GpuViewportManager(surface);
         using var imageManager = new ImageCacheManager(
             context,
             remoteFetcherFactory: options.ImageFetcherFactory);
@@ -130,6 +172,7 @@ public static partial class RaviaApp
 
         scene.AttachBridge(bridge);
         scene.AttachPlatformServices(context, clipboard: null, imageManager);
+        scene.AttachViewportManager(viewportManager);
         var renderer = new SurfaceFrameRenderer(context, surface);
         var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
         backend.SetImeTarget(controller);
@@ -248,6 +291,7 @@ public static partial class RaviaApp
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
             backend.SetImeTarget(null);
+            scene.AttachViewportManager(null);
             scene.AttachBridge(null);
             SynchronizationContext.SetSynchronizationContext(previousSyncContext);
         }
@@ -279,13 +323,14 @@ public static partial class RaviaApp
         }
     }
 
-    [ExcludeFromCodeCoverage]
-    private sealed class SurfaceFrameRenderer : IFrameRenderer
+    internal sealed class SurfaceFrameRenderer : IFrameRenderer
     {
         private readonly RaviaGpuContext _context;
-        private readonly RaviaGpuSurface _surface;
+        private readonly IRaviaSurfaceRenderTarget _surface;
+        private ThemePalette _activePalette;
+        private bool _hasPalette;
 
-        public SurfaceFrameRenderer(RaviaGpuContext context, RaviaGpuSurface surface)
+        public SurfaceFrameRenderer(RaviaGpuContext context, IRaviaSurfaceRenderTarget surface)
         {
             _context = context;
             _surface = surface;
@@ -294,56 +339,29 @@ public static partial class RaviaApp
         public void Resize(uint physicalWidth, uint physicalHeight) =>
             _surface.Resize(physicalWidth, physicalHeight);
 
-        public void SetTheme(in ThemePalette palette) => _surface.SetTheme(in palette);
-
-        public RaviaRenderStats RenderFrame(FrameArena arena) => _surface.RenderFrame(_context, arena);
-
-        public bool ComputeLayoutOnly(FrameArena arena)
-        {
-            _context.ComputeLayout(arena);
-            return true;
-        }
-
-        public RaviaRenderStats RedrawCached() => _surface.RedrawCached();
-
-        public bool TryRedrawCached(out RaviaRenderStats stats) => _surface.TryRedrawCached(out stats);
-    }
-
-    [ExcludeFromCodeCoverage]
-    private sealed class HeadlessFrameRenderer : IFrameRenderer
-    {
-        private readonly RaviaGpuContext _context;
-        private readonly RaviaHeadlessRenderer _headless;
-        private ThemePalette _pendingPalette;
-        private bool _hasPendingPalette;
-
-        public HeadlessFrameRenderer(RaviaGpuContext context, RaviaHeadlessRenderer headless)
-        {
-            _context = context;
-            _headless = headless;
-        }
-
-        public void Resize(uint physicalWidth, uint physicalHeight)
-        {
-            _ = physicalWidth;
-            _ = physicalHeight;
-        }
-
         public void SetTheme(in ThemePalette palette)
         {
-            _pendingPalette = palette;
-            _hasPendingPalette = true;
+            _activePalette = palette;
+            _hasPalette = true;
         }
 
-        public RaviaRenderStats RenderFrame(FrameArena arena)
+        public RaviaRenderStats RenderFrame(FrameArena arena) => RenderFrame(arena, out _);
+
+        public RaviaRenderStats RenderFrame(FrameArena arena, out long cachedFrameGeneration)
         {
-            if (_hasPendingPalette)
+            if (_hasPalette)
             {
-                _hasPendingPalette = false;
-                return _headless.RenderFrame(_context, arena, in _pendingPalette);
+                return _surface.RenderFrame(_context, arena, in _activePalette, out cachedFrameGeneration);
             }
 
-            return _headless.RenderFrame(_context, arena);
+            return _surface.RenderFrame(_context, arena, out cachedFrameGeneration);
+        }
+
+        public RaviaRenderStats RenderFrame(FrameArena arena, in ThemePalette palette, out long cachedFrameGeneration)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return _surface.RenderFrame(_context, arena, in palette, out cachedFrameGeneration);
         }
 
         public bool ComputeLayoutOnly(FrameArena arena)
@@ -354,14 +372,112 @@ public static partial class RaviaApp
 
         public RaviaRenderStats RedrawCached()
         {
-            _hasPendingPalette = false;
-            return _headless.SetThemeAndRedraw(in _pendingPalette);
+            if (_hasPalette)
+            {
+                _surface.SetTheme(in _activePalette);
+            }
+
+            return _surface.RedrawCached();
+        }
+
+        public bool TryRedrawCached(out RaviaRenderStats stats) => _surface.TryRedrawCached(out stats);
+
+        public bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats)
+        {
+            if (_hasPalette)
+            {
+                return _surface.TrySetThemeAndRedraw(in _activePalette, expectedFrameGeneration, out stats);
+            }
+
+            return _surface.TryRedrawCached(expectedFrameGeneration, out stats);
+        }
+
+        public bool TryRedrawCached(long expectedFrameGeneration, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return _surface.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats);
+        }
+    }
+
+    internal sealed class HeadlessFrameRenderer : IFrameRenderer
+    {
+        private readonly RaviaGpuContext _context;
+        private readonly RaviaHeadlessRenderer _headless;
+        private readonly byte[]? _readbackBuffer;
+        private ThemePalette _activePalette;
+        private bool _hasPalette;
+
+        public HeadlessFrameRenderer(RaviaGpuContext context, RaviaHeadlessRenderer headless, byte[]? readbackBuffer = null)
+        {
+            _context = context;
+            _headless = headless;
+            _readbackBuffer = readbackBuffer;
+        }
+
+        public void Resize(uint physicalWidth, uint physicalHeight)
+        {
+            _ = physicalWidth;
+            _ = physicalHeight;
+        }
+
+        public void SetTheme(in ThemePalette palette)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+        }
+
+        public RaviaRenderStats RenderFrame(FrameArena arena) => RenderFrame(arena, out _);
+
+        public RaviaRenderStats RenderFrame(FrameArena arena, out long cachedFrameGeneration)
+        {
+            Span<byte> output = _readbackBuffer is null ? default : _readbackBuffer.AsSpan();
+            if (_hasPalette)
+            {
+                return _headless.RenderFrame(_context, arena, in _activePalette, out cachedFrameGeneration, output);
+            }
+
+            return _headless.RenderFrame(_context, arena, out cachedFrameGeneration, output);
+        }
+
+        public RaviaRenderStats RenderFrame(FrameArena arena, in ThemePalette palette, out long cachedFrameGeneration)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            Span<byte> output = _readbackBuffer is null ? default : _readbackBuffer.AsSpan();
+            return _headless.RenderFrame(_context, arena, in palette, out cachedFrameGeneration, output);
+        }
+
+        public bool ComputeLayoutOnly(FrameArena arena)
+        {
+            _context.ComputeLayout(arena);
+            return true;
+        }
+
+        public RaviaRenderStats RedrawCached()
+        {
+            Span<byte> output = _readbackBuffer is null ? default : _readbackBuffer.AsSpan();
+            return _headless.SetThemeAndRedraw(in _activePalette, output);
         }
 
         public bool TryRedrawCached(out RaviaRenderStats stats)
         {
-            _hasPendingPalette = false;
-            return _headless.TrySetThemeAndRedraw(in _pendingPalette, out stats);
+            Span<byte> output = _readbackBuffer is null ? default : _readbackBuffer.AsSpan();
+            return _headless.TrySetThemeAndRedraw(in _activePalette, out stats, output);
+        }
+
+        public bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats)
+        {
+            Span<byte> output = _readbackBuffer is null ? default : _readbackBuffer.AsSpan();
+            return _headless.TrySetThemeAndRedraw(in _activePalette, expectedFrameGeneration, out stats, output);
+        }
+
+        public bool TryRedrawCached(long expectedFrameGeneration, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            Span<byte> output = _readbackBuffer is null ? default : _readbackBuffer.AsSpan();
+            return _headless.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats, output);
         }
     }
 }

@@ -67,6 +67,18 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     public bool HasActiveAnimations => _host.HasActiveControlAnimations;
 
     /// <inheritdoc />
+    public bool HasGpuViewports => _host.HasGpuViewports;
+
+    /// <inheritdoc />
+    public bool HasPendingViewportRedraws => _host.HasPendingViewportRedraws;
+
+    /// <inheritdoc />
+    public bool HasActiveViewportAnimations => _host.HasActiveViewportAnimations;
+
+    /// <inheritdoc />
+    public bool HasRawPointerMoveCapture => _interaction.HasRawPointerMoveCapture(_host);
+
+    /// <inheritdoc />
     public int PendingImageDecodeCount => _host.Images?.PendingDecodeCount ?? 0;
 
     /// <inheritdoc />
@@ -96,6 +108,30 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     {
         _host.AttachBridge(bridge);
     }
+
+    /// <inheritdoc />
+    public void AttachViewportManager(GpuViewportManager? viewports)
+    {
+        _host.AttachViewportManager(viewports);
+    }
+
+    /// <inheritdoc />
+    public bool TickGpuViewports(float deltaTimeSeconds) => _host.TickGpuViewports(deltaTimeSeconds);
+
+    /// <inheritdoc />
+    public void PrepareGpuViewports(FrameArena arena) => _host.PrepareGpuViewports(arena);
+
+    /// <inheritdoc />
+    public bool RenderDirtyGpuViewportsOnly() => _host.RenderDirtyGpuViewportsOnly();
+
+    /// <inheritdoc />
+    public void RestoreViewportDirtyAfterFailedRedraw() => _host.RestoreViewportDirtyAfterFailedRedraw();
+
+    /// <inheritdoc />
+    public void PurgeGpuViewports(bool aggressive) => _host.PurgeGpuViewports(aggressive);
+
+    /// <inheritdoc />
+    public void NotifyGpuDeviceLost() => _host.NotifyGpuDeviceLost();
 
     /// <inheritdoc />
     public AccessibilityTree BuildAccessibilityTree(FrameArena arena, uint generation)

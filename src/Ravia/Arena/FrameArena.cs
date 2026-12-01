@@ -151,6 +151,25 @@ public sealed unsafe class FrameArena : IDisposable
     }
 
     /// <summary>
+    /// Patches the packed <see cref="GpuViewportHandle"/> on an existing <see cref="ElementKind.GpuViewport"/>
+    /// node in the active half-arena (zero GC; ensures memoized subtrees and Android resume carry live handles).
+    /// </summary>
+    internal void SetViewportHandle(uint nodeIndex, GpuViewportHandle handle)
+    {
+        ThrowIfDisposed();
+        if (nodeIndex >= _nodeCount)
+        {
+            return;
+        }
+
+        ElementNode* node = GetActiveNodesPointer() + nodeIndex;
+        if (node->Kind == ElementKind.GpuViewport)
+        {
+            node->ViewportHandle = handle;
+        }
+    }
+
+    /// <summary>
     /// Flips to the opposite 2 MB half-arena and resets counters in O(1), returning a stack-only
     /// <see cref="FrameBuilder"/> for the new frame.
     /// </summary>

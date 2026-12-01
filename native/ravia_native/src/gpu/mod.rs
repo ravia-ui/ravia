@@ -3,27 +3,35 @@
 //! Powers both live `CAMetalLayer` surfaces (`Bgra8Unorm`, `desired_maximum_frame_latency = 1`)
 //! and deterministic headless offscreen rendering (`Rgba8Unorm`).
 
+mod glyph_atlas_gpu;
 mod headless;
 mod image_atlas;
+mod image_fit;
 mod pipeline;
 mod surface;
+pub mod viewport;
+mod viewport_pass;
+mod viewport_renderer;
 
 use std::mem::{align_of, size_of};
 
 use crate::abi::{
-    RaviaImageCacheStats, RaviaImageHandle, RaviaRenderStats, RaviaStatus, ThemePalette,
-    ValidatedFramePacket, ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, IMAGE_FIT_CONTAIN,
-    IMAGE_FIT_COVER, IMAGE_FIT_NONE, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP,
-    STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
+    RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket,
+    ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, NONE_INDEX,
+    STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS,
+    STYLE_FLAG_TEXT_NO_WRAP,
 };
-use crate::atlas::{PositionedGlyph, TextShapeRequest, INITIAL_ATLAS_DIM};
+use crate::abi_viewport::RaviaViewportHandle;
+use crate::atlas::{PositionedGlyph, TextShapeRequest};
 use crate::layout::{snap_hairline, snap_rect, PhysicalRect, RaviaContext};
 
-use self::image_atlas::ImageGpuCache;
+use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
+use self::image_atlas::{ContextImageKey, ImageGpuCache};
+use self::image_fit::{compute_content_clip, compute_fitted_image_rect_and_uv};
 use self::pipeline::{
-    create_atlas_texture, create_bind_group, create_bind_group_layout, create_render_pipeline,
-    create_standalone_image_bind_group_layout,
+    create_bind_group_layout, create_render_pipeline, create_standalone_image_bind_group_layout,
 };
+use self::viewport::ViewportRegistry;
 
 pub use self::headless::RaviaHeadless;
 #[cfg(test)]
@@ -39,10 +47,17 @@ const KIND_GLYPH: u32 = 2;
 const KIND_IMAGE: u32 = 3;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum StandaloneTextureKey {
+    None,
+    Image(ContextImageKey),
+    Viewport(RaviaViewportHandle),
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 struct DrawBatch {
     start: u32,
     count: u32,
-    standalone_key: Option<RaviaImageHandle>,
+    standalone_key: StandaloneTextureKey,
 }
 
 /// Viewport and atlas dimensions uniform (`16` bytes).
@@ -80,20 +95,17 @@ pub struct SharedRenderer {
     pub(super) queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
-    standalone_image_layout: wgpu::BindGroupLayout,
+    pub(super) standalone_image_layout: wgpu::BindGroupLayout,
     viewport_buffer: wgpu::Buffer,
     theme_buffer: wgpu::Buffer,
-    atlas_texture: wgpu::Texture,
     atlas_sampler: wgpu::Sampler,
     image_sampler: wgpu::Sampler,
     image_cache: ImageGpuCache,
-    bind_group: wgpu::BindGroup,
-    atlas_width: u32,
-    atlas_height: u32,
-    synced_atlas_epoch: u64,
-    synced_upload_count: usize,
+    glyph_atlases: GlyphAtlasGpuCache,
+    pub(super) viewports: ViewportRegistry,
     current_frame_id: u64,
-    cached_frame_invalidated: bool,
+    last_prepared_context_id: u64,
+    pub(super) cached_frame_invalidated: bool,
     instance_buffer: wgpu::Buffer,
     instance_capacity: usize,
     instances: Vec<PrimitiveInstance>,
@@ -135,9 +147,6 @@ impl SharedRenderer {
         });
         queue.write_buffer(&theme_buffer, 0, bytemuck::bytes_of(&default_theme));
 
-        let atlas_width = INITIAL_ATLAS_DIM;
-        let atlas_height = INITIAL_ATLAS_DIM;
-        let atlas_texture = create_atlas_texture(&device, atlas_width, atlas_height);
         let atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ravia_glyph_sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -153,16 +162,17 @@ impl SharedRenderer {
             ..wgpu::SamplerDescriptor::default()
         });
         let image_cache = ImageGpuCache::new(&device, &queue, &standalone_image_layout);
-
-        let bind_group = create_bind_group(
+        let viewports = ViewportRegistry::new(&device);
+        let glyph_atlases = GlyphAtlasGpuCache::new(
             &device,
-            &bind_group_layout,
-            &viewport_buffer,
-            &theme_buffer,
-            &atlas_texture,
-            &atlas_sampler,
-            image_cache.atlas_texture(),
-            &image_sampler,
+            &PrimaryBindGroupResources {
+                bind_group_layout: &bind_group_layout,
+                viewport_buffer: &viewport_buffer,
+                theme_buffer: &theme_buffer,
+                atlas_sampler: &atlas_sampler,
+                image_atlas_texture: image_cache.atlas_texture(),
+                image_sampler: &image_sampler,
+            },
         );
 
         let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -181,16 +191,13 @@ impl SharedRenderer {
             standalone_image_layout,
             viewport_buffer,
             theme_buffer,
-            atlas_texture,
             atlas_sampler,
             image_sampler,
             image_cache,
-            bind_group,
-            atlas_width,
-            atlas_height,
-            synced_atlas_epoch: u64::MAX,
-            synced_upload_count: 0,
+            glyph_atlases,
+            viewports,
             current_frame_id: 0,
+            last_prepared_context_id: 0,
             cached_frame_invalidated: false,
             instance_buffer,
             instance_capacity: INITIAL_INSTANCE_CAPACITY,
@@ -217,9 +224,11 @@ impl SharedRenderer {
 
     /// Trims GPU image cache memory; `aggressive == true` drops all textures and invalidates cached batches.
     pub fn trim_image_cache(&mut self, ctx: &mut RaviaContext, aggressive: bool) {
+        let context_id = ctx.id();
         let (atlas_recreated, evicted_any) = self.image_cache.trim(
             &self.device,
             &self.queue,
+            context_id,
             ctx.image_store_mut(),
             self.current_frame_id,
             aggressive,
@@ -238,22 +247,67 @@ impl SharedRenderer {
         self.image_cache.stats()
     }
 
-    /// True after an aggressive image trim invalidated cached GPU batches until the next `prepare_frame`.
+    /// True after an aggressive image trim or viewport state transition invalidated cached GPU batches.
     #[must_use]
     pub const fn is_cached_frame_invalidated(&self) -> bool {
         self.cached_frame_invalidated
     }
 
-    fn rebuild_primary_bind_group(&mut self) {
-        self.bind_group = create_bind_group(
+    /// Detaches a context from this shared renderer before disposal (or on explicit detach),
+    /// releasing all GPU image cache entries and cached glyph atlas textures owned by `ctx`,
+    /// enqueuing removed image handles into `ctx`'s eviction queue, and invalidating cached
+    /// batches when affected.
+    pub fn detach_context(&mut self, ctx: &mut RaviaContext) {
+        let context_id = ctx.id();
+        let (atlas_recreated, removed_images) = self.image_cache.detach_context(
             &self.device,
-            &self.bind_group_layout,
-            &self.viewport_buffer,
-            &self.theme_buffer,
-            &self.atlas_texture,
-            &self.atlas_sampler,
-            self.image_cache.atlas_texture(),
-            &self.image_sampler,
+            &self.queue,
+            context_id,
+            ctx.image_store_mut(),
+        );
+        let removed_glyph_atlas = self.glyph_atlases.detach_context(
+            context_id,
+            &self.device,
+            &PrimaryBindGroupResources {
+                bind_group_layout: &self.bind_group_layout,
+                viewport_buffer: &self.viewport_buffer,
+                theme_buffer: &self.theme_buffer,
+                atlas_sampler: &self.atlas_sampler,
+                image_atlas_texture: self.image_cache.atlas_texture(),
+                image_sampler: &self.image_sampler,
+            },
+        );
+        if atlas_recreated {
+            self.rebuild_primary_bind_group();
+        }
+        if self.last_prepared_context_id == context_id || atlas_recreated {
+            self.cached_frame_invalidated = true;
+            if self.last_prepared_context_id == context_id {
+                self.last_prepared_context_id = 0;
+            }
+        }
+        let _ = (removed_images, removed_glyph_atlas);
+    }
+
+    /// Test telemetry for the bounded per-context GPU glyph atlas cache:
+    /// `(recreation_count, uploaded_glyph_count, live_context_slot_count, reused_slot_count)`.
+    #[cfg(test)]
+    #[must_use]
+    pub fn glyph_atlas_telemetry(&self) -> (u64, u64, usize, u64) {
+        self.glyph_atlases.telemetry()
+    }
+
+    fn rebuild_primary_bind_group(&mut self) {
+        self.glyph_atlases.rebuild_all_bind_groups(
+            &self.device,
+            &PrimaryBindGroupResources {
+                bind_group_layout: &self.bind_group_layout,
+                viewport_buffer: &self.viewport_buffer,
+                theme_buffer: &self.theme_buffer,
+                atlas_sampler: &self.atlas_sampler,
+                image_atlas_texture: self.image_cache.atlas_texture(),
+                image_sampler: &self.image_sampler,
+            },
         );
     }
 
@@ -274,16 +328,18 @@ impl SharedRenderer {
 
         ctx.compute_layout(packet)?;
 
+        let context_id = ctx.id();
         // Pre-pin handles referenced by this frame before uploading newly staged images so
         // frame-pinned LRU never evicts a texture actively rendered in the same frame.
         self.image_cache
-            .pin_frame_handles(packet.nodes, self.current_frame_id);
+            .pin_frame_handles(context_id, packet.nodes, self.current_frame_id);
 
         // Drain newly staged images into the 2-tier GPU cache once before instance emission.
         if self.image_cache.sync_from_store(
             &self.device,
             &self.queue,
             &self.standalone_image_layout,
+            context_id,
             ctx.image_store_mut(),
             self.current_frame_id,
         ) {
@@ -314,6 +370,7 @@ impl SharedRenderer {
 
         self.sync_atlas(ctx);
         self.upload_instances();
+        self.last_prepared_context_id = context_id;
 
         self.last_stats = RaviaRenderStats {
             draw_calls: self.batches.len() as u32,
@@ -332,9 +389,10 @@ impl SharedRenderer {
         width_px: u32,
         height_px: u32,
     ) -> RaviaRenderStats {
+        let (atlas_width, atlas_height) = self.glyph_atlases.active_dimensions();
         let uniform = ViewportUniform {
             viewport_px: [width_px.max(1) as f32, height_px.max(1) as f32],
-            atlas_size_px: [self.atlas_width as f32, self.atlas_height as f32],
+            atlas_size_px: [atlas_width as f32, atlas_height as f32],
         };
         self.queue
             .write_buffer(&self.viewport_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -363,13 +421,21 @@ impl SharedRenderer {
 
             if !self.instances.is_empty() && !self.batches.is_empty() {
                 pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(0, self.glyph_atlases.active_bind_group(), &[]);
                 pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
                 for batch in &self.batches {
-                    let group1 = batch.standalone_key.map_or_else(
-                        || self.image_cache.dummy_standalone_bind_group(),
-                        |handle| self.image_cache.standalone_bind_group(handle),
-                    );
+                    let group1 = match batch.standalone_key {
+                        StandaloneTextureKey::None => {
+                            self.image_cache.dummy_standalone_bind_group()
+                        }
+                        StandaloneTextureKey::Image(handle) => {
+                            self.image_cache.standalone_bind_group(handle)
+                        }
+                        StandaloneTextureKey::Viewport(handle) => self
+                            .viewports
+                            .bind_group(handle)
+                            .unwrap_or_else(|| self.image_cache.dummy_standalone_bind_group()),
+                    };
                     pass.set_bind_group(1, group1, &[]);
                     pass.draw(0..6, batch.start..batch.start + batch.count);
                 }
@@ -381,7 +447,7 @@ impl SharedRenderer {
         self.last_stats
     }
 
-    fn push_instance(&mut self, inst: PrimitiveInstance, standalone_key: Option<RaviaImageHandle>) {
+    fn push_instance(&mut self, inst: PrimitiveInstance, standalone_key: StandaloneTextureKey) {
         let idx = self.instances.len() as u32;
         self.instances.push(inst);
         if let Some(last) = self.batches.last_mut() {
@@ -455,22 +521,28 @@ impl SharedRenderer {
         self.emit_node_shadow(style, phys, radii_px, scale, clip_rect_px);
 
         // 2. Rounded SDF quad with optional hairline border (clip-culled when completely off-screen).
-        // For `ELEMENT_KIND_IMAGE` with a visible border, defer the border stroke to Step 4b so
-        // anti-aliased borders paint cleanly ON TOP of clipped photo edges.
+        // For `ELEMENT_KIND_IMAGE` and `ELEMENT_KIND_GPU_VIEWPORT` with a visible border, defer the
+        // border stroke to Step 4b so anti-aliased borders paint cleanly ON TOP of clipped texture edges.
         let border_px = snap_hairline(style.border_width, scale, no_snap);
         let has_bg = style.background.is_visible();
         let has_border = border_px > 0.0 && style.border_color.is_visible();
-        let defer_image_border = node.kind == ELEMENT_KIND_IMAGE && has_border;
+        let defer_textured_border = (node.kind == ELEMENT_KIND_IMAGE
+            || node.kind == ELEMENT_KIND_GPU_VIEWPORT)
+            && has_border;
         let intersects_clip = phys.x < clip_rect_px[2]
             && phys.x + phys.width > clip_rect_px[0]
             && phys.y < clip_rect_px[3]
             && phys.y + phys.height > clip_rect_px[1];
-        if (has_bg || (has_border && !defer_image_border))
+        if (has_bg || (has_border && !defer_textured_border))
             && phys.width > 0.0
             && phys.height > 0.0
             && intersects_clip
         {
-            let emit_border_px = if defer_image_border { 0.0 } else { border_px };
+            let emit_border_px = if defer_textured_border {
+                0.0
+            } else {
+                border_px
+            };
             let tag = KIND_QUAD
                 | (style.background.gpu_palette_tag() << 8)
                 | (style.border_color.gpu_palette_tag() << 16);
@@ -487,7 +559,7 @@ impl SharedRenderer {
                         0,
                     ],
                 },
-                None,
+                StandaloneTextureKey::None,
             );
         }
 
@@ -495,7 +567,7 @@ impl SharedRenderer {
         // by `border_px`) whenever `effective_overflow_x` or `effective_overflow_y` is non-visible.
         let content_clip = compute_content_clip(style, phys, border_px, clip_rect_px);
 
-        // 4. Leaf content: text glyphs or 2-tier raster image.
+        // 4. Node content: text glyphs, 2-tier raster image, or offscreen `<GpuViewport>` texture.
         if node.kind == ELEMENT_KIND_TEXT
             && node.text_utf8_length > 0
             && style.text_color.is_visible()
@@ -503,10 +575,13 @@ impl SharedRenderer {
             self.emit_node_text(ctx, packet, idx, content_clip, glyph_count);
         } else if node.kind == ELEMENT_KIND_IMAGE && intersects_clip {
             self.emit_node_image(ctx, packet, idx, border_px, radii_px, content_clip);
+        } else if node.kind == ELEMENT_KIND_GPU_VIEWPORT && intersects_clip {
+            self.emit_node_viewport(packet, idx, border_px, radii_px, content_clip);
         }
 
-        // 4b. Border-over-image stroke so hairline borders sit cleanly above photo pixels.
-        if defer_image_border && phys.width > 0.0 && phys.height > 0.0 && intersects_clip {
+        // 4b. Border-over-texture stroke so hairline borders sit cleanly above image/viewport pixels
+        // while `.ravia` overlay children paint on top in Step 5.
+        if defer_textured_border && phys.width > 0.0 && phys.height > 0.0 && intersects_clip {
             let tag = KIND_QUAD | (style.border_color.gpu_palette_tag() << 16);
             self.push_instance(
                 PrimitiveInstance {
@@ -516,7 +591,7 @@ impl SharedRenderer {
                     params: [border_px, 0.0, 0.0, 0.0],
                     packed_colors: [tag, 0, style.border_color.literal_rgba8, 0],
                 },
-                None,
+                StandaloneTextureKey::None,
             );
         }
 
@@ -563,7 +638,7 @@ impl SharedRenderer {
                     ],
                     packed_colors: [tag, style.shadow_color.literal_rgba8, 0, 0],
                 },
-                None,
+                StandaloneTextureKey::None,
             );
         }
     }
@@ -649,7 +724,7 @@ impl SharedRenderer {
                     params: [0.0; 4],
                     packed_colors: [tag, text_color.literal_rgba8, 0, 0],
                 },
-                None,
+                StandaloneTextureKey::None,
             );
             *glyph_count += 1;
         }
@@ -669,10 +744,13 @@ impl SharedRenderer {
         if !handle.is_valid() {
             return;
         }
-        let Some(resolved) =
-            self.image_cache
-                .resolve_and_pin(handle, self.current_frame_id, ctx.image_store_mut())
-        else {
+        let context_id = ctx.id();
+        let Some(resolved) = self.image_cache.resolve_and_pin(
+            context_id,
+            handle,
+            self.current_frame_id,
+            ctx.image_store_mut(),
+        ) else {
             return;
         };
 
@@ -733,7 +811,11 @@ impl SharedRenderer {
 
         let tier_flag = u32::from(resolved.is_standalone);
         let tag = KIND_IMAGE | (255 << 8) | (255 << 16) | (tier_flag << 24);
-        let standalone_key = resolved.is_standalone.then_some(handle);
+        let standalone_key = if resolved.is_standalone {
+            StandaloneTextureKey::Image(ContextImageKey { context_id, handle })
+        } else {
+            StandaloneTextureKey::None
+        };
         self.push_instance(
             PrimitiveInstance {
                 rect_px: dst_rect,
@@ -746,62 +828,105 @@ impl SharedRenderer {
         );
     }
 
-    fn sync_atlas(&mut self, ctx: &RaviaContext) {
-        let atlas = ctx.atlas();
-        let target_w = atlas.width();
-        let target_h = atlas.height();
-        let target_epoch = atlas.epoch();
-
-        let size_changed = target_w != self.atlas_width || target_h != self.atlas_height;
-        let epoch_changed = self.synced_atlas_epoch != target_epoch;
-        if epoch_changed || size_changed {
-            // Recreate texture when dimensions changed or after a post-init epoch reset;
-            // initial sync at matching dimensions reuses the pre-created texture.
-            if size_changed || self.synced_atlas_epoch != u64::MAX {
-                self.atlas_width = target_w;
-                self.atlas_height = target_h;
-                self.atlas_texture =
-                    create_atlas_texture(&self.device, self.atlas_width, self.atlas_height);
-                self.rebuild_primary_bind_group();
-            }
-            self.synced_atlas_epoch = target_epoch;
-            self.synced_upload_count = 0;
+    fn emit_node_viewport(
+        &mut self,
+        packet: &ValidatedFramePacket<'_>,
+        node_index: usize,
+        border_px: f32,
+        outer_radii_px: [f32; 4],
+        clip_rect_px: [f32; 4],
+    ) {
+        let node = &packet.nodes[node_index];
+        let handle = node.viewport_handle();
+        if !handle.is_valid() {
+            return;
         }
+        let Some(resolved) = self.viewports.resolve_for_composite(handle) else {
+            return;
+        };
+        let premul = resolved.premultiplied_alpha;
+        let flip_y = resolved.flip_y;
 
-        let uploads = atlas.uploads();
-        if self.synced_upload_count >= uploads.len() {
+        let layout_box = &packet.layout_boxes_out[node_index];
+        let style = &node.style;
+        let scale = packet.dpi_scale;
+        let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0;
+        let border_logical = finite_non_neg(style.border_width);
+        let pad_left = finite_non_neg(style.padding.left) + border_logical;
+        let pad_right = finite_non_neg(style.padding.right) + border_logical;
+        let pad_top = finite_non_neg(style.padding.top) + border_logical;
+        let pad_bottom = finite_non_neg(style.padding.bottom) + border_logical;
+        let content_box = crate::abi::LayoutBox {
+            x: layout_box.x + pad_left,
+            y: layout_box.y + pad_top,
+            width: layout_box.width - (pad_left + pad_right),
+            height: layout_box.height - (pad_top + pad_bottom),
+            content_width: layout_box.content_width,
+            content_height: layout_box.content_height,
+        };
+        if content_box.width <= 0.0 || content_box.height <= 0.0 {
+            return;
+        }
+        let content_phys = snap_rect(&content_box, scale, no_snap);
+        if content_phys.width <= 0.0 || content_phys.height <= 0.0 {
             return;
         }
 
-        for upload in &uploads[self.synced_upload_count..] {
-            if upload.width == 0 || upload.height == 0 {
-                continue;
-            }
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.atlas_texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: upload.dst_x,
-                        y: upload.dst_y,
-                        z: 0,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &upload.data,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(upload.width),
-                    rows_per_image: Some(upload.height),
-                },
-                wgpu::Extent3d {
-                    width: upload.width,
-                    height: upload.height,
-                    depth_or_array_layers: 1,
-                },
-            );
+        let vp_clip = [
+            clip_rect_px[0].max(content_phys.x),
+            clip_rect_px[1].max(content_phys.y),
+            clip_rect_px[2].min(content_phys.x + content_phys.width),
+            clip_rect_px[3].min(content_phys.y + content_phys.height),
+        ];
+        if vp_clip[2] <= vp_clip[0] || vp_clip[3] <= vp_clip[1] {
+            return;
         }
-        self.synced_upload_count = uploads.len();
+
+        let inner_radii = [
+            (outer_radii_px[0] - border_px).max(0.0),
+            (outer_radii_px[1] - border_px).max(0.0),
+            (outer_radii_px[2] - border_px).max(0.0),
+            (outer_radii_px[3] - border_px).max(0.0),
+        ];
+        let uv_rect = if flip_y {
+            [0.0, 1.0, 1.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0, 1.0]
+        };
+        let tier_flag: u32 = if premul { 2 } else { 1 };
+        let tag = KIND_IMAGE | (255 << 8) | (255 << 16) | (tier_flag << 24);
+        self.push_instance(
+            PrimitiveInstance {
+                rect_px: [
+                    content_phys.x,
+                    content_phys.y,
+                    content_phys.width,
+                    content_phys.height,
+                ],
+                radii_or_uv: uv_rect,
+                clip_rect_px: vp_clip,
+                params: inner_radii,
+                packed_colors: [tag, 0xFFFF_FFFF, 0, 0],
+            },
+            StandaloneTextureKey::Viewport(handle),
+        );
+    }
+
+    fn sync_atlas(&mut self, ctx: &RaviaContext) {
+        self.glyph_atlases.sync_context(
+            ctx,
+            self.current_frame_id,
+            &self.device,
+            &self.queue,
+            &PrimaryBindGroupResources {
+                bind_group_layout: &self.bind_group_layout,
+                viewport_buffer: &self.viewport_buffer,
+                theme_buffer: &self.theme_buffer,
+                atlas_sampler: &self.atlas_sampler,
+                image_atlas_texture: self.image_cache.atlas_texture(),
+                image_sampler: &self.image_sampler,
+            },
+        );
     }
 
     fn upload_instances(&mut self) {
@@ -842,105 +967,4 @@ const fn finite_non_neg(v: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-fn compute_fitted_image_rect_and_uv(
-    box_px: PhysicalRect,
-    natural_w: f32,
-    natural_h: f32,
-    dpi_scale: f32,
-    uv: [f32; 4],
-    fit: u8,
-) -> ([f32; 4], [f32; 4]) {
-    let full_rect = [box_px.x, box_px.y, box_px.width, box_px.height];
-    if natural_w <= 0.0 || natural_h <= 0.0 || box_px.width <= 0.0 || box_px.height <= 0.0 {
-        return (full_rect, uv);
-    }
-
-    match fit {
-        IMAGE_FIT_COVER => {
-            let box_aspect = box_px.width / box_px.height;
-            let img_aspect = natural_w / natural_h;
-            let u_span = uv[2] - uv[0];
-            let v_span = uv[3] - uv[1];
-            if img_aspect > box_aspect {
-                let keep_frac = (box_aspect / img_aspect).clamp(0.0, 1.0);
-                let crop = (1.0 - keep_frac) * 0.5 * u_span;
-                (full_rect, [uv[0] + crop, uv[1], uv[2] - crop, uv[3]])
-            } else if img_aspect < box_aspect {
-                let keep_frac = (img_aspect / box_aspect).clamp(0.0, 1.0);
-                let crop = (1.0 - keep_frac) * 0.5 * v_span;
-                (full_rect, [uv[0], uv[1] + crop, uv[2], uv[3] - crop])
-            } else {
-                (full_rect, uv)
-            }
-        }
-        IMAGE_FIT_CONTAIN => {
-            let scale = (box_px.width / natural_w).min(box_px.height / natural_h);
-            let dst_w = natural_w * scale;
-            let dst_h = natural_h * scale;
-            let dst_x = (box_px.width - dst_w).mul_add(0.5, box_px.x);
-            let dst_y = (box_px.height - dst_h).mul_add(0.5, box_px.y);
-            ([dst_x, dst_y, dst_w, dst_h], uv)
-        }
-        IMAGE_FIT_NONE => {
-            let raw_w = natural_w * dpi_scale;
-            let raw_h = natural_h * dpi_scale;
-            let raw_x = (box_px.width - raw_w).mul_add(0.5, box_px.x);
-            let raw_y = (box_px.height - raw_h).mul_add(0.5, box_px.y);
-
-            // Pre-crop overflowing rect to `box_px` and proportionally inset UVs so rounded-corner
-            // SDF clipping evaluates cleanly on the visible box edges.
-            let x0 = raw_x.max(box_px.x);
-            let y0 = raw_y.max(box_px.y);
-            let x1 = (raw_x + raw_w).min(box_px.x + box_px.width);
-            let y1 = (raw_y + raw_h).min(box_px.y + box_px.height);
-            if x1 <= x0 || y1 <= y0 || raw_w <= 0.0 || raw_h <= 0.0 {
-                return ([x0, y0, 0.0, 0.0], uv);
-            }
-            let u_span = uv[2] - uv[0];
-            let v_span = uv[3] - uv[1];
-            let u0 = ((x0 - raw_x) / raw_w)
-                .clamp(0.0, 1.0)
-                .mul_add(u_span, uv[0]);
-            let v0 = ((y0 - raw_y) / raw_h)
-                .clamp(0.0, 1.0)
-                .mul_add(v_span, uv[1]);
-            let u1 = ((x1 - raw_x) / raw_w)
-                .clamp(0.0, 1.0)
-                .mul_add(u_span, uv[0]);
-            let v1 = ((y1 - raw_y) / raw_h)
-                .clamp(0.0, 1.0)
-                .mul_add(v_span, uv[1]);
-            ([x0, y0, x1 - x0, y1 - y0], [u0, v0, u1, v1])
-        }
-        _ => (full_rect, uv),
-    }
-}
-
-fn compute_content_clip(
-    style: &crate::abi::Style,
-    phys: PhysicalRect,
-    border_px: f32,
-    clip_rect_px: [f32; 4],
-) -> [f32; 4] {
-    let clip_x = style.effective_overflow_x() != 0;
-    let clip_y = style.effective_overflow_y() != 0;
-    if !clip_x && !clip_y {
-        return clip_rect_px;
-    }
-    let mut next = clip_rect_px;
-    if clip_x {
-        let clip_left = phys.x + border_px;
-        let clip_right = (phys.x + phys.width - border_px).max(clip_left);
-        next[0] = next[0].max(clip_left);
-        next[2] = next[2].min(clip_right).max(next[0]);
-    }
-    if clip_y {
-        let clip_top = phys.y + border_px;
-        let clip_bottom = (phys.y + phys.height - border_px).max(clip_top);
-        next[1] = next[1].max(clip_top);
-        next[3] = next[3].min(clip_bottom).max(next[1]);
-    }
-    next
 }

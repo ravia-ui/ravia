@@ -54,6 +54,22 @@ public interface IImageDecoderBackend
     /// UI-thread only: drains GPU-evicted image handles into <paramref name="destination"/> with 0 B GC.
     /// </summary>
     int DrainEvictedImages(Span<ImageHandle> destination);
+
+    /// <summary>
+    /// Claims exclusive <see cref="ImageCacheManager"/> ownership of this backend's eviction queue.
+    /// Returns <c>false</c> when another active manager already owns it.
+    /// </summary>
+    bool TryClaimImageManagerOwner(object owner)
+    {
+        _ = owner;
+        return true;
+    }
+
+    /// <summary>Releases exclusive <see cref="ImageCacheManager"/> ownership claimed by <paramref name="owner"/>.</summary>
+    void ReleaseImageManagerOwner(object owner)
+    {
+        _ = owner;
+    }
 }
 
 /// <summary>

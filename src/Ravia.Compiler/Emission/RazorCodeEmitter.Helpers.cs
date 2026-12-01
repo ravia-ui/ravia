@@ -13,6 +13,7 @@ internal sealed partial class RazorCodeEmitter
         ["OnPointerEnter"] = "PointerEnter",
         ["OnPointerLeave"] = "PointerLeave",
         ["OnPointerDown"] = "PointerDown",
+        ["OnPointerMove"] = "PointerMove",
         ["OnPointerUp"] = "PointerUp",
         ["OnFocus"] = "Focus",
         ["OnBlur"] = "Blur",
@@ -168,6 +169,7 @@ internal sealed partial class RazorCodeEmitter
         bool keyInput = forceTextInput;
         bool scrollable = forceScrollable;
         bool pointerCapture = forceTextInput;
+        bool pointerMove = false;
 
         for (int i = 0; i < boundEvents.Count; i++)
         {
@@ -181,6 +183,11 @@ internal sealed partial class RazorCodeEmitter
                 case "PointerEnter":
                 case "PointerLeave":
                     hoverable = true;
+                    break;
+                case "PointerMove":
+                    hoverable = true;
+                    pointerCapture = true;
+                    pointerMove = true;
                     break;
                 case "Focus":
                 case "Blur":
@@ -199,13 +206,14 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        var parts = new List<string>(6);
+        var parts = new List<string>(7);
         if (clickable) parts.Add("global::Ravia.InteractionFlags.Clickable");
         if (hoverable) parts.Add("global::Ravia.InteractionFlags.Hoverable");
         if (focusable) parts.Add("global::Ravia.InteractionFlags.Focusable");
         if (scrollable) parts.Add("global::Ravia.InteractionFlags.Scrollable");
         if (keyInput) parts.Add("global::Ravia.InteractionFlags.KeyInput");
         if (pointerCapture) parts.Add("global::Ravia.InteractionFlags.PointerCapture");
+        if (pointerMove) parts.Add("global::Ravia.InteractionFlags.PointerMove");
 
         return parts.Count == 0 ? "global::Ravia.InteractionFlags.None" : string.Join(" | ", parts);
     }

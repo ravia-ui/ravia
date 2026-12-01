@@ -141,4 +141,10 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_headless_get_image_cache_stats")]
     internal static partial RaviaStatus HeadlessGetImageCacheStats(nint headless, RaviaImageCacheStats* outStats);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_detach_context")]
+    internal static partial RaviaStatus SurfaceDetachContext(nint surface, nint context);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_detach_context")]
+    internal static partial RaviaStatus HeadlessDetachContext(nint headless, nint context);
 }

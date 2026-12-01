@@ -1,0 +1,15 @@
+<Col Class="flex-1 gap-3 p-4 bg-app">
+    <GpuViewport Viewport="@_viewport"
+                 Class="relative flex-1 rounded-xl border border-subtle overflow-hidden"
+                 AriaLabel="Interactive WGSL Shader Viewport"
+                 OnPointerDown="HandlePointerDown(e)"
+                 OnPointerMove="HandlePointerMove(e)"
+                 OnPointerUp="HandlePointerUp(e)">
+        <Row Class="absolute top-3 left-3 gap-2 p-2 rounded-lg bg-surface border border-subtle">
+            <Button OnClick="TogglePause" Class="px-3 py-1.5 rounded-md bg-accent text-white text-xs">
+                @(_viewport.IsPaused ? "Resume" : "Pause")
+            </Button>
+            <Text Class="text-xs text-primary">Custom WGSL + .ravia HUD</Text>
+        </Row>
+    </GpuViewport>
+</Col>

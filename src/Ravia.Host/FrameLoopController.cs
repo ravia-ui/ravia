@@ -18,6 +18,25 @@ public interface IFrameRenderer
     RaviaRenderStats RenderFrame(FrameArena arena);
 
     /// <summary>
+    /// Runs Flexbox layout and submits a single-pass frame from <paramref name="arena"/>, outputting
+    /// a monotonic <paramref name="cachedFrameGeneration"/> identifying this host's cached scene when
+    /// the underlying GPU renderer may be shared across multiple hosts (or <c>0</c> when unshared).
+    /// </summary>
+    RaviaRenderStats RenderFrame(FrameArena arena, out long cachedFrameGeneration)
+    {
+        cachedFrameGeneration = 0;
+        return RenderFrame(arena);
+    }
+
+    /// <summary>
+    /// Runs Flexbox layout and submits a single-pass frame from <paramref name="arena"/> while
+    /// atomically applying the owning host's <paramref name="palette"/> and outputting
+    /// <paramref name="cachedFrameGeneration"/> so shared renderers never inherit another host's palette.
+    /// </summary>
+    RaviaRenderStats RenderFrame(FrameArena arena, in ThemePalette palette, out long cachedFrameGeneration) =>
+        RenderFrame(arena, out cachedFrameGeneration);
+
+    /// <summary>
     /// Optionally computes Flexbox layout into <paramref name="arena"/> without presenting a GPU frame
     /// (used for bounded Frame-1 convergence of variable-height <c>&lt;Virtualize&gt;</c> and focus traps).
     /// </summary>
@@ -39,6 +58,24 @@ public interface IFrameRenderer
         stats = RedrawCached();
         return true;
     }
+
+    /// <summary>
+    /// Attempts cached GPU redraw only when the underlying renderer's cached scene still matches
+    /// <paramref name="expectedFrameGeneration"/> (preventing a shared renderer from redrawing another
+    /// host's cached scene). Returns <c>false</c> when the cache was replaced or invalidated.
+    /// </summary>
+    bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats)
+    {
+        _ = expectedFrameGeneration;
+        return TryRedrawCached(out stats);
+    }
+
+    /// <summary>
+    /// Atomically verifies <paramref name="expectedFrameGeneration"/>, applies the owning host's
+    /// <paramref name="palette"/>, and re-renders cached GPU instances without relayout.
+    /// </summary>
+    bool TryRedrawCached(long expectedFrameGeneration, in ThemePalette palette, out RaviaRenderStats stats) =>
+        TryRedrawCached(expectedFrameGeneration, out stats);
 }
 
 /// <summary>
@@ -54,6 +91,9 @@ public enum FrameStepKind
 
     /// <summary>O(1) theme palette UBO swap + cached GPU redraw occurred (0 relayouts).</summary>
     CachedThemeRedraw = 2,
+
+    /// <summary>Offscreen <c>&lt;GpuViewport&gt;</c> pass + cached GPU UI composite occurred (0 relayouts, 0 B GC).</summary>
+    CachedViewportRedraw = 3,
 }
 
 /// <summary>
@@ -73,6 +113,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     private ViewportMetrics _metrics;
     private ThemePalette _activePalette;
     private bool _hasRenderedInitialFrame;
+    private long _lastRenderedFrameGeneration;
     private bool _layoutDirty;
     private bool _themeDirty;
     private bool _surfaceAttached = true;
@@ -123,17 +164,20 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     /// <summary>Total frames presented (full + cached).</summary>
     public int TotalPresentedFrames => FullRenderCount + CachedRedrawCount;
 
-    /// <summary>True when layout, theme, component state, or Hot Reload invalidations require a frame.</summary>
+    /// <summary>True when layout, theme, component state, viewport redraw, or Hot Reload invalidations require a frame.</summary>
     public bool IsDirty =>
         _surfaceAttached &&
         _lifecycleState != AppLifecycleState.Background &&
-        (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates);
+        (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates || _scene.HasPendingViewportRedraws);
 
-    /// <summary>True while at least one spring or scroll animation is active and the host is foregrounded with an attached surface.</summary>
+    /// <summary>True while at least one spring, scroll, or viewport animation is active and the host is foregrounded with an attached surface.</summary>
     public bool HasActiveAnimations =>
         _surfaceAttached &&
         _lifecycleState != AppLifecycleState.Background &&
-        _scene.HasActiveAnimations;
+        (_scene.HasActiveAnimations || _scene.HasActiveViewportAnimations);
+
+    /// <summary>True when active pointer capture belongs to a raw <c>OnPointerMove</c> drag target (e.g., <c>&lt;GpuViewport&gt;</c>).</summary>
+    public bool HasRawPointerMoveCapture => _scene.HasRawPointerMoveCapture;
 
     /// <summary>
     /// Detaches the active GPU surface (e.g., Android <c>SurfaceHolder.Callback.SurfaceDestroyed</c>),
@@ -144,6 +188,8 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         _surfaceAttached = false;
         _layoutDirty = true;
         _themeDirty = true;
+        _lastRenderedFrameGeneration = 0;
+        _scene.NotifyGpuDeviceLost();
         _afterRenderSync?.Invoke();
     }
 
@@ -156,6 +202,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         ArgumentNullException.ThrowIfNull(renderer);
         _renderer = renderer;
         _surfaceAttached = true;
+        _lastRenderedFrameGeneration = 0;
         _layoutDirty = true;
         _themeDirty = true;
     }
@@ -183,6 +230,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         if (state == AppLifecycleState.Background)
         {
             _scene.TrimImageCache(aggressive: true);
+            _scene.PurgeGpuViewports(aggressive: true);
             _layoutDirty = true;
             _themeDirty = true;
             _afterRenderSync?.Invoke();
@@ -195,7 +243,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
 
     /// <summary>
     /// Handles an OS <see cref="MemoryPressureLevel"/> warning, trimming offscreen GPU image caches on
-    /// <see cref="MemoryPressureLevel.Warning"/> or purging 100% of GPU image textures on
+    /// <see cref="MemoryPressureLevel.Warning"/> or purging 100% of GPU image and viewport textures on
     /// <see cref="MemoryPressureLevel.Critical"/>.
     /// </summary>
     public void HandleMemoryPressure(MemoryPressureLevel level)
@@ -211,6 +259,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         else if (level == MemoryPressureLevel.Critical)
         {
             _scene.TrimImageCache(aggressive: true);
+            _scene.PurgeGpuViewports(aggressive: true);
             _layoutDirty = true;
         }
     }
@@ -525,13 +574,14 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         MergeInvalidation(in invalidation);
     }
 
-    /// <summary>Advances active scene spring animations by <paramref name="deltaTimeSeconds"/>.</summary>
-    /// <returns><c>true</c> if any animation stepped.</returns>
+    /// <summary>Advances active scene spring animations and <c>&lt;GpuViewport&gt;</c> animation ticks by <paramref name="deltaTimeSeconds"/>.</summary>
+    /// <returns><c>true</c> if any control or viewport animation stepped.</returns>
     public bool TickAnimations(float deltaTimeSeconds)
     {
         SceneInvalidation invalidation = default;
         bool stepped = _scene.TickAnimations(deltaTimeSeconds, ref invalidation);
         MergeInvalidation(in invalidation);
+        stepped |= _scene.TickGpuViewports(deltaTimeSeconds);
         return stepped;
     }
 
@@ -598,6 +648,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
             // Bounded Frame-1 pre-present layout-settle pass (max 2 layout-only passes) so newly mounted
             // variable-height <Virtualize> / <ScrollView> / OverlayFocusTrap scenes converge before the first GPU present
             // without running any extra layout/Render work on simple scenes.
+            bool hasFreshLayout = false;
             if ((!_hasRenderedInitialFrame && _scene.NeedsInitialLayoutSettle(_arena)) ||
                 _scene.HasPendingPostLayoutSettle)
             {
@@ -609,6 +660,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                         break;
                     }
 
+                    hasFreshLayout = true;
                     _scene.OnAfterRender(_arena);
                     if (!_scene.HasPendingUpdates)
                     {
@@ -621,10 +673,22 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                         _metrics.DpiScale,
                         in activeSafeArea);
                     _scene.Render(ref settleBuilder, _metrics);
+                    hasFreshLayout = false;
                 }
             }
 
-            RaviaRenderStats stats = _renderer.RenderFrame(_arena);
+            if (_scene.HasGpuViewports)
+            {
+                if (!hasFreshLayout)
+                {
+                    _ = _renderer.ComputeLayoutOnly(_arena);
+                }
+
+                _scene.PrepareGpuViewports(_arena);
+            }
+
+            RaviaRenderStats stats = _renderer.RenderFrame(_arena, in _activePalette, out long renderedFrameGen);
+            _lastRenderedFrameGeneration = renderedFrameGen;
             _scene.OnAfterRender(_arena);
             _themeDirty = false;
             _layoutDirty = false;
@@ -647,19 +711,57 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
             return new FrameStepResult(FrameStepKind.FullRender, stats);
         }
 
-        if (_themeDirty)
+        if (_themeDirty || _scene.HasPendingViewportRedraws)
         {
-            _renderer.SetTheme(in _activePalette);
-            if (_renderer.TryRedrawCached(out RaviaRenderStats stats))
+            bool hadThemeDirty = _themeDirty;
+            bool hadViewportDirty = _scene.HasPendingViewportRedraws;
+            if (hadThemeDirty)
+            {
+                _renderer.SetTheme(in _activePalette);
+            }
+
+            if (hadViewportDirty && !_scene.RenderDirtyGpuViewportsOnly())
+            {
+                _scene.RestoreViewportDirtyAfterFailedRedraw();
+                _layoutDirty = true;
+                return StepIfDirty();
+            }
+
+            bool cachedOk;
+            RaviaRenderStats stats;
+            try
+            {
+                cachedOk = _renderer.TryRedrawCached(_lastRenderedFrameGeneration, in _activePalette, out stats);
+            }
+            catch
+            {
+                if (hadViewportDirty)
+                {
+                    _scene.RestoreViewportDirtyAfterFailedRedraw();
+                }
+
+                throw;
+            }
+
+            if (cachedOk)
             {
                 _themeDirty = false;
                 CachedRedrawCount++;
                 _afterRenderSync?.Invoke();
-                return new FrameStepResult(FrameStepKind.CachedThemeRedraw, stats);
+                FrameStepKind stepKind = hadViewportDirty
+                    ? FrameStepKind.CachedViewportRedraw
+                    : FrameStepKind.CachedThemeRedraw;
+                return new FrameStepResult(stepKind, stats);
             }
 
-            // Cached batches were invalidated (e.g., aggressive image cache trim); fall back to full render.
+            // Cached batches were invalidated or replaced by another host sharing the renderer; fall back to full render.
+            if (hadViewportDirty)
+            {
+                _scene.RestoreViewportDirtyAfterFailedRedraw();
+            }
+
             _layoutDirty = true;
+            _themeDirty = true;
             return StepIfDirty();
         }
 

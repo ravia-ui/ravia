@@ -20,9 +20,9 @@ Anonymous lambdas such as `OnClick="() => _count++"` are intentionally disallowe
 
 | `.ravia` / `.razor` Attribute | `UiEventKind` | Typical Controls |
 |---|---|---|
-| `OnClick` | `Click` | `<Button>`, `<Row>`, `<Box>`, `<Image>` |
+| `OnClick` | `Click` | `<Button>`, `<Row>`, `<Box>`, `<Image>`, `<GpuViewport>` |
 | `OnPointerEnter` / `OnPointerLeave` | `PointerEnter` / `PointerLeave` | Any element |
-| `OnPointerDown` / `OnPointerUp` | `PointerDown` / `PointerUp` | Any element |
+| `OnPointerDown` / `OnPointerMove` / `OnPointerUp` | `PointerDown` / `PointerMove` / `PointerUp` | Any element (binding `OnPointerMove` sets `InteractionFlags.PointerMove \| InteractionFlags.PointerCapture` for continuous drag tracking—including outside element bounds—and bypasses mobile 8 pt touch-to-scroll cancellation on `<GpuViewport>`) |
 | `OnFocus` / `OnBlur` | `Focus` / `Blur` | `<Button>`, `<TextInput>`, focusable elements |
 | `OnKeyDown` | `KeyDown` | Focused elements |
 | `OnScroll` | `Scroll` | `<ScrollView>` |

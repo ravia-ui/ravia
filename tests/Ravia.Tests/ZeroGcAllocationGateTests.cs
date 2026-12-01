@@ -599,6 +599,168 @@ public sealed class ZeroGcAllocationGateTests
         Assert.Equal(1, overlayHost.AllocationCount);
     }
 
+    [Fact]
+    public void GpuViewport_SteadyState_FullRender_CachedRedraw_SetUniform_And_PointerMove_AllocatesZeroGcBytes()
+    {
+        using var arena = new FrameArena();
+        using var gpuCtx = new RaviaGpuContext();
+        using var headless = new RaviaHeadlessRenderer(128, 128);
+        using var vpManager = new GpuViewportManager(headless);
+
+        var viewport = new ZeroGcShaderViewport();
+        var root = new ZeroGcViewportRoot(viewport);
+        var scene = new ComponentScene<ZeroGcViewportRoot>(root);
+        scene.AttachViewportManager(vpManager);
+
+        var renderer = new HeadlessViewportZeroGcRenderer(gpuCtx, headless);
+        var controller = new FrameLoopController(scene, arena, renderer, ViewportMetrics.FromLogical(128f, 128f, 1f));
+
+        // Cold path warmup: compiles WGSL pipeline, allocates offscreen texture, primes JIT.
+        _ = controller.StepIfDirty();
+        var down = new PointerInputEvent(PointerEventKind.Down, 32f, 32f, PointerButton.Primary);
+        var move = new PointerInputEvent(PointerEventKind.Move, 48f, 48f);
+        var up = new PointerInputEvent(PointerEventKind.Up, 48f, 48f, PointerButton.Primary);
+        _ = controller.HandlePointerEvent(in down);
+        _ = controller.HandlePointerEvent(in move);
+        _ = controller.StepIfDirty();
+        _ = controller.HandlePointerEvent(in up);
+        controller.MarkDirty();
+        _ = controller.StepIfDirty();
+
+        // Establish pointer capture and warm up the CachedViewportRedraw fast path (JIT + P/Invoke stub)
+        // before entering the 60-frame steady-state drag loop.
+        _ = controller.HandlePointerEvent(in down);
+        _ = controller.StepIfDirty();
+        _ = controller.HandlePointerEvent(in move);
+        Assert.Equal(FrameStepKind.CachedViewportRedraw, controller.StepIfDirty().Kind);
+
+        int cachedCount = 0;
+        int fullCount = 0;
+        long gcBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 60; i++)
+        {
+            // 1. Captured PointerMove -> RequestRedraw() -> CachedViewportRedraw (0 relayouts, 0 B GC).
+            var dragMove = new PointerInputEvent(PointerEventKind.Move, 32f + (i % 40), 48f);
+            _ = controller.HandlePointerEvent(in dragMove);
+            FrameStepResult cached = controller.StepIfDirty();
+            if (cached.Kind == FrameStepKind.CachedViewportRedraw)
+            {
+                cachedCount++;
+            }
+
+            // 2. FullRender with active <GpuViewport> + SetUniform<T> (0 B GC).
+            controller.MarkDirty();
+            viewport.RequestRedraw();
+            FrameStepResult full = controller.StepIfDirty();
+            if (full.Kind == FrameStepKind.FullRender)
+            {
+                fullCount++;
+            }
+        }
+
+        _ = controller.HandlePointerEvent(in up);
+
+        long gcDelta = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
+        Assert.Equal(0L, gcDelta);
+        Assert.Equal(60, cachedCount);
+        Assert.Equal(60, fullCount);
+        Assert.True(root.PointerMoveCount >= 60);
+    }
+
+    private sealed class HeadlessViewportZeroGcRenderer(RaviaGpuContext ctx, RaviaHeadlessRenderer headless) : IFrameRenderer
+    {
+        private ThemePalette _palette = ThemePalettes.Dark;
+
+        public void Resize(uint physicalWidth, uint physicalHeight) { }
+        public void SetTheme(in ThemePalette palette) => _palette = palette;
+        public bool ComputeLayoutOnly(FrameArena arena) { ctx.ComputeLayout(arena); return true; }
+        public RaviaRenderStats RenderFrame(FrameArena arena) => headless.RenderFrame(ctx, arena, in _palette);
+        public RaviaRenderStats RenderFrame(FrameArena arena, out long cachedFrameGeneration) =>
+            headless.RenderFrame(ctx, arena, in _palette, out cachedFrameGeneration);
+        public RaviaRenderStats RenderFrame(FrameArena arena, in ThemePalette palette, out long cachedFrameGeneration)
+        {
+            _palette = palette;
+            return headless.RenderFrame(ctx, arena, in palette, out cachedFrameGeneration);
+        }
+        public RaviaRenderStats RedrawCached() => headless.SetThemeAndRedraw(in _palette);
+        public bool TryRedrawCached(out RaviaRenderStats stats) => headless.TrySetThemeAndRedraw(in _palette, out stats);
+        public bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats) =>
+            headless.TrySetThemeAndRedraw(in _palette, expectedFrameGeneration, out stats);
+        public bool TryRedrawCached(long expectedFrameGeneration, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _palette = palette;
+            return headless.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats);
+        }
+    }
+
+    private sealed class ZeroGcShaderViewport : IGpuViewport
+    {
+        private const string Wgsl = """
+            struct U { v: vec4<f32> };
+            @group(0) @binding(0) var<uniform> u: U;
+            @vertex fn vs_main(@builtin(vertex_index) idx: u32) -> @builtin(position) vec4<f32> {
+                var p = array<vec2<f32>, 3>(vec2(-1.0, -3.0), vec2(3.0, 1.0), vec2(-1.0, 1.0));
+                return vec4<f32>(p[idx], 0.0, 1.0);
+            }
+            @fragment fn fs_main() -> @location(0) vec4<f32> { return u.v; }
+            """;
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct ColorU { public float R, G, B, A; }
+
+        private IGpuViewportInvalidationHost? _host;
+        private GpuPipelineHandle _pipe;
+        private uint _epoch;
+        private float _phase;
+
+        public void AttachInvalidationHost(IGpuViewportInvalidationHost? host) => _host = host;
+        public void RequestRedraw() { _phase += 0.01f; _host?.RequestRedraw(); }
+        public void OnGpuDeviceLost() { _pipe = GpuPipelineHandle.None; _epoch = 0; }
+
+        public void Render(ref GpuViewportRenderContext ctx)
+        {
+            if (!_pipe.IsValid || _epoch != ctx.DeviceEpoch)
+            {
+                var desc = GpuPipelineDescriptor.Fullscreen<ColorU>(Wgsl);
+                _pipe = ctx.CreatePipeline(in desc);
+                _epoch = ctx.DeviceEpoch;
+            }
+
+            var u = new ColorU { R = 0.2f, G = 0.5f, B = 0.8f + (_phase % 0.1f), A = 1f };
+            ctx.Clear(0f, 0f, 0f, 1f);
+            ctx.SetPipeline(_pipe);
+            ctx.SetUniform(in u);
+            ctx.Draw(3);
+        }
+    }
+
+    private sealed class ZeroGcViewportRoot(ZeroGcShaderViewport vp) : RaviaComponent
+    {
+        public int PointerMoveCount { get; private set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f) };
+            b.OpenGpuViewport(
+                in s,
+                vp,
+                selfId.Value,
+                10u,
+                InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.PointerMove | InteractionFlags.PointerCapture,
+                eventSlotId: 1);
+            b.CloseGpuViewport();
+        }
+
+        public override void DispatchEvent(int slotId, in UiEvent e)
+        {
+            if (slotId == 1 && e.Kind == UiEventKind.PointerMove)
+            {
+                PointerMoveCount++;
+                vp.RequestRedraw();
+            }
+        }
+    }
+
     private sealed class MobileZeroGcRoot : RaviaComponent
     {
         public override void Render(scoped ref FrameBuilder b, ComponentId selfId)

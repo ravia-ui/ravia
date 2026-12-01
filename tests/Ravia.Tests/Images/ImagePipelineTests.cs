@@ -771,7 +771,8 @@ public sealed class ImagePipelineTests
             Assert.False(empty.Success);
         }
 
-        using (var smallCapMgr = new ImageCacheManager(ctx, maxDownloadBytes: 64 * 1024))
+        using (var smallCapCtx = new RaviaGpuContext())
+        using (var smallCapMgr = new ImageCacheManager(smallCapCtx, maxDownloadBytes: 64 * 1024))
         using (var bigMs = new MemoryStream(new byte[70 * 1024]))
         {
             var oversized = await smallCapMgr.TryDecodeStreamAsync(bigMs, 128, CancellationToken.None);

@@ -1,11 +1,33 @@
 namespace Ravia.Gpu;
 
 /// <summary>
-/// Live native GPU swapchain surface (<c>Bgra8Unorm</c>, <c>desired_maximum_frame_latency = 1</c>).
+/// Internal render seam implemented by <see cref="RaviaGpuSurface"/> so host surface adapters can be
+/// unit-tested for atomic palette + generation ownership without requiring a live OS swapchain.
 /// </summary>
-public sealed unsafe class RaviaGpuSurface : IDisposable
+internal interface IRaviaSurfaceRenderTarget
 {
+    void Resize(uint physicalWidth, uint physicalHeight);
+    void SetTheme(in ThemePalette palette);
+    RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena);
+    RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena, out long renderedFrameGeneration);
+    RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena, in ThemePalette palette, out long renderedFrameGeneration);
+    RaviaRenderStats RedrawCached();
+    bool TryRedrawCached(out RaviaRenderStats stats);
+    bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats);
+    bool TrySetThemeAndRedraw(in ThemePalette palette, long expectedFrameGeneration, out RaviaRenderStats stats);
+}
+
+/// <summary>
+/// Live native GPU swapchain surface (<c>Bgra8Unorm</c>, <c>desired_maximum_frame_latency = 1</c>).
+/// All native FFI operations (frame rendering, cached redraws, surface resize, image cache, viewport
+/// mutations, and disposal) are serialized by an internal zero-GC <see cref="Lock"/> so shared-backend
+/// peers never access the underlying native renderer concurrently.
+/// </summary>
+public sealed unsafe class RaviaGpuSurface : IGpuViewportBackend, IRaviaSurfaceRenderTarget, IRaviaContextDetachTarget, IDisposable
+{
+    private readonly Lock _nativeLock = new();
     private nint _handle;
+    private long _cachedFrameGeneration;
 
     /// <summary>Creates a GPU swapchain surface attached to a native OS handle.</summary>
     public RaviaGpuSurface(in RaviaSurfaceDesc desc)
@@ -17,40 +39,98 @@ public sealed unsafe class RaviaGpuSurface : IDisposable
         _handle = handle;
     }
 
+    /// <summary>Monotonic generation incremented on every completed <see cref="RenderFrame(RaviaGpuContext, FrameArena)"/>.</summary>
+    public long CachedFrameGeneration => Volatile.Read(ref _cachedFrameGeneration);
+
     /// <summary>Reconfigures swapchain dimensions after a window resize or DPI change.</summary>
     public void Resize(uint physicalWidth, uint physicalHeight)
     {
-        RaviaStatus status = NativeMethods.SurfaceResize(GetHandle(), physicalWidth, physicalHeight);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_resize", status);
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceResize(GetHandle(), physicalWidth, physicalHeight);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_resize", status);
+        }
     }
 
     /// <summary>Switches between VSync (<see cref="RaviaPresentMode.FifoVsync"/>) and unthrottled presentation.</summary>
     public void SetPresentMode(RaviaPresentMode presentMode)
     {
-        RaviaStatus status = NativeMethods.SurfaceSetPresentMode(GetHandle(), presentMode);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_set_present_mode", status);
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceSetPresentMode(GetHandle(), presentMode);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_set_present_mode", status);
+        }
     }
 
     /// <summary>Updates the GPU <see cref="ThemePalette"/> uniform buffer in O(1) without relayout.</summary>
     public void SetTheme(in ThemePalette palette)
     {
         ThemePalette copy = palette;
-        RaviaStatus status = NativeMethods.SurfaceSetTheme(GetHandle(), &copy);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_set_theme", status);
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceSetTheme(GetHandle(), &copy);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_set_theme", status);
+        }
     }
 
     /// <summary>
     /// Computes Flexbox layout, writes back <see cref="LayoutBox"/> bounds to <paramref name="arena"/>,
     /// and presents a single-pass GPU frame with 0 managed GC allocations.
     /// </summary>
-    public RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena)
+    public RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena) =>
+        RenderFrame(context, arena, out _);
+
+    /// <summary>
+    /// Computes Flexbox layout, writes back <see cref="LayoutBox"/> bounds to <paramref name="arena"/>,
+    /// presents a single-pass GPU frame with 0 managed GC allocations, and outputs the monotonic
+    /// <paramref name="renderedFrameGeneration"/> identifying the newly cached scene.
+    /// </summary>
+    public RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena, out long renderedFrameGeneration)
+    {
+        ThemePalette unused = default;
+        return RenderFrameCore(context, arena, applyTheme: false, in unused, out renderedFrameGeneration);
+    }
+
+    /// <summary>
+    /// Atomically applies <paramref name="palette"/>, computes Flexbox layout, writes back
+    /// <see cref="LayoutBox"/> bounds to <paramref name="arena"/>, presents a single-pass GPU frame,
+    /// and outputs the monotonic <paramref name="renderedFrameGeneration"/> under the native backend lock.
+    /// </summary>
+    public RaviaRenderStats RenderFrame(
+        RaviaGpuContext context,
+        FrameArena arena,
+        in ThemePalette palette,
+        out long renderedFrameGeneration) =>
+        RenderFrameCore(context, arena, applyTheme: true, in palette, out renderedFrameGeneration);
+
+    private RaviaRenderStats RenderFrameCore(
+        RaviaGpuContext context,
+        FrameArena arena,
+        bool applyTheme,
+        in ThemePalette palette,
+        out long renderedFrameGeneration)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(arena);
+        context.RegisterAttachedRenderer(this);
         FramePacket packet = arena.BuildPacket();
+        ThemePalette localPalette = palette;
         RaviaRenderStats stats = default;
-        RaviaStatus status = NativeMethods.SurfaceRenderFrame(GetHandle(), context.Handle, &packet, &stats);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_render_frame", status);
+        lock (_nativeLock)
+        {
+            nint handle = GetHandle();
+            long nextGeneration = Interlocked.Increment(ref _cachedFrameGeneration);
+            if (applyTheme)
+            {
+                RaviaStatus themeStatus = NativeMethods.SurfaceSetTheme(handle, &localPalette);
+                RaviaNativeException.ThrowIfFailed("ravia_surface_set_theme", themeStatus);
+            }
+
+            RaviaStatus status = NativeMethods.SurfaceRenderFrame(handle, context.Handle, &packet, &stats);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_render_frame", status);
+            renderedFrameGeneration = nextGeneration;
+        }
+
         return stats;
     }
 
@@ -58,8 +138,12 @@ public sealed unsafe class RaviaGpuSurface : IDisposable
     public RaviaRenderStats RedrawCached()
     {
         RaviaRenderStats stats = default;
-        RaviaStatus status = NativeMethods.SurfaceRedrawCached(GetHandle(), &stats);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_redraw_cached", status);
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceRedrawCached(GetHandle(), &stats);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_redraw_cached", status);
+        }
+
         return stats;
     }
 
@@ -69,15 +153,64 @@ public sealed unsafe class RaviaGpuSurface : IDisposable
     /// </summary>
     public bool TryRedrawCached(out RaviaRenderStats stats)
     {
+        ThemePalette unused = default;
+        return TryRedrawCachedCore(checkGeneration: false, expectedFrameGeneration: 0, applyTheme: false, in unused, out stats);
+    }
+
+    /// <summary>
+    /// Attempts to re-present cached GPU instances only when the cached scene still matches
+    /// <paramref name="expectedFrameGeneration"/> (checked atomically under the native backend lock).
+    /// Returns <c>false</c> if another host replaced the cached frame or cached batches were invalidated.
+    /// </summary>
+    public bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats)
+    {
+        ThemePalette unused = default;
+        return TryRedrawCachedCore(checkGeneration: true, expectedFrameGeneration, applyTheme: false, in unused, out stats);
+    }
+
+    /// <summary>
+    /// Atomically verifies <paramref name="expectedFrameGeneration"/>, uploads <paramref name="palette"/>,
+    /// and re-presents cached GPU instances under the native backend lock. Returns <c>false</c> without
+    /// modifying the surface theme if another host replaced the cached frame.
+    /// </summary>
+    public bool TrySetThemeAndRedraw(in ThemePalette palette, long expectedFrameGeneration, out RaviaRenderStats stats) =>
+        TryRedrawCachedCore(checkGeneration: true, expectedFrameGeneration, applyTheme: true, in palette, out stats);
+
+    private bool TryRedrawCachedCore(
+        bool checkGeneration,
+        long expectedFrameGeneration,
+        bool applyTheme,
+        in ThemePalette palette,
+        out RaviaRenderStats stats)
+    {
+        ThemePalette localPalette = palette;
         RaviaRenderStats local = default;
-        RaviaStatus status = NativeMethods.SurfaceRedrawCached(GetHandle(), &local);
-        if (status == RaviaStatus.CacheInvalidated)
+        lock (_nativeLock)
         {
-            stats = default;
-            return false;
+            if (checkGeneration &&
+                (_cachedFrameGeneration == 0 || _cachedFrameGeneration != expectedFrameGeneration))
+            {
+                stats = default;
+                return false;
+            }
+
+            nint handle = GetHandle();
+            if (applyTheme)
+            {
+                RaviaStatus themeStatus = NativeMethods.SurfaceSetTheme(handle, &localPalette);
+                RaviaNativeException.ThrowIfFailed("ravia_surface_set_theme", themeStatus);
+            }
+
+            RaviaStatus status = NativeMethods.SurfaceRedrawCached(handle, &local);
+            if (status == RaviaStatus.CacheInvalidated)
+            {
+                stats = default;
+                return false;
+            }
+
+            RaviaNativeException.ThrowIfFailed("ravia_surface_redraw_cached", status);
         }
 
-        RaviaNativeException.ThrowIfFailed("ravia_surface_redraw_cached", status);
         stats = local;
         return true;
     }
@@ -85,35 +218,236 @@ public sealed unsafe class RaviaGpuSurface : IDisposable
     /// <summary>Configures the GPU image cache byte budget (<c>MaxImageCacheBytes</c>).</summary>
     public void SetImageCacheBudget(ulong maxBytes)
     {
-        RaviaStatus status = NativeMethods.SurfaceSetImageCacheBudget(GetHandle(), maxBytes);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_set_image_cache_budget", status);
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceSetImageCacheBudget(GetHandle(), maxBytes);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_set_image_cache_budget", status);
+        }
     }
 
     /// <summary>Trims GPU image cache memory (<paramref name="aggressive"/> drops all resident textures and resets the shelf atlas).</summary>
     public void TrimImageCache(RaviaGpuContext context, bool aggressive)
     {
         ArgumentNullException.ThrowIfNull(context);
-        RaviaStatus status = NativeMethods.SurfaceTrimImageCache(GetHandle(), context.Handle, aggressive ? (byte)1 : (byte)0);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_trim_image_cache", status);
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceTrimImageCache(GetHandle(), context.Handle, aggressive ? (byte)1 : (byte)0);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_trim_image_cache", status);
+        }
+    }
+
+    void IRaviaContextDetachTarget.DetachContextByHandle(nint contextHandle)
+    {
+        lock (_nativeLock)
+        {
+            if (_handle != 0 && contextHandle != 0)
+            {
+                _ = NativeMethods.SurfaceDetachContext(_handle, contextHandle);
+            }
+        }
     }
 
     /// <summary>Returns current GPU image cache telemetry.</summary>
     public RaviaImageCacheStats GetImageCacheStats()
     {
         RaviaImageCacheStats stats = default;
-        RaviaStatus status = NativeMethods.SurfaceGetImageCacheStats(GetHandle(), &stats);
-        RaviaNativeException.ThrowIfFailed("ravia_surface_get_image_cache_stats", status);
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceGetImageCacheStats(GetHandle(), &stats);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_get_image_cache_stats", status);
+        }
+
         return stats;
+    }
+
+    /// <inheritdoc />
+    public void SetViewportBudget(ulong maxBytes)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportSetBudget(GetHandle(), maxBytes);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_set_budget", status);
+        }
+    }
+
+    /// <inheritdoc />
+    public GpuViewportHandle CreateViewport(in GpuViewportOptions options)
+    {
+        GpuViewportOptions local = options;
+        GpuViewportHandle handle = default;
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportCreate(GetHandle(), &local, &handle);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_create", status);
+        }
+
+        return handle;
+    }
+
+    /// <inheritdoc />
+    public void ResizeViewport(GpuViewportHandle handle, uint physicalWidth, uint physicalHeight)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportResize(GetHandle(), handle, physicalWidth, physicalHeight);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_resize", status);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TryResizeViewport(GpuViewportHandle handle, uint physicalWidth, uint physicalHeight)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportResize(GetHandle(), handle, physicalWidth, physicalHeight);
+            if (status == RaviaStatus.BudgetExceeded)
+            {
+                return false;
+            }
+
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_resize", status);
+            return true;
+        }
+    }
+
+    /// <inheritdoc />
+    public void DestroyViewport(GpuViewportHandle handle)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportDestroy(GetHandle(), handle);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_destroy", status);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TryDestroyViewport(GpuViewportHandle handle)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportDestroy(GetHandle(), handle);
+            if (status == RaviaStatus.Ok || status == RaviaStatus.InvalidHandle)
+            {
+                return true;
+            }
+
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_destroy", status);
+            return true;
+        }
+    }
+
+    /// <inheritdoc />
+    public void PurgeViewports(bool aggressive)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportPurge(GetHandle(), aggressive ? (byte)1 : (byte)0);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_purge", status);
+        }
+    }
+
+    /// <inheritdoc />
+    public GpuViewportStats GetViewportStats()
+    {
+        GpuViewportStats stats = default;
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportGetStats(GetHandle(), &stats);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_get_stats", status);
+        }
+
+        return stats;
+    }
+
+    /// <inheritdoc />
+    public GpuPipelineHandle CreatePipeline(in GpuPipelineDescriptor descriptor)
+    {
+        lock (_nativeLock)
+        {
+            return GpuViewportBackendHelpers.CreatePipeline(GetHandle(), isSurface: true, in descriptor);
+        }
+    }
+
+    /// <inheritdoc />
+    public void DestroyPipeline(GpuPipelineHandle handle)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportDestroyPipeline(GetHandle(), handle);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_destroy_pipeline", status);
+        }
+    }
+
+    /// <inheritdoc />
+    public GpuBufferHandle CreateBuffer(GpuBufferUsage usage, uint sizeBytes, ReadOnlySpan<byte> initialData = default)
+    {
+        lock (_nativeLock)
+        {
+            return GpuViewportBackendHelpers.CreateBuffer(GetHandle(), isSurface: true, usage, sizeBytes, initialData);
+        }
+    }
+
+    /// <inheritdoc />
+    public void UpdateBuffer(GpuBufferHandle handle, uint offsetBytes, ReadOnlySpan<byte> data)
+    {
+        lock (_nativeLock)
+        {
+            GpuViewportBackendHelpers.UpdateBuffer(GetHandle(), isSurface: true, handle, offsetBytes, data);
+        }
+    }
+
+    /// <inheritdoc />
+    public void DestroyBuffer(GpuBufferHandle handle)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceViewportDestroyBuffer(GetHandle(), handle);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_viewport_destroy_buffer", status);
+        }
+    }
+
+    /// <inheritdoc />
+    public void ExecuteViewportPass(
+        GpuViewportHandle handle,
+        ReadOnlySpan<GpuDrawCommand> commands,
+        ReadOnlySpan<byte> inlineUniformBytes,
+        float clearR,
+        float clearG,
+        float clearB,
+        float clearA,
+        float clearDepth,
+        GpuLoadOp loadOp,
+        GpuDepthLoadOp depthLoadOp)
+    {
+        lock (_nativeLock)
+        {
+            GpuViewportBackendHelpers.ExecutePass(
+                GetHandle(),
+                isSurface: true,
+                handle,
+                commands,
+                inlineUniformBytes,
+                clearR,
+                clearG,
+                clearB,
+                clearA,
+                clearDepth,
+                loadOp,
+                depthLoadOp);
+        }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        nint handle = _handle;
-        if (handle != 0)
+        lock (_nativeLock)
         {
-            _handle = 0;
-            _ = NativeMethods.SurfaceDestroy(handle);
+            nint handle = _handle;
+            if (handle != 0)
+            {
+                _handle = 0;
+                _ = NativeMethods.SurfaceDestroy(handle);
+            }
         }
     }
 

@@ -155,6 +155,12 @@ public sealed class TouchScrollGestureRecognizer
 
         if (!_isDragging)
         {
+            if (_controller.HasRawPointerMoveCapture)
+            {
+                var rawDrag = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y);
+                return _controller.HandlePointerEvent(in rawDrag);
+            }
+
             float totalDx = e.X - _downX;
             float totalDy = e.Y - _downY;
             if ((totalDx * totalDx) + (totalDy * totalDy) < _touchSlopSq)

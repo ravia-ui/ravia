@@ -59,5 +59,77 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(8, Unsafe.SizeOf<Dimension>());
         Assert.Equal(212, Unsafe.SizeOf<Style>());
         Assert.Equal(256, Unsafe.SizeOf<ElementNode>());
+
+        // M3a offscreen <GpuViewport> ABI structs (`native/ravia_native/src/abi_viewport.rs`).
+        Assert.Equal(8, sizeof(GpuViewportHandle));
+        Assert.Equal((nint)4, Marshal.OffsetOf<GpuViewportHandle>(nameof(GpuViewportHandle.Generation)));
+
+        Assert.Equal(8, sizeof(GpuPipelineHandle));
+        Assert.Equal((nint)4, Marshal.OffsetOf<GpuPipelineHandle>(nameof(GpuPipelineHandle.Generation)));
+
+        Assert.Equal(8, sizeof(GpuBufferHandle));
+        Assert.Equal((nint)4, Marshal.OffsetOf<GpuBufferHandle>(nameof(GpuBufferHandle.Generation)));
+
+        Assert.Equal(16, sizeof(GpuViewportOptions));
+        Assert.Equal((nint)0, Marshal.OffsetOf<GpuViewportOptions>(nameof(GpuViewportOptions.DepthFormat)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<GpuViewportOptions>(nameof(GpuViewportOptions.SampleCount)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<GpuViewportOptions>(nameof(GpuViewportOptions.Flags)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<GpuViewportOptions>(nameof(GpuViewportOptions.Reserved)));
+
+        Assert.Equal(32, sizeof(GpuViewportStats));
+        Assert.Equal((nint)8, Marshal.OffsetOf<GpuViewportStats>(nameof(GpuViewportStats.BudgetBytes)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<GpuViewportStats>(nameof(GpuViewportStats.ActiveViewportCount)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<GpuViewportStats>(nameof(GpuViewportStats.AllocatedTextureCount)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<GpuViewportStats>(nameof(GpuViewportStats.PipelineCount)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<GpuViewportStats>(nameof(GpuViewportStats.BufferCount)));
+
+        Assert.Equal(16, sizeof(GpuVertexAttribute));
+        Assert.Equal((nint)4, Marshal.OffsetOf<GpuVertexAttribute>(nameof(GpuVertexAttribute.Offset)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<GpuVertexAttribute>(nameof(GpuVertexAttribute.ShaderLocation)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<GpuVertexAttribute>(nameof(GpuVertexAttribute.Reserved)));
+
+        Assert.Equal(72, sizeof(RaviaGpuPipelineDescNative));
+        Assert.Equal((nint)8, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.VertexEntryUtf8)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.FragmentEntryUtf8)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.VertexAttrs)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.WgslLen)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.VertexEntryLen)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.FragmentEntryLen)));
+        Assert.Equal((nint)44, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.VertexAttrCount)));
+        Assert.Equal((nint)48, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.VertexStride)));
+        Assert.Equal((nint)52, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.Topology)));
+        Assert.Equal((nint)56, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.CullMode)));
+        Assert.Equal((nint)60, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.BlendMode)));
+        Assert.Equal((nint)64, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.DepthMode)));
+        Assert.Equal((nint)68, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.UniformBindingSize)));
+
+        Assert.Equal(72, sizeof(GpuDrawCommand));
+        Assert.Equal((nint)8, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.VertexBuffer)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.IndexBuffer)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.UniformOffset)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.UniformLength)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.VertexOrIndexCount)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.InstanceCount)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.FirstVertexOrIndex)));
+        Assert.Equal((nint)44, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.FirstInstance)));
+        Assert.Equal((nint)48, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.BaseVertex)));
+        Assert.Equal((nint)52, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.IndexFormat)));
+        Assert.Equal((nint)56, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.ScissorX)));
+        Assert.Equal((nint)60, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.ScissorY)));
+        Assert.Equal((nint)64, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.ScissorWidth)));
+        Assert.Equal((nint)68, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.ScissorHeight)));
+
+        Assert.Equal(56, sizeof(RaviaViewportPassDescNative));
+        Assert.Equal((nint)8, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.InlineUniformBytes)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.CommandCount)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.InlineUniformLen)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.ClearR)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.ClearG)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.ClearB)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.ClearA)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.ClearDepth)));
+        Assert.Equal((nint)44, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.LoadOp)));
+        Assert.Equal((nint)48, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.DepthLoadOp)));
+        Assert.Equal((nint)52, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.Reserved)));
     }
 }

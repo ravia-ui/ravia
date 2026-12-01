@@ -52,6 +52,7 @@ This repository uses the structured planning and fresh-context review workflow u
   * `ravia-csharp` — C# 15 / .NET 11+ NativeAOT, zero-GC, Roslyn generator, Hot Reload, and FFI rules
   * `ravia-rust` + on-demand `rust-skills` — Rust rules for the optional Path-A `native/ravia_native` (`wgpu` + `taffy` + glyph atlas) backend
   * `implement-review-fix` — post-implementation close-out (`ravia-code-review` + `spec-auditor` + `make ci`)
+  * `apply-code-review` — validate external/PR/bot code review findings against invariants, apply valid fixes or contract simplifications through `make ci`, and assess whether the review was valuable or entering diminishing returns
   * `fresh-context-review` / `fresh-context-review-loop` — independent read-only swarm review(s) with delta re-verification until `verdict: clear`
   * `process-reflection` — proposal-only workflow retrospective
 * **Roles (`.agents/roles/`):** `plan-creator`, `plan-critic`, `ravia-code-review`, `spec-auditor`

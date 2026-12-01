@@ -1,6 +1,15 @@
 namespace Ravia.Gpu;
 
 /// <summary>
+/// Internal detach hook implemented by GPU renderers so disposing a shared <see cref="RaviaGpuContext"/>
+/// releases its cached GPU image textures and glyph atlas slot immediately before native destruction.
+/// </summary>
+internal interface IRaviaContextDetachTarget
+{
+    void DetachContextByHandle(nint contextHandle);
+}
+
+/// <summary>
 /// Reusable native Flexbox layout and glyph-atlas context (<c>ravia_native::RaviaContext</c>).
 /// </summary>
 /// <remarks>
@@ -8,7 +17,11 @@ namespace Ravia.Gpu;
 /// </remarks>
 public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoderBackend, IDisposable
 {
+    private readonly Lock _attachLock = new();
     private nint _handle;
+    private object? _imageManagerOwner;
+    private WeakReference<IRaviaContextDetachTarget>? _primaryRenderer;
+    private List<WeakReference<IRaviaContextDetachTarget>>? _extraRenderers;
 
     /// <summary>Creates a new native layout and typography context.</summary>
     public RaviaGpuContext()
@@ -221,6 +234,21 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
     }
 
     /// <inheritdoc />
+    public bool TryClaimImageManagerOwner(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        object? previous = Interlocked.CompareExchange(ref _imageManagerOwner, owner, null);
+        return previous is null || ReferenceEquals(previous, owner);
+    }
+
+    /// <inheritdoc />
+    public void ReleaseImageManagerOwner(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        _ = Interlocked.CompareExchange(ref _imageManagerOwner, null, owner);
+    }
+
+    /// <inheritdoc />
     public int DrainEvictedImages(Span<ImageHandle> destination)
     {
         nint ctxHandle = _handle;
@@ -246,14 +274,90 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
         return (int)Math.Min(drained, (uint)destination.Length);
     }
 
+    /// <summary>
+    /// Registers a GPU renderer weakly so disposing this context releases any GPU image cache and
+    /// glyph atlas entries owned by this context in 0 B GC steady state.
+    /// </summary>
+    internal void RegisterAttachedRenderer(IRaviaContextDetachTarget renderer)
+    {
+        WeakReference<IRaviaContextDetachTarget>? primaryRef = Volatile.Read(ref _primaryRenderer);
+        if (primaryRef is not null &&
+            primaryRef.TryGetTarget(out IRaviaContextDetachTarget? primary) &&
+            ReferenceEquals(primary, renderer))
+        {
+            return;
+        }
+
+        lock (_attachLock)
+        {
+            if (_handle == 0)
+            {
+                return;
+            }
+
+            if (_primaryRenderer is null || !_primaryRenderer.TryGetTarget(out IRaviaContextDetachTarget? lockedPrimary))
+            {
+                Volatile.Write(ref _primaryRenderer, new WeakReference<IRaviaContextDetachTarget>(renderer));
+                return;
+            }
+
+            if (ReferenceEquals(lockedPrimary, renderer))
+            {
+                return;
+            }
+
+            _extraRenderers ??= [];
+            for (int i = _extraRenderers.Count - 1; i >= 0; i--)
+            {
+                if (!_extraRenderers[i].TryGetTarget(out IRaviaContextDetachTarget? existing))
+                {
+                    _extraRenderers.RemoveAt(i);
+                }
+                else if (ReferenceEquals(existing, renderer))
+                {
+                    return;
+                }
+            }
+
+            _extraRenderers.Add(new WeakReference<IRaviaContextDetachTarget>(renderer));
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
-        nint handle = _handle;
-        if (handle != 0)
+        nint handle = Interlocked.Exchange(ref _handle, 0);
+        if (handle == 0)
         {
-            _handle = 0;
-            _ = NativeMethods.ContextDestroy(handle);
+            return;
         }
+
+        WeakReference<IRaviaContextDetachTarget>? primaryRef;
+        List<WeakReference<IRaviaContextDetachTarget>>? extras;
+        lock (_attachLock)
+        {
+            primaryRef = _primaryRenderer;
+            extras = _extraRenderers;
+            _primaryRenderer = null;
+            _extraRenderers = null;
+        }
+
+        if (primaryRef is not null && primaryRef.TryGetTarget(out IRaviaContextDetachTarget? primary))
+        {
+            primary.DetachContextByHandle(handle);
+        }
+
+        if (extras is not null)
+        {
+            for (int i = 0; i < extras.Count; i++)
+            {
+                if (extras[i].TryGetTarget(out IRaviaContextDetachTarget? extra))
+                {
+                    extra.DetachContextByHandle(handle);
+                }
+            }
+        }
+
+        _ = NativeMethods.ContextDestroy(handle);
     }
 }

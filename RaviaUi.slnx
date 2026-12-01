@@ -20,6 +20,7 @@
     <Project Path="samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj" />
     <Project Path="samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj" />
     <Project Path="samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj" />
+    <Project Path="samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />

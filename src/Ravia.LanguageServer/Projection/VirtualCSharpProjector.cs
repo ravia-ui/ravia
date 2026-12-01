@@ -26,7 +26,7 @@ internal sealed class VirtualCSharpProjector
 
     private static readonly HashSet<string> EventAttributes = new(StringComparer.Ordinal)
     {
-        "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerUp",
+        "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp",
         "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnInput", "OnChange", "OnSubmit",
         "OnClose", "OnLoad", "OnError",
     };
@@ -284,7 +284,7 @@ internal sealed class VirtualCSharpProjector
 
         for (int i = 0; i < el.Attributes.Length; i++)
         {
-            ProjectAttribute(el.Attributes[i], compVar, indent);
+            ProjectAttribute(el.Attributes[i], el.TagName, compVar, indent);
         }
 
         ProjectNodeList(el.Children, indent);
@@ -311,7 +311,7 @@ internal sealed class VirtualCSharpProjector
             }
             else
             {
-                ProjectAttribute(attr, compVar: null, indent);
+                ProjectAttribute(attr, el.TagName, compVar: null, indent);
             }
         }
 
@@ -337,7 +337,7 @@ internal sealed class VirtualCSharpProjector
         }
     }
 
-    private void ProjectAttribute(RazorAttributeNode attr, string? compVar, int indent)
+    private void ProjectAttribute(RazorAttributeNode attr, string tagName, string? compVar, int indent)
     {
         if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
         {
@@ -407,6 +407,20 @@ internal sealed class VirtualCSharpProjector
                 _sb.Append('"').Append(attr.Value.Replace("\\", "\\\\").Replace("\"", "\\\"")).AppendLine("\";");
             }
 
+            return;
+        }
+
+        if (string.Equals(tagName, "GpuViewport", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Viewport", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Expression &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("global::Ravia.IGpuViewport? __vp")
+                .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
             return;
         }
 

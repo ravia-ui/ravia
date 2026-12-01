@@ -2705,3 +2705,551 @@ fn text_ellipsis_handles_fallback_utf8_newlines_and_tiny_widths() {
     );
     assert!(!tiny_box.is_empty());
 }
+
+unsafe fn render_headless_text_96x48(
+    renderer: *mut RaviaHeadless,
+    ctx: *mut RaviaContext,
+    text: &str,
+    out_rgba: &mut [u8],
+) {
+    use crate::abi::ELEMENT_KIND_TEXT;
+
+    let mut root_st = default_style();
+    root_st.width = px_dim(96.0);
+    root_st.height = px_dim(48.0);
+    root_st.background = ColorToken {
+        palette_index: 0xFFFF,
+        reserved: 0,
+        literal_rgba8: 0x0000_00FF,
+    };
+    let mut text_st = default_style();
+    text_st.width = px_dim(96.0);
+    text_st.height = px_dim(48.0);
+    text_st.font_size = 32.0;
+    text_st.line_height = 40.0;
+    text_st.text_color = ColorToken {
+        palette_index: 0xFFFF,
+        reserved: 0,
+        literal_rgba8: 0xFFFF_FFFF,
+    };
+    let mut text_node = make_linked_node(ELEMENT_KIND_TEXT, NONE_INDEX, NONE_INDEX, 0, text_st);
+    text_node.text_utf8_offset = 0;
+    text_node.text_utf8_length = text.len() as u32;
+    let nodes = [make_linked_node(0, 1, NONE_INDEX, 1, root_st), text_node];
+    let mut layout_out = vec![LayoutBox::default(); nodes.len()];
+    let packet = FramePacket {
+        nodes: nodes.as_ptr(),
+        layout_boxes_out: layout_out.as_mut_ptr(),
+        utf8_bytes: text.as_ptr(),
+        node_count: nodes.len() as u32,
+        utf8_byte_count: text.len() as u32,
+        root_node_index: 0,
+        logical_width: 96.0,
+        logical_height: 48.0,
+        dpi_scale: 1.0,
+    };
+    let palette = ThemePalette::default();
+    let mut render_stats = RaviaRenderStats::default();
+    // SAFETY: Caller guarantees valid renderer/context pointers and `out_rgba` size.
+    let call_result = unsafe {
+        ravia_headless_render_rgba8(
+            renderer,
+            ctx,
+            &raw const packet,
+            &raw const palette,
+            out_rgba.as_mut_ptr(),
+            out_rgba.len() as u32,
+            &raw mut render_stats,
+        )
+    };
+    assert_eq!(call_result, RaviaStatus::Ok);
+    assert!(render_stats.glyph_count >= 1);
+}
+
+#[test]
+fn shared_renderer_glyph_atlas_tracks_context_ownership_across_distinct_text() {
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    let mut headless_ref: *mut RaviaHeadless = std::ptr::null_mut();
+    let mut ctx_a: *mut RaviaContext = std::ptr::null_mut();
+    let mut ctx_b: *mut RaviaContext = std::ptr::null_mut();
+    let mut ctx_ref: *mut RaviaContext = std::ptr::null_mut();
+
+    // SAFETY: Creating and destroying contexts/renderers through the C ABI with valid pointers.
+    unsafe {
+        assert_eq!(
+            ravia_headless_create(96, 48, &raw mut headless),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            ravia_headless_create(96, 48, &raw mut headless_ref),
+            RaviaStatus::Ok
+        );
+        assert_eq!(ravia_context_create(&raw mut ctx_a), RaviaStatus::Ok);
+        assert_eq!(ravia_context_create(&raw mut ctx_b), RaviaStatus::Ok);
+        assert_eq!(ravia_context_create(&raw mut ctx_ref), RaviaStatus::Ok);
+
+        let mut pixels_w_first = vec![0_u8; 96 * 48 * 4];
+        let mut pixels_i_shared = vec![0_u8; 96 * 48 * 4];
+        let mut pixels_i_reference = vec![0_u8; 96 * 48 * 4];
+        let mut pixels_w_second = vec![0_u8; 96 * 48 * 4];
+
+        // Context A uploads 1 glyph ("W") at epoch 0, upload_count 1.
+        render_headless_text_96x48(headless, ctx_a, "W", &mut pixels_w_first);
+        // Context B uploads 1 DIFFERENT glyph ("I") at identical epoch 0, upload_count 1!
+        render_headless_text_96x48(headless, ctx_b, "I", &mut pixels_i_shared);
+        // Reference isolated renderer renders "I" into a fresh atlas.
+        render_headless_text_96x48(headless_ref, ctx_ref, "I", &mut pixels_i_reference);
+
+        let (recreations_after_warmup, uploads_after_warmup, live_slots_after_warmup, _) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(live_slots_after_warmup, 2);
+
+        // Switching back and forth between cached ctx_a and ctx_b must perform ZERO GPU atlas
+        // texture recreations and ZERO glyph re-uploads while producing exact pixel output!
+        for _ in 0..3 {
+            render_headless_text_96x48(headless, ctx_a, "W", &mut pixels_w_second);
+            assert_eq!(
+                pixels_w_second, pixels_w_first,
+                "switching back to ctx_a failed to restore ctx_a's glyph atlas texture"
+            );
+            render_headless_text_96x48(headless, ctx_b, "I", &mut pixels_i_shared);
+            assert_eq!(
+                pixels_i_shared, pixels_i_reference,
+                "shared renderer reused previous context's glyph atlas texture instead of syncing ctx_b"
+            );
+        }
+        assert_ne!(pixels_w_first, pixels_i_reference);
+
+        let (recreations_after_alt, uploads_after_alt, live_slots_after_alt, _) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(recreations_after_alt, recreations_after_warmup);
+        assert_eq!(uploads_after_alt, uploads_after_warmup);
+        assert_eq!(live_slots_after_alt, 2);
+
+        assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+        assert_eq!(ravia_headless_destroy(headless_ref), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_a), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_b), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_ref), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn shared_renderer_glyph_atlas_handles_five_context_rotation_and_in_place_overflow_reuse() {
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    let mut ctxs = [std::ptr::null_mut::<RaviaContext>(); 17];
+    let labels = [
+        "W", "I", "A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "M", "N", "O", "P",
+    ];
+
+    // SAFETY: All renderer and context pointers are created and destroyed cleanly via the C ABI.
+    unsafe {
+        assert_eq!(
+            ravia_headless_create(96, 48, &raw mut headless),
+            RaviaStatus::Ok
+        );
+        for slot in &mut ctxs {
+            assert_eq!(ravia_context_create(&raw mut *slot), RaviaStatus::Ok);
+        }
+
+        let mut baseline_w = vec![0_u8; 96 * 48 * 4];
+        let mut baseline_i = vec![0_u8; 96 * 48 * 4];
+        let mut scratch_px = vec![0_u8; 96 * 48 * 4];
+
+        // 1. Warm up 5 contexts with distinct text.
+        render_headless_text_96x48(headless, ctxs[0], labels[0], &mut baseline_w);
+        render_headless_text_96x48(headless, ctxs[1], labels[1], &mut baseline_i);
+        for i in 2..5 {
+            render_headless_text_96x48(headless, ctxs[i], labels[i], &mut scratch_px);
+        }
+        let (recreations_5_warm, uploads_5_warm, live_slots_5, _) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(live_slots_5, 5);
+        assert_ne!(baseline_w, baseline_i);
+
+        // 2. Repeated 5-context rotation performs ZERO texture recreations and ZERO glyph uploads!
+        for _ in 0..3 {
+            render_headless_text_96x48(headless, ctxs[0], labels[0], &mut scratch_px);
+            assert_eq!(scratch_px, baseline_w);
+            render_headless_text_96x48(headless, ctxs[1], labels[1], &mut scratch_px);
+            assert_eq!(scratch_px, baseline_i);
+            for i in 2..5 {
+                render_headless_text_96x48(headless, ctxs[i], labels[i], &mut scratch_px);
+            }
+        }
+        let (recreations_5_after, uploads_5_after, _, _) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(recreations_5_after, recreations_5_warm);
+        assert_eq!(uploads_5_after, uploads_5_warm);
+
+        // 3. Exceeding MAX_CACHED_CONTEXT_ATLASES (16) with a 17th context reuses suitably sized
+        //    evicted textures in-place (ZERO new GPU texture/bind-group allocations on rotation!).
+        for i in 5..17 {
+            render_headless_text_96x48(headless, ctxs[i], labels[i], &mut scratch_px);
+        }
+        let (recreations_at_cap, _, bounded_slots, reused_at_cap) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(bounded_slots, 16);
+        assert!(reused_at_cap >= 1);
+
+        render_headless_text_96x48(headless, ctxs[0], labels[0], &mut scratch_px);
+        assert_eq!(scratch_px, baseline_w);
+        render_headless_text_96x48(headless, ctxs[1], labels[1], &mut scratch_px);
+        assert_eq!(scratch_px, baseline_i);
+        let (recreations_post_overflow, _, _, reused_post_overflow) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(recreations_post_overflow, recreations_at_cap);
+        assert!(reused_post_overflow >= reused_at_cap + 2);
+
+        for slot in ctxs {
+            assert_eq!(
+                ravia_headless_detach_context(headless, slot),
+                RaviaStatus::Ok
+            );
+            assert_eq!(ravia_context_destroy(slot), RaviaStatus::Ok);
+        }
+        assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn shared_renderer_glyph_atlas_handles_three_grown_2048_contexts_without_thrashing() {
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    let mut ctxs = [std::ptr::null_mut::<RaviaContext>(); 5];
+    let labels = ["W", "I", "A", "B", "C"];
+
+    // SAFETY: All renderer and context pointers are created and destroyed cleanly via the C ABI.
+    unsafe {
+        assert_eq!(
+            ravia_headless_create(96, 48, &raw mut headless),
+            RaviaStatus::Ok
+        );
+        for slot in &mut ctxs {
+            assert_eq!(ravia_context_create(&raw mut *slot), RaviaStatus::Ok);
+            // Grow each context's glyph atlas to 2048×2048 (4 MiB each).
+            (**slot).atlas_mut().grow_or_reset();
+            assert_eq!((**slot).atlas().width(), 2048);
+        }
+
+        let mut baselines = [
+            vec![0_u8; 96 * 48 * 4],
+            vec![0_u8; 96 * 48 * 4],
+            vec![0_u8; 96 * 48 * 4],
+        ];
+        let mut scratch = vec![0_u8; 96 * 48 * 4];
+
+        for i in 0..3 {
+            render_headless_text_96x48(headless, ctxs[i], labels[i], &mut baselines[i]);
+        }
+        assert_ne!(baselines[0], baselines[1]);
+        assert_ne!(baselines[1], baselines[2]);
+
+        let (rec_warm, up_warm, live_warm, reused_warm) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(live_warm, 3);
+
+        // Under the 16 MiB capacity policy, 3 rotating grown 2048×2048 contexts (12 MiB)
+        // stay resident with ZERO recreations, ZERO clears/evictions, and ZERO glyph re-uploads!
+        for _ in 0..3 {
+            for i in 0..3 {
+                render_headless_text_96x48(headless, ctxs[i], labels[i], &mut scratch);
+                assert_eq!(scratch, baselines[i]);
+            }
+        }
+        let (rec_rot, up_rot, live_rot, reused_rot) =
+            (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(
+            (rec_rot, up_rot, live_rot, reused_rot),
+            (rec_warm, up_warm, 3, reused_warm)
+        );
+
+        // 4th grown context fits within 16 MiB; 5th exceeds 16 MiB and reuses an evicted 2048×2048
+        // texture in-place (0 new GPU texture allocations after slot 4).
+        render_headless_text_96x48(headless, ctxs[3], labels[3], &mut scratch);
+        let (rec_4, _, live_4, reused_4) = (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(live_4, 4);
+
+        render_headless_text_96x48(headless, ctxs[4], labels[4], &mut scratch);
+        render_headless_text_96x48(headless, ctxs[0], labels[0], &mut scratch);
+        assert_eq!(scratch, baselines[0]);
+        let (rec_5, _, live_5, reused_5) = (*headless).renderer().glyph_atlas_telemetry();
+        assert_eq!(rec_5, rec_4);
+        assert_eq!(live_5, 4);
+        assert!(reused_5 >= reused_4 + 2);
+
+        for slot in ctxs {
+            assert_eq!(
+                ravia_headless_detach_context(headless, slot),
+                RaviaStatus::Ok
+            );
+            assert_eq!(ravia_context_destroy(slot), RaviaStatus::Ok);
+        }
+        assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn shared_renderer_image_cache_namespaces_colliding_local_handles_across_contexts() {
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    let mut ctx_a: *mut RaviaContext = std::ptr::null_mut();
+    let mut ctx_b: *mut RaviaContext = std::ptr::null_mut();
+
+    // SAFETY: All handles and pointers are valid for the lifetime of this test.
+    unsafe {
+        assert_eq!(
+            ravia_headless_create(64, 64, &raw mut headless),
+            RaviaStatus::Ok
+        );
+        assert_eq!(ravia_context_create(&raw mut ctx_a), RaviaStatus::Ok);
+        assert_eq!(ravia_context_create(&raw mut ctx_b), RaviaStatus::Ok);
+
+        // Both contexts independently assign local handle (1, 1) to small atlas tiles
+        // and local handle (2, 2) to standalone hero textures!
+        let tile_a = stage_solid_png(ctx_a, 32, 32, [240, 20, 20, 255], 64);
+        let tile_b = stage_solid_png(ctx_b, 32, 32, [20, 20, 240, 255], 64);
+        assert_eq!(tile_a, tile_b);
+
+        let hero_a = stage_solid_png(ctx_a, 300, 300, [20, 240, 20, 255], 512);
+        let hero_b = stage_solid_png(ctx_b, 300, 300, [240, 240, 20, 255], 512);
+        assert_eq!(hero_a, hero_b);
+
+        let mut root_st = default_style();
+        root_st.width = px_dim(64.0);
+        root_st.height = px_dim(64.0);
+
+        let center = (32 * 64 + 32) * 4;
+        let mut pixels = vec![0_u8; 64 * 64 * 4];
+
+        let nodes_tile_a = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(tile_a, NONE_INDEX, root_st),
+        ];
+        let nodes_tile_b = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(tile_b, NONE_INDEX, root_st),
+        ];
+
+        // 1. Upload ctx_a tile (RED) then ctx_b tile (BLUE) with identical handle (1, 1).
+        let _ = render_headless_nodes(headless, ctx_a, &nodes_tile_a, 64, 64, &mut pixels);
+        assert!(pixels[center] > 220 && pixels[center + 2] < 30);
+
+        let _ = render_headless_nodes(headless, ctx_b, &nodes_tile_b, 64, 64, &mut pixels);
+        assert!(pixels[center] < 30 && pixels[center + 2] > 220);
+
+        // 2. Render ctx_a again after its staging bytes were already consumed -> must still be RED!
+        let _ = render_headless_nodes(headless, ctx_a, &nodes_tile_a, 64, 64, &mut pixels);
+        assert!(
+            pixels[center] > 220 && pixels[center + 2] < 30,
+            "ctx_b's colliding handle (1,1) overwrote ctx_a's atlas tile"
+        );
+
+        // 3. Same collision check for standalone (>256 px) textures: hero_a (GREEN) vs hero_b (YELLOW).
+        let nodes_hero_a = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(hero_a, NONE_INDEX, root_st),
+        ];
+        let nodes_hero_b = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(hero_b, NONE_INDEX, root_st),
+        ];
+
+        let _ = render_headless_nodes(headless, ctx_a, &nodes_hero_a, 64, 64, &mut pixels);
+        assert!(pixels[center] < 30 && pixels[center + 1] > 220 && pixels[center + 2] < 30);
+
+        let _ = render_headless_nodes(headless, ctx_b, &nodes_hero_b, 64, 64, &mut pixels);
+        assert!(pixels[center] > 220 && pixels[center + 1] > 220 && pixels[center + 2] < 30);
+
+        let _ = render_headless_nodes(headless, ctx_a, &nodes_hero_a, 64, 64, &mut pixels);
+        assert!(
+            pixels[center] < 30 && pixels[center + 1] > 220 && pixels[center + 2] < 30,
+            "ctx_b's colliding handle (2,2) overwrote ctx_a's standalone texture"
+        );
+
+        // 4. Releasing tile_b in ctx_b must NOT remove ctx_a's tile_a (same local handle).
+        assert_eq!(ravia_image_release(ctx_b, tile_b), RaviaStatus::Ok);
+        let _ = render_headless_nodes(headless, ctx_b, &nodes_hero_b, 64, 64, &mut pixels);
+        let _ = render_headless_nodes(headless, ctx_a, &nodes_tile_a, 64, 64, &mut pixels);
+        assert!(
+            pixels[center] > 220 && pixels[center + 2] < 30,
+            "releasing ctx_b's handle evicted ctx_a's colliding handle"
+        );
+
+        // 5. Aggressive trim called via ctx_b must only enqueue ctx_b's handles into ctx_b's evicted queue
+        //    (not ctx_a's handles); ctx_a learns of eviction on its next render.
+        assert_eq!(
+            ravia_headless_trim_image_cache(headless, ctx_b, 1),
+            RaviaStatus::Ok
+        );
+        let mut drained_second = [RaviaImageHandle::NONE; 8];
+        let mut drained_second_len = 0_u32;
+        assert_eq!(
+            ravia_context_drain_evicted_images(
+                ctx_b,
+                drained_second.as_mut_ptr(),
+                8,
+                &raw mut drained_second_len,
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(drained_second_len, 1);
+        assert_eq!(drained_second[0], hero_b);
+
+        let _ = render_headless_nodes(headless, ctx_a, &nodes_tile_a, 64, 64, &mut pixels);
+        let mut drained_first = [RaviaImageHandle::NONE; 8];
+        let mut drained_first_len = 0_u32;
+        assert_eq!(
+            ravia_context_drain_evicted_images(
+                ctx_a,
+                drained_first.as_mut_ptr(),
+                8,
+                &raw mut drained_first_len,
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(drained_first_len, 1);
+        assert_eq!(drained_first[0], tile_a);
+
+        assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_a), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_b), RaviaStatus::Ok);
+    }
+}
+
+unsafe fn assert_headless_cache_counts(
+    headless: *mut RaviaHeadless,
+    atlas_images: u32,
+    standalone_images: u32,
+    glyph_slots: usize,
+) -> RaviaImageCacheStats {
+    let mut img_stats = RaviaImageCacheStats::default();
+    // SAFETY: Caller guarantees `headless` is a live aligned renderer handle.
+    assert_eq!(
+        unsafe { ravia_headless_get_image_cache_stats(headless, &raw mut img_stats) },
+        RaviaStatus::Ok
+    );
+    assert_eq!(img_stats.atlas_image_count, atlas_images);
+    assert_eq!(img_stats.standalone_image_count, standalone_images);
+    // SAFETY: Caller guarantees `headless` is live.
+    assert_eq!(
+        unsafe { (*headless).renderer().glyph_atlas_telemetry().2 },
+        glyph_slots
+    );
+    img_stats
+}
+
+#[test]
+fn shared_renderer_context_detach_releases_images_and_atlas_while_peer_continues() {
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    let mut ctx_a: *mut RaviaContext = std::ptr::null_mut();
+    let mut ctx_b: *mut RaviaContext = std::ptr::null_mut();
+
+    // SAFETY: All pointers and handles are valid for the lifetime of this test.
+    unsafe {
+        assert_eq!(
+            ravia_surface_detach_context(std::ptr::null_mut(), std::ptr::null_mut()),
+            RaviaStatus::NullPointer
+        );
+        assert_eq!(
+            ravia_headless_detach_context(std::ptr::null_mut(), std::ptr::null_mut()),
+            RaviaStatus::NullPointer
+        );
+
+        assert_eq!(
+            ravia_headless_create(64, 64, &raw mut headless),
+            RaviaStatus::Ok
+        );
+        assert_eq!(ravia_context_create(&raw mut ctx_a), RaviaStatus::Ok);
+        assert_eq!(ravia_context_create(&raw mut ctx_b), RaviaStatus::Ok);
+
+        let tile_a = stage_solid_png(ctx_a, 32, 32, [240, 20, 20, 255], 64);
+        let hero_a = stage_solid_png(ctx_a, 300, 300, [20, 240, 20, 255], 512);
+        let tile_b = stage_solid_png(ctx_b, 32, 32, [20, 20, 240, 255], 64);
+        let hero_b = stage_solid_png(ctx_b, 300, 300, [240, 240, 20, 255], 512);
+
+        let mut root_st = default_style();
+        root_st.width = px_dim(64.0);
+        root_st.height = px_dim(64.0);
+        let center = (32 * 64 + 32) * 4;
+        let mut pixels = vec![0_u8; 64 * 64 * 4];
+
+        let nodes_a = [
+            make_linked_node(0, 1, NONE_INDEX, 2, root_st),
+            make_image_node(tile_a, 2, root_st),
+            make_image_node(hero_a, NONE_INDEX, root_st),
+        ];
+        let nodes_b_tile = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(tile_b, NONE_INDEX, root_st),
+        ];
+        let nodes_b_hero = [
+            make_linked_node(0, 1, NONE_INDEX, 1, root_st),
+            make_image_node(hero_b, NONE_INDEX, root_st),
+        ];
+
+        // Both contexts upload their atlas tiles + standalone hero textures.
+        let _ = render_headless_nodes(headless, ctx_b, &nodes_b_tile, 64, 64, &mut pixels);
+        let _ = render_headless_nodes(headless, ctx_b, &nodes_b_hero, 64, 64, &mut pixels);
+        let _ = render_headless_nodes(headless, ctx_a, &nodes_a, 64, 64, &mut pixels);
+
+        let _ = assert_headless_cache_counts(headless, 2, 2, 2);
+
+        // Detach and destroy ctx_a (the current cached-frame owner) while ctx_b stays active.
+        assert_eq!(
+            ravia_headless_detach_context(headless, ctx_a),
+            RaviaStatus::Ok
+        );
+        assert_eq!(ravia_context_destroy(ctx_a), RaviaStatus::Ok);
+        let _ = assert_headless_cache_counts(headless, 1, 1, 1);
+
+        // Cached redraw must reject the invalidated ctx_a batch cleanly.
+        let palette = ThemePalette::default();
+        let mut redraw_stats = RaviaRenderStats::default();
+        assert_eq!(
+            ravia_headless_set_theme_and_redraw_rgba8(
+                headless,
+                &raw const palette,
+                pixels.as_mut_ptr(),
+                pixels.len() as u32,
+                &raw mut redraw_stats,
+            ),
+            RaviaStatus::CacheInvalidated
+        );
+
+        // Peer ctx_b continues rendering both its tile (BLUE) and standalone hero (YELLOW).
+        let _ = render_headless_nodes(headless, ctx_b, &nodes_b_tile, 64, 64, &mut pixels);
+        assert!(pixels[center] < 30 && pixels[center + 2] > 220);
+
+        let _ = render_headless_nodes(headless, ctx_b, &nodes_b_hero, 64, 64, &mut pixels);
+        assert!(pixels[center] > 220 && pixels[center + 1] > 220 && pixels[center + 2] < 30);
+
+        // Detaching the final live context releases the 16 MiB shelf atlas + glyph slot back to 0
+        // AND enqueues its removed handles into ctx_b's eviction queue before returning!
+        assert_eq!(
+            ravia_headless_detach_context(headless, ctx_b),
+            RaviaStatus::Ok
+        );
+        let final_stats = assert_headless_cache_counts(headless, 0, 0, 0);
+        assert_eq!(
+            (final_stats.resident_bytes, final_stats.atlas_allocated),
+            (0, 0)
+        );
+
+        let mut detached_handles = [RaviaImageHandle::NONE; 4];
+        let mut detached_len = 0_u32;
+        assert_eq!(
+            ravia_context_drain_evicted_images(
+                ctx_b,
+                detached_handles.as_mut_ptr(),
+                4,
+                &raw mut detached_len,
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(detached_len, 2);
+        assert!(detached_handles[..2].contains(&tile_b));
+        assert!(detached_handles[..2].contains(&hero_b));
+
+        assert_eq!(ravia_context_destroy(ctx_b), RaviaStatus::Ok);
+        assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+    }
+}

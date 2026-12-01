@@ -62,6 +62,7 @@ export default defineConfig({
                 { label: 'TextInput & macOS IME', slug: 'components/controls/text-input' },
                 { label: 'Popover & Tooltip', slug: 'components/controls/overlays' },
                 { label: 'Image & GPU Cache', slug: 'components/controls/image' },
+                { label: 'GpuViewport & Custom WGSL', slug: 'components/controls/gpu-viewport' },
               ],
             },
           ],

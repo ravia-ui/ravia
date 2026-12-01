@@ -69,6 +69,10 @@ pub const ELEMENT_KIND_TEXT: u8 = 1;
 /// Element kind: leaf raster image referencing a native [`RaviaImageHandle`].
 pub const ELEMENT_KIND_IMAGE: u8 = 2;
 
+/// Element kind: container hosting an offscreen `wgpu` viewport texture ([`crate::abi_viewport::RaviaViewportHandle`])
+/// with optional `.ravia` overlay children composited on top.
+pub const ELEMENT_KIND_GPU_VIEWPORT: u8 = 3;
+
 /// Native surface kind: Apple macOS / iOS `CAMetalLayer*`.
 pub const SURFACE_KIND_CORE_ANIMATION_LAYER: u32 = 1;
 
@@ -103,6 +107,12 @@ pub enum RaviaStatus {
     ImageTooLarge = 10,
     /// Cached GPU frame instances/batches were invalidated (e.g., aggressive image cache trim); caller must run a full render.
     CacheInvalidated = 11,
+    /// Custom WGSL shader compilation or render-pipeline validation failed.
+    ShaderCompileFailed = 12,
+    /// A viewport, pipeline, or GPU buffer handle was unknown or stale.
+    InvalidHandle = 13,
+    /// An offscreen viewport texture allocation would exceed the configured VRAM byte budget.
+    BudgetExceeded = 14,
     /// An unexpected Rust panic was caught at the FFI boundary.
     InternalPanic = 255,
 }
@@ -419,6 +429,15 @@ impl ElementNode {
     #[must_use]
     pub const fn image_handle(&self) -> RaviaImageHandle {
         RaviaImageHandle {
+            id: self.text_utf8_offset,
+            generation: self.text_utf8_length,
+        }
+    }
+
+    /// Returns the packed [`crate::abi_viewport::RaviaViewportHandle`] for [`ELEMENT_KIND_GPU_VIEWPORT`] nodes.
+    #[must_use]
+    pub const fn viewport_handle(&self) -> crate::abi_viewport::RaviaViewportHandle {
+        crate::abi_viewport::RaviaViewportHandle {
             id: self.text_utf8_offset,
             generation: self.text_utf8_length,
         }
@@ -757,7 +776,7 @@ fn validate_scene_tree(
         visited_count += 1;
 
         let node = &nodes[idx];
-        if node.kind > ELEMENT_KIND_IMAGE
+        if node.kind > ELEMENT_KIND_GPU_VIEWPORT
             || node.style.overflow > 2
             || node.style.overflow_y > 3
             || node.style.overlay_placement > 9

@@ -23,6 +23,16 @@ pub const DEFAULT_IMAGE_CACHE_BUDGET_BYTES: u64 = 48 * 1024 * 1024;
 
 static NEXT_RENDERER_ID: AtomicU64 = AtomicU64::new(1);
 
+/// Context-namespaced GPU image cache key so handles from distinct [`crate::layout::RaviaContext`]
+/// instances (which each allocate local handles starting at `(1, 1)`) never collide in a shared renderer.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct ContextImageKey {
+    /// Monotonic identifier of the owning `RaviaContext`.
+    pub context_id: u64,
+    /// Context-local generation-tagged image handle.
+    pub handle: RaviaImageHandle,
+}
+
 /// Resolved resident image reference ready for GPU primitive emission.
 #[derive(Copy, Clone, Debug)]
 pub struct ResolvedImage {
@@ -61,8 +71,8 @@ pub struct ImageGpuCache {
     atlas_texture: wgpu::Texture,
     atlas_allocated: bool,
     atlas_allocator: Option<AtlasAllocator>,
-    atlas_tiles: BTreeMap<RaviaImageHandle, AtlasTileEntry>,
-    standalone_textures: BTreeMap<RaviaImageHandle, StandaloneEntry>,
+    atlas_tiles: BTreeMap<ContextImageKey, AtlasTileEntry>,
+    standalone_textures: BTreeMap<ContextImageKey, StandaloneEntry>,
     standalone_bytes: u64,
     dummy_standalone_bind_group: wgpu::BindGroup,
     gutter_scratch: Vec<u8>,
@@ -123,11 +133,11 @@ impl ImageGpuCache {
         &self.dummy_standalone_bind_group
     }
 
-    /// Looks up the `@group(1)` bind group for a standalone handle, falling back to the `1×1` dummy.
+    /// Looks up the `@group(1)` bind group for a context-namespaced standalone handle, falling back to the `1×1` dummy.
     #[must_use]
-    pub fn standalone_bind_group(&self, handle: RaviaImageHandle) -> &wgpu::BindGroup {
+    pub fn standalone_bind_group(&self, key: ContextImageKey) -> &wgpu::BindGroup {
         self.standalone_textures
-            .get(&handle)
+            .get(&key)
             .map_or(&self.dummy_standalone_bind_group, |entry| &entry.bind_group)
     }
 
@@ -162,7 +172,12 @@ impl ImageGpuCache {
 
     /// Pre-pins all resident GPU handles referenced by `nodes` for `current_frame` before
     /// `sync_from_store` uploads newly staged textures, preventing same-frame LRU eviction.
-    pub fn pin_frame_handles(&mut self, nodes: &[ElementNode], current_frame: u64) {
+    pub fn pin_frame_handles(
+        &mut self,
+        context_id: u64,
+        nodes: &[ElementNode],
+        current_frame: u64,
+    ) {
         if self.atlas_tiles.is_empty() && self.standalone_textures.is_empty() {
             return;
         }
@@ -177,9 +192,10 @@ impl ImageGpuCache {
             if !handle.is_valid() {
                 continue;
             }
-            if let Some(tile) = self.atlas_tiles.get_mut(&handle) {
+            let key = ContextImageKey { context_id, handle };
+            if let Some(tile) = self.atlas_tiles.get_mut(&key) {
                 tile.last_used_frame = current_frame;
-            } else if let Some(standalone) = self.standalone_textures.get_mut(&handle) {
+            } else if let Some(standalone) = self.standalone_textures.get_mut(&key) {
                 standalone.last_used_frame = current_frame;
             }
         }
@@ -192,16 +208,20 @@ impl ImageGpuCache {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         standalone_layout: &wgpu::BindGroupLayout,
+        context_id: u64,
         store: &mut ImageStagingStore,
         current_frame: u64,
     ) -> bool {
         let mut atlas_recreated = false;
 
-        // 1. Destroy explicitly released handles immediately.
+        // 1. Destroy explicitly released handles belonging to this context immediately.
         store.take_released_handles(&mut self.released_scratch);
         for i in 0..self.released_scratch.len() {
-            let handle = self.released_scratch[i];
-            self.remove_entry_without_eviction_record(handle);
+            let key = ContextImageKey {
+                context_id,
+                handle: self.released_scratch[i],
+            };
+            self.remove_entry_without_eviction_record(key);
         }
 
         // 2. Upload newly staged images and drop CPU staging bytes immediately upon GPU transfer.
@@ -215,6 +235,7 @@ impl ImageGpuCache {
                 continue;
             };
             let handle = entry.handle;
+            let key = ContextImageKey { context_id, handle };
             let dec_w = entry.decoded_width;
             let dec_h = entry.decoded_height;
             let nat_w = entry.natural_width;
@@ -235,7 +256,7 @@ impl ImageGpuCache {
                     device,
                     queue,
                     store,
-                    handle,
+                    key,
                     nat_w,
                     nat_h,
                     dec_w,
@@ -251,7 +272,7 @@ impl ImageGpuCache {
                     queue,
                     standalone_layout,
                     store,
-                    handle,
+                    key,
                     nat_w,
                     nat_h,
                     dec_w,
@@ -279,6 +300,7 @@ impl ImageGpuCache {
     /// Returns `None` if evicted or unknown to this renderer (recording eviction for C# recovery).
     pub fn resolve_and_pin(
         &mut self,
+        context_id: u64,
         handle: RaviaImageHandle,
         current_frame: u64,
         store: &mut ImageStagingStore,
@@ -286,7 +308,8 @@ impl ImageGpuCache {
         if !handle.is_valid() {
             return None;
         }
-        if let Some(tile) = self.atlas_tiles.get_mut(&handle) {
+        let key = ContextImageKey { context_id, handle };
+        if let Some(tile) = self.atlas_tiles.get_mut(&key) {
             tile.last_used_frame = current_frame;
             return Some(ResolvedImage {
                 natural_width: tile.natural_width,
@@ -295,7 +318,7 @@ impl ImageGpuCache {
                 is_standalone: false,
             });
         }
-        if let Some(standalone) = self.standalone_textures.get_mut(&handle) {
+        if let Some(standalone) = self.standalone_textures.get_mut(&key) {
             standalone.last_used_frame = current_frame;
             return Some(ResolvedImage {
                 natural_width: standalone.natural_width,
@@ -315,13 +338,15 @@ impl ImageGpuCache {
     /// - `aggressive == false`: evicts strictly entries with `last_used_frame < current_frame`,
     ///   and resets the shelf atlas to `1×1` if zero atlas tiles remain.
     /// - `aggressive == true`: unconditionally drops ALL standalone textures AND resets the shelf
-    ///   atlas to `1×1` (`resident_bytes == 0`), recording every evicted handle into `store`.
+    ///   atlas to `1×1` (`resident_bytes == 0`), recording evicted handles belonging to `context_id`
+    ///   into `store` (other contexts detect eviction on their next `resolve_and_pin`).
     ///
     /// Returns `(atlas_recreated, evicted_any)`.
     pub fn trim(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        context_id: u64,
         store: &mut ImageStagingStore,
         current_frame: u64,
         aggressive: bool,
@@ -330,11 +355,15 @@ impl ImageGpuCache {
             let had_any = self.atlas_allocated
                 || !self.atlas_tiles.is_empty()
                 || !self.standalone_textures.is_empty();
-            for handle in self.atlas_tiles.keys().copied() {
-                store.record_evicted(handle);
+            for key in self.atlas_tiles.keys().copied() {
+                if key.context_id == context_id {
+                    store.record_evicted(key.handle);
+                }
             }
-            for handle in self.standalone_textures.keys().copied() {
-                store.record_evicted(handle);
+            for key in self.standalone_textures.keys().copied() {
+                if key.context_id == context_id {
+                    store.record_evicted(key.handle);
+                }
             }
             self.atlas_tiles.clear();
             self.standalone_textures.clear();
@@ -352,32 +381,36 @@ impl ImageGpuCache {
 
         let mut evicted_any = false;
 
-        let stale_standalone: Vec<RaviaImageHandle> = self
+        let stale_standalone: Vec<ContextImageKey> = self
             .standalone_textures
             .iter()
             .filter(|(_, e)| e.last_used_frame < current_frame)
             .map(|(k, _)| *k)
             .collect();
-        for handle in stale_standalone {
-            if let Some(entry) = self.standalone_textures.remove(&handle) {
+        for key in stale_standalone {
+            if let Some(entry) = self.standalone_textures.remove(&key) {
                 self.standalone_bytes = self.standalone_bytes.saturating_sub(entry.byte_size);
-                store.record_evicted(handle);
+                if key.context_id == context_id {
+                    store.record_evicted(key.handle);
+                }
                 evicted_any = true;
             }
         }
 
-        let stale_tiles: Vec<RaviaImageHandle> = self
+        let stale_tiles: Vec<ContextImageKey> = self
             .atlas_tiles
             .iter()
             .filter(|(_, e)| e.last_used_frame < current_frame)
             .map(|(k, _)| *k)
             .collect();
-        for handle in stale_tiles {
-            if let Some(tile) = self.atlas_tiles.remove(&handle) {
+        for key in stale_tiles {
+            if let Some(tile) = self.atlas_tiles.remove(&key) {
                 if let Some(alloc) = self.atlas_allocator.as_mut() {
                     alloc.deallocate(tile.alloc_id);
                 }
-                store.record_evicted(handle);
+                if key.context_id == context_id {
+                    store.record_evicted(key.handle);
+                }
                 evicted_any = true;
             }
         }
@@ -393,13 +426,69 @@ impl ImageGpuCache {
         (atlas_recreated, evicted_any)
     }
 
+    /// Releases all GPU image cache entries (shelf atlas tiles and standalone textures) owned by
+    /// `context_id` when that context is detached/disposed from a shared renderer, and records
+    /// every removed handle into `store` so a still-live context re-stages images immediately on
+    /// reattach without rendering missing frames.
+    ///
+    /// Returns `(atlas_recreated, removed_any)`.
+    pub fn detach_context(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        context_id: u64,
+        store: &mut ImageStagingStore,
+    ) -> (bool, bool) {
+        let mut removed_any = false;
+
+        let owned_standalone: Vec<ContextImageKey> = self
+            .standalone_textures
+            .keys()
+            .copied()
+            .filter(|key| key.context_id == context_id)
+            .collect();
+        for key in owned_standalone {
+            if let Some(entry) = self.standalone_textures.remove(&key) {
+                self.standalone_bytes = self.standalone_bytes.saturating_sub(entry.byte_size);
+                store.record_evicted(key.handle);
+                removed_any = true;
+            }
+        }
+
+        let owned_tiles: Vec<ContextImageKey> = self
+            .atlas_tiles
+            .keys()
+            .copied()
+            .filter(|key| key.context_id == context_id)
+            .collect();
+        for key in owned_tiles {
+            if let Some(tile) = self.atlas_tiles.remove(&key) {
+                if let Some(alloc) = self.atlas_allocator.as_mut() {
+                    alloc.deallocate(tile.alloc_id);
+                }
+                store.record_evicted(key.handle);
+                removed_any = true;
+            }
+        }
+
+        let atlas_recreated = if self.atlas_allocated && self.atlas_tiles.is_empty() {
+            self.atlas_allocator = None;
+            self.reset_atlas_to_placeholder(device, queue);
+            true
+        } else {
+            false
+        };
+
+        (atlas_recreated, removed_any)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn upload_atlas_tile(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         store: &mut ImageStagingStore,
-        handle: RaviaImageHandle,
+        key: ContextImageKey,
         nat_w: u32,
         nat_h: u32,
         dec_w: u32,
@@ -410,7 +499,14 @@ impl ImageGpuCache {
         let atlas_recreated = if self.atlas_allocated {
             false
         } else {
-            let _ = self.evict_for_budget(device, queue, IMAGE_ATLAS_BYTES, current_frame, store);
+            let _ = self.evict_for_budget(
+                device,
+                queue,
+                IMAGE_ATLAS_BYTES,
+                current_frame,
+                key.context_id,
+                store,
+            );
             self.atlas_texture = create_rgba8_texture(
                 device,
                 IMAGE_ATLAS_DIM,
@@ -435,7 +531,7 @@ impl ImageGpuCache {
             {
                 break Some(alloc);
             }
-            if !self.evict_one_oldest_atlas_tile(current_frame, store) {
+            if !self.evict_one_oldest_atlas_tile(current_frame, key.context_id, store) {
                 break None;
             }
         };
@@ -482,7 +578,7 @@ impl ImageGpuCache {
         let v1 = (ay + 1.0 + (dec_h as f32) - 0.5).max(ay + 1.5) * inv;
 
         self.atlas_tiles.insert(
-            handle,
+            key,
             AtlasTileEntry {
                 alloc_id: alloc.id,
                 natural_width: nat_w,
@@ -501,7 +597,7 @@ impl ImageGpuCache {
         queue: &wgpu::Queue,
         standalone_layout: &wgpu::BindGroupLayout,
         store: &mut ImageStagingStore,
-        handle: RaviaImageHandle,
+        key: ContextImageKey,
         nat_w: u32,
         nat_h: u32,
         dec_w: u32,
@@ -510,7 +606,14 @@ impl ImageGpuCache {
         current_frame: u64,
     ) -> (bool, bool) {
         let byte_size = u64::from(dec_w) * u64::from(dec_h) * 4;
-        let atlas_recreated = self.evict_for_budget(device, queue, byte_size, current_frame, store);
+        let atlas_recreated = self.evict_for_budget(
+            device,
+            queue,
+            byte_size,
+            current_frame,
+            key.context_id,
+            store,
+        );
 
         let texture = create_rgba8_texture(device, dec_w, dec_h, "ravia_image_standalone");
         write_rgba8_full(queue, &texture, dec_w, dec_h, rgba);
@@ -526,7 +629,7 @@ impl ImageGpuCache {
 
         self.standalone_bytes = self.standalone_bytes.saturating_add(byte_size);
         self.standalone_textures.insert(
-            handle,
+            key,
             StandaloneEntry {
                 _texture: texture,
                 bind_group,
@@ -545,6 +648,7 @@ impl ImageGpuCache {
         queue: &wgpu::Queue,
         incoming_bytes: u64,
         current_frame: u64,
+        active_context_id: u64,
         store: &mut ImageStagingStore,
     ) -> bool {
         while self.resident_bytes().saturating_add(incoming_bytes) > self.budget_bytes {
@@ -559,7 +663,9 @@ impl ImageGpuCache {
             };
             if let Some(entry) = self.standalone_textures.remove(&victim) {
                 self.standalone_bytes = self.standalone_bytes.saturating_sub(entry.byte_size);
-                store.record_evicted(victim);
+                if victim.context_id == active_context_id {
+                    store.record_evicted(victim.handle);
+                }
             }
         }
 
@@ -572,8 +678,10 @@ impl ImageGpuCache {
                 .values()
                 .all(|t| t.last_used_frame < current_frame)
         {
-            for handle in self.atlas_tiles.keys().copied() {
-                store.record_evicted(handle);
+            for key in self.atlas_tiles.keys().copied() {
+                if key.context_id == active_context_id {
+                    store.record_evicted(key.handle);
+                }
             }
             self.atlas_tiles.clear();
             self.atlas_allocator = None;
@@ -587,6 +695,7 @@ impl ImageGpuCache {
     fn evict_one_oldest_atlas_tile(
         &mut self,
         current_frame: u64,
+        active_context_id: u64,
         store: &mut ImageStagingStore,
     ) -> bool {
         let oldest = self
@@ -602,19 +711,21 @@ impl ImageGpuCache {
             if let Some(alloc) = self.atlas_allocator.as_mut() {
                 alloc.deallocate(tile.alloc_id);
             }
-            store.record_evicted(victim);
+            if victim.context_id == active_context_id {
+                store.record_evicted(victim.handle);
+            }
             return true;
         }
         false
     }
 
-    fn remove_entry_without_eviction_record(&mut self, handle: RaviaImageHandle) {
-        if let Some(tile) = self.atlas_tiles.remove(&handle) {
+    fn remove_entry_without_eviction_record(&mut self, key: ContextImageKey) {
+        if let Some(tile) = self.atlas_tiles.remove(&key) {
             if let Some(alloc) = self.atlas_allocator.as_mut() {
                 alloc.deallocate(tile.alloc_id);
             }
         }
-        if let Some(standalone) = self.standalone_textures.remove(&handle) {
+        if let Some(standalone) = self.standalone_textures.remove(&key) {
             self.standalone_bytes = self.standalone_bytes.saturating_sub(standalone.byte_size);
         }
     }

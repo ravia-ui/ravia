@@ -151,10 +151,10 @@ public sealed class M2aControlsCompilerTests
             """);
         Assert.True(badAttrs.Diagnostics.Count(d => d.Id == "RAV004") >= 8);
 
-        // RAV005 retained on M3 primitives (<Video>, <MapView>, <GpuViewport>); <Image> unlocked in M2a.2.
+        // RAV005 retained on M3b/M3c primitives (<NativeHost>, <Video>, <MapView>, <MapMarker>); <GpuViewport> unlocked in M3a.
         GeneratorDriverRunResult reserved = RazorParserTests.RunGenerator("ReservedM2a.razor", """
             <Col>
-                <GpuViewport />
+                <NativeHost />
                 <Video />
                 <MapView />
             </Col>

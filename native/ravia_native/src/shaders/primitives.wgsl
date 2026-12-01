@@ -182,10 +182,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             discard;
         }
 
-        let uv_clamped = clamp(in.uv, in.radii_or_uv.xy, in.radii_or_uv.zw);
+        let uv_min = min(in.radii_or_uv.xy, in.radii_or_uv.zw);
+        let uv_max = max(in.radii_or_uv.xy, in.radii_or_uv.zw);
+        let uv_clamped = clamp(in.uv, uv_min, uv_max);
         let tex_tier = (in.packed_colors.x >> 24u) & 0xFFu;
         var texel: vec4<f32>;
-        if tex_tier == 1u {
+        if tex_tier == 1u || tex_tier == 2u {
             texel = textureSampleLevel(standalone_image, image_sampler, uv_clamped, 0.0);
         } else {
             texel = textureSampleLevel(image_atlas, image_sampler, uv_clamped, 0.0);
@@ -195,7 +197,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         if final_a <= 0.001 {
             discard;
         }
-        return vec4<f32>(texel.rgb, final_a);
+        var rgb = texel.rgb;
+        if tex_tier == 2u {
+            // Unpremultiply premultiplied-alpha offscreen viewport textures before straight-alpha blend.
+            rgb = texel.rgb / max(texel.a, 1e-5);
+        }
+        return vec4<f32>(rgb, final_a);
     }
 
     if kind == 0u {

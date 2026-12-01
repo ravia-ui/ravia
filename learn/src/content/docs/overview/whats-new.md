@@ -1,11 +1,18 @@
 ---
 title: "What's New & Roadmap"
-description: "Summary of shipped Ravia UI milestones through M2c and upcoming viewport/media milestones."
+description: "Summary of shipped Ravia UI milestones through M3a and upcoming media, map, and web milestones."
 ---
 
 Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every feature documented in **Ravia UI Learn** is shipped and verified by `make ci` (`>= 90%` line coverage) and `make aot-check`.
 
 ## Shipped Milestones
+
+### Milestone 3a — `<GpuViewport>` / `IGpuViewport` Offscreen `wgpu` Texture & Custom WGSL Render-Pass Foundation
+- **`<GpuViewport>` primitive unlocked (`RAV005` removed for `<GpuViewport>`):** Container control supporting both self-closing usage and direct `.ravia` HUD overlays composited zero-copy inside Ravia's single-pass UI scene (with rounded-corner SDF clipping, deferred anti-aliased borders, `FlipY` & `PremultipliedAlpha`, and `AccessibilityRole.Group` preserving HUD children for VoiceOver/TalkBack).
+- **Zero-GC custom WGSL API (`IGpuViewport` & `GpuViewportRenderContext`):** Build fullscreen or vertex/index mesh pipelines (`Depth24Plus` + `DepthMode.AlwaysNoWrite` / `LessWrite`), update persistent GPU buffers, push 0-GC inline dynamic uniforms (`SetUniform<T>`), and handle Android/surface device loss cleanly via `OnGpuDeviceLost()` + `DeviceEpoch`.
+- **120 Hz `CachedViewportRedraw` fast path & `OnPointerMove`:** Zero-lag layout sizing on `FullRender`, cached-UI redraw (0 `.ravia` `Render()`, 0 Taffy relayout, 0 B GC) for animated or async viewports, `0%` idle CPU when paused, and `UiEventKind.PointerMove` (`InteractionFlags.PointerMove | PointerCapture`) with mobile drag passthrough past the 8 pt scroll slop.
+- **Bounded VRAM & lifecycle hygiene:** Strict `MaxViewportBytes` VRAM budget (`64 MiB` desktop / `32 MiB` mobile), automatic background/memory-pressure purge to `0 B`, and unified `GpuViewportManager` lifecycle across macOS, iOS, and Android hosts.
+- **Sample:** `samples/Ravia.Samples.M3a` (interactive procedural WGSL shader viewport with `.ravia` HUD controls + NativeAOT `--smoke-check`).
 
 ### First-Class `.ravia` Extension & IDE Tooling (`Ravia.LanguageServer`, JetBrains Rider & VS Code)
 - **Dedicated `.ravia` component extension:** Built on Razor markup syntax with paired `.ravia.cs` code-behind (`Ravia.Compiler` registers both `**/*.ravia` and `**/*.razor` for 100% backward compatibility) to avoid ASP.NET/HTML IDE analyzer conflicts.
@@ -51,7 +58,9 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 ## Upcoming Milestones (Not Yet Shipped)
 
 :::note
-Primitives reserved for upcoming milestones (`<Video>`, `<MapView>`, `<MapMarker>`, `<GpuViewport>`, `<NativeHost>`) currently emit compiler diagnostic **`RAV005`** until implemented.
+Primitives reserved for upcoming milestones (`<Video>`, `<MapView>`, `<MapMarker>`, `<NativeHost>`) currently emit compiler diagnostic **`RAV005`** until implemented.
 :::
 
-- **Milestone 3 — `<GpuViewport>` & Zero-Copy Media:** Embedded `<MapView>` (MapLibre) and zero-copy hardware `<Video>` textures composited inside the single-pass GPU scene.
+- **Milestone 3b — Zero-Copy `<Video>` & `<NativeHost>` DRM:** Hardware-decoded video textures imported into `<GpuViewport>` and platform `<NativeHost>` escape hatch for DRM-protected media.
+- **Milestone 3c — Embedded `<MapView>` & `<MapMarker>`:** MapLibre GPU tile rendering composited directly inside Ravia's single-pass scene with `.ravia` marker overlays.
+- **Milestone 3d — Phase-2 Web Adapters:** Optional `Ravia.Web` / `Ravia.WebGpu` browser targets.

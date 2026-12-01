@@ -148,6 +148,9 @@ public enum UiEventKind : byte
 
     /// <summary>Asynchronous <c>&lt;Image&gt;</c> fetch or decode failed (UI thread).</summary>
     ImageError = 15,
+
+    /// <summary>Pointer moved over an element bound to <c>OnPointerMove</c> or while captured.</summary>
+    PointerMove = 16,
 }
 
 /// <summary>

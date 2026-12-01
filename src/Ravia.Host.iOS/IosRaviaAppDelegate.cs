@@ -14,9 +14,13 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     /// <summary>Default mobile GPU image cache byte budget (<c>24 MiB</c> per <c>doc/05</c>).</summary>
     public const ulong DefaultMobileImageCacheBytes = 24UL * 1024 * 1024;
 
+    /// <summary>Default mobile offscreen <c>&lt;GpuViewport&gt;</c> VRAM budget (<c>32 MiB</c>).</summary>
+    public const ulong DefaultMobileViewportBytes = 32UL * 1024 * 1024;
+
     private FrameArena? _arena;
     private RaviaGpuContext? _gpuContext;
     private RaviaGpuSurface? _surface;
+    private GpuViewportManager? _viewportManager;
     private ImageCacheManager? _imageManager;
     private IRaviaBridge? _bridge;
     private IRaviaScene? _scene;
@@ -41,6 +45,9 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
 
     /// <summary>Configured mobile GPU image cache byte budget (defaults to <c>24 MiB</c>).</summary>
     protected virtual ulong MaxImageCacheBytes => DefaultMobileImageCacheBytes;
+
+    /// <summary>Configured mobile offscreen <c>&lt;GpuViewport&gt;</c> VRAM budget (defaults to <c>32 MiB</c>).</summary>
+    protected virtual ulong MaxViewportBytes => DefaultMobileViewportBytes;
 
     /// <inheritdoc />
     public override bool FinishedLaunching(UIApplication application, NSDictionary? launchOptions)
@@ -84,6 +91,8 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         };
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(MaxImageCacheBytes);
+        _surface.SetViewportBudget(MaxViewportBytes);
+        _viewportManager = new GpuViewportManager(_surface);
         _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: ImageFetcherFactory);
         _imageManager.SetTrimGpuCacheHandler(aggressive => _surface.TrimImageCache(_gpuContext, aggressive));
 
@@ -92,6 +101,7 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         _bridge = BridgeFactory is not null ? BridgeFactory(hostContext) : RaviaBridgeServices.Empty;
         _scene.AttachBridge(_bridge);
         _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
+        _scene.AttachViewportManager(_viewportManager);
 
         var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
         _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
@@ -143,10 +153,12 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     public override void WillTerminate(UIApplication application)
     {
         _scene?.DetachWakeup();
+        _scene?.AttachViewportManager(null);
         _accessibility?.Dispose();
         _overlayCoordinator?.Dispose();
         _displayLink?.Dispose();
         (_bridge as IDisposable)?.Dispose();
+        _viewportManager?.Dispose();
         _imageManager?.Dispose();
         _surface?.Dispose();
         _gpuContext?.Dispose();
@@ -155,12 +167,43 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
 
     private sealed class SurfaceRendererAdapter(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer
     {
+        private ThemePalette _activePalette;
+        private bool _hasPalette;
+
         public void Resize(uint physicalWidth, uint physicalHeight) => surface.Resize(physicalWidth, physicalHeight);
-        public void SetTheme(in ThemePalette palette) => surface.SetTheme(in palette);
-        public RaviaRenderStats RenderFrame(FrameArena arena) => surface.RenderFrame(context, arena);
+        public void SetTheme(in ThemePalette palette) { _activePalette = palette; _hasPalette = true; }
+        public RaviaRenderStats RenderFrame(FrameArena arena) => RenderFrame(arena, out _);
+        public RaviaRenderStats RenderFrame(FrameArena arena, out long cachedFrameGeneration) =>
+            _hasPalette
+                ? surface.RenderFrame(context, arena, in _activePalette, out cachedFrameGeneration)
+                : surface.RenderFrame(context, arena, out cachedFrameGeneration);
+        public RaviaRenderStats RenderFrame(FrameArena arena, in ThemePalette palette, out long cachedFrameGeneration)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return surface.RenderFrame(context, arena, in palette, out cachedFrameGeneration);
+        }
         public bool ComputeLayoutOnly(FrameArena arena) { context.ComputeLayout(arena); return true; }
-        public RaviaRenderStats RedrawCached() => surface.RedrawCached();
+        public RaviaRenderStats RedrawCached()
+        {
+            if (_hasPalette)
+            {
+                surface.SetTheme(in _activePalette);
+            }
+
+            return surface.RedrawCached();
+        }
         public bool TryRedrawCached(out RaviaRenderStats stats) => surface.TryRedrawCached(out stats);
+        public bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats) =>
+            _hasPalette
+                ? surface.TrySetThemeAndRedraw(in _activePalette, expectedFrameGeneration, out stats)
+                : surface.TryRedrawCached(expectedFrameGeneration, out stats);
+        public bool TryRedrawCached(long expectedFrameGeneration, in ThemePalette palette, out RaviaRenderStats stats)
+        {
+            _activePalette = palette;
+            _hasPalette = true;
+            return surface.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats);
+        }
     }
 
     private sealed class IosBridgeHostContext(UIWindow window, UIView view, UIApplication app) : IBridgeHostContext

@@ -25,6 +25,7 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly VirtualizeStateTable _virtualizeStates = new();
     private readonly TextInputStateTable _textInputStates = new();
     private readonly ImageSlotTable _imageSlots = new();
+    private readonly GpuViewportSlotTable _viewportSlots = new();
     private readonly AccessibilityMetadataTable _accessibilityMetadata = new();
     private readonly Lock _pendingLock = new();
 
@@ -32,6 +33,7 @@ public sealed partial class ComponentHost : IComponentHost
     private IRaviaBridge _bridge = RaviaBridgeServices.Empty;
     private bool _hasExplicitBridge;
     private ImageCacheManager? _images;
+    private GpuViewportManager? _viewports;
 
     private ComponentEntry[] _entries;
     private int _allocatedSlots; // Highest 1-based slot allocated so far.
@@ -134,6 +136,7 @@ public sealed partial class ComponentHost : IComponentHost
         }
 
         _images?.SetWakeup(wakeup);
+        _viewports?.SetWakeup(wakeup);
     }
 
     /// <summary>Mounts <paramref name="root"/> as the root component of this host.</summary>

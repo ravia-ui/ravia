@@ -16,6 +16,18 @@ public interface IRaviaScene
     /// <summary>True while at least one vsync-driven spring animation is active.</summary>
     bool HasActiveAnimations => false;
 
+    /// <summary>True when at least one <c>&lt;GpuViewport&gt;</c> is currently mounted.</summary>
+    bool HasGpuViewports => false;
+
+    /// <summary>True when a mounted <c>&lt;GpuViewport&gt;</c> requested an offscreen redraw.</summary>
+    bool HasPendingViewportRedraws => false;
+
+    /// <summary>True when at least one mounted <c>&lt;GpuViewport&gt;</c> has <see cref="IGpuViewport.WantsAnimationTick"/> enabled.</summary>
+    bool HasActiveViewportAnimations => false;
+
+    /// <summary>True when active pointer capture belongs to a raw <c>OnPointerMove</c> drag target (e.g., <c>&lt;GpuViewport&gt;</c>).</summary>
+    bool HasRawPointerMoveCapture => false;
+
     /// <summary>Number of background image fetch/decode jobs currently in flight.</summary>
     int PendingImageDecodeCount => 0;
 
@@ -161,6 +173,44 @@ public interface IRaviaScene
     void AttachBridge(IRaviaBridge? bridge)
     {
         _ = bridge;
+    }
+
+    /// <summary>Attaches a host-owned <see cref="GpuViewportManager"/> (or detaches when <c>null</c>).</summary>
+    void AttachViewportManager(GpuViewportManager? viewports)
+    {
+        _ = viewports;
+    }
+
+    /// <summary>Advances active <c>&lt;GpuViewport&gt;</c> animations without dirtying UI layout.</summary>
+    bool TickGpuViewports(float deltaTimeSeconds)
+    {
+        _ = deltaTimeSeconds;
+        return false;
+    }
+
+    /// <summary>Sizes and executes dirty offscreen <c>&lt;GpuViewport&gt;</c> passes post-layout and patches <paramref name="arena"/> handles.</summary>
+    void PrepareGpuViewports(FrameArena arena)
+    {
+        _ = arena;
+    }
+
+    /// <summary>Executes offscreen passes strictly for dirty viewports at existing physical dimensions (0 relayouts, 0 B GC).</summary>
+    bool RenderDirtyGpuViewportsOnly() => false;
+
+    /// <summary>Restores dirty viewport bits when cached presentation failed transiently.</summary>
+    void RestoreViewportDirtyAfterFailedRedraw()
+    {
+    }
+
+    /// <summary>Purges allocated offscreen viewport textures on mobile background / critical memory pressure.</summary>
+    void PurgeGpuViewports(bool aggressive)
+    {
+        _ = aggressive;
+    }
+
+    /// <summary>Notifies all mounted viewports that the underlying GPU device was lost or replaced.</summary>
+    void NotifyGpuDeviceLost()
+    {
     }
 
     /// <summary>Materializes an on-demand <see cref="AccessibilityTree"/> snapshot for assistive technology.</summary>

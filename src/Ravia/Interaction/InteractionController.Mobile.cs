@@ -56,6 +56,7 @@ public sealed partial class InteractionController
         _capturedComponentId = 0;
         _capturedStableKey = 0;
         _capturedEventSlotId = 0;
+        _capturedFlags = InteractionFlags.None;
         _suppressTextDragSelection = false;
         host.ScrollStates.EndThumbDrag();
         _hoveredEventSlotId = 0;

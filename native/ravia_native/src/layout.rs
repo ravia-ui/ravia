@@ -1,5 +1,7 @@
 //! Flat-array `taffy` Flexbox solver, global-edge `HiDPI` snapping, and `LayoutBox` writeback.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use taffy::prelude::{
     AlignItems, AvailableSpace, Dimension as TaffyDimension, Display, FlexDirection, FlexWrap,
     JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId, Position, Rect, Size,
@@ -51,8 +53,11 @@ pub struct PhysicalRect {
     pub height: f32,
 }
 
+static NEXT_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Persistent native layout, typography, and image staging context reused across frames.
 pub struct RaviaContext {
+    context_id: u64,
     taffy: TaffyTree<NodeMeasureContext>,
     node_ids: Vec<NodeId>,
     child_scratch: Vec<NodeId>,
@@ -71,6 +76,7 @@ impl RaviaContext {
         // sub-pixel coordinates when `STYLE_FLAG_ACTIVE_MOTION_NO_SNAP` is set.
         taffy.disable_rounding();
         Self {
+            context_id: NEXT_CONTEXT_ID.fetch_add(1, Ordering::Relaxed),
             taffy,
             node_ids: Vec::with_capacity(256),
             child_scratch: Vec::with_capacity(64),
@@ -78,6 +84,12 @@ impl RaviaContext {
             atlas: GlyphAtlas::new(),
             image_store: ImageStagingStore::new(),
         }
+    }
+
+    /// Unique monotonic identifier for this context (used to namespace shared GPU atlas/image caches).
+    #[must_use]
+    pub const fn id(&self) -> u64 {
+        self.context_id
     }
 
     /// Mutable access to the shared glyph atlas and text shaper.

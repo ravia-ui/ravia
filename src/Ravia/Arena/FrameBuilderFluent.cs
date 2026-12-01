@@ -228,6 +228,20 @@ public readonly ref struct FluentFrameBuilder
         state.OpenButton(in style, _componentId, stableKey, interaction, eventSlotId, applyDefaultFocusRing);
         return new FrameContainerScope(ref state);
     }
+
+    /// <summary>Opens a <c>using</c>-scoped <c>&lt;GpuViewport&gt;</c> container that automatically closes on dispose.</summary>
+    public FrameContainerScope ScopeGpuViewport(
+        in Style style,
+        IGpuViewport? viewport,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        string? ariaLabel = null)
+    {
+        ref FrameBuilderState state = ref RequireState();
+        state.OpenGpuViewport(in style, viewport, _componentId, stableKey, interaction, eventSlotId, ariaLabel);
+        return new FrameContainerScope(ref state);
+    }
 }
 
 /// <summary>

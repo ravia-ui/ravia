@@ -41,6 +41,15 @@ public enum RaviaStatus : uint
     /// <summary>Cached GPU frame instances/batches were invalidated and require a full render.</summary>
     CacheInvalidated = 11,
 
+    /// <summary>Custom WGSL shader compilation or render-pipeline validation failed.</summary>
+    ShaderCompileFailed = 12,
+
+    /// <summary>A viewport, pipeline, or GPU buffer handle was unknown or stale.</summary>
+    InvalidHandle = 13,
+
+    /// <summary>An offscreen viewport texture allocation would exceed the configured VRAM byte budget.</summary>
+    BudgetExceeded = 14,
+
     /// <summary>An internal Rust panic was safely trapped at the FFI boundary.</summary>
     InternalPanic = 255,
 }

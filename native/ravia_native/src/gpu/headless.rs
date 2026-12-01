@@ -120,10 +120,27 @@ impl RaviaHeadless {
         self.renderer.trim_image_cache(ctx, aggressive);
     }
 
+    /// Detaches a context, freeing its cached GPU images and glyph atlas texture and reporting
+    /// removed image handles into `ctx`'s eviction queue for live reattach recovery.
+    pub fn detach_context(&mut self, ctx: &mut RaviaContext) {
+        self.renderer.detach_context(ctx);
+    }
+
     /// Returns current GPU image cache telemetry.
     #[must_use]
     pub fn image_cache_stats(&self) -> RaviaImageCacheStats {
         self.renderer.image_cache_stats()
+    }
+
+    /// Immutable access to the underlying [`SharedRenderer`] (used by viewport FFI and tests).
+    #[must_use]
+    pub const fn renderer(&self) -> &SharedRenderer {
+        &self.renderer
+    }
+
+    /// Mutable access to the underlying [`SharedRenderer`] (used by viewport FFI and tests).
+    pub const fn renderer_mut(&mut self) -> &mut SharedRenderer {
+        &mut self.renderer
     }
 
     /// Validates that `out_rgba` (when `Some`) has at least `width * height * 4` bytes.

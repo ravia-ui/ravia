@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <InternalsVisibleTo Include="Ravia.Host" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -50,6 +50,8 @@ public static partial class RaviaApp
 
         using var surfaceScope = surface;
         surface.SetImageCacheBudget(options.MaxImageCacheBytes);
+        surface.SetViewportBudget(options.MaxViewportBytes);
+        using var viewportManager = new GpuViewportManager(surface);
         double gpuSwapchainMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
 
         using var imageManager = new ImageCacheManager(
@@ -73,6 +75,8 @@ public static partial class RaviaApp
         {
             scene.AttachPlatformServices(context, new InMemoryClipboard(), imageManager);
         }
+
+        scene.AttachViewportManager(viewportManager);
         scene.AttachWakeup(backend.PostWakeup);
         var controller = new FrameLoopController(scene, arena, renderer, metrics);
         backend.SetAccessibilityTarget(controller);
@@ -173,46 +177,65 @@ public static partial class RaviaApp
             // Stage 4b: Unthrottled 120-frame Retina GPU throughput (< 8.33 ms) & 0-byte GC gate.
             using var retinaBench = new RaviaHeadlessRenderer(metrics.PhysicalWidth, metrics.PhysicalHeight);
             retinaBench.SetImageCacheBudget(options.MaxImageCacheBytes);
-            var benchRenderer = new HeadlessFrameRenderer(context, retinaBench);
-            var benchController = new FrameLoopController(scene, arena, benchRenderer, metrics);
-
-            if (customSmoke is { AwaitInitialImages: true })
+            retinaBench.SetViewportBudget(options.MaxViewportBytes);
+            viewportManager.RebindBackend(retinaBench);
+            double[] frameMs = new double[BenchmarkFrameCount];
+            long gcDeltaBytes;
+            try
             {
-                for (int p = 0; p < 2; p++)
+                var benchRenderer = new HeadlessFrameRenderer(context, retinaBench);
+                var benchController = new FrameLoopController(scene, arena, benchRenderer, metrics);
+
+                if (customSmoke is { AwaitInitialImages: true })
+                {
+                    for (int p = 0; p < 2; p++)
+                    {
+                        benchController.MarkDirty();
+                        _ = benchController.StepIfDirty();
+                    }
+
+                    long benchImgWait = Stopwatch.GetTimestamp();
+                    while ((scene.PendingImageDecodeCount > 0 || benchController.IsDirty) &&
+                           Stopwatch.GetElapsedTime(benchImgWait).TotalMilliseconds < 5000.0)
+                    {
+                        Thread.Sleep(5);
+                        if (benchController.IsDirty)
+                        {
+                            _ = benchController.StepIfDirty();
+                        }
+                    }
+                }
+
+                for (int i = 0; i < WarmupFrameCount; i++)
                 {
                     benchController.MarkDirty();
                     _ = benchController.StepIfDirty();
                 }
 
-                long benchImgWait = Stopwatch.GetTimestamp();
-                while ((scene.PendingImageDecodeCount > 0 || benchController.IsDirty) &&
-                       Stopwatch.GetElapsedTime(benchImgWait).TotalMilliseconds < 5000.0)
+                long gcBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < BenchmarkFrameCount; i++)
                 {
-                    Thread.Sleep(5);
-                    if (benchController.IsDirty)
-                    {
-                        _ = benchController.StepIfDirty();
-                    }
+                    long fStart = Stopwatch.GetTimestamp();
+                    benchController.MarkDirty();
+                    _ = benchController.StepIfDirty();
+                    frameMs[i] = Stopwatch.GetElapsedTime(fStart).TotalMilliseconds;
+                }
+
+                gcDeltaBytes = (GC.GetAllocatedBytesForCurrentThread() - gcBefore) + liveGcDeltaBytes;
+            }
+            finally
+            {
+                // Unbind and dispose retinaBench, then clear any deferred cleanup state for the disposed device.
+                try
+                {
+                    viewportManager.RebindBackend(null);
+                }
+                finally
+                {
+                    retinaBench.Dispose();
+                    viewportManager.NotifyBackendDisposed(retinaBench);
                 }
             }
-
-            for (int i = 0; i < WarmupFrameCount; i++)
-            {
-                benchController.MarkDirty();
-                _ = benchController.StepIfDirty();
-            }
-
-            double[] frameMs = new double[BenchmarkFrameCount];
-            long gcBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < BenchmarkFrameCount; i++)
-            {
-                long fStart = Stopwatch.GetTimestamp();
-                benchController.MarkDirty();
-                _ = benchController.StepIfDirty();
-                frameMs[i] = Stopwatch.GetElapsedTime(fStart).TotalMilliseconds;
-            }
-
-            long gcDeltaBytes = (GC.GetAllocatedBytesForCurrentThread() - gcBefore) + liveGcDeltaBytes;
 
             Array.Sort(frameMs);
             double sum = 0.0;
@@ -331,6 +354,7 @@ public static partial class RaviaApp
         {
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
+            scene.AttachViewportManager(null);
             scene.AttachBridge(null);
         }
     }
@@ -344,6 +368,8 @@ public static partial class RaviaApp
         using var context = new RaviaGpuContext();
         using var headless = new RaviaHeadlessRenderer(metrics.PhysicalWidth, metrics.PhysicalHeight);
         headless.SetImageCacheBudget(options.MaxImageCacheBytes);
+        headless.SetViewportBudget(options.MaxViewportBytes);
+        using var viewportManager = new GpuViewportManager(headless);
         double initMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
 
         using var imageManager = new ImageCacheManager(
@@ -355,6 +381,7 @@ public static partial class RaviaApp
         var renderer = new HeadlessFrameRenderer(context, headless);
         scene.AttachBridge(bridge);
         scene.AttachPlatformServices(context, clipboard: null, imageManager);
+        scene.AttachViewportManager(viewportManager);
         var controller = new FrameLoopController(scene, arena, renderer, metrics);
 
         try
@@ -492,6 +519,7 @@ public static partial class RaviaApp
         }
         finally
         {
+            scene.AttachViewportManager(null);
             scene.AttachBridge(null);
         }
     }
