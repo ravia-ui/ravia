@@ -1,0 +1,55 @@
+@namespace Ravia.Samples.M3b
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia M3b Video Showcase">
+    <Row Class="h-11 shrink-0 items-center justify-between gap-3">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">Ravia &lt;Video&gt; &amp; &lt;NativeHost&gt; (M3b)</Text>
+            <Text Class="text-xs text-secondary">Zero-copy NV12/P010 YUV compositing, HDR10 tone-mapping, and DRM underlay hole-punching.</Text>
+        </Col>
+
+        <Row Class="gap-2">
+            <Button OnClick="@OpenVideoFile"
+                    AriaLabel="Open Video File From Disk"
+                    Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">
+                Open File...
+            </Button>
+            <Button OnClick="@SelectHardwareMp4"
+                    AriaLabel="Select Sample MP4"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
+                Sample MP4
+            </Button>
+            <Button OnClick="@SelectSyntheticNv12"
+                    AriaLabel="Select Synthetic NV12"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
+                NV12
+            </Button>
+            <Button OnClick="@SelectSyntheticP010"
+                    AriaLabel="Select Synthetic P010 HDR10"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
+                HDR10
+            </Button>
+            <Button OnClick="@ToggleDrmMode"
+                    AriaLabel="Toggle DRM Underlay"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
+                @(_drmProtected ? "DRM: ON" : "DRM: OFF")
+            </Button>
+        </Row>
+    </Row>
+
+    <VideoStage Source="@_source"
+                Controller="@_controller"
+                Playing="@_playing"
+                Muted="@_muted"
+                DrmProtected="@_drmProtected"
+                VideoWidth="@_videoWidth"
+                VideoHeight="@_videoHeight"
+                ModeLabel="@_modeLabel"
+                StateLabel="@_stateLabel"
+                PositionSeconds="@_positionSeconds"
+                DurationSeconds="@_durationSeconds"
+                Progress="@_progress"
+                OnTogglePlay="@_togglePlayCallback"
+                OnToggleMute="@_toggleMuteCallback"
+                OnVideoEvent="@_videoEventCallback" />
+</Col>

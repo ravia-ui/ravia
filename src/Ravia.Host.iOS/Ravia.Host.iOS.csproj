@@ -43,7 +43,7 @@
     <NativeReference Include="$(RaviaIosStaticLib)">
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
-      <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation ImageIO IOSurface Foundation</Frameworks>
+      <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
     </NativeReference>
   </ItemGroup>
 </Project>

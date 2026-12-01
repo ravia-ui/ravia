@@ -55,18 +55,16 @@ public sealed class GpuViewportCompilerTests
     }
 
     [Fact]
-    public void FutureM3bAndM3cPrimitives_RemainReservedWithRav005()
+    public void FutureM3cPrimitives_RemainReservedWithRav005()
     {
-        GeneratorDriverRunResult result = RazorParserTests.RunGenerator("ReservedM3bc.ravia", """
+        GeneratorDriverRunResult result = RazorParserTests.RunGenerator("ReservedM3c.ravia", """
             <Col>
-                <Video />
                 <MapView />
                 <MapMarker />
-                <NativeHost />
             </Col>
             """);
 
-        Assert.Equal(4, result.Diagnostics.Length);
+        Assert.Equal(2, result.Diagnostics.Length);
         Assert.All(result.Diagnostics, d => Assert.Equal("RAV005", d.Id));
     }
 }

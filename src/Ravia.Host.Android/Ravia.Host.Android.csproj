@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
   </ItemGroup>

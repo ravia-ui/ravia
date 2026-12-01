@@ -35,10 +35,8 @@ internal sealed partial class RazorParser
 
     private static readonly Dictionary<string, string> ReservedPrimitives = new(StringComparer.Ordinal)
     {
-        ["Video"] = "M3",
         ["MapView"] = "M3",
         ["MapMarker"] = "M3",
-        ["NativeHost"] = "M3",
     };
 
     private static void NormalizeNodeList(List<RazorNode> children)

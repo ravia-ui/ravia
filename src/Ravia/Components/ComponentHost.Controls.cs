@@ -20,6 +20,12 @@ public sealed partial class ComponentHost
     public GpuViewportSlotTable ViewportSlots => _viewportSlots;
 
     /// <inheritdoc />
+    public VideoSlotTable VideoSlots => _videoSlots;
+
+    /// <inheritdoc />
+    public NativeHostSlotTable NativeHostSlots => _nativeHostSlots;
+
+    /// <inheritdoc />
     public AccessibilityMetadataTable AccessibilityMetadata => _accessibilityMetadata;
 
     /// <inheritdoc />
@@ -27,6 +33,12 @@ public sealed partial class ComponentHost
 
     /// <summary>Optional host-owned <see cref="GpuViewportManager"/> attached to this host.</summary>
     public GpuViewportManager? Viewports => _viewports;
+
+    /// <summary>Optional host-owned <see cref="VideoManager"/> attached to this host.</summary>
+    public VideoManager? Videos => _videos;
+
+    /// <summary>Optional host-owned <see cref="NativeHostManager"/> attached to this host.</summary>
+    public NativeHostManager? NativeHosts => _nativeHosts;
 
     /// <inheritdoc />
     public ITextMetricsProvider? TextMetrics => _textMetrics;
@@ -50,6 +62,81 @@ public sealed partial class ComponentHost
 
     /// <summary>True when at least one mounted <c>&lt;GpuViewport&gt;</c> has <see cref="IGpuViewport.WantsAnimationTick"/> enabled.</summary>
     public bool HasActiveViewportAnimations => _viewportSlots.HasActiveAnimations;
+
+    /// <summary>True when at least one <c>&lt;Video&gt;</c> is mounted or has pending handle cleanup.</summary>
+    public bool HasVideos => _videoSlots.HasAnySlots || (_videos is { HasPendingHandleDestroys: true });
+
+    /// <summary>True when a mounted <c>&lt;Video&gt;</c> has a new frame ready for zero-relayout presentation.</summary>
+    public bool HasPendingVideoRedraws => (_videos is { HasPendingRedraws: true }) || _videoSlots.HasDirtyFrames;
+
+    /// <summary>True when at least one active non-DRM <c>&lt;Video&gt;</c> slot still requires native handle creation via <see cref="PrepareVideos"/>.</summary>
+    public bool HasVideosNeedingPrepare => _videoSlots.HasSlotsMissingNativeHandle;
+
+    /// <summary>True when at least one mounted <c>&lt;Video&gt;</c> is actively playing and requests vsync ticks.</summary>
+    public bool HasActiveVideoPlayback => _videoSlots.HasActivePlayback;
+
+    /// <summary>True when at least one <c>&lt;NativeHost&gt;</c> (or DRM <c>&lt;Video&gt;</c>) slot is mounted or pending detach.</summary>
+    public bool HasNativeHosts => _nativeHostSlots.HasAnySlots || (_nativeHosts is { HasPendingDetaches: true });
+
+    /// <summary>True when at least one <c>&lt;NativeHost&gt;</c> slot is visible and requires transparent swapchain compositing.</summary>
+    public bool HasVisibleNativeHosts => _nativeHostSlots.HasVisibleSlots;
+
+    /// <summary>Attaches a host-owned <see cref="VideoManager"/> (or detaches when <c>null</c>).</summary>
+    public void AttachVideoManager(VideoManager? videos)
+    {
+        if (ReferenceEquals(_videos, videos))
+        {
+            return;
+        }
+
+        VideoManager? previous = _videos;
+        previous?.BindSlotTable(null);
+        _videoSlots.AttachManager(videos);
+        previous?.SetWakeup(null);
+        _videos = videos;
+        _videos?.BindSlotTable(_videoSlots);
+        _videos?.SetWakeup(_crossThreadWakeup);
+    }
+
+    /// <summary>Attaches a host-owned <see cref="NativeHostManager"/> (or detaches when <c>null</c>).</summary>
+    public void AttachNativeHostManager(NativeHostManager? nativeHosts)
+    {
+        if (ReferenceEquals(_nativeHosts, nativeHosts))
+        {
+            return;
+        }
+
+        NativeHostManager? previous = _nativeHosts;
+        previous?.BindSlotTable(null);
+        _nativeHostSlots.AttachManager(nativeHosts);
+        _nativeHosts = nativeHosts;
+        _nativeHosts?.BindSlotTable(_nativeHostSlots);
+    }
+
+    /// <summary>Advances playing <c>&lt;Video&gt;</c> slots without dirtying UI layout (0 B GC).</summary>
+    public bool TickVideos(float deltaTimeSeconds) => _videoSlots.TickAll(deltaTimeSeconds, this);
+
+    /// <summary>Prepares non-DRM <c>&lt;Video&gt;</c> GPU handles and patches <paramref name="arena"/> post-layout.</summary>
+    public void PrepareVideos(FrameArena arena) => _videos?.PrepareVideos(arena, _videoSlots, this);
+
+    /// <summary>Submits newly decoded video frames without running <c>.ravia</c> <c>Render()</c> or Flexbox relayout.</summary>
+    public bool SubmitDirtyVideosOnly() => _videos is not null && _videos.SubmitDirtyVideosOnly(_videoSlots, this);
+
+    /// <summary>Restores video dirty bits if cached presentation transiently failed or invalidated.</summary>
+    public void RestoreVideoDirtyAfterFailedRedraw() => _videos?.RestoreDirtyAfterFailedRedraw(_videoSlots);
+
+    /// <summary>Purges resident video GPU textures and CoreVideo caches on mobile background / critical memory pressure.</summary>
+    public void PurgeVideos(bool aggressive) => _videos?.PurgeVideos(aggressive);
+
+    /// <summary>Notifies mounted video players that the underlying GPU device was lost or replaced.</summary>
+    public void NotifyVideoDeviceLost() => _videos?.NotifyDeviceLost();
+
+    /// <summary>Synchronizes post-layout <c>&lt;NativeHost&gt;</c> underlay geometry and returns whether transparent swapchain mode is required.</summary>
+    public bool SyncNativeHosts(FrameArena arena, bool hostVisible = true) =>
+        _nativeHosts is not null && _nativeHosts.SyncFromLayout(arena, _nativeHostSlots, hostVisible);
+
+    /// <summary>Hides all mounted <c>&lt;NativeHost&gt;</c> underlays immediately (mobile background / surface suspend).</summary>
+    public void HideNativeHosts() => _nativeHosts?.HideAll(_nativeHostSlots);
 
     /// <summary>True when background image decodes are waiting to be staged on the UI thread.</summary>
     public bool HasPendingImageCompletions => _images is not null && _images.HasPendingCompletions;
@@ -169,6 +256,8 @@ public sealed partial class ComponentHost
         _textInputStates.PruneUnvisited(_currentFrame);
         _imageSlots.PruneUnvisited(_currentFrame);
         _viewportSlots.PruneUnvisited(_currentFrame);
+        _videoSlots.PruneUnvisited(_currentFrame);
+        _nativeHostSlots.PruneUnvisited(_currentFrame);
         _accessibilityMetadata.PruneUnvisited(_currentFrame);
     }
 
@@ -187,6 +276,8 @@ public sealed partial class ComponentHost
         _textInputStates.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _imageSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _viewportSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        _videoSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        _nativeHostSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _accessibilityMetadata.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
     }
 
@@ -197,6 +288,8 @@ public sealed partial class ComponentHost
         _textInputStates.ReleaseForComponent(ownerId);
         _imageSlots.ReleaseForComponent(ownerId);
         _viewportSlots.ReleaseForComponent(ownerId);
+        _videoSlots.ReleaseForComponent(ownerId);
+        _nativeHostSlots.ReleaseForComponent(ownerId);
         _accessibilityMetadata.ReleaseForComponent(ownerId);
     }
 
@@ -207,6 +300,8 @@ public sealed partial class ComponentHost
         _textInputStates.Clear();
         _imageSlots.Clear();
         _viewportSlots.Clear();
+        _videoSlots.Clear();
+        _nativeHostSlots.Clear();
         _accessibilityMetadata.Clear();
     }
 }

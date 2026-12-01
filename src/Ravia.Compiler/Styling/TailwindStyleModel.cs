@@ -154,11 +154,12 @@ internal sealed class StyleDelta
         RadiusTopLeft.HasValue || RadiusTopRight.HasValue || RadiusBottomRight.HasValue || RadiusBottomLeft.HasValue;
 
     public string? ImageFit;
+    public string? AspectRatio;
     public bool? TextNoWrap;
     public bool? TextEllipsis;
 
     public bool HasAnyFlagsChanges =>
-        ImageFit is not null || TextNoWrap.HasValue || TextEllipsis.HasValue;
+        ImageFit is not null || AspectRatio is not null || TextNoWrap.HasValue || TextEllipsis.HasValue;
 
     public bool HasAnyChanges =>
         Direction is not null ||

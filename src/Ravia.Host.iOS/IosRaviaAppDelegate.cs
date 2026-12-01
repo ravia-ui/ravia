@@ -17,14 +17,22 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     /// <summary>Default mobile offscreen <c>&lt;GpuViewport&gt;</c> VRAM budget (<c>32 MiB</c>).</summary>
     public const ulong DefaultMobileViewportBytes = 32UL * 1024 * 1024;
 
+    /// <summary>Default mobile <c>&lt;Video&gt;</c> GPU YUV texture VRAM budget (<c>32 MiB</c>).</summary>
+    public const ulong DefaultMobileVideoBytes = 32UL * 1024 * 1024;
+
     private FrameArena? _arena;
     private RaviaGpuContext? _gpuContext;
     private RaviaGpuSurface? _surface;
     private GpuViewportManager? _viewportManager;
+    private VideoManager? _videoManager;
+    private NativeHostManager? _nativeHostManager;
+    private IosNativeHostBackend? _nativeHostBackend;
     private ImageCacheManager? _imageManager;
     private IRaviaBridge? _bridge;
     private IRaviaScene? _scene;
     private FrameLoopController? _controller;
+    private UIView? _rootView;
+    private UIView? _underlayContainer;
     private IosMetalView? _metalView;
     private IosDisplayLinkDriver? _displayLink;
     private NativeTextInputOverlayCoordinator? _overlayCoordinator;
@@ -49,6 +57,12 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     /// <summary>Configured mobile offscreen <c>&lt;GpuViewport&gt;</c> VRAM budget (defaults to <c>32 MiB</c>).</summary>
     protected virtual ulong MaxViewportBytes => DefaultMobileViewportBytes;
 
+    /// <summary>Configured mobile <c>&lt;Video&gt;</c> GPU YUV texture VRAM budget (defaults to <c>32 MiB</c>).</summary>
+    protected virtual ulong MaxVideoBytes => DefaultMobileVideoBytes;
+
+    /// <summary>Optional factory creating an <see cref="IVideoPlayerFactory"/> (e.g., <c>RaviaVideo.CreateDefaultFactory</c>).</summary>
+    protected virtual Func<IVideoPlayerFactory>? VideoPlayerFactory => null;
+
     /// <inheritdoc />
     public override bool FinishedLaunching(UIApplication application, NSDictionary? launchOptions)
     {
@@ -70,8 +84,25 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         }
 
         Window = new UIWindow(windowScene);
-        _metalView = new IosMetalView(Window.Bounds);
-        var rootController = new UIViewController { View = _metalView };
+        _rootView = new UIView(Window.Bounds)
+        {
+            BackgroundColor = UIColor.Black,
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
+        };
+        _underlayContainer = new UIView(_rootView.Bounds)
+        {
+            BackgroundColor = UIColor.Clear,
+            ClipsToBounds = true,
+            UserInteractionEnabled = false,
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
+        };
+        _metalView = new IosMetalView(_rootView.Bounds)
+        {
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
+        };
+        _rootView.AddSubview(_underlayContainer);
+        _rootView.AddSubview(_metalView);
+        var rootController = new UIViewController { View = _rootView };
         Window.RootViewController = rootController;
         Window.MakeKeyAndVisible();
 
@@ -92,23 +123,29 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(MaxImageCacheBytes);
         _surface.SetViewportBudget(MaxViewportBytes);
+        _surface.SetVideoBudget(MaxVideoBytes);
         _viewportManager = new GpuViewportManager(_surface);
+        _videoManager = new VideoManager(_surface, VideoPlayerFactory?.Invoke());
+        _nativeHostBackend = new IosNativeHostBackend(_underlayContainer, _metalView);
+        _nativeHostManager = new NativeHostManager(_nativeHostBackend);
         _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: ImageFetcherFactory);
         _imageManager.SetTrimGpuCacheHandler(aggressive => _surface.TrimImageCache(_gpuContext, aggressive));
 
         _scene = CreateScene();
-        var hostContext = new IosBridgeHostContext(Window, _metalView, application);
+        var hostContext = new IosBridgeHostContext(Window, _rootView, application);
         _bridge = BridgeFactory is not null ? BridgeFactory(hostContext) : RaviaBridgeServices.Empty;
         _scene.AttachBridge(_bridge);
         _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
         _scene.AttachViewportManager(_viewportManager);
+        _scene.AttachVideoManager(_videoManager);
+        _scene.AttachNativeHostManager(_nativeHostManager);
 
         var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
         _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
         _displayLink = new IosDisplayLinkDriver(_controller);
         _scene.AttachWakeup(() => InvokeOnMainThread(_displayLink.RequestFrame));
 
-        var textOverlay = new IosTextInputOverlay(_metalView, _displayLink.RequestFrame);
+        var textOverlay = new IosTextInputOverlay(_rootView, _displayLink.RequestFrame);
         _overlayCoordinator = new NativeTextInputOverlayCoordinator(_controller, textOverlay);
         textOverlay.AttachCoordinator(_overlayCoordinator);
         _touchRecognizer = new TouchScrollGestureRecognizer(_controller, _overlayCoordinator);
@@ -153,11 +190,16 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     public override void WillTerminate(UIApplication application)
     {
         _scene?.DetachWakeup();
+        _scene?.AttachNativeHostManager(null);
+        _scene?.AttachVideoManager(null);
         _scene?.AttachViewportManager(null);
         _accessibility?.Dispose();
         _overlayCoordinator?.Dispose();
         _displayLink?.Dispose();
         (_bridge as IDisposable)?.Dispose();
+        _nativeHostManager?.Dispose();
+        _nativeHostBackend?.Dispose();
+        _videoManager?.Dispose();
         _viewportManager?.Dispose();
         _imageManager?.Dispose();
         _surface?.Dispose();
@@ -204,6 +246,8 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
             _hasPalette = true;
             return surface.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats);
         }
+
+        public bool SetTransparentSwapchain(bool enabled) => surface.SetTransparentSwapchain(enabled);
     }
 
     private sealed class IosBridgeHostContext(UIWindow window, UIView view, UIApplication app) : IBridgeHostContext

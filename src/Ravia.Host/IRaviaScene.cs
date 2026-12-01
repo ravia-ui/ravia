@@ -25,6 +25,24 @@ public interface IRaviaScene
     /// <summary>True when at least one mounted <c>&lt;GpuViewport&gt;</c> has <see cref="IGpuViewport.WantsAnimationTick"/> enabled.</summary>
     bool HasActiveViewportAnimations => false;
 
+    /// <summary>True when at least one <c>&lt;Video&gt;</c> is currently mounted or pending handle cleanup.</summary>
+    bool HasVideos => false;
+
+    /// <summary>True when a mounted <c>&lt;Video&gt;</c> has a new frame ready for zero-relayout presentation.</summary>
+    bool HasPendingVideoRedraws => false;
+
+    /// <summary>True when at least one active non-DRM <c>&lt;Video&gt;</c> slot lacks a native handle and needs a full render.</summary>
+    bool HasVideosNeedingPrepare => false;
+
+    /// <summary>True when at least one mounted <c>&lt;Video&gt;</c> is actively playing and requests vsync ticks.</summary>
+    bool HasActiveVideoPlayback => false;
+
+    /// <summary>True when at least one <c>&lt;NativeHost&gt;</c> (or DRM <c>&lt;Video&gt;</c>) slot is mounted or pending detach.</summary>
+    bool HasNativeHosts => false;
+
+    /// <summary>True when at least one <c>&lt;NativeHost&gt;</c> slot is visible and requires transparent swapchain compositing.</summary>
+    bool HasVisibleNativeHosts => false;
+
     /// <summary>True when active pointer capture belongs to a raw <c>OnPointerMove</c> drag target (e.g., <c>&lt;GpuViewport&gt;</c>).</summary>
     bool HasRawPointerMoveCapture => false;
 
@@ -210,6 +228,63 @@ public interface IRaviaScene
 
     /// <summary>Notifies all mounted viewports that the underlying GPU device was lost or replaced.</summary>
     void NotifyGpuDeviceLost()
+    {
+    }
+
+    /// <summary>Attaches a host-owned <see cref="VideoManager"/> (or detaches when <c>null</c>).</summary>
+    void AttachVideoManager(VideoManager? videos)
+    {
+        _ = videos;
+    }
+
+    /// <summary>Attaches a host-owned <see cref="NativeHostManager"/> (or detaches when <c>null</c>).</summary>
+    void AttachNativeHostManager(NativeHostManager? nativeHosts)
+    {
+        _ = nativeHosts;
+    }
+
+    /// <summary>Advances playing <c>&lt;Video&gt;</c> slots without dirtying UI layout (0 B GC).</summary>
+    bool TickVideos(float deltaTimeSeconds)
+    {
+        _ = deltaTimeSeconds;
+        return false;
+    }
+
+    /// <summary>Prepares non-DRM <c>&lt;Video&gt;</c> GPU handles and patches <paramref name="arena"/> post-layout.</summary>
+    void PrepareVideos(FrameArena arena)
+    {
+        _ = arena;
+    }
+
+    /// <summary>Submits newly decoded video frames without running <c>.ravia</c> <c>Render()</c> or Flexbox relayout.</summary>
+    bool SubmitDirtyVideosOnly() => false;
+
+    /// <summary>Restores video dirty bits if cached presentation transiently failed or invalidated.</summary>
+    void RestoreVideoDirtyAfterFailedRedraw()
+    {
+    }
+
+    /// <summary>Purges resident video GPU textures and CoreVideo caches on mobile background / critical memory pressure.</summary>
+    void PurgeVideos(bool aggressive)
+    {
+        _ = aggressive;
+    }
+
+    /// <summary>Notifies mounted video players that the underlying GPU device was lost or replaced.</summary>
+    void NotifyVideoDeviceLost()
+    {
+    }
+
+    /// <summary>Synchronizes post-layout <c>&lt;NativeHost&gt;</c> underlay geometry and returns whether transparent swapchain mode is required.</summary>
+    bool SyncNativeHosts(FrameArena arena, bool hostVisible = true)
+    {
+        _ = arena;
+        _ = hostVisible;
+        return false;
+    }
+
+    /// <summary>Hides all mounted <c>&lt;NativeHost&gt;</c> underlays immediately (mobile background / surface suspend).</summary>
+    void HideNativeHosts()
     {
     }
 

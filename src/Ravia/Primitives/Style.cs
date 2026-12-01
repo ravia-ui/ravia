@@ -158,6 +158,25 @@ public enum ImageFit : byte
     None = 3,
 }
 
+/// <summary>Preferred Flexbox aspect ratio preset packed into <see cref="Style.Flags"/> bits <c>13..15</c>.</summary>
+public enum AspectRatioPreset : byte
+{
+    /// <summary>Unconstrained (<c>aspect-auto</c>).</summary>
+    None = 0,
+
+    /// <summary>Square <c>1:1</c> (<c>aspect-square</c>).</summary>
+    Square = 1,
+
+    /// <summary>Widescreen <c>16:9</c> (<c>aspect-video</c>).</summary>
+    Video = 2,
+
+    /// <summary>Classic <c>4:3</c> photo ratio.</summary>
+    Photo = 3,
+
+    /// <summary>Vertical <c>9:16</c> portrait video ratio.</summary>
+    Portrait = 4,
+}
+
 /// <summary>Bitflags modifying layout, overlay, text wrapping, and rendering behavior.</summary>
 [Flags]
 public enum StyleFlags : uint
@@ -206,6 +225,21 @@ public enum StyleFlags : uint
 
     /// <summary>Truncates overflowing single-line text with an ellipsis (<c>…</c>) when paired with <see cref="TextNoWrap"/>.</summary>
     TextEllipsis = 1u << 12,
+
+    /// <summary>3-bit bitmask storing <see cref="AspectRatioPreset"/> in bits <c>13..15</c>.</summary>
+    AspectRatioMask = 0b111u << 13,
+
+    /// <summary>Bitmask encoding <see cref="AspectRatioPreset.Square"/> (<c>1:1</c>) inside <see cref="Style.Flags"/>.</summary>
+    AspectRatioSquare = (uint)AspectRatioPreset.Square << 13,
+
+    /// <summary>Bitmask encoding <see cref="AspectRatioPreset.Video"/> (<c>16:9</c>) inside <see cref="Style.Flags"/>.</summary>
+    AspectRatioVideo = (uint)AspectRatioPreset.Video << 13,
+
+    /// <summary>Bitmask encoding <see cref="AspectRatioPreset.Photo"/> (<c>4:3</c>) inside <see cref="Style.Flags"/>.</summary>
+    AspectRatioPhoto = (uint)AspectRatioPreset.Photo << 13,
+
+    /// <summary>Bitmask encoding <see cref="AspectRatioPreset.Portrait"/> (<c>9:16</c>) inside <see cref="Style.Flags"/>.</summary>
+    AspectRatioPortrait = (uint)AspectRatioPreset.Portrait << 13,
 }
 
 /// <summary>
@@ -351,6 +385,17 @@ public struct Style
             return raw <= (uint)ImageFit.None ? (ImageFit)raw : ImageFit.Fill;
         }
         set => Flags = (StyleFlags)(((uint)Flags & ~(uint)StyleFlags.ImageFitMask) | (((uint)value & 0b111u) << 6));
+    }
+
+    /// <summary>Gets or sets the packed <see cref="Ravia.AspectRatioPreset"/> inside <see cref="Flags"/> bits <c>13..15</c>.</summary>
+    public AspectRatioPreset AspectRatio
+    {
+        readonly get
+        {
+            uint raw = ((uint)Flags & (uint)StyleFlags.AspectRatioMask) >> 13;
+            return raw <= (uint)AspectRatioPreset.Portrait ? (AspectRatioPreset)raw : AspectRatioPreset.None;
+        }
+        set => Flags = (StyleFlags)(((uint)Flags & ~(uint)StyleFlags.AspectRatioMask) | (((uint)value & 0b111u) << 13));
     }
 
     /// <summary>

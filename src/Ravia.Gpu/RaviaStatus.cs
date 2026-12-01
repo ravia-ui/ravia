@@ -47,8 +47,11 @@ public enum RaviaStatus : uint
     /// <summary>A viewport, pipeline, or GPU buffer handle was unknown or stale.</summary>
     InvalidHandle = 13,
 
-    /// <summary>An offscreen viewport texture allocation would exceed the configured VRAM byte budget.</summary>
+    /// <summary>An offscreen viewport or video texture allocation would exceed the configured VRAM byte budget.</summary>
     BudgetExceeded = 14,
+
+    /// <summary>Requested pixel format, hardware buffer import, or swapchain alpha mode is unsupported on this device.</summary>
+    UnsupportedFormat = 15,
 
     /// <summary>An internal Rust panic was safely trapped at the FFI boundary.</summary>
     InternalPanic = 255,

@@ -44,6 +44,10 @@ internal static class TailwindTokenDescriptions
             new[] { "Class", "@key", "Alt", "AriaLabel", "Src", "Asset", "Placeholder", "OnLoad", "OnError" }),
         new("GpuViewport", "Zero-copy offscreen `wgpu` texture & custom WGSL render-pass container (`IGpuViewport`) supporting direct `.ravia` HUD overlays at 120 Hz.",
             new[] { "Class", "@key", "Viewport", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+        new("Video", "Zero-copy single-pass hardware YUV (`NV12`/`P010`) video surface with automatic `<NativeHost>` DRM underlay fallback (`DrmProtected=\"true\"`) and `.ravia` HUD overlays at 120 Hz.",
+            new[] { "Class", "@key", "Source", "Controller", "Playing", "Muted", "Loop", "Volume", "PlaybackRate", "DrmProtected", "AriaLabel", "OnStateChanged", "OnTimeUpdated", "OnEnded", "OnError", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+        new("NativeHost", "Underlay escape hatch punching an anti-aliased transparent hole (`alpha = 0`) for OS-restricted surfaces (e.g., hardware DRM video) while keeping `.ravia` controls cleanly on top.",
+            new[] { "Class", "@key", "Host", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
     };
 
     private static readonly Dictionary<string, string> ExactDescriptions = new(StringComparer.Ordinal)
@@ -79,6 +83,11 @@ internal static class TailwindTokenDescriptions
         ["px-safe"] = "Additive horizontal OS safe-area padding (`Left` + `Right`).",
         ["py-safe"] = "Additive vertical OS safe-area padding (`Top` + `Bottom`).",
         ["pb-keyboard"] = "Additive bottom padding matching `max(SafeAreaInsets.Bottom, KeyboardBottom)` for mobile IME avoidance.",
+        ["aspect-auto"] = "Unconstrained Flexbox aspect ratio (`AspectRatioPreset.None`).",
+        ["aspect-square"] = "Fixed `1:1` square Flexbox aspect ratio (`AspectRatioPreset.Square`).",
+        ["aspect-video"] = "Fixed `16:9` widescreen video Flexbox aspect ratio (`AspectRatioPreset.Video`).",
+        ["aspect-4/3"] = "Fixed `4:3` photo Flexbox aspect ratio (`AspectRatioPreset.Photo`).",
+        ["aspect-9/16"] = "Fixed `9:16` vertical portrait Flexbox aspect ratio (`AspectRatioPreset.Portrait`).",
     };
 
     public static string DescribeToken(string fullToken)

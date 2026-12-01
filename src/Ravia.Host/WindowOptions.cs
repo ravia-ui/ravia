@@ -31,6 +31,11 @@ public readonly record struct SmokeCheckOptions(
 /// Left <c>null</c> by default so minimal apps avoid rooting optional OS bridge adapters and stay under the <c>35 MiB</c> NativeAOT budget.
 /// </param>
 /// <param name="MaxViewportBytes">Configured offscreen <c>&lt;GpuViewport&gt;</c> VRAM byte budget (defaults to <c>64 MiB</c> on desktop).</param>
+/// <param name="MaxVideoBytes">Configured <c>&lt;Video&gt;</c> GPU YUV texture VRAM byte budget (defaults to <c>64 MiB</c> on desktop).</param>
+/// <param name="VideoPlayerFactory">
+/// Optional factory creating an <see cref="IVideoPlayerFactory"/> (e.g., <c>RaviaVideo.CreateDefaultFactory</c>).
+/// Left <c>null</c> by default so non-video apps avoid rooting <c>Ravia.Video</c> and AVFoundation bindings.
+/// </param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
@@ -40,4 +45,6 @@ public readonly record struct WindowOptions(
     SmokeCheckOptions? SmokeCheckOptions = null,
     Func<IImageFetcher>? ImageFetcherFactory = null,
     Func<IBridgeHostContext, IRaviaBridge>? BridgeFactory = null,
-    ulong MaxViewportBytes = 64UL * 1024 * 1024);
+    ulong MaxViewportBytes = 64UL * 1024 * 1024,
+    ulong MaxVideoBytes = 64UL * 1024 * 1024,
+    Func<IVideoPlayerFactory>? VideoPlayerFactory = null);

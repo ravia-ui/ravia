@@ -1,0 +1,382 @@
+//! `SharedRenderer` media emission (`<Image>`, `<GpuViewport>`, `<Video>`, `<NativeHost>`)
+//! and `<Video>` registry delegation methods.
+
+use std::ffi::c_void;
+
+use crate::abi::{RaviaStatus, ValidatedFramePacket, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP};
+use crate::abi_video::{RaviaVideoFrameMeta, RaviaVideoHandle, RaviaVideoStats};
+use crate::layout::{snap_rect, RaviaContext};
+
+use super::image_atlas::ContextImageKey;
+use super::image_fit::compute_fitted_image_rect_and_uv;
+use super::{finite_non_neg, BatchKind, PrimitiveInstance, KIND_IMAGE};
+
+impl super::SharedRenderer {
+    /// Updates the configured video VRAM byte budget (`MaxVideoBytes`).
+    pub fn set_video_budget(&mut self, max_bytes: u64) {
+        self.videos.set_budget_bytes(max_bytes);
+    }
+
+    /// Returns current video registry telemetry.
+    #[must_use]
+    pub const fn video_stats(&self) -> RaviaVideoStats {
+        self.videos.stats()
+    }
+
+    /// Registers a new logical `<Video>` handle (`0` GPU bytes allocated until first frame).
+    ///
+    /// # Errors
+    /// Propagates [`super::video::VideoRegistry::create_video`] errors.
+    pub fn create_video(&mut self) -> Result<RaviaVideoHandle, RaviaStatus> {
+        self.videos.create_video()
+    }
+
+    /// Submits CPU / direct-buffer semi-planar `NV12` or `P010` planes into `handle`.
+    ///
+    /// # Errors
+    /// Propagates [`super::video::VideoRegistry::submit_yuv_planes`] errors.
+    #[allow(clippy::too_many_arguments)]
+    pub fn submit_video_yuv_planes(
+        &mut self,
+        handle: RaviaVideoHandle,
+        meta: RaviaVideoFrameMeta,
+        y_data: &[u8],
+        uv_data: &[u8],
+        y_stride_bytes: u32,
+        uv_stride_bytes: u32,
+    ) -> Result<(), RaviaStatus> {
+        let mut invalidated = false;
+        let res = self.videos.submit_yuv_planes(
+            &self.device,
+            &self.queue,
+            &self.video_bind_group_layout,
+            handle,
+            meta,
+            y_data,
+            uv_data,
+            y_stride_bytes,
+            uv_stride_bytes,
+            &mut invalidated,
+        );
+        if invalidated {
+            self.cached_frame_invalidated = true;
+        }
+        res
+    }
+
+    /// Imports an Apple `CVPixelBufferRef` (`NV12`/`P010`) zero-copy via `CVMetalTextureCache`.
+    ///
+    /// # Safety
+    /// On Apple targets, `pixel_buffer` must be a valid `CVPixelBufferRef` for the duration of this call.
+    ///
+    /// # Errors
+    /// Propagates [`super::video::VideoRegistry::import_apple_pixel_buffer`] errors.
+    pub unsafe fn import_apple_pixel_buffer(
+        &mut self,
+        handle: RaviaVideoHandle,
+        pixel_buffer: *const c_void,
+        override_meta: Option<RaviaVideoFrameMeta>,
+    ) -> Result<(), RaviaStatus> {
+        let mut invalidated = false;
+        // SAFETY: Caller upholds `pixel_buffer` validity contract.
+        let res = unsafe {
+            self.videos.import_apple_pixel_buffer(
+                &self.device,
+                &self.queue,
+                &self.video_bind_group_layout,
+                handle,
+                pixel_buffer,
+                override_meta,
+                &mut invalidated,
+            )
+        };
+        if invalidated {
+            self.cached_frame_invalidated = true;
+        }
+        res
+    }
+
+    /// Validated ABI stub for future Android Vulkan `AHardwareBuffer` import (returns `UnsupportedFormat`).
+    ///
+    /// # Errors
+    /// Propagates [`super::video::VideoRegistry::import_android_hardware_buffer`] errors.
+    pub fn import_android_hardware_buffer(
+        &self,
+        handle: RaviaVideoHandle,
+        hardware_buffer: *const c_void,
+    ) -> Result<(), RaviaStatus> {
+        self.videos
+            .import_android_hardware_buffer(handle, hardware_buffer)
+    }
+
+    /// Destroys a video handle and frees its GPU textures and retained `CoreVideo` buffers.
+    ///
+    /// # Errors
+    /// Propagates [`super::video::VideoRegistry::destroy_video`] errors.
+    pub fn destroy_video(&mut self, handle: RaviaVideoHandle) -> Result<(), RaviaStatus> {
+        if self
+            .videos
+            .destroy_video(&self.device, &self.queue, handle)?
+        {
+            self.cached_frame_invalidated = true;
+        }
+        Ok(())
+    }
+
+    /// Purges all resident video textures and retained `CoreVideo` buffers (mobile background / critical hook).
+    pub fn purge_videos(&mut self, aggressive: bool) {
+        if self
+            .videos
+            .purge_videos(&self.device, &self.queue, aggressive)
+        {
+            self.cached_frame_invalidated = true;
+        }
+    }
+
+    pub(super) fn emit_node_image(
+        &mut self,
+        ctx: &mut RaviaContext,
+        packet: &ValidatedFramePacket<'_>,
+        node_index: usize,
+        border_px: f32,
+        outer_radii_px: [f32; 4],
+        clip_rect_px: [f32; 4],
+    ) {
+        let node = &packet.nodes[node_index];
+        let handle = node.image_handle();
+        if !handle.is_valid() {
+            return;
+        }
+        let context_id = ctx.id();
+        let Some(resolved) = self.image_cache.resolve_and_pin(
+            context_id,
+            handle,
+            self.current_frame_id,
+            ctx.image_store_mut(),
+        ) else {
+            return;
+        };
+
+        let Some((content_phys, inner_radii, img_clip)) =
+            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
+        else {
+            return;
+        };
+
+        let style = &node.style;
+        let (dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
+            content_phys,
+            resolved.natural_width as f32,
+            resolved.natural_height as f32,
+            packet.dpi_scale,
+            resolved.uv_rect,
+            style.image_fit(),
+        );
+        if dst_rect[2] <= 0.0 || dst_rect[3] <= 0.0 {
+            return;
+        }
+
+        let tier_flag = u32::from(resolved.is_standalone);
+        let tag = KIND_IMAGE | (255 << 8) | (255 << 16) | (tier_flag << 24);
+        let batch_kind = if resolved.is_standalone {
+            BatchKind::StandaloneImage(ContextImageKey { context_id, handle })
+        } else {
+            BatchKind::Primary
+        };
+        self.push_instance(
+            PrimitiveInstance {
+                rect_px: dst_rect,
+                radii_or_uv: uv_rect,
+                clip_rect_px: img_clip,
+                params: inner_radii,
+                packed_colors: [tag, 0xFFFF_FFFF, 0, 0],
+            },
+            batch_kind,
+        );
+    }
+
+    pub(super) fn emit_node_viewport(
+        &mut self,
+        packet: &ValidatedFramePacket<'_>,
+        node_index: usize,
+        border_px: f32,
+        outer_radii_px: [f32; 4],
+        clip_rect_px: [f32; 4],
+    ) {
+        let node = &packet.nodes[node_index];
+        let handle = node.viewport_handle();
+        if !handle.is_valid() {
+            return;
+        }
+        let Some(resolved) = self.viewports.resolve_for_composite(handle) else {
+            return;
+        };
+        let premul = resolved.premultiplied_alpha;
+        let flip_y = resolved.flip_y;
+
+        let Some((content_phys, inner_radii, vp_clip)) =
+            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
+        else {
+            return;
+        };
+
+        let uv_rect = if flip_y {
+            [0.0, 1.0, 1.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0, 1.0]
+        };
+        let tier_flag: u32 = if premul { 2 } else { 1 };
+        let tag = KIND_IMAGE | (255 << 8) | (255 << 16) | (tier_flag << 24);
+        self.push_instance(
+            PrimitiveInstance {
+                rect_px: [
+                    content_phys.x,
+                    content_phys.y,
+                    content_phys.width,
+                    content_phys.height,
+                ],
+                radii_or_uv: uv_rect,
+                clip_rect_px: vp_clip,
+                params: inner_radii,
+                packed_colors: [tag, 0xFFFF_FFFF, 0, 0],
+            },
+            BatchKind::Viewport(handle),
+        );
+    }
+
+    pub(super) fn emit_node_video(
+        &mut self,
+        packet: &ValidatedFramePacket<'_>,
+        node_index: usize,
+        border_px: f32,
+        outer_radii_px: [f32; 4],
+        clip_rect_px: [f32; 4],
+    ) {
+        let node = &packet.nodes[node_index];
+        let handle = node.video_handle();
+        if !handle.is_valid() {
+            return;
+        }
+        let Some(resolved) = self.videos.resolve_for_composite(handle) else {
+            return;
+        };
+        let coded_w = resolved.coded_width;
+        let coded_h = resolved.coded_height;
+        let flip_y = resolved.flip_y;
+
+        let Some((content_phys, inner_radii, vid_clip)) =
+            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
+        else {
+            return;
+        };
+
+        let base_uv = if flip_y {
+            [0.0, 1.0, 1.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0, 1.0]
+        };
+        let (dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
+            content_phys,
+            coded_w as f32,
+            coded_h as f32,
+            packet.dpi_scale,
+            base_uv,
+            node.style.image_fit(),
+        );
+        if dst_rect[2] <= 0.0 || dst_rect[3] <= 0.0 {
+            return;
+        }
+
+        self.push_instance(
+            PrimitiveInstance {
+                rect_px: dst_rect,
+                radii_or_uv: uv_rect,
+                clip_rect_px: vid_clip,
+                params: inner_radii,
+                packed_colors: [0, 0, 0, 0],
+            },
+            BatchKind::VideoYuv(handle),
+        );
+    }
+
+    pub(super) fn emit_node_native_host(
+        &mut self,
+        packet: &ValidatedFramePacket<'_>,
+        node_index: usize,
+        border_px: f32,
+        outer_radii_px: [f32; 4],
+        clip_rect_px: [f32; 4],
+    ) {
+        let Some((content_phys, inner_radii, host_clip)) =
+            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
+        else {
+            return;
+        };
+
+        self.push_instance(
+            PrimitiveInstance {
+                rect_px: [
+                    content_phys.x,
+                    content_phys.y,
+                    content_phys.width,
+                    content_phys.height,
+                ],
+                radii_or_uv: [0.0, 0.0, 1.0, 1.0],
+                clip_rect_px: host_clip,
+                params: inner_radii,
+                packed_colors: [0, 0, 0, 0],
+            },
+            BatchKind::NativeHolePunch,
+        );
+    }
+}
+
+fn compute_media_box(
+    packet: &ValidatedFramePacket<'_>,
+    node_index: usize,
+    border_px: f32,
+    outer_radii_px: [f32; 4],
+    clip_rect_px: [f32; 4],
+) -> Option<(crate::layout::PhysicalRect, [f32; 4], [f32; 4])> {
+    let node = &packet.nodes[node_index];
+    let layout_box = &packet.layout_boxes_out[node_index];
+    let style = &node.style;
+    let scale = packet.dpi_scale;
+    let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0;
+    let border_logical = finite_non_neg(style.border_width);
+    let pad_left = finite_non_neg(style.padding.left) + border_logical;
+    let pad_right = finite_non_neg(style.padding.right) + border_logical;
+    let pad_top = finite_non_neg(style.padding.top) + border_logical;
+    let pad_bottom = finite_non_neg(style.padding.bottom) + border_logical;
+    let content_box = crate::abi::LayoutBox {
+        x: layout_box.x + pad_left,
+        y: layout_box.y + pad_top,
+        width: layout_box.width - (pad_left + pad_right),
+        height: layout_box.height - (pad_top + pad_bottom),
+        content_width: layout_box.content_width,
+        content_height: layout_box.content_height,
+    };
+    if content_box.width <= 0.0 || content_box.height <= 0.0 {
+        return None;
+    }
+    let content_phys = snap_rect(&content_box, scale, no_snap);
+    if content_phys.width <= 0.0 || content_phys.height <= 0.0 {
+        return None;
+    }
+    let media_clip = [
+        clip_rect_px[0].max(content_phys.x),
+        clip_rect_px[1].max(content_phys.y),
+        clip_rect_px[2].min(content_phys.x + content_phys.width),
+        clip_rect_px[3].min(content_phys.y + content_phys.height),
+    ];
+    if media_clip[2] <= media_clip[0] || media_clip[3] <= media_clip[1] {
+        return None;
+    }
+    let inner_radii = [
+        (outer_radii_px[0] - border_px).max(0.0),
+        (outer_radii_px[1] - border_px).max(0.0),
+        (outer_radii_px[2] - border_px).max(0.0),
+        (outer_radii_px[3] - border_px).max(0.0),
+    ];
+    Some((content_phys, inner_radii, media_clip))
+}

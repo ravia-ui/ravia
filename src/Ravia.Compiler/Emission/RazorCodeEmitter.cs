@@ -363,9 +363,13 @@ internal sealed partial class RazorCodeEmitter
                 EmitGpuViewport(el, indent);
                 break;
             case "Video":
+                EmitVideo(el, indent);
+                break;
+            case "NativeHost":
+                EmitNativeHost(el, indent);
+                break;
             case "MapView":
             case "MapMarker":
-            case "NativeHost":
                 return;
             default:
                 EmitChildComponent(el, indent);

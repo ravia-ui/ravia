@@ -2,9 +2,11 @@
 //! (`cosmic-text` + `etagere`) core exposed to C# 15 `NativeAOT` over a panic-safe C ABI.
 
 pub mod abi;
+pub mod abi_video;
 pub mod abi_viewport;
 pub mod atlas;
 mod atlas_ellipsis;
+mod ffi_video;
 mod ffi_viewport;
 pub mod gpu;
 pub mod image_cache;
@@ -17,6 +19,8 @@ mod system_fonts;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_video;
 #[cfg(test)]
 mod tests_viewport;
 

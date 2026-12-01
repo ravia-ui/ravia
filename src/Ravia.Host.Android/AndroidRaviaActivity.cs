@@ -1,4 +1,5 @@
 using Android.Content;
+using Android.Graphics;
 using Android.OS;
 using Android.Views;
 using Ravia.Bridge;
@@ -21,10 +22,16 @@ public abstract class AndroidRaviaActivity : Activity
     /// <summary>Default mobile offscreen <c>&lt;GpuViewport&gt;</c> VRAM budget (<c>32 MiB</c>).</summary>
     public const ulong DefaultMobileViewportBytes = 32UL * 1024 * 1024;
 
+    /// <summary>Default mobile <c>&lt;Video&gt;</c> GPU YUV texture VRAM budget (<c>32 MiB</c>).</summary>
+    public const ulong DefaultMobileVideoBytes = 32UL * 1024 * 1024;
+
     private FrameArena? _arena;
     private RaviaGpuContext? _gpuContext;
     private RaviaGpuSurface? _surface;
     private GpuViewportManager? _viewportManager;
+    private VideoManager? _videoManager;
+    private NativeHostManager? _nativeHostManager;
+    private AndroidNativeHostBackend? _nativeHostBackend;
     private ImageCacheManager? _imageManager;
     private IRaviaBridge? _bridge;
     private IRaviaScene? _scene;
@@ -33,6 +40,7 @@ public abstract class AndroidRaviaActivity : Activity
     private NativeTextInputOverlayCoordinator? _overlayCoordinator;
     private TouchScrollGestureRecognizer? _touchRecognizer;
     private AndroidVulkanSurfaceView? _surfaceView;
+    private FrameLayout? _underlayContainer;
     private FrameLayout? _rootLayout;
 
     /// <summary>Creates the root <see cref="IRaviaScene"/> for this Android activity.</summary>
@@ -50,6 +58,19 @@ public abstract class AndroidRaviaActivity : Activity
     /// <summary>Configured mobile offscreen <c>&lt;GpuViewport&gt;</c> VRAM budget (defaults to <c>32 MiB</c>).</summary>
     protected virtual ulong MaxViewportBytes => DefaultMobileViewportBytes;
 
+    /// <summary>Configured mobile <c>&lt;Video&gt;</c> GPU YUV texture VRAM budget (defaults to <c>32 MiB</c>).</summary>
+    protected virtual ulong MaxVideoBytes => DefaultMobileVideoBytes;
+
+    /// <summary>Optional factory creating an <see cref="IVideoPlayerFactory"/> (e.g., <see cref="AndroidRaviaVideo.CreateDefaultFactory"/>).</summary>
+    protected virtual Func<IVideoPlayerFactory>? VideoPlayerFactory => null;
+
+    /// <summary>
+    /// Opt-in flag enabling transparent <c>SurfaceView</c> z-order media overlay compositing for
+    /// sibling <c>&lt;NativeHost&gt;</c> and DRM <c>&lt;Video&gt;</c> underlays. Defaults to <c>false</c>
+    /// so standard apps keep opaque HWC fast-path compositing with zero extra SurfaceFlinger blending cost.
+    /// </summary>
+    protected virtual bool EnableNativeHostUnderlay => false;
+
     /// <inheritdoc />
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -63,12 +84,29 @@ public abstract class AndroidRaviaActivity : Activity
         }
 
         _rootLayout = new FrameLayout(this);
+        if (EnableNativeHostUnderlay)
+        {
+            _underlayContainer = new FrameLayout(this)
+            {
+                Visibility = ViewStates.Invisible,
+            };
+            _rootLayout.AddView(
+                _underlayContainer,
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        }
+
         _surfaceView = new AndroidVulkanSurfaceView(
             this,
             OnSurfaceCreated,
             OnSurfaceChanged,
             OnSurfaceDestroyed,
             OnSafeAreaChanged);
+        if (EnableNativeHostUnderlay)
+        {
+            _surfaceView.SetZOrderMediaOverlay(true);
+            _surfaceView.Holder?.SetFormat(Format.Translucent);
+        }
+
         _rootLayout.AddView(
             _surfaceView,
             new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
@@ -77,6 +115,13 @@ public abstract class AndroidRaviaActivity : Activity
         _arena = new FrameArena();
         _gpuContext = new RaviaGpuContext();
         _viewportManager = new GpuViewportManager();
+        _videoManager = new VideoManager(backend: null, VideoPlayerFactory?.Invoke());
+        if (_underlayContainer is not null)
+        {
+            _nativeHostBackend = new AndroidNativeHostBackend(_underlayContainer, () => _surfaceView.DpiScale);
+        }
+
+        _nativeHostManager = new NativeHostManager(_nativeHostBackend);
         _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: ImageFetcherFactory);
 
         _scene = CreateScene();
@@ -87,6 +132,8 @@ public abstract class AndroidRaviaActivity : Activity
         _scene.AttachBridge(_bridge);
         _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
         _scene.AttachViewportManager(_viewportManager);
+        _scene.AttachVideoManager(_videoManager);
+        _scene.AttachNativeHostManager(_nativeHostManager);
 
         float scale = _surfaceView.DpiScale;
         ViewportMetrics initialMetrics = ViewportMetrics.FromLogical(1f, 1f, scale);
@@ -153,10 +200,15 @@ public abstract class AndroidRaviaActivity : Activity
     {
         OnSurfaceDestroyed();
         _scene?.DetachWakeup();
+        _scene?.AttachNativeHostManager(null);
+        _scene?.AttachVideoManager(null);
         _scene?.AttachViewportManager(null);
         _overlayCoordinator?.Dispose();
         _choreographer?.Dispose();
         (_bridge as IDisposable)?.Dispose();
+        _nativeHostManager?.Dispose();
+        _nativeHostBackend?.Dispose();
+        _videoManager?.Dispose();
         _viewportManager?.Dispose();
         _imageManager?.Dispose();
         _gpuContext?.Dispose();
@@ -185,7 +237,9 @@ public abstract class AndroidRaviaActivity : Activity
         _surface = new RaviaGpuSurface(in desc);
         _surface.SetImageCacheBudget(MaxImageCacheBytes);
         _surface.SetViewportBudget(MaxViewportBytes);
+        _surface.SetVideoBudget(MaxVideoBytes);
         _viewportManager?.RebindBackend(_surface);
+        _videoManager?.RebindBackend(_surface);
         _imageManager.SetTrimGpuCacheHandler(aggressive => _surface?.TrimImageCache(_gpuContext, aggressive));
 
         var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
@@ -225,6 +279,7 @@ public abstract class AndroidRaviaActivity : Activity
         try
         {
             _viewportManager?.RebindBackend(null);
+            _videoManager?.RebindBackend(null);
         }
         finally
         {
@@ -293,6 +348,8 @@ public abstract class AndroidRaviaActivity : Activity
             _hasPalette = true;
             return surface.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats);
         }
+
+        public bool SetTransparentSwapchain(bool enabled) => surface.SetTransparentSwapchain(enabled);
     }
 
     private sealed class AndroidBridgeHostContext(Activity activity, View rootView) : IBridgeHostContext

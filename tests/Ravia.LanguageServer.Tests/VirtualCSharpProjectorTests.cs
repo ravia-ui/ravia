@@ -252,4 +252,47 @@ public sealed class VirtualCSharpProjectorTests
         // 12. Empty input returns None.
         Assert.Equal(CursorContextKind.None, IncompleteCursorScanner.Detect(string.Empty, 0).Kind);
     }
+
+    [Fact]
+    public void Projector_ProjectsVideoAndNativeHostTypedBindingsAndMediaEvents()
+    {
+        const string source = """
+            @using Ravia
+
+            <Col Class="w-full h-full">
+                <Video Source="@_url"
+                       Controller="@_ctrl"
+                       Playing="@_playing"
+                       DrmProtected="@_drm"
+                       OnStateChanged="@HandleState(e)"
+                       OnTimeUpdated="@HandleTime(e)"
+                       OnEnded="@HandleEnded"
+                       OnError="@HandleError(e)"
+                       Class="w-full aspect-video" />
+                <NativeHost Host="@_surface" Class="w-full aspect-square" />
+            </Col>
+
+            @code {
+                private string _url = "synthetic://nv12";
+                private IVideoController? _ctrl;
+                private INativeHostSurface? _surface;
+                private bool _playing;
+                private bool _drm;
+                private void HandleState(in UiEvent e) { }
+                private void HandleTime(in UiEvent e) { }
+                private void HandleEnded() { }
+                private void HandleError(in UiEvent e) { }
+            }
+            """;
+
+        RazorDocumentModel parsed = RazorParser.Parse("/tmp/Sample/VideoApp.ravia", source, "Sample", "/tmp/Sample");
+        ProjectedDocument projected = VirtualCSharpProjector.Project(parsed, source);
+
+        Assert.Contains("global::Ravia.IVideoController?", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("global::Ravia.INativeHostSurface?", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("HandleState(in e);", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("HandleTime(in e);", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("__RaviaBind(HandleEnded);", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("HandleError(in e);", projected.ProjectedCode, StringComparison.Ordinal);
+    }
 }

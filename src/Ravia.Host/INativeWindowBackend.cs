@@ -84,6 +84,9 @@ public interface INativeWindowBackend : IDisposable
     /// <summary>Native GPU layer handle (e.g., <c>CAMetalLayer*</c> on macOS).</summary>
     nint NativeSurfaceHandle { get; }
 
+    /// <summary>Optional sibling OS underlay backend for <c>&lt;NativeHost&gt;</c> and DRM <c>&lt;Video&gt;</c>.</summary>
+    INativeHostBackend? NativeHostBackend => null;
+
     /// <summary>Surface handle kind passed to <see cref="RaviaSurfaceDesc"/>.</summary>
     RaviaSurfaceKind SurfaceKind { get; }
 

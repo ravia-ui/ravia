@@ -76,6 +76,24 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     public bool HasActiveViewportAnimations => _host.HasActiveViewportAnimations;
 
     /// <inheritdoc />
+    public bool HasVideos => _host.HasVideos;
+
+    /// <inheritdoc />
+    public bool HasPendingVideoRedraws => _host.HasPendingVideoRedraws;
+
+    /// <inheritdoc />
+    public bool HasVideosNeedingPrepare => _host.HasVideosNeedingPrepare;
+
+    /// <inheritdoc />
+    public bool HasActiveVideoPlayback => _host.HasActiveVideoPlayback;
+
+    /// <inheritdoc />
+    public bool HasNativeHosts => _host.HasNativeHosts;
+
+    /// <inheritdoc />
+    public bool HasVisibleNativeHosts => _host.HasVisibleNativeHosts;
+
+    /// <inheritdoc />
     public bool HasRawPointerMoveCapture => _interaction.HasRawPointerMoveCapture(_host);
 
     /// <inheritdoc />
@@ -132,6 +150,36 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
 
     /// <inheritdoc />
     public void NotifyGpuDeviceLost() => _host.NotifyGpuDeviceLost();
+
+    /// <inheritdoc />
+    public void AttachVideoManager(VideoManager? videos) => _host.AttachVideoManager(videos);
+
+    /// <inheritdoc />
+    public void AttachNativeHostManager(NativeHostManager? nativeHosts) => _host.AttachNativeHostManager(nativeHosts);
+
+    /// <inheritdoc />
+    public bool TickVideos(float deltaTimeSeconds) => _host.TickVideos(deltaTimeSeconds);
+
+    /// <inheritdoc />
+    public void PrepareVideos(FrameArena arena) => _host.PrepareVideos(arena);
+
+    /// <inheritdoc />
+    public bool SubmitDirtyVideosOnly() => _host.SubmitDirtyVideosOnly();
+
+    /// <inheritdoc />
+    public void RestoreVideoDirtyAfterFailedRedraw() => _host.RestoreVideoDirtyAfterFailedRedraw();
+
+    /// <inheritdoc />
+    public void PurgeVideos(bool aggressive) => _host.PurgeVideos(aggressive);
+
+    /// <inheritdoc />
+    public void NotifyVideoDeviceLost() => _host.NotifyVideoDeviceLost();
+
+    /// <inheritdoc />
+    public bool SyncNativeHosts(FrameArena arena, bool hostVisible = true) => _host.SyncNativeHosts(arena, hostVisible);
+
+    /// <inheritdoc />
+    public void HideNativeHosts() => _host.HideNativeHosts();
 
     /// <inheritdoc />
     public AccessibilityTree BuildAccessibilityTree(FrameArena arena, uint generation)

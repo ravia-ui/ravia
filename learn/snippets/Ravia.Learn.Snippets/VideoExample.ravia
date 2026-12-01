@@ -1,0 +1,28 @@
+<Col Class="w-full h-full gap-3 p-4 bg-app">
+    <Box Class="relative w-full aspect-video rounded-xl overflow-hidden border border-subtle bg-black">
+        <Video Source="@_source"
+               Controller="@_controller"
+               Playing="@_playing"
+               Muted="@_muted"
+               Loop="true"
+               DrmProtected="@_drmProtected"
+               OnStateChanged="@HandleStateChanged(e)"
+               OnTimeUpdated="@HandleTimeUpdated(e)"
+               OnEnded="@HandleEnded"
+               OnError="@HandleError(e)"
+               AriaLabel="Zero-Copy Video Player"
+               Class="w-full h-full rounded-xl overflow-hidden object-contain" />
+
+        <Row Class="absolute bottom-3 left-3 right-3 px-3 py-2 bg-black/60 rounded-lg items-center gap-3">
+            <Button OnClick="@TogglePlay"
+                    Class="px-3 py-1 rounded-md bg-accent text-white text-xs font-semibold">
+                @(_playing ? "Pause" : "Play")
+            </Button>
+            <Button OnClick="@ToggleDrm"
+                    Class="px-3 py-1 rounded-md bg-surface-elevated text-primary text-xs font-semibold">
+                @(_drmProtected ? "DRM Underlay" : "GPU YUV")
+            </Button>
+            <Text Class="text-xs text-white">@($"{_positionSeconds:F1}s / {_durationSeconds:F1}s")</Text>
+        </Row>
+    </Box>
+</Col>

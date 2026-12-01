@@ -27,6 +27,12 @@ public interface IComponentHost
     /// <summary>Zero-GC per-node <c>&lt;GpuViewport&gt;</c> slot table for offscreen GPU viewports.</summary>
     GpuViewportSlotTable ViewportSlots { get; }
 
+    /// <summary>Zero-GC per-node <c>&lt;Video&gt;</c> slot table for single-pass YUV video playback.</summary>
+    VideoSlotTable VideoSlots { get; }
+
+    /// <summary>Zero-GC per-node <c>&lt;NativeHost&gt;</c> slot table for OS underlay surfaces.</summary>
+    NativeHostSlotTable NativeHostSlots { get; }
+
     /// <summary>Zero-GC per-node accessibility metadata table (<c>AriaLabel</c>, <c>&lt;Image Alt&gt;</c>, placeholders).</summary>
     AccessibilityMetadataTable AccessibilityMetadata { get; }
 

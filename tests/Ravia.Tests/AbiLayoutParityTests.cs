@@ -131,5 +131,47 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)44, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.LoadOp)));
         Assert.Equal((nint)48, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.DepthLoadOp)));
         Assert.Equal((nint)52, Marshal.OffsetOf<RaviaViewportPassDescNative>(nameof(RaviaViewportPassDescNative.Reserved)));
+
+        // M3b zero-copy <Video> & <NativeHost> ABI structs (`native/ravia_native/src/abi_video.rs`).
+        Assert.Equal(8, sizeof(VideoHandle));
+        Assert.Equal((nint)0, Marshal.OffsetOf<VideoHandle>(nameof(VideoHandle.Id)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<VideoHandle>(nameof(VideoHandle.Generation)));
+
+        Assert.Equal(32, sizeof(VideoFrameMeta));
+        Assert.Equal((nint)0, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.Width)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.Height)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.PixelFormat)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.ColorSpace)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.ColorRange)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.TransferFunction)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.Flags)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<VideoFrameMeta>(nameof(VideoFrameMeta.Reserved)));
+
+        Assert.Equal(64, sizeof(RaviaVideoYuvPlanesDescNative));
+        Assert.Equal((nint)0, Marshal.OffsetOf<RaviaVideoYuvPlanesDescNative>(nameof(RaviaVideoYuvPlanesDescNative.Meta)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<RaviaVideoYuvPlanesDescNative>(nameof(RaviaVideoYuvPlanesDescNative.YPtr)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<RaviaVideoYuvPlanesDescNative>(nameof(RaviaVideoYuvPlanesDescNative.UvPtr)));
+        Assert.Equal((nint)48, Marshal.OffsetOf<RaviaVideoYuvPlanesDescNative>(nameof(RaviaVideoYuvPlanesDescNative.YStrideBytes)));
+        Assert.Equal((nint)52, Marshal.OffsetOf<RaviaVideoYuvPlanesDescNative>(nameof(RaviaVideoYuvPlanesDescNative.UvStrideBytes)));
+        Assert.Equal((nint)56, Marshal.OffsetOf<RaviaVideoYuvPlanesDescNative>(nameof(RaviaVideoYuvPlanesDescNative.YByteLen)));
+        Assert.Equal((nint)60, Marshal.OffsetOf<RaviaVideoYuvPlanesDescNative>(nameof(RaviaVideoYuvPlanesDescNative.UvByteLen)));
+
+        Assert.Equal(32, sizeof(VideoGpuStats));
+        Assert.Equal((nint)0, Marshal.OffsetOf<VideoGpuStats>(nameof(VideoGpuStats.ResidentBytes)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<VideoGpuStats>(nameof(VideoGpuStats.BudgetBytes)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<VideoGpuStats>(nameof(VideoGpuStats.ActiveVideoCount)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<VideoGpuStats>(nameof(VideoGpuStats.ResidentFrameCount)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<VideoGpuStats>(nameof(VideoGpuStats.ZeroCopyImportCount)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<VideoGpuStats>(nameof(VideoGpuStats.Supports16BitNormRaw)));
+
+        // Verify AspectRatioPreset packs into Style.Flags bits 13..15 without growing Style beyond 212 bytes.
+        Style aspectStyle = Style.Default with { AspectRatio = AspectRatioPreset.Video };
+        Assert.Equal(AspectRatioPreset.Video, aspectStyle.AspectRatio);
+        Assert.Equal(AspectRatioPreset.Square, (Style.Default with { AspectRatio = AspectRatioPreset.Square }).AspectRatio);
+        Assert.Equal(AspectRatioPreset.Photo, (Style.Default with { AspectRatio = AspectRatioPreset.Photo }).AspectRatio);
+        Assert.Equal(AspectRatioPreset.Portrait, (Style.Default with { AspectRatio = AspectRatioPreset.Portrait }).AspectRatio);
+        Assert.Equal(AspectRatioPreset.None, (aspectStyle with { AspectRatio = AspectRatioPreset.None }).AspectRatio);
+        Assert.Equal(4, (byte)ElementKind.Video);
+        Assert.Equal(5, (byte)ElementKind.NativeHost);
     }
 }

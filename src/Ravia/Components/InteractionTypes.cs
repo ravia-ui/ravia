@@ -151,6 +151,18 @@ public enum UiEventKind : byte
 
     /// <summary>Pointer moved over an element bound to <c>OnPointerMove</c> or while captured.</summary>
     PointerMove = 16,
+
+    /// <summary>A <c>&lt;Video&gt;</c> transitioned between playback states (<see cref="UiEvent.MediaState"/>).</summary>
+    VideoStateChanged = 17,
+
+    /// <summary>Throttled (<c>4 Hz</c>) <c>&lt;Video&gt;</c> playback timestamp update (<see cref="UiEvent.MediaPositionSeconds"/>).</summary>
+    VideoTimeUpdated = 18,
+
+    /// <summary>A non-looping <c>&lt;Video&gt;</c> reached the end of its media stream.</summary>
+    VideoEnded = 19,
+
+    /// <summary>A <c>&lt;Video&gt;</c> decoder or media pipeline reported an error (<see cref="UiEvent.MediaErrorCode"/>).</summary>
+    VideoError = 20,
 }
 
 /// <summary>
@@ -185,6 +197,18 @@ public readonly struct UiEvent
     /// <summary>Hit element's <see cref="ElementNode.StableKey"/> (identifies rows inside <c>@foreach</c>).</summary>
     public readonly uint StableKey;
 
+    /// <summary>Current media playback position in seconds for <c>Video*</c> events.</summary>
+    public readonly double MediaPositionSeconds;
+
+    /// <summary>Total media duration in seconds for <c>Video*</c> events (<c>0</c> for live/unknown).</summary>
+    public readonly double MediaDurationSeconds;
+
+    /// <summary>Current playback state for <see cref="UiEventKind.VideoStateChanged"/> and <see cref="UiEventKind.VideoTimeUpdated"/>.</summary>
+    public readonly VideoPlaybackState MediaState;
+
+    /// <summary>Structured error code for <see cref="UiEventKind.VideoError"/> (<c>0</c> = none).</summary>
+    public readonly int MediaErrorCode;
+
     /// <summary>Typed view of <see cref="Modifiers"/> as <see cref="KeyModifiers"/> bitflags.</summary>
     public KeyModifiers ModifierFlags => (KeyModifiers)Modifiers;
 
@@ -198,7 +222,11 @@ public readonly struct UiEvent
         ushort keyCode = 0,
         byte modifiers = 0,
         uint nodeIndex = ElementNode.NoneIndex,
-        uint stableKey = 0)
+        uint stableKey = 0,
+        double mediaPositionSeconds = 0.0,
+        double mediaDurationSeconds = 0.0,
+        VideoPlaybackState mediaState = VideoPlaybackState.Idle,
+        int mediaErrorCode = 0)
     {
         Kind = kind;
         Modifiers = modifiers;
@@ -209,6 +237,10 @@ public readonly struct UiEvent
         ScrollDeltaY = scrollDeltaY;
         NodeIndex = nodeIndex;
         StableKey = stableKey;
+        MediaPositionSeconds = mediaPositionSeconds;
+        MediaDurationSeconds = mediaDurationSeconds;
+        MediaState = mediaState;
+        MediaErrorCode = mediaErrorCode;
     }
 }
 

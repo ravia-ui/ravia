@@ -51,7 +51,11 @@ public static partial class RaviaApp
         using var surfaceScope = surface;
         surface.SetImageCacheBudget(options.MaxImageCacheBytes);
         surface.SetViewportBudget(options.MaxViewportBytes);
+        surface.SetVideoBudget(options.MaxVideoBytes);
         using var viewportManager = new GpuViewportManager(surface);
+        IVideoPlayerFactory? videoFactory = options.VideoPlayerFactory?.Invoke();
+        using var videoManager = new VideoManager(surface, videoFactory);
+        using var nativeHostManager = new NativeHostManager(backend.NativeHostBackend);
         double gpuSwapchainMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
 
         using var imageManager = new ImageCacheManager(
@@ -77,6 +81,8 @@ public static partial class RaviaApp
         }
 
         scene.AttachViewportManager(viewportManager);
+        scene.AttachVideoManager(videoManager);
+        scene.AttachNativeHostManager(nativeHostManager);
         scene.AttachWakeup(backend.PostWakeup);
         var controller = new FrameLoopController(scene, arena, renderer, metrics);
         backend.SetAccessibilityTarget(controller);
@@ -92,7 +98,7 @@ public static partial class RaviaApp
             double engineFirstFrameMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
 
             SmokeCheckOptions? customSmoke = options.SmokeCheckOptions;
-            if (customSmoke is { AwaitInitialImages: true })
+            if (customSmoke is { AwaitInitialImages: true } || (scene.HasVideos && controller.IsDirty))
             {
                 long imgWaitStart = Stopwatch.GetTimestamp();
                 while ((scene.PendingImageDecodeCount > 0 || controller.IsDirty) &&
@@ -178,7 +184,10 @@ public static partial class RaviaApp
             using var retinaBench = new RaviaHeadlessRenderer(metrics.PhysicalWidth, metrics.PhysicalHeight);
             retinaBench.SetImageCacheBudget(options.MaxImageCacheBytes);
             retinaBench.SetViewportBudget(options.MaxViewportBytes);
+            retinaBench.SetVideoBudget(options.MaxVideoBytes);
             viewportManager.RebindBackend(retinaBench);
+            videoManager.RebindBackend(retinaBench);
+            nativeHostManager.RebindBackend(null);
             double[] frameMs = new double[BenchmarkFrameCount];
             long gcDeltaBytes;
             try
@@ -229,6 +238,7 @@ public static partial class RaviaApp
                 try
                 {
                     viewportManager.RebindBackend(null);
+                    videoManager.RebindBackend(null);
                 }
                 finally
                 {
@@ -354,6 +364,8 @@ public static partial class RaviaApp
         {
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
+            scene.AttachNativeHostManager(null);
+            scene.AttachVideoManager(null);
             scene.AttachViewportManager(null);
             scene.AttachBridge(null);
         }
@@ -369,7 +381,11 @@ public static partial class RaviaApp
         using var headless = new RaviaHeadlessRenderer(metrics.PhysicalWidth, metrics.PhysicalHeight);
         headless.SetImageCacheBudget(options.MaxImageCacheBytes);
         headless.SetViewportBudget(options.MaxViewportBytes);
+        headless.SetVideoBudget(options.MaxVideoBytes);
         using var viewportManager = new GpuViewportManager(headless);
+        IVideoPlayerFactory? videoFactory = options.VideoPlayerFactory?.Invoke();
+        using var videoManager = new VideoManager(headless, videoFactory);
+        using var nativeHostManager = new NativeHostManager(backend: null);
         double initMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
 
         using var imageManager = new ImageCacheManager(
@@ -382,6 +398,8 @@ public static partial class RaviaApp
         scene.AttachBridge(bridge);
         scene.AttachPlatformServices(context, clipboard: null, imageManager);
         scene.AttachViewportManager(viewportManager);
+        scene.AttachVideoManager(videoManager);
+        scene.AttachNativeHostManager(nativeHostManager);
         var controller = new FrameLoopController(scene, arena, renderer, metrics);
 
         try
@@ -390,7 +408,7 @@ public static partial class RaviaApp
             double firstFrameMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
 
             SmokeCheckOptions? customSmoke = options.SmokeCheckOptions;
-            if (customSmoke is { AwaitInitialImages: true })
+            if (customSmoke is { AwaitInitialImages: true } || (scene.HasVideos && controller.IsDirty))
             {
                 long imgWaitStart = Stopwatch.GetTimestamp();
                 while ((scene.PendingImageDecodeCount > 0 || controller.IsDirty) &&
@@ -519,6 +537,8 @@ public static partial class RaviaApp
         }
         finally
         {
+            scene.AttachNativeHostManager(null);
+            scene.AttachVideoManager(null);
             scene.AttachViewportManager(null);
             scene.AttachBridge(null);
         }

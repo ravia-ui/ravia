@@ -7,7 +7,7 @@ namespace Ravia.Gpu;
 /// and disposal) are serialized by an internal zero-GC <see cref="Lock"/> so shared-backend peers
 /// never access the underlying native renderer concurrently.
 /// </summary>
-public sealed unsafe class RaviaHeadlessRenderer : IGpuViewportBackend, IRaviaContextDetachTarget, IDisposable
+public sealed unsafe partial class RaviaHeadlessRenderer : IGpuViewportBackend, IVideoSurfaceBackend, IRaviaContextDetachTarget, IDisposable
 {
     private readonly Lock _nativeLock = new();
     private nint _handle;

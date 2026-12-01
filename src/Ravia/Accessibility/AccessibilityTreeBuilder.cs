@@ -304,7 +304,7 @@ public static class AccessibilityTreeBuilder
         bool isScrollArea = (node.Style.Flags & StyleFlags.RoleScrollArea) != 0;
         bool isText = node.Kind == ElementKind.Text;
         bool isImage = node.Kind == ElementKind.Image;
-        bool isGpuViewport = node.Kind == ElementKind.GpuViewport;
+        bool isGpuViewport = node.Kind is ElementKind.GpuViewport or ElementKind.Video or ElementKind.NativeHost;
         bool isClickableCustom = !isButton && !isTextInput && !isScrollArea && !isOverlayNode && !isGpuViewport &&
             (node.InteractionFlags & InteractionFlags.Clickable) != 0 &&
             node.EventSlotId != ElementNode.NoEventSlot;

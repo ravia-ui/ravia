@@ -119,6 +119,7 @@ internal static class TailwindTokenTables
         "text-primary", "text-secondary", "text-muted", "text-accent", "text-badge", "text-success", "text-danger", "text-warning",
         "border-subtle", "border-strong", "border-accent", "border-badge", "border-focus-ring",
         "object-fill", "object-cover", "object-contain", "object-none",
+        "aspect-auto", "aspect-square", "aspect-video", "aspect-4/3", "aspect-9/16",
         "pt-safe", "pr-safe", "pb-safe", "pl-safe", "p-safe", "px-safe", "py-safe", "pb-keyboard",
     };
 

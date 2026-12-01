@@ -15,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />

@@ -797,14 +797,17 @@ dependencies = [
  "bytemuck",
  "cosmic-text",
  "etagere",
+ "foreign-types",
  "image-webp",
  "memmap2",
+ "metal",
  "png",
  "pollster",
  "raw-window-handle",
  "swash",
  "taffy",
  "wgpu",
+ "wgpu-hal",
  "zune-jpeg",
 ]
 

@@ -63,6 +63,7 @@ export default defineConfig({
                 { label: 'Popover & Tooltip', slug: 'components/controls/overlays' },
                 { label: 'Image & GPU Cache', slug: 'components/controls/image' },
                 { label: 'GpuViewport & Custom WGSL', slug: 'components/controls/gpu-viewport' },
+                { label: 'Video & NativeHost', slug: 'components/controls/video-and-native-host' },
               ],
             },
           ],

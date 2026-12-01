@@ -29,6 +29,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private readonly nint _window;
     private readonly nint _view;
     private readonly nint _delegate;
+    private readonly nint _rootLayer;
+    private readonly nint _underlayLayer;
     private readonly nint _metalLayer;
     private readonly nint _trackingArea;
     private readonly nint _defaultRunLoopMode;
@@ -122,6 +124,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _shutdownToken = _shutdownCts.Token;
             InitializeImeSelectors();
             InitializeAccessibilitySelectors();
+            InitializeNativeHostSelectors();
 
             nint nsAppClass = ObjCRuntime.GetClass("NSApplication");
             _nsApp = ObjCRuntime.MsgSend_IntPtr(nsAppClass, ObjCRuntime.RegisterSelector("sharedApplication"));
@@ -189,14 +192,47 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 ObjCRuntime.MsgSend_Void_IntPtr(_view, ObjCRuntime.RegisterSelector("addTrackingArea:"), _trackingArea);
             }
 
-            _metalLayer = ObjCRuntime.MsgSend_IntPtr(_view, ObjCRuntime.RegisterSelector("layer"));
+            // Sibling CoreAnimation layer hierarchy inside a plain root CALayer:
+            //   rootLayer
+            //     ├── _underlayLayer (zPosition = 0, masksToBounds = YES) — hosts <NativeHost> / DRM AVPlayerLayer
+            //     └── _metalLayer    (zPosition = 1, opaque = YES unless underlay active) — Ravia GPU swapchain
+            // Sublayers of CAMetalLayer always render in front of the Metal drawable on macOS/iOS,
+            // so _underlayLayer MUST be a sibling behind _metalLayer.
+            _rootLayer = ObjCRuntime.MsgSend_IntPtr(_view, ObjCRuntime.RegisterSelector("layer"));
             double scale = ObjCRuntime.MsgSend_Double(_window, _selBackingScaleFactor);
             if (scale <= 0.0 || !double.IsFinite(scale))
             {
                 scale = 1.0;
             }
 
+            nint caLayerCls = ObjCRuntime.GetClass("CALayer");
+            nint caMetalLayerCls = ObjCRuntime.GetClass("CAMetalLayer");
+            nint selLayer = ObjCRuntime.RegisterSelector("layer");
+            nint selRetain = ObjCRuntime.RegisterSelector("retain");
+            nint selAddSublayer = ObjCRuntime.RegisterSelector("addSublayer:");
+            nint selSetZPosition = ObjCRuntime.RegisterSelector("setZPosition:");
+            nint selSetMasksToBounds = ObjCRuntime.RegisterSelector("setMasksToBounds:");
+            nint selSetOpaque = ObjCRuntime.RegisterSelector("setOpaque:");
+            nint selSetFrame = ObjCRuntime.RegisterSelector("setFrame:");
+
+            _underlayLayer = ObjCRuntime.MsgSend_IntPtr(
+                ObjCRuntime.MsgSend_IntPtr(caLayerCls, selLayer),
+                selRetain);
+            ObjCRuntime.MsgSend_Void_Double(_underlayLayer, selSetZPosition, 0.0);
+            ObjCRuntime.MsgSend_Void_Bool(_underlayLayer, selSetMasksToBounds, true);
+            ObjCRuntime.MsgSend_Void_CGRect(_underlayLayer, selSetFrame, rect);
+            ObjCRuntime.MsgSend_Void_IntPtr(_rootLayer, selAddSublayer, _underlayLayer);
+
+            _metalLayer = ObjCRuntime.MsgSend_IntPtr(
+                ObjCRuntime.MsgSend_IntPtr(caMetalLayerCls, selLayer),
+                selRetain);
+            ObjCRuntime.MsgSend_Void_Double(_metalLayer, selSetZPosition, 1.0);
+            ObjCRuntime.MsgSend_Void_Bool(_metalLayer, selSetOpaque, true);
             ObjCRuntime.MsgSend_Void_Double(_metalLayer, _selSetContentsScale, scale);
+            ObjCRuntime.MsgSend_Void_CGRect(_metalLayer, selSetFrame, rect);
+            ObjCRuntime.MsgSend_Void_IntPtr(_rootLayer, selAddSublayer, _metalLayer);
+
+            _nativeHostBackend = new MacOsNativeHostBackend(this);
             ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("setContentView:"), _view);
             ObjCRuntime.MsgSend_Void(_window, ObjCRuntime.RegisterSelector("center"));
             if (options.SmokeCheckMode)
@@ -223,6 +259,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     public IBridgeHostContext BridgeHostContext => _bridgeHostContext;
 
     public nint NativeSurfaceHandle => _metalLayer;
+
+    public INativeHostBackend? NativeHostBackend => _nativeHostBackend;
 
     public RaviaSurfaceKind SurfaceKind => RaviaSurfaceKind.CoreAnimationLayer;
 
@@ -451,6 +489,19 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 ObjCRuntime.MsgSend_Void(_window, ObjCRuntime.RegisterSelector("release"));
             }
 
+            ReleaseNativeHostResources();
+            if (_metalLayer != 0)
+            {
+                ObjCRuntime.MsgSend_Void(_metalLayer, ObjCRuntime.RegisterSelector("removeFromSuperlayer"));
+                ObjCRuntime.MsgSend_Void(_metalLayer, ObjCRuntime.RegisterSelector("release"));
+            }
+
+            if (_underlayLayer != 0)
+            {
+                ObjCRuntime.MsgSend_Void(_underlayLayer, ObjCRuntime.RegisterSelector("removeFromSuperlayer"));
+                ObjCRuntime.MsgSend_Void(_underlayLayer, ObjCRuntime.RegisterSelector("release"));
+            }
+
             if (_view != 0)
             {
                 ObjCRuntime.MsgSend_Void(_view, ObjCRuntime.RegisterSelector("release"));
@@ -519,7 +570,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             scale = 1.0;
         }
 
-        ObjCRuntime.MsgSend_Void_Double(_metalLayer, _selSetContentsScale, scale);
+        SyncSiblingLayerFrames(bounds, scale);
         return ViewportMetrics.FromLogical((float)bounds.Size.Width, (float)bounds.Size.Height, (float)scale);
     }
 
@@ -647,7 +698,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         _ = cmd;
         try
         {
-            nint layerCls = ObjCRuntime.GetClass("CAMetalLayer");
+            nint layerCls = ObjCRuntime.GetClass("CALayer");
             return ObjCRuntime.MsgSend_IntPtr(layerCls, ObjCRuntime.RegisterSelector("layer"));
         }
         catch

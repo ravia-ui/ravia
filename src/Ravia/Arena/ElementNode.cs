@@ -16,6 +16,12 @@ public enum ElementKind : byte
 
     /// <summary>Offscreen GPU viewport container referencing a native <see cref="GpuViewportHandle"/>.</summary>
     GpuViewport = 3,
+
+    /// <summary>Single-pass GPU YUV video container referencing a native <see cref="VideoHandle"/>.</summary>
+    Video = 4,
+
+    /// <summary>Transparent hole-punched container synchronized to an OS-managed underlay surface.</summary>
+    NativeHost = 5,
 }
 
 /// <summary>
@@ -164,6 +170,28 @@ public struct ElementNode
         {
             TextUtf8Offset = value.Id;
             TextUtf8Length = value.Generation;
+        }
+    }
+
+    /// <summary>Gets or sets the packed <see cref="Ravia.VideoHandle"/> for <see cref="ElementKind.Video"/> nodes.</summary>
+    public VideoHandle VideoHandle
+    {
+        readonly get => new(TextUtf8Offset, TextUtf8Length);
+        set
+        {
+            TextUtf8Offset = value.Id;
+            TextUtf8Length = value.Generation;
+        }
+    }
+
+    /// <summary>Gets or sets the packed native underlay host ID for <see cref="ElementKind.NativeHost"/> nodes.</summary>
+    public uint NativeHostId
+    {
+        readonly get => TextUtf8Offset;
+        set
+        {
+            TextUtf8Offset = value;
+            TextUtf8Length = 0;
         }
     }
 }

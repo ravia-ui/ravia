@@ -571,6 +571,7 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
             width: to_taffy_dimension(s.max_width),
             height: to_taffy_dimension(s.max_height),
         },
+        aspect_ratio: s.aspect_ratio(),
         padding: to_taffy_edges_lp(s.padding),
         margin: to_taffy_edges_lpa(s.margin),
         border: Rect::length(border_px),

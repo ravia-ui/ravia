@@ -1,0 +1,136 @@
+using System.Globalization;
+using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
+
+namespace Ravia.Compiler.Emission;
+
+internal sealed partial class RazorCodeEmitter
+{
+    private void EmitNativeHost(RazorElementNode el, int indent)
+    {
+        ParsedClassAttribute? parsedClass = null;
+        string? explicitKeyExpr = null;
+        string? ariaLabelExpr = null;
+        string? hostExpr = null;
+        var boundEvents = new List<BoundEvent>();
+
+        for (int i = 0; i < el.Attributes.Length; i++)
+        {
+            RazorAttributeNode attr = el.Attributes[i];
+            if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
+            {
+                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+            }
+            else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
+            {
+                explicitKeyExpr = attr.Value;
+            }
+            else if (string.Equals(attr.Name, "Host", StringComparison.Ordinal))
+            {
+                if (attr.ValueKind != RazorAttributeValueKind.Expression || string.IsNullOrWhiteSpace(attr.Value))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV004",
+                        attr.Span,
+                        "'Host' attribute on '<NativeHost>' must be a C# expression of type 'INativeHostSurface?' (e.g., Host=\"@_underlay\")."));
+                }
+                else
+                {
+                    hostExpr = $"(global::Ravia.INativeHostSurface?)({attr.Value})";
+                }
+            }
+            else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
+            {
+            }
+            else if (TryBindEventAttribute(attr, boundEvents))
+            {
+            }
+            else
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV004",
+                    attr.Span,
+                    $"Unsupported attribute '{attr.Name}' on Ravia primitive '<NativeHost>'."));
+            }
+        }
+
+        if (hostExpr is null)
+        {
+            _diagnostics.Add(new RazorDiagnosticInfo(
+                "RAV004",
+                el.Span,
+                "Missing required 'Host' attribute on '<NativeHost>'."));
+            return;
+        }
+
+        parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
+        bool hasTooltipChild = HasDirectTooltipChild(el.Children);
+        int styleId = _styleCounter++;
+        string stylePrefix = "Style_N" + styleId.ToString(CultureInfo.InvariantCulture);
+        uint baseKey = ++_keyCounter;
+        string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
+        ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
+        string interactionFlagsExpr = ComputeInteractionFlagsExpr(
+            isButton: false,
+            boundEvents,
+            parsedClass,
+            forceHoverable: hasTooltipChild);
+
+        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: false);
+        bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
+        bool needsBlock = parsedClass.IsConditional || parsedClass.Primary.HasAnyVariant ||
+                          (parsedClass.FalseBranch is not null && parsedClass.FalseBranch.HasAnyVariant) ||
+                          hasKeyVar || ariaLabelExpr is not null;
+
+        int innerIndent = BeginOptionalBlock(needsBlock, indent);
+        string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
+        string styleArg = EmitStyleResolution(
+            styleId,
+            stylePrefix,
+            parsedClass,
+            isButton: false,
+            isContainer: true,
+            isText: false,
+            forceLocalStyleVar: false,
+            keyArg,
+            innerIndent);
+
+        AppendIndent(innerIndent);
+        _renderBody.Append("_ = b.OpenNativeHost(").Append(styleArg)
+            .Append(", ").Append(hostExpr)
+            .Append(", selfId.Value, ").Append(keyArg)
+            .Append(", ").Append(interactionFlagsExpr)
+            .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
+        if (ariaLabelExpr is not null)
+        {
+            _renderBody.Append(", ariaLabel: ").Append(ariaLabelExpr);
+        }
+
+        _renderBody.AppendLine(");");
+
+        if (!el.Children.IsEmpty)
+        {
+            KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
+            bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            _enclosingElementKeys.Add(keyArg);
+
+            EmitNodeList(el.Children, innerIndent);
+
+            _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
+            if (pushedText)
+            {
+                _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);
+            }
+
+            if (explicitKeyExpr is not null)
+            {
+                PopExplicitKeyScope(shadowed);
+            }
+        }
+
+        AppendIndent(innerIndent);
+        _renderBody.AppendLine("b.CloseNativeHost();");
+        EndOptionalBlock(needsBlock, indent);
+    }
+}

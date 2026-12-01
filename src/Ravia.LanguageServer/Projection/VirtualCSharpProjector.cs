@@ -28,7 +28,7 @@ internal sealed class VirtualCSharpProjector
     {
         "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp",
         "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnInput", "OnChange", "OnSubmit",
-        "OnClose", "OnLoad", "OnError",
+        "OnClose", "OnLoad", "OnError", "OnStateChanged", "OnTimeUpdated", "OnEnded",
     };
 
     private readonly RazorDocumentModel _doc;
@@ -417,6 +417,34 @@ internal sealed class VirtualCSharpProjector
         {
             AppendIndent(indent);
             _sb.Append("global::Ravia.IGpuViewport? __vp")
+                .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
+            return;
+        }
+
+        if (string.Equals(tagName, "Video", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Controller", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Expression &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("global::Ravia.IVideoController? __vc")
+                .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
+            return;
+        }
+
+        if (string.Equals(tagName, "NativeHost", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Host", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Expression &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("global::Ravia.INativeHostSurface? __nh")
                 .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Append(" = (");
             AppendMapped(attr.Value, attr.ValueSpan);

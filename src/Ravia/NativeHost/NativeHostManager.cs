@@ -1,0 +1,339 @@
+namespace Ravia;
+
+/// <summary>
+/// Host-owned, zero-GC coordinator managing sibling OS underlay surfaces (<c>&lt;NativeHost&gt;</c>
+/// and <c>&lt;Video DrmProtected="true"&gt;</c>), hierarchical clip-rect synchronization, and dynamic
+/// transparent-swapchain activation.
+/// </summary>
+public sealed class NativeHostManager : IDisposable
+{
+    private readonly struct PendingDetach(uint hostId, INativeHostSurface surface)
+    {
+        public readonly uint HostId = hostId;
+        public readonly INativeHostSurface Surface = surface;
+    }
+
+    private INativeHostBackend? _backend;
+    private NativeHostSlotTable? _slotTable;
+    private bool _underlayModeActive;
+    private bool _disposed;
+
+    private PendingDetach[] _pendingDetaches = new PendingDetach[4];
+    private int _pendingDetachCount;
+
+    /// <summary>Creates a <see cref="NativeHostManager"/> bound to an optional platform <paramref name="backend"/>.</summary>
+    public NativeHostManager(INativeHostBackend? backend = null)
+    {
+        _backend = backend;
+    }
+
+    /// <summary>Active platform underlay backend, or <c>null</c> in headless mode.</summary>
+    public INativeHostBackend? Backend => _backend;
+
+    /// <summary>True when at least one underlay slot is currently visible and swapchain transparency should be enabled.</summary>
+    public bool HasVisibleUnderlays => _slotTable is { HasVisibleSlots: true };
+
+    /// <summary>True when unmounted or replaced underlay surfaces await detachment from the platform backend.</summary>
+    public bool HasPendingDetaches => _pendingDetachCount > 0;
+
+    internal void BindSlotTable(NativeHostSlotTable? slotTable) => _slotTable = slotTable;
+
+    internal void EnqueuePendingDetach(uint hostId, INativeHostSurface surface)
+    {
+        if (_pendingDetachCount == _pendingDetaches.Length)
+        {
+            Array.Resize(ref _pendingDetaches, _pendingDetaches.Length * 2);
+        }
+
+        _pendingDetaches[_pendingDetachCount++] = new PendingDetach(hostId, surface);
+    }
+
+    /// <summary>
+    /// Attaches or detaches the platform <see cref="INativeHostBackend"/> (e.g., Stage 4b headless rebind
+    /// or Android <c>OnSurfaceDestroyed</c>), detaching any mounted underlays cleanly before swapping.
+    /// </summary>
+    public void RebindBackend(INativeHostBackend? newBackend)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (ReferenceEquals(_backend, newBackend))
+        {
+            return;
+        }
+
+        if (_backend is not null)
+        {
+            _slotTable?.DetachAllFromBackend(this);
+            DrainPendingDetaches(_backend);
+            if (_underlayModeActive)
+            {
+                _backend.SetUnderlayModeActive(false);
+                _underlayModeActive = false;
+            }
+        }
+
+        _backend = newBackend;
+    }
+
+    /// <summary>
+    /// Synchronizes post-layout <see cref="FrameArena"/> bounds and hierarchical ancestor clip rects
+    /// into all mounted <c>&lt;NativeHost&gt;</c> underlays with 0 B steady-state GC.
+    /// Returns <c>true</c> when at least one underlay is visible (requiring transparent swapchain mode).
+    /// </summary>
+    public bool SyncFromLayout(
+        FrameArena arena,
+        NativeHostSlotTable slotTable,
+        bool hostVisible = true)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(arena);
+        ArgumentNullException.ThrowIfNull(slotTable);
+
+        INativeHostBackend? backend = _backend;
+        if (backend is not null)
+        {
+            DrainPendingDetaches(backend);
+        }
+
+        if (!slotTable.HasAnySlots)
+        {
+            slotTable.SetHasVisibleSlots(false);
+            UpdateBackendUnderlayMode(backend, active: false);
+            return false;
+        }
+
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        ReadOnlySpan<uint> parents = slotTable.BuildParentIndices(nodes);
+        float vpW = MathF.Max(0f, arena.LogicalWidth);
+        float vpH = MathF.Max(0f, arena.LogicalHeight);
+        float dpiScale = arena.DpiScale;
+
+        bool anyVisible = false;
+        Span<NativeHostSlotTable.NativeHostSlot> slots = slotTable.SlotsSpan;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            ref NativeHostSlotTable.NativeHostSlot slot = ref slots[i];
+            if (!slot.Active || slot.Surface is null)
+            {
+                continue;
+            }
+
+            if (slot.NodeIndex >= (uint)nodes.Length || slot.NodeIndex >= (uint)boxes.Length ||
+                nodes[(int)slot.NodeIndex].Kind != ElementKind.NativeHost)
+            {
+                continue;
+            }
+
+            ref readonly ElementNode node = ref nodes[(int)slot.NodeIndex];
+            ref readonly LayoutBox box = ref boxes[(int)slot.NodeIndex];
+
+            float border = float.IsFinite(node.Style.BorderWidth) && node.Style.BorderWidth > 0f ? node.Style.BorderWidth : 0f;
+            float padL = NonNeg(node.Style.Padding.Left) + border;
+            float padR = NonNeg(node.Style.Padding.Right) + border;
+            float padT = NonNeg(node.Style.Padding.Top) + border;
+            float padB = NonNeg(node.Style.Padding.Bottom) + border;
+
+            float x = box.X + padL;
+            float y = box.Y + padT;
+            float w = MathF.Max(0f, box.Width - (padL + padR));
+            float h = MathF.Max(0f, box.Height - (padT + padB));
+
+            ComputeHierarchicalClip(nodes, boxes, parents, slot.NodeIndex, vpW, vpH, out float clipMinX, out float clipMinY, out float clipMaxX, out float clipMaxY);
+            clipMinX = MathF.Max(clipMinX, x);
+            clipMinY = MathF.Max(clipMinY, y);
+            clipMaxX = MathF.Min(clipMaxX, x + w);
+            clipMaxY = MathF.Min(clipMaxY, y + h);
+
+            float clipW = MathF.Max(0f, clipMaxX - clipMinX);
+            float clipH = MathF.Max(0f, clipMaxY - clipMinY);
+            bool visible = hostVisible && w > 0.5f && h > 0.5f && clipW > 0.5f && clipH > 0.5f;
+            if (visible)
+            {
+                anyVisible = true;
+            }
+
+            var radii = new Corners(
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.TopLeft) - border),
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.TopRight) - border),
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.BottomRight) - border),
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.BottomLeft) - border));
+
+            var placement = new NativeHostPlacement(
+                slot.HostId,
+                visible,
+                x,
+                y,
+                w,
+                h,
+                clipMinX,
+                clipMinY,
+                clipW,
+                clipH,
+                dpiScale,
+                radii);
+
+            if (backend is not null)
+            {
+                if (!slot.AttachedToBackend)
+                {
+                    backend.AttachUnderlay(slot.HostId, slot.Surface);
+                    slot.AttachedToBackend = true;
+                }
+
+                if (!slot.HasLastPlacement || !slot.LastPlacement.Matches(in placement))
+                {
+                    backend.UpdateUnderlay(slot.HostId, slot.Surface, in placement);
+                    slot.Surface.OnPlacementUpdated(in placement);
+                    slot.LastPlacement = placement;
+                    slot.HasLastPlacement = true;
+                }
+            }
+            else if (!slot.HasLastPlacement || !slot.LastPlacement.Matches(in placement))
+            {
+                slot.Surface.OnPlacementUpdated(in placement);
+                slot.LastPlacement = placement;
+                slot.HasLastPlacement = true;
+            }
+        }
+
+        slotTable.SetHasVisibleSlots(anyVisible);
+        UpdateBackendUnderlayMode(backend, anyVisible);
+        return anyVisible;
+    }
+
+    /// <summary>Hides all mounted underlays immediately (e.g., mobile background / Android <c>SurfaceDestroyed</c>).</summary>
+    public void HideAll(NativeHostSlotTable slotTable)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        INativeHostBackend? backend = _backend;
+        Span<NativeHostSlotTable.NativeHostSlot> slots = slotTable.SlotsSpan;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            ref NativeHostSlotTable.NativeHostSlot slot = ref slots[i];
+            if (!slot.Active || slot.Surface is null)
+            {
+                continue;
+            }
+
+            var hidden = new NativeHostPlacement(slot.HostId, false, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, default);
+            if (!slot.HasLastPlacement || slot.LastPlacement.IsVisible)
+            {
+                if (backend is not null && slot.AttachedToBackend)
+                {
+                    backend.UpdateUnderlay(slot.HostId, slot.Surface, in hidden);
+                }
+
+                slot.Surface.OnPlacementUpdated(in hidden);
+                slot.LastPlacement = hidden;
+                slot.HasLastPlacement = true;
+            }
+        }
+
+        slotTable.SetHasVisibleSlots(false);
+        UpdateBackendUnderlayMode(backend, active: false);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_backend is not null)
+        {
+            _slotTable?.DetachAllFromBackend(this);
+            DrainPendingDetaches(_backend);
+            if (_underlayModeActive)
+            {
+                _backend.SetUnderlayModeActive(false);
+                _underlayModeActive = false;
+            }
+        }
+
+        _backend = null;
+        _slotTable = null;
+    }
+
+    private void UpdateBackendUnderlayMode(INativeHostBackend? backend, bool active)
+    {
+        if (backend is not null && _underlayModeActive != active)
+        {
+            backend.SetUnderlayModeActive(active);
+            _underlayModeActive = active;
+        }
+    }
+
+    private void DrainPendingDetaches(INativeHostBackend backend)
+    {
+        for (int i = 0; i < _pendingDetachCount; i++)
+        {
+            PendingDetach item = _pendingDetaches[i];
+            backend.DetachUnderlay(item.HostId, item.Surface);
+            _pendingDetaches[i] = default;
+        }
+
+        _pendingDetachCount = 0;
+    }
+
+    private static void ComputeHierarchicalClip(
+        ReadOnlySpan<ElementNode> nodes,
+        ReadOnlySpan<LayoutBox> boxes,
+        ReadOnlySpan<uint> parents,
+        uint nodeIndex,
+        float vpW,
+        float vpH,
+        out float minX,
+        out float minY,
+        out float maxX,
+        out float maxY)
+    {
+        minX = 0f;
+        minY = 0f;
+        maxX = vpW;
+        maxY = vpH;
+
+        uint cursor = parents[(int)nodeIndex];
+        int guard = 0;
+        while (cursor != ElementNode.NoneIndex && cursor < (uint)nodes.Length && guard++ < 128)
+        {
+            ref readonly ElementNode anc = ref nodes[(int)cursor];
+            if ((anc.Style.Flags & StyleFlags.OverlayPortal) != 0)
+            {
+                break;
+            }
+
+            ref readonly LayoutBox ancBox = ref boxes[(int)cursor];
+            float ancBorder = NonNeg(anc.Style.BorderWidth);
+            bool clipX = anc.Style.Overflow is OverflowMode.Clip or OverflowMode.Scroll;
+            bool clipY = anc.Style.OverflowY switch
+            {
+                OverflowAxis.Visible => false,
+                OverflowAxis.Clip or OverflowAxis.Scroll => true,
+                _ => clipX,
+            };
+
+            if (clipX)
+            {
+                minX = MathF.Max(minX, ancBox.X + ancBorder);
+                maxX = MathF.Min(maxX, ancBox.X + ancBox.Width - ancBorder);
+            }
+
+            if (clipY)
+            {
+                minY = MathF.Max(minY, ancBox.Y + ancBorder);
+                maxY = MathF.Min(maxY, ancBox.Y + ancBox.Height - ancBorder);
+            }
+
+            cursor = parents[(int)cursor];
+        }
+    }
+
+    private static float NonNeg(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
+}

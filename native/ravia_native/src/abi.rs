@@ -48,6 +48,27 @@ pub const STYLE_FLAG_IMAGE_FIT_SHIFT: u32 = 6;
 /// Bit mask of the 3-bit `ImageFit` discriminant packed inside [`Style::flags`].
 pub const STYLE_FLAG_IMAGE_FIT_MASK: u32 = 0b111 << STYLE_FLAG_IMAGE_FIT_SHIFT;
 
+/// Bit shift of the 3-bit `AspectRatioPreset` discriminant packed inside [`Style::flags`].
+pub const STYLE_FLAG_ASPECT_RATIO_SHIFT: u32 = 13;
+
+/// Bit mask of the 3-bit `AspectRatioPreset` discriminant packed inside [`Style::flags`].
+pub const STYLE_FLAG_ASPECT_RATIO_MASK: u32 = 0b111 << STYLE_FLAG_ASPECT_RATIO_SHIFT;
+
+/// Aspect ratio preset: auto / unconstrained.
+pub const ASPECT_RATIO_NONE: u8 = 0;
+
+/// Aspect ratio preset: square (`1:1`, `aspect-square`).
+pub const ASPECT_RATIO_SQUARE: u8 = 1;
+
+/// Aspect ratio preset: widescreen video (`16:9`, `aspect-video`).
+pub const ASPECT_RATIO_VIDEO: u8 = 2;
+
+/// Aspect ratio preset: photo (`4:3`).
+pub const ASPECT_RATIO_PHOTO: u8 = 3;
+
+/// Aspect ratio preset: vertical portrait (`9:16`).
+pub const ASPECT_RATIO_PORTRAIT: u8 = 4;
+
 /// Image fit mode: stretch to fill the box (CSS `object-fit: fill` default).
 pub const IMAGE_FIT_FILL: u8 = 0;
 
@@ -72,6 +93,14 @@ pub const ELEMENT_KIND_IMAGE: u8 = 2;
 /// Element kind: container hosting an offscreen `wgpu` viewport texture ([`crate::abi_viewport::RaviaViewportHandle`])
 /// with optional `.ravia` overlay children composited on top.
 pub const ELEMENT_KIND_GPU_VIEWPORT: u8 = 3;
+
+/// Element kind: container hosting a single-pass YUV video surface ([`crate::abi_video::RaviaVideoHandle`])
+/// with optional `.ravia` overlay children composited on top.
+pub const ELEMENT_KIND_VIDEO: u8 = 4;
+
+/// Element kind: container punching an anti-aliased transparent hole (`alpha = 0`) for an OS-managed
+/// underlay surface (e.g., hardware DRM video) with optional `.ravia` overlay children composited on top.
+pub const ELEMENT_KIND_NATIVE_HOST: u8 = 5;
 
 /// Native surface kind: Apple macOS / iOS `CAMetalLayer*`.
 pub const SURFACE_KIND_CORE_ANIMATION_LAYER: u32 = 1;
@@ -111,8 +140,10 @@ pub enum RaviaStatus {
     ShaderCompileFailed = 12,
     /// A viewport, pipeline, or GPU buffer handle was unknown or stale.
     InvalidHandle = 13,
-    /// An offscreen viewport texture allocation would exceed the configured VRAM byte budget.
+    /// An offscreen viewport or video texture allocation would exceed the configured VRAM byte budget.
     BudgetExceeded = 14,
+    /// Requested pixel format, hardware buffer import, or swapchain alpha mode is unsupported on this device.
+    UnsupportedFormat = 15,
     /// An unexpected Rust panic was caught at the FFI boundary.
     InternalPanic = 255,
 }
@@ -331,6 +362,20 @@ impl Style {
             IMAGE_FIT_FILL
         }
     }
+
+    /// Extracts the optional aspect ratio (`width / height`) from [`Style::flags`] bits `13..=15`.
+    #[must_use]
+    pub const fn aspect_ratio(&self) -> Option<f32> {
+        let raw =
+            ((self.flags & STYLE_FLAG_ASPECT_RATIO_MASK) >> STYLE_FLAG_ASPECT_RATIO_SHIFT) as u8;
+        match raw {
+            ASPECT_RATIO_SQUARE => Some(1.0),
+            ASPECT_RATIO_VIDEO => Some(16.0 / 9.0),
+            ASPECT_RATIO_PHOTO => Some(4.0 / 3.0),
+            ASPECT_RATIO_PORTRAIT => Some(9.0 / 16.0),
+            _ => None,
+        }
+    }
 }
 
 /// Generation-tagged native image handle (`8` bytes, align `4`) packed into
@@ -441,6 +486,21 @@ impl ElementNode {
             id: self.text_utf8_offset,
             generation: self.text_utf8_length,
         }
+    }
+
+    /// Returns the packed [`crate::abi_video::RaviaVideoHandle`] for [`ELEMENT_KIND_VIDEO`] nodes.
+    #[must_use]
+    pub const fn video_handle(&self) -> crate::abi_video::RaviaVideoHandle {
+        crate::abi_video::RaviaVideoHandle {
+            id: self.text_utf8_offset,
+            generation: self.text_utf8_length,
+        }
+    }
+
+    /// Returns the packed native underlay host slot ID for [`ELEMENT_KIND_NATIVE_HOST`] nodes.
+    #[must_use]
+    pub const fn native_host_id(&self) -> u32 {
+        self.text_utf8_offset
     }
 }
 
@@ -776,7 +836,7 @@ fn validate_scene_tree(
         visited_count += 1;
 
         let node = &nodes[idx];
-        if node.kind > ELEMENT_KIND_GPU_VIEWPORT
+        if node.kind > ELEMENT_KIND_NATIVE_HOST
             || node.style.overflow > 2
             || node.style.overflow_y > 3
             || node.style.overlay_placement > 9

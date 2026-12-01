@@ -76,6 +76,8 @@ pub struct RaviaSurface {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     supported_present_modes: Vec<wgpu::PresentMode>,
+    supported_alpha_modes: Vec<wgpu::CompositeAlphaMode>,
+    transparent_swapchain: bool,
     max_texture_dim: u32,
     renderer: SharedRenderer,
 }
@@ -122,10 +124,11 @@ impl RaviaSurface {
         .ok_or(RaviaStatus::GpuInitFailed)?;
 
         let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let optional_features = adapter.features() & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("ravia_surface_device"),
-                required_features: wgpu::Features::empty(),
+                required_features: optional_features,
                 required_limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
             },
@@ -138,6 +141,14 @@ impl RaviaSurface {
         let format = select_surface_format(&caps.formats).ok_or(RaviaStatus::GpuInitFailed)?;
 
         let present_mode = select_present_mode(&caps.present_modes, desc.present_mode);
+        let initial_alpha = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
+            wgpu::CompositeAlphaMode::Opaque
+        } else {
+            caps.alpha_modes
+                .first()
+                .copied()
+                .unwrap_or(wgpu::CompositeAlphaMode::Opaque)
+        };
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
@@ -145,11 +156,7 @@ impl RaviaSurface {
             height: desc.physical_height.min(max_texture_dim),
             present_mode,
             desired_maximum_frame_latency: 1,
-            alpha_mode: caps
-                .alpha_modes
-                .first()
-                .copied()
-                .unwrap_or(wgpu::CompositeAlphaMode::Opaque),
+            alpha_mode: initial_alpha,
             view_formats: vec![],
         };
         surface.configure(&device, &config);
@@ -159,9 +166,31 @@ impl RaviaSurface {
             surface,
             config,
             supported_present_modes: caps.present_modes,
+            supported_alpha_modes: caps.alpha_modes,
+            transparent_swapchain: false,
             max_texture_dim,
             renderer,
         })
+    }
+
+    /// Dynamically toggles transparent swapchain compositing for `<NativeHost>` / DRM underlays.
+    ///
+    /// On Apple Metal (`wgpu-hal 24.0.4`), selects `PostMultiplied` (the mode that sets
+    /// `CAMetalLayer.opaque = NO` while `CoreAnimation` still composites premultiplied).
+    /// On Vulkan / Android, requires `PreMultiplied` to match `primitives.wgsl` + `hole_punch.wgsl`.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::UnsupportedFormat`] if the platform swapchain does not support the
+    /// required transparent alpha mode.
+    pub fn set_transparent_swapchain(&mut self, enabled: bool) -> Result<(), RaviaStatus> {
+        if self.transparent_swapchain == enabled {
+            return Ok(());
+        }
+        let target_mode = select_swapchain_alpha_mode(&self.supported_alpha_modes, enabled)?;
+        self.config.alpha_mode = target_mode;
+        self.surface.configure(&self.renderer.device, &self.config);
+        self.transparent_swapchain = enabled;
+        Ok(())
     }
 
     /// Reconfigures swapchain dimensions after a window resize or DPI backing change.
@@ -266,5 +295,40 @@ impl RaviaSurface {
             .render_to_view(&view, self.config.width, self.config.height);
         output.present();
         Ok(stats)
+    }
+}
+
+/// Selects the exact platform-compatible swapchain [`wgpu::CompositeAlphaMode`] for opaque vs
+/// transparent `<NativeHost>` underlay compositing.
+///
+/// # Errors
+/// Returns [`RaviaStatus::UnsupportedFormat`] if the required transparent alpha mode is unsupported.
+pub fn select_swapchain_alpha_mode(
+    supported: &[wgpu::CompositeAlphaMode],
+    transparent: bool,
+) -> Result<wgpu::CompositeAlphaMode, RaviaStatus> {
+    if !transparent {
+        return if supported.contains(&wgpu::CompositeAlphaMode::Opaque) {
+            Ok(wgpu::CompositeAlphaMode::Opaque)
+        } else {
+            Ok(supported
+                .first()
+                .copied()
+                .unwrap_or(wgpu::CompositeAlphaMode::Opaque))
+        };
+    }
+
+    if cfg!(target_vendor = "apple") {
+        // `wgpu-hal 24.0.4` Metal exposes `[Opaque, PostMultiplied]` and sets `CAMetalLayer.opaque = NO`
+        // strictly on `PostMultiplied`, while CoreAnimation still composites premultiplied.
+        if supported.contains(&wgpu::CompositeAlphaMode::PostMultiplied) {
+            Ok(wgpu::CompositeAlphaMode::PostMultiplied)
+        } else {
+            Err(RaviaStatus::UnsupportedFormat)
+        }
+    } else if supported.contains(&wgpu::CompositeAlphaMode::PreMultiplied) {
+        Ok(wgpu::CompositeAlphaMode::PreMultiplied)
+    } else {
+        Err(RaviaStatus::UnsupportedFormat)
     }
 }

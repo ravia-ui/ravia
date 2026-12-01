@@ -26,6 +26,8 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly TextInputStateTable _textInputStates = new();
     private readonly ImageSlotTable _imageSlots = new();
     private readonly GpuViewportSlotTable _viewportSlots = new();
+    private readonly VideoSlotTable _videoSlots = new();
+    private readonly NativeHostSlotTable _nativeHostSlots = new();
     private readonly AccessibilityMetadataTable _accessibilityMetadata = new();
     private readonly Lock _pendingLock = new();
 
@@ -34,6 +36,8 @@ public sealed partial class ComponentHost : IComponentHost
     private bool _hasExplicitBridge;
     private ImageCacheManager? _images;
     private GpuViewportManager? _viewports;
+    private VideoManager? _videos;
+    private NativeHostManager? _nativeHosts;
 
     private ComponentEntry[] _entries;
     private int _allocatedSlots; // Highest 1-based slot allocated so far.
@@ -137,6 +141,7 @@ public sealed partial class ComponentHost : IComponentHost
 
         _images?.SetWakeup(wakeup);
         _viewports?.SetWakeup(wakeup);
+        _videos?.SetWakeup(wakeup);
     }
 
     /// <summary>Mounts <paramref name="root"/> as the root component of this host.</summary>
@@ -462,6 +467,7 @@ public sealed partial class ComponentHost : IComponentHost
         entry.RenderedBodyFrame = 0;
         entry.CachedArenaGeneration = 0;
         entry.CachedSafeAreaEpoch = 0;
+        entry.CachedViewportEpoch = 0;
         entry.CachedNodeStart = 0;
         entry.CachedNodeCount = 0;
         entry.CachedUtf8Start = 0;
@@ -517,6 +523,7 @@ public sealed partial class ComponentHost : IComponentHost
         public uint RenderedBodyFrame;
         public uint CachedArenaGeneration;
         public uint CachedSafeAreaEpoch;
+        public uint CachedViewportEpoch;
         public uint CachedNodeStart;
         public uint CachedNodeCount;
         public uint CachedUtf8Start;

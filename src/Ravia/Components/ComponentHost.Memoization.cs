@@ -46,6 +46,7 @@ public sealed partial class ComponentHost
             {
                 _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
                 _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
+                _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
                 _entries[slot].CachedNodeStart = nodeStart;
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
@@ -55,6 +56,7 @@ public sealed partial class ComponentHost
             {
                 _entries[slot].CachedArenaGeneration = 0;
                 _entries[slot].CachedSafeAreaEpoch = 0;
+                _entries[slot].CachedViewportEpoch = 0;
             }
         }
         finally
@@ -93,7 +95,8 @@ public sealed partial class ComponentHost
             entry.CachedArenaGeneration != 0 &&
             builder.Arena is not null &&
             entry.CachedArenaGeneration == builder.Arena.PreviousGeneration &&
-            entry.CachedSafeAreaEpoch == builder.Arena.SafeAreaEpoch)
+            entry.CachedSafeAreaEpoch == builder.Arena.SafeAreaEpoch &&
+            entry.CachedViewportEpoch == builder.Arena.ViewportEpoch)
         {
             uint prevGen = entry.CachedArenaGeneration;
             uint prevNodeStart = entry.CachedNodeStart;
@@ -162,6 +165,7 @@ public sealed partial class ComponentHost
             {
                 _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
                 _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
+                _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
                 _entries[slot].CachedNodeStart = nodeStart;
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
@@ -171,6 +175,7 @@ public sealed partial class ComponentHost
             {
                 _entries[slot].CachedArenaGeneration = 0;
                 _entries[slot].CachedSafeAreaEpoch = 0;
+                _entries[slot].CachedViewportEpoch = 0;
             }
         }
         finally

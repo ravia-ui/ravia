@@ -159,7 +159,11 @@ public static partial class RaviaApp
         using var surfaceScope = surface;
         surface.SetImageCacheBudget(options.MaxImageCacheBytes);
         surface.SetViewportBudget(options.MaxViewportBytes);
+        surface.SetVideoBudget(options.MaxVideoBytes);
         using var viewportManager = new GpuViewportManager(surface);
+        IVideoPlayerFactory? videoFactory = options.VideoPlayerFactory?.Invoke();
+        using var videoManager = new VideoManager(surface, videoFactory);
+        using var nativeHostManager = new NativeHostManager(backend.NativeHostBackend);
         using var imageManager = new ImageCacheManager(
             context,
             remoteFetcherFactory: options.ImageFetcherFactory);
@@ -173,6 +177,8 @@ public static partial class RaviaApp
         scene.AttachBridge(bridge);
         scene.AttachPlatformServices(context, clipboard: null, imageManager);
         scene.AttachViewportManager(viewportManager);
+        scene.AttachVideoManager(videoManager);
+        scene.AttachNativeHostManager(nativeHostManager);
         var renderer = new SurfaceFrameRenderer(context, surface);
         var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
         backend.SetImeTarget(controller);
@@ -291,6 +297,8 @@ public static partial class RaviaApp
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
             backend.SetImeTarget(null);
+            scene.AttachNativeHostManager(null);
+            scene.AttachVideoManager(null);
             scene.AttachViewportManager(null);
             scene.AttachBridge(null);
             SynchronizationContext.SetSynchronizationContext(previousSyncContext);
@@ -398,6 +406,8 @@ public static partial class RaviaApp
             _hasPalette = true;
             return _surface.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats);
         }
+
+        public bool SetTransparentSwapchain(bool enabled) => _surface.SetTransparentSwapchain(enabled);
     }
 
     internal sealed class HeadlessFrameRenderer : IFrameRenderer

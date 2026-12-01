@@ -52,6 +52,7 @@ public sealed unsafe class FrameArena : IDisposable
     private float _dpiScale = 1f;
     private SafeAreaInsets _safeArea;
     private uint _safeAreaEpoch = 1;
+    private uint _viewportEpoch = 1;
     private uint _generation;
     private bool _disposed;
 
@@ -108,6 +109,9 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Monotonic non-zero epoch incremented whenever <see cref="SafeAreaInsets"/> changes between frames.</summary>
     public uint SafeAreaEpoch => _safeAreaEpoch;
 
+    /// <summary>Monotonic non-zero epoch incremented whenever logical viewport dimensions change between frames.</summary>
+    public uint ViewportEpoch => _viewportEpoch;
+
     /// <summary>Active half-arena <see cref="ElementNode"/> span.</summary>
     public ReadOnlySpan<ElementNode> ActiveNodes
     {
@@ -140,6 +144,23 @@ public sealed unsafe class FrameArena : IDisposable
         }
     }
 
+    /// <summary>
+    /// Reads a laid-out <see cref="LayoutBox"/> from the previous half-arena by <paramref name="nodeIndex"/>
+    /// (zero GC; useful for custom interactive controls such as scrubbers or sliders).
+    /// </summary>
+    public bool TryGetPreviousLayoutBox(uint nodeIndex, out LayoutBox box)
+    {
+        ThrowIfDisposed();
+        if (_previousGeneration == 0 || nodeIndex >= _previousNodeCount)
+        {
+            box = default;
+            return false;
+        }
+
+        box = *((LayoutBox*)(_basePtr + (_previousHalf * HalfArenaBytes) + LayoutBoxesSectionOffset) + nodeIndex);
+        return true;
+    }
+
     /// <summary>Active half-arena UTF-8 text slab slice.</summary>
     public ReadOnlySpan<byte> ActiveUtf8Bytes
     {
@@ -166,6 +187,25 @@ public sealed unsafe class FrameArena : IDisposable
         if (node->Kind == ElementKind.GpuViewport)
         {
             node->ViewportHandle = handle;
+        }
+    }
+
+    /// <summary>
+    /// Patches the packed <see cref="VideoHandle"/> on an existing <see cref="ElementKind.Video"/>
+    /// node in the active half-arena (zero GC; ensures memoized subtrees and Android resume carry live handles).
+    /// </summary>
+    internal void SetVideoHandle(uint nodeIndex, VideoHandle handle)
+    {
+        ThrowIfDisposed();
+        if (nodeIndex >= _nodeCount)
+        {
+            return;
+        }
+
+        ElementNode* node = GetActiveNodesPointer() + nodeIndex;
+        if (node->Kind == ElementKind.Video)
+        {
+            node->VideoHandle = handle;
         }
     }
 
@@ -262,6 +302,20 @@ public sealed unsafe class FrameArena : IDisposable
                 if (_safeAreaEpoch == 0)
                 {
                     _safeAreaEpoch = 1;
+                }
+            }
+        }
+
+        if (_generation != 0 &&
+            (MathF.Abs(logicalWidth - _logicalWidth) > 0.01f ||
+             MathF.Abs(logicalHeight - _logicalHeight) > 0.01f))
+        {
+            unchecked
+            {
+                _viewportEpoch++;
+                if (_viewportEpoch == 0)
+                {
+                    _viewportEpoch = 1;
                 }
             }
         }

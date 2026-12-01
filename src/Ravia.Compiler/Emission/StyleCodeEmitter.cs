@@ -397,10 +397,15 @@ internal static class StyleCodeEmitter
 
     private static void EmitFlagsProperty(StringBuilder sb, StyleDelta d, bool isVariantDelta)
     {
-        var setParts = new List<string>(3);
+        var setParts = new List<string>(4);
         if (d.ImageFit is not null)
         {
             setParts.Add("((uint)global::Ravia.ImageFit." + d.ImageFit + " << 6)");
+        }
+
+        if (d.AspectRatio is not null)
+        {
+            setParts.Add("((uint)global::Ravia.AspectRatioPreset." + d.AspectRatio + " << 13)");
         }
 
         if (d.TextNoWrap == true)
@@ -426,10 +431,15 @@ internal static class StyleCodeEmitter
             return;
         }
 
-        var clearParts = new List<string>(3);
+        var clearParts = new List<string>(4);
         if (d.ImageFit is not null)
         {
             clearParts.Add("(uint)global::Ravia.StyleFlags.ImageFitMask");
+        }
+
+        if (d.AspectRatio is not null)
+        {
+            clearParts.Add("(uint)global::Ravia.StyleFlags.AspectRatioMask");
         }
 
         if (d.TextNoWrap.HasValue)

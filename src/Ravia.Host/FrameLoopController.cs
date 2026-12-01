@@ -76,6 +76,17 @@ public interface IFrameRenderer
     /// </summary>
     bool TryRedrawCached(long expectedFrameGeneration, in ThemePalette palette, out RaviaRenderStats stats) =>
         TryRedrawCached(expectedFrameGeneration, out stats);
+
+    /// <summary>
+    /// Dynamically toggles transparent swapchain compositing for sibling <c>&lt;NativeHost&gt;</c>
+    /// underlays (returns <c>true</c> when applied or on headless/mock renderers; returns <c>false</c>
+    /// when the active swapchain does not support transparent alpha compositing).
+    /// </summary>
+    bool SetTransparentSwapchain(bool enabled)
+    {
+        _ = enabled;
+        return true;
+    }
 }
 
 /// <summary>
@@ -94,6 +105,9 @@ public enum FrameStepKind
 
     /// <summary>Offscreen <c>&lt;GpuViewport&gt;</c> pass + cached GPU UI composite occurred (0 relayouts, 0 B GC).</summary>
     CachedViewportRedraw = 3,
+
+    /// <summary>Decoded <c>&lt;Video&gt;</c> frame upload + cached GPU UI composite occurred (0 relayouts, 0 B GC).</summary>
+    CachedVideoRedraw = 4,
 }
 
 /// <summary>
@@ -117,6 +131,8 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     private bool _layoutDirty;
     private bool _themeDirty;
     private bool _surfaceAttached = true;
+    private bool _transparentSwapchainActive;
+    private bool _transparentSwapchainSupported = true;
     private AppLifecycleState _lifecycleState = AppLifecycleState.Active;
     private Action? _afterRenderSync;
     private uint _accessibilityVersion;
@@ -152,6 +168,12 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     /// <summary>True when a live GPU swapchain surface is currently attached and safe to render into.</summary>
     public bool IsSurfaceAttached => _surfaceAttached;
 
+    /// <summary>True when transparent swapchain compositing is currently active for visible <c>&lt;NativeHost&gt;</c> underlays.</summary>
+    public bool IsTransparentSwapchainActive => _transparentSwapchainActive;
+
+    /// <summary>False when the active GPU swapchain rejected transparent compositing (<c>UnsupportedFormat</c>).</summary>
+    public bool IsTransparentSwapchainSupported => _transparentSwapchainSupported;
+
     /// <summary>Current active GPU <see cref="ThemePalette"/>.</summary>
     public ThemePalette ActivePalette => _activePalette;
 
@@ -164,17 +186,17 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     /// <summary>Total frames presented (full + cached).</summary>
     public int TotalPresentedFrames => FullRenderCount + CachedRedrawCount;
 
-    /// <summary>True when layout, theme, component state, viewport redraw, or Hot Reload invalidations require a frame.</summary>
+    /// <summary>True when layout, theme, component state, viewport redraw, video redraw, or Hot Reload invalidations require a frame.</summary>
     public bool IsDirty =>
         _surfaceAttached &&
         _lifecycleState != AppLifecycleState.Background &&
-        (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates || _scene.HasPendingViewportRedraws);
+        (!_hasRenderedInitialFrame || _layoutDirty || _themeDirty || _scene.HasPendingUpdates || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws);
 
-    /// <summary>True while at least one spring, scroll, or viewport animation is active and the host is foregrounded with an attached surface.</summary>
+    /// <summary>True while at least one spring, scroll, viewport animation, or video playback is active and the host is foregrounded with an attached surface.</summary>
     public bool HasActiveAnimations =>
         _surfaceAttached &&
         _lifecycleState != AppLifecycleState.Background &&
-        (_scene.HasActiveAnimations || _scene.HasActiveViewportAnimations);
+        (_scene.HasActiveAnimations || _scene.HasActiveViewportAnimations || _scene.HasActiveVideoPlayback);
 
     /// <summary>True when active pointer capture belongs to a raw <c>OnPointerMove</c> drag target (e.g., <c>&lt;GpuViewport&gt;</c>).</summary>
     public bool HasRawPointerMoveCapture => _scene.HasRawPointerMoveCapture;
@@ -186,10 +208,14 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     public void SuspendSurface()
     {
         _surfaceAttached = false;
+        _transparentSwapchainActive = false;
+        _transparentSwapchainSupported = true;
         _layoutDirty = true;
         _themeDirty = true;
         _lastRenderedFrameGeneration = 0;
         _scene.NotifyGpuDeviceLost();
+        _scene.NotifyVideoDeviceLost();
+        _scene.HideNativeHosts();
         _afterRenderSync?.Invoke();
     }
 
@@ -202,6 +228,8 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         ArgumentNullException.ThrowIfNull(renderer);
         _renderer = renderer;
         _surfaceAttached = true;
+        _transparentSwapchainActive = false;
+        _transparentSwapchainSupported = true;
         _lastRenderedFrameGeneration = 0;
         _layoutDirty = true;
         _themeDirty = true;
@@ -231,6 +259,9 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         {
             _scene.TrimImageCache(aggressive: true);
             _scene.PurgeGpuViewports(aggressive: true);
+            _scene.PurgeVideos(aggressive: true);
+            _scene.HideNativeHosts();
+            _ = SetTransparentSwapchainIfChanged(false);
             _layoutDirty = true;
             _themeDirty = true;
             _afterRenderSync?.Invoke();
@@ -243,7 +274,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
 
     /// <summary>
     /// Handles an OS <see cref="MemoryPressureLevel"/> warning, trimming offscreen GPU image caches on
-    /// <see cref="MemoryPressureLevel.Warning"/> or purging 100% of GPU image and viewport textures on
+    /// <see cref="MemoryPressureLevel.Warning"/> or purging 100% of GPU image, viewport, and video textures on
     /// <see cref="MemoryPressureLevel.Critical"/>.
     /// </summary>
     public void HandleMemoryPressure(MemoryPressureLevel level)
@@ -255,11 +286,13 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         if (level == MemoryPressureLevel.Warning)
         {
             _scene.TrimImageCache(aggressive: false);
+            _scene.PurgeVideos(aggressive: false);
         }
         else if (level == MemoryPressureLevel.Critical)
         {
             _scene.TrimImageCache(aggressive: true);
             _scene.PurgeGpuViewports(aggressive: true);
+            _scene.PurgeVideos(aggressive: true);
             _layoutDirty = true;
         }
     }
@@ -574,14 +607,15 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         MergeInvalidation(in invalidation);
     }
 
-    /// <summary>Advances active scene spring animations and <c>&lt;GpuViewport&gt;</c> animation ticks by <paramref name="deltaTimeSeconds"/>.</summary>
-    /// <returns><c>true</c> if any control or viewport animation stepped.</returns>
+    /// <summary>Advances active scene spring animations, <c>&lt;GpuViewport&gt;</c> ticks, and playing <c>&lt;Video&gt;</c> slots by <paramref name="deltaTimeSeconds"/>.</summary>
+    /// <returns><c>true</c> if any control, viewport, or video stepped.</returns>
     public bool TickAnimations(float deltaTimeSeconds)
     {
         SceneInvalidation invalidation = default;
         bool stepped = _scene.TickAnimations(deltaTimeSeconds, ref invalidation);
         MergeInvalidation(in invalidation);
         stepped |= _scene.TickGpuViewports(deltaTimeSeconds);
+        stepped |= _scene.TickVideos(deltaTimeSeconds);
         return stepped;
     }
 
@@ -677,14 +711,42 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                 }
             }
 
-            if (_scene.HasGpuViewports)
+            if (_scene.HasGpuViewports || _scene.HasVideos || _scene.HasNativeHosts)
             {
                 if (!hasFreshLayout)
                 {
                     _ = _renderer.ComputeLayoutOnly(_arena);
                 }
 
-                _scene.PrepareGpuViewports(_arena);
+                if (_scene.HasGpuViewports)
+                {
+                    _scene.PrepareGpuViewports(_arena);
+                }
+
+                if (_scene.HasVideos)
+                {
+                    _scene.PrepareVideos(_arena);
+                }
+
+                if (!_transparentSwapchainSupported)
+                {
+                    _ = _scene.SyncNativeHosts(_arena, hostVisible: false);
+                }
+                else
+                {
+                    bool anyVisibleUnderlay = _scene.SyncNativeHosts(_arena, hostVisible: true);
+                    if (!SetTransparentSwapchainIfChanged(anyVisibleUnderlay) && anyVisibleUnderlay)
+                    {
+                        // Swapchain rejected transparent compositing (UnsupportedFormat): deactivate underlays
+                        // immediately instead of leaving invisible native views active behind an opaque swapchain.
+                        _ = _scene.SyncNativeHosts(_arena, hostVisible: false);
+                    }
+                }
+            }
+            else if (_transparentSwapchainActive)
+            {
+                bool anyVisibleUnderlay = _scene.SyncNativeHosts(_arena, hostVisible: true);
+                _ = SetTransparentSwapchainIfChanged(anyVisibleUnderlay);
             }
 
             RaviaRenderStats stats = _renderer.RenderFrame(_arena, in _activePalette, out long renderedFrameGen);
@@ -711,10 +773,11 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
             return new FrameStepResult(FrameStepKind.FullRender, stats);
         }
 
-        if (_themeDirty || _scene.HasPendingViewportRedraws)
+        if (_themeDirty || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws)
         {
             bool hadThemeDirty = _themeDirty;
             bool hadViewportDirty = _scene.HasPendingViewportRedraws;
+            bool hadVideoDirty = _scene.HasPendingVideoRedraws;
             if (hadThemeDirty)
             {
                 _renderer.SetTheme(in _activePalette);
@@ -723,8 +786,37 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
             if (hadViewportDirty && !_scene.RenderDirtyGpuViewportsOnly())
             {
                 _scene.RestoreViewportDirtyAfterFailedRedraw();
+                if (hadVideoDirty)
+                {
+                    _scene.RestoreVideoDirtyAfterFailedRedraw();
+                }
+
                 _layoutDirty = true;
                 return StepIfDirty();
+            }
+
+            bool submittedVideo = false;
+            if (hadVideoDirty)
+            {
+                submittedVideo = _scene.SubmitDirtyVideosOnly();
+                if (!submittedVideo)
+                {
+                    if (_scene.HasVideosNeedingPrepare)
+                    {
+                        if (hadViewportDirty)
+                        {
+                            _scene.RestoreViewportDirtyAfterFailedRedraw();
+                        }
+
+                        _layoutDirty = true;
+                        return StepIfDirty();
+                    }
+
+                    if (!hadThemeDirty && !hadViewportDirty)
+                    {
+                        return new FrameStepResult(FrameStepKind.Idle, default);
+                    }
+                }
             }
 
             bool cachedOk;
@@ -740,6 +832,11 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                     _scene.RestoreViewportDirtyAfterFailedRedraw();
                 }
 
+                if (submittedVideo)
+                {
+                    _scene.RestoreVideoDirtyAfterFailedRedraw();
+                }
+
                 throw;
             }
 
@@ -750,7 +847,9 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                 _afterRenderSync?.Invoke();
                 FrameStepKind stepKind = hadViewportDirty
                     ? FrameStepKind.CachedViewportRedraw
-                    : FrameStepKind.CachedThemeRedraw;
+                    : submittedVideo
+                        ? FrameStepKind.CachedVideoRedraw
+                        : FrameStepKind.CachedThemeRedraw;
                 return new FrameStepResult(stepKind, stats);
             }
 
@@ -760,12 +859,44 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                 _scene.RestoreViewportDirtyAfterFailedRedraw();
             }
 
+            if (submittedVideo)
+            {
+                _scene.RestoreVideoDirtyAfterFailedRedraw();
+            }
+
             _layoutDirty = true;
             _themeDirty = true;
             return StepIfDirty();
         }
 
         return new FrameStepResult(FrameStepKind.Idle, default);
+    }
+
+    private bool SetTransparentSwapchainIfChanged(bool enabled)
+    {
+        if (enabled == _transparentSwapchainActive)
+        {
+            return !enabled || _transparentSwapchainSupported;
+        }
+
+        if (enabled && !_transparentSwapchainSupported)
+        {
+            return false;
+        }
+
+        if (!_renderer.SetTransparentSwapchain(enabled))
+        {
+            if (enabled)
+            {
+                _transparentSwapchainSupported = false;
+                _transparentSwapchainActive = false;
+            }
+
+            return false;
+        }
+
+        _transparentSwapchainActive = enabled;
+        return true;
     }
 
     private void MergeInvalidation(in SceneInvalidation invalidation)

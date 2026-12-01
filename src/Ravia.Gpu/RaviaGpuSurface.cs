@@ -8,6 +8,11 @@ internal interface IRaviaSurfaceRenderTarget
 {
     void Resize(uint physicalWidth, uint physicalHeight);
     void SetTheme(in ThemePalette palette);
+    bool SetTransparentSwapchain(bool enabled)
+    {
+        _ = enabled;
+        return true;
+    }
     RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena);
     RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena, out long renderedFrameGeneration);
     RaviaRenderStats RenderFrame(RaviaGpuContext context, FrameArena arena, in ThemePalette palette, out long renderedFrameGeneration);
@@ -20,10 +25,10 @@ internal interface IRaviaSurfaceRenderTarget
 /// <summary>
 /// Live native GPU swapchain surface (<c>Bgra8Unorm</c>, <c>desired_maximum_frame_latency = 1</c>).
 /// All native FFI operations (frame rendering, cached redraws, surface resize, image cache, viewport
-/// mutations, and disposal) are serialized by an internal zero-GC <see cref="Lock"/> so shared-backend
+/// and video mutations, and disposal) are serialized by an internal zero-GC <see cref="Lock"/> so shared-backend
 /// peers never access the underlying native renderer concurrently.
 /// </summary>
-public sealed unsafe class RaviaGpuSurface : IGpuViewportBackend, IRaviaSurfaceRenderTarget, IRaviaContextDetachTarget, IDisposable
+public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideoSurfaceBackend, IRaviaSurfaceRenderTarget, IRaviaContextDetachTarget, IDisposable
 {
     private readonly Lock _nativeLock = new();
     private nint _handle;

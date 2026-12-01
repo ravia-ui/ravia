@@ -53,6 +53,12 @@ public unsafe ref struct FrameBuilder
     /// <summary>Active per-frame logical safe-area and software keyboard insets (0 B GC).</summary>
     public readonly ref readonly SafeAreaInsets SafeAreaInsets => ref _state.SafeAreaInsets;
 
+    /// <summary>Logical viewport width of the active frame in points (<c>0</c> if unbound).</summary>
+    public readonly float ViewportWidth => _state.Arena?.LogicalWidth ?? 0f;
+
+    /// <summary>Logical viewport height of the active frame in points (<c>0</c> if unbound).</summary>
+    public readonly float ViewportHeight => _state.Arena?.LogicalHeight ?? 0f;
+
     /// <summary>Raw unmanaged base pointer of the active UTF-8 slab (<c>null</c> if disposed or stale).</summary>
     internal readonly byte* Utf8BasePointer => _state.Utf8BasePointer;
 
@@ -86,6 +92,20 @@ public unsafe ref struct FrameBuilder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public readonly bool IsFocused(uint componentId, uint stableKey) =>
         _state.IsFocused(componentId, stableKey);
+
+    /// <summary>
+    /// Reads a laid-out <see cref="LayoutBox"/> from the previous frame's arena by <paramref name="nodeIndex"/> (0 B GC).
+    /// </summary>
+    public readonly bool TryGetPreviousLayoutBox(uint nodeIndex, out LayoutBox box)
+    {
+        if (_state.Arena is { } arena)
+        {
+            return arena.TryGetPreviousLayoutBox(nodeIndex, out box);
+        }
+
+        box = default;
+        return false;
+    }
 
     /// <summary>
     /// Reads or retargets a keyed zero-GC spring owned by <paramref name="ownerId"/> on the attached
@@ -429,6 +449,55 @@ public unsafe ref struct FrameBuilder
 
     /// <summary>Closes the active <c>&lt;GpuViewport&gt;</c> container.</summary>
     public void CloseGpuViewport() => _state.CloseGpuViewport();
+
+    /// <summary>
+    /// Opens a zero-GC <c>&lt;Video&gt;</c> container hosting either a single-pass YUV GPU surface
+    /// or (when <see cref="VideoProps.DrmProtected"/> is <c>true</c>) an automatic <c>&lt;NativeHost&gt;</c>
+    /// hardware DRM underlay with optional <c>.ravia</c> overlay controls on top.
+    /// </summary>
+    public uint OpenVideo(
+        in Style style,
+        in VideoProps props,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        string? ariaLabel = null) =>
+        _state.OpenVideo(
+            in style,
+            in props,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            ariaLabel);
+
+    /// <summary>Closes the active <c>&lt;Video&gt;</c> container.</summary>
+    public void CloseVideo() => _state.CloseVideo();
+
+    /// <summary>
+    /// Opens a zero-GC <c>&lt;NativeHost&gt;</c> underlay container punching an anti-aliased transparent
+    /// hole in Ravia's swapchain while rendering optional <c>.ravia</c> overlay children cleanly on top.
+    /// </summary>
+    public uint OpenNativeHost(
+        in Style style,
+        INativeHostSurface? host,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        string? ariaLabel = null) =>
+        _state.OpenNativeHost(
+            in style,
+            host,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            ariaLabel);
+
+    /// <summary>Closes the active <c>&lt;NativeHost&gt;</c> container.</summary>
+    public void CloseNativeHost() => _state.CloseNativeHost();
 
     /// <summary>
     /// Attaches an explicit accessibility label (<c>AriaLabel</c> or <c>&lt;Image Alt&gt;</c>) to

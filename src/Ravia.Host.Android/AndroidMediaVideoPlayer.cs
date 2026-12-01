@@ -1,0 +1,667 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using Android.Content;
+using Android.Graphics;
+using Android.Media;
+using Android.Runtime;
+using Android.Views;
+using Java.Nio;
+
+namespace Ravia.Host.Android;
+
+/// <summary>
+/// Android media player implementing <see cref="IVideoPlayer"/> with:
+/// <list type="bullet">
+/// <item><description>Clear video via <see cref="MediaPlayer"/> + <see cref="ImageReader"/> (<c>YUV_420_888</c>) submitting direct-buffer semi-planar NV12 planes with 0 B managed GC per frame.</description></item>
+/// <item><description>DRM-protected video (<c>DrmProtected="true"</c>) via a secure <see cref="SurfaceView"/> (<c>SetSecure(true)</c>) sibling underlay behind the transparent Vulkan swapchain.</description></item>
+/// </list>
+/// </summary>
+[ExcludeFromCodeCoverage]
+public sealed unsafe class AndroidMediaVideoPlayer : IVideoPlayer
+{
+    private readonly Context _context;
+    private readonly bool _drmProtected;
+    private IVideoInvalidationHost? _invalidationHost;
+    private MediaPlayer? _mediaPlayer;
+    private ImageReader? _imageReader;
+    private SecureSurfaceUnderlay? _drmUnderlay;
+    private ImageListener? _imageListener;
+    private string? _source;
+    private bool _prepared;
+    private bool _playing;
+    private bool _muted;
+    private bool _loop;
+    private float _volume = 1f;
+    private float _playbackRate = 1f;
+    private float _appliedPlaybackRate = 1f;
+    private volatile bool _hasPendingImage;
+    private byte* _uvStagingBuffer;
+    private nuint _uvStagingCapacity;
+    private bool _disposed;
+
+    /// <summary>Creates an <see cref="AndroidMediaVideoPlayer"/> bound to <paramref name="context"/>.</summary>
+    public AndroidMediaVideoPlayer(Context context, bool drmProtected)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _context = context;
+        _drmProtected = drmProtected;
+        State = VideoPlaybackState.Idle;
+        if (drmProtected)
+        {
+            _drmUnderlay = new SecureSurfaceUnderlay(context, OnSecureSurfaceReady, OnSecureSurfaceDestroyed);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool WantsTick => !_disposed && _playing && State is VideoPlaybackState.Playing or VideoPlaybackState.Loading;
+
+    /// <inheritdoc />
+    public bool HasNewFrame => !_drmProtected && _hasPendingImage;
+
+    /// <inheritdoc />
+    public VideoPlaybackState State { get; private set; }
+
+    /// <inheritdoc />
+    public double PositionSeconds { get; private set; }
+
+    /// <inheritdoc />
+    public double DurationSeconds { get; private set; }
+
+    /// <inheritdoc />
+    public uint VideoWidth { get; private set; }
+
+    /// <inheritdoc />
+    public uint VideoHeight { get; private set; }
+
+    /// <inheritdoc />
+    public int LastErrorCode { get; private set; }
+
+    /// <inheritdoc />
+    public INativeHostSurface? DrmUnderlaySurface => _drmUnderlay;
+
+    /// <inheritdoc />
+    public void AttachInvalidationHost(IVideoInvalidationHost? host) => _invalidationHost = host;
+
+    /// <inheritdoc />
+    public void ApplyProps(in VideoProps props)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!string.Equals(_source, props.Source, StringComparison.Ordinal))
+        {
+            LoadSource(props.Source);
+        }
+
+        _loop = props.Loop;
+        _muted = props.Muted;
+        _volume = props.Volume;
+        _playbackRate = props.PlaybackRate;
+        _playing = props.Playing;
+
+        if (_mediaPlayer is not null)
+        {
+            _mediaPlayer.Looping = _loop;
+            float gain = _muted ? 0f : _volume;
+            _mediaPlayer.SetVolume(gain, gain);
+            if (_prepared)
+            {
+                ApplyPlaybackRate();
+                ApplyPlaybackState();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void Seek(double positionSeconds)
+    {
+        if (_disposed || _mediaPlayer is null || !_prepared)
+        {
+            return;
+        }
+
+        double clamped = Math.Max(0.0, DurationSeconds > 0.0 ? Math.Min(positionSeconds, DurationSeconds) : positionSeconds);
+        _mediaPlayer.SeekTo((int)Math.Round(clamped * 1000.0));
+        PositionSeconds = clamped;
+        _hasPendingImage = !_drmProtected;
+        _invalidationHost?.RequestVideoRedraw();
+    }
+
+    /// <inheritdoc />
+    public bool Tick(float deltaTimeSeconds)
+    {
+        _ = deltaTimeSeconds;
+        if (_disposed || _mediaPlayer is null || !_prepared)
+        {
+            return false;
+        }
+
+        PositionSeconds = Math.Max(0.0, _mediaPlayer.CurrentPosition / 1000.0);
+        return !_drmProtected && _hasPendingImage;
+    }
+
+    /// <inheritdoc />
+    public bool SubmitLatestFrame(IVideoSurfaceBackend backend, VideoHandle handle)
+    {
+        if (_disposed || _drmProtected || _imageReader is null || !handle.IsValid)
+        {
+            return false;
+        }
+
+        _hasPendingImage = false;
+        using Image? image = _imageReader.AcquireLatestImage();
+        if (image is null)
+        {
+            return false;
+        }
+
+        Image.Plane[]? planes = image.GetPlanes();
+        if (planes is null || planes.Length < 3)
+        {
+            return false;
+        }
+
+        ByteBuffer? yBuf = null;
+        ByteBuffer? uBuf = null;
+        ByteBuffer? vBuf = null;
+        try
+        {
+            int width = image.Width;
+            int height = image.Height;
+            if (width <= 0 || height <= 0)
+            {
+                return false;
+            }
+
+            VideoWidth = (uint)width;
+            VideoHeight = (uint)height;
+
+            yBuf = planes[0].Buffer;
+            uBuf = planes[1].Buffer;
+            vBuf = planes[2].Buffer;
+            if (yBuf is null || uBuf is null || vBuf is null || !yBuf.IsDirect || !uBuf.IsDirect || !vBuf.IsDirect)
+            {
+                return false;
+            }
+
+            byte* yPtr = (byte*)JNIEnv.GetDirectBufferAddress(yBuf.Handle);
+            byte* uPtr = (byte*)JNIEnv.GetDirectBufferAddress(uBuf.Handle);
+            byte* vPtr = (byte*)JNIEnv.GetDirectBufferAddress(vBuf.Handle);
+            if (yPtr == null || uPtr == null || vPtr == null)
+            {
+                return false;
+            }
+
+            int yStride = planes[0].RowStride;
+            int yCap = yBuf.Capacity();
+            int uvRows = (height + 1) / 2;
+            int uvCols = (width + 1) / 2;
+
+            // Hardware Android decoders expose semi-planar NV12 (uPlane.PixelStride == 2, vPtr == uPtr + 1).
+            // Android slices uBuf to end at the last U byte (1 byte short of V_last), so include the trailing V byte
+            // verified by vBuf.Capacity() before passing the interleaved UV plane zero-copy to Rust.
+            if (planes[1].PixelStride == 2 && planes[2].PixelStride == 2 && vPtr == uPtr + 1 && vBuf.Capacity() > 0)
+            {
+                int uvStride = planes[1].RowStride;
+                int uvSpanLen = Math.Max(uBuf.Capacity(), vBuf.Capacity() + 1);
+                int requiredUvBytes = ((uvRows - 1) * uvStride) + (uvCols * 2);
+                if (uvSpanLen >= requiredUvBytes)
+                {
+                    var meta = new VideoFrameMeta(
+                        (uint)width,
+                        (uint)height,
+                        VideoPixelFormat.Nv12,
+                        VideoColorSpace.Bt709,
+                        VideoColorRange.Limited,
+                        VideoTransferFunction.Sdr);
+                    return backend.TrySubmitVideoYuvPlanes(
+                        handle,
+                        in meta,
+                        new ReadOnlySpan<byte>(yPtr, yCap),
+                        new ReadOnlySpan<byte>(uPtr, uvSpanLen),
+                        (uint)yStride,
+                        (uint)uvStride);
+                }
+            }
+
+            // Software planar fallback: interleave U/V into reusable unmanaged NativeMemory (0 B managed GC).
+            int packedUvStride = uvCols * 2;
+            nuint uvByteCount = (nuint)(packedUvStride * uvRows);
+            EnsureUvStagingCapacity(uvByteCount);
+            int uRowStride = planes[1].RowStride;
+            int vRowStride = planes[2].RowStride;
+            int uPixelStride = planes[1].PixelStride;
+            int vPixelStride = planes[2].PixelStride;
+
+            for (int row = 0; row < uvRows; row++)
+            {
+                byte* dst = _uvStagingBuffer + (row * packedUvStride);
+                byte* srcU = uPtr + (row * uRowStride);
+                byte* srcV = vPtr + (row * vRowStride);
+                for (int col = 0; col < uvCols; col++)
+                {
+                    dst[col * 2] = srcU[col * uPixelStride];
+                    dst[(col * 2) + 1] = srcV[col * vPixelStride];
+                }
+            }
+
+            var fallbackMeta = new VideoFrameMeta(
+                (uint)width,
+                (uint)height,
+                VideoPixelFormat.Nv12,
+                VideoColorSpace.Bt709,
+                VideoColorRange.Limited,
+                VideoTransferFunction.Sdr);
+            return backend.TrySubmitVideoYuvPlanes(
+                handle,
+                in fallbackMeta,
+                new ReadOnlySpan<byte>(yPtr, yCap),
+                new ReadOnlySpan<byte>(_uvStagingBuffer, (int)uvByteCount),
+                (uint)yStride,
+                (uint)packedUvStride);
+        }
+        finally
+        {
+            yBuf?.Dispose();
+            uBuf?.Dispose();
+            vBuf?.Dispose();
+            for (int i = 0; i < planes.Length; i++)
+            {
+                planes[i]?.Dispose();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void NotifySurfacePurged()
+    {
+        if (!_drmProtected && _prepared)
+        {
+            _hasPendingImage = true;
+            _invalidationHost?.RequestVideoRedraw();
+        }
+    }
+
+    /// <summary>Finalizer safety net freeing the unmanaged planar UV staging buffer.</summary>
+    ~AndroidMediaVideoPlayer()
+    {
+        if (_uvStagingBuffer != null)
+        {
+            NativeMemory.Free(_uvStagingBuffer);
+            _uvStagingBuffer = null;
+            _uvStagingCapacity = 0;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        ReleasePlayer();
+        _imageListener?.Dispose();
+        _imageListener = null;
+        _drmUnderlay?.Dispose();
+        _drmUnderlay = null;
+        if (_uvStagingBuffer != null)
+        {
+            NativeMemory.Free(_uvStagingBuffer);
+            _uvStagingBuffer = null;
+            _uvStagingCapacity = 0;
+        }
+
+        GC.SuppressFinalize(this);
+    }
+
+    private void LoadSource(string? source)
+    {
+        ReleasePlayer();
+        _source = source;
+        _prepared = false;
+        LastErrorCode = 0;
+        PositionSeconds = 0.0;
+        DurationSeconds = 0.0;
+
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            State = VideoPlaybackState.Idle;
+            return;
+        }
+
+        MediaPlayer? player = null;
+        try
+        {
+            State = VideoPlaybackState.Loading;
+            player = new MediaPlayer();
+            player.Prepared += OnPrepared;
+            player.Completion += OnCompletion;
+            player.Error += OnError;
+            player.VideoSizeChanged += OnVideoSizeChanged;
+
+            if (source.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                source.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                source.StartsWith("content://", StringComparison.OrdinalIgnoreCase))
+            {
+                player.SetDataSource(_context, global::Android.Net.Uri.Parse(source)!);
+            }
+            else
+            {
+                player.SetDataSource(source);
+            }
+
+            if (_drmProtected)
+            {
+                if (_drmUnderlay?.HolderSurface is { IsValid: true } secureSurface)
+                {
+                    player.SetSurface(secureSurface);
+                }
+            }
+            else
+            {
+                SwapImageReader(player, 640, 360);
+            }
+
+            _mediaPlayer = player;
+            player = null;
+            _mediaPlayer.PrepareAsync();
+        }
+        catch
+        {
+            State = VideoPlaybackState.Error;
+            LastErrorCode = -1;
+            if (player is not null)
+            {
+                player.Prepared -= OnPrepared;
+                player.Completion -= OnCompletion;
+                player.Error -= OnError;
+                player.VideoSizeChanged -= OnVideoSizeChanged;
+                try
+                {
+                    player.Release();
+                }
+                catch
+                {
+                    // Ignore native teardown races.
+                }
+
+                player.Dispose();
+            }
+
+            ReleasePlayer();
+        }
+    }
+
+    private void SwapImageReader(MediaPlayer player, int width, int height)
+    {
+        _imageListener ??= new ImageListener(this);
+        ImageReader nextReader = ImageReader.NewInstance(Math.Max(2, width), Math.Max(2, height), ImageFormatType.Yuv420888, 3);
+        nextReader.SetOnImageAvailableListener(_imageListener, null);
+
+        // Attach the new Surface BEFORE closing the previous ImageReader so MediaCodec never writes to an abandoned BufferQueue.
+        if (nextReader.Surface is not null)
+        {
+            player.SetSurface(nextReader.Surface);
+        }
+
+        ImageReader? previous = _imageReader;
+        _imageReader = nextReader;
+        if (previous is not null)
+        {
+            previous.SetOnImageAvailableListener(null, null);
+            previous.Close();
+            previous.Dispose();
+        }
+    }
+
+    private void OnPrepared(object? sender, EventArgs e)
+    {
+        if (_disposed || _mediaPlayer is null)
+        {
+            return;
+        }
+
+        _prepared = true;
+        DurationSeconds = Math.Max(0.0, _mediaPlayer.Duration / 1000.0);
+        VideoWidth = (uint)Math.Max(0, _mediaPlayer.VideoWidth);
+        VideoHeight = (uint)Math.Max(0, _mediaPlayer.VideoHeight);
+        _mediaPlayer.Looping = _loop;
+        float gain = _muted ? 0f : _volume;
+        _mediaPlayer.SetVolume(gain, gain);
+        _appliedPlaybackRate = 1f;
+        ApplyPlaybackRate();
+        ApplyPlaybackState();
+    }
+
+    private void OnVideoSizeChanged(object? sender, MediaPlayer.VideoSizeChangedEventArgs e)
+    {
+        if (_disposed || _drmProtected || _mediaPlayer is null || e.Width <= 0 || e.Height <= 0)
+        {
+            return;
+        }
+
+        VideoWidth = (uint)e.Width;
+        VideoHeight = (uint)e.Height;
+        if (_imageReader is null || _imageReader.Width != e.Width || _imageReader.Height != e.Height)
+        {
+            SwapImageReader(_mediaPlayer, e.Width, e.Height);
+        }
+    }
+
+    private void ApplyPlaybackRate()
+    {
+        if (_mediaPlayer is null || !_prepared || MathF.Abs(_playbackRate - _appliedPlaybackRate) <= 0.001f)
+        {
+            return;
+        }
+
+        try
+        {
+            using PlaybackParams? parms = _mediaPlayer.PlaybackParams;
+            if (parms is not null)
+            {
+                parms.SetSpeed(_playbackRate);
+                _mediaPlayer.PlaybackParams = parms;
+                _appliedPlaybackRate = _playbackRate;
+            }
+        }
+        catch
+        {
+            // Ignore unsupported playback speeds on specific hardware codecs.
+        }
+    }
+
+    private void OnCompletion(object? sender, EventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!_loop)
+        {
+            State = VideoPlaybackState.Ended;
+            _playing = false;
+        }
+    }
+
+    private void OnError(object? sender, MediaPlayer.ErrorEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        State = VideoPlaybackState.Error;
+        LastErrorCode = (int)e.What;
+        e.Handled = true;
+    }
+
+    private void ApplyPlaybackState()
+    {
+        if (_mediaPlayer is null || !_prepared)
+        {
+            return;
+        }
+
+        if (_playing)
+        {
+            if (!_mediaPlayer.IsPlaying)
+            {
+                _mediaPlayer.Start();
+            }
+
+            State = VideoPlaybackState.Playing;
+        }
+        else
+        {
+            if (_mediaPlayer.IsPlaying)
+            {
+                _mediaPlayer.Pause();
+            }
+
+            State = VideoPlaybackState.Paused;
+        }
+    }
+
+    private void OnSecureSurfaceReady(Surface surface)
+    {
+        if (!_disposed && _drmProtected && _mediaPlayer is not null && surface.IsValid)
+        {
+            _mediaPlayer.SetSurface(surface);
+        }
+    }
+
+    private void OnSecureSurfaceDestroyed()
+    {
+        if (!_disposed && _drmProtected && _mediaPlayer is not null)
+        {
+            _mediaPlayer.SetSurface(null);
+        }
+    }
+
+    private void OnImageAvailable()
+    {
+        if (!_disposed && !_drmProtected)
+        {
+            _hasPendingImage = true;
+            _invalidationHost?.RequestVideoRedraw();
+        }
+    }
+
+    private void EnsureUvStagingCapacity(nuint requiredBytes)
+    {
+        if (_uvStagingCapacity >= requiredBytes && _uvStagingBuffer != null)
+        {
+            return;
+        }
+
+        if (_uvStagingBuffer != null)
+        {
+            NativeMemory.Free(_uvStagingBuffer);
+        }
+
+        _uvStagingBuffer = (byte*)NativeMemory.Alloc(requiredBytes);
+        _uvStagingCapacity = requiredBytes;
+    }
+
+    private void ReleasePlayer()
+    {
+        if (_mediaPlayer is not null)
+        {
+            _mediaPlayer.Prepared -= OnPrepared;
+            _mediaPlayer.Completion -= OnCompletion;
+            _mediaPlayer.Error -= OnError;
+            _mediaPlayer.VideoSizeChanged -= OnVideoSizeChanged;
+            try
+            {
+                _mediaPlayer.SetSurface(null);
+                _mediaPlayer.Reset();
+                _mediaPlayer.Release();
+            }
+            catch
+            {
+                // Ignore native teardown races on destroyed surfaces.
+            }
+
+            _mediaPlayer.Dispose();
+            _mediaPlayer = null;
+        }
+
+        if (_imageReader is not null)
+        {
+            _imageReader.SetOnImageAvailableListener(null, null);
+            _imageReader.Close();
+            _imageReader.Dispose();
+            _imageReader = null;
+        }
+    }
+
+    private sealed class ImageListener(AndroidMediaVideoPlayer owner)
+        : Java.Lang.Object, ImageReader.IOnImageAvailableListener
+    {
+        public void OnImageAvailable(ImageReader? reader) => owner.OnImageAvailable();
+    }
+
+    private sealed class SecureSurfaceUnderlay : IAndroidNativeHostSurface, IDisposable
+    {
+        private readonly SurfaceView _surfaceView;
+        private readonly HolderCallback _callback;
+        private bool _disposed;
+
+        public SecureSurfaceUnderlay(Context context, Action<Surface> onReady, Action onDestroyed)
+        {
+            _surfaceView = new SurfaceView(context);
+            _surfaceView.SetSecure(true);
+            _callback = new HolderCallback(onReady, onDestroyed);
+            _surfaceView.Holder?.AddCallback(_callback);
+        }
+
+        public View? NativeView => _disposed ? null : _surfaceView;
+
+        public nint NativeLayerHandle => _disposed ? 0 : _surfaceView.Handle;
+
+        public Surface? HolderSurface => _disposed ? null : _surfaceView.Holder?.Surface;
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _surfaceView.Holder?.RemoveCallback(_callback);
+            if (_surfaceView.Parent is ViewGroup parent)
+            {
+                parent.RemoveView(_surfaceView);
+            }
+
+            _surfaceView.Dispose();
+            _callback.Dispose();
+        }
+
+        private sealed class HolderCallback(Action<Surface> onReady, Action onDestroyed)
+            : Java.Lang.Object, ISurfaceHolderCallback
+        {
+            public void SurfaceCreated(ISurfaceHolder holder)
+            {
+                if (holder.Surface is { IsValid: true } surface)
+                {
+                    onReady(surface);
+                }
+            }
+
+            public void SurfaceChanged(ISurfaceHolder holder, [GeneratedEnum] Format format, int width, int height)
+            {
+            }
+
+            public void SurfaceDestroyed(ISurfaceHolder holder) => onDestroyed();
+        }
+    }
+}

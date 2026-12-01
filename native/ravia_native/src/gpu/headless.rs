@@ -45,10 +45,11 @@ impl RaviaHeadless {
         .ok_or(RaviaStatus::GpuInitFailed)?;
 
         let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
+        let optional_features = adapter.features() & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("ravia_headless_device"),
-                required_features: wgpu::Features::empty(),
+                required_features: optional_features,
                 required_limits,
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
             },
