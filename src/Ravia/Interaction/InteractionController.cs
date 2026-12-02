@@ -87,7 +87,7 @@ public sealed partial class InteractionController
 
             bool suppressDesktopTextDrag = host.TextInputStates.UseNativeTextInputOverlay &&
                 (_deferredFocusComponentId != 0 || host.TextInputStates.SuppressNativeOverlayActivation);
-            if (!suppressDesktopTextDrag && TryHandleTextInputDrag(host, x))
+            if (!suppressDesktopTextDrag && TryHandleTextInputDrag(arena, host, x))
             {
                 return true;
             }
@@ -734,62 +734,6 @@ public sealed partial class InteractionController
 
         changed |= ReconcileOverlayFocusTraps(arena, host);
         return changed;
-    }
-
-    private bool TryHandlePageScroll(FrameArena arena, ComponentHost host, KeyCode key)
-    {
-        float sign = key == KeyCode.PageDown ? 1f : -1f;
-        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
-
-        HitTestMatch trappedOverlay = HitTestMatch.None;
-        bool hasFocusTrap = arena.HasOverlays && HitTester.TryFindTopmostOverlay(
-            nodes,
-            arena.RootNodeIndex,
-            StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
-            out trappedOverlay);
-        uint searchRoot = hasFocusTrap ? trappedOverlay.NodeIndex : arena.RootNodeIndex;
-
-        uint targetComp = _snapshot.FocusedComponentId != 0 ? _snapshot.FocusedComponentId : _snapshot.HoveredComponentId;
-        uint targetKey = _snapshot.FocusedComponentId != 0 ? _snapshot.FocusedStableKey : _snapshot.HoveredStableKey;
-
-        if (targetComp != 0 &&
-            targetKey != 0 &&
-            HitTester.TryFindNodeByKey(nodes, arena.RootNodeIndex, targetComp, targetKey, out HitTestMatch targetNode) &&
-            (!hasFocusTrap || HitTester.IsNodeDescendantOf(nodes, searchRoot, targetNode.NodeIndex)))
-        {
-            Span<HitTestMatch> scrollChain = stackalloc HitTestMatch[16];
-            int scrollCount = HitTester.FindEnclosingScrollables(nodes, searchRoot, targetNode.NodeIndex, scrollChain);
-            if (scrollCount > 0)
-            {
-                for (int i = 0; i < scrollCount; i++)
-                {
-                    if (host.ScrollStates.ScrollByPage(scrollChain[i].ComponentId, scrollChain[i].StableKey, sign, host))
-                    {
-                        return true;
-                    }
-                }
-
-                // Target lives inside an explicit ScrollView (already at limit or non-vertical):
-                // never fall through to unrelated sibling ScrollViews.
-                return hasFocusTrap;
-            }
-        }
-
-        // Fall back to the first scrollable node (strictly inside the active focus trap if one is open).
-        for (int i = 0; i < nodes.Length; i++)
-        {
-            if ((nodes[i].InteractionFlags & InteractionFlags.Scrollable) != 0 &&
-                nodes[i].ComponentId != 0 &&
-                nodes[i].StableKey != 0 &&
-                (!hasFocusTrap || HitTester.IsNodeDescendantOf(nodes, searchRoot, (uint)i)) &&
-                host.ScrollStates.ScrollByPage(nodes[i].ComponentId, nodes[i].StableKey, sign, host))
-            {
-                return true;
-            }
-        }
-
-        // When focus-trapped without an inner ScrollView, consume PageUp/PageDown so background never scrolls.
-        return hasFocusTrap;
     }
 
     private bool UpdateHoverAt(FrameArena arena, ComponentHost host, float x, float y, KeyModifiers modifiers)

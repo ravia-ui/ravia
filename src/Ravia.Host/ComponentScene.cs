@@ -110,7 +110,10 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
 
     /// <inheritdoc />
     public bool HasPendingPostLayoutSettle =>
-        _host.ScrollStates.HasPendingPostLayoutSettle || _host.HasPendingLayoutSettleWaiters;
+        _host.ScrollStates.HasPendingPostLayoutSettle || _host.HasUnsettledLayoutWaiters;
+
+    /// <inheritdoc />
+    public bool HasLayoutSettleWaiters => _host.HasPendingLayoutSettleWaiters;
 
     /// <inheritdoc />
     public void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)

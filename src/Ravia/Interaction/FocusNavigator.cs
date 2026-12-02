@@ -79,6 +79,11 @@ public static class FocusNavigator
             stack[depth - 1] = atRoot && !followRootSiblings ? ElementNode.NoneIndex : node.NextSiblingIndex;
             atRoot = false;
 
+            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                continue;
+            }
+
             if ((node.InteractionFlags & InteractionFlags.Focusable) != 0 &&
                 node.ComponentId != 0 &&
                 node.StableKey != 0)

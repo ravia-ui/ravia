@@ -61,9 +61,16 @@ public interface IRaviaScene
 
     /// <summary>
     /// True when a mounted control requires a pre-present layout-only settle pass on the current frame
-    /// (for example, when <c>&lt;ScrollView ScrollToEndKey&gt;</c> changed and needs post-layout max scroll bounds).
+    /// (for example, when <c>&lt;ScrollView ScrollToEndKey&gt;</c> changed or a newly mounted
+    /// <c>&lt;LayoutBox&gt;</c> / <c>&lt;Video&gt;</c> has not yet settled its initial measured box).
     /// </summary>
     bool HasPendingPostLayoutSettle => false;
+
+    /// <summary>
+    /// True when at least one mounted component has a registered layout-settle waiter (<c>&lt;LayoutBox&gt;</c>
+    /// or <c>&lt;Video&gt;</c>) that should settle before presenting after a viewport or safe-area change.
+    /// </summary>
+    bool HasLayoutSettleWaiters => false;
 
     /// <summary>Handles a key-down event, optionally marking layout or O(1) theme invalidation.</summary>
     /// <param name="key">Pressed key code.</param>

@@ -3253,3 +3253,177 @@ fn shared_renderer_context_detach_releases_images_and_atlas_while_peer_continues
         assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
     }
 }
+
+#[test]
+fn display_none_root_produces_zero_layout_and_zero_paint() {
+    use crate::abi::{STYLE_FLAG_DISPLAY_NONE, STYLE_FLAG_OVERLAY_PORTAL};
+
+    let mut ctx: *mut RaviaContext = std::ptr::null_mut();
+    // SAFETY: Valid out-pointer.
+    assert_eq!(
+        unsafe { ravia_context_create(&raw mut ctx) },
+        RaviaStatus::Ok
+    );
+
+    let mut root_style = default_style();
+    root_style.width = px_dim(200.0);
+    root_style.height = px_dim(100.0);
+    root_style.flags = STYLE_FLAG_DISPLAY_NONE;
+    root_style.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0xFF00_00FF,
+    };
+
+    let mut child_style = default_style();
+    child_style.width = px_dim(80.0);
+    child_style.height = px_dim(40.0);
+    child_style.flags = STYLE_FLAG_OVERLAY_PORTAL;
+    child_style.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0x00FF_00FF,
+    };
+
+    let mut nodes_root_hidden = [make_node(0, root_style), make_node(0, child_style)];
+    nodes_root_hidden[0].first_child_index = 1;
+    nodes_root_hidden[0].child_count = 1;
+    nodes_root_hidden[1].overlay_anchor_index = 0;
+
+    let mut boxes = [LayoutBox::default(); 2];
+    let packet = FramePacket {
+        nodes: nodes_root_hidden.as_ptr(),
+        layout_boxes_out: boxes.as_mut_ptr(),
+        utf8_bytes: std::ptr::null(),
+        node_count: 2,
+        utf8_byte_count: 0,
+        root_node_index: 0,
+        logical_width: 200.0,
+        logical_height: 100.0,
+        dpi_scale: 1.0,
+    };
+    // SAFETY: Stack buffers outlive FFI call.
+    assert_eq!(
+        unsafe { ravia_layout_compute(ctx, &raw const packet) },
+        RaviaStatus::Ok
+    );
+    assert!(boxes[0].width.abs() < 1e-3 && boxes[0].height.abs() < 1e-3);
+    assert!(boxes[1].width.abs() < 1e-3 && boxes[1].height.abs() < 1e-3);
+
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    // SAFETY: All pointers outlive the FFI calls.
+    unsafe {
+        if ravia_headless_create(64, 64, &raw mut headless) == RaviaStatus::Ok
+            && !headless.is_null()
+        {
+            let mut pixels = vec![0_u8; 64 * 64 * 4];
+            let _ = render_headless_nodes(headless, ctx, &nodes_root_hidden, 64, 64, &mut pixels);
+            assert!(pixels.chunks_exact(4).all(|px| px[0] < 30 && px[1] < 30));
+            assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+        }
+
+        assert_eq!(ravia_context_destroy(ctx), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn display_none_child_and_nested_overlay_suppressed() {
+    use crate::abi::{STYLE_FLAG_DISPLAY_NONE, STYLE_FLAG_OVERLAY_PORTAL};
+
+    let mut ctx: *mut RaviaContext = std::ptr::null_mut();
+    // SAFETY: Valid out-pointer.
+    assert_eq!(
+        unsafe { ravia_context_create(&raw mut ctx) },
+        RaviaStatus::Ok
+    );
+
+    let mut visible_root = default_style();
+    visible_root.width = px_dim(200.0);
+    visible_root.height = px_dim(100.0);
+    visible_root.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0x0000_00FF,
+    };
+
+    let mut hidden_box = default_style();
+    hidden_box.width = px_dim(100.0);
+    hidden_box.height = px_dim(100.0);
+    hidden_box.flags = STYLE_FLAG_DISPLAY_NONE;
+    hidden_box.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0xFF00_00FF,
+    };
+
+    let mut nested_overlay = default_style();
+    nested_overlay.width = px_dim(100.0);
+    nested_overlay.height = px_dim(100.0);
+    nested_overlay.flags = STYLE_FLAG_OVERLAY_PORTAL;
+    nested_overlay.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0xFF00_00FF,
+    };
+
+    let mut sibling = default_style();
+    sibling.width = px_dim(50.0);
+    sibling.height = px_dim(50.0);
+    sibling.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0x0000_FFFF,
+    };
+
+    let mut tree = [
+        make_node(0, visible_root),
+        make_node(0, hidden_box),
+        make_node(0, nested_overlay),
+        make_node(0, sibling),
+    ];
+    tree[0].first_child_index = 1;
+    tree[0].child_count = 2;
+    tree[1].first_child_index = 2;
+    tree[1].child_count = 1;
+    tree[1].next_sibling_index = 3;
+    tree[2].overlay_anchor_index = 1;
+
+    let mut boxes = [LayoutBox::default(); 4];
+    let packet = FramePacket {
+        nodes: tree.as_ptr(),
+        layout_boxes_out: boxes.as_mut_ptr(),
+        utf8_bytes: std::ptr::null(),
+        node_count: 4,
+        utf8_byte_count: 0,
+        root_node_index: 0,
+        logical_width: 200.0,
+        logical_height: 100.0,
+        dpi_scale: 1.0,
+    };
+    // SAFETY: Stack buffers outlive FFI call.
+    assert_eq!(
+        unsafe { ravia_layout_compute(ctx, &raw const packet) },
+        RaviaStatus::Ok
+    );
+    assert!(boxes[1].width.abs() < 1e-3 && boxes[1].height.abs() < 1e-3);
+    assert!(boxes[2].width.abs() < 1e-3 && boxes[2].height.abs() < 1e-3);
+    assert!(boxes[3].x.abs() < 1e-3 && (boxes[3].width - 50.0).abs() < 1e-3);
+
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    // SAFETY: All pointers outlive the FFI calls.
+    unsafe {
+        if ravia_headless_create(64, 64, &raw mut headless) == RaviaStatus::Ok
+            && !headless.is_null()
+        {
+            let mut pixels = vec![0_u8; 64 * 64 * 4];
+            let _ = render_headless_nodes(headless, ctx, &tree, 64, 64, &mut pixels);
+            let idx = (10 * 64 + 10) * 4;
+            assert!(pixels[idx] < 30 && pixels[idx + 2] > 220);
+            let right_idx = (10 * 64 + 55) * 4;
+            assert!(pixels[right_idx] < 30);
+            assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+        }
+
+        assert_eq!(ravia_context_destroy(ctx), RaviaStatus::Ok);
+    }
+}

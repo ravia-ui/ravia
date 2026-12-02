@@ -9,6 +9,8 @@ internal sealed partial class RazorCodeEmitter
     private void EmitVideoSurface(RazorElementNode el, int indent)
     {
         ParsedClassAttribute? parsedClass = null;
+        string? dynamicStyleExpr = null;
+        SourceSpan dynamicStyleSpan = default;
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
         string sourceExpr = "null";
@@ -27,6 +29,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+            }
+            else if (TryParseDynamicStyleAttribute(attr, "VideoSurface", ref dynamicStyleExpr, ref dynamicStyleSpan))
+            {
             }
             else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
             {
@@ -107,7 +112,7 @@ internal sealed partial class RazorCodeEmitter
             parsedClass,
             forceHoverable: hasTooltipChild);
 
-        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: false);
+        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
         bool needsBlock = true;
 
@@ -121,10 +126,12 @@ internal sealed partial class RazorCodeEmitter
             isButton: false,
             isContainer: true,
             isText: false,
-            forceLocalStyleVar: false,
+            forceLocalStyleVar: dynamicStyleExpr is not null,
             keyArg,
-            innerIndent);
-        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
+            innerIndent,
+            dynamicStyleExpr,
+            dynamicStyleSpan);
+        EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         string propsVar = "__vp" + styleId.ToString(CultureInfo.InvariantCulture);
         AppendIndent(innerIndent);
@@ -156,7 +163,7 @@ internal sealed partial class RazorCodeEmitter
         if (!el.Children.IsEmpty)
         {
             KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
             _enclosingElementKeys.Add(keyArg);
 
             EmitNodeList(el.Children, innerIndent);
@@ -194,6 +201,26 @@ internal sealed partial class RazorCodeEmitter
             return false;
         }
 
+        if (attr.Value.IndexOf("=>", StringComparison.Ordinal) >= 0)
+        {
+            if (TryParseKeyedEventLambda(attr.Value, attr.Name, attr.Span, out string targetPath, out string argExpr, out string thunkName))
+            {
+                if (thunkName.Length > 0)
+                {
+                    boundEvents.Add(new BoundEvent(
+                        eventKind,
+                        targetPath,
+                        passEvent: false,
+                        span: attr.Span,
+                        isKeyedLambda: true,
+                        keyedArgExpr: argExpr,
+                        keyedThunkName: thunkName));
+                }
+
+                return true;
+            }
+        }
+
         if (TryParseEventHandler(attr.Value, out string handlerName, out bool passEvent))
         {
             if (RazorLexer.ContainsForbiddenJsInterop(handlerName, out string jsToken, out _, out _))
@@ -202,7 +229,7 @@ internal sealed partial class RazorCodeEmitter
             }
             else
             {
-                boundEvents.Add(new BoundEvent(eventKind, handlerName, passEvent));
+                boundEvents.Add(new BoundEvent(eventKind, handlerName, passEvent, span: attr.Span));
             }
         }
         else

@@ -59,8 +59,8 @@ internal static class RaviaDiagnostics
 
     public static readonly DiagnosticDescriptor UnsupportedTailwindVariant = new(
         id: "RAV011",
-        title: "Unsupported Tailwind state variant prefix",
-        messageFormat: "Unsupported Tailwind variant prefix '{0}:' (M1 supports 'hover:', 'focus:', and 'active:')",
+        title: "Unsupported Tailwind responsive or state variant prefix",
+        messageFormat: "Unsupported Tailwind variant prefix '{0}:' (supported prefixes: optional responsive 'sm:'/'md:'/'lg:'/'xl:' followed by optional state 'hover:'/'focus:'/'active:')",
         category: TailwindCategory,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -113,6 +113,22 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidTwoWayBinding = new(
+        id: "RAV027",
+        title: "Invalid @bind two-way binding declaration or target",
+        messageFormat: "Invalid two-way binding '{0}' on '<{1}>'",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnsupportedKeyedEventLambda = new(
+        id: "RAV028",
+        title: "Unsupported captured-key event lambda shape",
+        messageFormat: "Unsupported event lambda '{0}' on '{1}': use a single-argument call '() => Method(arg)', '(e) => Method(arg, e)', '() => Member.Method(arg)', or '(e) => Member.Method(arg, e)' targeting an unambiguous synchronous method",
+        category: EventsCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -128,6 +144,8 @@ internal static class RaviaDiagnostics
         "RAV024" => InvalidFragmentSlot,
         "RAV025" => InteractiveVariantOnCustomComponent,
         "RAV026" => MissingStyleOverrideParameter,
+        "RAV027" => InvalidTwoWayBinding,
+        "RAV028" => UnsupportedKeyedEventLambda,
         _ => SyntaxError,
     };
 }

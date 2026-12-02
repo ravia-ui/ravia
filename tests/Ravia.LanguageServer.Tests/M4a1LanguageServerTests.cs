@@ -1,0 +1,165 @@
+using Microsoft.CodeAnalysis;
+using Ravia.Compiler.Parsing;
+using Ravia.LanguageServer.Handlers;
+using Ravia.LanguageServer.Projection;
+using Ravia.LanguageServer.Protocol;
+using Ravia.LanguageServer.Workspace;
+using Xunit;
+
+namespace Ravia.LanguageServer.Tests;
+
+public sealed class M4a1LanguageServerTests
+{
+    [Fact]
+    public void Projector_ProjectsM4a1ConstructsWithBidirectionalSpanMaps()
+    {
+        const string source = """
+            @namespace M4Lsp
+            @using Ravia
+
+            <CascadingValue TValue="string" Value="@_theme" Name="AppTheme">
+                <LayoutBox Context="panelBounds" Class="p-2 @(_a ? "bg-accent" : "bg-surface") @(_b ? "md:flex" : "hidden")" Style="@_dynStyle">
+                    <Text>@panelBounds.Width</Text>
+                    <TextInput @bind-Value="_search" @bind-Value:event="OnInput" />
+                    <ToggleSwitch @bind-Checked="_enabled" />
+                    <Button OnClick="() => SelectItem(_id)">Pick</Button>
+                    <Button OnClick="e => SelectItemWithEvent(_id, e)">PickEv</Button>
+                </LayoutBox>
+            </CascadingValue>
+
+            @code {
+                private string _theme = "dark";
+                private bool _a;
+                private bool _b;
+                private StyleOverride _dynStyle;
+                private string _search = string.Empty;
+                private bool _enabled;
+                private int _id = 1;
+                private void SelectItem(int id) { }
+                private void SelectItemWithEvent(int id, in UiEvent e) { }
+            }
+            """;
+
+        RazorDocumentModel parsed = RazorParser.Parse("/tmp/M4Lsp/App.ravia", source, "M4Lsp", "/tmp/M4Lsp");
+        ProjectedDocument projected = VirtualCSharpProjector.Project(parsed, source);
+
+        Assert.Contains("global::Ravia.LayoutBox panelBounds = default;", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("__RaviaStyleCheck(_dynStyle);", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("_ = (_a);", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("_ = (_b);", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("(global::System.Action)(() => SelectItem(_id));", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("(global::System.Action<global::Ravia.UiEvent>)(e => SelectItemWithEvent(_id, e));", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains(".CheckedChanged;", projected.ProjectedCode, StringComparison.Ordinal);
+
+        foreach (string tok in new[] { "_theme", "panelBounds", "_dynStyle", "_search", "_enabled", "SelectItem" })
+        {
+            int idx = source.IndexOf(tok, StringComparison.Ordinal);
+            Assert.True(idx >= 0);
+            Assert.True(projected.SpanMap.TryMapRaviaToProjected(idx, out int projIdx), $"Failed mapping '{tok}'.");
+            Assert.Equal(tok, projected.ProjectedCode.Substring(projIdx, tok.Length));
+        }
+    }
+
+    [Fact]
+    public async Task Completions_IncludeM4a1PrimitivesBreakpointsUtilitiesAndBindAttrs()
+    {
+        const string extraCs = """
+            namespace M4Lsp
+            {
+                public sealed class ToggleSwitch : Ravia.RaviaComponent
+                {
+                    [Ravia.Parameter] public Ravia.StyleOverride Style { get; set; }
+                    [Ravia.Parameter] public bool Checked { get; set; }
+                    [Ravia.Parameter] public Ravia.RaviaCallback<bool> CheckedChanged { get; set; }
+                    public override void Render(scoped ref Ravia.FrameBuilder b, Ravia.ComponentId selfId) { }
+                }
+            }
+            """;
+
+        string root = Path.Combine(Path.GetTempPath(), "ravia_m4_lsp_tests");
+        string appPath = Path.Combine(root, "App.ravia");
+        var workspace = new DirectCompilationWorkspace(
+            [MetadataReference.CreateFromFile(typeof(Ravia.RaviaComponent).Assembly.Location)],
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [appPath + ".cs"] = extraCs },
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        var store = new DocumentStore();
+        OpenDocument MakeDoc(int version, string text)
+        {
+            string uri = PositionMapper.FilePathToUri(appPath);
+            OpenDocument rawDoc = store.Upsert(uri, version, text);
+            RazorDocumentModel parsedDoc = RazorParser.Parse(appPath, text, "M4Lsp", root);
+            return new OpenDocument
+            {
+                Uri = rawDoc.Uri,
+                FilePath = rawDoc.FilePath,
+                Version = version,
+                Text = text,
+                Positions = rawDoc.Positions,
+                Parsed = parsedDoc,
+                Projected = VirtualCSharpProjector.Project(parsedDoc, text),
+                RootNamespace = "M4Lsp",
+                ProjectDirectory = root,
+            };
+        }
+
+        // 1. Tag completions include CascadingValue and LayoutBox.
+        OpenDocument tagDoc = MakeDoc(1, "<La");
+        LspCompletionList tagList = await CompletionHandler.HandleAsync(tagDoc, new LspPosition(0, 3), workspace, CancellationToken.None);
+        Assert.Contains(tagList.Items, i => i.Label == "LayoutBox");
+
+        OpenDocument cascDoc = MakeDoc(2, "<Cas");
+        LspCompletionList cascList = await CompletionHandler.HandleAsync(cascDoc, new LspPosition(0, 4), workspace, CancellationToken.None);
+        Assert.Contains(cascList.Items, i => i.Label == "CascadingValue");
+
+        // 2. Tailwind completions include sm:/md:/lg:/xl:, stacked md:hover:, and hidden/flex/block.
+        OpenDocument bpDoc = MakeDoc(3, "<Box Class=\"m\" />");
+        LspCompletionList bpList = await CompletionHandler.HandleAsync(bpDoc, new LspPosition(0, 13), workspace, CancellationToken.None);
+        Assert.Contains(bpList.Items, i => i.Label == "md:");
+
+        OpenDocument stackedDoc = MakeDoc(4, "<Box Class=\"md:h\" />");
+        LspCompletionList stackedList = await CompletionHandler.HandleAsync(stackedDoc, new LspPosition(0, 16), workspace, CancellationToken.None);
+        Assert.Contains(stackedList.Items, i => i.Label == "md:hover:");
+        Assert.Contains(stackedList.Items, i => i.Label == "md:hidden");
+
+        // 3. Custom component attribute completions include @bind-Checked, including after hyphen (`@bind-C`),
+        //    and Tailwind completions still work AFTER `@bind-Value="..."` on the same tag.
+        OpenDocument bindDoc = MakeDoc(5, "<ToggleSwitch @b />");
+        LspCompletionList bindList = await CompletionHandler.HandleAsync(bindDoc, new LspPosition(0, 16), workspace, CancellationToken.None);
+        Assert.Contains(bindList.Items, i => i.Label == "@bind-Checked");
+
+        OpenDocument bindHyphenDoc = MakeDoc(6, "<ToggleSwitch @bind-C />");
+        LspCompletionList bindHyphenList = await CompletionHandler.HandleAsync(bindHyphenDoc, new LspPosition(0, 21), workspace, CancellationToken.None);
+        Assert.Contains(bindHyphenList.Items, i => i.Label == "@bind-Checked");
+
+        OpenDocument afterBindDoc = MakeDoc(7, "<TextInput @bind-Value=\"_q\" Class=\"md:f\" />");
+        LspCompletionList afterBindList = await CompletionHandler.HandleAsync(afterBindDoc, new LspPosition(0, 39), workspace, CancellationToken.None);
+        Assert.Contains(afterBindList.Items, i => i.Label == "md:flex");
+
+        CursorContext bindValCtx = IncompleteCursorScanner.Detect("<ToggleSwitch @bind-Checked=\"_en\" />", 32);
+        Assert.Equal(CursorContextKind.CSharpExpression, bindValCtx.Kind);
+
+        // 4. VirtualCSharpProjector omits `: global::Ravia.RaviaComponent` when partial class has a custom base class.
+        const string customBaseCs = """
+            namespace M4Lsp
+            {
+                public abstract class BaseView : Ravia.RaviaComponent { }
+                public partial class DerivedView : BaseView { }
+            }
+            """;
+        string derivedPath = Path.Combine(root, "DerivedView.ravia");
+        string derivedRavia = "@namespace M4Lsp\n@using Ravia\n<Box />\n";
+        RazorDocumentModel derivedParsed = RazorParser.Parse(derivedPath, derivedRavia, "M4Lsp", root);
+        Compilation compWithBase = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "LspBaseTest",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(customBaseCs)],
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(Ravia.RaviaComponent).Assembly.Location),
+            ]);
+        ComponentMetadataTable table = ComponentMetadataTable.Build(compWithBase, [derivedParsed], CancellationToken.None);
+        ProjectedDocument derivedProj = VirtualCSharpProjector.Project(derivedParsed, derivedRavia, components: table);
+        Assert.Contains("public partial class DerivedView\n", derivedProj.ProjectedCode.Replace("\r\n", "\n"), StringComparison.Ordinal);
+        Assert.DoesNotContain("public partial class DerivedView : global::Ravia.RaviaComponent", derivedProj.ProjectedCode, StringComparison.Ordinal);
+    }
+}

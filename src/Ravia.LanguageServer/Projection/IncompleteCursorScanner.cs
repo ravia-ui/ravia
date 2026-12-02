@@ -157,7 +157,7 @@ internal static class IncompleteCursorScanner
                     i2++;
                 }
 
-                while (i2 < pos && (char.IsLetterOrDigit(source[i2]) || source[i2] == '_'))
+                while (i2 < pos && (char.IsLetterOrDigit(source[i2]) || source[i2] == '_' || source[i2] == '-' || source[i2] == ':'))
                 {
                     i2++;
                 }
@@ -270,9 +270,10 @@ internal static class IncompleteCursorScanner
             return true;
         }
 
-        // Inside `Attr="@..."` or `@key="..."`: C# expression or member access.
+        // Inside `Attr="@..."`, `@key="..."`, or `@bind-<Prop>="..."`: C# expression or member access.
         string partialVal = source.Substring(valueStart, pos - valueStart);
         bool isCSharpAttr = string.Equals(currentAttr, "@key", StringComparison.Ordinal) ||
+            (currentAttr is not null && currentAttr.StartsWith("@bind-", StringComparison.Ordinal) && currentAttr.IndexOf(':') < 0) ||
             partialVal.StartsWith("@", StringComparison.Ordinal) ||
             (currentAttr is not null && currentAttr.StartsWith("On", StringComparison.Ordinal));
         if (isCSharpAttr)

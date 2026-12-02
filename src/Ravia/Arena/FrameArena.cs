@@ -53,6 +53,10 @@ public sealed unsafe class FrameArena : IDisposable
     private SafeAreaInsets _safeArea;
     private uint _safeAreaEpoch = 1;
     private uint _viewportEpoch = 1;
+    private uint _breakpointMask;
+    private uint _breakpointEpoch = 1;
+    private InputModality _inputModality;
+    private ViewportInfo _viewportInfo;
     private uint _generation;
     private bool _disposed;
 
@@ -111,6 +115,18 @@ public sealed unsafe class FrameArena : IDisposable
 
     /// <summary>Monotonic non-zero epoch incremented whenever logical viewport dimensions change between frames.</summary>
     public uint ViewportEpoch => _viewportEpoch;
+
+    /// <summary>Active Tailwind responsive breakpoint bitflags for the current frame.</summary>
+    public ResponsiveBreakpoints ActiveBreakpoints => _viewportInfo.Breakpoints;
+
+    /// <summary>Monotonic non-zero epoch incremented strictly when the viewport crosses one of the 6 responsive thresholds (<c>600, 640, 768, 840, 1024, 1280</c>) or flips orientation.</summary>
+    public uint BreakpointEpoch => _breakpointEpoch;
+
+    /// <summary>Most recently active input modality for this window.</summary>
+    public InputModality InputModality => _inputModality;
+
+    /// <summary>Zero-GC adaptive <see cref="Ravia.ViewportInfo"/> snapshot for the active frame.</summary>
+    public ref readonly ViewportInfo ViewportInfo => ref _viewportInfo;
 
     /// <summary>Active half-arena <see cref="ElementNode"/> span.</summary>
     public ReadOnlySpan<ElementNode> ActiveNodes
@@ -232,10 +248,11 @@ public sealed unsafe class FrameArena : IDisposable
         float logicalWidth,
         float logicalHeight,
         float dpiScale,
-        scoped in SafeAreaInsets safeArea)
+        scoped in SafeAreaInsets safeArea,
+        InputModality inputModality = InputModality.Pointer)
     {
         InteractionSnapshot empty = default;
-        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in empty, null, in safeArea);
+        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in empty, null, in safeArea, inputModality);
     }
 
     /// <summary>
@@ -247,16 +264,18 @@ public sealed unsafe class FrameArena : IDisposable
     /// <param name="dpiScale">Per-window DPI scale factor.</param>
     /// <param name="interaction">Immutable per-frame hover/press/focus state snapshot.</param>
     /// <param name="componentHost">Optional component host for zero-GC child reconciliation.</param>
+    /// <param name="inputModality">Active window input modality.</param>
     /// <returns>A zero-allocation <see cref="FrameBuilder"/> writing into the active half-arena.</returns>
     public FrameBuilder BeginFrame(
         float logicalWidth,
         float logicalHeight,
         float dpiScale,
         scoped in InteractionSnapshot interaction,
-        IComponentHost? componentHost = null)
+        IComponentHost? componentHost = null,
+        InputModality inputModality = InputModality.Pointer)
     {
         SafeAreaInsets zero = SafeAreaInsets.Zero;
-        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in interaction, componentHost, in zero);
+        return BeginFrame(logicalWidth, logicalHeight, dpiScale, in interaction, componentHost, in zero, inputModality);
     }
 
     /// <summary>
@@ -270,7 +289,8 @@ public sealed unsafe class FrameArena : IDisposable
         float dpiScale,
         scoped in InteractionSnapshot interaction,
         IComponentHost? componentHost,
-        scoped in SafeAreaInsets safeArea)
+        scoped in SafeAreaInsets safeArea,
+        InputModality inputModality = InputModality.Pointer)
     {
         ThrowIfDisposed();
         if (logicalWidth < 0f || !float.IsFinite(logicalWidth))
@@ -320,7 +340,23 @@ public sealed unsafe class FrameArena : IDisposable
             }
         }
 
+        uint nextBreakpointMask = ViewportInfo.ComputeBreakpointEpochMask(logicalWidth, logicalHeight);
+        if (_generation != 0 && nextBreakpointMask != _breakpointMask)
+        {
+            unchecked
+            {
+                _breakpointEpoch++;
+                if (_breakpointEpoch == 0)
+                {
+                    _breakpointEpoch = 1;
+                }
+            }
+        }
+
+        _breakpointMask = nextBreakpointMask;
+        _inputModality = inputModality;
         _safeArea = sanitized;
+        _viewportInfo = ViewportInfo.Create(logicalWidth, logicalHeight, dpiScale, in sanitized, inputModality);
 
         if (_generation != 0)
         {

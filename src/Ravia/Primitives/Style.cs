@@ -240,6 +240,9 @@ public enum StyleFlags : uint
 
     /// <summary>Bitmask encoding <see cref="AspectRatioPreset.Portrait"/> (<c>9:16</c>) inside <see cref="Style.Flags"/>.</summary>
     AspectRatioPortrait = (uint)AspectRatioPreset.Portrait << 13,
+
+    /// <summary>Removes this node and its entire subtree from layout, painting, hit-testing, focus, and accessibility (CSS <c>display: none</c>).</summary>
+    DisplayNone = 1u << 16,
 }
 
 /// <summary>
@@ -385,6 +388,13 @@ public struct Style : IEquatable<Style>
             return raw <= (uint)ImageFit.None ? (ImageFit)raw : ImageFit.Fill;
         }
         set => Flags = (StyleFlags)(((uint)Flags & ~(uint)StyleFlags.ImageFitMask) | (((uint)value & 0b111u) << 6));
+    }
+
+    /// <summary>Gets or sets whether this node uses CSS <c>display: none</c> (<see cref="StyleFlags.DisplayNone"/>).</summary>
+    public bool IsDisplayNone
+    {
+        readonly get => (Flags & StyleFlags.DisplayNone) != 0;
+        set => Flags = value ? Flags | StyleFlags.DisplayNone : Flags & ~StyleFlags.DisplayNone;
     }
 
     /// <summary>Gets or sets the packed <see cref="Ravia.AspectRatioPreset"/> inside <see cref="Flags"/> bits <c>13..15</c>.</summary>
@@ -535,4 +545,21 @@ public struct Style : IEquatable<Style>
 
     /// <summary>Inequality operator.</summary>
     public static bool operator !=(Style left, Style right) => !left.Equals(right);
+}
+
+/// <summary>
+/// Zero-GC compile-time overload helpers invoked by <c>Ravia.Compiler</c> for dynamic <c>Style="@expr"</c>
+/// attributes, supporting both partial <see cref="StyleOverride"/> merging and full <see cref="Style"/> replacement.
+/// </summary>
+public static class RaviaStyleMerge
+{
+    /// <summary>Merges only the masked fields of <paramref name="dynamicStyle"/> onto <paramref name="target"/> (0 B GC).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void Apply(ref Style target, in StyleOverride dynamicStyle) =>
+        dynamicStyle.ApplyTo(ref target);
+
+    /// <summary>Replaces <paramref name="target"/> with <paramref name="dynamicStyle"/> (0 B GC).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void Apply(ref Style target, in Style dynamicStyle) =>
+        target = dynamicStyle;
 }

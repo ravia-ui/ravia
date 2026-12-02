@@ -120,45 +120,112 @@ public interface IComponentHost
     }
 
     /// <summary>
-    /// Registers a post-layout size waiter for <paramref name="ownerId"/> so the bounded pre-present
-    /// settle loop re-renders the component if <paramref name="nodeIndex"/>'s laid-out size differs from
+    /// Registers a post-layout size waiter for (<paramref name="ownerId"/>, <paramref name="stableKey"/>) so the
+    /// bounded pre-present settle loop re-renders the component if <paramref name="nodeIndex"/>'s laid-out size differs from
     /// (<paramref name="expectedWidth"/>, <paramref name="expectedHeight"/>).
     /// </summary>
     void RegisterLayoutSettleWaiter(
         ComponentId ownerId,
         uint nodeIndex,
         float expectedWidth,
-        float expectedHeight)
+        float expectedHeight,
+        uint stableKey = 0u)
     {
         _ = ownerId;
         _ = nodeIndex;
         _ = expectedWidth;
         _ = expectedHeight;
+        _ = stableKey;
     }
 
     /// <summary>
-    /// Reads the latest post-layout size measured for <paramref name="ownerId"/>'s registered
-    /// layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
+    /// Reads the latest post-layout size measured for (<paramref name="ownerId"/>, <paramref name="stableKey"/>)'s
+    /// registered layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
     /// </summary>
-    bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height)
+    bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height, uint stableKey = 0u)
     {
         _ = ownerId;
+        _ = stableKey;
         width = 0f;
         height = 0f;
         return false;
     }
 
     /// <summary>
-    /// Reads the latest post-layout <see cref="LayoutBox"/> measured for <paramref name="ownerId"/>'s
+    /// Reads the latest post-layout <see cref="LayoutBox"/> measured for (<paramref name="ownerId"/>, <paramref name="stableKey"/>)'s
     /// registered layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
     /// </summary>
-    bool TryGetSettledLayoutBox(ComponentId ownerId, out LayoutBox box)
+    bool TryGetSettledLayoutBox(ComponentId ownerId, out LayoutBox box, uint stableKey = 0u)
     {
         _ = ownerId;
+        _ = stableKey;
         box = default;
         return false;
     }
 
     /// <summary>Marks <paramref name="id"/> dirty for invalidation on the next demand-driven frame.</summary>
     void MarkComponentDirty(ComponentId id);
+
+    /// <summary>Records that the currently rendering component read raw <see cref="FrameBuilder.ViewportWidth"/> or <see cref="FrameBuilder.ViewportHeight"/>.</summary>
+    void NotifyViewportSizeRead()
+    {
+    }
+
+    /// <summary>Records that the currently rendering component evaluated a responsive Tailwind breakpoint via <see cref="FrameBuilder.IsBreakpointActive"/>.</summary>
+    void NotifyBreakpointRead()
+    {
+    }
+
+    /// <summary>Pushes a typed ambient cascading value onto the host's zero-boxing cascading stack (0 B steady-state GC).</summary>
+    CascadingValueScope<T> PushCascadingValue<T>(
+        ComponentId ownerId,
+        uint callSiteId,
+        uint stableKey,
+        in T value,
+        string? name = null,
+        bool isFixed = false)
+    {
+        _ = ownerId;
+        _ = callSiteId;
+        _ = stableKey;
+        _ = value;
+        _ = name;
+        _ = isFixed;
+        return default;
+    }
+
+    /// <summary>Reads the active ambient cascading value of type <typeparamref name="T"/> (optionally scoped by <paramref name="name"/>) and records the slot dependency on the currently rendering component.</summary>
+    bool TryReadCascadingValue<T>(string? name, out T value)
+    {
+        _ = name;
+        value = default!;
+        return false;
+    }
+
+    /// <summary>Binds a typed captured-key event argument and named static thunk for the active render frame (0 B steady-state GC, zero boxing).</summary>
+    void BindKeyedEvent<TArg>(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        TArg arg,
+        KeyedEventThunk<TArg> thunk)
+    {
+        _ = ownerId;
+        _ = stableKey;
+        _ = slotId;
+        _ = kind;
+        _ = arg;
+        _ = thunk;
+    }
+
+    /// <summary>Invokes a previously bound keyed event thunk matching <paramref name="e"/> (0 B GC, zero boxing).</summary>
+    bool TryInvokeKeyedEvent(ComponentId ownerId, object ownerInstance, ushort slotId, in UiEvent e)
+    {
+        _ = ownerId;
+        _ = ownerInstance;
+        _ = slotId;
+        _ = e;
+        return false;
+    }
 }

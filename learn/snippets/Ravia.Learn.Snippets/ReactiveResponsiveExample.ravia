@@ -1,0 +1,26 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<CascadingValue Value="@_vm" IsFixed="true">
+    <LayoutBox Context="bounds" Class="w-full h-full bg-app p-4 gap-3">
+        <Row Class="w-full items-center justify-between gap-2 @(_vm.Highlight ? "bg-surface-elevated" : "bg-surface") @(bounds.Width >= 700f ? "rounded-xl" : "rounded-md") p-3"
+             Style="@_dynamicOverride">
+            <Text Class="text-base font-bold text-primary">@($"Selected #{_vm.SelectedId} ({SizeClassLabel})")</Text>
+            <Text Class="hidden md:flex text-xs text-secondary">@(bounds.IsValid ? $"Width: {bounds.Width:0}px" : "...")</Text>
+        </Row>
+
+        <Row Class="w-full gap-2 items-center">
+            <TextInput @bind-Value="_filter"
+                       Placeholder="Filter items..."
+                       Class="flex-1 h-10 px-3 bg-surface rounded-lg text-primary" />
+            @foreach (int id in _itemIds)
+            {
+                <Button @key="id"
+                        OnClick="() => SelectItem(id)"
+                        Class="px-3 h-10 rounded-lg bg-accent md:hover:bg-accent-hover text-white text-xs font-semibold">
+                    @($"Item {id}")
+                </Button>
+            }
+        </Row>
+    </LayoutBox>
+</CascadingValue>

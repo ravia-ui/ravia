@@ -91,7 +91,13 @@ internal sealed partial class RazorCodeEmitter
         {
             ComponentDescriptor extracted = ComponentMetadataTable.ExtractSelfDescriptor(doc);
             _selfDescriptor = extracted;
-            _hasSelfDescriptor = !extracted.Fragments.IsEmpty || extracted.HasStyleOverrideParameter;
+            _hasSelfDescriptor =
+                !extracted.Fragments.IsEmpty ||
+                extracted.HasStyleOverrideParameter ||
+                extracted.HasInheritedCascadingParameters ||
+                !extracted.CascadingParameters.IsEmpty ||
+                !extracted.BindableCallbacks.IsEmpty ||
+                !extracted.KeyedMethods.IsEmpty;
         }
 
         _localMethods = EventHandlerSignatureTable.ExtractFromCodeBlocks(doc.CodeBlocks, doc.Namespace, doc.ComponentName);
@@ -157,8 +163,16 @@ internal sealed partial class RazorCodeEmitter
         }
 
         sb.AppendLine();
-        sb.Append("public partial class ").Append(_doc.ComponentName).AppendLine(" : global::Ravia.RaviaComponent");
+        if (_hasSelfDescriptor && _selfDescriptor.HasCustomBaseClass)
+        {
+            sb.AppendLine("public partial class " + _doc.ComponentName);
+        }
+        else
+        {
+            sb.AppendLine("public partial class " + _doc.ComponentName + " : global::Ravia.RaviaComponent");
+        }
         sb.AppendLine("{");
+        AppendLineHidden(sb);
         if (_staticFields.Length > 0)
         {
             sb.Append(_staticFields);
@@ -169,11 +183,15 @@ internal sealed partial class RazorCodeEmitter
         sb.AppendLine("    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId)");
         sb.AppendLine("    {");
         sb.Append(_renderBody);
+        AppendLineHidden(sb);
         sb.AppendLine("    }");
+
+        EmitApplyCascadingParametersIfNeeded(sb);
 
         if (_eventCases.Count > 0)
         {
             sb.AppendLine();
+            AppendLineHidden(sb);
             sb.AppendLine("    /// <inheritdoc />");
             sb.AppendLine("    public override void DispatchEvent(int slotId, in global::Ravia.UiEvent e)");
             sb.AppendLine("    {");
@@ -184,11 +202,23 @@ internal sealed partial class RazorCodeEmitter
                 EventDispatchCase c = _eventCases[i];
                 sb.Append("            case ").Append(c.SlotId.ToString(CultureInfo.InvariantCulture))
                     .Append(" when e.Kind == global::Ravia.UiEventKind.").Append(c.EventKind).AppendLine(":");
-                if (c.IsContextCommand)
+                if (!string.IsNullOrEmpty(c.BindAssignExpr))
+                {
+                    AppendLineDirective(sb, c.BindSpan);
+                    sb.Append("                ").Append(c.BindAssignExpr).AppendLine(" = GetInputText(in e);");
+                    sb.AppendLine("                StateHasChanged();");
+                    AppendLineHidden(sb);
+                }
+
+                if (c.IsKeyedLambda)
+                {
+                    sb.AppendLine("                _ = InvokeKeyedEvent(slotId, in e);");
+                }
+                else if (c.IsContextCommand)
                 {
                     sb.AppendLine("                _ = InvokeContextCommand(slotId, in e);");
                 }
-                else
+                else if (!string.IsNullOrEmpty(c.HandlerName))
                 {
                     string callArgs = EventHandlerSignatureTable.ResolveCallArgs(
                         c.HandlerName,
@@ -197,7 +227,9 @@ internal sealed partial class RazorCodeEmitter
                         _doc.ComponentName,
                         _partialMethods,
                         _localMethods);
+                    AppendLineDirective(sb, c.Span);
                     sb.Append("                ").Append(c.HandlerName).Append(callArgs).AppendLine(";");
+                    AppendLineHidden(sb);
                 }
 
                 sb.AppendLine("                break;");
@@ -207,18 +239,33 @@ internal sealed partial class RazorCodeEmitter
             sb.AppendLine("    }");
         }
 
+        if (_bindMethods.Length > 0)
+        {
+            sb.AppendLine();
+            sb.Append(_bindMethods);
+        }
+
+        if (_keyedMethods.Length > 0)
+        {
+            sb.AppendLine();
+            sb.Append(_keyedMethods);
+        }
+
         if (_fragmentMethods.Length > 0)
         {
             sb.AppendLine();
+            AppendLineHidden(sb);
             sb.Append(_fragmentMethods);
         }
 
         if (_styleMethods.Length > 0)
         {
             sb.AppendLine();
+            AppendLineHidden(sb);
             sb.Append(_styleMethods);
         }
 
+        AppendLineDefault(sb);
         for (int i = 0; i < _doc.CodeBlocks.Length; i++)
         {
             RazorCodeBlock block = _doc.CodeBlocks[i];
@@ -270,10 +317,10 @@ internal sealed partial class RazorCodeEmitter
                 EmitIf(ifNode, indent);
                 break;
             case RazorForEachNode forEachNode:
-                EmitLoop(isForEach: true, forEachNode.Header, forEachNode.Body, indent);
+                EmitLoop(isForEach: true, forEachNode.Header, forEachNode.Body, forEachNode.Span, indent);
                 break;
             case RazorForNode forNode:
-                EmitLoop(isForEach: false, forNode.Header, forNode.Body, indent);
+                EmitLoop(isForEach: false, forNode.Header, forNode.Body, forNode.Span, indent);
                 break;
             case RazorSwitchNode switchNode:
                 EmitSwitch(switchNode, indent);
@@ -286,8 +333,10 @@ internal sealed partial class RazorCodeEmitter
         for (int i = 0; i < ifNode.Branches.Length; i++)
         {
             RazorIfBranch branch = ifNode.Branches[i];
+            AppendLineDirective(_renderBody, branch.ExpressionSpan.Length > 0 ? branch.ExpressionSpan : branch.Span);
             AppendIndent(indent);
             _renderBody.Append(i == 0 ? "if (" : "else if (").Append(branch.Condition).AppendLine(")");
+            AppendLineHidden(_renderBody);
             AppendIndent(indent);
             _renderBody.AppendLine("{");
             EmitNodeList(branch.Body, indent + 4);
@@ -307,21 +356,31 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
-    private void EmitLoop(bool isForEach, string header, EquatableArray<RazorNode> body, int indent)
+    private void EmitLoop(bool isForEach, string header, EquatableArray<RazorNode> body, SourceSpan span, int indent)
     {
         int loopId = _loopCounter++;
         string iterVar = "__ravia_iter_" + loopId.ToString(CultureInfo.InvariantCulture);
 
         AppendIndent(indent);
         _renderBody.Append("int ").Append(iterVar).AppendLine(" = 0;");
+        AppendLineDirective(_renderBody, span);
         AppendIndent(indent);
         _renderBody.Append(isForEach ? "foreach (" : "for (").Append(header).AppendLine(")");
+        AppendLineHidden(_renderBody);
         AppendIndent(indent);
         _renderBody.AppendLine("{");
+
+        int savedLocalCount = _scopedLocalVars.Count;
+        AppendLoopVariableNames(isForEach, header, _scopedLocalVars);
 
         _keyScopes.Add(new KeyScopeFrame(isExplicitKey: false, iterVar));
         EmitNodeList(body, indent + 4);
         _keyScopes.RemoveAt(_keyScopes.Count - 1);
+
+        if (_scopedLocalVars.Count > savedLocalCount)
+        {
+            _scopedLocalVars.RemoveRange(savedLocalCount, _scopedLocalVars.Count - savedLocalCount);
+        }
 
         AppendIndent(indent + 4);
         _renderBody.Append(iterVar).AppendLine("++;");
@@ -331,8 +390,10 @@ internal sealed partial class RazorCodeEmitter
 
     private void EmitSwitch(RazorSwitchNode switchNode, int indent)
     {
+        AppendLineDirective(_renderBody, switchNode.ExpressionSpan.Length > 0 ? switchNode.ExpressionSpan : switchNode.Span);
         AppendIndent(indent);
         _renderBody.Append("switch (").Append(switchNode.Expression).AppendLine(")");
+        AppendLineHidden(_renderBody);
         AppendIndent(indent);
         _renderBody.AppendLine("{");
 
@@ -403,6 +464,12 @@ internal sealed partial class RazorCodeEmitter
             case "NativeHost":
                 EmitNativeHost(el, indent);
                 break;
+            case "CascadingValue":
+                EmitCascadingValue(el, indent);
+                break;
+            case "LayoutBox":
+                EmitLayoutBox(el, indent);
+                break;
             case "MapView":
             case "MapMarker":
                 return;
@@ -418,6 +485,8 @@ internal sealed partial class RazorCodeEmitter
         bool isText = string.Equals(el.TagName, "Text", StringComparison.Ordinal);
 
         ParsedClassAttribute? parsedClass = null;
+        string? dynamicStyleExpr = null;
+        SourceSpan dynamicStyleSpan = default;
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
         var boundEvents = new List<BoundEvent>();
@@ -429,6 +498,9 @@ internal sealed partial class RazorCodeEmitter
             {
                 parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
             }
+            else if (TryParseDynamicStyleAttribute(attr, el.TagName, ref dynamicStyleExpr, ref dynamicStyleSpan))
+            {
+            }
             else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
             {
                 explicitKeyExpr = attr.Value;
@@ -436,23 +508,8 @@ internal sealed partial class RazorCodeEmitter
             else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
             {
             }
-            else if (EventAttributeToKind.TryGetValue(attr.Name, out string? eventKind))
+            else if (TryBindEventAttribute(attr, boundEvents))
             {
-                if (TryParseEventHandler(attr.Value, out string handlerName, out bool passEvent))
-                {
-                    if (RazorLexer.ContainsForbiddenJsInterop(handlerName, out string jsToken, out _, out _))
-                    {
-                        _diagnostics.Add(new RazorDiagnosticInfo("RAV002", attr.Span, jsToken));
-                    }
-                    else
-                    {
-                        boundEvents.Add(new BoundEvent(eventKind, handlerName, passEvent));
-                    }
-                }
-                else
-                {
-                    _diagnostics.Add(new RazorDiagnosticInfo("RAV020", attr.Span, attr.Value, attr.Name));
-                }
             }
             else
             {
@@ -467,10 +524,11 @@ internal sealed partial class RazorCodeEmitter
 
         bool isColumn = string.Equals(el.TagName, "Col", StringComparison.Ordinal) ||
                         string.Equals(el.TagName, "Column", StringComparison.Ordinal);
+        bool isRow = string.Equals(el.TagName, "Row", StringComparison.Ordinal);
         bool preserveExplicitDirection =
-            (string.Equals(el.TagName, "Row", StringComparison.Ordinal) || isColumn) &&
-            parsedClass.HasAnyDirectionOverride;
-        if (preserveExplicitDirection && isColumn)
+            (isRow || isColumn) &&
+            (parsedClass.HasAnyDirectionOverride || dynamicStyleExpr is not null);
+        if (preserveExplicitDirection && isColumn && !parsedClass.IsMultiSegment)
         {
             parsedClass.Primary.Base.Direction ??= "Column";
             if (parsedClass.FalseBranch is not null)
@@ -491,13 +549,14 @@ internal sealed partial class RazorCodeEmitter
         bool isContainer = !isText && !(string.Equals(el.TagName, "Box", StringComparison.Ordinal) && el.Children.IsEmpty);
         if (isContainer || isText)
         {
-            SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: isText);
+            SeedInheritedStaticTextDefaults(
+                parsedClass,
+                seedAllUnsetBase: isText || dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
         }
 
         bool needsTextDynamicFallback = isText && NeedsInheritedDynamicTextFallback(parsedClass);
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
-        bool needsBlock = parsedClass.IsConditional || parsedClass.Primary.HasAnyVariant ||
-                          (parsedClass.FalseBranch is not null && parsedClass.FalseBranch.HasAnyVariant) ||
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
                           needsTextDynamicFallback || hasKeyVar || ariaLabelExpr is not null;
 
         int innerIndent = indent;
@@ -518,8 +577,20 @@ internal sealed partial class RazorCodeEmitter
         }
 
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
-        string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton, isContainer, isText, needsTextDynamicFallback, keyArg, innerIndent);
-        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
+        string styleArg = EmitStyleResolution(
+            styleId,
+            stylePrefix,
+            parsedClass,
+            isButton,
+            isContainer,
+            isText,
+            needsTextDynamicFallback || dynamicStyleExpr is not null,
+            keyArg,
+            innerIndent,
+            dynamicStyleExpr,
+            dynamicStyleSpan,
+            initialDirection: (preserveExplicitDirection && isColumn && parsedClass.IsMultiSegment) ? "Column" : null);
+        EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         if (isText)
         {
@@ -535,19 +606,22 @@ internal sealed partial class RazorCodeEmitter
                 }
             }
 
-            EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId);
+            EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId, el.Span);
         }
         else if (!isContainer)
         {
+            AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
             string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
             _renderBody.Append("b.Box(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+            AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
         }
         else if (isButton)
         {
             string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
+            AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
             string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
             _renderBody.Append("b.OpenButton(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
@@ -558,10 +632,11 @@ internal sealed partial class RazorCodeEmitter
             }
 
             _renderBody.AppendLine(");");
+            AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
 
             KeyScopeFrame? shadowedBtnScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
             _enclosingElementKeys.Add(keyArg);
             EmitNodeList(el.Children, innerIndent);
             _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
@@ -597,15 +672,17 @@ internal sealed partial class RazorCodeEmitter
                     _ => "CloseBox",
                 };
 
+            AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
             string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
             _renderBody.Append("b.").Append(openMethod).Append('(').Append(styleArg)
                 .Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr)
                 .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+            AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
             _enclosingElementKeys.Add(keyArg);
             EmitNodeList(el.Children, innerIndent);
             _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
@@ -638,8 +715,20 @@ internal sealed partial class RazorCodeEmitter
         ushort eventSlotId,
         int indent,
         string? ariaLabelExpr = null,
-        int styleId = 0)
+        int styleId = 0,
+        SourceSpan elementSpan = default)
     {
+        SourceSpan lineSpan = elementSpan;
+        if (lineSpan.Line <= 0 && !children.IsEmpty)
+        {
+            lineSpan = children[0].Span;
+        }
+
+        if (lineSpan.Line > 0)
+        {
+            AppendLineDirective(_renderBody, lineSpan);
+        }
+
         AppendIndent(indent);
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
         _renderBody.Append("b.Text(").Append(styleArg).Append(", ");
@@ -683,6 +772,11 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.AppendLine(");");
+        if (lineSpan.Line > 0)
+        {
+            AppendLineHidden(_renderBody);
+        }
+
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, indent);
     }
 }

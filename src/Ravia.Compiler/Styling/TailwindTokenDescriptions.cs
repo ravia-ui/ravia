@@ -18,7 +18,7 @@ internal static class TailwindTokenDescriptions
 {
     private static readonly string[] CommonAttrs =
     {
-        "Class", "@key", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave",
+        "Class", "Style", "@key", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave",
         "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown",
     };
 
@@ -31,27 +31,34 @@ internal static class TailwindTokenDescriptions
         new("Text", "OS-shaped UTF-8 text leaf with zero-GC interpolation and single-line `truncate` support.", CommonAttrs),
         new("Button", "Interactive focusable button with automatic focus ring and centered label defaults.", CommonAttrs),
         new("ScrollView", "Hardware-clipped scroll viewport with Apple rubber-band / Android fling physics and native `flex-col-reverse` bottom anchoring.",
-            new[] { "Class", "@key", "AriaLabel", "Direction", "ShowScrollbar", "ScrollToEndKey", "OnScroll" }),
+            new[] { "Class", "Style", "@key", "AriaLabel", "Direction", "ShowScrollbar", "ScrollToEndKey", "OnScroll" }),
         new("Virtualize", "Variable-height windowed list (`O(visible)` nodes) directly inside `<ScrollView>`.",
             new[] { "Items", "Context", "EstimatedItemSize", "Overscan", "ResetKey" }),
         new("TextInput", "Single-line UTF-8 text input (desktop IME + pooled mobile `UITextField`/`EditText` overlay).",
-            new[] { "Class", "@key", "AriaLabel", "Value", "Placeholder", "IsPassword", "IsReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur" }),
+            new[] { "Class", "Style", "@key", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "IsPassword", "IsReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur" }),
         new("Popover", "Single-pass anchored overlay escaping `<ScrollView>` clips with auto-flip and optional focus trap.",
-            new[] { "Class", "@key", "AriaLabel", "IsOpen", "Placement", "Offset", "DismissOnOutsideClick", "TrapFocus", "OnClose" }),
+            new[] { "Class", "Style", "@key", "AriaLabel", "IsOpen", "Placement", "Offset", "DismissOnOutsideClick", "TrapFocus", "OnClose" }),
         new("Tooltip", "Single-pass hover/focus tooltip anchored to its parent element.",
-            new[] { "Class", "@key", "Placement", "Offset" }),
+            new[] { "Class", "Style", "@key", "Placement", "Offset" }),
         new("Image", "Zero-LOH async decoded image (`object-cover`/`contain`/`fill`/`none`) with bounded LRU GPU cache.",
-            new[] { "Class", "@key", "Alt", "AriaLabel", "Src", "Asset", "Placeholder", "OnLoad", "OnError" }),
+            new[] { "Class", "Style", "@key", "Alt", "AriaLabel", "Src", "Asset", "Placeholder", "OnLoad", "OnError" }),
         new("GpuViewport", "Zero-copy offscreen `wgpu` texture & custom WGSL render-pass container (`IGpuViewport`) supporting direct `.ravia` HUD overlays at 120 Hz.",
-            new[] { "Class", "@key", "Viewport", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+            new[] { "Class", "Style", "@key", "Viewport", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("VideoSurface", "Low-level zero-copy single-pass hardware YUV (`NV12`/`P010`) video surface with automatic `<NativeHost>` DRM underlay fallback (`DrmProtected=\"true\"`). For batteries-included playback with aspect-fit and transport controls, use `<Video>` from `Ravia.Video`.",
-            new[] { "Class", "@key", "Source", "Controller", "Playing", "Muted", "Loop", "Volume", "PlaybackRate", "DrmProtected", "AriaLabel", "OnStateChanged", "OnTimeUpdated", "OnEnded", "OnError", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+            new[] { "Class", "Style", "@key", "Source", "Controller", "Playing", "Muted", "Loop", "Volume", "PlaybackRate", "DrmProtected", "AriaLabel", "OnStateChanged", "OnTimeUpdated", "OnEnded", "OnError", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("NativeHost", "Underlay escape hatch punching an anti-aliased transparent hole (`alpha = 0`) for OS-restricted surfaces (e.g., hardware DRM video) while keeping `.ravia` controls cleanly on top.",
-            new[] { "Class", "@key", "Host", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+            new[] { "Class", "Style", "@key", "Host", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+        new("CascadingValue", "Zero-GC ambient context provider cascading a typed value (`Value`, optional `TValue`, `Name`, `IsFixed`) to descendant `[CascadingParameter]` properties.",
+            new[] { "Value", "TValue", "Name", "IsFixed", "@key" }),
+        new("LayoutBox", "Measured-bounds container exposing its settled `Ravia.LayoutBox` via `Context` (default `bounds`) for container-adaptive layouts with 0 B GC.",
+            new[] { "Class", "Style", "Context", "@key", "AriaLabel" }),
     };
 
     private static readonly Dictionary<string, string> ExactDescriptions = new(StringComparer.Ordinal)
     {
+        ["hidden"] = "Removes element and subtree from layout, painting, hit-testing, focus, and accessibility (`StyleFlags.DisplayNone`).",
+        ["flex"] = "Restores visible Flexbox display (clears `StyleFlags.DisplayNone` without changing `FlexDirection`).",
+        ["block"] = "Restores visible layout display (clears `StyleFlags.DisplayNone` without changing `FlexDirection`).",
         ["flex-row"] = "Horizontal Flexbox direction (`FlexDirection.Row`).",
         ["flex-col"] = "Vertical Flexbox direction (`FlexDirection.Column`).",
         ["flex-row-reverse"] = "Reversed horizontal Flexbox direction (`FlexDirection.RowReverse`).",
@@ -94,7 +101,7 @@ internal static class TailwindTokenDescriptions
     {
         string prefix = string.Empty;
         string token = fullToken;
-        int colonIdx = fullToken.IndexOf(':');
+        int colonIdx = fullToken.LastIndexOf(':');
         if (colonIdx > 0)
         {
             prefix = $"[{fullToken.Substring(0, colonIdx)} variant] ";

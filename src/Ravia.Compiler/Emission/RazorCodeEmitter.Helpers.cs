@@ -499,9 +499,101 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
-    private bool PushTextStyleScope(string stylePrefix, string styleVar, ParsedClassAttribute parsedClass)
+    private void EmitFullInheritedTextSeed(string styleVar, int indent)
     {
-        if (!parsedClass.HasTextFontSize &&
+        if (_textStyleScopes.Count == 0)
+        {
+            return;
+        }
+
+        TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
+        if (parent.DynamicFontSizeVar is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".FontSize = ").Append(parent.DynamicFontSizeVar).AppendLine(".FontSize;");
+        }
+        else if (parent.StaticFontSize.HasValue)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".FontSize = ").Append(StyleCodeEmitter.FormatFloat(parent.StaticFontSize.Value)).AppendLine(";");
+        }
+
+        if (parent.DynamicFontWeightVar is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".FontWeight = ").Append(parent.DynamicFontWeightVar).AppendLine(".FontWeight;");
+        }
+        else if (parent.StaticFontWeight.HasValue)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".FontWeight = ").Append(parent.StaticFontWeight.Value.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
+        }
+
+        if (parent.DynamicLineHeightVar is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".LineHeight = ").Append(parent.DynamicLineHeightVar).AppendLine(".LineHeight;");
+        }
+        else if (parent.StaticLineHeight.HasValue)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".LineHeight = ").Append(StyleCodeEmitter.FormatFloat(parent.StaticLineHeight.Value)).AppendLine(";");
+        }
+
+        if (parent.DynamicTextColorVar is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".TextColor = ").Append(parent.DynamicTextColorVar).AppendLine(".TextColor;");
+        }
+        else if (parent.StaticTextColor.HasValue)
+        {
+            TailwindColor c = parent.StaticTextColor.Value;
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".TextColor = ");
+            if (c.IsLiteral)
+            {
+                _renderBody.Append("global::Ravia.ColorToken.FromHexRgba(0x")
+                    .Append(c.LiteralRgba8.ToString("X8", CultureInfo.InvariantCulture))
+                    .AppendLine("u);");
+            }
+            else
+            {
+                _renderBody.Append("global::Ravia.ColorToken.FromTheme(global::Ravia.ThemeColorId.")
+                    .Append(c.ThemeEnumMember).AppendLine(");");
+            }
+        }
+
+        if (parent.DynamicTextNoWrapVar is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".Flags = (").Append(styleVar)
+                .Append(".Flags & ~global::Ravia.StyleFlags.TextNoWrap) | (")
+                .Append(parent.DynamicTextNoWrapVar).AppendLine(".Flags & global::Ravia.StyleFlags.TextNoWrap);");
+        }
+        else if (parent.StaticTextNoWrap == true)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).AppendLine(".Flags |= global::Ravia.StyleFlags.TextNoWrap;");
+        }
+
+        if (parent.DynamicTextEllipsisVar is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).Append(".Flags = (").Append(styleVar)
+                .Append(".Flags & ~global::Ravia.StyleFlags.TextEllipsis) | (")
+                .Append(parent.DynamicTextEllipsisVar).AppendLine(".Flags & global::Ravia.StyleFlags.TextEllipsis);");
+        }
+        else if (parent.StaticTextEllipsis == true)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(styleVar).AppendLine(".Flags |= global::Ravia.StyleFlags.TextEllipsis;");
+        }
+    }
+
+    private bool PushTextStyleScope(string stylePrefix, string styleVar, ParsedClassAttribute parsedClass, bool hasDynamicStyle = false)
+    {
+        if (!hasDynamicStyle &&
+            !parsedClass.HasTextFontSize &&
             !parsedClass.HasTextFontWeight &&
             !parsedClass.HasTextLineHeight &&
             !parsedClass.HasTextColor &&
@@ -509,6 +601,25 @@ internal sealed partial class RazorCodeEmitter
             !parsedClass.HasTextEllipsis)
         {
             return false;
+        }
+
+        if (hasDynamicStyle)
+        {
+            _textStyleScopes.Add(new TextStyleScopeFrame(
+                stylePrefix + "_Text",
+                staticFontSize: null,
+                dynamicFontSizeVar: styleVar,
+                staticFontWeight: null,
+                dynamicFontWeightVar: styleVar,
+                staticLineHeight: null,
+                dynamicLineHeightVar: styleVar,
+                staticTextColor: null,
+                dynamicTextColorVar: styleVar,
+                staticTextNoWrap: null,
+                dynamicTextNoWrapVar: styleVar,
+                staticTextEllipsis: null,
+                dynamicTextEllipsisVar: styleVar));
+            return true;
         }
 
         TextStyleScopeFrame? parent = _textStyleScopes.Count > 0 ? _textStyleScopes[_textStyleScopes.Count - 1] : null;
@@ -803,12 +914,30 @@ internal sealed partial class RazorCodeEmitter
         public readonly string EventKind;
         public readonly string HandlerName;
         public readonly bool PassEvent;
+        public readonly SourceSpan Span;
+        public readonly bool IsKeyedLambda;
+        public readonly string? KeyedArgExpr;
+        public readonly string? KeyedThunkName;
+        public readonly string? BindAssignExpr;
 
-        public BoundEvent(string eventKind, string handlerName, bool passEvent)
+        public BoundEvent(
+            string eventKind,
+            string handlerName,
+            bool passEvent,
+            SourceSpan span = default,
+            bool isKeyedLambda = false,
+            string? keyedArgExpr = null,
+            string? keyedThunkName = null,
+            string? bindAssignExpr = null)
         {
             EventKind = eventKind;
             HandlerName = handlerName;
             PassEvent = passEvent;
+            Span = span;
+            IsKeyedLambda = isKeyedLambda;
+            KeyedArgExpr = keyedArgExpr;
+            KeyedThunkName = keyedThunkName;
+            BindAssignExpr = bindAssignExpr;
         }
     }
 
@@ -819,14 +948,31 @@ internal sealed partial class RazorCodeEmitter
         public readonly string HandlerName;
         public readonly bool PassEvent;
         public readonly bool IsContextCommand;
+        public readonly bool IsKeyedLambda;
+        public readonly string? BindAssignExpr;
+        public readonly SourceSpan Span;
+        public readonly SourceSpan BindSpan;
 
-        public EventDispatchCase(ushort slotId, string eventKind, string handlerName, bool passEvent, bool isContextCommand = false)
+        public EventDispatchCase(
+            ushort slotId,
+            string eventKind,
+            string handlerName,
+            bool passEvent,
+            bool isContextCommand = false,
+            bool isKeyedLambda = false,
+            string? bindAssignExpr = null,
+            SourceSpan span = default,
+            SourceSpan bindSpan = default)
         {
             SlotId = slotId;
             EventKind = eventKind;
             HandlerName = handlerName;
             PassEvent = passEvent;
             IsContextCommand = isContextCommand;
+            IsKeyedLambda = isKeyedLambda;
+            BindAssignExpr = bindAssignExpr;
+            Span = span;
+            BindSpan = bindSpan;
         }
     }
 }

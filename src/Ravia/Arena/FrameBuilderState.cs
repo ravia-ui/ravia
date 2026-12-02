@@ -137,6 +137,79 @@ internal unsafe partial struct FrameBuilderState
         return host.MountChild(parentId, callSiteId, stableKey, instance);
     }
 
+    internal readonly float ReadViewportWidth()
+    {
+        _componentHost?.NotifyViewportSizeRead();
+        return _arena?.LogicalWidth ?? 0f;
+    }
+
+    internal readonly float ReadViewportHeight()
+    {
+        _componentHost?.NotifyViewportSizeRead();
+        return _arena?.LogicalHeight ?? 0f;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool IsBreakpointActive(ResponsiveBreakpoints breakpoint)
+    {
+        _componentHost?.NotifyBreakpointRead();
+        return _arena is not null && (_arena.ActiveBreakpoints & breakpoint) == breakpoint;
+    }
+
+    internal readonly CascadingValueScope<T> PushCascadingValue<T>(
+        ComponentId ownerId,
+        uint callSiteId,
+        uint stableKey,
+        in T value,
+        string? name,
+        bool isFixed)
+    {
+        EnsureActive();
+        return _componentHost is not null
+            ? _componentHost.PushCascadingValue(ownerId, callSiteId, stableKey, in value, name, isFixed)
+            : default;
+    }
+
+    internal readonly bool TryReadCascadingValue<T>(string? name, out T value)
+    {
+        EnsureActive();
+        if (_componentHost is not null)
+        {
+            return _componentHost.TryReadCascadingValue(name, out value);
+        }
+
+        value = default!;
+        return false;
+    }
+
+    internal readonly LayoutBox BeginLayoutBox(ComponentId ownerId, uint stableKey, uint nodeIndex)
+    {
+        EnsureActive();
+        LayoutBox settled = default;
+        if (_componentHost is not null && ownerId.IsValid)
+        {
+            _ = _componentHost.TryGetSettledLayoutBox(ownerId, out settled, stableKey);
+            if (nodeIndex != ElementNode.NoneIndex)
+            {
+                _componentHost.RegisterLayoutSettleWaiter(ownerId, nodeIndex, settled.Width, settled.Height, stableKey);
+            }
+        }
+
+        return settled;
+    }
+
+    internal readonly void BindKeyedEvent<TArg>(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        TArg arg,
+        KeyedEventThunk<TArg> thunk)
+    {
+        EnsureActive();
+        _componentHost?.BindKeyedEvent(ownerId, stableKey, slotId, kind, arg, thunk);
+    }
+
     internal readonly void BindContextCommand(
         ComponentId ownerId,
         uint stableKey,

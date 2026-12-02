@@ -17,13 +17,27 @@ public sealed partial class ComponentHost
         _entries[slot].IsRendering = true;
         _entries[slot].VisitedFrame = _currentFrame;
         _entries[slot].RenderedBodyFrame = _currentFrame;
+        _entries[slot].ReadsViewportSize = false;
+        _entries[slot].ReadsBreakpoint = false;
+        _entries[slot].CascadingMask = 0UL;
+
+        int prevRenderingSlot = _currentRenderingSlot;
+        _currentRenderingSlot = slot;
+        CascadingValueScope<ViewportInfo> rootViewportScope = builder.Arena is not null
+            ? PushCascadingValue(ComponentId.None, 0u, 0u, in builder.Arena.ViewportInfo, name: null, isFixed: false)
+            : default;
 
         try
         {
+            bool cascadingChanged = instance.InvokeApplyCascadingParameters(ref builder);
             if (!_entries[slot].IsInitialized)
             {
                 _entries[slot].IsInitialized = true;
                 instance.InvokeOnInitialized();
+                instance.InvokeOnParametersSet();
+            }
+            else if (cascadingChanged)
+            {
                 instance.InvokeOnParametersSet();
             }
 
@@ -41,12 +55,15 @@ public sealed partial class ComponentHost
 
             instance.Render(ref builder, rootId);
 
-            _entries[slot].HasDirtyDescendant = HasAnyDirtyChild(slot);
+            RecomputeDescendantMetadata(slot);
             if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
             {
                 _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
                 _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
                 _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
+                _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
+                ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
+                _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
@@ -57,10 +74,14 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedArenaGeneration = 0;
                 _entries[slot].CachedSafeAreaEpoch = 0;
                 _entries[slot].CachedViewportEpoch = 0;
+                _entries[slot].CachedBreakpointEpoch = 0;
+                _entries[slot].CachedCascadingFingerprint = 0;
             }
         }
         finally
         {
+            rootViewportScope.Dispose();
+            _currentRenderingSlot = prevRenderingSlot;
             if (slot <= _allocatedSlots && _entries[slot].IsActive)
             {
                 _entries[slot].IsRendering = false;
@@ -98,7 +119,7 @@ public sealed partial class ComponentHost
             builder.Arena is not null &&
             entry.CachedArenaGeneration == builder.Arena.PreviousGeneration &&
             entry.CachedSafeAreaEpoch == builder.Arena.SafeAreaEpoch &&
-            entry.CachedViewportEpoch == builder.Arena.ViewportEpoch)
+            IsMemoizationResponsiveAndCascadingValid(in entry, builder.Arena))
         {
             uint prevGen = entry.CachedArenaGeneration;
             uint prevNodeStart = entry.CachedNodeStart;
@@ -134,16 +155,24 @@ public sealed partial class ComponentHost
         _entries[slot].IsRendering = true;
         _entries[slot].VisitedFrame = _currentFrame;
         _entries[slot].RenderedBodyFrame = _currentFrame;
+        _entries[slot].ReadsViewportSize = false;
+        _entries[slot].ReadsBreakpoint = false;
+        _entries[slot].CascadingMask = 0UL;
+
+        int prevRenderingSlot = _currentRenderingSlot;
+        _currentRenderingSlot = slot;
 
         try
         {
+            bool cascadingChanged = child.InvokeApplyCascadingParameters(ref builder);
+            bool effectiveParamsChanged = paramsChanged || cascadingChanged;
             if (!_entries[slot].IsInitialized)
             {
                 _entries[slot].IsInitialized = true;
                 child.InvokeOnInitialized();
                 child.InvokeOnParametersSet();
             }
-            else if (paramsChanged)
+            else if (effectiveParamsChanged)
             {
                 child.InvokeOnParametersSet();
             }
@@ -162,12 +191,15 @@ public sealed partial class ComponentHost
 
             child.Render(ref builder, childId);
 
-            _entries[slot].HasDirtyDescendant = HasAnyDirtyChild(slot);
+            RecomputeDescendantMetadata(slot);
             if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
             {
                 _entries[slot].CachedArenaGeneration = builder.Arena.ActiveGeneration;
                 _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
                 _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
+                _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
+                ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
+                _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
@@ -178,15 +210,85 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedArenaGeneration = 0;
                 _entries[slot].CachedSafeAreaEpoch = 0;
                 _entries[slot].CachedViewportEpoch = 0;
+                _entries[slot].CachedBreakpointEpoch = 0;
+                _entries[slot].CachedCascadingFingerprint = 0;
             }
         }
         finally
         {
+            _currentRenderingSlot = prevRenderingSlot;
             if (slot <= _allocatedSlots && _entries[slot].IsActive)
             {
                 _entries[slot].IsRendering = false;
             }
         }
+    }
+
+    private bool IsMemoizationResponsiveAndCascadingValid(in ComponentEntry entry, FrameArena arena)
+    {
+        if ((entry.ReadsViewportSize || entry.DescendantReadsViewportSize) &&
+            entry.CachedViewportEpoch != arena.ViewportEpoch)
+        {
+            return false;
+        }
+
+        if ((entry.ReadsBreakpoint || entry.DescendantReadsBreakpoint) &&
+            entry.CachedBreakpointEpoch != arena.BreakpointEpoch)
+        {
+            return false;
+        }
+
+        ulong mask = entry.CascadingMask | entry.DescendantCascadingMask;
+        if (mask != 0UL &&
+            entry.CachedCascadingFingerprint != _cascadingContext.ComputeFingerprint(mask))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void RecomputeDescendantMetadata(int parentSlot)
+    {
+        bool hasDirty = false;
+        bool readsViewport = false;
+        bool readsBreakpoint = false;
+        ulong cascadingMask = 0UL;
+
+        int child = _entries[parentSlot].FirstChildSlot;
+        while (child != 0)
+        {
+            ref readonly ComponentEntry c = ref _entries[child];
+            if (c.IsActive)
+            {
+                if (c.IsDirty || c.HasDirtyDescendant)
+                {
+                    hasDirty = true;
+                }
+
+                if (c.VisitedFrame == _currentFrame)
+                {
+                    if (c.ReadsViewportSize || c.DescendantReadsViewportSize)
+                    {
+                        readsViewport = true;
+                    }
+
+                    if (c.ReadsBreakpoint || c.DescendantReadsBreakpoint)
+                    {
+                        readsBreakpoint = true;
+                    }
+
+                    cascadingMask |= c.CascadingMask | c.DescendantCascadingMask;
+                }
+            }
+
+            child = c.NextSiblingSlot;
+        }
+
+        _entries[parentSlot].HasDirtyDescendant = hasDirty;
+        _entries[parentSlot].DescendantReadsViewportSize = readsViewport;
+        _entries[parentSlot].DescendantReadsBreakpoint = readsBreakpoint;
+        _entries[parentSlot].DescendantCascadingMask = cascadingMask;
     }
 
     private void MarkComponentDirtyOnUiThread(ComponentId id)

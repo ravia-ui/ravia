@@ -5,22 +5,25 @@ description: "Complete compile-time Tailwind utility token reference supported b
 
 `Ravia.Compiler` parses every `Class="..."` string **at compile time** into static C# methods returning a blittable [`Style`](/api/ravia/style/) struct. Unknown tokens fail the build immediately with **`RAV010`** ("Did you mean...?") and malformed arbitrary values fail with **`RAV012`**.
 
-## State Variant Prefixes
+## Responsive & Interactive Variant Prefixes
 
-Prefix any utility with **`hover:`**, **`focus:`**, or **`active:`** to style interactive states without runtime string parsing:
+Prefix any utility with an optional responsive width breakpoint (**`sm:`** `≥ 640 pt`, **`md:`** `≥ 768 pt`, **`lg:`** `≥ 1024 pt`, **`xl:`** `≥ 1280 pt`) and/or an interactive state (**`hover:`**, **`focus:`**, **`active:`**) in `[breakpoint]?:[state]?:utility` order:
 
 ```razor
-<Button Class="bg-accent hover:bg-accent-hover active:bg-accent-pressed focus:ring-2 rounded-md">
+<Button Class="hidden md:flex bg-accent hover:bg-accent-hover md:hover:bg-accent-pressed active:bg-accent-pressed focus:ring-2 rounded-md">
     Submit
 </Button>
 ```
 
-Unsupported variant prefixes (such as `dark:` or `md:`) emit **`RAV011`**. For Light/Dark themes, use semantic palette tokens (`bg-app`, `bg-surface`, `text-primary`)—see [Theming & O(1) palette swaps](/styling/theming/).
+- **Multiple ternaries in `Class="..."`:** Interleave any number of `@(cond ? "tokens" : "other")` branches with static tokens (`O(N)` linear codegen, `0 B` GC).
+- **Dynamic `Style="@expr"` escape hatch:** Pass a runtime [`StyleOverride`](/api/ravia/styleoverride/) (partial merge via fluent `StyleOverride.Empty.WithWidth(...)`) or full [`Style`](/api/ravia/style/) on any primitive or custom component. `Style="@expr"` applies **after** `Class` + responsive deltas and **before** `hover:`/`focus:`/`active:`.
+- Unsupported prefixes (`dark:`, `2xl:`, or reversed `hover:md:`) emit **`RAV011`**. For Light/Dark themes, use semantic palette tokens (`bg-app`, `bg-surface`, `text-primary`)—see [Theming & O(1) palette swaps](/styling/theming/).
 
 ## Flexbox & Layout
 
 | Category | Supported Tokens |
 |---|---|
+| **Display Visibility** | `hidden` (`StyleFlags.DisplayNone` — zero layout, paint, hit-test, focus, a11y), `flex`, `block` (clears `DisplayNone` without mutating `Direction`) |
 | **Direction** | `flex-row`, `flex-col`, `flex-row-reverse`, `flex-col-reverse` |
 | **Wrap** | `flex-wrap`, `flex-nowrap`, `flex-wrap-reverse` |
 | **Flex Grow / Shrink** | `flex-1`, `flex-auto`, `flex-none`, `grow`, `grow-0`, `shrink`, `shrink-0` |

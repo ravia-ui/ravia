@@ -10,6 +10,7 @@ namespace Ravia.LanguageServer.Handlers;
 
 internal static class CompletionHandler
 {
+    private static readonly string[] BreakpointPrefixes = { "sm:", "md:", "lg:", "xl:" };
     private static readonly string[] VariantPrefixes = { "hover:", "focus:", "active:" };
 
     public static async Task<LspCompletionList> HandleAsync(
@@ -38,14 +39,49 @@ internal static class CompletionHandler
         string variantPrefix = string.Empty;
         string tokenPrefix = rawPrefix;
 
-        int colonIdx = rawPrefix.IndexOf(':');
+        int colonIdx = rawPrefix.LastIndexOf(':');
         if (colonIdx >= 0)
         {
             variantPrefix = rawPrefix.Substring(0, colonIdx + 1);
             tokenPrefix = rawPrefix.Substring(colonIdx + 1);
+
+            bool isBreakpointOnly = Array.IndexOf(BreakpointPrefixes, variantPrefix) >= 0;
+            if (isBreakpointOnly)
+            {
+                for (int i = 0; i < VariantPrefixes.Length; i++)
+                {
+                    if (VariantPrefixes[i].StartsWith(tokenPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string stacked = variantPrefix + VariantPrefixes[i];
+                        items.Add(new LspCompletionItem
+                        {
+                            Label = stacked,
+                            Kind = LspCompletionItemKind.Keyword,
+                            Detail = "Ravia responsive interactive variant",
+                            TextEdit = new LspTextEdit { Range = replaceRange, NewText = stacked },
+                            SortText = "0_" + stacked,
+                        });
+                    }
+                }
+            }
         }
         else
         {
+            for (int i = 0; i < BreakpointPrefixes.Length; i++)
+            {
+                if (BreakpointPrefixes[i].StartsWith(rawPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    items.Add(new LspCompletionItem
+                    {
+                        Label = BreakpointPrefixes[i],
+                        Kind = LspCompletionItemKind.Keyword,
+                        Detail = "Ravia responsive breakpoint variant (sm:640 / md:768 / lg:1024 / xl:1280)",
+                        TextEdit = new LspTextEdit { Range = replaceRange, NewText = BreakpointPrefixes[i] },
+                        SortText = "00_" + BreakpointPrefixes[i],
+                    });
+                }
+            }
+
             for (int i = 0; i < VariantPrefixes.Length; i++)
             {
                 if (VariantPrefixes[i].StartsWith(rawPrefix, StringComparison.OrdinalIgnoreCase))
@@ -56,7 +92,7 @@ internal static class CompletionHandler
                         Kind = LspCompletionItemKind.Keyword,
                         Detail = "Ravia interactive state variant",
                         TextEdit = new LspTextEdit { Range = replaceRange, NewText = VariantPrefixes[i] },
-                        SortText = "0_" + VariantPrefixes[i],
+                        SortText = "01_" + VariantPrefixes[i],
                     });
                 }
             }
@@ -224,6 +260,8 @@ internal static class CompletionHandler
                 if (compType is not null)
                 {
                     bool hasStyleOverride = false;
+                    var bindableProps = new HashSet<string>(StringComparer.Ordinal);
+                    var changedProps = new HashSet<string>(StringComparer.Ordinal);
                     foreach (ISymbol member in compType.GetMembers())
                     {
                         if (member is IPropertySymbol prop &&
@@ -236,6 +274,17 @@ internal static class CompletionHandler
                                 hasStyleOverride = true;
                             }
 
+                            if (prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
+                                prop.Name.Length > "Changed".Length &&
+                                prop.Type is INamedTypeSymbol { Name: "RaviaCallback", TypeArguments.Length: 1 })
+                            {
+                                changedProps.Add(prop.Name.Substring(0, prop.Name.Length - "Changed".Length));
+                            }
+                            else
+                            {
+                                bindableProps.Add(prop.Name);
+                            }
+
                             if (prefix.Length == 0 || prop.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                             {
                                 items.Add(new LspCompletionItem
@@ -245,6 +294,25 @@ internal static class CompletionHandler
                                     Detail = prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
                                 });
                             }
+                        }
+                    }
+
+                    foreach (string bindProp in changedProps)
+                    {
+                        if (!bindableProps.Contains(bindProp))
+                        {
+                            continue;
+                        }
+
+                        string bindAttr = "@bind-" + bindProp;
+                        if (prefix.Length == 0 || bindAttr.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            items.Add(new LspCompletionItem
+                            {
+                                Label = bindAttr,
+                                Kind = LspCompletionItemKind.Property,
+                                Detail = $"Two-way binding to {bindProp} / {bindProp}Changed",
+                            });
                         }
                     }
 

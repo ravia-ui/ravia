@@ -1,5 +1,5 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV026)"
+title: "Compiler Diagnostics (RAV001–RAV028)"
 description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
 ---
 
@@ -13,13 +13,15 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 | **`RAV004`** | `Ravia.Razor` | Unsupported attribute, dynamic `@Class` expression, missing required attribute (`Src` on `<Image>`, `Viewport` on `<GpuViewport>`, `Items` on `<Virtualize>`, `Open` on `<Popover>`), or invalid enum literal (e.g., `Fit="Stretch"`) | Use a compile-time literal `Class="..."`, supply required attributes, and use valid enum literals (`Fill`, `Cover`, `Contain`, `None`). |
 | **`RAV005`** | `Ravia.Razor` | Reserved future primitive (`<MapView>`, `<MapMarker>`) | Wait for Milestone `M3c` (these tags are reserved so apps don't collide with future core controls; `<GpuViewport>` shipped in `M3a`, and `<VideoSurface>` / `<NativeHost>` / `<Video>` shipped in `M3b`). |
 | **`RAV010`** | `Ravia.Tailwind` | Unknown Tailwind utility token (includes *"Did you mean...?"* edit-distance suggestion) | Fix the typo or consult the [Tailwind Utility Reference](/styling/tailwind-tokens/). |
-| **`RAV011`** | `Ravia.Tailwind` | Unsupported Tailwind variant prefix | Only `hover:`, `focus:`, and `active:` prefixes are supported. Use semantic color tokens (`bg-surface`, `text-primary`) instead of `dark:`. |
+| **`RAV011`** | `Ravia.Tailwind` | Unsupported Tailwind variant prefix or invalid prefix order | Supported prefixes are `[sm\|md\|lg\|xl]?:[hover\|focus\|active]?:utility` (e.g., `md:p-4`, `lg:hover:bg-accent`). Use semantic color tokens (`bg-surface`, `text-primary`) instead of `dark:`. |
 | **`RAV012`** | `Ravia.Tailwind` | Malformed arbitrary value or color (e.g., `bg-[#ZZZZZZ]`, `w-[abc]`, or `/50` opacity on a semantic theme token) | Use valid `[12px]`, `[50%]`, `[#RRGGBB]`, or apply `/0`–`/100` opacity strictly to literal colors. |
-| **`RAV020`** | `Ravia.Events` | Invalid or anonymous event handler binding (e.g., `OnClick="() => _count++"`) | Bind a named method (`OnClick="Increment"` or `OnInput="HandleInput(e)"`) or a typed fragment `UiCommand` (`OnClick="@v.TogglePlay"`) to stay 0-GC and Hot Reload safe. |
+| **`RAV020`** | `Ravia.Events` | Invalid event handler binding (non-lambda invalid syntax) | Bind a named method (`OnClick="Increment"` or `OnInput="HandleInput(e)"`), a typed fragment `UiCommand` (`OnClick="@v.TogglePlay"`), or a single-argument captured-key lambda (`OnClick="() => Select(item.Id)"`). |
 | **`RAV021`** | `Ravia.Assets` | Embedded image asset not found in `<RaviaAsset>` items (includes *"did you mean...?"* edit-distance suggestion) | Declare the file via `<RaviaAsset Include="assets/**" />` in your `.csproj`, fix the typo, or prefix with `file://` for an external filesystem path. |
 | **`RAV024`** | `Ravia.Razor` | Invalid child content or fragment slot on a custom component (missing `ChildContent` / named `RenderFragment` parameter, duplicate slot, or mixing named slots with bare siblings) | Declare `[Parameter] public RenderFragment ChildContent { get; set; }` or a matching named `RenderFragment` / `RenderFragment<T>` property, and do not mix named slot tags with bare sibling markup. |
 | **`RAV025`** | `Ravia.Tailwind` | Interactive state variant (`hover:`, `focus:`, `active:`) used inside `Class="..."` on a custom component | Remove interactive variant prefixes from custom component `Class="..."` overrides; style interactive states on primitives (`<Button>`, `<Box>`) inside the component or a custom fragment slot instead. |
 | **`RAV026`** | `Ravia.Tailwind` | `Class="..."` specified on a custom component that does not declare `[Parameter] public StyleOverride Style { get; set; }` | Add `[Parameter] public StyleOverride Style { get; set; }` to the target component and apply it with `Style.ApplyTo(ref rootStyle)`, or remove the `Class` attribute. |
+| **`RAV027`** | `Ravia.Razor` | Invalid `@bind-<Prop>` directive (missing matching `[Parameter] public RaviaCallback<T> <Prop>Changed` on a custom component, or binding to a loop/context local variable) | Declare `[Parameter] public RaviaCallback<T> <Prop>Changed { get; set; }` on the target component and bind to a writable component field/property (never a `@foreach` or `Context` local). |
+| **`RAV028`** | `Ravia.Events` | Unsupported event lambda form (multi-argument call, inline mutation, block body, ambiguous overload, `Task`/`ValueTask` return, or chain deeper than `Member.Method`) | Rewrite as `() => Method(arg)`, `e => Method(arg, e)`, `() => Member.Method(arg)`, or `e => Member.Method(arg, e)` targeting an unambiguous synchronous method, or extract a named handler. |
 
 ## Examples
 

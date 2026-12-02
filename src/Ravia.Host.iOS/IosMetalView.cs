@@ -85,7 +85,7 @@ public sealed class IosMetalView : UIView
             (float)insets.Bottom,
             (float)insets.Left,
             _keyboardOverlapPt);
-        return ViewportMetrics.FromLogical((float)Bounds.Width, (float)Bounds.Height, scale, safeArea);
+        return ViewportMetrics.FromLogical((float)Bounds.Width, (float)Bounds.Height, scale, safeArea, InputModality.Touch);
     }
 
     /// <inheritdoc />

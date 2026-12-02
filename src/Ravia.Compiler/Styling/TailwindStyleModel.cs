@@ -157,9 +157,10 @@ internal sealed class StyleDelta
     public string? AspectRatio;
     public bool? TextNoWrap;
     public bool? TextEllipsis;
+    public bool? DisplayNone;
 
     public bool HasAnyFlagsChanges =>
-        ImageFit is not null || AspectRatio is not null || TextNoWrap.HasValue || TextEllipsis.HasValue;
+        ImageFit is not null || AspectRatio is not null || TextNoWrap.HasValue || TextEllipsis.HasValue || DisplayNone.HasValue;
 
     public bool HasAnyChanges =>
         Direction is not null ||
@@ -199,6 +200,38 @@ internal sealed class StyleDelta
         ShadowColor.HasValue;
 }
 
+internal enum TailwindBreakpoint : byte
+{
+    None = 0,
+    Sm = 1,
+    Md = 2,
+    Lg = 3,
+    Xl = 4,
+}
+
+internal sealed class ResponsiveBucket
+{
+    public StyleDelta Base { get; } = new();
+    public StyleDelta Hover { get; } = new();
+    public StyleDelta Focus { get; } = new();
+    public StyleDelta Active { get; } = new();
+
+    public bool HasBase => Base.HasAnyChanges;
+    public bool HasHover => Hover.HasAnyChanges;
+    public bool HasFocus => Focus.HasAnyChanges;
+    public bool HasActive => Active.HasAnyChanges;
+    public bool HasAnyInteractive => HasHover || HasFocus || HasActive;
+    public bool HasAnyChanges => HasBase || HasAnyInteractive;
+
+    public IEnumerable<StyleDelta> AllDeltas()
+    {
+        yield return Base;
+        yield return Hover;
+        yield return Focus;
+        yield return Active;
+    }
+}
+
 internal sealed class CompiledStyleSpec
 {
     public StyleDelta Base { get; } = new();
@@ -206,13 +239,91 @@ internal sealed class CompiledStyleSpec
     public StyleDelta Focus { get; } = new();
     public StyleDelta Active { get; } = new();
 
+    private ResponsiveBucket? _sm;
+    private ResponsiveBucket? _md;
+    private ResponsiveBucket? _lg;
+    private ResponsiveBucket? _xl;
+
+    public ResponsiveBucket? Sm => _sm;
+    public ResponsiveBucket? Md => _md;
+    public ResponsiveBucket? Lg => _lg;
+    public ResponsiveBucket? Xl => _xl;
+
+    public ResponsiveBucket GetOrCreateBreakpoint(TailwindBreakpoint bp) => bp switch
+    {
+        TailwindBreakpoint.Sm => _sm ??= new ResponsiveBucket(),
+        TailwindBreakpoint.Md => _md ??= new ResponsiveBucket(),
+        TailwindBreakpoint.Lg => _lg ??= new ResponsiveBucket(),
+        TailwindBreakpoint.Xl => _xl ??= new ResponsiveBucket(),
+        _ => throw new ArgumentOutOfRangeException(nameof(bp)),
+    };
+
+    public ResponsiveBucket? GetBreakpoint(TailwindBreakpoint bp) => bp switch
+    {
+        TailwindBreakpoint.Sm => _sm,
+        TailwindBreakpoint.Md => _md,
+        TailwindBreakpoint.Lg => _lg,
+        TailwindBreakpoint.Xl => _xl,
+        _ => null,
+    };
+
     public bool HasHover => Hover.HasAnyChanges;
     public bool HasFocus => Focus.HasAnyChanges;
     public bool HasActive => Active.HasAnyChanges;
-    public bool HasAnyVariant => HasHover || HasFocus || HasActive;
+    public bool HasAnyResponsive =>
+        (_sm?.HasAnyChanges ?? false) ||
+        (_md?.HasAnyChanges ?? false) ||
+        (_lg?.HasAnyChanges ?? false) ||
+        (_xl?.HasAnyChanges ?? false);
+
+    public bool HasAnyInteractiveVariant =>
+        HasHover || HasFocus || HasActive ||
+        (_sm?.HasAnyInteractive ?? false) ||
+        (_md?.HasAnyInteractive ?? false) ||
+        (_lg?.HasAnyInteractive ?? false) ||
+        (_xl?.HasAnyInteractive ?? false);
+
+    public bool HasAnyHoverOrActive =>
+        HasHover || HasActive ||
+        (_sm is { HasHover: true } or { HasActive: true }) ||
+        (_md is { HasHover: true } or { HasActive: true }) ||
+        (_lg is { HasHover: true } or { HasActive: true }) ||
+        (_xl is { HasHover: true } or { HasActive: true });
+
+    public bool HasAnyFocus =>
+        HasFocus ||
+        (_sm?.HasFocus ?? false) ||
+        (_md?.HasFocus ?? false) ||
+        (_lg?.HasFocus ?? false) ||
+        (_xl?.HasFocus ?? false);
+
+    public bool HasAnyVariant => HasAnyInteractiveVariant || HasAnyResponsive;
+
+    public IEnumerable<StyleDelta> AllDeltas()
+    {
+        yield return Base;
+        yield return Hover;
+        yield return Focus;
+        yield return Active;
+        if (_sm is not null) foreach (StyleDelta d in _sm.AllDeltas()) yield return d;
+        if (_md is not null) foreach (StyleDelta d in _md.AllDeltas()) yield return d;
+        if (_lg is not null) foreach (StyleDelta d in _lg.AllDeltas()) yield return d;
+        if (_xl is not null) foreach (StyleDelta d in _xl.AllDeltas()) yield return d;
+    }
+
+    public IEnumerable<StyleDelta> NonBaseDeltas()
+    {
+        yield return Hover;
+        yield return Focus;
+        yield return Active;
+        if (_sm is not null) foreach (StyleDelta d in _sm.AllDeltas()) yield return d;
+        if (_md is not null) foreach (StyleDelta d in _md.AllDeltas()) yield return d;
+        if (_lg is not null) foreach (StyleDelta d in _lg.AllDeltas()) yield return d;
+        if (_xl is not null) foreach (StyleDelta d in _xl.AllDeltas()) yield return d;
+    }
 }
 
-internal sealed class ParsedClassAttribute
+internal sealed class ClassSegment
 {
     public bool IsConditional { get; }
     public string? ConditionExpression { get; }
@@ -220,13 +331,13 @@ internal sealed class ParsedClassAttribute
     public CompiledStyleSpec Primary { get; }
     public CompiledStyleSpec? FalseBranch { get; }
 
-    public ParsedClassAttribute(CompiledStyleSpec primary)
+    public ClassSegment(CompiledStyleSpec staticSpec)
     {
         IsConditional = false;
-        Primary = primary;
+        Primary = staticSpec;
     }
 
-    public ParsedClassAttribute(
+    public ClassSegment(
         string conditionExpression,
         CompiledStyleSpec trueBranch,
         CompiledStyleSpec falseBranch,
@@ -238,74 +349,188 @@ internal sealed class ParsedClassAttribute
         Primary = trueBranch;
         FalseBranch = falseBranch;
     }
+}
 
-    public bool HasAnyHoverOrActive =>
-        Primary.HasHover || Primary.HasActive || (FalseBranch is not null && (FalseBranch.HasHover || FalseBranch.HasActive));
+internal sealed class ParsedClassAttribute
+{
+    public IReadOnlyList<ClassSegment> Segments { get; }
+    public bool IsConditional { get; }
+    public bool HasConditionals { get; }
+    public bool IsMultiSegment { get; }
+    public string? ConditionExpression { get; }
+    public Parsing.SourceSpan ConditionSpan { get; }
+    public CompiledStyleSpec Primary { get; }
+    public CompiledStyleSpec? FalseBranch { get; }
 
-    public bool HasAnyFocus =>
-        Primary.HasFocus || (FalseBranch is not null && FalseBranch.HasFocus);
+    public ParsedClassAttribute(CompiledStyleSpec primary)
+    {
+        Segments = new[] { new ClassSegment(primary) };
+        IsConditional = false;
+        HasConditionals = false;
+        IsMultiSegment = false;
+        Primary = primary;
+    }
 
-    public bool HasAnyDirectionOverride =>
-        SpecHasDirection(Primary) || (FalseBranch is not null && SpecHasDirection(FalseBranch));
+    public ParsedClassAttribute(
+        string conditionExpression,
+        CompiledStyleSpec trueBranch,
+        CompiledStyleSpec falseBranch,
+        Parsing.SourceSpan conditionSpan = default)
+    {
+        Segments = new[] { new ClassSegment(conditionExpression, trueBranch, falseBranch, conditionSpan) };
+        IsConditional = true;
+        HasConditionals = true;
+        IsMultiSegment = false;
+        ConditionExpression = conditionExpression;
+        ConditionSpan = conditionSpan;
+        Primary = trueBranch;
+        FalseBranch = falseBranch;
+    }
 
-    public bool HasTextFontSize => SpecHasFontSize(Primary) || (FalseBranch is not null && SpecHasFontSize(FalseBranch));
-    public bool HasTextFontWeight => SpecHasFontWeight(Primary) || (FalseBranch is not null && SpecHasFontWeight(FalseBranch));
-    public bool HasTextLineHeight => SpecHasLineHeight(Primary) || (FalseBranch is not null && SpecHasLineHeight(FalseBranch));
-    public bool HasTextColor => SpecHasTextColor(Primary) || (FalseBranch is not null && SpecHasTextColor(FalseBranch));
-    public bool HasTextNoWrap => SpecHasTextNoWrap(Primary) || (FalseBranch is not null && SpecHasTextNoWrap(FalseBranch));
-    public bool HasTextEllipsis => SpecHasTextEllipsis(Primary) || (FalseBranch is not null && SpecHasTextEllipsis(FalseBranch));
+    public ParsedClassAttribute(List<ClassSegment> segments)
+    {
+        if (segments.Count == 0)
+        {
+            var empty = new CompiledStyleSpec();
+            Segments = new[] { new ClassSegment(empty) };
+            Primary = empty;
+            return;
+        }
 
-    public bool HasDynamicFontSize =>
-        (IsConditional && HasTextFontSize) ||
-        Primary.Hover.FontSize.HasValue || Primary.Focus.FontSize.HasValue || Primary.Active.FontSize.HasValue ||
-        (FalseBranch is not null && (FalseBranch.Hover.FontSize.HasValue || FalseBranch.Focus.FontSize.HasValue || FalseBranch.Active.FontSize.HasValue));
+        Segments = segments;
+        bool anyCond = false;
+        for (int i = 0; i < segments.Count; i++)
+        {
+            if (segments[i].IsConditional)
+            {
+                anyCond = true;
+                break;
+            }
+        }
 
-    public bool HasDynamicFontWeight =>
-        (IsConditional && HasTextFontWeight) ||
-        Primary.Hover.FontWeight.HasValue || Primary.Focus.FontWeight.HasValue || Primary.Active.FontWeight.HasValue ||
-        (FalseBranch is not null && (FalseBranch.Hover.FontWeight.HasValue || FalseBranch.Focus.FontWeight.HasValue || FalseBranch.Active.FontWeight.HasValue));
+        HasConditionals = anyCond;
+        IsMultiSegment = segments.Count > 1;
+        if (segments.Count == 1)
+        {
+            ClassSegment only = segments[0];
+            IsConditional = only.IsConditional;
+            ConditionExpression = only.ConditionExpression;
+            ConditionSpan = only.ConditionSpan;
+            Primary = only.Primary;
+            FalseBranch = only.FalseBranch;
+        }
+        else
+        {
+            IsConditional = anyCond;
+            Primary = segments[0].Primary;
+            FalseBranch = segments[0].FalseBranch;
+        }
+    }
 
-    public bool HasDynamicLineHeight =>
-        (IsConditional && HasTextLineHeight) ||
-        Primary.Hover.LineHeight.HasValue || Primary.Focus.LineHeight.HasValue || Primary.Active.LineHeight.HasValue ||
-        (FalseBranch is not null && (FalseBranch.Hover.LineHeight.HasValue || FalseBranch.Focus.LineHeight.HasValue || FalseBranch.Active.LineHeight.HasValue));
+    public bool IsPureStatic => !HasConditionals && !IsMultiSegment && !Primary.HasAnyVariant;
 
-    public bool HasDynamicTextColor =>
-        (IsConditional && HasTextColor) ||
-        Primary.Hover.TextColor.HasValue || Primary.Focus.TextColor.HasValue || Primary.Active.TextColor.HasValue ||
-        (FalseBranch is not null && (FalseBranch.Hover.TextColor.HasValue || FalseBranch.Focus.TextColor.HasValue || FalseBranch.Active.TextColor.HasValue));
+    public bool HasAnyResponsive
+    {
+        get
+        {
+            foreach (CompiledStyleSpec s in AllSpecs())
+            {
+                if (s.HasAnyResponsive) return true;
+            }
 
-    public bool HasDynamicTextNoWrap =>
-        (IsConditional && HasTextNoWrap) ||
-        Primary.Hover.TextNoWrap.HasValue || Primary.Focus.TextNoWrap.HasValue || Primary.Active.TextNoWrap.HasValue ||
-        (FalseBranch is not null && (FalseBranch.Hover.TextNoWrap.HasValue || FalseBranch.Focus.TextNoWrap.HasValue || FalseBranch.Active.TextNoWrap.HasValue));
+            return false;
+        }
+    }
 
-    public bool HasDynamicTextEllipsis =>
-        (IsConditional && HasTextEllipsis) ||
-        Primary.Hover.TextEllipsis.HasValue || Primary.Focus.TextEllipsis.HasValue || Primary.Active.TextEllipsis.HasValue ||
-        (FalseBranch is not null && (FalseBranch.Hover.TextEllipsis.HasValue || FalseBranch.Focus.TextEllipsis.HasValue || FalseBranch.Active.TextEllipsis.HasValue));
+    public bool HasAnyInteractiveVariant
+    {
+        get
+        {
+            foreach (CompiledStyleSpec s in AllSpecs())
+            {
+                if (s.HasAnyInteractiveVariant) return true;
+            }
 
-    private static bool SpecHasFontSize(CompiledStyleSpec spec) =>
-        spec.Base.FontSize.HasValue || spec.Hover.FontSize.HasValue || spec.Focus.FontSize.HasValue || spec.Active.FontSize.HasValue;
+            return false;
+        }
+    }
 
-    private static bool SpecHasFontWeight(CompiledStyleSpec spec) =>
-        spec.Base.FontWeight.HasValue || spec.Hover.FontWeight.HasValue || spec.Focus.FontWeight.HasValue || spec.Active.FontWeight.HasValue;
+    public bool HasAnyHoverOrActive
+    {
+        get
+        {
+            foreach (CompiledStyleSpec s in AllSpecs())
+            {
+                if (s.HasAnyHoverOrActive) return true;
+            }
 
-    private static bool SpecHasLineHeight(CompiledStyleSpec spec) =>
-        spec.Base.LineHeight.HasValue || spec.Hover.LineHeight.HasValue || spec.Focus.LineHeight.HasValue || spec.Active.LineHeight.HasValue;
+            return false;
+        }
+    }
 
-    private static bool SpecHasTextColor(CompiledStyleSpec spec) =>
-        spec.Base.TextColor.HasValue || spec.Hover.TextColor.HasValue || spec.Focus.TextColor.HasValue || spec.Active.TextColor.HasValue;
+    public bool HasAnyFocus
+    {
+        get
+        {
+            foreach (CompiledStyleSpec s in AllSpecs())
+            {
+                if (s.HasAnyFocus) return true;
+            }
 
-    private static bool SpecHasTextNoWrap(CompiledStyleSpec spec) =>
-        spec.Base.TextNoWrap.HasValue || spec.Hover.TextNoWrap.HasValue || spec.Focus.TextNoWrap.HasValue || spec.Active.TextNoWrap.HasValue;
+            return false;
+        }
+    }
 
-    private static bool SpecHasTextEllipsis(CompiledStyleSpec spec) =>
-        spec.Base.TextEllipsis.HasValue || spec.Hover.TextEllipsis.HasValue || spec.Focus.TextEllipsis.HasValue || spec.Active.TextEllipsis.HasValue;
+    public bool HasAnyDirectionOverride => AnyDelta(static d => d.Direction is not null);
+    public bool HasTextFontSize => AnyDelta(static d => d.FontSize.HasValue);
+    public bool HasTextFontWeight => AnyDelta(static d => d.FontWeight.HasValue);
+    public bool HasTextLineHeight => AnyDelta(static d => d.LineHeight.HasValue);
+    public bool HasTextColor => AnyDelta(static d => d.TextColor.HasValue);
+    public bool HasTextNoWrap => AnyDelta(static d => d.TextNoWrap.HasValue);
+    public bool HasTextEllipsis => AnyDelta(static d => d.TextEllipsis.HasValue);
 
-    private static bool SpecHasDirection(CompiledStyleSpec spec) =>
-        spec.Base.Direction is not null ||
-        spec.Hover.Direction is not null ||
-        spec.Focus.Direction is not null ||
-        spec.Active.Direction is not null;
+    public bool HasDynamicFontSize => (HasConditionals && HasTextFontSize) || AnyNonBaseDelta(static d => d.FontSize.HasValue);
+    public bool HasDynamicFontWeight => (HasConditionals && HasTextFontWeight) || AnyNonBaseDelta(static d => d.FontWeight.HasValue);
+    public bool HasDynamicLineHeight => (HasConditionals && HasTextLineHeight) || AnyNonBaseDelta(static d => d.LineHeight.HasValue);
+    public bool HasDynamicTextColor => (HasConditionals && HasTextColor) || AnyNonBaseDelta(static d => d.TextColor.HasValue);
+    public bool HasDynamicTextNoWrap => (HasConditionals && HasTextNoWrap) || AnyNonBaseDelta(static d => d.TextNoWrap.HasValue);
+    public bool HasDynamicTextEllipsis => (HasConditionals && HasTextEllipsis) || AnyNonBaseDelta(static d => d.TextEllipsis.HasValue);
+
+    public IEnumerable<CompiledStyleSpec> AllSpecs()
+    {
+        for (int i = 0; i < Segments.Count; i++)
+        {
+            yield return Segments[i].Primary;
+            if (Segments[i].FalseBranch is { } fb)
+            {
+                yield return fb;
+            }
+        }
+    }
+
+    private bool AnyDelta(Func<StyleDelta, bool> pred)
+    {
+        foreach (CompiledStyleSpec spec in AllSpecs())
+        {
+            foreach (StyleDelta d in spec.AllDeltas())
+            {
+                if (pred(d)) return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool AnyNonBaseDelta(Func<StyleDelta, bool> pred)
+    {
+        foreach (CompiledStyleSpec spec in AllSpecs())
+        {
+            foreach (StyleDelta d in spec.NonBaseDeltas())
+            {
+                if (pred(d)) return true;
+            }
+        }
+
+        return false;
+    }
 }

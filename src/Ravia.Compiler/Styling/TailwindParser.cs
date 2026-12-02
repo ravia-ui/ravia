@@ -6,97 +6,14 @@ internal static partial class TailwindParser
 {
     /// <summary>
     /// Parses a <c>Class="..."</c> attribute value supporting pure static utility lists,
-    /// top-level <c>@(cond ? "a" : "b")</c>, or mixed static + single inline ternary
-    /// <c>Class="px-3 @(cond ? "bg-accent" : "bg-surface")"</c>.
+    /// responsive prefixes (<c>sm:</c>–<c>xl:</c>), state prefixes (<c>hover:</c>/<c>focus:</c>/<c>active:</c>),
+    /// and arbitrary interleaved inline conditional expressions <c>@(cond ? "a" : "b")</c>.
     /// </summary>
     public static ParsedClassAttribute ParseClassAttribute(
         string rawValue,
         SourceSpan attrSpan,
-        List<RazorDiagnosticInfo> diagnostics)
-    {
-        int atIdx = rawValue.IndexOf('@');
-        if (atIdx < 0)
-        {
-            CompiledStyleSpec spec = ParseTokenList(rawValue, attrSpan, diagnostics);
-            return new ParsedClassAttribute(spec);
-        }
-
-        // Mixed static + single inline @(cond ? "a" : "b")
-        string prefix = rawValue.Substring(0, atIdx);
-        if (atIdx + 1 >= rawValue.Length || rawValue[atIdx + 1] != '(')
-        {
-            diagnostics.Add(new RazorDiagnosticInfo(
-                "RAV004",
-                attrSpan,
-                "Dynamic 'Class' expression must be a compile-time conditional literal '@(cond ? \"tokensA\" : \"tokensB\")'."));
-            return new ParsedClassAttribute(new CompiledStyleSpec());
-        }
-
-        var scanner = new RazorLexer(rawValue.Substring(atIdx + 1));
-        if (!scanner.TryReadBalancedCSharp('(', ')', out string innerExpr, out _))
-        {
-            diagnostics.Add(new RazorDiagnosticInfo(
-                "RAV004",
-                attrSpan,
-                "Unterminated '@(...)' expression inside 'Class' attribute."));
-            return new ParsedClassAttribute(new CompiledStyleSpec());
-        }
-
-        int suffixOffset = atIdx + 1 + scanner.Position;
-        string suffix = rawValue.Substring(suffixOffset);
-        if (suffix.IndexOf('@') >= 0)
-        {
-            diagnostics.Add(new RazorDiagnosticInfo(
-                "RAV004",
-                attrSpan,
-                "At most one conditional '@(cond ? \"a\" : \"b\")' expression is supported per 'Class' attribute in M1."));
-            return new ParsedClassAttribute(new CompiledStyleSpec());
-        }
-
-        if (!TryParseConditionalLiterals(innerExpr, out string condExpr, out string trueTokens, out string falseTokens))
-        {
-            diagnostics.Add(new RazorDiagnosticInfo(
-                "RAV004",
-                attrSpan,
-                "Conditional 'Class' expression must have string-literal branches: '@(condition ? \"true-classes\" : \"false-classes\")'."));
-            return new ParsedClassAttribute(new CompiledStyleSpec());
-        }
-
-        bool hasSubSpans = TryLocateConditionalSubSpans(
-            rawValue,
-            atIdx,
-            innerExpr,
-            condExpr,
-            trueTokens,
-            falseTokens,
-            out int condOffset,
-            out int trueOffset,
-            out int falseOffset);
-        SourceSpan condSpan = hasSubSpans
-            ? ComputeSubSpan(attrSpan, rawValue, condOffset, condExpr.Length)
-            : attrSpan;
-
-        if (RazorLexer.ContainsForbiddenJsInterop(condExpr, out string jsToken, out _, out _))
-        {
-            diagnostics.Add(new RazorDiagnosticInfo("RAV002", condSpan, jsToken));
-        }
-
-        var trueSpec = new CompiledStyleSpec();
-        var falseSpec = new CompiledStyleSpec();
-
-        // Parse prefix/suffix once with diagnostics into trueSpec and silently into falseSpec so typos aren't reported twice.
-        ApplyTokenListWithSpans(prefix, trueSpec, attrSpan, 0, rawValue, diagnostics);
-        ApplyTokenListWithSpans(trueTokens, trueSpec, attrSpan, hasSubSpans ? trueOffset : -1, rawValue, diagnostics);
-        ApplyTokenListWithSpans(suffix, trueSpec, attrSpan, suffixOffset, rawValue, diagnostics);
-        FinalizeShadowColors(trueSpec);
-
-        ApplyTokenListWithSpans(prefix, falseSpec, attrSpan, 0, rawValue, diagnostics: null);
-        ApplyTokenListWithSpans(falseTokens, falseSpec, attrSpan, hasSubSpans ? falseOffset : -1, rawValue, diagnostics);
-        ApplyTokenListWithSpans(suffix, falseSpec, attrSpan, suffixOffset, rawValue, diagnostics: null);
-        FinalizeShadowColors(falseSpec);
-
-        return new ParsedClassAttribute(condExpr, trueSpec, falseSpec, condSpan);
-    }
+        List<RazorDiagnosticInfo> diagnostics) =>
+        ParseClassAttributeSegmented(rawValue, attrSpan, diagnostics);
 
     public static CompiledStyleSpec ParseTokenList(
         string tokenList,
@@ -128,9 +45,12 @@ internal static partial class TailwindParser
             IsVisibleShadowColor(spec.Base.ShadowColor);
         bool earlierVariantMutatedShadowColor = false;
 
-        FinalizeVariantShadowColor(spec.Hover, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        FinalizeVariantShadowColor(spec.Focus, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        FinalizeVariantShadowColor(spec.Active, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
+        // Match exact runtime application order in RazorCodeEmitter.Styles:
+        // 1) sm..xl Base -> 2) Hover (unscoped, sm..xl) -> 3) Focus (unscoped, sm..xl) -> 4) Active (unscoped, sm..xl).
+        FinalizeResponsiveBaseShadowColors(spec, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
+        FinalizeStateShadowColors(spec, static s => s.Hover, static b => b.Hover, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
+        FinalizeStateShadowColors(spec, static s => s.Focus, static b => b.Focus, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
+        FinalizeStateShadowColors(spec, static s => s.Active, static b => b.Active, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
     }
 
     private static void FinalizeVariantShadowColor(
@@ -151,7 +71,7 @@ internal static partial class TailwindParser
             }
             else if (earlierVariantMutatedShadowColor)
             {
-                variant.ShadowColor = baseShadowColor;
+                variant.ShadowColor = baseShadowColor ?? TailwindColor.FromTheme("Shadow");
             }
             else
             {
@@ -159,7 +79,9 @@ internal static partial class TailwindParser
             }
         }
 
-        if (variant.ShadowColor.HasValue)
+        if (variant.HasRingPreset ||
+            variant.ShadowColorFromRing ||
+            (variant.ShadowColor.HasValue && !IsVisibleShadowColor(variant.ShadowColor)))
         {
             earlierVariantMutatedShadowColor = true;
         }
@@ -176,40 +98,11 @@ internal static partial class TailwindParser
         SourceSpan attrSpan,
         List<RazorDiagnosticInfo>? diagnostics)
     {
-        StyleDelta target = spec.Base;
-        string token = fullToken;
-
-        int colonIdx = fullToken.IndexOf(':');
-        if (colonIdx >= 0)
+        if (!TryResolveTokenTarget(fullToken, spec, attrSpan, diagnostics, out StyleDelta target, out string token, out bool isVariant))
         {
-            string prefix = fullToken.Substring(0, colonIdx);
-            string remainder = fullToken.Substring(colonIdx + 1);
-            if (remainder.IndexOf(':') >= 0)
-            {
-                diagnostics?.Add(new RazorDiagnosticInfo("RAV011", attrSpan, fullToken.Substring(0, fullToken.LastIndexOf(':'))));
-                return;
-            }
-
-            switch (prefix)
-            {
-                case "hover":
-                    target = spec.Hover;
-                    break;
-                case "focus":
-                    target = spec.Focus;
-                    break;
-                case "active":
-                    target = spec.Active;
-                    break;
-                default:
-                    diagnostics?.Add(new RazorDiagnosticInfo("RAV011", attrSpan, prefix));
-                    return;
-            }
-
-            token = remainder;
+            return;
         }
 
-        bool isVariant = colonIdx >= 0;
         if (TryApplySafeAreaToken(token, target, isVariant, out string? safeMalformed))
         {
             return;
@@ -243,6 +136,10 @@ internal static partial class TailwindParser
         // Direct exact-match tokens
         switch (token)
         {
+            case "hidden": d.DisplayNone = true; return true;
+            case "flex":
+            case "block": d.DisplayNone = false; return true;
+
             case "flex-row": d.Direction = "Row"; return true;
             case "flex-col": d.Direction = "Column"; return true;
             case "flex-row-reverse": d.Direction = "RowReverse"; return true;

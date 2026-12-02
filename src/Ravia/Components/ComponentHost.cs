@@ -31,6 +31,8 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly AccessibilityMetadataTable _accessibilityMetadata = new();
     private readonly ContextCommandTable _contextCommands = new();
     private readonly LayoutSettleWaiterTable _layoutSettleWaiters = new();
+    private readonly CascadingContextStore _cascadingContext = new();
+    private readonly KeyedEventTable _keyedEvents = new();
     private readonly Lock _pendingLock = new();
 
     private ITextMetricsProvider? _textMetrics;
@@ -47,6 +49,7 @@ public sealed partial class ComponentHost : IComponentHost
     private int _activeCount;
     private int _dirtyCount;
     private uint _currentFrame;
+    private int _currentRenderingSlot;
     private ComponentId _rootId;
     private long _memoizedSubtreeHitCount;
 
@@ -365,6 +368,11 @@ public sealed partial class ComponentHost : IComponentHost
             throw new InvalidOperationException("Component instance is already mounted on a ComponentHost.");
         }
 
+        if (instance.IsUnmounted)
+        {
+            throw new InvalidOperationException("Cannot remount a RaviaComponent instance after it has been unmounted.");
+        }
+
         int slot;
         ushort generation;
         if (_freeListHead != 0)
@@ -470,6 +478,10 @@ public sealed partial class ComponentHost : IComponentHost
         entry.CachedArenaGeneration = 0;
         entry.CachedSafeAreaEpoch = 0;
         entry.CachedViewportEpoch = 0;
+        entry.CachedBreakpointEpoch = 0;
+        entry.CachedCascadingFingerprint = 0;
+        entry.CascadingMask = 0;
+        entry.DescendantCascadingMask = 0;
         entry.CachedNodeStart = 0;
         entry.CachedNodeCount = 0;
         entry.CachedUtf8Start = 0;
@@ -479,6 +491,10 @@ public sealed partial class ComponentHost : IComponentHost
         entry.IsInitialized = false;
         entry.IsRendering = false;
         entry.HasDirtyDescendant = false;
+        entry.ReadsViewportSize = false;
+        entry.DescendantReadsViewportSize = false;
+        entry.ReadsBreakpoint = false;
+        entry.DescendantReadsBreakpoint = false;
         entry.Generation = gen;
         entry.NextFreeSlot = _freeListHead;
         _freeListHead = slot;
@@ -526,6 +542,10 @@ public sealed partial class ComponentHost : IComponentHost
         public uint CachedArenaGeneration;
         public uint CachedSafeAreaEpoch;
         public uint CachedViewportEpoch;
+        public uint CachedBreakpointEpoch;
+        public ulong CachedCascadingFingerprint;
+        public ulong CascadingMask;
+        public ulong DescendantCascadingMask;
         public uint CachedNodeStart;
         public uint CachedNodeCount;
         public uint CachedUtf8Start;
@@ -536,5 +556,9 @@ public sealed partial class ComponentHost : IComponentHost
         public bool IsInitialized;
         public bool IsRendering;
         public bool HasDirtyDescendant;
+        public bool ReadsViewportSize;
+        public bool DescendantReadsViewportSize;
+        public bool ReadsBreakpoint;
+        public bool DescendantReadsBreakpoint;
     }
 }

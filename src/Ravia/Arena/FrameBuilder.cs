@@ -54,10 +54,46 @@ public unsafe ref struct FrameBuilder
     public readonly ref readonly SafeAreaInsets SafeAreaInsets => ref _state.SafeAreaInsets;
 
     /// <summary>Logical viewport width of the active frame in points (<c>0</c> if unbound).</summary>
-    public readonly float ViewportWidth => _state.Arena?.LogicalWidth ?? 0f;
+    public readonly float ViewportWidth => _state.ReadViewportWidth();
 
     /// <summary>Logical viewport height of the active frame in points (<c>0</c> if unbound).</summary>
-    public readonly float ViewportHeight => _state.Arena?.LogicalHeight ?? 0f;
+    public readonly float ViewportHeight => _state.ReadViewportHeight();
+
+    /// <summary>Returns <c>true</c> when <paramref name="breakpoint"/> is active on the current viewport and marks the rendering component as breakpoint-dependent (0 B GC).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly bool IsBreakpointActive(ResponsiveBreakpoints breakpoint) =>
+        _state.IsBreakpointActive(breakpoint);
+
+    /// <summary>Pushes a typed ambient cascading value onto the host's zero-boxing cascading stack (0 B steady-state GC).</summary>
+    public readonly CascadingValueScope<T> PushCascadingValue<T>(
+        ComponentId ownerId,
+        uint callSiteId,
+        uint stableKey,
+        in T value,
+        string? name = null,
+        bool isFixed = false) =>
+        _state.PushCascadingValue(ownerId, callSiteId, stableKey, in value, name, isFixed);
+
+    /// <summary>Reads the active ambient cascading value of type <typeparamref name="T"/> (optionally scoped by <paramref name="name"/>) with 0 B GC and zero boxing.</summary>
+    public readonly bool TryReadCascadingValue<T>(string? name, out T value) =>
+        _state.TryReadCascadingValue(name, out value);
+
+    /// <summary>
+    /// Reads the settled <see cref="LayoutBox"/> for a <c>&lt;LayoutBox&gt;</c> container and registers
+    /// its post-layout settle waiter keyed by (<paramref name="ownerId"/>, <paramref name="stableKey"/>) (0 B GC).
+    /// </summary>
+    public readonly LayoutBox BeginLayoutBox(ComponentId ownerId, uint stableKey, uint nodeIndex) =>
+        _state.BeginLayoutBox(ownerId, stableKey, nodeIndex);
+
+    /// <summary>Binds a typed captured-key event argument and named static thunk for the active render frame (0 B steady-state GC, zero boxing).</summary>
+    public readonly void BindKeyedEvent<TArg>(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        TArg arg,
+        KeyedEventThunk<TArg> thunk) =>
+        _state.BindKeyedEvent(ownerId, stableKey, slotId, kind, arg, thunk);
 
     /// <summary>Raw unmanaged base pointer of the active UTF-8 slab (<c>null</c> if disposed or stale).</summary>
     internal readonly byte* Utf8BasePointer => _state.Utf8BasePointer;

@@ -58,11 +58,15 @@ public sealed class RazorParserTests
         Assert.Contains(futureRun.Diagnostics, d => d.Id == "RAV005" && d.GetMessage().Contains("MapMarker") && d.GetMessage().Contains("M3"));
         Assert.Contains(futureRun.Diagnostics, d => d.Id == "RAV005" && d.GetMessage().Contains("MapView") && d.GetMessage().Contains("M3"));
 
-        // 6. RAV020: Anonymous event lambda forbidden for Hot Reload safety
+        // 6. RAV028: Unsupported event lambda form; RAV020: invalid non-lambda event handler
         GeneratorDriverRunResult lambdaRun = RunGenerator("LambdaEvent.razor", """
-            <Button OnClick="() => _count++">+1</Button>
+            <Col>
+                <Button OnClick="() => _count++">+1</Button>
+                <Button OnClick="bad + expr">Bad</Button>
+            </Col>
             @code { private int _count; }
             """);
+        Assert.Contains(lambdaRun.Diagnostics, d => d.Id == "RAV028");
         Assert.Contains(lambdaRun.Diagnostics, d => d.Id == "RAV020");
     }
 
@@ -231,8 +235,9 @@ public sealed class RazorParserTests
         Assert.Contains("public partial class _123_view", generated);
         Assert.Contains("\"@literal\"", generated);
         Assert.Contains("Format(1)", generated);
-        // Two @code blocks must emit two separate #line directives.
-        Assert.Equal(2, generated.Split("#line ", StringSplitOptions.None).Length - 1 - 2);
+        // Two @code blocks must emit two separate #line ... "123-view.razor" / #line default sections.
+        Assert.Equal(3, generated.Split("#line default", StringSplitOptions.None).Length - 1);
+        Assert.Contains("#line hidden", generated);
 
         // Regression tests: switch missing '}', duplicate attribute, non-text inside <Text>
         GeneratorDriverRunResult regRun = RunGenerator("Regressions.razor", """

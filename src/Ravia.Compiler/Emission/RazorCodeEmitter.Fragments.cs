@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using Ravia.Compiler.Parsing;
-using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler.Emission;
 
@@ -24,7 +23,9 @@ internal sealed partial class RazorCodeEmitter
         string? explicitKeyExpr = null;
         string? componentContextIdent = null;
         RazorAttributeNode? classAttr = null;
+        RazorAttributeNode? styleAttr = null;
         var paramAttrs = new List<RazorAttributeNode>();
+        var bindParams = new List<(string PropName, BindableCallbackDescriptor Callback, string Expr, SourceSpan Span)>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
         {
@@ -36,6 +37,40 @@ internal sealed partial class RazorCodeEmitter
             else if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 classAttr = attr;
+            }
+            else if (string.Equals(attr.Name, "Style", StringComparison.Ordinal))
+            {
+                styleAttr = attr;
+                paramAttrs.Add(attr);
+            }
+            else if (attr.Name.StartsWith("@bind-", StringComparison.Ordinal))
+            {
+                string propName = attr.Name.Substring(6);
+                if (propName.IndexOf(':') >= 0 || !IsValidCSharpIdentifier(propName))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo("RAV027", attr.Span, attr.Name, el.TagName));
+                    continue;
+                }
+
+                if (RazorLexer.ContainsForbiddenJsInterop(attr.Value, out string jsToken, out _, out _))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo("RAV002", attr.Span, jsToken));
+                    continue;
+                }
+
+                if (!ValidateBindExpression(attr.Value, attr.Name, el.TagName, attr.Span))
+                {
+                    continue;
+                }
+
+                if (!hasMetadata || !desc.TryGetBindableCallback(propName, out BindableCallbackDescriptor bindDesc))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo("RAV027", attr.Span, attr.Name, el.TagName));
+                    continue;
+                }
+
+                SourceSpan bindSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
+                bindParams.Add((propName, bindDesc, attr.Value.Trim(), bindSpan));
             }
             else if (string.Equals(attr.Name, "Context", StringComparison.Ordinal) &&
                      !el.Children.IsEmpty &&
@@ -76,16 +111,54 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        string? styleOverrideExpr = null;
+        // Check for conflicts between @bind-<Prop> and explicit <Prop> or <Prop>Changed attributes.
+        for (int i = 0; i < bindParams.Count; i++)
+        {
+            string propName = bindParams[i].PropName;
+            string changedName = propName + "Changed";
+            for (int j = 0; j < paramAttrs.Count; j++)
+            {
+                if (string.Equals(paramAttrs[j].Name, propName, StringComparison.Ordinal) ||
+                    string.Equals(paramAttrs[j].Name, changedName, StringComparison.Ordinal))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV004",
+                        paramAttrs[j].Span,
+                        $"Component '<{el.TagName}>' cannot specify both '@bind-{propName}' and '{paramAttrs[j].Name}'."));
+                }
+            }
+        }
+
+        bool composeClassWithStyle = false;
+        string? composedDynamicStyleExpr = null;
         if (classAttr is not null)
         {
             if (hasMetadata && !desc.HasStyleOverrideParameter)
             {
                 _diagnostics.Add(new RazorDiagnosticInfo("RAV026", classAttr.Span, el.TagName));
+                classAttr = null;
             }
-            else
+            else if (styleAttr is not null)
             {
-                styleOverrideExpr = EmitCustomComponentClassOverride(el.TagName, classAttr);
+                if (styleAttr.ValueKind == RazorAttributeValueKind.Expression && !string.IsNullOrWhiteSpace(styleAttr.Value))
+                {
+                    composeClassWithStyle = true;
+                    composedDynamicStyleExpr = styleAttr.Value;
+                    for (int i = paramAttrs.Count - 1; i >= 0; i--)
+                    {
+                        if (string.Equals(paramAttrs[i].Name, "Style", StringComparison.Ordinal))
+                        {
+                            paramAttrs.RemoveAt(i);
+                        }
+                    }
+                }
+                else
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV004",
+                        styleAttr.Span,
+                        $"'Style' attribute on '<{el.TagName}>' must be a C# expression of type 'StyleOverride' when combined with 'Class'."));
+                }
             }
         }
 
@@ -147,6 +220,17 @@ internal sealed partial class RazorCodeEmitter
         AppendIndent(inner);
         _renderBody.Append("bool ").Append(changedVar).AppendLine(" = false;");
 
+        string? styleOverrideExpr = null;
+        if (classAttr is not null)
+        {
+            EmitCustomComponentClassAndStyle(
+                el.TagName,
+                classAttr,
+                composeClassWithStyle ? composedDynamicStyleExpr : null,
+                inner,
+                out styleOverrideExpr);
+        }
+
         if (styleOverrideExpr is not null)
         {
             string styleValVar = "__p" + idSuffix + "_style";
@@ -172,14 +256,62 @@ internal sealed partial class RazorCodeEmitter
                 ? attr.Value
                 : "\"" + EscapeCSharpString(attr.Value) + "\"";
 
+            if (attr.ValueKind == RazorAttributeValueKind.Expression)
+            {
+                AppendLineDirective(_renderBody, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span);
+            }
+
             AppendIndent(inner);
             _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
                 .Append(childVar).Append('.').Append(attr.Name).Append(").HasChanged(").Append(valueExpr)
                 .Append(", out var ").Append(valVar).AppendLine("))");
+            if (attr.ValueKind == RazorAttributeValueKind.Expression)
+            {
+                AppendLineHidden(_renderBody);
+            }
+
             AppendIndent(inner);
             _renderBody.AppendLine("{");
             AppendIndent(inner + 4);
             _renderBody.Append(childVar).Append('.').Append(attr.Name).Append(" = ").Append(valVar).AppendLine(";");
+            AppendIndent(inner + 4);
+            _renderBody.Append(changedVar).AppendLine(" = true;");
+            AppendIndent(inner);
+            _renderBody.AppendLine("}");
+        }
+
+        for (int i = 0; i < bindParams.Count; i++)
+        {
+            var bp = bindParams[i];
+            string bIdx = i.ToString(CultureInfo.InvariantCulture);
+            string valVar = "__p" + idSuffix + "_bv" + bIdx;
+            string cbVar = "__p" + idSuffix + "_bc" + bIdx;
+            string thunkName = EmitCustomComponentBindThunk(bp.Expr, bp.Callback.ValueTypeName, bp.Span);
+            string cbCtor = $"new global::Ravia.RaviaCallback<{bp.Callback.ValueTypeName}>(this, {thunkName})";
+
+            AppendLineDirective(_renderBody, bp.Span);
+            AppendIndent(inner);
+            _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
+                .Append(childVar).Append('.').Append(bp.PropName).Append(").HasChanged(").Append(bp.Expr)
+                .Append(", out var ").Append(valVar).AppendLine("))");
+            AppendLineHidden(_renderBody);
+            AppendIndent(inner);
+            _renderBody.AppendLine("{");
+            AppendIndent(inner + 4);
+            _renderBody.Append(childVar).Append('.').Append(bp.PropName).Append(" = ").Append(valVar).AppendLine(";");
+            AppendIndent(inner + 4);
+            _renderBody.Append(changedVar).AppendLine(" = true;");
+            AppendIndent(inner);
+            _renderBody.AppendLine("}");
+
+            AppendIndent(inner);
+            _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
+                .Append(childVar).Append('.').Append(bp.PropName).Append("Changed).HasChanged(").Append(cbCtor)
+                .Append(", out var ").Append(cbVar).AppendLine("))");
+            AppendIndent(inner);
+            _renderBody.AppendLine("{");
+            AppendIndent(inner + 4);
+            _renderBody.Append(childVar).Append('.').Append(bp.PropName).Append("Changed = ").Append(cbVar).AppendLine(";");
             AppendIndent(inner + 4);
             _renderBody.Append(changedVar).AppendLine(" = true;");
             AppendIndent(inner);
@@ -246,36 +378,6 @@ internal sealed partial class RazorCodeEmitter
         }
 
         return false;
-    }
-
-    private string? EmitCustomComponentClassOverride(string tagName, RazorAttributeNode classAttr)
-    {
-        SourceSpan valueSpan = classAttr.ValueSpan.Length > 0 ? classAttr.ValueSpan : classAttr.Span;
-        ParsedClassAttribute parsed = TailwindParser.ParseClassAttribute(classAttr.Value, valueSpan, _diagnostics);
-
-        if (parsed.Primary.HasAnyVariant || (parsed.FalseBranch is not null && parsed.FalseBranch.HasAnyVariant))
-        {
-            _diagnostics.Add(new RazorDiagnosticInfo("RAV025", classAttr.Span, tagName));
-            return null;
-        }
-
-        int styleId = _styleCounter++;
-        string prefix = "StyleOverride_N" + styleId.ToString(CultureInfo.InvariantCulture);
-
-        if (!parsed.IsConditional)
-        {
-            StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, prefix, parsed.Primary.Base);
-            string args = parsed.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-            return $"{prefix}({args})";
-        }
-
-        string trueMethod = prefix + "_T";
-        string falseMethod = prefix + "_F";
-        StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, trueMethod, parsed.Primary.Base);
-        StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, falseMethod, parsed.FalseBranch!.Base);
-        string trueArgs = parsed.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-        string falseArgs = parsed.FalseBranch.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-        return $"(({parsed.ConditionExpression}) ? {trueMethod}({trueArgs}) : {falseMethod}({falseArgs}))";
     }
 
     private void CollectChildFragments(
@@ -423,6 +525,7 @@ internal sealed partial class RazorCodeEmitter
         var savedEnclosingKeys = new List<string>(_enclosingElementKeys);
         var savedKeyScopes = new List<KeyScopeFrame>(_keyScopes);
         var savedContextVars = new List<string>(_activeContextVars);
+        var savedScopedLocals = new List<string>(_scopedLocalVars);
 
         var fragBody = new StringBuilder(512);
         try
@@ -433,9 +536,11 @@ internal sealed partial class RazorCodeEmitter
             _keyScopes.Clear();
             _keyScopes.Add(new KeyScopeFrame(isExplicitKey: true, "__scopeKey"));
             _activeContextVars.Clear();
+            _scopedLocalVars.Clear();
             if (bound.Slot.IsTyped)
             {
                 _activeContextVars.Add(bound.ContextIdentifier);
+                _scopedLocalVars.Add(bound.ContextIdentifier);
             }
 
             EmitNodeList(bound.Children, indent: 8);
@@ -451,8 +556,11 @@ internal sealed partial class RazorCodeEmitter
             _keyScopes.AddRange(savedKeyScopes);
             _activeContextVars.Clear();
             _activeContextVars.AddRange(savedContextVars);
+            _scopedLocalVars.Clear();
+            _scopedLocalVars.AddRange(savedScopedLocals);
         }
 
+        AppendLineHidden(_fragmentMethods);
         if (bound.Slot.IsTyped)
         {
             string ctxType = bound.Slot.ContextTypeName!;
@@ -480,6 +588,7 @@ internal sealed partial class RazorCodeEmitter
 
         _fragmentMethods.AppendLine("    {");
         _fragmentMethods.Append(fragBody);
+        AppendLineHidden(_fragmentMethods);
         _fragmentMethods.AppendLine("    }");
         _fragmentMethods.AppendLine();
 
@@ -750,34 +859,6 @@ internal sealed partial class RazorCodeEmitter
         }
 
         return false;
-    }
-
-    private void EmitContextCommandBindingsIfNeeded(
-        ushort eventSlotId,
-        string keyArg,
-        List<BoundEvent> boundEvents,
-        int indent)
-    {
-        if (eventSlotId == 0 || _activeContextVars.Count == 0 || boundEvents.Count == 0)
-        {
-            return;
-        }
-
-        for (int i = 0; i < boundEvents.Count; i++)
-        {
-            BoundEvent ev = boundEvents[i];
-            if (!IsContextCommandHandler(ev.HandlerName))
-            {
-                continue;
-            }
-
-            AppendIndent(indent);
-            _renderBody.Append("b.BindContextCommand(selfId, ")
-                .Append(keyArg)
-                .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
-                .Append(", global::Ravia.UiEventKind.").Append(ev.EventKind)
-                .Append(", ").Append(ev.HandlerName).AppendLine(");");
-        }
     }
 
     private readonly struct BoundFragmentSlot

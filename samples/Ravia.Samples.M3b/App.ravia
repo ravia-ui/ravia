@@ -80,4 +80,8 @@
                DrmProtected="@_drmProtected"
                Title="@_modeLabel" />
     }
+
+    <CascadingValue Value="@_modeLabel" Name="SampleMode">
+        <ResponsiveStatusStrip />
+    </CascadingValue>
 </Col>

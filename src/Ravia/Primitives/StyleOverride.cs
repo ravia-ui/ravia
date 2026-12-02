@@ -160,6 +160,9 @@ public enum StyleOverrideMask : ulong
     /// <summary>Overrides <see cref="StyleFlags.TextEllipsis"/>.</summary>
     TextEllipsis = 1UL << 49,
 
+    /// <summary>Overrides <see cref="StyleFlags.DisplayNone"/>.</summary>
+    DisplayNone = 1UL << 50,
+
     /// <summary>All four padding edge bits.</summary>
     PaddingAll = PaddingTop | PaddingRight | PaddingBottom | PaddingLeft,
 
@@ -179,10 +182,13 @@ public enum StyleOverrideMask : ulong
 /// so reset utilities (<c>p-0</c>, <c>rounded-none</c>, <c>shrink-0</c>, <c>bg-transparent</c>, <c>w-auto</c>)
 /// and partial edge utilities (<c>px-2</c> preserving <c>py</c>) merge losslessly.
 /// </summary>
-public readonly struct StyleOverride : IEquatable<StyleOverride>
+public readonly partial struct StyleOverride : IEquatable<StyleOverride>
 {
     /// <summary>Empty override modifying zero fields.</summary>
     public static readonly StyleOverride None;
+
+    /// <summary>Fluent starting point identical to <see cref="None"/> for chaining <c>With*</c> builders.</summary>
+    public static StyleOverride Empty => default;
 
     /// <summary>Underlying style values (only fields flagged in <see cref="Mask"/> are meaningful).</summary>
     public readonly Style Values;
@@ -421,6 +427,13 @@ public readonly struct StyleOverride : IEquatable<StyleOverride>
                 ? target.Flags | StyleFlags.TextEllipsis
                 : target.Flags & ~StyleFlags.TextEllipsis;
         }
+
+        if ((m & StyleOverrideMask.DisplayNone) != 0)
+        {
+            target.Flags = (Values.Flags & StyleFlags.DisplayNone) != 0
+                ? target.Flags | StyleFlags.DisplayNone
+                : target.Flags & ~StyleFlags.DisplayNone;
+        }
     }
 
     /// <summary>Returns a copy of <paramref name="baseStyle"/> with this override applied (0 B GC).</summary>
@@ -429,6 +442,27 @@ public readonly struct StyleOverride : IEquatable<StyleOverride>
         Style copy = baseStyle;
         ApplyTo(ref copy);
         return copy;
+    }
+
+    /// <summary>
+    /// Losslessly composes two <see cref="StyleOverride"/> patches so <paramref name="topOverride"/> wins on
+    /// overlapping fields while preserving non-overlapping masked fields from <paramref name="baseOverride"/> (0 B GC).
+    /// </summary>
+    public static StyleOverride Merge(in StyleOverride baseOverride, in StyleOverride topOverride)
+    {
+        if (!baseOverride.HasAny)
+        {
+            return topOverride;
+        }
+
+        if (!topOverride.HasAny)
+        {
+            return baseOverride;
+        }
+
+        Style merged = baseOverride.Values;
+        topOverride.ApplyTo(ref merged);
+        return new StyleOverride(in merged, baseOverride.Mask | topOverride.Mask);
     }
 
     /// <inheritdoc />

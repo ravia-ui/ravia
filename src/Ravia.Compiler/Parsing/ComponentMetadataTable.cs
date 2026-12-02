@@ -49,18 +49,33 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly string Namespace;
     public readonly string Name;
     public readonly bool HasStyleOverrideParameter;
+    public readonly bool HasInheritedCascadingParameters;
+    public readonly bool HasCustomBaseClass;
     public readonly EquatableArray<FragmentSlotDescriptor> Fragments;
+    public readonly EquatableArray<CascadingParameterDescriptor> CascadingParameters;
+    public readonly EquatableArray<BindableCallbackDescriptor> BindableCallbacks;
+    public readonly EquatableArray<KeyedMethodDescriptor> KeyedMethods;
 
     public ComponentDescriptor(
         string @namespace,
         string name,
         bool hasStyleOverrideParameter,
-        EquatableArray<FragmentSlotDescriptor> fragments)
+        EquatableArray<FragmentSlotDescriptor> fragments,
+        bool hasInheritedCascadingParameters = false,
+        EquatableArray<CascadingParameterDescriptor> cascadingParameters = default,
+        EquatableArray<BindableCallbackDescriptor> bindableCallbacks = default,
+        EquatableArray<KeyedMethodDescriptor> keyedMethods = default,
+        bool hasCustomBaseClass = false)
     {
         Namespace = @namespace;
         Name = name;
         HasStyleOverrideParameter = hasStyleOverrideParameter;
+        HasInheritedCascadingParameters = hasInheritedCascadingParameters;
+        HasCustomBaseClass = hasCustomBaseClass;
         Fragments = fragments;
+        CascadingParameters = cascadingParameters;
+        BindableCallbacks = bindableCallbacks;
+        KeyedMethods = keyedMethods;
     }
 
     public bool TryGetFragment(string slotName, out FragmentSlotDescriptor slot)
@@ -78,11 +93,47 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         return false;
     }
 
+    public bool TryGetBindableCallback(string propertyName, out BindableCallbackDescriptor callback)
+    {
+        for (int i = 0; i < BindableCallbacks.Length; i++)
+        {
+            if (string.Equals(BindableCallbacks[i].PropertyName, propertyName, StringComparison.Ordinal))
+            {
+                callback = BindableCallbacks[i];
+                return true;
+            }
+        }
+
+        callback = default;
+        return false;
+    }
+
+    public bool TryGetKeyedMethod(string targetPath, bool takesEvent, out KeyedMethodDescriptor method)
+    {
+        for (int i = 0; i < KeyedMethods.Length; i++)
+        {
+            if (KeyedMethods[i].TakesEvent == takesEvent &&
+                string.Equals(KeyedMethods[i].TargetPath, targetPath, StringComparison.Ordinal))
+            {
+                method = KeyedMethods[i];
+                return true;
+            }
+        }
+
+        method = default;
+        return false;
+    }
+
     public bool Equals(ComponentDescriptor other) =>
         string.Equals(Namespace, other.Namespace, StringComparison.Ordinal) &&
         string.Equals(Name, other.Name, StringComparison.Ordinal) &&
         HasStyleOverrideParameter == other.HasStyleOverrideParameter &&
-        Fragments.Equals(other.Fragments);
+        HasInheritedCascadingParameters == other.HasInheritedCascadingParameters &&
+        HasCustomBaseClass == other.HasCustomBaseClass &&
+        Fragments.Equals(other.Fragments) &&
+        CascadingParameters.Equals(other.CascadingParameters) &&
+        BindableCallbacks.Equals(other.BindableCallbacks) &&
+        KeyedMethods.Equals(other.KeyedMethods);
 
     public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
 
@@ -93,7 +144,12 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             int h = StringComparer.Ordinal.GetHashCode(Namespace);
             h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Name);
             h = (h * 397) ^ (HasStyleOverrideParameter ? 1 : 0);
+            h = (h * 397) ^ (HasInheritedCascadingParameters ? 1 : 0);
+            h = (h * 397) ^ (HasCustomBaseClass ? 1 : 0);
             h = (h * 397) ^ Fragments.GetHashCode();
+            h = (h * 397) ^ CascadingParameters.GetHashCode();
+            h = (h * 397) ^ BindableCallbacks.GetHashCode();
+            h = (h * 397) ^ KeyedMethods.GetHashCode();
             return h;
         }
     }
@@ -104,7 +160,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
 /// parameter signatures across the current compilation (source, referenced assemblies, and peer <c>.ravia</c> files).
 /// Never retains Roslyn <see cref="ISymbol"/> or <see cref="Compilation"/> references.
 /// </summary>
-internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTable>
+internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMetadataTable>
 {
     public static readonly ComponentMetadataTable Empty = new(EquatableArray<ComponentDescriptor>.Empty);
 
@@ -257,19 +313,27 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
         {
             INamedTypeSymbol? raviaComponentSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaComponent");
             INamedTypeSymbol? paramAttrSymbol = compilation.GetTypeByMetadataName("Ravia.ParameterAttribute");
+            INamedTypeSymbol? cascadingAttrSymbol = compilation.GetTypeByMetadataName("Ravia.CascadingParameterAttribute");
             INamedTypeSymbol? styleOverrideSymbol = compilation.GetTypeByMetadataName("Ravia.StyleOverride");
             INamedTypeSymbol? renderFragmentSymbol = compilation.GetTypeByMetadataName("Ravia.RenderFragment");
             INamedTypeSymbol? renderFragmentGenericSymbol = compilation.GetTypeByMetadataName("Ravia.RenderFragment`1");
+            INamedTypeSymbol? raviaCallbackGenericSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaCallback`1");
+            INamedTypeSymbol? uiEventSymbol = compilation.GetTypeByMetadataName("Ravia.UiEvent");
 
             if (raviaComponentSymbol is not null && paramAttrSymbol is not null)
             {
-                ScanNamespace(
-                    compilation.GlobalNamespace,
+                var symbols = new KnownMetadataSymbols(
                     raviaComponentSymbol,
                     paramAttrSymbol,
+                    cascadingAttrSymbol,
                     styleOverrideSymbol,
                     renderFragmentSymbol,
                     renderFragmentGenericSymbol,
+                    raviaCallbackGenericSymbol,
+                    uiEventSymbol);
+                ScanNamespace(
+                    compilation.GlobalNamespace,
+                    in symbols,
                     knownRaviaPartials,
                     builders,
                     cancellationToken);
@@ -298,11 +362,7 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
 
     private static void ScanNamespace(
         INamespaceSymbol ns,
-        INamedTypeSymbol raviaComponentSymbol,
-        INamedTypeSymbol paramAttrSymbol,
-        INamedTypeSymbol? styleOverrideSymbol,
-        INamedTypeSymbol? renderFragmentSymbol,
-        INamedTypeSymbol? renderFragmentGenericSymbol,
+        in KnownMetadataSymbols symbols,
         HashSet<(string Namespace, string Name)> knownRaviaPartials,
         Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
         CancellationToken ct)
@@ -311,16 +371,7 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
 
         foreach (INamedTypeSymbol type in ns.GetTypeMembers())
         {
-            ScanType(
-                type,
-                raviaComponentSymbol,
-                paramAttrSymbol,
-                styleOverrideSymbol,
-                renderFragmentSymbol,
-                renderFragmentGenericSymbol,
-                knownRaviaPartials,
-                builders,
-                ct);
+            ScanType(type, in symbols, knownRaviaPartials, builders, ct);
         }
 
         foreach (INamespaceSymbol childNs in ns.GetNamespaceMembers())
@@ -335,26 +386,13 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
                 continue;
             }
 
-            ScanNamespace(
-                childNs,
-                raviaComponentSymbol,
-                paramAttrSymbol,
-                styleOverrideSymbol,
-                renderFragmentSymbol,
-                renderFragmentGenericSymbol,
-                knownRaviaPartials,
-                builders,
-                ct);
+            ScanNamespace(childNs, in symbols, knownRaviaPartials, builders, ct);
         }
     }
 
     private static void ScanType(
         INamedTypeSymbol type,
-        INamedTypeSymbol raviaComponentSymbol,
-        INamedTypeSymbol paramAttrSymbol,
-        INamedTypeSymbol? styleOverrideSymbol,
-        INamedTypeSymbol? renderFragmentSymbol,
-        INamedTypeSymbol? renderFragmentGenericSymbol,
+        in KnownMetadataSymbols symbols,
         HashSet<(string Namespace, string Name)> knownRaviaPartials,
         Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
         CancellationToken ct)
@@ -369,15 +407,25 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
             ? cns.ToDisplayString()
             : string.Empty;
         var key = (nsName, type.Name);
-        bool isComponent = InheritsFrom(type, raviaComponentSymbol) || knownRaviaPartials.Contains(key);
+        bool isComponent = InheritsFrom(type, symbols.RaviaComponent) || knownRaviaPartials.Contains(key);
         if (!isComponent)
         {
             return;
         }
 
         ComponentBuilder builder = GetOrCreate(builders, key);
-        for (INamedTypeSymbol? cur = type; cur is not null && !SymbolEqualityComparer.Default.Equals(cur, raviaComponentSymbol); cur = cur.BaseType)
+        if (type.BaseType is not null &&
+            type.BaseType.SpecialType != SpecialType.System_Object &&
+            !SymbolEqualityComparer.Default.Equals(type.BaseType, symbols.RaviaComponent))
         {
+            builder.HasCustomBaseClass = true;
+        }
+
+        for (INamedTypeSymbol? cur = type; cur is not null && !SymbolEqualityComparer.Default.Equals(cur, symbols.RaviaComponent); cur = cur.BaseType)
+        {
+            bool isSelfType = SymbolEqualityComparer.Default.Equals(cur, type);
+            ExtractM4TypeMembers(cur, isSelfType, in symbols, builder);
+
             foreach (ISymbol member in cur.GetMembers())
             {
                 if (member is not IPropertySymbol prop || prop.IsStatic || prop.SetMethod is null)
@@ -385,7 +433,7 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
                     continue;
                 }
 
-                if (!HasParameterAttribute(prop, paramAttrSymbol))
+                if (!HasParameterAttribute(prop, symbols.ParameterAttr))
                 {
                     continue;
                 }
@@ -399,24 +447,36 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
                 }
 
                 if (string.Equals(prop.Name, "Style", StringComparison.Ordinal) &&
-                    styleOverrideSymbol is not null &&
-                    SymbolEqualityComparer.Default.Equals(propType, styleOverrideSymbol))
+                    symbols.StyleOverride is not null &&
+                    SymbolEqualityComparer.Default.Equals(propType, symbols.StyleOverride))
                 {
                     builder.HasStyleOverrideParameter = true;
                 }
-                else if (renderFragmentSymbol is not null &&
-                         SymbolEqualityComparer.Default.Equals(propType, renderFragmentSymbol))
+                else if (symbols.RenderFragment is not null &&
+                         SymbolEqualityComparer.Default.Equals(propType, symbols.RenderFragment))
                 {
                     builder.AddFragment(new FragmentSlotDescriptor(prop.Name, isTyped: false, contextTypeName: null), preferExisting: false);
                 }
-                else if (renderFragmentGenericSymbol is not null &&
+                else if (symbols.RenderFragmentGeneric is not null &&
                          propType is INamedTypeSymbol genericFrag &&
                          genericFrag.IsGenericType &&
-                         SymbolEqualityComparer.Default.Equals(genericFrag.OriginalDefinition, renderFragmentGenericSymbol) &&
+                         SymbolEqualityComparer.Default.Equals(genericFrag.OriginalDefinition, symbols.RenderFragmentGeneric) &&
                          genericFrag.TypeArguments.Length == 1)
                 {
-                    string ctxType = genericFrag.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    string ctxType = genericFrag.TypeArguments[0].ToDisplayString(FullyQualifiedWithNullability);
                     builder.AddFragment(new FragmentSlotDescriptor(prop.Name, isTyped: true, contextTypeName: ctxType), preferExisting: false);
+                }
+                else if (symbols.RaviaCallbackGeneric is not null &&
+                         prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
+                         prop.Name.Length > "Changed".Length &&
+                         propType is INamedTypeSymbol genericCb &&
+                         genericCb.IsGenericType &&
+                         SymbolEqualityComparer.Default.Equals(genericCb.OriginalDefinition, symbols.RaviaCallbackGeneric) &&
+                         genericCb.TypeArguments.Length == 1)
+                {
+                    string boundProp = prop.Name.Substring(0, prop.Name.Length - "Changed".Length);
+                    string valType = genericCb.TypeArguments[0].ToDisplayString(FullyQualifiedWithNullability);
+                    builder.AddBindableCallback(new BindableCallbackDescriptor(boundProp, valType, prop.Name), preferExisting: false);
                 }
             }
         }
@@ -466,6 +526,7 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
             string wrapped = "class __RaviaProbe {\n" + code + "\n}";
             SyntaxTree tree = CSharpSyntaxTree.ParseText(wrapped, cancellationToken: ct);
             SyntaxNode root = tree.GetRoot(ct);
+            ExtractM4FromCodeBlockSyntax(root, doc, compilation, builder);
             foreach (PropertyDeclarationSyntax prop in root.DescendantNodes().OfType<PropertyDeclarationSyntax>())
             {
                 if (!HasParameterAttributeSyntax(prop))
@@ -608,10 +669,12 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
         return builder;
     }
 
-    private sealed class ComponentBuilder
+    private sealed partial class ComponentBuilder
     {
         private readonly Dictionary<string, FragmentSlotDescriptor> _fragments = new(StringComparer.Ordinal);
         public bool HasStyleOverrideParameter;
+        public bool HasInheritedCascadingParameters;
+        public bool HasCustomBaseClass;
 
         public void AddFragment(FragmentSlotDescriptor slot, bool preferExisting)
         {
@@ -630,7 +693,7 @@ internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTa
             }
 
             frags.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
-            return new ComponentDescriptor(ns, name, HasStyleOverrideParameter, EquatableArray<FragmentSlotDescriptor>.FromList(frags));
+            return BuildWithM4(ns, name, frags);
         }
     }
 }

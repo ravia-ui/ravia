@@ -231,6 +231,9 @@ public readonly struct LayoutBox : IEquatable<LayoutBox>
         ContentHeight = contentHeight;
     }
 
+    /// <summary>True once layout has measured a non-zero width or height for this box.</summary>
+    public bool IsValid => Width > 0f || Height > 0f;
+
     /// <inheritdoc />
     public bool Equals(LayoutBox other) =>
         BitConverter.SingleToInt32Bits(X) == BitConverter.SingleToInt32Bits(other.X) &&

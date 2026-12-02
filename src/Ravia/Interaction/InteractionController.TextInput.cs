@@ -18,6 +18,16 @@ public sealed partial class InteractionController
             return false;
         }
 
+        if (!HitTester.TryFindNodeByKey(
+            arena.ActiveNodes,
+            arena.RootNodeIndex,
+            _snapshot.FocusedComponentId,
+            _snapshot.FocusedStableKey,
+            out _))
+        {
+            return false;
+        }
+
         TextInputStateTable.TextInputSlot? slot = host.TextInputStates.TryGetSlot(
             _snapshot.FocusedComponentId,
             _snapshot.FocusedStableKey);
@@ -271,8 +281,13 @@ public sealed partial class InteractionController
         return true;
     }
 
-    private bool TryHandleTextInputDrag(ComponentHost host, float pointerX)
+    private bool TryHandleTextInputDrag(FrameArena arena, ComponentHost host, float pointerX)
     {
+        if (!HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, _capturedComponentId, _capturedStableKey, out _))
+        {
+            return false;
+        }
+
         TextInputStateTable.TextInputSlot? slot = host.TextInputStates.TryGetSlot(_capturedComponentId, _capturedStableKey);
         if (slot is null)
         {

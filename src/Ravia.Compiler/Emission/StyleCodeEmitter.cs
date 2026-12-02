@@ -105,6 +105,7 @@ internal static class StyleCodeEmitter
         if (d.AspectRatio is not null) mask |= 1UL << 47;
         if (d.TextNoWrap.HasValue) mask |= 1UL << 48;
         if (d.TextEllipsis.HasValue) mask |= 1UL << 49;
+        if (d.DisplayNone.HasValue) mask |= 1UL << 50;
         return mask;
     }
 
@@ -113,7 +114,16 @@ internal static class StyleCodeEmitter
         string methodName,
         StyleDelta delta)
     {
-        sb.Append("    private static global::Ravia.Style ").Append(methodName).AppendLine("(in global::Ravia.Style s) => s with");
+        string paramList = delta.HasAnySafePadding
+            ? "in global::Ravia.Style s, in global::Ravia.SafeAreaInsets safe"
+            : "in global::Ravia.Style s";
+        if (!delta.HasAnyChanges)
+        {
+            sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(').Append(paramList).AppendLine(") => s;");
+            return;
+        }
+
+        sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(').Append(paramList).AppendLine(") => s with");
         sb.AppendLine("    {");
         EmitDeltaProperties(sb, delta, isVariantDelta: true);
         sb.AppendLine("    };");
@@ -399,27 +409,29 @@ internal static class StyleCodeEmitter
             return;
         }
 
-        string t = FormatSafePaddingSide(d.PaddingTop, d.SafePaddingTop ? "safe.Top" : null);
-        string r = FormatSafePaddingSide(d.PaddingRight, d.SafePaddingRight ? "safe.Right" : null);
+        string t = FormatSafePaddingSide(d.PaddingTop, d.SafePaddingTop ? "safe.Top" : null, isVariantDelta, "Top");
+        string r = FormatSafePaddingSide(d.PaddingRight, d.SafePaddingRight ? "safe.Right" : null, isVariantDelta, "Right");
         string? bottomSafeExpr = d.SafePaddingBottomMode switch
         {
             SafeBottomMode.Safe => "safe.Bottom",
             SafeBottomMode.Keyboard => "safe.EffectiveBottom",
             _ => null,
         };
-        string b = FormatSafePaddingSide(d.PaddingBottom, bottomSafeExpr);
-        string l = FormatSafePaddingSide(d.PaddingLeft, d.SafePaddingLeft ? "safe.Left" : null);
+        string b = FormatSafePaddingSide(d.PaddingBottom, bottomSafeExpr, isVariantDelta, "Bottom");
+        string l = FormatSafePaddingSide(d.PaddingLeft, d.SafePaddingLeft ? "safe.Left" : null, isVariantDelta, "Left");
 
         sb.Append("        Padding = new global::Ravia.Edges(")
             .Append(t).Append(", ").Append(r).Append(", ").Append(b).Append(", ").Append(l)
             .AppendLine("),");
     }
 
-    private static string FormatSafePaddingSide(float? fixedPx, string? safeExpr)
+    private static string FormatSafePaddingSide(float? fixedPx, string? safeExpr, bool isVariantDelta, string sideName)
     {
         if (safeExpr is null)
         {
-            return fixedPx.HasValue ? FormatFloat(fixedPx.Value) : "0f";
+            return fixedPx.HasValue
+                ? FormatFloat(fixedPx.Value)
+                : (isVariantDelta ? $"s.Padding.{sideName}" : "0f");
         }
 
         if (!fixedPx.HasValue || fixedPx.Value == 0f)
@@ -497,6 +509,11 @@ internal static class StyleCodeEmitter
             setParts.Add("(uint)global::Ravia.StyleFlags.TextEllipsis");
         }
 
+        if (d.DisplayNone == true)
+        {
+            setParts.Add("(uint)global::Ravia.StyleFlags.DisplayNone");
+        }
+
         if (!isVariantDelta)
         {
             if (setParts.Count == 0)
@@ -510,7 +527,7 @@ internal static class StyleCodeEmitter
             return;
         }
 
-        var clearParts = new List<string>(4);
+        var clearParts = new List<string>(5);
         if (d.ImageFit is not null)
         {
             clearParts.Add("(uint)global::Ravia.StyleFlags.ImageFitMask");
@@ -529,6 +546,11 @@ internal static class StyleCodeEmitter
         if (d.TextEllipsis.HasValue)
         {
             clearParts.Add("(uint)global::Ravia.StyleFlags.TextEllipsis");
+        }
+
+        if (d.DisplayNone.HasValue)
+        {
+            clearParts.Add("(uint)global::Ravia.StyleFlags.DisplayNone");
         }
 
         sb.Append("        Flags = (global::Ravia.StyleFlags)(((uint)s.Flags & ~(")

@@ -278,6 +278,11 @@ public static class AccessibilityTreeBuilder
         ref readonly ElementNode node = ref nodes[(int)nodeIdx];
         ref readonly LayoutBox rawBox = ref boxes[(int)nodeIdx];
 
+        if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+        {
+            return;
+        }
+
         if ((node.Style.Flags & StyleFlags.OverlayPortal) != 0 && !allowRootOverlay)
         {
             overlays?.Add(nodeIdx);
@@ -481,6 +486,12 @@ public static class AccessibilityTreeBuilder
         while (idx != ElementNode.NoneIndex && idx < (uint)nodes.Length)
         {
             ref readonly ElementNode n = ref nodes[(int)idx];
+            if ((n.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                idx = n.NextSiblingIndex;
+                continue;
+            }
+
             if ((n.Style.Flags & StyleFlags.OverlayPortal) != 0)
             {
                 overlays.Add(idx);
@@ -632,7 +643,7 @@ public static class AccessibilityTreeBuilder
         while (idx != ElementNode.NoneIndex && idx < (uint)nodes.Length)
         {
             ref readonly ElementNode n = ref nodes[(int)idx];
-            if ((n.Style.Flags & StyleFlags.OverlayPortal) == 0)
+            if ((n.Style.Flags & (StyleFlags.OverlayPortal | StyleFlags.DisplayNone)) == 0)
             {
                 if (n.Kind == ElementKind.Text && n.TextUtf8Length > 0)
                 {

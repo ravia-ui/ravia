@@ -11,8 +11,8 @@ use taffy::{Overflow, Point};
 
 use crate::abi::{
     Dimension, DimensionUnit, Edges, LayoutBox, RaviaStatus, Style, ValidatedFramePacket,
-    ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, NONE_INDEX, STYLE_FLAG_OVERLAY_PORTAL,
-    STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
+    ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, NONE_INDEX, STYLE_FLAG_DISPLAY_NONE,
+    STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::atlas::GlyphAtlas;
 use crate::image_cache::ImageStagingStore;
@@ -367,6 +367,10 @@ impl RaviaContext {
         parent_y: f32,
     ) -> Result<(), RaviaStatus> {
         let idx = node_index as usize;
+        let node = &nodes[idx];
+        if (node.style.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
+            return Ok(());
+        }
         let layout = self
             .taffy
             .layout(self.node_ids[idx])
@@ -383,7 +387,6 @@ impl RaviaContext {
             content_height: layout.content_size.height,
         };
 
-        let node = &nodes[idx];
         let scroll_x = if node.scroll_offset_x.is_finite() {
             node.scroll_offset_x
         } else {
@@ -400,7 +403,9 @@ impl RaviaContext {
         let mut child = node.first_child_index;
         while child != NONE_INDEX {
             let child_node = &nodes[child as usize];
-            if (child_node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
+            if (child_node.style.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
+                // Skip hidden subtrees and any overlays nested inside them.
+            } else if (child_node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
                 self.overlay_roots.push(child);
             } else {
                 self.write_global_boxes(nodes, out_boxes, child, child_origin_x, child_origin_y)?;
@@ -552,7 +557,11 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
     };
 
     TaffyStyle {
-        display: Display::Flex,
+        display: if (s.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
+            Display::None
+        } else {
+            Display::Flex
+        },
         overflow: Point {
             x: overflow_x,
             y: overflow_y,

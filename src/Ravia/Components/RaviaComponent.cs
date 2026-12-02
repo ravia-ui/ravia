@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Ravia.Bridge;
 
 namespace Ravia;
@@ -29,13 +30,35 @@ public interface IRaviaComponent
 /// Base class for stateful Ravia UI components generated from <c>.razor</c> files (inline <c>@code</c>
 /// or <c>.razor.cs</c> code-behind) or authored directly in C#.
 /// </summary>
-public abstract class RaviaComponent : IRaviaComponent
+public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
 {
+    private struct ObservedEntry
+    {
+        public IRaviaObservable Source;
+        public int SlotRefCount;
+        public bool HasDirect;
+    }
+
+    private struct ObservedInpcEntry
+    {
+        public INotifyPropertyChanged Source;
+        public int SlotRefCount;
+        public bool HasDirect;
+    }
+
     private ComponentId _id;
     private IComponentHost? _host;
+    private bool _unmounted;
+    private ObservedEntry[]? _observed;
+    private int _observedCount;
+    private ObservedInpcEntry[]? _observedInpc;
+    private int _observedInpcCount;
+    private PropertyChangedEventHandler? _inpcHandler;
 
     /// <summary>Mounted generational component identifier assigned by the active <see cref="IComponentHost"/>.</summary>
     public ComponentId Id => _id;
+
+    internal bool IsUnmounted => _unmounted;
 
     /// <summary>
     /// Zero-reflection platform OS capability bridge attached by the active host
@@ -192,6 +215,322 @@ public abstract class RaviaComponent : IRaviaComponent
         _host.TryInvokeContextCommand(_id, (ushort)slotId, in e);
 
     /// <summary>
+    /// Invokes a previously bound keyed event thunk matching <paramref name="slotId"/> and <paramref name="e"/>
+    /// (0 B GC, zero boxing).
+    /// </summary>
+    protected bool InvokeKeyedEvent(int slotId, in UiEvent e) =>
+        _id.IsValid && _host is not null && slotId is > 0 and <= ushort.MaxValue &&
+        _host.TryInvokeKeyedEvent(_id, this, (ushort)slotId, in e);
+
+    /// <summary>
+    /// Synchronizes all <see cref="CascadingParameterAttribute"/> properties on this component from
+    /// <paramref name="b"/>'s ambient cascading stack with zero reflection and 0 B GC. Generated
+    /// automatically by <c>Ravia.Compiler</c>; pure C# subclasses may override manually.
+    /// </summary>
+    /// <returns><c>true</c> if any cascading parameter value changed; otherwise <c>false</c>.</returns>
+    protected virtual bool ApplyCascadingParameters(scoped ref FrameBuilder b)
+    {
+        _ = b;
+        return false;
+    }
+
+    internal bool InvokeApplyCascadingParameters(scoped ref FrameBuilder b) =>
+        ApplyCascadingParameters(ref b);
+
+    /// <summary>
+    /// Subscribes this component to <paramref name="observable"/> (idempotent, 0 B steady-state GC)
+    /// so <see cref="StateHasChanged"/> fires on change and the subscription auto-detaches on unmount.
+    /// </summary>
+    protected void Observe(IRaviaObservable? observable)
+    {
+        if (observable is not null)
+        {
+            TrackObserved(observable, isDirect: true);
+        }
+    }
+
+    /// <summary>
+    /// O(1) ref-swap helper for observing a <see cref="ParameterAttribute"/> ViewModel in
+    /// <see cref="OnParametersSet"/>: tracks per-slot ownership across shared sources, performs zero
+    /// work when unchanged (0 B GC), allocates 0 B on swaps after warm-up, and auto-unsubscribes on unmount.
+    /// </summary>
+    protected void Observe<TObservable>(ref TObservable? slot, TObservable? next)
+        where TObservable : class, IRaviaObservable
+    {
+        if (ReferenceEquals(slot, next))
+        {
+            return;
+        }
+
+        if (next is not null)
+        {
+            TrackObserved((IRaviaObservable)next, isDirect: false);
+        }
+
+        if (slot is not null)
+        {
+            ReleaseSlotObserved((IRaviaObservable)slot);
+        }
+
+        slot = next;
+    }
+
+    /// <summary>Unsubscribes this component from <paramref name="observable"/> (0 B GC).</summary>
+    protected void Unobserve(IRaviaObservable? observable)
+    {
+        if (observable is null || _observed is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _observedCount; i++)
+        {
+            if (ReferenceEquals(_observed[i].Source, observable))
+            {
+                int last = --_observedCount;
+                _observed[i] = _observed[last];
+                _observed[last] = default;
+                observable.Unsubscribe(this);
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Subscribes this component to an <see cref="INotifyPropertyChanged"/> model (idempotent, reusing
+    /// one cached handler delegate per component) and auto-detaches on unmount.
+    /// </summary>
+    protected void Observe(INotifyPropertyChanged? source)
+    {
+        if (source is not null)
+        {
+            TrackObservedInpc(source, isDirect: true);
+        }
+    }
+
+    /// <summary>
+    /// O(1) ref-swap helper for observing an <see cref="INotifyPropertyChanged"/> parameter in
+    /// <see cref="OnParametersSet"/>, tracking per-slot ownership across shared sources, performing
+    /// zero work when unchanged, and auto-detaching on unmount.
+    /// </summary>
+    protected void ObservePropertyChanged<TSource>(ref TSource? slot, TSource? next)
+        where TSource : class, INotifyPropertyChanged
+    {
+        if (ReferenceEquals(slot, next))
+        {
+            return;
+        }
+
+        if (next is not null)
+        {
+            TrackObservedInpc((INotifyPropertyChanged)next, isDirect: false);
+        }
+
+        if (slot is not null)
+        {
+            ReleaseSlotObservedInpc((INotifyPropertyChanged)slot);
+        }
+
+        slot = next;
+    }
+
+    /// <summary>Unsubscribes this component from an <see cref="INotifyPropertyChanged"/> source.</summary>
+    protected void Unobserve(INotifyPropertyChanged? source)
+    {
+        if (source is null || _observedInpc is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _observedInpcCount; i++)
+        {
+            if (ReferenceEquals(_observedInpc[i].Source, source))
+            {
+                int last = --_observedInpcCount;
+                _observedInpc[i] = _observedInpc[last];
+                _observedInpc[last] = default;
+                if (_inpcHandler is not null)
+                {
+                    source.PropertyChanged -= _inpcHandler;
+                }
+
+                return;
+            }
+        }
+    }
+
+    /// <summary>Unsubscribes this component from all observed <see cref="IRaviaObservable"/> and <see cref="INotifyPropertyChanged"/> sources.</summary>
+    protected void UnobserveAll()
+    {
+        if (_observed is not null)
+        {
+            int count = _observedCount;
+            _observedCount = 0;
+            for (int i = 0; i < count; i++)
+            {
+                IRaviaObservable obs = _observed[i].Source;
+                _observed[i] = default;
+                obs.Unsubscribe(this);
+            }
+        }
+
+        if (_observedInpc is not null)
+        {
+            int count = _observedInpcCount;
+            _observedInpcCount = 0;
+            PropertyChangedEventHandler? handler = _inpcHandler;
+            for (int i = 0; i < count; i++)
+            {
+                INotifyPropertyChanged src = _observedInpc[i].Source;
+                _observedInpc[i] = default;
+                if (handler is not null)
+                {
+                    src.PropertyChanged -= handler;
+                }
+            }
+        }
+    }
+
+    private void TrackObserved(IRaviaObservable observable, bool isDirect)
+    {
+        if (_observed is not null)
+        {
+            for (int i = 0; i < _observedCount; i++)
+            {
+                if (ReferenceEquals(_observed[i].Source, observable))
+                {
+                    if (isDirect) _observed[i].HasDirect = true;
+                    else _observed[i].SlotRefCount++;
+                    return;
+                }
+            }
+        }
+        else
+        {
+            _observed = new ObservedEntry[4];
+        }
+
+        if (_observedCount == _observed.Length)
+        {
+            Array.Resize(ref _observed, _observed.Length * 2);
+        }
+
+        // Subscribe before committing the tracking entry so a throwing custom source leaves state clean for retry.
+        observable.Subscribe(this);
+        _observed[_observedCount++] = new ObservedEntry
+        {
+            Source = observable,
+            SlotRefCount = isDirect ? 0 : 1,
+            HasDirect = isDirect,
+        };
+    }
+
+    private void ReleaseSlotObserved(IRaviaObservable observable)
+    {
+        if (_observed is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _observedCount; i++)
+        {
+            if (ReferenceEquals(_observed[i].Source, observable))
+            {
+                if (_observed[i].SlotRefCount > 0)
+                {
+                    _observed[i].SlotRefCount--;
+                }
+
+                if (_observed[i].SlotRefCount == 0 && !_observed[i].HasDirect)
+                {
+                    int last = --_observedCount;
+                    _observed[i] = _observed[last];
+                    _observed[last] = default;
+                    observable.Unsubscribe(this);
+                }
+
+                return;
+            }
+        }
+    }
+
+    private void TrackObservedInpc(INotifyPropertyChanged source, bool isDirect)
+    {
+        if (_observedInpc is not null)
+        {
+            for (int i = 0; i < _observedInpcCount; i++)
+            {
+                if (ReferenceEquals(_observedInpc[i].Source, source))
+                {
+                    if (isDirect) _observedInpc[i].HasDirect = true;
+                    else _observedInpc[i].SlotRefCount++;
+                    return;
+                }
+            }
+        }
+        else
+        {
+            _observedInpc = new ObservedInpcEntry[4];
+        }
+
+        if (_observedInpcCount == _observedInpc.Length)
+        {
+            Array.Resize(ref _observedInpc, _observedInpc.Length * 2);
+        }
+
+        _inpcHandler ??= OnObservedPropertyChanged;
+        // Attach before committing the tracking entry so a throwing custom source leaves state clean for retry.
+        source.PropertyChanged += _inpcHandler;
+        _observedInpc[_observedInpcCount++] = new ObservedInpcEntry
+        {
+            Source = source,
+            SlotRefCount = isDirect ? 0 : 1,
+            HasDirect = isDirect,
+        };
+    }
+
+    private void ReleaseSlotObservedInpc(INotifyPropertyChanged source)
+    {
+        if (_observedInpc is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _observedInpcCount; i++)
+        {
+            if (ReferenceEquals(_observedInpc[i].Source, source))
+            {
+                if (_observedInpc[i].SlotRefCount > 0)
+                {
+                    _observedInpc[i].SlotRefCount--;
+                }
+
+                if (_observedInpc[i].SlotRefCount == 0 && !_observedInpc[i].HasDirect)
+                {
+                    int last = --_observedInpcCount;
+                    _observedInpc[i] = _observedInpc[last];
+                    _observedInpc[last] = default;
+                    if (_inpcHandler is not null)
+                    {
+                        source.PropertyChanged -= _inpcHandler;
+                    }
+                }
+
+                return;
+            }
+        }
+    }
+
+    void IRaviaObserver.OnObservableChanged() => StateHasChanged();
+
+    private void OnObservedPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        StateHasChanged();
+    }
+
+    /// <summary>
     /// Registers a post-layout size waiter on <paramref name="nodeIndex"/> so the host's bounded
     /// pre-present settle pass re-renders this component if the container's laid-out size differs
     /// from (<paramref name="expectedWidth"/>, <paramref name="expectedHeight"/>).
@@ -262,9 +601,11 @@ public abstract class RaviaComponent : IRaviaComponent
         _host = host;
     }
 
-    /// <summary>Detaches this instance when unmounted from its host.</summary>
+    /// <summary>Detaches this instance when unmounted from its host and releases all observable subscriptions.</summary>
     internal void Detach()
     {
+        UnobserveAll();
+        _unmounted = true;
         _id = ComponentId.None;
         _host = null;
     }

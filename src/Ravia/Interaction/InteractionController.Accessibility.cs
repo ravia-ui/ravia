@@ -96,7 +96,8 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(value);
 
-        if (componentId == 0 || stableKey == 0)
+        if (componentId == 0 || stableKey == 0 ||
+            !HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, componentId, stableKey, out _))
         {
             return false;
         }
@@ -154,7 +155,8 @@ public sealed partial class InteractionController
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
-        if (componentId == 0 || stableKey == 0)
+        if (componentId == 0 || stableKey == 0 ||
+            !HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, componentId, stableKey, out _))
         {
             return false;
         }

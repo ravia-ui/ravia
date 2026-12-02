@@ -54,6 +54,9 @@ pub const STYLE_FLAG_ASPECT_RATIO_SHIFT: u32 = 13;
 /// Bit mask of the 3-bit `AspectRatioPreset` discriminant packed inside [`Style::flags`].
 pub const STYLE_FLAG_ASPECT_RATIO_MASK: u32 = 0b111 << STYLE_FLAG_ASPECT_RATIO_SHIFT;
 
+/// Bitflag on [`Style::flags`] removing a node and its subtree from layout and rendering (`display: none`).
+pub const STYLE_FLAG_DISPLAY_NONE: u32 = 1 << 16;
+
 /// Aspect ratio preset: auto / unconstrained.
 pub const ASPECT_RATIO_NONE: u8 = 0;
 

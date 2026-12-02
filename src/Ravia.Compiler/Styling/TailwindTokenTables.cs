@@ -92,6 +92,7 @@ internal static class TailwindTokenTables
 
     public static readonly string[] KnownSuggestionVocabulary =
     {
+        "hidden", "flex", "block",
         "flex-row", "flex-col", "flex-row-reverse", "flex-col-reverse",
         "flex-1", "flex-auto", "flex-none", "grow", "grow-0", "shrink", "shrink-0",
         "flex-wrap", "flex-nowrap", "flex-wrap-reverse",

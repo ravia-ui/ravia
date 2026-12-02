@@ -136,7 +136,7 @@ public abstract class AndroidRaviaActivity : Activity
         _scene.AttachNativeHostManager(_nativeHostManager);
 
         float scale = _surfaceView.DpiScale;
-        ViewportMetrics initialMetrics = ViewportMetrics.FromLogical(1f, 1f, scale);
+        ViewportMetrics initialMetrics = ViewportMetrics.FromLogical(1f, 1f, scale, initialModality: InputModality.Touch);
         _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics);
         _controller.SuspendSurface();
 
@@ -248,7 +248,8 @@ public abstract class AndroidRaviaActivity : Activity
             physicalWidth / dpiScale,
             physicalHeight / dpiScale,
             dpiScale,
-            _surfaceView?.CurrentSafeArea ?? SafeAreaInsets.Zero);
+            _surfaceView?.CurrentSafeArea ?? SafeAreaInsets.Zero,
+            InputModality.Touch);
         _ = _controller.HandleResize(metrics);
         _choreographer?.RequestFrame();
     }
@@ -264,7 +265,8 @@ public abstract class AndroidRaviaActivity : Activity
             physicalWidth / dpiScale,
             physicalHeight / dpiScale,
             dpiScale,
-            _surfaceView?.CurrentSafeArea ?? SafeAreaInsets.Zero);
+            _surfaceView?.CurrentSafeArea ?? SafeAreaInsets.Zero,
+            InputModality.Touch);
         _ = _controller.HandleResize(metrics);
         _choreographer?.RequestFrame();
     }

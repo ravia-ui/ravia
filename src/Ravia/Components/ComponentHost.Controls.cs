@@ -31,8 +31,81 @@ public sealed partial class ComponentHost
     /// <summary>Zero-GC frame-pruned context command binding table for typed <see cref="RenderFragment{TContext}"/> events.</summary>
     public ContextCommandTable ContextCommands => _contextCommands;
 
+    /// <summary>Zero-GC, zero-boxing frame-pruned table for captured-key event lambda arguments.</summary>
+    public KeyedEventTable KeyedEvents => _keyedEvents;
+
+    /// <inheritdoc />
+    public void NotifyViewportSizeRead()
+    {
+        int slot = _currentRenderingSlot;
+        if (slot > 0 && slot <= _allocatedSlots && _entries[slot].IsActive)
+        {
+            _entries[slot].ReadsViewportSize = true;
+        }
+    }
+
+    /// <inheritdoc />
+    public void NotifyBreakpointRead()
+    {
+        int slot = _currentRenderingSlot;
+        if (slot > 0 && slot <= _allocatedSlots && _entries[slot].IsActive)
+        {
+            _entries[slot].ReadsBreakpoint = true;
+        }
+    }
+
+    /// <inheritdoc />
+    public CascadingValueScope<T> PushCascadingValue<T>(
+        ComponentId ownerId,
+        uint callSiteId,
+        uint stableKey,
+        in T value,
+        string? name = null,
+        bool isFixed = false)
+    {
+        CascadingSlotStack<T> stack = _cascadingContext.Push(
+            ownerId,
+            callSiteId,
+            stableKey,
+            in value,
+            name,
+            isFixed,
+            _currentFrame);
+        return new CascadingValueScope<T>(stack);
+    }
+
+    /// <inheritdoc />
+    public bool TryReadCascadingValue<T>(string? name, out T value)
+    {
+        bool found = _cascadingContext.TryRead(name, out value, out int slotKey);
+        int slot = _currentRenderingSlot;
+        if (slot > 0 && slot <= _allocatedSlots && _entries[slot].IsActive)
+        {
+            _entries[slot].CascadingMask |= CascadingContextStore.SlotKeyToBit(slotKey);
+        }
+
+        return found;
+    }
+
+    /// <inheritdoc />
+    public void BindKeyedEvent<TArg>(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        TArg arg,
+        KeyedEventThunk<TArg> thunk) =>
+        _keyedEvents.Bind(ownerId, stableKey, slotId, kind, arg, thunk, _currentFrame);
+
+    /// <inheritdoc />
+    public bool TryInvokeKeyedEvent(ComponentId ownerId, object ownerInstance, ushort slotId, in UiEvent e) =>
+        _keyedEvents.TryInvoke(ownerId, ownerInstance, slotId, in e);
+
     /// <summary>True when at least one mounted component registered a post-layout size waiter.</summary>
     public bool HasPendingLayoutSettleWaiters => _layoutSettleWaiters.HasAnyWaiters;
+
+    /// <summary>True when at least one mounted layout-settle waiter has not yet received its initial measured box.</summary>
+    public bool HasUnsettledLayoutWaiters => _layoutSettleWaiters.HasUnsettledWaiters;
 
     /// <inheritdoc />
     public void BindContextCommand(
@@ -59,16 +132,17 @@ public sealed partial class ComponentHost
         ComponentId ownerId,
         uint nodeIndex,
         float expectedWidth,
-        float expectedHeight) =>
-        _layoutSettleWaiters.Register(ownerId, nodeIndex, expectedWidth, expectedHeight, _currentFrame);
+        float expectedHeight,
+        uint stableKey = 0u) =>
+        _layoutSettleWaiters.Register(ownerId, nodeIndex, expectedWidth, expectedHeight, _currentFrame, stableKey);
 
     /// <inheritdoc />
-    public bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height) =>
-        _layoutSettleWaiters.TryGetActualSize(ownerId, out width, out height);
+    public bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height, uint stableKey = 0u) =>
+        _layoutSettleWaiters.TryGetActualSize(ownerId, out width, out height, stableKey);
 
     /// <inheritdoc />
-    public bool TryGetSettledLayoutBox(ComponentId ownerId, out LayoutBox box) =>
-        _layoutSettleWaiters.TryGetActualBox(ownerId, out box);
+    public bool TryGetSettledLayoutBox(ComponentId ownerId, out LayoutBox box, uint stableKey = 0u) =>
+        _layoutSettleWaiters.TryGetActualBox(ownerId, out box, stableKey);
 
     /// <inheritdoc />
     public ImageCacheManager? Images => _images;
@@ -303,6 +377,8 @@ public sealed partial class ComponentHost
         _nativeHostSlots.PruneUnvisited(_currentFrame);
         _accessibilityMetadata.PruneUnvisited(_currentFrame);
         _contextCommands.PruneUnvisited(_currentFrame);
+        _keyedEvents.PruneUnvisited(_currentFrame);
+        _cascadingContext.PruneUnvisited(_currentFrame);
         _layoutSettleWaiters.PruneUnvisited(_currentFrame);
     }
 
@@ -325,6 +401,8 @@ public sealed partial class ComponentHost
         _nativeHostSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _accessibilityMetadata.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _contextCommands.TouchForComponent(ownerId, _currentFrame);
+        _keyedEvents.TouchForComponent(ownerId, _currentFrame);
+        _cascadingContext.TouchForComponent(ownerId, _currentFrame);
         _layoutSettleWaiters.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
     }
 
@@ -339,6 +417,8 @@ public sealed partial class ComponentHost
         _nativeHostSlots.ReleaseForComponent(ownerId);
         _accessibilityMetadata.ReleaseForComponent(ownerId);
         _contextCommands.ReleaseForComponent(ownerId);
+        _keyedEvents.ReleaseForComponent(ownerId);
+        _cascadingContext.ReleaseForComponent(ownerId);
         _layoutSettleWaiters.ReleaseForComponent(ownerId);
     }
 
@@ -353,6 +433,8 @@ public sealed partial class ComponentHost
         _nativeHostSlots.Clear();
         _accessibilityMetadata.Clear();
         _contextCommands.Clear();
+        _keyedEvents.Clear();
+        _cascadingContext.Clear();
         _layoutSettleWaiters.Clear();
     }
 }

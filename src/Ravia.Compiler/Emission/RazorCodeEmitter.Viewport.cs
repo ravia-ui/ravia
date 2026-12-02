@@ -9,6 +9,8 @@ internal sealed partial class RazorCodeEmitter
     private void EmitGpuViewport(RazorElementNode el, int indent)
     {
         ParsedClassAttribute? parsedClass = null;
+        string? dynamicStyleExpr = null;
+        SourceSpan dynamicStyleSpan = default;
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
         string? viewportExpr = null;
@@ -20,6 +22,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+            }
+            else if (TryParseDynamicStyleAttribute(attr, "GpuViewport", ref dynamicStyleExpr, ref dynamicStyleSpan))
+            {
             }
             else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
             {
@@ -76,11 +81,9 @@ internal sealed partial class RazorCodeEmitter
             parsedClass,
             forceHoverable: hasTooltipChild);
 
-        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: false);
+        SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
-        bool needsBlock = parsedClass.IsConditional || parsedClass.Primary.HasAnyVariant ||
-                          (parsedClass.FalseBranch is not null && parsedClass.FalseBranch.HasAnyVariant) ||
-                          hasKeyVar || ariaLabelExpr is not null;
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) || hasKeyVar || ariaLabelExpr is not null;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
@@ -92,10 +95,12 @@ internal sealed partial class RazorCodeEmitter
             isButton: false,
             isContainer: true,
             isText: false,
-            forceLocalStyleVar: false,
+            forceLocalStyleVar: dynamicStyleExpr is not null,
             keyArg,
-            innerIndent);
-        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
+            innerIndent,
+            dynamicStyleExpr,
+            dynamicStyleSpan);
+        EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         AppendIndent(innerIndent);
         _renderBody.Append("_ = b.OpenGpuViewport(").Append(styleArg)
@@ -113,7 +118,7 @@ internal sealed partial class RazorCodeEmitter
         if (!el.Children.IsEmpty)
         {
             KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
-            bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass);
+            bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
             _enclosingElementKeys.Add(keyArg);
 
             EmitNodeList(el.Children, innerIndent);

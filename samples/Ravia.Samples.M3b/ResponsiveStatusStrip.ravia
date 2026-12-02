@@ -1,0 +1,22 @@
+@namespace Ravia.Samples.M3b
+@using Ravia
+
+<LayoutBox Context="stripBounds" Class="w-full shrink-0">
+    <Row Class="w-full px-3 py-1.5 bg-surface-elevated border border-subtle rounded-lg items-center justify-between gap-3"
+         Style="@_accentStyle">
+        <Row Class="items-center gap-2">
+            <Text Class="text-xs font-semibold text-primary">@($"SizeClass: {SizeClassLabel} · Modality: {ModalityLabel}")</Text>
+            <Text Class="hidden md:flex text-xs text-secondary">@(stripBounds.IsValid ? $"Strip: {stripBounds.Width:0}px" : "Measuring...")</Text>
+        </Row>
+        <Row Class="items-center gap-2">
+            @foreach (int preset in _presets)
+            {
+                <Button @key="preset"
+                        OnClick="() => SelectPreset(preset)"
+                        Class="px-2 py-0.5 rounded text-xs @(_vm.SelectedPreset == preset ? "bg-accent text-white" : "bg-surface text-secondary")">
+                    @($"{preset}x")
+                </Button>
+            }
+        </Row>
+    </Row>
+</LayoutBox>

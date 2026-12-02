@@ -18,6 +18,8 @@ internal sealed partial class RazorCodeEmitter
         }
 
         ParsedClassAttribute? parsedClass = null;
+        string? dynamicStyleExpr = null;
+        SourceSpan dynamicStyleSpan = default;
         string? explicitKeyExpr = null;
         string? srcExpr = null;
         string? altExpr = null;
@@ -33,6 +35,9 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
                 parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+            }
+            else if (TryParseDynamicStyleAttribute(attr, "Image", ref dynamicStyleExpr, ref dynamicStyleSpan))
+            {
             }
             else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
             {
@@ -106,10 +111,12 @@ internal sealed partial class RazorCodeEmitter
             isButton: false,
             isContainer: false,
             isText: false,
-            false,
+            forceLocalStyleVar: dynamicStyleExpr is not null,
             keyArg,
-            innerIndent);
-        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
+            innerIndent,
+            dynamicStyleExpr,
+            dynamicStyleSpan);
+        EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         string srcRef;
         if (srcIsStaticLiteral)

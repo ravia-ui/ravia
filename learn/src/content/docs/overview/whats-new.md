@@ -7,6 +7,11 @@ Ravia UI is developed in verified, NativeAOT-tested vertical milestones. Every f
 
 ## Shipped Milestones
 
+### Milestone 4a.1 — Reactive App Core, Responsive Engine & Compiler DX
+- **Zero-GC Reactive Core:** Thread-safe [`RaviaObservable`](/api/ravia/raviaobservable/) (`Lock`-guarded deferred compaction), `RaviaComponent.Observe(ref slot, next)` & `INotifyPropertyChanged` bridge, `<CascadingValue>` / `[CascadingParameter]` (zero-boxing generic slot stacks with selective memoization & `Name`-scoped providers), and zero-closure [`RaviaCallback<T>`](/api/ravia/raviacallback-t/).
+- **Responsive & Container-Adaptive Engine:** Standard Tailwind width breakpoints (`sm: 640`, `md: 768`, `lg: 1024`, `xl: 1280`) + Material `WindowSizeClass` (`600`/`840`) in auto-cascaded [`ViewportInfo`](/api/ravia/viewportinfo/) with `BreakpointEpoch` selective memoization, `InputModality` tracking (`Pointer` ↔ `Touch`), `StyleFlags.DisplayNone` (`hidden`/`flex`/`block`) short-circuited across Rust Taffy/wgpu and all C# traversals, and gated `<LayoutBox Context="bounds">`.
+- **Compiler DX & LSP:** Multi-ternary `Class="..."`, dynamic `Style="@expr"` (`StyleOverride` + `Style`) + fluent `StyleOverride.With*` builders, two-way `@bind-Value` / `@bind-<Prop>` (`RAV027`), single-argument captured-key lambdas (`() => Method(arg)` / `Member.Method(arg)`, zero `<>c__DisplayClass`, `RAV028`), statement-boundary `#line` PDB mapping, and full `Ravia.LanguageServer` projection & completions.
+
 ### Milestone 3a — `<GpuViewport>` / `IGpuViewport` Offscreen `wgpu` Texture & Custom WGSL Render-Pass Foundation
 - **`<GpuViewport>` primitive unlocked (`RAV005` removed for `<GpuViewport>`):** Container control supporting both self-closing usage and direct `.ravia` HUD overlays composited zero-copy inside Ravia's single-pass UI scene (with rounded-corner SDF clipping, deferred anti-aliased borders, `FlipY` & `PremultipliedAlpha`, and `AccessibilityRole.Group` preserving HUD children for VoiceOver/TalkBack).
 - **Zero-GC custom WGSL API (`IGpuViewport` & `GpuViewportRenderContext`):** Build fullscreen or vertex/index mesh pipelines (`Depth24Plus` + `DepthMode.AlwaysNoWrite` / `LessWrite`), update persistent GPU buffers, push 0-GC inline dynamic uniforms (`SetUniform<T>`), and handle Android/surface device loss cleanly via `OnGpuDeviceLost()` + `DeviceEpoch`.

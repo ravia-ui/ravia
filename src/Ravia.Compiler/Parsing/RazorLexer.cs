@@ -143,6 +143,26 @@ internal sealed partial class RazorLexer
         return _source.Substring(start, _pos - start);
     }
 
+    /// <summary>Reads an element attribute name, including <c>:</c> directive suffixes such as <c>bind-Value:event</c>.</summary>
+    public string ReadAttributeName()
+    {
+        int start = _pos;
+        while (!IsEnd)
+        {
+            char c = Peek();
+            if (char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == ':')
+            {
+                Advance();
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return _source.Substring(start, _pos - start);
+    }
+
     public string ReadTagName()
     {
         int start = _pos;
@@ -248,9 +268,13 @@ internal sealed partial class RazorLexer
 
     /// <summary>
     /// Reads a quoted attribute value (<c>"..."</c> or <c>'...'</c>), supporting escaped <c>@@</c>,
-    /// nested <c>@(...)</c>, <c>@key="..."</c>, and leading C# <c>@expr</c> attribute expressions.
+    /// nested <c>@(...)</c>, <c>@key="..."</c>, <c>@bind-*="..."</c>, event lambdas, and leading C# <c>@expr</c> attribute expressions.
     /// </summary>
-    public bool TryReadQuotedAttributeValue(out string value, bool isKeyAttribute = false, bool isClassAttribute = false)
+    public bool TryReadQuotedAttributeValue(
+        out string value,
+        bool isKeyAttribute = false,
+        bool isClassAttribute = false,
+        bool isExpressionAttribute = false)
     {
         value = string.Empty;
         char quote = Peek();
@@ -262,9 +286,9 @@ internal sealed partial class RazorLexer
         Advance(); // opening quote
         int start = _pos;
 
-        // @key="..." or any non-Class leading single @expr (including @(...).Chain("..."), excluding @@)
+        // @key="...", @bind-*="...", event lambdas, or any non-Class leading single @expr (excluding @@)
         // can contain C# strings/parens/brackets/braces.
-        bool isFullCSharpExpr = isKeyAttribute ||
+        bool isFullCSharpExpr = isKeyAttribute || isExpressionAttribute ||
             (!isClassAttribute && Peek() == '@' && Peek(1) != '@' && Peek(1) != quote);
 
         if (isFullCSharpExpr)

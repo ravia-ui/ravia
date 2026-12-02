@@ -123,8 +123,9 @@ public sealed class TouchScrollGestureRecognizer
             x: e.X,
             y: e.Y,
             button: PointerButton.Primary,
-            clickCount: 1);
-        return _controller.HandlePointerEvent(in down);
+            clickCount: 1,
+            modality: InputModality.Touch);
+        return _controller.HandlePointerEvent(in down) || _controller.IsDirty;
     }
 
     private bool HandleMove(in TouchInputEvent e)
@@ -157,16 +158,16 @@ public sealed class TouchScrollGestureRecognizer
         {
             if (_controller.HasRawPointerMoveCapture)
             {
-                var rawDrag = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y);
-                return _controller.HandlePointerEvent(in rawDrag);
+                var rawDrag = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
+                return _controller.HandlePointerEvent(in rawDrag) || _controller.IsDirty;
             }
 
             float totalDx = e.X - _downX;
             float totalDy = e.Y - _downY;
             if ((totalDx * totalDx) + (totalDy * totalDy) < _touchSlopSq)
             {
-                var move = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y);
-                return _controller.HandlePointerEvent(in move);
+                var move = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
+                return _controller.HandlePointerEvent(in move) || _controller.IsDirty;
             }
 
             // Crossed touch slop: cancel press/capture without click or focus loss, then start scroll drag.
@@ -179,8 +180,9 @@ public sealed class TouchScrollGestureRecognizer
                 scrollDeltaX: totalDx,
                 scrollDeltaY: totalDy,
                 scrollPhase: ScrollPhase.Began,
-                precise: true);
-            return _controller.HandlePointerEvent(in scrollStart);
+                precise: true,
+                modality: InputModality.Touch);
+            return _controller.HandlePointerEvent(in scrollStart) || _controller.IsDirty;
         }
 
         var scrollMove = new PointerInputEvent(
@@ -190,8 +192,9 @@ public sealed class TouchScrollGestureRecognizer
             scrollDeltaX: dx,
             scrollDeltaY: dy,
             scrollPhase: ScrollPhase.Changed,
-            precise: true);
-        return _controller.HandlePointerEvent(in scrollMove);
+            precise: true,
+            modality: InputModality.Touch);
+        return _controller.HandlePointerEvent(in scrollMove) || _controller.IsDirty;
     }
 
     private bool HandleUp(in TouchInputEvent e)
@@ -223,7 +226,8 @@ public sealed class TouchScrollGestureRecognizer
                 scrollDeltaX: 0f,
                 scrollDeltaY: 0f,
                 scrollPhase: ScrollPhase.Ended,
-                precise: true);
+                precise: true,
+                modality: InputModality.Touch);
             bool handled = _controller.HandlePointerEvent(in scrollEnd);
 
             float speedSq = (releaseVx * releaseVx) + (releaseVy * releaseVy);
@@ -243,7 +247,8 @@ public sealed class TouchScrollGestureRecognizer
             x: e.X,
             y: e.Y,
             button: PointerButton.Primary,
-            clickCount: 1);
+            clickCount: 1,
+            modality: InputModality.Touch);
         bool upHandled = _controller.HandlePointerEvent(in up);
         _overlayCoordinator?.Sync();
         return upHandled || _controller.IsDirty;
@@ -274,7 +279,8 @@ public sealed class TouchScrollGestureRecognizer
                 x: e.X,
                 y: e.Y,
                 scrollPhase: ScrollPhase.Cancelled,
-                precise: true);
+                precise: true,
+                modality: InputModality.Touch);
             return _controller.HandlePointerEvent(in cancelScroll) || _controller.IsDirty;
         }
 

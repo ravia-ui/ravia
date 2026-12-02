@@ -49,9 +49,9 @@ public sealed class TailwindParserTests
         Diagnostic typoDiag = Assert.Single(typoRun.Diagnostics, d => d.Id == "RAV010");
         Assert.Contains("bg-surface", typoDiag.GetMessage());
 
-        // RAV011: Unsupported variant prefix
+        // RAV011: Unsupported variant prefix (sm:/md:/lg:/xl: are supported in M4a.1; 2xl: and dark: remain unsupported)
         GeneratorDriverRunResult variantRun = RazorParserTests.RunGenerator("BadVariant.razor", """
-            <Box Class="md:p-4 dark:bg-surface" />
+            <Box Class="2xl:p-4 dark:bg-surface" />
             """);
         Assert.Equal(2, variantRun.Diagnostics.Count(d => d.Id == "RAV011"));
 
@@ -94,7 +94,6 @@ public sealed class TailwindParserTests
         // Additional RAV004 / RAV011 / RAV012 edge cases
         GeneratorDriverRunResult errs = RazorParserTests.RunGenerator("AllErrors.razor", """
             <Col>
-                <Box Class="p-2 @(_a ? "bg-app" : "bg-surface") @(_b ? "m-1" : "m-2")" />
                 <Box Class="@(_a ? _x : _y)" />
                 <Box Class="@(_a ? "bg-app" + "p-1" : "bg-surface")" />
                 <Box Class="hover:focus:p-2" />
@@ -102,7 +101,7 @@ public sealed class TailwindParserTests
             </Col>
             """);
 
-        Assert.True(errs.Diagnostics.Count(d => d.Id == "RAV004") >= 3);
+        Assert.True(errs.Diagnostics.Count(d => d.Id == "RAV004") >= 2);
         Assert.Contains(errs.Diagnostics, d => d.Id == "RAV011");
         Assert.True(errs.Diagnostics.Count(d => d.Id == "RAV012") >= 8);
 

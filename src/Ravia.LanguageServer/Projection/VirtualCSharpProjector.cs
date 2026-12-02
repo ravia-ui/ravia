@@ -1,6 +1,5 @@
 using System.Text;
 using Ravia.Compiler.Parsing;
-using Ravia.Compiler.Styling;
 
 namespace Ravia.LanguageServer.Projection;
 
@@ -15,13 +14,14 @@ internal sealed class ProjectedDocument
 /// Projects a parsed <see cref="RazorDocumentModel"/> into a valid C# partial class with exact
 /// bidirectional character span mappings (<see cref="ProjectedSpanMap"/>) for Roslyn semantic analysis.
 /// </summary>
-internal sealed class VirtualCSharpProjector
+internal sealed partial class VirtualCSharpProjector
 {
     private static readonly HashSet<string> PrimitiveTags = new(StringComparer.Ordinal)
     {
         "Row", "Col", "Column", "Box", "Text", "Button",
         "ScrollView", "Virtualize", "TextInput", "Popover", "Tooltip", "Image",
         "VideoSurface", "MapView", "MapMarker", "GpuViewport", "NativeHost", "Br", "br",
+        "CascadingValue", "LayoutBox",
     };
 
     private static readonly HashSet<string> EventAttributes = new(StringComparer.Ordinal)
@@ -97,13 +97,23 @@ internal sealed class VirtualCSharpProjector
         }
 
         _sb.AppendLine();
-        _sb.Append("public partial class ").Append(_doc.ComponentName).AppendLine(" : global::Ravia.RaviaComponent");
+        bool omitDefaultBase = _components.TryResolveSelf(_doc.Namespace, _doc.ComponentName, out ComponentDescriptor selfDesc) &&
+            selfDesc.HasCustomBaseClass;
+        _sb.Append("public partial class ").Append(_doc.ComponentName);
+        if (!omitDefaultBase)
+        {
+            _sb.Append(" : global::Ravia.RaviaComponent");
+        }
+
+        _sb.AppendLine();
         _sb.AppendLine("{");
         _sb.AppendLine("    private delegate void __RaviaInHandler(in global::Ravia.UiEvent e);");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action _) { }");
         _sb.AppendLine("    private static void __RaviaBind(__RaviaInHandler _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action<global::Ravia.UiEvent> _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::Ravia.UiCommand _) { }");
+        _sb.AppendLine("    private static void __RaviaStyleCheck(global::Ravia.StyleOverride _) { }");
+        _sb.AppendLine("    private static void __RaviaStyleCheck(global::Ravia.Style _) { }");
         _sb.AppendLine("    private static T __RaviaFragmentContext<T>(global::Ravia.RenderFragment<T> _) => default!;");
         _sb.AppendLine();
         _sb.AppendLine("    private void __RaviaIdeRender(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId)");
@@ -268,6 +278,18 @@ internal sealed class VirtualCSharpProjector
         if (string.Equals(el.TagName, "Virtualize", StringComparison.Ordinal))
         {
             ProjectVirtualize(el, indent);
+            return;
+        }
+
+        if (string.Equals(el.TagName, "LayoutBox", StringComparison.Ordinal))
+        {
+            ProjectLayoutBox(el, indent);
+            return;
+        }
+
+        if (string.Equals(el.TagName, "CascadingValue", StringComparison.Ordinal))
+        {
+            ProjectCascadingValue(el, indent);
             return;
         }
 
@@ -513,22 +535,12 @@ internal sealed class VirtualCSharpProjector
     {
         if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
         {
-            if (attr.Value.IndexOf('@') >= 0)
-            {
-                var diags = new List<RazorDiagnosticInfo>();
-                ParsedClassAttribute parsed = TailwindParser.ParseClassAttribute(
-                    attr.Value,
-                    attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span,
-                    diags);
-                if (parsed.IsConditional && !string.IsNullOrWhiteSpace(parsed.ConditionExpression))
-                {
-                    AppendIndent(indent);
-                    _sb.Append("_ = (");
-                    AppendMapped(parsed.ConditionExpression!, parsed.ConditionSpan);
-                    _sb.AppendLine(");");
-                }
-            }
+            ProjectClassAttributeConditions(attr, indent);
+            return;
+        }
 
+        if (TryProjectM4Attribute(attr, tagName, compVar, indent))
+        {
             return;
         }
 

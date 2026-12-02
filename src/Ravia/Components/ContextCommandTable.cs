@@ -189,6 +189,7 @@ internal sealed class LayoutSettleWaiterTable
         public bool Active;
         public bool HasActual;
         public ComponentId OwnerId;
+        public uint StableKey;
         public uint NodeIndex;
         public float ExpectedWidth;
         public float ExpectedHeight;
@@ -215,12 +216,29 @@ internal sealed class LayoutSettleWaiterTable
         }
     }
 
+    public bool HasUnsettledWaiters
+    {
+        get
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                if (_waiters[i].Active && !_waiters[i].HasActual)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     public void Register(
         ComponentId ownerId,
         uint nodeIndex,
         float expectedWidth,
         float expectedHeight,
-        uint currentFrame)
+        uint currentFrame,
+        uint stableKey = 0u)
     {
         if (!ownerId.IsValid || nodeIndex == ElementNode.NoneIndex)
         {
@@ -241,7 +259,7 @@ internal sealed class LayoutSettleWaiterTable
                 continue;
             }
 
-            if (w.OwnerId.Value == ownerId.Value)
+            if (w.OwnerId.Value == ownerId.Value && w.StableKey == stableKey)
             {
                 w.NodeIndex = nodeIndex;
                 w.ExpectedWidth = expectedWidth;
@@ -256,6 +274,7 @@ internal sealed class LayoutSettleWaiterTable
         {
             Active = true,
             OwnerId = ownerId,
+            StableKey = stableKey,
             NodeIndex = nodeIndex,
             ExpectedWidth = expectedWidth,
             ExpectedHeight = expectedHeight,
@@ -263,9 +282,9 @@ internal sealed class LayoutSettleWaiterTable
         };
     }
 
-    public bool TryGetActualSize(ComponentId ownerId, out float width, out float height)
+    public bool TryGetActualSize(ComponentId ownerId, out float width, out float height, uint stableKey = 0u)
     {
-        if (TryGetActualBox(ownerId, out LayoutBox box))
+        if (TryGetActualBox(ownerId, out LayoutBox box, stableKey))
         {
             width = box.Width;
             height = box.Height;
@@ -277,12 +296,12 @@ internal sealed class LayoutSettleWaiterTable
         return false;
     }
 
-    public bool TryGetActualBox(ComponentId ownerId, out LayoutBox box)
+    public bool TryGetActualBox(ComponentId ownerId, out LayoutBox box, uint stableKey = 0u)
     {
         for (int i = 0; i < _count; i++)
         {
             ref readonly Waiter w = ref _waiters[i];
-            if (w.Active && w.HasActual && w.OwnerId.Value == ownerId.Value)
+            if (w.Active && w.HasActual && w.OwnerId.Value == ownerId.Value && w.StableKey == stableKey)
             {
                 box = w.ActualBox;
                 return true;

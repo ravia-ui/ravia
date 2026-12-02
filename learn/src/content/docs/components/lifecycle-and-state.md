@@ -33,6 +33,13 @@ Use `@key` in two scenarios:
 `@key` accepts integer keys (`int`, `uint`, `long`), strings, or any value combined via `RaviaKeys.Combine`. Prefer `int`/`uint` keys in hot loops for fastest zero-allocation hashing.
 :::
 
+## Zero-GC Reactive State (`RaviaObservable`, `Observe`, `<CascadingValue>`)
+
+- **`RaviaObservable` & `Observe`:** Inherit ViewModels and stores from [`RaviaObservable`](/api/ravia/raviaobservable/) and update fields with `SetField(ref _field, value)` (`Lock`-synchronized with deferred compaction so background threads can call `NotifyChanged()` safely at `0 B` GC). Components subscribe with `Observe(ref _observedVm, Vm)` (automatically unsubscribing the previous reference on swap and detaching in `OnUnmount`) or bridge existing `INotifyPropertyChanged` models via `ObservePropertyChanged(ref _slot, model)`.
+- **`<CascadingValue>` & `[CascadingParameter]`:** Pass ambient state (theme settings, stores, or the host-provided [`ViewportInfo`](/api/ravia/viewportinfo/)) down the tree without prop drilling or value-type boxing. Components declare `[CascadingParameter]` (with optional `Name = "..."`), and `Ravia.Compiler` emits a zero-reflection `ApplyCascadingParameters` override with selective memoization invalidation.
+- **Two-Way `@bind-*` & Captured-Key Lambdas:** Use `@bind-Value="_query"` (optional `@bind-Value:event="OnChange"`) on `<TextInput>`, `@bind-<Prop>="_val"` on custom components declaring `[Parameter] public RaviaCallback<T> <Prop>Changed { get; set; }`, and single-argument captured-key lambdas (`OnClick="() => Select(item.Id)"` or `OnClick="e => Vm.Pick(item.Id, e)"`) lowered to named `private static` thunks (`0 B` GC, zero closures, Hot Reload safe).
+- **Container-Adaptive `<LayoutBox>`:** Wrap responsive regions in `<LayoutBox Context="bounds">` to branch on settled container bounds (`bounds.IsValid`, `bounds.Width`, `bounds.Height`) with a gated pre-present settle pass (`1×` layout on steady-state frames).
+
 ## Next Steps
 
 - [Events, focus & keyboard navigation](/components/events-and-focus/)

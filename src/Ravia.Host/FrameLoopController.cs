@@ -119,7 +119,7 @@ public readonly record struct FrameStepResult(FrameStepKind Kind, RaviaRenderSta
 /// Pure demand-driven frame loop state machine guaranteeing 0 idle renders when clean,
 /// O(1) theme swaps without Flexbox relayout, reactive input routing, and spring ticking.
 /// </summary>
-public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarget
+public sealed partial class FrameLoopController : IImeHostTarget, IAccessibilityHostTarget
 {
     private readonly IRaviaScene _scene;
     private readonly FrameArena _arena;
@@ -130,6 +130,8 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     private long _lastRenderedFrameGeneration;
     private bool _layoutDirty;
     private bool _themeDirty;
+    private bool _viewportOrSafeAreaChanged;
+    private InputModality _activeInputModality;
     private bool _surfaceAttached = true;
     private bool _transparentSwapchainActive;
     private bool _transparentSwapchainSupported = true;
@@ -154,6 +156,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
         _arena = arena;
         _renderer = renderer;
         _metrics = initialMetrics;
+        _activeInputModality = initialMetrics.InitialModality;
         _activePalette = scene.InitialPalette;
         _layoutDirty = true;
         _themeDirty = true;
@@ -593,6 +596,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
     /// <summary>Dispatches a pointer or scroll event to the scene against the active laid-out arena.</summary>
     public bool HandlePointerEvent(in PointerInputEvent e)
     {
+        UpdateActiveInputModality(e.Modality);
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnPointerEvent(in e, _arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -645,6 +649,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
             _renderer.Resize(newMetrics.PhysicalWidth, newMetrics.PhysicalHeight);
         }
 
+        _viewportOrSafeAreaChanged = true;
         _layoutDirty = true;
         return StepIfDirty();
     }
@@ -676,40 +681,14 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
                 _metrics.LogicalWidth,
                 _metrics.LogicalHeight,
                 _metrics.DpiScale,
-                in activeSafeArea);
+                in activeSafeArea,
+                _activeInputModality);
             _scene.Render(ref builder, _metrics);
 
-            // Bounded Frame-1 pre-present layout-settle pass (max 2 layout-only passes) so newly mounted
-            // variable-height <Virtualize> / <ScrollView> / OverlayFocusTrap scenes converge before the first GPU present
-            // without running any extra layout/Render work on simple scenes.
-            bool hasFreshLayout = false;
-            if ((!_hasRenderedInitialFrame && _scene.NeedsInitialLayoutSettle(_arena)) ||
-                _scene.HasPendingPostLayoutSettle)
-            {
-                const int MaxInitialSettlePasses = 2;
-                for (int settle = 0; settle < MaxInitialSettlePasses; settle++)
-                {
-                    if (!_renderer.ComputeLayoutOnly(_arena))
-                    {
-                        break;
-                    }
-
-                    hasFreshLayout = true;
-                    _scene.OnAfterRender(_arena);
-                    if (!_scene.HasPendingUpdates)
-                    {
-                        break;
-                    }
-
-                    FrameBuilder settleBuilder = _arena.BeginFrame(
-                        _metrics.LogicalWidth,
-                        _metrics.LogicalHeight,
-                        _metrics.DpiScale,
-                        in activeSafeArea);
-                    _scene.Render(ref settleBuilder, _metrics);
-                    hasFreshLayout = false;
-                }
-            }
+            // Bounded pre-present layout-settle pass (max 2 layout-only passes) gated strictly on
+            // initial frame, unsettled waiters, pending scroll settle, or viewport/safe-area changes
+            // with active waiters — keeping steady-state hover/typing/animation frames at 1x taffy layout.
+            bool hasFreshLayout = RunPrePresentSettlePassIfNeeded(in activeSafeArea);
 
             if (_scene.HasGpuViewports || _scene.HasVideos || _scene.HasNativeHosts)
             {
@@ -754,6 +733,7 @@ public sealed class FrameLoopController : IImeHostTarget, IAccessibilityHostTarg
             _scene.OnAfterRender(_arena);
             _themeDirty = false;
             _layoutDirty = false;
+            _viewportOrSafeAreaChanged = false;
             _hasRenderedInitialFrame = true;
             FullRenderCount++;
             BumpAccessibilityVersion();

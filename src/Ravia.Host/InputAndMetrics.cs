@@ -70,6 +70,9 @@ public readonly struct PointerInputEvent
     /// <summary>OS click count for <see cref="PointerEventKind.Down"/> (<c>1</c> single, <c>2</c> double, <c>3+</c> triple).</summary>
     public readonly byte ClickCount;
 
+    /// <summary>Input modality originating this pointer event (<see cref="InputModality.Pointer"/> or <see cref="InputModality.Touch"/>).</summary>
+    public readonly InputModality Modality;
+
     /// <summary>Creates a <see cref="PointerInputEvent"/>.</summary>
     public PointerInputEvent(
         PointerEventKind kind,
@@ -81,7 +84,8 @@ public readonly struct PointerInputEvent
         float scrollDeltaY = 0f,
         ScrollPhase scrollPhase = ScrollPhase.None,
         bool precise = false,
-        byte clickCount = 1)
+        byte clickCount = 1,
+        InputModality modality = InputModality.Pointer)
     {
         Kind = kind;
         Button = button;
@@ -93,6 +97,7 @@ public readonly struct PointerInputEvent
         ScrollPhase = scrollPhase;
         Precise = precise;
         ClickCount = clickCount;
+        Modality = modality;
     }
 }
 
@@ -157,14 +162,16 @@ public readonly record struct ViewportMetrics(
     float DpiScale,
     uint PhysicalWidth,
     uint PhysicalHeight,
-    SafeAreaInsets SafeArea = default)
+    SafeAreaInsets SafeArea = default,
+    InputModality InitialModality = InputModality.Pointer)
 {
     /// <summary>Creates viewport metrics computing snapped physical pixel dimensions from logical size and DPI.</summary>
     public static ViewportMetrics FromLogical(
         float logicalWidth,
         float logicalHeight,
         float dpiScale,
-        SafeAreaInsets safeArea = default)
+        SafeAreaInsets safeArea = default,
+        InputModality initialModality = InputModality.Pointer)
     {
         float safeScale = dpiScale > 0f && float.IsFinite(dpiScale) ? dpiScale : 1f;
         float safeW = float.IsFinite(logicalWidth) ? MathF.Max(1f, logicalWidth) : 1f;
@@ -177,7 +184,7 @@ public readonly record struct ViewportMetrics(
             safeArea.Bottom,
             safeArea.Left,
             safeArea.KeyboardBottom);
-        return new ViewportMetrics(safeW, safeH, safeScale, physW, physH, sanitized);
+        return new ViewportMetrics(safeW, safeH, safeScale, physW, physH, sanitized, initialModality);
     }
 
     /// <summary>Returns a copy of these metrics with sanitized <paramref name="safeArea"/> insets.</summary>

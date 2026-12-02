@@ -306,6 +306,11 @@ public static class HitTester
             ref readonly ElementNode node = ref nodes[(int)nodeIdx];
             stack[depth - 1] = node.NextSiblingIndex;
 
+            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                continue;
+            }
+
             if (node.ComponentId == componentId && node.StableKey == stableKey)
             {
                 match = new HitTestMatch(nodeIdx, node.ComponentId, node.StableKey, node.EventSlotId, node.InteractionFlags);
@@ -566,6 +571,11 @@ public static class HitTester
                 : node.NextSiblingIndex;
             frame.IsRootFrame = false;
 
+            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                continue;
+            }
+
             bool isOverlayPortal = (node.Style.Flags & StyleFlags.OverlayPortal) != 0;
             if (isOverlayPortal && !(isRootFrame && allowRootOverlay))
             {
@@ -651,6 +661,11 @@ public static class HitTester
                 ? ElementNode.NoneIndex
                 : node.NextSiblingIndex;
             frame.IsRootFrame = false;
+
+            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                continue;
+            }
 
             bool isOverlayPortal = (node.Style.Flags & StyleFlags.OverlayPortal) != 0;
             if (isOverlayPortal && !(isRootFrame && allowRootOverlay))
@@ -743,6 +758,11 @@ public static class HitTester
             stack[depth - 1] = isRoot && !followRootSiblings ? ElementNode.NoneIndex : node.NextSiblingIndex;
             bool curIsRoot = isRoot;
             isRoot = false;
+
+            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                continue;
+            }
 
             if ((node.Style.Flags & StyleFlags.OverlayPortal) != 0 && !(curIsRoot && allowRootOverlay))
             {
