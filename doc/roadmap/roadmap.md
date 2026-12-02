@@ -165,7 +165,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** A newly scaffolded `dotnet new ravia` multi-screen app (list + inspector form + adaptive sheet + navigation + ViewModel reactivity) debugs with `.ravia` breakpoints on desktop/emulators, exposes its live visual tree & GPU box-model pick overlay via `Ravia.Diagnostics`, runs with `0 B` steady-state GC, and passes `Ravia.Testing` widget tests.
 
-*Status: 🟡 **In progress** ([`milestones/m4.md`](milestones/m4.md) — `§0` `R1`–`R11` locked; `M4a.1` implemented & verified, uncommitted; `M4a.2` next).*
+*Status: 🟡 **In progress** ([`milestones/m4.md`](milestones/m4.md) — `§0` `R1`–`R11` locked; `M4a.1` ✅ `c562a8a`; `M4a.2` next).*
 
 ---
 
