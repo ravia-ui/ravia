@@ -122,6 +122,16 @@ internal static class TailwindTokenTables
         "object-fill", "object-cover", "object-contain", "object-none",
         "aspect-auto", "aspect-square", "aspect-video", "aspect-4/3", "aspect-9/16",
         "pt-safe", "pr-safe", "pb-safe", "pl-safe", "p-safe", "px-safe", "py-safe", "pb-keyboard",
+        "opacity-0", "opacity-25", "opacity-50", "opacity-75", "opacity-90", "opacity-100",
+        "scale-0", "scale-50", "scale-75", "scale-90", "scale-95", "scale-100", "scale-105", "scale-110", "scale-125", "scale-150",
+        "scale-x-95", "scale-x-100", "scale-x-105", "scale-y-95", "scale-y-100", "scale-y-105",
+        "translate-x-0", "translate-x-1", "translate-x-2", "translate-x-4", "-translate-x-1", "-translate-x-2", "-translate-x-4",
+        "translate-y-0", "translate-y-1", "translate-y-2", "translate-y-4", "-translate-y-1", "-translate-y-2", "-translate-y-4",
+        "origin-center", "origin-top", "origin-top-right", "origin-right", "origin-bottom-right", "origin-bottom", "origin-bottom-left", "origin-left", "origin-top-left",
+        "transition", "transition-none", "transition-all", "transition-colors", "transition-opacity", "transition-shadow", "transition-transform",
+        "duration-0", "duration-75", "duration-100", "duration-150", "duration-200", "duration-300", "duration-500", "duration-700", "duration-1000",
+        "ease-linear", "ease-in", "ease-out", "ease-in-out", "ease-spring",
+        "animate-none", "animate-spin", "animate-pulse", "animate-bounce", "animate-ping",
     };
 
     public static bool TryParseSpacingValue(

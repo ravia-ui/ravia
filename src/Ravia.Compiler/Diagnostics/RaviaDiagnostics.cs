@@ -129,6 +129,14 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MotionTokenOnCustomComponent = new(
+        id: "RAV029",
+        title: "Motion directive not supported on custom component Class",
+        messageFormat: "Custom component '<{0}>' cannot use Tailwind motion directives ('transition*', 'duration-*', 'ease-*', 'animate-*') in 'Class'; apply motion directives directly to primitive elements inside the component instead",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -146,6 +154,7 @@ internal static class RaviaDiagnostics
         "RAV026" => MissingStyleOverrideParameter,
         "RAV027" => InvalidTwoWayBinding,
         "RAV028" => UnsupportedKeyedEventLambda,
+        "RAV029" => MotionTokenOnCustomComponent,
         _ => SyntaxError,
     };
 }

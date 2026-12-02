@@ -30,10 +30,19 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Byte offset of <see cref="LayoutBox"/> writeback storage within a half-arena.</summary>
     public const int LayoutBoxesSectionOffset = MaxNodes * 256;
 
-    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena.</summary>
-    public const int Utf8SectionOffset = LayoutBoxesSectionOffset + (MaxNodes * 24);
+    /// <summary>Maximum number of <see cref="VisualEffect"/> side-table entries per half-arena (1-based 12-bit index <c>1..4095</c>).</summary>
+    public const int MaxVisualEffects = 4095;
 
-    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena.</summary>
+    /// <summary>Byte offset of <see cref="VisualEffect"/> side-table storage within a half-arena (<c>1,146,880</c>, 64-byte aligned).</summary>
+    public const int VisualEffectsSectionOffset = LayoutBoxesSectionOffset + (MaxNodes * 24);
+
+    /// <summary>Reserved byte span of the <see cref="VisualEffect"/> side-table section (<c>4096 × 32 B = 131,072 B</c>, 64-byte aligned).</summary>
+    public const int VisualEffectsSectionBytes = 4096 * 32;
+
+    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,277,952</c>, 64-byte aligned).</summary>
+    public const int Utf8SectionOffset = VisualEffectsSectionOffset + VisualEffectsSectionBytes;
+
+    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>819,200</c> bytes).</summary>
     public const int Utf8CapacityBytes = HalfArenaBytes - Utf8SectionOffset;
 
     private byte* _basePtr;
@@ -41,10 +50,12 @@ public sealed unsafe class FrameArena : IDisposable
     private int _previousHalf;
     private uint _nodeCount;
     private uint _utf8ByteCount;
+    private uint _visualEffectCount;
     private uint _rootNodeIndex = ElementNode.NoneIndex;
     private bool _hasOverlays;
     private uint _previousNodeCount;
     private uint _previousUtf8ByteCount;
+    private uint _previousVisualEffectCount;
     private uint _previousRootNodeIndex = ElementNode.NoneIndex;
     private uint _previousGeneration;
     private float _logicalWidth;
@@ -57,6 +68,7 @@ public sealed unsafe class FrameArena : IDisposable
     private uint _breakpointEpoch = 1;
     private InputModality _inputModality;
     private ViewportInfo _viewportInfo;
+    private ThemePalette _activePalette = ThemePalettes.Dark;
     private uint _generation;
     private bool _disposed;
 
@@ -82,6 +94,18 @@ public sealed unsafe class FrameArena : IDisposable
 
     /// <summary>Number of UTF-8 bytes recorded in the active frame.</summary>
     public uint Utf8ByteCount => _utf8ByteCount;
+
+    /// <summary>Number of <see cref="VisualEffect"/> side-table entries recorded in the active frame.</summary>
+    public uint VisualEffectCount => _visualEffectCount;
+
+    /// <summary>Number of <see cref="VisualEffect"/> side-table entries preserved in the previous half-arena.</summary>
+    public uint PreviousVisualEffectCount => _previousVisualEffectCount;
+
+    /// <summary>Active <see cref="ThemePalette"/> used to resolve semantic color transitions in C# (defaults to <see cref="ThemePalettes.Dark"/>).</summary>
+    public ref readonly ThemePalette ActivePalette => ref _activePalette;
+
+    /// <summary>Updates the active <see cref="ThemePalette"/> used to resolve semantic color transitions (0 B GC).</summary>
+    public void SetActivePalette(in ThemePalette palette) => _activePalette = palette;
 
     /// <summary>Root node index of the active frame, or <see cref="ElementNode.NoneIndex"/> if empty.</summary>
     public uint RootNodeIndex => _rootNodeIndex;
@@ -184,6 +208,28 @@ public sealed unsafe class FrameArena : IDisposable
         {
             ThrowIfDisposed();
             return new ReadOnlySpan<byte>(GetActiveUtf8Pointer(), (int)_utf8ByteCount);
+        }
+    }
+
+    /// <summary>Active half-arena <see cref="VisualEffect"/> side-table slice (0-indexed; <see cref="Style.VisualEffectIndex"/> is 1-based).</summary>
+    public ReadOnlySpan<VisualEffect> ActiveVisualEffects
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return new ReadOnlySpan<VisualEffect>(GetActiveVisualEffectsPointer(), (int)_visualEffectCount);
+        }
+    }
+
+    /// <summary>Previous half-arena <see cref="VisualEffect"/> side-table slice preserved for memoization.</summary>
+    public ReadOnlySpan<VisualEffect> PreviousVisualEffects
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return _previousGeneration == 0
+                ? ReadOnlySpan<VisualEffect>.Empty
+                : new ReadOnlySpan<VisualEffect>(GetPreviousVisualEffectsPointer(), (int)_previousVisualEffectCount);
         }
     }
 
@@ -363,6 +409,7 @@ public sealed unsafe class FrameArena : IDisposable
             _previousHalf = _activeHalf;
             _previousNodeCount = _nodeCount;
             _previousUtf8ByteCount = _utf8ByteCount;
+            _previousVisualEffectCount = _visualEffectCount;
             _previousRootNodeIndex = _rootNodeIndex;
             _previousGeneration = _generation;
         }
@@ -370,6 +417,7 @@ public sealed unsafe class FrameArena : IDisposable
         _activeHalf ^= 1;
         _nodeCount = 0;
         _utf8ByteCount = 0;
+        _visualEffectCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _hasOverlays = false;
         _logicalWidth = logicalWidth;
@@ -396,12 +444,15 @@ public sealed unsafe class FrameArena : IDisposable
             Nodes = GetActiveNodesPointer(),
             LayoutBoxesOut = GetActiveLayoutBoxesPointer(),
             Utf8Bytes = GetActiveUtf8Pointer(),
+            VisualEffects = GetActiveVisualEffectsPointer(),
             NodeCount = _nodeCount,
             Utf8ByteCount = _utf8ByteCount,
+            VisualEffectCount = _visualEffectCount,
             RootNodeIndex = _rootNodeIndex,
             LogicalWidth = _logicalWidth,
             LogicalHeight = _logicalHeight,
             DpiScale = _dpiScale,
+            Reserved = 0,
         };
     }
 
@@ -433,11 +484,20 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Gets a pointer to the active half-arena's <see cref="LayoutBox"/> array.</summary>
     internal LayoutBox* GetActiveLayoutBoxesPointer() => (LayoutBox*)(GetActiveHalfBase() + LayoutBoxesSectionOffset);
 
+    /// <summary>Gets a pointer to the active half-arena's <see cref="VisualEffect"/> side-table.</summary>
+    internal VisualEffect* GetActiveVisualEffectsPointer() => (VisualEffect*)(GetActiveHalfBase() + VisualEffectsSectionOffset);
+
+    /// <summary>Gets a pointer to the previous half-arena's <see cref="VisualEffect"/> side-table.</summary>
+    internal VisualEffect* GetPreviousVisualEffectsPointer() => (VisualEffect*)(GetPreviousHalfBase() + VisualEffectsSectionOffset);
+
     /// <summary>Gets a pointer to the active half-arena's UTF-8 text slab.</summary>
     internal byte* GetActiveUtf8Pointer() => GetActiveHalfBase() + Utf8SectionOffset;
 
     /// <summary>Gets a pointer to the previous half-arena's UTF-8 text slab.</summary>
     internal byte* GetPreviousUtf8Pointer() => GetPreviousHalfBase() + Utf8SectionOffset;
+
+    /// <summary>Synchronizes the active half-arena's <see cref="VisualEffect"/> count.</summary>
+    internal void SyncVisualEffectCount(uint visualEffectCount) => _visualEffectCount = visualEffectCount;
 
     /// <summary>Checks whether <paramref name="generation"/> matches this live arena's active frame.</summary>
     internal bool IsBuilderActive(uint generation) =>

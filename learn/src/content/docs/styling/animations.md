@@ -1,15 +1,51 @@
 ---
-title: "Spring Animations (UseSpring)"
-description: "Animate layout dimensions, colors, and transitions at 120 Hz with zero-GC physics springs that automatically sleep at 0% idle CPU when settled."
+title: "Animations & Transitions"
+description: "Drive 120 Hz springs, cubic-Bézier tweens, GPU transforms/opacity, and declarative Tailwind transitions with 0 B GC, 0 Flexbox relayouts, and 0% idle CPU."
 ---
 
-[`RaviaComponent.UseSpring`](/api/ravia/raviacomponent/#usespring-scoped-ref-framebuilder-uint-float-in-springconfig-out-bool) provides damped harmonic spring physics backed by [`AnimationPool`](/api/ravia/animationpool/) with **0 bytes of GC allocation** and automatic **0% idle CPU sleep** once every spring converges.
+Ravia UI combines a flat, zero-GC [`AnimationPool`](/api/ravia/animationpool/) with a post-layout GPU [`VisualEffect`](/api/ravia/visualeffect/) side-table inside `FrameArena`. Animating opacity, translation, scale, rotation, colors, shadows, or border radius runs at **120 Hz** with **0 bytes of GC allocation**, **0 `taffy` Flexbox relayouts**, and automatic **0% idle CPU** sleep when settled or backgrounded.
 
-## Example
+## Declarative Tailwind Transitions & Presets
+
+Add `transition*`, `duration-*`, `ease-*`, `opacity-*`, `scale-*`, `translate-*`, `origin-*`, and `animate-*` tokens directly in `.ravia` `Class` attributes:
+
+[!code-razor[MotionExample.ravia](../../../../snippets/Ravia.Learn.Snippets/MotionExample.ravia)]
+
+[!code-csharp[MotionExample.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/MotionExample.ravia.cs)]
+
+### Transition Directives & Presets
+
+| Utility | Effect |
+|---|---|
+| `transition` | Transitions colors, opacity, shadow, and transform (`TransitionProperty.Default`). |
+| `transition-all` | Transitions colors, opacity, shadow, transform, and border radius (`TransitionProperty.All`; excludes `BorderWidth` to keep layout 0-relayout). |
+| `transition-colors` / `transition-opacity` / `transition-shadow` / `transition-transform` / `transition-none` | Scoped zero-relayout transition groups. |
+| `duration-0` … `duration-1000`, `duration-[250ms]` | Transition duration (`150ms` default). |
+| `ease-linear`, `ease-in`, `ease-out`, `ease-in-out`, `ease-spring` | Cubic-Bézier [`EasingCurve`](/api/ravia/easingcurve/) or damped spring (`ease-spring`). |
+| `opacity-0` … `opacity-100`, `opacity-[0.35]` | Hierarchical single-pass GPU opacity (culls `<= 0.001` subtrees & overlays; blends `<NativeHost>` underlays via premultiplied hole-punch scaling). |
+| `scale-*`, `scale-x-*`, `scale-y-*`, `scale-[1.03]` | Post-layout GPU scale around `origin-*` (glyphs remain crisp and unscaled in the atlas). |
+| `translate-x-*`, `translate-y-*`, `-translate-x-*`, `-translate-y-*` | Post-layout GPU offset (supports spacing scale, `[12px]`, `[-12px]`, and `-translate-x-[12px]`). |
+| `origin-center`, `origin-top`, `origin-top-left`, … | Normalized transform pivot in `[0, 1]`. |
+| `animate-spin`, `animate-pulse`, `animate-bounce`, `animate-ping`, `animate-none` | Built-in looping GPU presets (auto-pruned when `@if`-hidden and auto-paused in `Background`). |
+
+:::note
+Place motion directives (`transition*`, `duration-*`, `ease-*`, `animate-*`) in base `Class` or conditional ternaries (`@(_loading ? "animate-spin" : "animate-none")`). Prefixing them with `hover:`/`sm:` emits `RAV012`, and placing them on a custom component emits `RAV029`. Visual-effect tokens (`opacity-*`, `scale-*`, `translate-*`, `origin-*`) work everywhere—including `hover:`/`active:`/`sm:` and custom component `Class` via [`StyleOverride`](/api/ravia/styleoverride/).
+:::
+
+## Imperative Zero-GC Motion API
+
+For gesture velocity handoffs, custom curves, or programmatic loops, use `FrameBuilder` / `AnimationPool` directly:
+
+- **Springs:** `UseSpring`, `KickSpring` (velocity handoff from pointer/touch gestures), `SetSpringVelocity`, `SetSpringValue`.
+- **Cubic-Bézier Tweens:** `UseTween(ownerId, key, target, durationSeconds, in curve)` with [`EasingCurve`](/api/ravia/easingcurve/) (`Linear`, `Ease`, `EaseIn`, `EaseOut`, `EaseInOut`, or custom control points).
+- **Loops:** `UseLoop` / `UseLoopPhase` (`LoopMode.Repeat` or `LoopMode.PingPong`), automatically pruned when unvisited and paused when backgrounded.
+- **Theme-Safe Color Interpolation:** `UseColorTransition` interpolates perceptual sRGB RGBA while moving and restores the exact [`ThemeColorId`](/api/ravia/themecolorid/) upon settling so `O(1)` Light/Dark theme swaps keep working with zero relayout.
+
+### Spring Example
 
 [!code-csharp[FluentCard.cs](../../../../snippets/Ravia.Learn.Snippets/FluentCard.cs#SpringAndFluent)]
 
-## Built-In `SpringConfig` Presets
+### Built-In `SpringConfig` Presets
 
 | Preset | Character | Common use |
 |---|---|---|
@@ -18,14 +54,15 @@ description: "Animate layout dimensions, colors, and transitions at 120 Hz with 
 | `SpringConfig.Gentle` | Soft deceleration | Drawers, hero transitions, large cards |
 | `new SpringConfig(stiffness, damping, mass, restDelta)` | Custom physics | Domain-specific motion |
 
-## Lifecycle & CPU Behavior
+## Zero-Relayout & Idle CPU Guarantees
 
-1. Each spring is keyed by `(ComponentId, uint key)` inside `ComponentHost`'s flat `AnimationPool`.
-2. While any spring is still moving (`HasActiveAnimations == true`), `FrameLoopController` steps physics on the display refresh cadence and marks only the owning component dirty.
-3. The instant velocity and displacement drop below `RestDelta`, the spring snaps to `target` and marks itself settled. Once all springs settle, the host returns to **0% idle CPU**.
-4. When a component unmounts, all of its springs are reclaimed automatically.
+1. **Zero `taffy` relayouts:** `ravia_native`'s canonical layout cache skips `TaffyTree` completely whenever only `VisualEffect`, colors, shadows, or border radii change.
+2. **Lazy transition slots:** Resting elements with `transition-*` occupy **0** active animation slots; child slots allocate only when a target changes and free immediately on settle.
+3. **Keyspace isolation:** Imperative keys (`UseSpring(selfId, 1u)`) live in a separate scope from compiler-generated transitions and preset loops, so they never collide.
+4. **Auto-prune & background pause:** Hiding an `animate-spin` node with `@if`, unmounting its owner, or entering `AppLifecycleState.Background` pauses/reclaims active motion immediately, returning the host to **0% idle CPU**.
 
 ## Next Steps
 
+- [Tailwind utility reference](/styling/tailwind-tokens/)
+- [Theming & O(1) swaps](/styling/theming/)
 - [Programmatic FrameBuilder & Fluent API](/components/fluent-builder/)
-- [Startup, WindowOptions & hosting](/fundamentals/startup-and-hosting/)

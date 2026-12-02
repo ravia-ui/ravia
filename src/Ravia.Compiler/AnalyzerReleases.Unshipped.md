@@ -20,3 +20,4 @@ RAV025 | Ravia.Tailwind | Error | Interactive Tailwind variant prefix not suppor
 RAV026 | Ravia.Tailwind | Error | Custom component does not declare [Parameter] StyleOverride Style for Class attribute
 RAV027 | Ravia.Razor | Error | Invalid @bind two-way binding declaration or target
 RAV028 | Ravia.Events | Error | Unsupported captured-key event lambda shape
+RAV029 | Ravia.Tailwind | Error | Tailwind motion directive not supported on custom component Class attribute

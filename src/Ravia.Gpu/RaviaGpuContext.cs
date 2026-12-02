@@ -64,6 +64,22 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
         RaviaNativeException.ThrowIfFailed("ravia_layout_compute", status);
     }
 
+    /// <summary>
+    /// Cumulative number of full <c>taffy</c> layout solves executed on this context
+    /// (stays constant across frames where only post-layout visual/transform/opacity/color fields change).
+    /// </summary>
+    public ulong LayoutSolveCount
+    {
+        get
+        {
+            nint handle = Handle;
+            ulong count = 0;
+            RaviaStatus status = NativeMethods.ContextGetLayoutSolveCount(handle, &count);
+            RaviaNativeException.ThrowIfFailed("ravia_context_get_layout_solve_count", status);
+            return count;
+        }
+    }
+
     /// <inheritdoc />
     public float MeasureCaretX(
         ReadOnlySpan<byte> utf8Text,

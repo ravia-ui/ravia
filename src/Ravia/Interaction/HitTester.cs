@@ -67,17 +67,17 @@ public readonly struct HitTestMatch : IEquatable<HitTestMatch>
 }
 
 /// <summary>
-/// Pure C#, zero-GC, clip-aware, overlay-aware pointer hit-tester operating directly over
-/// <see cref="FrameArena.ActiveNodes"/> and <see cref="FrameArena.ActiveLayoutBoxes"/>.
+/// Pure C#, zero-GC, clip-aware, overlay-aware, transform-aware pointer hit-tester operating directly over
+/// <see cref="FrameArena.ActiveNodes"/>, <see cref="FrameArena.ActiveLayoutBoxes"/>, and <see cref="FrameArena.ActiveVisualEffects"/>.
 /// </summary>
-public static class HitTester
+public static partial class HitTester
 {
     private const int MaxOverlayQueue = 32;
 
     /// <summary>
     /// Performs a two-pass iterative painter-order DFS hit-test matching <c>ravia_native</c>'s
-    /// independent X/Y axis inner padding-box clipping and Pass-2 <see cref="StyleFlags.OverlayPortal"/>
-    /// layering (with <see cref="StyleFlags.OverlayOccludesPointer"/> blocking base hits underneath).
+    /// independent X/Y axis inner padding-box clipping, <see cref="VisualEffect"/> transforms/opacity culling,
+    /// and Pass-2 <see cref="StyleFlags.OverlayPortal"/> layering (with <see cref="StyleFlags.OverlayOccludesPointer"/> blocking base hits underneath).
     /// </summary>
     public static HitTestMatch HitTest(
         FrameArena arena,
@@ -89,6 +89,7 @@ public static class HitTester
         return HitTest(
             arena.ActiveNodes,
             arena.ActiveLayoutBoxes,
+            arena.ActiveVisualEffects,
             arena.RootNodeIndex,
             arena.LogicalWidth,
             arena.LogicalHeight,
@@ -113,6 +114,7 @@ public static class HitTester
         HitTest(
             nodes,
             layoutBoxes,
+            ReadOnlySpan<VisualEffect>.Empty,
             rootNodeIndex,
             viewportWidth,
             viewportHeight,
@@ -133,65 +135,18 @@ public static class HitTester
         float logicalX,
         float logicalY,
         InteractionFlags requiredFlags,
-        bool hasOverlays)
-    {
-        if (requiredFlags == InteractionFlags.None ||
-            !float.IsFinite(logicalX) ||
-            !float.IsFinite(logicalY) ||
-            nodes.IsEmpty ||
-            layoutBoxes.Length < nodes.Length ||
-            rootNodeIndex >= (uint)nodes.Length)
-        {
-            return HitTestMatch.None;
-        }
-
-        var rootClip = new ClipRect(0f, 0f, MathF.Max(0f, viewportWidth), MathF.Max(0f, viewportHeight));
-        if (!rootClip.Contains(logicalX, logicalY))
-        {
-            return HitTestMatch.None;
-        }
-
-        OverlayQueue overlays = default;
-        int overlayCount = 0;
-        HitTestMatch best = HitTestMatch.None;
-
-        WalkSubtree(
+        bool hasOverlays) =>
+        HitTest(
             nodes,
             layoutBoxes,
+            ReadOnlySpan<VisualEffect>.Empty,
             rootNodeIndex,
-            rootClip,
+            viewportWidth,
+            viewportHeight,
             logicalX,
             logicalY,
             requiredFlags,
-            hasOverlays,
-            allowRootOverlay: false,
-            followRootSiblings: true,
-            ref overlays,
-            ref overlayCount,
-            ref best);
-
-        // Pass 2: Drain collected `OverlayPortal` roots (including nested overlays) with full viewport clip.
-        for (int i = 0; i < overlayCount; i++)
-        {
-            uint overlayIdx = overlays[i];
-            WalkSubtree(
-                nodes,
-                layoutBoxes,
-                overlayIdx,
-                rootClip,
-                logicalX,
-                logicalY,
-                requiredFlags,
-                hasOverlays: true,
-                allowRootOverlay: true,
-                followRootSiblings: false,
-                ref overlays,
-                ref overlayCount,
-                ref best);
-        }
-
-        return best;
-    }
+            hasOverlays);
 
     /// <summary>
     /// Collects matching nodes along the hit chain ordered innermost-to-outermost (respecting
@@ -218,6 +173,7 @@ public static class HitTester
 
         ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
         ReadOnlySpan<LayoutBox> layoutBoxes = arena.ActiveLayoutBoxes;
+        ReadOnlySpan<VisualEffect> visualEffects = arena.ActiveVisualEffects;
         var rootClip = new ClipRect(0f, 0f, MathF.Max(0f, arena.LogicalWidth), MathF.Max(0f, arena.LogicalHeight));
         if (!rootClip.Contains(logicalX, logicalY))
         {
@@ -232,6 +188,7 @@ public static class HitTester
         WalkChainSubtree(
             nodes,
             layoutBoxes,
+            visualEffects,
             arena.RootNodeIndex,
             rootClip,
             logicalX,
@@ -250,6 +207,7 @@ public static class HitTester
             WalkChainSubtree(
                 nodes,
                 layoutBoxes,
+                visualEffects,
                 overlays[i],
                 rootClip,
                 logicalX,
@@ -335,31 +293,15 @@ public static class HitTester
         uint rootNodeIndex,
         StyleFlags requiredOverlayFlags,
         out HitTestMatch match,
-        bool requireEventSlot = false)
-    {
-        match = HitTestMatch.None;
-        if (nodes.IsEmpty || rootNodeIndex >= (uint)nodes.Length)
-        {
-            return false;
-        }
-
-        OverlayQueue overlays = default;
-        int overlayCount = 0;
-        CollectOverlaysInOrder(nodes, rootNodeIndex, followRootSiblings: true, ref overlays, ref overlayCount);
-
-        for (int i = 0; i < overlayCount; i++)
-        {
-            uint idx = overlays[i];
-            ref readonly ElementNode node = ref nodes[(int)idx];
-            if ((node.Style.Flags & requiredOverlayFlags) == requiredOverlayFlags &&
-                (!requireEventSlot || (node.ComponentId != 0 && node.EventSlotId != 0)))
-            {
-                match = new HitTestMatch(idx, node.ComponentId, node.StableKey, node.EventSlotId, node.InteractionFlags);
-            }
-        }
-
-        return match.Found;
-    }
+        bool requireEventSlot = false) =>
+        TryFindTopmostOverlay(
+            nodes,
+            ReadOnlySpan<LayoutBox>.Empty,
+            ReadOnlySpan<VisualEffect>.Empty,
+            rootNodeIndex,
+            requiredOverlayFlags,
+            out match,
+            requireEventSlot);
 
     /// <summary>
     /// Collects all <see cref="InteractionFlags.Scrollable"/> ancestors enclosing (or equal to)
@@ -482,8 +424,8 @@ public static class HitTester
 
     /// <summary>
     /// Checks geometrically whether (<paramref name="logicalX"/>, <paramref name="logicalY"/>) lies
-    /// inside <paramref name="overlayNodeIndex"/>'s <see cref="LayoutBox"/>, any nested overlay inside
-    /// it, or its anchor node's <see cref="LayoutBox"/>.
+    /// inside <paramref name="overlayNodeIndex"/>'s transformed bounds, any visible nested overlay inside
+    /// it, or its anchor node's transformed bounds (culling invisible or zero-scale targets).
     /// </summary>
     public static bool IsPointInsideOverlayOrAnchor(
         FrameArena arena,
@@ -494,34 +436,46 @@ public static class HitTester
         ArgumentNullException.ThrowIfNull(arena);
         ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
         ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        ReadOnlySpan<VisualEffect> effects = arena.ActiveVisualEffects;
         if (overlayNodeIndex >= (uint)nodes.Length || overlayNodeIndex >= (uint)boxes.Length)
         {
             return false;
         }
 
-        if (BoxContains(in boxes[(int)overlayNodeIndex], logicalX, logicalY))
+        if (!TryResolveNodeTransform(nodes, boxes, effects, arena.RootNodeIndex, overlayNodeIndex, out Transform2D overlayTransform))
+        {
+            return false;
+        }
+
+        if (TransformedBoxContains(in boxes[(int)overlayNodeIndex], in overlayTransform, logicalX, logicalY))
         {
             return true;
         }
 
         uint anchorIdx = nodes[(int)overlayNodeIndex].OverlayAnchorIndex;
-        if (anchorIdx != ElementNode.NoneIndex &&
-            anchorIdx < (uint)boxes.Length &&
-            BoxContains(in boxes[(int)anchorIdx], logicalX, logicalY))
+        if (anchorIdx != ElementNode.NoneIndex && anchorIdx < (uint)boxes.Length)
         {
-            return true;
+            if (TryResolveNodeTransform(nodes, boxes, effects, arena.RootNodeIndex, anchorIdx, out Transform2D anchorTransform) &&
+                TransformedBoxContains(in boxes[(int)anchorIdx], in anchorTransform, logicalX, logicalY, nodes[(int)anchorIdx].Kind == ElementKind.NativeHost))
+            {
+                return true;
+            }
         }
 
-        // Check any nested overlays hosted inside this overlay subtree.
+        // Check any visible nested overlays hosted inside this overlay subtree.
         OverlayQueue nested = default;
         int nestedCount = 0;
         uint firstChild = nodes[(int)overlayNodeIndex].FirstChildIndex;
         if (firstChild != ElementNode.NoneIndex)
         {
-            CollectOverlaysInOrder(nodes, firstChild, followRootSiblings: true, ref nested, ref nestedCount);
+            CollectOverlaysInOrder(nodes, boxes, effects, firstChild, followRootSiblings: true, ref nested, ref nestedCount);
             for (int i = 0; i < nestedCount; i++)
             {
-                if (BoxContains(in boxes[(int)nested[i]], logicalX, logicalY))
+                uint nestedIdx = nested[i];
+                Transform2D nestedTransform = effects.IsEmpty
+                    ? Transform2D.Identity
+                    : Transform2D.Identity.ComposeNode(in nodes[(int)nestedIdx], in boxes[(int)nestedIdx], effects);
+                if (TransformedBoxContains(in boxes[(int)nestedIdx], in nestedTransform, logicalX, logicalY))
                 {
                     return true;
                 }
@@ -531,299 +485,10 @@ public static class HitTester
         return false;
     }
 
-    private static void WalkSubtree(
-        ReadOnlySpan<ElementNode> nodes,
-        ReadOnlySpan<LayoutBox> layoutBoxes,
-        uint startNodeIndex,
-        ClipRect initialClip,
-        float logicalX,
-        float logicalY,
-        InteractionFlags requiredFlags,
-        bool hasOverlays,
-        bool allowRootOverlay,
-        bool followRootSiblings,
-        ref OverlayQueue overlays,
-        ref int overlayCount,
-        ref HitTestMatch best)
-    {
-        HitTestStack stack = default;
-        int depth = 0;
-        stack[depth++] = new TraversalFrame(startNodeIndex, initialClip, clippedOut: false, isRootFrame: true);
-
-        while (depth > 0)
-        {
-            ref TraversalFrame frame = ref stack[depth - 1];
-            uint nodeIdx = frame.CurrentNodeIndex;
-            if (nodeIdx >= (uint)nodes.Length)
-            {
-                depth--;
-                continue;
-            }
-
-            ref readonly ElementNode node = ref nodes[(int)nodeIdx];
-            ref readonly LayoutBox box = ref layoutBoxes[(int)nodeIdx];
-            ClipRect incomingClip = frame.Clip;
-            bool clippedOut = frame.ClippedOut;
-            bool isRootFrame = frame.IsRootFrame;
-
-            frame.CurrentNodeIndex = isRootFrame && !followRootSiblings
-                ? ElementNode.NoneIndex
-                : node.NextSiblingIndex;
-            frame.IsRootFrame = false;
-
-            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
-            {
-                continue;
-            }
-
-            bool isOverlayPortal = (node.Style.Flags & StyleFlags.OverlayPortal) != 0;
-            if (isOverlayPortal && !(isRootFrame && allowRootOverlay))
-            {
-                if (overlayCount < MaxOverlayQueue)
-                {
-                    overlays[overlayCount++] = nodeIdx;
-                }
-
-                continue;
-            }
-
-            if (!clippedOut && HasValidBox(in box))
-            {
-                var outerBox = new ClipRect(box.X, box.Y, box.X + box.Width, box.Y + box.Height);
-                ClipRect selfRect = incomingClip.Intersect(in outerBox);
-                bool insideSelf = selfRect.Contains(logicalX, logicalY);
-
-                // Interactive overlays (<Popover>) occlude all Pass-1 hits underneath their bounds.
-                if (isRootFrame && allowRootOverlay && insideSelf &&
-                    (node.Style.Flags & StyleFlags.OverlayOccludesPointer) != 0)
-                {
-                    best = HitTestMatch.None;
-                }
-
-                if (insideSelf &&
-                    (node.InteractionFlags & requiredFlags) != 0 &&
-                    node.ComponentId != 0 &&
-                    node.StableKey != 0)
-                {
-                    best = new HitTestMatch(nodeIdx, node.ComponentId, node.StableKey, node.EventSlotId, node.InteractionFlags);
-                }
-            }
-
-            if (node.FirstChildIndex != ElementNode.NoneIndex && depth < FrameBuilder.MaxDepth + 1)
-            {
-                ClipRect contentClip = ComputeContentClip(in incomingClip, in node.Style, in box);
-                bool childClippedOut = clippedOut || !contentClip.Contains(logicalX, logicalY);
-                if (!childClippedOut || hasOverlays)
-                {
-                    stack[depth++] = new TraversalFrame(node.FirstChildIndex, contentClip, childClippedOut, isRootFrame: false);
-                }
-            }
-        }
-    }
-
-    private static void WalkChainSubtree(
-        ReadOnlySpan<ElementNode> nodes,
-        ReadOnlySpan<LayoutBox> layoutBoxes,
-        uint startNodeIndex,
-        ClipRect initialClip,
-        float logicalX,
-        float logicalY,
-        InteractionFlags requiredFlags,
-        bool hasOverlays,
-        bool allowRootOverlay,
-        bool followRootSiblings,
-        ref OverlayQueue overlays,
-        ref int overlayCount,
-        ref ChainBuffer matches,
-        ref int matchCount)
-    {
-        HitTestStack stack = default;
-        int depth = 0;
-        stack[depth++] = new TraversalFrame(startNodeIndex, initialClip, clippedOut: false, isRootFrame: true);
-
-        while (depth > 0)
-        {
-            ref TraversalFrame frame = ref stack[depth - 1];
-            uint nodeIdx = frame.CurrentNodeIndex;
-            if (nodeIdx >= (uint)nodes.Length)
-            {
-                depth--;
-                continue;
-            }
-
-            ref readonly ElementNode node = ref nodes[(int)nodeIdx];
-            ref readonly LayoutBox box = ref layoutBoxes[(int)nodeIdx];
-            ClipRect incomingClip = frame.Clip;
-            bool clippedOut = frame.ClippedOut;
-            bool isRootFrame = frame.IsRootFrame;
-
-            frame.CurrentNodeIndex = isRootFrame && !followRootSiblings
-                ? ElementNode.NoneIndex
-                : node.NextSiblingIndex;
-            frame.IsRootFrame = false;
-
-            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
-            {
-                continue;
-            }
-
-            bool isOverlayPortal = (node.Style.Flags & StyleFlags.OverlayPortal) != 0;
-            if (isOverlayPortal && !(isRootFrame && allowRootOverlay))
-            {
-                if (overlayCount < MaxOverlayQueue)
-                {
-                    overlays[overlayCount++] = nodeIdx;
-                }
-
-                continue;
-            }
-
-            if (!clippedOut && HasValidBox(in box))
-            {
-                var outerBox = new ClipRect(box.X, box.Y, box.X + box.Width, box.Y + box.Height);
-                ClipRect selfRect = incomingClip.Intersect(in outerBox);
-                bool insideSelf = selfRect.Contains(logicalX, logicalY);
-
-                if (isRootFrame && allowRootOverlay && insideSelf &&
-                    (node.Style.Flags & StyleFlags.OverlayOccludesPointer) != 0)
-                {
-                    matchCount = 0;
-                }
-
-                if (insideSelf &&
-                    (node.InteractionFlags & requiredFlags) != 0 &&
-                    node.ComponentId != 0 &&
-                    node.StableKey != 0 &&
-                    matchCount < MaxOverlayQueue)
-                {
-                    matches[matchCount++] = new HitTestMatch(nodeIdx, node.ComponentId, node.StableKey, node.EventSlotId, node.InteractionFlags);
-                }
-            }
-
-            if (node.FirstChildIndex != ElementNode.NoneIndex && depth < FrameBuilder.MaxDepth + 1)
-            {
-                ClipRect contentClip = ComputeContentClip(in incomingClip, in node.Style, in box);
-                bool childClippedOut = clippedOut || !contentClip.Contains(logicalX, logicalY);
-                if (!childClippedOut || hasOverlays)
-                {
-                    stack[depth++] = new TraversalFrame(node.FirstChildIndex, contentClip, childClippedOut, isRootFrame: false);
-                }
-            }
-        }
-    }
-
-    private static void CollectOverlaysInOrder(
-        ReadOnlySpan<ElementNode> nodes,
-        uint startNodeIndex,
-        bool followRootSiblings,
-        ref OverlayQueue overlays,
-        ref int overlayCount)
-    {
-        CollectFromNode(nodes, startNodeIndex, allowRootOverlay: false, followRootSiblings, ref overlays, ref overlayCount);
-        for (int i = 0; i < overlayCount; i++)
-        {
-            uint ovIdx = overlays[i];
-            uint child = nodes[(int)ovIdx].FirstChildIndex;
-            if (child != ElementNode.NoneIndex)
-            {
-                CollectFromNode(nodes, child, allowRootOverlay: false, followRootSiblings: true, ref overlays, ref overlayCount);
-            }
-        }
-    }
-
-    private static void CollectFromNode(
-        ReadOnlySpan<ElementNode> nodes,
-        uint startNodeIndex,
-        bool allowRootOverlay,
-        bool followRootSiblings,
-        ref OverlayQueue overlays,
-        ref int overlayCount)
-    {
-        NodeIndexStack stack = default;
-        int depth = 0;
-        stack[depth++] = startNodeIndex;
-        bool isRoot = true;
-
-        while (depth > 0)
-        {
-            uint nodeIdx = stack[depth - 1];
-            if (nodeIdx >= (uint)nodes.Length)
-            {
-                depth--;
-                isRoot = false;
-                continue;
-            }
-
-            ref readonly ElementNode node = ref nodes[(int)nodeIdx];
-            stack[depth - 1] = isRoot && !followRootSiblings ? ElementNode.NoneIndex : node.NextSiblingIndex;
-            bool curIsRoot = isRoot;
-            isRoot = false;
-
-            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
-            {
-                continue;
-            }
-
-            if ((node.Style.Flags & StyleFlags.OverlayPortal) != 0 && !(curIsRoot && allowRootOverlay))
-            {
-                if (overlayCount < MaxOverlayQueue)
-                {
-                    overlays[overlayCount++] = nodeIdx;
-                }
-
-                continue;
-            }
-
-            if (node.FirstChildIndex != ElementNode.NoneIndex && depth < FrameBuilder.MaxDepth + 1)
-            {
-                stack[depth++] = node.FirstChildIndex;
-            }
-        }
-    }
-
-    private static ClipRect ComputeContentClip(in ClipRect incoming, in Style style, in LayoutBox box)
-    {
-        bool clipX = style.EffectiveOverflowX != OverflowMode.Visible;
-        bool clipY = style.EffectiveOverflowY != OverflowMode.Visible;
-        if (!clipX && !clipY)
-        {
-            return incoming;
-        }
-
-        float border = float.IsFinite(style.BorderWidth) && style.BorderWidth > 0f ? style.BorderWidth : 0f;
-        float minX = incoming.MinX;
-        float maxX = incoming.MaxX;
-        float minY = incoming.MinY;
-        float maxY = incoming.MaxY;
-
-        if (clipX)
-        {
-            float left = box.X + border;
-            float right = MathF.Max(left, box.X + box.Width - border);
-            minX = MathF.Max(minX, left);
-            maxX = MathF.Max(minX, MathF.Min(maxX, right));
-        }
-
-        if (clipY)
-        {
-            float top = box.Y + border;
-            float bottom = MathF.Max(top, box.Y + box.Height - border);
-            minY = MathF.Max(minY, top);
-            maxY = MathF.Max(minY, MathF.Min(maxY, bottom));
-        }
-
-        return new ClipRect(minX, minY, maxX, maxY);
-    }
-
     private static bool HasValidBox(in LayoutBox box) =>
         box.Width > 0f && box.Height > 0f &&
         float.IsFinite(box.X) && float.IsFinite(box.Y) &&
         float.IsFinite(box.Width) && float.IsFinite(box.Height);
-
-    private static bool BoxContains(in LayoutBox box, float x, float y) =>
-        HasValidBox(in box) &&
-        x >= box.X && x < box.X + box.Width &&
-        y >= box.Y && y < box.Y + box.Height;
 
     private static bool ScanHasOverlays(ReadOnlySpan<ElementNode> nodes)
     {
@@ -865,22 +530,6 @@ public static class HitTester
             float maxX = MathF.Max(minX, MathF.Min(MaxX, other.MaxX));
             float maxY = MathF.Max(minY, MathF.Min(MaxY, other.MaxY));
             return new ClipRect(minX, minY, maxX, maxY);
-        }
-    }
-
-    private struct TraversalFrame
-    {
-        public uint CurrentNodeIndex;
-        public ClipRect Clip;
-        public bool ClippedOut;
-        public bool IsRootFrame;
-
-        public TraversalFrame(uint currentNodeIndex, ClipRect clip, bool clippedOut, bool isRootFrame)
-        {
-            CurrentNodeIndex = currentNodeIndex;
-            Clip = clip;
-            ClippedOut = clippedOut;
-            IsRootFrame = isRootFrame;
         }
     }
 

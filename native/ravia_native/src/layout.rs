@@ -16,6 +16,7 @@ use crate::abi::{
 };
 use crate::atlas::GlyphAtlas;
 use crate::image_cache::ImageStagingStore;
+use crate::layout_cache::LayoutCache;
 use crate::overlay::place_overlay_box;
 
 /// Per-node text measurement context attached to `taffy` leaf nodes.
@@ -64,6 +65,8 @@ pub struct RaviaContext {
     overlay_roots: Vec<u32>,
     atlas: GlyphAtlas,
     image_store: ImageStagingStore,
+    layout_cache: LayoutCache,
+    layout_solve_count: u64,
 }
 
 impl RaviaContext {
@@ -83,7 +86,15 @@ impl RaviaContext {
             overlay_roots: Vec::with_capacity(16),
             atlas: GlyphAtlas::new(),
             image_store: ImageStagingStore::new(),
+            layout_cache: LayoutCache::new(),
+            layout_solve_count: 0,
         }
+    }
+
+    /// Number of full `taffy` layout solves executed on this context (stays constant on visual-only frames).
+    #[must_use]
+    pub const fn layout_solve_count(&self) -> u64 {
+        self.layout_solve_count
     }
 
     /// Unique monotonic identifier for this context (used to namespace shared GPU atlas/image caches).
@@ -124,9 +135,18 @@ impl RaviaContext {
         packet: &mut ValidatedFramePacket<'_>,
     ) -> Result<(), RaviaStatus> {
         if packet.nodes.is_empty() || packet.root_node_index == NONE_INDEX {
+            self.layout_cache.invalidate();
             return Ok(());
         }
 
+        // Exact zero-`taffy`-relayout fast path: skips TaffyTree rebuild & solve completely when
+        // only post-layout visual/transform/opacity/color fields changed.
+        if self.layout_cache.try_reuse(packet, &self.image_store) {
+            return Ok(());
+        }
+
+        // Invalidate before mutating so any mid-solve error never leaves a stale cache active.
+        self.layout_cache.invalidate();
         self.taffy.clear();
         self.node_ids.clear();
         self.overlay_roots.clear();
@@ -221,6 +241,8 @@ impl RaviaContext {
 
         // Pass 2: Drain collected overlay roots in DFS order (including nested overlays).
         self.layout_and_place_overlays(packet, available)?;
+        self.layout_solve_count = self.layout_solve_count.wrapping_add(1);
+        self.layout_cache.store(packet, &self.image_store);
         Ok(())
     }
 

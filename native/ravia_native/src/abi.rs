@@ -5,12 +5,14 @@ use std::ffi::c_void;
 use std::mem::{align_of, offset_of, size_of};
 use std::panic::UnwindSafe;
 
+use crate::abi_visual::{validate_visual_effects, VisualEffect};
+
 /// Maximum nodes permitted in a single half of `FrameArena`.
 pub const MAX_NODES: usize = 4096;
 
 /// Maximum UTF-8 byte capacity in a single half of `FrameArena`
-/// (`2,097,152 - 4096 * (256 + 24)`).
-pub const UTF8_CAPACITY_BYTES: usize = 950_272;
+/// (`2,097,152 - 4096 * (256 + 24 + 32)`).
+pub const UTF8_CAPACITY_BYTES: usize = 819_200;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
@@ -525,7 +527,7 @@ pub struct LayoutBox {
     pub content_height: f32,
 }
 
-/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`48` bytes, align `8`).
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`64` bytes, align `8`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct FramePacket {
@@ -535,10 +537,14 @@ pub struct FramePacket {
     pub layout_boxes_out: *mut LayoutBox,
     /// Pointer to contiguous UTF-8 text slab.
     pub utf8_bytes: *const u8,
+    /// Pointer to `VisualEffect[visual_effect_count]` side-table.
+    pub visual_effects: *const VisualEffect,
     /// Active node count (`<= 4096`).
     pub node_count: u32,
-    /// Active UTF-8 byte count (`<= 950,272`).
+    /// Active UTF-8 byte count (`<= 819,200`).
     pub utf8_byte_count: u32,
+    /// Active [`VisualEffect`] side-table entry count (`<= 4095`).
+    pub visual_effect_count: u32,
     /// Root node index (or [`NONE_INDEX`] when empty).
     pub root_node_index: u32,
     /// Logical viewport width.
@@ -547,6 +553,8 @@ pub struct FramePacket {
     pub logical_height: f32,
     /// Per-window DPI scale factor.
     pub dpi_scale: f32,
+    /// Reserved alignment padding.
+    pub reserved: u32,
 }
 
 /// Native window surface descriptor (`40` bytes, align `8`).
@@ -621,10 +629,12 @@ const _: () = {
     assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
-    assert!(size_of::<FramePacket>() == 48);
+    assert!(size_of::<FramePacket>() == 64);
     assert!(align_of::<FramePacket>() == 8);
-    assert!(offset_of!(FramePacket, node_count) == 24);
-    assert!(offset_of!(FramePacket, dpi_scale) == 44);
+    assert!(offset_of!(FramePacket, visual_effects) == 24);
+    assert!(offset_of!(FramePacket, node_count) == 32);
+    assert!(offset_of!(FramePacket, visual_effect_count) == 40);
+    assert!(offset_of!(FramePacket, dpi_scale) == 56);
     assert!(size_of::<RaviaSurfaceDesc>() == 40);
     assert!(align_of::<RaviaSurfaceDesc>() == 8);
     assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
@@ -647,6 +657,8 @@ pub struct ValidatedFramePacket<'a> {
     pub layout_boxes_out: &'a mut [LayoutBox],
     /// Validated UTF-8 slab bytes.
     pub utf8_bytes: &'a [u8],
+    /// Validated [`VisualEffect`] side-table entries.
+    pub visual_effects: &'a [VisualEffect],
     /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
     pub root_node_index: u32,
     /// Viewport logical width.
@@ -720,11 +732,17 @@ pub unsafe fn validate_frame_packet<'a>(
         unsafe { std::slice::from_raw_parts(raw.utf8_bytes, utf8_count) }
     };
 
+    // Validate `visual_effects` pointer/alignment/count before the `node_count == 0` early return.
+    // SAFETY: Caller upholds lifetime `'a` for `visual_effects[..visual_effect_count]`.
+    let visual_effects =
+        unsafe { validate_visual_effects(raw.visual_effects, raw.visual_effect_count)? };
+
     if node_count == 0 {
         return Ok(ValidatedFramePacket {
             nodes: &[],
             layout_boxes_out: &mut [],
             utf8_bytes,
+            visual_effects,
             root_node_index: NONE_INDEX,
             logical_width: raw.logical_width,
             logical_height: raw.logical_height,
@@ -766,6 +784,20 @@ pub unsafe fn validate_frame_packet<'a>(
     {
         return Err(RaviaStatus::InvalidPacket);
     }
+    if !visual_effects.is_empty() {
+        let fx_bytes = visual_effects
+            .len()
+            .checked_mul(size_of::<VisualEffect>())
+            .ok_or(RaviaStatus::InvalidPacket)?;
+        if ranges_overlap_or_wrap(
+            layout_addr,
+            layout_bytes,
+            raw.visual_effects as usize,
+            fx_bytes,
+        ) {
+            return Err(RaviaStatus::InvalidPacket);
+        }
+    }
 
     // SAFETY: Non-null, aligned, disjoint pointers checked above; caller grants exclusive writeback.
     let nodes = unsafe { std::slice::from_raw_parts(raw.nodes, node_count) };
@@ -773,12 +805,13 @@ pub unsafe fn validate_frame_packet<'a>(
     let layout_boxes_out =
         unsafe { std::slice::from_raw_parts_mut(raw.layout_boxes_out, node_count) };
 
-    validate_scene_tree(nodes, utf8_bytes, raw.root_node_index)?;
+    validate_scene_tree(nodes, utf8_bytes, visual_effects.len(), raw.root_node_index)?;
 
     Ok(ValidatedFramePacket {
         nodes,
         layout_boxes_out,
         utf8_bytes,
+        visual_effects,
         root_node_index: raw.root_node_index,
         logical_width: raw.logical_width,
         logical_height: raw.logical_height,
@@ -802,6 +835,7 @@ const fn ranges_overlap_or_wrap(
 fn validate_scene_tree(
     nodes: &[ElementNode],
     utf8_bytes: &[u8],
+    visual_effect_count: usize,
     root_node_index: u32,
 ) -> Result<(), RaviaStatus> {
     const MAX_TREE_DEPTH: u16 = 128;
@@ -843,6 +877,7 @@ fn validate_scene_tree(
             || node.style.overflow > 2
             || node.style.overflow_y > 3
             || node.style.overlay_placement > 9
+            || (node.style.visual_effect_index() as usize) > visual_effect_count
         {
             return Err(RaviaStatus::InvalidPacket);
         }

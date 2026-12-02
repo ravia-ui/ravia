@@ -73,7 +73,7 @@ export default defineConfig({
           items: [
             { label: 'Tailwind utility reference', slug: 'styling/tailwind-tokens' },
             { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
-            { label: 'Spring animations', slug: 'styling/animations' },
+            { label: 'Animations & transitions', slug: 'styling/animations' },
           ],
         },
         {

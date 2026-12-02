@@ -21,6 +21,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "ravia_layout_compute")]
     internal static partial RaviaStatus LayoutCompute(nint context, FramePacket* packet);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_context_get_layout_solve_count")]
+    internal static partial RaviaStatus ContextGetLayoutSolveCount(nint context, ulong* outCount);
+
     [LibraryImport(LibraryName, EntryPoint = "ravia_surface_create")]
     internal static partial RaviaStatus SurfaceCreate(RaviaSurfaceDesc* desc, nint* outSurface);
 

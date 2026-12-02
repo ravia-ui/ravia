@@ -41,6 +41,9 @@ public unsafe ref struct FrameBuilder
     /// <summary>Number of UTF-8 bytes emitted so far in this frame.</summary>
     public readonly uint Utf8ByteCount => _state.Utf8ByteCount;
 
+    /// <summary>Number of <see cref="VisualEffect"/> side-table entries emitted so far in this frame.</summary>
+    public readonly uint VisualEffectCount => _state.VisualEffectCount;
+
     /// <summary>Current container nesting depth.</summary>
     public readonly int Depth => _state.Depth;
 
@@ -166,6 +169,126 @@ public unsafe ref struct FrameBuilder
         float target,
         in SpringConfig config) =>
         _state.UseSpring(ownerId, key, target, in config, out _);
+
+    /// <summary>
+    /// Attaches a post-layout GPU <see cref="VisualEffect"/> to <paramref name="style"/> via the
+    /// active half-arena's side-table (0 B GC; no-op when <paramref name="effect"/> is identity).
+    /// </summary>
+    public void AttachVisualEffect(ref Style style, in VisualEffect effect) =>
+        _state.AttachVisualEffect(ref style, in effect);
+
+    /// <summary>
+    /// Reads or retargets a keyed zero-GC cubic-Bézier tween owned by <paramref name="ownerId"/> on
+    /// the attached <see cref="IComponentHost.Animations"/> pool (snapping to <paramref name="target"/> when unbound).
+    /// </summary>
+    public readonly float UseTween(
+        ComponentId ownerId,
+        uint key,
+        float target,
+        float durationSeconds,
+        in EasingCurve curve,
+        out bool isAnimating) =>
+        _state.UseTween(ownerId, key, target, durationSeconds, in curve, out isAnimating);
+
+    /// <summary>Reads or retargets a keyed zero-GC cubic-Bézier tween owned by <paramref name="ownerId"/>.</summary>
+    public readonly float UseTween(
+        ComponentId ownerId,
+        uint key,
+        float target,
+        float durationSeconds,
+        in EasingCurve curve) =>
+        _state.UseTween(ownerId, key, target, durationSeconds, in curve, out _);
+
+    /// <summary>
+    /// Advances a continuous keyed looping animation between <paramref name="from"/> and <paramref name="to"/>
+    /// on the attached <see cref="IComponentHost.Animations"/> pool (0 B GC).
+    /// </summary>
+    public readonly float UseLoop(
+        ComponentId ownerId,
+        uint key,
+        float from,
+        float to,
+        float durationSeconds,
+        in EasingCurve curve,
+        LoopMode mode,
+        out bool isAnimating) =>
+        _state.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out isAnimating);
+
+    /// <summary>Advances a continuous keyed looping animation between <paramref name="from"/> and <paramref name="to"/> (0 B GC).</summary>
+    public readonly float UseLoop(
+        ComponentId ownerId,
+        uint key,
+        float from,
+        float to,
+        float durationSeconds,
+        in EasingCurve curve,
+        LoopMode mode = LoopMode.Repeat) =>
+        _state.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out _);
+
+    /// <summary>Returns the normalized <c>[0, 1)</c> phase of a continuous keyed loop on the attached animation pool (0 B GC).</summary>
+    public readonly float UseLoopPhase(
+        ComponentId ownerId,
+        uint key,
+        float durationSeconds,
+        LoopMode mode,
+        out bool isAnimating) =>
+        _state.UseLoopPhase(ownerId, key, durationSeconds, mode, out isAnimating);
+
+    /// <summary>Returns the normalized <c>[0, 1)</c> phase of a continuous keyed loop (0 B GC).</summary>
+    public readonly float UseLoopPhase(
+        ComponentId ownerId,
+        uint key,
+        float durationSeconds,
+        LoopMode mode = LoopMode.Repeat) =>
+        _state.UseLoopPhase(ownerId, key, durationSeconds, mode, out _);
+
+    /// <summary>
+    /// Interpolates a <see cref="ColorToken"/> using the active <see cref="FrameArena.ActivePalette"/>,
+    /// restoring the target <see cref="ThemeColorId"/> once settled (0 B GC).
+    /// </summary>
+    public readonly ColorToken UseColorTransition(
+        ComponentId ownerId,
+        uint key,
+        ColorToken target,
+        float durationSeconds,
+        in EasingCurve curve,
+        out bool isAnimating) =>
+        _state.UseColorTransition(ownerId, key, target, durationSeconds, in curve, out isAnimating);
+
+    /// <summary>Interpolates a <see cref="ColorToken"/> using the active <see cref="FrameArena.ActivePalette"/> (0 B GC).</summary>
+    public readonly ColorToken UseColorTransition(
+        ComponentId ownerId,
+        uint key,
+        ColorToken target,
+        float durationSeconds,
+        in EasingCurve curve) =>
+        _state.UseColorTransition(ownerId, key, target, durationSeconds, in curve, out _);
+
+    /// <summary>
+    /// Applies declarative Tailwind transitions (<see cref="TransitionSpec"/>) to <paramref name="style"/>
+    /// and <paramref name="effect"/> via lazy animation slots (0 B GC; no-op when no host is attached).
+    /// </summary>
+    public readonly bool ApplyTransition(
+        ComponentId ownerId,
+        uint stableKey,
+        ref Style style,
+        ref VisualEffect effect,
+        ref bool hasEffect,
+        in TransitionSpec spec) =>
+        _state.ApplyTransition(ownerId, stableKey, ref style, ref effect, ref hasEffect, in spec);
+
+    /// <summary>
+    /// Composes a built-in looping <see cref="PresetAnimation"/> (<c>animate-spin</c>/<c>pulse</c>/<c>bounce</c>/<c>ping</c>)
+    /// onto <paramref name="effect"/> (0 B GC; no-op when no host is attached).
+    /// </summary>
+    public readonly void ApplyPresetAnimation(
+        ComponentId ownerId,
+        uint stableKey,
+        ref Style style,
+        ref VisualEffect effect,
+        ref bool hasEffect,
+        PresetAnimation preset) =>
+        _state.ApplyPresetAnimation(ownerId, stableKey, ref style, ref effect, ref hasEffect, preset);
 
     /// <summary>
     /// Looks up a previously mounted child component on the attached <see cref="IComponentHost"/>

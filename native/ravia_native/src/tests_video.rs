@@ -158,12 +158,15 @@ fn render_nodes_rgba(
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: nodes.len() as u32,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: width as f32,
         logical_height: height as f32,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     let mut packet =
         unsafe { crate::abi::validate_frame_packet(&raw const raw_packet).expect("valid") };
@@ -238,12 +241,15 @@ fn aspect_video_and_square_layout_ratios() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: nodes.len() as u32,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 320.0,
         logical_height: 400.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     let mut packet =
         unsafe { crate::abi::validate_frame_packet(&raw const raw_packet).expect("valid") };

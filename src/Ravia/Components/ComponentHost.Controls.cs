@@ -380,6 +380,7 @@ public sealed partial class ComponentHost
         _keyedEvents.PruneUnvisited(_currentFrame);
         _cascadingContext.PruneUnvisited(_currentFrame);
         _layoutSettleWaiters.PruneUnvisited(_currentFrame);
+        _animations.PruneUnvisited(_currentFrame);
     }
 
     /// <summary>Advances spring and scroll animations by <paramref name="deltaTimeSeconds"/>.</summary>
@@ -404,6 +405,7 @@ public sealed partial class ComponentHost
         _keyedEvents.TouchForComponent(ownerId, _currentFrame);
         _cascadingContext.TouchForComponent(ownerId, _currentFrame);
         _layoutSettleWaiters.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        _animations.TouchForComponent(ownerId, _currentFrame);
     }
 
     private void ReleaseControlSlotsForComponent(ComponentId ownerId)

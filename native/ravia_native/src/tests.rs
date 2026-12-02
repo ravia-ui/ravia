@@ -153,12 +153,15 @@ fn packet_validation_rejects_null_cycles_and_bad_utf8() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 2,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Stack arrays stay alive for call.
     assert_eq!(
@@ -175,12 +178,15 @@ fn packet_validation_rejects_null_cycles_and_bad_utf8() {
         nodes: text_node.as_ptr(),
         layout_boxes_out: box1.as_mut_ptr(),
         utf8_bytes: bad_utf8.as_ptr(),
+        visual_effects: std::ptr::null(),
         node_count: 1,
         utf8_byte_count: 2,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Stack arrays stay alive for call.
     assert_eq!(
@@ -334,12 +340,15 @@ fn headless_single_pass_renders_shadow_border_clip_glyphs_and_swaps_theme() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: text.as_ptr(),
+        visual_effects: std::ptr::null(),
         node_count: 4,
         utf8_byte_count: text.len() as u32,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 320.0,
         logical_height: 200.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
 
     let mut dark = ThemePalette::default();
@@ -496,12 +505,15 @@ fn layout_compute_and_atlas_font_loading_work_deterministically() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: text.as_ptr(),
+        visual_effects: std::ptr::null(),
         node_count: 4,
         utf8_byte_count: text.len() as u32,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 400.0,
         logical_height: 300.0,
         dpi_scale: 2.0,
+        reserved: 0,
     };
     let mut ctx_ptr: *mut RaviaContext = &raw mut ctx;
     // SAFETY: Valid stack pointers.
@@ -516,12 +528,15 @@ fn layout_compute_and_atlas_font_loading_work_deterministically() {
         nodes: std::ptr::null(),
         layout_boxes_out: std::ptr::null_mut(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 0,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: NONE_INDEX,
         logical_width: 400.0,
         logical_height: 300.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     ctx_ptr = &raw mut ctx;
     // SAFETY: Valid stack pointers.
@@ -738,12 +753,15 @@ fn headless_instance_growth_oom_and_surface_validation() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: nodes.len() as u32,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 160.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Valid local slices.
     let mut validated = unsafe { validate_frame_packet(&raw const packet) }.expect("valid");
@@ -790,12 +808,15 @@ fn headless_error_paths_do_not_mutate_theme_palette_ubo() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 1,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 32.0,
         logical_height: 32.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     let mut blue_pal = ThemePalette::default();
     blue_pal.colors[1] = [0.0, 0.0, 1.0, 1.0];
@@ -867,12 +888,15 @@ fn packet_validation_rejects_overlapping_slices_and_unreachable_cycles() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: nodes.as_mut_ptr().cast::<LayoutBox>(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 1,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Validation checks pointer disjointness before dereferencing slices.
     assert_eq!(
@@ -892,12 +916,15 @@ fn packet_validation_rejects_overlapping_slices_and_unreachable_cycles() {
         nodes: orphan_nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 3,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Valid disjoint stack slices.
     assert_eq!(
@@ -916,12 +943,15 @@ fn packet_validation_rejects_overlapping_slices_and_unreachable_cycles() {
         nodes: deep_nodes.as_ptr(),
         layout_boxes_out: deep_boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 130,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Valid disjoint slices.
     assert_eq!(
@@ -950,12 +980,15 @@ fn text_children_child_count_mismatch_and_non_finite_floats_are_handled_safely()
         nodes: bad_text_parent.as_ptr(),
         layout_boxes_out: boxes2.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 2,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Valid stack slices.
     assert_eq!(
@@ -971,12 +1004,15 @@ fn text_children_child_count_mismatch_and_non_finite_floats_are_handled_safely()
         nodes: mismatch_nodes.as_ptr(),
         layout_boxes_out: boxes2.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 2,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Valid stack slices.
     assert_eq!(
@@ -999,12 +1035,15 @@ fn text_children_child_count_mismatch_and_non_finite_floats_are_handled_safely()
         nodes: nan_node.as_ptr(),
         layout_boxes_out: nan_box.as_mut_ptr(),
         utf8_bytes: txt.as_ptr(),
+        visual_effects: std::ptr::null(),
         node_count: 1,
         utf8_byte_count: txt.len() as u32,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 2.0,
+        reserved: 0,
     };
     // SAFETY: Valid stack slices.
     assert_eq!(
@@ -1064,12 +1103,15 @@ fn multi_renderer_sync_and_midframe_atlas_growth_preserve_glyph_pixels() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: text.as_ptr(),
+        visual_effects: std::ptr::null(),
         node_count: 3,
         utf8_byte_count: text.len() as u32,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 240.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
 
     let mut rgba_a = vec![0_u8; 240 * 120 * 4];
@@ -1150,6 +1192,7 @@ fn with_autoreleased_cametallayer<F: FnOnce(*mut std::ffi::c_void)>(f: F) {
 
 #[cfg(target_os = "macos")]
 #[test]
+#[allow(clippy::too_many_lines)]
 fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
     with_autoreleased_cametallayer(|layer| {
         let mut bad_surface: *mut RaviaSurface = std::ptr::null_mut();
@@ -1196,12 +1239,15 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
             nodes: nodes.as_ptr(),
             layout_boxes_out: boxes.as_mut_ptr(),
             utf8_bytes: text.as_ptr(),
+            visual_effects: std::ptr::null(),
             node_count: 4,
             utf8_byte_count: text.len() as u32,
+            visual_effect_count: 0,
             root_node_index: 0,
             logical_width: 160.0,
             logical_height: 120.0,
             dpi_scale: 1.0,
+            reserved: 0,
         };
         let mut palette = ThemePalette::default();
         palette.colors[1] = [0.1, 0.12, 0.16, 1.0];
@@ -1272,12 +1318,15 @@ fn m2a_validation_rejects_bad_overlay_anchor_root_portal_and_overflow_enums() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 1,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 200.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Stack pointers valid for call.
     assert_eq!(
@@ -1364,12 +1413,15 @@ fn m2a_scroll_offset_translation_and_per_axis_clipping_match_layout_and_gpu() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 4,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 120.0,
         logical_height: 80.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
 
     let mut ctx = RaviaContext::new();
@@ -1561,12 +1613,15 @@ fn m2a_overlay_portal_escapes_clip_nested_and_draws_in_one_call() {
         nodes: nodes.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 4,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 160.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
 
     let mut ctx = RaviaContext::new();
@@ -1889,12 +1944,15 @@ unsafe fn render_headless_nodes(
         nodes: nodes.as_ptr(),
         layout_boxes_out: layout_out.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: nodes.len() as u32,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: width as f32,
         logical_height: height as f32,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     let palette = ThemePalette::default();
     let mut render_stats = RaviaRenderStats::default();
@@ -2190,12 +2248,15 @@ fn image_intrinsic_aspect_ratio_layout_and_ffi_safety() {
             nodes: nodes.as_ptr(),
             layout_boxes_out: boxes.as_mut_ptr(),
             utf8_bytes: std::ptr::null(),
+            visual_effects: std::ptr::null(),
             node_count: 2,
             utf8_byte_count: 0,
+            visual_effect_count: 0,
             root_node_index: 0,
             logical_width: 400.0,
             logical_height: 300.0,
             dpi_scale: 1.0,
+            reserved: 0,
         };
         assert_eq!(
             ravia_layout_compute(ctx_ptr, &raw const packet),
@@ -2741,12 +2802,15 @@ unsafe fn render_headless_text_96x48(
         nodes: nodes.as_ptr(),
         layout_boxes_out: layout_out.as_mut_ptr(),
         utf8_bytes: text.as_ptr(),
+        visual_effects: std::ptr::null(),
         node_count: nodes.len() as u32,
         utf8_byte_count: text.len() as u32,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 96.0,
         logical_height: 48.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     let palette = ThemePalette::default();
     let mut render_stats = RaviaRenderStats::default();
@@ -3295,12 +3359,15 @@ fn display_none_root_produces_zero_layout_and_zero_paint() {
         nodes: nodes_root_hidden.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 2,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Stack buffers outlive FFI call.
     assert_eq!(
@@ -3393,12 +3460,15 @@ fn display_none_child_and_nested_overlay_suppressed() {
         nodes: tree.as_ptr(),
         layout_boxes_out: boxes.as_mut_ptr(),
         utf8_bytes: std::ptr::null(),
+        visual_effects: std::ptr::null(),
         node_count: 4,
         utf8_byte_count: 0,
+        visual_effect_count: 0,
         root_node_index: 0,
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
+        reserved: 0,
     };
     // SAFETY: Stack buffers outlive FFI call.
     assert_eq!(

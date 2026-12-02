@@ -5,13 +5,66 @@ use std::ffi::c_void;
 
 use crate::abi::{RaviaStatus, ValidatedFramePacket, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP};
 use crate::abi_video::{RaviaVideoFrameMeta, RaviaVideoHandle, RaviaVideoStats};
-use crate::layout::{snap_rect, RaviaContext};
+use crate::layout::{snap_rect, PhysicalRect, RaviaContext};
 
 use super::image_atlas::ContextImageKey;
 use super::image_fit::compute_fitted_image_rect_and_uv;
-use super::{finite_non_neg, BatchKind, PrimitiveInstance, KIND_IMAGE};
+use super::transform::Transform2D;
+use super::{finite_non_neg, BatchKind, PrimitiveInstance, KIND_IMAGE, KIND_QUAD};
 
 impl super::SharedRenderer {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn emit_node_background_quad(
+        &mut self,
+        node: &crate::abi::ElementNode,
+        phys: PhysicalRect,
+        radii_px: [f32; 4],
+        border_px: f32,
+        clip_rect_px: [f32; 4],
+        intersects_clip: bool,
+        packed_fx: u32,
+    ) -> bool {
+        let style = &node.style;
+        let has_bg = style.background.is_visible();
+        let has_border = border_px > 0.0 && style.border_color.is_visible();
+        let defer_textured_border = (node.kind == crate::abi::ELEMENT_KIND_IMAGE
+            || node.kind == crate::abi::ELEMENT_KIND_GPU_VIEWPORT
+            || node.kind == crate::abi::ELEMENT_KIND_VIDEO
+            || node.kind == crate::abi::ELEMENT_KIND_NATIVE_HOST)
+            && has_border;
+        if (has_bg || (has_border && !defer_textured_border))
+            && node.kind != crate::abi::ELEMENT_KIND_NATIVE_HOST
+            && phys.width > 0.0
+            && phys.height > 0.0
+            && intersects_clip
+        {
+            let emit_border_px = if defer_textured_border {
+                0.0
+            } else {
+                border_px
+            };
+            let tag = KIND_QUAD
+                | (style.background.gpu_palette_tag() << 8)
+                | (style.border_color.gpu_palette_tag() << 16);
+            self.push_instance(
+                PrimitiveInstance {
+                    rect_px: [phys.x, phys.y, phys.width, phys.height],
+                    radii_or_uv: radii_px,
+                    clip_rect_px,
+                    params: [emit_border_px, 0.0, 0.0, 0.0],
+                    packed_colors: [
+                        tag,
+                        style.background.literal_rgba8,
+                        style.border_color.literal_rgba8,
+                        packed_fx,
+                    ],
+                },
+                BatchKind::Primary,
+            );
+        }
+        defer_textured_border
+    }
+
     /// Updates the configured video VRAM byte budget (`MaxVideoBytes`).
     pub fn set_video_budget(&mut self, max_bytes: u64) {
         self.videos.set_budget_bytes(max_bytes);
@@ -133,6 +186,7 @@ impl super::SharedRenderer {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_node_image(
         &mut self,
         ctx: &mut RaviaContext,
@@ -141,6 +195,8 @@ impl super::SharedRenderer {
         border_px: f32,
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
+        transform: Transform2D,
+        packed_fx: u32,
     ) {
         let node = &packet.nodes[node_index];
         let handle = node.image_handle();
@@ -157,21 +213,33 @@ impl super::SharedRenderer {
             return;
         };
 
-        let Some((content_phys, inner_radii, img_clip)) =
-            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
-        else {
+        let Some((local_content_phys, _, inner_radii, img_clip)) = compute_media_box(
+            packet,
+            node_index,
+            border_px,
+            outer_radii_px,
+            clip_rect_px,
+            transform,
+            false,
+        ) else {
             return;
         };
 
         let style = &node.style;
-        let (dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
-            content_phys,
+        // Compute fit/crop in untransformed local space before applying `transform` so `IMAGE_FIT_NONE`
+        // and aspect-ratio crops stay invariant under scale/translate animations.
+        let (local_dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
+            local_content_phys,
             resolved.natural_width as f32,
             resolved.natural_height as f32,
             packet.dpi_scale,
             resolved.uv_rect,
             style.image_fit(),
         );
+        if local_dst_rect[2] <= 0.0 || local_dst_rect[3] <= 0.0 {
+            return;
+        }
+        let dst_rect = transform.map_rect_array(local_dst_rect);
         if dst_rect[2] <= 0.0 || dst_rect[3] <= 0.0 {
             return;
         }
@@ -189,12 +257,13 @@ impl super::SharedRenderer {
                 radii_or_uv: uv_rect,
                 clip_rect_px: img_clip,
                 params: inner_radii,
-                packed_colors: [tag, 0xFFFF_FFFF, 0, 0],
+                packed_colors: [tag, 0xFFFF_FFFF, 0, packed_fx],
             },
             batch_kind,
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_node_viewport(
         &mut self,
         packet: &ValidatedFramePacket<'_>,
@@ -202,6 +271,8 @@ impl super::SharedRenderer {
         border_px: f32,
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
+        transform: Transform2D,
+        packed_fx: u32,
     ) {
         let node = &packet.nodes[node_index];
         let handle = node.viewport_handle();
@@ -214,9 +285,15 @@ impl super::SharedRenderer {
         let premul = resolved.premultiplied_alpha;
         let flip_y = resolved.flip_y;
 
-        let Some((content_phys, inner_radii, vp_clip)) =
-            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
-        else {
+        let Some((_, content_phys, inner_radii, vp_clip)) = compute_media_box(
+            packet,
+            node_index,
+            border_px,
+            outer_radii_px,
+            clip_rect_px,
+            transform,
+            false,
+        ) else {
             return;
         };
 
@@ -238,12 +315,13 @@ impl super::SharedRenderer {
                 radii_or_uv: uv_rect,
                 clip_rect_px: vp_clip,
                 params: inner_radii,
-                packed_colors: [tag, 0xFFFF_FFFF, 0, 0],
+                packed_colors: [tag, 0xFFFF_FFFF, 0, packed_fx],
             },
             BatchKind::Viewport(handle),
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_node_video(
         &mut self,
         packet: &ValidatedFramePacket<'_>,
@@ -251,6 +329,8 @@ impl super::SharedRenderer {
         border_px: f32,
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
+        transform: Transform2D,
+        packed_fx: u32,
     ) {
         let node = &packet.nodes[node_index];
         let handle = node.video_handle();
@@ -264,9 +344,15 @@ impl super::SharedRenderer {
         let coded_h = resolved.coded_height;
         let flip_y = resolved.flip_y;
 
-        let Some((content_phys, inner_radii, vid_clip)) =
-            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
-        else {
+        let Some((local_content_phys, _, inner_radii, vid_clip)) = compute_media_box(
+            packet,
+            node_index,
+            border_px,
+            outer_radii_px,
+            clip_rect_px,
+            transform,
+            false,
+        ) else {
             return;
         };
 
@@ -275,14 +361,18 @@ impl super::SharedRenderer {
         } else {
             [0.0, 0.0, 1.0, 1.0]
         };
-        let (dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
-            content_phys,
+        let (local_dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
+            local_content_phys,
             coded_w as f32,
             coded_h as f32,
             packet.dpi_scale,
             base_uv,
             node.style.image_fit(),
         );
+        if local_dst_rect[2] <= 0.0 || local_dst_rect[3] <= 0.0 {
+            return;
+        }
+        let dst_rect = transform.map_rect_array(local_dst_rect);
         if dst_rect[2] <= 0.0 || dst_rect[3] <= 0.0 {
             return;
         }
@@ -293,12 +383,13 @@ impl super::SharedRenderer {
                 radii_or_uv: uv_rect,
                 clip_rect_px: vid_clip,
                 params: inner_radii,
-                packed_colors: [0, 0, 0, 0],
+                packed_colors: [0, 0, 0, packed_fx],
             },
             BatchKind::VideoYuv(handle),
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_node_native_host(
         &mut self,
         packet: &ValidatedFramePacket<'_>,
@@ -306,10 +397,22 @@ impl super::SharedRenderer {
         border_px: f32,
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
+        transform: Transform2D,
+        packed_fx: u32,
     ) {
-        let Some((content_phys, inner_radii, host_clip)) =
-            compute_media_box(packet, node_index, border_px, outer_radii_px, clip_rect_px)
-        else {
+        // OS underlay surfaces are axis-aligned; hole-punch matches the unrotated scaled box
+        // centered at the transformed origin (clipped against the same unrotated box), and
+        // propagates hierarchical opacity (`bits 0..=15`) so partial opacity blends the underlay
+        // against the painted Ravia background.
+        let Some((_, content_phys, inner_radii, host_clip)) = compute_media_box(
+            packet,
+            node_index,
+            border_px,
+            outer_radii_px,
+            clip_rect_px,
+            transform,
+            true,
+        ) else {
             return;
         };
 
@@ -324,7 +427,7 @@ impl super::SharedRenderer {
                 radii_or_uv: [0.0, 0.0, 1.0, 1.0],
                 clip_rect_px: host_clip,
                 params: inner_radii,
-                packed_colors: [0, 0, 0, 0],
+                packed_colors: [0, 0, 0, packed_fx & 0xFFFF],
             },
             BatchKind::NativeHolePunch,
         );
@@ -337,12 +440,19 @@ fn compute_media_box(
     border_px: f32,
     outer_radii_px: [f32; 4],
     clip_rect_px: [f32; 4],
-) -> Option<(crate::layout::PhysicalRect, [f32; 4], [f32; 4])> {
+    transform: Transform2D,
+    clip_to_unrotated: bool,
+) -> Option<(
+    crate::layout::PhysicalRect,
+    crate::layout::PhysicalRect,
+    [f32; 4],
+    [f32; 4],
+)> {
     let node = &packet.nodes[node_index];
     let layout_box = &packet.layout_boxes_out[node_index];
     let style = &node.style;
     let scale = packet.dpi_scale;
-    let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0;
+    let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
     let border_logical = finite_non_neg(style.border_width);
     let pad_left = finite_non_neg(style.padding.left) + border_logical;
     let pad_right = finite_non_neg(style.padding.right) + border_logical;
@@ -359,15 +469,29 @@ fn compute_media_box(
     if content_box.width <= 0.0 || content_box.height <= 0.0 {
         return None;
     }
-    let content_phys = snap_rect(&content_box, scale, no_snap);
+    let local_content_phys = snap_rect(&content_box, scale, no_snap);
+    if local_content_phys.width <= 0.0 || local_content_phys.height <= 0.0 {
+        return None;
+    }
+    let (content_phys, aabb) = transform.map_physical_rect(local_content_phys);
     if content_phys.width <= 0.0 || content_phys.height <= 0.0 {
         return None;
     }
+    let bounds = if clip_to_unrotated {
+        [
+            content_phys.x,
+            content_phys.y,
+            content_phys.x + content_phys.width,
+            content_phys.y + content_phys.height,
+        ]
+    } else {
+        aabb
+    };
     let media_clip = [
-        clip_rect_px[0].max(content_phys.x),
-        clip_rect_px[1].max(content_phys.y),
-        clip_rect_px[2].min(content_phys.x + content_phys.width),
-        clip_rect_px[3].min(content_phys.y + content_phys.height),
+        clip_rect_px[0].max(bounds[0]),
+        clip_rect_px[1].max(bounds[1]),
+        clip_rect_px[2].min(bounds[2]),
+        clip_rect_px[3].min(bounds[3]),
     ];
     if media_clip[2] <= media_clip[0] || media_clip[3] <= media_clip[1] {
         return None;
@@ -378,5 +502,5 @@ fn compute_media_box(
         (outer_radii_px[2] - border_px).max(0.0),
         (outer_radii_px[3] - border_px).max(0.0),
     ];
-    Some((content_phys, inner_radii, media_clip))
+    Some((local_content_phys, content_phys, inner_radii, media_clip))
 }

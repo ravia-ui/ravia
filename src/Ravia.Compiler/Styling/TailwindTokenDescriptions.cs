@@ -95,6 +95,32 @@ internal static class TailwindTokenDescriptions
         ["aspect-video"] = "Fixed `16:9` widescreen video Flexbox aspect ratio (`AspectRatioPreset.Video`).",
         ["aspect-4/3"] = "Fixed `4:3` photo Flexbox aspect ratio (`AspectRatioPreset.Photo`).",
         ["aspect-9/16"] = "Fixed `9:16` vertical portrait Flexbox aspect ratio (`AspectRatioPreset.Portrait`).",
+        ["transition"] = "Smoothly transitions colors, opacity, shadow, and transform at 120 Hz with 0 Flexbox relayouts (`TransitionProperty.Default`).",
+        ["transition-none"] = "Disables declarative Tailwind transitions (`TransitionProperty.None`).",
+        ["transition-all"] = "Smoothly transitions colors, opacity, shadow, transform, and border-radius with 0 Flexbox relayouts (`TransitionProperty.All`).",
+        ["transition-colors"] = "Smoothly interpolates background, border, text, and shadow colors, restoring `ThemeColorId` upon settling (`TransitionProperty.Colors`).",
+        ["transition-opacity"] = "Smoothly interpolates post-layout GPU opacity (`TransitionProperty.Opacity`).",
+        ["transition-shadow"] = "Smoothly interpolates analytic SDF shadow offset, blur, spread, and color (`TransitionProperty.Shadow`).",
+        ["transition-transform"] = "Smoothly interpolates post-layout GPU translation and scale (`TransitionProperty.Transform`).",
+        ["ease-linear"] = "Linear transition timing curve (`EasingCurve.Linear`).",
+        ["ease-in"] = "CSS ease-in cubic-Bézier timing curve (`EasingCurve.EaseIn`).",
+        ["ease-out"] = "CSS ease-out cubic-Bézier timing curve (`EasingCurve.EaseOut`).",
+        ["ease-in-out"] = "CSS ease-in-out cubic-Bézier timing curve (`EasingCurve.EaseInOut`).",
+        ["ease-spring"] = "Damped harmonic spring timing for scalar/transform/opacity transition channels (`SpringConfig.Default`).",
+        ["animate-none"] = "Disables built-in looping preset animation (`PresetAnimation.None`).",
+        ["animate-spin"] = "Continuous 360° clockwise GPU vertex rotation (`PresetAnimation.Spin`, 1.0 s period; auto-prunes when hidden and pauses in background).",
+        ["animate-pulse"] = "Smooth opacity pulse `1.0 ↔ 0.5` (`PresetAnimation.Pulse`, 2.0 s full cycle; 0 B GC).",
+        ["animate-bounce"] = "Smooth vertical GPU bounce `0 ↔ -6 pt` (`PresetAnimation.Bounce`, 1.0 s full cycle; 0 B GC).",
+        ["animate-ping"] = "Expanding scale + fade ripple (`PresetAnimation.Ping`, 1.0 s period; 0 B GC).",
+        ["origin-center"] = "Post-layout GPU transform pivot at center `(0.5, 0.5)`.",
+        ["origin-top"] = "Post-layout GPU transform pivot at top center `(0.5, 0.0)`.",
+        ["origin-top-right"] = "Post-layout GPU transform pivot at top-right `(1.0, 0.0)`.",
+        ["origin-right"] = "Post-layout GPU transform pivot at center-right `(1.0, 0.5)`.",
+        ["origin-bottom-right"] = "Post-layout GPU transform pivot at bottom-right `(1.0, 1.0)`.",
+        ["origin-bottom"] = "Post-layout GPU transform pivot at bottom center `(0.5, 1.0)`.",
+        ["origin-bottom-left"] = "Post-layout GPU transform pivot at bottom-left `(0.0, 1.0)`.",
+        ["origin-left"] = "Post-layout GPU transform pivot at center-left `(0.0, 0.5)`.",
+        ["origin-top-left"] = "Post-layout GPU transform pivot at top-left `(0.0, 0.0)`.",
     };
 
     public static string DescribeToken(string fullToken)
@@ -146,6 +172,26 @@ internal static class TailwindTokenDescriptions
         if (token.StartsWith("shadow", StringComparison.Ordinal) || token.StartsWith("ring", StringComparison.Ordinal))
         {
             return $"{prefix}Analytic SDF shadow / focus-ring utility `{token}`.";
+        }
+
+        if (token.StartsWith("opacity-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Post-layout hierarchical GPU opacity utility `{token}` (0 Flexbox relayouts).";
+        }
+
+        if (token.StartsWith("scale-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Post-layout GPU scale transform utility `{token}` (0 Flexbox relayouts).";
+        }
+
+        if (token.StartsWith("translate-", StringComparison.Ordinal) || token.StartsWith("-translate-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Post-layout GPU translation transform utility `{token}` (0 Flexbox relayouts).";
+        }
+
+        if (token.StartsWith("duration-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Declarative transition duration utility `{token}`.";
         }
 
         return $"{prefix}Ravia compile-time Tailwind utility `{token}`.";

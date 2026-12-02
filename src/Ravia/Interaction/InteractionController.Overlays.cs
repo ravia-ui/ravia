@@ -15,8 +15,7 @@ public sealed partial class InteractionController
         }
 
         if (!HitTester.TryFindTopmostOverlay(
-            arena.ActiveNodes,
-            arena.RootNodeIndex,
+            arena,
             StyleFlags.OverlayPortal | StyleFlags.OverlayDismissOnOutsideClick,
             out HitTestMatch overlay))
         {
@@ -57,8 +56,7 @@ public sealed partial class InteractionController
         }
 
         if (!HitTester.TryFindTopmostOverlay(
-            arena.ActiveNodes,
-            arena.RootNodeIndex,
+            arena,
             StyleFlags.OverlayPortal,
             out HitTestMatch overlay,
             requireEventSlot: true))
@@ -88,8 +86,7 @@ public sealed partial class InteractionController
 
         if (arena.HasOverlays &&
             HitTester.TryFindTopmostOverlay(
-                arena.ActiveNodes,
-                arena.RootNodeIndex,
+                arena,
                 StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
                 out HitTestMatch trappedOverlay))
         {
@@ -143,7 +140,8 @@ public sealed partial class InteractionController
             bool stillOpen = arena.HasOverlays &&
                 HitTester.TryFindNodeByKey(nodes, root, top.OverlayComponentId, top.OverlayStableKey, out HitTestMatch m) &&
                 (nodes[(int)m.NodeIndex].Style.Flags & (StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap)) ==
-                    (StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap);
+                    (StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap) &&
+                HitTester.IsOverlayVisible(arena, m.NodeIndex);
             if (stillOpen)
             {
                 break;
@@ -169,8 +167,7 @@ public sealed partial class InteractionController
         // Check whether a new focus-trapped overlay opened on top.
         if (arena.HasOverlays &&
             HitTester.TryFindTopmostOverlay(
-                nodes,
-                root,
+                arena,
                 StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
                 out HitTestMatch activeTrap) &&
             activeTrap.ComponentId != 0 &&

@@ -157,9 +157,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         _renderer = renderer;
         _metrics = initialMetrics;
         _activeInputModality = initialMetrics.InitialModality;
-        _activePalette = scene.InitialPalette;
+        ApplyThemePalette(scene.InitialPalette);
         _layoutDirty = true;
-        _themeDirty = true;
     }
 
     /// <summary>Current per-window viewport metrics.</summary>
@@ -394,12 +393,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         _layoutDirty = true;
     }
 
-    /// <summary>Queues an O(1) theme palette swap without marking layout dirty.</summary>
-    public void SwapThemePalette(in ThemePalette palette)
-    {
-        _activePalette = palette;
-        _themeDirty = true;
-    }
+    /// <summary>Queues an O(1) theme palette swap without marking layout dirty unless color transitions are active.</summary>
+    public void SwapThemePalette(in ThemePalette palette) => ApplyThemePalette(in palette);
 
     /// <summary>Dispatches a key-down event with <see cref="KeyModifiers.None"/> to the scene.</summary>
     public bool HandleKeyDown(KeyCode key) => HandleKeyDown(key, KeyModifiers.None);
@@ -888,8 +883,20 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
         if (invalidation.ThemeDirty)
         {
-            _activePalette = invalidation.PendingPalette;
-            _themeDirty = true;
+            ThemePalette pending = invalidation.PendingPalette;
+            ApplyThemePalette(in pending);
+        }
+    }
+
+    private void ApplyThemePalette(in ThemePalette palette)
+    {
+        _activePalette = palette;
+        _arena.SetActivePalette(in _activePalette);
+        _themeDirty = true;
+        if (_scene.HasActiveColorAnimations)
+        {
+            _scene.OnThemePaletteSwapped();
+            _layoutDirty = true;
         }
     }
 }

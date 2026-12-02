@@ -67,6 +67,12 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     public bool HasActiveAnimations => _host.HasActiveControlAnimations;
 
     /// <inheritdoc />
+    public bool HasActiveColorAnimations => _host.Animations.HasActiveColorAnimations;
+
+    /// <inheritdoc />
+    public void OnThemePaletteSwapped() => _host.Animations.MarkActiveColorOwnersDirty(_host);
+
+    /// <inheritdoc />
     public bool HasGpuViewports => _host.HasGpuViewports;
 
     /// <inheritdoc />

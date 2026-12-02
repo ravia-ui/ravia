@@ -21,6 +21,7 @@ public partial class ResponsiveStatusStrip
     private readonly StatusStripViewModel _vm = new();
     private StatusStripViewModel? _observedVm;
     private StyleOverride _accentStyle = StyleOverride.Empty.WithBorderWidth(1f);
+    private bool _syncing;
 
     /// <summary>Cascaded adaptive viewport metadata automatically supplied by the host.</summary>
     [CascadingParameter]
@@ -48,5 +49,11 @@ public partial class ResponsiveStatusStrip
     private void SelectPreset(int preset)
     {
         _vm.SelectedPreset = preset;
+    }
+
+    private void ToggleSync()
+    {
+        _syncing = !_syncing;
+        StateHasChanged();
     }
 }

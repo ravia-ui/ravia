@@ -119,6 +119,27 @@ public readonly struct ThemeColorRgba : IEquatable<ThemeColorRgba>
             (byte)((rgba8 >> 8) & 0xFF),
             (byte)(rgba8 & 0xFF));
 
+    /// <summary>Linearly interpolates two perceptual sRGB colors by clamped <paramref name="t"/> in <c>[0, 1]</c> (0 B GC).</summary>
+    public static ThemeColorRgba Lerp(in ThemeColorRgba from, in ThemeColorRgba to, float t)
+    {
+        float k = float.IsFinite(t) ? Math.Clamp(t, 0f, 1f) : 1f;
+        return new ThemeColorRgba(
+            from.R + ((to.R - from.R) * k),
+            from.G + ((to.G - from.G) * k),
+            from.B + ((to.B - from.B) * k),
+            from.A + ((to.A - from.A) * k));
+    }
+
+    /// <summary>Packs this color into <c>0xRRGGBBAA</c> with clamping and nearest-integer rounding (0 B GC).</summary>
+    public uint ToHexRgba()
+    {
+        uint r = (uint)Math.Clamp((int)MathF.Round(R * 255f), 0, 255);
+        uint g = (uint)Math.Clamp((int)MathF.Round(G * 255f), 0, 255);
+        uint b = (uint)Math.Clamp((int)MathF.Round(B * 255f), 0, 255);
+        uint a = (uint)Math.Clamp((int)MathF.Round(A * 255f), 0, 255);
+        return (r << 24) | (g << 16) | (b << 8) | a;
+    }
+
     /// <inheritdoc />
     public bool Equals(ThemeColorRgba other) =>
         BitConverter.SingleToInt32Bits(R) == BitConverter.SingleToInt32Bits(other.R) &&

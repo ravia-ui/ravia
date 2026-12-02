@@ -1,0 +1,17 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Col Class="w-full p-4 gap-3 bg-app">
+    <Row Class="items-center gap-3">
+        <Button OnClick="ToggleLoading"
+                Class="px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-150 ease-out active:scale-95 @(_loading ? "bg-accent text-white" : "bg-surface text-primary hover:bg-surface-hover")">
+            @(_loading ? "Stop Spinner" : "Start Spinner")
+        </Button>
+
+        <Box Class="w-5 h-5 rounded-sm bg-accent origin-center @(_loading ? "animate-spin" : "animate-none opacity-40")" />
+    </Row>
+
+    <Box Class="p-3 rounded-lg bg-surface-elevated transition-all duration-200 ease-spring @(_expanded ? "opacity-100 translate-y-0 scale-100" : "opacity-50 -translate-y-2 scale-95")">
+        <Text Class="text-sm text-primary">Post-layout GPU transforms animate at 120 Hz with 0 Flexbox relayouts and 0 B GC.</Text>
+    </Box>
+</Col>

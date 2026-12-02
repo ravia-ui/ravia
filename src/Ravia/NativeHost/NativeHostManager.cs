@@ -103,6 +103,7 @@ public sealed class NativeHostManager : IDisposable
 
         ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
         ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        ReadOnlySpan<VisualEffect> effects = arena.ActiveVisualEffects;
         ReadOnlySpan<uint> parents = slotTable.BuildParentIndices(nodes);
         float vpW = MathF.Max(0f, arena.LogicalWidth);
         float vpH = MathF.Max(0f, arena.LogicalHeight);
@@ -138,7 +139,26 @@ public sealed class NativeHostManager : IDisposable
             float w = MathF.Max(0f, box.Width - (padL + padR));
             float h = MathF.Max(0f, box.Height - (padT + padB));
 
-            ComputeHierarchicalClip(nodes, boxes, parents, slot.NodeIndex, vpW, vpH, out float clipMinX, out float clipMinY, out float clipMaxX, out float clipMaxY);
+            bool ancestorVisible = ComputeHierarchicalTransformAndClip(
+                nodes,
+                boxes,
+                effects,
+                parents,
+                slot.NodeIndex,
+                vpW,
+                vpH,
+                out Transform2D nodeTransform,
+                out float clipMinX,
+                out float clipMinY,
+                out float clipMaxX,
+                out float clipMaxY);
+
+            if (!nodeTransform.IsGeometricIdentity)
+            {
+                // OS underlays are axis-aligned; match the GPU hole-punch unrotated box centered at the transformed origin.
+                nodeTransform.TransformUnrotatedBox(x, y, w, h, out x, out y, out w, out h);
+            }
+
             clipMinX = MathF.Max(clipMinX, x);
             clipMinY = MathF.Max(clipMinY, y);
             clipMaxX = MathF.Min(clipMaxX, x + w);
@@ -146,17 +166,25 @@ public sealed class NativeHostManager : IDisposable
 
             float clipW = MathF.Max(0f, clipMaxX - clipMinX);
             float clipH = MathF.Max(0f, clipMaxY - clipMinY);
-            bool visible = hostVisible && w > 0.5f && h > 0.5f && clipW > 0.5f && clipH > 0.5f;
+            bool visible = hostVisible &&
+                ancestorVisible &&
+                !nodeTransform.IsInvisible &&
+                !nodeTransform.IsCollapsed &&
+                w > 0.5f &&
+                h > 0.5f &&
+                clipW > 0.5f &&
+                clipH > 0.5f;
             if (visible)
             {
                 anyVisible = true;
             }
 
+            float radiusScale = MathF.Min(nodeTransform.ScaleX, nodeTransform.ScaleY);
             var radii = new Corners(
-                MathF.Max(0f, NonNeg(node.Style.BorderRadius.TopLeft) - border),
-                MathF.Max(0f, NonNeg(node.Style.BorderRadius.TopRight) - border),
-                MathF.Max(0f, NonNeg(node.Style.BorderRadius.BottomRight) - border),
-                MathF.Max(0f, NonNeg(node.Style.BorderRadius.BottomLeft) - border));
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.TopLeft) - border) * radiusScale,
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.TopRight) - border) * radiusScale,
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.BottomRight) - border) * radiusScale,
+                MathF.Max(0f, NonNeg(node.Style.BorderRadius.BottomLeft) - border) * radiusScale);
 
             var placement = new NativeHostPlacement(
                 slot.HostId,
@@ -282,13 +310,15 @@ public sealed class NativeHostManager : IDisposable
         _pendingDetachCount = 0;
     }
 
-    private static void ComputeHierarchicalClip(
+    private static bool ComputeHierarchicalTransformAndClip(
         ReadOnlySpan<ElementNode> nodes,
         ReadOnlySpan<LayoutBox> boxes,
+        ReadOnlySpan<VisualEffect> effects,
         ReadOnlySpan<uint> parents,
         uint nodeIndex,
         float vpW,
         float vpH,
+        out Transform2D nodeTransform,
         out float minX,
         out float minY,
         out float maxX,
@@ -298,41 +328,92 @@ public sealed class NativeHostManager : IDisposable
         minY = 0f;
         maxX = vpW;
         maxY = vpH;
+        nodeTransform = Transform2D.Identity;
 
-        uint cursor = parents[(int)nodeIndex];
-        int guard = 0;
-        while (cursor != ElementNode.NoneIndex && cursor < (uint)nodes.Length && guard++ < 128)
+        Span<uint> chain = stackalloc uint[FrameBuilder.MaxDepth + 2];
+        int count = 0;
+        uint cursor = nodeIndex;
+        while (cursor != ElementNode.NoneIndex && cursor < (uint)nodes.Length && count < chain.Length)
         {
-            ref readonly ElementNode anc = ref nodes[(int)cursor];
-            if ((anc.Style.Flags & StyleFlags.OverlayPortal) != 0)
-            {
-                break;
-            }
-
-            ref readonly LayoutBox ancBox = ref boxes[(int)cursor];
-            float ancBorder = NonNeg(anc.Style.BorderWidth);
-            bool clipX = anc.Style.Overflow is OverflowMode.Clip or OverflowMode.Scroll;
-            bool clipY = anc.Style.OverflowY switch
-            {
-                OverflowAxis.Visible => false,
-                OverflowAxis.Clip or OverflowAxis.Scroll => true,
-                _ => clipX,
-            };
-
-            if (clipX)
-            {
-                minX = MathF.Max(minX, ancBox.X + ancBorder);
-                maxX = MathF.Min(maxX, ancBox.X + ancBox.Width - ancBorder);
-            }
-
-            if (clipY)
-            {
-                minY = MathF.Max(minY, ancBox.Y + ancBorder);
-                maxY = MathF.Min(maxY, ancBox.Y + ancBox.Height - ancBorder);
-            }
-
-            cursor = parents[(int)cursor];
+            chain[count++] = cursor;
+            cursor = cursor < (uint)parents.Length ? parents[(int)cursor] : ElementNode.NoneIndex;
         }
+
+        Transform2D transform = Transform2D.Identity;
+        bool hasEffects = !effects.IsEmpty;
+        for (int i = count - 1; i >= 0; i--)
+        {
+            uint idx = chain[i];
+            ref readonly ElementNode cur = ref nodes[(int)idx];
+            if ((cur.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                return false;
+            }
+
+            ref readonly LayoutBox curBox = ref boxes[(int)idx];
+            bool isOverlay = (cur.Style.Flags & StyleFlags.OverlayPortal) != 0;
+            if (isOverlay && i < count - 1)
+            {
+                // Pass-2 overlay resets transform and clip to viewport while respecting ancestor visibility checked above.
+                transform = Transform2D.Identity;
+                minX = 0f;
+                minY = 0f;
+                maxX = vpW;
+                maxY = vpH;
+            }
+
+            if (hasEffects)
+            {
+                transform = transform.ComposeNode(in cur, in curBox, effects);
+                if (transform.IsInvisible || transform.IsCollapsed)
+                {
+                    nodeTransform = transform;
+                    return false;
+                }
+            }
+
+            // Apply ancestor overflow clips (skip the leaf NativeHost itself).
+            if (i > 0)
+            {
+                float ancBorder = NonNeg(cur.Style.BorderWidth);
+                bool clipX = cur.Style.Overflow is OverflowMode.Clip or OverflowMode.Scroll;
+                bool clipY = cur.Style.OverflowY switch
+                {
+                    OverflowAxis.Visible => false,
+                    OverflowAxis.Clip or OverflowAxis.Scroll => true,
+                    _ => clipX,
+                };
+
+                if (clipX || clipY)
+                {
+                    float bx = curBox.X;
+                    float by = curBox.Y;
+                    float bw = curBox.Width;
+                    float bh = curBox.Height;
+                    float scaledBorder = ancBorder;
+                    if (!transform.IsGeometricIdentity)
+                    {
+                        transform.TransformRect(bx, by, bw, bh, out bx, out by, out bw, out bh);
+                        scaledBorder = ancBorder * MathF.Min(transform.ScaleX, transform.ScaleY);
+                    }
+
+                    if (clipX)
+                    {
+                        minX = MathF.Max(minX, bx + scaledBorder);
+                        maxX = MathF.Min(maxX, bx + bw - scaledBorder);
+                    }
+
+                    if (clipY)
+                    {
+                        minY = MathF.Max(minY, by + scaledBorder);
+                        maxY = MathF.Min(maxY, by + bh - scaledBorder);
+                    }
+                }
+            }
+        }
+
+        nodeTransform = transform;
+        return true;
     }
 
     private static float NonNeg(float v) => float.IsFinite(v) && v > 0f ? v : 0f;

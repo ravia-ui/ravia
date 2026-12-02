@@ -54,7 +54,11 @@ struct VertexOutput {
     @location(3) clip_rect_px: vec4<f32>,
     @location(4) params: vec4<f32>,
     @location(5) uv: vec2<f32>,
+    @location(6) local_px: vec2<f32>,
+    @location(7) @interpolate(flat) packed_fx: u32,
 };
+
+const TAU: f32 = 6.283185307179586;
 
 @vertex
 fn vs_main(
@@ -73,12 +77,28 @@ fn vs_main(
 
     let quad_min = inst.rect_px.xy - vec2<f32>(1.0);
     let quad_max = inst.rect_px.xy + inst.rect_px.zw + vec2<f32>(1.0);
-    let pos_px = mix(quad_min, quad_max, corner);
+    let unrotated_px = mix(quad_min, quad_max, corner);
+    let pivot = inst.rect_px.xy + inst.rect_px.zw * 0.5;
+    let local_px = unrotated_px - pivot;
+
+    let rot_u16 = (inst.packed_colors.w >> 16u) & 0xFFFFu;
+    var pos_px = unrotated_px;
+    if rot_u16 != 0u {
+        let angle = f32(rot_u16) * (TAU / 65536.0);
+        let c = cos(angle);
+        let s = sin(angle);
+        let rotated = vec2<f32>(
+            local_px.x * c - local_px.y * s,
+            local_px.x * s + local_px.y * c,
+        );
+        pos_px = pivot + rotated;
+    }
+
     let safe_vp = max(viewport.viewport_px, vec2<f32>(1.0, 1.0));
     let ndc_x = (pos_px.x / safe_vp.x) * 2.0 - 1.0;
     let ndc_y = 1.0 - (pos_px.y / safe_vp.y) * 2.0;
 
-    let local_t = (pos_px - inst.rect_px.xy) / max(inst.rect_px.zw, vec2<f32>(1.0, 1.0));
+    let local_t = (unrotated_px - inst.rect_px.xy) / max(inst.rect_px.zw, vec2<f32>(1e-4, 1e-4));
 
     var out: VertexOutput;
     out.clip_position = vec4<f32>(ndc_x, ndc_y, 0.0, 1.0);
@@ -88,6 +108,8 @@ fn vs_main(
     out.clip_rect_px = inst.clip_rect_px;
     out.params = inst.params;
     out.uv = mix(inst.radii_or_uv.xy, inst.radii_or_uv.zw, local_t);
+    out.local_px = local_px;
+    out.packed_fx = inst.packed_colors.w;
     return out;
 }
 
@@ -180,12 +202,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
 
+    let opacity = clamp(1.0 - f32(in.packed_fx & 0xFFFFu) / 65535.0, 0.0, 1.0);
+    if opacity <= 0.001 {
+        discard;
+    }
+
     let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
-    let center = in.rect_px.xy + in.rect_px.zw * 0.5;
-    let p = in.pos_px - center;
-    let dist = sd_rounded_box(p, half_size, in.params);
+    let dist = sd_rounded_box(in.local_px, half_size, in.params);
     let outer_alpha = clamp(0.5 - dist, 0.0, 1.0);
-    if outer_alpha <= 0.001 {
+    let final_a = outer_alpha * opacity;
+    if final_a <= 0.001 {
         discard;
     }
 
@@ -221,5 +247,5 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         rgb = linear_to_srgb(aces_tonemap(linear_rgb));
     }
 
-    return vec4<f32>(rgb, outer_alpha);
+    return vec4<f32>(rgb, final_a);
 }

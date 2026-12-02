@@ -16,6 +16,7 @@ internal unsafe partial struct FrameBuilderState
     private readonly FrameArena _arena;
     private readonly ElementNode* _nodes;
     private readonly byte* _utf8Base;
+    private readonly VisualEffect* _visualEffects;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -27,6 +28,7 @@ internal unsafe partial struct FrameBuilderState
     private int _skippedDepth;
     private uint _nodeCount;
     private uint _utf8ByteCount;
+    private uint _visualEffectCount;
     private uint _rootNodeIndex;
     private bool _truncated;
     private bool _hasOverlays;
@@ -40,6 +42,7 @@ internal unsafe partial struct FrameBuilderState
         _arena = arena;
         _nodes = arena.GetActiveNodesPointer();
         _utf8Base = arena.GetActiveUtf8Pointer();
+        _visualEffects = arena.GetActiveVisualEffectsPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -51,6 +54,7 @@ internal unsafe partial struct FrameBuilderState
         _skippedDepth = 0;
         _nodeCount = 0;
         _utf8ByteCount = 0;
+        _visualEffectCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
         _hasOverlays = false;
@@ -58,6 +62,7 @@ internal unsafe partial struct FrameBuilderState
 
     internal readonly uint NodeCount => _nodeCount;
     internal readonly uint Utf8ByteCount => _utf8ByteCount;
+    internal readonly uint VisualEffectCount => _visualEffectCount;
     internal readonly int Depth => _depth;
     internal readonly bool Truncated => _truncated;
     internal readonly InteractionSnapshot Interaction => _interaction;
@@ -509,6 +514,28 @@ internal unsafe partial struct FrameBuilderState
             return false;
         }
 
+        // Pre-validate all VisualEffect side-table references and capacity before mutating destination state.
+        uint prevVisualEffectCount = _arena.PreviousVisualEffectCount;
+        uint neededVisualEffects = 0;
+        for (uint i = 0; i < prevNodeCount; i++)
+        {
+            uint fxIdx = (prevNodes + prevNodeStart + i)->Style.VisualEffectIndex;
+            if (fxIdx != 0)
+            {
+                if (fxIdx > prevVisualEffectCount)
+                {
+                    return false;
+                }
+
+                neededVisualEffects++;
+            }
+        }
+
+        if ((ulong)_visualEffectCount + neededVisualEffects > FrameArena.MaxVisualEffects)
+        {
+            return false;
+        }
+
         long nodeBytes = (long)prevNodeCount * sizeof(ElementNode);
         Buffer.MemoryCopy(prevNodes + prevNodeStart, _nodes + dstNodeStart, nodeBytes, nodeBytes);
 
@@ -520,6 +547,8 @@ internal unsafe partial struct FrameBuilderState
 
         long nodeDelta = (long)dstNodeStart - prevNodeStart;
         long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
+        VisualEffect* prevVisualEffects = neededVisualEffects > 0 ? _arena.GetPreviousVisualEffectsPointer() : null;
+        uint nextVisualEffectCount = _visualEffectCount;
 
         bool copiedHasOverlays = false;
         for (uint i = 0; i < prevNodeCount; i++)
@@ -562,6 +591,14 @@ internal unsafe partial struct FrameBuilderState
             if ((dst->Style.Flags & StyleFlags.OverlayPortal) != 0)
             {
                 copiedHasOverlays = true;
+            }
+
+            uint prevFxIdx = dst->Style.VisualEffectIndex;
+            if (prevFxIdx != 0)
+            {
+                _visualEffects[nextVisualEffectCount] = prevVisualEffects[prevFxIdx - 1];
+                nextVisualEffectCount++;
+                dst->Style.VisualEffectIndex = nextVisualEffectCount;
             }
 
             if (dst->Kind == ElementKind.Text)
@@ -607,12 +644,14 @@ internal unsafe partial struct FrameBuilderState
 
         _nodeCount = dstNodeStart + prevNodeCount;
         _utf8ByteCount = dstUtf8Start + prevUtf8Length;
+        _visualEffectCount = nextVisualEffectCount;
         if (copiedHasOverlays)
         {
             _hasOverlays = true;
         }
 
         _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
+        _arena.SyncVisualEffectCount(_visualEffectCount);
         return true;
     }
 

@@ -19,15 +19,19 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(212, sizeof(Style));
         Assert.Equal(256, sizeof(ElementNode));
         Assert.Equal(24, sizeof(LayoutBox));
-        Assert.Equal(48, sizeof(FramePacket));
+        Assert.Equal(32, sizeof(VisualEffect));
+        Assert.Equal(64, sizeof(FramePacket));
         Assert.Equal(40, sizeof(RaviaSurfaceDesc));
         Assert.Equal(16, sizeof(RaviaRenderStats));
 
         Assert.Equal(4 * 1024 * 1024, FrameArena.TotalBytes);
         Assert.Equal(2 * 1024 * 1024, FrameArena.HalfArenaBytes);
         Assert.Equal(1_048_576, FrameArena.LayoutBoxesSectionOffset);
-        Assert.Equal(1_146_880, FrameArena.Utf8SectionOffset);
-        Assert.Equal(950_272, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_146_880, FrameArena.VisualEffectsSectionOffset);
+        Assert.Equal(131_072, FrameArena.VisualEffectsSectionBytes);
+        Assert.Equal(4095, FrameArena.MaxVisualEffects);
+        Assert.Equal(1_277_952, FrameArena.Utf8SectionOffset);
+        Assert.Equal(819_200, FrameArena.Utf8CapacityBytes);
 
         // Verify critical field offsets match Rust `offset_of!` assertions.
         Assert.Equal((nint)8, Marshal.OffsetOf<Style>(nameof(Style.Width)));
@@ -50,8 +54,24 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)40, Marshal.OffsetOf<ElementNode>(nameof(ElementNode.OverlayAnchorIndex)));
         Assert.Equal((nint)44, Marshal.OffsetOf<ElementNode>(nameof(ElementNode.Style)));
 
-        Assert.Equal((nint)24, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.NodeCount)));
-        Assert.Equal((nint)44, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.DpiScale)));
+        Assert.Equal((nint)0, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.TranslateX)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.TranslateY)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.ScaleX)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.ScaleY)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.Opacity)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.RotationRadians)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.OriginX)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<VisualEffect>(nameof(VisualEffect.OriginY)));
+
+        Assert.Equal((nint)24, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.VisualEffects)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.NodeCount)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Utf8ByteCount)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.VisualEffectCount)));
+        Assert.Equal((nint)44, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.RootNodeIndex)));
+        Assert.Equal((nint)48, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LogicalWidth)));
+        Assert.Equal((nint)52, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LogicalHeight)));
+        Assert.Equal((nint)56, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.DpiScale)));
+        Assert.Equal((nint)60, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Reserved)));
 
         Assert.Equal((nint)16, Marshal.OffsetOf<RaviaSurfaceDesc>(nameof(RaviaSurfaceDesc.Kind)));
         Assert.Equal((nint)32, Marshal.OffsetOf<RaviaSurfaceDesc>(nameof(RaviaSurfaceDesc.DpiScale)));

@@ -102,6 +102,11 @@ internal static class CompletionHandler
         for (int i = 0; i < vocab.Length; i++)
         {
             string tok = vocab[i];
+            if (variantPrefix.Length > 0 && IsBaseOnlyMotionDirective(tok))
+            {
+                continue;
+            }
+
             if (tokenPrefix.Length > 0 && !tok.StartsWith(tokenPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -124,6 +129,13 @@ internal static class CompletionHandler
 
         return new LspCompletionList { Items = items };
     }
+
+    private static bool IsBaseOnlyMotionDirective(string tok) =>
+        string.Equals(tok, "transition", StringComparison.Ordinal) ||
+        tok.StartsWith("transition-", StringComparison.Ordinal) ||
+        tok.StartsWith("duration-", StringComparison.Ordinal) ||
+        tok.StartsWith("ease-", StringComparison.Ordinal) ||
+        tok.StartsWith("animate-", StringComparison.Ordinal);
 
     private static async Task<LspCompletionList> CompleteTagNamesAsync(
         OpenDocument document,

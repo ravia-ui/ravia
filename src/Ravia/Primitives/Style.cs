@@ -243,6 +243,9 @@ public enum StyleFlags : uint
 
     /// <summary>Removes this node and its entire subtree from layout, painting, hit-testing, focus, and accessibility (CSS <c>display: none</c>).</summary>
     DisplayNone = 1u << 16,
+
+    /// <summary>12-bit bitmask storing a 1-based <see cref="VisualEffect"/> side-table index (<c>0</c> = none, <c>1..4095</c>) in bits <c>20..31</c>.</summary>
+    VisualEffectIndexMask = 0xFFF0_0000u,
 }
 
 /// <summary>
@@ -395,6 +398,16 @@ public struct Style : IEquatable<Style>
     {
         readonly get => (Flags & StyleFlags.DisplayNone) != 0;
         set => Flags = value ? Flags | StyleFlags.DisplayNone : Flags & ~StyleFlags.DisplayNone;
+    }
+
+    /// <summary>Bit shift of the 12-bit 1-based <see cref="VisualEffect"/> side-table index inside <see cref="Flags"/>.</summary>
+    public const int VisualEffectIndexShift = 20;
+
+    /// <summary>Gets or sets the 12-bit 1-based <see cref="VisualEffect"/> side-table index (<c>0</c> = none, <c>1..4095</c>) inside <see cref="Flags"/> bits <c>20..31</c>.</summary>
+    public uint VisualEffectIndex
+    {
+        readonly get => ((uint)Flags & (uint)StyleFlags.VisualEffectIndexMask) >> VisualEffectIndexShift;
+        set => Flags = (StyleFlags)(((uint)Flags & ~(uint)StyleFlags.VisualEffectIndexMask) | ((value & 0xFFFu) << VisualEffectIndexShift));
     }
 
     /// <summary>Gets or sets the packed <see cref="Ravia.AspectRatioPreset"/> inside <see cref="Flags"/> bits <c>13..15</c>.</summary>
@@ -562,4 +575,39 @@ public static class RaviaStyleMerge
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public static void Apply(ref Style target, in Style dynamicStyle) =>
         target = dynamicStyle;
+
+    /// <summary>
+    /// Merges masked style and <see cref="VisualEffect"/> fields of <paramref name="dynamicStyle"/> onto
+    /// <paramref name="target"/> and <paramref name="effect"/> (0 B GC).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void Apply(
+        ref Style target,
+        ref VisualEffect effect,
+        ref bool hasEffect,
+        in StyleOverride dynamicStyle)
+    {
+        dynamicStyle.ApplyTo(ref target);
+        if (dynamicStyle.HasVisualEffect)
+        {
+            dynamicStyle.ApplyVisualEffectTo(ref effect);
+            hasEffect = true;
+        }
+    }
+
+    /// <summary>
+    /// Replaces <paramref name="target"/> with <paramref name="dynamicStyle"/> while preserving any
+    /// <c>Class</c>-derived <paramref name="effect"/> (0 B GC).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void Apply(
+        ref Style target,
+        ref VisualEffect effect,
+        ref bool hasEffect,
+        in Style dynamicStyle)
+    {
+        _ = effect;
+        _ = hasEffect;
+        target = dynamicStyle;
+    }
 }

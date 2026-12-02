@@ -17,7 +17,7 @@ internal static class StyleCodeEmitter
             : "global::Ravia.Style.Default";
         string paramList = delta.HasAnySafePadding ? "in global::Ravia.SafeAreaInsets safe" : string.Empty;
 
-        if (!delta.HasAnyChanges)
+        if (!delta.HasAnyStyleChanges)
         {
             sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(').Append(paramList).Append(") => ").Append(baseExpr).AppendLine(";");
             return;
@@ -44,12 +44,91 @@ internal static class StyleCodeEmitter
 
         sb.Append("    private static global::Ravia.StyleOverride ").Append(methodName).Append('(').Append(paramList)
             .AppendLine(") => new global::Ravia.StyleOverride(");
-        sb.AppendLine("        global::Ravia.Style.Default with");
-        sb.AppendLine("        {");
-        EmitDeltaProperties(sb, delta, isVariantDelta: false);
-        sb.Append("        }, (global::Ravia.StyleOverrideMask)0x")
-            .Append(mask.ToString("X", CultureInfo.InvariantCulture))
-            .AppendLine("UL);");
+        if (delta.HasAnyStyleChanges)
+        {
+            sb.AppendLine("        global::Ravia.Style.Default with");
+            sb.AppendLine("        {");
+            EmitDeltaProperties(sb, delta, isVariantDelta: false);
+            sb.Append("        }, (global::Ravia.StyleOverrideMask)0x")
+                .Append(mask.ToString("X", CultureInfo.InvariantCulture))
+                .Append("UL");
+        }
+        else
+        {
+            sb.Append("        global::Ravia.Style.Default, (global::Ravia.StyleOverrideMask)0x")
+                .Append(mask.ToString("X", CultureInfo.InvariantCulture))
+                .Append("UL");
+        }
+
+        if (delta.HasAnyVisualEffect)
+        {
+            sb.AppendLine(",");
+            sb.Append("        new global::Ravia.VisualEffect(")
+                .Append(FormatFloat(delta.TranslateX ?? 0f)).Append(", ")
+                .Append(FormatFloat(delta.TranslateY ?? 0f)).Append(", ")
+                .Append(FormatFloat(delta.ScaleX ?? 1f)).Append(", ")
+                .Append(FormatFloat(delta.ScaleY ?? 1f)).Append(", ")
+                .Append(FormatFloat(delta.Opacity ?? 1f)).Append(", 0f, ")
+                .Append(FormatFloat(delta.OriginX ?? 0.5f)).Append(", ")
+                .Append(FormatFloat(delta.OriginY ?? 0.5f)).AppendLine("));");
+        }
+        else
+        {
+            sb.AppendLine(");");
+        }
+    }
+
+    public static void EmitVisualEffectDeltaMethod(
+        StringBuilder sb,
+        string methodName,
+        StyleDelta delta)
+    {
+        if (!delta.HasAnyVisualEffect)
+        {
+            sb.Append("    private static global::Ravia.VisualEffect ").Append(methodName)
+                .AppendLine("(in global::Ravia.VisualEffect fx) => fx;");
+            return;
+        }
+
+        sb.Append("    private static global::Ravia.VisualEffect ").Append(methodName)
+            .AppendLine("(in global::Ravia.VisualEffect fx) => fx with");
+        sb.AppendLine("    {");
+        if (delta.TranslateX.HasValue)
+        {
+            sb.Append("        TranslateX = ").Append(FormatFloat(delta.TranslateX.Value)).AppendLine(",");
+        }
+
+        if (delta.TranslateY.HasValue)
+        {
+            sb.Append("        TranslateY = ").Append(FormatFloat(delta.TranslateY.Value)).AppendLine(",");
+        }
+
+        if (delta.ScaleX.HasValue)
+        {
+            sb.Append("        ScaleX = ").Append(FormatFloat(delta.ScaleX.Value)).AppendLine(",");
+        }
+
+        if (delta.ScaleY.HasValue)
+        {
+            sb.Append("        ScaleY = ").Append(FormatFloat(delta.ScaleY.Value)).AppendLine(",");
+        }
+
+        if (delta.Opacity.HasValue)
+        {
+            sb.Append("        Opacity = ").Append(FormatFloat(delta.Opacity.Value)).AppendLine(",");
+        }
+
+        if (delta.OriginX.HasValue)
+        {
+            sb.Append("        OriginX = ").Append(FormatFloat(delta.OriginX.Value)).AppendLine(",");
+        }
+
+        if (delta.OriginY.HasValue)
+        {
+            sb.Append("        OriginY = ").Append(FormatFloat(delta.OriginY.Value)).AppendLine(",");
+        }
+
+        sb.AppendLine("    };");
     }
 
     private static ulong ComputeStyleOverrideMask(StyleDelta d)
@@ -106,6 +185,12 @@ internal static class StyleCodeEmitter
         if (d.TextNoWrap.HasValue) mask |= 1UL << 48;
         if (d.TextEllipsis.HasValue) mask |= 1UL << 49;
         if (d.DisplayNone.HasValue) mask |= 1UL << 50;
+        if (d.Opacity.HasValue) mask |= 1UL << 51;
+        if (d.TranslateX.HasValue) mask |= 1UL << 52;
+        if (d.TranslateY.HasValue) mask |= 1UL << 53;
+        if (d.ScaleX.HasValue) mask |= 1UL << 54;
+        if (d.ScaleY.HasValue) mask |= 1UL << 55;
+        if (d.OriginX.HasValue || d.OriginY.HasValue) mask |= 1UL << 56;
         return mask;
     }
 
@@ -117,7 +202,7 @@ internal static class StyleCodeEmitter
         string paramList = delta.HasAnySafePadding
             ? "in global::Ravia.Style s, in global::Ravia.SafeAreaInsets safe"
             : "in global::Ravia.Style s";
-        if (!delta.HasAnyChanges)
+        if (!delta.HasAnyStyleChanges)
         {
             sb.Append("    private static global::Ravia.Style ").Append(methodName).Append('(').Append(paramList).AppendLine(") => s;");
             return;

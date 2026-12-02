@@ -1,8 +1,10 @@
 // Ravia UI single-pass anti-aliased SDF rounded hole-punch WGSL shader for `<NativeHost>` underlays.
 // Paired with `BlendState { color: (Zero, OneMinusSrcAlpha, Add), alpha: (Zero, OneMinusSrcAlpha, Add) }`:
-// - Inside rounded rect (`outer_alpha == 1.0`): erases destination to `(0, 0, 0, 0)` revealing the underlay.
-// - Outside rounded rect (`outer_alpha == 0.0`): `discard`, preserving painted UI background untouched.
-// - 1px rounded corner boundary: scales destination by `1 - outer_alpha` for halo-free premultiplied AA.
+// - Inside rounded rect at full opacity (`alpha == 1.0`): erases destination to `(0, 0, 0, 0)` revealing the underlay.
+// - At partial hierarchical opacity (`0 < opacity < 1`): scales premultiplied destination by `1 - outer_alpha * opacity`,
+//   so the OS compositor blends `(1 - opacity) * bg + opacity * underlay` with zero extra passes.
+// - Outside rounded rect (`alpha <= 0.001`): `discard`, preserving painted UI background untouched.
+// - 1px rounded corner boundary: scales destination by `1 - outer_alpha * opacity` for halo-free premultiplied AA.
 
 struct ViewportUniform {
     viewport_px: vec2<f32>,
@@ -26,6 +28,7 @@ struct VertexOutput {
     @location(1) rect_px: vec4<f32>,
     @location(2) clip_rect_px: vec4<f32>,
     @location(3) radii: vec4<f32>,
+    @location(4) opacity: f32,
 };
 
 @vertex
@@ -56,6 +59,7 @@ fn vs_main(
     out.rect_px = inst.rect_px;
     out.clip_rect_px = inst.clip_rect_px;
     out.radii = inst.params;
+    out.opacity = 1.0 - f32(inst.packed_colors.w & 0xFFFFu) / 65535.0;
     return out;
 }
 
@@ -84,9 +88,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = in.pos_px - center;
     let dist = sd_rounded_box(p, half_size, in.radii);
     let outer_alpha = clamp(0.5 - dist, 0.0, 1.0);
-    if outer_alpha <= 0.001 {
+    let alpha = outer_alpha * clamp(in.opacity, 0.0, 1.0);
+    if alpha <= 0.001 {
         discard;
     }
 
-    return vec4<f32>(0.0, 0.0, 0.0, outer_alpha);
+    return vec4<f32>(0.0, 0.0, 0.0, alpha);
 }

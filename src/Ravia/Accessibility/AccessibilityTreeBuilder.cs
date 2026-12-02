@@ -123,11 +123,13 @@ public static class AccessibilityTreeBuilder
 
         if (!nodes.IsEmpty && boxes.Length >= nodes.Length && rootArenaIdx < (uint)nodes.Length)
         {
+            ReadOnlySpan<VisualEffect> effects = arena.ActiveVisualEffects;
+            Transform2D identity = Transform2D.Identity;
+
             // Check for an active modal OverlayFocusTrap: when present, scope VoiceOver strictly to
-            // the topmost focus-trapped overlay subtree (and any nested overlays inside it).
+            // the topmost visible focus-trapped overlay subtree (and any nested overlays inside it).
             if (arena.HasOverlays && HitTester.TryFindTopmostOverlay(
-                nodes,
-                rootArenaIdx,
+                arena,
                 StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
                 out HitTestMatch trapMatch))
             {
@@ -136,11 +138,13 @@ public static class AccessibilityTreeBuilder
                     arena,
                     nodes,
                     boxes,
+                    effects,
                     host,
                     in interaction,
                     trapMatch.NodeIndex,
                     parentSemanticIdx: 0,
                     in viewportClip,
+                    in identity,
                     inOverlay: true,
                     allowRootOverlay: true,
                     pathHash: 0x9E37_79B9_7F4A_7C15UL,
@@ -158,11 +162,13 @@ public static class AccessibilityTreeBuilder
                         arena,
                         nodes,
                         boxes,
+                        effects,
                         host,
                         in interaction,
                         ovIdx,
                         parentSemanticIdx: 0,
                         in viewportClip,
+                        in identity,
                         inOverlay: true,
                         allowRootOverlay: true,
                         pathHash: ovHash,
@@ -180,11 +186,13 @@ public static class AccessibilityTreeBuilder
                     arena,
                     nodes,
                     boxes,
+                    effects,
                     host,
                     in interaction,
                     rootArenaIdx,
                     parentSemanticIdx: 0,
                     in viewportClip,
+                    in identity,
                     inOverlay: false,
                     allowRootOverlay: false,
                     pathHash: 0x9E37_79B9_7F4A_7C15UL,
@@ -204,11 +212,13 @@ public static class AccessibilityTreeBuilder
                             arena,
                             nodes,
                             boxes,
+                            effects,
                             host,
                             in interaction,
                             ovIdx,
                             parentSemanticIdx: 0,
                             in viewportClip,
+                            in identity,
                             inOverlay: true,
                             allowRootOverlay: true,
                             pathHash: ovHash,
@@ -256,11 +266,13 @@ public static class AccessibilityTreeBuilder
         FrameArena arena,
         ReadOnlySpan<ElementNode> nodes,
         ReadOnlySpan<LayoutBox> boxes,
+        ReadOnlySpan<VisualEffect> effects,
         ComponentHost? host,
         in InteractionSnapshot interaction,
         uint nodeIdx,
         int parentSemanticIdx,
         in ClipRect clip,
+        in Transform2D parentTransform,
         bool inOverlay,
         bool allowRootOverlay,
         ulong pathHash,
@@ -289,7 +301,31 @@ public static class AccessibilityTreeBuilder
             return;
         }
 
-        LayoutBox clippedBox = clip.Intersect(in rawBox);
+        Transform2D nodeTransform = effects.IsEmpty
+            ? parentTransform
+            : parentTransform.ComposeNode(in node, in rawBox, effects);
+        if (!effects.IsEmpty && (nodeTransform.IsInvisible || nodeTransform.IsCollapsed))
+        {
+            return;
+        }
+
+        LayoutBox transformedBox = rawBox;
+        if (!nodeTransform.IsGeometricIdentity)
+        {
+            float tx, ty, tw, th;
+            if (node.Kind == ElementKind.NativeHost)
+            {
+                nodeTransform.TransformUnrotatedBox(rawBox.X, rawBox.Y, rawBox.Width, rawBox.Height, out tx, out ty, out tw, out th);
+            }
+            else
+            {
+                nodeTransform.TransformRect(rawBox.X, rawBox.Y, rawBox.Width, rawBox.Height, out tx, out ty, out tw, out th);
+            }
+
+            transformedBox = new LayoutBox(tx, ty, tw, th, rawBox.ContentWidth, rawBox.ContentHeight);
+        }
+
+        LayoutBox clippedBox = clip.Intersect(in transformedBox);
         bool isClippedOut = clippedBox.Width <= 0f || clippedBox.Height <= 0f;
 
         // Determine explicit metadata if present.
@@ -345,7 +381,7 @@ public static class AccessibilityTreeBuilder
             // Still collect nested OverlayPortal descendants (overlays escape ancestor clips!).
             if (overlays is not null && node.FirstChildIndex != ElementNode.NoneIndex)
             {
-                CollectDeferredOverlays(nodes, node.FirstChildIndex, overlays);
+                CollectDeferredOverlays(nodes, boxes, effects, node.FirstChildIndex, in nodeTransform, overlays);
             }
 
             return;
@@ -394,7 +430,7 @@ public static class AccessibilityTreeBuilder
                 EventSlotId = node.EventSlotId,
                 Role = role,
                 Actions = actions,
-                Bounds = isClippedOut ? rawBox : clippedBox,
+                Bounds = isClippedOut ? transformedBox : clippedBox,
                 IsFocused = isFocused,
                 IsReadOnly = isReadOnly,
                 IsPassword = isPassword,
@@ -434,18 +470,18 @@ public static class AccessibilityTreeBuilder
         {
             if (overlays is not null && node.FirstChildIndex != ElementNode.NoneIndex)
             {
-                CollectDeferredOverlays(nodes, node.FirstChildIndex, overlays);
+                CollectDeferredOverlays(nodes, boxes, effects, node.FirstChildIndex, in nodeTransform, overlays);
             }
 
             return;
         }
 
-        ClipRect childClip = ComputeContentClip(in clip, in node.Style, in rawBox);
+        ClipRect childClip = ComputeContentClip(in clip, in node.Style, in transformedBox, in nodeTransform);
         if (childClip.IsEmpty)
         {
             if (overlays is not null && node.FirstChildIndex != ElementNode.NoneIndex)
             {
-                CollectDeferredOverlays(nodes, node.FirstChildIndex, overlays);
+                CollectDeferredOverlays(nodes, boxes, effects, node.FirstChildIndex, in nodeTransform, overlays);
             }
 
             return;
@@ -460,11 +496,13 @@ public static class AccessibilityTreeBuilder
                 arena,
                 nodes,
                 boxes,
+                effects,
                 host,
                 in interaction,
                 childIdx,
                 nextParentSemantic,
                 in childClip,
+                in nodeTransform,
                 inOverlay: inOverlay || isOverlayNode,
                 allowRootOverlay: false,
                 childHash,
@@ -479,7 +517,10 @@ public static class AccessibilityTreeBuilder
 
     private static void CollectDeferredOverlays(
         ReadOnlySpan<ElementNode> nodes,
+        ReadOnlySpan<LayoutBox> boxes,
+        ReadOnlySpan<VisualEffect> effects,
         uint firstChildIdx,
+        in Transform2D parentTransform,
         List<uint> overlays)
     {
         uint idx = firstChildIdx;
@@ -498,7 +539,13 @@ public static class AccessibilityTreeBuilder
             }
             else if (n.FirstChildIndex != ElementNode.NoneIndex)
             {
-                CollectDeferredOverlays(nodes, n.FirstChildIndex, overlays);
+                Transform2D nextTransform = effects.IsEmpty
+                    ? parentTransform
+                    : parentTransform.ComposeNode(in n, in boxes[(int)idx], effects);
+                if (effects.IsEmpty || (!nextTransform.IsInvisible && !nextTransform.IsCollapsed))
+                {
+                    CollectDeferredOverlays(nodes, boxes, effects, n.FirstChildIndex, in nextTransform, overlays);
+                }
             }
 
             idx = n.NextSiblingIndex;
@@ -734,7 +781,7 @@ public static class AccessibilityTreeBuilder
         }
     }
 
-    private static ClipRect ComputeContentClip(in ClipRect incoming, in Style style, in LayoutBox box)
+    private static ClipRect ComputeContentClip(in ClipRect incoming, in Style style, in LayoutBox box, in Transform2D transform)
     {
         bool clipX = style.EffectiveOverflowX != OverflowMode.Visible;
         bool clipY = style.EffectiveOverflowY != OverflowMode.Visible;
@@ -744,6 +791,7 @@ public static class AccessibilityTreeBuilder
         }
 
         float border = float.IsFinite(style.BorderWidth) && style.BorderWidth > 0f ? style.BorderWidth : 0f;
+        float scaledBorder = border * MathF.Min(transform.ScaleX, transform.ScaleY);
         float minX = incoming.MinX;
         float maxX = incoming.MaxX;
         float minY = incoming.MinY;
@@ -751,16 +799,16 @@ public static class AccessibilityTreeBuilder
 
         if (clipX)
         {
-            float left = box.X + border;
-            float right = MathF.Max(left, box.X + box.Width - border);
+            float left = box.X + scaledBorder;
+            float right = MathF.Max(left, box.X + box.Width - scaledBorder);
             minX = MathF.Max(minX, left);
             maxX = MathF.Max(minX, MathF.Min(maxX, right));
         }
 
         if (clipY)
         {
-            float top = box.Y + border;
-            float bottom = MathF.Max(top, box.Y + box.Height - border);
+            float top = box.Y + scaledBorder;
+            float bottom = MathF.Max(top, box.Y + box.Height - scaledBorder);
             minY = MathF.Max(minY, top);
             maxY = MathF.Max(minY, MathF.Min(maxY, bottom));
         }

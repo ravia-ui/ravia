@@ -13,8 +13,19 @@ public interface IRaviaScene
     /// <summary>True when the scene has dirty components, pending Hot Reload edits, or cross-thread invalidations.</summary>
     bool HasPendingUpdates => false;
 
-    /// <summary>True while at least one vsync-driven spring animation is active.</summary>
+    /// <summary>True while at least one vsync-driven spring, tween, transition, or loop animation is active.</summary>
     bool HasActiveAnimations => false;
+
+    /// <summary>True while at least one active color transition needs palette re-resolution on Light/Dark theme swap.</summary>
+    bool HasActiveColorAnimations => false;
+
+    /// <summary>
+    /// Invoked when the host swaps the active <see cref="ThemePalette"/> while <see cref="HasActiveColorAnimations"/>
+    /// is <c>true</c>, allowing memoized child components owning active color transitions to re-resolve their targets (0 B GC).
+    /// </summary>
+    void OnThemePaletteSwapped()
+    {
+    }
 
     /// <summary>True when at least one <c>&lt;GpuViewport&gt;</c> is currently mounted.</summary>
     bool HasGpuViewports => false;

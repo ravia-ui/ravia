@@ -163,6 +163,24 @@ public enum StyleOverrideMask : ulong
     /// <summary>Overrides <see cref="StyleFlags.DisplayNone"/>.</summary>
     DisplayNone = 1UL << 50,
 
+    /// <summary>Overrides <see cref="VisualEffect.Opacity"/>.</summary>
+    Opacity = 1UL << 51,
+
+    /// <summary>Overrides <see cref="VisualEffect.TranslateX"/>.</summary>
+    TranslateX = 1UL << 52,
+
+    /// <summary>Overrides <see cref="VisualEffect.TranslateY"/>.</summary>
+    TranslateY = 1UL << 53,
+
+    /// <summary>Overrides <see cref="VisualEffect.ScaleX"/>.</summary>
+    ScaleX = 1UL << 54,
+
+    /// <summary>Overrides <see cref="VisualEffect.ScaleY"/>.</summary>
+    ScaleY = 1UL << 55,
+
+    /// <summary>Overrides <see cref="VisualEffect.OriginX"/> and <see cref="VisualEffect.OriginY"/>.</summary>
+    TransformOrigin = 1UL << 56,
+
     /// <summary>All four padding edge bits.</summary>
     PaddingAll = PaddingTop | PaddingRight | PaddingBottom | PaddingLeft,
 
@@ -174,6 +192,15 @@ public enum StyleOverrideMask : ulong
 
     /// <summary>All four corner radius bits.</summary>
     RadiusAll = RadiusTopLeft | RadiusTopRight | RadiusBottomRight | RadiusBottomLeft,
+
+    /// <summary>Both horizontal and vertical translation bits.</summary>
+    TranslateAll = TranslateX | TranslateY,
+
+    /// <summary>Both horizontal and vertical scale bits.</summary>
+    ScaleAll = ScaleX | ScaleY,
+
+    /// <summary>All post-layout <see cref="VisualEffect"/> override bits (<c>51..56</c>).</summary>
+    VisualEffectAll = Opacity | TranslateX | TranslateY | ScaleX | ScaleY | TransformOrigin,
 }
 
 /// <summary>
@@ -193,18 +220,33 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
     /// <summary>Underlying style values (only fields flagged in <see cref="Mask"/> are meaningful).</summary>
     public readonly Style Values;
 
-    /// <summary>Bitmask of explicitly set style fields, edges, corners, and flags.</summary>
+    /// <summary>Bitmask of explicitly set style fields, edges, corners, flags, and post-layout visual effects.</summary>
     public readonly StyleOverrideMask Mask;
+
+    /// <summary>Underlying post-layout visual effect values (only channels flagged in <see cref="StyleOverrideMask.VisualEffectAll"/> are meaningful).</summary>
+    public readonly VisualEffect VisualEffect;
 
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/> with <paramref name="mask"/>.</summary>
     public StyleOverride(in Style values, StyleOverrideMask mask)
     {
         Values = values;
         Mask = mask;
+        VisualEffect = default;
     }
 
-    /// <summary>True when at least one style field or edge bit is set.</summary>
+    /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/>, <paramref name="mask"/>, and <paramref name="visualEffect"/>.</summary>
+    public StyleOverride(in Style values, StyleOverrideMask mask, in VisualEffect visualEffect)
+    {
+        Values = values;
+        Mask = mask;
+        VisualEffect = visualEffect;
+    }
+
+    /// <summary>True when at least one style field, edge bit, or visual-effect channel is set.</summary>
     public bool HasAny => Mask != StyleOverrideMask.None;
+
+    /// <summary>True when at least one post-layout <see cref="VisualEffect"/> channel (<c>bits 51..56</c>) is set.</summary>
+    public bool HasVisualEffect => (Mask & StyleOverrideMask.VisualEffectAll) != 0;
 
     /// <summary>Returns <c>true</c> if all bits in <paramref name="flag"/> are set on this override.</summary>
     public bool Has(StyleOverrideMask flag) => (Mask & flag) == flag;
@@ -444,6 +486,47 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         return copy;
     }
 
+    /// <summary>Applies all masked <see cref="VisualEffect"/> channels (<c>bits 51..56</c>) onto <paramref name="target"/> in place (0 B GC).</summary>
+    public void ApplyVisualEffectTo(ref VisualEffect target)
+    {
+        StyleOverrideMask m = Mask & StyleOverrideMask.VisualEffectAll;
+        if (m == StyleOverrideMask.None)
+        {
+            return;
+        }
+
+        if ((m & StyleOverrideMask.Opacity) != 0)
+        {
+            target.Opacity = VisualEffect.Opacity;
+        }
+
+        if ((m & StyleOverrideMask.TranslateX) != 0)
+        {
+            target.TranslateX = VisualEffect.TranslateX;
+        }
+
+        if ((m & StyleOverrideMask.TranslateY) != 0)
+        {
+            target.TranslateY = VisualEffect.TranslateY;
+        }
+
+        if ((m & StyleOverrideMask.ScaleX) != 0)
+        {
+            target.ScaleX = VisualEffect.ScaleX;
+        }
+
+        if ((m & StyleOverrideMask.ScaleY) != 0)
+        {
+            target.ScaleY = VisualEffect.ScaleY;
+        }
+
+        if ((m & StyleOverrideMask.TransformOrigin) != 0)
+        {
+            target.OriginX = VisualEffect.OriginX;
+            target.OriginY = VisualEffect.OriginY;
+        }
+    }
+
     /// <summary>
     /// Losslessly composes two <see cref="StyleOverride"/> patches so <paramref name="topOverride"/> wins on
     /// overlapping fields while preserving non-overlapping masked fields from <paramref name="baseOverride"/> (0 B GC).
@@ -462,20 +545,130 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
 
         Style merged = baseOverride.Values;
         topOverride.ApplyTo(ref merged);
-        return new StyleOverride(in merged, baseOverride.Mask | topOverride.Mask);
+
+        VisualEffect mergedEffect = VisualEffect.Identity;
+        baseOverride.ApplyVisualEffectTo(ref mergedEffect);
+        topOverride.ApplyVisualEffectTo(ref mergedEffect);
+        return new StyleOverride(in merged, baseOverride.Mask | topOverride.Mask, in mergedEffect);
     }
 
     /// <inheritdoc />
-    public bool Equals(StyleOverride other) =>
-        Mask == other.Mask &&
-        (Mask == StyleOverrideMask.None || Values.Equals(other.Values));
+    public bool Equals(StyleOverride other)
+    {
+        if (Mask != other.Mask)
+        {
+            return false;
+        }
+
+        if (Mask == StyleOverrideMask.None)
+        {
+            return true;
+        }
+
+        StyleOverrideMask styleMask = Mask & ~StyleOverrideMask.VisualEffectAll;
+        if (styleMask != StyleOverrideMask.None && !Values.Equals(other.Values))
+        {
+            return false;
+        }
+
+        StyleOverrideMask fxMask = Mask & StyleOverrideMask.VisualEffectAll;
+        if (fxMask == StyleOverrideMask.None)
+        {
+            return true;
+        }
+
+        if ((fxMask & StyleOverrideMask.Opacity) != 0 &&
+            BitConverter.SingleToInt32Bits(VisualEffect.Opacity) != BitConverter.SingleToInt32Bits(other.VisualEffect.Opacity))
+        {
+            return false;
+        }
+
+        if ((fxMask & StyleOverrideMask.TranslateX) != 0 &&
+            BitConverter.SingleToInt32Bits(VisualEffect.TranslateX) != BitConverter.SingleToInt32Bits(other.VisualEffect.TranslateX))
+        {
+            return false;
+        }
+
+        if ((fxMask & StyleOverrideMask.TranslateY) != 0 &&
+            BitConverter.SingleToInt32Bits(VisualEffect.TranslateY) != BitConverter.SingleToInt32Bits(other.VisualEffect.TranslateY))
+        {
+            return false;
+        }
+
+        if ((fxMask & StyleOverrideMask.ScaleX) != 0 &&
+            BitConverter.SingleToInt32Bits(VisualEffect.ScaleX) != BitConverter.SingleToInt32Bits(other.VisualEffect.ScaleX))
+        {
+            return false;
+        }
+
+        if ((fxMask & StyleOverrideMask.ScaleY) != 0 &&
+            BitConverter.SingleToInt32Bits(VisualEffect.ScaleY) != BitConverter.SingleToInt32Bits(other.VisualEffect.ScaleY))
+        {
+            return false;
+        }
+
+        if ((fxMask & StyleOverrideMask.TransformOrigin) != 0 &&
+            (BitConverter.SingleToInt32Bits(VisualEffect.OriginX) != BitConverter.SingleToInt32Bits(other.VisualEffect.OriginX) ||
+             BitConverter.SingleToInt32Bits(VisualEffect.OriginY) != BitConverter.SingleToInt32Bits(other.VisualEffect.OriginY)))
+        {
+            return false;
+        }
+
+        return true;
+    }
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is StyleOverride other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() =>
-        Mask == StyleOverrideMask.None ? 0 : HashCode.Combine(Mask, Values);
+    public override int GetHashCode()
+    {
+        if (Mask == StyleOverrideMask.None)
+        {
+            return 0;
+        }
+
+        HashCode hash = default;
+        hash.Add(Mask);
+        if ((Mask & ~StyleOverrideMask.VisualEffectAll) != StyleOverrideMask.None)
+        {
+            hash.Add(Values);
+        }
+
+        StyleOverrideMask fxMask = Mask & StyleOverrideMask.VisualEffectAll;
+        if ((fxMask & StyleOverrideMask.Opacity) != 0)
+        {
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.Opacity));
+        }
+
+        if ((fxMask & StyleOverrideMask.TranslateX) != 0)
+        {
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.TranslateX));
+        }
+
+        if ((fxMask & StyleOverrideMask.TranslateY) != 0)
+        {
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.TranslateY));
+        }
+
+        if ((fxMask & StyleOverrideMask.ScaleX) != 0)
+        {
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.ScaleX));
+        }
+
+        if ((fxMask & StyleOverrideMask.ScaleY) != 0)
+        {
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.ScaleY));
+        }
+
+        if ((fxMask & StyleOverrideMask.TransformOrigin) != 0)
+        {
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.OriginX));
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.OriginY));
+        }
+
+        return hash.ToHashCode();
+    }
 
     /// <summary>Equality operator.</summary>
     public static bool operator ==(StyleOverride left, StyleOverride right) => left.Equals(right);

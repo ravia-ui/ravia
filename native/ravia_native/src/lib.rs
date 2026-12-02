@@ -4,6 +4,7 @@
 pub mod abi;
 pub mod abi_video;
 pub mod abi_viewport;
+pub mod abi_visual;
 pub mod atlas;
 mod atlas_ellipsis;
 mod ffi_video;
@@ -14,11 +15,14 @@ pub mod image_decode;
 #[cfg(target_vendor = "apple")]
 pub mod image_decode_apple;
 pub mod layout;
+mod layout_cache;
 pub mod overlay;
 mod system_fonts;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_motion;
 #[cfg(test)]
 mod tests_video;
 #[cfg(test)]
@@ -102,6 +106,27 @@ pub unsafe extern "C" fn ravia_layout_compute(
         // SAFETY: Validation verifies pointers, alignment, tree acyclicity, and UTF-8 bounds.
         let mut validated = unsafe { validate_frame_packet(packet)? };
         ctx_ref.compute_layout(&mut validated)
+    }))
+}
+
+/// Queries the cumulative number of full `taffy` layout solves executed on `ctx`.
+///
+/// # Safety
+/// `ctx` must be a valid handle from [`ravia_context_create`], and `out_count` must be non-null and aligned.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_context_get_layout_solve_count(
+    ctx: *const RaviaContext,
+    out_count: *mut u64,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(ctx) || !is_non_null_aligned(out_count.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `ctx` and `out_count` were verified non-null and aligned above.
+        unsafe {
+            *out_count = (*ctx).layout_solve_count();
+        }
+        Ok(())
     }))
 }
 

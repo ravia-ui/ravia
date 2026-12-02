@@ -9,6 +9,7 @@ mod image_atlas;
 mod image_fit;
 mod pipeline;
 mod surface;
+mod transform;
 pub mod video;
 #[cfg(target_vendor = "apple")]
 pub mod video_metal;
@@ -37,6 +38,10 @@ use self::pipeline::{
     create_bind_group_layout, create_hole_punch_render_pipeline, create_render_pipeline,
     create_standalone_image_bind_group_layout, create_video_bind_group_layout,
     create_video_render_pipeline,
+};
+use self::transform::{
+    aabb_intersects_clip, map_layout_box, node_visual_effect, pack_opacity_and_rotation,
+    Transform2D,
 };
 use self::video::VideoRegistry;
 use self::viewport::ViewportRegistry;
@@ -553,6 +558,8 @@ impl SharedRenderer {
             packet,
             packet.root_node_index,
             root_clip,
+            Transform2D::IDENTITY,
+            1.0,
             false,
             glyph_count,
         );
@@ -562,16 +569,28 @@ impl SharedRenderer {
         while q < self.overlay_scratch.len() {
             let overlay_idx = self.overlay_scratch[q];
             q += 1;
-            self.emit_subtree(ctx, packet, overlay_idx, root_clip, true, glyph_count);
+            self.emit_subtree(
+                ctx,
+                packet,
+                overlay_idx,
+                root_clip,
+                Transform2D::IDENTITY,
+                1.0,
+                true,
+                glyph_count,
+            );
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_subtree(
         &mut self,
         ctx: &mut RaviaContext,
         packet: &ValidatedFramePacket<'_>,
         node_index: u32,
         clip_rect_px: [f32; 4],
+        parent_transform: Transform2D,
+        parent_opacity: f32,
         allow_self_overlay: bool,
         glyph_count: &mut u32,
     ) {
@@ -586,88 +605,64 @@ impl SharedRenderer {
             return;
         }
         let layout_box = &packet.layout_boxes_out[idx];
-        let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0;
-        let phys = snap_rect(layout_box, packet.dpi_scale, no_snap);
         let scale = packet.dpi_scale;
+        let (transform, effective_opacity) =
+            node_visual_effect(packet, idx).map_or((parent_transform, parent_opacity), |effect| {
+                parent_transform.compose_visual_effect(parent_opacity, effect, layout_box, scale)
+            });
+        if effective_opacity <= 0.001 || transform.is_collapsed() {
+            return;
+        }
+
+        let no_snap =
+            (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
+        let (phys, aabb) = map_layout_box(layout_box, scale, no_snap, transform);
+        let uniform_scale = transform.uniform_scale();
+        let effect_scale = scale * uniform_scale;
+        let packed_fx = pack_opacity_and_rotation(effective_opacity, transform.rotation_radians());
 
         let radii_px = [
-            finite_non_neg(style.border_radius.top_left) * scale,
-            finite_non_neg(style.border_radius.top_right) * scale,
-            finite_non_neg(style.border_radius.bottom_right) * scale,
-            finite_non_neg(style.border_radius.bottom_left) * scale,
+            finite_non_neg(style.border_radius.top_left) * effect_scale,
+            finite_non_neg(style.border_radius.top_right) * effect_scale,
+            finite_non_neg(style.border_radius.bottom_right) * effect_scale,
+            finite_non_neg(style.border_radius.bottom_left) * effect_scale,
         ];
 
-        // 1. Optional analytic SDF drop shadow.
-        self.emit_node_shadow(style, phys, radii_px, scale, clip_rect_px);
+        self.emit_node_shadow(style, phys, radii_px, effect_scale, clip_rect_px, packed_fx);
 
-        // 2. Rounded SDF quad with optional hairline border (clip-culled when completely off-screen).
-        // For `ELEMENT_KIND_IMAGE` and `ELEMENT_KIND_GPU_VIEWPORT` with a visible border, defer the
-        // border stroke to Step 4b so anti-aliased borders paint cleanly ON TOP of clipped texture edges.
-        let border_px = snap_hairline(style.border_width, scale, no_snap);
-        let has_bg = style.background.is_visible();
-        let has_border = border_px > 0.0 && style.border_color.is_visible();
-        let defer_textured_border = (node.kind == ELEMENT_KIND_IMAGE
-            || node.kind == ELEMENT_KIND_GPU_VIEWPORT
-            || node.kind == ELEMENT_KIND_VIDEO
-            || node.kind == ELEMENT_KIND_NATIVE_HOST)
-            && has_border;
-        let intersects_clip = phys.x < clip_rect_px[2]
-            && phys.x + phys.width > clip_rect_px[0]
-            && phys.y < clip_rect_px[3]
-            && phys.y + phys.height > clip_rect_px[1];
-        if (has_bg || (has_border && !defer_textured_border))
-            && node.kind != ELEMENT_KIND_NATIVE_HOST
-            && phys.width > 0.0
-            && phys.height > 0.0
-            && intersects_clip
-        {
-            let emit_border_px = if defer_textured_border {
-                0.0
-            } else {
-                border_px
-            };
-            let tag = KIND_QUAD
-                | (style.background.gpu_palette_tag() << 8)
-                | (style.border_color.gpu_palette_tag() << 16);
-            self.push_instance(
-                PrimitiveInstance {
-                    rect_px: [phys.x, phys.y, phys.width, phys.height],
-                    radii_or_uv: radii_px,
-                    clip_rect_px,
-                    params: [emit_border_px, 0.0, 0.0, 0.0],
-                    packed_colors: [
-                        tag,
-                        style.background.literal_rgba8,
-                        style.border_color.literal_rgba8,
-                        0,
-                    ],
-                },
-                BatchKind::Primary,
-            );
-        }
+        let border_px = snap_hairline(style.border_width, scale, no_snap) * uniform_scale;
+        let intersects_clip = aabb_intersects_clip(aabb, clip_rect_px);
+        let defer_textured_border = self.emit_node_background_quad(
+            node,
+            phys,
+            radii_px,
+            border_px,
+            clip_rect_px,
+            intersects_clip,
+            packed_fx,
+        );
 
-        // 3. Intersect clip rect independently per axis with the inner padding-box (`phys` inset
-        // by `border_px`) whenever `effective_overflow_x` or `effective_overflow_y` is non-visible.
-        let content_clip = compute_content_clip(style, phys, border_px, clip_rect_px);
+        let clip_box = PhysicalRect {
+            x: aabb[0],
+            y: aabb[1],
+            width: (aabb[2] - aabb[0]).max(0.0),
+            height: (aabb[3] - aabb[1]).max(0.0),
+        };
+        let content_clip = compute_content_clip(style, clip_box, border_px, clip_rect_px);
 
-        // 4. Node content: text glyphs, 2-tier raster image, offscreen `<GpuViewport>`, single-pass `<Video>`, or `<NativeHost>` hole punch.
-        if node.kind == ELEMENT_KIND_TEXT
-            && node.text_utf8_length > 0
-            && style.text_color.is_visible()
-        {
-            self.emit_node_text(ctx, packet, idx, content_clip, glyph_count);
-        } else if node.kind == ELEMENT_KIND_IMAGE && intersects_clip {
-            self.emit_node_image(ctx, packet, idx, border_px, radii_px, content_clip);
-        } else if node.kind == ELEMENT_KIND_GPU_VIEWPORT && intersects_clip {
-            self.emit_node_viewport(packet, idx, border_px, radii_px, content_clip);
-        } else if node.kind == ELEMENT_KIND_VIDEO && intersects_clip {
-            self.emit_node_video(packet, idx, border_px, radii_px, content_clip);
-        } else if node.kind == ELEMENT_KIND_NATIVE_HOST && intersects_clip {
-            self.emit_node_native_host(packet, idx, border_px, radii_px, content_clip);
-        }
+        self.emit_node_content(
+            ctx,
+            packet,
+            idx,
+            border_px,
+            radii_px,
+            content_clip,
+            intersects_clip,
+            transform,
+            packed_fx,
+            glyph_count,
+        );
 
-        // 4b. Border-over-texture stroke so hairline borders sit cleanly above image/viewport/video/punched pixels
-        // while `.ravia` overlay children paint on top in Step 5.
         if defer_textured_border && phys.width > 0.0 && phys.height > 0.0 && intersects_clip {
             let tag = KIND_QUAD | (style.border_color.gpu_palette_tag() << 16);
             self.push_instance(
@@ -676,17 +671,97 @@ impl SharedRenderer {
                     radii_or_uv: radii_px,
                     clip_rect_px,
                     params: [border_px, 0.0, 0.0, 0.0],
-                    packed_colors: [tag, 0, style.border_color.literal_rgba8, 0],
+                    packed_colors: [tag, 0, style.border_color.literal_rgba8, packed_fx],
                 },
                 BatchKind::Primary,
             );
         }
 
-        // 5. Descend into children using `content_clip` (nested overlays defer to `overlay_scratch`).
         let mut child = node.first_child_index;
         while child != NONE_INDEX {
-            self.emit_subtree(ctx, packet, child, content_clip, false, glyph_count);
+            self.emit_subtree(
+                ctx,
+                packet,
+                child,
+                content_clip,
+                transform,
+                effective_opacity,
+                false,
+                glyph_count,
+            );
             child = packet.nodes[child as usize].next_sibling_index;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_node_content(
+        &mut self,
+        ctx: &mut RaviaContext,
+        packet: &ValidatedFramePacket<'_>,
+        idx: usize,
+        border_px: f32,
+        radii_px: [f32; 4],
+        content_clip: [f32; 4],
+        intersects_clip: bool,
+        transform: Transform2D,
+        packed_fx: u32,
+        glyph_count: &mut u32,
+    ) {
+        let node = &packet.nodes[idx];
+        if node.kind == ELEMENT_KIND_TEXT
+            && node.text_utf8_length > 0
+            && node.style.text_color.is_visible()
+        {
+            self.emit_node_text(
+                ctx,
+                packet,
+                idx,
+                content_clip,
+                transform,
+                packed_fx,
+                glyph_count,
+            );
+        } else if node.kind == ELEMENT_KIND_IMAGE && intersects_clip {
+            self.emit_node_image(
+                ctx,
+                packet,
+                idx,
+                border_px,
+                radii_px,
+                content_clip,
+                transform,
+                packed_fx,
+            );
+        } else if node.kind == ELEMENT_KIND_GPU_VIEWPORT && intersects_clip {
+            self.emit_node_viewport(
+                packet,
+                idx,
+                border_px,
+                radii_px,
+                content_clip,
+                transform,
+                packed_fx,
+            );
+        } else if node.kind == ELEMENT_KIND_VIDEO && intersects_clip {
+            self.emit_node_video(
+                packet,
+                idx,
+                border_px,
+                radii_px,
+                content_clip,
+                transform,
+                packed_fx,
+            );
+        } else if node.kind == ELEMENT_KIND_NATIVE_HOST {
+            self.emit_node_native_host(
+                packet,
+                idx,
+                border_px,
+                radii_px,
+                content_clip,
+                transform,
+                packed_fx,
+            );
         }
     }
 
@@ -695,8 +770,9 @@ impl SharedRenderer {
         style: &crate::abi::Style,
         phys: PhysicalRect,
         radii_px: [f32; 4],
-        scale: f32,
+        effect_scale: f32,
         clip_rect_px: [f32; 4],
+        packed_fx: u32,
     ) {
         let shadow_horiz = finite_or_zero(style.shadow_offset_x);
         let shadow_vert = finite_or_zero(style.shadow_offset_y);
@@ -718,31 +794,35 @@ impl SharedRenderer {
                     radii_or_uv: radii_px,
                     clip_rect_px,
                     params: [
-                        shadow_horiz * scale,
-                        shadow_vert * scale,
-                        sh_blur * scale,
-                        sh_spread * scale,
+                        shadow_horiz * effect_scale,
+                        shadow_vert * effect_scale,
+                        sh_blur * effect_scale,
+                        sh_spread * effect_scale,
                     ],
-                    packed_colors: [tag, style.shadow_color.literal_rgba8, 0, 0],
+                    packed_colors: [tag, style.shadow_color.literal_rgba8, 0, packed_fx],
                 },
                 BatchKind::Primary,
             );
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_node_text(
         &mut self,
         ctx: &mut RaviaContext,
         packet: &ValidatedFramePacket<'_>,
         node_index: usize,
         clip_rect_px: [f32; 4],
+        transform: Transform2D,
+        packed_fx: u32,
         glyph_count: &mut u32,
     ) {
         let node = &packet.nodes[node_index];
         let layout_box = &packet.layout_boxes_out[node_index];
         let style = &node.style;
         let scale = packet.dpi_scale;
-        let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0;
+        let no_snap =
+            (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
         let border_logical = finite_non_neg(style.border_width);
         let pad_left = finite_non_neg(style.padding.left) + border_logical;
         let pad_right = finite_non_neg(style.padding.right) + border_logical;
@@ -756,17 +836,17 @@ impl SharedRenderer {
             content_width: layout_box.content_width,
             content_height: layout_box.content_height,
         };
-        let content_phys = snap_rect(&content_box, scale, no_snap);
-        let text_visible = content_phys.x < clip_rect_px[2]
-            && content_phys.x + content_phys.width > clip_rect_px[0]
-            && content_phys.y < clip_rect_px[3]
-            && content_phys.y + content_phys.height > clip_rect_px[1];
+        let local_content_phys = snap_rect(&content_box, scale, no_snap);
+        let (_, transformed_aabb) = transform.map_physical_rect(local_content_phys);
+        let text_visible = aabb_intersects_clip(transformed_aabb, clip_rect_px);
         if content_box.width > 0.0
             && content_box.height > 0.0
-            && content_phys.width > 0.0
-            && content_phys.height > 0.0
+            && local_content_phys.width > 0.0
+            && local_content_phys.height > 0.0
             && text_visible
         {
+            // Shape glyphs at unscaled `dpi_scale` so 120 Hz scale transitions never thrash `GlyphAtlas`;
+            // transform each emitted glyph quad by `transform` in `emit_text_glyphs`.
             self.emit_text_glyphs(
                 ctx,
                 packet.node_text(node),
@@ -776,17 +856,20 @@ impl SharedRenderer {
                     font_weight: style.font_weight,
                     max_width_logical: content_box.width,
                     dpi_scale: scale,
-                    origin_px: [content_phys.x, content_phys.y],
+                    origin_px: [local_content_phys.x, local_content_phys.y],
                     no_wrap: (style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
                     ellipsis: (style.flags & STYLE_FLAG_TEXT_ELLIPSIS) != 0,
                 },
                 style.text_color,
                 clip_rect_px,
+                transform,
+                packed_fx,
                 glyph_count,
             );
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_text_glyphs(
         &mut self,
         ctx: &mut RaviaContext,
@@ -794,22 +877,30 @@ impl SharedRenderer {
         req: TextShapeRequest,
         text_color: crate::abi::ColorToken,
         clip_rect_px: [f32; 4],
+        transform: Transform2D,
+        packed_fx: u32,
         glyph_count: &mut u32,
     ) {
         self.glyph_scratch.clear();
         ctx.atlas_mut()
             .shape_and_rasterize(text, req, &mut self.glyph_scratch);
         let tag = KIND_GLYPH | (text_color.gpu_palette_tag() << 8) | (255 << 16);
+        let is_identity = transform.is_identity();
         let count = self.glyph_scratch.len();
         for i in 0..count {
             let g = self.glyph_scratch[i];
+            let rect_px = if is_identity {
+                g.rect_px
+            } else {
+                transform.map_rect_array(g.rect_px)
+            };
             self.push_instance(
                 PrimitiveInstance {
-                    rect_px: g.rect_px,
+                    rect_px,
                     radii_or_uv: g.uv,
                     clip_rect_px,
                     params: [0.0; 4],
-                    packed_colors: [tag, text_color.literal_rgba8, 0, 0],
+                    packed_colors: [tag, text_color.literal_rgba8, 0, packed_fx],
                 },
                 BatchKind::Primary,
             );

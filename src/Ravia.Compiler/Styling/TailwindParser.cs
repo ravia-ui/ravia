@@ -114,6 +114,18 @@ internal static partial class TailwindParser
             return;
         }
 
+        bool isPrefixed = !ReferenceEquals(target, spec.Base);
+        if (TryApplyMotionToken(token, target, isPrefixed, out string? motionMalformed))
+        {
+            return;
+        }
+
+        if (motionMalformed is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, motionMalformed));
+            return;
+        }
+
         if (ApplyToken(token, target, out string? malformedReason))
         {
             return;

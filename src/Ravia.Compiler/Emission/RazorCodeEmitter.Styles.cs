@@ -100,6 +100,7 @@ internal sealed partial class RazorCodeEmitter
         parsedClass.IsMultiSegment ||
         parsedClass.HasAnyResponsive ||
         parsedClass.HasAnyInteractiveVariant ||
+        parsedClass.HasAnyMotion ||
         dynamicStyleExpr is not null;
 
     private string EmitStyleResolution(
@@ -118,13 +119,14 @@ internal sealed partial class RazorCodeEmitter
     {
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         bool hasDynamicStyle = dynamicStyleExpr is not null;
+        bool needsMotion = parsedClass.HasAnyMotion || hasDynamicStyle;
 
-        // Fast path: pure static, single segment, no responsive, no interactive, no dynamic Style="@expr".
+        // Fast path: pure static, single segment, no responsive, no interactive, no motion, no dynamic Style="@expr".
         if (!parsedClass.HasConditionals &&
             !parsedClass.IsMultiSegment &&
             !parsedClass.HasAnyResponsive &&
             !parsedClass.HasAnyInteractiveVariant &&
-            !hasDynamicStyle &&
+            !needsMotion &&
             !forceLocalStyleVar)
         {
             StyleCodeEmitter.EmitBaseStyleMethod(_styleMethods, prefix, parsedClass.Primary.Base, isButton);
@@ -216,11 +218,24 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
+        string? fxVar = null;
+        string? hasFxVar = null;
+        if (needsMotion)
+        {
+            fxVar = "__fx" + styleId.ToString(CultureInfo.InvariantCulture);
+            hasFxVar = "__hasFx" + styleId.ToString(CultureInfo.InvariantCulture);
+            AppendIndent(indent);
+            _renderBody.Append("global::Ravia.VisualEffect ").Append(fxVar).AppendLine(" = global::Ravia.VisualEffect.Identity;");
+            AppendIndent(indent);
+            _renderBody.Append("bool ").Append(hasFxVar).AppendLine(" = false;");
+            EmitBaseVisualEffectResolution(prefix, parsedClass, condVars, fxVar, hasFxVar, indent);
+        }
+
         // 2. Responsive breakpoint base deltas in ascending width order: sm (640) -> md (768) -> lg (1024) -> xl (1280).
         for (int b = 0; b < OrderedBreakpoints.Length; b++)
         {
             (TailwindBreakpoint bp, string bpEnum) = OrderedBreakpoints[b];
-            EmitResponsiveBaseDeltas(prefix, parsedClass, condVars, bp, bpEnum, styleVar, indent);
+            EmitResponsiveBaseDeltas(prefix, parsedClass, condVars, bp, bpEnum, styleVar, fxVar, hasFxVar, indent);
         }
 
         // 3. Dynamic Style="@expr" escape hatch (applied AFTER Class + responsive, BEFORE hover/focus/active).
@@ -229,14 +244,25 @@ internal sealed partial class RazorCodeEmitter
             AppendLineDirective(_renderBody, dynamicStyleSpan);
             AppendIndent(indent);
             _renderBody.Append("global::Ravia.RaviaStyleMerge.Apply(ref ").Append(styleVar)
+                .Append(", ref ").Append(fxVar!)
+                .Append(", ref ").Append(hasFxVar!)
                 .Append(", ").Append(dynamicStyleExpr).AppendLine(");");
             AppendLineHidden(_renderBody);
         }
 
         // 4. Interactive state variants in strict hover -> focus -> active order (unscoped, then sm..xl scoped).
-        EmitInteractiveVariantPass("Hover", "IsHovered", prefix, parsedClass, condVars, styleVar, keyArg, indent);
-        EmitInteractiveVariantPass("Focus", "IsFocused", prefix, parsedClass, condVars, styleVar, keyArg, indent);
-        EmitInteractiveVariantPass("Active", "IsPressed", prefix, parsedClass, condVars, styleVar, keyArg, indent);
+        EmitInteractiveVariantPass("Hover", "IsHovered", prefix, parsedClass, condVars, styleVar, fxVar, hasFxVar, keyArg, indent);
+        EmitInteractiveVariantPass("Focus", "IsFocused", prefix, parsedClass, condVars, styleVar, fxVar, hasFxVar, keyArg, indent);
+        EmitInteractiveVariantPass("Active", "IsPressed", prefix, parsedClass, condVars, styleVar, fxVar, hasFxVar, keyArg, indent);
+
+        // 5. Declarative Tailwind transitions, preset looping animations, and VisualEffect side-table attachment.
+        if (needsMotion)
+        {
+            EmitMotionDirectives(styleId, parsedClass, condVars, styleVar, fxVar!, hasFxVar!, keyArg, indent);
+            AppendIndent(indent);
+            _renderBody.Append("if (").Append(hasFxVar!).Append(") { b.AttachVisualEffect(ref ")
+                .Append(styleVar).Append(", in ").Append(fxVar!).AppendLine("); }");
+        }
 
         return "in " + styleVar;
     }
@@ -248,6 +274,8 @@ internal sealed partial class RazorCodeEmitter
         TailwindBreakpoint bp,
         string bpEnum,
         string styleVar,
+        string? fxVar,
+        string? hasFxVar,
         int indent)
     {
         bool any = false;
@@ -282,14 +310,23 @@ internal sealed partial class RazorCodeEmitter
 
             if (!seg.IsConditional)
             {
-                if (tDelta is { HasAnyChanges: true })
+                if (tDelta is { HasAnyStyleChanges: true })
                 {
                     EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, inner);
+                }
+
+                if (fxVar is not null && tDelta is { HasAnyVisualEffect: true })
+                {
+                    EmitVisualEffectDeltaApplication(segPrefix + "_Fx", tDelta, fxVar, hasFxVar!, guardExpr: null, inner);
                 }
             }
             else if ((tDelta?.HasAnyChanges ?? false) || (fDelta?.HasAnyChanges ?? false))
             {
                 EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, inner);
+                if (fxVar is not null)
+                {
+                    EmitConditionalVisualEffectDelta(segPrefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, inner);
+                }
             }
         }
 
@@ -304,6 +341,8 @@ internal sealed partial class RazorCodeEmitter
         ParsedClassAttribute parsedClass,
         string?[] condVars,
         string styleVar,
+        string? fxVar,
+        string? hasFxVar,
         string keyArg,
         int indent)
     {
@@ -339,9 +378,14 @@ internal sealed partial class RazorCodeEmitter
 
             if (!seg.IsConditional)
             {
-                if (tDelta.HasAnyChanges)
+                if (tDelta.HasAnyStyleChanges)
                 {
                     EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, inner);
+                }
+
+                if (fxVar is not null && tDelta.HasAnyVisualEffect)
+                {
+                    EmitVisualEffectDeltaApplication(segPrefix + "_Fx", tDelta, fxVar, hasFxVar!, guardExpr: null, inner);
                 }
             }
             else if (tDelta.HasAnyChanges || (fDelta?.HasAnyChanges ?? false))
@@ -349,10 +393,18 @@ internal sealed partial class RazorCodeEmitter
                 if (!parsedClass.IsMultiSegment)
                 {
                     EmitConditionalDeltaApplication(prefix, tDelta, fDelta, condVars[i]!, styleVar, inner, "_" + stateSuffix);
+                    if (fxVar is not null)
+                    {
+                        EmitConditionalVisualEffectDelta(prefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, inner, "_" + stateSuffix);
+                    }
                 }
                 else
                 {
                     EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, inner);
+                    if (fxVar is not null)
+                    {
+                        EmitConditionalVisualEffectDelta(segPrefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, inner);
+                    }
                 }
             }
         }
@@ -393,14 +445,23 @@ internal sealed partial class RazorCodeEmitter
 
                 if (!seg.IsConditional)
                 {
-                    if (tDelta is { HasAnyChanges: true })
+                    if (tDelta is { HasAnyStyleChanges: true })
                     {
                         EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, bpInner);
+                    }
+
+                    if (fxVar is not null && tDelta is { HasAnyVisualEffect: true })
+                    {
+                        EmitVisualEffectDeltaApplication(segPrefix + "_Fx", tDelta, fxVar, hasFxVar!, guardExpr: null, bpInner);
                     }
                 }
                 else if ((tDelta?.HasAnyChanges ?? false) || (fDelta?.HasAnyChanges ?? false))
                 {
                     EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, bpInner);
+                    if (fxVar is not null)
+                    {
+                        EmitConditionalVisualEffectDelta(segPrefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, bpInner);
+                    }
                 }
             }
 
@@ -419,7 +480,7 @@ internal sealed partial class RazorCodeEmitter
         string? guardExpr,
         int indent)
     {
-        if (!delta.HasAnyChanges)
+        if (!delta.HasAnyStyleChanges)
         {
             return;
         }
@@ -450,8 +511,8 @@ internal sealed partial class RazorCodeEmitter
         int indent,
         string methodSuffix = "")
     {
-        bool hasTrue = trueDelta is { HasAnyChanges: true };
-        bool hasFalse = falseDelta is { HasAnyChanges: true };
+        bool hasTrue = trueDelta is { HasAnyStyleChanges: true };
+        bool hasFalse = falseDelta is { HasAnyStyleChanges: true };
         if (!hasTrue && !hasFalse)
         {
             return;
@@ -536,6 +597,12 @@ internal sealed partial class RazorCodeEmitter
             if (parsed.HasAnyInteractiveVariant)
             {
                 _diagnostics.Add(new RazorDiagnosticInfo("RAV025", classAttr.Span, tagName));
+                return;
+            }
+
+            if (parsed.HasAnyMotionDirective)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV029", classAttr.Span, tagName));
                 return;
             }
 

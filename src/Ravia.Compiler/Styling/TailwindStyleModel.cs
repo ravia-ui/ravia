@@ -159,10 +159,43 @@ internal sealed class StyleDelta
     public bool? TextEllipsis;
     public bool? DisplayNone;
 
+    // Post-layout GPU VisualEffect fields (allowed in base, variants, ternaries, and StyleOverride).
+    public float? Opacity;
+    public float? TranslateX;
+    public float? TranslateY;
+    public float? ScaleX;
+    public float? ScaleY;
+    public float? OriginX;
+    public float? OriginY;
+
+    // Motion directives (allowed in base and conditional ternaries only; rejected under variants with RAV012 and custom components with RAV029).
+    public ushort? TransitionPropertyMask;
+    public bool TransitionPropertyReset;
+    public float? TransitionDurationSeconds;
+    public string? TransitionEasing;
+    public bool? TransitionUseSpring;
+    public string? PresetAnimation;
+
+    public bool HasAnyVisualEffect =>
+        Opacity.HasValue ||
+        TranslateX.HasValue ||
+        TranslateY.HasValue ||
+        ScaleX.HasValue ||
+        ScaleY.HasValue ||
+        OriginX.HasValue ||
+        OriginY.HasValue;
+
+    public bool HasAnyMotionDirective =>
+        TransitionPropertyMask.HasValue ||
+        TransitionDurationSeconds.HasValue ||
+        TransitionEasing is not null ||
+        TransitionUseSpring.HasValue ||
+        PresetAnimation is not null;
+
     public bool HasAnyFlagsChanges =>
         ImageFit is not null || AspectRatio is not null || TextNoWrap.HasValue || TextEllipsis.HasValue || DisplayNone.HasValue;
 
-    public bool HasAnyChanges =>
+    public bool HasAnyStyleChanges =>
         Direction is not null ||
         JustifyContent is not null ||
         AlignItems is not null ||
@@ -198,6 +231,8 @@ internal sealed class StyleDelta
         ShadowBlur.HasValue ||
         ShadowSpread.HasValue ||
         ShadowColor.HasValue;
+
+    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect;
 }
 
 internal enum TailwindBreakpoint : byte
@@ -427,7 +462,11 @@ internal sealed class ParsedClassAttribute
         }
     }
 
-    public bool IsPureStatic => !HasConditionals && !IsMultiSegment && !Primary.HasAnyVariant;
+    public bool IsPureStatic => !HasConditionals && !IsMultiSegment && !Primary.HasAnyVariant && !HasAnyMotion;
+
+    public bool HasAnyVisualEffect => AnyDelta(static d => d.HasAnyVisualEffect);
+    public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
+    public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
 
     public bool HasAnyResponsive
     {

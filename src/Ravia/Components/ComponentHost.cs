@@ -115,6 +115,15 @@ public sealed partial class ComponentHost : IComponentHost
     /// <summary>Broadcasts a host <see cref="AppLifecycleState"/> transition to all live mounted components (0 B GC).</summary>
     public void NotifyLifecycleChanged(AppLifecycleState state)
     {
+        if (state == AppLifecycleState.Background)
+        {
+            _animations.SetPaused(true);
+        }
+        else if (state == AppLifecycleState.Active)
+        {
+            _animations.SetPaused(false);
+        }
+
         for (int i = 1; i <= _allocatedSlots; i++)
         {
             if (_entries[i].IsActive && _entries[i].IsInitialized)
@@ -180,6 +189,8 @@ public sealed partial class ComponentHost : IComponentHost
                 _currentFrame = 1;
             }
         }
+
+        _animations.BeginFrame(_currentFrame);
     }
 
     /// <inheritdoc />

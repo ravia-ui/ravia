@@ -162,4 +162,88 @@ public sealed class M4a1LanguageServerTests
         Assert.Contains("public partial class DerivedView\n", derivedProj.ProjectedCode.Replace("\r\n", "\n"), StringComparison.Ordinal);
         Assert.DoesNotContain("public partial class DerivedView : global::Ravia.RaviaComponent", derivedProj.ProjectedCode, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task CompletionsAndHover_IncludeM4a2MotionAndVisualEffectUtilities()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ravia_m4a2_lsp_tests");
+        string appPath = Path.Combine(root, "Motion.ravia");
+        var workspace = new DirectCompilationWorkspace(
+            [MetadataReference.CreateFromFile(typeof(Ravia.RaviaComponent).Assembly.Location)],
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        var store = new DocumentStore();
+        OpenDocument MakeDoc(int version, string text)
+        {
+            string uri = PositionMapper.FilePathToUri(appPath);
+            OpenDocument rawDoc = store.Upsert(uri, version, text);
+            RazorDocumentModel parsedDoc = RazorParser.Parse(appPath, text, "M4Lsp", root);
+            return new OpenDocument
+            {
+                Uri = rawDoc.Uri,
+                FilePath = rawDoc.FilePath,
+                Version = version,
+                Text = text,
+                Positions = rawDoc.Positions,
+                Parsed = parsedDoc,
+                Projected = VirtualCSharpProjector.Project(parsedDoc, text),
+                RootNamespace = "M4Lsp",
+                ProjectDirectory = root,
+            };
+        }
+
+        OpenDocument transDoc = MakeDoc(1, "<Box Class=\"tr\" />");
+        LspCompletionList transList = await CompletionHandler.HandleAsync(transDoc, new LspPosition(0, 14), workspace, CancellationToken.None);
+        Assert.Contains(transList.Items, i => i.Label == "transition-colors");
+        Assert.Contains(transList.Items, i => i.Label == "transition-all");
+        Assert.Contains(transList.Items, i => i.Label == "translate-x-4");
+
+        OpenDocument animDoc = MakeDoc(2, "<Box Class=\"an\" />");
+        LspCompletionList animList = await CompletionHandler.HandleAsync(animDoc, new LspPosition(0, 14), workspace, CancellationToken.None);
+        Assert.Contains(animList.Items, i => i.Label == "animate-spin");
+        Assert.Contains(animList.Items, i => i.Label == "animate-pulse");
+
+        OpenDocument durDoc = MakeDoc(3, "<Box Class=\"du\" />");
+        LspCompletionList durList = await CompletionHandler.HandleAsync(durDoc, new LspPosition(0, 14), workspace, CancellationToken.None);
+        Assert.Contains(durList.Items, i => i.Label == "duration-150");
+
+        OpenDocument easeDoc = MakeDoc(4, "<Box Class=\"ea\" />");
+        LspCompletionList easeList = await CompletionHandler.HandleAsync(easeDoc, new LspPosition(0, 14), workspace, CancellationToken.None);
+        Assert.Contains(easeList.Items, i => i.Label == "ease-out");
+        Assert.Contains(easeList.Items, i => i.Label == "ease-spring");
+
+        OpenDocument opDoc = MakeDoc(5, "<Box Class=\"op\" />");
+        LspCompletionList opList = await CompletionHandler.HandleAsync(opDoc, new LspPosition(0, 14), workspace, CancellationToken.None);
+        Assert.Contains(opList.Items, i => i.Label == "opacity-50");
+
+        OpenDocument scaleDoc = MakeDoc(6, "<Box Class=\"sc\" />");
+        LspCompletionList scaleList = await CompletionHandler.HandleAsync(scaleDoc, new LspPosition(0, 14), workspace, CancellationToken.None);
+        Assert.Contains(scaleList.Items, i => i.Label == "scale-95");
+
+        OpenDocument originDoc = MakeDoc(7, "<Box Class=\"or\" />");
+        LspCompletionList originList = await CompletionHandler.HandleAsync(originDoc, new LspPosition(0, 14), workspace, CancellationToken.None);
+        Assert.Contains(originList.Items, i => i.Label == "origin-center");
+
+        // Hover descriptions for motion tokens.
+        OpenDocument hoverDoc = MakeDoc(8, "<Box Class=\"transition-colors animate-spin opacity-50 scale-95 origin-center duration-150 ease-spring\" />");
+        LspHover? hoverTrans = await NavigationAndHoverHandler.HandleHoverAsync(hoverDoc, new LspPosition(0, 15), workspace, CancellationToken.None);
+        Assert.NotNull(hoverTrans);
+        Assert.Contains("TransitionProperty.Colors", hoverTrans!.Contents.Value, StringComparison.Ordinal);
+
+        LspHover? hoverSpin = await NavigationAndHoverHandler.HandleHoverAsync(hoverDoc, new LspPosition(0, 34), workspace, CancellationToken.None);
+        Assert.NotNull(hoverSpin);
+        Assert.Contains("PresetAnimation.Spin", hoverSpin!.Contents.Value, StringComparison.Ordinal);
+
+        // Variant-prefixed completions must keep visual-effect utilities (hover:translate-x-4)
+        // while excluding base-only motion directives (hover:transition-colors, sm:animate-spin).
+        OpenDocument hoverTrDoc = MakeDoc(9, "<Box Class=\"hover:tr\" />");
+        LspCompletionList hoverTrList = await CompletionHandler.HandleAsync(hoverTrDoc, new LspPosition(0, 20), workspace, CancellationToken.None);
+        Assert.Contains(hoverTrList.Items, i => i.Label == "hover:translate-x-4");
+        Assert.DoesNotContain(hoverTrList.Items, i => i.Label == "hover:transition-colors");
+
+        OpenDocument smAnimDoc = MakeDoc(10, "<Box Class=\"sm:an\" />");
+        LspCompletionList smAnimList = await CompletionHandler.HandleAsync(smAnimDoc, new LspPosition(0, 17), workspace, CancellationToken.None);
+        Assert.DoesNotContain(smAnimList.Items, i => i.Label == "sm:animate-spin");
+    }
 }

@@ -9,8 +9,7 @@ public sealed partial class InteractionController
 
         HitTestMatch trappedOverlay = HitTestMatch.None;
         bool hasFocusTrap = arena.HasOverlays && HitTester.TryFindTopmostOverlay(
-            nodes,
-            arena.RootNodeIndex,
+            arena,
             StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
             out trappedOverlay);
         uint searchRoot = hasFocusTrap ? trappedOverlay.NodeIndex : arena.RootNodeIndex;

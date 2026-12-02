@@ -29,13 +29,13 @@ Rules:
 
 | Milestone | Status |
 |---|---|
-| Design documentation (`doc/01`–`doc/05`, `doc/roadmap/`) | ✅ Done (unified roadmap v1.7 2026-12-02; detailed plans/trackers through `M4`, `M5`–`M7` outlined against `pt_app` reference point) |
+| Design documentation (`doc/01`–`doc/05`, `doc/roadmap/`) | ✅ Done (unified roadmap v1.8 2026-12-02; detailed plans/trackers through `M4`, `M5`–`M7` outlined against `pt_app` reference point) |
 | **M0** Walking skeleton | ✅ Done (`b6674ec`; [plan](../plans/m0-walking-skeleton.plan.md)) |
 | **M1** Roslyn `.razor` compiler & reactive core | ✅ Done (`febfc1d`; [M1a](../plans/m1a-razor-compiler.plan.md), [M1b](../plans/m1b-reactive-core.plan.md)) |
 | **M2** Core controls, macOS bridge, bare mobile hosts & `.ravia` LSP | ✅ Done (`3c159f5`, `f63de74`, `5c178e4`, `3799010`, `202abdc`; [M2a](../plans/m2a-core-controls.plan.md), [M2a2](../plans/m2a2-images-and-ime.plan.md), [M2b](../plans/m2b.plan.md), [M2c](../plans/m2c.plan.md), [LSP/Rider](../plans/ravia-lsp-rider.plan.md)) |
 | **M3** `<GpuViewport>`, `<Video>`, `<NativeHost>` & Fragments | ✅ Done — [details](milestones/m3.md) (`M3a` `1a21701`/`9fb86fb` ✅, `M3b` `6597ec8` ✅, `M3b.2` `0e20134` ✅) |
 | **M4** Blazor app DX, Responsive Layouts, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries | 🟡 In progress — [details](milestones/m4.md) (`§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` → `M4b`/`M4c`/`M4d` → `M4e` next) |
-| **M5** Studio canvas, variable fonts, 2D `<Canvas>`, gestures & `Ravia.Maps` | ⬜ Outline only — needs `milestones/m5.md` grounded against `pt_app` before starting |
+| **M5** Studio canvas, variable fonts, 2D `<Canvas>`, gestures, `Ravia.Maps` & `Ravia.A2Ui` | ⬜ Outline only — needs `milestones/m5.md` grounded against `pt_app` before starting (`M5d` `Ravia.A2Ui` can run in parallel once `M4` closes) |
 | **M6** Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins & `pt_app` rewrite | ⬜ Outline only — needs `milestones/m6.md` grounded against `pt_app` & `pt-engine` before starting |
 | **M7** Windows/Linux desktop hosts & Phase-2 Web | ⬜ Outline only — needs `milestones/m7.md` before starting |
 
@@ -46,7 +46,7 @@ Milestone scope and "done when": [`doc/roadmap/roadmap.md`](roadmap.md).
 ### Documentation (in `doc/` and `learn/`)
 
 - [x] Core architecture & vision docs (`doc/01`–`doc/05`, [`doc/README.md`](../README.md))
-- [x] Unified roadmap v1.7 (`M0`–`M7`, merging `doc/05` with `pt_app` + Rust `pt-engine` rewrite requirements, multi-platform templates / `.ravia` debugging / `[RaviaPreview]`, unified `IRaviaDriver` live-app E2E & Live Visual Tree/MCP tooling, 5-layer zero-GC UI animations, tablet-first progressive/responsive layouts, and the 4-tier external `.ravia` component library & Swift/Kotlin/Rust native plugin ecosystem) ([`roadmap.md`](roadmap.md))
+- [x] Unified roadmap v1.8 (`M0`–`M7`, merging `doc/05` with `pt_app` + Rust `pt-engine` rewrite requirements, multi-platform templates / `.ravia` debugging / `[RaviaPreview]`, unified `IRaviaDriver` live-app E2E & Live Visual Tree/MCP tooling, 5-layer zero-GC UI animations, tablet-first progressive/responsive layouts, 4-tier external `.ravia` component library & Swift/Kotlin/Rust native plugin ecosystem, and `M5d` `Ravia.A2Ui` v1.0 generative UI renderer) ([`roadmap.md`](roadmap.md))
 - [x] Ravia UI Learn documentation site (`learn/`, DocFX + Astro Starlight + compile-checked `learn/snippets/`, `f63de74`)
 
 ### Milestone details

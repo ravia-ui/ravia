@@ -9,11 +9,16 @@
             <Text Class="hidden md:flex text-xs text-secondary">@(stripBounds.IsValid ? $"Strip: {stripBounds.Width:0}px" : "Measuring...")</Text>
         </Row>
         <Row Class="items-center gap-2">
+            <Box Class="w-3 h-3 rounded-sm bg-accent @(_syncing ? "animate-spin" : "animate-none opacity-60")" />
+            <Button OnClick="ToggleSync"
+                    Class="px-2 py-0.5 rounded text-xs transition-colors transition-transform duration-150 ease-out active:scale-95 @(_syncing ? "bg-accent text-white" : "bg-surface text-secondary hover:bg-surface-hover")">
+                @(_syncing ? "Syncing" : "Spin")
+            </Button>
             @foreach (int preset in _presets)
             {
                 <Button @key="preset"
                         OnClick="() => SelectPreset(preset)"
-                        Class="px-2 py-0.5 rounded text-xs @(_vm.SelectedPreset == preset ? "bg-accent text-white" : "bg-surface text-secondary")">
+                        Class="px-2 py-0.5 rounded text-xs transition-colors duration-150 ease-out active:scale-95 @(_vm.SelectedPreset == preset ? "bg-accent text-white" : "bg-surface text-secondary")">
                     @($"{preset}x")
                 </Button>
             }
