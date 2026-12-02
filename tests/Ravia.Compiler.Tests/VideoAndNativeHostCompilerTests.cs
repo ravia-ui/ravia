@@ -11,7 +11,7 @@ public sealed class VideoAndNativeHostCompilerTests
         const string markup = """
             @namespace Ravia.Tests
             <Col Class="w-full h-full">
-                <Video Source="@_src"
+                <VideoSurface Source="@_src"
                        Controller="@_ctrl"
                        Playing="@_playing"
                        Muted="true"
@@ -28,7 +28,7 @@ public sealed class VideoAndNativeHostCompilerTests
                     <Row Class="absolute bottom-2 left-2">
                         <Text>Controls</Text>
                     </Row>
-                </Video>
+                </VideoSurface>
                 <Image Src="logo.png" OnError="@HandleImageError" />
             </Col>
             @code {
@@ -70,26 +70,26 @@ public sealed class VideoAndNativeHostCompilerTests
     [Fact]
     public void Video_InvalidAttributes_EmitRav004()
     {
-        GeneratorDriverRunResult badBool = RazorParserTests.RunGenerator("BadVideoBool.ravia", "<Video Source=\"a.mp4\" Playing=\"maybe\" />");
+        GeneratorDriverRunResult badBool = RazorParserTests.RunGenerator("BadVideoBool.ravia", "<VideoSurface Source=\"a.mp4\" Playing=\"maybe\" />");
         Assert.Contains(badBool.Diagnostics, d => d.Id == "RAV004" && d.GetMessage().Contains("Playing", StringComparison.Ordinal));
 
-        GeneratorDriverRunResult badFloat = RazorParserTests.RunGenerator("BadVideoFloat.ravia", "<Video Source=\"a.mp4\" Volume=\"loud\" />");
+        GeneratorDriverRunResult badFloat = RazorParserTests.RunGenerator("BadVideoFloat.ravia", "<VideoSurface Source=\"a.mp4\" Volume=\"loud\" />");
         Assert.Contains(badFloat.Diagnostics, d => d.Id == "RAV004" && d.GetMessage().Contains("Volume", StringComparison.Ordinal));
 
-        GeneratorDriverRunResult badCtrl = RazorParserTests.RunGenerator("BadVideoCtrl.ravia", "<Video Source=\"a.mp4\" Controller=\"literal\" />");
+        GeneratorDriverRunResult badCtrl = RazorParserTests.RunGenerator("BadVideoCtrl.ravia", "<VideoSurface Source=\"a.mp4\" Controller=\"literal\" />");
         Assert.Contains(badCtrl.Diagnostics, d => d.Id == "RAV004" && d.GetMessage().Contains("IVideoController", StringComparison.Ordinal));
 
-        GeneratorDriverRunResult unknown = RazorParserTests.RunGenerator("UnknownVideoAttr.ravia", "<Video Source=\"a.mp4\" Bogus=\"1\" />");
+        GeneratorDriverRunResult unknown = RazorParserTests.RunGenerator("UnknownVideoAttr.ravia", "<VideoSurface Source=\"a.mp4\" Bogus=\"1\" />");
         Assert.Contains(unknown.Diagnostics, d => d.Id == "RAV004" && d.GetMessage().Contains("Bogus", StringComparison.Ordinal));
 
-        GeneratorDriverRunResult badMuted = RazorParserTests.RunGenerator("BadVideoMuted.ravia", "<Video Source=\"a.mp4\" Muted=\"nope\" Loop=\"nope\" DrmProtected=\"nope\" PlaybackRate=\"fast\" />");
+        GeneratorDriverRunResult badMuted = RazorParserTests.RunGenerator("BadVideoMuted.ravia", "<VideoSurface Source=\"a.mp4\" Muted=\"nope\" Loop=\"nope\" DrmProtected=\"nope\" PlaybackRate=\"fast\" />");
         Assert.True(badMuted.Diagnostics.Count(d => d.Id == "RAV004") >= 4);
 
         // Exercise expression bindings for Volume, PlaybackRate, Muted, Loop, pointer events, and @key.
         const string exprMarkup = """
             @namespace Ravia.Tests
             <Col>
-                <Video @key="7"
+                <VideoSurface @key="7"
                        Source="clip.mp4"
                        Playing="false"
                        Muted="@_muted"

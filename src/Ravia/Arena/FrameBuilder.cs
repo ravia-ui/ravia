@@ -153,12 +153,43 @@ public unsafe ref struct FrameBuilder
         _state.MountChild(parentId, callSiteId, stableKey, instance);
 
     /// <summary>Renders a mounted child component (or reuses its memoized arena slice) through the attached <see cref="IComponentHost"/>.</summary>
-    public void RenderChild(RaviaComponent child, ComponentId childId, bool paramsChanged)
+    public void RenderChild(RaviaComponent child, ComponentId childId, bool paramsChanged, bool forceRender = false)
     {
         _state.EnsureActive();
         IComponentHost host = _state.RequireComponentHost();
-        host.RenderChild(ref this, child, childId, paramsChanged);
+        host.RenderChild(ref this, child, childId, paramsChanged, forceRender);
     }
+
+    /// <summary>
+    /// Binds a blittable <see cref="UiCommand"/> for an element emitted inside a <see cref="RenderFragment{TContext}"/>
+    /// (0 B steady-state GC; pruned automatically on frame completion or unmount).
+    /// </summary>
+    public readonly void BindContextCommand(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        UiCommand command) =>
+        _state.BindContextCommand(ownerId, stableKey, slotId, kind, command);
+
+    /// <summary>
+    /// Registers a post-layout size waiter for <paramref name="ownerId"/> so the host's bounded
+    /// pre-present settle loop re-renders the component if <paramref name="nodeIndex"/>'s laid-out
+    /// size differs from (<paramref name="expectedWidth"/>, <paramref name="expectedHeight"/>).
+    /// </summary>
+    public readonly void RegisterLayoutSettleWaiter(
+        ComponentId ownerId,
+        uint nodeIndex,
+        float expectedWidth,
+        float expectedHeight) =>
+        _state.RegisterLayoutSettleWaiter(ownerId, nodeIndex, expectedWidth, expectedHeight);
+
+    /// <summary>
+    /// Reads the latest post-layout size measured for <paramref name="ownerId"/>'s layout-settle waiter
+    /// (rebase-safe across memoized subtree replays, 0 B GC).
+    /// </summary>
+    public readonly bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height) =>
+        _state.TryGetSettledLayoutSize(ownerId, out width, out height);
 
     /// <summary>
     /// Opens a horizontal row container, defaulting <see cref="Style.Direction"/> to <see cref="FlexDirection.Row"/>

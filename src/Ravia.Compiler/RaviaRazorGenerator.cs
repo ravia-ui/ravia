@@ -45,15 +45,27 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (arr, _) => EventHandlerSignatureTable.Normalize(arr));
 
-        IncrementalValuesProvider<GeneratedRazorResult> generated = razorFiles
-            .Combine(projectOptions.Combine(partialMethods))
+        IncrementalValuesProvider<RazorDocumentModel> parsedRazorFiles = razorFiles
+            .Combine(projectOptions)
+            .Select(static (pair, _) => RazorParser.Parse(
+                pair.Left.Path,
+                pair.Left.Content,
+                pair.Right.RootNamespace,
+                pair.Right.ProjectDir));
+
+        IncrementalValueProvider<ComponentMetadataTable> componentMetadata = context.CompilationProvider
+            .Combine(parsedRazorFiles.Collect())
+            .Select(static (pair, ct) => ComponentMetadataTable.Build(pair.Left, pair.Right, ct));
+
+        IncrementalValuesProvider<GeneratedRazorResult> generated = parsedRazorFiles
+            .Combine(projectOptions.Combine(partialMethods.Combine(componentMetadata)))
             .Select(static (pair, _) =>
             {
-                RazorSourceFile file = pair.Left;
+                RazorDocumentModel parsed = pair.Left;
                 ProjectOptionsModel opts = pair.Right.Left;
-                EquatableArray<PartialMethodSignature> methods = pair.Right.Right;
-                RazorDocumentModel parsed = RazorParser.Parse(file.Path, file.Content, opts.RootNamespace, opts.ProjectDir);
-                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods);
+                EquatableArray<PartialMethodSignature> methods = pair.Right.Right.Left;
+                ComponentMetadataTable metadata = pair.Right.Right.Right;
+                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata);
             });
 
         context.RegisterSourceOutput(generated, static (spc, result) =>

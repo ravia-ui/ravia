@@ -1,15 +1,24 @@
 namespace Ravia.Video;
 
 /// <summary>
-/// Zero-GC imperative playback controller bound to <c>&lt;Video Controller="@_ctrl" /&gt;</c>
-/// for seeking, scrubbing, and reading live playback telemetry without per-frame allocations.
+/// Zero-GC imperative playback controller.
+/// When bound to the built-in <c>&lt;Video Controller="@_ctrl" /&gt;</c> control, supports
+/// <see cref="Seek"/>, live telemetry, and imperative playback/mute commands (<see cref="Play"/>,
+/// <see cref="Pause"/>, <see cref="TogglePlay"/>, <see cref="SetMuted"/>, <see cref="ToggleMute"/>).
+/// When bound directly to the low-level <c>&lt;VideoSurface Controller="@_ctrl" /&gt;</c> primitive,
+/// only <see cref="Seek"/> and telemetry are consumed (<c>Playing</c> and <c>Muted</c> remain
+/// declaratively owned by the caller on <c>&lt;VideoSurface&gt;</c>).
 /// </summary>
 public sealed class VideoController : IVideoController
 {
-    private readonly Lock _seekLock = new();
+    private readonly Lock _lock = new();
+    private VideoControlCommand _pendingPlayCommand;
+    private VideoControlCommand _pendingMuteCommand;
+
     private bool _hasPendingSeek;
     private double _pendingSeekSeconds;
     private Action? _seekWakeup;
+    private Action? _commandWakeup;
 
     private VideoPlaybackState _state;
     private double _positionSeconds;
@@ -43,7 +52,7 @@ public sealed class VideoController : IVideoController
     {
         get
         {
-            lock (_seekLock)
+            lock (_lock)
             {
                 return _hasPendingSeek;
             }
@@ -52,6 +61,51 @@ public sealed class VideoController : IVideoController
 
     /// <inheritdoc />
     public void AttachSeekWakeup(Action? wakeup) => Volatile.Write(ref _seekWakeup, wakeup);
+
+    /// <inheritdoc />
+    public void AttachCommandWakeup(Action? wakeup) => Volatile.Write(ref _commandWakeup, wakeup);
+
+    /// <inheritdoc />
+    public void DetachCommandWakeup(Action expected) => Interlocked.CompareExchange(ref _commandWakeup, null, expected);
+
+    /// <inheritdoc />
+    public void Play() => ComposePlayCommand(VideoControlCommand.Play);
+
+    /// <inheritdoc />
+    public void Pause() => ComposePlayCommand(VideoControlCommand.Pause);
+
+    /// <inheritdoc />
+    public void TogglePlay() => ComposePlayCommand(VideoControlCommand.TogglePlay);
+
+    /// <inheritdoc />
+    public void SetMuted(bool muted) => ComposeMuteCommand(muted ? VideoControlCommand.Mute : VideoControlCommand.Unmute);
+
+    /// <inheritdoc />
+    public void ToggleMute() => ComposeMuteCommand(VideoControlCommand.ToggleMute);
+
+    /// <inheritdoc />
+    public bool TryConsumePendingCommand(out VideoControlCommand command)
+    {
+        lock (_lock)
+        {
+            if (_pendingPlayCommand != VideoControlCommand.None)
+            {
+                command = _pendingPlayCommand;
+                _pendingPlayCommand = VideoControlCommand.None;
+                return true;
+            }
+
+            if (_pendingMuteCommand != VideoControlCommand.None)
+            {
+                command = _pendingMuteCommand;
+                _pendingMuteCommand = VideoControlCommand.None;
+                return true;
+            }
+
+            command = VideoControlCommand.None;
+            return false;
+        }
+    }
 
     /// <inheritdoc />
     public void Seek(double positionSeconds)
@@ -67,7 +121,7 @@ public sealed class VideoController : IVideoController
             clamped = Math.Min(clamped, _durationSeconds);
         }
 
-        lock (_seekLock)
+        lock (_lock)
         {
             _pendingSeekSeconds = clamped;
             _hasPendingSeek = true;
@@ -90,7 +144,7 @@ public sealed class VideoController : IVideoController
     /// <inheritdoc />
     public bool TryConsumePendingSeek(out double positionSeconds)
     {
-        lock (_seekLock)
+        lock (_lock)
         {
             if (!_hasPendingSeek)
             {
@@ -117,5 +171,41 @@ public sealed class VideoController : IVideoController
         _durationSeconds = double.IsFinite(durationSeconds) ? Math.Max(0.0, durationSeconds) : 0.0;
         _videoWidth = videoWidth;
         _videoHeight = videoHeight;
+    }
+
+    private void ComposePlayCommand(VideoControlCommand next)
+    {
+        lock (_lock)
+        {
+            _pendingPlayCommand = next == VideoControlCommand.TogglePlay
+                ? _pendingPlayCommand switch
+                {
+                    VideoControlCommand.Play => VideoControlCommand.Pause,
+                    VideoControlCommand.Pause => VideoControlCommand.Play,
+                    VideoControlCommand.TogglePlay => VideoControlCommand.None,
+                    _ => VideoControlCommand.TogglePlay,
+                }
+                : next;
+        }
+
+        Volatile.Read(ref _commandWakeup)?.Invoke();
+    }
+
+    private void ComposeMuteCommand(VideoControlCommand next)
+    {
+        lock (_lock)
+        {
+            _pendingMuteCommand = next == VideoControlCommand.ToggleMute
+                ? _pendingMuteCommand switch
+                {
+                    VideoControlCommand.Mute => VideoControlCommand.Unmute,
+                    VideoControlCommand.Unmute => VideoControlCommand.Mute,
+                    VideoControlCommand.ToggleMute => VideoControlCommand.None,
+                    _ => VideoControlCommand.ToggleMute,
+                }
+                : next;
+        }
+
+        Volatile.Read(ref _commandWakeup)?.Invoke();
     }
 }

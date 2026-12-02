@@ -73,6 +73,7 @@ internal sealed partial class RazorCodeEmitter
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: true, isText: false, forceLocalStyleVar: false, keyArg, innerIndent);
+        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         AppendIndent(innerIndent);
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
@@ -348,6 +349,7 @@ internal sealed partial class RazorCodeEmitter
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
         string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: false, isText: true, needsTextDynamicFallback, keyArg, innerIndent);
+        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
         string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
 
         AppendIndent(innerIndent);
@@ -480,6 +482,7 @@ internal sealed partial class RazorCodeEmitter
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: true, isText: false, forceLocalStyleVar: false, keyArg, innerIndent);
+        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         AppendIndent(innerIndent);
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
@@ -636,7 +639,13 @@ internal sealed partial class RazorCodeEmitter
         ushort eventSlotId = (ushort)(++_eventSlotCounter);
         for (int i = 0; i < boundEvents.Count; i++)
         {
-            _eventCases.Add(new EventDispatchCase(eventSlotId, boundEvents[i].EventKind, boundEvents[i].HandlerName, boundEvents[i].PassEvent));
+            bool isContextCmd = IsContextCommandHandler(boundEvents[i].HandlerName);
+            _eventCases.Add(new EventDispatchCase(
+                eventSlotId,
+                boundEvents[i].EventKind,
+                boundEvents[i].HandlerName,
+                boundEvents[i].PassEvent,
+                isContextCmd));
         }
 
         return eventSlotId;

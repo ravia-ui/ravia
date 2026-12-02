@@ -29,6 +29,85 @@ internal static class StyleCodeEmitter
         sb.AppendLine("    };");
     }
 
+    public static void EmitStyleOverrideMethod(
+        StringBuilder sb,
+        string methodName,
+        StyleDelta delta)
+    {
+        string paramList = delta.HasAnySafePadding ? "in global::Ravia.SafeAreaInsets safe" : string.Empty;
+        ulong mask = ComputeStyleOverrideMask(delta);
+        if (mask == 0UL)
+        {
+            sb.Append("    private static global::Ravia.StyleOverride ").Append(methodName).Append('(').Append(paramList).AppendLine(") => global::Ravia.StyleOverride.None;");
+            return;
+        }
+
+        sb.Append("    private static global::Ravia.StyleOverride ").Append(methodName).Append('(').Append(paramList)
+            .AppendLine(") => new global::Ravia.StyleOverride(");
+        sb.AppendLine("        global::Ravia.Style.Default with");
+        sb.AppendLine("        {");
+        EmitDeltaProperties(sb, delta, isVariantDelta: false);
+        sb.Append("        }, (global::Ravia.StyleOverrideMask)0x")
+            .Append(mask.ToString("X", CultureInfo.InvariantCulture))
+            .AppendLine("UL);");
+    }
+
+    private static ulong ComputeStyleOverrideMask(StyleDelta d)
+    {
+        ulong mask = 0UL;
+        if (d.Direction is not null) mask |= 1UL << 0;
+        if (d.JustifyContent is not null) mask |= 1UL << 1;
+        if (d.AlignItems is not null) mask |= 1UL << 2;
+        if (d.FlexWrap is not null) mask |= 1UL << 3;
+        if (d.Position is not null) mask |= 1UL << 4;
+        if (d.Overflow is not null) mask |= 1UL << 5;
+        if (d.OverflowY is not null) mask |= 1UL << 6;
+        if (d.FontWeight.HasValue) mask |= 1UL << 7;
+        if (d.Width.HasValue) mask |= 1UL << 8;
+        if (d.Height.HasValue) mask |= 1UL << 9;
+        if (d.MinWidth.HasValue) mask |= 1UL << 10;
+        if (d.MinHeight.HasValue) mask |= 1UL << 11;
+        if (d.MaxWidth.HasValue) mask |= 1UL << 12;
+        if (d.MaxHeight.HasValue) mask |= 1UL << 13;
+        if (d.PaddingTop.HasValue || d.SafePaddingTop) mask |= 1UL << 14;
+        if (d.PaddingRight.HasValue || d.SafePaddingRight) mask |= 1UL << 15;
+        if (d.PaddingBottom.HasValue || d.SafePaddingBottomMode != SafeBottomMode.None) mask |= 1UL << 16;
+        if (d.PaddingLeft.HasValue || d.SafePaddingLeft) mask |= 1UL << 17;
+        if (d.MarginTop.HasValue) mask |= 1UL << 18;
+        if (d.MarginRight.HasValue) mask |= 1UL << 19;
+        if (d.MarginBottom.HasValue) mask |= 1UL << 20;
+        if (d.MarginLeft.HasValue) mask |= 1UL << 21;
+        if (d.InsetTop.HasValue) mask |= 1UL << 22;
+        if (d.InsetRight.HasValue) mask |= 1UL << 23;
+        if (d.InsetBottom.HasValue) mask |= 1UL << 24;
+        if (d.InsetLeft.HasValue) mask |= 1UL << 25;
+        if (d.FlexGrow.HasValue) mask |= 1UL << 26;
+        if (d.FlexShrink.HasValue) mask |= 1UL << 27;
+        if (d.FlexBasis.HasValue) mask |= 1UL << 28;
+        if (d.GapRow.HasValue) mask |= 1UL << 29;
+        if (d.GapColumn.HasValue) mask |= 1UL << 30;
+        if (d.RadiusTopLeft.HasValue) mask |= 1UL << 31;
+        if (d.RadiusTopRight.HasValue) mask |= 1UL << 32;
+        if (d.RadiusBottomRight.HasValue) mask |= 1UL << 33;
+        if (d.RadiusBottomLeft.HasValue) mask |= 1UL << 34;
+        if (d.BorderWidth.HasValue) mask |= 1UL << 35;
+        if (d.FontSize.HasValue) mask |= 1UL << 36;
+        if (d.LineHeight.HasValue) mask |= 1UL << 37;
+        if (d.Background.HasValue) mask |= 1UL << 38;
+        if (d.BorderColor.HasValue) mask |= 1UL << 39;
+        if (d.TextColor.HasValue) mask |= 1UL << 40;
+        if (d.ShadowOffsetX.HasValue) mask |= 1UL << 41;
+        if (d.ShadowOffsetY.HasValue) mask |= 1UL << 42;
+        if (d.ShadowBlur.HasValue) mask |= 1UL << 43;
+        if (d.ShadowSpread.HasValue) mask |= 1UL << 44;
+        if (d.ShadowColor.HasValue) mask |= 1UL << 45;
+        if (d.ImageFit is not null) mask |= 1UL << 46;
+        if (d.AspectRatio is not null) mask |= 1UL << 47;
+        if (d.TextNoWrap.HasValue) mask |= 1UL << 48;
+        if (d.TextEllipsis.HasValue) mask |= 1UL << 49;
+        return mask;
+    }
+
     public static void EmitVariantStyleMethod(
         StringBuilder sb,
         string methodName,

@@ -101,10 +101,16 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
 
     /// <inheritdoc />
     public bool NeedsInitialLayoutSettle(FrameArena arena) =>
-        arena.HasOverlays || _host.ScrollStates.HasAnySlots || _host.VirtualizeStates.HasAnySlots || _host.ImageSlots.HasAnySlots;
+        arena.HasOverlays ||
+        _host.ScrollStates.HasAnySlots ||
+        _host.VirtualizeStates.HasAnySlots ||
+        _host.ImageSlots.HasAnySlots ||
+        _host.VideoSlots.HasAnySlots ||
+        _host.HasPendingLayoutSettleWaiters;
 
     /// <inheritdoc />
-    public bool HasPendingPostLayoutSettle => _host.ScrollStates.HasPendingPostLayoutSettle;
+    public bool HasPendingPostLayoutSettle =>
+        _host.ScrollStates.HasPendingPostLayoutSettle || _host.HasPendingLayoutSettleWaiters;
 
     /// <inheritdoc />
     public void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)

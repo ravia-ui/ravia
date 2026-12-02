@@ -1,0 +1,451 @@
+namespace Ravia;
+
+/// <summary>
+/// 50-bit field mask identifying which properties, edges, corners, or shadow channels
+/// are explicitly specified on a <see cref="StyleOverride"/> (0 B GC, 100% lossless resets).
+/// </summary>
+[Flags]
+public enum StyleOverrideMask : ulong
+{
+    /// <summary>No style fields overridden.</summary>
+    None = 0UL,
+
+    /// <summary>Overrides <see cref="Style.Direction"/>.</summary>
+    Direction = 1UL << 0,
+
+    /// <summary>Overrides <see cref="Style.JustifyContent"/>.</summary>
+    JustifyContent = 1UL << 1,
+
+    /// <summary>Overrides <see cref="Style.AlignItems"/>.</summary>
+    AlignItems = 1UL << 2,
+
+    /// <summary>Overrides <see cref="Style.FlexWrap"/>.</summary>
+    FlexWrap = 1UL << 3,
+
+    /// <summary>Overrides <see cref="Style.Position"/>.</summary>
+    Position = 1UL << 4,
+
+    /// <summary>Overrides <see cref="Style.Overflow"/>.</summary>
+    Overflow = 1UL << 5,
+
+    /// <summary>Overrides <see cref="Style.OverflowY"/>.</summary>
+    OverflowY = 1UL << 6,
+
+    /// <summary>Overrides <see cref="Style.FontWeight"/>.</summary>
+    FontWeight = 1UL << 7,
+
+    /// <summary>Overrides <see cref="Style.Width"/>.</summary>
+    Width = 1UL << 8,
+
+    /// <summary>Overrides <see cref="Style.Height"/>.</summary>
+    Height = 1UL << 9,
+
+    /// <summary>Overrides <see cref="Style.MinWidth"/>.</summary>
+    MinWidth = 1UL << 10,
+
+    /// <summary>Overrides <see cref="Style.MinHeight"/>.</summary>
+    MinHeight = 1UL << 11,
+
+    /// <summary>Overrides <see cref="Style.MaxWidth"/>.</summary>
+    MaxWidth = 1UL << 12,
+
+    /// <summary>Overrides <see cref="Style.MaxHeight"/>.</summary>
+    MaxHeight = 1UL << 13,
+
+    /// <summary>Overrides <see cref="Style.Padding"/> top edge.</summary>
+    PaddingTop = 1UL << 14,
+
+    /// <summary>Overrides <see cref="Style.Padding"/> right edge.</summary>
+    PaddingRight = 1UL << 15,
+
+    /// <summary>Overrides <see cref="Style.Padding"/> bottom edge.</summary>
+    PaddingBottom = 1UL << 16,
+
+    /// <summary>Overrides <see cref="Style.Padding"/> left edge.</summary>
+    PaddingLeft = 1UL << 17,
+
+    /// <summary>Overrides <see cref="Style.Margin"/> top edge.</summary>
+    MarginTop = 1UL << 18,
+
+    /// <summary>Overrides <see cref="Style.Margin"/> right edge.</summary>
+    MarginRight = 1UL << 19,
+
+    /// <summary>Overrides <see cref="Style.Margin"/> bottom edge.</summary>
+    MarginBottom = 1UL << 20,
+
+    /// <summary>Overrides <see cref="Style.Margin"/> left edge.</summary>
+    MarginLeft = 1UL << 21,
+
+    /// <summary>Overrides <see cref="Style.Inset"/> top edge.</summary>
+    InsetTop = 1UL << 22,
+
+    /// <summary>Overrides <see cref="Style.Inset"/> right edge.</summary>
+    InsetRight = 1UL << 23,
+
+    /// <summary>Overrides <see cref="Style.Inset"/> bottom edge.</summary>
+    InsetBottom = 1UL << 24,
+
+    /// <summary>Overrides <see cref="Style.Inset"/> left edge.</summary>
+    InsetLeft = 1UL << 25,
+
+    /// <summary>Overrides <see cref="Style.FlexGrow"/>.</summary>
+    FlexGrow = 1UL << 26,
+
+    /// <summary>Overrides <see cref="Style.FlexShrink"/>.</summary>
+    FlexShrink = 1UL << 27,
+
+    /// <summary>Overrides <see cref="Style.FlexBasis"/>.</summary>
+    FlexBasis = 1UL << 28,
+
+    /// <summary>Overrides <see cref="Style.GapRow"/>.</summary>
+    GapRow = 1UL << 29,
+
+    /// <summary>Overrides <see cref="Style.GapColumn"/>.</summary>
+    GapColumn = 1UL << 30,
+
+    /// <summary>Overrides <see cref="Style.BorderRadius"/> top-left corner.</summary>
+    RadiusTopLeft = 1UL << 31,
+
+    /// <summary>Overrides <see cref="Style.BorderRadius"/> top-right corner.</summary>
+    RadiusTopRight = 1UL << 32,
+
+    /// <summary>Overrides <see cref="Style.BorderRadius"/> bottom-right corner.</summary>
+    RadiusBottomRight = 1UL << 33,
+
+    /// <summary>Overrides <see cref="Style.BorderRadius"/> bottom-left corner.</summary>
+    RadiusBottomLeft = 1UL << 34,
+
+    /// <summary>Overrides <see cref="Style.BorderWidth"/>.</summary>
+    BorderWidth = 1UL << 35,
+
+    /// <summary>Overrides <see cref="Style.FontSize"/>.</summary>
+    FontSize = 1UL << 36,
+
+    /// <summary>Overrides <see cref="Style.LineHeight"/>.</summary>
+    LineHeight = 1UL << 37,
+
+    /// <summary>Overrides <see cref="Style.Background"/>.</summary>
+    Background = 1UL << 38,
+
+    /// <summary>Overrides <see cref="Style.BorderColor"/>.</summary>
+    BorderColor = 1UL << 39,
+
+    /// <summary>Overrides <see cref="Style.TextColor"/>.</summary>
+    TextColor = 1UL << 40,
+
+    /// <summary>Overrides <see cref="Style.ShadowOffsetX"/>.</summary>
+    ShadowOffsetX = 1UL << 41,
+
+    /// <summary>Overrides <see cref="Style.ShadowOffsetY"/>.</summary>
+    ShadowOffsetY = 1UL << 42,
+
+    /// <summary>Overrides <see cref="Style.ShadowBlur"/>.</summary>
+    ShadowBlur = 1UL << 43,
+
+    /// <summary>Overrides <see cref="Style.ShadowSpread"/>.</summary>
+    ShadowSpread = 1UL << 44,
+
+    /// <summary>Overrides <see cref="Style.ShadowColor"/>.</summary>
+    ShadowColor = 1UL << 45,
+
+    /// <summary>Overrides <see cref="Style.ImageFit"/>.</summary>
+    ImageFit = 1UL << 46,
+
+    /// <summary>Overrides <see cref="Style.AspectRatio"/>.</summary>
+    AspectRatio = 1UL << 47,
+
+    /// <summary>Overrides <see cref="StyleFlags.TextNoWrap"/>.</summary>
+    TextNoWrap = 1UL << 48,
+
+    /// <summary>Overrides <see cref="StyleFlags.TextEllipsis"/>.</summary>
+    TextEllipsis = 1UL << 49,
+
+    /// <summary>All four padding edge bits.</summary>
+    PaddingAll = PaddingTop | PaddingRight | PaddingBottom | PaddingLeft,
+
+    /// <summary>All four margin edge bits.</summary>
+    MarginAll = MarginTop | MarginRight | MarginBottom | MarginLeft,
+
+    /// <summary>All four inset edge bits.</summary>
+    InsetAll = InsetTop | InsetRight | InsetBottom | InsetLeft,
+
+    /// <summary>All four corner radius bits.</summary>
+    RadiusAll = RadiusTopLeft | RadiusTopRight | RadiusBottomRight | RadiusBottomLeft,
+}
+
+/// <summary>
+/// Blittable, zero-GC style patch compiled from <c>Class="..."</c> on custom <see cref="RaviaComponent"/>s.
+/// Applies only explicitly masked fields, edges, and corners onto a component's base <see cref="Style"/>
+/// so reset utilities (<c>p-0</c>, <c>rounded-none</c>, <c>shrink-0</c>, <c>bg-transparent</c>, <c>w-auto</c>)
+/// and partial edge utilities (<c>px-2</c> preserving <c>py</c>) merge losslessly.
+/// </summary>
+public readonly struct StyleOverride : IEquatable<StyleOverride>
+{
+    /// <summary>Empty override modifying zero fields.</summary>
+    public static readonly StyleOverride None;
+
+    /// <summary>Underlying style values (only fields flagged in <see cref="Mask"/> are meaningful).</summary>
+    public readonly Style Values;
+
+    /// <summary>Bitmask of explicitly set style fields, edges, corners, and flags.</summary>
+    public readonly StyleOverrideMask Mask;
+
+    /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/> with <paramref name="mask"/>.</summary>
+    public StyleOverride(in Style values, StyleOverrideMask mask)
+    {
+        Values = values;
+        Mask = mask;
+    }
+
+    /// <summary>True when at least one style field or edge bit is set.</summary>
+    public bool HasAny => Mask != StyleOverrideMask.None;
+
+    /// <summary>Returns <c>true</c> if all bits in <paramref name="flag"/> are set on this override.</summary>
+    public bool Has(StyleOverrideMask flag) => (Mask & flag) == flag;
+
+    /// <summary>Applies all masked fields, edges, corners, and flags onto <paramref name="target"/> in place (0 B GC).</summary>
+    public void ApplyTo(ref Style target)
+    {
+        StyleOverrideMask m = Mask;
+        if (m == StyleOverrideMask.None)
+        {
+            return;
+        }
+
+        if ((m & StyleOverrideMask.Direction) != 0)
+        {
+            target.Direction = Values.Direction;
+        }
+
+        if ((m & StyleOverrideMask.JustifyContent) != 0)
+        {
+            target.JustifyContent = Values.JustifyContent;
+        }
+
+        if ((m & StyleOverrideMask.AlignItems) != 0)
+        {
+            target.AlignItems = Values.AlignItems;
+        }
+
+        if ((m & StyleOverrideMask.FlexWrap) != 0)
+        {
+            target.FlexWrap = Values.FlexWrap;
+        }
+
+        if ((m & StyleOverrideMask.Position) != 0)
+        {
+            target.Position = Values.Position;
+        }
+
+        if ((m & StyleOverrideMask.Overflow) != 0)
+        {
+            target.Overflow = Values.Overflow;
+        }
+
+        if ((m & StyleOverrideMask.OverflowY) != 0)
+        {
+            target.OverflowY = Values.OverflowY;
+        }
+
+        if ((m & StyleOverrideMask.FontWeight) != 0)
+        {
+            target.FontWeight = Values.FontWeight;
+        }
+
+        if ((m & StyleOverrideMask.Width) != 0)
+        {
+            target.Width = Values.Width;
+        }
+
+        if ((m & StyleOverrideMask.Height) != 0)
+        {
+            target.Height = Values.Height;
+        }
+
+        if ((m & StyleOverrideMask.MinWidth) != 0)
+        {
+            target.MinWidth = Values.MinWidth;
+        }
+
+        if ((m & StyleOverrideMask.MinHeight) != 0)
+        {
+            target.MinHeight = Values.MinHeight;
+        }
+
+        if ((m & StyleOverrideMask.MaxWidth) != 0)
+        {
+            target.MaxWidth = Values.MaxWidth;
+        }
+
+        if ((m & StyleOverrideMask.MaxHeight) != 0)
+        {
+            target.MaxHeight = Values.MaxHeight;
+        }
+
+        if ((m & StyleOverrideMask.PaddingAll) != 0)
+        {
+            target.Padding = new Edges(
+                (m & StyleOverrideMask.PaddingTop) != 0 ? Values.Padding.Top : target.Padding.Top,
+                (m & StyleOverrideMask.PaddingRight) != 0 ? Values.Padding.Right : target.Padding.Right,
+                (m & StyleOverrideMask.PaddingBottom) != 0 ? Values.Padding.Bottom : target.Padding.Bottom,
+                (m & StyleOverrideMask.PaddingLeft) != 0 ? Values.Padding.Left : target.Padding.Left);
+        }
+
+        if ((m & StyleOverrideMask.MarginAll) != 0)
+        {
+            target.Margin = new Edges(
+                (m & StyleOverrideMask.MarginTop) != 0 ? Values.Margin.Top : target.Margin.Top,
+                (m & StyleOverrideMask.MarginRight) != 0 ? Values.Margin.Right : target.Margin.Right,
+                (m & StyleOverrideMask.MarginBottom) != 0 ? Values.Margin.Bottom : target.Margin.Bottom,
+                (m & StyleOverrideMask.MarginLeft) != 0 ? Values.Margin.Left : target.Margin.Left);
+        }
+
+        if ((m & StyleOverrideMask.InsetAll) != 0)
+        {
+            target.Inset = new Edges(
+                (m & StyleOverrideMask.InsetTop) != 0 ? Values.Inset.Top : target.Inset.Top,
+                (m & StyleOverrideMask.InsetRight) != 0 ? Values.Inset.Right : target.Inset.Right,
+                (m & StyleOverrideMask.InsetBottom) != 0 ? Values.Inset.Bottom : target.Inset.Bottom,
+                (m & StyleOverrideMask.InsetLeft) != 0 ? Values.Inset.Left : target.Inset.Left);
+        }
+
+        if ((m & StyleOverrideMask.FlexGrow) != 0)
+        {
+            target.FlexGrow = Values.FlexGrow;
+        }
+
+        if ((m & StyleOverrideMask.FlexShrink) != 0)
+        {
+            target.FlexShrink = Values.FlexShrink;
+        }
+
+        if ((m & StyleOverrideMask.FlexBasis) != 0)
+        {
+            target.FlexBasis = Values.FlexBasis;
+        }
+
+        if ((m & StyleOverrideMask.GapRow) != 0)
+        {
+            target.GapRow = Values.GapRow;
+        }
+
+        if ((m & StyleOverrideMask.GapColumn) != 0)
+        {
+            target.GapColumn = Values.GapColumn;
+        }
+
+        if ((m & StyleOverrideMask.RadiusAll) != 0)
+        {
+            target.BorderRadius = new Corners(
+                (m & StyleOverrideMask.RadiusTopLeft) != 0 ? Values.BorderRadius.TopLeft : target.BorderRadius.TopLeft,
+                (m & StyleOverrideMask.RadiusTopRight) != 0 ? Values.BorderRadius.TopRight : target.BorderRadius.TopRight,
+                (m & StyleOverrideMask.RadiusBottomRight) != 0 ? Values.BorderRadius.BottomRight : target.BorderRadius.BottomRight,
+                (m & StyleOverrideMask.RadiusBottomLeft) != 0 ? Values.BorderRadius.BottomLeft : target.BorderRadius.BottomLeft);
+        }
+
+        if ((m & StyleOverrideMask.BorderWidth) != 0)
+        {
+            target.BorderWidth = Values.BorderWidth;
+        }
+
+        if ((m & StyleOverrideMask.FontSize) != 0)
+        {
+            target.FontSize = Values.FontSize;
+        }
+
+        if ((m & StyleOverrideMask.LineHeight) != 0)
+        {
+            target.LineHeight = Values.LineHeight;
+        }
+
+        if ((m & StyleOverrideMask.Background) != 0)
+        {
+            target.Background = Values.Background;
+        }
+
+        if ((m & StyleOverrideMask.BorderColor) != 0)
+        {
+            target.BorderColor = Values.BorderColor;
+        }
+
+        if ((m & StyleOverrideMask.TextColor) != 0)
+        {
+            target.TextColor = Values.TextColor;
+        }
+
+        if ((m & StyleOverrideMask.ShadowOffsetX) != 0)
+        {
+            target.ShadowOffsetX = Values.ShadowOffsetX;
+        }
+
+        if ((m & StyleOverrideMask.ShadowOffsetY) != 0)
+        {
+            target.ShadowOffsetY = Values.ShadowOffsetY;
+        }
+
+        if ((m & StyleOverrideMask.ShadowBlur) != 0)
+        {
+            target.ShadowBlur = Values.ShadowBlur;
+        }
+
+        if ((m & StyleOverrideMask.ShadowSpread) != 0)
+        {
+            target.ShadowSpread = Values.ShadowSpread;
+        }
+
+        if ((m & StyleOverrideMask.ShadowColor) != 0)
+        {
+            target.ShadowColor = Values.ShadowColor;
+        }
+
+        if ((m & StyleOverrideMask.ImageFit) != 0)
+        {
+            target.ImageFit = Values.ImageFit;
+        }
+
+        if ((m & StyleOverrideMask.AspectRatio) != 0)
+        {
+            target.AspectRatio = Values.AspectRatio;
+        }
+
+        if ((m & StyleOverrideMask.TextNoWrap) != 0)
+        {
+            target.Flags = (Values.Flags & StyleFlags.TextNoWrap) != 0
+                ? target.Flags | StyleFlags.TextNoWrap
+                : target.Flags & ~StyleFlags.TextNoWrap;
+        }
+
+        if ((m & StyleOverrideMask.TextEllipsis) != 0)
+        {
+            target.Flags = (Values.Flags & StyleFlags.TextEllipsis) != 0
+                ? target.Flags | StyleFlags.TextEllipsis
+                : target.Flags & ~StyleFlags.TextEllipsis;
+        }
+    }
+
+    /// <summary>Returns a copy of <paramref name="baseStyle"/> with this override applied (0 B GC).</summary>
+    public Style Apply(in Style baseStyle)
+    {
+        Style copy = baseStyle;
+        ApplyTo(ref copy);
+        return copy;
+    }
+
+    /// <inheritdoc />
+    public bool Equals(StyleOverride other) =>
+        Mask == other.Mask &&
+        (Mask == StyleOverrideMask.None || Values.Equals(other.Values));
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is StyleOverride other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() =>
+        Mask == StyleOverrideMask.None ? 0 : HashCode.Combine(Mask, Values);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(StyleOverride left, StyleOverride right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(StyleOverride left, StyleOverride right) => !left.Equals(right);
+}

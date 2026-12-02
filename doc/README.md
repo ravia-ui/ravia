@@ -37,4 +37,9 @@ It builds on the productive Razor component model and CSS Flexbox/Tailwind-style
 4. [**04 — Background Research: Zero-GC C# & Language Design Notes**](./04-background-language-and-compiler-notes.md)
    Foundational brainstorming on bridging C# developer flexibility with Rust memory efficiency, escaping tracing-GC overhead, C# 15 union memory layout nuances, and zero-GC compiler concepts.
 5. [**05 — Execution Roadmap & Engine Design Checklist**](./05-roadmap-and-engine-checklist.md)
-   Day-1 backend decision (`Path A` Hybrid Rust vs. `Path B` Pure C#), the concrete `M0`–`M3` milestone build sequence, `Debug` Hot Reload (`[MetadataUpdateHandler]`), bounded LRU image caches, `O(1)` Light/Dark theme tokens, HiDPI physical pixel snapping, and zero-GC spring animations.
+   Day-1 backend decision (`Path A` Hybrid Rust vs. `Path B` Pure C#), the original `M0`–`M3` milestone build sequence, `Debug` Hot Reload (`[MetadataUpdateHandler]`), bounded LRU image caches, `O(1)` Light/Dark theme tokens, HiDPI physical pixel snapping, and zero-GC spring animations.
+6. [**Roadmap & Live Progress (`doc/roadmap/`)**](./roadmap/progress.md)
+   * [**progress.md**](./roadmap/progress.md) — Live session hand-over, milestone snapshot, next steps, known issues, and session log.
+   * [**roadmap.md**](./roadmap/roadmap.md) — Unified `M0`–`M7` implementation roadmap combining the core engine plan with `pt_app` (Perfect Timeline) rewrite requirements and Phase-2 Web.
+   * [**milestones/**](./roadmap/milestones/README.md) — Per-milestone slice checklists, open forks, work found, and locked decisions (`m3.md`, `m4.md`, …).
+   * [**known-issues-later.md**](./roadmap/known-issues-later.md) — Deferred architectural watch-items for `M5`–`M7` and release.

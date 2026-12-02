@@ -26,7 +26,7 @@ internal sealed partial class RazorParser
         ["input"] = "<TextInput>",
         ["textarea"] = "<TextInput>",
         ["img"] = "<Image>",
-        ["video"] = "<Video>",
+        ["video"] = "<Video> (from Ravia.Video) or <VideoSurface>",
         ["table"] = "<Col> / <Row>",
         ["ul"] = "<Col>",
         ["ol"] = "<Col>",

@@ -1,11 +1,16 @@
 ---
 title: "Video & NativeHost"
-description: "Composite zero-copy hardware NV12/P010 YUV video directly in Ravia's single-pass GPU pipeline with HDR10 tone-mapping, plus transparent <NativeHost> underlays for DRM playback."
+description: "Use the batteries-included <Video> control with aspect-fit framing, customizable <Controls Context=\"v\"> fragments, and zero-copy hardware NV12/P010 YUV compositing or <NativeHost> DRM underlays."
 ---
 
-`<Video>` composites semi-planar YUV (`NV12` 8-bit and `P010` 10-bit HDR10/HLG) directly in Ravia's single-pass GPU renderer with **zero extra RGBA VRAM** and **0 bytes of GC allocation per steady-state frame**. When `DrmProtected="true"` is set—or whenever you mount `<NativeHost Host="@_surface" />` directly—Ravia automatically switches to **sibling OS underlay mode** with anti-aliased transparent hole-punching so `.ravia` controls float crisply on top of FairPlay / Widevine L1 / PlayReady protected surfaces.
+Ravia provides a **two-tier video API** built on single-pass semi-planar YUV (`NV12` 8-bit and `P010` 10-bit HDR10/HLG) compositing with **zero extra RGBA VRAM** and **0 bytes of GC allocation per steady-state frame**:
 
-## Quick Example (`<Video>` + `.ravia` Overlay Controls)
+1. **`<Video>` (`Ravia.Video.Video`)** — Batteries-included built-in control. Start with `<Video Source="@src" Class="flex-1 w-full" />` for automatic controller lifecycle, exact aspect-ratio-locked framing in any layout, and a built-in transport bar (`Play`/`Pause`, `Mute`, `<VideoScrubber>`, time readout). Override `<Controls Context="v">` or `<Overlay Context="v">` with zero-GC `RenderFragment<VideoControlsContext>` slots whenever you want custom controls.
+2. **`<VideoSurface>` (core compiler primitive)** — Raw GPU video surface with zero chrome, for completely custom video layouts and low-level event handling.
+
+When `DrmProtected="true"` is set—or whenever you mount `<NativeHost Host="@_surface" />` directly—Ravia automatically switches to **sibling OS underlay mode** with anti-aliased transparent hole-punching so `.ravia` controls float crisply on top of FairPlay / Widevine L1 / PlayReady protected surfaces.
+
+## Quick Example (`<Video>`, `<Controls Context="v">`, & `<VideoSurface>`)
 
 [!code-razor[VideoExample.ravia](../../../../../snippets/Ravia.Learn.Snippets/VideoExample.ravia)]
 
@@ -13,31 +18,53 @@ description: "Composite zero-copy hardware NV12/P010 YUV video directly in Ravia
 
 ## Enabling `Ravia.Video` in Your Host
 
-Video decoders live in the optional **`Ravia.Video`** package (single-targeted `net11.0`, zero reflection, NativeAOT-ready) so non-video apps avoid linking AVFoundation or Android media bindings and stay under the `35 MiB` memory budget.
+Both `<Video>` controls and OS decoders live together in the optional **`Ravia.Video`** package (single-targeted `net11.0`, zero reflection, NativeAOT-ready) so non-video apps stay under the `35 MiB` memory budget.
 
 - **Desktop (macOS arm64):** pass `VideoPlayerFactory: RaviaVideo.CreateDefaultFactory` and optional `MaxVideoBytes` (default `64 MiB`) on `WindowOptions`.
 - **iOS (`IosRaviaAppDelegate`):** override `VideoPlayerFactory => RaviaVideo.CreateDefaultFactory` (`DefaultMobileVideoBytes = 32 MiB`).
 - **Android (`AndroidRaviaActivity`):** override `VideoPlayerFactory => () => AndroidRaviaVideo.CreateDefaultFactory(this)` (`DefaultMobileVideoBytes = 32 MiB`). If you use `<NativeHost>` or `<Video DrmProtected="true">` on Android, also override `EnableNativeHostUnderlay => true`.
 
-## `<Video>` Markup & Attributes
+## Built-In `<Video>` Control Parameters
 
-`<Video>` is a container primitive supporting both self-closing usage and direct `.ravia` overlay children.
+Add `@using Ravia.Video` to use `<Video>` and `<VideoScrubber>`.
+
+| Parameter / Slot | Type | Default | Description |
+|---|---|---|---|
+| `Source` | `string?` | `null` | Local file path, HTTP(S) URL, or deterministic offline pattern (`synthetic://nv12`, `synthetic://p010`). |
+| `Class` | `StyleOverride` (`Style`) | — | Compile-time Tailwind sizing/layout utilities applied losslessly to the outer stage box (e.g., `Class="flex-1 w-full"` or `Class="w-96 h-64"`). Interactive variants (`hover:`, `focus:`, `active:`) are rejected with `RAV025`. |
+| `Controller` | `IVideoController?` | Auto-created | Optional `VideoController` for imperative `Play()`, `Pause()`, `TogglePlay()`, `SetMuted()`, `ToggleMute()`, `Seek(seconds)`, and live telemetry. |
+| `AutoPlay` | `bool` | `true` | Initial uncontrolled playback state on mount and source change. |
+| `Playing` / `OnPlayingChanged` | `bool?` / `Action<bool>?` | `null` | Optional controlled two-way playback binding (leave `null` for self-managed playback). |
+| `Muted` / `OnMutedChanged` | `bool?` / `Action<bool>?` | `null` | Optional controlled two-way mute binding (leave `null` for self-managed mute). |
+| `Loop` | `bool` | `true` | Loops seamlessly upon reaching end of stream. |
+| `Volume` | `float` | `1.0` | Linear audio gain in `[0, 1]`. |
+| `PlaybackRate` | `float` | `1.0` | Playback speed multiplier (`> 0`). |
+| `DrmProtected` | `bool` | `false` | Switches to `<NativeHost>` OS underlay mode (`AVPlayerLayer` on Apple, secure `SurfaceView` on Android). |
+| `ShowControls` | `bool` | `true` | Renders the default bottom transport bar when `<Controls>` is not provided. |
+| `ShowHud` / `Title` | `bool` / `string?` | `true` / `null` | Renders the default top-left title + playback-state pill when `Title` is non-empty and `<Overlay>` is not provided. |
+| `<Controls Context="v">` | `RenderFragment<VideoControlsContext>` | Default bar | Custom bottom controls slot receiving `v.Playing`, `v.Muted`, `v.Progress`, `v.PositionSeconds`, `v.DurationSeconds`, `v.Controller`, and zero-GC `UiCommand` actions `v.TogglePlay` / `v.ToggleMute`. |
+| `<Overlay Context="v">` | `RenderFragment<VideoControlsContext>` | Default HUD | Custom overlay slot replacing the top-left HUD pill. |
+
+## Custom Component Fragments & `Class` Overrides
+
+Any custom `RaviaComponent` can declare Blazor-style zero-GC slots and compile-time Tailwind `Class="..."` support:
+
+- **Implicit child content:** declare `[Parameter] public RenderFragment ChildContent { get; set; }` and render `@ChildContent` inside `.ravia` (or `ChildContent.Invoke(ref b)` in C#).
+- **Named & typed slots:** declare `[Parameter] public RenderFragment Header { get; set; }` or `[Parameter] public RenderFragment<TContext> ItemTemplate { get; set; }` and invoke `<MyCard><Header>...</Header></MyCard>` or `<MyList><ItemTemplate Context="item">...</ItemTemplate></MyList>` (omitting `Context` defaults to `context`).
+- **Component `Class="..."`:** declare `[Parameter] public StyleOverride Style { get; set; }` and call `Style.ApplyTo(ref rootStyle)` inside `Render`. Every Tailwind property, edge, corner, and reset (`p-0`, `rounded-none`, `w-auto`) merges with `0 B` GC and zero boxing.
+
+## Low-Level `<VideoSurface>` Primitive Attributes
+
+Use `<VideoSurface>` when building a completely custom video player component without `<Video>`'s aspect-fit frame or transport bar:
 
 | Attribute | Type | Default | Description |
 |---|---|---|---|
-| `Source` | `string?` | `null` | Local file path, HTTP(S) URL, or deterministic offline pattern (`synthetic://nv12`, `synthetic://p010`). |
-| `Controller` | `IVideoController?` | `null` | Optional `VideoController` handle for imperative `Seek(seconds)` and live telemetry (`PositionSeconds`, `DurationSeconds`, `Progress`). |
-| `Playing` | `bool` | `false` | When `true`, advances playback on vsync using zero-relayout `CachedVideoRedraw`; when `false`, sleeps at `0.0%` idle CPU. |
-| `Muted` | `bool` | `false` | Mutes audio output. |
-| `Loop` | `bool` | `false` | Loops seamlessly upon reaching end of stream. |
-| `Volume` | `float` | `1.0` | Linear audio gain in `[0, 1]`. |
-| `PlaybackRate` | `float` | `1.0` | Playback speed multiplier (`> 0`). |
-| `DrmProtected` | `bool` | `false` | Automatically switches the video slot to `<NativeHost>` underlay mode (`AVPlayerLayer` on Apple, secure `SurfaceView` on Android). |
-| `OnStateChanged` | Method (`in UiEvent e`) | — | Fires on playback state transitions (`e.MediaState`). |
-| `OnTimeUpdated` | Method (`in UiEvent e`) | — | Throttled `4 Hz` playback timestamp update (`e.MediaPositionSeconds`, `e.MediaDurationSeconds`). |
-| `OnEnded` | Method | — | Fires when a non-looping stream completes. |
-| `OnError` | Method (`in UiEvent e`) | — | Tag-scoped to `UiEventKind.VideoError` (`e.MediaErrorCode`). |
-| `Class` | `string` | — | Supports `aspect-auto`, `aspect-square`, `aspect-video`, `aspect-4/3`, `aspect-9/16`, `object-contain`, `object-cover`, `object-fill`, `object-none`, rounded corners, and borders. |
+| `Source` | `string?` | `null` | Media file path, URI, or `synthetic://nv12` / `synthetic://p010`. |
+| `Controller` | `IVideoController?` | `null` | Optional `VideoController` handle for imperative `Seek(seconds)` and live telemetry (`Play()`/`Pause()`/`SetMuted()` commands are handled by `<Video>`; `<VideoSurface>` keeps `Playing`/`Muted` purely declarative). |
+| `Playing`, `Muted`, `Loop`, `DrmProtected` | `bool` | `false` | Direct low-level playback flags. |
+| `Volume`, `PlaybackRate` | `float` | `1.0` | Linear gain and playback speed. |
+| `OnStateChanged`, `OnTimeUpdated`, `OnEnded`, `OnError` | Method | — | Low-level `UiEvent` lifecycle handlers. |
+| `Class` | `string` | — | Supports `aspect-*`, `object-contain`/`cover`/`fill`/`none`, rounded corners, and borders. |
 
 ## Single-Pass YUV, HDR10 & Zero-Copy Import
 

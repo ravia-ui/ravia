@@ -28,6 +28,48 @@ public sealed partial class ComponentHost
     /// <inheritdoc />
     public AccessibilityMetadataTable AccessibilityMetadata => _accessibilityMetadata;
 
+    /// <summary>Zero-GC frame-pruned context command binding table for typed <see cref="RenderFragment{TContext}"/> events.</summary>
+    public ContextCommandTable ContextCommands => _contextCommands;
+
+    /// <summary>True when at least one mounted component registered a post-layout size waiter.</summary>
+    public bool HasPendingLayoutSettleWaiters => _layoutSettleWaiters.HasAnyWaiters;
+
+    /// <inheritdoc />
+    public void BindContextCommand(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        UiCommand command) =>
+        _contextCommands.Bind(ownerId, stableKey, slotId, kind, command, _currentFrame);
+
+    /// <inheritdoc />
+    public bool TryInvokeContextCommand(ComponentId ownerId, ushort slotId, in UiEvent e)
+    {
+        if (!_contextCommands.TryResolve(ownerId, e.StableKey, slotId, e.Kind, out UiCommand cmd) || !cmd.IsValid)
+        {
+            return false;
+        }
+
+        return DispatchEvent(cmd.Target, cmd.SlotId, in e);
+    }
+
+    /// <inheritdoc />
+    public void RegisterLayoutSettleWaiter(
+        ComponentId ownerId,
+        uint nodeIndex,
+        float expectedWidth,
+        float expectedHeight) =>
+        _layoutSettleWaiters.Register(ownerId, nodeIndex, expectedWidth, expectedHeight, _currentFrame);
+
+    /// <inheritdoc />
+    public bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height) =>
+        _layoutSettleWaiters.TryGetActualSize(ownerId, out width, out height);
+
+    /// <inheritdoc />
+    public bool TryGetSettledLayoutBox(ComponentId ownerId, out LayoutBox box) =>
+        _layoutSettleWaiters.TryGetActualBox(ownerId, out box);
+
     /// <inheritdoc />
     public ImageCacheManager? Images => _images;
 
@@ -241,6 +283,7 @@ public sealed partial class ComponentHost
         _virtualizeStates.SyncFromLayout(arena, _scrollStates, this, _currentFrame);
         _textInputStates.SyncFromLayout(arena, _currentFrame, this);
         _imageSlots.SyncFromLayout(arena, this, _currentFrame);
+        _ = _layoutSettleWaiters.Evaluate(arena, this, _currentFrame);
         _ = _images?.DrainEvictionsOnUiThread(this);
     }
 
@@ -259,6 +302,8 @@ public sealed partial class ComponentHost
         _videoSlots.PruneUnvisited(_currentFrame);
         _nativeHostSlots.PruneUnvisited(_currentFrame);
         _accessibilityMetadata.PruneUnvisited(_currentFrame);
+        _contextCommands.PruneUnvisited(_currentFrame);
+        _layoutSettleWaiters.PruneUnvisited(_currentFrame);
     }
 
     /// <summary>Advances spring and scroll animations by <paramref name="deltaTimeSeconds"/>.</summary>
@@ -279,6 +324,8 @@ public sealed partial class ComponentHost
         _videoSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _nativeHostSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _accessibilityMetadata.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        _contextCommands.TouchForComponent(ownerId, _currentFrame);
+        _layoutSettleWaiters.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
     }
 
     private void ReleaseControlSlotsForComponent(ComponentId ownerId)
@@ -291,6 +338,8 @@ public sealed partial class ComponentHost
         _videoSlots.ReleaseForComponent(ownerId);
         _nativeHostSlots.ReleaseForComponent(ownerId);
         _accessibilityMetadata.ReleaseForComponent(ownerId);
+        _contextCommands.ReleaseForComponent(ownerId);
+        _layoutSettleWaiters.ReleaseForComponent(ownerId);
     }
 
     private void ClearControlStates()
@@ -303,5 +352,7 @@ public sealed partial class ComponentHost
         _videoSlots.Clear();
         _nativeHostSlots.Clear();
         _accessibilityMetadata.Clear();
+        _contextCommands.Clear();
+        _layoutSettleWaiters.Clear();
     }
 }

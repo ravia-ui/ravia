@@ -183,6 +183,42 @@ public abstract class RaviaComponent : IRaviaComponent
     /// </summary>
     protected void TrimImageCache(bool aggressive = false) => _host?.TrimImageCache(aggressive);
 
+    /// <summary>
+    /// Invokes a blittable <see cref="UiCommand"/> previously bound during a <see cref="RenderFragment{TContext}"/>
+    /// render for <paramref name="slotId"/> and <paramref name="e"/> (0 B GC).
+    /// </summary>
+    protected bool InvokeContextCommand(int slotId, in UiEvent e) =>
+        _id.IsValid && _host is not null && slotId is > 0 and <= ushort.MaxValue &&
+        _host.TryInvokeContextCommand(_id, (ushort)slotId, in e);
+
+    /// <summary>
+    /// Registers a post-layout size waiter on <paramref name="nodeIndex"/> so the host's bounded
+    /// pre-present settle pass re-renders this component if the container's laid-out size differs
+    /// from (<paramref name="expectedWidth"/>, <paramref name="expectedHeight"/>).
+    /// </summary>
+    protected void RegisterLayoutSettleWaiter(uint nodeIndex, float expectedWidth, float expectedHeight)
+    {
+        if (_id.IsValid && _host is not null && nodeIndex != ElementNode.NoneIndex)
+        {
+            _host.RegisterLayoutSettleWaiter(_id, nodeIndex, expectedWidth, expectedHeight);
+        }
+    }
+
+    /// <summary>
+    /// Reads the latest post-layout <see cref="LayoutBox"/> measured for this component's registered
+    /// layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
+    /// </summary>
+    protected bool TryGetSettledLayoutBox(out LayoutBox box)
+    {
+        if (_id.IsValid && _host is not null)
+        {
+            return _host.TryGetSettledLayoutBox(_id, out box);
+        }
+
+        box = default;
+        return false;
+    }
+
     /// <inheritdoc />
     public abstract void Render(scoped ref FrameBuilder b, ComponentId selfId);
 

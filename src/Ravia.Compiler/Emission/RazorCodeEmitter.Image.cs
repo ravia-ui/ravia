@@ -109,6 +109,7 @@ internal sealed partial class RazorCodeEmitter
             false,
             keyArg,
             innerIndent);
+        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         string srcRef;
         if (srcIsStaticLiteral)

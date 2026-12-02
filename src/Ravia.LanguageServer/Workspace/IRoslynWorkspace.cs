@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Ravia.Compiler.Parsing;
 using Ravia.LanguageServer.Projection;
 
 namespace Ravia.LanguageServer.Workspace;
@@ -10,6 +11,7 @@ internal sealed class SemanticSnapshot
     public required ProjectedDocument Projected { get; init; }
     public required IReadOnlyDictionary<string, string> PeerRaviaFilesByComponent { get; init; }
     public string? EffectiveNamespace { get; init; }
+    public ComponentMetadataTable ComponentMetadata { get; init; }
 }
 
 /// <summary>

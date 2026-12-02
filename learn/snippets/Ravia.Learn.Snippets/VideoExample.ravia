@@ -1,28 +1,43 @@
-<Col Class="w-full h-full gap-3 p-4 bg-app">
-    <Box Class="relative w-full aspect-video rounded-xl overflow-hidden border border-subtle bg-black">
-        <Video Source="@_source"
-               Controller="@_controller"
-               Playing="@_playing"
-               Muted="@_muted"
-               Loop="true"
-               DrmProtected="@_drmProtected"
-               OnStateChanged="@HandleStateChanged(e)"
-               OnTimeUpdated="@HandleTimeUpdated(e)"
-               OnEnded="@HandleEnded"
-               OnError="@HandleError(e)"
-               AriaLabel="Zero-Copy Video Player"
-               Class="w-full h-full rounded-xl overflow-hidden object-contain" />
+@using Ravia.Video
 
-        <Row Class="absolute bottom-3 left-3 right-3 px-3 py-2 bg-black/60 rounded-lg items-center gap-3">
-            <Button OnClick="@TogglePlay"
-                    Class="px-3 py-1 rounded-md bg-accent text-white text-xs font-semibold">
-                @(_playing ? "Pause" : "Play")
-            </Button>
-            <Button OnClick="@ToggleDrm"
-                    Class="px-3 py-1 rounded-md bg-surface-elevated text-primary text-xs font-semibold">
-                @(_drmProtected ? "DRM Underlay" : "GPU YUV")
-            </Button>
-            <Text Class="text-xs text-white">@($"{_positionSeconds:F1}s / {_durationSeconds:F1}s")</Text>
-        </Row>
+<Col Class="w-full h-full gap-3 p-4 bg-app">
+    @* Batteries-included <Video> with automatic controller, aspect-fit, and default transport bar *@
+    <Video Source="@_source"
+           Class="flex-1 w-full"
+           DrmProtected="@_drmProtected"
+           Title="Zero-Copy Video" />
+
+    @* Custom transport controls using Blazor-style typed RenderFragment<VideoControlsContext> *@
+    <Video Source="@_source"
+           Class="h-64 w-full"
+           Controller="@_controller"
+           DrmProtected="@_drmProtected">
+        <Controls Context="v">
+            <Row Class="absolute bottom-3 left-3 right-3 px-3 py-2 bg-black/60 rounded-lg items-center gap-3">
+                <Button OnClick="@v.TogglePlay"
+                        Class="px-3 py-1 rounded-md bg-accent text-white text-xs font-semibold">
+                    @(v.Playing ? "Pause" : "Play")
+                </Button>
+                <Button OnClick="@ToggleDrm"
+                        Class="px-3 py-1 rounded-md bg-surface-elevated text-primary text-xs font-semibold">
+                    @(v.DrmProtected ? "DRM Underlay" : "GPU YUV")
+                </Button>
+                <VideoScrubber Class="flex-1 h-2 rounded-full" Progress="@v.Progress" Controller="@v.Controller" />
+                <Text Class="text-xs text-white">@($"{v.PositionSeconds:F1}s / {v.DurationSeconds:F1}s")</Text>
+            </Row>
+        </Controls>
+    </Video>
+
+    @* Low-level raw <VideoSurface> primitive for completely custom video chrome *@
+    <Box Class="relative w-full aspect-video rounded-xl overflow-hidden border border-subtle bg-black">
+        <VideoSurface Source="@_source"
+                      Controller="@_controller"
+                      Playing="true"
+                      Muted="true"
+                      Loop="true"
+                      DrmProtected="@_drmProtected"
+                      OnStateChanged="@HandleStateChanged(e)"
+                      AriaLabel="Low-Level Video Surface"
+                      Class="w-full h-full rounded-xl overflow-hidden object-cover" />
     </Box>
 </Col>

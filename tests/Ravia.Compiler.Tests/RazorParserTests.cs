@@ -256,7 +256,7 @@ public sealed class RazorParserTests
                 </MetricCard>
             </Col>
             """);
-        Assert.Contains(neonReg.Diagnostics, d => d.Id == "RAV004" && d.GetMessage().Contains("Child content inside custom component"));
+        Assert.Contains(neonReg.Diagnostics, d => d.Id == "RAV024");
         Assert.True(neonReg.Diagnostics.Count(d => d.Id == "RAV004" && d.GetMessage().Contains("non-empty C# expression")) >= 2);
 
         // Regression tests (carbon-r1):

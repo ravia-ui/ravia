@@ -246,7 +246,7 @@ public enum StyleFlags : uint
 /// Blittable Flexbox, typography, border, shadow, and overlay style descriptor (<c>212</c> bytes, align <c>4</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
-public struct Style
+public struct Style : IEquatable<Style>
 {
     /// <summary>Flexbox main-axis direction.</summary>
     public FlexDirection Direction;
@@ -442,4 +442,97 @@ public struct Style
         OverlayPlacement = OverlayPlacement.None,
         OverlayOffsetPx = 0,
     };
+
+    /// <inheritdoc />
+    public readonly bool Equals(Style other) =>
+        Direction == other.Direction &&
+        JustifyContent == other.JustifyContent &&
+        AlignItems == other.AlignItems &&
+        FlexWrap == other.FlexWrap &&
+        Position == other.Position &&
+        Overflow == other.Overflow &&
+        FontWeight == other.FontWeight &&
+        Width.Equals(other.Width) &&
+        Height.Equals(other.Height) &&
+        MinWidth.Equals(other.MinWidth) &&
+        MinHeight.Equals(other.MinHeight) &&
+        MaxWidth.Equals(other.MaxWidth) &&
+        MaxHeight.Equals(other.MaxHeight) &&
+        Padding.Equals(other.Padding) &&
+        Margin.Equals(other.Margin) &&
+        Inset.Equals(other.Inset) &&
+        BitConverter.SingleToInt32Bits(FlexGrow) == BitConverter.SingleToInt32Bits(other.FlexGrow) &&
+        BitConverter.SingleToInt32Bits(FlexShrink) == BitConverter.SingleToInt32Bits(other.FlexShrink) &&
+        FlexBasis.Equals(other.FlexBasis) &&
+        BitConverter.SingleToInt32Bits(GapRow) == BitConverter.SingleToInt32Bits(other.GapRow) &&
+        BitConverter.SingleToInt32Bits(GapColumn) == BitConverter.SingleToInt32Bits(other.GapColumn) &&
+        BorderRadius.Equals(other.BorderRadius) &&
+        BitConverter.SingleToInt32Bits(BorderWidth) == BitConverter.SingleToInt32Bits(other.BorderWidth) &&
+        BitConverter.SingleToInt32Bits(FontSize) == BitConverter.SingleToInt32Bits(other.FontSize) &&
+        BitConverter.SingleToInt32Bits(LineHeight) == BitConverter.SingleToInt32Bits(other.LineHeight) &&
+        Flags == other.Flags &&
+        Background.Equals(other.Background) &&
+        BorderColor.Equals(other.BorderColor) &&
+        TextColor.Equals(other.TextColor) &&
+        BitConverter.SingleToInt32Bits(ShadowOffsetX) == BitConverter.SingleToInt32Bits(other.ShadowOffsetX) &&
+        BitConverter.SingleToInt32Bits(ShadowOffsetY) == BitConverter.SingleToInt32Bits(other.ShadowOffsetY) &&
+        BitConverter.SingleToInt32Bits(ShadowBlur) == BitConverter.SingleToInt32Bits(other.ShadowBlur) &&
+        BitConverter.SingleToInt32Bits(ShadowSpread) == BitConverter.SingleToInt32Bits(other.ShadowSpread) &&
+        ShadowColor.Equals(other.ShadowColor) &&
+        OverflowY == other.OverflowY &&
+        OverlayPlacement == other.OverlayPlacement &&
+        OverlayOffsetPx == other.OverlayOffsetPx;
+
+    /// <inheritdoc />
+    public override readonly bool Equals(object? obj) => obj is Style other && Equals(other);
+
+    /// <inheritdoc />
+    public override readonly int GetHashCode()
+    {
+        HashCode hash = default;
+        hash.Add(Direction);
+        hash.Add(JustifyContent);
+        hash.Add(AlignItems);
+        hash.Add(FlexWrap);
+        hash.Add(Position);
+        hash.Add(Overflow);
+        hash.Add(FontWeight);
+        hash.Add(Width);
+        hash.Add(Height);
+        hash.Add(MinWidth);
+        hash.Add(MinHeight);
+        hash.Add(MaxWidth);
+        hash.Add(MaxHeight);
+        hash.Add(Padding);
+        hash.Add(Margin);
+        hash.Add(Inset);
+        hash.Add(BitConverter.SingleToInt32Bits(FlexGrow));
+        hash.Add(BitConverter.SingleToInt32Bits(FlexShrink));
+        hash.Add(FlexBasis);
+        hash.Add(BitConverter.SingleToInt32Bits(GapRow));
+        hash.Add(BitConverter.SingleToInt32Bits(GapColumn));
+        hash.Add(BorderRadius);
+        hash.Add(BitConverter.SingleToInt32Bits(BorderWidth));
+        hash.Add(BitConverter.SingleToInt32Bits(FontSize));
+        hash.Add(BitConverter.SingleToInt32Bits(LineHeight));
+        hash.Add(Flags);
+        hash.Add(Background);
+        hash.Add(BorderColor);
+        hash.Add(TextColor);
+        hash.Add(BitConverter.SingleToInt32Bits(ShadowOffsetX));
+        hash.Add(BitConverter.SingleToInt32Bits(ShadowOffsetY));
+        hash.Add(BitConverter.SingleToInt32Bits(ShadowBlur));
+        hash.Add(BitConverter.SingleToInt32Bits(ShadowSpread));
+        hash.Add(ShadowColor);
+        hash.Add(OverflowY);
+        hash.Add(OverlayPlacement);
+        hash.Add(OverlayOffsetPx);
+        return hash.ToHashCode();
+    }
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(Style left, Style right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(Style left, Style right) => !left.Equals(right);
 }

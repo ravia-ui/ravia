@@ -92,7 +92,72 @@ public interface IComponentHost
         scoped ref FrameBuilder builder,
         RaviaComponent child,
         ComponentId childId,
-        bool paramsChanged);
+        bool paramsChanged,
+        bool forceRender = false);
+
+    /// <summary>Binds a blittable <see cref="UiCommand"/> for an element rendered inside a typed fragment (0 B GC).</summary>
+    void BindContextCommand(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        UiCommand command)
+    {
+        _ = ownerId;
+        _ = stableKey;
+        _ = slotId;
+        _ = kind;
+        _ = command;
+    }
+
+    /// <summary>Dispatches a previously bound <see cref="UiCommand"/> matching <paramref name="e"/> (0 B GC).</summary>
+    bool TryInvokeContextCommand(ComponentId ownerId, ushort slotId, in UiEvent e)
+    {
+        _ = ownerId;
+        _ = slotId;
+        _ = e;
+        return false;
+    }
+
+    /// <summary>
+    /// Registers a post-layout size waiter for <paramref name="ownerId"/> so the bounded pre-present
+    /// settle loop re-renders the component if <paramref name="nodeIndex"/>'s laid-out size differs from
+    /// (<paramref name="expectedWidth"/>, <paramref name="expectedHeight"/>).
+    /// </summary>
+    void RegisterLayoutSettleWaiter(
+        ComponentId ownerId,
+        uint nodeIndex,
+        float expectedWidth,
+        float expectedHeight)
+    {
+        _ = ownerId;
+        _ = nodeIndex;
+        _ = expectedWidth;
+        _ = expectedHeight;
+    }
+
+    /// <summary>
+    /// Reads the latest post-layout size measured for <paramref name="ownerId"/>'s registered
+    /// layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
+    /// </summary>
+    bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height)
+    {
+        _ = ownerId;
+        width = 0f;
+        height = 0f;
+        return false;
+    }
+
+    /// <summary>
+    /// Reads the latest post-layout <see cref="LayoutBox"/> measured for <paramref name="ownerId"/>'s
+    /// registered layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
+    /// </summary>
+    bool TryGetSettledLayoutBox(ComponentId ownerId, out LayoutBox box)
+    {
+        _ = ownerId;
+        box = default;
+        return false;
+    }
 
     /// <summary>Marks <paramref name="id"/> dirty for invalidation on the next demand-driven frame.</summary>
     void MarkComponentDirty(ComponentId id);

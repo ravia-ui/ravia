@@ -1,0 +1,636 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Ravia.Compiler.Parsing;
+
+/// <summary>
+/// Value-equatable description of a <c>RenderFragment</c> or <c>RenderFragment&lt;TContext&gt;</c>
+/// <c>[Parameter]</c> property discovered on a <c>RaviaComponent</c>.
+/// </summary>
+internal readonly struct FragmentSlotDescriptor : IEquatable<FragmentSlotDescriptor>
+{
+    public readonly string Name;
+    public readonly bool IsTyped;
+    public readonly string? ContextTypeName;
+
+    public FragmentSlotDescriptor(string name, bool isTyped, string? contextTypeName)
+    {
+        Name = name;
+        IsTyped = isTyped;
+        ContextTypeName = contextTypeName;
+    }
+
+    public bool Equals(FragmentSlotDescriptor other) =>
+        string.Equals(Name, other.Name, StringComparison.Ordinal) &&
+        IsTyped == other.IsTyped &&
+        string.Equals(ContextTypeName, other.ContextTypeName, StringComparison.Ordinal);
+
+    public override bool Equals(object? obj) => obj is FragmentSlotDescriptor other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = StringComparer.Ordinal.GetHashCode(Name);
+            h = (h * 397) ^ (IsTyped ? 1 : 0);
+            h = (h * 397) ^ (ContextTypeName is null ? 0 : StringComparer.Ordinal.GetHashCode(ContextTypeName));
+            return h;
+        }
+    }
+}
+
+/// <summary>
+/// Value-equatable compile-time metadata for a single <c>RaviaComponent</c> subclass discovered from
+/// Roslyn <see cref="Compilation"/> symbols and peer <c>.ravia</c> <c>@code</c> blocks.
+/// </summary>
+internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
+{
+    public readonly string Namespace;
+    public readonly string Name;
+    public readonly bool HasStyleOverrideParameter;
+    public readonly EquatableArray<FragmentSlotDescriptor> Fragments;
+
+    public ComponentDescriptor(
+        string @namespace,
+        string name,
+        bool hasStyleOverrideParameter,
+        EquatableArray<FragmentSlotDescriptor> fragments)
+    {
+        Namespace = @namespace;
+        Name = name;
+        HasStyleOverrideParameter = hasStyleOverrideParameter;
+        Fragments = fragments;
+    }
+
+    public bool TryGetFragment(string slotName, out FragmentSlotDescriptor slot)
+    {
+        for (int i = 0; i < Fragments.Length; i++)
+        {
+            if (string.Equals(Fragments[i].Name, slotName, StringComparison.Ordinal))
+            {
+                slot = Fragments[i];
+                return true;
+            }
+        }
+
+        slot = default;
+        return false;
+    }
+
+    public bool Equals(ComponentDescriptor other) =>
+        string.Equals(Namespace, other.Namespace, StringComparison.Ordinal) &&
+        string.Equals(Name, other.Name, StringComparison.Ordinal) &&
+        HasStyleOverrideParameter == other.HasStyleOverrideParameter &&
+        Fragments.Equals(other.Fragments);
+
+    public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = StringComparer.Ordinal.GetHashCode(Namespace);
+            h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Name);
+            h = (h * 397) ^ (HasStyleOverrideParameter ? 1 : 0);
+            h = (h * 397) ^ Fragments.GetHashCode();
+            return h;
+        }
+    }
+}
+
+/// <summary>
+/// Incremental, value-equatable table of all <c>RaviaComponent</c> fragment and <c>StyleOverride</c>
+/// parameter signatures across the current compilation (source, referenced assemblies, and peer <c>.ravia</c> files).
+/// Never retains Roslyn <see cref="ISymbol"/> or <see cref="Compilation"/> references.
+/// </summary>
+internal readonly struct ComponentMetadataTable : IEquatable<ComponentMetadataTable>
+{
+    public static readonly ComponentMetadataTable Empty = new(EquatableArray<ComponentDescriptor>.Empty);
+
+    public readonly EquatableArray<ComponentDescriptor> Components;
+
+    public ComponentMetadataTable(EquatableArray<ComponentDescriptor> components)
+    {
+        Components = components;
+    }
+
+    public bool IsEmpty => Components.IsEmpty;
+
+    public bool Equals(ComponentMetadataTable other) => Components.Equals(other.Components);
+    public override bool Equals(object? obj) => obj is ComponentMetadataTable other && Equals(other);
+    public override int GetHashCode() => Components.GetHashCode();
+
+    /// <summary>Resolves a component tag name in the scope of <paramref name="currentNamespace"/> and <paramref name="usings"/>.</summary>
+    public bool TryResolveComponent(
+        string tagName,
+        string currentNamespace,
+        EquatableArray<string> usings,
+        out ComponentDescriptor descriptor)
+    {
+        if (Components.IsEmpty || string.IsNullOrEmpty(tagName))
+        {
+            descriptor = default;
+            return false;
+        }
+
+        int lastDot = tagName.LastIndexOf('.');
+        if (lastDot > 0)
+        {
+            string targetNs = tagName.Substring(0, lastDot);
+            if (targetNs.StartsWith("global::", StringComparison.Ordinal))
+            {
+                targetNs = targetNs.Substring("global::".Length);
+            }
+
+            string targetName = tagName.Substring(lastDot + 1);
+            for (int i = 0; i < Components.Length; i++)
+            {
+                ComponentDescriptor c = Components[i];
+                if (string.Equals(c.Name, targetName, StringComparison.Ordinal) &&
+                    string.Equals(c.Namespace, targetNs, StringComparison.Ordinal))
+                {
+                    descriptor = c;
+                    return true;
+                }
+            }
+
+            descriptor = default;
+            return false;
+        }
+
+        // 1. Exact match in current namespace (or enclosing parent namespaces).
+        string nsProbe = currentNamespace;
+        while (!string.IsNullOrEmpty(nsProbe))
+        {
+            if (TryFindExact(nsProbe, tagName, out descriptor))
+            {
+                return true;
+            }
+
+            int dot = nsProbe.LastIndexOf('.');
+            nsProbe = dot > 0 ? nsProbe.Substring(0, dot) : string.Empty;
+        }
+
+        // 2. Match in explicit @using directives.
+        for (int u = 0; u < usings.Length; u++)
+        {
+            string usingNs = usings[u];
+            if (usingNs.StartsWith("global::", StringComparison.Ordinal))
+            {
+                usingNs = usingNs.Substring("global::".Length);
+            }
+
+            if (TryFindExact(usingNs, tagName, out descriptor))
+            {
+                return true;
+            }
+        }
+
+        // 3. Implicit Ravia namespace.
+        if (TryFindExact("Ravia", tagName, out descriptor))
+        {
+            return true;
+        }
+
+        // 4. Global namespace.
+        if (TryFindExact(string.Empty, tagName, out descriptor))
+        {
+            return true;
+        }
+
+        descriptor = default;
+        return false;
+    }
+
+    /// <summary>Resolves metadata for the component currently being emitted.</summary>
+    public bool TryResolveSelf(string currentNamespace, string componentName, out ComponentDescriptor descriptor) =>
+        TryFindExact(currentNamespace, componentName, out descriptor);
+
+    /// <summary>Extracts fragment and style metadata directly from a single document's <c>@code</c> blocks (used as a fallback when no compilation table was supplied).</summary>
+    public static ComponentDescriptor ExtractSelfDescriptor(RazorDocumentModel doc)
+    {
+        var builder = new ComponentBuilder();
+        ExtractFromCodeBlocks(doc, compilation: null, builder, CancellationToken.None);
+        return builder.Build(doc.Namespace, doc.ComponentName);
+    }
+
+    private bool TryFindExact(string ns, string name, out ComponentDescriptor descriptor)
+    {
+        for (int i = 0; i < Components.Length; i++)
+        {
+            ComponentDescriptor c = Components[i];
+            if (string.Equals(c.Name, name, StringComparison.Ordinal) &&
+                string.Equals(c.Namespace, ns, StringComparison.Ordinal))
+            {
+                descriptor = c;
+                return true;
+            }
+        }
+
+        descriptor = default;
+        return false;
+    }
+
+    /// <summary>Builds a value-equatable <see cref="ComponentMetadataTable"/> from a Roslyn <see cref="Compilation"/> and parsed peer <c>.ravia</c> documents.</summary>
+    public static ComponentMetadataTable Build(
+        Compilation? compilation,
+        IReadOnlyList<RazorDocumentModel> peerDocuments,
+        CancellationToken cancellationToken = default)
+    {
+        var builders = new Dictionary<(string Namespace, string Name), ComponentBuilder>(16);
+
+        // 1. Collect all peer .ravia component names (so .ravia.cs partial classes without explicit `: RaviaComponent` are recognized!).
+        var knownRaviaPartials = new HashSet<(string Namespace, string Name)>();
+        for (int i = 0; i < peerDocuments.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RazorDocumentModel doc = peerDocuments[i];
+            var key = (doc.Namespace, doc.ComponentName);
+            knownRaviaPartials.Add(key);
+            ComponentBuilder builder = GetOrCreate(builders, key);
+            ExtractFromCodeBlocks(doc, compilation, builder, cancellationToken);
+        }
+
+        // 2. Scan Roslyn Compilation symbols (current assembly + all referenced assemblies).
+        if (compilation is not null)
+        {
+            INamedTypeSymbol? raviaComponentSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaComponent");
+            INamedTypeSymbol? paramAttrSymbol = compilation.GetTypeByMetadataName("Ravia.ParameterAttribute");
+            INamedTypeSymbol? styleOverrideSymbol = compilation.GetTypeByMetadataName("Ravia.StyleOverride");
+            INamedTypeSymbol? renderFragmentSymbol = compilation.GetTypeByMetadataName("Ravia.RenderFragment");
+            INamedTypeSymbol? renderFragmentGenericSymbol = compilation.GetTypeByMetadataName("Ravia.RenderFragment`1");
+
+            if (raviaComponentSymbol is not null && paramAttrSymbol is not null)
+            {
+                ScanNamespace(
+                    compilation.GlobalNamespace,
+                    raviaComponentSymbol,
+                    paramAttrSymbol,
+                    styleOverrideSymbol,
+                    renderFragmentSymbol,
+                    renderFragmentGenericSymbol,
+                    knownRaviaPartials,
+                    builders,
+                    cancellationToken);
+            }
+        }
+
+        if (builders.Count == 0)
+        {
+            return Empty;
+        }
+
+        var list = new List<ComponentDescriptor>(builders.Count);
+        foreach (KeyValuePair<(string Namespace, string Name), ComponentBuilder> kvp in builders)
+        {
+            list.Add(kvp.Value.Build(kvp.Key.Namespace, kvp.Key.Name));
+        }
+
+        list.Sort(static (a, b) =>
+        {
+            int cmp = StringComparer.Ordinal.Compare(a.Namespace, b.Namespace);
+            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.Name, b.Name);
+        });
+
+        return new ComponentMetadataTable(EquatableArray<ComponentDescriptor>.FromList(list));
+    }
+
+    private static void ScanNamespace(
+        INamespaceSymbol ns,
+        INamedTypeSymbol raviaComponentSymbol,
+        INamedTypeSymbol paramAttrSymbol,
+        INamedTypeSymbol? styleOverrideSymbol,
+        INamedTypeSymbol? renderFragmentSymbol,
+        INamedTypeSymbol? renderFragmentGenericSymbol,
+        HashSet<(string Namespace, string Name)> knownRaviaPartials,
+        Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        foreach (INamedTypeSymbol type in ns.GetTypeMembers())
+        {
+            ScanType(
+                type,
+                raviaComponentSymbol,
+                paramAttrSymbol,
+                styleOverrideSymbol,
+                renderFragmentSymbol,
+                renderFragmentGenericSymbol,
+                knownRaviaPartials,
+                builders,
+                ct);
+        }
+
+        foreach (INamespaceSymbol childNs in ns.GetNamespaceMembers())
+        {
+            // Skip System / Microsoft BCL namespaces for fast incremental scanning.
+            string name = childNs.Name;
+            if (ns.IsGlobalNamespace &&
+                (string.Equals(name, "System", StringComparison.Ordinal) ||
+                 string.Equals(name, "Microsoft", StringComparison.Ordinal) ||
+                 string.Equals(name, "Internal", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            ScanNamespace(
+                childNs,
+                raviaComponentSymbol,
+                paramAttrSymbol,
+                styleOverrideSymbol,
+                renderFragmentSymbol,
+                renderFragmentGenericSymbol,
+                knownRaviaPartials,
+                builders,
+                ct);
+        }
+    }
+
+    private static void ScanType(
+        INamedTypeSymbol type,
+        INamedTypeSymbol raviaComponentSymbol,
+        INamedTypeSymbol paramAttrSymbol,
+        INamedTypeSymbol? styleOverrideSymbol,
+        INamedTypeSymbol? renderFragmentSymbol,
+        INamedTypeSymbol? renderFragmentGenericSymbol,
+        HashSet<(string Namespace, string Name)> knownRaviaPartials,
+        Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (type.TypeKind != TypeKind.Class || type.Arity != 0)
+        {
+            return;
+        }
+
+        string nsName = type.ContainingNamespace is { IsGlobalNamespace: false } cns
+            ? cns.ToDisplayString()
+            : string.Empty;
+        var key = (nsName, type.Name);
+        bool isComponent = InheritsFrom(type, raviaComponentSymbol) || knownRaviaPartials.Contains(key);
+        if (!isComponent)
+        {
+            return;
+        }
+
+        ComponentBuilder builder = GetOrCreate(builders, key);
+        for (INamedTypeSymbol? cur = type; cur is not null && !SymbolEqualityComparer.Default.Equals(cur, raviaComponentSymbol); cur = cur.BaseType)
+        {
+            foreach (ISymbol member in cur.GetMembers())
+            {
+                if (member is not IPropertySymbol prop || prop.IsStatic || prop.SetMethod is null)
+                {
+                    continue;
+                }
+
+                if (!HasParameterAttribute(prop, paramAttrSymbol))
+                {
+                    continue;
+                }
+
+                ITypeSymbol propType = prop.Type;
+                if (propType is INamedTypeSymbol nullable &&
+                    nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
+                    nullable.TypeArguments.Length == 1)
+                {
+                    propType = nullable.TypeArguments[0];
+                }
+
+                if (string.Equals(prop.Name, "Style", StringComparison.Ordinal) &&
+                    styleOverrideSymbol is not null &&
+                    SymbolEqualityComparer.Default.Equals(propType, styleOverrideSymbol))
+                {
+                    builder.HasStyleOverrideParameter = true;
+                }
+                else if (renderFragmentSymbol is not null &&
+                         SymbolEqualityComparer.Default.Equals(propType, renderFragmentSymbol))
+                {
+                    builder.AddFragment(new FragmentSlotDescriptor(prop.Name, isTyped: false, contextTypeName: null), preferExisting: false);
+                }
+                else if (renderFragmentGenericSymbol is not null &&
+                         propType is INamedTypeSymbol genericFrag &&
+                         genericFrag.IsGenericType &&
+                         SymbolEqualityComparer.Default.Equals(genericFrag.OriginalDefinition, renderFragmentGenericSymbol) &&
+                         genericFrag.TypeArguments.Length == 1)
+                {
+                    string ctxType = genericFrag.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    builder.AddFragment(new FragmentSlotDescriptor(prop.Name, isTyped: true, contextTypeName: ctxType), preferExisting: false);
+                }
+            }
+        }
+    }
+
+    private static bool InheritsFrom(INamedTypeSymbol type, INamedTypeSymbol targetBase)
+    {
+        for (INamedTypeSymbol? cur = type.BaseType; cur is not null; cur = cur.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(cur, targetBase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasParameterAttribute(IPropertySymbol prop, INamedTypeSymbol paramAttrSymbol)
+    {
+        foreach (AttributeData attr in prop.GetAttributes())
+        {
+            if (attr.AttributeClass is not null &&
+                SymbolEqualityComparer.Default.Equals(attr.AttributeClass, paramAttrSymbol))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ExtractFromCodeBlocks(
+        RazorDocumentModel doc,
+        Compilation? compilation,
+        ComponentBuilder builder,
+        CancellationToken ct)
+    {
+        for (int i = 0; i < doc.CodeBlocks.Length; i++)
+        {
+            string code = doc.CodeBlocks[i].Code;
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                continue;
+            }
+
+            string wrapped = "class __RaviaProbe {\n" + code + "\n}";
+            SyntaxTree tree = CSharpSyntaxTree.ParseText(wrapped, cancellationToken: ct);
+            SyntaxNode root = tree.GetRoot(ct);
+            foreach (PropertyDeclarationSyntax prop in root.DescendantNodes().OfType<PropertyDeclarationSyntax>())
+            {
+                if (!HasParameterAttributeSyntax(prop))
+                {
+                    continue;
+                }
+
+                string propName = prop.Identifier.ValueText;
+                TypeSyntax propType = prop.Type;
+                if (propType is NullableTypeSyntax nullableType)
+                {
+                    propType = nullableType.ElementType;
+                }
+
+                string typeText = propType.ToString().Trim();
+                if (string.Equals(propName, "Style", StringComparison.Ordinal) &&
+                    IsSimpleOrQualifiedType(typeText, "StyleOverride"))
+                {
+                    builder.HasStyleOverrideParameter = true;
+                }
+                else if (IsSimpleOrQualifiedType(typeText, "RenderFragment"))
+                {
+                    builder.AddFragment(new FragmentSlotDescriptor(propName, isTyped: false, contextTypeName: null), preferExisting: true);
+                }
+                else if (TryExtractGenericRenderFragmentArg(propType, out string? ctxTypeName) && ctxTypeName is not null)
+                {
+                    string resolvedType = ResolveContextTypeName(ctxTypeName, doc, compilation);
+                    builder.AddFragment(new FragmentSlotDescriptor(propName, isTyped: true, contextTypeName: resolvedType), preferExisting: true);
+                }
+            }
+        }
+    }
+
+    private static string ResolveContextTypeName(string rawTypeName, RazorDocumentModel doc, Compilation? compilation)
+    {
+        if (compilation is null || rawTypeName.StartsWith("global::", StringComparison.Ordinal))
+        {
+            return rawTypeName;
+        }
+
+        INamedTypeSymbol? sym = compilation.GetTypeByMetadataName(rawTypeName);
+        if (sym is not null)
+        {
+            return sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        }
+
+        // Probe current namespace and enclosing namespaces.
+        string nsProbe = doc.Namespace;
+        while (!string.IsNullOrEmpty(nsProbe))
+        {
+            sym = compilation.GetTypeByMetadataName(nsProbe + "." + rawTypeName);
+            if (sym is not null)
+            {
+                return sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            }
+
+            int dot = nsProbe.LastIndexOf('.');
+            nsProbe = dot > 0 ? nsProbe.Substring(0, dot) : string.Empty;
+        }
+
+        // Probe explicit @using directives.
+        for (int i = 0; i < doc.Usings.Length; i++)
+        {
+            string u = doc.Usings[i];
+            if (u.StartsWith("global::", StringComparison.Ordinal))
+            {
+                u = u.Substring("global::".Length);
+            }
+
+            sym = compilation.GetTypeByMetadataName(u + "." + rawTypeName);
+            if (sym is not null)
+            {
+                return sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            }
+        }
+
+        // Probe implicit Ravia namespace.
+        sym = compilation.GetTypeByMetadataName("Ravia." + rawTypeName);
+        return sym is not null ? sym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) : rawTypeName;
+    }
+
+    private static bool HasParameterAttributeSyntax(PropertyDeclarationSyntax prop)
+    {
+        for (int i = 0; i < prop.AttributeLists.Count; i++)
+        {
+            SeparatedSyntaxList<AttributeSyntax> attrs = prop.AttributeLists[i].Attributes;
+            for (int j = 0; j < attrs.Count; j++)
+            {
+                string name = attrs[j].Name.ToString();
+                if (string.Equals(name, "Parameter", StringComparison.Ordinal) ||
+                    string.Equals(name, "ParameterAttribute", StringComparison.Ordinal) ||
+                    name.EndsWith(".Parameter", StringComparison.Ordinal) ||
+                    name.EndsWith(".ParameterAttribute", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSimpleOrQualifiedType(string typeText, string targetName) =>
+        string.Equals(typeText, targetName, StringComparison.Ordinal) ||
+        string.Equals(typeText, "Ravia." + targetName, StringComparison.Ordinal) ||
+        string.Equals(typeText, "global::Ravia." + targetName, StringComparison.Ordinal);
+
+    private static bool TryExtractGenericRenderFragmentArg(TypeSyntax typeSyntax, out string? argType)
+    {
+        GenericNameSyntax? generic = typeSyntax switch
+        {
+            GenericNameSyntax g => g,
+            QualifiedNameSyntax { Right: GenericNameSyntax g } => g,
+            AliasQualifiedNameSyntax { Name: GenericNameSyntax g } => g,
+            _ => null,
+        };
+
+        if (generic is not null &&
+            string.Equals(generic.Identifier.ValueText, "RenderFragment", StringComparison.Ordinal) &&
+            generic.TypeArgumentList.Arguments.Count == 1)
+        {
+            argType = generic.TypeArgumentList.Arguments[0].ToString().Trim();
+            return true;
+        }
+
+        argType = null;
+        return false;
+    }
+
+    private static ComponentBuilder GetOrCreate(
+        Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
+        (string Namespace, string Name) key)
+    {
+        if (!builders.TryGetValue(key, out ComponentBuilder? builder))
+        {
+            builder = new ComponentBuilder();
+            builders[key] = builder;
+        }
+
+        return builder;
+    }
+
+    private sealed class ComponentBuilder
+    {
+        private readonly Dictionary<string, FragmentSlotDescriptor> _fragments = new(StringComparer.Ordinal);
+        public bool HasStyleOverrideParameter;
+
+        public void AddFragment(FragmentSlotDescriptor slot, bool preferExisting)
+        {
+            if (!preferExisting || !_fragments.ContainsKey(slot.Name))
+            {
+                _fragments[slot.Name] = slot;
+            }
+        }
+
+        public ComponentDescriptor Build(string ns, string name)
+        {
+            var frags = new List<FragmentSlotDescriptor>(_fragments.Count);
+            foreach (FragmentSlotDescriptor s in _fragments.Values)
+            {
+                frags.Add(s);
+            }
+
+            frags.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
+            return new ComponentDescriptor(ns, name, HasStyleOverrideParameter, EquatableArray<FragmentSlotDescriptor>.FromList(frags));
+        }
+    }
+}

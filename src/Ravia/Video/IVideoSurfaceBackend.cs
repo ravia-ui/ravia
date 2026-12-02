@@ -94,6 +94,51 @@ public interface IVideoController
         _ = wakeup;
     }
 
+    /// <summary>Registers or clears a zero-GC wakeup callback invoked when imperative playback commands (<see cref="Play"/>, <see cref="Pause"/>, <see cref="TogglePlay"/>, <see cref="SetMuted"/>, <see cref="ToggleMute"/>) arrive while paused.</summary>
+    void AttachCommandWakeup(Action? wakeup)
+    {
+        _ = wakeup;
+    }
+
+    /// <summary>Clears the registered command wakeup only if it still matches <paramref name="expected"/>, preventing an unmounting <c>&lt;Video&gt;</c> from clobbering a newly mounted instance sharing the same controller.</summary>
+    void DetachCommandWakeup(Action expected)
+    {
+        _ = expected;
+    }
+
+    /// <summary>Requests imperative playback start/resume (consumed by the built-in <c>&lt;Video&gt;</c> control; ignored by raw <c>&lt;VideoSurface&gt;</c>).</summary>
+    void Play()
+    {
+    }
+
+    /// <summary>Requests imperative pause (consumed by the built-in <c>&lt;Video&gt;</c> control; ignored by raw <c>&lt;VideoSurface&gt;</c>).</summary>
+    void Pause()
+    {
+    }
+
+    /// <summary>Requests imperative play/pause toggle (consumed by the built-in <c>&lt;Video&gt;</c> control; ignored by raw <c>&lt;VideoSurface&gt;</c>).</summary>
+    void TogglePlay()
+    {
+    }
+
+    /// <summary>Requests imperative mute/unmute state (consumed by the built-in <c>&lt;Video&gt;</c> control; ignored by raw <c>&lt;VideoSurface&gt;</c>).</summary>
+    void SetMuted(bool muted)
+    {
+        _ = muted;
+    }
+
+    /// <summary>Requests imperative mute toggle (consumed by the built-in <c>&lt;Video&gt;</c> control; ignored by raw <c>&lt;VideoSurface&gt;</c>).</summary>
+    void ToggleMute()
+    {
+    }
+
+    /// <summary>Consumes a pending imperative playback or audio command if queued since the last frame (0 B GC).</summary>
+    bool TryConsumePendingCommand(out VideoControlCommand command)
+    {
+        command = VideoControlCommand.None;
+        return false;
+    }
+
     /// <summary>Requests an imperative seek to <paramref name="positionSeconds"/>.</summary>
     void Seek(double positionSeconds);
 

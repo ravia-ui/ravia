@@ -95,6 +95,7 @@ internal sealed partial class RazorCodeEmitter
             forceLocalStyleVar: false,
             keyArg,
             innerIndent);
+        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         AppendIndent(innerIndent);
         _renderBody.Append("_ = b.OpenNativeHost(").Append(styleArg)

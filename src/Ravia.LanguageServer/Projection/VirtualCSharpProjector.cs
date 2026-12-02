@@ -21,7 +21,7 @@ internal sealed class VirtualCSharpProjector
     {
         "Row", "Col", "Column", "Box", "Text", "Button",
         "ScrollView", "Virtualize", "TextInput", "Popover", "Tooltip", "Image",
-        "Video", "MapView", "MapMarker", "GpuViewport", "NativeHost", "Br", "br",
+        "VideoSurface", "MapView", "MapMarker", "GpuViewport", "NativeHost", "Br", "br",
     };
 
     private static readonly HashSet<string> EventAttributes = new(StringComparer.Ordinal)
@@ -35,6 +35,7 @@ internal sealed class VirtualCSharpProjector
     private readonly string _rawSource;
     private readonly int _probeRaviaOffset;
     private readonly string? _probeExpression;
+    private readonly ComponentMetadataTable _components;
     private readonly StringBuilder _sb = new(2048);
     private readonly List<SpanMapping> _mappings = new(64);
     private int _cursorProbeProjectedOffset = -1;
@@ -45,21 +46,24 @@ internal sealed class VirtualCSharpProjector
         RazorDocumentModel doc,
         string rawSource,
         int probeRaviaOffset,
-        string? probeExpression)
+        string? probeExpression,
+        ComponentMetadataTable components)
     {
         _doc = doc;
         _rawSource = rawSource;
         _probeRaviaOffset = probeRaviaOffset;
         _probeExpression = probeExpression;
+        _components = components;
     }
 
     public static ProjectedDocument Project(
         RazorDocumentModel doc,
         string rawSource,
         int probeRaviaOffset = -1,
-        string? probeExpression = null)
+        string? probeExpression = null,
+        ComponentMetadataTable components = default)
     {
-        var projector = new VirtualCSharpProjector(doc, rawSource, probeRaviaOffset, probeExpression);
+        var projector = new VirtualCSharpProjector(doc, rawSource, probeRaviaOffset, probeExpression, components);
         return projector.Build();
     }
 
@@ -99,6 +103,8 @@ internal sealed class VirtualCSharpProjector
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action _) { }");
         _sb.AppendLine("    private static void __RaviaBind(__RaviaInHandler _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action<global::Ravia.UiEvent> _) { }");
+        _sb.AppendLine("    private static void __RaviaBind(global::Ravia.UiCommand _) { }");
+        _sb.AppendLine("    private static T __RaviaFragmentContext<T>(global::Ravia.RenderFragment<T> _) => default!;");
         _sb.AppendLine();
         _sb.AppendLine("    private void __RaviaIdeRender(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId)");
         _sb.AppendLine("    {");
@@ -270,8 +276,11 @@ internal sealed class VirtualCSharpProjector
             (char.IsUpper(el.TagName[0]) || el.TagName.IndexOf('.') >= 0);
 
         string? compVar = null;
+        bool hasMetadata = false;
+        ComponentDescriptor compDesc = default;
         if (isCustomComponent)
         {
+            hasMetadata = _components.TryResolveComponent(el.TagName, _doc.Namespace, _doc.Usings, out compDesc);
             compVar = "__comp" + (++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture);
             AppendIndent(indent);
             _sb.Append("global::System.Type ").Append(compVar).Append("_t = typeof(");
@@ -282,13 +291,176 @@ internal sealed class VirtualCSharpProjector
             _sb.Append(el.TagName).Append(' ').Append(compVar).AppendLine(" = default!;");
         }
 
+        string? implicitContextVar = null;
+        SourceSpan implicitContextSpan = default;
+        bool supportsTypedChildContent = !hasMetadata ||
+            (compDesc.TryGetFragment("ChildContent", out FragmentSlotDescriptor ccMeta) && ccMeta.IsTyped);
         for (int i = 0; i < el.Attributes.Length; i++)
         {
-            ProjectAttribute(el.Attributes[i], el.TagName, compVar, indent);
+            RazorAttributeNode attr = el.Attributes[i];
+            if (isCustomComponent &&
+                supportsTypedChildContent &&
+                string.Equals(attr.Name, "Context", StringComparison.Ordinal) &&
+                !el.Children.IsEmpty &&
+                !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                implicitContextVar = attr.Value.Trim();
+                implicitContextSpan = attr.ValueSpan;
+                continue;
+            }
+
+            ProjectAttribute(attr, el.TagName, compVar, indent);
+        }
+
+        if (isCustomComponent && compVar is not null && !el.Children.IsEmpty)
+        {
+            ProjectCustomComponentChildren(el, compVar, hasMetadata, compDesc, implicitContextVar, implicitContextSpan, indent);
+        }
+        else
+        {
+            ProjectNodeList(el.Children, indent);
+        }
+
+        MaybeEmitScopedCursorProbe(el.Span.StartOffset, ComputeElementEndOffset(el), indent);
+    }
+
+    private void ProjectCustomComponentChildren(
+        RazorElementNode el,
+        string compVar,
+        bool hasMetadata,
+        ComponentDescriptor compDesc,
+        string? implicitContextVar,
+        SourceSpan implicitContextSpan,
+        int indent)
+    {
+        bool anyNamedSlot = false;
+        for (int i = 0; i < el.Children.Length; i++)
+        {
+            if (el.Children[i] is RazorElementNode childEl && IsProjectedNamedFragmentSlot(childEl, hasMetadata, compDesc))
+            {
+                anyNamedSlot = true;
+                break;
+            }
+        }
+
+        if (anyNamedSlot)
+        {
+            for (int i = 0; i < el.Children.Length; i++)
+            {
+                RazorNode child = el.Children[i];
+                if (child is RazorElementNode slotEl && IsProjectedNamedFragmentSlot(slotEl, hasMetadata, compDesc))
+                {
+                    ProjectNamedFragmentSlot(compVar, slotEl, hasMetadata, compDesc, indent);
+                }
+                else
+                {
+                    ProjectNode(child, indent);
+                }
+            }
+
+            return;
+        }
+
+        // Implicit ChildContent (possibly typed via Context="..." or ComponentMetadataTable).
+        bool typedChildContent = implicitContextVar is not null ||
+            (hasMetadata && compDesc.TryGetFragment("ChildContent", out FragmentSlotDescriptor ccSlot) && ccSlot.IsTyped);
+        if (typedChildContent)
+        {
+            string ctxVar = implicitContextVar ?? "context";
+            AppendIndent(indent);
+            _sb.AppendLine("{");
+            AppendIndent(indent + 4);
+            _sb.Append("var ");
+            AppendMapped(ctxVar, implicitContextSpan);
+            _sb.Append(" = __RaviaFragmentContext(").Append(compVar).AppendLine(".ChildContent);");
+            AppendIndent(indent + 4);
+            _sb.Append("_ = ").Append(ctxVar).AppendLine(";");
+            ProjectNodeList(el.Children, indent + 4);
+            MaybeEmitScopedCursorProbe(el.Span.StartOffset, ComputeElementEndOffset(el), indent + 4);
+            AppendIndent(indent);
+            _sb.AppendLine("}");
+            return;
         }
 
         ProjectNodeList(el.Children, indent);
-        MaybeEmitScopedCursorProbe(el.Span, indent);
+    }
+
+    private static bool IsProjectedNamedFragmentSlot(
+        RazorElementNode childEl,
+        bool hasMetadata,
+        ComponentDescriptor compDesc)
+    {
+        if (hasMetadata)
+        {
+            return compDesc.TryGetFragment(childEl.TagName, out _);
+        }
+
+        // Heuristic when no metadata table is attached: a non-primitive child with a Context attribute is a typed named slot.
+        if (PrimitiveTags.Contains(childEl.TagName))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < childEl.Attributes.Length; i++)
+        {
+            if (string.Equals(childEl.Attributes[i].Name, "Context", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ProjectNamedFragmentSlot(
+        string compVar,
+        RazorElementNode slotEl,
+        bool hasMetadata,
+        ComponentDescriptor compDesc,
+        int indent)
+    {
+        bool isTyped = hasMetadata && compDesc.TryGetFragment(slotEl.TagName, out FragmentSlotDescriptor slotDesc) && slotDesc.IsTyped;
+        string? contextVar = null;
+        SourceSpan contextSpan = default;
+
+        for (int i = 0; i < slotEl.Attributes.Length; i++)
+        {
+            RazorAttributeNode attr = slotEl.Attributes[i];
+            if (string.Equals(attr.Name, "Context", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                contextVar = attr.Value.Trim();
+                contextSpan = attr.ValueSpan;
+                isTyped = true;
+            }
+        }
+
+        SourceSpan slotNameSpan = FindTagNameSpan(slotEl);
+        AppendIndent(indent);
+        _sb.AppendLine("{");
+        if (isTyped)
+        {
+            string ctxName = contextVar ?? "context";
+            AppendIndent(indent + 4);
+            _sb.Append("var ");
+            AppendMapped(ctxName, contextSpan);
+            _sb.Append(" = __RaviaFragmentContext(").Append(compVar).Append('.');
+            AppendMapped(slotEl.TagName, slotNameSpan);
+            _sb.AppendLine(");");
+            AppendIndent(indent + 4);
+            _sb.Append("_ = ").Append(ctxName).AppendLine(";");
+        }
+        else
+        {
+            AppendIndent(indent + 4);
+            _sb.Append("_ = ").Append(compVar).Append('.');
+            AppendMapped(slotEl.TagName, slotNameSpan);
+            _sb.AppendLine(";");
+        }
+
+        ProjectNodeList(slotEl.Children, indent + 4);
+        MaybeEmitScopedCursorProbe(slotEl.Span.StartOffset, ComputeElementEndOffset(slotEl), indent + 4);
+        AppendIndent(indent);
+        _sb.AppendLine("}");
     }
 
     private void ProjectVirtualize(RazorElementNode el, int indent)
@@ -326,14 +498,14 @@ internal sealed class VirtualCSharpProjector
             AppendIndent(indent);
             _sb.AppendLine("{");
             ProjectNodeList(el.Children, indent + 4);
-            MaybeEmitScopedCursorProbe(el.Span, indent + 4);
+            MaybeEmitScopedCursorProbe(el.Span.StartOffset, ComputeElementEndOffset(el), indent + 4);
             AppendIndent(indent);
             _sb.AppendLine("}");
         }
         else
         {
             ProjectNodeList(el.Children, indent);
-            MaybeEmitScopedCursorProbe(el.Span, indent);
+            MaybeEmitScopedCursorProbe(el.Span.StartOffset, ComputeElementEndOffset(el), indent);
         }
     }
 
@@ -360,7 +532,7 @@ internal sealed class VirtualCSharpProjector
             return;
         }
 
-        if (EventAttributes.Contains(attr.Name))
+        if (compVar is null && EventAttributes.Contains(attr.Name))
         {
             string raw = attr.Value.Trim();
             if (raw.Length == 0)
@@ -424,7 +596,7 @@ internal sealed class VirtualCSharpProjector
             return;
         }
 
-        if (string.Equals(tagName, "Video", StringComparison.Ordinal) &&
+        if (string.Equals(tagName, "VideoSurface", StringComparison.Ordinal) &&
             string.Equals(attr.Name, "Controller", StringComparison.Ordinal) &&
             attr.ValueKind == RazorAttributeValueKind.Expression &&
             !string.IsNullOrWhiteSpace(attr.Value))
@@ -471,18 +643,95 @@ internal sealed class VirtualCSharpProjector
         return default;
     }
 
-    private void MaybeEmitScopedCursorProbe(SourceSpan scopeSpan, int indent)
+    private void MaybeEmitScopedCursorProbe(SourceSpan scopeSpan, int indent) =>
+        MaybeEmitScopedCursorProbe(scopeSpan.StartOffset, scopeSpan.StartOffset + scopeSpan.Length, indent);
+
+    private void MaybeEmitScopedCursorProbe(int scopeStart, int scopeEnd, int indent)
     {
         if (_probeExpression is null || _probeEmitted || _probeRaviaOffset < 0)
         {
             return;
         }
 
-        if (_probeRaviaOffset >= scopeSpan.StartOffset &&
-            _probeRaviaOffset <= scopeSpan.StartOffset + scopeSpan.Length)
+        if (_probeRaviaOffset >= scopeStart && _probeRaviaOffset <= scopeEnd)
         {
             EmitCursorProbe(indent);
         }
+    }
+
+    private int ComputeElementEndOffset(RazorElementNode el)
+    {
+        int end = el.Span.StartOffset + el.Span.Length;
+        for (int i = 0; i < el.Children.Length; i++)
+        {
+            int childEnd = ComputeNodeEndOffset(el.Children[i]);
+            if (childEnd > end)
+            {
+                end = childEnd;
+            }
+        }
+
+        if (!el.IsSelfClosing && end >= 0 && end < _rawSource.Length)
+        {
+            string closeTag = "</" + el.TagName + ">";
+            int closeIdx = _rawSource.IndexOf(closeTag, end, StringComparison.Ordinal);
+            if (closeIdx >= 0)
+            {
+                end = closeIdx + closeTag.Length;
+            }
+        }
+
+        return end;
+    }
+
+    private int ComputeNodeEndOffset(RazorNode node)
+    {
+        int end = node.Span.StartOffset + node.Span.Length;
+        switch (node)
+        {
+            case RazorElementNode el:
+                return ComputeElementEndOffset(el);
+            case RazorIfNode ifNode:
+                for (int i = 0; i < ifNode.Branches.Length; i++)
+                {
+                    int bEnd = ifNode.Branches[i].Span.StartOffset + ifNode.Branches[i].Span.Length;
+                    if (bEnd > end) end = bEnd;
+                }
+
+                for (int i = 0; i < ifNode.ElseBody.Length; i++)
+                {
+                    int eEnd = ComputeNodeEndOffset(ifNode.ElseBody[i]);
+                    if (eEnd > end) end = eEnd;
+                }
+
+                break;
+            case RazorForEachNode fe:
+                for (int i = 0; i < fe.Body.Length; i++)
+                {
+                    int cEnd = ComputeNodeEndOffset(fe.Body[i]);
+                    if (cEnd > end) end = cEnd;
+                }
+
+                break;
+            case RazorForNode fn:
+                for (int i = 0; i < fn.Body.Length; i++)
+                {
+                    int cEnd = ComputeNodeEndOffset(fn.Body[i]);
+                    if (cEnd > end) end = cEnd;
+                }
+
+                break;
+            case RazorSwitchNode sw:
+                for (int i = 0; i < sw.Sections.Length; i++)
+                {
+                    int sEnd = sw.Sections[i].Span.StartOffset + sw.Sections[i].Span.Length;
+                    if (sEnd > end) end = sEnd;
+                }
+
+                break;
+        }
+
+        return end;
     }
 
     private void EmitCursorProbe(int indent)

@@ -1,5 +1,5 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV021)"
+title: "Compiler Diagnostics (RAV001–RAV026)"
 description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
 ---
 
@@ -11,12 +11,15 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 | **`RAV002`** | `Ravia.Razor` | `IJSRuntime` / JS interop forbidden | Remove browser JS interop references—`Ravia.Gpu` has no embedded browser runtime. |
 | **`RAV003`** | `Ravia.Razor` | Invalid `.ravia` / `.razor` syntax (unclosed tags, mismatched end tags, child elements inside leaf `<Image>` / `<TextInput>` / `<Br />`) | Fix tag balancing or remove children from leaf controls. |
 | **`RAV004`** | `Ravia.Razor` | Unsupported attribute, dynamic `@Class` expression, missing required attribute (`Src` on `<Image>`, `Viewport` on `<GpuViewport>`, `Items` on `<Virtualize>`, `Open` on `<Popover>`), or invalid enum literal (e.g., `Fit="Stretch"`) | Use a compile-time literal `Class="..."`, supply required attributes, and use valid enum literals (`Fill`, `Cover`, `Contain`, `None`). |
-| **`RAV005`** | `Ravia.Razor` | Reserved future primitive (`<Video>`, `<MapView>`, `<MapMarker>`, `<NativeHost>`) | Wait for Milestones `M3b`–`M3c` (these tags are reserved so apps don't collide with future core controls; `<GpuViewport>` shipped in `M3a`). |
+| **`RAV005`** | `Ravia.Razor` | Reserved future primitive (`<MapView>`, `<MapMarker>`) | Wait for Milestone `M3c` (these tags are reserved so apps don't collide with future core controls; `<GpuViewport>` shipped in `M3a`, and `<VideoSurface>` / `<NativeHost>` / `<Video>` shipped in `M3b`). |
 | **`RAV010`** | `Ravia.Tailwind` | Unknown Tailwind utility token (includes *"Did you mean...?"* edit-distance suggestion) | Fix the typo or consult the [Tailwind Utility Reference](/styling/tailwind-tokens/). |
 | **`RAV011`** | `Ravia.Tailwind` | Unsupported Tailwind variant prefix | Only `hover:`, `focus:`, and `active:` prefixes are supported. Use semantic color tokens (`bg-surface`, `text-primary`) instead of `dark:`. |
 | **`RAV012`** | `Ravia.Tailwind` | Malformed arbitrary value or color (e.g., `bg-[#ZZZZZZ]`, `w-[abc]`, or `/50` opacity on a semantic theme token) | Use valid `[12px]`, `[50%]`, `[#RRGGBB]`, or apply `/0`–`/100` opacity strictly to literal colors. |
-| **`RAV020`** | `Ravia.Events` | Invalid or anonymous event handler binding (e.g., `OnClick="() => _count++"`) | Bind a named method (`OnClick="Increment"` or `OnInput="HandleInput(e)"`) to stay 0-GC and Hot Reload safe. |
+| **`RAV020`** | `Ravia.Events` | Invalid or anonymous event handler binding (e.g., `OnClick="() => _count++"`) | Bind a named method (`OnClick="Increment"` or `OnInput="HandleInput(e)"`) or a typed fragment `UiCommand` (`OnClick="@v.TogglePlay"`) to stay 0-GC and Hot Reload safe. |
 | **`RAV021`** | `Ravia.Assets` | Embedded image asset not found in `<RaviaAsset>` items (includes *"did you mean...?"* edit-distance suggestion) | Declare the file via `<RaviaAsset Include="assets/**" />` in your `.csproj`, fix the typo, or prefix with `file://` for an external filesystem path. |
+| **`RAV024`** | `Ravia.Razor` | Invalid child content or fragment slot on a custom component (missing `ChildContent` / named `RenderFragment` parameter, duplicate slot, or mixing named slots with bare siblings) | Declare `[Parameter] public RenderFragment ChildContent { get; set; }` or a matching named `RenderFragment` / `RenderFragment<T>` property, and do not mix named slot tags with bare sibling markup. |
+| **`RAV025`** | `Ravia.Tailwind` | Interactive state variant (`hover:`, `focus:`, `active:`) used inside `Class="..."` on a custom component | Remove interactive variant prefixes from custom component `Class="..."` overrides; style interactive states on primitives (`<Button>`, `<Box>`) inside the component or a custom fragment slot instead. |
+| **`RAV026`** | `Ravia.Tailwind` | `Class="..."` specified on a custom component that does not declare `[Parameter] public StyleOverride Style { get; set; }` | Add `[Parameter] public StyleOverride Style { get; set; }` to the target component and apply it with `Style.ApplyTo(ref rootStyle)`, or remove the `Class` attribute. |
 
 ## Examples
 

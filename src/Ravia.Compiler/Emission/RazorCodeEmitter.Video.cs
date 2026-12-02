@@ -6,7 +6,7 @@ namespace Ravia.Compiler.Emission;
 
 internal sealed partial class RazorCodeEmitter
 {
-    private void EmitVideo(RazorElementNode el, int indent)
+    private void EmitVideoSurface(RazorElementNode el, int indent)
     {
         ParsedClassAttribute? parsedClass = null;
         string? explicitKeyExpr = null;
@@ -45,7 +45,7 @@ internal sealed partial class RazorCodeEmitter
                     _diagnostics.Add(new RazorDiagnosticInfo(
                         "RAV004",
                         attr.Span,
-                        "'Controller' attribute on '<Video>' must be a C# expression of type 'IVideoController?' (e.g., Controller=\"@_controller\")."));
+                        "'Controller' attribute on '<VideoSurface>' must be a C# expression of type 'IVideoController?' (e.g., Controller=\"@_controller\")."));
                 }
                 else
                 {
@@ -90,7 +90,7 @@ internal sealed partial class RazorCodeEmitter
                 _diagnostics.Add(new RazorDiagnosticInfo(
                     "RAV004",
                     attr.Span,
-                    $"Unsupported attribute '{attr.Name}' on Ravia primitive '<Video>'."));
+                    $"Unsupported attribute '{attr.Name}' on Ravia primitive '<VideoSurface>'."));
             }
         }
 
@@ -124,6 +124,7 @@ internal sealed partial class RazorCodeEmitter
             forceLocalStyleVar: false,
             keyArg,
             innerIndent);
+        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         string propsVar = "__vp" + styleId.ToString(CultureInfo.InvariantCulture);
         AppendIndent(innerIndent);
@@ -221,7 +222,7 @@ internal sealed partial class RazorCodeEmitter
                 _diagnostics.Add(new RazorDiagnosticInfo(
                     "RAV004",
                     attr.Span,
-                    $"'{attrName}' attribute on '<Video>' must be 'true', 'false', or a bool C# expression."));
+                    $"'{attrName}' attribute on '<VideoSurface>' must be 'true', 'false', or a bool C# expression."));
                 return "false";
             }
 
@@ -242,7 +243,7 @@ internal sealed partial class RazorCodeEmitter
         _diagnostics.Add(new RazorDiagnosticInfo(
             "RAV004",
             attr.Span,
-            $"'{attrName}' attribute on '<Video>' must be 'true', 'false', or a bool C# expression."));
+            $"'{attrName}' attribute on '<VideoSurface>' must be 'true', 'false', or a bool C# expression."));
         return "false";
     }
 
@@ -255,7 +256,7 @@ internal sealed partial class RazorCodeEmitter
                 _diagnostics.Add(new RazorDiagnosticInfo(
                     "RAV004",
                     attr.Span,
-                    $"'{attrName}' attribute on '<Video>' must be a numeric literal or float C# expression."));
+                    $"'{attrName}' attribute on '<VideoSurface>' must be a numeric literal or float C# expression."));
                 return "1f";
             }
 
@@ -271,7 +272,7 @@ internal sealed partial class RazorCodeEmitter
         _diagnostics.Add(new RazorDiagnosticInfo(
             "RAV004",
             attr.Span,
-            $"'{attrName}' attribute on '<Video>' must be a numeric literal or float C# expression."));
+            $"'{attrName}' attribute on '<VideoSurface>' must be a numeric literal or float C# expression."));
         return "1f";
     }
 }

@@ -93,6 +93,31 @@ public enum VideoPlaybackState : byte
     Error = 6,
 }
 
+/// <summary>Imperative playback or audio command queued on an <see cref="IVideoController"/>.</summary>
+public enum VideoControlCommand : byte
+{
+    /// <summary>No pending command.</summary>
+    None = 0,
+
+    /// <summary>Start or resume playback.</summary>
+    Play = 1,
+
+    /// <summary>Pause playback.</summary>
+    Pause = 2,
+
+    /// <summary>Toggle play/pause state.</summary>
+    TogglePlay = 3,
+
+    /// <summary>Mute audio output.</summary>
+    Mute = 4,
+
+    /// <summary>Unmute audio output.</summary>
+    Unmute = 5,
+
+    /// <summary>Toggle mute state.</summary>
+    ToggleMute = 6,
+}
+
 /// <summary>
 /// Generation-tagged handle referencing a native single-pass GPU <c>&lt;Video&gt;</c> surface (<c>8</c> bytes, align <c>4</c>).
 /// </summary>

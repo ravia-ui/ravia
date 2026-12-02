@@ -1,5 +1,6 @@
 @namespace Ravia.Samples.M3b
 @using Ravia
+@using Ravia.Video
 
 <Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia M3b Video Showcase">
     <Row Class="h-11 shrink-0 items-center justify-between gap-3">
@@ -34,22 +35,49 @@
                     Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
                 @(_drmProtected ? "DRM: ON" : "DRM: OFF")
             </Button>
+            <Button OnClick="@ToggleControlsMode"
+                    AriaLabel="Toggle Custom Controls"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
+                @(_customControls ? "Controls: Custom" : "Controls: Default")
+            </Button>
         </Row>
     </Row>
 
-    <VideoStage Source="@_source"
-                Controller="@_controller"
-                Playing="@_playing"
-                Muted="@_muted"
-                DrmProtected="@_drmProtected"
-                VideoWidth="@_videoWidth"
-                VideoHeight="@_videoHeight"
-                ModeLabel="@_modeLabel"
-                StateLabel="@_stateLabel"
-                PositionSeconds="@_positionSeconds"
-                DurationSeconds="@_durationSeconds"
-                Progress="@_progress"
-                OnTogglePlay="@_togglePlayCallback"
-                OnToggleMute="@_toggleMuteCallback"
-                OnVideoEvent="@_videoEventCallback" />
+    @if (_customControls)
+    {
+        <Video Source="@_source"
+               Class="flex-1 w-full"
+               Controller="@_controller"
+               AutoPlay="@_initialPlaying"
+               DrmProtected="@_drmProtected"
+               Title="@_modeLabel">
+            <Controls Context="v">
+                <Row Class="absolute bottom-3 left-3 right-3 px-3 py-2 bg-black/75 border border-subtle rounded-xl items-center gap-3">
+                    <Button OnClick="@v.TogglePlay"
+                            AriaLabel="Toggle Playback"
+                            Class="px-3 py-1 bg-accent rounded-full text-xs font-semibold text-white shrink-0">
+                        @(v.Playing ? "Pause" : "Play")
+                    </Button>
+                    <Button OnClick="@v.ToggleMute"
+                            AriaLabel="Toggle Mute"
+                            Class="px-3 py-1 bg-surface-elevated rounded-full text-xs font-semibold text-primary shrink-0">
+                        @(v.Muted ? "Unmute" : "Mute")
+                    </Button>
+                    <VideoScrubber Class="flex-1 h-2 rounded-full"
+                                   Progress="@v.Progress"
+                                   Controller="@v.Controller" />
+                    <Text Class="text-xs font-semibold text-white">@($"{v.PositionSeconds:F1}s / {v.DurationSeconds:F1}s")</Text>
+                </Row>
+            </Controls>
+        </Video>
+    }
+    else
+    {
+        <Video Source="@_source"
+               Class="flex-1 w-full"
+               Controller="@_controller"
+               AutoPlay="@_initialPlaying"
+               DrmProtected="@_drmProtected"
+               Title="@_modeLabel" />
+    }
 </Col>

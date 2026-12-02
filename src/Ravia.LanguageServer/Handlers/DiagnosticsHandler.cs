@@ -10,9 +10,11 @@ namespace Ravia.LanguageServer.Handlers;
 
 internal static class DiagnosticsHandler
 {
-    public static List<LspDiagnostic> CollectSyntaxDiagnostics(OpenDocument document)
+    public static List<LspDiagnostic> CollectSyntaxDiagnostics(
+        OpenDocument document,
+        ComponentMetadataTable components = default)
     {
-        GeneratedRazorResult emitted = RazorCodeEmitter.Emit(document.Parsed);
+        GeneratedRazorResult emitted = RazorCodeEmitter.Emit(document.Parsed, components: components);
         var results = new List<LspDiagnostic>(emitted.Diagnostics.Length);
         var seen = new HashSet<(string Id, int Start, int Length)>();
 
@@ -52,16 +54,19 @@ internal static class DiagnosticsHandler
         IRoslynWorkspace workspace,
         CancellationToken ct)
     {
-        List<LspDiagnostic> diagnostics = CollectSyntaxDiagnostics(document);
-
-        // Skip Roslyn semantic diagnostics when syntax errors already exist so we don't cascade noise.
-        if (diagnostics.Any(d => d.Severity == 1))
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+        ComponentMetadataTable metadata = ComponentMetadataTable.Empty;
+        if (snapshot is not null)
         {
-            return diagnostics;
+            metadata = !snapshot.ComponentMetadata.IsEmpty
+                ? snapshot.ComponentMetadata
+                : ComponentMetadataTable.Build(snapshot.SemanticModel.Compilation, [document.Parsed], ct);
         }
 
-        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
-        if (snapshot is null)
+        List<LspDiagnostic> diagnostics = CollectSyntaxDiagnostics(document, metadata);
+
+        // Skip Roslyn semantic diagnostics when syntax errors already exist so we don't cascade noise.
+        if (snapshot is null || diagnostics.Any(d => d.Severity == 1))
         {
             return diagnostics;
         }

@@ -73,7 +73,8 @@ public sealed partial class ComponentHost
         scoped ref FrameBuilder builder,
         RaviaComponent child,
         ComponentId childId,
-        bool paramsChanged)
+        bool paramsChanged,
+        bool forceRender = false)
     {
         ArgumentNullException.ThrowIfNull(child);
         if (!TryResolveSlot(childId, out int slot))
@@ -92,6 +93,7 @@ public sealed partial class ComponentHost
             !entry.IsDirty &&
             !entry.HasDirtyDescendant &&
             !paramsChanged &&
+            !forceRender &&
             entry.CachedArenaGeneration != 0 &&
             builder.Arena is not null &&
             entry.CachedArenaGeneration == builder.Arena.PreviousGeneration &&

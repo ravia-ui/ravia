@@ -15,3 +15,6 @@ RAV011 | Ravia.Tailwind | Error | Unsupported Tailwind state variant prefix
 RAV012 | Ravia.Tailwind | Error | Malformed Tailwind arbitrary value or hex color token
 RAV020 | Ravia.Events | Error | Invalid or anonymous lambda event handler binding
 RAV021 | Ravia.Assets | Error | Embedded image asset not found in RaviaAsset items
+RAV024 | Ravia.Razor | Error | Invalid or ambiguous RenderFragment slot usage on custom component
+RAV025 | Ravia.Tailwind | Error | Interactive Tailwind variant prefix not supported on custom component Class attribute
+RAV026 | Ravia.Tailwind | Error | Custom component does not declare [Parameter] StyleOverride Style for Class attribute

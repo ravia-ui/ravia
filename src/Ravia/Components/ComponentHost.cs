@@ -29,6 +29,8 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly VideoSlotTable _videoSlots = new();
     private readonly NativeHostSlotTable _nativeHostSlots = new();
     private readonly AccessibilityMetadataTable _accessibilityMetadata = new();
+    private readonly ContextCommandTable _contextCommands = new();
+    private readonly LayoutSettleWaiterTable _layoutSettleWaiters = new();
     private readonly Lock _pendingLock = new();
 
     private ITextMetricsProvider? _textMetrics;

@@ -137,6 +137,40 @@ internal unsafe partial struct FrameBuilderState
         return host.MountChild(parentId, callSiteId, stableKey, instance);
     }
 
+    internal readonly void BindContextCommand(
+        ComponentId ownerId,
+        uint stableKey,
+        ushort slotId,
+        UiEventKind kind,
+        UiCommand command)
+    {
+        EnsureActive();
+        _componentHost?.BindContextCommand(ownerId, stableKey, slotId, kind, command);
+    }
+
+    internal readonly void RegisterLayoutSettleWaiter(
+        ComponentId ownerId,
+        uint nodeIndex,
+        float expectedWidth,
+        float expectedHeight)
+    {
+        EnsureActive();
+        _componentHost?.RegisterLayoutSettleWaiter(ownerId, nodeIndex, expectedWidth, expectedHeight);
+    }
+
+    internal readonly bool TryGetSettledLayoutSize(ComponentId ownerId, out float width, out float height)
+    {
+        EnsureActive();
+        if (_componentHost is not null)
+        {
+            return _componentHost.TryGetSettledLayoutSize(ownerId, out width, out height);
+        }
+
+        width = 0f;
+        height = 0f;
+        return false;
+    }
+
     internal uint OpenRow(
         in Style style,
         uint componentId = 0,

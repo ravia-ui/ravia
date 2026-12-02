@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
 using Ravia.LanguageServer.Projection;
 
@@ -50,6 +49,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
 
         var trees = new List<SyntaxTree> { projectedTree };
         var peerMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var peerDocs = new List<RazorDocumentModel> { document.Parsed };
 
         if (_inMemoryCsFiles is not null)
         {
@@ -86,11 +86,9 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
                 {
                     string peerText = File.ReadAllText(peer.Value);
                     RazorDocumentModel peerParsed = RazorParser.Parse(peer.Value, peerText, info.RootNamespace, info.ProjectDirectory);
-                    GeneratedRazorResult emitted = RazorCodeEmitter.Emit(peerParsed);
-                    if (emitted.SourceText is not null)
-                    {
-                        trees.Add(CSharpSyntaxTree.ParseText(emitted.SourceText, parseOpts, path: peer.Value + ".g.cs", cancellationToken: ct));
-                    }
+                    peerDocs.Add(peerParsed);
+                    ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, peerText);
+                    trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: peer.Value + ".ide.g.cs", cancellationToken: ct));
                 }
             }
         }
@@ -107,11 +105,9 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
                 }
 
                 RazorDocumentModel peerParsed = RazorParser.Parse(kvp.Key, kvp.Value, document.Parsed.Namespace, Path.GetDirectoryName(kvp.Key));
-                GeneratedRazorResult emitted = RazorCodeEmitter.Emit(peerParsed);
-                if (emitted.SourceText is not null)
-                {
-                    trees.Add(CSharpSyntaxTree.ParseText(emitted.SourceText, parseOpts, path: kvp.Key + ".g.cs", cancellationToken: ct));
-                }
+                peerDocs.Add(peerParsed);
+                ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, kvp.Value);
+                trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: kvp.Key + ".ide.g.cs", cancellationToken: ct));
             }
         }
 
@@ -122,6 +118,26 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
+        ComponentMetadataTable metadata = ComponentMetadataTable.Build(compilation, peerDocs, ct);
+        if (!metadata.IsEmpty)
+        {
+            // Re-project with resolved component metadata so untyped named fragment slots and implicit typed ChildContent project accurately.
+            ProjectedDocument enriched = probeRaviaOffset >= 0 && probeExpression is not null
+                ? VirtualCSharpProjector.Project(document.Parsed, document.Text, probeRaviaOffset, probeExpression, metadata)
+                : VirtualCSharpProjector.Project(document.Parsed, document.Text, components: metadata);
+            if (!string.Equals(enriched.ProjectedCode, projected.ProjectedCode, StringComparison.Ordinal))
+            {
+                SyntaxTree enrichedTree = CSharpSyntaxTree.ParseText(
+                    enriched.ProjectedCode,
+                    parseOpts,
+                    path: document.FilePath + ".ide.g.cs",
+                    cancellationToken: ct);
+                compilation = compilation.ReplaceSyntaxTree(projectedTree, enrichedTree);
+                projectedTree = enrichedTree;
+                projected = enriched;
+            }
+        }
+
         SemanticModel model = compilation.GetSemanticModel(projectedTree);
         return Task.FromResult<SemanticSnapshot?>(new SemanticSnapshot
         {
@@ -130,6 +146,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             Projected = projected,
             PeerRaviaFilesByComponent = peerMap,
             EffectiveNamespace = document.Parsed.Namespace,
+            ComponentMetadata = metadata,
         });
     }
 

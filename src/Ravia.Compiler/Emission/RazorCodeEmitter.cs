@@ -50,17 +50,23 @@ internal sealed partial class RazorCodeEmitter
     private readonly RazorDocumentModel _doc;
     private readonly EquatableArray<string> _assets;
     private readonly EquatableArray<PartialMethodSignature> _partialMethods;
+    private readonly ComponentMetadataTable _components;
+    private readonly ComponentDescriptor _selfDescriptor;
+    private readonly bool _hasSelfDescriptor;
     private readonly List<PartialMethodSignature> _localMethods;
     private readonly List<RazorDiagnosticInfo> _diagnostics = new();
-    private readonly StringBuilder _renderBody = new();
+    private StringBuilder _renderBody = new();
     private readonly StringBuilder _staticFields = new();
     private readonly StringBuilder _styleMethods = new();
+    private readonly StringBuilder _fragmentMethods = new();
     private readonly List<EventDispatchCase> _eventCases = new();
     private readonly List<KeyScopeFrame> _keyScopes = new();
     private readonly List<TextStyleScopeFrame> _textStyleScopes = new();
     private readonly List<string> _enclosingElementKeys = new();
+    private readonly List<string> _activeContextVars = new();
 
     private int _styleCounter;
+    private int _fragmentCounter;
     private uint _keyCounter;
     private uint _callSiteCounter;
     private int _eventSlotCounter;
@@ -69,11 +75,25 @@ internal sealed partial class RazorCodeEmitter
     private RazorCodeEmitter(
         RazorDocumentModel doc,
         EquatableArray<string> assets,
-        EquatableArray<PartialMethodSignature> partialMethods)
+        EquatableArray<PartialMethodSignature> partialMethods,
+        ComponentMetadataTable components)
     {
         _doc = doc;
         _assets = assets;
         _partialMethods = partialMethods;
+        _components = components;
+        if (components.TryResolveSelf(doc.Namespace, doc.ComponentName, out ComponentDescriptor selfDesc))
+        {
+            _selfDescriptor = selfDesc;
+            _hasSelfDescriptor = true;
+        }
+        else
+        {
+            ComponentDescriptor extracted = ComponentMetadataTable.ExtractSelfDescriptor(doc);
+            _selfDescriptor = extracted;
+            _hasSelfDescriptor = !extracted.Fragments.IsEmpty || extracted.HasStyleOverrideParameter;
+        }
+
         _localMethods = EventHandlerSignatureTable.ExtractFromCodeBlocks(doc.CodeBlocks, doc.Namespace, doc.ComponentName);
         for (int i = 0; i < doc.Diagnostics.Length; i++)
         {
@@ -84,9 +104,10 @@ internal sealed partial class RazorCodeEmitter
     public static GeneratedRazorResult Emit(
         RazorDocumentModel doc,
         EquatableArray<string> assets = default,
-        EquatableArray<PartialMethodSignature> partialMethods = default)
+        EquatableArray<PartialMethodSignature> partialMethods = default,
+        ComponentMetadataTable components = default)
     {
-        var emitter = new RazorCodeEmitter(doc, assets, partialMethods);
+        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components);
         string? source = emitter.BuildSource();
         return new GeneratedRazorResult(
             doc.FilePath,
@@ -161,21 +182,35 @@ internal sealed partial class RazorCodeEmitter
             for (int i = 0; i < _eventCases.Count; i++)
             {
                 EventDispatchCase c = _eventCases[i];
-                string callArgs = EventHandlerSignatureTable.ResolveCallArgs(
-                    c.HandlerName,
-                    c.PassEvent,
-                    _doc.Namespace,
-                    _doc.ComponentName,
-                    _partialMethods,
-                    _localMethods);
                 sb.Append("            case ").Append(c.SlotId.ToString(CultureInfo.InvariantCulture))
                     .Append(" when e.Kind == global::Ravia.UiEventKind.").Append(c.EventKind).AppendLine(":");
-                sb.Append("                ").Append(c.HandlerName).Append(callArgs).AppendLine(";");
+                if (c.IsContextCommand)
+                {
+                    sb.AppendLine("                _ = InvokeContextCommand(slotId, in e);");
+                }
+                else
+                {
+                    string callArgs = EventHandlerSignatureTable.ResolveCallArgs(
+                        c.HandlerName,
+                        c.PassEvent,
+                        _doc.Namespace,
+                        _doc.ComponentName,
+                        _partialMethods,
+                        _localMethods);
+                    sb.Append("                ").Append(c.HandlerName).Append(callArgs).AppendLine(";");
+                }
+
                 sb.AppendLine("                break;");
             }
 
             sb.AppendLine("        }");
             sb.AppendLine("    }");
+        }
+
+        if (_fragmentMethods.Length > 0)
+        {
+            sb.AppendLine();
+            sb.Append(_fragmentMethods);
         }
 
         if (_styleMethods.Length > 0)
@@ -216,7 +251,7 @@ internal sealed partial class RazorCodeEmitter
                     i++;
                 }
 
-                EmitBareTextRun(nodes, runStart, i - runStart + 1, indent);
+                EmitInlineRunWithFragments(nodes, runStart, i - runStart + 1, indent);
                 continue;
             }
 
@@ -362,8 +397,8 @@ internal sealed partial class RazorCodeEmitter
             case "GpuViewport":
                 EmitGpuViewport(el, indent);
                 break;
-            case "Video":
-                EmitVideo(el, indent);
+            case "VideoSurface":
+                EmitVideoSurface(el, indent);
                 break;
             case "NativeHost":
                 EmitNativeHost(el, indent);
@@ -449,21 +484,7 @@ internal sealed partial class RazorCodeEmitter
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
 
-        ushort eventSlotId = 0;
-        if (boundEvents.Count > 0)
-        {
-            if (_eventSlotCounter >= ushort.MaxValue)
-            {
-                _diagnostics.Add(new RazorDiagnosticInfo("RAV003", el.Span, "Component exceeded maximum of 65,535 event handler slots."));
-                return;
-            }
-
-            eventSlotId = (ushort)(++_eventSlotCounter);
-            for (int i = 0; i < boundEvents.Count; i++)
-            {
-                _eventCases.Add(new EventDispatchCase(eventSlotId, boundEvents[i].EventKind, boundEvents[i].HandlerName, boundEvents[i].PassEvent));
-            }
-        }
+        ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
 
         bool hasTooltipChild = HasDirectTooltipChild(el.Children);
         string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton, boundEvents, parsedClass, forceHoverable: hasTooltipChild);
@@ -498,6 +519,7 @@ internal sealed partial class RazorCodeEmitter
 
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton, isContainer, isText, needsTextDynamicFallback, keyArg, innerIndent);
+        EmitContextCommandBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         if (isText)
         {
@@ -662,120 +684,5 @@ internal sealed partial class RazorCodeEmitter
 
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, indent);
-    }
-
-    private void EmitChildComponent(RazorElementNode el, int indent)
-    {
-        if (!IsValidMethodPath(el.TagName))
-        {
-            _diagnostics.Add(new RazorDiagnosticInfo(
-                "RAV003",
-                el.Span,
-                $"Invalid component type name '<{el.TagName}>'; custom component tags must be valid C# identifiers or namespace-qualified type names."));
-            return;
-        }
-
-        if (!el.Children.IsEmpty)
-        {
-            _diagnostics.Add(new RazorDiagnosticInfo(
-                "RAV004",
-                el.Children[0].Span,
-                $"Child content inside custom component '<{el.TagName}>' is not supported in M1a; use a self-closing tag '<{el.TagName} ... />'."));
-            return;
-        }
-
-        uint callSiteId = ++_callSiteCounter;
-        string? explicitKeyExpr = null;
-        var paramAttrs = new List<RazorAttributeNode>();
-
-        for (int i = 0; i < el.Attributes.Length; i++)
-        {
-            RazorAttributeNode attr = el.Attributes[i];
-            if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
-            {
-                explicitKeyExpr = attr.Value;
-            }
-            else if (attr.Name.StartsWith("@", StringComparison.Ordinal))
-            {
-                _diagnostics.Add(new RazorDiagnosticInfo(
-                    "RAV004",
-                    attr.Span,
-                    $"Unsupported directive attribute '{attr.Name}' on component '<{el.TagName}>'."));
-            }
-            else if (!IsValidCSharpIdentifier(attr.Name))
-            {
-                _diagnostics.Add(new RazorDiagnosticInfo(
-                    "RAV004",
-                    attr.Span,
-                    $"Invalid parameter name '{attr.Name}' on component '<{el.TagName}>'; parameter names must be valid C# identifiers."));
-            }
-            else
-            {
-                paramAttrs.Add(attr);
-            }
-        }
-
-        string childKeyExpr = explicitKeyExpr is not null || _keyScopes.Count > 0
-            ? BuildStableKeyExpression(callSiteId, explicitKeyExpr)
-            : "0u";
-
-        string idSuffix = callSiteId.ToString(CultureInfo.InvariantCulture);
-        string childVar = "__child" + idSuffix;
-        string childIdVar = "__childId" + idSuffix;
-        string keyVar = "__childKey" + idSuffix;
-        string changedVar = "__childChanged" + idSuffix;
-
-        AppendIndent(indent);
-        _renderBody.AppendLine("{");
-        int inner = indent + 4;
-
-        AppendIndent(inner);
-        _renderBody.Append("uint ").Append(keyVar).Append(" = ").Append(childKeyExpr).AppendLine(";");
-        AppendIndent(inner);
-        _renderBody.Append("if (!b.TryGetChild<").Append(el.TagName).Append(">(selfId, ")
-            .Append(idSuffix).Append("u, ").Append(keyVar).Append(", out ")
-            .Append(el.TagName).Append("? ").Append(childVar)
-            .Append(", out global::Ravia.ComponentId ").Append(childIdVar).AppendLine("))");
-        AppendIndent(inner);
-        _renderBody.AppendLine("{");
-        AppendIndent(inner + 4);
-        _renderBody.Append(childVar).Append(" = new ").Append(el.TagName).AppendLine("();");
-        AppendIndent(inner + 4);
-        _renderBody.Append(childIdVar).Append(" = b.MountChild(selfId, ").Append(idSuffix)
-            .Append("u, ").Append(keyVar).Append(", ").Append(childVar).AppendLine(");");
-        AppendIndent(inner);
-        _renderBody.AppendLine("}");
-
-        AppendIndent(inner);
-        _renderBody.Append("bool ").Append(changedVar).AppendLine(" = false;");
-
-        for (int i = 0; i < paramAttrs.Count; i++)
-        {
-            RazorAttributeNode attr = paramAttrs[i];
-            string valVar = "__p" + idSuffix + "_" + i.ToString(CultureInfo.InvariantCulture);
-            string valueExpr = attr.ValueKind == RazorAttributeValueKind.Expression
-                ? attr.Value
-                : "\"" + EscapeCSharpString(attr.Value) + "\"";
-
-            AppendIndent(inner);
-            _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
-                .Append(childVar).Append('.').Append(attr.Name).Append(").HasChanged(").Append(valueExpr)
-                .Append(", out var ").Append(valVar).AppendLine("))");
-            AppendIndent(inner);
-            _renderBody.AppendLine("{");
-            AppendIndent(inner + 4);
-            _renderBody.Append(childVar).Append('.').Append(attr.Name).Append(" = ").Append(valVar).AppendLine(";");
-            AppendIndent(inner + 4);
-            _renderBody.Append(changedVar).AppendLine(" = true;");
-            AppendIndent(inner);
-            _renderBody.AppendLine("}");
-        }
-
-        AppendIndent(inner);
-        _renderBody.Append("b.RenderChild(").Append(childVar).Append(", ").Append(childIdVar)
-            .Append(", ").Append(changedVar).AppendLine(");");
-
-        AppendIndent(indent);
-        _renderBody.AppendLine("}");
     }
 }

@@ -14,30 +14,19 @@ public sealed partial class App : RaviaComponent
     ];
 
     private readonly VideoController _controller = new();
-    private readonly Action _togglePlayCallback;
-    private readonly Action _toggleMuteCallback;
-    private readonly VideoEventCallback _videoEventCallback;
     private readonly string _mp4Path;
+    private readonly bool _initialPlaying;
     private string _source;
     private string _modeLabel;
-    private string _stateLabel = "Ready";
     private string? _lastOpenedDirectory;
     private bool _isOpeningFile;
-    private bool _playing;
-    private bool _muted = true;
     private bool _drmProtected;
-    private uint _videoWidth;
-    private uint _videoHeight;
-    private double _positionSeconds;
-    private double _durationSeconds;
-    private float _progress;
+    private bool _customControls;
 
     /// <summary>Creates the M3b showcase component.</summary>
     public App(string? initialSource = null, bool initialPlaying = true)
     {
-        _togglePlayCallback = TogglePlay;
-        _toggleMuteCallback = ToggleMute;
-        _videoEventCallback = HandleVideoEvent;
+        _initialPlaying = initialPlaying;
         _mp4Path = ResolveSampleClipPath();
         if (!string.IsNullOrWhiteSpace(initialSource))
         {
@@ -59,8 +48,6 @@ public sealed partial class App : RaviaComponent
             _source = "synthetic://nv12";
             _modeLabel = "Synthetic NV12";
         }
-
-        _playing = initialPlaying;
     }
 
     /// <inheritdoc />
@@ -79,7 +66,7 @@ public sealed partial class App : RaviaComponent
     /// <inheritdoc />
     protected override void OnUnhandledAsyncException(Exception exception)
     {
-        _stateLabel = "Dialog Error";
+        _modeLabel = "Dialog Error";
         StateHasChanged();
     }
 
@@ -152,7 +139,7 @@ public sealed partial class App : RaviaComponent
     {
         if (!File.Exists(path))
         {
-            _stateLabel = "File Not Found";
+            _modeLabel = "File Not Found";
             StateHasChanged();
             return;
         }
@@ -161,21 +148,12 @@ public sealed partial class App : RaviaComponent
         bool sameSource = string.Equals(_source, path, StringComparison.Ordinal);
         _source = path;
         _modeLabel = FormatModeLabel(path, _mp4Path);
-        _positionSeconds = 0.0;
-        _progress = 0f;
-        _playing = true;
         if (sameSource)
         {
             _controller.Seek(0.0);
         }
-        else
-        {
-            _durationSeconds = 0.0;
-            _videoWidth = 0;
-            _videoHeight = 0;
-            _stateLabel = "Loading";
-        }
 
+        _controller.Play();
         StateHasChanged();
     }
 
@@ -183,9 +161,7 @@ public sealed partial class App : RaviaComponent
     {
         _source = File.Exists(_mp4Path) ? _mp4Path : "synthetic://nv12";
         _modeLabel = File.Exists(_mp4Path) ? "Hardware H.264 MP4" : "Synthetic NV12";
-        _videoWidth = 0;
-        _videoHeight = 0;
-        _playing = true;
+        _controller.Play();
         StateHasChanged();
     }
 
@@ -193,9 +169,7 @@ public sealed partial class App : RaviaComponent
     {
         _source = "synthetic://nv12";
         _modeLabel = "Synthetic NV12";
-        _videoWidth = 0;
-        _videoHeight = 0;
-        _playing = true;
+        _controller.Play();
         StateHasChanged();
     }
 
@@ -203,9 +177,7 @@ public sealed partial class App : RaviaComponent
     {
         _source = "synthetic://p010";
         _modeLabel = "Synthetic P010 HDR10";
-        _videoWidth = 0;
-        _videoHeight = 0;
-        _playing = true;
+        _controller.Play();
         StateHasChanged();
     }
 
@@ -215,99 +187,9 @@ public sealed partial class App : RaviaComponent
         StateHasChanged();
     }
 
-    private void TogglePlay()
+    private void ToggleControlsMode()
     {
-        _playing = !_playing;
-        StateHasChanged();
-    }
-
-    private void ToggleMute()
-    {
-        _muted = !_muted;
-        StateHasChanged();
-    }
-
-    private void HandleVideoEvent(in UiEvent e)
-    {
-        switch (e.Kind)
-        {
-            case UiEventKind.VideoStateChanged:
-                HandleStateChanged(in e);
-                break;
-
-            case UiEventKind.VideoTimeUpdated:
-                HandleTimeUpdated(in e);
-                break;
-
-            case UiEventKind.VideoEnded:
-                HandleEnded();
-                break;
-
-            case UiEventKind.VideoError:
-                HandleError(in e);
-                break;
-        }
-    }
-
-    private void HandleStateChanged(in UiEvent e)
-    {
-        string nextState = e.MediaState switch
-        {
-            VideoPlaybackState.Loading => "Loading",
-            VideoPlaybackState.Ready => "Ready",
-            VideoPlaybackState.Playing => "Playing",
-            VideoPlaybackState.Paused => "Paused",
-            VideoPlaybackState.Ended => "Ended",
-            VideoPlaybackState.Error => "Error",
-            _ => "Idle",
-        };
-        float nextProgress = e.MediaDurationSeconds > 0.001
-            ? Math.Clamp((float)(e.MediaPositionSeconds / e.MediaDurationSeconds), 0f, 1f)
-            : 0f;
-        uint nextWidth = _controller.VideoWidth != 0 ? _controller.VideoWidth : _videoWidth;
-        uint nextHeight = _controller.VideoHeight != 0 ? _controller.VideoHeight : _videoHeight;
-        if (string.Equals(_stateLabel, nextState, StringComparison.Ordinal) &&
-            Math.Abs(_positionSeconds - e.MediaPositionSeconds) < 0.001 &&
-            Math.Abs(_durationSeconds - e.MediaDurationSeconds) < 0.001 &&
-            _videoWidth == nextWidth &&
-            _videoHeight == nextHeight)
-        {
-            return;
-        }
-
-        _stateLabel = nextState;
-        _positionSeconds = e.MediaPositionSeconds;
-        _durationSeconds = e.MediaDurationSeconds;
-        _progress = nextProgress;
-        _videoWidth = nextWidth;
-        _videoHeight = nextHeight;
-        StateHasChanged();
-    }
-
-    private void HandleTimeUpdated(in UiEvent e)
-    {
-        _positionSeconds = e.MediaPositionSeconds;
-        _durationSeconds = e.MediaDurationSeconds;
-        _progress = _durationSeconds > 0.001 ? Math.Clamp((float)(_positionSeconds / _durationSeconds), 0f, 1f) : 0f;
-        if (_controller.VideoWidth != 0 && _controller.VideoHeight != 0)
-        {
-            _videoWidth = _controller.VideoWidth;
-            _videoHeight = _controller.VideoHeight;
-        }
-
-        StateHasChanged();
-    }
-
-    private void HandleEnded()
-    {
-        _playing = false;
-        _stateLabel = "Ended";
-        StateHasChanged();
-    }
-
-    private void HandleError(in UiEvent e)
-    {
-        _stateLabel = e.MediaErrorCode != 0 ? "Decode Error" : "Error";
+        _customControls = !_customControls;
         StateHasChanged();
     }
 }

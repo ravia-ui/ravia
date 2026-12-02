@@ -137,6 +137,42 @@ internal static class CompletionHandler
                     SortText = "1_" + peer.Key,
                 });
             }
+
+            for (int i = 0; i < snapshot.ComponentMetadata.Components.Length; i++)
+            {
+                Ravia.Compiler.Parsing.ComponentDescriptor comp = snapshot.ComponentMetadata.Components[i];
+                if (!seen.Contains(comp.Name) &&
+                    (prefix.Length == 0 || comp.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                {
+                    seen.Add(comp.Name);
+                    items.Add(new LspCompletionItem
+                    {
+                        Label = comp.Name,
+                        Kind = LspCompletionItemKind.Class,
+                        Detail = string.IsNullOrEmpty(comp.Namespace) ? "Ravia component" : $"Ravia component ({comp.Namespace})",
+                        SortText = "1_" + comp.Name,
+                    });
+                }
+
+                for (int f = 0; f < comp.Fragments.Length; f++)
+                {
+                    string slotName = comp.Fragments[f].Name;
+                    if (seen.Contains(slotName) ||
+                        (prefix.Length > 0 && !slotName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    seen.Add(slotName);
+                    items.Add(new LspCompletionItem
+                    {
+                        Label = slotName,
+                        Kind = LspCompletionItemKind.Property,
+                        Detail = $"Fragment slot on <{comp.Name}>",
+                        SortText = "2_" + slotName,
+                    });
+                }
+            }
         }
 
         return new LspCompletionList { Items = items };
@@ -187,20 +223,40 @@ internal static class CompletionHandler
                     tagName!);
                 if (compType is not null)
                 {
+                    bool hasStyleOverride = false;
                     foreach (ISymbol member in compType.GetMembers())
                     {
                         if (member is IPropertySymbol prop &&
                             prop.DeclaredAccessibility == Accessibility.Public &&
-                            prop.GetAttributes().Any(a => a.AttributeClass?.Name is "ParameterAttribute" or "Parameter") &&
-                            (prefix.Length == 0 || prop.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                            prop.GetAttributes().Any(a => a.AttributeClass?.Name is "ParameterAttribute" or "Parameter"))
                         {
-                            items.Add(new LspCompletionItem
+                            if (string.Equals(prop.Name, "Style", StringComparison.Ordinal) &&
+                                string.Equals(prop.Type.Name, "StyleOverride", StringComparison.Ordinal))
                             {
-                                Label = prop.Name,
-                                Kind = LspCompletionItemKind.Property,
-                                Detail = prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
-                            });
+                                hasStyleOverride = true;
+                            }
+
+                            if (prefix.Length == 0 || prop.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            {
+                                items.Add(new LspCompletionItem
+                                {
+                                    Label = prop.Name,
+                                    Kind = LspCompletionItemKind.Property,
+                                    Detail = prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                                });
+                            }
                         }
+                    }
+
+                    if (hasStyleOverride &&
+                        (prefix.Length == 0 || "Class".StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        items.Add(new LspCompletionItem
+                        {
+                            Label = "Class",
+                            Kind = LspCompletionItemKind.Property,
+                            Detail = "Tailwind utility classes (bound to StyleOverride Style)",
+                        });
                     }
                 }
             }

@@ -818,13 +818,15 @@ internal sealed partial class RazorCodeEmitter
         public readonly string EventKind;
         public readonly string HandlerName;
         public readonly bool PassEvent;
+        public readonly bool IsContextCommand;
 
-        public EventDispatchCase(ushort slotId, string eventKind, string handlerName, bool passEvent)
+        public EventDispatchCase(ushort slotId, string eventKind, string handlerName, bool passEvent, bool isContextCommand = false)
         {
             SlotId = slotId;
             EventKind = eventKind;
             HandlerName = handlerName;
             PassEvent = passEvent;
+            IsContextCommand = isContextCommand;
         }
     }
 }

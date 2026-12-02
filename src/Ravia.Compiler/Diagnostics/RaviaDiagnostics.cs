@@ -89,6 +89,30 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidFragmentSlot = new(
+        id: "RAV024",
+        title: "Invalid or ambiguous RenderFragment slot usage",
+        messageFormat: "Invalid fragment slot on '<{0}>': {1}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InteractiveVariantOnCustomComponent = new(
+        id: "RAV025",
+        title: "Interactive Tailwind variant not supported on custom component Class",
+        messageFormat: "Custom component '<{0}>' cannot use interactive Tailwind variants ('hover:', 'focus:', 'active:') in 'Class'; apply state variants to interactive primitives inside the component instead",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MissingStyleOverrideParameter = new(
+        id: "RAV026",
+        title: "Custom component does not declare [Parameter] StyleOverride Style",
+        messageFormat: "Custom component '<{0}>' does not declare '[Parameter] public StyleOverride Style {{ get; set; }}' required to accept a compile-time Tailwind 'Class' attribute",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -101,6 +125,9 @@ internal static class RaviaDiagnostics
         "RAV012" => MalformedTailwindValue,
         "RAV020" => InvalidEventHandler,
         "RAV021" => MissingEmbeddedAsset,
+        "RAV024" => InvalidFragmentSlot,
+        "RAV025" => InteractiveVariantOnCustomComponent,
+        "RAV026" => MissingStyleOverrideParameter,
         _ => SyntaxError,
     };
 }

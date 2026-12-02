@@ -260,7 +260,7 @@ public sealed class VirtualCSharpProjectorTests
             @using Ravia
 
             <Col Class="w-full h-full">
-                <Video Source="@_url"
+                <VideoSurface Source="@_url"
                        Controller="@_ctrl"
                        Playing="@_playing"
                        DrmProtected="@_drm"
@@ -294,5 +294,103 @@ public sealed class VirtualCSharpProjectorTests
         Assert.Contains("HandleTime(in e);", projected.ProjectedCode, StringComparison.Ordinal);
         Assert.Contains("__RaviaBind(HandleEnded);", projected.ProjectedCode, StringComparison.Ordinal);
         Assert.Contains("HandleError(in e);", projected.ProjectedCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Projector_And_Handlers_SupportCustomComponentClass_NamedFragments_And_TypedContextCompletion()
+    {
+        const string csHelper = """
+            using Ravia;
+
+            namespace Sample;
+
+            public readonly struct SampleVideoCtx
+            {
+                public bool Playing { get; init; }
+                public float Progress { get; init; }
+                public UiCommand TogglePlay { get; init; }
+            }
+
+            public sealed class SampleVideo : RaviaComponent
+            {
+                [Parameter] public string? Source { get; set; }
+                [Parameter] public StyleOverride Style { get; set; }
+                [Parameter] public RenderFragment<SampleVideoCtx> Controls { get; set; }
+                [Parameter] public System.Action<VideoPlaybackState>? OnStateChanged { get; set; }
+                public override void Render(scoped ref FrameBuilder b, ComponentId selfId) { }
+            }
+            """;
+
+        const string peerPanel = """
+            @namespace Sample
+            @using Ravia
+            <SampleVideo Source="peer.mp4" Class="w-full">
+                <Controls Context="c">
+                    <Text>@(c.Playing ? "On" : "Off")</Text>
+                </Controls>
+            </SampleVideo>
+            @code {
+                [Parameter] public StyleOverride Style { get; set; }
+                [Parameter] public RenderFragment ChildContent { get; set; }
+            }
+            """;
+
+        const string source = """
+            @namespace Sample
+            @using Ravia
+            <Col Class="w-full h-full">
+                <SampleVideo Source="demo.mp4" Class="flex-1 w-full" OnStateChanged="@HandleState">
+                    <Controls Context="v">
+                        <Button OnClick="@v.TogglePlay">@(v.Playing ? "Pause" : "Play")</Button>
+                    </Controls>
+                </SampleVideo>
+                <PeerPanel Class="w-full">
+                    <Text>Inside peer</Text>
+                </PeerPanel>
+            </Col>
+            @code {
+                private void HandleState(VideoPlaybackState s) { _ = s; }
+            }
+            """;
+
+        using var workspace = new Ravia.LanguageServer.Workspace.DirectCompilationWorkspace(
+            inMemoryCsFiles: new Dictionary<string, string> { ["/tmp/Sample/SampleVideo.cs"] = csHelper },
+            inMemoryPeerRaviaFiles: new Dictionary<string, string> { ["/tmp/Sample/PeerPanel.ravia"] = peerPanel });
+        var store = new Ravia.LanguageServer.Workspace.DocumentStore();
+        Ravia.LanguageServer.Workspace.OpenDocument doc = store.Upsert("file:///tmp/Sample/App.ravia", 1, source);
+
+        // 1. Diagnostics: zero false RAV024/RAV026 or Roslyn errors.
+        List<Ravia.LanguageServer.Protocol.LspDiagnostic> diags =
+            await Ravia.LanguageServer.Handlers.DiagnosticsHandler.CollectAllDiagnosticsAsync(doc, workspace, CancellationToken.None);
+        Assert.Empty(diags);
+
+        // 2. Member completion on `v.` inside <Controls Context="v"> infers SampleVideoCtx!
+        string completionSource = source.Replace("@(v.Playing ? \"Pause\" : \"Play\")", "@v.", StringComparison.Ordinal);
+        Ravia.LanguageServer.Workspace.OpenDocument compDoc = store.Upsert("file:///tmp/Sample/App.ravia", 2, completionSource);
+        int dotIdx = completionSource.IndexOf("@v.", StringComparison.Ordinal) + "@v.".Length;
+        Ravia.LanguageServer.Protocol.LspCompletionList members =
+            await Ravia.LanguageServer.Handlers.CompletionHandler.HandleAsync(
+                compDoc,
+                compDoc.Positions.GetPosition(dotIdx),
+                workspace,
+                CancellationToken.None);
+        Assert.Contains(members.Items, i => i.Label == "TogglePlay");
+        Assert.Contains(members.Items, i => i.Label == "Playing");
+        Assert.Contains(members.Items, i => i.Label == "Progress");
+
+        // 3. Attribute completion on <SampleVideo ...> offers `Class` because SampleVideo declares StyleOverride Style.
+        const string attrSource = """
+            @namespace Sample
+            <SampleVideo Cl />
+            """;
+        Ravia.LanguageServer.Workspace.OpenDocument attrDoc = store.Upsert("file:///tmp/Sample/Attr.ravia", 1, attrSource);
+        int attrOffset = attrSource.IndexOf("Cl", StringComparison.Ordinal) + 2;
+        Ravia.LanguageServer.Protocol.LspCompletionList attrs =
+            await Ravia.LanguageServer.Handlers.CompletionHandler.HandleAsync(
+                attrDoc,
+                attrDoc.Positions.GetPosition(attrOffset),
+                workspace,
+                CancellationToken.None);
+        Assert.Contains(attrs.Items, i => i.Label == "Class");
     }
 }
