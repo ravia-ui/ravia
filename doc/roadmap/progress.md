@@ -114,5 +114,5 @@ State: branch main, last commit 0e20134 (M3b.2 Fragments, custom component Class
 Next task:
 - Settle the M4 §0 open forks in doc/roadmap/milestones/m4.md with me, then plan M4a (Reactive App Core, Responsive Engine, Motion & Compiler DX) using the plan-critique-loop skill and wait for approval before implementing.
 
-Rules: follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, ≤ 1,000 LOC per non-test file); do not commit or push unless I ask; update doc/roadmap/progress.md and the active milestone file when a slice completes.
+Rules: follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, ≤ 1,000 LOC per non-test file); do not commit or push unless I ask; use the session-handoff skill to update doc/roadmap/ when a slice or session wraps up.
 ```
