@@ -40,8 +40,8 @@ Ravia UI is built from first principles around five non-negotiable engineering t
 ## Architecture Highlights
 
 1. **Compile-Time `.ravia` (Razor-Based) & Tailwind Source Generator (`Ravia.Compiler`) + IDE LSP (`Ravia.LanguageServer`):**
-   - Compiles `.ravia` (and backward-compatible `.razor`) components (`<Row>`, `<Col>`, `<Box>`, `<Text>`, `<Button>`, `<ScrollView>`, `<Virtualize>`, `<TextInput>`, `<Popover>`, `<Tooltip>`, `<Image>`) and validated Tailwind tokens (`flex-row gap-4 p-6 rounded-xl bg-surface text-primary`) into reflection-free C# at build time.
-   - Ships `Ravia.LanguageServer` (Roslyn-backed LSP 3.17) plus installable **JetBrains Rider** (`tools/rider-plugin/`) and **VS Code** (`tools/vscode-extension/`) extensions with syntax highlighting, live `RAV001`–`RAV021` + C# diagnostics, quick-fixes, completion, hover, and Go-to-Definition into `.ravia.cs`.
+   - Compiles `.ravia` (and backward-compatible `.razor`) components (`<Row>`, `<Col>`, `<Box>`, `<Text>`, `<Button>`, `<ScrollView>`, `<Virtualize>`, `<TextInput>`, `<Popover>`, `<Tooltip>`, `<Image>`, `<GpuViewport>`, `<Video>`, `<NativeHost>`) and validated Tailwind tokens (`flex-row gap-4 p-6 rounded-xl bg-surface text-primary`) into reflection-free C# at build time, with zero-GC `RenderFragment<T>` slots and `StyleOverride` component styling.
+   - Ships `Ravia.LanguageServer` (Roslyn-backed LSP 3.17) plus installable **JetBrains Rider** (`tools/rider-plugin/`) and **VS Code** (`tools/vscode-extension/`) extensions with syntax highlighting, live `RAV*` + C# diagnostics, quick-fixes, completion, hover, and Go-to-Definition into `.ravia.cs`.
    - Runs on CoreCLR JIT in `Debug` with **sub-200 ms stateful Hot Reload** (`[MetadataUpdateHandler]`) and compiles to standalone **`PublishAot=true` native machine code** in `Release` with zero trim/AOT warnings.
 2. **Zero-GC 4 MB Ping-Pong `FrameArena`:**
    - Pre-allocates two 64-byte-aligned 2 MB unmanaged half-arenas (`ElementNode[4096]`, `LayoutBox[4096]` bidirectional writeback, and a contiguous UTF-8 text slab).
@@ -58,10 +58,20 @@ Ravia UI is built from first principles around five non-negotiable engineering t
 
 ## Project Roadmap
 
+Full milestone & slice breakdown lives in [**`doc/roadmap/roadmap.md`**](https://github.com/ravia-ui/ravia/blob/main/doc/roadmap/roadmap.md) (live status in [**`doc/roadmap/progress.md`**](https://github.com/ravia-ui/ravia/blob/main/doc/roadmap/progress.md)).
+
 - [x] **Milestone 0 (`M0`) — The "35 MB / 120 Hz" Walking Skeleton:** 4 MB Ping-Pong `FrameArena`, zero-GC UTF-8 `ArenaInterpolatedStringHandler`, `ravia_native` (`wgpu` + `taffy` + `cosmic-text`/`swash` variable-font atlas), single-pass WGSL shader, `O(1)` theme swapping, raw macOS `AppKit` + `CAMetalLayer` NativeAOT host, and `--smoke-check` CI gate.
 - [x] **Milestone 1 (`M1`) — Roslyn `.ravia`/`.razor` Source Generator & Reactive Core:** `Ravia.Compiler` incremental Razor-based + Tailwind compiler, `ComponentId` dirty-subtree memoization, pointer hit-testing, keyboard focus, zero-GC spring animations, and `Debug` Hot Reload.
 - [x] **Milestone 2 (`M2a`–`M2c`) — Core Control Suite, Mobile Hosts, `Ravia.Bridge` & IDE Tooling:** `<ScrollView>`, `<Virtualize>`, `<TextInput>` (macOS IME + pooled mobile native overlay), `<Popover>`/`<Tooltip>`, `<Image>` (subsampled unmanaged decode + byte-capped LRU atlas), bare `net11.0-ios` / `net11.0-android` hosts, on-demand VoiceOver/TalkBack accessibility, `Ravia.Bridge` + standalone `Maui.Essentials`, and first-class `.ravia` IDE tooling (`Ravia.LanguageServer`, Rider plugin, VS Code extension).
-- [ ] **Milestone 3 (`M3`) — `<GpuViewport>` Rich Media, Maps & Phase-2 Web:** Zero-copy hardware YUV `<Video>`, `Ravia.MapLibre`, and Phase-2 Web targets (`Ravia.Web` / `Ravia.WebGpu`).
+- [x] **Milestone 3 (`M3a`–`M3b.2`) — `<GpuViewport>`, Hardware `<Video>`, `<NativeHost>` & Component Fragments:** Offscreen `wgpu` viewport slots, zero-copy hardware YUV (`NV12`/`P010`) video playback + `<NativeHost>` DRM underlay compositing, zero-GC `RenderFragment` / `RenderFragment<TContext>`, 50-bit `StyleOverride` (`Class="..."` on custom controls), blittable `UiCommand`, and the built-in `<Video>` control (`Ravia.Video`).
+- [ ] **Milestone 4 (`M4a`–`M4e`) *(In progress)* — App Ergonomics, Responsive Layouts, Motion, `Ravia.Controls`, Testing, Dev Tooling & `.ravia` Libraries:**
+  - *Reactive, responsive & motion core (`M4a`):* dynamic `Style="@expr"`, `#line` `.ravia` breakpoints, zero-GC `[CascadingParameter]`, `Observe(...)`, `@bind-*`, responsive Tailwind (`sm:`–`xl:`, `hidden`), `ViewportInfo`/`WindowSizeClass`, `<LayoutBox>`, and post-layout GPU `Translate`/`Scale`/`Opacity` + declarative Tailwind transitions.
+  - *Controls & navigation (`M4b`):* `<AnimatedPresence>`, `Ravia.Navigation` (platform-matched animated routes + reflection-free composable feature routes), `<AdaptiveScaffold>`, `<SplitView>`, `taffy` auto-fit CSS Grid, animated dialogs/sheets, `<Icon>`, press/SDF tap-ripple feedback, and standard form controls (`Ravia.Controls`).
+  - *Testing, live-app E2E & visual tooling (`M4c`–`M4d`):* shared `IRaviaDriver` contract with headless `RaviaTestHost`, automated visual/layout linter checks (overflow, overlap, touch targets, WCAG contrast) + golden/mockup heatmap diffing, `dotnet new ravia`, `[RaviaPreview]` headless multi-viewport/theme preview CLI, and `Debug`-only `Ravia.Diagnostics` (`SourceMap`, GPU box-model pick overlay, built-in `RaviaRemoteDriver` live-app E2E automation without Playwright/Patrol/Appium, and an MCP bridge).
+  - *Portable `.ravia` component libraries (`M4e`):* `_Imports.ravia` / `<RaviaUsing>`, compile-time zero-reflection `asset://{PackageId}/...` cross-package assets, NuGet `.xml` LSP docs, and `dotnet new ravialib`.
+- [ ] **Milestone 5 (`M5a`–`M5c`) — Studio Canvas, Variable Fonts, 2D `<Canvas>`, Gestures & `Ravia.Maps`:** Per-node 2D rotation & inverse-transform hit-testing, `<Image>` focal-point UV crop, bundled & NuGet-package variable fonts (`<RaviaFont>`), `RaviaOffscreenRenderer` PNG export, zero-GC 2D `<Canvas>` vector draw-list, pinch/drag-and-drop with FLIP `transition-layout` motion, scoped keyboard shortcuts, and `Ravia.Maps` (slippy tiles, GPX polylines, and optional `Ravia.MapLibre`).
+- [ ] **Milestone 6 (`M6a`–`M6c`) — Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins, IDE Inspector & NuGet Launch:** AOT-trim-safe `RaviaAppBuilder` / `IRaviaPlugin`, `O(1)` generic `RaviaBridgeServices` (`TryGetService<T>` / E2E `ReplaceService<T>`), typed `IAndroidHostHooks` & `IAppleHostHooks`, federated native Swift (`.xcframework`) & Kotlin (`.aar`) platform plugin pipeline (`dotnet new raviaplugin`), automated Rust → C# NativeAOT FFI + Cargo/MSBuild multi-OS bundling, native Rider/VS Code Live Visual Tree inspector panels, `BackdropFilter` frosted glass & `HeroKey` transitions, and `Ravia.*` NuGet launch.
+- [ ] **Milestone 7 (`M7a`–`M7b`) — Windows & Linux Desktop Hosts + Phase-2 Web (`Ravia.Web` / `Ravia.WebGpu`):** Thin native Windows (`Win32` + `D3D12`) and Linux (`Wayland`/`X11` + `Vulkan`) desktop hosts & bridges for full 5-OS native parity, plus target-neutral `.ravia` compilation to `Ravia.Web` (semantic HTML + Tailwind via Blazor WASM, zero `IJSRuntime` in app code) and `Ravia.WebGpu`.
 
 ---
 
@@ -69,13 +79,14 @@ Ravia UI is built from first principles around five non-negotiable engineering t
 
 ```text
 RaviaUi/
-├── doc/                        # Architecture & roadmap specifications (01 through 05)
+├── doc/                        # Architecture specs (01–05) & unified M0–M7 roadmap (doc/roadmap/)
 ├── learn/                      # Ravia UI Learn docs site (Astro Starlight + DocFX API reference)
 ├── native/ravia_native/        # Thin Rust GPU/layout staticlib & cdylib (wgpu, taffy, cosmic-text)
 ├── src/
 │   ├── Ravia/                  # Core zero-GC primitives, Style, ThemePalette, FrameArena, FrameBuilder
 │   ├── Ravia.Compiler/         # Incremental Roslyn Source Generator for .ravia / .razor & Tailwind
 │   ├── Ravia.Gpu/              # Safe [LibraryImport] bindings for live surfaces & headless rendering
+│   ├── Ravia.Video/            # Zero-copy hardware YUV video players, DRM underlays & <Video> control
 │   ├── Ravia.Host/             # Demand-driven frame loop, diagnostics, and native desktop window host
 │   ├── Ravia.Host.iOS/         # Bare net11.0-ios CAMetalLayer host (zero Maui.Controls)
 │   ├── Ravia.Host.Android/     # Bare net11.0-android SurfaceView/Vulkan host (zero Maui.Controls)
@@ -86,7 +97,7 @@ RaviaUi/
 │   ├── grammar/                # Shared TextMate grammar & icons for .ravia files
 │   ├── rider-plugin/           # JetBrains Rider plugin bundling Ravia.LanguageServer
 │   └── vscode-extension/       # VS Code / Cursor VSIX extension bundling Ravia.LanguageServer
-├── samples/                    # M0–M2c desktop & mobile showcase apps + --smoke-check gates
+├── samples/                    # M0–M3b desktop & mobile showcase apps + --smoke-check gates
 └── tests/                      # ABI parity, 0-GC allocation, compiler, and LSP test suites
 ```
 
@@ -98,7 +109,7 @@ RaviaUi/
 
 - **.NET 11 SDK** (`11.0.100`+, pinned in [`global.json`](https://github.com/ravia-ui/ravia/blob/main/global.json))
 - **Rust stable toolchain** (`cargo`, `rustfmt`, `clippy`) + [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) (for the `≥ 90%` Rust coverage gate)
-- **macOS (Apple Silicon)** with Xcode Command Line Tools for the live `M0` `AppKit`/`CAMetalLayer` host (Windows `Win32`/D3D12 and Linux `Wayland`/Vulkan window backends land in `M0.1`)
+- **macOS (Apple Silicon)** with Xcode Command Line Tools for the live `AppKit`/`CAMetalLayer` desktop host (Windows `Win32`/D3D12 and Linux `Wayland`/Vulkan desktop hosts land in `M7a`)
 
 ### Common Commands
 
@@ -132,6 +143,7 @@ make build-vscode-extension
 3. [**03 — Cross-Platform Hosts, Mobile, Web & System Bridge**](https://github.com/ravia-ui/ravia/blob/main/doc/03-cross-platform-and-mobile.md)
 4. [**04 — Background Research: Zero-GC C# & Language Design Notes**](https://github.com/ravia-ui/ravia/blob/main/doc/04-background-language-and-compiler-notes.md)
 5. [**05 — Execution Roadmap & Engine Design Checklist**](https://github.com/ravia-ui/ravia/blob/main/doc/05-roadmap-and-engine-checklist.md)
+6. [**Unified Implementation Roadmap (`M0`–`M7`)**](https://github.com/ravia-ui/ravia/blob/main/doc/roadmap/roadmap.md) & [**Live Progress**](https://github.com/ravia-ui/ravia/blob/main/doc/roadmap/progress.md)
 
 ---
 
