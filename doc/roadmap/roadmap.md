@@ -124,7 +124,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** `M3b.2` passes `make ci`, `make aot-check`, and `make docs` and commits cleanly on `main`.
 
-*Status: 🟡 **In progress** — `M3a` and `M3b` committed; `M3b.2` implemented in working tree ([`milestones/m3.md`](milestones/m3.md)).*
+*Status: ✅ **Done** (`1a21701`, `9fb86fb`, `6597ec8`, `0e20134`; [`milestones/m3.md`](milestones/m3.md)).*
 
 ---
 
