@@ -905,7 +905,7 @@ fn validate_scene_tree(
         if node.kind > ELEMENT_KIND_ICON
             || node.style.overflow > 2
             || node.style.overflow_y > 3
-            || node.style.overlay_placement > 9
+            || node.style.overlay_placement > 10
             || (node.style.visual_effect_index() as usize) > visual_effect_count
         {
             return Err(RaviaStatus::InvalidPacket);

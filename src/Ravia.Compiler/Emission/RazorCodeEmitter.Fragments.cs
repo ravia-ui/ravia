@@ -283,6 +283,17 @@ internal sealed partial class RazorCodeEmitter
                 string thunkName = EmitZeroArgCallbackThunk(rawCb, cbSpan);
                 valueExpr = $"new global::Ravia.RaviaCallback(this, {thunkName})";
             }
+            else if (attr.ValueKind == RazorAttributeValueKind.Literal &&
+                     hasMetadata &&
+                     desc.TryGetTypedCallback(attr.Name, out TypedCallbackDescriptor typedCb))
+            {
+                if (!TryEmitTypedCallbackExpr(el.TagName, attr, typedCb, out string? typedExpr))
+                {
+                    continue;
+                }
+
+                valueExpr = typedExpr!;
+            }
             else
             {
                 valueExpr = attr.ValueKind == RazorAttributeValueKind.Expression

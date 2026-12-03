@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Navigation</AssemblyName>
+    <RootNamespace>Ravia.Navigation</RootNamespace>
+    <PackageId>Ravia.Navigation</PackageId>
+    <Description>Reflection-free composable route registry, stack navigation, and platform-matched GPU transitions for Ravia UI on .NET NativeAOT.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

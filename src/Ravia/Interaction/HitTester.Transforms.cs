@@ -174,6 +174,52 @@ public static partial class HitTester
         return false;
     }
 
+    /// <summary>
+    /// Returns <c>true</c> when (<paramref name="logicalX"/>, <paramref name="logicalY"/>) lies inside
+    /// the transformed bounds of any visible <see cref="StyleFlags.OverlayPortal"/> carrying
+    /// <see cref="StyleFlags.OverlayOccludesPointer"/> (0 B GC).
+    /// </summary>
+    public static bool IsPointInOccludingOverlay(FrameArena arena, float logicalX, float logicalY)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        ReadOnlySpan<VisualEffect> effects = arena.ActiveVisualEffects;
+        if (nodes.IsEmpty || arena.RootNodeIndex >= (uint)nodes.Length)
+        {
+            return false;
+        }
+
+        OverlayQueue overlays = default;
+        int overlayCount = 0;
+        CollectOverlaysInOrder(
+            nodes,
+            boxes,
+            effects,
+            arena.RootNodeIndex,
+            followRootSiblings: true,
+            ref overlays,
+            ref overlayCount);
+
+        const StyleFlags required = StyleFlags.OverlayPortal | StyleFlags.OverlayOccludesPointer;
+        for (int i = 0; i < overlayCount; i++)
+        {
+            uint idx = overlays[i];
+            if (idx >= (uint)boxes.Length || (nodes[(int)idx].Style.Flags & required) != required)
+            {
+                continue;
+            }
+
+            if (TryResolveNodeTransform(nodes, boxes, effects, arena.RootNodeIndex, idx, out Transform2D transform) &&
+                TransformedBoxContains(in boxes[(int)idx], in transform, logicalX, logicalY))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool TryResolveNodeTransform(
         ReadOnlySpan<ElementNode> nodes,
         ReadOnlySpan<LayoutBox> boxes,

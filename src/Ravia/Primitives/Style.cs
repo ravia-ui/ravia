@@ -140,6 +140,9 @@ public enum OverlayPlacement : byte
 
     /// <summary>Centered inside the viewport.</summary>
     ViewportCenter = 9,
+
+    /// <summary>Horizontally centered and docked to the bottom edge of the viewport (shifted up by <see cref="Style.OverlayOffsetPx"/>).</summary>
+    ViewportBottom = 10,
 }
 
 /// <summary>Image fitting strategy inside a laid-out <c>&lt;Image&gt;</c> box (CSS <c>object-fit</c>).</summary>

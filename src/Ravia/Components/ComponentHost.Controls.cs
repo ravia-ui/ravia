@@ -35,6 +35,36 @@ public sealed partial class ComponentHost
     public KeyedEventTable KeyedEvents => _keyedEvents;
 
     /// <inheritdoc />
+    public void RegisterBackHandler(ComponentId ownerId, IBackHandler handler) =>
+        _backHandlers.Register(ownerId, handler);
+
+    /// <inheritdoc />
+    public void UnregisterBackHandler(ComponentId ownerId, IBackHandler handler) =>
+        _backHandlers.Unregister(ownerId, handler);
+
+    /// <inheritdoc />
+    public void RegisterEdgePanHandler(ComponentId ownerId, IEdgePanHandler handler) =>
+        _edgePanHandlers.Register(ownerId, handler);
+
+    /// <inheritdoc />
+    public void UnregisterEdgePanHandler(ComponentId ownerId, IEdgePanHandler handler) =>
+        _edgePanHandlers.Unregister(ownerId, handler);
+
+    /// <inheritdoc />
+    public bool CanHandleBack(bool isEscape = false) => _backHandlers.CanHandle(isEscape);
+
+    /// <summary>Dispatches Back or Escape through mounted <see cref="IBackHandler"/>s in LIFO order (0 B GC).</summary>
+    public bool TryHandleBack(bool isEscape = false) => _backHandlers.TryHandle(isEscape);
+
+    /// <summary>Finds the topmost registered <see cref="IEdgePanHandler"/> accepting (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>
+    internal IEdgePanHandler? TryFindEdgePanHandler(float logicalX, float logicalY) =>
+        _edgePanHandlers.TryFindAt(logicalX, logicalY);
+
+    /// <summary>Returns <c>true</c> if <paramref name="handler"/> is still registered on a live mounted component.</summary>
+    internal bool IsEdgePanHandlerRegistered(IEdgePanHandler handler) =>
+        _edgePanHandlers.Contains(handler);
+
+    /// <inheritdoc />
     public void NotifyViewportSizeRead()
     {
         int slot = _currentRenderingSlot;
@@ -425,6 +455,8 @@ public sealed partial class ComponentHost
         _cascadingContext.ReleaseForComponent(ownerId);
         _layoutSettleWaiters.ReleaseForComponent(ownerId);
         _ripples.RemoveComponent(ownerId);
+        _backHandlers.ReleaseForComponent(ownerId);
+        _edgePanHandlers.ReleaseForComponent(ownerId);
     }
 
     private void ClearControlStates()
@@ -441,5 +473,7 @@ public sealed partial class ComponentHost
         _keyedEvents.Clear();
         _cascadingContext.Clear();
         _layoutSettleWaiters.Clear();
+        _backHandlers.Clear();
+        _edgePanHandlers.Clear();
     }
 }

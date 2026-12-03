@@ -2,6 +2,7 @@ using Android.Content;
 using Android.Graphics;
 using Android.OS;
 using Android.Views;
+using Android.Window;
 using Ravia.Bridge;
 using Ravia.Gpu;
 
@@ -42,6 +43,8 @@ public abstract class AndroidRaviaActivity : Activity
     private AndroidVulkanSurfaceView? _surfaceView;
     private FrameLayout? _underlayContainer;
     private FrameLayout? _rootLayout;
+    private IOnBackInvokedCallback? _backInvokedCallback;
+    private bool _backCallbackRegistered;
 
     /// <summary>Creates the root <see cref="IRaviaScene"/> for this Android activity.</summary>
     protected abstract IRaviaScene CreateScene();
@@ -148,6 +151,73 @@ public abstract class AndroidRaviaActivity : Activity
         textOverlay.AttachCoordinator(_overlayCoordinator);
         _touchRecognizer = new TouchScrollGestureRecognizer(_controller, _overlayCoordinator);
         _surfaceView.AttachRuntime(_touchRecognizer, _choreographer, _controller);
+        _controller.CanHandleBackChanged += OnCanHandleBackChanged;
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            _backInvokedCallback = new RaviaBackInvokedCallback(HandleAndroidBackInvoked);
+            SyncAndroidBackInvokedRegistration(_controller.CanHandleBack);
+        }
+    }
+
+    private void OnCanHandleBackChanged(bool canHandleBack)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            RunOnUiThread(() => SyncAndroidBackInvokedRegistration(canHandleBack));
+        }
+    }
+
+    private void SyncAndroidBackInvokedRegistration(bool canHandleBack)
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(33) || _backInvokedCallback is null)
+        {
+            return;
+        }
+
+        if (canHandleBack && !_backCallbackRegistered)
+        {
+            OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(
+                IOnBackInvokedDispatcher.PriorityDefault,
+                _backInvokedCallback);
+            _backCallbackRegistered = true;
+        }
+        else if (!canHandleBack && _backCallbackRegistered)
+        {
+            OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_backInvokedCallback);
+            _backCallbackRegistered = false;
+        }
+    }
+
+    private void HandleAndroidBackInvoked()
+    {
+        if (_controller is null)
+        {
+            return;
+        }
+
+        if (_controller.HandleBack())
+        {
+            _choreographer?.RequestFrame();
+        }
+        else
+        {
+            SyncAndroidBackInvokedRegistration(false);
+            Finish();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void OnBackPressed()
+    {
+        if (_controller is not null && _controller.HandleBack())
+        {
+            _choreographer?.RequestFrame();
+            return;
+        }
+
+#pragma warning disable CA1422 // Required for Android API < 33 back fallback.
+        base.OnBackPressed();
+#pragma warning restore CA1422
     }
 
     /// <inheritdoc />
@@ -198,6 +268,14 @@ public abstract class AndroidRaviaActivity : Activity
     /// <inheritdoc />
     protected override void OnDestroy()
     {
+        if (_controller is not null)
+        {
+            _controller.CanHandleBackChanged -= OnCanHandleBackChanged;
+        }
+
+        SyncAndroidBackInvokedRegistration(false);
+        (_backInvokedCallback as IDisposable)?.Dispose();
+        _backInvokedCallback = null;
         OnSurfaceDestroyed();
         _scene?.DetachWakeup();
         _scene?.AttachNativeHostManager(null);
@@ -369,5 +447,10 @@ public abstract class AndroidRaviaActivity : Activity
             width = rootView.Width / scale;
             height = rootView.Height / scale;
         }
+    }
+
+    private sealed class RaviaBackInvokedCallback(Action onBack) : Java.Lang.Object, IOnBackInvokedCallback
+    {
+        public void OnBackInvoked() => onBack();
     }
 }

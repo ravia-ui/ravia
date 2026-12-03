@@ -1,0 +1,40 @@
+<Col Class="gap-3 w-full">
+    <Text Class="text-sm text-secondary">Choose a new spot name:</Text>
+    <TextInput @bind-Value="_name"
+               Placeholder="Enter spot name..."
+               AriaLabel="New spot name"
+               OnSubmit="Save"
+               Class="w-full h-11 px-3 bg-surface-elevated border border-subtle focus:border-accent rounded-lg text-sm text-primary" />
+    <Row Class="gap-2 justify-end">
+        <Button Class="px-3 py-2 rounded-md bg-surface-elevated hover:bg-surface-hover" OnClick="Cancel">
+            <Text Class="text-sm text-primary">Cancel</Text>
+        </Button>
+        <Button Class="px-3 py-2 rounded-md bg-accent" OnClick="Save">
+            <Text Class="text-sm font-semibold text-primary">Save</Text>
+        </Button>
+    </Row>
+</Col>
+
+@code {
+    [Parameter] public string InitialName { get; set; } = string.Empty;
+
+    private string _name = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        _name = InitialName;
+    }
+
+    private void Cancel() => Modal?.Cancel();
+
+    private void Save()
+    {
+        string trimmed = _name.Trim();
+        if (trimmed.Length == 0)
+        {
+            return;
+        }
+
+        Modal?.Close(trimmed);
+    }
+}

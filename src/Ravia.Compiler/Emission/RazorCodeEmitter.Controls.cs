@@ -16,6 +16,9 @@ internal sealed partial class RazorCodeEmitter
         string directionExpr = "global::Ravia.ScrollDirection.Vertical";
         string showScrollbarExpr = "true";
         string? scrollToEndKeyExpr = null;
+        string? isRefreshingExpr = null;
+        string? pullThresholdExpr = null;
+        string? endReachedThresholdExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -46,6 +49,9 @@ internal sealed partial class RazorCodeEmitter
             else if (string.Equals(attr.Name, "ScrollToEndKey", StringComparison.Ordinal))
             {
                 scrollToEndKeyExpr = ParseIntAttr(attr, "ScrollToEndKey", "ScrollView");
+            }
+            else if (TryParseScrollViewRefreshAndPagingAttr(attr, ref isRefreshingExpr, ref pullThresholdExpr, ref endReachedThresholdExpr))
+            {
             }
             else if (TryBindEventAttribute(attr, boundEvents))
             {
@@ -87,10 +93,12 @@ internal sealed partial class RazorCodeEmitter
             .Append(", selfId.Value, ").Append(keyArg)
             .Append(", ").Append(interactionFlagsExpr)
             .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
-        if (scrollToEndKeyExpr is not null)
-        {
-            _renderBody.Append(", ").Append(scrollToEndKeyExpr);
-        }
+        AppendScrollViewExtendedArgs(
+            scrollToEndKeyExpr,
+            isRefreshingExpr,
+            pullThresholdExpr,
+            endReachedThresholdExpr,
+            boundEvents);
 
         _renderBody.AppendLine(");");
         AppendLineHidden(_renderBody);
@@ -940,7 +948,8 @@ internal sealed partial class RazorCodeEmitter
             "LeftCenter" or "Left" => "global::Ravia.OverlayPlacement.LeftCenter",
             "RightCenter" or "Right" => "global::Ravia.OverlayPlacement.RightCenter",
             "ViewportCenter" => "global::Ravia.OverlayPlacement.ViewportCenter",
-            _ => ReportBadEnum(attr, "Placement", tagName, "BottomStart, BottomCenter, BottomEnd, TopStart, TopCenter, TopEnd, LeftCenter, RightCenter, ViewportCenter", "global::Ravia.OverlayPlacement.BottomStart"),
+            "ViewportBottom" => "global::Ravia.OverlayPlacement.ViewportBottom",
+            _ => ReportBadEnum(attr, "Placement", tagName, "BottomStart, BottomCenter, BottomEnd, TopStart, TopCenter, TopEnd, LeftCenter, RightCenter, ViewportCenter, ViewportBottom", "global::Ravia.OverlayPlacement.BottomStart"),
         };
     }
 

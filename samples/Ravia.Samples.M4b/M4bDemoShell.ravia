@@ -1,0 +1,242 @@
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<OverlayHost Controller="@Overlays">
+    <AdaptiveScaffold Destinations="@_destinations" @bind-SelectedIndex="_tabIndex">
+        <Header>
+            <Row Class="items-center gap-2 px-2 py-2">
+                <Icon Name="RaviaIcon.Grid" Class="w-5 h-5 text-accent" />
+                <Text Class="text-sm font-bold text-primary">Ravia M4b</Text>
+            </Row>
+        </Header>
+        <RailHeader>
+            <Box Class="py-2 items-center justify-center">
+                <Icon Name="RaviaIcon.Grid" Class="w-6 h-6 text-accent" />
+            </Box>
+        </RailHeader>
+        <Body>
+            @if (_tabIndex == 0)
+            {
+                <NavHost Controller="@Navigator" PlatformStyle="@NavigationPlatformStyle.Cupertino" />
+            }
+            else
+            {
+                <SplitView @bind-HasDetail="_hasSelection" MasterWidth="@320">
+                    <Master>
+                        <ScrollView Class="flex-1 p-3 gap-2"
+                                    IsRefreshing="@_isRefreshing"
+                                    OnRefresh="HandleRefresh"
+                                    OnEndReached="HandleLoadMore"
+                                    EndReachedThreshold="120">
+                            @for (int i = 0; i < _spots.Count; i++)
+                            {
+                                <Button @key="i"
+                                        Class="@(_hasSelection && i == _selectedIndex ? "p-3 rounded-lg bg-accent-muted hover:bg-surface-hover" : "p-3 rounded-lg bg-surface hover:bg-surface-hover")"
+                                        OnClick="() => SelectItem(i)">
+                                    <Text Class="text-sm font-semibold text-primary">@_spots[i]</Text>
+                                </Button>
+                            }
+                        </ScrollView>
+                    </Master>
+                    <Detail>
+                        <Col Class="flex-1 p-4 gap-3">
+                            <Row Class="items-center justify-between gap-2">
+                                <Row Class="items-center gap-2">
+                                    @if (_viewport.SizeClass == WindowSizeClass.Compact)
+                                    {
+                                        <Button Class="px-2 py-1 rounded-md bg-surface-elevated hover:bg-surface-hover gap-1" OnClick="CloseDetail">
+                                            <Icon Name="RaviaIcon.ChevronLeft" Class="w-4 h-4 text-primary" />
+                                            <Text Class="text-sm font-medium text-primary">Spots</Text>
+                                        </Button>
+                                    }
+                                    <Text Class="text-lg font-bold text-primary">@_selectedTitle</Text>
+                                </Row>
+                                <Menu @bind-IsOpen="_menuOpen" Items="@_menuItems" OnSelect="HandleMenuAction">
+                                    <Trigger>
+                                        <Button Class="px-3 py-2 rounded-md bg-surface-elevated" OnClick="ToggleMenu">
+                                            <Icon Name="RaviaIcon.MoreVertical" Class="w-5 h-5 text-primary" />
+                                        </Button>
+                                    </Trigger>
+                                </Menu>
+                            </Row>
+                            <Row Class="gap-2">
+                                <Button Class="px-4 py-2 rounded-md bg-accent" OnClick="OpenRenameSheet">
+                                    <Text Class="text-sm font-semibold text-primary">Rename Sheet</Text>
+                                </Button>
+                                <Button Class="px-4 py-2 rounded-md bg-surface-elevated" OnClick="TogglePersistentSheet">
+                                    <Text Class="text-sm font-semibold text-primary">Map Sheet</Text>
+                                </Button>
+                                <Button Class="px-4 py-2 rounded-md bg-surface-elevated" OnClick="OpenConfirmDelete">
+                                    <Text Class="text-sm font-semibold text-danger">Delete</Text>
+                                </Button>
+                            </Row>
+                        </Col>
+                    </Detail>
+                    <EmptyDetail>
+                        <Col Class="flex-1 items-center justify-center">
+                            <Text Class="text-sm text-muted">Select a spot to inspect</Text>
+                        </Col>
+                    </EmptyDetail>
+                </SplitView>
+            }
+        </Body>
+    </AdaptiveScaffold>
+
+    <BottomSheet @bind-DetentIndex="_sheetDetent"
+                 Detents="@_detents"
+                 @bind-IsVisible="_showPersistentSheet"
+                 Dismissible="@true">
+        <Header>
+            <Text Class="text-sm font-semibold text-primary">Nearby Spots (Peek / Half / Full)</Text>
+        </Header>
+        <ChildContent>
+            <Text Class="text-xs text-secondary">Drag the handle down or tap × to close, or drag up / tap ↑ to snap across detents with 0 relayouts.</Text>
+        </ChildContent>
+    </BottomSheet>
+</OverlayHost>
+
+@code {
+    private static readonly AdaptiveDestination[] _destinations =
+    [
+        new("feed", "Explore", RaviaIcon.Home),
+        new("spots", "Spots", RaviaIcon.MapPin, BadgeCount: 3),
+    ];
+
+    private static readonly RaviaMenuItem[] _menuItems =
+    [
+        new("rename", "Rename Spot", RaviaIcon.Edit, Shortcut: "⌘R"),
+        new("share", "Share Link", RaviaIcon.Share),
+        new("sep", string.Empty, IsSeparator: true),
+        new("delete", "Delete Spot", RaviaIcon.Trash, IsDestructive: true),
+    ];
+
+    private static readonly float[] _detents = [0.22f, 0.50f, 0.85f];
+
+    [CascadingParameter] private ViewportInfo _viewport { get; set; }
+    [Parameter] public NavigationController? Navigator { get; set; }
+    [Parameter] public OverlayController? Overlays { get; set; }
+
+    private readonly List<string> _spots = CreateInitialSpots();
+    private int _tabIndex;
+    private bool _hasSelection;
+    private int _selectedIndex;
+    private bool _menuOpen;
+    private bool _isRefreshing;
+    private bool _showPersistentSheet;
+    private int _sheetDetent;
+    private int _nextSpotNumber = 12;
+
+    private string _selectedTitle =>
+        (uint)_selectedIndex < (uint)_spots.Count ? _spots[_selectedIndex] : string.Empty;
+
+    private static List<string> CreateInitialSpots()
+    {
+        var list = new List<string>(12);
+        for (int i = 0; i < 12; i++)
+        {
+            list.Add($"Spot #{i}");
+        }
+
+        return list;
+    }
+
+    private void SelectItem(int index)
+    {
+        if ((uint)index >= (uint)_spots.Count)
+        {
+            return;
+        }
+
+        _selectedIndex = index;
+        _hasSelection = true;
+        StateHasChanged();
+    }
+
+    private void CloseDetail()
+    {
+        _hasSelection = false;
+        StateHasChanged();
+    }
+
+    private void ToggleMenu()
+    {
+        _menuOpen = !_menuOpen;
+        StateHasChanged();
+    }
+
+    private void TogglePersistentSheet()
+    {
+        _showPersistentSheet = !_showPersistentSheet;
+        StateHasChanged();
+    }
+
+    private void HandleMenuAction(string actionId)
+    {
+        if (string.Equals(actionId, "rename", StringComparison.Ordinal))
+        {
+            OpenRenameSheet();
+        }
+        else if (string.Equals(actionId, "delete", StringComparison.Ordinal))
+        {
+            OpenConfirmDelete();
+        }
+        else
+        {
+            Overlays?.ShowSnackbar(new SnackbarOptions($"Action: {actionId}", Severity: SnackbarSeverity.Info));
+        }
+    }
+
+    private void HandleRefresh()
+    {
+        _isRefreshing = false;
+        Overlays?.ShowSnackbar(new SnackbarOptions("Feed refreshed", Severity: SnackbarSeverity.Success));
+        StateHasChanged();
+    }
+
+    private void HandleLoadMore()
+    {
+        if (_spots.Count < 48)
+        {
+            for (int i = 0; i < 12 && _spots.Count < 48; i++)
+            {
+                _spots.Add($"Spot #{_nextSpotNumber++}");
+            }
+
+            StateHasChanged();
+        }
+    }
+
+    private void OpenRenameSheet() => RunAsync(async () =>
+    {
+        if (Overlays is null || (uint)_selectedIndex >= (uint)_spots.Count) return;
+        int targetIndex = _selectedIndex;
+        string currentTitle = _spots[targetIndex];
+        OverlayResult<string> res = await Overlays.ShowSheetAsync<string>(
+            new SheetOptions("Rename Spot"),
+            () => new RenameSheetModal { InitialName = currentTitle });
+        if (res.IsConfirmed && !string.IsNullOrEmpty(res.Value) && (uint)targetIndex < (uint)_spots.Count)
+        {
+            _spots[targetIndex] = res.Value;
+            Overlays.ShowSnackbar(new SnackbarOptions($"Renamed to {res.Value}", Severity: SnackbarSeverity.Success));
+            StateHasChanged();
+        }
+    });
+
+    private void OpenConfirmDelete() => RunAsync(async () =>
+    {
+        if (Overlays is null || (uint)_selectedIndex >= (uint)_spots.Count) return;
+        int targetIndex = _selectedIndex;
+        bool confirmed = await Overlays.ShowConfirmAsync(new ConfirmDialogOptions(
+            Title: "Delete Spot?",
+            Message: "This permanently removes the selected spot.",
+            ConfirmLabel: "Delete",
+            IsDestructive: true));
+        if (confirmed && (uint)targetIndex < (uint)_spots.Count)
+        {
+            _spots.RemoveAt(targetIndex);
+            _hasSelection = false;
+            Overlays.ShowSnackbar(new SnackbarOptions("Spot deleted", Severity: SnackbarSeverity.Warning));
+            StateHasChanged();
+        }
+    });
+}

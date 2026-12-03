@@ -156,7 +156,7 @@ public sealed class TouchScrollGestureRecognizer
 
         if (!_isDragging)
         {
-            if (_controller.HasRawPointerMoveCapture)
+            if (_controller.HasActiveEdgePan || _controller.HasRawPointerMoveCapture)
             {
                 var rawDrag = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
                 return _controller.HandlePointerEvent(in rawDrag) || _controller.IsDirty;
@@ -168,6 +168,18 @@ public sealed class TouchScrollGestureRecognizer
             {
                 var move = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
                 return _controller.HandlePointerEvent(in move) || _controller.IsDirty;
+            }
+
+            // If a directional edge-pan handler was armed on Down, give it first opportunity to promote
+            // on the slop-crossing move before falling through to touch scroll promotion.
+            if (_controller.HasPendingEdgePan)
+            {
+                var edgeMove = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
+                bool edgeHandled = _controller.HandlePointerEvent(in edgeMove);
+                if (_controller.HasActiveEdgePan)
+                {
+                    return edgeHandled || _controller.IsDirty;
+                }
             }
 
             // Crossed touch slop: cancel press/capture without click or focus loss, then start scroll drag.

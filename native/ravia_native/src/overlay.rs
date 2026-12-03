@@ -23,6 +23,17 @@ pub const PLACEMENT_LEFT_CENTER: u8 = 7;
 pub const PLACEMENT_RIGHT_CENTER: u8 = 8;
 /// `OverlayPlacement::ViewportCenter`.
 pub const PLACEMENT_VIEWPORT_CENTER: u8 = 9;
+/// `OverlayPlacement::ViewportBottom`.
+pub const PLACEMENT_VIEWPORT_BOTTOM: u8 = 10;
+
+#[inline]
+fn finite_non_neg(v: f32) -> f32 {
+    if v.is_finite() && v > 0.0 {
+        v
+    } else {
+        0.0
+    }
+}
 
 /// Computes the top-left logical `(x, y)` viewport origin for an anchored overlay.
 ///
@@ -38,26 +49,10 @@ pub fn place_overlay_box(
     placement: u8,
     offset_px: i16,
 ) -> (f32, f32) {
-    let vp_w = if viewport_w.is_finite() && viewport_w > 0.0 {
-        viewport_w
-    } else {
-        0.0
-    };
-    let vp_h = if viewport_h.is_finite() && viewport_h > 0.0 {
-        viewport_h
-    } else {
-        0.0
-    };
-    let ow = if overlay_w.is_finite() && overlay_w > 0.0 {
-        overlay_w
-    } else {
-        0.0
-    };
-    let oh = if overlay_h.is_finite() && overlay_h > 0.0 {
-        overlay_h
-    } else {
-        0.0
-    };
+    let vp_w = finite_non_neg(viewport_w);
+    let vp_h = finite_non_neg(viewport_h);
+    let ow = finite_non_neg(overlay_w);
+    let oh = finite_non_neg(overlay_h);
     let offset = f32::from(offset_px.clamp(-4096, 4096));
 
     let effective_placement = if placement == PLACEMENT_NONE {
@@ -72,18 +67,17 @@ pub fn place_overlay_box(
         return (cx, cy);
     }
 
+    if effective_placement == PLACEMENT_VIEWPORT_BOTTOM {
+        let cx = ((vp_w - ow) * 0.5).max(0.0);
+        let max_y = (vp_h - oh).max(0.0);
+        let cy = (vp_h - oh - offset).clamp(0.0, max_y);
+        return (cx, cy);
+    }
+
     let anchor_x = if anchor.x.is_finite() { anchor.x } else { 0.0 };
     let anchor_y = if anchor.y.is_finite() { anchor.y } else { 0.0 };
-    let anchor_w = if anchor.width.is_finite() && anchor.width > 0.0 {
-        anchor.width
-    } else {
-        0.0
-    };
-    let anchor_h = if anchor.height.is_finite() && anchor.height > 0.0 {
-        anchor.height
-    } else {
-        0.0
-    };
+    let anchor_w = finite_non_neg(anchor.width);
+    let anchor_h = finite_non_neg(anchor.height);
 
     let (mut x, mut y) = match effective_placement {
         PLACEMENT_BOTTOM_CENTER => (

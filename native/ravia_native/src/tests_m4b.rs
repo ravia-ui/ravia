@@ -929,3 +929,103 @@ fn headless_gpu_custom_svg_viewbox_and_theme_swap() {
         "expected bright green tinted custom SVG icon pixel, got {icon_px_b:?}"
     );
 }
+
+#[test]
+fn overlay_placement_viewport_bottom_positions_and_clamps() {
+    let anchor = LayoutBox {
+        x: 10.0,
+        y: 20.0,
+        width: 40.0,
+        height: 20.0,
+        ..LayoutBox::default()
+    };
+
+    // Full-width sheet docked flush to viewport bottom.
+    let (x, y) = crate::overlay::place_overlay_box(
+        anchor,
+        400.0,
+        300.0,
+        400.0,
+        800.0,
+        crate::overlay::PLACEMENT_VIEWPORT_BOTTOM,
+        0,
+    );
+    assert!((x - 0.0).abs() < 0.01);
+    assert!((y - 500.0).abs() < 0.01);
+
+    // Centered snackbar shifted up by offset_px = 24.
+    let (sx, sy) = crate::overlay::place_overlay_box(
+        anchor,
+        240.0,
+        48.0,
+        400.0,
+        800.0,
+        crate::overlay::PLACEMENT_VIEWPORT_BOTTOM,
+        24,
+    );
+    assert!((sx - 80.0).abs() < 0.01);
+    assert!((sy - 728.0).abs() < 0.01);
+
+    // Oversized offset clamps cleanly to top of viewport (0.0).
+    let (_, cy) = crate::overlay::place_overlay_box(
+        anchor,
+        240.0,
+        48.0,
+        400.0,
+        200.0,
+        crate::overlay::PLACEMENT_VIEWPORT_BOTTOM,
+        500,
+    );
+    assert!((cy - 0.0).abs() < 0.01);
+}
+
+#[test]
+fn validate_frame_packet_accepts_viewport_bottom_and_rejects_11() {
+    let mut style = default_style();
+    style.overlay_placement = crate::overlay::PLACEMENT_VIEWPORT_BOTTOM;
+    let node = ElementNode {
+        kind: ELEMENT_KIND_CONTAINER,
+        first_child_index: NONE_INDEX,
+        next_sibling_index: NONE_INDEX,
+        child_count: 0,
+        text_utf8_offset: 0,
+        text_utf8_length: 0,
+        component_id: 1,
+        stable_key: 1,
+        interaction_flags: 0,
+        event_slot_id: 0,
+        scroll_offset_x: 0.0,
+        scroll_offset_y: 0.0,
+        overlay_anchor_index: NONE_INDEX,
+        style,
+    };
+    let mut boxes = [LayoutBox::default(); 1];
+    let pkt_ok = FramePacket {
+        nodes: &raw const node,
+        layout_boxes_out: boxes.as_mut_ptr(),
+        node_count: 1,
+        root_node_index: 0,
+        logical_width: 400.0,
+        logical_height: 800.0,
+        dpi_scale: 1.0,
+        ..FramePacket::empty()
+    };
+    assert!(unsafe { validate_frame_packet(&raw const pkt_ok) }.is_ok());
+
+    let mut bad_node = node;
+    bad_node.style.overlay_placement = 11;
+    let pkt_bad = FramePacket {
+        nodes: &raw const bad_node,
+        layout_boxes_out: boxes.as_mut_ptr(),
+        node_count: 1,
+        root_node_index: 0,
+        logical_width: 400.0,
+        logical_height: 800.0,
+        dpi_scale: 1.0,
+        ..FramePacket::empty()
+    };
+    assert_eq!(
+        unsafe { validate_frame_packet(&raw const pkt_bad) }.err(),
+        Some(RaviaStatus::InvalidPacket)
+    );
+}

@@ -30,6 +30,12 @@ public sealed partial class ScrollStateTable
         }
 
         ref ScrollSlot slot = ref _slots[idx];
+        if (slot.IsPullAnimating || (slot.EnablePullToRefresh && slot.PullOffsetPx > 0.01f && velocityY <= 0f))
+        {
+            slot.IsGestureActive = false;
+            return slot.IsPullAnimating;
+        }
+
         float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
         float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
         float vx = slot.AllowsX && maxX > 0f && float.IsFinite(velocityX)
@@ -73,8 +79,12 @@ public sealed partial class ScrollStateTable
             slot.VelocityY = 0f;
             slot.IsRubberBanding = false;
             slot.IsTouchFling = false;
-            SetAnimating(ref slot, false);
-            return false;
+            if (!slot.IsPullAnimating)
+            {
+                SetAnimating(ref slot, false);
+            }
+
+            return slot.IsPullAnimating;
         }
 
         slot.VelocityX = vx;
@@ -114,6 +124,7 @@ public sealed partial class ScrollStateTable
             {
                 float subDt = MathF.Min(remaining, MaxSubStep);
                 remaining -= subDt;
+                _ = StepPullToRefreshSpring(ref slot, subDt);
 
                 if (slot.IsRubberBanding)
                 {
@@ -174,7 +185,7 @@ public sealed partial class ScrollStateTable
                 slot.OffsetY <= maxY + PositionEpsilon &&
                 MathF.Abs(slot.VelocityY) <= VelocityEpsilon);
 
-            if (settledX && settledY)
+            if (settledX && settledY && !slot.IsPullAnimating)
             {
                 slot.OffsetX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
                 slot.OffsetY = slot.AllowsY ? Math.Clamp(slot.OffsetY, 0f, maxY) : 0f;
@@ -186,8 +197,14 @@ public sealed partial class ScrollStateTable
             }
 
             UpdatePinnedToBottom(ref slot, maxY);
+            CheckEndReached(ref slot);
             host.MarkComponentDirty(slot.OwnerId);
             anyStepped = true;
+        }
+
+        if (anyStepped)
+        {
+            _ = DrainPendingEvents(host);
         }
 
         return anyStepped;

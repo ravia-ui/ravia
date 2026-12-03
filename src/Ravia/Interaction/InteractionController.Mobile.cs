@@ -37,6 +37,12 @@ public sealed partial class InteractionController
     public bool HandlePointerCancel(ComponentHost host, KeyModifiers modifiers = KeyModifiers.None)
     {
         ArgumentNullException.ThrowIfNull(host);
+        bool hadEdgePan = CancelEdgePan(host);
+        return CancelPointerPressAndCapture(host, modifiers) || hadEdgePan;
+    }
+
+    private bool CancelPointerPressAndCapture(ComponentHost host, KeyModifiers modifiers)
+    {
         host.Ripples.ReleaseAllHeld(host);
         bool hadDeferred = _deferredFocusComponentId != 0;
         ClearDeferredTouchFocus();
@@ -53,6 +59,10 @@ public sealed partial class InteractionController
         uint prevHoveredComp = _snapshot.HoveredComponentId;
         uint prevHoveredKey = _snapshot.HoveredStableKey;
         ushort prevHoveredSlot = _hoveredEventSlotId;
+        uint prevCapturedComp = _capturedComponentId;
+        uint prevCapturedKey = _capturedStableKey;
+        ushort prevCapturedSlot = _capturedEventSlotId;
+        InteractionFlags prevCapturedFlags = _capturedFlags;
 
         _capturedComponentId = 0;
         _capturedStableKey = 0;
@@ -71,6 +81,16 @@ public sealed partial class InteractionController
                 pressedStableKey: 0u,
                 focusedComponentId: _snapshot.FocusedComponentId,
                 focusedStableKey: _snapshot.FocusedStableKey));
+
+        if (prevCapturedComp != 0 &&
+            prevCapturedSlot != 0 &&
+            (prevCapturedFlags & InteractionFlags.PointerCapture) != 0)
+        {
+            _ = host.DispatchEvent(
+                new ComponentId(prevCapturedComp),
+                prevCapturedSlot,
+                new UiEvent(UiEventKind.PointerCancel, modifiers: (byte)modifiers, stableKey: prevCapturedKey));
+        }
 
         if (prevHoveredComp != 0 && prevHoveredSlot != 0)
         {

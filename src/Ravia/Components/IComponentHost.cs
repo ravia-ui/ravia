@@ -178,6 +178,50 @@ public interface IComponentHost
     /// <summary>Marks <paramref name="id"/> dirty for invalidation on the next demand-driven frame.</summary>
     void MarkComponentDirty(ComponentId id);
 
+    /// <summary>Dispatches <paramref name="e"/> to <paramref name="slotId"/> on the live component <paramref name="id"/> (0 B GC).</summary>
+    bool DispatchEvent(ComponentId id, int slotId, in UiEvent e)
+    {
+        _ = id;
+        _ = slotId;
+        _ = e;
+        return false;
+    }
+
+    /// <summary>Registers a zero-GC LIFO <see cref="IBackHandler"/> owned by <paramref name="ownerId"/>.</summary>
+    void RegisterBackHandler(ComponentId ownerId, IBackHandler handler)
+    {
+        _ = ownerId;
+        _ = handler;
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IBackHandler"/> owned by <paramref name="ownerId"/>.</summary>
+    void UnregisterBackHandler(ComponentId ownerId, IBackHandler handler)
+    {
+        _ = ownerId;
+        _ = handler;
+    }
+
+    /// <summary>Registers a zero-GC directional <see cref="IEdgePanHandler"/> owned by <paramref name="ownerId"/>.</summary>
+    void RegisterEdgePanHandler(ComponentId ownerId, IEdgePanHandler handler)
+    {
+        _ = ownerId;
+        _ = handler;
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IEdgePanHandler"/> owned by <paramref name="ownerId"/>.</summary>
+    void UnregisterEdgePanHandler(ComponentId ownerId, IEdgePanHandler handler)
+    {
+        _ = ownerId;
+        _ = handler;
+    }
+
+    /// <summary>Returns <c>true</c> if any mounted <see cref="IBackHandler"/> can currently handle Back or Escape.</summary>
+    bool CanHandleBack(bool isEscape = false)
+    {
+        _ = isEscape;
+        return false;
+    }
+
     /// <summary>Records that the currently rendering component read raw <see cref="FrameBuilder.ViewportWidth"/> or <see cref="FrameBuilder.ViewportHeight"/>.</summary>
     void NotifyViewportSizeRead()
     {

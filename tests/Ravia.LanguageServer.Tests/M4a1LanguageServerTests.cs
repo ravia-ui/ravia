@@ -344,4 +344,60 @@ public sealed class M4a1LanguageServerTests
         Assert.Contains("_notes = __bv", projected.ProjectedCode, StringComparison.Ordinal);
         Assert.Contains("__RaviaBind((global::System.Action)HandleClosed);", projected.ProjectedCode, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task M4b2a_ScrollViewRefreshAndPagingAttributes_CompleteAndProject()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ravia_m4b2a_lsp_tests");
+        string appPath = Path.Combine(root, "M4b2a.ravia");
+        var workspace = new DirectCompilationWorkspace(
+            [MetadataReference.CreateFromFile(typeof(Ravia.RaviaComponent).Assembly.Location)],
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        var store = new DocumentStore();
+        OpenDocument MakeDoc(int version, string text)
+        {
+            string uri = PositionMapper.FilePathToUri(appPath);
+            OpenDocument rawDoc = store.Upsert(uri, version, text);
+            RazorDocumentModel parsedDoc = RazorParser.Parse(appPath, text, "M4Lsp", root);
+            return new OpenDocument
+            {
+                Uri = rawDoc.Uri,
+                FilePath = rawDoc.FilePath,
+                Version = version,
+                Text = text,
+                Positions = rawDoc.Positions,
+                Parsed = parsedDoc,
+                Projected = VirtualCSharpProjector.Project(parsedDoc, text),
+                RootNamespace = "M4Lsp",
+                ProjectDirectory = root,
+            };
+        }
+
+        OpenDocument attrDoc = MakeDoc(1, "<ScrollView  />");
+        LspCompletionList attrs = await CompletionHandler.HandleAsync(attrDoc, new LspPosition(0, 12), workspace, CancellationToken.None);
+        Assert.Contains(attrs.Items, i => i.Label == "IsRefreshing");
+        Assert.Contains(attrs.Items, i => i.Label == "PullToRefreshThreshold");
+        Assert.Contains(attrs.Items, i => i.Label == "EndReachedThreshold");
+        Assert.Contains(attrs.Items, i => i.Label == "OnRefresh");
+        Assert.Contains(attrs.Items, i => i.Label == "OnEndReached");
+
+        const string projSrc = """
+            @namespace Demo
+            @using Ravia
+            <ScrollView IsRefreshing="@_busy" OnRefresh="HandleRefresh" OnEndReached="HandleEnd">
+                <Text>Row</Text>
+            </ScrollView>
+            @code {
+                private bool _busy;
+                private void HandleRefresh() { }
+                private void HandleEnd() { }
+            }
+            """;
+        RazorDocumentModel doc = RazorParser.Parse(Path.Combine(root, "Scroll.ravia"), projSrc, "Demo", root);
+        ProjectedDocument projected = VirtualCSharpProjector.Project(doc, projSrc);
+        Assert.Contains("__RaviaBind(HandleRefresh);", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("__RaviaBind(HandleEnd);", projected.ProjectedCode, StringComparison.Ordinal);
+    }
 }

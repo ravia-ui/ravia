@@ -29,6 +29,7 @@ internal sealed partial class VirtualCSharpProjector
         "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp",
         "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnInput", "OnChange", "OnSubmit",
         "OnClose", "OnLoad", "OnError", "OnStateChanged", "OnTimeUpdated", "OnEnded",
+        "OnRefresh", "OnEndReached",
     };
 
     private readonly RazorDocumentModel _doc;
@@ -109,6 +110,7 @@ internal sealed partial class VirtualCSharpProjector
         _sb.AppendLine("{");
         _sb.AppendLine("    private delegate void __RaviaInHandler(in global::Ravia.UiEvent e);");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action _) { }");
+        _sb.AppendLine("    private static void __RaviaBind<__T>(global::System.Action<__T> _) { }");
         _sb.AppendLine("    private static void __RaviaBind(__RaviaInHandler _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action<global::Ravia.UiEvent> _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::Ravia.UiCommand _) { }");

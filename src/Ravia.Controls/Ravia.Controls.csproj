@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Controls</AssemblyName>
+    <RootNamespace>Ravia.Controls</RootNamespace>
+    <PackageId>Ravia.Controls</PackageId>
+    <Description>Tablet-first adaptive shells, animated overlays, persistent multi-detent BottomSheet, menus, and standard zero-GC controls for Ravia UI on .NET NativeAOT.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Navigation/Ravia.Navigation.csproj" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

@@ -3,6 +3,8 @@
     <Project Path="src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <Project Path="src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
     <Project Path="src/Ravia/Ravia.csproj" />
+    <Project Path="src/Ravia.Navigation/Ravia.Navigation.csproj" />
+    <Project Path="src/Ravia.Controls/Ravia.Controls.csproj" />
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <Project Path="src/Ravia.LanguageServer/Ravia.LanguageServer.csproj" />
@@ -23,6 +25,7 @@
     <Project Path="samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj" />
     <Project Path="samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj" />
     <Project Path="samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj" />
+    <Project Path="samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />

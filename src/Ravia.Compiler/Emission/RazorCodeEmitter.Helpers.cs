@@ -19,6 +19,8 @@ internal sealed partial class RazorCodeEmitter
         ["OnBlur"] = "Blur",
         ["OnKeyDown"] = "KeyDown",
         ["OnScroll"] = "Scroll",
+        ["OnRefresh"] = "ScrollRefresh",
+        ["OnEndReached"] = "ScrollEndReached",
         ["OnInput"] = "Input",
         ["OnChange"] = "Change",
         ["OnSubmit"] = "Submit",

@@ -172,6 +172,24 @@ internal sealed partial class VirtualCSharpProjector
             return true;
         }
 
+        // [Parameter] RaviaCallback<T> literal method-name binding on custom components (e.g. OnSelect="HandleSelect").
+        if (compVar is not null &&
+            hasCompMetadata &&
+            attr.ValueKind == RazorAttributeValueKind.Literal &&
+            compDesc.TryGetTypedCallback(attr.Name, out TypedCallbackDescriptor typedCb) &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("_ = ").Append(compVar).Append('.');
+            AppendMapped(attr.Name, attr.Span);
+            _sb.AppendLine(";");
+            AppendIndent(indent);
+            _sb.Append("__RaviaBind((global::System.Action<").Append(typedCb.ValueTypeName).Append(">)");
+            AppendMapped(attr.Value.Trim(), attr.ValueSpan);
+            _sb.AppendLine(");");
+            return true;
+        }
+
         // Dynamic Style="@expr" on primitives: type-check against StyleOverride / Style.
         if (compVar is null &&
             string.Equals(attr.Name, "Style", StringComparison.Ordinal) &&

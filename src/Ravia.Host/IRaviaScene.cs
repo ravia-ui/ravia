@@ -57,6 +57,27 @@ public interface IRaviaScene
     /// <summary>True when active pointer capture belongs to a raw <c>OnPointerMove</c> drag target (e.g., <c>&lt;GpuViewport&gt;</c>).</summary>
     bool HasRawPointerMoveCapture => false;
 
+    /// <summary>True when a leading-edge pointer press may promote into a directional edge pan (e.g., iOS swipe-back).</summary>
+    bool HasPendingEdgePan => false;
+
+    /// <summary>True while a directional leading-edge pan gesture is actively captured.</summary>
+    bool HasActiveEdgePan => false;
+
+    /// <summary>Returns <c>true</c> if a platform Back navigation action would currently be handled by this scene.</summary>
+    bool CanHandleBack(FrameArena arena)
+    {
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Dispatches a platform Back action into this scene, returning <c>true</c> when consumed.</summary>
+    bool OnBack(FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        _ = arena;
+        _ = invalidation;
+        return false;
+    }
+
     /// <summary>Number of background image fetch/decode jobs currently in flight.</summary>
     int PendingImageDecodeCount => 0;
 

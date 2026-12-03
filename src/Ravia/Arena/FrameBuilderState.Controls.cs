@@ -13,7 +13,12 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey,
         InteractionFlags interaction,
         ushort eventSlotId,
-        int scrollToEndKey = 0)
+        int scrollToEndKey = 0,
+        bool enablePullToRefresh = false,
+        bool isRefreshing = false,
+        float pullToRefreshThreshold = ScrollStateTable.DefaultPullToRefreshThresholdPx,
+        bool hasEndReachedHandler = false,
+        float endReachedThreshold = ScrollStateTable.DefaultEndReachedThresholdPx)
     {
         EnsureActive();
 
@@ -43,6 +48,8 @@ internal unsafe partial struct FrameBuilderState
         float offsetX = 0f;
         float offsetY = 0f;
         bool isAnimating = false;
+        float pullOffsetPx = 0f;
+        float pullThresholdPx = ScrollStateTable.DefaultPullToRefreshThresholdPx;
         float vpW = _arena.LogicalWidth;
         float vpH = _arena.LogicalHeight;
         float contentW = 0f;
@@ -62,6 +69,16 @@ internal unsafe partial struct FrameBuilderState
                 out isAnimating,
                 scrollToEndKey,
                 anchorBottom);
+            _componentHost.ScrollStates.ConfigureRefreshAndPaging(
+                scrollSlotIdx,
+                eventSlotId,
+                enablePullToRefresh,
+                isRefreshing,
+                pullToRefreshThreshold,
+                hasEndReachedHandler,
+                endReachedThreshold,
+                out pullOffsetPx,
+                out pullThresholdPx);
             _ = _componentHost.ScrollStates.TryGetMetrics(
                 scrollSlotIdx,
                 out _,
@@ -126,13 +143,14 @@ internal unsafe partial struct FrameBuilderState
             interaction: InteractionFlags.None,
             eventSlotId: ElementNode.NoEventSlot,
             scrollOffsetX: offsetX,
-            scrollOffsetY: offsetY);
+            scrollOffsetY: offsetY - pullOffsetPx);
 
         if (scrollSlotIdx >= 0 && _componentHost is not null)
         {
             _componentHost.ScrollStates.BindNodes(scrollSlotIdx, viewportIdx, contentIdx);
         }
 
+        bool effectivePullToRefresh = enablePullToRefresh && direction != ScrollDirection.Horizontal && !anchorBottom;
         if (_scrollDepth < MaxScrollDepth)
         {
             _scrollStack[_scrollDepth++] = new ScrollScopeEntry(
@@ -147,7 +165,10 @@ internal unsafe partial struct FrameBuilderState
                 vpH,
                 contentW,
                 contentH,
-                style.GapRow);
+                style.GapRow,
+                pullOffsetPx,
+                pullThresholdPx,
+                effectivePullToRefresh && isRefreshing);
         }
         else
         {
@@ -171,6 +192,17 @@ internal unsafe partial struct FrameBuilderState
         else if (_scrollDepth > 0)
         {
             ScrollScopeEntry scope = _scrollStack[--_scrollDepth];
+            if (scope.PullOffsetPx > 2f || scope.IsRefreshing)
+            {
+                EmitPullToRefreshIndicator(
+                    scope.OwnerComponentId,
+                    scope.OwnerStableKey,
+                    scope.ViewportWidth,
+                    scope.PullOffsetPx,
+                    scope.PullThresholdPx,
+                    scope.IsRefreshing);
+            }
+
             if (scope.ShowScrollbar)
             {
                 EmitScrollbarThumbs(in scope);
@@ -794,6 +826,9 @@ internal unsafe partial struct FrameBuilderState
         public readonly float ContentWidth;
         public readonly float ContentHeight;
         public readonly float GapRow;
+        public readonly float PullOffsetPx;
+        public readonly float PullThresholdPx;
+        public readonly bool IsRefreshing;
 
         public ScrollScopeEntry(
             int scrollSlotIndex,
@@ -807,7 +842,10 @@ internal unsafe partial struct FrameBuilderState
             float viewportHeight,
             float contentWidth,
             float contentHeight,
-            float gapRow)
+            float gapRow,
+            float pullOffsetPx,
+            float pullThresholdPx,
+            bool isRefreshing)
         {
             ScrollSlotIndex = scrollSlotIndex;
             OwnerComponentId = ownerComponentId;
@@ -821,6 +859,9 @@ internal unsafe partial struct FrameBuilderState
             ContentWidth = contentWidth;
             ContentHeight = contentHeight;
             GapRow = gapRow;
+            PullOffsetPx = pullOffsetPx;
+            PullThresholdPx = pullThresholdPx;
+            IsRefreshing = isRefreshing;
         }
     }
 

@@ -78,6 +78,11 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
+        if (TryProcessEdgePanMove(host, x, y, modifiers))
+        {
+            return true;
+        }
+
         if (HasPointerCapture)
         {
             if (host.ScrollStates.TryUpdateThumbDrag(x, y, host))
@@ -189,6 +194,8 @@ public sealed partial class InteractionController
         {
             return true;
         }
+
+        TryArmEdgePan(arena, host, x, y);
 
         HitTestMatch clickHit = HitTester.HitTest(
             arena,
@@ -321,6 +328,12 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(host);
 
         host.Ripples.ReleaseAllHeld(host);
+
+        if (TryCompleteEdgePanUp(host, x))
+        {
+            ClearDeferredTouchFocus();
+            return true;
+        }
 
         if (!HasPointerCapture)
         {
@@ -554,6 +567,8 @@ public sealed partial class InteractionController
                 host,
                 out bool consumed);
 
+            bool scrollHooksDispatched = host.ScrollStates.DrainPendingEvents(host);
+
             bool dispatched = false;
             if (target.EventSlotId != 0)
             {
@@ -571,7 +586,7 @@ public sealed partial class InteractionController
                         stableKey: target.StableKey));
             }
 
-            anyHandled |= scrolled || dispatched;
+            anyHandled |= scrolled || scrollHooksDispatched || dispatched;
             if (consumed)
             {
                 break;
@@ -595,12 +610,22 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
+        if (key == KeyCode.NavigateBack)
+        {
+            return HandleBack(arena, host, modifiers);
+        }
+
         if (key == KeyCode.Escape && TryCancelImeOnEscape(host))
         {
             return true;
         }
 
         if (key == KeyCode.Escape && TryDismissOverlayOnEscape(arena, host, modifiers))
+        {
+            return true;
+        }
+
+        if (key == KeyCode.Escape && host.TryHandleBack(isEscape: true))
         {
             return true;
         }

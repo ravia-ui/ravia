@@ -745,6 +745,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             }
 
             _afterRenderSync?.Invoke();
+            SyncCanHandleBack();
             return new FrameStepResult(FrameStepKind.FullRender, stats);
         }
 

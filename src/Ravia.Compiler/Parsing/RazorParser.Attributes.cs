@@ -179,6 +179,8 @@ internal sealed partial class RazorParser
         "OnBlur",
         "OnKeyDown",
         "OnScroll",
+        "OnRefresh",
+        "OnEndReached",
         "OnInput",
         "OnChange",
         "OnSubmit",

@@ -56,6 +56,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly EquatableArray<BindableCallbackDescriptor> BindableCallbacks;
     public readonly EquatableArray<KeyedMethodDescriptor> KeyedMethods;
     public readonly EquatableArray<string> CallbackProperties;
+    public readonly EquatableArray<TypedCallbackDescriptor> TypedCallbacks;
 
     public ComponentDescriptor(
         string @namespace,
@@ -67,7 +68,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         EquatableArray<BindableCallbackDescriptor> bindableCallbacks = default,
         EquatableArray<KeyedMethodDescriptor> keyedMethods = default,
         bool hasCustomBaseClass = false,
-        EquatableArray<string> callbackProperties = default)
+        EquatableArray<string> callbackProperties = default,
+        EquatableArray<TypedCallbackDescriptor> typedCallbacks = default)
     {
         Namespace = @namespace;
         Name = name;
@@ -79,6 +81,22 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         BindableCallbacks = bindableCallbacks;
         KeyedMethods = keyedMethods;
         CallbackProperties = callbackProperties;
+        TypedCallbacks = typedCallbacks;
+    }
+
+    public bool TryGetTypedCallback(string propertyName, out TypedCallbackDescriptor callback)
+    {
+        for (int i = 0; i < TypedCallbacks.Length; i++)
+        {
+            if (string.Equals(TypedCallbacks[i].PropertyName, propertyName, StringComparison.Ordinal))
+            {
+                callback = TypedCallbacks[i];
+                return true;
+            }
+        }
+
+        callback = default;
+        return false;
     }
 
     public bool HasCallbackProperty(string propertyName)
@@ -150,7 +168,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         CascadingParameters.Equals(other.CascadingParameters) &&
         BindableCallbacks.Equals(other.BindableCallbacks) &&
         KeyedMethods.Equals(other.KeyedMethods) &&
-        CallbackProperties.Equals(other.CallbackProperties);
+        CallbackProperties.Equals(other.CallbackProperties) &&
+        TypedCallbacks.Equals(other.TypedCallbacks);
 
     public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
 
@@ -168,6 +187,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ BindableCallbacks.GetHashCode();
             h = (h * 397) ^ KeyedMethods.GetHashCode();
             h = (h * 397) ^ CallbackProperties.GetHashCode();
+            h = (h * 397) ^ TypedCallbacks.GetHashCode();
             return h;
         }
     }
@@ -492,16 +512,19 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                     builder.AddCallbackProperty(prop.Name);
                 }
                 else if (symbols.RaviaCallbackGeneric is not null &&
-                         prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
-                         prop.Name.Length > "Changed".Length &&
                          propType is INamedTypeSymbol genericCb &&
                          genericCb.IsGenericType &&
                          SymbolEqualityComparer.Default.Equals(genericCb.OriginalDefinition, symbols.RaviaCallbackGeneric) &&
                          genericCb.TypeArguments.Length == 1)
                 {
-                    string boundProp = prop.Name.Substring(0, prop.Name.Length - "Changed".Length);
                     string valType = genericCb.TypeArguments[0].ToDisplayString(FullyQualifiedWithNullability);
-                    builder.AddBindableCallback(new BindableCallbackDescriptor(boundProp, valType, prop.Name), preferExisting: false);
+                    builder.AddTypedCallback(new TypedCallbackDescriptor(prop.Name, valType), preferExisting: false);
+                    if (prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
+                        prop.Name.Length > "Changed".Length)
+                    {
+                        string boundProp = prop.Name.Substring(0, prop.Name.Length - "Changed".Length);
+                        builder.AddBindableCallback(new BindableCallbackDescriptor(boundProp, valType, prop.Name), preferExisting: false);
+                    }
                 }
             }
         }

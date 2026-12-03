@@ -457,6 +457,119 @@ internal sealed partial class RazorCodeEmitter
         return thunkName;
     }
 
+    private bool TryEmitTypedCallbackExpr(
+        string tagName,
+        RazorAttributeNode attr,
+        TypedCallbackDescriptor typedCb,
+        out string? valueExpr)
+    {
+        string rawCb = attr.Value.Trim();
+        if (rawCb.IndexOf("=>", StringComparison.Ordinal) >= 0)
+        {
+            _diagnostics.Add(new RazorDiagnosticInfo("RAV020", attr.Span, rawCb, attr.Name));
+            valueExpr = null;
+            return false;
+        }
+
+        if (!IsValidMethodPath(rawCb))
+        {
+            _diagnostics.Add(new RazorDiagnosticInfo(
+                "RAV004",
+                attr.Span,
+                $"Invalid callback method path '{attr.Value}' for '{attr.Name}' on '<{tagName}>'; specify a named method (e.g., {attr.Name}=\"HandleValue\") or '@expr'."));
+            valueExpr = null;
+            return false;
+        }
+
+        SourceSpan cbSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
+        int cbId = ++_fragmentCounter;
+        string thunkName = "__TypedCallback_" + cbId.ToString(CultureInfo.InvariantCulture);
+        _fragmentMethods.Append("    private static void ").Append(thunkName)
+            .Append("(object __owner, ").Append(typedCb.ValueTypeName).AppendLine(" __value)");
+        _fragmentMethods.AppendLine("    {");
+        AppendLineDirective(_fragmentMethods, cbSpan);
+        _fragmentMethods.Append("        ((").Append(_doc.ComponentName).Append(")__owner).")
+            .Append(rawCb).AppendLine("(__value);");
+        AppendLineHidden(_fragmentMethods);
+        _fragmentMethods.AppendLine("    }");
+        _fragmentMethods.AppendLine();
+
+        valueExpr = $"new global::Ravia.RaviaCallback<{typedCb.ValueTypeName}>(this, {thunkName})";
+        return true;
+    }
+
+    private bool TryParseScrollViewRefreshAndPagingAttr(
+        RazorAttributeNode attr,
+        ref string? isRefreshingExpr,
+        ref string? pullThresholdExpr,
+        ref string? endReachedThresholdExpr)
+    {
+        if (string.Equals(attr.Name, "IsRefreshing", StringComparison.Ordinal))
+        {
+            isRefreshingExpr = ParseBoolAttr(attr, "IsRefreshing", "ScrollView");
+            return true;
+        }
+
+        if (string.Equals(attr.Name, "PullToRefreshThreshold", StringComparison.Ordinal))
+        {
+            pullThresholdExpr = ParseFloatAttr(attr, "PullToRefreshThreshold", "ScrollView");
+            return true;
+        }
+
+        if (string.Equals(attr.Name, "EndReachedThreshold", StringComparison.Ordinal))
+        {
+            endReachedThresholdExpr = ParseFloatAttr(attr, "EndReachedThreshold", "ScrollView");
+            return true;
+        }
+
+        return false;
+    }
+
+    private void AppendScrollViewExtendedArgs(
+        string? scrollToEndKeyExpr,
+        string? isRefreshingExpr,
+        string? pullThresholdExpr,
+        string? endReachedThresholdExpr,
+        List<BoundEvent> boundEvents)
+    {
+        bool hasRefreshEvent = false;
+        bool hasEndReachedEvent = false;
+        for (int i = 0; i < boundEvents.Count; i++)
+        {
+            if (string.Equals(boundEvents[i].EventKind, "ScrollRefresh", StringComparison.Ordinal))
+            {
+                hasRefreshEvent = true;
+            }
+            else if (string.Equals(boundEvents[i].EventKind, "ScrollEndReached", StringComparison.Ordinal))
+            {
+                hasEndReachedEvent = true;
+            }
+        }
+
+        bool needsExtended = hasRefreshEvent ||
+            hasEndReachedEvent ||
+            isRefreshingExpr is not null ||
+            pullThresholdExpr is not null ||
+            endReachedThresholdExpr is not null;
+
+        if (!needsExtended)
+        {
+            if (scrollToEndKeyExpr is not null)
+            {
+                _renderBody.Append(", ").Append(scrollToEndKeyExpr);
+            }
+
+            return;
+        }
+
+        _renderBody.Append(", ").Append(scrollToEndKeyExpr ?? "0")
+            .Append(", ").Append(hasRefreshEvent || isRefreshingExpr is not null ? "true" : "false")
+            .Append(", ").Append(isRefreshingExpr ?? "false")
+            .Append(", ").Append(pullThresholdExpr ?? "global::Ravia.ScrollStateTable.DefaultPullToRefreshThresholdPx")
+            .Append(", ").Append(hasEndReachedEvent ? "true" : "false")
+            .Append(", ").Append(endReachedThresholdExpr ?? "global::Ravia.ScrollStateTable.DefaultEndReachedThresholdPx");
+    }
+
     private static string BuildInteractionFlagsWithRippleExpr(
         int styleId,
         string baseFlagsExpr,

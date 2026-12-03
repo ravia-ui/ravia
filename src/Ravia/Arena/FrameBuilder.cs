@@ -7,7 +7,7 @@ namespace Ravia;
 /// Stack-only zero-GC scene tree builder writing flat <see cref="ElementNode"/> and UTF-8 records
 /// directly into a <see cref="FrameArena"/> with O(1) sibling linking and memoized subtree copying.
 /// </summary>
-public unsafe ref struct FrameBuilder
+public unsafe ref partial struct FrameBuilder
 {
     /// <summary>Maximum supported container nesting depth.</summary>
     public const int MaxDepth = 64;

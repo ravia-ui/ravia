@@ -547,11 +547,18 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     /// Reads the latest post-layout <see cref="LayoutBox"/> measured for this component's registered
     /// layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
     /// </summary>
-    protected bool TryGetSettledLayoutBox(out LayoutBox box)
+    protected bool TryGetSettledLayoutBox(out LayoutBox box) =>
+        TryGetSettledLayoutBox(out box, 0u);
+
+    /// <summary>
+    /// Reads the latest post-layout <see cref="LayoutBox"/> measured for this component's keyed
+    /// layout-settle waiter (rebase-safe across memoized subtree replays, 0 B GC).
+    /// </summary>
+    protected bool TryGetSettledLayoutBox(out LayoutBox box, uint stableKey)
     {
         if (_id.IsValid && _host is not null)
         {
-            return _host.TryGetSettledLayoutBox(_id, out box);
+            return _host.TryGetSettledLayoutBox(_id, out box, stableKey);
         }
 
         box = default;
@@ -584,6 +591,46 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     protected virtual void OnMemoryPressure(MemoryPressureLevel level)
     {
         _ = level;
+    }
+
+    /// <summary>Registers a zero-GC <see cref="IBackHandler"/> scoped to this component's mount lifetime.</summary>
+    protected void RegisterBackHandler(IBackHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (_id.IsValid)
+        {
+            _host?.RegisterBackHandler(_id, handler);
+        }
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IBackHandler"/> owned by this component.</summary>
+    protected void UnregisterBackHandler(IBackHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (_id.IsValid)
+        {
+            _host?.UnregisterBackHandler(_id, handler);
+        }
+    }
+
+    /// <summary>Registers a zero-GC directional <see cref="IEdgePanHandler"/> scoped to this component's mount lifetime.</summary>
+    protected void RegisterEdgePanHandler(IEdgePanHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (_id.IsValid)
+        {
+            _host?.RegisterEdgePanHandler(_id, handler);
+        }
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IEdgePanHandler"/> owned by this component.</summary>
+    protected void UnregisterEdgePanHandler(IEdgePanHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (_id.IsValid)
+        {
+            _host?.UnregisterEdgePanHandler(_id, handler);
+        }
     }
 
     /// <summary>

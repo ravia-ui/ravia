@@ -61,6 +61,7 @@ export default defineConfig({
                 { label: 'Virtualize', slug: 'components/controls/virtualize' },
                 { label: 'TextInput & macOS IME', slug: 'components/controls/text-input' },
                 { label: 'Popover & Tooltip', slug: 'components/controls/overlays' },
+                { label: 'Navigation, Shells & Adaptive Overlays', slug: 'components/controls/navigation-and-overlays' },
                 { label: 'Image & GPU Cache', slug: 'components/controls/image' },
                 { label: 'GpuViewport & Custom WGSL', slug: 'components/controls/gpu-viewport' },
                 { label: 'Video & NativeHost', slug: 'components/controls/video-and-native-host' },

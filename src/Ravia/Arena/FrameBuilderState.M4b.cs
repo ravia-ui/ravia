@@ -585,4 +585,87 @@ internal unsafe partial struct FrameBuilderState
 
         return iconStyle;
     }
+
+    private void EmitPullToRefreshIndicator(
+        uint ownerComponentId,
+        uint ownerStableKey,
+        float viewportWidth,
+        float pullOffsetPx,
+        float pullThresholdPx,
+        bool isRefreshing)
+    {
+        const float PillSize = 28f;
+        float progress = Math.Clamp(pullOffsetPx / MathF.Max(1f, pullThresholdPx), 0f, 1f);
+        float opacity = isRefreshing ? 1f : progress;
+        if (opacity <= 0.02f)
+        {
+            return;
+        }
+
+        float top = MathF.Max(4f, (pullOffsetPx - PillSize) * 0.5f);
+        float left = viewportWidth > PillSize ? (viewportWidth - PillSize) * 0.5f : 0f;
+        Style pillStyle = Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(top, float.NaN, float.NaN, left),
+            Width = Dimension.Px(PillSize),
+            Height = Dimension.Px(PillSize),
+            BorderRadius = Corners.All(PillSize * 0.5f),
+            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            BorderWidth = 1f,
+            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+            JustifyContent = JustifyContent.Center,
+            AlignItems = AlignItems.Center,
+        };
+
+        float rotation;
+        if (isRefreshing && _componentHost is not null && ownerComponentId != 0 && ownerStableKey != 0)
+        {
+            uint spinKey = ScrollStateTable.GetRefreshSpinKey(ownerStableKey);
+            float phase = UseLoopPhase(new ComponentId(ownerComponentId), spinKey, 0.9f, LoopMode.Repeat, out _);
+            rotation = phase * MathF.Tau;
+        }
+        else
+        {
+            rotation = progress * MathF.PI;
+        }
+
+        var pillFx = new VisualEffect(0f, 0f, 1f, 1f, opacity, 0f, 0.5f, 0.5f);
+        AttachVisualEffect(ref pillStyle, in pillFx);
+        _ = OpenContainer(in pillStyle, 0, 0, InteractionFlags.None, ElementNode.NoEventSlot);
+
+        Style iconStyle = Style.Default with
+        {
+            Width = Dimension.Px(16f),
+            Height = Dimension.Px(16f),
+            TextColor = ColorToken.FromTheme(ThemeColorId.Accent),
+        };
+        var iconFx = new VisualEffect(0f, 0f, 1f, 1f, 1f, rotation, 0.5f, 0.5f);
+        AttachVisualEffect(ref iconStyle, in iconFx);
+        _ = Icon(in iconStyle, RaviaIcon.Refresh);
+        CloseContainer();
+    }
+
+    internal readonly void SetSpringValue(ComponentId ownerId, uint key, float value, in SpringConfig config) =>
+        _componentHost?.Animations.SetSpringValue(ownerId, key, value, in config);
+
+    internal readonly void SetSpringVelocity(ComponentId ownerId, uint key, float velocity) =>
+        _componentHost?.Animations.SetSpringVelocity(ownerId, key, velocity);
+
+    internal readonly void KickSpring(
+        ComponentId ownerId,
+        uint key,
+        float fromValue,
+        float target,
+        float initialVelocity,
+        in SpringConfig config) =>
+        _componentHost?.Animations.KickSpring(ownerId, key, fromValue, target, initialVelocity, in config);
+
+    internal readonly void RegisterLayoutSettleWaiter(
+        ComponentId ownerId,
+        uint nodeIndex,
+        float expectedWidth,
+        float expectedHeight,
+        uint stableKey) =>
+        _componentHost?.RegisterLayoutSettleWaiter(ownerId, nodeIndex, expectedWidth, expectedHeight, stableKey);
 }

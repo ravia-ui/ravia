@@ -1,0 +1,424 @@
+namespace Ravia.Navigation;
+
+/// <summary>
+/// Zero-GC animated stack navigation host rendering routes from a <see cref="NavigationController"/>,
+/// cascading <see cref="INavigator"/> to descendant pages, preserving occluded route state under
+/// <see cref="StyleFlags.DisplayNone"/>, driving GPU-only <see cref="VisualEffect"/> transitions
+/// (0 <c>taffy</c> relayouts), and supporting platform-matched Back and iOS directional swipe-back gestures.
+/// </summary>
+public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHandler
+{
+    private const uint HostBoxKey = 0x4E41_5648u; // 'NAVH'
+    private const uint RouteCallSiteId = 1u;
+    private const uint TransitionAnimKey = 0x4E56_5452u; // 'NVTR'
+    private const uint CascadingNavCallSiteId = 2u;
+
+    private static readonly SpringConfig TransitionSpring = new(stiffness: 340f, damping: 34f, mass: 1f, positionEpsilon: 0.002f);
+
+    private NavigationController? _observedController;
+    private uint _lastStartedTransitionGen;
+    private bool _isSwipeCompletingPop;
+    private float _cachedPaneWidth = 390f;
+    private LayoutBox _cachedHostBox;
+    private bool _hasHostBox;
+
+    /// <summary>Navigation controller owning the route stack.</summary>
+    [Parameter]
+    public NavigationController? Controller { get; set; }
+
+    /// <summary>Platform transition and gesture style (defaults to <see cref="NavigationPlatformStyle.Auto"/>).</summary>
+    [Parameter]
+    public NavigationPlatformStyle PlatformStyle { get; set; } = NavigationPlatformStyle.Auto;
+
+    /// <summary>
+    /// When <c>true</c> (default), non-animating lower stack routes remain mounted under
+    /// <see cref="StyleFlags.DisplayNone"/> so <see cref="ComponentHost"/> memoization preserves
+    /// <c>&lt;ScrollView&gt;</c> offsets and local component state at ~0 CPU.
+    /// </summary>
+    [Parameter]
+    public bool KeepInactiveRoutesMounted { get; set; } = true;
+
+    /// <summary>Enables interactive iOS left-edge swipe-back gestures when running under Cupertino style (default <c>true</c>).</summary>
+    [Parameter]
+    public bool EnableSwipeBack { get; set; } = true;
+
+    /// <summary>When <c>true</c>, pressing desktop <see cref="KeyCode.Escape"/> also pops the route stack (default <c>false</c>).</summary>
+    [Parameter]
+    public bool PopOnEscape { get; set; }
+
+    /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
+    [Parameter]
+    public StyleOverride Style { get; set; }
+
+    /// <inheritdoc />
+    public bool CanHandleBack => Controller is { CanPop: true };
+
+    /// <inheritdoc />
+    public bool HandlesEscape => PopOnEscape;
+
+    /// <inheritdoc />
+    public bool HandleBack() => Controller is not null && Controller.Pop();
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Observe(ref _observedController, Controller);
+        RegisterBackHandler(this);
+        RegisterEdgePanHandler(this);
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        Observe(ref _observedController, Controller);
+    }
+
+    /// <inheritdoc />
+    public override void OnUnmount()
+    {
+        _swipeActive = false;
+        _swipeProgress = 0f;
+        _swipeVelocity = 0f;
+        _isSwipeCompletingPop = false;
+        UnregisterEdgePanHandler(this);
+        UnregisterBackHandler(this);
+        base.OnUnmount();
+    }
+
+    /// <inheritdoc />
+    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    {
+        Style rootStyle = global::Ravia.Style.Default with
+        {
+            FlexGrow = 1f,
+            FlexShrink = 1f,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            MinWidth = Dimension.Px(0f),
+            MinHeight = Dimension.Px(0f),
+            Overflow = OverflowMode.Clip,
+            OverflowY = OverflowAxis.Clip,
+            Direction = FlexDirection.Column,
+        };
+        Style.ApplyTo(ref rootStyle);
+
+        uint hostNodeIdx = b.OpenBox(in rootStyle, selfId.Value, HostBoxKey);
+        if (TryGetSettledLayoutBox(out LayoutBox settledBox, HostBoxKey) && settledBox.Width > 1f)
+        {
+            _cachedHostBox = settledBox;
+            _cachedPaneWidth = settledBox.Width;
+            _hasHostBox = true;
+        }
+
+        b.RegisterLayoutSettleWaiter(
+            selfId,
+            hostNodeIdx,
+            _hasHostBox ? _cachedHostBox.Width : 0f,
+            _hasHostBox ? _cachedHostBox.Height : 0f,
+            HostBoxKey);
+
+        NavigationController? nav = Controller;
+        if (nav is null || nav.Depth == 0)
+        {
+            b.CloseBox();
+            return;
+        }
+
+        INavigator navigator = nav;
+        using CascadingValueScope<INavigator> navScope = b.PushCascadingValue(
+            selfId,
+            CascadingNavCallSiteId,
+            0u,
+            in navigator,
+            name: null,
+            isFixed: false);
+
+        IReadOnlyList<NavStackEntry> entries = nav.Entries;
+        int count = entries.Count;
+        int topIndex = count - 1;
+        NavStackEntry topEntry = entries[topIndex];
+
+        NavTransitionDirection dir = nav.TransitionDirection;
+        uint transGen = nav.TransitionGeneration;
+        NavStackEntry? outgoing = nav.OutgoingEntry;
+
+        bool isAnimating = false;
+        float animProgress = 1f;
+        NavTransitionKind effectiveKind = ResolveTransitionKind(nav.ActiveTransitionKind);
+
+        if (_swipeActive)
+        {
+            animProgress = _swipeProgress;
+            isAnimating = true;
+            effectiveKind = NavTransitionKind.CupertinoSlide;
+        }
+        else if (dir != NavTransitionDirection.None && effectiveKind != NavTransitionKind.None)
+        {
+            if (transGen != _lastStartedTransitionGen)
+            {
+                _lastStartedTransitionGen = transGen;
+                if (_isSwipeCompletingPop)
+                {
+                    _isSwipeCompletingPop = false;
+                    // Continue smoothly from the released swipe offset with velocity handoff.
+                    b.SetSpringValue(selfId, TransitionAnimKey, _swipeProgress, in TransitionSpring);
+                    if (MathF.Abs(_swipeVelocity) > 0.01f)
+                    {
+                        b.SetSpringVelocity(selfId, TransitionAnimKey, _swipeVelocity);
+                    }
+
+                    _swipeVelocity = 0f;
+                }
+                else
+                {
+                    b.SetSpringValue(selfId, TransitionAnimKey, 0f, in TransitionSpring);
+                }
+            }
+
+            animProgress = b.UseSpring(selfId, TransitionAnimKey, 1f, in TransitionSpring, out isAnimating);
+            if (!isAnimating)
+            {
+                nav.CompleteActiveTransition(transGen);
+                dir = NavTransitionDirection.None;
+                outgoing = null;
+                animProgress = 1f;
+            }
+        }
+        else if (_swipeCancelling)
+        {
+            if (_swipeCancelJustReleased)
+            {
+                _swipeCancelJustReleased = false;
+                b.SetSpringValue(selfId, TransitionAnimKey, _swipeProgress, in TransitionSpring);
+                if (MathF.Abs(_swipeVelocity) > 0.01f)
+                {
+                    b.SetSpringVelocity(selfId, TransitionAnimKey, _swipeVelocity);
+                }
+
+                _swipeVelocity = 0f;
+            }
+
+            animProgress = b.UseSpring(selfId, TransitionAnimKey, 0f, in TransitionSpring, out isAnimating);
+            effectiveKind = NavTransitionKind.CupertinoSlide;
+            if (!isAnimating)
+            {
+                _swipeCancelling = false;
+                animProgress = 0f;
+            }
+        }
+
+        // Determine which lower index (if any) is visible underneath an active push/swipe-back.
+        int visibleUnderIndex = -1;
+        if ((_swipeActive || _swipeCancelling) && count >= 2)
+        {
+            visibleUnderIndex = topIndex - 1;
+        }
+        else if (dir == NavTransitionDirection.Push && outgoing is null && count >= 2)
+        {
+            visibleUnderIndex = topIndex - 1;
+        }
+
+        // 1. Keep occluded lower stack entries mounted under DisplayNone (preserving ScrollView offsets & state).
+        if (KeepInactiveRoutesMounted)
+        {
+            for (int i = 0; i < topIndex; i++)
+            {
+                if (i == visibleUnderIndex)
+                {
+                    continue;
+                }
+
+                RenderHiddenRoute(ref b, selfId, entries[i]);
+            }
+        }
+
+        // 2. Render active visible route(s) with GPU-only VisualEffect transforms (0 taffy relayouts).
+        float paneW = _cachedPaneWidth > 1f ? _cachedPaneWidth : 390f;
+
+        if (_swipeActive || _swipeCancelling)
+        {
+            // Interactive iOS swipe-back: lower route peeks with parallax, top route translates right by animProgress * paneW.
+            float reveal = Math.Clamp(animProgress, 0f, 1f);
+            if (visibleUnderIndex >= 0)
+            {
+                var underFx = new VisualEffect(-0.30f * paneW * (1f - reveal), 0f, 1f, 1f, 1f);
+                RenderVisibleRoute(ref b, selfId, entries[visibleUnderIndex], in underFx, suppressInteraction: true);
+                EmitScrim(ref b, 0.18f * (1f - reveal));
+            }
+
+            var topFx = new VisualEffect(paneW * reveal, 0f, 1f, 1f, 1f);
+            RenderVisibleRoute(ref b, selfId, topEntry, in topFx, suppressInteraction: true);
+        }
+        else if (dir == NavTransitionDirection.Push && effectiveKind != NavTransitionKind.None)
+        {
+            float p = Math.Clamp(animProgress, 0f, 1f);
+            NavStackEntry? underEntry = outgoing ?? (visibleUnderIndex >= 0 ? entries[visibleUnderIndex] : null);
+            if (underEntry is not null)
+            {
+                VisualEffect underFx = effectiveKind == NavTransitionKind.CupertinoSlide
+                    ? new VisualEffect(-0.30f * paneW * p, 0f, 1f, 1f, 1f)
+                    : VisualEffect.Identity;
+                RenderVisibleRoute(ref b, selfId, underEntry, in underFx, suppressInteraction: true);
+                if (effectiveKind == NavTransitionKind.CupertinoSlide)
+                {
+                    EmitScrim(ref b, 0.18f * p);
+                }
+            }
+
+            VisualEffect inFx = ComputeForwardEffect(effectiveKind, paneW, p);
+            RenderVisibleRoute(ref b, selfId, topEntry, in inFx, suppressInteraction: false);
+        }
+        else if (dir == NavTransitionDirection.Pop && outgoing is not null && effectiveKind != NavTransitionKind.None)
+        {
+            float p = Math.Clamp(animProgress, 0f, 1f);
+            VisualEffect underFx = effectiveKind == NavTransitionKind.CupertinoSlide
+                ? new VisualEffect(-0.30f * paneW * (1f - p), 0f, 1f, 1f, 1f)
+                : VisualEffect.Identity;
+            RenderVisibleRoute(ref b, selfId, topEntry, in underFx, suppressInteraction: false);
+            if (effectiveKind == NavTransitionKind.CupertinoSlide)
+            {
+                EmitScrim(ref b, 0.18f * (1f - p));
+            }
+
+            VisualEffect outFx = ComputeForwardEffect(effectiveKind, paneW, 1f - p);
+            RenderVisibleRoute(ref b, selfId, outgoing, in outFx, suppressInteraction: true);
+        }
+        else
+        {
+            VisualEffect identity = VisualEffect.Identity;
+            RenderVisibleRoute(ref b, selfId, topEntry, in identity, suppressInteraction: false);
+        }
+
+        b.CloseBox();
+    }
+
+    private NavigationPlatformStyle ResolvePlatformStyle()
+    {
+        if (PlatformStyle != NavigationPlatformStyle.Auto)
+        {
+            return PlatformStyle;
+        }
+
+        if (OperatingSystem.IsIOS())
+        {
+            return NavigationPlatformStyle.Cupertino;
+        }
+
+        if (OperatingSystem.IsAndroid())
+        {
+            return NavigationPlatformStyle.Material;
+        }
+
+        return NavigationPlatformStyle.Desktop;
+    }
+
+    private NavTransitionKind ResolveTransitionKind(NavTransitionKind requested)
+    {
+        if (requested != NavTransitionKind.Auto)
+        {
+            return requested;
+        }
+
+        return ResolvePlatformStyle() switch
+        {
+            NavigationPlatformStyle.Cupertino => NavTransitionKind.CupertinoSlide,
+            NavigationPlatformStyle.Material => NavTransitionKind.MaterialFadeUp,
+            _ => NavTransitionKind.DesktopFadeSlide,
+        };
+    }
+
+    private static VisualEffect ComputeForwardEffect(NavTransitionKind kind, float paneWidth, float progress)
+    {
+        float inv = 1f - progress;
+        return kind switch
+        {
+            NavTransitionKind.CupertinoSlide => new VisualEffect(paneWidth * inv, 0f, 1f, 1f, 1f),
+            NavTransitionKind.MaterialFadeUp => new VisualEffect(0f, 28f * inv, 1f, 1f, progress),
+            NavTransitionKind.DesktopFadeSlide => new VisualEffect(16f * inv, 0f, 1f, 1f, progress),
+            _ => VisualEffect.Identity,
+        };
+    }
+
+    private static void RenderHiddenRoute(scoped ref FrameBuilder b, ComponentId selfId, NavStackEntry entry)
+    {
+        Style hiddenStyle = global::Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(0f, 0f, 0f, 0f),
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            Flags = StyleFlags.DisplayNone,
+        };
+
+        using InteractionSuppressionScope suppress = b.PushSuppressInteraction();
+        _ = b.OpenBox(in hiddenStyle);
+        MountAndRenderEntry(ref b, selfId, entry);
+        b.CloseBox();
+    }
+
+    private static void RenderVisibleRoute(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        NavStackEntry entry,
+        in VisualEffect effect,
+        bool suppressInteraction)
+    {
+        Style layerStyle = global::Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(0f, 0f, 0f, 0f),
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            Direction = FlexDirection.Column,
+            Overflow = OverflowMode.Clip,
+            OverflowY = OverflowAxis.Clip,
+        };
+
+        if (!effect.IsIdentity)
+        {
+            b.AttachVisualEffect(ref layerStyle, in effect);
+        }
+
+        if (suppressInteraction)
+        {
+            using InteractionSuppressionScope suppress = b.PushSuppressInteraction();
+            _ = b.OpenBox(in layerStyle);
+            MountAndRenderEntry(ref b, selfId, entry);
+            b.CloseBox();
+        }
+        else
+        {
+            _ = b.OpenBox(in layerStyle);
+            MountAndRenderEntry(ref b, selfId, entry);
+            b.CloseBox();
+        }
+    }
+
+    private static void MountAndRenderEntry(scoped ref FrameBuilder b, ComponentId selfId, NavStackEntry entry)
+    {
+        if (!b.TryGetChild(selfId, RouteCallSiteId, entry.StableKey, out RaviaComponent? child, out ComponentId childId))
+        {
+            child = entry.CreateComponent();
+            childId = b.MountChild(selfId, RouteCallSiteId, entry.StableKey, child);
+        }
+
+        b.RenderChild(child, childId, paramsChanged: false);
+    }
+
+    private static void EmitScrim(scoped ref FrameBuilder b, float opacity)
+    {
+        float clamped = float.IsFinite(opacity) ? Math.Clamp(opacity, 0f, 1f) : 0f;
+        Style scrimStyle = global::Ravia.Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(0f, 0f, 0f, 0f),
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            Background = ColorToken.FromHexRgba(0x000000FFu),
+        };
+        var fx = new VisualEffect(0f, 0f, 1f, 1f, clamped);
+        b.AttachVisualEffect(ref scrimStyle, in fx);
+        _ = b.Box(in scrimStyle);
+    }
+}

@@ -71,6 +71,9 @@ public enum KeyCode : ushort
 
     /// <summary>Letter Z key.</summary>
     Z = 21,
+
+    /// <summary>Platform system Back navigation action (Android Back button/gesture or desktop Back).</summary>
+    NavigateBack = 22,
 }
 
 /// <summary>
@@ -163,6 +166,15 @@ public enum UiEventKind : byte
 
     /// <summary>A <c>&lt;Video&gt;</c> decoder or media pipeline reported an error (<see cref="UiEvent.MediaErrorCode"/>).</summary>
     VideoError = 20,
+
+    /// <summary>A <c>&lt;ScrollView&gt;</c> pull-to-refresh gesture crossed its threshold and released.</summary>
+    ScrollRefresh = 21,
+
+    /// <summary>A <c>&lt;ScrollView&gt;</c> scrolled within its <c>EndReachedThreshold</c> of the end of content.</summary>
+    ScrollEndReached = 22,
+
+    /// <summary>A captured pointer gesture was cancelled by OS touch cancel, window blur, or gesture takeover.</summary>
+    PointerCancel = 23,
 }
 
 /// <summary>

@@ -103,6 +103,27 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     public bool HasRawPointerMoveCapture => _interaction.HasRawPointerMoveCapture(_host);
 
     /// <inheritdoc />
+    public bool HasPendingEdgePan => _interaction.HasPendingEdgePan;
+
+    /// <inheritdoc />
+    public bool HasActiveEdgePan => _interaction.HasActiveEdgePan;
+
+    /// <inheritdoc />
+    public bool CanHandleBack(FrameArena arena) => _interaction.CanHandleBack(arena, _host);
+
+    /// <inheritdoc />
+    public bool OnBack(FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleBack(arena, _host);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
     public int PendingImageDecodeCount => _host.Images?.PendingDecodeCount ?? 0;
 
     /// <inheritdoc />

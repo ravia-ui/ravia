@@ -336,31 +336,36 @@ public sealed partial class TextInputStateTable
 
             ref readonly ElementNode containerNode = ref nodes[(int)slot.ContainerNodeIndex];
             ref readonly LayoutBox containerBox = ref boxes[(int)slot.ContainerNodeIndex];
-            float border = float.IsFinite(containerNode.Style.BorderWidth) && containerNode.Style.BorderWidth > 0f
-                ? containerNode.Style.BorderWidth
-                : 0f;
-            float padL = float.IsFinite(containerNode.Style.Padding.Left) && containerNode.Style.Padding.Left > 0f
-                ? containerNode.Style.Padding.Left
-                : 0f;
-            float padR = float.IsFinite(containerNode.Style.Padding.Right) && containerNode.Style.Padding.Right > 0f
-                ? containerNode.Style.Padding.Right
-                : 0f;
-
-            float padT = float.IsFinite(containerNode.Style.Padding.Top) && containerNode.Style.Padding.Top > 0f
-                ? containerNode.Style.Padding.Top
-                : 0f;
-            float padB = float.IsFinite(containerNode.Style.Padding.Bottom) && containerNode.Style.Padding.Bottom > 0f
-                ? containerNode.Style.Padding.Bottom
-                : 0f;
-
-            slot.InnerLeftX = containerBox.X + border + padL;
-            slot.InnerWidth = MathF.Max(0f, containerBox.Width - (border * 2f) - padL - padR);
-            slot.InnerTopY = containerBox.Y + border + padT;
-            slot.InnerHeight = MathF.Max(0f, containerBox.Height - (border * 2f) - padT - padB);
-            if (slot.IsMultiline)
+            bool hiddenInLayout = (containerNode.Style.Flags & StyleFlags.DisplayNone) != 0 ||
+                (containerBox.Width <= 0f && containerBox.Height <= 0f);
+            if (!hiddenInLayout)
             {
-                float maxScrollY = MathF.Max(0f, slot.MultilineContentHeight - slot.InnerHeight);
-                slot.Buffer.VerticalScrollY = Math.Clamp(slot.Buffer.VerticalScrollY, 0f, maxScrollY);
+                float border = float.IsFinite(containerNode.Style.BorderWidth) && containerNode.Style.BorderWidth > 0f
+                    ? containerNode.Style.BorderWidth
+                    : 0f;
+                float padL = float.IsFinite(containerNode.Style.Padding.Left) && containerNode.Style.Padding.Left > 0f
+                    ? containerNode.Style.Padding.Left
+                    : 0f;
+                float padR = float.IsFinite(containerNode.Style.Padding.Right) && containerNode.Style.Padding.Right > 0f
+                    ? containerNode.Style.Padding.Right
+                    : 0f;
+
+                float padT = float.IsFinite(containerNode.Style.Padding.Top) && containerNode.Style.Padding.Top > 0f
+                    ? containerNode.Style.Padding.Top
+                    : 0f;
+                float padB = float.IsFinite(containerNode.Style.Padding.Bottom) && containerNode.Style.Padding.Bottom > 0f
+                    ? containerNode.Style.Padding.Bottom
+                    : 0f;
+
+                slot.InnerLeftX = containerBox.X + border + padL;
+                slot.InnerWidth = MathF.Max(0f, containerBox.Width - (border * 2f) - padL - padR);
+                slot.InnerTopY = containerBox.Y + border + padT;
+                slot.InnerHeight = MathF.Max(0f, containerBox.Height - (border * 2f) - padT - padB);
+                if (slot.IsMultiline)
+                {
+                    float maxScrollY = MathF.Max(0f, slot.MultilineContentHeight - slot.InnerHeight);
+                    slot.Buffer.VerticalScrollY = Math.Clamp(slot.Buffer.VerticalScrollY, 0f, maxScrollY);
+                }
             }
 
             slot.TextColor = containerNode.Style.TextColor;

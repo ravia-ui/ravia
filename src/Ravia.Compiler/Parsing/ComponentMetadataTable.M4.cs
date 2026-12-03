@@ -36,6 +36,33 @@ internal readonly struct CascadingParameterDescriptor : IEquatable<CascadingPara
     }
 }
 
+internal readonly struct TypedCallbackDescriptor : IEquatable<TypedCallbackDescriptor>
+{
+    public readonly string PropertyName;
+    public readonly string ValueTypeName;
+
+    public TypedCallbackDescriptor(string propertyName, string valueTypeName)
+    {
+        PropertyName = propertyName;
+        ValueTypeName = valueTypeName;
+    }
+
+    public bool Equals(TypedCallbackDescriptor other) =>
+        string.Equals(PropertyName, other.PropertyName, StringComparison.Ordinal) &&
+        string.Equals(ValueTypeName, other.ValueTypeName, StringComparison.Ordinal);
+
+    public override bool Equals(object? obj) => obj is TypedCallbackDescriptor other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            return (StringComparer.Ordinal.GetHashCode(PropertyName) * 397) ^
+                   StringComparer.Ordinal.GetHashCode(ValueTypeName);
+        }
+    }
+}
+
 internal readonly struct BindableCallbackDescriptor : IEquatable<BindableCallbackDescriptor>
 {
     public readonly string PropertyName;
@@ -351,14 +378,17 @@ internal readonly partial struct ComponentMetadataTable
                 }
 
                 if (HasParameterAttributeSyntax(prop) &&
-                    propName.EndsWith("Changed", StringComparison.Ordinal) &&
-                    propName.Length > "Changed".Length &&
                     TryExtractGenericTypeArg(prop.Type, "RaviaCallback", out TypeSyntax? cbArgSyntax) &&
                     cbArgSyntax is not null)
                 {
-                    string boundProp = propName.Substring(0, propName.Length - "Changed".Length);
                     string resolvedValType = ResolveTypeSyntax(cbArgSyntax, doc, compilation);
-                    builder.AddBindableCallback(new BindableCallbackDescriptor(boundProp, resolvedValType, propName), preferExisting: true);
+                    builder.AddTypedCallback(new TypedCallbackDescriptor(propName, resolvedValType), preferExisting: true);
+                    if (propName.EndsWith("Changed", StringComparison.Ordinal) &&
+                        propName.Length > "Changed".Length)
+                    {
+                        string boundProp = propName.Substring(0, propName.Length - "Changed".Length);
+                        builder.AddBindableCallback(new BindableCallbackDescriptor(boundProp, resolvedValType, propName), preferExisting: true);
+                    }
                 }
 
                 if (compilation is not null && knownSymbols.RaviaComponent is not null)
@@ -767,10 +797,19 @@ internal readonly partial struct ComponentMetadataTable
     {
         private readonly Dictionary<string, CascadingParameterDescriptor> _cascading = new(StringComparer.Ordinal);
         private readonly Dictionary<string, BindableCallbackDescriptor> _bindables = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, TypedCallbackDescriptor> _typedCallbacks = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Path, bool TakesEvent), KeyedMethodDescriptor> _keyedMethods = new();
         private readonly HashSet<string> _callbackProperties = new(StringComparer.Ordinal);
 
         public void AddCallbackProperty(string propertyName) => _callbackProperties.Add(propertyName);
+
+        public void AddTypedCallback(TypedCallbackDescriptor desc, bool preferExisting)
+        {
+            if (!preferExisting || !_typedCallbacks.ContainsKey(desc.PropertyName))
+            {
+                _typedCallbacks[desc.PropertyName] = desc;
+            }
+        }
 
         public void AddCascadingParameter(CascadingParameterDescriptor desc, bool preferExisting)
         {
@@ -840,6 +879,10 @@ internal readonly partial struct ComponentMetadataTable
             foreach (string cb in _callbackProperties) callbacks.Add(cb);
             callbacks.Sort(StringComparer.Ordinal);
 
+            var typedCallbacks = new List<TypedCallbackDescriptor>(_typedCallbacks.Count);
+            foreach (TypedCallbackDescriptor tc in _typedCallbacks.Values) typedCallbacks.Add(tc);
+            typedCallbacks.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.PropertyName, b.PropertyName));
+
             return new ComponentDescriptor(
                 ns,
                 name,
@@ -850,7 +893,8 @@ internal readonly partial struct ComponentMetadataTable
                 EquatableArray<BindableCallbackDescriptor>.FromList(binds),
                 EquatableArray<KeyedMethodDescriptor>.FromList(keyed),
                 HasCustomBaseClass,
-                EquatableArray<string>.FromList(callbacks));
+                EquatableArray<string>.FromList(callbacks),
+                EquatableArray<TypedCallbackDescriptor>.FromList(typedCallbacks));
         }
     }
 }

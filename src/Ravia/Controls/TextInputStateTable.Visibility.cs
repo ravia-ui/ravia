@@ -25,7 +25,15 @@ public sealed partial class TextInputStateTable
         // First scan Pass-2 overlays so Pass-1 base inputs know if any occluding overlay covers them.
         if (arena.HasOverlays)
         {
-            CollectOverlayPortals(nodes, boxes, arena.RootNodeIndex, overlayRoots, occludeRects, overlayOccludes, ref overlayCount);
+            CollectOverlayPortals(
+                nodes,
+                boxes,
+                arena.ActiveVisualEffects,
+                arena.RootNodeIndex,
+                overlayRoots,
+                occludeRects,
+                overlayOccludes,
+                ref overlayCount);
         }
 
         // Pass 1: base tree (skipping OverlayPortal and DisplayNone subtrees).
@@ -68,13 +76,14 @@ public sealed partial class TextInputStateTable
     private static void CollectOverlayPortals(
         ReadOnlySpan<ElementNode> nodes,
         ReadOnlySpan<LayoutBox> boxes,
+        ReadOnlySpan<VisualEffect> visualEffects,
         uint rootIndex,
         Span<uint> overlayRoots,
         Span<float> occludeRects,
         Span<byte> overlayOccludes,
         ref int overlayCount)
     {
-        CollectDirectOverlayPortals(nodes, boxes, rootIndex, followRootSiblings: true, overlayRoots, occludeRects, overlayOccludes, ref overlayCount);
+        CollectDirectOverlayPortals(nodes, boxes, visualEffects, rootIndex, followRootSiblings: true, overlayRoots, occludeRects, overlayOccludes, ref overlayCount);
 
         // Drain nested OverlayPortals inside already-collected portals in exact Pass-2 GPU paint order.
         for (int i = 0; i < overlayCount; i++)
@@ -82,7 +91,7 @@ public sealed partial class TextInputStateTable
             uint firstChild = nodes[(int)overlayRoots[i]].FirstChildIndex;
             if (firstChild != ElementNode.NoneIndex)
             {
-                CollectDirectOverlayPortals(nodes, boxes, firstChild, followRootSiblings: true, overlayRoots, occludeRects, overlayOccludes, ref overlayCount);
+                CollectDirectOverlayPortals(nodes, boxes, visualEffects, firstChild, followRootSiblings: true, overlayRoots, occludeRects, overlayOccludes, ref overlayCount);
             }
         }
     }
@@ -90,6 +99,7 @@ public sealed partial class TextInputStateTable
     private static void CollectDirectOverlayPortals(
         ReadOnlySpan<ElementNode> nodes,
         ReadOnlySpan<LayoutBox> boxes,
+        ReadOnlySpan<VisualEffect> visualEffects,
         uint startIndex,
         bool followRootSiblings,
         Span<uint> overlayRoots,
@@ -126,16 +136,46 @@ public sealed partial class TextInputStateTable
                 if (overlayCount < overlayRoots.Length)
                 {
                     ref readonly LayoutBox b = ref boxes[(int)idx];
+                    float left = b.X;
+                    float top = b.Y;
+                    float right = b.X + b.Width;
+                    float bottom = b.Y + b.Height;
+                    bool visible = b.Width > 0f && b.Height > 0f;
+
+                    uint fxIdx = node.Style.VisualEffectIndex;
+                    if (visible && fxIdx > 0 && fxIdx <= (uint)visualEffects.Length)
+                    {
+                        ref readonly VisualEffect fx = ref visualEffects[(int)(fxIdx - 1)];
+                        if (fx.Opacity <= 0.001f || MathF.Abs(fx.ScaleX) <= 0.001f || MathF.Abs(fx.ScaleY) <= 0.001f)
+                        {
+                            visible = false;
+                        }
+                        else
+                        {
+                            float pivotX = b.X + (b.Width * fx.OriginX);
+                            float pivotY = b.Y + (b.Height * fx.OriginY);
+                            float sx = MathF.Abs(fx.ScaleX);
+                            float sy = MathF.Abs(fx.ScaleY);
+                            float halfW = (b.Width * sx) * 0.5f;
+                            float halfH = (b.Height * sy) * 0.5f;
+                            float cx = pivotX + (((b.X + (b.Width * 0.5f)) - pivotX) * sx) + fx.TranslateX;
+                            float cy = pivotY + (((b.Y + (b.Height * 0.5f)) - pivotY) * sy) + fx.TranslateY;
+                            left = cx - halfW;
+                            top = cy - halfH;
+                            right = cx + halfW;
+                            bottom = cy + halfH;
+                        }
+                    }
+
                     overlayRoots[overlayCount] = idx;
-                    overlayOccludes[overlayCount] = (node.Style.Flags & StyleFlags.OverlayOccludesPointer) != 0 &&
-                        b.Width > 0f && b.Height > 0f
+                    overlayOccludes[overlayCount] = (node.Style.Flags & StyleFlags.OverlayOccludesPointer) != 0 && visible
                         ? (byte)1
                         : (byte)0;
                     int r = overlayCount * 4;
-                    occludeRects[r] = b.X;
-                    occludeRects[r + 1] = b.Y;
-                    occludeRects[r + 2] = b.X + b.Width;
-                    occludeRects[r + 3] = b.Y + b.Height;
+                    occludeRects[r] = left;
+                    occludeRects[r + 1] = top;
+                    occludeRects[r + 2] = right;
+                    occludeRects[r + 3] = bottom;
                     overlayCount++;
                 }
 

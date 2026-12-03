@@ -1,0 +1,81 @@
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<OverlayHost Controller="@Overlays">
+    <AdaptiveScaffold Destinations="@_destinations" @bind-SelectedIndex="_tabIndex">
+        <Body>
+            @if (_tabIndex == 0)
+            {
+                <NavHost Controller="@Navigator" PlatformStyle="@NavigationPlatformStyle.Auto" />
+            }
+            else
+            {
+                <SplitView @bind-HasDetail="_hasSelection" MasterWidth="@320">
+                    <Master>
+                        <ScrollView Class="flex-1 p-3 gap-2"
+                                    IsRefreshing="@_isRefreshing"
+                                    OnRefresh="HandleRefresh"
+                                    OnEndReached="HandleLoadMore"
+                                    EndReachedThreshold="120">
+                            <Button Class="p-3 rounded-lg bg-surface" OnClick="SelectFirst">
+                                <Text Class="text-sm font-semibold text-primary">Alpine Ridge</Text>
+                            </Button>
+                        </ScrollView>
+                    </Master>
+                    <Detail>
+                        <Col Class="flex-1 p-4 gap-3">
+                            <Menu @bind-IsOpen="_menuOpen" Items="@_menuItems" OnSelect="HandleMenuAction">
+                                <Trigger>
+                                    <Button Class="px-3 py-2 rounded-md bg-surface-elevated" OnClick="ToggleMenu">
+                                        <Icon Name="RaviaIcon.MoreVertical" Class="w-5 h-5 text-primary" />
+                                    </Button>
+                                </Trigger>
+                            </Menu>
+                        </Col>
+                    </Detail>
+                </SplitView>
+            }
+        </Body>
+    </AdaptiveScaffold>
+
+    <BottomSheet @bind-DetentIndex="_sheetDetent" Detents="@_detents" IsVisible="@(_tabIndex == 0)">
+        <Header>
+            <Text Class="text-sm font-semibold text-primary">Nearby Spots</Text>
+        </Header>
+        <ChildContent>
+            <Text Class="text-xs text-secondary">Peek, half, and full detents over interactive maps.</Text>
+        </ChildContent>
+    </BottomSheet>
+</OverlayHost>
+
+@code {
+    private static readonly AdaptiveDestination[] _destinations =
+    [
+        new("explore", "Explore", RaviaIcon.Home),
+        new("spots", "Spots", RaviaIcon.MapPin, BadgeCount: 2),
+    ];
+
+    private static readonly RaviaMenuItem[] _menuItems =
+    [
+        new("share", "Share", RaviaIcon.Share, Shortcut: "⌘S"),
+        new("sep", string.Empty, IsSeparator: true),
+        new("delete", "Delete", RaviaIcon.Trash, IsDestructive: true),
+    ];
+
+    private static readonly float[] _detents = [0.22f, 0.50f, 0.88f];
+
+    [Parameter] public NavigationController? Navigator { get; set; }
+    [Parameter] public OverlayController? Overlays { get; set; }
+
+    private int _tabIndex;
+    private bool _hasSelection;
+    private bool _menuOpen;
+    private bool _isRefreshing;
+    private int _sheetDetent;
+
+    private void SelectFirst() { _hasSelection = true; StateHasChanged(); }
+    private void ToggleMenu() { _menuOpen = !_menuOpen; StateHasChanged(); }
+    private void HandleRefresh() { _isRefreshing = false; StateHasChanged(); }
+    private void HandleLoadMore() => StateHasChanged();
+    private void HandleMenuAction(string id) => Overlays?.ShowSnackbar(new SnackbarOptions($"Selected {id}"));
+}

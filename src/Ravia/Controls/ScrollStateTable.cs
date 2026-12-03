@@ -278,9 +278,18 @@ public sealed partial class ScrollStateTable
             slot.VelocityY = 0f;
             slot.IsGestureActive = false;
             slot.IsRubberBanding = false;
-            SetAnimating(ref slot, false);
+            if (!slot.IsPullAnimating)
+            {
+                SetAnimating(ref slot, false);
+            }
+
             UpdatePinnedToBottom(ref slot, maxY);
+            CheckEndReached(ref slot);
             host?.MarkComponentDirty(slot.OwnerId);
+            if (host is not null)
+            {
+                _ = DrainPendingEvents(host);
+            }
         }
     }
 
@@ -331,13 +340,22 @@ public sealed partial class ScrollStateTable
 
         if (precise && phase != ScrollPhase.None)
         {
+            if (TryApplyPullToRefreshGesture(ref slot, safeDy, phase, host, out bool pullConsumed))
+            {
+                consumed = pullConsumed;
+                return true;
+            }
+
             if (phase == ScrollPhase.Began)
             {
                 slot.IsGestureActive = true;
                 slot.IsRubberBanding = false;
                 slot.VelocityX = 0f;
                 slot.VelocityY = 0f;
-                SetAnimating(ref slot, false);
+                if (!slot.IsPullAnimating)
+                {
+                    SetAnimating(ref slot, false);
+                }
             }
             else if (phase is ScrollPhase.Changed or ScrollPhase.MomentumChanged)
             {
@@ -345,7 +363,10 @@ public sealed partial class ScrollStateTable
                 slot.IsRubberBanding = false;
                 slot.VelocityX = 0f;
                 slot.VelocityY = 0f;
-                SetAnimating(ref slot, false);
+                if (!slot.IsPullAnimating)
+                {
+                    SetAnimating(ref slot, false);
+                }
             }
 
             bool moved = false;
@@ -389,6 +410,7 @@ public sealed partial class ScrollStateTable
             if (moved)
             {
                 UpdatePinnedToBottom(ref slot, maxY);
+                CheckEndReached(ref slot);
                 consumed = true;
                 host.MarkComponentDirty(slot.OwnerId);
             }
@@ -408,7 +430,11 @@ public sealed partial class ScrollStateTable
             slot.IsRubberBanding = false;
             slot.VelocityX = 0f;
             slot.VelocityY = 0f;
-            SetAnimating(ref slot, false);
+            if (!slot.IsPullAnimating)
+            {
+                SetAnimating(ref slot, false);
+            }
+
             if (!movedX && !movedY)
             {
                 return false;
@@ -417,6 +443,7 @@ public sealed partial class ScrollStateTable
             slot.OffsetX = nextX;
             slot.OffsetY = nextY;
             UpdatePinnedToBottom(ref slot, maxY);
+            CheckEndReached(ref slot);
             consumed = true;
             host.MarkComponentDirty(slot.OwnerId);
             return true;
@@ -436,13 +463,18 @@ public sealed partial class ScrollStateTable
             slot.VelocityY = 0f;
             slot.IsGestureActive = false;
             slot.IsRubberBanding = false;
-            SetAnimating(ref slot, false);
+            if (!slot.IsPullAnimating)
+            {
+                SetAnimating(ref slot, false);
+            }
+
             return false;
         }
 
         slot.OffsetX = targetX;
         slot.OffsetY = targetY;
         UpdatePinnedToBottom(ref slot, maxY);
+        CheckEndReached(ref slot);
         slot.VelocityX = canMoveX && targetX > 0.01f && targetX < maxX - 0.01f
             ? AccumulateDiscreteVelocity(slot.VelocityX, stepX)
             : 0f;
@@ -452,7 +484,11 @@ public sealed partial class ScrollStateTable
         slot.IsGestureActive = false;
         slot.IsRubberBanding = false;
         slot.IsTouchFling = false;
-        SetAnimating(ref slot, MathF.Abs(slot.VelocityX) > VelocityEpsilon || MathF.Abs(slot.VelocityY) > VelocityEpsilon);
+        SetAnimating(
+            ref slot,
+            slot.IsPullAnimating ||
+            MathF.Abs(slot.VelocityX) > VelocityEpsilon ||
+            MathF.Abs(slot.VelocityY) > VelocityEpsilon);
         consumed = true;
         host.MarkComponentDirty(slot.OwnerId);
         return true;
@@ -618,6 +654,15 @@ public sealed partial class ScrollStateTable
             ref readonly LayoutBox vpBox = ref boxes[(int)slot.ViewportNodeIndex];
             ref readonly LayoutBox contentBox = ref boxes[(int)slot.ContentNodeIndex];
 
+            // Preserve measured metrics & scroll offsets when the scroll container sits inside a
+            // DisplayNone subtree (e.g., occluded <NavHost> routes or compact <SplitView> master pane).
+            if (slot.HasMeasuredLayout &&
+                ((vpNode.Style.Flags & StyleFlags.DisplayNone) != 0 ||
+                 (vpBox.Width <= 0f && vpBox.Height <= 0f)))
+            {
+                continue;
+            }
+
             float border = float.IsFinite(vpNode.Style.BorderWidth) && vpNode.Style.BorderWidth > 0f
                 ? vpNode.Style.BorderWidth
                 : 0f;
@@ -715,7 +760,11 @@ public sealed partial class ScrollStateTable
 
                 UpdatePinnedToBottom(ref slot, maxY);
             }
+
+            CheckEndReached(ref slot);
         }
+
+        _ = DrainPendingEvents(host);
     }
 
     /// <summary>Rebases node indices and refreshes visited frames for a memoized component subtree.</summary>
@@ -779,6 +828,8 @@ public sealed partial class ScrollStateTable
     public void Clear()
     {
         Array.Clear(_slots);
+        Array.Clear(_pendingEvents);
+        _pendingEventCount = 0;
         _activeAnimationCount = 0;
         _draggingSlotIndex = -1;
     }
@@ -826,6 +877,9 @@ public sealed partial class ScrollStateTable
         StableKey = stableKey,
         ViewportNodeIndex = ElementNode.NoneIndex,
         ContentNodeIndex = ElementNode.NoneIndex,
+        PullThresholdPx = DefaultPullToRefreshThresholdPx,
+        EndReachedThresholdPx = DefaultEndReachedThresholdPx,
+        EndReachedArmed = true,
     };
 
     private void SetAnimating(ref ScrollSlot slot, bool animating)
@@ -874,6 +928,17 @@ public sealed partial class ScrollStateTable
         public bool IsRubberBanding;
         public bool IsTouchFling;
         public bool IsAnimating;
+        public ushort EventSlotId;
+        public bool EnablePullToRefresh;
+        public bool IsRefreshing;
+        public float PullThresholdPx;
+        public float PullOffsetPx;
+        public float PullVelocity;
+        public bool IsPullAnimating;
+        public bool HasEndReachedHandler;
+        public float EndReachedThresholdPx;
+        public bool EndReachedArmed;
+        public float LastEndReachedContentExtent;
 
         public readonly bool AllowsX => Direction is ScrollDirection.Horizontal or ScrollDirection.Both;
         public readonly bool AllowsY => Direction is ScrollDirection.Vertical or ScrollDirection.Both;

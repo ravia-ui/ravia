@@ -1,0 +1,477 @@
+namespace Ravia.Controls;
+
+/// <summary>
+/// Tablet-first responsive navigation shell automatically adapting across <see cref="WindowSizeClass"/>:
+/// Bottom Navigation Bar on <see cref="WindowSizeClass.Compact"/> (<c>&lt; 600 pt</c>),
+/// Navigation Rail on <see cref="WindowSizeClass.Medium"/> (<c>600–839 pt</c>), and persistent
+/// Sidebar on <see cref="WindowSizeClass.Expanded"/> (<c>&gt;= 840 pt</c>), with
+/// <see cref="InputModality"/>-aware touch target sizing and zero steady-state GC allocations.
+/// </summary>
+public sealed class AdaptiveScaffold : RaviaComponent
+{
+    private const uint DestKeySalt = 0x4144_5343u; // 'ADSC'
+    private const ushort DestSlotBase = 100;
+    private const int MaxDestinations = 64;
+
+    private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+
+    /// <summary>Ordered top-level navigation destinations.</summary>
+    [Parameter]
+    public IReadOnlyList<AdaptiveDestination>? Destinations { get; set; }
+
+    /// <summary>Currently active destination index.</summary>
+    [Parameter]
+    public int SelectedIndex { get; set; }
+
+    /// <summary>Zero-GC callback invoked when a destination is tapped or activated (supports <c>@bind-SelectedIndex</c>).</summary>
+    [Parameter]
+    public RaviaCallback<int> SelectedIndexChanged { get; set; }
+
+    /// <summary>Primary content pane rendered inside the scaffold.</summary>
+    [Parameter]
+    public RenderFragment Body { get; set; }
+
+    /// <summary>Implicit child content fallback used when <see cref="Body"/> is not specified.</summary>
+    [Parameter]
+    public RenderFragment ChildContent { get; set; }
+
+    /// <summary>Optional top app bar rendered above the main body content.</summary>
+    [Parameter]
+    public RenderFragment TopBar { get; set; }
+
+    /// <summary>Optional header slot rendered at the top of the Expanded Sidebar (and as fallback on Medium Rail when <see cref="RailHeader"/> is unset).</summary>
+    [Parameter]
+    public RenderFragment Header { get; set; }
+
+    /// <summary>Optional narrow header slot (e.g., an icon-only brand mark) rendered at the top of the Medium NavigationRail.</summary>
+    [Parameter]
+    public RenderFragment RailHeader { get; set; }
+
+    /// <summary>Optional footer slot rendered at the bottom of the Expanded Sidebar (or Medium Rail).</summary>
+    [Parameter]
+    public RenderFragment Footer { get; set; }
+
+    /// <summary>Expanded sidebar width in logical points (default <c>248 pt</c>).</summary>
+    [Parameter]
+    public float SidebarWidth { get; set; } = 248f;
+
+    /// <summary>Medium navigation rail width in logical points (default <c>76 pt</c>).</summary>
+    [Parameter]
+    public float RailWidth { get; set; } = 76f;
+
+    /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
+    [Parameter]
+    public StyleOverride Style { get; set; }
+
+    /// <inheritdoc />
+    protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
+    {
+        if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
+        {
+            _viewport = next;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    {
+        WindowSizeClass sizeClass = _viewport.SizeClass;
+        InputModality modality = _viewport.InputModality;
+        SafeAreaInsets safe = _viewport.SafeArea;
+        bool isCompact = sizeClass == WindowSizeClass.Compact;
+
+        Style rootStyle = global::Ravia.Style.Default with
+        {
+            FlexGrow = 1f,
+            FlexShrink = 1f,
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Percent(100f),
+            MinWidth = Dimension.Px(0f),
+            MinHeight = Dimension.Px(0f),
+            Background = ColorToken.FromTheme(ThemeColorId.AppBackground),
+            Direction = isCompact ? FlexDirection.Column : FlexDirection.Row,
+        };
+        Style.ApplyTo(ref rootStyle);
+
+        _ = b.OpenBox(in rootStyle);
+
+        if (sizeClass == WindowSizeClass.Expanded)
+        {
+            RenderExpandedSidebar(ref b, selfId, modality, in safe);
+            RenderContentColumn(ref b, in safe, padTop: true, padBottom: true);
+        }
+        else if (sizeClass == WindowSizeClass.Medium)
+        {
+            RenderMediumRail(ref b, selfId, modality, in safe);
+            RenderContentColumn(ref b, in safe, padTop: true, padBottom: true);
+        }
+        else
+        {
+            RenderContentColumn(ref b, in safe, padTop: true, padBottom: false);
+            RenderCompactBottomBar(ref b, selfId, modality, in safe);
+        }
+
+        b.CloseBox();
+    }
+
+    /// <inheritdoc />
+    public override void DispatchEvent(int slotId, in UiEvent e)
+    {
+        if (e.Kind != UiEventKind.Click)
+        {
+            return;
+        }
+
+        int index = slotId - DestSlotBase;
+        IReadOnlyList<AdaptiveDestination>? destinations = Destinations;
+        if (destinations is null || (uint)index >= (uint)destinations.Count)
+        {
+            return;
+        }
+
+        if (index != SelectedIndex)
+        {
+            SelectedIndexChanged.Invoke(index);
+        }
+    }
+
+    private void RenderContentColumn(scoped ref FrameBuilder b, in SafeAreaInsets safe, bool padTop, bool padBottom)
+    {
+        Style colStyle = global::Ravia.Style.Default with
+        {
+            FlexGrow = 1f,
+            FlexShrink = 1f,
+            MinWidth = Dimension.Px(0f),
+            MinHeight = Dimension.Px(0f),
+            Direction = FlexDirection.Column,
+            Padding = new Edges(padTop ? safe.Top : 0f, safe.Right, padBottom ? safe.Bottom : 0f, 0f),
+        };
+        _ = b.OpenBox(in colStyle);
+
+        if (TopBar.HasValue)
+        {
+            TopBar.Invoke(ref b);
+        }
+
+        Style bodyWrap = global::Ravia.Style.Default with
+        {
+            FlexGrow = 1f,
+            FlexShrink = 1f,
+            MinWidth = Dimension.Px(0f),
+            MinHeight = Dimension.Px(0f),
+            Direction = FlexDirection.Column,
+        };
+        _ = b.OpenBox(in bodyWrap);
+        if (Body.HasValue)
+        {
+            Body.Invoke(ref b);
+        }
+        else if (ChildContent.HasValue)
+        {
+            ChildContent.Invoke(ref b);
+        }
+
+        b.CloseBox();
+        b.CloseBox();
+    }
+
+    private void RenderExpandedSidebar(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        InputModality modality,
+        in SafeAreaInsets safe)
+    {
+        float width = float.IsFinite(SidebarWidth) && SidebarWidth > 120f ? SidebarWidth : 248f;
+        Style navStyle = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Px(width + safe.Left),
+            FlexShrink = 0f,
+            Height = Dimension.Percent(100f),
+            Direction = FlexDirection.Column,
+            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            Padding = new Edges(12f + safe.Top, 10f, 12f + safe.Bottom, 10f + safe.Left),
+            GapRow = 4f,
+            Overflow = OverflowMode.Clip,
+            OverflowY = OverflowAxis.Clip,
+        };
+        _ = b.OpenBox(in navStyle);
+
+        if (Header.HasValue)
+        {
+            Header.Invoke(ref b);
+        }
+
+        Style listStyle = global::Ravia.Style.Default with
+        {
+            FlexGrow = 1f,
+            FlexShrink = 1f,
+            Direction = FlexDirection.Column,
+            GapRow = 4f,
+        };
+        _ = b.OpenBox(in listStyle);
+        RenderDestinations(ref b, selfId, WindowSizeClass.Expanded, modality);
+        b.CloseBox();
+
+        if (Footer.HasValue)
+        {
+            Footer.Invoke(ref b);
+        }
+
+        b.CloseBox();
+
+        EmitVerticalDivider(ref b);
+    }
+
+    private void RenderMediumRail(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        InputModality modality,
+        in SafeAreaInsets safe)
+    {
+        float width = float.IsFinite(RailWidth) && RailWidth > 56f ? RailWidth : 76f;
+        Style railStyle = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Px(width + safe.Left),
+            FlexShrink = 0f,
+            Height = Dimension.Percent(100f),
+            Direction = FlexDirection.Column,
+            AlignItems = AlignItems.Center,
+            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            Padding = new Edges(12f + safe.Top, 6f, 12f + safe.Bottom, 6f + safe.Left),
+            GapRow = 8f,
+            Overflow = OverflowMode.Clip,
+            OverflowY = OverflowAxis.Clip,
+        };
+        _ = b.OpenBox(in railStyle);
+
+        if (RailHeader.HasValue || Header.HasValue)
+        {
+            Style railHeaderWrap = global::Ravia.Style.Default with
+            {
+                Width = Dimension.Percent(100f),
+                Direction = FlexDirection.Row,
+                JustifyContent = JustifyContent.Center,
+                AlignItems = AlignItems.Center,
+                Overflow = OverflowMode.Clip,
+                OverflowY = OverflowAxis.Clip,
+                FlexShrink = 0f,
+            };
+            _ = b.OpenBox(in railHeaderWrap);
+            if (RailHeader.HasValue)
+            {
+                RailHeader.Invoke(ref b);
+            }
+            else
+            {
+                Header.Invoke(ref b);
+            }
+
+            b.CloseBox();
+        }
+
+        Style listStyle = global::Ravia.Style.Default with
+        {
+            FlexGrow = 1f,
+            FlexShrink = 1f,
+            Width = Dimension.Percent(100f),
+            Direction = FlexDirection.Column,
+            AlignItems = AlignItems.Center,
+            GapRow = 6f,
+        };
+        _ = b.OpenBox(in listStyle);
+        RenderDestinations(ref b, selfId, WindowSizeClass.Medium, modality);
+        b.CloseBox();
+
+        if (Footer.HasValue)
+        {
+            Footer.Invoke(ref b);
+        }
+
+        b.CloseBox();
+
+        EmitVerticalDivider(ref b);
+    }
+
+    private void RenderCompactBottomBar(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        InputModality modality,
+        in SafeAreaInsets safe)
+    {
+        EmitHorizontalDivider(ref b);
+
+        float itemHeight = ControlMetrics.ResolveMinHeight(modality, 52f, 56f);
+        Style barStyle = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Percent(100f),
+            MinHeight = Dimension.Px(itemHeight + safe.Bottom),
+            FlexShrink = 0f,
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.SpaceAround,
+            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            Padding = new Edges(4f, 8f + safe.Right, 4f + safe.Bottom, 8f + safe.Left),
+            GapColumn = 4f,
+        };
+        _ = b.OpenBox(in barStyle);
+        RenderDestinations(ref b, selfId, WindowSizeClass.Compact, modality);
+        b.CloseBox();
+    }
+
+    private void RenderDestinations(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        WindowSizeClass sizeClass,
+        InputModality modality)
+    {
+        IReadOnlyList<AdaptiveDestination>? destinations = Destinations;
+        if (destinations is null || destinations.Count == 0)
+        {
+            return;
+        }
+
+        int count = Math.Min(destinations.Count, MaxDestinations);
+        for (int i = 0; i < count; i++)
+        {
+            AdaptiveDestination dest = destinations[i];
+            bool selected = i == SelectedIndex;
+            uint key = RaviaKeys.Combine(DestKeySalt, (uint)(i + 1));
+            ushort slotId = (ushort)(DestSlotBase + i);
+            bool hovered = b.IsHovered(selfId.Value, key);
+            bool focused = b.IsFocused(selfId.Value, key);
+
+            ThemeColorId bg = selected
+                ? ThemeColorId.AccentMuted
+                : hovered
+                    ? ThemeColorId.SurfaceHover
+                    : ThemeColorId.Transparent;
+            ThemeColorId fg = selected ? ThemeColorId.Accent : ThemeColorId.TextSecondary;
+            RaviaIcon icon = selected && dest.SelectedIcon.HasValue ? dest.SelectedIcon.Value : dest.Icon;
+
+            float minH = sizeClass == WindowSizeClass.Expanded
+                ? ControlMetrics.ResolveMinHeight(modality, 38f, ControlMetrics.MinTouchTargetPt)
+                : ControlMetrics.ResolveMinHeight(modality, 48f, ControlMetrics.ComfortableTouchTargetPt);
+
+            Style itemStyle = global::Ravia.Style.Default with
+            {
+                FlexGrow = sizeClass == WindowSizeClass.Compact ? 1f : 0f,
+                FlexShrink = 1f,
+                Width = sizeClass == WindowSizeClass.Compact ? Dimension.Auto : Dimension.Percent(100f),
+                MinWidth = Dimension.Px(ControlMetrics.ResolveMinWidth(modality, 44f, ControlMetrics.MinTouchTargetPt)),
+                MinHeight = Dimension.Px(minH),
+                Direction = sizeClass == WindowSizeClass.Expanded ? FlexDirection.Row : FlexDirection.Column,
+                AlignItems = AlignItems.Center,
+                JustifyContent = sizeClass == WindowSizeClass.Expanded ? JustifyContent.FlexStart : JustifyContent.Center,
+                Padding = sizeClass == WindowSizeClass.Expanded
+                    ? new Edges(6f, 10f, 6f, 10f)
+                    : new Edges(4f, 4f, 4f, 4f),
+                GapColumn = 10f,
+                GapRow = 2f,
+                BorderRadius = Corners.All(8f),
+                Background = ColorToken.FromTheme(bg),
+                BorderWidth = focused ? 2f : 0f,
+                BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
+                Flags = StyleFlags.RoleButton,
+            };
+
+            const InteractionFlags Flags =
+                InteractionFlags.Clickable |
+                InteractionFlags.Hoverable |
+                InteractionFlags.Focusable |
+                InteractionFlags.Ripple;
+
+            uint nodeIdx = b.OpenBox(in itemStyle, selfId.Value, key, Flags, slotId);
+            b.SetAccessibilityLabel(nodeIdx, selfId.Value, key, dest.Label);
+
+            Style iconStyle = global::Ravia.Style.Default with
+            {
+                Width = Dimension.Px(sizeClass == WindowSizeClass.Expanded ? 18f : 20f),
+                Height = Dimension.Px(sizeClass == WindowSizeClass.Expanded ? 18f : 20f),
+                TextColor = ColorToken.FromTheme(fg),
+                FlexShrink = 0f,
+            };
+            _ = b.Icon(in iconStyle, icon);
+
+            Style labelStyle = global::Ravia.Style.Default with
+            {
+                FontSize = sizeClass == WindowSizeClass.Expanded ? 13f : 11f,
+                FontWeight = selected ? (ushort)600 : (ushort)500,
+                TextColor = ColorToken.FromTheme(fg),
+                Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
+                FlexGrow = sizeClass == WindowSizeClass.Expanded ? 1f : 0f,
+                FlexShrink = 1f,
+                MinWidth = Dimension.Px(0f),
+            };
+            _ = b.Text(in labelStyle, $"{dest.Label}");
+
+            if (dest.BadgeCount > 0)
+            {
+                EmitBadge(ref b, dest.BadgeCount, sizeClass == WindowSizeClass.Expanded);
+            }
+
+            b.CloseBox();
+        }
+    }
+
+    private static void EmitBadge(scoped ref FrameBuilder b, int count, bool inline)
+    {
+        Style badgeStyle = global::Ravia.Style.Default with
+        {
+            Position = inline ? PositionMode.Relative : PositionMode.Absolute,
+            Inset = inline ? Edges.Auto : new Edges(2f, 6f, float.NaN, float.NaN),
+            MinWidth = Dimension.Px(18f),
+            Height = Dimension.Px(18f),
+            Padding = new Edges(0f, 5f, 0f, 5f),
+            BorderRadius = Corners.All(9f),
+            Background = ColorToken.FromTheme(ThemeColorId.Danger),
+            JustifyContent = JustifyContent.Center,
+            AlignItems = AlignItems.Center,
+            FlexShrink = 0f,
+        };
+        _ = b.OpenBox(in badgeStyle);
+        Style textStyle = global::Ravia.Style.Default with
+        {
+            FontSize = 10f,
+            FontWeight = 700,
+            TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+            Flags = StyleFlags.TextNoWrap,
+        };
+        if (count > 99)
+        {
+            _ = b.Text(in textStyle, "99+"u8);
+        }
+        else
+        {
+            _ = b.Text(in textStyle, $"{count}");
+        }
+
+        b.CloseBox();
+    }
+
+    private static void EmitVerticalDivider(scoped ref FrameBuilder b)
+    {
+        Style div = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Px(1f),
+            Height = Dimension.Percent(100f),
+            FlexShrink = 0f,
+            Background = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+        };
+        _ = b.Box(in div);
+    }
+
+    private static void EmitHorizontalDivider(scoped ref FrameBuilder b)
+    {
+        Style div = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Percent(100f),
+            Height = Dimension.Px(1f),
+            FlexShrink = 0f,
+            Background = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+        };
+        _ = b.Box(in div);
+    }
+}
