@@ -87,12 +87,16 @@ public sealed partial class InteractionController
 
             bool suppressDesktopTextDrag = host.TextInputStates.UseNativeTextInputOverlay &&
                 (_deferredFocusComponentId != 0 || host.TextInputStates.SuppressNativeOverlayActivation);
-            if (!suppressDesktopTextDrag && TryHandleTextInputDrag(arena, host, x))
+            if (!suppressDesktopTextDrag && TryHandleTextInputDrag(arena, host, x, y))
             {
                 return true;
             }
 
-            HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable | InteractionFlags.PointerCapture);
+            HitTestMatch hit = HitTester.HitTest(
+                arena,
+                x,
+                y,
+                InteractionFlags.Clickable | InteractionFlags.PointerCapture | InteractionFlags.Ripple);
             bool insideCaptured = hit.Found &&
                 hit.ComponentId == _capturedComponentId &&
                 hit.StableKey == _capturedStableKey;
@@ -186,7 +190,11 @@ public sealed partial class InteractionController
             return true;
         }
 
-        HitTestMatch clickHit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable | InteractionFlags.PointerCapture);
+        HitTestMatch clickHit = HitTester.HitTest(
+            arena,
+            x,
+            y,
+            InteractionFlags.Clickable | InteractionFlags.PointerCapture | InteractionFlags.Ripple);
         HitTestMatch focusHit = HitTester.HitTest(arena, x, y, InteractionFlags.Focusable);
 
         if (!clickHit.Found)
@@ -272,11 +280,16 @@ public sealed partial class InteractionController
                 _snapshot.FocusedComponentId,
                 _snapshot.FocusedStableKey));
 
+        if ((clickHit.Flags & InteractionFlags.Ripple) != 0)
+        {
+            TriggerRippleAtPointer(arena, host, in clickHit, x, y);
+        }
+
         if (!host.ScrollStates.TryBeginThumbDrag(clickHit.ComponentId, clickHit.StableKey, x, y) &&
             !(host.TextInputStates.UseNativeTextInputOverlay &&
               (_deferredFocusComponentId != 0 || host.TextInputStates.SuppressNativeOverlayActivation)))
         {
-            _ = TryHandleTextInputPointerDown(host, clickHit.ComponentId, clickHit.StableKey, x, modifiers, clickCount);
+            _ = TryHandleTextInputPointerDown(host, clickHit.ComponentId, clickHit.StableKey, x, y, modifiers, clickCount);
         }
 
         if (clickHit.EventSlotId != 0)
@@ -307,6 +320,8 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
+        host.Ripples.ReleaseAllHeld(host);
+
         if (!HasPointerCapture)
         {
             ClearDeferredTouchFocus();
@@ -325,7 +340,11 @@ public sealed partial class InteractionController
         _suppressTextDragSelection = false;
         host.ScrollStates.EndThumbDrag();
 
-        HitTestMatch hit = HitTester.HitTest(arena, x, y, InteractionFlags.Clickable | InteractionFlags.PointerCapture);
+        HitTestMatch hit = HitTester.HitTest(
+            arena,
+            x,
+            y,
+            InteractionFlags.Clickable | InteractionFlags.PointerCapture | InteractionFlags.Ripple);
         bool insideCaptured = hit.Found && hit.ComponentId == capturedComp && hit.StableKey == capturedKey;
 
         UpdateSnapshotAndDirty(
@@ -421,6 +440,7 @@ public sealed partial class InteractionController
     public bool HandleWindowResignKey(ComponentHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
+        host.Ripples.ReleaseAllHeld(host);
         bool hadAny = HasPointerCapture ||
             _snapshot.HoveredComponentId != 0 ||
             _snapshot.PressedComponentId != 0 ||
@@ -508,6 +528,22 @@ public sealed partial class InteractionController
         for (int i = 0; i < count; i++)
         {
             HitTestMatch target = chain[i];
+            if (host.TextInputStates.ApplyMultilineWheelDelta(
+                target.ComponentId,
+                target.StableKey,
+                deltaY,
+                host,
+                out bool textConsumed))
+            {
+                anyHandled |= textConsumed;
+                if (textConsumed)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
             bool scrolled = host.ScrollStates.ApplyWheelDelta(
                 target.ComponentId,
                 target.StableKey,
@@ -574,7 +610,11 @@ public sealed partial class InteractionController
             return HandleTabFocus(arena, host, modifiers);
         }
 
-        if (key is KeyCode.PageUp or KeyCode.PageDown && TryHandlePageScroll(arena, host, key))
+        bool focusedIsMultilineText = _snapshot.FocusedComponentId != 0 &&
+            _snapshot.FocusedStableKey != 0 &&
+            host.TextInputStates.TryGetSlot(_snapshot.FocusedComponentId, _snapshot.FocusedStableKey) is { IsMultiline: true };
+
+        if (key is KeyCode.PageUp or KeyCode.PageDown && !focusedIsMultilineText && TryHandlePageScroll(arena, host, key))
         {
             return true;
         }
@@ -615,19 +655,27 @@ public sealed partial class InteractionController
         }
 
         if ((key == KeyCode.Enter || key == KeyCode.Space) &&
-            modifiers == KeyModifiers.None &&
-            (focusedNode.Flags & InteractionFlags.Clickable) != 0 &&
-            focusedNode.EventSlotId != 0)
+            modifiers == KeyModifiers.None)
         {
-            dispatched |= host.DispatchEvent(
-                new ComponentId(focusedNode.ComponentId),
-                focusedNode.EventSlotId,
-                new UiEvent(
-                    UiEventKind.Click,
-                    keyCode: (ushort)key,
-                    modifiers: (byte)modifiers,
-                    nodeIndex: focusedNode.NodeIndex,
-                    stableKey: focusedNode.StableKey));
+            if ((focusedNode.Flags & InteractionFlags.Ripple) != 0)
+            {
+                TriggerRippleCentered(arena, host, in focusedNode);
+                dispatched = true;
+            }
+
+            if ((focusedNode.Flags & InteractionFlags.Clickable) != 0 &&
+                focusedNode.EventSlotId != 0)
+            {
+                dispatched |= host.DispatchEvent(
+                    new ComponentId(focusedNode.ComponentId),
+                    focusedNode.EventSlotId,
+                    new UiEvent(
+                        UiEventKind.Click,
+                        keyCode: (ushort)key,
+                        modifiers: (byte)modifiers,
+                        nodeIndex: focusedNode.NodeIndex,
+                        stableKey: focusedNode.StableKey));
+            }
         }
 
         return dispatched;

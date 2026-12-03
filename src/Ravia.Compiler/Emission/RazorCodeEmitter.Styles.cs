@@ -115,7 +115,8 @@ internal sealed partial class RazorCodeEmitter
         int indent,
         string? dynamicStyleExpr = null,
         SourceSpan dynamicStyleSpan = default,
-        string? initialDirection = null)
+        string? initialDirection = null,
+        bool inheritTextColorOnly = false)
     {
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         bool hasDynamicStyle = dynamicStyleExpr is not null;
@@ -149,6 +150,10 @@ internal sealed partial class RazorCodeEmitter
             {
                 EmitInheritedDynamicTextFallbacks(parsedClass, condVar: null, styleVar, indent, applyToAllUnsetBase: isText || hasDynamicStyle || parsedClass.HasAnyResponsive);
             }
+            else if (inheritTextColorOnly)
+            {
+                EmitInheritedDynamicIconTextColorFallback(parsedClass, condVar: null, styleVar, indent);
+            }
         }
         else if (!parsedClass.IsMultiSegment && parsedClass.IsConditional)
         {
@@ -178,6 +183,10 @@ internal sealed partial class RazorCodeEmitter
             {
                 EmitInheritedDynamicTextFallbacks(parsedClass, condVar, styleVar, indent, applyToAllUnsetBase: isText || hasDynamicStyle || parsedClass.HasAnyResponsive);
             }
+            else if (inheritTextColorOnly)
+            {
+                EmitInheritedDynamicIconTextColorFallback(parsedClass, condVar, styleVar, indent);
+            }
         }
         else
         {
@@ -195,6 +204,33 @@ internal sealed partial class RazorCodeEmitter
             if (isContainer || isText)
             {
                 EmitFullInheritedTextSeed(styleVar, indent);
+            }
+            else if (inheritTextColorOnly && _textStyleScopes.Count > 0)
+            {
+                TextStyleScopeFrame parent = _textStyleScopes[_textStyleScopes.Count - 1];
+                if (parent.DynamicTextColorVar is not null)
+                {
+                    AppendIndent(indent);
+                    _renderBody.Append(styleVar).Append(".TextColor = ").Append(parent.DynamicTextColorVar).AppendLine(".TextColor;");
+                }
+                else if (parent.StaticTextColor.HasValue)
+                {
+                    AppendIndent(indent);
+                    _renderBody.Append(styleVar).Append(".TextColor = ");
+                    TailwindColor tc = parent.StaticTextColor.Value;
+                    if (tc.IsLiteral)
+                    {
+                        _renderBody.Append("global::Ravia.ColorToken.FromHexRgba(0x")
+                            .Append(tc.LiteralRgba8.ToString("X8", CultureInfo.InvariantCulture))
+                            .AppendLine("u);");
+                    }
+                    else
+                    {
+                        _renderBody.Append("global::Ravia.ColorToken.FromTheme(global::Ravia.ThemeColorId.")
+                            .Append(tc.ThemeEnumMember)
+                            .AppendLine(");");
+                    }
+                }
             }
 
             for (int i = 0; i < parsedClass.Segments.Count; i++)
@@ -600,7 +636,7 @@ internal sealed partial class RazorCodeEmitter
                 return;
             }
 
-            if (parsed.HasAnyMotionDirective)
+            if (parsed.HasAnyMotionDirective || parsed.HasAnyRippleDirective)
             {
                 _diagnostics.Add(new RazorDiagnosticInfo("RAV029", classAttr.Span, tagName));
                 return;

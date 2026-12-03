@@ -294,4 +294,35 @@ public sealed class FrameArenaAndUtf8Tests
         Assert.Throws<ObjectDisposedException>(() => arena.BeginFrame(100f, 100f, 1f));
         Assert.Throws<ObjectDisposedException>(() => arena.BuildPacket());
     }
+
+    [Fact]
+    public void FrameArena_RippleCapacityCapAndPingPongReset()
+    {
+        Assert.Equal(817_152, FrameArena.Utf8CapacityBytes);
+        using var arena = new FrameArena();
+
+        FrameBuilder b1 = arena.BeginFrame(200f, 100f, 1f);
+        uint root = b1.Box(Style.Default with { Width = Dimension.Px(100f), Height = Dimension.Px(50f) });
+        Assert.Equal(0u, root);
+
+        // Out-of-bounds target node is rejected cleanly.
+        Assert.False(b1.EmitRipple(new RippleEffect(99u, 0.5f, 0.5f, 20f, 0.2f, 0f, ColorToken.FromTheme(ThemeColorId.Accent))));
+
+        for (int i = 0; i < FrameArena.MaxRipples; i++)
+        {
+            Assert.True(b1.EmitRipple(new RippleEffect(root, 0.5f, 0.5f, 10f + i, 0.2f, 0f, ColorToken.FromTheme(ThemeColorId.Accent))));
+        }
+
+        // 65th ripple is rejected cleanly (never overflows slab).
+        Assert.False(b1.EmitRipple(new RippleEffect(root, 0.5f, 0.5f, 99f, 0.2f, 0f, ColorToken.FromTheme(ThemeColorId.Accent))));
+        Assert.Equal((uint)FrameArena.MaxRipples, arena.RippleCount);
+        Assert.Equal(FrameArena.MaxRipples, arena.ActiveRipples.Length);
+
+        // Next frame flips ping-pong half and resets RippleCount to 0.
+        int half1 = arena.ActiveHalfIndex;
+        _ = arena.BeginFrame(200f, 100f, 1f);
+        Assert.NotEqual(half1, arena.ActiveHalfIndex);
+        Assert.Equal(0u, arena.RippleCount);
+        Assert.Equal(0, arena.ActiveRipples.Length);
+    }
 }

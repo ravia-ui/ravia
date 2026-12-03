@@ -86,8 +86,8 @@ fn vs_main(
         quad_min = shadow_origin - vec2<f32>(expand);
         quad_max = shadow_origin + inst.rect_px.zw + vec2<f32>(expand);
         pivot = shadow_origin + inst.rect_px.zw * 0.5;
-    } else if kind == 1u || kind == 3u {
-        // Expand SDF quad/image geometry by 1 px so fractional `ActiveMotionNoSnap` and rotated
+    } else if kind == 1u || kind == 3u || kind == 4u {
+        // Expand SDF quad/image/ripple geometry by 1 px so fractional `ActiveMotionNoSnap` and rotated
         // edges cover adjacent pixel centers (`0.5 - dist > 0`); integer-snapped edges evaluate
         // `dist == 0.5 -> alpha 0` outside the rect and `discard` cleanly with zero bleed.
         quad_min = quad_min - vec2<f32>(1.0);
@@ -257,6 +257,24 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             discard;
         }
         return vec4<f32>(primary_color.rgb, out_alpha);
+    }
+
+    if kind == 4u {
+        // Single-pass SDF Material tap-ripple clipped cleanly to the host rounded box.
+        let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
+        let box_dist = sd_rounded_box(in.local_px, half_size, in.radii_or_uv);
+        let outer_alpha = clamp(0.5 - box_dist, 0.0, 1.0);
+        if outer_alpha <= 0.001 {
+            discard;
+        }
+        let d_ripple = length(in.local_px - in.params.xy) - in.params.z;
+        let feather = max(1.0, in.params.w);
+        let ripple_cov = 1.0 - smoothstep(-feather, 0.5, d_ripple);
+        let final_a = primary_color.a * outer_alpha * ripple_cov * opacity;
+        if final_a <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(primary_color.rgb, final_a);
     }
 
     // kind == 1u: Rounded SDF quad with optional anti-aliased inner hairline border.

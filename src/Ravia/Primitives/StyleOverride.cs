@@ -181,6 +181,18 @@ public enum StyleOverrideMask : ulong
     /// <summary>Overrides <see cref="VisualEffect.OriginX"/> and <see cref="VisualEffect.OriginY"/>.</summary>
     TransformOrigin = 1UL << 56,
 
+    /// <summary>Overrides CSS Grid container mode (<see cref="Style.IsGrid"/>, <see cref="Style.GridColumns"/>, <see cref="Style.GridAutoFitMinPx"/>).</summary>
+    GridLayout = 1UL << 57,
+
+    /// <summary>Overrides CSS Grid item column span (<see cref="Style.GridColSpan"/>).</summary>
+    GridColSpan = 1UL << 58,
+
+    /// <summary>Overrides CSS Grid item row span (<see cref="Style.GridRowSpan"/>).</summary>
+    GridRowSpan = 1UL << 59,
+
+    /// <summary>Both grid item span bits (<see cref="GridColSpan"/> and <see cref="GridRowSpan"/>).</summary>
+    GridSpanAll = GridColSpan | GridRowSpan,
+
     /// <summary>All four padding edge bits.</summary>
     PaddingAll = PaddingTop | PaddingRight | PaddingBottom | PaddingLeft,
 
@@ -260,6 +272,13 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
             return;
         }
 
+        // When switching back to Flex (`flex` clearing `DisplayGrid`), clear grid flags and restore
+        // Flex defaults BEFORE applying `Direction`/`FlexWrap` so `md:flex md:flex-col` keeps Column.
+        if ((m & StyleOverrideMask.GridLayout) != 0 && !Values.IsGrid && target.IsGrid)
+        {
+            target.ClearGridLayout();
+        }
+
         if ((m & StyleOverrideMask.Direction) != 0)
         {
             target.Direction = Values.Direction;
@@ -278,6 +297,19 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         if ((m & StyleOverrideMask.FlexWrap) != 0)
         {
             target.FlexWrap = Values.FlexWrap;
+        }
+
+        // When switching TO Grid (`grid`, `grid-cols-*`, `grid-auto-fit-*`), apply AFTER Direction/FlexWrap.
+        if ((m & StyleOverrideMask.GridLayout) != 0 && Values.IsGrid)
+        {
+            if (Values.IsGridAutoFit)
+            {
+                target.GridAutoFitMinPx = Values.GridAutoFitMinPx;
+            }
+            else
+            {
+                target.GridColumns = Values.GridColumns;
+            }
         }
 
         if ((m & StyleOverrideMask.Position) != 0)
@@ -367,9 +399,20 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
             target.FlexShrink = Values.FlexShrink;
         }
 
-        if ((m & StyleOverrideMask.FlexBasis) != 0)
+        if ((m & StyleOverrideMask.FlexBasis) != 0 && (m & StyleOverrideMask.GridSpanAll) == 0)
         {
+            target.Flags &= ~StyleFlags.GridItemSpan;
             target.FlexBasis = Values.FlexBasis;
+        }
+
+        if ((m & StyleOverrideMask.GridColSpan) != 0)
+        {
+            target.GridColSpan = Values.GridColSpan;
+        }
+
+        if ((m & StyleOverrideMask.GridRowSpan) != 0)
+        {
+            target.GridRowSpan = Values.GridRowSpan;
         }
 
         if ((m & StyleOverrideMask.GapRow) != 0)
@@ -546,10 +589,26 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Style merged = baseOverride.Values;
         topOverride.ApplyTo(ref merged);
 
+        StyleOverrideMask mergedMask = baseOverride.Mask | topOverride.Mask;
+        if ((topOverride.Mask & StyleOverrideMask.FlexBasis) != 0 &&
+            (topOverride.Mask & StyleOverrideMask.GridSpanAll) == 0)
+        {
+            mergedMask &= ~StyleOverrideMask.GridSpanAll;
+        }
+        else if ((topOverride.Mask & StyleOverrideMask.GridSpanAll) != 0)
+        {
+            mergedMask &= ~StyleOverrideMask.FlexBasis;
+        }
+
+        if ((topOverride.Mask & StyleOverrideMask.GridLayout) != 0 && topOverride.Values.IsGrid)
+        {
+            mergedMask &= ~(StyleOverrideMask.Direction | StyleOverrideMask.FlexWrap);
+        }
+
         VisualEffect mergedEffect = VisualEffect.Identity;
         baseOverride.ApplyVisualEffectTo(ref mergedEffect);
         topOverride.ApplyVisualEffectTo(ref mergedEffect);
-        return new StyleOverride(in merged, baseOverride.Mask | topOverride.Mask, in mergedEffect);
+        return new StyleOverride(in merged, mergedMask, in mergedEffect);
     }
 
     /// <inheritdoc />

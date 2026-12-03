@@ -113,12 +113,43 @@ public sealed partial class InteractionController
                     break;
 
                 case KeyCode.Left:
-                    caretMoved = slot.Buffer.MoveHome(shift);
+                    caretMoved = slot.IsMultiline
+                        ? slot.Buffer.MoveLineStart(shift)
+                        : slot.Buffer.MoveHome(shift);
+                    slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
                 case KeyCode.Right:
+                    caretMoved = slot.IsMultiline
+                        ? slot.Buffer.MoveLineEnd(shift)
+                        : slot.Buffer.MoveEnd(shift);
+                    slot.Buffer.ResetPreferredCaretX();
+                    consumed = true;
+                    break;
+
+                case KeyCode.Up when slot.IsMultiline:
+                case KeyCode.Home when slot.IsMultiline:
+                    caretMoved = slot.Buffer.MoveHome(shift);
+                    slot.Buffer.ResetPreferredCaretX();
+                    consumed = true;
+                    break;
+
+                case KeyCode.Down when slot.IsMultiline:
+                case KeyCode.End when slot.IsMultiline:
                     caretMoved = slot.Buffer.MoveEnd(shift);
+                    slot.Buffer.ResetPreferredCaretX();
+                    consumed = true;
+                    break;
+
+                case KeyCode.Enter when slot.IsMultiline:
+                    if (slot.Buffer.IsDirtySinceFocus)
+                    {
+                        slot.Buffer.IsDirtySinceFocus = false;
+                        DispatchTextInputEvent(host, slot, UiEventKind.Change, key, modifiers);
+                    }
+
+                    DispatchTextInputEvent(host, slot, UiEventKind.Submit, key, modifiers);
                     consumed = true;
                     break;
 
@@ -131,6 +162,7 @@ public sealed partial class InteractionController
                         }
 
                         edited = slot.Buffer.DeleteSelection();
+                        slot.Buffer.ResetPreferredCaretX();
                     }
 
                     consumed = true;
@@ -145,6 +177,7 @@ public sealed partial class InteractionController
                     if (!slot.IsReadOnly)
                     {
                         edited = slot.Buffer.DeleteBackward(word: alt);
+                        slot.Buffer.ResetPreferredCaretX();
                     }
 
                     consumed = true;
@@ -154,6 +187,7 @@ public sealed partial class InteractionController
                     if (!slot.IsReadOnly)
                     {
                         edited = slot.Buffer.DeleteForward(word: alt);
+                        slot.Buffer.ResetPreferredCaretX();
                     }
 
                     consumed = true;
@@ -161,32 +195,59 @@ public sealed partial class InteractionController
 
                 case KeyCode.Left:
                     caretMoved = slot.Buffer.MoveLeft(shift, word: alt);
+                    slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
                 case KeyCode.Right:
                     caretMoved = slot.Buffer.MoveRight(shift, word: alt);
+                    slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
                 case KeyCode.Home:
-                    caretMoved = slot.Buffer.MoveHome(shift);
+                    caretMoved = slot.IsMultiline
+                        ? slot.Buffer.MoveLineStart(shift)
+                        : slot.Buffer.MoveHome(shift);
+                    slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
                 case KeyCode.End:
-                    caretMoved = slot.Buffer.MoveEnd(shift);
+                    caretMoved = slot.IsMultiline
+                        ? slot.Buffer.MoveLineEnd(shift)
+                        : slot.Buffer.MoveEnd(shift);
+                    slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
                 case KeyCode.Enter:
-                    if (slot.Buffer.IsDirtySinceFocus)
+                    if (slot.IsMultiline)
                     {
-                        slot.Buffer.IsDirtySinceFocus = false;
-                        DispatchTextInputEvent(host, slot, UiEventKind.Change, key, modifiers);
+                        if (!slot.IsReadOnly)
+                        {
+                            edited = slot.Buffer.InsertUtf8("\n"u8);
+                        }
+                    }
+                    else
+                    {
+                        if (slot.Buffer.IsDirtySinceFocus)
+                        {
+                            slot.Buffer.IsDirtySinceFocus = false;
+                            DispatchTextInputEvent(host, slot, UiEventKind.Change, key, modifiers);
+                        }
+
+                        DispatchTextInputEvent(host, slot, UiEventKind.Submit, key, modifiers);
                     }
 
-                    DispatchTextInputEvent(host, slot, UiEventKind.Submit, key, modifiers);
+                    consumed = true;
+                    break;
+
+                case KeyCode.Up when slot.IsMultiline:
+                case KeyCode.Down when slot.IsMultiline:
+                case KeyCode.PageUp when slot.IsMultiline:
+                case KeyCode.PageDown when slot.IsMultiline:
+                    caretMoved = MoveMultilineVertical(host, slot, key, shift);
                     consumed = true;
                     break;
 
@@ -230,11 +291,75 @@ public sealed partial class InteractionController
         return consumed;
     }
 
+    private static bool MoveMultilineVertical(
+        ComponentHost host,
+        TextInputStateTable.TextInputSlot slot,
+        KeyCode key,
+        bool extendSelection)
+    {
+        MultilineCaretMetrics caret = TextInputStateTable.MeasureMultilineCaret(
+            slot,
+            slot.Buffer.CaretByteIndex,
+            host.TextMetrics);
+        if (slot.Buffer.PreferredCaretX < 0f)
+        {
+            slot.Buffer.PreferredCaretX = caret.X;
+        }
+
+        float prefX = slot.Buffer.PreferredCaretX;
+        int targetByte;
+        switch (key)
+        {
+            case KeyCode.Up:
+                targetByte = caret.VisualLineIndex == 0
+                    ? 0
+                    : TextInputStateTable.HitTestMultiline(
+                        slot,
+                        prefX,
+                        MathF.Max(0f, caret.Y - (caret.LineHeight * 0.5f)),
+                        host.TextMetrics);
+                break;
+
+            case KeyCode.Down:
+                targetByte = caret.VisualLineIndex + 1 >= caret.LineCount
+                    ? slot.Buffer.LengthBytes
+                    : TextInputStateTable.HitTestMultiline(
+                        slot,
+                        prefX,
+                        caret.Y + (caret.LineHeight * 1.5f),
+                        host.TextMetrics);
+                break;
+
+            case KeyCode.PageUp:
+                {
+                    float page = MathF.Max(caret.LineHeight, slot.InnerHeight);
+                    float targetY = caret.Y - page + (caret.LineHeight * 0.5f);
+                    targetByte = targetY <= 0f
+                        ? 0
+                        : TextInputStateTable.HitTestMultiline(slot, prefX, targetY, host.TextMetrics);
+                    break;
+                }
+
+            default: // PageDown
+                {
+                    float page = MathF.Max(caret.LineHeight, slot.InnerHeight);
+                    float targetY = caret.Y + page + (caret.LineHeight * 0.5f);
+                    targetByte = targetY >= caret.ContentHeight
+                        ? slot.Buffer.LengthBytes
+                        : TextInputStateTable.HitTestMultiline(slot, prefX, targetY, host.TextMetrics);
+                    break;
+                }
+        }
+
+        return slot.Buffer.SetCaret(targetByte, extendSelection);
+    }
+
     private bool TryHandleTextInputPointerDown(
         ComponentHost host,
         uint componentId,
         uint stableKey,
         float pointerX,
+        float pointerY,
         KeyModifiers modifiers,
         byte clickCount)
     {
@@ -250,6 +375,8 @@ public sealed partial class InteractionController
             CommitActiveImeForSlot(host, slot);
         }
 
+        slot.Buffer.ResetPreferredCaretX();
+
         bool changed;
         if (clickCount >= 3)
         {
@@ -259,15 +386,13 @@ public sealed partial class InteractionController
         else if (clickCount == 2)
         {
             _suppressTextDragSelection = true;
-            float textLocalX = (pointerX - slot.InnerLeftX) + slot.Buffer.HorizontalScrollX;
-            int targetByte = TextInputStateTable.HitTestX(slot, textLocalX, host.TextMetrics);
+            int targetByte = HitTestSlotPointer(host, slot, pointerX, pointerY);
             changed = slot.Buffer.SelectWordAt(targetByte);
         }
         else
         {
             _suppressTextDragSelection = false;
-            float textLocalX = (pointerX - slot.InnerLeftX) + slot.Buffer.HorizontalScrollX;
-            int targetByte = TextInputStateTable.HitTestX(slot, textLocalX, host.TextMetrics);
+            int targetByte = HitTestSlotPointer(host, slot, pointerX, pointerY);
             bool extend = (modifiers & KeyModifiers.Shift) != 0;
             changed = slot.Buffer.SetCaret(targetByte, extend);
         }
@@ -281,7 +406,24 @@ public sealed partial class InteractionController
         return true;
     }
 
-    private bool TryHandleTextInputDrag(FrameArena arena, ComponentHost host, float pointerX)
+    private static int HitTestSlotPointer(
+        ComponentHost host,
+        TextInputStateTable.TextInputSlot slot,
+        float pointerX,
+        float pointerY)
+    {
+        if (slot.IsMultiline)
+        {
+            float textLocalX = pointerX - slot.InnerLeftX;
+            float textLocalY = (pointerY - slot.InnerTopY) + slot.Buffer.VerticalScrollY;
+            return TextInputStateTable.HitTestMultiline(slot, textLocalX, textLocalY, host.TextMetrics);
+        }
+
+        float singleX = (pointerX - slot.InnerLeftX) + slot.Buffer.HorizontalScrollX;
+        return TextInputStateTable.HitTestX(slot, singleX, host.TextMetrics);
+    }
+
+    private bool TryHandleTextInputDrag(FrameArena arena, ComponentHost host, float pointerX, float pointerY)
     {
         if (!HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, _capturedComponentId, _capturedStableKey, out _))
         {
@@ -299,25 +441,48 @@ public sealed partial class InteractionController
             return true;
         }
 
-        // Allow dragging past left/right edges to select to start/end and pan HorizontalScrollX smoothly.
-        float localViewportX = pointerX - slot.InnerLeftX;
+        slot.Buffer.ResetPreferredCaretX();
+
         int targetByte;
-        if (localViewportX <= 0f)
+        if (slot.IsMultiline)
         {
-            float panX = MathF.Max(0f, slot.Buffer.HorizontalScrollX + localViewportX);
-            slot.Buffer.HorizontalScrollX = panX;
-            targetByte = TextInputStateTable.HitTestX(slot, panX, host.TextMetrics);
-        }
-        else if (slot.InnerWidth > 0f && localViewportX >= slot.InnerWidth)
-        {
-            float overshoot = localViewportX - slot.InnerWidth;
-            float textLocalX = slot.Buffer.HorizontalScrollX + slot.InnerWidth + overshoot;
-            targetByte = TextInputStateTable.HitTestX(slot, textLocalX, host.TextMetrics);
+            float localViewportY = pointerY - slot.InnerTopY;
+            float maxScroll = MathF.Max(0f, slot.MultilineContentHeight - slot.InnerHeight);
+            if (localViewportY < 0f)
+            {
+                slot.Buffer.VerticalScrollY = Math.Clamp(slot.Buffer.VerticalScrollY + localViewportY, 0f, maxScroll);
+            }
+            else if (slot.InnerHeight > 0f && localViewportY > slot.InnerHeight)
+            {
+                float overshoot = localViewportY - slot.InnerHeight;
+                slot.Buffer.VerticalScrollY = Math.Clamp(slot.Buffer.VerticalScrollY + overshoot, 0f, maxScroll);
+            }
+
+            float textLocalX = pointerX - slot.InnerLeftX;
+            float textLocalY = localViewportY + slot.Buffer.VerticalScrollY;
+            targetByte = TextInputStateTable.HitTestMultiline(slot, textLocalX, textLocalY, host.TextMetrics);
         }
         else
         {
-            float textLocalX = localViewportX + slot.Buffer.HorizontalScrollX;
-            targetByte = TextInputStateTable.HitTestX(slot, textLocalX, host.TextMetrics);
+            // Allow dragging past left/right edges to select to start/end and pan HorizontalScrollX smoothly.
+            float localViewportX = pointerX - slot.InnerLeftX;
+            if (localViewportX <= 0f)
+            {
+                float panX = MathF.Max(0f, slot.Buffer.HorizontalScrollX + localViewportX);
+                slot.Buffer.HorizontalScrollX = panX;
+                targetByte = TextInputStateTable.HitTestX(slot, panX, host.TextMetrics);
+            }
+            else if (slot.InnerWidth > 0f && localViewportX >= slot.InnerWidth)
+            {
+                float overshoot = localViewportX - slot.InnerWidth;
+                float textLocalX = slot.Buffer.HorizontalScrollX + slot.InnerWidth + overshoot;
+                targetByte = TextInputStateTable.HitTestX(slot, textLocalX, host.TextMetrics);
+            }
+            else
+            {
+                float textLocalX = localViewportX + slot.Buffer.HorizontalScrollX;
+                targetByte = TextInputStateTable.HitTestX(slot, textLocalX, host.TextMetrics);
+            }
         }
 
         if (slot.Buffer.SetCaret(targetByte, extendSelection: true))

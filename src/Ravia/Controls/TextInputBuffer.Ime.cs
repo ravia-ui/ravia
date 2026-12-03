@@ -62,7 +62,7 @@ public sealed partial class TextInputBuffer
             return CancelMarkedText();
         }
 
-        int sanitizedLen = CountSingleLineUtf8Length(utf8);
+        int sanitizedLen = CountNormalizedUtf8Length(utf8);
         if (sanitizedLen == 0)
         {
             return CancelMarkedText();
@@ -100,7 +100,7 @@ public sealed partial class TextInputBuffer
             return false;
         }
 
-        int sanitizedLen = CountSingleLineUtf8Length(utf8);
+        int sanitizedLen = CountNormalizedUtf8Length(utf8);
         int insertAt = PrepareReplacementForIme(replaceStartByte, replaceLengthByte);
         ClearMarkedStateCore();
 
@@ -335,16 +335,7 @@ public sealed partial class TextInputBuffer
             _bytes.AsSpan(insertAt, tailLen).CopyTo(_bytes.AsSpan(insertAt + sanitizedLen, tailLen));
         }
 
-        int dst = insertAt;
-        for (int i = 0; i < utf8.Length; i++)
-        {
-            byte b = utf8[i];
-            if (b != (byte)'\r' && b != (byte)'\n')
-            {
-                _bytes[dst++] = b;
-            }
-        }
-
+        _ = CopyNormalizedUtf8(utf8, _bytes.AsSpan(insertAt, sanitizedLen));
         _length += sanitizedLen;
     }
 

@@ -22,6 +22,9 @@ public enum ElementKind : byte
 
     /// <summary>Transparent hole-punched container synchronized to an OS-managed underlay surface.</summary>
     NativeHost = 5,
+
+    /// <summary>Leaf monochrome vector icon rasterized into the GPU <c>R8Unorm</c> glyph atlas.</summary>
+    Icon = 6,
 }
 
 /// <summary>
@@ -94,6 +97,9 @@ public enum InteractionFlags : byte
 
     /// <summary>Explicitly subscribed to unpressed/pressed <see cref="UiEventKind.PointerMove"/> notifications.</summary>
     PointerMove = 1 << 6,
+
+    /// <summary>Triggers a single-pass SDF Material tap-ripple on pointer press or keyboard activation.</summary>
+    Ripple = 1 << 7,
 }
 
 /// <summary>
@@ -191,6 +197,17 @@ public struct ElementNode
         set
         {
             TextUtf8Offset = value;
+            TextUtf8Length = 0;
+        }
+    }
+
+    /// <summary>Gets or sets the packed built-in <see cref="RaviaIcon"/> identifier for <see cref="ElementKind.Icon"/> nodes (<see cref="TextUtf8Length"/> == 0).</summary>
+    public RaviaIcon IconId
+    {
+        readonly get => TextUtf8Length == 0 && TextUtf8Offset <= ushort.MaxValue ? (RaviaIcon)TextUtf8Offset : RaviaIcon.None;
+        set
+        {
+            TextUtf8Offset = (uint)value;
             TextUtf8Length = 0;
         }
     }

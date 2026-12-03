@@ -126,6 +126,17 @@ internal static partial class TailwindParser
             return;
         }
 
+        if (TryApplyGridOrRippleToken(token, target, isPrefixed, out string? gridRippleMalformed))
+        {
+            return;
+        }
+
+        if (gridRippleMalformed is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, gridRippleMalformed));
+            return;
+        }
+
         if (ApplyToken(token, target, out string? malformedReason))
         {
             return;
@@ -150,7 +161,12 @@ internal static partial class TailwindParser
         {
             case "hidden": d.DisplayNone = true; return true;
             case "flex":
-            case "block": d.DisplayNone = false; return true;
+            case "block":
+                d.DisplayNone = false;
+                d.DisplayGrid = false;
+                d.GridColumns = null;
+                d.GridAutoFitMinPx = null;
+                return true;
 
             case "flex-row": d.Direction = "Row"; return true;
             case "flex-col": d.Direction = "Column"; return true;
@@ -161,16 +177,25 @@ internal static partial class TailwindParser
                 d.FlexGrow = 1f;
                 d.FlexShrink = 1f;
                 d.FlexBasis = TailwindDimension.Px(0f);
+                d.GridColSpan = null;
+                d.GridRowSpan = null;
+                d.ClearGridItemSpan = true;
                 return true;
             case "flex-auto":
                 d.FlexGrow = 1f;
                 d.FlexShrink = 1f;
                 d.FlexBasis = TailwindDimension.Auto;
+                d.GridColSpan = null;
+                d.GridRowSpan = null;
+                d.ClearGridItemSpan = true;
                 return true;
             case "flex-none":
                 d.FlexGrow = 0f;
                 d.FlexShrink = 0f;
                 d.FlexBasis = TailwindDimension.Auto;
+                d.GridColSpan = null;
+                d.GridRowSpan = null;
+                d.ClearGridItemSpan = true;
                 return true;
             case "grow": d.FlexGrow = 1f; return true;
             case "grow-0": d.FlexGrow = 0f; return true;
@@ -589,7 +614,7 @@ internal static partial class TailwindParser
         if (TryMatchPrefix(token, "max-h-", out val)) { if (TailwindTokenTables.TryParseDimensionValue(val, out TailwindDimension maxH, out malformedReason)) { d.MaxHeight = maxH; return true; } return false; }
         if (TryMatchPrefix(token, "w-", out val)) { if (TailwindTokenTables.TryParseDimensionValue(val, out TailwindDimension w, out malformedReason)) { d.Width = w; return true; } return false; }
         if (TryMatchPrefix(token, "h-", out val)) { if (TailwindTokenTables.TryParseDimensionValue(val, out TailwindDimension h, out malformedReason)) { d.Height = h; return true; } return false; }
-        if (TryMatchPrefix(token, "basis-", out val)) { if (TailwindTokenTables.TryParseDimensionValue(val, out TailwindDimension basis, out malformedReason)) { d.FlexBasis = basis; return true; } return false; }
+        if (TryMatchPrefix(token, "basis-", out val)) { if (TailwindTokenTables.TryParseDimensionValue(val, out TailwindDimension basis, out malformedReason)) { d.FlexBasis = basis; d.GridColSpan = null; d.GridRowSpan = null; d.ClearGridItemSpan = true; return true; } return false; }
         return false;
     }
 

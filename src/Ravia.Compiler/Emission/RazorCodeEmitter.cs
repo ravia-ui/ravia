@@ -446,6 +446,12 @@ internal sealed partial class RazorCodeEmitter
             case "TextInput":
                 EmitTextInput(el, indent);
                 break;
+            case "TextArea":
+                EmitTextArea(el, indent);
+                break;
+            case "Icon":
+                EmitIcon(el, indent);
+                break;
             case "Popover":
                 EmitPopover(el, indent);
                 break;
@@ -527,11 +533,15 @@ internal sealed partial class RazorCodeEmitter
         bool isRow = string.Equals(el.TagName, "Row", StringComparison.Ordinal);
         bool preserveExplicitDirection =
             (isRow || isColumn) &&
-            (parsedClass.HasAnyDirectionOverride || dynamicStyleExpr is not null);
+            (parsedClass.HasAnyDirectionOverride || parsedClass.HasAnyGridEnabled || dynamicStyleExpr is not null);
         if (preserveExplicitDirection && isColumn && !parsedClass.IsMultiSegment)
         {
-            parsedClass.Primary.Base.Direction ??= "Column";
-            if (parsedClass.FalseBranch is not null)
+            if (parsedClass.Primary.Base.DisplayGrid != true)
+            {
+                parsedClass.Primary.Base.Direction ??= "Column";
+            }
+
+            if (parsedClass.FalseBranch is not null && parsedClass.FalseBranch.Base.DisplayGrid != true)
             {
                 parsedClass.FalseBranch.Base.Direction ??= "Column";
             }
@@ -545,7 +555,11 @@ internal sealed partial class RazorCodeEmitter
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
 
         bool hasTooltipChild = HasDirectTooltipChild(el.Children);
-        string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton, boundEvents, parsedClass, forceHoverable: hasTooltipChild);
+        string baseInteractionExpr = ComputeInteractionFlagsExpr(isButton, boundEvents, parsedClass, forceHoverable: hasTooltipChild);
+        string? rippleModeExpr = null;
+        string interactionFlagsExpr = isText
+            ? baseInteractionExpr
+            : BuildInteractionFlagsWithRippleExpr(styleId, baseInteractionExpr, parsedClass, out rippleModeExpr);
         bool isContainer = !isText && !(string.Equals(el.TagName, "Box", StringComparison.Ordinal) && el.Children.IsEmpty);
         if (isContainer || isText)
         {
@@ -614,7 +628,13 @@ internal sealed partial class RazorCodeEmitter
             AppendIndent(innerIndent);
             string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId);
             _renderBody.Append("b.Box(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
-                .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+                .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
+            if (rippleModeExpr is not null)
+            {
+                _renderBody.Append(", rippleColorMode: ").Append(rippleModeExpr);
+            }
+
+            _renderBody.AppendLine(");");
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
         }
@@ -629,6 +649,11 @@ internal sealed partial class RazorCodeEmitter
             if (focusRingArg is not null)
             {
                 _renderBody.Append(", applyDefaultFocusRing: ").Append(focusRingArg);
+            }
+
+            if (rippleModeExpr is not null)
+            {
+                _renderBody.Append(", rippleColorMode: ").Append(rippleModeExpr);
             }
 
             _renderBody.AppendLine(");");
@@ -678,7 +703,13 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("b.").Append(openMethod).Append('(').Append(styleArg)
                 .Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr)
-                .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+                .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
+            if (rippleModeExpr is not null)
+            {
+                _renderBody.Append(", rippleColorMode: ").Append(rippleModeExpr);
+            }
+
+            _renderBody.AppendLine(");");
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent);
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;

@@ -3,6 +3,7 @@
 //! Powers both live `CAMetalLayer` surfaces (`Bgra8Unorm`, `desired_maximum_frame_latency = 1`)
 //! and deterministic headless offscreen rendering (`Rgba8Unorm`).
 
+mod emit_m4b;
 mod glyph_atlas_gpu;
 mod headless;
 mod image_atlas;
@@ -26,6 +27,7 @@ use crate::abi::{
     ELEMENT_KIND_VIDEO, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_DISPLAY_NONE,
     STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
+use crate::abi_m4b::ELEMENT_KIND_ICON;
 use crate::abi_video::RaviaVideoHandle;
 use crate::abi_viewport::RaviaViewportHandle;
 use crate::atlas::{PositionedGlyph, TextShapeRequest};
@@ -642,6 +644,18 @@ impl SharedRenderer {
             packed_fx,
         );
 
+        self.emit_node_ripples(
+            packet,
+            node_index,
+            phys,
+            radii_px,
+            effect_scale,
+            effective_opacity,
+            transform.rotation_radians(),
+            clip_rect_px,
+            intersects_clip,
+        );
+
         let clip_box = PhysicalRect {
             x: aabb[0],
             y: aabb[1],
@@ -713,6 +727,16 @@ impl SharedRenderer {
             && node.style.text_color.is_visible()
         {
             self.emit_node_text(
+                ctx,
+                packet,
+                idx,
+                content_clip,
+                transform,
+                packed_fx,
+                glyph_count,
+            );
+        } else if node.kind == ELEMENT_KIND_ICON && intersects_clip {
+            self.emit_node_icon(
                 ctx,
                 packet,
                 idx,

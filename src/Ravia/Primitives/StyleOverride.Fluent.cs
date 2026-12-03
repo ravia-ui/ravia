@@ -352,4 +352,36 @@ public readonly partial struct StyleOverride
         fx.OriginY = float.IsFinite(originY) ? originY : 0.5f;
         return new StyleOverride(in Values, Mask | StyleOverrideMask.TransformOrigin, in fx);
     }
+
+    /// <summary>Returns a copy enabling CSS Grid with <paramref name="columns"/> equal-width (<c>1fr</c>) columns (0 B GC).</summary>
+    public StyleOverride WithGridColumns(byte columns)
+    {
+        Style v = Values;
+        v.GridColumns = columns;
+        return new StyleOverride(in v, (Mask & ~(StyleOverrideMask.Direction | StyleOverrideMask.FlexWrap)) | StyleOverrideMask.GridLayout, in VisualEffect);
+    }
+
+    /// <summary>Returns a copy enabling CSS Grid <c>repeat(auto-fit, minmax(minWidthPx, 1fr))</c> columns (0 B GC).</summary>
+    public StyleOverride WithGridAutoFit(ushort minWidthPx)
+    {
+        Style v = Values;
+        v.GridAutoFitMinPx = minWidthPx;
+        return new StyleOverride(in v, (Mask & ~(StyleOverrideMask.Direction | StyleOverrideMask.FlexWrap)) | StyleOverrideMask.GridLayout, in VisualEffect);
+    }
+
+    /// <summary>Returns a copy setting <see cref="Style.GridColSpan"/> (<see cref="Style.GridColSpanFull"/> for full row) (0 B GC).</summary>
+    public StyleOverride WithGridColSpan(byte colSpan)
+    {
+        Style v = Values;
+        v.GridColSpan = colSpan;
+        return new StyleOverride(in v, (Mask & ~StyleOverrideMask.FlexBasis) | StyleOverrideMask.GridColSpan, in VisualEffect);
+    }
+
+    /// <summary>Returns a copy setting <see cref="Style.GridRowSpan"/> (0 B GC).</summary>
+    public StyleOverride WithGridRowSpan(byte rowSpan)
+    {
+        Style v = Values;
+        v.GridRowSpan = rowSpan;
+        return new StyleOverride(in v, (Mask & ~StyleOverrideMask.FlexBasis) | StyleOverrideMask.GridRowSpan, in VisualEffect);
+    }
 }

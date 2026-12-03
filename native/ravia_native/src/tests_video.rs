@@ -167,6 +167,7 @@ fn render_nodes_rgba(
         logical_height: height as f32,
         dpi_scale: 1.0,
         reserved: 0,
+        ..FramePacket::empty()
     };
     let mut packet =
         unsafe { crate::abi::validate_frame_packet(&raw const raw_packet).expect("valid") };
@@ -250,6 +251,7 @@ fn aspect_video_and_square_layout_ratios() {
         logical_height: 400.0,
         dpi_scale: 1.0,
         reserved: 0,
+        ..FramePacket::empty()
     };
     let mut packet =
         unsafe { crate::abi::validate_frame_packet(&raw const raw_packet).expect("valid") };

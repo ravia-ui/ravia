@@ -1,0 +1,36 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Col Class="w-full p-4 gap-3 bg-app">
+    <Row Class="grid grid-cols-1 md:grid-auto-fit-md gap-3">
+        <Box Class="p-3 rounded-lg bg-surface border border-subtle col-span-full ripple">
+            <Row Class="items-center justify-between">
+                <Row Class="items-center gap-2 text-accent">
+                    <Icon Name="Star" Class="w-5 h-5" AriaLabel="Highlights" />
+                    <Text Class="text-sm font-semibold text-primary">CSS Grid, Icons, Ripple &amp; Presence</Text>
+                </Row>
+                <Button OnClick="ToggleComposer" Class="px-3 py-1.5 rounded-lg bg-accent text-white text-xs ripple-accent">
+                    @(_showComposer ? "Hide Notes" : "Open Notes")
+                </Button>
+            </Row>
+        </Box>
+    </Row>
+
+    <AnimatedPresence Visible="@_showComposer"
+                      Enter="@PresenceTransition.SlideUpFade"
+                      Exit="@PresenceTransition.Fade"
+                      DurationMs="@200"
+                      OnExitComplete="HandleComposerClosed">
+        <Col Class="p-3 rounded-lg bg-surface-elevated border border-subtle gap-2">
+            <Row Class="items-center gap-2">
+                <Icon Path="M 4 12 L 20 12" ViewBox="24" StrokeWidth="2" Class="w-4 h-4 text-secondary" />
+                <Text Class="text-xs font-medium text-secondary">@($"Closed {_closedCount} times")</Text>
+            </Row>
+            <TextArea @bind-Value="_notes"
+                      Rows="4"
+                      Placeholder="Write multi-line notes (Cmd/Ctrl+Enter to submit)..."
+                      OnSubmit="HandleSubmit"
+                      Class="w-full p-2 rounded bg-surface border border-subtle text-sm text-primary" />
+        </Col>
+    </AnimatedPresence>
+</Col>

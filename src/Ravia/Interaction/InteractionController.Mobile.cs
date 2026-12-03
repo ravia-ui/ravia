@@ -37,6 +37,7 @@ public sealed partial class InteractionController
     public bool HandlePointerCancel(ComponentHost host, KeyModifiers modifiers = KeyModifiers.None)
     {
         ArgumentNullException.ThrowIfNull(host);
+        host.Ripples.ReleaseAllHeld(host);
         bool hadDeferred = _deferredFocusComponentId != 0;
         ClearDeferredTouchFocus();
 

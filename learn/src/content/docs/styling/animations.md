@@ -61,6 +61,13 @@ For gesture velocity handoffs, custom curves, or programmatic loops, use `FrameB
 3. **Keyspace isolation:** Imperative keys (`UseSpring(selfId, 1u)`) live in a separate scope from compiler-generated transitions and preset loops, so they never collide.
 4. **Auto-prune & background pause:** Hiding an `animate-spin` node with `@if`, unmounting its owner, or entering `AppLifecycleState.Background` pauses/reclaims active motion immediately, returning the host to **0% idle CPU**.
 
+## Single-Pass SDF Tap Ripple & `<AnimatedPresence>`
+
+- **Tap Ripple (`ripple`, `ripple-accent`, `ripple-none`):** Add `ripple` or `ripple-accent` to `<Button>`, `<Box>`, `<Row>`, `<Col>`, or `<Icon>` to trigger a single-pass GPU SDF ripple clipped to the element's rounded corners (`0` Flexbox relayouts, `0 B` steady-state GC, automatic pointer-up & resign-key release, and `Enter`/`Space` centered activation).
+- **Exit / Unmount Lifecycle (`<AnimatedPresence>`):** Wrap conditionally visible subtrees in `<AnimatedPresence Visible="@_open" Enter="@PresenceTransition.SlideUpFade" Exit="@PresenceTransition.Fade" OnExitComplete="HandleClosed">` to keep exiting children mounted while animating out, automatically suppress pointer/focus interaction across direct and memoized children during exit, support gesture-driven `ManualProgress` + spring handoff (`ManualVelocity`), and fire `OnExitComplete` strictly after unmounted children are pruned.
+
+[!code-razor[M4b1PrimitivesExample.ravia](../../../../snippets/Ravia.Learn.Snippets/M4b1PrimitivesExample.ravia)]
+
 ## Next Steps
 
 - [Tailwind utility reference](/styling/tailwind-tokens/)

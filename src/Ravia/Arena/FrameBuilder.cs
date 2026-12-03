@@ -44,6 +44,22 @@ public unsafe ref struct FrameBuilder
     /// <summary>Number of <see cref="VisualEffect"/> side-table entries emitted so far in this frame.</summary>
     public readonly uint VisualEffectCount => _state.VisualEffectCount;
 
+    /// <summary>Number of <see cref="RippleEffect"/> side-table entries emitted so far in this frame.</summary>
+    public readonly uint RippleCount => _state.RippleCount;
+
+    /// <summary>True while inside a <see cref="PushSuppressInteraction"/> scope (e.g., exiting <see cref="AnimatedPresence"/>).</summary>
+    public readonly bool IsInteractionSuppressed => _state.IsInteractionSuppressed;
+
+    /// <summary>Active <see cref="IComponentHost"/> bound to this builder, if any.</summary>
+    internal readonly IComponentHost? ComponentHost => _state.ComponentHost;
+
+    /// <summary>
+    /// Pushes a stack-only scope that strips all <see cref="InteractionFlags"/> from emitted nodes
+    /// (used by <see cref="AnimatedPresence"/> during <see cref="PresencePhase.Exiting"/>).
+    /// </summary>
+    [UnscopedRef]
+    public InteractionSuppressionScope PushSuppressInteraction() => new(ref _state);
+
     /// <summary>Current container nesting depth.</summary>
     public readonly int Depth => _state.Depth;
 
@@ -352,36 +368,39 @@ public unsafe ref struct FrameBuilder
 
     /// <summary>
     /// Opens a horizontal row container, defaulting <see cref="Style.Direction"/> to <see cref="FlexDirection.Row"/>
-    /// while preserving explicit <see cref="FlexDirection.RowReverse"/> (<c>flex-row-reverse</c>).
+    /// while preserving explicit <see cref="FlexDirection.RowReverse"/> (<c>flex-row-reverse</c>) and CSS Grid layouts.
     /// </summary>
     public uint OpenRow(
         in Style style,
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
-        _state.OpenRow(in style, componentId, stableKey, interaction, eventSlotId);
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.OpenRow(in style, componentId, stableKey, interaction, eventSlotId, rippleColorMode);
 
     /// <summary>
     /// Opens a vertical column container, defaulting <see cref="Style.Direction"/> to <see cref="FlexDirection.Column"/>
-    /// while preserving explicit <see cref="FlexDirection.ColumnReverse"/> (<c>flex-col-reverse</c>).
+    /// while preserving explicit <see cref="FlexDirection.ColumnReverse"/> (<c>flex-col-reverse</c>) and CSS Grid layouts.
     /// </summary>
     public uint OpenCol(
         in Style style,
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
-        _state.OpenCol(in style, componentId, stableKey, interaction, eventSlotId);
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.OpenCol(in style, componentId, stableKey, interaction, eventSlotId, rippleColorMode);
 
-    /// <summary>Opens a generic box container preserving <paramref name="style"/>'s Flexbox direction.</summary>
+    /// <summary>Opens a generic box container preserving <paramref name="style"/>'s Flexbox or CSS Grid layout.</summary>
     public uint OpenBox(
         in Style style,
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
-        _state.OpenBox(in style, componentId, stableKey, interaction, eventSlotId);
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.OpenBox(in style, componentId, stableKey, interaction, eventSlotId, rippleColorMode);
 
     /// <summary>
     /// Opens an interactive button container (defaults to <see cref="InteractionFlags.Clickable"/>,
@@ -395,8 +414,9 @@ public unsafe ref struct FrameBuilder
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
         ushort eventSlotId = ElementNode.NoEventSlot,
-        bool applyDefaultFocusRing = true) =>
-        _state.OpenButton(in style, componentId, stableKey, interaction, eventSlotId, applyDefaultFocusRing);
+        bool applyDefaultFocusRing = true,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.OpenButton(in style, componentId, stableKey, interaction, eventSlotId, applyDefaultFocusRing, rippleColorMode);
 
     /// <summary>Closes the most recently opened row container.</summary>
     public void CloseRow() => _state.CloseContainer();
@@ -589,8 +609,151 @@ public unsafe ref struct FrameBuilder
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
-        _state.Box(in style, componentId, stableKey, interaction, eventSlotId);
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.Box(in style, componentId, stableKey, interaction, eventSlotId, rippleColorMode);
+
+    /// <summary>Emits a built-in curated monochrome <see cref="RaviaIcon"/> leaf node (0 B GC).</summary>
+    public uint Icon(
+        in Style style,
+        RaviaIcon icon,
+        float strokeWidth = 0f,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.Icon(in style, icon, strokeWidth, componentId, stableKey, interaction, eventSlotId, rippleColorMode);
+
+    /// <summary>Emits a custom monochrome SVG path <c>&lt;Icon&gt;</c> leaf node from UTF-8 bytes (0 B GC).</summary>
+    public uint IconPath(
+        in Style style,
+        ReadOnlySpan<byte> svgPathUtf8,
+        float viewBox = 24f,
+        float strokeWidth = 0f,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.IconPath(in style, svgPathUtf8, viewBox, strokeWidth, componentId, stableKey, interaction, eventSlotId, rippleColorMode);
+
+    /// <summary>Emits a custom monochrome SVG path <c>&lt;Icon&gt;</c> leaf node from a managed string (0 B GC for paths &lt;= 512 bytes).</summary>
+    public uint IconPath(
+        in Style style,
+        string? svgPath,
+        float viewBox = 24f,
+        float strokeWidth = 0f,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        _state.IconPath(in style, svgPath, viewBox, strokeWidth, componentId, stableKey, interaction, eventSlotId, rippleColorMode);
+
+    /// <summary>Appends an explicit single-pass SDF <see cref="RippleEffect"/> targeting an emitted node (0 B GC).</summary>
+    public bool EmitRipple(in RippleEffect effect) => _state.EmitRipple(in effect);
+
+    /// <summary>
+    /// Emits a multi-line wrapped <c>&lt;TextArea&gt;</c> backed by a zero-GC pooled UTF-8 editing buffer,
+    /// per-line selection highlight quads, vertical scrolling, and solid focused caret (0.0% idle CPU).
+    /// </summary>
+    public uint TextArea(
+        in Style style,
+        string? value = null,
+        bool hasControlledValue = false,
+        ReadOnlySpan<byte> placeholderUtf8 = default,
+        int rows = 4,
+        bool isReadOnly = false,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        bool applyDefaultFocusRing = true,
+        uint userKey = 0) =>
+        _state.TextArea(
+            in style,
+            value,
+            hasControlledValue,
+            placeholderUtf8,
+            rows,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
+
+    /// <summary>
+    /// Overload of <see cref="TextArea"/> accepting a dynamic managed <paramref name="placeholder"/> string
+    /// (encoded via stack UTF-8 buffer when <c>&lt;= 512</c> bytes).
+    /// </summary>
+    public uint TextAreaWithPlaceholder(
+        in Style style,
+        string? value,
+        bool hasControlledValue,
+        string? placeholder,
+        int rows = 4,
+        bool isReadOnly = false,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        bool applyDefaultFocusRing = true,
+        uint userKey = 0)
+    {
+        if (string.IsNullOrEmpty(placeholder))
+        {
+            return _state.TextArea(
+                in style,
+                value,
+                hasControlledValue,
+                ReadOnlySpan<byte>.Empty,
+                rows,
+                isReadOnly,
+                componentId,
+                stableKey,
+                interaction,
+                eventSlotId,
+                applyDefaultFocusRing,
+                userKey);
+        }
+
+        int byteCount = System.Text.Encoding.UTF8.GetByteCount(placeholder);
+        if (byteCount <= 512)
+        {
+            Span<byte> buf = stackalloc byte[byteCount];
+            int written = System.Text.Encoding.UTF8.GetBytes(placeholder, buf);
+            return _state.TextArea(
+                in style,
+                value,
+                hasControlledValue,
+                buf[..written],
+                rows,
+                isReadOnly,
+                componentId,
+                stableKey,
+                interaction,
+                eventSlotId,
+                applyDefaultFocusRing,
+                userKey);
+        }
+
+        return _state.TextArea(
+            in style,
+            value,
+            hasControlledValue,
+            System.Text.Encoding.UTF8.GetBytes(placeholder),
+            rows,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
+    }
 
     /// <summary>
     /// Emits a zero-GC leaf <c>&lt;Image&gt;</c> node backed by the 2-tier bounded GPU texture cache.

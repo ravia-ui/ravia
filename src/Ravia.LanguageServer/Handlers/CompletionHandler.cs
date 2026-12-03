@@ -135,7 +135,9 @@ internal static class CompletionHandler
         tok.StartsWith("transition-", StringComparison.Ordinal) ||
         tok.StartsWith("duration-", StringComparison.Ordinal) ||
         tok.StartsWith("ease-", StringComparison.Ordinal) ||
-        tok.StartsWith("animate-", StringComparison.Ordinal);
+        tok.StartsWith("animate-", StringComparison.Ordinal) ||
+        string.Equals(tok, "ripple", StringComparison.Ordinal) ||
+        tok.StartsWith("ripple-", StringComparison.Ordinal);
 
     private static async Task<LspCompletionList> CompleteTagNamesAsync(
         OpenDocument document,

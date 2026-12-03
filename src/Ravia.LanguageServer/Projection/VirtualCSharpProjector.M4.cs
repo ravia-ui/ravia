@@ -109,8 +109,69 @@ internal sealed partial class VirtualCSharpProjector
         }
     }
 
-    private bool TryProjectM4Attribute(RazorAttributeNode attr, string tagName, string? compVar, int indent)
+    private bool TryProjectM4Attribute(
+        RazorAttributeNode attr,
+        string tagName,
+        string? compVar,
+        bool hasCompMetadata,
+        ComponentDescriptor compDesc,
+        int indent)
     {
+        // Built-in <Icon Name="Search" /> or <Icon Name="RaviaIcon.Search" /> literal enum projection.
+        if (compVar is null &&
+            string.Equals(tagName, "Icon", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Name", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Literal &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            string rawName = attr.Value.Trim();
+            int prefixLen = 0;
+            if (rawName.StartsWith("global::Ravia.RaviaIcon.", StringComparison.Ordinal))
+            {
+                prefixLen = "global::Ravia.RaviaIcon.".Length;
+            }
+            else if (rawName.StartsWith("Ravia.RaviaIcon.", StringComparison.Ordinal))
+            {
+                prefixLen = "Ravia.RaviaIcon.".Length;
+            }
+            else if (rawName.StartsWith("RaviaIcon.", StringComparison.Ordinal))
+            {
+                prefixLen = "RaviaIcon.".Length;
+            }
+
+            string memberName = rawName.Substring(prefixLen);
+            SourceSpan memberSpan = attr.ValueSpan.Length > prefixLen
+                ? new SourceSpan(
+                    attr.ValueSpan.StartOffset + prefixLen,
+                    memberName.Length,
+                    attr.ValueSpan.Line,
+                    attr.ValueSpan.Column + prefixLen)
+                : attr.ValueSpan;
+            AppendIndent(indent);
+            _sb.Append("_ = global::Ravia.RaviaIcon.");
+            AppendMapped(memberName, memberSpan);
+            _sb.AppendLine(";");
+            return true;
+        }
+
+        // [Parameter] RaviaCallback literal method-name binding on custom components (e.g. OnExitComplete="HandleClosed").
+        if (compVar is not null &&
+            hasCompMetadata &&
+            attr.ValueKind == RazorAttributeValueKind.Literal &&
+            compDesc.HasCallbackProperty(attr.Name) &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("_ = ").Append(compVar).Append('.');
+            AppendMapped(attr.Name, attr.Span);
+            _sb.AppendLine(";");
+            AppendIndent(indent);
+            _sb.Append("__RaviaBind((global::System.Action)");
+            AppendMapped(attr.Value.Trim(), attr.ValueSpan);
+            _sb.AppendLine(");");
+            return true;
+        }
+
         // Dynamic Style="@expr" on primitives: type-check against StyleOverride / Style.
         if (compVar is null &&
             string.Equals(attr.Name, "Style", StringComparison.Ordinal) &&
@@ -158,7 +219,10 @@ internal sealed partial class VirtualCSharpProjector
                 return true;
             }
 
-            if (compVar is null && string.Equals(tagName, "TextInput", StringComparison.Ordinal) && string.Equals(propName, "Value", StringComparison.Ordinal))
+            if (compVar is null &&
+                (string.Equals(tagName, "TextInput", StringComparison.Ordinal) ||
+                 string.Equals(tagName, "TextArea", StringComparison.Ordinal)) &&
+                string.Equals(propName, "Value", StringComparison.Ordinal))
             {
                 string tmp = "__bv" + (++_tempCounter).ToString(CultureInfo.InvariantCulture);
                 AppendIndent(indent);

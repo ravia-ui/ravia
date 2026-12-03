@@ -246,4 +246,102 @@ public sealed class M4a1LanguageServerTests
         LspCompletionList smAnimList = await CompletionHandler.HandleAsync(smAnimDoc, new LspPosition(0, 17), workspace, CancellationToken.None);
         Assert.DoesNotContain(smAnimList.Items, i => i.Label == "sm:animate-spin");
     }
+
+    [Fact]
+    public async Task M4b1_GridRippleIconTextAreaAndAnimatedPresenceCallback_CompleteHoverAndProject()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ravia_m4b1_lsp_tests");
+        string appPath = Path.Combine(root, "M4b1.ravia");
+        var workspace = new DirectCompilationWorkspace(
+            [MetadataReference.CreateFromFile(typeof(Ravia.RaviaComponent).Assembly.Location)],
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        var store = new DocumentStore();
+        OpenDocument MakeDoc(int version, string text)
+        {
+            string uri = PositionMapper.FilePathToUri(appPath);
+            OpenDocument rawDoc = store.Upsert(uri, version, text);
+            RazorDocumentModel parsedDoc = RazorParser.Parse(appPath, text, "M4Lsp", root);
+            return new OpenDocument
+            {
+                Uri = rawDoc.Uri,
+                FilePath = rawDoc.FilePath,
+                Version = version,
+                Text = text,
+                Positions = rawDoc.Positions,
+                Parsed = parsedDoc,
+                Projected = VirtualCSharpProjector.Project(parsedDoc, text),
+                RootNamespace = "M4Lsp",
+                ProjectDirectory = root,
+            };
+        }
+
+        // 1. Tag completions include Icon and TextArea.
+        OpenDocument tagDoc = MakeDoc(11, "<Ic");
+        LspCompletionList iconTags = await CompletionHandler.HandleAsync(tagDoc, new LspPosition(0, 3), workspace, CancellationToken.None);
+        Assert.Contains(iconTags.Items, i => i.Label == "Icon");
+
+        OpenDocument taTagDoc = MakeDoc(12, "<TextA");
+        LspCompletionList taTags = await CompletionHandler.HandleAsync(taTagDoc, new LspPosition(0, 6), workspace, CancellationToken.None);
+        Assert.Contains(taTags.Items, i => i.Label == "TextArea");
+
+        // 2. Grid and ripple Tailwind completions (and ripple excluded under hover: prefix).
+        OpenDocument gridDoc = MakeDoc(13, "<Box Class=\"grid-\" />");
+        LspCompletionList gridList = await CompletionHandler.HandleAsync(gridDoc, new LspPosition(0, 17), workspace, CancellationToken.None);
+        Assert.Contains(gridList.Items, i => i.Label == "grid-cols-3");
+        Assert.Contains(gridList.Items, i => i.Label == "grid-auto-fit-md");
+
+        OpenDocument rippleDoc = MakeDoc(14, "<Box Class=\"rip\" />");
+        LspCompletionList rippleList = await CompletionHandler.HandleAsync(rippleDoc, new LspPosition(0, 15), workspace, CancellationToken.None);
+        Assert.Contains(rippleList.Items, i => i.Label == "ripple");
+        Assert.Contains(rippleList.Items, i => i.Label == "ripple-accent");
+
+        OpenDocument hoverRippleDoc = MakeDoc(15, "<Box Class=\"hover:rip\" />");
+        LspCompletionList hoverRippleList = await CompletionHandler.HandleAsync(hoverRippleDoc, new LspPosition(0, 21), workspace, CancellationToken.None);
+        Assert.DoesNotContain(hoverRippleList.Items, i => i.Label == "hover:ripple");
+
+        // 3. Hover descriptions for grid-cols-3 and ripple.
+        OpenDocument hoverDoc = MakeDoc(16, "<Box Class=\"grid-cols-3 col-span-2 ripple\" />");
+        LspHover? hoverGrid = await NavigationAndHoverHandler.HandleHoverAsync(hoverDoc, new LspPosition(0, 15), workspace, CancellationToken.None);
+        Assert.NotNull(hoverGrid);
+        Assert.Contains("CSS Grid", hoverGrid!.Contents.Value, StringComparison.Ordinal);
+
+        LspHover? hoverRipple = await NavigationAndHoverHandler.HandleHoverAsync(hoverDoc, new LspPosition(0, 37), workspace, CancellationToken.None);
+        Assert.NotNull(hoverRipple);
+        Assert.Contains("SDF tap ripple", hoverRipple!.Contents.Value, StringComparison.Ordinal);
+
+        // 4. Virtual C# projection for <Icon Name="Search" />, <TextArea @bind-Value="_notes" />, and <AnimatedPresence OnExitComplete="HandleClosed">.
+        const string projSrc = """
+            @namespace Demo
+            @using Ravia
+            <Col>
+                <Icon Name="Search" />
+                <Icon Name="RaviaIcon.Folder" />
+                <TextArea @bind-Value="_notes" />
+                <AnimatedPresence Visible="@_open" OnExitComplete="HandleClosed">
+                    <Text>Hi</Text>
+                </AnimatedPresence>
+            </Col>
+            @code {
+                private bool _open = true;
+                private string _notes = "";
+                private void HandleClosed() { }
+            }
+            """;
+        RazorDocumentModel doc = RazorParser.Parse(Path.Combine(root, "Demo.ravia"), projSrc, "Demo", root);
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "M4b1ProjTest",
+            [],
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(Ravia.RaviaComponent).Assembly.Location),
+            ]);
+        ComponentMetadataTable meta = ComponentMetadataTable.Build(compilation, [doc], CancellationToken.None);
+        ProjectedDocument projected = VirtualCSharpProjector.Project(doc, projSrc, components: meta);
+        Assert.Contains("global::Ravia.RaviaIcon.Search", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("global::Ravia.RaviaIcon.Folder", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("_notes = __bv", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("__RaviaBind((global::System.Action)HandleClosed);", projected.ProjectedCode, StringComparison.Ordinal);
+    }
 }

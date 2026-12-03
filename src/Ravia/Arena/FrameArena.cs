@@ -39,10 +39,19 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Reserved byte span of the <see cref="VisualEffect"/> side-table section (<c>4096 × 32 B = 131,072 B</c>, 64-byte aligned).</summary>
     public const int VisualEffectsSectionBytes = 4096 * 32;
 
-    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,277,952</c>, 64-byte aligned).</summary>
-    public const int Utf8SectionOffset = VisualEffectsSectionOffset + VisualEffectsSectionBytes;
+    /// <summary>Maximum number of <see cref="RippleEffect"/> side-table entries per half-arena (<c>64</c>).</summary>
+    public const int MaxRipples = 64;
 
-    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>819,200</c> bytes).</summary>
+    /// <summary>Byte offset of <see cref="RippleEffect"/> side-table storage within a half-arena (<c>1,277,952</c>, 64-byte aligned).</summary>
+    public const int RipplesSectionOffset = VisualEffectsSectionOffset + VisualEffectsSectionBytes;
+
+    /// <summary>Reserved byte span of the <see cref="RippleEffect"/> side-table section (<c>64 × 32 B = 2,048 B</c>, 64-byte aligned).</summary>
+    public const int RipplesSectionBytes = MaxRipples * 32;
+
+    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,280,000</c>, 64-byte aligned).</summary>
+    public const int Utf8SectionOffset = RipplesSectionOffset + RipplesSectionBytes;
+
+    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>817,152</c> bytes).</summary>
     public const int Utf8CapacityBytes = HalfArenaBytes - Utf8SectionOffset;
 
     private byte* _basePtr;
@@ -51,6 +60,7 @@ public sealed unsafe class FrameArena : IDisposable
     private uint _nodeCount;
     private uint _utf8ByteCount;
     private uint _visualEffectCount;
+    private uint _rippleCount;
     private uint _rootNodeIndex = ElementNode.NoneIndex;
     private bool _hasOverlays;
     private uint _previousNodeCount;
@@ -97,6 +107,9 @@ public sealed unsafe class FrameArena : IDisposable
 
     /// <summary>Number of <see cref="VisualEffect"/> side-table entries recorded in the active frame.</summary>
     public uint VisualEffectCount => _visualEffectCount;
+
+    /// <summary>Number of <see cref="RippleEffect"/> side-table entries recorded in the active frame.</summary>
+    public uint RippleCount => _rippleCount;
 
     /// <summary>Number of <see cref="VisualEffect"/> side-table entries preserved in the previous half-arena.</summary>
     public uint PreviousVisualEffectCount => _previousVisualEffectCount;
@@ -218,6 +231,16 @@ public sealed unsafe class FrameArena : IDisposable
         {
             ThrowIfDisposed();
             return new ReadOnlySpan<VisualEffect>(GetActiveVisualEffectsPointer(), (int)_visualEffectCount);
+        }
+    }
+
+    /// <summary>Active half-arena <see cref="RippleEffect"/> side-table slice.</summary>
+    public ReadOnlySpan<RippleEffect> ActiveRipples
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return new ReadOnlySpan<RippleEffect>(GetActiveRipplesPointer(), (int)_rippleCount);
         }
     }
 
@@ -418,6 +441,7 @@ public sealed unsafe class FrameArena : IDisposable
         _nodeCount = 0;
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
+        _rippleCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _hasOverlays = false;
         _logicalWidth = logicalWidth;
@@ -453,6 +477,9 @@ public sealed unsafe class FrameArena : IDisposable
             LogicalHeight = _logicalHeight,
             DpiScale = _dpiScale,
             Reserved = 0,
+            Ripples = GetActiveRipplesPointer(),
+            RippleCount = _rippleCount,
+            Reserved2 = 0,
         };
     }
 
@@ -490,6 +517,9 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Gets a pointer to the previous half-arena's <see cref="VisualEffect"/> side-table.</summary>
     internal VisualEffect* GetPreviousVisualEffectsPointer() => (VisualEffect*)(GetPreviousHalfBase() + VisualEffectsSectionOffset);
 
+    /// <summary>Gets a pointer to the active half-arena's <see cref="RippleEffect"/> side-table.</summary>
+    internal RippleEffect* GetActiveRipplesPointer() => (RippleEffect*)(GetActiveHalfBase() + RipplesSectionOffset);
+
     /// <summary>Gets a pointer to the active half-arena's UTF-8 text slab.</summary>
     internal byte* GetActiveUtf8Pointer() => GetActiveHalfBase() + Utf8SectionOffset;
 
@@ -498,6 +528,9 @@ public sealed unsafe class FrameArena : IDisposable
 
     /// <summary>Synchronizes the active half-arena's <see cref="VisualEffect"/> count.</summary>
     internal void SyncVisualEffectCount(uint visualEffectCount) => _visualEffectCount = visualEffectCount;
+
+    /// <summary>Synchronizes the active half-arena's <see cref="RippleEffect"/> count.</summary>
+    internal void SyncRippleCount(uint rippleCount) => _rippleCount = rippleCount;
 
     /// <summary>Checks whether <paramref name="generation"/> matches this live arena's active frame.</summary>
     internal bool IsBuilderActive(uint generation) =>

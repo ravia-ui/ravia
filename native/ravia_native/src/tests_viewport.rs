@@ -171,6 +171,7 @@ fn render_single_viewport_scene(
         logical_height: height as f32,
         dpi_scale: 1.0,
         reserved: 0,
+        ..FramePacket::empty()
     };
     let palette = ThemePalette::default();
     let status = unsafe {

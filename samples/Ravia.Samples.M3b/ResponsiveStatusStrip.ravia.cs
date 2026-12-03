@@ -22,6 +22,9 @@ public partial class ResponsiveStatusStrip
     private StatusStripViewModel? _observedVm;
     private StyleOverride _accentStyle = StyleOverride.Empty.WithBorderWidth(1f);
     private bool _syncing;
+    private bool _showNotes;
+    private string _notes = string.Empty;
+    private int _notesClosedCount;
 
     /// <summary>Cascaded adaptive viewport metadata automatically supplied by the host.</summary>
     [CascadingParameter]
@@ -54,6 +57,18 @@ public partial class ResponsiveStatusStrip
     private void ToggleSync()
     {
         _syncing = !_syncing;
+        StateHasChanged();
+    }
+
+    private void ToggleNotes()
+    {
+        _showNotes = !_showNotes;
+        StateHasChanged();
+    }
+
+    private void HandleNotesClosed()
+    {
+        _notesClosedCount++;
         StateHasChanged();
     }
 }

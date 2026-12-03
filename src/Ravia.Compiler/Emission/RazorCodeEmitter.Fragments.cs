@@ -252,11 +252,45 @@ internal sealed partial class RazorCodeEmitter
         {
             RazorAttributeNode attr = paramAttrs[i];
             string valVar = "__p" + idSuffix + "_" + i.ToString(CultureInfo.InvariantCulture);
-            string valueExpr = attr.ValueKind == RazorAttributeValueKind.Expression
-                ? attr.Value
-                : "\"" + EscapeCSharpString(attr.Value) + "\"";
+            string valueExpr;
+            bool emitExprDirective = attr.ValueKind == RazorAttributeValueKind.Expression;
 
-            if (attr.ValueKind == RazorAttributeValueKind.Expression)
+            if (attr.ValueKind == RazorAttributeValueKind.Literal &&
+                hasMetadata &&
+                desc.HasCallbackProperty(attr.Name))
+            {
+                string rawCb = attr.Value.Trim();
+                if (rawCb.IndexOf("=>", StringComparison.Ordinal) >= 0)
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV020",
+                        attr.Span,
+                        rawCb,
+                        attr.Name));
+                    continue;
+                }
+
+                if (!IsValidMethodPath(rawCb))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV004",
+                        attr.Span,
+                        $"Invalid callback method path '{attr.Value}' for '{attr.Name}' on '<{el.TagName}>'; specify a named method (e.g., {attr.Name}=\"HandleDone\") or '@expr'."));
+                    continue;
+                }
+
+                SourceSpan cbSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
+                string thunkName = EmitZeroArgCallbackThunk(rawCb, cbSpan);
+                valueExpr = $"new global::Ravia.RaviaCallback(this, {thunkName})";
+            }
+            else
+            {
+                valueExpr = attr.ValueKind == RazorAttributeValueKind.Expression
+                    ? attr.Value
+                    : "\"" + EscapeCSharpString(attr.Value) + "\"";
+            }
+
+            if (emitExprDirective)
             {
                 AppendLineDirective(_renderBody, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span);
             }
@@ -265,7 +299,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
                 .Append(childVar).Append('.').Append(attr.Name).Append(").HasChanged(").Append(valueExpr)
                 .Append(", out var ").Append(valVar).AppendLine("))");
-            if (attr.ValueKind == RazorAttributeValueKind.Expression)
+            if (emitExprDirective)
             {
                 AppendLineHidden(_renderBody);
             }

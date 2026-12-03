@@ -17,6 +17,7 @@ internal unsafe partial struct FrameBuilderState
     private readonly ElementNode* _nodes;
     private readonly byte* _utf8Base;
     private readonly VisualEffect* _visualEffects;
+    private readonly RippleEffect* _ripples;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -26,9 +27,11 @@ internal unsafe partial struct FrameBuilderState
     private int _scrollDepth;
     private int _scrollOverflowDepth;
     private int _skippedDepth;
+    private int _suppressInteractionDepth;
     private uint _nodeCount;
     private uint _utf8ByteCount;
     private uint _visualEffectCount;
+    private uint _rippleCount;
     private uint _rootNodeIndex;
     private bool _truncated;
     private bool _hasOverlays;
@@ -43,6 +46,7 @@ internal unsafe partial struct FrameBuilderState
         _nodes = arena.GetActiveNodesPointer();
         _utf8Base = arena.GetActiveUtf8Pointer();
         _visualEffects = arena.GetActiveVisualEffectsPointer();
+        _ripples = arena.GetActiveRipplesPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -52,9 +56,11 @@ internal unsafe partial struct FrameBuilderState
         _scrollDepth = 0;
         _scrollOverflowDepth = 0;
         _skippedDepth = 0;
+        _suppressInteractionDepth = 0;
         _nodeCount = 0;
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
+        _rippleCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
         _hasOverlays = false;
@@ -63,9 +69,11 @@ internal unsafe partial struct FrameBuilderState
     internal readonly uint NodeCount => _nodeCount;
     internal readonly uint Utf8ByteCount => _utf8ByteCount;
     internal readonly uint VisualEffectCount => _visualEffectCount;
+    internal readonly uint RippleCount => _rippleCount;
     internal readonly int Depth => _depth;
     internal readonly bool Truncated => _truncated;
     internal readonly InteractionSnapshot Interaction => _interaction;
+    internal readonly IComponentHost? ComponentHost => _componentHost;
 
     internal readonly ref readonly SafeAreaInsets SafeAreaInsets =>
         ref (_arena is not null ? ref _arena.SafeAreaInsets : ref ZeroSafeArea);
@@ -254,15 +262,16 @@ internal unsafe partial struct FrameBuilderState
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot)
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         Style rowStyle = style;
-        if (rowStyle.Direction != FlexDirection.RowReverse)
+        if (!rowStyle.IsGrid && rowStyle.Direction != FlexDirection.RowReverse)
         {
             rowStyle.Direction = FlexDirection.Row;
         }
 
-        return OpenContainer(in rowStyle, componentId, stableKey, interaction, eventSlotId);
+        return OpenContainer(in rowStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode);
     }
 
     internal uint OpenCol(
@@ -270,15 +279,16 @@ internal unsafe partial struct FrameBuilderState
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot)
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         Style colStyle = style;
-        if (colStyle.Direction != FlexDirection.ColumnReverse)
+        if (!colStyle.IsGrid && colStyle.Direction != FlexDirection.ColumnReverse)
         {
             colStyle.Direction = FlexDirection.Column;
         }
 
-        return OpenContainer(in colStyle, componentId, stableKey, interaction, eventSlotId);
+        return OpenContainer(in colStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode);
     }
 
     internal uint OpenBox(
@@ -286,8 +296,9 @@ internal unsafe partial struct FrameBuilderState
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
-        OpenContainer(in style, componentId, stableKey, interaction, eventSlotId);
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto) =>
+        OpenContainer(in style, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode);
 
     internal uint OpenButton(
         in Style style,
@@ -295,7 +306,8 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
         ushort eventSlotId = ElementNode.NoEventSlot,
-        bool applyDefaultFocusRing = true)
+        bool applyDefaultFocusRing = true,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         Style buttonStyle = style;
         buttonStyle.Flags |= StyleFlags.RoleButton;
@@ -310,7 +322,7 @@ internal unsafe partial struct FrameBuilderState
             buttonStyle.ShadowColor = ColorToken.FromTheme(ThemeColorId.FocusRing);
         }
 
-        return OpenContainer(in buttonStyle, componentId, stableKey, interaction, eventSlotId);
+        return OpenContainer(in buttonStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode);
     }
 
     internal void SetAccessibilityLabel(uint nodeIndex, uint componentId, uint stableKey, string? label)
@@ -351,7 +363,8 @@ internal unsafe partial struct FrameBuilderState
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot)
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         EnsureActive();
         if (_skippedDepth > 0)
@@ -360,7 +373,16 @@ internal unsafe partial struct FrameBuilderState
             return ElementNode.NoneIndex;
         }
 
-        return EmitNode(ElementKind.Container, in style, 0, 0, componentId, stableKey, interaction, eventSlotId);
+        return EmitNode(
+            ElementKind.Container,
+            in style,
+            0,
+            0,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            rippleColorMode: rippleColorMode);
     }
 
     internal uint Text(
@@ -601,7 +623,7 @@ internal unsafe partial struct FrameBuilderState
                 dst->Style.VisualEffectIndex = nextVisualEffectCount;
             }
 
-            if (dst->Kind == ElementKind.Text)
+            if (dst->Kind == ElementKind.Text || (dst->Kind == ElementKind.Icon && dst->TextUtf8Length > 0))
             {
                 if (dst->TextUtf8Length == 0)
                 {
@@ -679,7 +701,8 @@ internal unsafe partial struct FrameBuilderState
         ushort eventSlotId,
         float scrollOffsetX = 0f,
         float scrollOffsetY = 0f,
-        uint overlayAnchorIndex = ElementNode.NoneIndex)
+        uint overlayAnchorIndex = ElementNode.NoneIndex,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         EnsureActive();
         if (_skippedDepth > 0 || _depth >= FrameBuilder.MaxDepth)
@@ -700,7 +723,8 @@ internal unsafe partial struct FrameBuilderState
             eventSlotId,
             scrollOffsetX,
             scrollOffsetY,
-            overlayAnchorIndex);
+            overlayAnchorIndex,
+            rippleColorMode);
         if (nodeIndex == ElementNode.NoneIndex)
         {
             _skippedDepth++;
@@ -723,7 +747,8 @@ internal unsafe partial struct FrameBuilderState
         ushort eventSlotId,
         float scrollOffsetX = 0f,
         float scrollOffsetY = 0f,
-        uint overlayAnchorIndex = ElementNode.NoneIndex)
+        uint overlayAnchorIndex = ElementNode.NoneIndex,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         if (_nodeCount >= FrameArena.MaxNodes || (_depth == 0 && _rootNodeIndex != ElementNode.NoneIndex))
         {
@@ -731,10 +756,14 @@ internal unsafe partial struct FrameBuilderState
             return ElementNode.NoneIndex;
         }
 
+        InteractionFlags effectiveInteraction = _suppressInteractionDepth > 0
+            ? InteractionFlags.None
+            : interaction;
+
         uint index = _nodeCount++;
         ElementNode* node = _nodes + index;
         node->Kind = kind;
-        node->InteractionFlags = interaction;
+        node->InteractionFlags = effectiveInteraction;
         node->EventSlotId = eventSlotId;
         node->FirstChildIndex = ElementNode.NoneIndex;
         node->NextSiblingIndex = ElementNode.NoneIndex;
@@ -775,6 +804,11 @@ internal unsafe partial struct FrameBuilderState
         }
 
         _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
+        if ((effectiveInteraction & InteractionFlags.Ripple) != 0 && rippleColorMode != RippleColorMode.None)
+        {
+            EmitActiveRipplesForNode(index, componentId, stableKey, rippleColorMode);
+        }
+
         return index;
     }
 

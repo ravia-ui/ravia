@@ -68,6 +68,7 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
                 _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
+                _entries[slot].CachedInteractionSuppressed = builder.IsInteractionSuppressed;
             }
             else
             {
@@ -119,6 +120,7 @@ public sealed partial class ComponentHost
             builder.Arena is not null &&
             entry.CachedArenaGeneration == builder.Arena.PreviousGeneration &&
             entry.CachedSafeAreaEpoch == builder.Arena.SafeAreaEpoch &&
+            entry.CachedInteractionSuppressed == builder.IsInteractionSuppressed &&
             IsMemoizationResponsiveAndCascadingValid(in entry, builder.Arena))
         {
             uint prevGen = entry.CachedArenaGeneration;
@@ -204,6 +206,7 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedNodeCount = builder.NodeCount - nodeStart;
                 _entries[slot].CachedUtf8Start = utf8Start;
                 _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
+                _entries[slot].CachedInteractionSuppressed = builder.IsInteractionSuppressed;
             }
             else
             {

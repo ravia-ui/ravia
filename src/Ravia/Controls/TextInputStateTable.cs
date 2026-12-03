@@ -118,10 +118,13 @@ public sealed partial class TextInputStateTable
         ushort fontWeight,
         float dpiScale,
         uint currentFrame,
-        uint userKey = 0)
+        uint userKey = 0,
+        bool isMultiline = false)
     {
         TextInputSlot slot = FindOrAllocate(ownerId, stableKey);
         slot.UserKey = userKey;
+        slot.IsMultiline = isMultiline;
+        slot.Buffer.IsMultiline = isMultiline;
         slot.IsPassword = isPassword;
         slot.IsReadOnly = isReadOnly;
         slot.EventSlotId = eventSlotId;
@@ -280,9 +283,15 @@ public sealed partial class TextInputStateTable
         return slot.Buffer.ScalarIndexToByteOffset(approxScalar);
     }
 
-    /// <summary>Adjusts <see cref="TextInputBuffer.HorizontalScrollX"/> so the active caret stays visible inside the inner box.</summary>
+    /// <summary>Adjusts scroll offset so the active caret stays visible inside the inner box.</summary>
     internal static void EnsureCaretVisible(TextInputSlot slot, ITextMetricsProvider? metrics)
     {
+        if (slot.IsMultiline)
+        {
+            EnsureMultilineCaretVisible(slot, metrics);
+            return;
+        }
+
         float caretX = MeasureCaretX(slot, slot.Buffer.CaretByteIndex, metrics);
         float innerW = slot.InnerWidth;
         if (innerW <= 4f)
@@ -348,6 +357,12 @@ public sealed partial class TextInputStateTable
             slot.InnerWidth = MathF.Max(0f, containerBox.Width - (border * 2f) - padL - padR);
             slot.InnerTopY = containerBox.Y + border + padT;
             slot.InnerHeight = MathF.Max(0f, containerBox.Height - (border * 2f) - padT - padB);
+            if (slot.IsMultiline)
+            {
+                float maxScrollY = MathF.Max(0f, slot.MultilineContentHeight - slot.InnerHeight);
+                slot.Buffer.VerticalScrollY = Math.Clamp(slot.Buffer.VerticalScrollY, 0f, maxScrollY);
+            }
+
             slot.TextColor = containerNode.Style.TextColor;
             slot.IsVisibleForNativeOverlay = false;
             slot.ClippedLeftX = 0f;
@@ -432,7 +447,8 @@ public sealed partial class TextInputStateTable
             selectionLengthUtf16: Math.Max(0, endUtf16 - startUtf16),
             textRevision: slot.Buffer.TextRevision,
             textColor: textRgba,
-            placeholderColor: placeholderRgba);
+            placeholderColor: placeholderRgba,
+            isMultiline: slot.IsMultiline);
         return true;
     }
 
@@ -652,6 +668,8 @@ public sealed partial class TextInputStateTable
         public bool WasGpuTextSuppressed;
         public bool IsPassword;
         public bool IsReadOnly;
+        public bool IsMultiline;
+        public float MultilineContentHeight;
         public uint VisitedFrame;
         public readonly TextInputBuffer Buffer = new();
     }

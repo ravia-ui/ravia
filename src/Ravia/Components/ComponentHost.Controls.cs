@@ -166,8 +166,9 @@ public sealed partial class ComponentHost
     public IClipboard? Clipboard =>
         ReferenceEquals(_bridge.Clipboard, NullClipboard.Instance) ? null : _bridge.Clipboard;
 
-    /// <summary>True while any spring animation or scroll deceleration/rubber-band animation is active.</summary>
-    public bool HasActiveControlAnimations => _animations.HasActiveAnimations || _scrollStates.HasActiveAnimations;
+    /// <summary>True while any spring animation, scroll deceleration/rubber-band animation, or ripple animation is active.</summary>
+    public bool HasActiveControlAnimations =>
+        _animations.HasActiveAnimations || _scrollStates.HasActiveAnimations || _ripples.HasActiveRipples;
 
     /// <summary>True when at least one <c>&lt;GpuViewport&gt;</c> is mounted or has a deferred handle destruction pending.</summary>
     public bool HasGpuViewports => _viewportSlots.HasAnySlots || (_viewports is { HasPendingHandleDestroys: true });
@@ -383,11 +384,12 @@ public sealed partial class ComponentHost
         _animations.PruneUnvisited(_currentFrame);
     }
 
-    /// <summary>Advances spring and scroll animations by <paramref name="deltaTimeSeconds"/>.</summary>
+    /// <summary>Advances spring, scroll, and SDF tap-ripple animations by <paramref name="deltaTimeSeconds"/>.</summary>
     public bool StepControlAnimations(float deltaTimeSeconds)
     {
         bool stepped = _animations.Step(deltaTimeSeconds, this);
         stepped |= _scrollStates.Step(deltaTimeSeconds, this);
+        stepped |= _ripples.Step(deltaTimeSeconds, this);
         return stepped;
     }
 
@@ -422,6 +424,7 @@ public sealed partial class ComponentHost
         _keyedEvents.ReleaseForComponent(ownerId);
         _cascadingContext.ReleaseForComponent(ownerId);
         _layoutSettleWaiters.ReleaseForComponent(ownerId);
+        _ripples.RemoveComponent(ownerId);
     }
 
     private void ClearControlStates()

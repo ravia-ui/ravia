@@ -4,7 +4,7 @@ namespace Ravia;
 
 /// <summary>
 /// Zero-copy FFI descriptor pointing into the active half of a <see cref="FrameArena"/>
-/// (<c>64</c> bytes, align <c>8</c> — exact <c>1 × 64B</c> cache line).
+/// (<c>80</c> bytes, align <c>8</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FramePacket
@@ -24,7 +24,7 @@ public unsafe struct FramePacket
     /// <summary>Number of populated nodes (<c>&lt;= 4096</c>, offset <c>32</c>).</summary>
     public uint NodeCount;
 
-    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 819,200</c>, offset <c>36</c>).</summary>
+    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 817,152</c>, offset <c>36</c>).</summary>
     public uint Utf8ByteCount;
 
     /// <summary>Number of populated <see cref="VisualEffect"/> side-table entries (<c>&lt;= 4095</c>, offset <c>40</c>).</summary>
@@ -44,4 +44,13 @@ public unsafe struct FramePacket
 
     /// <summary>Reserved alignment padding (offset <c>60</c>).</summary>
     public uint Reserved;
+
+    /// <summary>Pointer to the active half-arena's <see cref="RippleEffect"/> side-table (offset <c>64</c>).</summary>
+    public RippleEffect* Ripples;
+
+    /// <summary>Number of populated <see cref="RippleEffect"/> side-table entries (<c>&lt;= 64</c>, offset <c>72</c>).</summary>
+    public uint RippleCount;
+
+    /// <summary>Reserved alignment padding (offset <c>76</c>).</summary>
+    public uint Reserved2;
 }

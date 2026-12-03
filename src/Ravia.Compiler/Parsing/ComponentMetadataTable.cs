@@ -55,6 +55,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly EquatableArray<CascadingParameterDescriptor> CascadingParameters;
     public readonly EquatableArray<BindableCallbackDescriptor> BindableCallbacks;
     public readonly EquatableArray<KeyedMethodDescriptor> KeyedMethods;
+    public readonly EquatableArray<string> CallbackProperties;
 
     public ComponentDescriptor(
         string @namespace,
@@ -65,7 +66,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         EquatableArray<CascadingParameterDescriptor> cascadingParameters = default,
         EquatableArray<BindableCallbackDescriptor> bindableCallbacks = default,
         EquatableArray<KeyedMethodDescriptor> keyedMethods = default,
-        bool hasCustomBaseClass = false)
+        bool hasCustomBaseClass = false,
+        EquatableArray<string> callbackProperties = default)
     {
         Namespace = @namespace;
         Name = name;
@@ -76,6 +78,20 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         CascadingParameters = cascadingParameters;
         BindableCallbacks = bindableCallbacks;
         KeyedMethods = keyedMethods;
+        CallbackProperties = callbackProperties;
+    }
+
+    public bool HasCallbackProperty(string propertyName)
+    {
+        for (int i = 0; i < CallbackProperties.Length; i++)
+        {
+            if (string.Equals(CallbackProperties[i], propertyName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public bool TryGetFragment(string slotName, out FragmentSlotDescriptor slot)
@@ -133,7 +149,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         Fragments.Equals(other.Fragments) &&
         CascadingParameters.Equals(other.CascadingParameters) &&
         BindableCallbacks.Equals(other.BindableCallbacks) &&
-        KeyedMethods.Equals(other.KeyedMethods);
+        KeyedMethods.Equals(other.KeyedMethods) &&
+        CallbackProperties.Equals(other.CallbackProperties);
 
     public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
 
@@ -150,6 +167,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ CascadingParameters.GetHashCode();
             h = (h * 397) ^ BindableCallbacks.GetHashCode();
             h = (h * 397) ^ KeyedMethods.GetHashCode();
+            h = (h * 397) ^ CallbackProperties.GetHashCode();
             return h;
         }
     }
@@ -317,6 +335,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             INamedTypeSymbol? styleOverrideSymbol = compilation.GetTypeByMetadataName("Ravia.StyleOverride");
             INamedTypeSymbol? renderFragmentSymbol = compilation.GetTypeByMetadataName("Ravia.RenderFragment");
             INamedTypeSymbol? renderFragmentGenericSymbol = compilation.GetTypeByMetadataName("Ravia.RenderFragment`1");
+            INamedTypeSymbol? raviaCallbackSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaCallback");
             INamedTypeSymbol? raviaCallbackGenericSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaCallback`1");
             INamedTypeSymbol? uiEventSymbol = compilation.GetTypeByMetadataName("Ravia.UiEvent");
 
@@ -330,7 +349,8 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                     renderFragmentSymbol,
                     renderFragmentGenericSymbol,
                     raviaCallbackGenericSymbol,
-                    uiEventSymbol);
+                    uiEventSymbol,
+                    raviaCallbackSymbol);
                 ScanNamespace(
                     compilation.GlobalNamespace,
                     in symbols,
@@ -466,6 +486,11 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                     string ctxType = genericFrag.TypeArguments[0].ToDisplayString(FullyQualifiedWithNullability);
                     builder.AddFragment(new FragmentSlotDescriptor(prop.Name, isTyped: true, contextTypeName: ctxType), preferExisting: false);
                 }
+                else if (symbols.RaviaCallback is not null &&
+                         SymbolEqualityComparer.Default.Equals(propType, symbols.RaviaCallback))
+                {
+                    builder.AddCallbackProperty(prop.Name);
+                }
                 else if (symbols.RaviaCallbackGeneric is not null &&
                          prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
                          prop.Name.Length > "Changed".Length &&
@@ -550,6 +575,10 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 else if (IsSimpleOrQualifiedType(typeText, "RenderFragment"))
                 {
                     builder.AddFragment(new FragmentSlotDescriptor(propName, isTyped: false, contextTypeName: null), preferExisting: true);
+                }
+                else if (IsSimpleOrQualifiedType(typeText, "RaviaCallback"))
+                {
+                    builder.AddCallbackProperty(propName);
                 }
                 else if (TryExtractGenericRenderFragmentArg(propType, out string? ctxTypeName) && ctxTypeName is not null)
                 {

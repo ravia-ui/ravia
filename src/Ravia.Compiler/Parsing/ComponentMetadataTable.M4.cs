@@ -136,6 +136,7 @@ internal readonly partial struct ComponentMetadataTable
         public readonly INamedTypeSymbol? RenderFragmentGeneric;
         public readonly INamedTypeSymbol? RaviaCallbackGeneric;
         public readonly INamedTypeSymbol? UiEvent;
+        public readonly INamedTypeSymbol? RaviaCallback;
 
         public KnownMetadataSymbols(
             INamedTypeSymbol raviaComponent,
@@ -145,7 +146,8 @@ internal readonly partial struct ComponentMetadataTable
             INamedTypeSymbol? renderFragment,
             INamedTypeSymbol? renderFragmentGeneric,
             INamedTypeSymbol? raviaCallbackGeneric,
-            INamedTypeSymbol? uiEvent)
+            INamedTypeSymbol? uiEvent,
+            INamedTypeSymbol? raviaCallback = null)
         {
             RaviaComponent = raviaComponent;
             ParameterAttr = parameterAttr;
@@ -155,6 +157,7 @@ internal readonly partial struct ComponentMetadataTable
             RenderFragmentGeneric = renderFragmentGeneric;
             RaviaCallbackGeneric = raviaCallbackGeneric;
             UiEvent = uiEvent;
+            RaviaCallback = raviaCallback;
         }
     }
 
@@ -765,6 +768,9 @@ internal readonly partial struct ComponentMetadataTable
         private readonly Dictionary<string, CascadingParameterDescriptor> _cascading = new(StringComparer.Ordinal);
         private readonly Dictionary<string, BindableCallbackDescriptor> _bindables = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Path, bool TakesEvent), KeyedMethodDescriptor> _keyedMethods = new();
+        private readonly HashSet<string> _callbackProperties = new(StringComparer.Ordinal);
+
+        public void AddCallbackProperty(string propertyName) => _callbackProperties.Add(propertyName);
 
         public void AddCascadingParameter(CascadingParameterDescriptor desc, bool preferExisting)
         {
@@ -830,6 +836,10 @@ internal readonly partial struct ComponentMetadataTable
                 return cmp != 0 ? cmp : a.TakesEvent.CompareTo(b.TakesEvent);
             });
 
+            var callbacks = new List<string>(_callbackProperties.Count);
+            foreach (string cb in _callbackProperties) callbacks.Add(cb);
+            callbacks.Sort(StringComparer.Ordinal);
+
             return new ComponentDescriptor(
                 ns,
                 name,
@@ -839,7 +849,8 @@ internal readonly partial struct ComponentMetadataTable
                 EquatableArray<CascadingParameterDescriptor>.FromList(casc),
                 EquatableArray<BindableCallbackDescriptor>.FromList(binds),
                 EquatableArray<KeyedMethodDescriptor>.FromList(keyed),
-                HasCustomBaseClass);
+                HasCustomBaseClass,
+                EquatableArray<string>.FromList(callbacks));
         }
     }
 }

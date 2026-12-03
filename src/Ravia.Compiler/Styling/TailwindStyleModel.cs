@@ -159,6 +159,17 @@ internal sealed class StyleDelta
     public bool? TextEllipsis;
     public bool? DisplayNone;
 
+    // CSS Grid layout & item span properties (M4b.1).
+    public bool? DisplayGrid;
+    public byte? GridColumns;
+    public ushort? GridAutoFitMinPx;
+    public byte? GridColSpan;
+    public byte? GridRowSpan;
+    public bool ClearGridItemSpan;
+
+    // Single-pass SDF tap ripple mode (Auto / Accent / None; base or conditional ternary only).
+    public string? RippleMode;
+
     // Post-layout GPU VisualEffect fields (allowed in base, variants, ternaries, and StyleOverride).
     public float? Opacity;
     public float? TranslateX;
@@ -192,8 +203,20 @@ internal sealed class StyleDelta
         TransitionUseSpring.HasValue ||
         PresetAnimation is not null;
 
+    public bool HasAnyGridLayout =>
+        DisplayGrid.HasValue || GridColumns.HasValue || GridAutoFitMinPx.HasValue;
+
+    public bool HasAnyGridSpan =>
+        GridColSpan.HasValue || GridRowSpan.HasValue || ClearGridItemSpan;
+
     public bool HasAnyFlagsChanges =>
-        ImageFit is not null || AspectRatio is not null || TextNoWrap.HasValue || TextEllipsis.HasValue || DisplayNone.HasValue;
+        ImageFit is not null ||
+        AspectRatio is not null ||
+        TextNoWrap.HasValue ||
+        TextEllipsis.HasValue ||
+        DisplayNone.HasValue ||
+        HasAnyGridLayout ||
+        HasAnyGridSpan;
 
     public bool HasAnyStyleChanges =>
         Direction is not null ||
@@ -521,6 +544,10 @@ internal sealed class ParsedClassAttribute
     }
 
     public bool HasAnyDirectionOverride => AnyDelta(static d => d.Direction is not null);
+    public bool HasAnyGridLayout => AnyDelta(static d => d.HasAnyGridLayout);
+    public bool HasAnyGridEnabled => AnyDelta(static d => d.DisplayGrid == true || d.GridColumns.HasValue || d.GridAutoFitMinPx.HasValue);
+    public bool HasAnyRipple => AnyDelta(static d => d.RippleMode is "Auto" or "Accent");
+    public bool HasAnyRippleDirective => AnyDelta(static d => d.RippleMode is not null);
     public bool HasTextFontSize => AnyDelta(static d => d.FontSize.HasValue);
     public bool HasTextFontWeight => AnyDelta(static d => d.FontWeight.HasValue);
     public bool HasTextLineHeight => AnyDelta(static d => d.LineHeight.HasValue);

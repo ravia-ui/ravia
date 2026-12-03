@@ -2,14 +2,20 @@
 //! (`cosmic-text` + `etagere`) core exposed to C# 15 `NativeAOT` over a panic-safe C ABI.
 
 pub mod abi;
+pub mod abi_m4b;
 pub mod abi_video;
 pub mod abi_viewport;
 pub mod abi_visual;
 pub mod atlas;
+mod atlas_caret;
 mod atlas_ellipsis;
+mod atlas_multiline;
+mod ffi_text;
 mod ffi_video;
 mod ffi_viewport;
 pub mod gpu;
+pub mod icon_atlas;
+pub mod icon_paths;
 pub mod image_cache;
 pub mod image_decode;
 #[cfg(target_vendor = "apple")]
@@ -23,6 +29,9 @@ mod system_fonts;
 mod tests;
 #[cfg(test)]
 mod tests_motion;
+
+#[cfg(test)]
+mod tests_m4b;
 #[cfg(test)]
 mod tests_video;
 #[cfg(test)]

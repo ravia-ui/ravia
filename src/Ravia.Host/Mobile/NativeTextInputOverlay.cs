@@ -181,7 +181,8 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
                 selectionLengthUtf16,
                 newRevision,
                 _lastSpec.TextColor,
-                _lastSpec.PlaceholderColor);
+                _lastSpec.PlaceholderColor,
+                _lastSpec.IsMultiline);
         }
 
         return handled;

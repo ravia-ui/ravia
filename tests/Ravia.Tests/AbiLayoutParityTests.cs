@@ -20,7 +20,10 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(256, sizeof(ElementNode));
         Assert.Equal(24, sizeof(LayoutBox));
         Assert.Equal(32, sizeof(VisualEffect));
-        Assert.Equal(64, sizeof(FramePacket));
+        Assert.Equal(32, sizeof(RippleEffect));
+        Assert.Equal(80, sizeof(FramePacket));
+        Assert.Equal(24, sizeof(MultilineCaretMetrics));
+        Assert.Equal(16, sizeof(SelectionRect));
         Assert.Equal(40, sizeof(RaviaSurfaceDesc));
         Assert.Equal(16, sizeof(RaviaRenderStats));
 
@@ -30,8 +33,11 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(1_146_880, FrameArena.VisualEffectsSectionOffset);
         Assert.Equal(131_072, FrameArena.VisualEffectsSectionBytes);
         Assert.Equal(4095, FrameArena.MaxVisualEffects);
-        Assert.Equal(1_277_952, FrameArena.Utf8SectionOffset);
-        Assert.Equal(819_200, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_277_952, FrameArena.RipplesSectionOffset);
+        Assert.Equal(2_048, FrameArena.RipplesSectionBytes);
+        Assert.Equal(64, FrameArena.MaxRipples);
+        Assert.Equal(1_280_000, FrameArena.Utf8SectionOffset);
+        Assert.Equal(817_152, FrameArena.Utf8CapacityBytes);
 
         // Verify critical field offsets match Rust `offset_of!` assertions.
         Assert.Equal((nint)8, Marshal.OffsetOf<Style>(nameof(Style.Width)));
@@ -72,6 +78,29 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)52, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LogicalHeight)));
         Assert.Equal((nint)56, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.DpiScale)));
         Assert.Equal((nint)60, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Reserved)));
+        Assert.Equal((nint)64, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Ripples)));
+        Assert.Equal((nint)72, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.RippleCount)));
+        Assert.Equal((nint)76, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Reserved2)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.TargetNodeIndex)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.OriginU)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.OriginV)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.RadiusPt)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.SoftnessPt)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.Alpha)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.Color)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<MultilineCaretMetrics>(nameof(MultilineCaretMetrics.X)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<MultilineCaretMetrics>(nameof(MultilineCaretMetrics.Y)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<MultilineCaretMetrics>(nameof(MultilineCaretMetrics.LineHeight)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<MultilineCaretMetrics>(nameof(MultilineCaretMetrics.VisualLineIndex)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<MultilineCaretMetrics>(nameof(MultilineCaretMetrics.LineCount)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<MultilineCaretMetrics>(nameof(MultilineCaretMetrics.ContentHeight)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<SelectionRect>(nameof(SelectionRect.X)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<SelectionRect>(nameof(SelectionRect.Y)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<SelectionRect>(nameof(SelectionRect.Width)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<SelectionRect>(nameof(SelectionRect.Height)));
 
         Assert.Equal((nint)16, Marshal.OffsetOf<RaviaSurfaceDesc>(nameof(RaviaSurfaceDesc.Kind)));
         Assert.Equal((nint)32, Marshal.OffsetOf<RaviaSurfaceDesc>(nameof(RaviaSurfaceDesc.DpiScale)));
@@ -193,5 +222,6 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(AspectRatioPreset.None, (aspectStyle with { AspectRatio = AspectRatioPreset.None }).AspectRatio);
         Assert.Equal(4, (byte)ElementKind.Video);
         Assert.Equal(5, (byte)ElementKind.NativeHost);
+        Assert.Equal(6, (byte)ElementKind.Icon);
     }
 }

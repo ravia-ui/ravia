@@ -244,15 +244,24 @@ public enum StyleFlags : uint
     /// <summary>Removes this node and its entire subtree from layout, painting, hit-testing, focus, and accessibility (CSS <c>display: none</c>).</summary>
     DisplayNone = 1u << 16,
 
+    /// <summary>Enables CSS Grid container layout (<c>display: grid</c>) using <c>taffy</c> CSS Grid.</summary>
+    DisplayGrid = 1u << 17,
+
+    /// <summary>Enables <c>repeat(auto-fit, minmax(minPx, 1fr))</c> columns when paired with <see cref="DisplayGrid"/>.</summary>
+    GridAutoFit = 1u << 18,
+
+    /// <summary>Indicates this grid item carries packed <see cref="Style.GridColSpan"/> / <see cref="Style.GridRowSpan"/> values inside <see cref="Style.FlexBasis"/>.</summary>
+    GridItemSpan = 1u << 19,
+
     /// <summary>12-bit bitmask storing a 1-based <see cref="VisualEffect"/> side-table index (<c>0</c> = none, <c>1..4095</c>) in bits <c>20..31</c>.</summary>
     VisualEffectIndexMask = 0xFFF0_0000u,
 }
 
 /// <summary>
-/// Blittable Flexbox, typography, border, shadow, and overlay style descriptor (<c>212</c> bytes, align <c>4</c>).
+/// Blittable Flexbox, CSS Grid, typography, border, shadow, and overlay style descriptor (<c>212</c> bytes, align <c>4</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
-public struct Style : IEquatable<Style>
+public partial struct Style : IEquatable<Style>
 {
     /// <summary>Flexbox main-axis direction.</summary>
     public FlexDirection Direction;

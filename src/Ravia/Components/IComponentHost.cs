@@ -12,6 +12,18 @@ public interface IComponentHost
     /// <summary>Fixed-size zero-GC spring animation pool owned by this host.</summary>
     AnimationPool Animations { get; }
 
+    /// <summary>Fixed-size zero-GC SDF tap-ripple pool owned by this host.</summary>
+    RipplePool? Ripples => null;
+
+    /// <summary>
+    /// Enqueues a zero-GC <see cref="RaviaCallback"/> to be drained strictly after
+    /// <see cref="ComponentHost.PruneUnvisitedChildren"/> finishes unmounting outgoing children.
+    /// </summary>
+    void EnqueuePostPruneCallback(RaviaCallback callback)
+    {
+        _ = callback;
+    }
+
     /// <summary>Zero-GC scroll state table owned by this host.</summary>
     ScrollStateTable ScrollStates { get; }
 

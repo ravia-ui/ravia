@@ -200,6 +200,8 @@ internal sealed partial class RazorParser
         "ScrollView",
         "Virtualize",
         "TextInput",
+        "TextArea",
+        "Icon",
         "Popover",
         "Tooltip",
         "Image",

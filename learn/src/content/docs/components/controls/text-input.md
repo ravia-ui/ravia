@@ -40,6 +40,15 @@ When a non-password, non-read-only `<TextInput>` has keyboard focus on macOS, `M
 - **CJK candidate popups (Pinyin, Japanese, Korean):** Computes exact screen-space caret bounds via `firstRectForCharacterRange:` so macOS anchors the candidate window directly under the marked clause, while rendering a subtle underline under the full preedit and a thicker accent underline under the active selected clause.
 - **Clean lifecycle transitions:** `Escape` cancels uncommitted preedit without firing `OnInput`; clicking away, window blur (`resignKey`), or `Cmd+A/V/X` commits active preedit cleanly; programmatic `Value` overwrites or slot unmounting automatically call AppKit `discardMarkedText`.
 
+## Multi-Line `<TextArea>`
+
+Use `<TextArea @bind-Value="_notes" Rows="4" Placeholder="Write notes..." OnSubmit="Save" />` for multi-line wrapped UTF-8 editing:
+
+- **`Enter` inserts `\n`**; **`Cmd/Ctrl+Enter`** flushes `OnChange` and dispatches `OnSubmit`.
+- **Sticky caret column** across `Up`/`Down`/`PageUp`/`PageDown`, logical-line `Home`/`End`, and document `Cmd/Ctrl+Up/Down`.
+- **Vertical scrolling with scroll chaining:** wheel/trackpad scrolling pans the `<TextArea>` internally and seamlessly chains outward to enclosing `<ScrollView>` containers at top/bottom boundaries.
+- **Zero-GC selection & IME:** per-visual-line selection highlights and wrapped IME preedit underlines are measured via native `cosmic-text` FFI into `stackalloc` buffers with `0 B` steady-state GC.
+
 ## Next Steps
 
 - [Tutorial: Bounded image gallery & IME search](/tutorials/image-gallery/)

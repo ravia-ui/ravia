@@ -14,7 +14,7 @@ use swash::zeno::{Angle, Format, Transform, Vector};
 
 pub(crate) const INITIAL_ATLAS_DIM: u32 = 512;
 const MAX_ATLAS_DIM: u32 = 2048;
-const GLYPH_PADDING_PX: i32 = 1;
+pub(crate) const GLYPH_PADDING_PX: i32 = 1;
 const MAX_MEASURE_CACHE_ENTRIES: usize = 2048;
 const MAX_MEASURE_ARENA_BYTES: usize = 65_536;
 const MAX_SHAPED_CACHE_ENTRIES: usize = 512;
@@ -154,31 +154,6 @@ pub struct PositionedGlyph {
     pub uv: [f32; 4],
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-struct CaretCacheKey {
-    text_hash: u64,
-    text_len: u32,
-    font_size_bits: u32,
-    line_height_bits: u32,
-    dpi_scale_bits: u32,
-    font_weight: u16,
-}
-
-#[derive(Copy, Clone, Debug)]
-struct CaretCluster {
-    byte_start: usize,
-    byte_end: usize,
-    x_start_px: f32,
-    x_end_px: f32,
-}
-
-struct SingleLineCaretCache {
-    key: Option<CaretCacheKey>,
-    text: String,
-    clusters: Vec<CaretCluster>,
-    total_width_px: f32,
-}
-
 /// Owns `cosmic-text` shaping state and a bounded, multi-renderer-safe `R8Unorm` glyph shelf atlas.
 pub struct GlyphAtlas {
     pub(crate) font_system: FontSystem,
@@ -191,14 +166,16 @@ pub struct GlyphAtlas {
     shaped_text_arena: String,
     shaped_glyphs_arena: Vec<CachedShapedGlyph>,
     shaped_cache: BTreeMap<ShapedCacheKey, ShapedCacheEntry>,
-    caret_cache: SingleLineCaretCache,
-    allocator: AtlasAllocator,
-    width: u32,
-    height: u32,
+    pub(crate) caret_cache: crate::atlas_caret::SingleLineCaretCache,
+    pub(crate) multiline_cache: crate::atlas_multiline::MultilineTextCache,
+    pub(crate) icon_cache: crate::icon_atlas::IconAtlasCache,
+    pub(crate) allocator: AtlasAllocator,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
     entries: BTreeMap<GlyphAtlasKey, GlyphSprite>,
-    uploads: Vec<PendingGlyphUpload>,
+    pub(crate) uploads: Vec<PendingGlyphUpload>,
     epoch: u64,
-    used_bytes: u32,
+    pub(crate) used_bytes: u32,
     primary_family: String,
 }
 
@@ -237,12 +214,9 @@ impl GlyphAtlas {
             shaped_text_arena: String::with_capacity(4096),
             shaped_glyphs_arena: Vec::with_capacity(1024),
             shaped_cache: BTreeMap::new(),
-            caret_cache: SingleLineCaretCache {
-                key: None,
-                text: String::with_capacity(256),
-                clusters: Vec::with_capacity(128),
-                total_width_px: 0.0,
-            },
+            caret_cache: crate::atlas_caret::SingleLineCaretCache::new(),
+            multiline_cache: crate::atlas_multiline::MultilineTextCache::new(),
+            icon_cache: crate::icon_atlas::IconAtlasCache::new(),
             allocator,
             width: INITIAL_ATLAS_DIM,
             height: INITIAL_ATLAS_DIM,
@@ -387,172 +361,6 @@ impl GlyphAtlas {
         result
     }
 
-    /// Measures the logical X offset (in points) for a caret positioned at UTF-8 `byte_index` in
-    /// single-line `text`, shaping at physical `font_size * dpi_scale` with a 1-entry shaping cache.
-    pub fn measure_caret_x(
-        &mut self,
-        text: &str,
-        byte_index: usize,
-        font_size: f32,
-        line_height: f32,
-        font_weight: u16,
-        dpi_scale: f32,
-    ) -> f32 {
-        let safe_dpi = if dpi_scale.is_finite() && dpi_scale > 0.0 {
-            dpi_scale
-        } else {
-            1.0
-        };
-        if text.is_empty() || byte_index == 0 {
-            return 0.0;
-        }
-        let clamped_idx = clamp_char_boundary(text, byte_index);
-        if clamped_idx == 0 {
-            return 0.0;
-        }
-
-        self.ensure_single_line_caret_cache(text, font_size, line_height, font_weight, safe_dpi);
-        if clamped_idx >= text.len() {
-            return self.caret_cache.total_width_px / safe_dpi;
-        }
-
-        for cluster in &self.caret_cache.clusters {
-            if clamped_idx <= cluster.byte_start {
-                return cluster.x_start_px / safe_dpi;
-            }
-            if clamped_idx < cluster.byte_end {
-                let span = (cluster.byte_end - cluster.byte_start) as f32;
-                let frac = ((clamped_idx - cluster.byte_start) as f32 / span).clamp(0.0, 1.0);
-                let px = (cluster.x_end_px - cluster.x_start_px).mul_add(frac, cluster.x_start_px);
-                return px / safe_dpi;
-            }
-        }
-
-        self.caret_cache.total_width_px / safe_dpi
-    }
-
-    /// Hit-tests a logical X coordinate (in points) against single-line `text`, returning the
-    /// nearest valid UTF-8 scalar boundary byte index.
-    pub fn hit_test_x(
-        &mut self,
-        text: &str,
-        logical_x: f32,
-        font_size: f32,
-        line_height: f32,
-        font_weight: u16,
-        dpi_scale: f32,
-    ) -> usize {
-        let safe_dpi = if dpi_scale.is_finite() && dpi_scale > 0.0 {
-            dpi_scale
-        } else {
-            1.0
-        };
-        if text.is_empty() || !logical_x.is_finite() || logical_x <= 0.0 {
-            return 0;
-        }
-
-        self.ensure_single_line_caret_cache(text, font_size, line_height, font_weight, safe_dpi);
-        let target_px = logical_x * safe_dpi;
-        if target_px >= self.caret_cache.total_width_px {
-            return text.len();
-        }
-
-        for cluster in &self.caret_cache.clusters {
-            if target_px < cluster.x_end_px {
-                let mid = (cluster.x_start_px + cluster.x_end_px) * 0.5;
-                let chosen = if target_px < mid {
-                    cluster.byte_start
-                } else {
-                    cluster.byte_end
-                };
-                return clamp_char_boundary(text, chosen);
-            }
-        }
-
-        text.len()
-    }
-
-    fn ensure_single_line_caret_cache(
-        &mut self,
-        text: &str,
-        font_size: f32,
-        line_height: f32,
-        font_weight: u16,
-        dpi_scale: f32,
-    ) {
-        let safe_logical_size = if font_size.is_finite() {
-            font_size.clamp(6.0, 256.0)
-        } else {
-            14.0
-        };
-        let safe_logical_line_height = if line_height.is_finite() && line_height > 0.0 {
-            line_height.clamp(1.0, 1024.0)
-        } else {
-            (safe_logical_size * 1.35).ceil()
-        };
-        let clamped_weight = font_weight.clamp(100, 900);
-
-        let key = CaretCacheKey {
-            text_hash: fnv1a_64(text.as_bytes()),
-            text_len: text.len() as u32,
-            font_size_bits: safe_logical_size.to_bits(),
-            line_height_bits: safe_logical_line_height.to_bits(),
-            dpi_scale_bits: dpi_scale.to_bits(),
-            font_weight: clamped_weight,
-        };
-        if self.caret_cache.key == Some(key) && self.caret_cache.text == text {
-            return;
-        }
-
-        let safe_size_px = (safe_logical_size * dpi_scale).clamp(6.0, 512.0);
-        let safe_line_height_px = (safe_logical_line_height * dpi_scale).clamp(1.0, 2048.0);
-        let metrics = Metrics::new(safe_size_px, safe_line_height_px);
-        self.scratch_buffer
-            .set_metrics(&mut self.font_system, metrics);
-        self.scratch_buffer
-            .set_wrap(&mut self.font_system, Wrap::None);
-        self.scratch_buffer
-            .set_size(&mut self.font_system, None, None);
-
-        let attrs = Attrs::new()
-            .family(Family::SansSerif)
-            .weight(Weight(clamped_weight));
-        self.scratch_buffer
-            .set_text(&mut self.font_system, text, attrs, select_shaping(text));
-        self.scratch_buffer
-            .shape_until_scroll(&mut self.font_system, false);
-
-        self.caret_cache.clusters.clear();
-        let mut total_w = 0.0_f32;
-        if let Some(run) = self.scratch_buffer.layout_runs().next() {
-            total_w = run.line_w;
-            for glyph in run.glyphs {
-                let b_start = clamp_char_boundary(text, glyph.start);
-                let b_end = clamp_char_boundary(text, glyph.end);
-                let x_start = glyph.x;
-                let x_end = glyph.x + glyph.w;
-                if let Some(last) = self.caret_cache.clusters.last_mut() {
-                    if last.byte_start == b_start && last.byte_end == b_end {
-                        last.x_start_px = last.x_start_px.min(x_start);
-                        last.x_end_px = last.x_end_px.max(x_end);
-                        continue;
-                    }
-                }
-                self.caret_cache.clusters.push(CaretCluster {
-                    byte_start: b_start,
-                    byte_end: b_end,
-                    x_start_px: x_start,
-                    x_end_px: x_end,
-                });
-            }
-        }
-
-        self.caret_cache.text.clear();
-        self.caret_cache.text.push_str(text);
-        self.caret_cache.total_width_px = total_w;
-        self.caret_cache.key = Some(key);
-    }
-
     /// Shapes `text` using the default sans-serif family at physical DPI scale, rasterizing
     /// missing glyphs into the 4-subpixel-bin `R8Unorm` atlas.
     pub fn shape_and_rasterize(
@@ -596,8 +404,8 @@ impl GlyphAtlas {
             && req.max_width_logical > 0.0;
         let max_w_px = if apply_ellipsis {
             Some((req.max_width_logical * req.dpi_scale).ceil().max(1.0))
-        } else if !req.no_wrap && req.max_width_logical.is_finite() && req.max_width_logical > 0.0 {
-            Some((req.max_width_logical * req.dpi_scale).ceil() + 2.0)
+        } else if !req.no_wrap {
+            crate::atlas_caret::wrap_width_px(req.max_width_logical, req.dpi_scale)
         } else {
             None
         };
@@ -906,6 +714,7 @@ impl GlyphAtlas {
         self.allocator =
             AtlasAllocator::new(size2(self.width.cast_signed(), self.height.cast_signed()));
         self.entries.clear();
+        self.icon_cache.clear();
         self.uploads.clear();
         self.used_bytes = 0;
         self.epoch = self.epoch.wrapping_add(1);
@@ -924,7 +733,7 @@ impl Default for GlyphAtlas {
     }
 }
 
-const fn fnv1a_64(bytes: &[u8]) -> u64 {
+pub(crate) const fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut i = 0;
     while i < bytes.len() {
@@ -935,7 +744,7 @@ const fn fnv1a_64(bytes: &[u8]) -> u64 {
     hash
 }
 
-fn select_shaping(text: &str) -> Shaping {
+pub(crate) fn select_shaping(text: &str) -> Shaping {
     if text.chars().all(|c| (c as u32) < 0x0250) {
         Shaping::Basic
     } else {
@@ -943,7 +752,7 @@ fn select_shaping(text: &str) -> Shaping {
     }
 }
 
-fn clamp_char_boundary(text: &str, index: usize) -> usize {
+pub(crate) fn clamp_char_boundary(text: &str, index: usize) -> usize {
     let mut idx = index.min(text.len());
     while idx > 0 && !text.is_char_boundary(idx) {
         idx -= 1;

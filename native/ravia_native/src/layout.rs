@@ -3,9 +3,10 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use taffy::prelude::{
-    AlignItems, AvailableSpace, Dimension as TaffyDimension, Display, FlexDirection, FlexWrap,
-    JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId, Position, Rect, Size,
-    Style as TaffyStyle, TaffyTree,
+    auto, fr, length, line, minmax, repeat, span, AlignItems, AvailableSpace,
+    Dimension as TaffyDimension, Display, FlexDirection, FlexWrap, GridAutoFlow, GridPlacement,
+    GridTrackRepetition, JustifyContent, LengthPercentage, LengthPercentageAuto, Line, NodeId,
+    Position, Rect, Size, Style as TaffyStyle, TaffyTree, TrackSizingFunction,
 };
 use taffy::{Overflow, Point};
 
@@ -14,6 +15,7 @@ use crate::abi::{
     ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, NONE_INDEX, STYLE_FLAG_DISPLAY_NONE,
     STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
+use crate::abi_m4b::GRID_COL_SPAN_FULL;
 use crate::atlas::GlyphAtlas;
 use crate::image_cache::ImageStagingStore;
 use crate::layout_cache::LayoutCache;
@@ -578,12 +580,11 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
         0.0
     };
 
+    let (display, grid_template_columns, grid_column, grid_row, flex_basis) =
+        build_grid_style_fields(s);
+
     TaffyStyle {
-        display: if (s.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
-            Display::None
-        } else {
-            Display::Flex
-        },
+        display,
         overflow: Point {
             x: overflow_x,
             y: overflow_y,
@@ -618,7 +619,11 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
         } else {
             1.0
         },
-        flex_basis: to_taffy_dimension(s.flex_basis),
+        flex_basis,
+        grid_template_columns,
+        grid_auto_flow: GridAutoFlow::Row,
+        grid_column,
+        grid_row,
         justify_content,
         align_items,
         gap: Size {
@@ -643,6 +648,80 @@ const fn to_taffy_overflow(mode: u8) -> Overflow {
         2 => Overflow::Scroll,
         _ => Overflow::Visible,
     }
+}
+
+fn build_grid_style_fields(
+    s: &Style,
+) -> (
+    Display,
+    Vec<TrackSizingFunction>,
+    Line<GridPlacement>,
+    Line<GridPlacement>,
+    TaffyDimension,
+) {
+    let is_grid = s.is_grid();
+    let display = if (s.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
+        Display::None
+    } else if is_grid {
+        Display::Grid
+    } else {
+        Display::Flex
+    };
+
+    let grid_template_columns: Vec<TrackSizingFunction> = if is_grid {
+        if s.is_grid_auto_fit() {
+            let min_px = f32::from(s.grid_auto_fit_min_px());
+            vec![repeat(
+                GridTrackRepetition::AutoFit,
+                vec![minmax(length(min_px), fr(1.0))],
+            )]
+        } else {
+            let cols = s.grid_columns();
+            vec![repeat(
+                GridTrackRepetition::Count(cols),
+                vec![minmax(length(0.0), fr(1.0))],
+            )]
+        }
+    } else {
+        Vec::new()
+    };
+
+    let (grid_column, grid_row, flex_basis) = if s.has_grid_item_span() {
+        let col_span = s.grid_col_span();
+        let row_span = s.grid_row_span();
+        let col_line: Line<GridPlacement> = if col_span == GRID_COL_SPAN_FULL {
+            Line {
+                start: line(1),
+                end: line(-1),
+            }
+        } else if col_span > 0 {
+            Line {
+                start: auto(),
+                end: span(u16::from(col_span.min(24))),
+            }
+        } else {
+            Line::auto()
+        };
+        let row_line: Line<GridPlacement> = if row_span > 0 {
+            Line {
+                start: auto(),
+                end: span(u16::from(row_span.min(24))),
+            }
+        } else {
+            Line::auto()
+        };
+        (col_line, row_line, TaffyDimension::Auto)
+    } else {
+        (Line::auto(), Line::auto(), to_taffy_dimension(s.flex_basis))
+    };
+
+    (
+        display,
+        grid_template_columns,
+        grid_column,
+        grid_row,
+        flex_basis,
+    )
 }
 
 fn clamp_overlay_max_dim(dim: Dimension, viewport_limit: f32) -> TaffyDimension {

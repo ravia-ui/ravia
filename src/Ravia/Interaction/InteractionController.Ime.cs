@@ -66,11 +66,24 @@ public sealed partial class InteractionController
 
         int startByte = slot.Buffer.HasMarkedText ? slot.Buffer.MarkedStartByte : slot.Buffer.CaretByteIndex;
         int endByte = slot.Buffer.HasMarkedText ? slot.Buffer.MarkedEndByte : startByte;
+        float minX = slot.InnerLeftX;
+        float maxX = slot.InnerLeftX + MathF.Max(0f, slot.InnerWidth);
+
+        if (slot.IsMultiline)
+        {
+            MultilineCaretMetrics caret = TextInputStateTable.MeasureMultilineCaret(slot, endByte, host.TextMetrics);
+            float minY = slot.InnerTopY;
+            float maxY = slot.InnerTopY + MathF.Max(0f, slot.InnerHeight);
+            x = Math.Clamp(slot.InnerLeftX + caret.X, minX, maxX);
+            y = Math.Clamp(slot.InnerTopY + caret.Y - slot.Buffer.VerticalScrollY, minY, maxY);
+            width = 1.5f;
+            height = caret.LineHeight > 0f ? caret.LineHeight : (slot.LineHeight > 0f ? slot.LineHeight : slot.FontSize * 1.35f);
+            return true;
+        }
+
         float startLocalX = TextInputStateTable.MeasureCaretX(slot, startByte, host.TextMetrics) - slot.Buffer.HorizontalScrollX;
         float endLocalX = TextInputStateTable.MeasureCaretX(slot, endByte, host.TextMetrics) - slot.Buffer.HorizontalScrollX;
 
-        float minX = slot.InnerLeftX;
-        float maxX = slot.InnerLeftX + MathF.Max(0f, slot.InnerWidth);
         float clampedStart = Math.Clamp(slot.InnerLeftX + startLocalX, minX, maxX);
         float clampedEnd = Math.Clamp(slot.InnerLeftX + endLocalX, clampedStart, maxX);
 

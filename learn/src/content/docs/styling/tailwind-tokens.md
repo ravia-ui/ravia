@@ -75,6 +75,15 @@ Prefix any utility with an optional responsive width breakpoint (**`sm:`** `≥ 
 Opacity modifiers (`/N`) apply to literal colors (`white`, `black`, `[#RRGGBB]`), not semantic theme palette indices (`RAV012`).
 :::
 
+## CSS Grid & SDF Ripple Tokens
+
+| Category | Tokens | Notes |
+| --- | --- | --- |
+| Grid container | `grid`, `grid-cols-1`…`grid-cols-12` | Fixed equal-width tracks (`repeat(N, 1fr)`); `flex`/`block` restores Flexbox cleanly. |
+| Responsive auto-fit grid | `grid-auto-fit-xs` (`120px`), `sm` (`160px`), `md` (`220px`), `lg` (`280px`), `xl` (`340px`), `grid-auto-fit-[Npx]` | `repeat(auto-fit, minmax(minPx, 1fr))` (`1..4096` px). |
+| Grid item spans | `col-span-1`…`col-span-12`, `col-span-full`, `row-span-1`…`row-span-12` | `flex-1` / `basis-*` clears grid spans cleanly. |
+| GPU SDF tap ripple | `ripple`, `ripple-accent`, `ripple-none` | Base or conditional ternary only (`RAV012` under variant prefixes; `RAV029` on custom components). |
+
 ## Next Steps
 
 - [Theming & O(1) palette swaps](/styling/theming/)

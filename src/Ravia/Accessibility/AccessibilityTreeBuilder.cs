@@ -345,17 +345,19 @@ public static class AccessibilityTreeBuilder
         bool isScrollArea = (node.Style.Flags & StyleFlags.RoleScrollArea) != 0;
         bool isText = node.Kind == ElementKind.Text;
         bool isImage = node.Kind == ElementKind.Image;
+        bool isIcon = node.Kind == ElementKind.Icon;
         bool isGpuViewport = node.Kind is ElementKind.GpuViewport or ElementKind.Video or ElementKind.NativeHost;
         bool isClickableCustom = !isButton && !isTextInput && !isScrollArea && !isOverlayNode && !isGpuViewport &&
             (node.InteractionFlags & InteractionFlags.Clickable) != 0 &&
             node.EventSlotId != ElementNode.NoEventSlot;
         bool hasExplicitLabel = !string.IsNullOrWhiteSpace(explicitLabel);
+        bool isSemanticIcon = isIcon && (hasExplicitLabel || isClickableCustom);
         bool isSemanticViewport = isGpuViewport &&
             (hasExplicitLabel ||
              (node.InteractionFlags & (InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.PointerMove)) != 0);
 
         bool isSemantic = isButton || isTextInput || isScrollArea || isOverlayNode ||
-            isText || isImage || isClickableCustom || isSemanticViewport || hasExplicitLabel;
+            isText || isImage || isSemanticIcon || isClickableCustom || isSemanticViewport || hasExplicitLabel;
 
         // Skip empty text leaves or decorative images with no Alt/AriaLabel and no interaction.
         if (isText && !hasExplicitLabel && node.TextUtf8Length == 0)
@@ -629,7 +631,7 @@ public static class AccessibilityTreeBuilder
             return AccessibilityRole.StaticText;
         }
 
-        if (node.Kind == ElementKind.Image)
+        if (node.Kind == ElementKind.Image || node.Kind == ElementKind.Icon)
         {
             return AccessibilityRole.Image;
         }

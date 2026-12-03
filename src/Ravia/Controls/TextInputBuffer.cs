@@ -113,16 +113,17 @@ public sealed partial class TextInputBuffer
         int byteCount = Encoding.UTF8.GetByteCount(normalized);
         EnsureCapacity(byteCount);
         int written = Encoding.UTF8.GetBytes(normalized, _bytes);
-        _length = SanitizeSingleLineInPlace(_bytes.AsSpan(0, written));
+        _length = SanitizeForLineModeInPlace(_bytes.AsSpan(0, written));
         _caret = Math.Min(_caret, _length);
         _caret = ClampToScalarBoundary(_bytes.AsSpan(0, _length), _caret);
         _selectionAnchor = _caret;
         HorizontalScrollX = 0f;
+        PreferredCaretX = -1f;
         BumpTextRevision();
         return interruptedIme;
     }
 
-    /// <summary>Replaces buffer contents with sanitized single-line UTF-8 bytes (0 B GC in steady state).</summary>
+    /// <summary>Replaces buffer contents with sanitized UTF-8 bytes (0 B GC in steady state).</summary>
     public void SetUtf8(ReadOnlySpan<byte> utf8)
     {
         _hasExternalValue = false;
@@ -138,14 +139,16 @@ public sealed partial class TextInputBuffer
             return;
         }
 
-        bool unchanged = !HasMarkedText && _length == utf8.Length && _bytes.AsSpan(0, _length).SequenceEqual(utf8);
+        int normalizedLen = CountNormalizedUtf8Length(utf8);
+        bool unchanged = !HasMarkedText && _length == normalizedLen && NormalizedUtf8EqualsCurrent(utf8);
         ClearMarkedStateCore();
-        EnsureCapacity(utf8.Length);
-        utf8.CopyTo(_bytes);
-        _length = SanitizeSingleLineInPlace(_bytes.AsSpan(0, utf8.Length));
+        EnsureCapacity(normalizedLen);
+        _length = CopyNormalizedUtf8(utf8, _bytes.AsSpan(0, normalizedLen));
         _caret = _length;
         _selectionAnchor = _length;
         HorizontalScrollX = 0f;
+        VerticalScrollY = 0f;
+        PreferredCaretX = -1f;
         if (!unchanged)
         {
             BumpTextRevision();
@@ -174,25 +177,15 @@ public sealed partial class TextInputBuffer
         }
         else
         {
-            int sanitizedLen = CountSingleLineUtf8Length(utf8);
+            int sanitizedLen = CountNormalizedUtf8Length(utf8);
             bool bytesEqual = !HasMarkedText && sanitizedLen == _length &&
-                SanitizedUtf8EqualsCurrent(utf8);
+                NormalizedUtf8EqualsCurrent(utf8);
             textChanged = !bytesEqual;
             if (textChanged)
             {
                 ClearMarkedStateCore();
                 EnsureCapacity(sanitizedLen);
-                int dst = 0;
-                for (int i = 0; i < utf8.Length; i++)
-                {
-                    byte b = utf8[i];
-                    if (b != (byte)'\r' && b != (byte)'\n')
-                    {
-                        _bytes[dst++] = b;
-                    }
-                }
-
-                _length = dst;
+                _length = CopyNormalizedUtf8(utf8, _bytes.AsSpan(0, sanitizedLen));
                 BumpTextRevision();
             }
         }
@@ -231,6 +224,8 @@ public sealed partial class TextInputBuffer
         _caret = 0;
         _selectionAnchor = 0;
         HorizontalScrollX = 0f;
+        VerticalScrollY = 0f;
+        PreferredCaretX = -1f;
         ClearMarkedStateCore();
         if (hadContent)
         {
@@ -272,7 +267,7 @@ public sealed partial class TextInputBuffer
         return idx == _length;
     }
 
-    /// <summary>Inserts valid single-line UTF-8 bytes at the caret, replacing any active selection.</summary>
+    /// <summary>Inserts valid UTF-8 bytes at the caret, replacing any active selection.</summary>
     public bool InsertUtf8(ReadOnlySpan<byte> utf8)
     {
         if (utf8.IsEmpty || !Utf8.IsValid(utf8))
@@ -280,17 +275,7 @@ public sealed partial class TextInputBuffer
             return false;
         }
 
-        // Count single-line sanitized byte length (strip \r and \n).
-        int sanitizedLen = 0;
-        for (int i = 0; i < utf8.Length; i++)
-        {
-            byte b = utf8[i];
-            if (b != (byte)'\r' && b != (byte)'\n')
-            {
-                sanitizedLen++;
-            }
-        }
-
+        int sanitizedLen = CountNormalizedUtf8Length(utf8);
         if (sanitizedLen == 0)
         {
             return false;
@@ -306,15 +291,7 @@ public sealed partial class TextInputBuffer
             _bytes.AsSpan(_caret, tailLen).CopyTo(_bytes.AsSpan(_caret + sanitizedLen, tailLen));
         }
 
-        int dst = _caret;
-        for (int i = 0; i < utf8.Length; i++)
-        {
-            byte b = utf8[i];
-            if (b != (byte)'\r' && b != (byte)'\n')
-            {
-                _bytes[dst++] = b;
-            }
-        }
+        _ = CopyNormalizedUtf8(utf8, _bytes.AsSpan(_caret, sanitizedLen));
 
         _length = newLen;
         _caret += sanitizedLen;
@@ -322,6 +299,7 @@ public sealed partial class TextInputBuffer
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
+        PreferredCaretX = -1f;
         BumpTextRevision();
         return true;
     }
@@ -708,7 +686,7 @@ public sealed partial class TextInputBuffer
         return i;
     }
 
-    private static bool IsAsciiSpace(byte b) => b is (byte)' ' or (byte)'\t';
+    private static bool IsAsciiSpace(byte b) => b is (byte)' ' or (byte)'\t' or (byte)'\n';
 
     private static int ClampToScalarBoundary(ReadOnlySpan<byte> utf8, int idx)
     {

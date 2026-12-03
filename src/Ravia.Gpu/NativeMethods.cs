@@ -97,6 +97,49 @@ internal static unsafe partial class NativeMethods
         float dpiScale,
         uint* outByteIndex);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_text_measure_multiline_caret")]
+    internal static partial RaviaStatus TextMeasureMultilineCaret(
+        nint context,
+        byte* utf8Ptr,
+        uint utf8Len,
+        uint byteIndex,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        MultilineCaretMetrics* outMetrics);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_text_hit_test_multiline")]
+    internal static partial RaviaStatus TextHitTestMultiline(
+        nint context,
+        byte* utf8Ptr,
+        uint utf8Len,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        uint* outByteIndex);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_text_measure_multiline_selection")]
+    internal static partial RaviaStatus TextMeasureMultilineSelection(
+        nint context,
+        byte* utf8Ptr,
+        uint utf8Len,
+        uint startByte,
+        uint endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        SelectionRect* outRects,
+        uint capacity,
+        uint* outCount);
+
     [LibraryImport(LibraryName, EntryPoint = "ravia_image_decode")]
     internal static partial RaviaStatus ImageDecode(
         byte* encodedBytes,

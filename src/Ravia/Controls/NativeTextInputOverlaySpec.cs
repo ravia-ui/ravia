@@ -40,6 +40,9 @@ public readonly struct NativeTextInputOverlaySpec : IEquatable<NativeTextInputOv
     /// <summary>True when the focused <c>&lt;TextInput&gt;</c> is read-only (never activates native editing overlay).</summary>
     public readonly bool IsReadOnly;
 
+    /// <summary>True when the focused control is a multi-line <c>&lt;TextArea&gt;</c> preserving newline characters.</summary>
+    public readonly bool IsMultiline;
+
     /// <summary>Selection start offset in UTF-16 code units.</summary>
     public readonly int SelectionStartUtf16;
 
@@ -72,7 +75,8 @@ public readonly struct NativeTextInputOverlaySpec : IEquatable<NativeTextInputOv
         int selectionLengthUtf16,
         uint textRevision,
         ThemeColorRgba textColor,
-        ThemeColorRgba placeholderColor)
+        ThemeColorRgba placeholderColor,
+        bool isMultiline = false)
     {
         IsActive = isActive;
         ComponentId = componentId;
@@ -85,6 +89,7 @@ public readonly struct NativeTextInputOverlaySpec : IEquatable<NativeTextInputOv
         FontWeight = fontWeight;
         IsPassword = isPassword;
         IsReadOnly = isReadOnly;
+        IsMultiline = isMultiline;
         SelectionStartUtf16 = selectionStartUtf16;
         SelectionLengthUtf16 = selectionLengthUtf16;
         TextRevision = textRevision;
@@ -99,6 +104,7 @@ public readonly struct NativeTextInputOverlaySpec : IEquatable<NativeTextInputOv
         StableKey == other.StableKey &&
         IsPassword == other.IsPassword &&
         IsReadOnly == other.IsReadOnly &&
+        IsMultiline == other.IsMultiline &&
         FontWeight == other.FontWeight &&
         TextRevision == other.TextRevision &&
         SelectionStartUtf16 == other.SelectionStartUtf16 &&
@@ -132,6 +138,7 @@ public readonly struct NativeTextInputOverlaySpec : IEquatable<NativeTextInputOv
         hc.Add(FontWeight);
         hc.Add(IsPassword);
         hc.Add(IsReadOnly);
+        hc.Add(IsMultiline);
         hc.Add(SelectionStartUtf16);
         hc.Add(SelectionLengthUtf16);
         hc.Add(TextRevision);

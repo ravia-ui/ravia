@@ -191,6 +191,9 @@ internal static class StyleCodeEmitter
         if (d.ScaleX.HasValue) mask |= 1UL << 54;
         if (d.ScaleY.HasValue) mask |= 1UL << 55;
         if (d.OriginX.HasValue || d.OriginY.HasValue) mask |= 1UL << 56;
+        if (d.HasAnyGridLayout) mask |= 1UL << 57;
+        if (d.GridColSpan.HasValue) mask |= 1UL << 58;
+        if (d.GridRowSpan.HasValue) mask |= 1UL << 59;
         return mask;
     }
 
@@ -320,9 +323,31 @@ internal static class StyleCodeEmitter
 
     private static void EmitDeltaProperties(StringBuilder sb, StyleDelta d, bool isVariantDelta)
     {
-        if (d.Direction is not null)
+        if (d.DisplayGrid == true)
         {
-            sb.Append("        Direction = global::Ravia.FlexDirection.").Append(d.Direction).AppendLine(",");
+            if (d.GridAutoFitMinPx.HasValue)
+            {
+                ushort minPx = d.GridAutoFitMinPx.Value;
+                sb.Append("        Direction = (global::Ravia.FlexDirection)").Append((minPx & 0xFF).ToString(CultureInfo.InvariantCulture)).AppendLine(",");
+                sb.Append("        FlexWrap = (global::Ravia.FlexWrap)").Append((minPx >> 8).ToString(CultureInfo.InvariantCulture)).AppendLine(",");
+            }
+            else
+            {
+                byte cols = d.GridColumns ?? 1;
+                sb.Append("        Direction = (global::Ravia.FlexDirection)").Append(cols.ToString(CultureInfo.InvariantCulture)).AppendLine(",");
+                sb.AppendLine("        FlexWrap = global::Ravia.FlexWrap.NoWrap,");
+            }
+        }
+        else
+        {
+            if (d.Direction is not null)
+            {
+                sb.Append("        Direction = global::Ravia.FlexDirection.").Append(d.Direction).AppendLine(",");
+            }
+            else if (isVariantDelta && d.DisplayGrid == false)
+            {
+                sb.AppendLine("        Direction = (s.Flags & global::Ravia.StyleFlags.DisplayGrid) != 0 ? global::Ravia.FlexDirection.Row : s.Direction,");
+            }
         }
 
         if (d.JustifyContent is not null)
@@ -335,9 +360,16 @@ internal static class StyleCodeEmitter
             sb.Append("        AlignItems = global::Ravia.AlignItems.").Append(d.AlignItems).AppendLine(",");
         }
 
-        if (d.FlexWrap is not null)
+        if (d.DisplayGrid != true)
         {
-            sb.Append("        FlexWrap = global::Ravia.FlexWrap.").Append(d.FlexWrap).AppendLine(",");
+            if (d.FlexWrap is not null)
+            {
+                sb.Append("        FlexWrap = global::Ravia.FlexWrap.").Append(d.FlexWrap).AppendLine(",");
+            }
+            else if (isVariantDelta && d.DisplayGrid == false)
+            {
+                sb.AppendLine("        FlexWrap = (s.Flags & global::Ravia.StyleFlags.DisplayGrid) != 0 ? global::Ravia.FlexWrap.NoWrap : s.FlexWrap,");
+            }
         }
 
         if (d.Position is not null)
@@ -396,7 +428,14 @@ internal static class StyleCodeEmitter
             sb.Append("        FlexShrink = ").Append(FormatFloat(d.FlexShrink.Value)).AppendLine(",");
         }
 
-        EmitDimension(sb, "FlexBasis", d.FlexBasis);
+        if (d.GridColSpan.HasValue || d.GridRowSpan.HasValue)
+        {
+            EmitGridItemSpanFlexBasis(sb, d, isVariantDelta);
+        }
+        else
+        {
+            EmitDimension(sb, "FlexBasis", d.FlexBasis);
+        }
 
         if (d.GapRow.HasValue)
         {
@@ -599,6 +638,20 @@ internal static class StyleCodeEmitter
             setParts.Add("(uint)global::Ravia.StyleFlags.DisplayNone");
         }
 
+        if (d.DisplayGrid == true)
+        {
+            setParts.Add("(uint)global::Ravia.StyleFlags.DisplayGrid");
+            if (d.GridAutoFitMinPx.HasValue)
+            {
+                setParts.Add("(uint)global::Ravia.StyleFlags.GridAutoFit");
+            }
+        }
+
+        if (d.GridColSpan.HasValue || d.GridRowSpan.HasValue)
+        {
+            setParts.Add("(uint)global::Ravia.StyleFlags.GridItemSpan");
+        }
+
         if (!isVariantDelta)
         {
             if (setParts.Count == 0)
@@ -612,7 +665,7 @@ internal static class StyleCodeEmitter
             return;
         }
 
-        var clearParts = new List<string>(5);
+        var clearParts = new List<string>(8);
         if (d.ImageFit is not null)
         {
             clearParts.Add("(uint)global::Ravia.StyleFlags.ImageFitMask");
@@ -638,6 +691,16 @@ internal static class StyleCodeEmitter
             clearParts.Add("(uint)global::Ravia.StyleFlags.DisplayNone");
         }
 
+        if (d.HasAnyGridLayout)
+        {
+            clearParts.Add("(uint)(global::Ravia.StyleFlags.DisplayGrid | global::Ravia.StyleFlags.GridAutoFit)");
+        }
+
+        if (d.HasAnyGridSpan)
+        {
+            clearParts.Add("(uint)global::Ravia.StyleFlags.GridItemSpan");
+        }
+
         sb.Append("        Flags = (global::Ravia.StyleFlags)(((uint)s.Flags & ~(")
             .Append(string.Join(" | ", clearParts))
             .Append("))");
@@ -647,6 +710,32 @@ internal static class StyleCodeEmitter
         }
 
         sb.AppendLine("),");
+    }
+
+    private static void EmitGridItemSpanFlexBasis(StringBuilder sb, StyleDelta d, bool isVariantDelta)
+    {
+        if (!isVariantDelta || (d.GridColSpan.HasValue && d.GridRowSpan.HasValue))
+        {
+            uint packed = (uint)(d.GridColSpan ?? 0) | ((uint)(d.GridRowSpan ?? 0) << 8);
+            sb.Append("        FlexBasis = new global::Ravia.Dimension((global::Ravia.DimensionUnit)")
+                .Append(packed.ToString(CultureInfo.InvariantCulture))
+                .AppendLine("u, 0f),");
+            return;
+        }
+
+        if (d.GridColSpan.HasValue)
+        {
+            sb.Append("        FlexBasis = new global::Ravia.Dimension((global::Ravia.DimensionUnit)(")
+                .Append(d.GridColSpan.Value.ToString(CultureInfo.InvariantCulture))
+                .AppendLine("u | ((s.Flags & global::Ravia.StyleFlags.GridItemSpan) != 0 ? ((uint)s.FlexBasis.Unit & 0xFF00u) : 0u)), 0f),");
+        }
+        else if (d.GridRowSpan.HasValue)
+        {
+            uint shiftedRow = (uint)d.GridRowSpan.Value << 8;
+            sb.Append("        FlexBasis = new global::Ravia.Dimension((global::Ravia.DimensionUnit)(((s.Flags & global::Ravia.StyleFlags.GridItemSpan) != 0 ? ((uint)s.FlexBasis.Unit & 0xFFu) : 0u) | ")
+                .Append(shiftedRow.ToString(CultureInfo.InvariantCulture))
+                .AppendLine("u), 0f),");
+        }
     }
 
     private static void EmitColor(StringBuilder sb, string propertyName, TailwindColor? color)

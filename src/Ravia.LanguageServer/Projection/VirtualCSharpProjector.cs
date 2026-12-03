@@ -19,7 +19,7 @@ internal sealed partial class VirtualCSharpProjector
     private static readonly HashSet<string> PrimitiveTags = new(StringComparer.Ordinal)
     {
         "Row", "Col", "Column", "Box", "Text", "Button",
-        "ScrollView", "Virtualize", "TextInput", "Popover", "Tooltip", "Image",
+        "ScrollView", "Virtualize", "TextInput", "TextArea", "Icon", "Popover", "Tooltip", "Image",
         "VideoSurface", "MapView", "MapMarker", "GpuViewport", "NativeHost", "Br", "br",
         "CascadingValue", "LayoutBox",
     };
@@ -331,7 +331,7 @@ internal sealed partial class VirtualCSharpProjector
                 continue;
             }
 
-            ProjectAttribute(attr, el.TagName, compVar, indent);
+            ProjectAttribute(attr, el.TagName, compVar, hasMetadata, compDesc, indent);
         }
 
         if (isCustomComponent && compVar is not null && !el.Children.IsEmpty)
@@ -531,7 +531,20 @@ internal sealed partial class VirtualCSharpProjector
         }
     }
 
-    private void ProjectAttribute(RazorAttributeNode attr, string tagName, string? compVar, int indent)
+    private void ProjectAttribute(
+        RazorAttributeNode attr,
+        string tagName,
+        string? compVar,
+        int indent) =>
+        ProjectAttribute(attr, tagName, compVar, hasCompMetadata: false, compDesc: default, indent);
+
+    private void ProjectAttribute(
+        RazorAttributeNode attr,
+        string tagName,
+        string? compVar,
+        bool hasCompMetadata,
+        ComponentDescriptor compDesc,
+        int indent)
     {
         if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
         {
@@ -539,7 +552,7 @@ internal sealed partial class VirtualCSharpProjector
             return;
         }
 
-        if (TryProjectM4Attribute(attr, tagName, compVar, indent))
+        if (TryProjectM4Attribute(attr, tagName, compVar, hasCompMetadata, compDesc, indent))
         {
             return;
         }

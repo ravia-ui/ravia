@@ -18,9 +18,14 @@ namespace Ravia;
 public sealed partial class ComponentHost : IComponentHost
 {
     private const int InitialCapacity = 64;
+    private const int InitialPostPruneCapacity = 32;
     private const int MaxSlots = ushort.MaxValue;
 
     private readonly AnimationPool _animations;
+    private readonly RipplePool _ripples = new();
+    private RaviaCallback[] _postPruneCallbacks = new RaviaCallback[InitialPostPruneCapacity];
+    private RaviaCallback[] _postPruneDrainScratch = new RaviaCallback[InitialPostPruneCapacity];
+    private int _postPruneCallbackCount;
     private readonly ScrollStateTable _scrollStates = new();
     private readonly VirtualizeStateTable _virtualizeStates = new();
     private readonly TextInputStateTable _textInputStates = new();
@@ -81,6 +86,31 @@ public sealed partial class ComponentHost : IComponentHost
     /// <inheritdoc />
     public AnimationPool Animations => _animations;
 
+    /// <summary>Pre-allocated zero-GC SDF tap-ripple pool owned by this host.</summary>
+    public RipplePool Ripples => _ripples;
+
+    /// <inheritdoc />
+    public void EnqueuePostPruneCallback(RaviaCallback callback)
+    {
+        if (!callback.HasValue)
+        {
+            return;
+        }
+
+        if (_postPruneCallbackCount >= _postPruneCallbacks.Length)
+        {
+            if (_postPruneCallbacks.Length >= MaxSlots)
+            {
+                return;
+            }
+
+            int nextCapacity = Math.Min(_postPruneCallbacks.Length * 2, MaxSlots);
+            Array.Resize(ref _postPruneCallbacks, nextCapacity);
+        }
+
+        _postPruneCallbacks[_postPruneCallbackCount++] = callback;
+    }
+
     /// <summary>Number of currently mounted live components.</summary>
     public int ActiveCount => _activeCount;
 
@@ -118,10 +148,12 @@ public sealed partial class ComponentHost : IComponentHost
         if (state == AppLifecycleState.Background)
         {
             _animations.SetPaused(true);
+            _ripples.SetPaused(true);
         }
         else if (state == AppLifecycleState.Active)
         {
             _animations.SetPaused(false);
+            _ripples.SetPaused(false);
         }
 
         for (int i = 1; i <= _allocatedSlots; i++)
@@ -335,6 +367,37 @@ public sealed partial class ComponentHost : IComponentHost
         }
 
         PruneUnvisitedControlSlots();
+        DrainPostPruneCallbacks();
+    }
+
+    private void DrainPostPruneCallbacks()
+    {
+        int count = _postPruneCallbackCount;
+        if (count == 0)
+        {
+            return;
+        }
+
+        if (_postPruneDrainScratch.Length < count)
+        {
+            _postPruneDrainScratch = new RaviaCallback[_postPruneCallbacks.Length];
+        }
+
+        _postPruneCallbacks.AsSpan(0, count).CopyTo(_postPruneDrainScratch);
+        Array.Clear(_postPruneCallbacks, 0, count);
+        _postPruneCallbackCount = 0;
+
+        try
+        {
+            for (int i = 0; i < count; i++)
+            {
+                _postPruneDrainScratch[i].Invoke();
+            }
+        }
+        finally
+        {
+            Array.Clear(_postPruneDrainScratch, 0, count);
+        }
     }
 
     /// <summary>
@@ -365,6 +428,9 @@ public sealed partial class ComponentHost : IComponentHost
         }
 
         _animations.Clear();
+        _ripples.Clear();
+        Array.Clear(_postPruneCallbacks, 0, _postPruneCallbackCount);
+        _postPruneCallbackCount = 0;
         ClearControlStates();
         if (_activeCount == 0)
         {
@@ -506,6 +572,7 @@ public sealed partial class ComponentHost : IComponentHost
         entry.DescendantReadsViewportSize = false;
         entry.ReadsBreakpoint = false;
         entry.DescendantReadsBreakpoint = false;
+        entry.CachedInteractionSuppressed = false;
         entry.Generation = gen;
         entry.NextFreeSlot = _freeListHead;
         _freeListHead = slot;
@@ -571,5 +638,6 @@ public sealed partial class ComponentHost : IComponentHost
         public bool DescendantReadsViewportSize;
         public bool ReadsBreakpoint;
         public bool DescendantReadsBreakpoint;
+        public bool CachedInteractionSuppressed;
     }
 }

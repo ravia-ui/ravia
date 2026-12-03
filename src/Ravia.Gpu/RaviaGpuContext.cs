@@ -151,6 +151,123 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
         return (int)Math.Min(byteIndex, (uint)utf8Text.Length);
     }
 
+    /// <inheritdoc />
+    public MultilineCaretMetrics MeasureMultilineCaret(
+        ReadOnlySpan<byte> utf8Text,
+        int byteIndex,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale = 1f)
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+        float safeDpi = float.IsFinite(dpiScale) && dpiScale > 0f ? dpiScale : 1f;
+        uint clampedByte = (uint)Math.Clamp(byteIndex, 0, utf8Text.Length);
+        MultilineCaretMetrics metrics = default;
+        fixed (byte* ptr = utf8Text)
+        {
+            RaviaStatus status = NativeMethods.TextMeasureMultilineCaret(
+                _handle,
+                ptr,
+                (uint)utf8Text.Length,
+                clampedByte,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                safeDpi,
+                &metrics);
+            RaviaNativeException.ThrowIfFailed("ravia_text_measure_multiline_caret", status);
+        }
+
+        return metrics;
+    }
+
+    /// <inheritdoc />
+    public int HitTestMultiline(
+        ReadOnlySpan<byte> utf8Text,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale = 1f)
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+        if (utf8Text.IsEmpty)
+        {
+            return 0;
+        }
+
+        float safeDpi = float.IsFinite(dpiScale) && dpiScale > 0f ? dpiScale : 1f;
+        uint byteIndex = 0;
+        fixed (byte* ptr = utf8Text)
+        {
+            RaviaStatus status = NativeMethods.TextHitTestMultiline(
+                _handle,
+                ptr,
+                (uint)utf8Text.Length,
+                logicalX,
+                logicalY,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                safeDpi,
+                &byteIndex);
+            RaviaNativeException.ThrowIfFailed("ravia_text_hit_test_multiline", status);
+        }
+
+        return (int)Math.Min(byteIndex, (uint)utf8Text.Length);
+    }
+
+    /// <inheritdoc />
+    public int MeasureMultilineSelectionRects(
+        ReadOnlySpan<byte> utf8Text,
+        int startByte,
+        int endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        Span<SelectionRect> outRects)
+    {
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+        if (utf8Text.IsEmpty || outRects.IsEmpty)
+        {
+            return 0;
+        }
+
+        float safeDpi = float.IsFinite(dpiScale) && dpiScale > 0f ? dpiScale : 1f;
+        uint clampedStart = (uint)Math.Clamp(startByte, 0, utf8Text.Length);
+        uint clampedEnd = (uint)Math.Clamp(endByte, 0, utf8Text.Length);
+        uint count = 0;
+        fixed (byte* ptr = utf8Text)
+        fixed (SelectionRect* rectPtr = outRects)
+        {
+            RaviaStatus status = NativeMethods.TextMeasureMultilineSelection(
+                _handle,
+                ptr,
+                (uint)utf8Text.Length,
+                clampedStart,
+                clampedEnd,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                safeDpi,
+                rectPtr,
+                (uint)outRects.Length,
+                &count);
+            RaviaNativeException.ThrowIfFailed("ravia_text_measure_multiline_selection", status);
+        }
+
+        return (int)Math.Min(count, (uint)outRects.Length);
+    }
+
     /// <summary>
     /// Statelessly decodes compressed image bytes off-thread into an owned opaque native buffer.
     /// Touches zero <see cref="RaviaGpuContext"/> state and is safe from concurrent worker threads.

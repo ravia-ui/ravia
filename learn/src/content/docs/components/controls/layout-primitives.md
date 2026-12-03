@@ -35,6 +35,16 @@ Multi-line bare text normalizes HTML whitespace (collapsing indentation/newlines
 Raw browser HTML tags (`<div>`, `<span>`, `<p>`, `<h1>`, `<table>`) are rejected at compile time with **`RAV001`** and a suggestion for the equivalent Ravia primitive.
 :::
 
+## CSS Grid & Monochrome `<Icon>`
+
+Ravia exposes `taffy`'s native CSS Grid layout engine directly through compile-time Tailwind classes (`grid`, `grid-cols-1`–`grid-cols-12`, responsive `grid-auto-fit-xs`–`xl` / `grid-auto-fit-[Npx]`, `col-span-1`–`12`, `col-span-full`, and `row-span-1`–`12`) with zero extra ABI bytes (`Style` remains `212` bytes).
+
+For crisp monochrome vector icons, use `<Icon Name="Search" Class="w-5 h-5 text-accent" />` (56 curated built-in icons in `RaviaIcon`) or supply an arbitrary monochrome SVG path via `<Icon Path="M 4 12 L 20 12" ViewBox="24" StrokeWidth="2" />`. Icons are rasterized into the GPU `R8Unorm` glyph atlas at unscaled layout bounds and tinted in `O(1)` via the active `ThemePalette`.
+
+[!code-razor[M4b1PrimitivesExample.ravia](../../../../../snippets/Ravia.Learn.Snippets/M4b1PrimitivesExample.ravia)]
+
+[!code-csharp[M4b1PrimitivesExample.ravia.cs](../../../../../snippets/Ravia.Learn.Snippets/M4b1PrimitivesExample.ravia.cs)]
+
 ## Next Steps
 
 - [Button](/components/controls/button/)

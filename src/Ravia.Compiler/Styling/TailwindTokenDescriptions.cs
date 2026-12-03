@@ -36,6 +36,10 @@ internal static class TailwindTokenDescriptions
             new[] { "Items", "Context", "EstimatedItemSize", "Overscan", "ResetKey" }),
         new("TextInput", "Single-line UTF-8 text input (desktop IME + pooled mobile `UITextField`/`EditText` overlay).",
             new[] { "Class", "Style", "@key", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "IsPassword", "IsReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur" }),
+        new("TextArea", "Multi-line wrapped UTF-8 text area with vertical scrolling, multi-line selection, wrapped IME preedit, and `Cmd/Ctrl+Enter` submit.",
+            new[] { "Class", "Style", "@key", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "Rows", "ReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnKeyDown", "OnScroll" }),
+        new("Icon", "Monochrome vector icon (`Name=\"RaviaIcon\"` or custom SVG `Path`) rasterized into the GPU glyph atlas with `O(1)` theme color tinting.",
+            new[] { "Name", "Path", "ViewBox", "StrokeWidth", "Class", "Style", "@key", "AriaLabel", "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("Popover", "Single-pass anchored overlay escaping `<ScrollView>` clips with auto-flip and optional focus trap.",
             new[] { "Class", "Style", "@key", "AriaLabel", "IsOpen", "Placement", "Offset", "DismissOnOutsideClick", "TrapFocus", "OnClose" }),
         new("Tooltip", "Single-pass hover/focus tooltip anchored to its parent element.",
@@ -57,8 +61,18 @@ internal static class TailwindTokenDescriptions
     private static readonly Dictionary<string, string> ExactDescriptions = new(StringComparer.Ordinal)
     {
         ["hidden"] = "Removes element and subtree from layout, painting, hit-testing, focus, and accessibility (`StyleFlags.DisplayNone`).",
-        ["flex"] = "Restores visible Flexbox display (clears `StyleFlags.DisplayNone` without changing `FlexDirection`).",
-        ["block"] = "Restores visible layout display (clears `StyleFlags.DisplayNone` without changing `FlexDirection`).",
+        ["flex"] = "Restores visible Flexbox display (clears `StyleFlags.DisplayNone` and CSS Grid flags).",
+        ["block"] = "Restores visible layout display (clears `StyleFlags.DisplayNone` and CSS Grid flags).",
+        ["grid"] = "Enables CSS Grid container layout (`StyleFlags.DisplayGrid`) powered by `taffy`.",
+        ["grid-auto-fit-xs"] = "Responsive CSS Grid `repeat(auto-fit, minmax(120px, 1fr))` column tracks.",
+        ["grid-auto-fit-sm"] = "Responsive CSS Grid `repeat(auto-fit, minmax(160px, 1fr))` column tracks.",
+        ["grid-auto-fit-md"] = "Responsive CSS Grid `repeat(auto-fit, minmax(220px, 1fr))` column tracks.",
+        ["grid-auto-fit-lg"] = "Responsive CSS Grid `repeat(auto-fit, minmax(280px, 1fr))` column tracks.",
+        ["grid-auto-fit-xl"] = "Responsive CSS Grid `repeat(auto-fit, minmax(340px, 1fr))` column tracks.",
+        ["col-span-full"] = "Spans a CSS Grid item across all columns (`grid-column: 1 / -1`).",
+        ["ripple"] = "Enables single-pass GPU SDF tap ripple tinted with `ThemeColorId.TextPrimary` (`0` relayouts, `0 B` GC).",
+        ["ripple-accent"] = "Enables single-pass GPU SDF tap ripple tinted with `ThemeColorId.Accent` (`0` relayouts, `0 B` GC).",
+        ["ripple-none"] = "Disables GPU SDF tap ripple on this element.",
         ["flex-row"] = "Horizontal Flexbox direction (`FlexDirection.Row`).",
         ["flex-col"] = "Vertical Flexbox direction (`FlexDirection.Column`).",
         ["flex-row-reverse"] = "Reversed horizontal Flexbox direction (`FlexDirection.RowReverse`).",
@@ -147,6 +161,26 @@ internal static class TailwindTokenDescriptions
         if (TailwindTokenTables.FontWeights.TryGetValue(token, out ushort weight))
         {
             return $"{prefix}Font weight `{weight}`.";
+        }
+
+        if (token.StartsWith("grid-cols-", StringComparison.Ordinal))
+        {
+            return $"{prefix}CSS Grid fixed equal-width columns (`{token}`, powered by `taffy`).";
+        }
+
+        if (token.StartsWith("grid-auto-fit-", StringComparison.Ordinal))
+        {
+            return $"{prefix}CSS Grid responsive `repeat(auto-fit, minmax(..., 1fr))` column tracks (`{token}`).";
+        }
+
+        if (token.StartsWith("col-span-", StringComparison.Ordinal))
+        {
+            return $"{prefix}CSS Grid item column span (`{token}`).";
+        }
+
+        if (token.StartsWith("row-span-", StringComparison.Ordinal))
+        {
+            return $"{prefix}CSS Grid item row span (`{token}`).";
         }
 
         if (token.StartsWith("bg-", StringComparison.Ordinal))

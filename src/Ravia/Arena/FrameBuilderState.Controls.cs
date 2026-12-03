@@ -18,20 +18,25 @@ internal unsafe partial struct FrameBuilderState
         EnsureActive();
 
         // Inner scroll-content direction is computed upfront so vertical/2D `flex-col-reverse`
-        // scroll views opt into native bottom-anchored scroll physics.
-        FlexDirection innerDirection = direction switch
-        {
-            ScrollDirection.Horizontal => style.Direction == FlexDirection.RowReverse
-                ? FlexDirection.RowReverse
-                : FlexDirection.Row,
-            ScrollDirection.Vertical => style.Direction == FlexDirection.ColumnReverse
-                ? FlexDirection.ColumnReverse
-                : FlexDirection.Column,
-            _ => style.Direction is FlexDirection.ColumnReverse or FlexDirection.RowReverse
-                ? style.Direction
-                : FlexDirection.Column,
-        };
-        bool anchorBottom = innerDirection == FlexDirection.ColumnReverse &&
+        // scroll views opt into native bottom-anchored scroll physics; CSS Grid containers preserve
+        // their packed grid column template on the inner content node while clearing grid flags on the outer clip viewport.
+        bool isGridContent = style.IsGrid;
+        FlexDirection innerDirection = isGridContent
+            ? style.Direction
+            : direction switch
+            {
+                ScrollDirection.Horizontal => style.Direction == FlexDirection.RowReverse
+                    ? FlexDirection.RowReverse
+                    : FlexDirection.Row,
+                ScrollDirection.Vertical => style.Direction == FlexDirection.ColumnReverse
+                    ? FlexDirection.ColumnReverse
+                    : FlexDirection.Column,
+                _ => style.Direction is FlexDirection.ColumnReverse or FlexDirection.RowReverse
+                    ? style.Direction
+                    : FlexDirection.Column,
+            };
+        bool anchorBottom = !isGridContent &&
+            innerDirection == FlexDirection.ColumnReverse &&
             direction is ScrollDirection.Vertical or ScrollDirection.Both;
 
         int scrollSlotIdx = -1;
@@ -82,12 +87,18 @@ internal unsafe partial struct FrameBuilderState
         outerStyle.OverflowY = direction is ScrollDirection.Vertical or ScrollDirection.Both
             ? OverflowAxis.Scroll
             : OverflowAxis.Clip;
-        outerStyle.Flags |= StyleFlags.RoleScrollArea;
+        outerStyle.Flags = (outerStyle.Flags & ~(StyleFlags.DisplayGrid | StyleFlags.GridAutoFit)) | StyleFlags.RoleScrollArea;
 
         InteractionFlags outerFlags = interaction | InteractionFlags.Scrollable;
         uint viewportIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId);
 
         // Inner scroll-content node has `FlexShrink = 0`, unconstrained main axis, user padding/gap, and scroll offsets.
+        StyleFlags innerFlags = isAnimating ? StyleFlags.ActiveMotionNoSnap : StyleFlags.None;
+        if (isGridContent)
+        {
+            innerFlags |= style.Flags & (StyleFlags.DisplayGrid | StyleFlags.GridAutoFit);
+        }
+
         Style innerStyle = Style.Default with
         {
             Direction = innerDirection,
@@ -105,7 +116,7 @@ internal unsafe partial struct FrameBuilderState
             GapColumn = style.GapColumn,
             Overflow = OverflowMode.Visible,
             OverflowY = OverflowAxis.Inherit,
-            Flags = isAnimating ? StyleFlags.ActiveMotionNoSnap : StyleFlags.None,
+            Flags = innerFlags,
         };
 
         uint contentIdx = OpenContainer(
