@@ -16,13 +16,13 @@ Rules:
 
 | | |
 |---|---|
-| **Updated** | 2026-12-03 (`M4b.2a` Animated Navigation, Adaptive Shells, Overlays, Multi-Detent `<BottomSheet>` & `<ScrollView>` Refresh/Paging committed on `main` in `e501168`) |
+| **Updated** | 2026-12-03 (`M4b.2b` Standard Form, Media & Validation Controls in `Ravia.Controls` committed on `main` in `de4d8f4`) |
 | **Branch** | `main` |
-| **Last commit** | `e501168` Implement navigation enhancements with back handling, edge pan support, and pull-to-refresh functionality (`M4b.2a`) |
-| **Uncommitted** | Tracker updates in `doc/roadmap/` (`progress.md`, `roadmap.md`, `milestones/m4.md`) recording `M4b.2a` commit `e501168`. |
-| **Current milestone** | **M4 — Blazor App Ergonomics, Responsive Layouts, Navigation, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries: 🟡 In progress** ([`m4.md`](milestones/m4.md): `§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b.1` ✅ `847c48e`; `M4b.2a` ✅ `e501168`; `M4b.2b` / `M4b.3` / `M4c` / `M4d` next). **M0**–**M3** ✅ Done. |
-| **Next step** | Plan **M4b.2b** (Standard Form, Media & Validation Controls in `Ravia.Controls`) — or `M4b.3` / `M4c` / `M4d` in parallel — with `plan-critique-loop` against [`m4.md`](milestones/m4.md) §0 `R5`, `R10`–`R11` |
-| **Tests** | At `M4b.2a` (`e501168`): `make ci` PASS (`fmt-check` clean, `lint` `0` warnings + Rust `clippy` pedantic/nursery clean, `383/383` C# tests at `90.19%` merged line coverage [`41,405/45,909`], `74/74` Rust tests at `92.25%` line coverage [`12,713/13,781`]); `make check-rust-mobile` PASS (`aarch64-apple-ios`, `aarch64-apple-ios-sim`, `aarch64-linux-android`); `make docs` PASS (`docfx metadata --warningsAsErrors` `0` warnings, `332` API pages across `9` namespaces, Astro Starlight `367` pages); Release NativeAOT `Ravia.Samples.M4b --smoke-check` PASS (`0` warnings, `43.91 MiB` idle `phys_footprint`, `1.302 ms` mean Retina frame time, `0 B` GC, `0` idle frames; `M0` idle `phys_footprint` jitter `33.13–35.31 MiB` vs `35.00 MiB` gate tracked in §5); `ravia-code-review` (`verdict: clear`), `spec-auditor` (`Verdict: met`), interactive sample UX fixes, and 2 external review passes converged cleanly; max non-test file `≤ 990` LOC (`≤ 1,000`). |
+| **Last commit** | `de4d8f4` Enhance accessibility and navigation features with horizontal pan support, accessibility role mappings, and new form controls (`M4b.2b`) |
+| **Uncommitted** | Tracker updates in `doc/roadmap/` (`progress.md`, `roadmap.md`, `milestones/m4.md`) recording `M4b.2b` commit `de4d8f4`. |
+| **Current milestone** | **M4 — Blazor App Ergonomics, Responsive Layouts, Navigation, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries: 🟡 In progress** ([`m4.md`](milestones/m4.md): `§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b.1` ✅ `847c48e`; `M4b.2a` ✅ `e501168`; `M4b.2b` ✅ `de4d8f4`; `M4b.3` / `M4c` / `M4d` next). **M0**–**M3** ✅ Done. |
+| **Next step** | Plan **M4b.3** (Navigation Leave Guards `ICanDeactivate`, Nested Shell Drill-Ins, Right-Click `OnContextMenu` & `<TextInput>` OS `AutofillContentType` Polish) — or `M4c` (`Ravia.Testing`) / `M4d` (Templates & `Ravia.Diagnostics`) in parallel — with `plan-critique-loop` against [`m4.md`](milestones/m4.md) §0 |
+| **Tests** | At `M4b.2b` (`de4d8f4`): `make ci` PASS (`fmt-check` clean, `lint` `0` warnings across all C#/iOS/Android + Rust `clippy` pedantic/nursery clean, `409/409` C# tests at `90.15%` merged line coverage [`45,940/50,957`], `74/74` Rust tests at `92.25%` line coverage [`12,713/13,781`]); `make docs` PASS (`docfx metadata --warningsAsErrors` `0` warnings, `351` API pages across `9` namespaces, Astro Starlight `387` pages); Release NativeAOT `Ravia.Samples.M4b --smoke-check` PASS (`0` trim/AOT warnings, `37.19 MiB` idle / `40.11 MiB` active Retina `phys_footprint`, `23.47 ms` first frame, `1.458 ms` mean Retina frame time, `0 B` GC / 120f, `0` live idle frames); `ravia-code-review` (`verdict: clear`), `spec-auditor` (`Verdict: met`), and 2 external code review passes converged cleanly; `0` Rust/ABI changes; max non-test file `≤ 971` LOC (`≤ 1,000`). |
 | **Quality gate** | `make ci` (plus `make aot-check` and `make docs` on AOT/API/doc changes) |
 
 ## 2. Milestones
@@ -34,7 +34,7 @@ Rules:
 | **M1** Roslyn `.razor` compiler & reactive core | ✅ Done (`febfc1d`; [M1a](../plans/m1a-razor-compiler.plan.md), [M1b](../plans/m1b-reactive-core.plan.md)) |
 | **M2** Core controls, macOS bridge, bare mobile hosts & `.ravia` LSP | ✅ Done (`3c159f5`, `f63de74`, `5c178e4`, `3799010`, `202abdc`; [M2a](../plans/m2a-core-controls.plan.md), [M2a2](../plans/m2a2-images-and-ime.plan.md), [M2b](../plans/m2b.plan.md), [M2c](../plans/m2c.plan.md), [LSP/Rider](../plans/ravia-lsp-rider.plan.md)) |
 | **M3** `<GpuViewport>`, `<Video>`, `<NativeHost>` & Fragments | ✅ Done — [details](milestones/m3.md) (`M3a` `1a21701`/`9fb86fb` ✅, `M3b` `6597ec8` ✅, `M3b.2` `0e20134` ✅) |
-| **M4** Blazor app DX, Responsive Layouts, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries | 🟡 In progress — [details](milestones/m4.md) (`§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b.1` ✅ `847c48e`; `M4b.2a` ✅ `e501168`; `M4b.2b`/`M4b.3`/`M4c`/`M4d` → `M4e` next) |
+| **M4** Blazor app DX, Responsive Layouts, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries | 🟡 In progress — [details](milestones/m4.md) (`§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b.1` ✅ `847c48e`; `M4b.2a` ✅ `e501168`; `M4b.2b` ✅ `de4d8f4`; `M4b.3`/`M4c`/`M4d` → `M4e` next) |
 | **M5** Studio canvas, variable fonts, 2D `<Canvas>`, gestures, `Ravia.Maps` & `Ravia.A2Ui` | ⬜ Outline only — needs `milestones/m5.md` grounded against `pt_app` before starting (`M5d` `Ravia.A2Ui` can run in parallel once `M4` closes) |
 | **M6** Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins & `pt_app` rewrite | ⬜ Outline only — needs `milestones/m6.md` grounded against `pt_app` & `pt-engine` before starting |
 | **M7** Windows/Linux desktop hosts & Phase-2 Web | ⬜ Outline only — needs `milestones/m7.md` before starting |
@@ -62,8 +62,8 @@ Shipped & active milestone detail lives in [`milestones/`](milestones/) and lock
 
 The active milestone's remaining steps live in its progress file; this list holds only the next one or two concrete steps.
 
-- [x] **Finish & commit `M4b.2a` (Animated Navigation, Adaptive Shells, Overlays, Multi-Detent `<BottomSheet>` & `<ScrollView>` Refresh/Paging)** ([`m4.md`](milestones/m4.md) §1): verified (`383/383` C# tests @ `90.19%`, `74/74` Rust tests @ `92.25%`, `make check-rust-mobile` PASS, `make docs` `367` pages, `Ravia.Samples.M4b` NativeAOT `--smoke-check` `43.91 MiB` / `1.302 ms` / `0 B` GC) and committed (`e501168`)
-- [ ] **Plan & implement `M4b.2b` (Standard Form, Media & Validation Controls in `Ravia.Controls`)** ([`m4.md`](milestones/m4.md) §1): run `plan-critique-loop` against §0 `R5`, `R10`–`R11` (or start `M4b.3`, `M4c` `Ravia.Testing`, or `M4d` Templates & `Ravia.Diagnostics` in parallel)
+- [x] **Finish & commit `M4b.2b` (Standard Form, Media & Validation Controls in `Ravia.Controls`)** ([`m4.md`](milestones/m4.md) §1): verified (`409/409` C# tests @ `90.15%`, `74/74` Rust tests @ `92.25%`, `make docs` `387` pages, `Ravia.Samples.M4b` NativeAOT `--smoke-check` `37.19 MiB` / `1.458 ms` / `0 B` GC) and committed (`de4d8f4`)
+- [ ] **Plan & implement `M4b.3` (Navigation Leave Guards `ICanDeactivate`, Nested Shell Drill-Ins, Right-Click `OnContextMenu` & `<TextInput>` OS `AutofillContentType` Polish)** ([`m4.md`](milestones/m4.md) §1): run `plan-critique-loop` against §0 `R5`, `R10`–`R11` (or start `M4c` `Ravia.Testing` or `M4d` Templates & `Ravia.Diagnostics` in parallel)
 
 ## 5. Known issues and open points
 
@@ -85,6 +85,13 @@ Standard commands from the repository root (`make help` lists every target):
 - `make check-rust-mobile` — cross-check `native/ravia_native` for iOS, iOS Simulator, and Android
 
 ## 7. Session log
+
+### 2026-12-03 — Shipped & committed `M4b.2b` (Standard Form, Media & Validation Controls in `Ravia.Controls`, `de4d8f4`)
+
+- Planned and locked `M4b.2b` Path A (`D1`–`D13`, **GO**) in [`m4b2b-form-media-validation-controls.plan.md`](../plans/m4b2b-form-media-validation-controls.plan.md) after `plan-critic` review + 2-pass `implementation-readiness-check` (`0` Rust / `0` ABI changes).
+- Implemented pure-C# engine/compiler/LSP hooks (typed literal attribute lowering for `bool`/numerics/`Nullable<T>`/enums with `@code` guard & `RAV004`, zero-GC Frame-1 `TextInputUtf8Sync`, directional `IHorizontalPanHandler` with radial slop parity + `HitTester.IsPointInsideClippedNode` + D3 overlay/capture/thumb guards, focused `KeyInput` `PageUp`/`PageDown` precedence, semantic `AccessibilityRole`s + `Increment`/`Decrement` actions across macOS/iOS/Android), the complete `Ravia.Controls` suite (`<Switch>`, `<Checkbox>`, `<Slider>`, `<NumericField>`, `<SegmentedControl>`, `<ProgressBar>`, `<Spinner>`, `<Select>` + `SelectSheetModal`, `<Calendar>`, `<DatePicker>` + `DatePickerSheetModal`, `<PagerView>`, `<Carousel>`, `FormContext`, `<Form>`, `<ValidationMessage>`), the 3rd `Controls` tab (`ControlsShowcaseView.ravia`) in `samples/Ravia.Samples.M4b`, 6 test suites, and Learn docs + compile-checked `M4b2bControlsExample.ravia`.
+- Converged `ravia-code-review` (`verdict: clear`), `spec-auditor` (`Verdict: met`), and 2 external code-review passes (adding Android `Checkable`/`Checked` + `SeekBar` adjust actions, iOS `AccessibilityIncrement`/`Decrement` + VoiceOver focus preservation on `ValueChanged`, `try`/`finally` sheet-guard reset, `Calendar` `FirstDayOfWeek` bounds normalization, sliding `Carousel` indicator window for `> 12` items, and exact chunked zero-GC `PickerSearchMatcher` for arbitrarily long filters).
+- Verified `make ci` (`409/409` C# tests @ `90.15%`, `74/74` Rust tests @ `92.25%`, `0` warnings across C#/iOS/Android/Rust), `make docs` (`0` warnings, `351` API pages, `387` Starlight pages), `Ravia.Samples.M4b` Release NativeAOT `--smoke-check` (`37.19 MiB` idle / `40.11 MiB` active Retina, `23.47 ms` first frame, `1.458 ms` mean Retina frame time, `0 B` GC, `0` idle frames), and all non-test files `≤ 971` LOC. Committed & pushed on `main` (`de4d8f4`).
 
 ### 2026-12-03 — Shipped & committed `M4b.2a` (Animated Navigation, Adaptive Shells, Overlays, Multi-Detent `<BottomSheet>` & `<ScrollView>` Refresh/Paging, `e501168`)
 
@@ -114,11 +121,6 @@ Standard commands from the repository root (`make help` lists every target):
 - Completed 2-round parallel dual-lens `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`, `verdict: clear`) plus external code review passes (fixing `@bind-*` lvalue + interpolation-hole checks, non-blocking `RaviaObservable` per-slot versioned reuse, shared-slot ownership & terminal single-mount lifecycle).
 - Verified `make ci` (`275/275` C# tests at `90.26%` line coverage, `54/54` Rust tests at `91.17%` line coverage, `0` warnings), `make docs` (`0` warnings, `311` pages), NativeAOT Release `--smoke-check` (`Ravia.Samples.M3b` `53.86 MiB < 56 MiB`, `0 B` GC, `2.11 ms` mean; 7/8 samples pass, `M2b` AppKit `NSMenu` note logged in §5), and all non-test files `≤ 984` LOC. Committed on `main` (`c562a8a`).
 
-### 2026-12-02 — Completed & committed `M3b.2` (Fragments, Custom `Class`, Built-in `<Video>` Control) — closes **M3** (`0e20134`)
-
-- Implemented Path A from [`fragments-and-video-control.plan.md`](../plans/fragments-and-video-control.plan.md): `IEquatable<Style>` + 50-bit `StyleOverride`, zero-GC `RenderFragment` / `RenderFragment<TContext>` + `forceRender`, blittable `UiCommand` + `ContextCommandTable`, rebase-safe `LayoutSettleWaiterTable`, incremental `ComponentMetadataTable`, `RAV024`–`RAV026`, `<VideoSurface>` primitive rename, batteries-included `Ravia.Video.Video` / `VideoScrubber` / `VideoControlsContext`, lossless 2-byte monoid command composition + atomic wakeup detach in `VideoController`, full LSP projection/completions, simplified M3b sample, and updated Learn docs/snippets.
-- Passed independent fresh-context review (`verdict: clear`), external code-review cleanup, `dotnet format --verify-no-changes`, 25-project build (`0` warnings), `253/253` tests (`90.02%` merged C# line coverage), `Ravia.Samples.M3b` Release NativeAOT `--smoke-check` (`0 B` GC, `0` idle frames, `55.06 MiB`), and Learn docs (`docfx metadata --warningsAsErrors` + Astro Starlight `294` pages). Committed on `main` (`0e20134`).
-
 ## 8. Prompt for the next session
 
 Copy everything inside the block into a new chat in this repository.
@@ -132,11 +134,11 @@ Start by reading, in this order:
 3. doc/roadmap/roadmap.md (unified M0–M7 scope and done-when)
 4. doc/roadmap/milestones/m4.md (M4 locked §0 rules R1–R11 & slice breakdown)
 
-State: branch main, last commit e501168 (M4b.2a Animated Navigation, Adaptive Shells, Overlays, Multi-Detent `<BottomSheet>` & `<ScrollView>` Refresh/Paging — 383/383 C# tests @ 90.19%, 74/74 Rust tests @ 92.25%, make check-rust-mobile PASS, make docs 367 pages, Ravia.Samples.M4b NativeAOT --smoke-check 43.91 MiB / 1.302 ms / 0 B GC). M0–M3, M4a.1 (c562a8a), M4a.2 (314a474), M4b.1 (847c48e), and M4b.2a (e501168) are complete and committed on main. Check git status and git log first.
+State: branch main, last commit de4d8f4 (M4b.2b Standard Form, Media & Validation Controls in `Ravia.Controls` — 409/409 C# tests @ 90.15%, 74/74 Rust tests @ 92.25%, make docs 387 pages, Ravia.Samples.M4b NativeAOT --smoke-check 37.19 MiB idle / 40.11 MiB active / 1.458 ms / 0 B GC / 0 idle frames, 0 Rust/ABI changes). M0–M3, M4a.1 (c562a8a), M4a.2 (314a474), M4b.1 (847c48e), M4b.2a (e501168), and M4b.2b (de4d8f4) are complete and committed on main. Check git status and git log first.
 
 Next task:
-- Plan M4b.2b (Standard Form, Media & Validation Controls in `Ravia.Controls` — `<Slider>`, `<Switch>`, `<Checkbox>`, `<SegmentedControl>`, `<Select>`, `<NumericField>`, `<ProgressBar>`/`<Spinner>`, `<DatePicker>`/`<Calendar>`, `<Carousel>`/`<PagerView>`, and `<Form>`/`<ValidationMessage>`) using the plan-critique-loop skill against doc/roadmap/milestones/m4.md §0 R5, R10–R11 and wait for approval before implementing.
-- (Optional parallel alternatives: M4b.3 Navigation Leave Guards / Right-Click / OS Autofill Polish, M4c `Ravia.Testing`, or M4d Templates & `Ravia.Diagnostics` can also be planned independently now that M4a, M4b.1, and M4b.2a are complete.)
+- Plan M4b.3 (Navigation Leave Guards `ICanDeactivate`, Nested Shell Drill-Ins with deep-link parent fallback, Right-Click `OnContextMenu` (`PointerButton.Secondary`), and `<TextInput>` OS `AutofillContentType` hints) using the plan-critique-loop skill against doc/roadmap/milestones/m4.md §0 R5, R10–R11 and wait for approval before implementing.
+- (Optional parallel alternatives: M4c `Ravia.Testing` (`IRaviaDriver`, `RaviaTestHost`, visual/layout linters) or M4d Templates (`dotnet new ravia`), `[RaviaPreview]`, Live-App E2E & `Ravia.Diagnostics` can also be planned independently now that M4a and M4b.1–M4b.2b are complete.)
 
 Rules: follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, ≤ 1,000 LOC per non-test file); do not commit or push unless I ask; use the session-handoff skill to update doc/roadmap/ when a slice or session wraps up.
 ```
