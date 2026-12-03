@@ -17,7 +17,7 @@ using var navigator = new NavigationController(routes, initialPath: "/");
 using var overlays = new OverlayController();
 
 var options = new WindowOptions(
-    Title: "Ravia UI — M4b.2a Navigation, Adaptive Shells & Overlays",
+    Title: "Ravia UI — M4b Navigation, Shells, Overlays & Controls",
     LogicalWidth: 1024f,
     LogicalHeight: 680f,
     SmokeCheckMode: smokeCheck,

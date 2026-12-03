@@ -19,7 +19,7 @@
             {
                 <NavHost Controller="@Navigator" PlatformStyle="@NavigationPlatformStyle.Cupertino" />
             }
-            else
+            else if (_tabIndex == 1)
             {
                 <SplitView @bind-HasDetail="_hasSelection" MasterWidth="@320">
                     <Master>
@@ -79,6 +79,10 @@
                     </EmptyDetail>
                 </SplitView>
             }
+            else
+            {
+                <ControlsShowcaseView />
+            }
         </Body>
     </AdaptiveScaffold>
 
@@ -100,6 +104,7 @@
     [
         new("feed", "Explore", RaviaIcon.Home),
         new("spots", "Spots", RaviaIcon.MapPin, BadgeCount: 3),
+        new("controls", "Controls", RaviaIcon.Sliders),
     ];
 
     private static readonly RaviaMenuItem[] _menuItems =

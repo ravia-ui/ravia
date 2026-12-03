@@ -63,6 +63,12 @@ public interface IRaviaScene
     /// <summary>True while a directional leading-edge pan gesture is actively captured.</summary>
     bool HasActiveEdgePan => false;
 
+    /// <summary>True when a pointer press inside a bidirectional horizontal-pan viewport may promote into a swipe.</summary>
+    bool HasPendingHorizontalPan => false;
+
+    /// <summary>True while a bidirectional horizontal pan gesture is actively captured.</summary>
+    bool HasActiveHorizontalPan => false;
+
     /// <summary>Returns <c>true</c> if a platform Back navigation action would currently be handled by this scene.</summary>
     bool CanHandleBack(FrameArena arena)
     {
@@ -353,6 +359,23 @@ public interface IRaviaScene
         _ = componentId;
         _ = stableKey;
         _ = eventSlotId;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Performs an accessibility range increment or decrement action against the active laid-out <paramref name="arena"/>.</summary>
+    bool OnAccessibilityAdjust(
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        bool increment,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        _ = eventSlotId;
+        _ = increment;
         _ = arena;
         return false;
     }

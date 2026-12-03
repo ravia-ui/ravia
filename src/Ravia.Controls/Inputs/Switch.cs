@@ -1,0 +1,157 @@
+namespace Ravia.Controls;
+
+/// <summary>
+/// Binary toggle switch with GPU-translated spring thumb (<c>0</c> <c>taffy</c> relayouts),
+/// smooth <see cref="ThemeColorId"/> track color transition, <see cref="InputModality"/>-aware
+/// touch hit sizing, and <see cref="AccessibilityRole.Switch"/> semantics (0 B steady-state GC).
+/// </summary>
+public sealed class Switch : RaviaComponent
+{
+    private const uint RootKey = 0x5357_5443u; // 'SWTC'
+    private const uint ThumbSpringKey = 0x5357_5448u; // 'SWTH'
+    private const uint TrackColorKey = 0x5357_5443u; // 'SWTC'
+    private const ushort ToggleSlotId = 1;
+
+    private static readonly SpringConfig ThumbSpring = new(stiffness: 420f, damping: 32f, mass: 1f, positionEpsilon: 0.005f);
+
+    private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+
+    /// <summary>Current checked state of the switch.</summary>
+    [Parameter]
+    public bool Value { get; set; }
+
+    /// <summary>Zero-GC callback invoked when toggled (supports <c>@bind-Value</c>).</summary>
+    [Parameter]
+    public RaviaCallback<bool> ValueChanged { get; set; }
+
+    /// <summary>Optional visible label rendered beside the toggle track.</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
+    /// <summary>When <c>true</c>, disables interaction and dims visuals.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Optional explicit accessibility label (falls back to <see cref="Label"/>).</summary>
+    [Parameter]
+    public string? AriaLabel { get; set; }
+
+    /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
+    [Parameter]
+    public StyleOverride Style { get; set; }
+
+    /// <inheritdoc />
+    protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
+    {
+        if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
+        {
+            _viewport = next;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    {
+        float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
+        bool focused = !Disabled && b.IsFocused(selfId.Value, RootKey);
+
+        Style rowStyle = global::Ravia.Style.Default with
+        {
+            MinHeight = Dimension.Px(minH),
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            GapColumn = 10f,
+            Padding = new Edges(4f, 4f, 4f, 4f),
+            BorderRadius = Corners.All(8f),
+        };
+        Style.ApplyTo(ref rowStyle);
+
+        if (Disabled)
+        {
+            var dimFx = new VisualEffect(0f, 0f, 1f, 1f, 0.55f);
+            b.AttachVisualEffect(ref rowStyle, in dimFx);
+        }
+
+        InteractionFlags flags = Disabled
+            ? InteractionFlags.None
+            : InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable;
+
+        uint rootIdx = b.OpenBox(
+            in rowStyle,
+            selfId.Value,
+            RootKey,
+            flags,
+            Disabled ? ElementNode.NoEventSlot : ToggleSlotId);
+        b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Switch);
+        b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, Value ? "On"u8 : "Off"u8);
+        if (!string.IsNullOrEmpty(AriaLabel))
+        {
+            b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);
+        }
+
+        float thumbProgress = b.UseSpring(selfId, ThumbSpringKey, Value ? 1f : 0f, in ThumbSpring, out _);
+        ColorToken targetTrackColor = ColorToken.FromTheme(Value ? ThemeColorId.Accent : ThemeColorId.BorderStrong);
+        ColorToken trackBg = b.UseColorTransition(selfId, TrackColorKey, targetTrackColor, 0.16f, EasingCurve.EaseInOut);
+
+        Style trackStyle = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Px(44f),
+            Height = Dimension.Px(24f),
+            BorderRadius = Corners.All(12f),
+            Background = trackBg,
+            Padding = new Edges(2f, 2f, 2f, 2f),
+            AlignItems = AlignItems.Center,
+            FlexShrink = 0f,
+            BorderWidth = focused ? 2f : 0f,
+            BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
+        };
+        _ = b.OpenBox(in trackStyle);
+
+        Style thumbStyle = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Px(20f),
+            Height = Dimension.Px(20f),
+            BorderRadius = Corners.All(10f),
+            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            ShadowBlur = 4f,
+            ShadowOffsetY = 1f,
+            ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
+        };
+        float translateX = Math.Clamp(thumbProgress, -0.1f, 1.1f) * 20f;
+        if (MathF.Abs(translateX) > 0.01f)
+        {
+            var thumbFx = new VisualEffect(translateX, 0f, 1f, 1f, 1f);
+            b.AttachVisualEffect(ref thumbStyle, in thumbFx);
+        }
+
+        _ = b.Box(in thumbStyle);
+        b.CloseBox();
+
+        if (!string.IsNullOrEmpty(Label))
+        {
+            Style labelStyle = global::Ravia.Style.Default with
+            {
+                FontSize = 14f,
+                TextColor = ColorToken.FromTheme(Disabled ? ThemeColorId.TextMuted : ThemeColorId.TextPrimary),
+                Flags = StyleFlags.TextNoWrap,
+            };
+            _ = b.Text(in labelStyle, $"{Label}");
+        }
+
+        b.CloseBox();
+    }
+
+    /// <inheritdoc />
+    public override void DispatchEvent(int slotId, in UiEvent e)
+    {
+        if (Disabled || slotId != ToggleSlotId || e.Kind != UiEventKind.Click)
+        {
+            return;
+        }
+
+        ValueChanged.Invoke(!Value);
+    }
+}

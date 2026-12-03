@@ -57,6 +57,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly EquatableArray<KeyedMethodDescriptor> KeyedMethods;
     public readonly EquatableArray<string> CallbackProperties;
     public readonly EquatableArray<TypedCallbackDescriptor> TypedCallbacks;
+    public readonly EquatableArray<LiteralParameterDescriptor> LiteralParameters;
 
     public ComponentDescriptor(
         string @namespace,
@@ -69,7 +70,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         EquatableArray<KeyedMethodDescriptor> keyedMethods = default,
         bool hasCustomBaseClass = false,
         EquatableArray<string> callbackProperties = default,
-        EquatableArray<TypedCallbackDescriptor> typedCallbacks = default)
+        EquatableArray<TypedCallbackDescriptor> typedCallbacks = default,
+        EquatableArray<LiteralParameterDescriptor> literalParameters = default)
     {
         Namespace = @namespace;
         Name = name;
@@ -82,6 +84,22 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         KeyedMethods = keyedMethods;
         CallbackProperties = callbackProperties;
         TypedCallbacks = typedCallbacks;
+        LiteralParameters = literalParameters;
+    }
+
+    public bool TryGetLiteralParameter(string propertyName, out LiteralParameterDescriptor parameter)
+    {
+        for (int i = 0; i < LiteralParameters.Length; i++)
+        {
+            if (string.Equals(LiteralParameters[i].PropertyName, propertyName, StringComparison.Ordinal))
+            {
+                parameter = LiteralParameters[i];
+                return true;
+            }
+        }
+
+        parameter = default;
+        return false;
     }
 
     public bool TryGetTypedCallback(string propertyName, out TypedCallbackDescriptor callback)
@@ -169,7 +187,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         BindableCallbacks.Equals(other.BindableCallbacks) &&
         KeyedMethods.Equals(other.KeyedMethods) &&
         CallbackProperties.Equals(other.CallbackProperties) &&
-        TypedCallbacks.Equals(other.TypedCallbacks);
+        TypedCallbacks.Equals(other.TypedCallbacks) &&
+        LiteralParameters.Equals(other.LiteralParameters);
 
     public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
 
@@ -188,6 +207,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ KeyedMethods.GetHashCode();
             h = (h * 397) ^ CallbackProperties.GetHashCode();
             h = (h * 397) ^ TypedCallbacks.GetHashCode();
+            h = (h * 397) ^ LiteralParameters.GetHashCode();
             return h;
         }
     }
@@ -526,6 +546,10 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                         builder.AddBindableCallback(new BindableCallbackDescriptor(boundProp, valType, prop.Name), preferExisting: false);
                     }
                 }
+                else if (TryCreateLiteralParameterDescriptor(prop.Name, propType, out LiteralParameterDescriptor litDesc))
+                {
+                    builder.AddLiteralParameter(litDesc, preferExisting: false);
+                }
             }
         }
     }
@@ -607,6 +631,10 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 {
                     string resolvedType = ResolveContextTypeName(ctxTypeName, doc, compilation);
                     builder.AddFragment(new FragmentSlotDescriptor(propName, isTyped: true, contextTypeName: resolvedType), preferExisting: true);
+                }
+                else if (TryCreateLiteralParameterDescriptorFromSyntax(propName, propType, doc, compilation, out LiteralParameterDescriptor litDesc))
+                {
+                    builder.AddLiteralParameter(litDesc, preferExisting: true);
                 }
             }
         }

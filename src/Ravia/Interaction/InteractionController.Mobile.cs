@@ -37,8 +37,8 @@ public sealed partial class InteractionController
     public bool HandlePointerCancel(ComponentHost host, KeyModifiers modifiers = KeyModifiers.None)
     {
         ArgumentNullException.ThrowIfNull(host);
-        bool hadEdgePan = CancelEdgePan(host);
-        return CancelPointerPressAndCapture(host, modifiers) || hadEdgePan;
+        bool hadPan = CancelEdgePan(host) | CancelHorizontalPan(host);
+        return CancelPointerPressAndCapture(host, modifiers) || hadPan;
     }
 
     private bool CancelPointerPressAndCapture(ComponentHost host, KeyModifiers modifiers)

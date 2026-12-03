@@ -668,4 +668,71 @@ internal unsafe partial struct FrameBuilderState
         float expectedHeight,
         uint stableKey) =>
         _componentHost?.RegisterLayoutSettleWaiter(ownerId, nodeIndex, expectedWidth, expectedHeight, stableKey);
+
+    internal readonly void SetAccessibilityRole(
+        uint nodeIndex,
+        uint componentId,
+        uint stableKey,
+        AccessibilityRole role)
+    {
+        if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        _componentHost.AccessibilityMetadata.SetRole(
+            new ComponentId(componentId),
+            stableKey,
+            nodeIndex,
+            role,
+            _componentHost.CurrentFrame);
+    }
+
+    internal readonly void SetAccessibilityValue(
+        uint nodeIndex,
+        uint componentId,
+        uint stableKey,
+        ReadOnlySpan<byte> utf8Value)
+    {
+        if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        _componentHost.AccessibilityMetadata.SetValueUtf8(
+            new ComponentId(componentId),
+            stableKey,
+            nodeIndex,
+            utf8Value,
+            _componentHost.CurrentFrame);
+    }
+
+    internal uint TextInputUtf8Sync(
+        in Style style,
+        ReadOnlySpan<byte> syncUtf8,
+        bool applySyncUtf8,
+        ReadOnlySpan<byte> placeholderUtf8,
+        bool isPassword,
+        bool isReadOnly,
+        uint componentId,
+        uint stableKey,
+        InteractionFlags interaction,
+        ushort eventSlotId,
+        bool applyDefaultFocusRing,
+        uint userKey = 0) =>
+        TextInputCore(
+            in style,
+            value: null,
+            hasControlledValue: false,
+            syncUtf8,
+            applySyncUtf8,
+            placeholderUtf8,
+            isPassword,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
 }

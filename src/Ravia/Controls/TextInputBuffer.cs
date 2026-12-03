@@ -156,6 +156,52 @@ public sealed partial class TextInputBuffer
     }
 
     /// <summary>
+    /// Synchronizes buffer contents from an external UTF-8 span with zero managed heap allocations,
+    /// returning <c>true</c> when an active IME composition was interrupted.
+    /// </summary>
+    public bool SyncExternalUtf8(ReadOnlySpan<byte> utf8)
+    {
+        _hasExternalValue = false;
+        _lastExternalValue = null;
+
+        if (utf8.IsEmpty)
+        {
+            if (!HasMarkedText && _length == 0)
+            {
+                return false;
+            }
+
+            bool interruptedEmpty = HasMarkedText;
+            ClearCore();
+            return interruptedEmpty;
+        }
+
+        if (!Utf8.IsValid(utf8))
+        {
+            return false;
+        }
+
+        int normalizedLen = CountNormalizedUtf8Length(utf8);
+        if (!HasMarkedText && _length == normalizedLen && NormalizedUtf8EqualsCurrent(utf8))
+        {
+            return false;
+        }
+
+        bool interrupted = HasMarkedText;
+        ClearMarkedStateCore();
+        EnsureCapacity(normalizedLen);
+        _length = CopyNormalizedUtf8(utf8, _bytes.AsSpan(0, normalizedLen));
+        _caret = Math.Min(_caret, _length);
+        _caret = ClampToScalarBoundary(_bytes.AsSpan(0, _length), _caret);
+        _selectionAnchor = _caret;
+        HorizontalScrollX = 0f;
+        VerticalScrollY = 0f;
+        PreferredCaretX = -1f;
+        BumpTextRevision();
+        return interrupted;
+    }
+
+    /// <summary>
     /// Replaces buffer contents and UTF-16 selection from a pooled native mobile overlay edit with 0 B GC,
     /// returning <c>true</c> if text bytes or selection changed.
     /// </summary>

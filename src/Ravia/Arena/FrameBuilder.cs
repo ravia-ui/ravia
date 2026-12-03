@@ -866,7 +866,7 @@ public unsafe ref partial struct FrameBuilder
     /// <summary>Emits a UTF-8 text leaf node from a pre-encoded UTF-8 byte span.</summary>
     public uint Text(
         in Style style,
-        ReadOnlySpan<byte> utf8Text,
+        scoped ReadOnlySpan<byte> utf8Text,
         uint componentId = 0,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,

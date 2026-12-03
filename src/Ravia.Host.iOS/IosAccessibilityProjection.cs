@@ -51,6 +51,7 @@ internal sealed class IosAccessibilityProjection : IDisposable
         for (int i = 1; i < tree.Nodes.Length; i++)
         {
             ref readonly AccessibilityNode node = ref tree.Nodes[i];
+            bool canAdjust = (node.Actions & (AccessibilityActions.Increment | AccessibilityActions.Decrement)) != 0;
             var element = new RaviaAccessibilityElement(
                 _hostView,
                 _target,
@@ -58,12 +59,13 @@ internal sealed class IosAccessibilityProjection : IDisposable
                 node.ComponentId,
                 node.StableKey,
                 node.EventSlotId,
-                (node.Actions & AccessibilityActions.Press) != 0)
+                (node.Actions & AccessibilityActions.Press) != 0,
+                canAdjust)
             {
                 AccessibilityLabel = !string.IsNullOrEmpty(node.Label) ? node.Label : (node.Placeholder ?? string.Empty),
                 AccessibilityValue = node.IsPassword ? "Secure text" : node.Value,
                 AccessibilityFrameInContainerSpace = new CGRect(node.Bounds.X, node.Bounds.Y, node.Bounds.Width, node.Bounds.Height),
-                AccessibilityTraits = (ulong)MapTraits(node.Role),
+                AccessibilityTraits = (ulong)MapTraits(node.Role, node.Actions, node.Value),
             };
             elements[i - 1] = element;
         }
@@ -80,8 +82,12 @@ internal sealed class IosAccessibilityProjection : IDisposable
         uint componentId,
         uint stableKey,
         ushort eventSlotId,
-        bool canPress) : UIAccessibilityElement(container)
+        bool canPress,
+        bool canAdjust) : UIAccessibilityElement(container)
     {
+        public uint ComponentId => componentId;
+        public uint StableKey => stableKey;
+
         [Export("accessibilityActivate")]
         public bool AccessibilityActivate()
         {
@@ -93,6 +99,38 @@ internal sealed class IosAccessibilityProjection : IDisposable
 
             return false;
         }
+
+        public override void AccessibilityIncrement()
+        {
+            if (canAdjust && target.PerformAccessibilityAdjust(componentId, stableKey, eventSlotId, increment: true))
+            {
+                requestFrame();
+                RefreshValueFromTarget();
+            }
+        }
+
+        public override void AccessibilityDecrement()
+        {
+            if (canAdjust && target.PerformAccessibilityAdjust(componentId, stableKey, eventSlotId, increment: false))
+            {
+                requestFrame();
+                RefreshValueFromTarget();
+            }
+        }
+
+        private void RefreshValueFromTarget()
+        {
+            AccessibilityTree tree = target.BuildAccessibilityTree();
+            ReadOnlySpan<AccessibilityNode> nodes = tree.Nodes;
+            for (int i = 1; i < nodes.Length; i++)
+            {
+                if (nodes[i].ComponentId == componentId && nodes[i].StableKey == stableKey)
+                {
+                    AccessibilityValue = nodes[i].IsPassword ? "Secure text" : nodes[i].Value;
+                    break;
+                }
+            }
+        }
     }
 
     public void NotifyChanged(AccessibilityNotificationKind kind)
@@ -102,19 +140,72 @@ internal sealed class IosAccessibilityProjection : IDisposable
             return;
         }
 
-        UIAccessibilityPostNotification notification = kind == AccessibilityNotificationKind.LayoutChanged
-            ? UIAccessibilityPostNotification.LayoutChanged
-            : UIAccessibilityPostNotification.ScreenChanged;
-        UIAccessibility.PostNotification(notification, null);
+        if (kind == AccessibilityNotificationKind.ValueChanged)
+        {
+            // Do not post ScreenChanged(null) on value updates (e.g., Slider adjust):
+            // VoiceOver preserves focus on the adjusted element and announces its updated AccessibilityValue.
+            return;
+        }
+
+        if (kind == AccessibilityNotificationKind.FocusChanged)
+        {
+            NSObject? focusedElement = FindFocusedElement();
+            UIAccessibility.PostNotification(UIAccessibilityPostNotification.LayoutChanged, focusedElement);
+            return;
+        }
+
+        UIAccessibility.PostNotification(UIAccessibilityPostNotification.LayoutChanged, null);
     }
 
-    private static UIAccessibilityTrait MapTraits(AccessibilityRole role) => role switch
+    private NSObject? FindFocusedElement()
     {
-        AccessibilityRole.Button => UIAccessibilityTrait.Button,
-        AccessibilityRole.StaticText => UIAccessibilityTrait.StaticText,
-        AccessibilityRole.Image => UIAccessibilityTrait.Image,
-        _ => UIAccessibilityTrait.None,
-    };
+        if (_cachedElements is null)
+        {
+            return null;
+        }
+
+        AccessibilityTree tree = _projection.GetOrRefreshTree(_target);
+        int focusedIdx = tree.FocusedNodeIndex;
+        if (focusedIdx <= 0 || focusedIdx >= tree.Nodes.Length)
+        {
+            return null;
+        }
+
+        ref readonly AccessibilityNode focused = ref tree.Nodes[focusedIdx];
+        for (int i = 0; i < _cachedElements.Length; i++)
+        {
+            if (_cachedElements[i] is RaviaAccessibilityElement el &&
+                el.ComponentId == focused.ComponentId &&
+                el.StableKey == focused.StableKey)
+            {
+                return el;
+            }
+        }
+
+        return null;
+    }
+
+    private static UIAccessibilityTrait MapTraits(AccessibilityRole role, AccessibilityActions actions, string? value)
+    {
+        UIAccessibilityTrait trait = role switch
+        {
+            AccessibilityRole.Button or AccessibilityRole.CheckBox or AccessibilityRole.Switch or AccessibilityRole.ComboBox or AccessibilityRole.Tab => UIAccessibilityTrait.Button,
+            AccessibilityRole.Slider when (actions & (AccessibilityActions.Increment | AccessibilityActions.Decrement)) != 0 => UIAccessibilityTrait.Adjustable,
+            AccessibilityRole.ProgressBar or AccessibilityRole.Status => UIAccessibilityTrait.UpdatesFrequently,
+            AccessibilityRole.StaticText => UIAccessibilityTrait.StaticText,
+            AccessibilityRole.Image => UIAccessibilityTrait.Image,
+            _ => UIAccessibilityTrait.None,
+        };
+
+        if ((role == AccessibilityRole.Tab && string.Equals(value, "Selected", StringComparison.Ordinal)) ||
+            (role is AccessibilityRole.CheckBox or AccessibilityRole.Switch &&
+             (string.Equals(value, "Checked", StringComparison.Ordinal) || string.Equals(value, "On", StringComparison.Ordinal))))
+        {
+            trait |= UIAccessibilityTrait.Selected;
+        }
+
+        return trait;
+    }
 
     private void ClearElements()
     {

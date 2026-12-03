@@ -156,7 +156,7 @@ public sealed class TouchScrollGestureRecognizer
 
         if (!_isDragging)
         {
-            if (_controller.HasActiveEdgePan || _controller.HasRawPointerMoveCapture)
+            if (_controller.HasActiveEdgePan || _controller.HasActiveHorizontalPan || _controller.HasRawPointerMoveCapture)
             {
                 var rawDrag = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
                 return _controller.HandlePointerEvent(in rawDrag) || _controller.IsDirty;
@@ -170,15 +170,15 @@ public sealed class TouchScrollGestureRecognizer
                 return _controller.HandlePointerEvent(in move) || _controller.IsDirty;
             }
 
-            // If a directional edge-pan handler was armed on Down, give it first opportunity to promote
-            // on the slop-crossing move before falling through to touch scroll promotion.
-            if (_controller.HasPendingEdgePan)
+            // If a directional edge-pan or bidirectional horizontal-pan handler was armed on Down,
+            // give it first opportunity to promote on the slop-crossing move before falling through to scroll promotion.
+            if (_controller.HasPendingEdgePan || _controller.HasPendingHorizontalPan)
             {
-                var edgeMove = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
-                bool edgeHandled = _controller.HandlePointerEvent(in edgeMove);
-                if (_controller.HasActiveEdgePan)
+                var panMove = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
+                bool panHandled = _controller.HandlePointerEvent(in panMove);
+                if (_controller.HasActiveEdgePan || _controller.HasActiveHorizontalPan)
                 {
-                    return edgeHandled || _controller.IsDirty;
+                    return panHandled || _controller.IsDirty;
                 }
             }
 

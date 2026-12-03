@@ -515,6 +515,21 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     }
 
     /// <inheritdoc />
+    public bool PerformAccessibilityAdjust(uint componentId, uint stableKey, ushort eventSlotId, bool increment)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnAccessibilityAdjust(componentId, stableKey, eventSlotId, increment, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        if (handled)
+        {
+            BumpAccessibilityVersion();
+            _a11yNotify?.Invoke(AccessibilityNotificationKind.ValueChanged);
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
     public bool PerformAccessibilityFocus(uint componentId, uint stableKey)
     {
         SceneInvalidation invalidation = default;

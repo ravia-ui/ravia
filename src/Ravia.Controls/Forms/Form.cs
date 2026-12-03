@@ -1,0 +1,103 @@
+namespace Ravia.Controls;
+
+/// <summary>
+/// Declarative form container cascading a zero-reflection <see cref="FormContext"/> to descendant
+/// <see cref="ValidationMessage"/> and custom field controls and coordinating
+/// <see cref="OnValidSubmit"/> / <see cref="OnInvalidSubmit"/> via <see cref="FormContext.RequestSubmit"/>
+/// (0 B steady-state GC).
+/// </summary>
+public sealed class Form : RaviaComponent
+{
+    private const uint CascadingFormCallSiteId = 1u;
+
+    private FormContext? _ownedContext;
+    private FormContext? _attachedContext;
+    private IRaviaObservable? _observedForm;
+
+    /// <summary>Optional external <see cref="FormContext"/>; when omitted, an internal context is created automatically.</summary>
+    [Parameter]
+    public FormContext? Context { get; set; }
+
+    /// <summary>Zero-GC callback invoked when <see cref="FormContext.RequestSubmit"/> passes validation.</summary>
+    [Parameter]
+    public RaviaCallback OnValidSubmit { get; set; }
+
+    /// <summary>Zero-GC callback invoked when <see cref="FormContext.RequestSubmit"/> fails validation.</summary>
+    [Parameter]
+    public RaviaCallback OnInvalidSubmit { get; set; }
+
+    /// <summary>Form content rendered inside the cascading <see cref="FormContext"/> scope.</summary>
+    [Parameter]
+    public RenderFragment ChildContent { get; set; }
+
+    /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
+    [Parameter]
+    public StyleOverride Style { get; set; }
+
+    /// <summary>Active <see cref="FormContext"/> (caller-supplied <see cref="Context"/> or internal fallback).</summary>
+    public FormContext ActiveContext => Context ?? (_ownedContext ??= new FormContext());
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        SyncContextAttachment();
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        SyncContextAttachment();
+    }
+
+    /// <inheritdoc />
+    public override void OnUnmount()
+    {
+        _attachedContext?.DetachSubmitCallbacks();
+        _attachedContext = null;
+    }
+
+    /// <inheritdoc />
+    public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+    {
+        SyncContextAttachment();
+        FormContext effective = ActiveContext;
+
+        Style rootStyle = global::Ravia.Style.Default with
+        {
+            Width = Dimension.Percent(100f),
+            Direction = FlexDirection.Column,
+        };
+        Style.ApplyTo(ref rootStyle);
+
+        _ = b.OpenBox(in rootStyle);
+        using (b.PushCascadingValue(selfId, CascadingFormCallSiteId, 0u, in effective, name: null, isFixed: false))
+        {
+            if (ChildContent.HasValue)
+            {
+                ChildContent.Invoke(ref b);
+            }
+        }
+
+        b.CloseBox();
+    }
+
+    /// <inheritdoc />
+    public override void DispatchEvent(int slotId, in UiEvent e)
+    {
+        _ = slotId;
+        _ = e;
+    }
+
+    private void SyncContextAttachment()
+    {
+        FormContext effective = ActiveContext;
+        if (!ReferenceEquals(_attachedContext, effective))
+        {
+            _attachedContext?.DetachSubmitCallbacks();
+            _attachedContext = effective;
+        }
+
+        effective.AttachSubmitCallbacks(OnValidSubmit, OnInvalidSubmit);
+        Observe(ref _observedForm, effective);
+    }
+}

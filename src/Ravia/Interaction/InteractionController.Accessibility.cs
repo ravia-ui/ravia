@@ -50,6 +50,53 @@ public sealed partial class InteractionController
     }
 
     /// <summary>
+    /// Performs an accessibility range increment or decrement (<c>accessibilityIncrement</c> /
+    /// <c>accessibilityDecrement</c> / TalkBack <c>SeekBar</c> scroll) on the target node by dispatching
+    /// <see cref="KeyCode.Right"/> or <see cref="KeyCode.Left"/> with 0 B GC.
+    /// </summary>
+    public bool TryPerformAccessibilityAdjust(
+        FrameArena arena,
+        ComponentHost host,
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        bool increment)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        ArgumentNullException.ThrowIfNull(host);
+        if (componentId == 0 || stableKey == 0)
+        {
+            return false;
+        }
+
+        if (!HitTester.TryFindNodeByKey(arena.ActiveNodes, arena.RootNodeIndex, componentId, stableKey, out HitTestMatch target))
+        {
+            return false;
+        }
+
+        if ((target.Flags & InteractionFlags.KeyInput) == 0)
+        {
+            return false;
+        }
+
+        ushort resolvedSlot = target.EventSlotId != ElementNode.NoEventSlot ? target.EventSlotId : eventSlotId;
+        if (resolvedSlot == ElementNode.NoEventSlot)
+        {
+            return false;
+        }
+
+        KeyCode key = increment ? KeyCode.Right : KeyCode.Left;
+        return host.DispatchEvent(
+            new ComponentId(componentId),
+            resolvedSlot,
+            new UiEvent(
+                UiEventKind.KeyDown,
+                nodeIndex: target.NodeIndex,
+                stableKey: stableKey,
+                keyCode: (ushort)key));
+    }
+
+    /// <summary>
     /// Moves keyboard/accessibility focus programmatically to (<paramref name="componentId"/>, <paramref name="stableKey"/>),
     /// or clears focus when <paramref name="componentId"/> is <c>0</c>.
     /// </summary>

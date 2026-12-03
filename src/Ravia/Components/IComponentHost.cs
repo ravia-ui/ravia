@@ -215,6 +215,20 @@ public interface IComponentHost
         _ = handler;
     }
 
+    /// <summary>Registers a zero-GC bidirectional <see cref="IHorizontalPanHandler"/> owned by <paramref name="ownerId"/>.</summary>
+    void RegisterHorizontalPanHandler(ComponentId ownerId, IHorizontalPanHandler handler)
+    {
+        _ = ownerId;
+        _ = handler;
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IHorizontalPanHandler"/> owned by <paramref name="ownerId"/>.</summary>
+    void UnregisterHorizontalPanHandler(ComponentId ownerId, IHorizontalPanHandler handler)
+    {
+        _ = ownerId;
+        _ = handler;
+    }
+
     /// <summary>Returns <c>true</c> if any mounted <see cref="IBackHandler"/> can currently handle Back or Escape.</summary>
     bool CanHandleBack(bool isEscape = false)
     {

@@ -494,6 +494,9 @@ public sealed partial class ScrollStateTable
         return true;
     }
 
+    /// <summary>True while an overlay scrollbar thumb is actively being dragged.</summary>
+    public bool IsDraggingThumb => _draggingSlotIndex >= 0;
+
     /// <summary>Begins dragging a scrollbar thumb if (<paramref name="componentId"/>, <paramref name="thumbStableKey"/>) matches an active scroll slot.</summary>
     public bool TryBeginThumbDrag(uint componentId, uint thumbStableKey, float pointerX, float pointerY)
     {

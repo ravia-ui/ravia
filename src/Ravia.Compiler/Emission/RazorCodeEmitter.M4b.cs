@@ -498,6 +498,161 @@ internal sealed partial class RazorCodeEmitter
         return true;
     }
 
+    private bool TryEmitTypedLiteralParameterExpr(
+        string tagName,
+        RazorAttributeNode attr,
+        LiteralParameterDescriptor litParam,
+        out string valueExpr)
+    {
+        string raw = attr.Value.Trim();
+        switch (litParam.Kind)
+        {
+            case LiteralParameterKind.Bool:
+                if (string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    valueExpr = "true";
+                    return true;
+                }
+
+                if (string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase))
+                {
+                    valueExpr = "false";
+                    return true;
+                }
+
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV004",
+                    attr.Span,
+                    $"Invalid boolean literal '{attr.Value}' for '{attr.Name}' on '<{tagName}>'; expected 'true' or 'false'."));
+                valueExpr = string.Empty;
+                return false;
+
+            case LiteralParameterKind.Int32:
+                if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int i32))
+                {
+                    valueExpr = i32.ToString(CultureInfo.InvariantCulture);
+                    return true;
+                }
+
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV004",
+                    attr.Span,
+                    $"Invalid integer literal '{attr.Value}' for '{attr.Name}' on '<{tagName}>'."));
+                valueExpr = string.Empty;
+                return false;
+
+            case LiteralParameterKind.Int64:
+                if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long i64))
+                {
+                    valueExpr = i64.ToString(CultureInfo.InvariantCulture) + "L";
+                    return true;
+                }
+
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV004",
+                    attr.Span,
+                    $"Invalid 64-bit integer literal '{attr.Value}' for '{attr.Name}' on '<{tagName}>'."));
+                valueExpr = string.Empty;
+                return false;
+
+            case LiteralParameterKind.Single:
+                if (float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float f32) &&
+                    !float.IsNaN(f32) && !float.IsInfinity(f32))
+                {
+                    valueExpr = f32.ToString("R", CultureInfo.InvariantCulture) + "f";
+                    return true;
+                }
+
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV004",
+                    attr.Span,
+                    $"Invalid floating-point literal '{attr.Value}' for '{attr.Name}' on '<{tagName}>'."));
+                valueExpr = string.Empty;
+                return false;
+
+            case LiteralParameterKind.Double:
+                if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double f64) &&
+                    !double.IsNaN(f64) && !double.IsInfinity(f64))
+                {
+                    valueExpr = f64.ToString("R", CultureInfo.InvariantCulture) + "d";
+                    return true;
+                }
+
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV004",
+                    attr.Span,
+                    $"Invalid double literal '{attr.Value}' for '{attr.Name}' on '<{tagName}>'."));
+                valueExpr = string.Empty;
+                return false;
+
+            case LiteralParameterKind.Decimal:
+                if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal dec))
+                {
+                    valueExpr = dec.ToString(CultureInfo.InvariantCulture) + "m";
+                    return true;
+                }
+
+                _diagnostics.Add(new RazorDiagnosticInfo(
+                    "RAV004",
+                    attr.Span,
+                    $"Invalid decimal literal '{attr.Value}' for '{attr.Name}' on '<{tagName}>'."));
+                valueExpr = string.Empty;
+                return false;
+
+            case LiteralParameterKind.Enum:
+                string enumType = litParam.EnumTypeName ?? string.Empty;
+                string memberName = StripEnumPrefix(raw, enumType);
+                if (!IsValidCSharpIdentifier(memberName) || string.IsNullOrEmpty(enumType))
+                {
+                    _diagnostics.Add(new RazorDiagnosticInfo(
+                        "RAV004",
+                        attr.Span,
+                        $"Invalid enum literal '{attr.Value}' for '{attr.Name}' on '<{tagName}>'; expected a member name of '{enumType}'."));
+                    valueExpr = string.Empty;
+                    return false;
+                }
+
+                valueExpr = enumType + "." + memberName;
+                return true;
+
+            default:
+                valueExpr = string.Empty;
+                return false;
+        }
+    }
+
+    internal static string StripEnumPrefix(string raw, string fullyQualifiedEnumType)
+    {
+        if (string.IsNullOrEmpty(raw) || string.IsNullOrEmpty(fullyQualifiedEnumType))
+        {
+            return raw;
+        }
+
+        string withDot = fullyQualifiedEnumType + ".";
+        if (raw.StartsWith(withDot, StringComparison.Ordinal))
+        {
+            return raw.Substring(withDot.Length);
+        }
+
+        if (fullyQualifiedEnumType.StartsWith("global::", StringComparison.Ordinal))
+        {
+            string noGlobal = fullyQualifiedEnumType.Substring("global::".Length) + ".";
+            if (raw.StartsWith(noGlobal, StringComparison.Ordinal))
+            {
+                return raw.Substring(noGlobal.Length);
+            }
+        }
+
+        int lastDot = fullyQualifiedEnumType.LastIndexOf('.');
+        string shortPrefix = (lastDot >= 0 ? fullyQualifiedEnumType.Substring(lastDot + 1) : fullyQualifiedEnumType) + ".";
+        if (raw.StartsWith(shortPrefix, StringComparison.Ordinal))
+        {
+            return raw.Substring(shortPrefix.Length);
+        }
+
+        return raw;
+    }
+
     private bool TryParseScrollViewRefreshAndPagingAttr(
         RazorAttributeNode attr,
         ref string? isRefreshingExpr,

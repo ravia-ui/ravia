@@ -1,0 +1,88 @@
+@using Ravia.Controls
+
+<OverlayHost Controller="@Overlays">
+    <ScrollView Class="flex-1 p-5">
+        <Col Class="gap-5 w-full">
+            <Carousel ItemCount="@_slides.Length"
+                      @bind-ActiveIndex="_slideIndex"
+                      Loop="true"
+                      ShowIndicators="true"
+                      ShowArrows="true"
+                      Class="h-36 rounded-lg bg-surface-elevated">
+                <ItemTemplate Context="index">
+                    <Col Class="flex-1 items-center justify-center p-4">
+                        <Text Class="text-base font-bold text-primary">@_slides[index]</Text>
+                    </Col>
+                </ItemTemplate>
+            </Carousel>
+
+            <Form Context="@_form" OnValidSubmit="HandleValidSubmit" OnInvalidSubmit="HandleInvalidSubmit" Class="gap-4 p-4 rounded-xl bg-surface">
+                <SegmentedControl Options="@_tiers" @bind-SelectedIndex="_tierIndex" AriaLabel="Plan tier" />
+
+                <Slider @bind-Value="_volume" Min="0" Max="100" Step="5" ShowValueLabel="true" ValueFormat="F0" AriaLabel="Volume" />
+                <ProgressBar Value="@_volume" Max="100" Height="6" AriaLabel="Volume progress" />
+
+                <NumericField @bind-Value="_seats" Min="1" Max="50" Step="1" Suffix="seats" AriaLabel="Seat count" />
+                <ValidationMessage Field="Seats" />
+
+                <Select Options="@_regions"
+                        @bind-Value="_region"
+                        Placeholder="Choose a region..."
+                        Searchable="true"
+                        Clearable="true"
+                        Presentation="Auto"
+                        AriaLabel="Region" />
+                <ValidationMessage Field="Region" />
+
+                <DatePicker @bind-Value="_launchDate"
+                            Placeholder="Select launch date..."
+                            Clearable="true"
+                            Presentation="Auto"
+                            AriaLabel="Launch date" />
+
+                <Row Class="items-center gap-6">
+                    <Switch @bind-Value="_autoSync" Label="Auto-sync" />
+                    <Checkbox @bind-Value="_acceptedTerms" Label="Accept terms" />
+                    <Spinner Active="@_isBusy" Size="18" AriaLabel="Loading" />
+                </Row>
+                <ValidationMessage Field="Terms" />
+
+                <Button Class="px-4 py-2 rounded-md bg-accent" OnClick="Submit">
+                    <Text Class="text-sm font-semibold text-primary">Save Settings</Text>
+                </Button>
+            </Form>
+        </Col>
+    </ScrollView>
+</OverlayHost>
+
+@code {
+    private static readonly string[] _slides = ["Zero-GC Controls", "Adaptive Sheets", "Spring Physics"];
+    private static readonly SegmentOption[] _tiers = [new("free", "Starter"), new("pro", "Pro"), new("team", "Enterprise")];
+    private static readonly SelectOption[] _regions = [new("us", "US East"), new("eu", "EU Central", Description: "Frankfurt")];
+
+    [Parameter] public OverlayController? Overlays { get; set; }
+
+    private readonly FormContext _form = new();
+    private int _slideIndex;
+    private int _tierIndex = 1;
+    private double _volume = 65.0;
+    private double _seats = 4.0;
+    private string? _region = "eu";
+    private DateOnly? _launchDate = new DateOnly(2026, 6, 15);
+    private bool _autoSync = true;
+    private bool _acceptedTerms = true;
+    private bool _isBusy = false;
+
+    protected override void OnInitialized() => _form.SetValidator(Validate);
+
+    private void Validate(FormContext ctx)
+    {
+        if (_seats < 1 || _seats > 50) ctx.SetError("Seats", "Seats must be between 1 and 50.");
+        if (string.IsNullOrEmpty(_region)) ctx.SetError("Region", "Please choose a region.");
+        if (!_acceptedTerms) ctx.SetError("Terms", "Please accept the terms.");
+    }
+
+    private void Submit() => _form.RequestSubmit();
+    private void HandleValidSubmit() => Overlays?.ShowSnackbar(new SnackbarOptions("Saved!", Severity: SnackbarSeverity.Success));
+    private void HandleInvalidSubmit() => Overlays?.ShowSnackbar(new SnackbarOptions("Fix errors", Severity: SnackbarSeverity.Warning));
+}

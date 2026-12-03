@@ -294,6 +294,17 @@ internal sealed partial class RazorCodeEmitter
 
                 valueExpr = typedExpr!;
             }
+            else if (attr.ValueKind == RazorAttributeValueKind.Literal &&
+                     hasMetadata &&
+                     desc.TryGetLiteralParameter(attr.Name, out LiteralParameterDescriptor litParam))
+            {
+                if (!TryEmitTypedLiteralParameterExpr(el.TagName, attr, litParam, out string litExpr))
+                {
+                    continue;
+                }
+
+                valueExpr = litExpr;
+            }
             else
             {
                 valueExpr = attr.ValueKind == RazorAttributeValueKind.Expression

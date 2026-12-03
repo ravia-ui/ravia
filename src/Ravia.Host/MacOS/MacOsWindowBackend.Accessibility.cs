@@ -331,17 +331,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         return _view;
     }
 
-    private static string MapAxRole(AccessibilityRole role) => role switch
-    {
-        AccessibilityRole.Button => "AXButton",
-        AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput => "AXTextField",
-        AccessibilityRole.StaticText => "AXStaticText",
-        AccessibilityRole.Image => "AXImage",
-        AccessibilityRole.ScrollArea => "AXScrollArea",
-        AccessibilityRole.Popover => "AXPopover",
-        AccessibilityRole.Tooltip => "AXHelpTag",
-        _ => "AXGroup",
-    };
+    private static string MapAxRole(AccessibilityRole role) => MacOsAccessibilityRoleMap.MapAxRole(role);
 
     private static ulong GetProxyStableId(nint proxy) =>
         proxy != 0 && s_ivarStableIdOffset > 0 ? *(ulong*)((byte*)proxy + s_ivarStableIdOffset) : 0UL;
@@ -671,8 +661,9 @@ internal sealed unsafe partial class MacOsWindowBackend
                 return 0;
             }
 
-            return node.Role == AccessibilityRole.SecureTextInput
-                ? ObjCRuntime.CreateNSString("AXSecureTextField")
+            string? subrole = MacOsAccessibilityRoleMap.MapAxSubrole(node.Role);
+            return subrole is not null
+                ? ObjCRuntime.CreateNSString(subrole)
                 : 0;
         }
         catch
@@ -693,7 +684,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                 return 0;
             }
 
-            if (node.Role is AccessibilityRole.Button or AccessibilityRole.Popover or AccessibilityRole.Group or AccessibilityRole.StaticText)
+            if (MacOsAccessibilityRoleMap.SuppressesLabelAttribute(node.Role, node.Value))
             {
                 return 0;
             }
@@ -718,7 +709,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                 return 0;
             }
 
-            return node.Role is AccessibilityRole.Button or AccessibilityRole.Popover or AccessibilityRole.Group &&
+            return MacOsAccessibilityRoleMap.UsesTitleAttribute(node.Role) &&
                 !string.IsNullOrEmpty(node.Label)
                 ? ObjCRuntime.CreateNSString(node.Label)
                 : 0;
@@ -746,9 +737,15 @@ internal sealed unsafe partial class MacOsWindowBackend
                 return ObjCRuntime.CreateNSString(node.Value ?? string.Empty);
             }
 
-            if (node.Role == AccessibilityRole.StaticText)
+            if (node.Role is AccessibilityRole.StaticText or AccessibilityRole.Status)
             {
-                return ObjCRuntime.CreateNSString(node.Label);
+                string text = !string.IsNullOrEmpty(node.Value) ? node.Value : node.Label;
+                return ObjCRuntime.CreateNSString(text);
+            }
+
+            if (!string.IsNullOrEmpty(node.Value))
+            {
+                return ObjCRuntime.CreateNSString(node.Value);
             }
 
             return 0;

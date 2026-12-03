@@ -10,6 +10,12 @@ public sealed partial class FrameLoopController
     /// <summary>True while a directional leading-edge pan gesture is actively captured.</summary>
     public bool HasActiveEdgePan => _scene.HasActiveEdgePan;
 
+    /// <summary>True when a pointer press inside a bidirectional horizontal-pan viewport may promote into a swipe.</summary>
+    public bool HasPendingHorizontalPan => _scene.HasPendingHorizontalPan;
+
+    /// <summary>True while a bidirectional horizontal pan gesture is actively captured.</summary>
+    public bool HasActiveHorizontalPan => _scene.HasActiveHorizontalPan;
+
     /// <summary>True when a platform Back navigation action would currently be handled by the active scene.</summary>
     public bool CanHandleBack => _scene.CanHandleBack(_arena);
 

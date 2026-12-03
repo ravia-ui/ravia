@@ -485,6 +485,192 @@ public static partial class HitTester
         return false;
     }
 
+    /// <summary>
+    /// Returns <c>true</c> when (<paramref name="logicalX"/>, <paramref name="logicalY"/>) lies inside the
+    /// visible, unclipped, non-occluded bounds of the node matching (<paramref name="componentId"/>,
+    /// <paramref name="stableKey"/>) (0 B GC).
+    /// </summary>
+    public static bool IsPointInsideClippedNode(
+        FrameArena arena,
+        uint componentId,
+        uint stableKey,
+        float logicalX,
+        float logicalY)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        if (componentId == 0 ||
+            stableKey == 0 ||
+            !float.IsFinite(logicalX) ||
+            !float.IsFinite(logicalY) ||
+            arena.NodeCount == 0 ||
+            arena.RootNodeIndex >= arena.NodeCount)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> layoutBoxes = arena.ActiveLayoutBoxes;
+        ReadOnlySpan<VisualEffect> visualEffects = arena.ActiveVisualEffects;
+        if (layoutBoxes.Length < nodes.Length)
+        {
+            return false;
+        }
+
+        var rootClip = new ClipRect(0f, 0f, MathF.Max(0f, arena.LogicalWidth), MathF.Max(0f, arena.LogicalHeight));
+        if (!rootClip.Contains(logicalX, logicalY))
+        {
+            return false;
+        }
+
+        OverlayQueue overlays = default;
+        int overlayCount = 0;
+        bool matched = WalkClippedNodeSubtree(
+            nodes,
+            layoutBoxes,
+            visualEffects,
+            arena.RootNodeIndex,
+            in rootClip,
+            componentId,
+            stableKey,
+            logicalX,
+            logicalY,
+            allowRootOverlay: false,
+            followRootSiblings: true,
+            ref overlays,
+            ref overlayCount);
+
+        for (int i = 0; i < overlayCount; i++)
+        {
+            uint ovIdx = overlays[i];
+            if (ovIdx >= (uint)nodes.Length)
+            {
+                continue;
+            }
+
+            ref readonly ElementNode ovNode = ref nodes[(int)ovIdx];
+            bool occludes = (ovNode.Style.Flags & StyleFlags.OverlayOccludesPointer) != 0;
+            Transform2D ovTransform = visualEffects.IsEmpty
+                ? Transform2D.Identity
+                : Transform2D.Identity.ComposeNode(in ovNode, in layoutBoxes[(int)ovIdx], visualEffects);
+            if (occludes &&
+                !(ovTransform.IsInvisible || ovTransform.IsCollapsed) &&
+                TransformedBoxContains(in layoutBoxes[(int)ovIdx], in ovTransform, logicalX, logicalY))
+            {
+                matched = false;
+            }
+
+            if (WalkClippedNodeSubtree(
+                nodes,
+                layoutBoxes,
+                visualEffects,
+                ovIdx,
+                in rootClip,
+                componentId,
+                stableKey,
+                logicalX,
+                logicalY,
+                allowRootOverlay: true,
+                followRootSiblings: false,
+                ref overlays,
+                ref overlayCount))
+            {
+                matched = true;
+            }
+        }
+
+        return matched;
+    }
+
+    private static bool WalkClippedNodeSubtree(
+        ReadOnlySpan<ElementNode> nodes,
+        ReadOnlySpan<LayoutBox> layoutBoxes,
+        ReadOnlySpan<VisualEffect> visualEffects,
+        uint startNodeIndex,
+        in ClipRect initialClip,
+        uint componentId,
+        uint stableKey,
+        float logicalX,
+        float logicalY,
+        bool allowRootOverlay,
+        bool followRootSiblings,
+        ref OverlayQueue overlays,
+        ref int overlayCount)
+    {
+        if (startNodeIndex >= (uint)nodes.Length)
+        {
+            return false;
+        }
+
+        HitTestStack stack = default;
+        int depth = 0;
+        stack[depth++] = new TraversalFrame(startNodeIndex, initialClip, Transform2D.Identity, clippedOut: false, isRootFrame: true);
+        bool matched = false;
+
+        while (depth > 0)
+        {
+            ref TraversalFrame frame = ref stack[depth - 1];
+            uint nodeIdx = frame.CurrentNodeIndex;
+            if (nodeIdx >= (uint)nodes.Length)
+            {
+                depth--;
+                continue;
+            }
+
+            ref readonly ElementNode node = ref nodes[(int)nodeIdx];
+            bool isRootFrame = frame.IsRootFrame;
+            ClipRect parentClip = frame.Clip;
+            Transform2D parentTransform = frame.Transform;
+            frame.CurrentNodeIndex = isRootFrame && !followRootSiblings ? ElementNode.NoneIndex : node.NextSiblingIndex;
+            frame.IsRootFrame = false;
+
+            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                continue;
+            }
+
+            if ((node.Style.Flags & StyleFlags.OverlayPortal) != 0 && !(isRootFrame && allowRootOverlay))
+            {
+                if (overlayCount < MaxOverlayQueue)
+                {
+                    overlays[overlayCount++] = nodeIdx;
+                }
+
+                continue;
+            }
+
+            ref readonly LayoutBox box = ref layoutBoxes[(int)nodeIdx];
+            Transform2D nodeTransform = visualEffects.IsEmpty
+                ? parentTransform
+                : parentTransform.ComposeNode(in node, in box, visualEffects);
+            if (nodeTransform.IsInvisible || nodeTransform.IsCollapsed)
+            {
+                continue;
+            }
+
+            bool insideNode = parentClip.Contains(logicalX, logicalY) &&
+                TransformedBoxContains(in box, in nodeTransform, logicalX, logicalY);
+            if (insideNode && node.ComponentId == componentId && node.StableKey == stableKey)
+            {
+                matched = true;
+            }
+
+            if (node.FirstChildIndex != ElementNode.NoneIndex && depth < FrameBuilder.MaxDepth + 1)
+            {
+                ClipRect childClip = ComputeContentClip(in parentClip, in node.Style, in box, in nodeTransform);
+                if (childClip.Contains(logicalX, logicalY))
+                {
+                    stack[depth++] = new TraversalFrame(node.FirstChildIndex, childClip, nodeTransform, clippedOut: false, isRootFrame: false);
+                }
+                else
+                {
+                    CollectOverlaysInOrder(nodes, layoutBoxes, visualEffects, node.FirstChildIndex, followRootSiblings: true, ref overlays, ref overlayCount);
+                }
+            }
+        }
+
+        return matched;
+    }
+
     private static bool HasValidBox(in LayoutBox box) =>
         box.Width > 0f && box.Height > 0f &&
         float.IsFinite(box.X) && float.IsFinite(box.Y) &&

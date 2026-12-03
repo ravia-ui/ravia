@@ -190,6 +190,16 @@ internal sealed partial class VirtualCSharpProjector
             return true;
         }
 
+        // Typed primitive & enum literal attributes on custom components (e.g. Min="0", Loop="true", Presentation="Auto").
+        if (compVar is not null &&
+            hasCompMetadata &&
+            attr.ValueKind == RazorAttributeValueKind.Literal &&
+            compDesc.TryGetLiteralParameter(attr.Name, out LiteralParameterDescriptor litParam) &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            return ProjectTypedLiteralParameter(compVar, attr, litParam, indent);
+        }
+
         // Dynamic Style="@expr" on primitives: type-check against StyleOverride / Style.
         if (compVar is null &&
             string.Equals(attr.Name, "Style", StringComparison.Ordinal) &&
@@ -274,5 +284,102 @@ internal sealed partial class VirtualCSharpProjector
         }
 
         return false;
+    }
+
+    private bool ProjectTypedLiteralParameter(
+        string compVar,
+        RazorAttributeNode attr,
+        LiteralParameterDescriptor litParam,
+        int indent)
+    {
+        string raw = attr.Value.Trim();
+        SourceSpan nameSpan = attr.Span.StartOffset >= 0
+            ? new SourceSpan(attr.Span.StartOffset, attr.Name.Length, attr.Span.Line, attr.Span.Column)
+            : attr.Span;
+
+        if (litParam.Kind == LiteralParameterKind.Enum)
+        {
+            string enumType = litParam.EnumTypeName ?? string.Empty;
+            if (string.IsNullOrEmpty(enumType))
+            {
+                return false;
+            }
+
+            string memberName = Ravia.Compiler.Emission.RazorCodeEmitter.StripEnumPrefix(raw, enumType);
+            if (!IsValidEnumMemberIdentifier(memberName))
+            {
+                return false;
+            }
+
+            int leadingWs = attr.Value.Length - attr.Value.TrimStart().Length;
+            int prefixLen = leadingWs + (raw.Length - memberName.Length);
+            SourceSpan memberSpan = attr.ValueSpan.Length >= prefixLen + memberName.Length
+                ? new SourceSpan(
+                    attr.ValueSpan.StartOffset + prefixLen,
+                    memberName.Length,
+                    attr.ValueSpan.Line,
+                    attr.ValueSpan.Column + prefixLen)
+                : attr.ValueSpan;
+            AppendIndent(indent);
+            _sb.Append(compVar).Append('.');
+            AppendMapped(attr.Name, nameSpan);
+            _sb.Append(" = ").Append(enumType).Append('.');
+            AppendMapped(memberName, memberSpan);
+            _sb.AppendLine(";");
+            return true;
+        }
+
+        string? projectedLiteral = litParam.Kind switch
+        {
+            LiteralParameterKind.Bool when string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase) => "true",
+            LiteralParameterKind.Bool when string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase) => "false",
+            LiteralParameterKind.Int32 when int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int i32)
+                => i32.ToString(CultureInfo.InvariantCulture),
+            LiteralParameterKind.Int64 when long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long i64)
+                => i64.ToString(CultureInfo.InvariantCulture) + "L",
+            LiteralParameterKind.Single when float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float f32) &&
+                !float.IsNaN(f32) && !float.IsInfinity(f32)
+                => f32.ToString("R", CultureInfo.InvariantCulture) + "f",
+            LiteralParameterKind.Double when double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double f64) &&
+                !double.IsNaN(f64) && !double.IsInfinity(f64)
+                => f64.ToString("R", CultureInfo.InvariantCulture) + "d",
+            LiteralParameterKind.Decimal when decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal dec)
+                => dec.ToString(CultureInfo.InvariantCulture) + "m",
+            _ => null,
+        };
+
+        if (projectedLiteral is null)
+        {
+            return false;
+        }
+
+        AppendIndent(indent);
+        _sb.Append(compVar).Append('.');
+        AppendMapped(attr.Name, nameSpan);
+        _sb.Append(" = ").Append(projectedLiteral).AppendLine(";");
+        return true;
+    }
+
+    private static bool IsValidEnumMemberIdentifier(string s)
+    {
+        if (string.IsNullOrEmpty(s))
+        {
+            return false;
+        }
+
+        if (!(char.IsLetter(s[0]) || s[0] == '_'))
+        {
+            return false;
+        }
+
+        for (int i = 1; i < s.Length; i++)
+        {
+            if (!(char.IsLetterOrDigit(s[i]) || s[i] == '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

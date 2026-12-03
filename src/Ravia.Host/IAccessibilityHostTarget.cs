@@ -16,6 +16,9 @@ public interface IAccessibilityHostTarget
     /// <summary>Performs an accessibility press (<c>accessibilityPerformPress</c>) on the specified node.</summary>
     bool PerformAccessibilityPress(uint componentId, uint stableKey, ushort eventSlotId);
 
+    /// <summary>Performs an accessibility range increment or decrement on an adjustable node (e.g., <c>&lt;Slider&gt;</c>).</summary>
+    bool PerformAccessibilityAdjust(uint componentId, uint stableKey, ushort eventSlotId, bool increment) => false;
+
     /// <summary>Moves keyboard/accessibility focus to the specified node (or clears focus when <c>0</c>).</summary>
     bool PerformAccessibilityFocus(uint componentId, uint stableKey);
 

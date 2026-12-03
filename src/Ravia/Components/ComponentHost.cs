@@ -40,6 +40,7 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly KeyedEventTable _keyedEvents = new();
     private readonly BackHandlerStack _backHandlers = new();
     private readonly EdgePanHandlerStack _edgePanHandlers = new();
+    private readonly HorizontalPanHandlerStack _horizontalPanHandlers = new();
     private readonly Lock _pendingLock = new();
 
     private ITextMetricsProvider? _textMetrics;

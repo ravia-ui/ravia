@@ -65,6 +65,21 @@ public sealed partial class ComponentHost
         _edgePanHandlers.Contains(handler);
 
     /// <inheritdoc />
+    public void RegisterHorizontalPanHandler(ComponentId ownerId, IHorizontalPanHandler handler) =>
+        _horizontalPanHandlers.Register(ownerId, handler);
+
+    /// <inheritdoc />
+    public void UnregisterHorizontalPanHandler(ComponentId ownerId, IHorizontalPanHandler handler) =>
+        _horizontalPanHandlers.Unregister(ownerId, handler);
+
+    /// <summary>Finds the topmost registered <see cref="IHorizontalPanHandler"/> accepting (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>
+    internal IHorizontalPanHandler? TryFindHorizontalPanHandler(FrameArena arena, float logicalX, float logicalY) =>
+        _horizontalPanHandlers.TryFindAt(arena, logicalX, logicalY);
+
+    internal bool IsHorizontalPanHandlerRegistered(IHorizontalPanHandler handler) =>
+        _horizontalPanHandlers.Contains(handler);
+
+    /// <inheritdoc />
     public void NotifyViewportSizeRead()
     {
         int slot = _currentRenderingSlot;
@@ -457,6 +472,7 @@ public sealed partial class ComponentHost
         _ripples.RemoveComponent(ownerId);
         _backHandlers.ReleaseForComponent(ownerId);
         _edgePanHandlers.ReleaseForComponent(ownerId);
+        _horizontalPanHandlers.ReleaseForComponent(ownerId);
     }
 
     private void ClearControlStates()
@@ -475,5 +491,6 @@ public sealed partial class ComponentHost
         _layoutSettleWaiters.Clear();
         _backHandlers.Clear();
         _edgePanHandlers.Clear();
+        _horizontalPanHandlers.Clear();
     }
 }

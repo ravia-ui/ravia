@@ -1,0 +1,217 @@
+@using Ravia.Controls
+
+<ScrollView Class="flex-1 p-5">
+    <Col Class="gap-6 w-full">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">M4b.2b Form, Media &amp; Validation Controls</Text>
+            <Text Class="text-sm text-secondary">Interactive zero-GC showcase — swipe the carousel horizontally while vertical scroll stays smooth.</Text>
+        </Col>
+
+        <Col Class="gap-2 p-4 rounded-xl bg-surface">
+            <Text Class="text-sm font-semibold text-primary">Carousel &amp; PagerView (Loop + Indicators + Arrows)</Text>
+            <Carousel ItemCount="@_slides.Length"
+                      @bind-ActiveIndex="_carouselIndex"
+                      Loop="true"
+                      ShowIndicators="true"
+                      ShowArrows="true"
+                      Class="h-40 rounded-lg bg-surface-elevated">
+                <ItemTemplate Context="slideIdx">
+                    <Col Class="flex-1 items-center justify-center gap-2 p-4">
+                        <Text Class="text-base font-bold text-primary">@_slides[slideIdx]</Text>
+                        <Text Class="text-xs text-secondary">Slide @(slideIdx + 1) of @_slides.Length — drag horizontally or press Left/Right</Text>
+                    </Col>
+                </ItemTemplate>
+            </Carousel>
+        </Col>
+
+        <Form Context="@_form" OnValidSubmit="HandleValidSubmit" OnInvalidSubmit="HandleInvalidSubmit" Class="gap-4 p-4 rounded-xl bg-surface">
+            <Row Class="items-center justify-between">
+                <Text Class="text-sm font-semibold text-primary">Profile &amp; Preferences Form</Text>
+                @if (_isSaving)
+                {
+                    <Row Class="items-center gap-2">
+                        <Spinner Active="true" Size="18" AriaLabel="Saving profile" />
+                        <Text Class="text-xs text-secondary">Saving...</Text>
+                    </Row>
+                }
+            </Row>
+
+            <Col Class="gap-1">
+                <Text Class="text-xs font-medium text-secondary">Plan Tier (SegmentedControl)</Text>
+                <SegmentedControl Options="@_planOptions" @bind-SelectedIndex="_planIndex" AriaLabel="Plan tier" />
+            </Col>
+
+            <Col Class="gap-1">
+                <Text Class="text-xs font-medium text-secondary">Quality Target (Slider + ProgressBar)</Text>
+                <Slider @bind-Value="_quality"
+                        Min="0"
+                        Max="100"
+                        Step="5"
+                        ShowValueLabel="true"
+                        ValueFormat="F0"
+                        AriaLabel="Quality target" />
+                <ProgressBar Value="@_quality" Max="100" Height="6" AriaLabel="Quality level" />
+            </Col>
+
+            <Col Class="gap-1">
+                <Text Class="text-xs font-medium text-secondary">Seat Count (NumericField)</Text>
+                <NumericField @bind-Value="_seats"
+                              Min="1"
+                              Max="50"
+                              Step="1"
+                              Suffix="seats"
+                              AriaLabel="Seat count" />
+                <ValidationMessage Field="Seats" />
+            </Col>
+
+            <Col Class="gap-1">
+                <Text Class="text-xs font-medium text-secondary">Region (Searchable Select — Adaptive Popover / Sheet)</Text>
+                <Select Options="@_regions"
+                        @bind-Value="_region"
+                        Placeholder="Choose a region..."
+                        Searchable="true"
+                        Clearable="true"
+                        Presentation="Auto"
+                        AriaLabel="Region" />
+                <ValidationMessage Field="Region" />
+            </Col>
+
+            <Col Class="gap-1">
+                <Text Class="text-xs font-medium text-secondary">Launch Date (DatePicker — Adaptive Popover / Sheet)</Text>
+                <DatePicker @bind-Value="_launchDate"
+                            Placeholder="Select launch date..."
+                            Clearable="true"
+                            Presentation="Auto"
+                            AriaLabel="Launch date" />
+                <ValidationMessage Field="LaunchDate" />
+            </Col>
+
+            <Row Class="items-center gap-6">
+                <Switch @bind-Value="_autoSync" Label="Auto-sync" />
+                <Checkbox @bind-Value="_acceptedTerms" Label="Accept terms" />
+            </Row>
+            <ValidationMessage Field="Terms" />
+
+            <Col Class="gap-1">
+                <Row Class="items-center justify-between">
+                    <Text Class="text-xs text-secondary">Indeterminate activity bar</Text>
+                    <Switch @bind-Value="_isSaving" Label="Active" />
+                </Row>
+                @if (_isSaving)
+                {
+                    <ProgressBar Indeterminate="true" Height="4" AriaLabel="Background sync" />
+                }
+            </Col>
+
+            <Row Class="items-center gap-2 pt-2">
+                <Button Class="px-4 py-2 rounded-md bg-accent" OnClick="SubmitForm">
+                    <Text Class="text-sm font-semibold text-primary">Validate &amp; Submit</Text>
+                </Button>
+                <Button Class="px-3 py-2 rounded-md bg-surface-elevated" OnClick="ResetForm">
+                    <Text Class="text-sm font-medium text-primary">Reset</Text>
+                </Button>
+                <Text Class="text-xs text-secondary">@_statusText</Text>
+            </Row>
+        </Form>
+    </Col>
+</ScrollView>
+
+@code {
+    private static readonly string[] _slides =
+    [
+        "Zero-GC Single-Pass GPU Controls",
+        "Adaptive Popovers & Compact Sheets",
+        "Spring Physics & Velocity Flicks",
+    ];
+
+    private static readonly SegmentOption[] _planOptions =
+    [
+        new("free", "Starter"),
+        new("pro", "Pro"),
+        new("team", "Enterprise"),
+    ];
+
+    private static readonly SelectOption[] _regions =
+    [
+        new("us-east", "US East", Description: "Virginia (low latency)"),
+        new("eu-central", "EU Central", Description: "Frankfurt"),
+        new("ap-northeast", "Asia Pacific", Description: "Tokyo"),
+        new("sa-east", "South America", Description: "São Paulo"),
+    ];
+
+    [CascadingParameter] private IOverlayService? Overlays { get; set; }
+
+    private readonly FormContext _form = new();
+    private int _carouselIndex;
+    private int _planIndex = 1;
+    private double _quality = 75.0;
+    private double _seats = 5.0;
+    private string? _region = "eu-central";
+    private DateOnly? _launchDate = new DateOnly(2026, 6, 15);
+    private bool _autoSync = true;
+    private bool _acceptedTerms = true;
+    private bool _isSaving;
+    private string _statusText = "Ready";
+
+    protected override void OnInitialized()
+    {
+        _form.SetValidator(ValidateForm);
+    }
+
+    private void ValidateForm(FormContext ctx)
+    {
+        if (_seats < 1 || _seats > 50)
+        {
+            ctx.SetError("Seats", "Seats must be between 1 and 50.");
+        }
+
+        if (string.IsNullOrEmpty(_region))
+        {
+            ctx.SetError("Region", "Please choose a deployment region.");
+        }
+
+        if (!_launchDate.HasValue)
+        {
+            ctx.SetError("LaunchDate", "Please pick a launch date.");
+        }
+
+        if (!_acceptedTerms)
+        {
+            ctx.SetError("Terms", "You must accept the terms before submitting.");
+        }
+    }
+
+    private void SubmitForm()
+    {
+        _form.RequestSubmit();
+        StateHasChanged();
+    }
+
+    private void ResetForm()
+    {
+        _planIndex = 1;
+        _quality = 75.0;
+        _seats = 5.0;
+        _region = "eu-central";
+        _launchDate = new DateOnly(2026, 6, 15);
+        _autoSync = true;
+        _acceptedTerms = true;
+        _form.Reset();
+        _statusText = "Reset to defaults";
+        StateHasChanged();
+    }
+
+    private void HandleValidSubmit()
+    {
+        _statusText = $"Submitted ({_planOptions[_planIndex].Label}, {_seats:F0} seats)";
+        Overlays?.ShowSnackbar(new SnackbarOptions(_statusText, Severity: SnackbarSeverity.Success));
+        StateHasChanged();
+    }
+
+    private void HandleInvalidSubmit()
+    {
+        _statusText = "Please fix highlighted fields";
+        Overlays?.ShowSnackbar(new SnackbarOptions(_statusText, Severity: SnackbarSeverity.Warning));
+        StateHasChanged();
+    }
+}

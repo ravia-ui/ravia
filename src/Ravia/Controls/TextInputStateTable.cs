@@ -148,6 +148,52 @@ public sealed partial class TextInputStateTable
         return slot;
     }
 
+    /// <summary>
+    /// Acquires or updates the <see cref="TextInputSlot"/> for (<paramref name="ownerId"/>, <paramref name="stableKey"/>)
+    /// and optionally synchronizes its buffer from <paramref name="syncUtf8"/> on Frame 1 / external updates with 0 B GC.
+    /// </summary>
+    internal TextInputSlot AcquireForRenderWithUtf8Sync(
+        ComponentId ownerId,
+        uint stableKey,
+        ReadOnlySpan<byte> syncUtf8,
+        bool applySyncUtf8,
+        bool isPassword,
+        bool isReadOnly,
+        ushort eventSlotId,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        uint currentFrame,
+        uint userKey = 0)
+    {
+        TextInputSlot slot = FindOrAllocate(ownerId, stableKey);
+        slot.UserKey = userKey;
+        slot.IsMultiline = false;
+        slot.Buffer.IsMultiline = false;
+        slot.IsPassword = isPassword;
+        slot.IsReadOnly = isReadOnly;
+        slot.EventSlotId = eventSlotId;
+        slot.FontSize = fontSize;
+        slot.LineHeight = lineHeight;
+        slot.FontWeight = fontWeight;
+        slot.DpiScale = dpiScale > 0f && float.IsFinite(dpiScale) ? dpiScale : 1f;
+        slot.VisitedFrame = currentFrame;
+
+        if ((isPassword || isReadOnly) && slot.Buffer.HasMarkedText)
+        {
+            _ = slot.Buffer.CancelMarkedText();
+            _onExternalImeReset?.Invoke();
+        }
+
+        if (applySyncUtf8 && slot.Buffer.SyncExternalUtf8(syncUtf8))
+        {
+            _onExternalImeReset?.Invoke();
+        }
+
+        return slot;
+    }
+
     /// <summary>Checks whether (<paramref name="componentId"/>, <paramref name="stableKey"/>) belongs to a mounted <c>&lt;TextInput&gt;</c>.</summary>
     public bool Contains(uint componentId, uint stableKey) => FindByStableKey(componentId, stableKey) is not null;
 

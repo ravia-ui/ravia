@@ -32,6 +32,33 @@ public enum AccessibilityRole : byte
 
     /// <summary>Floating tooltip overlay.</summary>
     Tooltip = 9,
+
+    /// <summary>Interactive checkbox supporting checked, unchecked, and mixed states.</summary>
+    CheckBox = 10,
+
+    /// <summary>Interactive binary toggle switch.</summary>
+    Switch = 11,
+
+    /// <summary>Interactive numeric range slider.</summary>
+    Slider = 12,
+
+    /// <summary>Determinate or indeterminate progress indicator.</summary>
+    ProgressBar = 13,
+
+    /// <summary>Combo box / picker trigger exposing a selectable value.</summary>
+    ComboBox = 14,
+
+    /// <summary>Container grouping tab or segmented-control items.</summary>
+    TabList = 15,
+
+    /// <summary>Selectable tab or segment item inside a <see cref="TabList"/>.</summary>
+    Tab = 16,
+
+    /// <summary>Numeric spin-button / stepper field.</summary>
+    SpinButton = 17,
+
+    /// <summary>Live status, loading indicator, or validation feedback message.</summary>
+    Status = 18,
 }
 
 /// <summary>Actions supported by an <see cref="AccessibilityNode"/>.</summary>
@@ -49,6 +76,12 @@ public enum AccessibilityActions : byte
 
     /// <summary>Supports setting text value (<c>setAccessibilityValue:</c>).</summary>
     SetValue = 1 << 2,
+
+    /// <summary>Supports stepping a range value upward (<c>accessibilityIncrement</c> / <c>ACTION_SCROLL_FORWARD</c>).</summary>
+    Increment = 1 << 3,
+
+    /// <summary>Supports stepping a range value downward (<c>accessibilityDecrement</c> / <c>ACTION_SCROLL_BACKWARD</c>).</summary>
+    Decrement = 1 << 4,
 }
 
 /// <summary>Notification kind raised to active assistive technologies when accessibility state changes.</summary>

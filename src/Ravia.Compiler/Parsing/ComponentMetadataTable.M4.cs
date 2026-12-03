@@ -894,7 +894,8 @@ internal readonly partial struct ComponentMetadataTable
                 EquatableArray<KeyedMethodDescriptor>.FromList(keyed),
                 HasCustomBaseClass,
                 EquatableArray<string>.FromList(callbacks),
-                EquatableArray<TypedCallbackDescriptor>.FromList(typedCallbacks));
+                EquatableArray<TypedCallbackDescriptor>.FromList(typedCallbacks),
+                BuildLiteralParameters());
         }
     }
 }

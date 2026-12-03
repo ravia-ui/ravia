@@ -109,6 +109,12 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     public bool HasActiveEdgePan => _interaction.HasActiveEdgePan;
 
     /// <inheritdoc />
+    public bool HasPendingHorizontalPan => _interaction.HasPendingHorizontalPan;
+
+    /// <inheritdoc />
+    public bool HasActiveHorizontalPan => _interaction.HasActiveHorizontalPan;
+
+    /// <inheritdoc />
     public bool CanHandleBack(FrameArena arena) => _interaction.CanHandleBack(arena, _host);
 
     /// <inheritdoc />
@@ -241,6 +247,24 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
         ref SceneInvalidation invalidation)
     {
         bool handled = _interaction.TryPerformAccessibilityPress(arena, _host, componentId, stableKey, eventSlotId);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnAccessibilityAdjust(
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        bool increment,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.TryPerformAccessibilityAdjust(arena, _host, componentId, stableKey, eventSlotId, increment);
         if (handled && _host.HasDirtyComponents)
         {
             invalidation.MarkDirty();

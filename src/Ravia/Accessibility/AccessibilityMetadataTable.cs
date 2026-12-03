@@ -21,6 +21,10 @@ public sealed class AccessibilityMetadataTable
         public string? Label;
         public byte[]? PlaceholderUtf8;
         public int PlaceholderUtf8Length;
+        public bool HasRoleOverride;
+        public AccessibilityRole RoleOverride;
+        public byte[]? ValueUtf8;
+        public int ValueUtf8Length;
         public uint VisitedFrame;
     }
 
@@ -128,6 +132,134 @@ public sealed class AccessibilityMetadataTable
 
         placeholderUtf8.CopyTo(slot.PlaceholderUtf8);
         slot.PlaceholderUtf8Length = placeholderUtf8.Length;
+    }
+
+    /// <summary>
+    /// Records an explicit semantic <see cref="AccessibilityRole"/> override for <paramref name="nodeIndex"/>
+    /// with 0 B steady-state GC allocation.
+    /// </summary>
+    internal void SetRole(
+        ComponentId ownerId,
+        uint stableKey,
+        uint nodeIndex,
+        AccessibilityRole role,
+        uint currentFrame)
+    {
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        ResolveKey(ownerId, stableKey, nodeIndex, out bool isExplicitKey, out uint effectiveKey);
+        int idx = FindOrAllocate(ownerId, isExplicitKey, effectiveKey);
+        ref MetadataSlot slot = ref _slots[idx];
+        slot.NodeIndex = nodeIndex;
+        slot.HasRoleOverride = true;
+        slot.RoleOverride = role;
+        slot.VisitedFrame = currentFrame;
+    }
+
+    /// <summary>
+    /// Records or clears an explicit UTF-8 accessibility state value (e.g., <c>"On"</c>, <c>"72%"</c>,
+    /// <c>"Checked"</c>) into a reusable per-slot byte buffer (0 B steady-state GC).
+    /// </summary>
+    internal void SetValueUtf8(
+        ComponentId ownerId,
+        uint stableKey,
+        uint nodeIndex,
+        ReadOnlySpan<byte> valueUtf8,
+        uint currentFrame)
+    {
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        ResolveKey(ownerId, stableKey, nodeIndex, out bool isExplicitKey, out uint effectiveKey);
+        if (valueUtf8.IsEmpty)
+        {
+            if (_count == 0)
+            {
+                return;
+            }
+
+            int existing = FindExisting(ownerId, isExplicitKey, effectiveKey);
+            if (existing >= 0)
+            {
+                _slots[existing].ValueUtf8Length = 0;
+            }
+
+            return;
+        }
+
+        int idx = FindOrAllocate(ownerId, isExplicitKey, effectiveKey);
+        ref MetadataSlot slot = ref _slots[idx];
+        slot.NodeIndex = nodeIndex;
+        slot.VisitedFrame = currentFrame;
+
+        if (slot.ValueUtf8 is not null &&
+            slot.ValueUtf8Length == valueUtf8.Length &&
+            slot.ValueUtf8.AsSpan(0, slot.ValueUtf8Length).SequenceEqual(valueUtf8))
+        {
+            return;
+        }
+
+        if (slot.ValueUtf8 is null || slot.ValueUtf8.Length < valueUtf8.Length)
+        {
+            int nextCap = Math.Max(valueUtf8.Length, 64);
+            slot.ValueUtf8 = new byte[nextCap];
+        }
+
+        valueUtf8.CopyTo(slot.ValueUtf8);
+        slot.ValueUtf8Length = valueUtf8.Length;
+    }
+
+    /// <summary>
+    /// Looks up explicit label, placeholder, role override, and lazily decoded state value for <paramref name="nodeIndex"/>.
+    /// Called strictly inside on-demand <see cref="AccessibilityTreeBuilder.Build"/>.
+    /// </summary>
+    internal bool TryGetFullMetadataForNode(
+        uint nodeIndex,
+        out string? label,
+        out string? placeholder,
+        out bool hasRoleOverride,
+        out AccessibilityRole roleOverride,
+        out string? value)
+    {
+        if (_count == 0 || nodeIndex == ElementNode.NoneIndex)
+        {
+            label = null;
+            placeholder = null;
+            hasRoleOverride = false;
+            roleOverride = default;
+            value = null;
+            return false;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref readonly MetadataSlot slot = ref _slots[i];
+            if (slot.Active && slot.NodeIndex == nodeIndex)
+            {
+                label = slot.Label;
+                placeholder = slot.PlaceholderUtf8 is not null && slot.PlaceholderUtf8Length > 0
+                    ? Encoding.UTF8.GetString(slot.PlaceholderUtf8, 0, slot.PlaceholderUtf8Length)
+                    : null;
+                hasRoleOverride = slot.HasRoleOverride;
+                roleOverride = slot.RoleOverride;
+                value = slot.ValueUtf8 is not null && slot.ValueUtf8Length > 0
+                    ? Encoding.UTF8.GetString(slot.ValueUtf8, 0, slot.ValueUtf8Length)
+                    : null;
+                return label is not null || placeholder is not null || hasRoleOverride || value is not null;
+            }
+        }
+
+        label = null;
+        placeholder = null;
+        hasRoleOverride = false;
+        roleOverride = default;
+        value = null;
+        return false;
     }
 
     /// <summary>

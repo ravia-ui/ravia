@@ -78,7 +78,7 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
-        if (TryProcessEdgePanMove(host, x, y, modifiers))
+        if (TryProcessPanMove(host, x, y, modifiers))
         {
             return true;
         }
@@ -218,6 +218,7 @@ public sealed partial class InteractionController
                     modifiers);
             }
 
+            TryArmHorizontalPan(arena, host, x, y);
             return changed;
         }
 
@@ -299,6 +300,8 @@ public sealed partial class InteractionController
             _ = TryHandleTextInputPointerDown(host, clickHit.ComponentId, clickHit.StableKey, x, y, modifiers, clickCount);
         }
 
+        TryArmHorizontalPan(arena, host, x, y);
+
         if (clickHit.EventSlotId != 0)
         {
             _ = host.DispatchEvent(
@@ -329,7 +332,7 @@ public sealed partial class InteractionController
 
         host.Ripples.ReleaseAllHeld(host);
 
-        if (TryCompleteEdgePanUp(host, x))
+        if (TryCompletePanUp(host, x))
         {
             ClearDeferredTouchFocus();
             return true;
@@ -454,13 +457,14 @@ public sealed partial class InteractionController
     {
         ArgumentNullException.ThrowIfNull(host);
         host.Ripples.ReleaseAllHeld(host);
+        bool hadPan = CancelEdgePan(host) | CancelHorizontalPan(host);
         bool hadAny = HasPointerCapture ||
             _snapshot.HoveredComponentId != 0 ||
             _snapshot.PressedComponentId != 0 ||
             _snapshot.FocusedComponentId != 0;
         if (!hadAny)
         {
-            return false;
+            return hadPan;
         }
 
         uint prevHoveredComp = _snapshot.HoveredComponentId;
@@ -639,7 +643,10 @@ public sealed partial class InteractionController
             _snapshot.FocusedStableKey != 0 &&
             host.TextInputStates.TryGetSlot(_snapshot.FocusedComponentId, _snapshot.FocusedStableKey) is { IsMultiline: true };
 
-        if (key is KeyCode.PageUp or KeyCode.PageDown && !focusedIsMultilineText && TryHandlePageScroll(arena, host, key))
+        if (key is KeyCode.PageUp or KeyCode.PageDown &&
+            !focusedIsMultilineText &&
+            !ShouldBypassPageScrollForFocusedKeyInput(arena) &&
+            TryHandlePageScroll(arena, host, key))
         {
             return true;
         }

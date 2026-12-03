@@ -68,4 +68,57 @@ public ref partial struct FrameBuilder
         float expectedHeight,
         uint stableKey) =>
         _state.RegisterLayoutSettleWaiter(ownerId, nodeIndex, expectedWidth, expectedHeight, stableKey);
+
+    /// <summary>
+    /// Attaches an explicit semantic <see cref="AccessibilityRole"/> override to <paramref name="nodeIndex"/>
+    /// with 0 B steady-state GC allocation.
+    /// </summary>
+    public readonly void SetAccessibilityRole(
+        uint nodeIndex,
+        uint componentId,
+        uint stableKey,
+        AccessibilityRole role) =>
+        _state.SetAccessibilityRole(nodeIndex, componentId, stableKey, role);
+
+    /// <summary>
+    /// Attaches an explicit UTF-8 accessibility state value (e.g., <c>"On"</c>, <c>"72%"</c>) to
+    /// <paramref name="nodeIndex"/> with 0 B steady-state GC allocation.
+    /// </summary>
+    public readonly void SetAccessibilityValue(
+        uint nodeIndex,
+        uint componentId,
+        uint stableKey,
+        scoped ReadOnlySpan<byte> utf8Value) =>
+        _state.SetAccessibilityValue(nodeIndex, componentId, stableKey, utf8Value);
+
+    /// <summary>
+    /// Emits a single-line <c>&lt;TextInput&gt;</c> that optionally synchronizes its UTF-8 buffer directly
+    /// from <paramref name="syncUtf8"/> on Frame 1 and external updates with 0 B GC.
+    /// </summary>
+    public uint TextInputUtf8Sync(
+        in Style style,
+        scoped ReadOnlySpan<byte> syncUtf8,
+        bool applySyncUtf8,
+        scoped ReadOnlySpan<byte> placeholderUtf8 = default,
+        bool isPassword = false,
+        bool isReadOnly = false,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        bool applyDefaultFocusRing = true,
+        uint userKey = 0) =>
+        _state.TextInputUtf8Sync(
+            in style,
+            syncUtf8,
+            applySyncUtf8,
+            placeholderUtf8,
+            isPassword,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
 }

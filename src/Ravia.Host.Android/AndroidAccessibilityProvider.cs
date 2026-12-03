@@ -85,9 +85,33 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
         info.Enabled = true;
         info.VisibleToUser = true;
         info.ClassName = MapClassName(node.Role);
+        if (node.Role is AccessibilityRole.CheckBox or AccessibilityRole.Switch)
+        {
+            info.Checkable = true;
+            bool isChecked = string.Equals(node.Value, "Checked", StringComparison.Ordinal) ||
+                string.Equals(node.Value, "On", StringComparison.Ordinal);
+#pragma warning disable CA1422 // AccessibilityNodeInfo.Checked is required for Android API 28-35 compatibility.
+            info.Checked = isChecked;
+#pragma warning restore CA1422
+        }
+        else if (node.Role == AccessibilityRole.Tab)
+        {
+            info.Selected = string.Equals(node.Value, "Selected", StringComparison.Ordinal);
+        }
+
         if (info.Clickable)
         {
             info.AddAction(AccessibilityNodeInfo.AccessibilityAction.ActionClick);
+        }
+
+        if ((node.Actions & AccessibilityActions.Increment) != 0)
+        {
+            info.AddAction(AccessibilityNodeInfo.AccessibilityAction.ActionScrollForward);
+        }
+
+        if ((node.Actions & AccessibilityActions.Decrement) != 0)
+        {
+            info.AddAction(AccessibilityNodeInfo.AccessibilityAction.ActionScrollBackward);
         }
 
         return info;
@@ -124,6 +148,30 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
             return handled;
         }
 
+        if (action == global::Android.Views.Accessibility.Action.ScrollForward &&
+            (node.Actions & AccessibilityActions.Increment) != 0)
+        {
+            bool handled = _target.PerformAccessibilityAdjust(node.ComponentId, node.StableKey, node.EventSlotId, increment: true);
+            if (handled)
+            {
+                _requestFrame();
+            }
+
+            return handled;
+        }
+
+        if (action == global::Android.Views.Accessibility.Action.ScrollBackward &&
+            (node.Actions & AccessibilityActions.Decrement) != 0)
+        {
+            bool handled = _target.PerformAccessibilityAdjust(node.ComponentId, node.StableKey, node.EventSlotId, increment: false);
+            if (handled)
+            {
+                _requestFrame();
+            }
+
+            return handled;
+        }
+
         return false;
     }
 
@@ -145,8 +193,13 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
 
     private static string MapClassName(AccessibilityRole role) => role switch
     {
-        AccessibilityRole.Button => "android.widget.Button",
-        AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput => "android.widget.EditText",
+        AccessibilityRole.Button or AccessibilityRole.Tab => "android.widget.Button",
+        AccessibilityRole.CheckBox => "android.widget.CheckBox",
+        AccessibilityRole.Switch => "android.widget.Switch",
+        AccessibilityRole.Slider => "android.widget.SeekBar",
+        AccessibilityRole.ProgressBar => "android.widget.ProgressBar",
+        AccessibilityRole.ComboBox => "android.widget.Spinner",
+        AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput or AccessibilityRole.SpinButton => "android.widget.EditText",
         AccessibilityRole.Image => "android.widget.ImageView",
         AccessibilityRole.ScrollArea => "android.widget.ScrollView",
         _ => "android.widget.TextView",

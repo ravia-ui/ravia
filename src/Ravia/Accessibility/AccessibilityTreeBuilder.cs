@@ -331,9 +331,18 @@ public static class AccessibilityTreeBuilder
         // Determine explicit metadata if present.
         string? explicitLabel = null;
         string? placeholder = null;
+        bool hasRoleOverride = false;
+        AccessibilityRole roleOverride = default;
+        string? explicitValue = null;
         if (host is not null)
         {
-            _ = host.AccessibilityMetadata.TryGetMetadataForNode(nodeIdx, out explicitLabel, out placeholder);
+            _ = host.AccessibilityMetadata.TryGetFullMetadataForNode(
+                nodeIdx,
+                out explicitLabel,
+                out placeholder,
+                out hasRoleOverride,
+                out roleOverride,
+                out explicitValue);
         }
 
         // Classify semantic significance.
@@ -356,7 +365,7 @@ public static class AccessibilityTreeBuilder
             (hasExplicitLabel ||
              (node.InteractionFlags & (InteractionFlags.Clickable | InteractionFlags.Focusable | InteractionFlags.PointerMove)) != 0);
 
-        bool isSemantic = isButton || isTextInput || isScrollArea || isOverlayNode ||
+        bool isSemantic = hasRoleOverride || isButton || isTextInput || isScrollArea || isOverlayNode ||
             isText || isImage || isSemanticIcon || isClickableCustom || isSemanticViewport || hasExplicitLabel;
 
         // Skip empty text leaves or decorative images with no Alt/AriaLabel and no interaction.
@@ -408,6 +417,17 @@ public static class AccessibilityTreeBuilder
                 out int selLocUtf16,
                 out int selLenUtf16);
 
+            if (hasRoleOverride)
+            {
+                role = roleOverride;
+            }
+
+            if (role is not (AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput) &&
+                explicitValue is not null)
+            {
+                textValue = explicitValue;
+            }
+
             string label = ResolveLabel(
                 arena,
                 nodes,
@@ -456,13 +476,19 @@ public static class AccessibilityTreeBuilder
 
             nextParentSemantic = semIdx;
 
-            // Leaf semantic controls: suppress internal TextInput quads/text and redundant Button text children
-            // so VoiceOver does not double-announce button text or expose internal caret/selection boxes.
-            if (role is AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput)
-            {
-                descendChildren = false;
-            }
-            else if (role == AccessibilityRole.Button)
+            // Leaf semantic controls suppress internal quads/labels so assistive tech does not
+            // double-announce content. TabList and SpinButton remain containers so child tabs /
+            // inner TextInput and stepper buttons remain individually navigable.
+            if (role is AccessibilityRole.TextInput or
+                AccessibilityRole.SecureTextInput or
+                AccessibilityRole.Button or
+                AccessibilityRole.CheckBox or
+                AccessibilityRole.Switch or
+                AccessibilityRole.ComboBox or
+                AccessibilityRole.Tab or
+                AccessibilityRole.Slider or
+                AccessibilityRole.ProgressBar or
+                AccessibilityRole.Status)
             {
                 descendChildren = false;
             }
@@ -659,7 +685,14 @@ public static class AccessibilityTreeBuilder
             return utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
         }
 
-        if (role == AccessibilityRole.Button)
+        if (role is AccessibilityRole.Button or
+            AccessibilityRole.CheckBox or
+            AccessibilityRole.Switch or
+            AccessibilityRole.ComboBox or
+            AccessibilityRole.Tab or
+            AccessibilityRole.Slider or
+            AccessibilityRole.ProgressBar or
+            AccessibilityRole.Status)
         {
             return CollectDescendantText(arena, nodes, nodeIdx);
         }
@@ -729,7 +762,12 @@ public static class AccessibilityTreeBuilder
             actions |= AccessibilityActions.Focus;
         }
 
-        if (role == AccessibilityRole.Button &&
+        if ((role == AccessibilityRole.Button ||
+             (role is AccessibilityRole.CheckBox or
+                 AccessibilityRole.Switch or
+                 AccessibilityRole.ComboBox or
+                 AccessibilityRole.Tab &&
+              node.EventSlotId != ElementNode.NoEventSlot)) &&
             (node.InteractionFlags & InteractionFlags.Clickable) != 0)
         {
             actions |= AccessibilityActions.Press;
@@ -738,6 +776,13 @@ public static class AccessibilityTreeBuilder
         if (role is AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput && !isReadOnly)
         {
             actions |= AccessibilityActions.SetValue;
+        }
+
+        if (role == AccessibilityRole.Slider &&
+            node.EventSlotId != ElementNode.NoEventSlot &&
+            (node.InteractionFlags & InteractionFlags.KeyInput) != 0)
+        {
+            actions |= AccessibilityActions.Increment | AccessibilityActions.Decrement;
         }
 
         return actions;

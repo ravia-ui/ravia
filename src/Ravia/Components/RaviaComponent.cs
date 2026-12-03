@@ -58,7 +58,8 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     /// <summary>Mounted generational component identifier assigned by the active <see cref="IComponentHost"/>.</summary>
     public ComponentId Id => _id;
 
-    internal bool IsUnmounted => _unmounted;
+    /// <summary>True once this component has been unmounted by its owning host.</summary>
+    protected internal bool IsUnmounted => _unmounted;
 
     /// <summary>
     /// Zero-reflection platform OS capability bridge attached by the active host
@@ -630,6 +631,26 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
         if (_id.IsValid)
         {
             _host?.UnregisterEdgePanHandler(_id, handler);
+        }
+    }
+
+    /// <summary>Registers a zero-GC bidirectional <see cref="IHorizontalPanHandler"/> scoped to this component's mount lifetime.</summary>
+    protected void RegisterHorizontalPanHandler(IHorizontalPanHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (_id.IsValid)
+        {
+            _host?.RegisterHorizontalPanHandler(_id, handler);
+        }
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IHorizontalPanHandler"/> owned by this component.</summary>
+    protected void UnregisterHorizontalPanHandler(IHorizontalPanHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (_id.IsValid)
+        {
+            _host?.UnregisterHorizontalPanHandler(_id, handler);
         }
     }
 
