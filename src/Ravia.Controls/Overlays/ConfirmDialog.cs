@@ -107,7 +107,7 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
         float minHeight)
     {
         bool hovered = b.IsHovered(selfId.Value, key);
-        bool focused = b.IsFocused(selfId.Value, key);
+        bool focused = b.ShouldShowFocusRing(selfId.Value, key);
 
         ThemeColorId bg = isDestructive
             ? ThemeColorId.Danger

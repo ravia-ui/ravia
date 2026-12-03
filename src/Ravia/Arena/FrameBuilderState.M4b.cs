@@ -311,7 +311,7 @@ internal unsafe partial struct FrameBuilderState
             outerStyle.Height = Dimension.Px((clampedRows * lineHeight) + padY + (2f * borderPx));
         }
 
-        if (applyDefaultFocusRing && focused)
+        if (applyDefaultFocusRing && focused && ShouldShowFocusRing(componentId, stableKey))
         {
             outerStyle.ShadowOffsetX = 0f;
             outerStyle.ShadowOffsetY = 0f;
@@ -719,7 +719,8 @@ internal unsafe partial struct FrameBuilderState
         InteractionFlags interaction,
         ushort eventSlotId,
         bool applyDefaultFocusRing,
-        uint userKey = 0) =>
+        uint userKey = 0,
+        AutofillContentType autofill = AutofillContentType.None) =>
         TextInputCore(
             in style,
             value: null,
@@ -734,5 +735,6 @@ internal unsafe partial struct FrameBuilderState
             interaction,
             eventSlotId,
             applyDefaultFocusRing,
-            userKey);
+            userKey,
+            autofill);
 }

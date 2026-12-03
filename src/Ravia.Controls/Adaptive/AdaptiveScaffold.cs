@@ -1,3 +1,5 @@
+using Ravia.Navigation;
+
 namespace Ravia.Controls;
 
 /// <summary>
@@ -14,18 +16,34 @@ public sealed class AdaptiveScaffold : RaviaComponent
     private const int MaxDestinations = 64;
 
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private ShellNavigationController? _observedShell;
+    private bool _selectionGuardPending;
 
     /// <summary>Ordered top-level navigation destinations.</summary>
     [Parameter]
     public IReadOnlyList<AdaptiveDestination>? Destinations { get; set; }
 
-    /// <summary>Currently active destination index.</summary>
+    /// <summary>Currently active destination index (overridden by <see cref="ShellController"/> when set).</summary>
     [Parameter]
     public int SelectedIndex { get; set; }
 
     /// <summary>Zero-GC callback invoked when a destination is tapped or activated (supports <c>@bind-SelectedIndex</c>).</summary>
     [Parameter]
     public RaviaCallback<int> SelectedIndexChanged { get; set; }
+
+    /// <summary>
+    /// Optional <see cref="ShellNavigationController"/> coordinating multi-branch navigation and
+    /// <see cref="ICanDeactivate"/> tab-switch leave guards (uses a 0 B GC synchronous fast path when clean).
+    /// </summary>
+    [Parameter]
+    public ShellNavigationController? ShellController { get; set; }
+
+    /// <summary>
+    /// Optional asynchronous tab-switch guard invoked when <see cref="ShellController"/> is unset;
+    /// return <c>true</c> to allow switching to the requested destination index or <c>false</c> to stay put.
+    /// </summary>
+    [Parameter]
+    public Func<int, ValueTask<bool>>? OnBeforeSelect { get; set; }
 
     /// <summary>Primary content pane rendered inside the scaffold.</summary>
     [Parameter]
@@ -62,6 +80,18 @@ public sealed class AdaptiveScaffold : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Observe(ref _observedShell, ShellController);
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        Observe(ref _observedShell, ShellController);
+    }
 
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
@@ -132,10 +162,73 @@ public sealed class AdaptiveScaffold : RaviaComponent
             return;
         }
 
-        if (index != SelectedIndex)
+        if (ShellController is { } shell)
         {
-            SelectedIndexChanged.Invoke(index);
+            bool popToRoot = index == shell.SelectedBranchIndex;
+            if (shell.CanSelectBranchNow(index, popToRoot))
+            {
+                if (shell.TrySelectBranchSync(index, popToRoot) && !popToRoot)
+                {
+                    SelectedIndexChanged.Invoke(index);
+                }
+
+                return;
+            }
+
+            if (!shell.IsTransitionPending)
+            {
+                RunDeferredShellSelect(shell, index, popToRoot);
+            }
+
+            return;
         }
+
+        if (index == SelectedIndex)
+        {
+            return;
+        }
+
+        if (OnBeforeSelect is { } guard)
+        {
+            if (!_selectionGuardPending)
+            {
+                RunDeferredBeforeSelect(guard, index);
+            }
+
+            return;
+        }
+
+        SelectedIndexChanged.Invoke(index);
+    }
+
+    private void RunDeferredShellSelect(ShellNavigationController shell, int index, bool popToRoot)
+    {
+        RunAsync(async () =>
+        {
+            if (await shell.TrySelectBranchAsync(index, popToRoot).ConfigureAwait(true) && !popToRoot)
+            {
+                SelectedIndexChanged.Invoke(index);
+            }
+        });
+    }
+
+    private void RunDeferredBeforeSelect(Func<int, ValueTask<bool>> guard, int index)
+    {
+        RunAsync(async () =>
+        {
+            _selectionGuardPending = true;
+            try
+            {
+                if (await guard(index).ConfigureAwait(true))
+                {
+                    SelectedIndexChanged.Invoke(index);
+                }
+            }
+            finally
+            {
+                _selectionGuardPending = false;
+            }
+        });
     }
 
     private void RenderContentColumn(scoped ref FrameBuilder b, in SafeAreaInsets safe, bool padTop, bool padBottom)
@@ -333,15 +426,16 @@ public sealed class AdaptiveScaffold : RaviaComponent
             return;
         }
 
+        int activeIndex = ShellController is { } shell ? shell.SelectedBranchIndex : SelectedIndex;
         int count = Math.Min(destinations.Count, MaxDestinations);
         for (int i = 0; i < count; i++)
         {
             AdaptiveDestination dest = destinations[i];
-            bool selected = i == SelectedIndex;
+            bool selected = i == activeIndex;
             uint key = RaviaKeys.Combine(DestKeySalt, (uint)(i + 1));
             ushort slotId = (ushort)(DestSlotBase + i);
             bool hovered = b.IsHovered(selfId.Value, key);
-            bool focused = b.IsFocused(selfId.Value, key);
+            bool focused = b.ShouldShowFocusRing(selfId.Value, key);
 
             ThemeColorId bg = selected
                 ? ThemeColorId.AccentMuted

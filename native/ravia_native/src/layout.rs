@@ -19,7 +19,7 @@ use crate::abi_m4b::GRID_COL_SPAN_FULL;
 use crate::atlas::GlyphAtlas;
 use crate::image_cache::ImageStagingStore;
 use crate::layout_cache::LayoutCache;
-use crate::overlay::place_overlay_box;
+use crate::overlay::{place_overlay_box, PLACEMENT_VIEWPORT_POINT};
 
 /// Per-node text measurement context attached to `taffy` leaf nodes.
 #[derive(Copy, Clone, Debug)]
@@ -272,7 +272,26 @@ impl RaviaContext {
                 .layout(overlay_id)
                 .map_err(|_| RaviaStatus::InvalidPacket)?;
             let overlay_node = &packet.nodes[overlay_idx as usize];
-            let anchor_box = if overlay_node.overlay_anchor_index != NONE_INDEX
+            let anchor_box = if overlay_node.style.overlay_placement == PLACEMENT_VIEWPORT_POINT {
+                let px = if overlay_node.style.inset.left.is_finite() {
+                    overlay_node.style.inset.left
+                } else {
+                    0.0
+                };
+                let py = if overlay_node.style.inset.top.is_finite() {
+                    overlay_node.style.inset.top
+                } else {
+                    0.0
+                };
+                LayoutBox {
+                    x: px,
+                    y: py,
+                    width: 0.0,
+                    height: 0.0,
+                    content_width: 0.0,
+                    content_height: 0.0,
+                }
+            } else if overlay_node.overlay_anchor_index != NONE_INDEX
                 && (overlay_node.overlay_anchor_index as usize) < packet.nodes.len()
             {
                 packet.layout_boxes_out[overlay_node.overlay_anchor_index as usize]

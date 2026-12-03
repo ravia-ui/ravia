@@ -107,7 +107,8 @@ public ref partial struct FrameBuilder
         InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
         ushort eventSlotId = ElementNode.NoEventSlot,
         bool applyDefaultFocusRing = true,
-        uint userKey = 0) =>
+        uint userKey = 0,
+        AutofillContentType autofill = AutofillContentType.None) =>
         _state.TextInputUtf8Sync(
             in style,
             syncUtf8,
@@ -120,5 +121,6 @@ public ref partial struct FrameBuilder
             interaction,
             eventSlotId,
             applyDefaultFocusRing,
-            userKey);
+            userKey,
+            autofill);
 }

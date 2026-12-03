@@ -295,6 +295,7 @@ internal sealed partial class RazorCodeEmitter
         RazorAttributeNode? placeholderAttr = null;
         string isPasswordExpr = "false";
         string isReadOnlyExpr = "false";
+        string? autofillExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -397,6 +398,10 @@ internal sealed partial class RazorCodeEmitter
             {
                 isReadOnlyExpr = ParseBoolAttr(attr, "ReadOnly", "TextInput");
             }
+            else if (string.Equals(attr.Name, "Autofill", StringComparison.Ordinal))
+            {
+                autofillExpr = ParseAutofillAttr(attr);
+            }
             else if (TryBindEventAttribute(attr, boundEvents))
             {
             }
@@ -478,6 +483,11 @@ internal sealed partial class RazorCodeEmitter
         if (explicitKeyExpr is not null)
         {
             _renderBody.Append(", userKey: global::Ravia.RaviaKeys.ToUserKey(").Append(explicitKeyExpr).Append(')');
+        }
+
+        if (autofillExpr is not null)
+        {
+            _renderBody.Append(", autofill: ").Append(autofillExpr);
         }
 
         _renderBody.AppendLine(");");

@@ -19,6 +19,7 @@ description: "Zero-GC UTF-8 single-line text input with caret, selection, clipbo
 | `Placeholder` | `string` | `""` | Muted placeholder text rendered when the buffer is empty. |
 | `IsPassword` | `bool` | `false` | Masks each Unicode scalar with `•` and automatically suppresses OS IME composition and clipboard copy/cut. |
 | `ReadOnly` | `bool` | `false` | Allows focus, caret navigation, selection, and copy (`Cmd+C`), while blocking edits and OS IME popups. |
+| `Autofill` | `AutofillContentType` | `None` | OS autofill, SMS OTP, and soft-keyboard hint (`None`, `OneTimeCode`, `Email`, `Password`, `NewPassword`, `Username`, `Phone`, `Name`, `PostalCode`, `StreetAddress`, `Url`). Accepts shorthand (`Autofill="OneTimeCode"`), qualified (`AutofillContentType.Email`), or dynamic `@expr`. |
 | `@key` | `uint` / `int` / `string` | auto | Stable identity key preserving buffer, caret, selection, and horizontal scroll state. |
 | `Class` | `string` | — | Tailwind utilities (e.g., `h-10 px-3 bg-surface border border-subtle focus:ring-2 rounded-lg text-primary`). |
 | `OnInput` | Method name (`Handler(e)`) | — | Fires whenever committed text changes. **During IME composition, fires only on commit/unmark**—never on intermediate Pinyin/Kana preedit syllables. |
@@ -39,6 +40,13 @@ When a non-password, non-read-only `<TextInput>` has keyboard focus on macOS, `M
 - **Press-and-hold accents:** Honors macOS's explicit UTF-16 `replacementRange` so holding `e` and picking `ê` replaces the base character cleanly (`éê`, never `éeê`).
 - **CJK candidate popups (Pinyin, Japanese, Korean):** Computes exact screen-space caret bounds via `firstRectForCharacterRange:` so macOS anchors the candidate window directly under the marked clause, while rendering a subtle underline under the full preedit and a thicker accent underline under the active selected clause.
 - **Clean lifecycle transitions:** `Escape` cancels uncommitted preedit without firing `OnInput`; clicking away, window blur (`resignKey`), or `Cmd+A/V/X` commits active preedit cleanly; programmatic `Value` overwrites or slot unmounting automatically call AppKit `discardMarkedText`.
+
+## Mobile OS Autofill & SMS OTP (`AutofillContentType`)
+
+When running under the bare mobile hosts (`Ravia.Host.iOS` and `Ravia.Host.Android`), the pooled native `<TextInput>` overlay translates `Autofill` into native OS keyboard and autofill traits with `0 B` steady-state GC:
+
+- **iOS (`UITextField`):** Sets `TextContentType` (`oneTimeCode`, `emailAddress`, `password`, `newPassword`, `username`, `telephoneNumber`, `name`, `postalCode`, `fullStreetAddress`, `URL`), `KeyboardType` (`EmailAddress`, `PhonePad`, `Url`, or `Default`), `AutocorrectionType`, and `AutocapitalizationType`, resetting all traits cleanly on `None` and calling `ReloadInputViews()` whenever traits change while the pooled field is already first responder.
+- **Android (`EditText`, API 26+):** Calls `AutofillManager.Cancel()` when focus moves between pooled `<TextInput>` targets, updates `SetAutofillHints` (`smsOTPCode`, `emailAddress`, `password`, `newPassword`, `username`, `phoneNumber`, `personName`, `postalCode`, `postalAddress`) + `ImportantForAutofill`, and maps `Password`/`NewPassword` with `IsPassword="false"` (revealed password toggles) to `InputTypes.TextVariationVisiblePassword`.
 
 ## Multi-Line `<TextArea>`
 

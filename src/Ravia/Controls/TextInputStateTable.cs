@@ -119,7 +119,8 @@ public sealed partial class TextInputStateTable
         float dpiScale,
         uint currentFrame,
         uint userKey = 0,
-        bool isMultiline = false)
+        bool isMultiline = false,
+        AutofillContentType autofillContentType = AutofillContentType.None)
     {
         TextInputSlot slot = FindOrAllocate(ownerId, stableKey);
         slot.UserKey = userKey;
@@ -127,6 +128,7 @@ public sealed partial class TextInputStateTable
         slot.Buffer.IsMultiline = isMultiline;
         slot.IsPassword = isPassword;
         slot.IsReadOnly = isReadOnly;
+        slot.AutofillContentType = autofillContentType;
         slot.EventSlotId = eventSlotId;
         slot.FontSize = fontSize;
         slot.LineHeight = lineHeight;
@@ -165,7 +167,8 @@ public sealed partial class TextInputStateTable
         ushort fontWeight,
         float dpiScale,
         uint currentFrame,
-        uint userKey = 0)
+        uint userKey = 0,
+        AutofillContentType autofillContentType = AutofillContentType.None)
     {
         TextInputSlot slot = FindOrAllocate(ownerId, stableKey);
         slot.UserKey = userKey;
@@ -173,6 +176,7 @@ public sealed partial class TextInputStateTable
         slot.Buffer.IsMultiline = false;
         slot.IsPassword = isPassword;
         slot.IsReadOnly = isReadOnly;
+        slot.AutofillContentType = autofillContentType;
         slot.EventSlotId = eventSlotId;
         slot.FontSize = fontSize;
         slot.LineHeight = lineHeight;
@@ -499,7 +503,8 @@ public sealed partial class TextInputStateTable
             textRevision: slot.Buffer.TextRevision,
             textColor: textRgba,
             placeholderColor: placeholderRgba,
-            isMultiline: slot.IsMultiline);
+            isMultiline: slot.IsMultiline,
+            autofillContentType: slot.AutofillContentType);
         return true;
     }
 
@@ -720,6 +725,7 @@ public sealed partial class TextInputStateTable
         public bool IsPassword;
         public bool IsReadOnly;
         public bool IsMultiline;
+        public AutofillContentType AutofillContentType;
         public float MultilineContentHeight;
         public uint VisitedFrame;
         public readonly TextInputBuffer Buffer = new();

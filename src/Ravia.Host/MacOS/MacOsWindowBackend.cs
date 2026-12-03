@@ -80,6 +80,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private ViewportMetrics _metrics;
     private volatile bool _shouldClose;
     private bool _primaryPressed;
+    private bool _secondaryPressed;
+    private bool _ctrlSecondaryClickActive;
     private int _disposedFlag;
     private int _wakeupPending;
 
@@ -594,6 +596,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         try
         {
             _primaryPressed = false;
+            _secondaryPressed = false;
+            _ctrlSecondaryClickActive = false;
             _onWindowResignKey?.Invoke();
         }
         finally

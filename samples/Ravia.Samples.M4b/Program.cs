@@ -1,3 +1,4 @@
+using Ravia;
 using Ravia.Controls;
 using Ravia.Host;
 using Ravia.Navigation;
@@ -13,7 +14,11 @@ bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check
 var routes = new RouteRegistry()
     .MapModule(new DemoRouteModule());
 
-using var navigator = new NavigationController(routes, initialPath: "/");
+using var shell = new ShellNavigationController(routes, [
+    new ShellBranch("feed", "/"),
+    new ShellBranch("spots", "/spots"),
+    new ShellBranch("controls", "/controls"),
+]);
 using var overlays = new OverlayController();
 
 var options = new WindowOptions(
@@ -28,11 +33,12 @@ var options = new WindowOptions(
             MaxIdleFootprintMiB: 56.0,
             MaxActiveFootprintMiB: 64.0,
             VerifyAggressiveImageTrim: false)
-        : null);
+        : null,
+    FocusRingMode: FocusRingMode.ExplicitOnly);
 
 var root = new M4bDemoShell
 {
-    Navigator = navigator,
+    Shell = shell,
     Overlays = overlays,
 };
 var scene = new ComponentScene<M4bDemoShell>(root);

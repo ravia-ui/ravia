@@ -175,6 +175,12 @@ public interface IComponentHost
         return false;
     }
 
+    /// <summary>
+    /// Global policy controlling when automatic default focus rings render on built-in primitives and controls
+    /// (defaults to <see cref="FocusRingMode.Always"/>).
+    /// </summary>
+    FocusRingMode FocusRingMode => FocusRingMode.Always;
+
     /// <summary>Marks <paramref name="id"/> dirty for invalidation on the next demand-driven frame.</summary>
     void MarkComponentDirty(ComponentId id);
 

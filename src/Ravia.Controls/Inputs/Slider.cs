@@ -91,7 +91,7 @@ public sealed class Slider : RaviaComponent
         float fraction = max > min ? (float)Math.Clamp((clamped - min) / (max - min), 0.0, 1.0) : 0f;
 
         float hitH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
-        bool focused = !Disabled && b.IsFocused(selfId.Value, TrackKey);
+        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, TrackKey);
         bool hovered = !Disabled && b.IsHovered(selfId.Value, TrackKey);
 
         Style outerStyle = global::Ravia.Style.Default with

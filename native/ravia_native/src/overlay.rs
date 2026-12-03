@@ -25,6 +25,8 @@ pub const PLACEMENT_RIGHT_CENTER: u8 = 8;
 pub const PLACEMENT_VIEWPORT_CENTER: u8 = 9;
 /// `OverlayPlacement::ViewportBottom`.
 pub const PLACEMENT_VIEWPORT_BOTTOM: u8 = 10;
+/// `OverlayPlacement::ViewportPoint` (anchored to viewport point `(style.inset.left, style.inset.top)` with 2-axis cursor flip).
+pub const PLACEMENT_VIEWPORT_POINT: u8 = 11;
 
 #[inline]
 fn finite_non_neg(v: f32) -> f32 {
@@ -33,6 +35,44 @@ fn finite_non_neg(v: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+fn place_viewport_point(
+    anchor_x: f32,
+    anchor_y: f32,
+    ow: f32,
+    oh: f32,
+    vp_w: f32,
+    vp_h: f32,
+    offset: f32,
+) -> (f32, f32) {
+    let px = if anchor_x.is_finite() {
+        anchor_x.clamp(0.0, vp_w)
+    } else {
+        0.0
+    };
+    let py = if anchor_y.is_finite() {
+        anchor_y.clamp(0.0, vp_h)
+    } else {
+        0.0
+    };
+    let mut x = px + offset;
+    if x + ow > vp_w {
+        let flipped_x = px - ow - offset;
+        if flipped_x >= 0.0 || flipped_x.abs() < (x + ow - vp_w) {
+            x = flipped_x;
+        }
+    }
+    let mut y = py + offset;
+    if y + oh > vp_h {
+        let flipped_y = py - oh - offset;
+        if flipped_y >= 0.0 || flipped_y.abs() < (y + oh - vp_h) {
+            y = flipped_y;
+        }
+    }
+    let max_x = (vp_w - ow).max(0.0);
+    let max_y = (vp_h - oh).max(0.0);
+    (x.clamp(0.0, max_x), y.clamp(0.0, max_y))
 }
 
 /// Computes the top-left logical `(x, y)` viewport origin for an anchored overlay.
@@ -72,6 +112,10 @@ pub fn place_overlay_box(
         let max_y = (vp_h - oh).max(0.0);
         let cy = (vp_h - oh - offset).clamp(0.0, max_y);
         return (cx, cy);
+    }
+
+    if effective_placement == PLACEMENT_VIEWPORT_POINT {
+        return place_viewport_point(anchor.x, anchor.y, ow, oh, vp_w, vp_h, offset);
     }
 
     let anchor_x = if anchor.x.is_finite() { anchor.x } else { 0.0 };

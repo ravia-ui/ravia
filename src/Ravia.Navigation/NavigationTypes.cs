@@ -102,7 +102,10 @@ public sealed class NavStackEntry
         RouteParams parameters,
         Func<RouteParams, RaviaComponent> factory,
         NavTransitionKind transition,
-        INavResultCompleter? completer)
+        INavResultCompleter? completer,
+        string? resolvedParentPath = null,
+        bool hasValidParentFallback = false,
+        string? branchId = null)
     {
         StableKey = stableKey;
         Path = path;
@@ -110,6 +113,9 @@ public sealed class NavStackEntry
         Factory = factory;
         Transition = transition;
         Completer = completer;
+        ResolvedParentPath = resolvedParentPath;
+        HasValidParentFallback = hasValidParentFallback;
+        BranchId = branchId;
     }
 
     /// <summary>Monotonic stable reconciliation key for <see cref="NavHost"/> child mounting.</summary>
@@ -123,6 +129,15 @@ public sealed class NavStackEntry
 
     /// <summary>Preferred transition kind for this stack entry.</summary>
     public NavTransitionKind Transition { get; }
+
+    /// <summary>Resolved logical parent route path substituted from <see cref="RouteOptions.ParentPath"/>, or <c>null</c>.</summary>
+    public string? ResolvedParentPath { get; }
+
+    /// <summary>True when <see cref="ResolvedParentPath"/> resolves to a currently registered route in <see cref="RouteRegistry"/>.</summary>
+    public bool HasValidParentFallback { get; }
+
+    /// <summary>Optional shell branch identifier declared on <see cref="RouteOptions.BranchId"/>.</summary>
+    public string? BranchId { get; }
 
     internal Func<RouteParams, RaviaComponent> Factory { get; }
 

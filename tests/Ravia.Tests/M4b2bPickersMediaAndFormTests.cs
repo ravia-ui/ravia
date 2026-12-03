@@ -774,7 +774,10 @@ public sealed class M4b2bPickersMediaAndFormTests
             return Task.FromResult(OverlayResult<TResult>.Cancelled);
         }
 
+        public bool HasOpenContextMenu => false;
         public Task<bool> ShowConfirmAsync(ConfirmDialogOptions options) => Task.FromResult(false);
+        public Task<string?> ShowContextMenuAsync(IReadOnlyList<RaviaMenuItem> items, float x, float y) => Task.FromResult<string?>(null);
+        public bool DismissContextMenu() => false;
         public uint ShowSnackbar(SnackbarOptions options) => 0u;
         public bool DismissSnackbar(uint snackbarId) => false;
         public bool DismissTopModal(bool force = false) => false;

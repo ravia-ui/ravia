@@ -2,15 +2,20 @@ using Ravia.Navigation;
 
 namespace Ravia.Samples.M4b;
 
-/// <summary>Composable reflection-free route module for the M4b.2a showcase app.</summary>
+/// <summary>Composable reflection-free route module for the M4b showcase app.</summary>
 public sealed class DemoRouteModule : IRouteModule
 {
     /// <inheritdoc />
     public void RegisterRoutes(RouteRegistry registry)
     {
         registry
-            .Map("/", static _ => new DemoFeedPage())
-            .Map("/items/{id}", static p => new DemoDetailPage { ItemId = p.GetString("id", "0") });
+            .Map("/", static _ => new DemoFeedPage(), new RouteOptions(BranchId: "feed"))
+            .Map("/items/{id}", static p => new DemoDetailPage { ItemId = p.GetString("id", "0") },
+                new RouteOptions(ParentPath: "/", BranchId: "feed"))
+            .Map("/items/{id}/edit", static p => new M4bItemEditPage { ItemId = p.GetString("id", "0") },
+                new RouteOptions(ParentPath: "/items/{id}", BranchId: "feed"))
+            .Map("/spots", static _ => new M4bSpotsPage(), new RouteOptions(BranchId: "spots"))
+            .Map("/controls", static _ => new ControlsShowcaseView(), new RouteOptions(BranchId: "controls"));
     }
 }
 
@@ -47,10 +52,10 @@ public sealed class DemoFeedPage : RaviaComponent
         _ = b.OpenBox(in root);
 
         Style title = Style.Default with { FontSize = 20f, FontWeight = 700, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
-        _ = b.Text(in title, "M4b.2a Navigation & Adaptive Overlays"u8);
+        _ = b.Text(in title, "M4b Navigation, Guards, Overlays & Controls"u8);
 
         Style sub = Style.Default with { FontSize = 14f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
-        _ = b.Text(in sub, "Push a parameterized route or switch to Spots for SplitView, Menu, Adaptive Sheets, and ScrollView hooks."u8);
+        _ = b.Text(in sub, "Push a nested drill-in route with ICanDeactivate leave guards, or switch to Spots (right-click context menu) and Controls."u8);
 
         Style btn = Style.Default with
         {
@@ -80,11 +85,13 @@ public sealed class DemoFeedPage : RaviaComponent
     }
 }
 
-/// <summary>Parameterized detail route pushed onto <see cref="NavHost"/>.</summary>
+/// <summary>Parameterized detail route pushed onto <see cref="NavHost"/> with edit drill-in.</summary>
 public sealed class DemoDetailPage : RaviaComponent
 {
+    private const uint EditBtnKey = 0x4444_4544u;
     private const uint BackBtnKey = 0x4444_424Bu;
-    private const ushort BackSlotId = 1;
+    private const ushort EditSlotId = 1;
+    private const ushort BackSlotId = 2;
 
     private INavigator? _navigator;
 
@@ -119,7 +126,29 @@ public sealed class DemoDetailPage : RaviaComponent
         Style title = Style.Default with { FontSize = 20f, FontWeight = 700, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
         _ = b.Text(in title, $"Item Detail #{ItemId}");
 
-        Style btn = Style.Default with
+        Style row = Style.Default with
+        {
+            Direction = FlexDirection.Row,
+            GapColumn = 8f,
+        };
+        _ = b.OpenBox(in row);
+
+        Style editBtn = Style.Default with
+        {
+            MinHeight = Dimension.Px(40f),
+            Padding = new Edges(10f, 16f, 10f, 16f),
+            BorderRadius = Corners.All(8f),
+            Background = ColorToken.FromTheme(ThemeColorId.Accent),
+            JustifyContent = JustifyContent.Center,
+            AlignItems = AlignItems.Center,
+            Flags = StyleFlags.RoleButton,
+        };
+        _ = b.OpenBox(in editBtn, selfId.Value, EditBtnKey, InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple, EditSlotId);
+        Style editText = Style.Default with { FontSize = 14f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+        _ = b.Text(in editText, "Edit (Leave Guard)"u8);
+        b.CloseBox();
+
+        Style backBtn = Style.Default with
         {
             MinHeight = Dimension.Px(40f),
             Padding = new Edges(10f, 16f, 10f, 16f),
@@ -129,20 +158,25 @@ public sealed class DemoDetailPage : RaviaComponent
             AlignItems = AlignItems.Center,
             Flags = StyleFlags.RoleButton,
         };
-        _ = b.OpenBox(in btn, selfId.Value, BackBtnKey, InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple, BackSlotId);
-        Style btnText = Style.Default with { FontSize = 14f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
-        _ = b.Text(in btnText, "Back"u8);
+        _ = b.OpenBox(in backBtn, selfId.Value, BackBtnKey, InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple, BackSlotId);
+        Style backText = Style.Default with { FontSize = 14f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+        _ = b.Text(in backText, "Back"u8);
         b.CloseBox();
 
+        b.CloseBox();
         b.CloseBox();
     }
 
     /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
-        if (slotId == BackSlotId && e.Kind == UiEventKind.Click)
+        if (slotId == EditSlotId && e.Kind == UiEventKind.Click)
         {
-            _navigator?.Pop();
+            _navigator?.Push($"/items/{ItemId}/edit");
+        }
+        else if (slotId == BackSlotId && e.Kind == UiEventKind.Click)
+        {
+            _navigator?.NavigateBack();
         }
     }
 }

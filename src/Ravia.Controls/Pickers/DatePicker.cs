@@ -156,7 +156,7 @@ public sealed class DatePicker : RaviaComponent
         _ = b.OpenBox(in outerStyle);
 
         bool hovered = !Disabled && b.IsHovered(selfId.Value, TriggerKey);
-        bool focused = !Disabled && b.IsFocused(selfId.Value, TriggerKey);
+        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, TriggerKey);
         Style triggerStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -269,7 +269,7 @@ public sealed class DatePicker : RaviaComponent
         {
             float clearSize = ControlMetrics.ResolveMinWidth(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
             bool clearHover = b.IsHovered(selfId.Value, ClearBtnKey);
-            bool clearFocus = b.IsFocused(selfId.Value, ClearBtnKey);
+            bool clearFocus = b.ShouldShowFocusRing(selfId.Value, ClearBtnKey);
             Style clearStyle = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(clearSize),

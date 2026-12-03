@@ -124,10 +124,15 @@ internal sealed class BackHandlerStack
         }
     }
 
-    public bool CanHandle(bool isEscape)
+    public bool CanHandle(bool isEscape, ComponentHost host)
     {
         for (int i = _count - 1; i >= 0; i--)
         {
+            if (host.IsComponentInteractionSuppressed(_entries[i].OwnerId))
+            {
+                continue;
+            }
+
             IBackHandler handler = _entries[i].Handler;
             if ((!isEscape || handler.HandlesEscape) && handler.CanHandleBack)
             {
@@ -138,10 +143,15 @@ internal sealed class BackHandlerStack
         return false;
     }
 
-    public bool TryHandle(bool isEscape)
+    public bool TryHandle(bool isEscape, ComponentHost host)
     {
         for (int i = _count - 1; i >= 0; i--)
         {
+            if (host.IsComponentInteractionSuppressed(_entries[i].OwnerId))
+            {
+                continue;
+            }
+
             IBackHandler handler = _entries[i].Handler;
             if ((!isEscape || handler.HandlesEscape) && handler.CanHandleBack && handler.HandleBack())
             {
@@ -237,10 +247,15 @@ internal sealed class EdgePanHandlerStack
         }
     }
 
-    public IEdgePanHandler? TryFindAt(float logicalX, float logicalY)
+    public IEdgePanHandler? TryFindAt(float logicalX, float logicalY, ComponentHost host)
     {
         for (int i = _count - 1; i >= 0; i--)
         {
+            if (host.IsComponentInteractionSuppressed(_entries[i].OwnerId))
+            {
+                continue;
+            }
+
             IEdgePanHandler handler = _entries[i].Handler;
             if (handler.CanBeginEdgePan(logicalX, logicalY))
             {
@@ -349,10 +364,15 @@ internal sealed class HorizontalPanHandlerStack
         }
     }
 
-    public IHorizontalPanHandler? TryFindAt(FrameArena arena, float logicalX, float logicalY)
+    public IHorizontalPanHandler? TryFindAt(FrameArena arena, float logicalX, float logicalY, ComponentHost host)
     {
         for (int i = _count - 1; i >= 0; i--)
         {
+            if (host.IsComponentInteractionSuppressed(_entries[i].OwnerId))
+            {
+                continue;
+            }
+
             IHorizontalPanHandler handler = _entries[i].Handler;
             if (handler.CanBeginHorizontalPan(arena, logicalX, logicalY))
             {

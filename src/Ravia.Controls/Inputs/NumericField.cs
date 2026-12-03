@@ -364,7 +364,7 @@ public sealed class NumericField : RaviaComponent
     {
         float btnW = ControlMetrics.ResolveMinWidth(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
         bool hovered = enabled && b.IsHovered(selfId.Value, key);
-        bool focused = enabled && b.IsFocused(selfId.Value, key);
+        bool focused = enabled && b.ShouldShowFocusRing(selfId.Value, key);
 
         Style btnStyle = global::Ravia.Style.Default with
         {

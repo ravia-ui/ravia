@@ -153,7 +153,7 @@ public sealed class Select : RaviaComponent
 
         // Trigger button (AccessibilityRole.ComboBox leaf; Clear button lives as sibling below for a11y reachability).
         bool hovered = !Disabled && b.IsHovered(selfId.Value, TriggerKey);
-        bool focused = !Disabled && b.IsFocused(selfId.Value, TriggerKey);
+        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, TriggerKey);
         Style triggerStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -322,7 +322,7 @@ public sealed class Select : RaviaComponent
         {
             float clearSize = ControlMetrics.ResolveMinWidth(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
             bool clearHover = b.IsHovered(selfId.Value, ClearBtnKey);
-            bool clearFocus = b.IsFocused(selfId.Value, ClearBtnKey);
+            bool clearFocus = b.ShouldShowFocusRing(selfId.Value, ClearBtnKey);
             Style clearStyle = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(clearSize),
@@ -718,6 +718,7 @@ public sealed class Select : RaviaComponent
                 bool isSelected = string.Equals(opt.Value, Value, StringComparison.Ordinal);
                 bool hovered = !opt.IsDisabled && b.IsHovered(selfId.Value, key);
                 bool focused = !opt.IsDisabled && b.IsFocused(selfId.Value, key);
+                bool showFocusRing = !opt.IsDisabled && b.ShouldShowFocusRing(selfId.Value, key);
                 bool highlighted = !opt.IsDisabled && (i == _highlightedIndex || hovered || focused);
 
                 Style rowStyle = global::Ravia.Style.Default with
@@ -730,8 +731,8 @@ public sealed class Select : RaviaComponent
                     GapColumn = 8f,
                     BorderRadius = Corners.All(6f),
                     Background = ColorToken.FromTheme(highlighted ? ThemeColorId.SurfaceHover : (isSelected ? ThemeColorId.AccentMuted : ThemeColorId.Transparent)),
-                    BorderWidth = focused ? 1f : 0f,
-                    BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
+                    BorderWidth = showFocusRing ? 1f : 0f,
+                    BorderColor = showFocusRing ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
                     Flags = StyleFlags.RoleButton,
                 };
 

@@ -21,6 +21,7 @@ Anonymous lambdas such as `OnClick="() => _count++"` are intentionally disallowe
 | `.ravia` / `.razor` Attribute | `UiEventKind` | Typical Controls |
 |---|---|---|
 | `OnClick` | `Click` | `<Button>`, `<Row>`, `<Box>`, `<Image>`, `<GpuViewport>` |
+| `OnContextMenu` | `ContextMenu` | Any element (secondary mouse click or macOS `Ctrl+LeftClick`; bubbles strictly through `AcceptsContextMenu` ancestors without setting `InteractionFlags.Clickable`, respecting `InteractionSuppressionScope` and `OverlayFocusTrap` confinement) |
 | `OnPointerEnter` / `OnPointerLeave` | `PointerEnter` / `PointerLeave` | Any element |
 | `OnPointerDown` / `OnPointerMove` / `OnPointerUp` | `PointerDown` / `PointerMove` / `PointerUp` | Any element (binding `OnPointerMove` sets `InteractionFlags.PointerMove \| InteractionFlags.PointerCapture` for continuous drag tracking—including outside element bounds—and bypasses mobile 8 pt touch-to-scroll cancellation on `<GpuViewport>`) |
 | `OnFocus` / `OnBlur` | `Focus` / `Blur` | `<Button>`, `<TextInput>`, focusable elements |
@@ -35,7 +36,10 @@ Anonymous lambdas such as `OnClick="() => _count++"` are intentionally disallowe
 ## Focus Traversal & Keyboard Activation
 
 - **`Tab` / `Shift+Tab`:** Cycles keyboard focus across focusable elements (`<Button>`, `<TextInput>`) in tree order. When a `<Popover TrapFocus="true">` is open, `Tab` wraps strictly inside the popover subtree and restores focus to the trigger when closed.
-- **Focus Ring:** Focused `<Button>` and `<TextInput>` controls automatically activate `focus:` Tailwind variants (e.g., `focus:ring-2`).
+- **Focus Ring & Global `FocusRingMode`:** By default (`FocusRingMode.Always`), `<Button>`, `<TextInput>`, `<TextArea>`, and built-in `Ravia.Controls` automatically render a `ThemeColorId.FocusRing` indicator when focused unless overridden by a `focus:*` class (e.g., `focus:ring-1`, `focus:ring-2`, `focus:ring-0`). To control focus rings globally, set `WindowOptions.FocusRingMode` or `ComponentHost.FocusRingMode`:
+  - `FocusRingMode.Always` *(default)* — automatic default focus rings on all focused controls unless overridden by `focus:*`.
+  - `FocusRingMode.KeyboardOnly` — hides default focus rings on mouse/touch clicks and renders them only for keyboard (`Tab`/`Shift+Tab`) or accessibility focus (`:focus-visible` style).
+  - `FocusRingMode.ExplicitOnly` — disables automatic default focus rings globally across primitives and `Ravia.Controls`; focus rings appear **only** where explicitly styled via Tailwind classes such as `ring-1`, `ring-2`, `focus:ring-1`, or `focus:ring-2`.
 - **`Enter` / `Space`:** Activates a focused `<Button>` (`OnClick`); `Enter` inside `<TextInput>` dispatches `OnSubmit`.
 - **`Escape`:** Cancels active IME preedit first → closes an open `<Popover>` → blurs focus → or closes the window if unhandled.
 

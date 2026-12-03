@@ -321,7 +321,8 @@ public sealed partial class InteractionController
                 trappedNext.StableKey,
                 trappedNext.EventSlotId,
                 trappedNext.NodeIndex,
-                modifiers);
+                modifiers,
+                isKeyboardFocus: true);
         }
 
         HitTestMatch next = FocusNavigator.StepFocus(
@@ -336,7 +337,7 @@ public sealed partial class InteractionController
             return false;
         }
 
-        return ApplyFocusTarget(host, next.ComponentId, next.StableKey, next.EventSlotId, next.NodeIndex, modifiers);
+        return ApplyFocusTarget(host, next.ComponentId, next.StableKey, next.EventSlotId, next.NodeIndex, modifiers, isKeyboardFocus: true);
     }
 
     private bool ReconcileOverlayFocusTraps(FrameArena arena, ComponentHost host)
@@ -372,7 +373,8 @@ public sealed partial class InteractionController
                     restored.StableKey,
                     restored.EventSlotId,
                     restored.NodeIndex,
-                    KeyModifiers.None);
+                    KeyModifiers.None,
+                    isKeyboardFocus: popped.SavedFocusWasKeyboard);
             }
         }
 
@@ -398,6 +400,7 @@ public sealed partial class InteractionController
 
             if (!alreadyTracked && _focusTrapDepth < MaxFocusTrapDepth)
             {
+                bool savedKeyboard = _snapshot.IsKeyboardFocus;
                 _focusTrapStack[_focusTrapDepth++] = new FocusTrapEntry
                 {
                     OverlayComponentId = activeTrap.ComponentId,
@@ -405,6 +408,7 @@ public sealed partial class InteractionController
                     SavedFocusComponentId = _snapshot.FocusedComponentId,
                     SavedFocusStableKey = _snapshot.FocusedStableKey,
                     SavedFocusEventSlotId = _focusedEventSlotId,
+                    SavedFocusWasKeyboard = savedKeyboard,
                 };
 
                 HitTestMatch firstInTrap = FocusNavigator.FindFirstFocusableInSubtree(nodes, activeTrap.NodeIndex);
@@ -416,7 +420,8 @@ public sealed partial class InteractionController
                         firstInTrap.StableKey,
                         firstInTrap.EventSlotId,
                         firstInTrap.NodeIndex,
-                        KeyModifiers.None);
+                        KeyModifiers.None,
+                        isKeyboardFocus: savedKeyboard);
                 }
                 else
                 {

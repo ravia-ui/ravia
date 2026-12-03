@@ -26,7 +26,7 @@ internal sealed partial class VirtualCSharpProjector
 
     private static readonly HashSet<string> EventAttributes = new(StringComparer.Ordinal)
     {
-        "OnClick", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp",
+        "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp",
         "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnInput", "OnChange", "OnSubmit",
         "OnClose", "OnLoad", "OnError", "OnStateChanged", "OnTimeUpdated", "OnEnded",
         "OnRefresh", "OnEndReached",
@@ -101,9 +101,28 @@ internal sealed partial class VirtualCSharpProjector
         bool omitDefaultBase = _components.TryResolveSelf(_doc.Namespace, _doc.ComponentName, out ComponentDescriptor selfDesc) &&
             selfDesc.HasCustomBaseClass;
         _sb.Append("public partial class ").Append(_doc.ComponentName);
+        bool emittedColon = false;
         if (!omitDefaultBase)
         {
             _sb.Append(" : global::Ravia.RaviaComponent");
+            emittedColon = true;
+        }
+
+        if (!_doc.Implements.IsEmpty)
+        {
+            var seenImpl = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < _doc.Implements.Length; i++)
+            {
+                RazorImplementsDirective impl = _doc.Implements[i];
+                if (string.IsNullOrWhiteSpace(impl.InterfaceName) || !seenImpl.Add(impl.InterfaceName))
+                {
+                    continue;
+                }
+
+                _sb.Append(emittedColon ? ", " : " : ");
+                AppendMapped(impl.InterfaceName, impl.TypeSpan);
+                emittedColon = true;
+            }
         }
 
         _sb.AppendLine();

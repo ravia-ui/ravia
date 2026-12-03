@@ -110,6 +110,14 @@ public interface IRaviaScene
     /// </summary>
     bool HasLayoutSettleWaiters => false;
 
+    /// <summary>
+    /// Applies a host-configured global <see cref="FocusRingMode"/> (e.g., from <see cref="WindowOptions.FocusRingMode"/>).
+    /// </summary>
+    void ConfigureFocusRingMode(FocusRingMode mode)
+    {
+        _ = mode;
+    }
+
     /// <summary>Handles a key-down event, optionally marking layout or O(1) theme invalidation.</summary>
     /// <param name="key">Pressed key code.</param>
     /// <param name="invalidation">Zero-allocation invalidation sink.</param>

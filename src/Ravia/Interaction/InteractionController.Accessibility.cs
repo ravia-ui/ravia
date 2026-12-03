@@ -124,7 +124,14 @@ public sealed partial class InteractionController
             return false;
         }
 
-        _ = ApplyFocusTarget(host, target.ComponentId, target.StableKey, target.EventSlotId, target.NodeIndex, KeyModifiers.None);
+        _ = ApplyFocusTarget(
+            host,
+            target.ComponentId,
+            target.StableKey,
+            target.EventSlotId,
+            target.NodeIndex,
+            KeyModifiers.None,
+            isKeyboardFocus: true);
         return true;
     }
 

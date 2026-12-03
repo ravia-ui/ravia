@@ -10,6 +10,9 @@ public interface IOverlayService
     /// <summary>True when at least one active (non-closing) modal dialog or sheet is open.</summary>
     bool HasOpenModal { get; }
 
+    /// <summary>True when an active (non-closing) pointer-anchored context menu is open.</summary>
+    bool HasOpenContextMenu { get; }
+
     /// <summary>Opens a centered modal dialog and awaits its typed result.</summary>
     Task<OverlayResult<TResult>> ShowDialogAsync<TResult>(DialogOptions options, Func<RaviaComponent> factory);
 
@@ -21,6 +24,16 @@ public interface IOverlayService
 
     /// <summary>Opens a built-in <see cref="ConfirmDialog"/> and awaits the user's boolean confirmation.</summary>
     Task<bool> ShowConfirmAsync(ConfirmDialogOptions options);
+
+    /// <summary>
+    /// Opens a viewport-clamped, 2-axis auto-flipping context menu at logical viewport coordinates
+    /// (<paramref name="x"/>, <paramref name="y"/>) and awaits the selected <see cref="RaviaMenuItem.Id"/>
+    /// (or <c>null</c> when dismissed via outside click, <c>Escape</c>, Back, or replacement).
+    /// </summary>
+    Task<string?> ShowContextMenuAsync(IReadOnlyList<RaviaMenuItem> items, float x, float y);
+
+    /// <summary>Dismisses any currently open context menu, resolving its awaiting task with <c>null</c>.</summary>
+    bool DismissContextMenu();
 
     /// <summary>Enqueues a non-modal <c>&lt;Snackbar&gt;</c> toast and returns its unique identifier.</summary>
     uint ShowSnackbar(SnackbarOptions options);
@@ -54,10 +67,29 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
         entry.Owner.CompleteSnackbarExit(entry);
     };
 
+    private static readonly RaviaCallbackDelegate<string> s_onContextMenuSelect = static (owner, actionId) =>
+    {
+        var entry = (ContextMenuEntry)owner;
+        entry.Owner.CompleteContextMenu(entry, actionId);
+    };
+
+    private static readonly RaviaCallbackDelegate s_onContextMenuDismiss = static owner =>
+    {
+        var entry = (ContextMenuEntry)owner;
+        entry.Owner.CompleteContextMenu(entry, selectedId: null);
+    };
+
+    private static readonly RaviaCallbackDelegate s_onContextMenuExitComplete = static owner =>
+    {
+        var entry = (ContextMenuEntry)owner;
+        entry.Owner.CompleteContextMenuExit(entry);
+    };
+
     private readonly Lock _sync = new();
     private readonly IOverlayTimerScheduler _timerScheduler;
     private readonly List<OverlayEntry> _modals = new(4);
     private readonly List<SnackbarEntry> _snackbars = new(4);
+    private ContextMenuEntry? _activeContextMenu;
     private uint _nextId = 1u;
     private bool _disposed;
 
@@ -87,6 +119,29 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
         }
     }
 
+    /// <inheritdoc />
+    public bool HasOpenContextMenu
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _activeContextMenu is { IsClosing: false };
+            }
+        }
+    }
+
+    internal bool HasAnyContextMenuEntry
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _activeContextMenu is not null;
+            }
+        }
+    }
+
     /// <summary>Number of currently displayed or exiting snackbars.</summary>
     public int SnackbarCount
     {
@@ -109,11 +164,18 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
         }
 
         OverlayEntry<TResult> entry;
+        ContextMenuEntry? dismissedContextMenu = null;
         lock (_sync)
         {
             if (_disposed)
             {
                 return Task.FromResult(OverlayResult<TResult>.Cancelled);
+            }
+
+            if (_activeContextMenu is not null)
+            {
+                dismissedContextMenu = _activeContextMenu;
+                _activeContextMenu = null;
             }
 
             uint id = NextIdLocked();
@@ -128,6 +190,7 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
             _modals.Add(entry);
         }
 
+        dismissedContextMenu?.TryComplete(null);
         NotifyChanged();
         return entry.Task;
     }
@@ -142,11 +205,18 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
         }
 
         OverlayEntry<TResult> entry;
+        ContextMenuEntry? dismissedContextMenu = null;
         lock (_sync)
         {
             if (_disposed)
             {
                 return Task.FromResult(OverlayResult<TResult>.Cancelled);
+            }
+
+            if (_activeContextMenu is not null)
+            {
+                dismissedContextMenu = _activeContextMenu;
+                _activeContextMenu = null;
             }
 
             uint id = NextIdLocked();
@@ -161,8 +231,65 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
             _modals.Add(entry);
         }
 
+        dismissedContextMenu?.TryComplete(null);
         NotifyChanged();
         return entry.Task;
+    }
+
+    /// <inheritdoc />
+    public Task<string?> ShowContextMenuAsync(IReadOnlyList<RaviaMenuItem> items, float x, float y)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (_disposed || items.Count == 0)
+        {
+            return Task.FromResult<string?>(null);
+        }
+
+        ContextMenuEntry entry;
+        ContextMenuEntry? replaced;
+        float safeX = float.IsFinite(x) ? x : 0f;
+        float safeY = float.IsFinite(y) ? y : 0f;
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return Task.FromResult<string?>(null);
+            }
+
+            replaced = _activeContextMenu;
+            uint id = NextIdLocked();
+            entry = new ContextMenuEntry(
+                this,
+                id,
+                items,
+                safeX,
+                safeY,
+                s_onContextMenuSelect,
+                s_onContextMenuDismiss,
+                s_onContextMenuExitComplete);
+            _activeContextMenu = entry;
+        }
+
+        replaced?.TryComplete(null);
+        NotifyChanged();
+        return entry.Task;
+    }
+
+    /// <inheritdoc />
+    public bool DismissContextMenu()
+    {
+        ContextMenuEntry? current;
+        lock (_sync)
+        {
+            current = _activeContextMenu;
+        }
+
+        if (current is null)
+        {
+            return false;
+        }
+
+        return CompleteContextMenu(current, selectedId: null);
     }
 
     /// <inheritdoc />
@@ -340,6 +467,55 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
         }
     }
 
+    internal bool CompleteContextMenu(ContextMenuEntry entry, string? selectedId)
+    {
+        bool changed = false;
+        lock (_sync)
+        {
+            if (ReferenceEquals(_activeContextMenu, entry) && !entry.IsClosing)
+            {
+                entry.IsClosing = true;
+                changed = true;
+            }
+        }
+
+        entry.TryComplete(selectedId);
+        if (changed)
+        {
+            NotifyChanged();
+        }
+
+        return changed;
+    }
+
+    internal void CompleteContextMenuExit(ContextMenuEntry entry)
+    {
+        bool removed = false;
+        lock (_sync)
+        {
+            if (ReferenceEquals(_activeContextMenu, entry))
+            {
+                _activeContextMenu = null;
+                removed = true;
+            }
+        }
+
+        entry.TryComplete(null);
+        if (removed)
+        {
+            NotifyChanged();
+        }
+    }
+
+    internal void GetContextMenuSnapshot(out ContextMenuEntry? entry, out bool isClosing)
+    {
+        lock (_sync)
+        {
+            entry = _activeContextMenu;
+            isClosing = entry is { IsClosing: true };
+        }
+    }
+
     /// <summary>
     /// Copies active/exiting modal and snackbar entries into caller-owned pre-allocated scratch arrays
     /// under lock so UI rendering allocates 0 B steady-state GC and never races background timers.
@@ -388,14 +564,32 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
         }
     }
 
+    internal void ClearUnmountedContextMenu(ContextMenuEntry entry)
+    {
+        lock (_sync)
+        {
+            if (ReferenceEquals(_activeContextMenu, entry) && entry.IsClosing)
+            {
+                _activeContextMenu = null;
+            }
+        }
+    }
+
     /// <summary>Cancels all pending modals and disposes active snackbar timers (called when <see cref="OverlayHost"/> unmounts).</summary>
     internal void CancelAllPending()
     {
         List<OverlayEntry>? modalsToCancel = null;
         List<IDisposable>? timersToDispose = null;
+        ContextMenuEntry? contextMenuToCancel = null;
 
         lock (_sync)
         {
+            if (_activeContextMenu is not null)
+            {
+                contextMenuToCancel = _activeContextMenu;
+                _activeContextMenu = null;
+            }
+
             if (_modals.Count > 0)
             {
                 modalsToCancel = new List<OverlayEntry>(_modals);
@@ -425,6 +619,8 @@ public sealed class OverlayController : RaviaObservable, IOverlayService, IDispo
                 timersToDispose[i].Dispose();
             }
         }
+
+        contextMenuToCancel?.TryComplete(null);
 
         if (modalsToCancel is not null)
         {

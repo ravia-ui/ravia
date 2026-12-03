@@ -232,6 +232,99 @@ public static partial class HitTester
     }
 
     /// <summary>
+    /// Collects matching event-bound nodes (<see cref="ElementNode.ComponentId"/> != 0 and
+    /// <see cref="ElementNode.EventSlotId"/> != 0) along the hit chain ordered innermost-to-outermost,
+    /// respecting clips, <see cref="VisualEffect"/> transforms, and Pass-2 overlay occlusion (0 B GC).
+    /// When <paramref name="startNodeIndex"/> is specified (e.g., an active non-dismissible focus trap),
+    /// hits are confined strictly to that subtree.
+    /// </summary>
+    public static int HitTestEventSlotChain(
+        FrameArena arena,
+        float logicalX,
+        float logicalY,
+        Span<HitTestMatch> outChain,
+        uint startNodeIndex = ElementNode.NoneIndex)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        if (outChain.IsEmpty ||
+            !float.IsFinite(logicalX) ||
+            !float.IsFinite(logicalY) ||
+            arena.NodeCount == 0 ||
+            arena.RootNodeIndex >= arena.NodeCount)
+        {
+            return 0;
+        }
+
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> layoutBoxes = arena.ActiveLayoutBoxes;
+        ReadOnlySpan<VisualEffect> visualEffects = arena.ActiveVisualEffects;
+        var rootClip = new ClipRect(0f, 0f, MathF.Max(0f, arena.LogicalWidth), MathF.Max(0f, arena.LogicalHeight));
+        if (!rootClip.Contains(logicalX, logicalY))
+        {
+            return 0;
+        }
+
+        bool confined = startNodeIndex != ElementNode.NoneIndex;
+        uint walkRoot = confined ? startNodeIndex : arena.RootNodeIndex;
+        if (walkRoot >= (uint)nodes.Length)
+        {
+            return 0;
+        }
+
+        OverlayQueue overlays = default;
+        int overlayCount = 0;
+        ChainBuffer forwardMatches = default;
+        int matchCount = 0;
+
+        WalkChainSubtree(
+            nodes,
+            layoutBoxes,
+            visualEffects,
+            walkRoot,
+            rootClip,
+            logicalX,
+            logicalY,
+            InteractionFlags.None,
+            arena.HasOverlays,
+            allowRootOverlay: confined,
+            followRootSiblings: !confined,
+            ref overlays,
+            ref overlayCount,
+            ref forwardMatches,
+            ref matchCount,
+            matchAnyEventSlot: true);
+
+        for (int i = 0; i < overlayCount; i++)
+        {
+            WalkChainSubtree(
+                nodes,
+                layoutBoxes,
+                visualEffects,
+                overlays[i],
+                rootClip,
+                logicalX,
+                logicalY,
+                InteractionFlags.None,
+                hasOverlays: true,
+                allowRootOverlay: true,
+                followRootSiblings: false,
+                ref overlays,
+                ref overlayCount,
+                ref forwardMatches,
+                ref matchCount,
+                matchAnyEventSlot: true);
+        }
+
+        int written = 0;
+        for (int i = matchCount - 1; i >= 0 && written < outChain.Length; i--)
+        {
+            outChain[written++] = forwardMatches[i];
+        }
+
+        return written;
+    }
+
+    /// <summary>
     /// Iteratively searches <paramref name="nodes"/> in pre-order DFS for the node matching
     /// (<paramref name="componentId"/>, <paramref name="stableKey"/>) with zero GC allocation.
     /// </summary>

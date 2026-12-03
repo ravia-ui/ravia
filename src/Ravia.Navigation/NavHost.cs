@@ -46,18 +46,48 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
     [Parameter]
     public bool PopOnEscape { get; set; }
 
+    /// <summary>
+    /// When <c>true</c> (default), this <see cref="NavHost"/> actively handles system Back, Escape, and
+    /// iOS swipe-back gestures. Set to <c>false</c> for hidden inactive branches inside <see cref="ShellNavHost"/>.
+    /// </summary>
+    [Parameter]
+    public bool IsActive { get; set; } = true;
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
 
     /// <inheritdoc />
-    public bool CanHandleBack => Controller is { CanPop: true };
+    public bool CanHandleBack => IsActive && Controller is { CanNavigateBack: true };
 
     /// <inheritdoc />
     public bool HandlesEscape => PopOnEscape;
 
     /// <inheritdoc />
-    public bool HandleBack() => Controller is not null && Controller.Pop();
+    public bool HandleBack()
+    {
+        NavigationController? nav = Controller;
+        if (!IsActive || nav is null || !nav.CanNavigateBack)
+        {
+            return false;
+        }
+
+        if (nav.IsLeaveGuardPending)
+        {
+            return true;
+        }
+
+        if (nav.CanDeactivateNow)
+        {
+            return nav.NavigateBack();
+        }
+
+        RunDeferredBack(nav);
+        return true;
+    }
+
+    private void RunDeferredBack(NavigationController nav) =>
+        RunAsync(() => nav.TryNavigateBackAsync().AsTask());
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -70,16 +100,33 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        if (!ReferenceEquals(_observedController, Controller))
+        {
+            _observedController?.DetachAllMountedRoutes();
+        }
+
         Observe(ref _observedController, Controller);
+        if (!IsActive)
+        {
+            _swipeActive = false;
+            _swipeCancelling = false;
+            _swipeCancelJustReleased = false;
+            _swipeProgress = 0f;
+            _swipeVelocity = 0f;
+            _isSwipeCompletingPop = false;
+        }
     }
 
     /// <inheritdoc />
     public override void OnUnmount()
     {
         _swipeActive = false;
+        _swipeCancelling = false;
+        _swipeCancelJustReleased = false;
         _swipeProgress = 0f;
         _swipeVelocity = 0f;
         _isSwipeCompletingPop = false;
+        _observedController?.DetachAllMountedRoutes();
         UnregisterEdgePanHandler(this);
         UnregisterBackHandler(this);
         base.OnUnmount();
@@ -146,6 +193,17 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         float animProgress = 1f;
         NavTransitionKind effectiveKind = ResolveTransitionKind(nav.ActiveTransitionKind);
 
+        if ((_swipeActive || _swipeCancelling) &&
+            (!IsActive || count < 2 || topEntry.StableKey != _swipeTopEntryKey))
+        {
+            _swipeActive = false;
+            _swipeCancelling = false;
+            _swipeCancelJustReleased = false;
+            _swipeTopEntryKey = 0u;
+            _swipeProgress = 0f;
+            _swipeVelocity = 0f;
+        }
+
         if (_swipeActive)
         {
             animProgress = _swipeProgress;
@@ -154,6 +212,8 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         }
         else if (dir != NavTransitionDirection.None && effectiveKind != NavTransitionKind.None)
         {
+            _swipeCancelling = false;
+            _swipeCancelJustReleased = false;
             if (transGen != _lastStartedTransitionGen)
             {
                 _lastStartedTransitionGen = transGen;
@@ -228,8 +288,15 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
                     continue;
                 }
 
-                RenderHiddenRoute(ref b, selfId, entries[i]);
+                RenderHiddenRoute(ref b, selfId, nav, entries[i]);
             }
+        }
+        else
+        {
+            uint secondaryKey = visibleUnderIndex >= 0
+                ? entries[visibleUnderIndex].StableKey
+                : outgoing?.StableKey ?? 0u;
+            nav.DetachMountedRoutesExcept(topEntry.StableKey, secondaryKey);
         }
 
         // 2. Render active visible route(s) with GPU-only VisualEffect transforms (0 taffy relayouts).
@@ -242,12 +309,12 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
             if (visibleUnderIndex >= 0)
             {
                 var underFx = new VisualEffect(-0.30f * paneW * (1f - reveal), 0f, 1f, 1f, 1f);
-                RenderVisibleRoute(ref b, selfId, entries[visibleUnderIndex], in underFx, suppressInteraction: true);
+                RenderVisibleRoute(ref b, selfId, nav, entries[visibleUnderIndex], in underFx, suppressInteraction: true);
                 EmitScrim(ref b, 0.18f * (1f - reveal));
             }
 
             var topFx = new VisualEffect(paneW * reveal, 0f, 1f, 1f, 1f);
-            RenderVisibleRoute(ref b, selfId, topEntry, in topFx, suppressInteraction: true);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in topFx, suppressInteraction: true);
         }
         else if (dir == NavTransitionDirection.Push && effectiveKind != NavTransitionKind.None)
         {
@@ -258,7 +325,7 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
                 VisualEffect underFx = effectiveKind == NavTransitionKind.CupertinoSlide
                     ? new VisualEffect(-0.30f * paneW * p, 0f, 1f, 1f, 1f)
                     : VisualEffect.Identity;
-                RenderVisibleRoute(ref b, selfId, underEntry, in underFx, suppressInteraction: true);
+                RenderVisibleRoute(ref b, selfId, nav, underEntry, in underFx, suppressInteraction: true);
                 if (effectiveKind == NavTransitionKind.CupertinoSlide)
                 {
                     EmitScrim(ref b, 0.18f * p);
@@ -266,7 +333,7 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
             }
 
             VisualEffect inFx = ComputeForwardEffect(effectiveKind, paneW, p);
-            RenderVisibleRoute(ref b, selfId, topEntry, in inFx, suppressInteraction: false);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in inFx, suppressInteraction: false);
         }
         else if (dir == NavTransitionDirection.Pop && outgoing is not null && effectiveKind != NavTransitionKind.None)
         {
@@ -274,19 +341,19 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
             VisualEffect underFx = effectiveKind == NavTransitionKind.CupertinoSlide
                 ? new VisualEffect(-0.30f * paneW * (1f - p), 0f, 1f, 1f, 1f)
                 : VisualEffect.Identity;
-            RenderVisibleRoute(ref b, selfId, topEntry, in underFx, suppressInteraction: false);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in underFx, suppressInteraction: false);
             if (effectiveKind == NavTransitionKind.CupertinoSlide)
             {
                 EmitScrim(ref b, 0.18f * (1f - p));
             }
 
             VisualEffect outFx = ComputeForwardEffect(effectiveKind, paneW, 1f - p);
-            RenderVisibleRoute(ref b, selfId, outgoing, in outFx, suppressInteraction: true);
+            RenderVisibleRoute(ref b, selfId, nav, outgoing, in outFx, suppressInteraction: true);
         }
         else
         {
             VisualEffect identity = VisualEffect.Identity;
-            RenderVisibleRoute(ref b, selfId, topEntry, in identity, suppressInteraction: false);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in identity, suppressInteraction: false);
         }
 
         b.CloseBox();
@@ -339,7 +406,11 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         };
     }
 
-    private static void RenderHiddenRoute(scoped ref FrameBuilder b, ComponentId selfId, NavStackEntry entry)
+    private static void RenderHiddenRoute(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        NavigationController nav,
+        NavStackEntry entry)
     {
         Style hiddenStyle = global::Ravia.Style.Default with
         {
@@ -352,13 +423,14 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
 
         using InteractionSuppressionScope suppress = b.PushSuppressInteraction();
         _ = b.OpenBox(in hiddenStyle);
-        MountAndRenderEntry(ref b, selfId, entry);
+        MountAndRenderEntry(ref b, selfId, nav, entry);
         b.CloseBox();
     }
 
     private static void RenderVisibleRoute(
         scoped ref FrameBuilder b,
         ComponentId selfId,
+        NavigationController nav,
         NavStackEntry entry,
         in VisualEffect effect,
         bool suppressInteraction)
@@ -384,26 +456,39 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         {
             using InteractionSuppressionScope suppress = b.PushSuppressInteraction();
             _ = b.OpenBox(in layerStyle);
-            MountAndRenderEntry(ref b, selfId, entry);
+            MountAndRenderEntry(ref b, selfId, nav, entry);
             b.CloseBox();
         }
         else
         {
             _ = b.OpenBox(in layerStyle);
-            MountAndRenderEntry(ref b, selfId, entry);
+            MountAndRenderEntry(ref b, selfId, nav, entry);
             b.CloseBox();
         }
     }
 
-    private static void MountAndRenderEntry(scoped ref FrameBuilder b, ComponentId selfId, NavStackEntry entry)
+    private static void MountAndRenderEntry(
+        scoped ref FrameBuilder b,
+        ComponentId selfId,
+        NavigationController nav,
+        NavStackEntry entry)
     {
-        if (!b.TryGetChild(selfId, RouteCallSiteId, entry.StableKey, out RaviaComponent? child, out ComponentId childId))
+        nav.BeginRenderEntry(entry.StableKey);
+        try
         {
-            child = entry.CreateComponent();
-            childId = b.MountChild(selfId, RouteCallSiteId, entry.StableKey, child);
-        }
+            if (!b.TryGetChild(selfId, RouteCallSiteId, entry.StableKey, out RaviaComponent? child, out ComponentId childId))
+            {
+                child = entry.CreateComponent();
+                childId = b.MountChild(selfId, RouteCallSiteId, entry.StableKey, child);
+            }
 
-        b.RenderChild(child, childId, paramsChanged: false);
+            nav.AttachMountedRoute(entry.StableKey, child);
+            b.RenderChild(child, childId, paramsChanged: false);
+        }
+        finally
+        {
+            nav.EndRenderEntry();
+        }
     }
 
     private static void EmitScrim(scoped ref FrameBuilder b, float opacity)

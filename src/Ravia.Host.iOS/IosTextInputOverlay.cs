@@ -12,6 +12,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
     private NativeTextInputOverlayCoordinator? _coordinator;
     private UITextField? _textField;
     private bool _lastIsPassword;
+    private AutofillContentType _lastAutofill;
     private float _lastFontSize;
     private ushort _lastFontWeight;
     private string? _currentPlaceholder;
@@ -62,10 +63,19 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
 
         _textField.Hidden = false;
         _textField.Frame = new CGRect(spec.X, spec.Y, spec.Width, spec.Height);
-        if (!_hasStyledOnce || _lastIsPassword != spec.IsPassword)
+        bool traitsChanged = !_hasStyledOnce ||
+            _lastIsPassword != spec.IsPassword ||
+            _lastAutofill != spec.AutofillContentType;
+        if (traitsChanged)
         {
             _textField.SecureTextEntry = spec.IsPassword;
+            ApplyAutofillTraits(_textField, spec.AutofillContentType, spec.IsPassword);
             _lastIsPassword = spec.IsPassword;
+            _lastAutofill = spec.AutofillContentType;
+            if (_textField.IsFirstResponder)
+            {
+                _textField.ReloadInputViews();
+            }
         }
 
         if (!_hasStyledOnce || MathF.Abs(_lastFontSize - spec.FontSize) > 0.01f || _lastFontWeight != spec.FontWeight)
@@ -179,6 +189,38 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
         nint selLen = field.GetOffsetFromPosition(range.Start, range.End);
         start = Math.Max(0, (int)selStart);
         length = Math.Max(0, (int)selLen);
+    }
+
+    private static void ApplyAutofillTraits(UITextField field, AutofillContentType autofill, bool isPassword)
+    {
+        IosAutofillConfig cfg = MobileAutofillMapping.MapToIos(autofill, isPassword);
+        field.TextContentType = cfg.TextContentType switch
+        {
+            IosTextContentTypeKind.OneTimeCode => UITextContentType.OneTimeCode,
+            IosTextContentTypeKind.EmailAddress => UITextContentType.EmailAddress,
+            IosTextContentTypeKind.Password => UITextContentType.Password,
+            IosTextContentTypeKind.NewPassword => UITextContentType.NewPassword,
+            IosTextContentTypeKind.Username => UITextContentType.Username,
+            IosTextContentTypeKind.TelephoneNumber => UITextContentType.TelephoneNumber,
+            IosTextContentTypeKind.Name => UITextContentType.Name,
+            IosTextContentTypeKind.PostalCode => UITextContentType.PostalCode,
+            IosTextContentTypeKind.FullStreetAddress => UITextContentType.FullStreetAddress,
+            IosTextContentTypeKind.Url => UITextContentType.Url,
+            _ => null!,
+        };
+        field.KeyboardType = cfg.KeyboardKind switch
+        {
+            IosAutofillKeyboardKind.EmailAddress => UIKeyboardType.EmailAddress,
+            IosAutofillKeyboardKind.PhonePad => UIKeyboardType.PhonePad,
+            IosAutofillKeyboardKind.Url => UIKeyboardType.Url,
+            _ => UIKeyboardType.Default,
+        };
+        field.AutocorrectionType = cfg.DisableAutocorrect
+            ? UITextAutocorrectionType.No
+            : UITextAutocorrectionType.Default;
+        field.AutocapitalizationType = cfg.DisableAutocapitalization
+            ? UITextAutocapitalizationType.None
+            : UITextAutocapitalizationType.Sentences;
     }
 
     private static UIColor ToUiColor(ThemeColorRgba c) => UIColor.FromRGBA(c.R, c.G, c.B, c.A);

@@ -51,14 +51,14 @@ public sealed partial class ComponentHost
         _edgePanHandlers.Unregister(ownerId, handler);
 
     /// <inheritdoc />
-    public bool CanHandleBack(bool isEscape = false) => _backHandlers.CanHandle(isEscape);
+    public bool CanHandleBack(bool isEscape = false) => _backHandlers.CanHandle(isEscape, this);
 
     /// <summary>Dispatches Back or Escape through mounted <see cref="IBackHandler"/>s in LIFO order (0 B GC).</summary>
-    public bool TryHandleBack(bool isEscape = false) => _backHandlers.TryHandle(isEscape);
+    public bool TryHandleBack(bool isEscape = false) => _backHandlers.TryHandle(isEscape, this);
 
     /// <summary>Finds the topmost registered <see cref="IEdgePanHandler"/> accepting (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>
     internal IEdgePanHandler? TryFindEdgePanHandler(float logicalX, float logicalY) =>
-        _edgePanHandlers.TryFindAt(logicalX, logicalY);
+        _edgePanHandlers.TryFindAt(logicalX, logicalY, this);
 
     /// <summary>Returns <c>true</c> if <paramref name="handler"/> is still registered on a live mounted component.</summary>
     internal bool IsEdgePanHandlerRegistered(IEdgePanHandler handler) =>
@@ -74,7 +74,7 @@ public sealed partial class ComponentHost
 
     /// <summary>Finds the topmost registered <see cref="IHorizontalPanHandler"/> accepting (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>
     internal IHorizontalPanHandler? TryFindHorizontalPanHandler(FrameArena arena, float logicalX, float logicalY) =>
-        _horizontalPanHandlers.TryFindAt(arena, logicalX, logicalY);
+        _horizontalPanHandlers.TryFindAt(arena, logicalX, logicalY, this);
 
     internal bool IsHorizontalPanHandlerRegistered(IHorizontalPanHandler handler) =>
         _horizontalPanHandlers.Contains(handler);

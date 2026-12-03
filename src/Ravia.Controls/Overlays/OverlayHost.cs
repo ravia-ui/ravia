@@ -12,6 +12,7 @@ public sealed partial class OverlayHost : RaviaComponent
     private const uint PresenceCallSiteId = 2u;
     private const uint ModalContentCallSiteId = 3u;
     private const uint SnackbarPresenterCallSiteId = 4u;
+    private const uint ContextMenuCallSiteId = 5u;
     private const uint PortalKeySalt = 0x4F56_5054u; // 'OVPT'
     private const uint BackdropKeySalt = 0x4F56_4244u; // 'OVBD'
     private const uint CloseBtnKeySalt = 0x4F56_434Cu; // 'OVCL'
@@ -145,6 +146,8 @@ public sealed partial class OverlayHost : RaviaComponent
             {
                 RenderModalPortal(ref b, selfId, in _modalScratch[i]);
             }
+
+            RenderContextMenu(ref b, selfId, controller);
 
             if (_snackbarCount > 0)
             {
@@ -403,7 +406,7 @@ public sealed partial class OverlayHost : RaviaComponent
             uint closeKey = RaviaKeys.Combine(CloseBtnKeySalt, entry.Id);
             float btnSize = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
             bool hovered = b.IsHovered(selfId.Value, closeKey);
-            bool focused = b.IsFocused(selfId.Value, closeKey);
+            bool focused = b.ShouldShowFocusRing(selfId.Value, closeKey);
 
             Style closeBtnStyle = global::Ravia.Style.Default with
             {

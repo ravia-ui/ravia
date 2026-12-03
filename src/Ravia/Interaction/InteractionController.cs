@@ -142,7 +142,8 @@ public sealed partial class InteractionController
                     nextPressedComp,
                     nextPressedKey,
                     _snapshot.FocusedComponentId,
-                    _snapshot.FocusedStableKey));
+                    _snapshot.FocusedStableKey,
+                    _snapshot.IsKeyboardFocus));
             _hoveredEventSlotId = nextHoveredSlot;
 
             if (hoverChanged)
@@ -243,7 +244,8 @@ public sealed partial class InteractionController
                     _snapshot.PressedComponentId,
                     _snapshot.PressedStableKey,
                     _snapshot.FocusedComponentId,
-                    _snapshot.FocusedStableKey));
+                    _snapshot.FocusedStableKey,
+                    _snapshot.IsKeyboardFocus));
 
             if (prevHoveredComp != 0 && prevHoveredSlot != 0)
             {
@@ -286,7 +288,8 @@ public sealed partial class InteractionController
                 clickHit.ComponentId,
                 clickHit.StableKey,
                 _snapshot.FocusedComponentId,
-                _snapshot.FocusedStableKey));
+                _snapshot.FocusedStableKey,
+                _snapshot.IsKeyboardFocus));
 
         if ((clickHit.Flags & InteractionFlags.Ripple) != 0)
         {
@@ -371,7 +374,8 @@ public sealed partial class InteractionController
                 0u,
                 0u,
                 _snapshot.FocusedComponentId,
-                _snapshot.FocusedStableKey));
+                _snapshot.FocusedStableKey,
+                _snapshot.IsKeyboardFocus));
 
         if (capturedSlot != 0)
         {
@@ -439,7 +443,8 @@ public sealed partial class InteractionController
                 0u,
                 0u,
                 _snapshot.FocusedComponentId,
-                _snapshot.FocusedStableKey));
+                _snapshot.FocusedStableKey,
+                _snapshot.IsKeyboardFocus));
 
         if (prevHoveredComp != 0 && prevHoveredSlot != 0)
         {
@@ -809,7 +814,7 @@ public sealed partial class InteractionController
 
         if (changed)
         {
-            _snapshot = new InteractionSnapshot(hovComp, hovKey, prsComp, prsKey, focComp, focKey);
+            _snapshot = new InteractionSnapshot(hovComp, hovKey, prsComp, prsKey, focComp, focKey, focComp != 0 && _snapshot.IsKeyboardFocus);
         }
 
         changed |= ReconcileOverlayFocusTraps(arena, host);
@@ -841,7 +846,8 @@ public sealed partial class InteractionController
                 _snapshot.PressedComponentId,
                 _snapshot.PressedStableKey,
                 _snapshot.FocusedComponentId,
-                _snapshot.FocusedStableKey));
+                _snapshot.FocusedStableKey,
+                _snapshot.IsKeyboardFocus));
         _hoveredEventSlotId = nextSlot;
 
         if (prevComp != 0 && prevSlot != 0)
@@ -869,12 +875,29 @@ public sealed partial class InteractionController
         uint nextKey,
         ushort nextSlot,
         uint nextNodeIndex,
-        KeyModifiers modifiers)
+        KeyModifiers modifiers,
+        bool isKeyboardFocus = false)
     {
+        bool effectiveKeyboard = nextComp != 0 && nextKey != 0 && isKeyboardFocus;
         if (_snapshot.FocusedComponentId == nextComp && _snapshot.FocusedStableKey == nextKey)
         {
             _focusedEventSlotId = nextSlot;
-            return false;
+            if (_snapshot.IsKeyboardFocus == effectiveKeyboard)
+            {
+                return false;
+            }
+
+            UpdateSnapshotAndDirty(
+                host,
+                new InteractionSnapshot(
+                    _snapshot.HoveredComponentId,
+                    _snapshot.HoveredStableKey,
+                    _snapshot.PressedComponentId,
+                    _snapshot.PressedStableKey,
+                    nextComp,
+                    nextKey,
+                    effectiveKeyboard));
+            return true;
         }
 
         uint prevComp = _snapshot.FocusedComponentId;
@@ -889,7 +912,8 @@ public sealed partial class InteractionController
                 _snapshot.PressedComponentId,
                 _snapshot.PressedStableKey,
                 nextComp,
-                nextKey));
+                nextKey,
+                effectiveKeyboard));
         _focusedEventSlotId = nextSlot;
 
         FlushTextInputBlurChange(host, prevComp, prevKey, prevSlot, modifiers);
@@ -939,7 +963,9 @@ public sealed partial class InteractionController
             MarkIfValid(host, next.PressedComponentId);
         }
 
-        if (prev.FocusedComponentId != next.FocusedComponentId || prev.FocusedStableKey != next.FocusedStableKey)
+        if (prev.FocusedComponentId != next.FocusedComponentId ||
+            prev.FocusedStableKey != next.FocusedStableKey ||
+            prev.IsKeyboardFocus != next.IsKeyboardFocus)
         {
             MarkIfValid(host, prev.FocusedComponentId);
             MarkIfValid(host, next.FocusedComponentId);
@@ -961,6 +987,7 @@ public sealed partial class InteractionController
         public uint SavedFocusComponentId;
         public uint SavedFocusStableKey;
         public ushort SavedFocusEventSlotId;
+        public bool SavedFocusWasKeyboard;
     }
 
     [InlineArray(MaxFocusTrapDepth)]

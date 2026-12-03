@@ -1,6 +1,22 @@
 namespace Ravia.Navigation;
 
 /// <summary>
+/// Declarative routing metadata associated with a registered route template in <see cref="RouteRegistry"/>.
+/// </summary>
+/// <param name="ParentPath">
+/// Optional logical parent route template (e.g., <c>"/locations/{locId}"</c>) synthesized when navigating
+/// back from a deep-linked route at stack depth <c>1</c>. Any <c>{param}</c> placeholders must appear in
+/// the route's own pattern and cannot form a self-cycle.
+/// </param>
+/// <param name="BranchId">
+/// Optional shell branch identifier owning this route inside a <see cref="ShellNavigationController"/>
+/// (used by <see cref="ShellNavigationController.NavigateDeepLinkAsync"/> to select the owning tab).
+/// </param>
+public readonly record struct RouteOptions(
+    string? ParentPath = null,
+    string? BranchId = null);
+
+/// <summary>
 /// Composable, reflection-free route registration unit implemented by app feature libraries
 /// (referenced via <c>&lt;ProjectReference&gt;</c> or NuGet) to contribute routes cleanly under NativeAOT.
 /// </summary>
@@ -35,13 +51,20 @@ public sealed class RouteRegistry
         public readonly RouteSegment[] Segments;
         public readonly int LiteralCount;
         public readonly Func<RouteParams, RaviaComponent> Factory;
+        public readonly RouteOptions Options;
 
-        public RouteDefinition(string pattern, RouteSegment[] segments, int literalCount, Func<RouteParams, RaviaComponent> factory)
+        public RouteDefinition(
+            string pattern,
+            RouteSegment[] segments,
+            int literalCount,
+            Func<RouteParams, RaviaComponent> factory,
+            RouteOptions options)
         {
             Pattern = pattern;
             Segments = segments;
             LiteralCount = literalCount;
             Factory = factory;
+            Options = options;
         }
     }
 
@@ -51,7 +74,11 @@ public sealed class RouteRegistry
     public int Count => _routes.Count;
 
     /// <summary>Registers a parameterized route <paramref name="pattern"/> with factory <paramref name="factory"/>.</summary>
-    public RouteRegistry Map(string pattern, Func<RouteParams, RaviaComponent> factory)
+    public RouteRegistry Map(string pattern, Func<RouteParams, RaviaComponent> factory) =>
+        Map(pattern, factory, default);
+
+    /// <summary>Registers a parameterized route <paramref name="pattern"/> with factory <paramref name="factory"/> and <paramref name="options"/>.</summary>
+    public RouteRegistry Map(string pattern, Func<RouteParams, RaviaComponent> factory, RouteOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
         ArgumentNullException.ThrowIfNull(factory);
@@ -59,17 +86,50 @@ public sealed class RouteRegistry
         RouteSegment[] segments = ParsePattern(pattern, out int literalCount);
         string normalized = NormalizePathOnly(pattern);
 
-        // Replace existing identical pattern if re-mapped; otherwise append.
+        string? normalizedParent = null;
+        if (!string.IsNullOrWhiteSpace(options.ParentPath))
+        {
+            RouteSegment[] parentSegments = ParsePattern(options.ParentPath, out _);
+            normalizedParent = NormalizePathOnly(options.ParentPath);
+            if (string.Equals(normalizedParent, normalized, StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"Route '{normalized}' cannot declare itself as its own ParentPath.",
+                    nameof(options));
+            }
+
+            ValidateParentPlaceholders(normalized, segments, normalizedParent, parentSegments);
+        }
+
+        string? branchId = string.IsNullOrWhiteSpace(options.BranchId) ? null : options.BranchId.Trim();
+        var normalizedOptions = new RouteOptions(normalizedParent, branchId);
+        var candidate = new RouteDefinition(normalized, segments, literalCount, factory, normalizedOptions);
+
+        int replaceIndex = -1;
         for (int i = 0; i < _routes.Count; i++)
         {
             if (string.Equals(_routes[i].Pattern, normalized, StringComparison.Ordinal))
             {
-                _routes[i] = new RouteDefinition(normalized, segments, literalCount, factory);
-                return this;
+                replaceIndex = i;
+                break;
             }
         }
 
-        _routes.Add(new RouteDefinition(normalized, segments, literalCount, factory));
+        if (normalizedParent is not null && TryFindParentCycle(candidate, replaceIndex, out string? cycleVia))
+        {
+            throw new ArgumentException(
+                $"Route '{normalized}' creates a cyclic ParentPath chain via '{cycleVia}'.",
+                nameof(options));
+        }
+
+        // Replace existing identical pattern if re-mapped; otherwise append.
+        if (replaceIndex >= 0)
+        {
+            _routes[replaceIndex] = candidate;
+            return this;
+        }
+
+        _routes.Add(candidate);
         return this;
     }
 
@@ -77,7 +137,14 @@ public sealed class RouteRegistry
     public RouteRegistry Map(string pattern, Func<RaviaComponent> factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
-        return Map(pattern, _ => factory());
+        return Map(pattern, _ => factory(), default);
+    }
+
+    /// <summary>Registers a parameterless route <paramref name="pattern"/> with factory <paramref name="factory"/> and <paramref name="options"/>.</summary>
+    public RouteRegistry Map(string pattern, Func<RaviaComponent> factory, RouteOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return Map(pattern, _ => factory(), options);
     }
 
     /// <summary>Composes all routes contributed by <paramref name="module"/> with zero reflection.</summary>
@@ -88,6 +155,17 @@ public sealed class RouteRegistry
         return this;
     }
 
+    /// <summary>Returns <c>true</c> if <paramref name="pathWithOptionalQuery"/> matches any registered route pattern.</summary>
+    public bool CanMatch(string? pathWithOptionalQuery)
+    {
+        if (string.IsNullOrWhiteSpace(pathWithOptionalQuery))
+        {
+            return false;
+        }
+
+        return TryMatchDefinition(pathWithOptionalQuery, out _, out _, out _);
+    }
+
     /// <summary>
     /// Matches <paramref name="pathWithOptionalQuery"/> against registered routes. Literal segments
     /// outrank parameterized segments; URL-decoded query parameters merge behind path parameters.
@@ -95,66 +173,288 @@ public sealed class RouteRegistry
     public bool TryMatch(
         string pathWithOptionalQuery,
         out Func<RouteParams, RaviaComponent> factory,
-        out RouteParams parameters)
+        out RouteParams parameters) =>
+        TryMatch(pathWithOptionalQuery, out factory, out parameters, out _);
+
+    /// <summary>
+    /// Matches <paramref name="pathWithOptionalQuery"/> against registered routes, returning the matched
+    /// component factory, decoded <see cref="RouteParams"/>, and declarative <see cref="RouteOptions"/>.
+    /// </summary>
+    public bool TryMatch(
+        string pathWithOptionalQuery,
+        out Func<RouteParams, RaviaComponent> factory,
+        out RouteParams parameters,
+        out RouteOptions options)
     {
-        if (string.IsNullOrWhiteSpace(pathWithOptionalQuery))
+        if (!TryMatchDefinition(pathWithOptionalQuery, out RouteDefinition? best, out string[] pathSegments, out ReadOnlySpan<char> querySpan) ||
+            best is null)
         {
             factory = null!;
             parameters = RouteParams.Empty;
+            options = default;
             return false;
         }
 
-        SplitPathAndQuery(pathWithOptionalQuery, out ReadOnlySpan<char> pathSpan, out ReadOnlySpan<char> querySpan);
-        string[] pathSegments = SplitSegments(pathSpan);
+        factory = best.Factory;
+        parameters = ExtractParams(best.Segments, pathSegments, querySpan);
+        options = best.Options;
+        return true;
+    }
 
-        RouteDefinition? best = null;
+    internal static string? ResolveParentPath(string? parentTemplate, RouteParams parameters)
+    {
+        if (string.IsNullOrWhiteSpace(parentTemplate))
+        {
+            return null;
+        }
+
+        RouteSegment[] segments = ParsePattern(parentTemplate, out _);
+        if (segments.Length == 0)
+        {
+            return "/";
+        }
+
+        var sb = new System.Text.StringBuilder(parentTemplate.Length + 16);
+        for (int i = 0; i < segments.Length; i++)
+        {
+            sb.Append('/');
+            if (segments[i].IsParam)
+            {
+                if (!parameters.TryGetString(segments[i].Text, out string value) || string.IsNullOrEmpty(value))
+                {
+                    return null;
+                }
+
+                sb.Append(Uri.EscapeDataString(value));
+            }
+            else
+            {
+                sb.Append(segments[i].Text);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private bool TryMatchDefinition(
+        string pathWithOptionalQuery,
+        out RouteDefinition? best,
+        out string[] pathSegments,
+        out ReadOnlySpan<char> querySpan)
+    {
+        if (string.IsNullOrWhiteSpace(pathWithOptionalQuery))
+        {
+            best = null;
+            pathSegments = [];
+            querySpan = ReadOnlySpan<char>.Empty;
+            return false;
+        }
+
+        SplitPathAndQuery(pathWithOptionalQuery, out ReadOnlySpan<char> pathSpan, out querySpan);
+        pathSegments = SplitSegments(pathSpan);
+
+        best = null;
         int bestScore = -1;
 
         for (int i = 0; i < _routes.Count; i++)
         {
             RouteDefinition candidate = _routes[i];
-            if (candidate.Segments.Length != pathSegments.Length)
-            {
-                continue;
-            }
-
-            bool matched = true;
-            int score = 0;
-            for (int s = 0; s < pathSegments.Length; s++)
-            {
-                RouteSegment seg = candidate.Segments[s];
-                if (seg.IsParam)
-                {
-                    score += 1;
-                }
-                else if (string.Equals(seg.Text, pathSegments[s], StringComparison.Ordinal))
-                {
-                    score += 100;
-                }
-                else
-                {
-                    matched = false;
-                    break;
-                }
-            }
-
-            if (matched && score > bestScore)
+            int score = ScoreMatch(candidate.Segments, pathSegments);
+            if (score > bestScore)
             {
                 best = candidate;
                 bestScore = score;
             }
         }
 
-        if (best is null)
+        return best is not null;
+    }
+
+    private bool TryFindParentCycle(RouteDefinition candidate, int replaceIndex, out string? cycleVia)
+    {
+        int totalRoutes = replaceIndex >= 0 ? _routes.Count : _routes.Count + 1;
+        int maxHops = totalRoutes + 2;
+        string[] visited = new string[maxHops];
+
+        // Check from candidate first, then from every existing route (catches mixed literal/param cycles
+        // such as `/b/foo` -> `/a/foo` paired with `/a/{id}` -> `/b/{id}` regardless of registration order).
+        if (HasCycleFromRoute(candidate, candidate, replaceIndex, visited, out cycleVia))
         {
-            factory = null!;
-            parameters = RouteParams.Empty;
-            return false;
+            return true;
         }
 
-        factory = best.Factory;
-        parameters = ExtractParams(best.Segments, pathSegments, querySpan);
-        return true;
+        for (int i = 0; i < _routes.Count; i++)
+        {
+            if (i == replaceIndex || string.IsNullOrEmpty(_routes[i].Options.ParentPath))
+            {
+                continue;
+            }
+
+            if (HasCycleFromRoute(_routes[i], candidate, replaceIndex, visited, out cycleVia))
+            {
+                return true;
+            }
+        }
+
+        cycleVia = null;
+        return false;
+    }
+
+    private bool HasCycleFromRoute(
+        RouteDefinition startRoute,
+        RouteDefinition candidate,
+        int replaceIndex,
+        string[] visited,
+        out string? cycleVia)
+    {
+        string? cursorPath = BuildSamplePath(startRoute.Segments);
+        int visitedCount = 0;
+
+        for (int hop = 0; hop < visited.Length && !string.IsNullOrEmpty(cursorPath); hop++)
+        {
+            for (int v = 0; v < visitedCount; v++)
+            {
+                if (string.Equals(visited[v], cursorPath, StringComparison.Ordinal))
+                {
+                    cycleVia = cursorPath;
+                    return true;
+                }
+            }
+
+            visited[visitedCount++] = cursorPath;
+
+            RouteDefinition? matched = MatchWithCandidate(cursorPath, candidate, replaceIndex, out string[] pathSegments);
+            if (matched is null || string.IsNullOrEmpty(matched.Options.ParentPath))
+            {
+                cycleVia = null;
+                return false;
+            }
+
+            RouteParams parameters = ExtractParams(matched.Segments, pathSegments, ReadOnlySpan<char>.Empty);
+            cursorPath = ResolveParentPath(matched.Options.ParentPath, parameters);
+        }
+
+        cycleVia = null;
+        return false;
+    }
+
+    private static string BuildSamplePath(RouteSegment[] segments)
+    {
+        if (segments.Length == 0)
+        {
+            return "/";
+        }
+
+        var sb = new System.Text.StringBuilder(segments.Length * 12);
+        for (int i = 0; i < segments.Length; i++)
+        {
+            sb.Append('/');
+            if (segments[i].IsParam)
+            {
+                sb.Append("__ravia_p").Append(i);
+            }
+            else
+            {
+                sb.Append(segments[i].Text);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private RouteDefinition? MatchWithCandidate(
+        string normalizedPath,
+        RouteDefinition candidate,
+        int replaceIndex,
+        out string[] pathSegments)
+    {
+        pathSegments = SplitSegments(normalizedPath.AsSpan());
+        RouteDefinition? best = null;
+        int bestScore = -1;
+
+        for (int i = 0; i < _routes.Count; i++)
+        {
+            RouteDefinition entry = i == replaceIndex ? candidate : _routes[i];
+            int score = ScoreMatch(entry.Segments, pathSegments);
+            if (score > bestScore)
+            {
+                best = entry;
+                bestScore = score;
+            }
+        }
+
+        if (replaceIndex < 0)
+        {
+            int score = ScoreMatch(candidate.Segments, pathSegments);
+            if (score > bestScore)
+            {
+                best = candidate;
+            }
+        }
+
+        return best;
+    }
+
+    private static int ScoreMatch(RouteSegment[] patternSegments, string[] pathSegments)
+    {
+        if (patternSegments.Length != pathSegments.Length)
+        {
+            return -1;
+        }
+
+        int score = 0;
+        for (int s = 0; s < pathSegments.Length; s++)
+        {
+            RouteSegment seg = patternSegments[s];
+            if (seg.IsParam)
+            {
+                score += 1;
+            }
+            else if (string.Equals(seg.Text, pathSegments[s], StringComparison.Ordinal))
+            {
+                score += 100;
+            }
+            else
+            {
+                return -1;
+            }
+        }
+
+        return score;
+    }
+
+    private static void ValidateParentPlaceholders(
+        string routePattern,
+        RouteSegment[] routeSegments,
+        string parentPattern,
+        RouteSegment[] parentSegments)
+    {
+        for (int i = 0; i < parentSegments.Length; i++)
+        {
+            if (!parentSegments[i].IsParam)
+            {
+                continue;
+            }
+
+            string requiredParam = parentSegments[i].Text;
+            bool found = false;
+            for (int r = 0; r < routeSegments.Length; r++)
+            {
+                if (routeSegments[r].IsParam &&
+                    string.Equals(routeSegments[r].Text, requiredParam, StringComparison.Ordinal))
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                throw new ArgumentException(
+                    $"ParentPath '{parentPattern}' for route '{routePattern}' references placeholder '{{{requiredParam}}}' which is not present in '{routePattern}'.",
+                    nameof(parentPattern));
+            }
+        }
     }
 
     internal static string NormalizeFullPath(string pathWithOptionalQuery)

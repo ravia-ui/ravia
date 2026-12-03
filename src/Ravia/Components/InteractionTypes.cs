@@ -175,6 +175,9 @@ public enum UiEventKind : byte
 
     /// <summary>A captured pointer gesture was cancelled by OS touch cancel, window blur, or gesture takeover.</summary>
     PointerCancel = 23,
+
+    /// <summary>Secondary pointer button context-menu invocation (right-click or macOS Control+Click).</summary>
+    ContextMenu = 24,
 }
 
 /// <summary>
@@ -257,6 +260,34 @@ public readonly struct UiEvent
 }
 
 /// <summary>
+/// Controls when automatic default focus rings (<see cref="ThemeColorId.FocusRing"/>) are rendered on
+/// built-in primitives (<c>&lt;Button&gt;</c>, <c>&lt;TextInput&gt;</c>, <c>&lt;TextArea&gt;</c>) and
+/// <c>Ravia.Controls</c> components.
+/// </summary>
+public enum FocusRingMode : byte
+{
+    /// <summary>
+    /// Renders automatic default focus rings on all focused controls unless overridden by an explicit
+    /// <c>focus:*</c> Tailwind class (default).
+    /// </summary>
+    Always = 0,
+
+    /// <summary>
+    /// Renders automatic default focus rings only when focus was acquired via keyboard navigation
+    /// (such as <c>Tab</c>/<c>Shift+Tab</c>) or accessibility focus (<c>:focus-visible</c> behavior),
+    /// hiding default rings on mouse/touch clicks while still honoring explicit <c>ring-*</c> / <c>focus:ring-*</c> classes.
+    /// </summary>
+    KeyboardOnly = 1,
+
+    /// <summary>
+    /// Disables automatic default focus rings globally across primitives and built-in controls;
+    /// focus rings render only when explicitly requested via style classes such as <c>ring-1</c>,
+    /// <c>ring-2</c>, <c>focus:ring-1</c>, or <c>focus:ring-2</c>.
+    /// </summary>
+    ExplicitOnly = 2,
+}
+
+/// <summary>
 /// Immutable per-frame snapshot of the active hovered, pressed, and focused element keys
 /// queried zero-GC during <see cref="IRaviaComponent.Render"/> to resolve <c>hover:</c>,
 /// <c>active:</c>, and <c>focus:</c> Tailwind variants.
@@ -281,6 +312,9 @@ public readonly struct InteractionSnapshot : IEquatable<InteractionSnapshot>
     /// <summary><see cref="ElementNode.StableKey"/> of the currently focused element (<c>0</c> = none).</summary>
     public readonly uint FocusedStableKey;
 
+    /// <summary>True when the current focus target was activated via keyboard navigation or accessibility focus.</summary>
+    public readonly bool IsKeyboardFocus;
+
     /// <summary>Creates an <see cref="InteractionSnapshot"/>.</summary>
     public InteractionSnapshot(
         uint hoveredComponentId = 0,
@@ -288,7 +322,8 @@ public readonly struct InteractionSnapshot : IEquatable<InteractionSnapshot>
         uint pressedComponentId = 0,
         uint pressedStableKey = 0,
         uint focusedComponentId = 0,
-        uint focusedStableKey = 0)
+        uint focusedStableKey = 0,
+        bool isKeyboardFocus = false)
     {
         HoveredComponentId = hoveredComponentId;
         HoveredStableKey = hoveredStableKey;
@@ -296,6 +331,7 @@ public readonly struct InteractionSnapshot : IEquatable<InteractionSnapshot>
         PressedStableKey = pressedStableKey;
         FocusedComponentId = focusedComponentId;
         FocusedStableKey = focusedStableKey;
+        IsKeyboardFocus = focusedComponentId != 0 && focusedStableKey != 0 && isKeyboardFocus;
     }
 
     /// <summary>Returns <c>true</c> if the specified element matches the hovered target.</summary>
@@ -320,7 +356,8 @@ public readonly struct InteractionSnapshot : IEquatable<InteractionSnapshot>
         PressedComponentId == other.PressedComponentId &&
         PressedStableKey == other.PressedStableKey &&
         FocusedComponentId == other.FocusedComponentId &&
-        FocusedStableKey == other.FocusedStableKey;
+        FocusedStableKey == other.FocusedStableKey &&
+        IsKeyboardFocus == other.IsKeyboardFocus;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is InteractionSnapshot other && Equals(other);
@@ -332,7 +369,8 @@ public readonly struct InteractionSnapshot : IEquatable<InteractionSnapshot>
         PressedComponentId,
         PressedStableKey,
         FocusedComponentId,
-        FocusedStableKey);
+        FocusedStableKey,
+        IsKeyboardFocus);
 
     /// <summary>Equality operator.</summary>
     public static bool operator ==(InteractionSnapshot left, InteractionSnapshot right) => left.Equals(right);

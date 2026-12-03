@@ -980,9 +980,72 @@ fn overlay_placement_viewport_bottom_positions_and_clamps() {
 }
 
 #[test]
-fn validate_frame_packet_accepts_viewport_bottom_and_rejects_11() {
+fn overlay_placement_viewport_point_flips_both_axes_and_clamps() {
+    let make_point = |x: f32, y: f32| LayoutBox {
+        x,
+        y,
+        width: 0.0,
+        height: 0.0,
+        ..LayoutBox::default()
+    };
+
+    // Normal top-left interior click: opens below-right of cursor by offset = 2.
+    let (x, y) = crate::overlay::place_overlay_box(
+        make_point(100.0, 80.0),
+        180.0,
+        120.0,
+        800.0,
+        600.0,
+        crate::overlay::PLACEMENT_VIEWPORT_POINT,
+        2,
+    );
+    assert!((x - 102.0).abs() < 0.01);
+    assert!((y - 82.0).abs() < 0.01);
+
+    // Near right edge: flips left of cursor (`750 - 180 - 2 = 568`).
+    let (rx, ry) = crate::overlay::place_overlay_box(
+        make_point(750.0, 100.0),
+        180.0,
+        120.0,
+        800.0,
+        600.0,
+        crate::overlay::PLACEMENT_VIEWPORT_POINT,
+        2,
+    );
+    assert!((rx - 568.0).abs() < 0.01);
+    assert!((ry - 102.0).abs() < 0.01);
+
+    // Near bottom-right corner: flips both left and above cursor.
+    let (brx, bry) = crate::overlay::place_overlay_box(
+        make_point(760.0, 560.0),
+        180.0,
+        120.0,
+        800.0,
+        600.0,
+        crate::overlay::PLACEMENT_VIEWPORT_POINT,
+        2,
+    );
+    assert!((brx - 578.0).abs() < 0.01);
+    assert!((bry - 438.0).abs() < 0.01);
+
+    // Oversized overlay clamps cleanly inside [0, max].
+    let (cx, cy) = crate::overlay::place_overlay_box(
+        make_point(f32::NAN, 999.0),
+        900.0,
+        700.0,
+        800.0,
+        600.0,
+        crate::overlay::PLACEMENT_VIEWPORT_POINT,
+        2,
+    );
+    assert!((cx - 0.0).abs() < 0.01);
+    assert!((cy - 0.0).abs() < 0.01);
+}
+
+#[test]
+fn validate_frame_packet_accepts_viewport_point_and_rejects_12() {
     let mut style = default_style();
-    style.overlay_placement = crate::overlay::PLACEMENT_VIEWPORT_BOTTOM;
+    style.overlay_placement = crate::overlay::PLACEMENT_VIEWPORT_POINT;
     let node = ElementNode {
         kind: ELEMENT_KIND_CONTAINER,
         first_child_index: NONE_INDEX,
@@ -1013,7 +1076,7 @@ fn validate_frame_packet_accepts_viewport_bottom_and_rejects_11() {
     assert!(unsafe { validate_frame_packet(&raw const pkt_ok) }.is_ok());
 
     let mut bad_node = node;
-    bad_node.style.overlay_placement = 11;
+    bad_node.style.overlay_placement = 12;
     let pkt_bad = FramePacket {
         nodes: &raw const bad_node,
         layout_boxes_out: boxes.as_mut_ptr(),

@@ -10,6 +10,7 @@ internal sealed partial class RazorCodeEmitter
     private static readonly Dictionary<string, string> EventAttributeToKind = new(StringComparer.Ordinal)
     {
         ["OnClick"] = "Click",
+        ["OnContextMenu"] = "ContextMenu",
         ["OnPointerEnter"] = "PointerEnter",
         ["OnPointerLeave"] = "PointerLeave",
         ["OnPointerDown"] = "PointerDown",

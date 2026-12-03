@@ -46,6 +46,7 @@ public sealed partial class ComponentHost : IComponentHost
     private ITextMetricsProvider? _textMetrics;
     private IRaviaBridge _bridge = RaviaBridgeServices.Empty;
     private bool _hasExplicitBridge;
+    private FocusRingMode _focusRingMode = FocusRingMode.Always;
     private ImageCacheManager? _images;
     private GpuViewportManager? _viewports;
     private VideoManager? _videos;
@@ -91,6 +92,31 @@ public sealed partial class ComponentHost : IComponentHost
 
     /// <summary>Pre-allocated zero-GC SDF tap-ripple pool owned by this host.</summary>
     public RipplePool Ripples => _ripples;
+
+    /// <summary>
+    /// Global policy controlling when automatic default focus rings render on built-in primitives and controls.
+    /// Changing this property invalidates all mounted components so the new policy takes effect on the next frame.
+    /// </summary>
+    public FocusRingMode FocusRingMode
+    {
+        get => _focusRingMode;
+        set
+        {
+            if (_focusRingMode == value)
+            {
+                return;
+            }
+
+            _focusRingMode = value;
+            for (int slot = 1; slot <= _allocatedSlots; slot++)
+            {
+                if (_entries[slot].IsActive)
+                {
+                    MarkSlotDirty(slot);
+                }
+            }
+        }
+    }
 
     /// <inheritdoc />
     public void EnqueuePostPruneCallback(RaviaCallback callback)
@@ -591,6 +617,21 @@ public sealed partial class ComponentHost : IComponentHost
             }
         }
     }
+
+    internal bool TryGetComponent(ComponentId id, [NotNullWhen(true)] out RaviaComponent? component)
+    {
+        if (TryResolveSlot(id, out int slot) && _entries[slot].Instance is { } instance)
+        {
+            component = instance;
+            return true;
+        }
+
+        component = null;
+        return false;
+    }
+
+    internal bool IsComponentInteractionSuppressed(ComponentId id) =>
+        TryResolveSlot(id, out int slot) && _entries[slot].CachedInteractionSuppressed;
 
     private bool TryResolveSlot(ComponentId id, out int slot)
     {

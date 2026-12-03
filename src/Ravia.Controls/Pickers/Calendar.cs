@@ -278,7 +278,7 @@ public sealed class Calendar : RaviaComponent
         RenderNavIconButton(ref b, selfId, PrevBtnKey, PrevSlotId, RaviaIcon.ChevronLeft, _showingMonths ? "Previous year" : "Previous month", canPrev, navBtnSize);
 
         bool titleHover = !Disabled && b.IsHovered(selfId.Value, ModeBtnKey);
-        bool titleFocus = !Disabled && b.IsFocused(selfId.Value, ModeBtnKey);
+        bool titleFocus = !Disabled && b.ShouldShowFocusRing(selfId.Value, ModeBtnKey);
         Style titleBtn = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -376,7 +376,7 @@ public sealed class Calendar : RaviaComponent
         {
             for (int c = 0; c < 42; c++)
             {
-                if (b.IsFocused(selfId.Value, PackDayKey(c)))
+                if (b.ShouldShowFocusRing(selfId.Value, PackDayKey(c)))
                 {
                     anyDayCellFocused = true;
                     break;
@@ -478,7 +478,7 @@ public sealed class Calendar : RaviaComponent
             uint key = MonthKeySalt ^ (uint)m;
             bool isCurrent = m == _visibleMonth;
             bool hovered = !Disabled && b.IsHovered(selfId.Value, key);
-            bool focused = !Disabled && b.IsFocused(selfId.Value, key);
+            bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, key);
 
             Style mStyle = global::Ravia.Style.Default with
             {
@@ -522,7 +522,7 @@ public sealed class Calendar : RaviaComponent
         float size)
     {
         bool hovered = enabled && b.IsHovered(selfId.Value, key);
-        bool focused = enabled && b.IsFocused(selfId.Value, key);
+        bool focused = enabled && b.ShouldShowFocusRing(selfId.Value, key);
         Style btnStyle = global::Ravia.Style.Default with
         {
             Width = Dimension.Px(size),

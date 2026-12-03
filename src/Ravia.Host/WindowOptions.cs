@@ -36,6 +36,11 @@ public readonly record struct SmokeCheckOptions(
 /// Optional factory creating an <see cref="IVideoPlayerFactory"/> (e.g., <c>RaviaVideo.CreateDefaultFactory</c>).
 /// Left <c>null</c> by default so non-video apps avoid rooting <c>Ravia.Video</c> and AVFoundation bindings.
 /// </param>
+/// <param name="FocusRingMode">
+/// Optional global override for automatic default focus rings (<see cref="Ravia.FocusRingMode.Always"/>,
+/// <see cref="Ravia.FocusRingMode.KeyboardOnly"/>, or <see cref="Ravia.FocusRingMode.ExplicitOnly"/>).
+/// Left <c>null</c> by default to preserve the scene's configured <see cref="ComponentHost.FocusRingMode"/>.
+/// </param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
@@ -47,4 +52,5 @@ public readonly record struct WindowOptions(
     Func<IBridgeHostContext, IRaviaBridge>? BridgeFactory = null,
     ulong MaxViewportBytes = 64UL * 1024 * 1024,
     ulong MaxVideoBytes = 64UL * 1024 * 1024,
-    Func<IVideoPlayerFactory>? VideoPlayerFactory = null);
+    Func<IVideoPlayerFactory>? VideoPlayerFactory = null,
+    FocusRingMode? FocusRingMode = null);

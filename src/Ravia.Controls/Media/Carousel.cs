@@ -261,7 +261,7 @@ public sealed class Carousel : RaviaComponent
     {
         float size = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
         bool hovered = b.IsHovered(selfId.Value, key);
-        bool focused = b.IsFocused(selfId.Value, key);
+        bool focused = b.ShouldShowFocusRing(selfId.Value, key);
 
         Style btnStyle = global::Ravia.Style.Default with
         {

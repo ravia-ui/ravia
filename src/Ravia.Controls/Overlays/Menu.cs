@@ -66,6 +66,25 @@ public sealed class Menu : RaviaComponent
     [Parameter]
     public RaviaCallback<string> OnSelect { get; set; }
 
+    /// <summary>
+    /// Zero-GC callback invoked strictly when the menu is dismissed via outside click, <c>Escape</c>, or Back
+    /// (never fired when an item is clicked or activated via <see cref="OnSelect"/>).
+    /// </summary>
+    [Parameter]
+    public RaviaCallback OnDismiss { get; set; }
+
+    /// <summary>Zero-GC callback invoked once the menu's <see cref="AnimatedPresence"/> exit transition finishes.</summary>
+    [Parameter]
+    public RaviaCallback OnExitComplete { get; set; }
+
+    /// <summary>Optional logical viewport X coordinate for pointer-anchored context menus (<see cref="OverlayPlacement.ViewportPoint"/>).</summary>
+    [Parameter]
+    public float? AnchorX { get; set; }
+
+    /// <summary>Optional logical viewport Y coordinate for pointer-anchored context menus (<see cref="OverlayPlacement.ViewportPoint"/>).</summary>
+    [Parameter]
+    public float? AnchorY { get; set; }
+
     /// <summary>Trigger element that anchors the menu popover.</summary>
     [Parameter]
     public RenderFragment Trigger { get; set; }
@@ -113,20 +132,26 @@ public sealed class Menu : RaviaComponent
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
-        Style anchorStyle = global::Ravia.Style.Default with
-        {
-            Direction = FlexDirection.Row,
-            AlignItems = AlignItems.Center,
-        };
-        _ = b.OpenBox(in anchorStyle);
+        bool useViewportPoint = AnchorX.HasValue && AnchorY.HasValue;
+        bool emitAnchorBox = !useViewportPoint || Trigger.HasValue || ChildContent.HasValue;
 
-        if (Trigger.HasValue)
+        if (emitAnchorBox)
         {
-            Trigger.Invoke(ref b);
-        }
-        else if (ChildContent.HasValue)
-        {
-            ChildContent.Invoke(ref b);
+            Style anchorStyle = global::Ravia.Style.Default with
+            {
+                Direction = FlexDirection.Row,
+                AlignItems = AlignItems.Center,
+            };
+            _ = b.OpenBox(in anchorStyle);
+
+            if (Trigger.HasValue)
+            {
+                Trigger.Invoke(ref b);
+            }
+            else if (ChildContent.HasValue)
+            {
+                ChildContent.Invoke(ref b);
+            }
         }
 
         if (IsOpen)
@@ -142,11 +167,22 @@ public sealed class Menu : RaviaComponent
                 Direction = FlexDirection.Column,
             };
 
+            OverlayPlacement effectivePlacement = Placement;
+            short offsetPx = 6;
+            if (useViewportPoint)
+            {
+                float px = float.IsFinite(AnchorX!.Value) ? AnchorX.Value : 0f;
+                float py = float.IsFinite(AnchorY!.Value) ? AnchorY.Value : 0f;
+                portalStyle.Inset = new Edges(top: py, right: float.NaN, bottom: float.NaN, left: px);
+                effectivePlacement = OverlayPlacement.ViewportPoint;
+                offsetPx = 2;
+            }
+
             // Clear occlusion, focus trap, outside-click dismissal, and eventSlotId during exit animation.
             _ = b.OpenOverlay(
                 in portalStyle,
-                Placement,
-                offsetPx: 6,
+                effectivePlacement,
+                offsetPx: offsetPx,
                 dismissOnOutsideClick: !exiting,
                 trapFocus: !exiting,
                 occludesPointer: !exiting,
@@ -197,7 +233,10 @@ public sealed class Menu : RaviaComponent
             b.CloseOverlay();
         }
 
-        b.CloseBox();
+        if (emitAnchorBox)
+        {
+            b.CloseBox();
+        }
     }
 
     /// <inheritdoc />
@@ -208,6 +247,7 @@ public sealed class Menu : RaviaComponent
             if (IsOpen)
             {
                 IsOpenChanged.Invoke(false);
+                OnDismiss.Invoke();
             }
 
             return;
@@ -285,6 +325,7 @@ public sealed class Menu : RaviaComponent
 
         _portalMounted = false;
         _highlightedIndex = -1;
+        OnExitComplete.Invoke();
         StateHasChanged();
     }
 
@@ -333,6 +374,7 @@ public sealed class Menu : RaviaComponent
                 ushort slotId = (ushort)(ItemSlotBase + i);
                 bool hovered = !item.IsDisabled && b.IsHovered(selfId.Value, key);
                 bool focused = !item.IsDisabled && b.IsFocused(selfId.Value, key);
+                bool showFocusRing = !item.IsDisabled && b.ShouldShowFocusRing(selfId.Value, key);
                 bool highlighted = !item.IsDisabled && (i == _highlightedIndex || hovered || focused);
 
                 ThemeColorId fg = item.IsDisabled
@@ -351,8 +393,8 @@ public sealed class Menu : RaviaComponent
                     GapColumn = 10f,
                     BorderRadius = Corners.All(6f),
                     Background = ColorToken.FromTheme(highlighted ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent),
-                    BorderWidth = focused ? 1f : 0f,
-                    BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
+                    BorderWidth = showFocusRing ? 1f : 0f,
+                    BorderColor = showFocusRing ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
                     Flags = StyleFlags.RoleButton,
                 };
 

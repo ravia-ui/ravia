@@ -149,6 +149,20 @@ public unsafe ref partial struct FrameBuilder
         _state.IsFocused(componentId, stableKey);
 
     /// <summary>
+    /// Active global <see cref="FocusRingMode"/> configured on the attached <see cref="IComponentHost"/>
+    /// (defaults to <see cref="FocusRingMode.Always"/> when no host is attached).
+    /// </summary>
+    public readonly FocusRingMode FocusRingMode => _state.FocusRingMode;
+
+    /// <summary>
+    /// Returns <c>true</c> when the specified element is focused AND the active <see cref="FocusRingMode"/>
+    /// allows rendering an automatic default focus ring (0 B GC).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly bool ShouldShowFocusRing(uint componentId, uint stableKey) =>
+        _state.ShouldShowFocusRing(componentId, stableKey);
+
+    /// <summary>
     /// Reads a laid-out <see cref="LayoutBox"/> from the previous frame's arena by <paramref name="nodeIndex"/> (0 B GC).
     /// </summary>
     public readonly bool TryGetPreviousLayoutBox(uint nodeIndex, out LayoutBox box)
@@ -487,7 +501,8 @@ public unsafe ref partial struct FrameBuilder
         InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
         ushort eventSlotId = ElementNode.NoEventSlot,
         bool applyDefaultFocusRing = true,
-        uint userKey = 0) =>
+        uint userKey = 0,
+        AutofillContentType autofill = AutofillContentType.None) =>
         _state.TextInput(
             in style,
             value,
@@ -500,7 +515,8 @@ public unsafe ref partial struct FrameBuilder
             interaction,
             eventSlotId,
             applyDefaultFocusRing,
-            userKey);
+            userKey,
+            autofill);
 
     /// <summary>
     /// Overload of <see cref="TextInput"/> accepting a dynamic managed <paramref name="placeholder"/> string
@@ -518,7 +534,8 @@ public unsafe ref partial struct FrameBuilder
         InteractionFlags interaction = InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.PointerCapture,
         ushort eventSlotId = ElementNode.NoEventSlot,
         bool applyDefaultFocusRing = true,
-        uint userKey = 0)
+        uint userKey = 0,
+        AutofillContentType autofill = AutofillContentType.None)
     {
         if (string.IsNullOrEmpty(placeholder))
         {
@@ -534,7 +551,8 @@ public unsafe ref partial struct FrameBuilder
                 interaction,
                 eventSlotId,
                 applyDefaultFocusRing,
-                userKey);
+                userKey,
+                autofill);
         }
 
         int byteCount = System.Text.Encoding.UTF8.GetByteCount(placeholder);
@@ -554,7 +572,8 @@ public unsafe ref partial struct FrameBuilder
                 interaction,
                 eventSlotId,
                 applyDefaultFocusRing,
-                userKey);
+                userKey,
+                autofill);
         }
 
         return _state.TextInput(
@@ -569,7 +588,8 @@ public unsafe ref partial struct FrameBuilder
             interaction,
             eventSlotId,
             applyDefaultFocusRing,
-            userKey);
+            userKey,
+            autofill);
     }
 
     /// <summary>

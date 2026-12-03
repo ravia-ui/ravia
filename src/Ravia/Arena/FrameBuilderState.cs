@@ -109,6 +109,25 @@ internal unsafe partial struct FrameBuilderState
     internal readonly bool IsFocused(uint componentId, uint stableKey) =>
         _interaction.IsFocused(componentId, stableKey);
 
+    internal readonly FocusRingMode FocusRingMode =>
+        _componentHost?.FocusRingMode ?? FocusRingMode.Always;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool ShouldShowFocusRing(uint componentId, uint stableKey)
+    {
+        if (!_interaction.IsFocused(componentId, stableKey))
+        {
+            return false;
+        }
+
+        return FocusRingMode switch
+        {
+            FocusRingMode.Always => true,
+            FocusRingMode.KeyboardOnly => _interaction.IsKeyboardFocus,
+            _ => false,
+        };
+    }
+
     internal readonly float UseSpring(
         ComponentId ownerId,
         uint key,
@@ -313,7 +332,7 @@ internal unsafe partial struct FrameBuilderState
         buttonStyle.Flags |= StyleFlags.RoleButton;
         if (applyDefaultFocusRing &&
             (interaction & InteractionFlags.Focusable) != 0 &&
-            IsFocused(componentId, stableKey))
+            ShouldShowFocusRing(componentId, stableKey))
         {
             buttonStyle.ShadowOffsetX = 0f;
             buttonStyle.ShadowOffsetY = 0f;
@@ -759,12 +778,15 @@ internal unsafe partial struct FrameBuilderState
         InteractionFlags effectiveInteraction = _suppressInteractionDepth > 0
             ? InteractionFlags.None
             : interaction;
+        ushort effectiveEventSlotId = _suppressInteractionDepth > 0
+            ? ElementNode.NoEventSlot
+            : eventSlotId;
 
         uint index = _nodeCount++;
         ElementNode* node = _nodes + index;
         node->Kind = kind;
         node->InteractionFlags = effectiveInteraction;
-        node->EventSlotId = eventSlotId;
+        node->EventSlotId = effectiveEventSlotId;
         node->FirstChildIndex = ElementNode.NoneIndex;
         node->NextSiblingIndex = ElementNode.NoneIndex;
         node->ChildCount = 0;

@@ -30,6 +30,11 @@ public static partial class RaviaApp
     public static int Run(WindowOptions options, IRaviaScene scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
+        if (options.FocusRingMode.HasValue)
+        {
+            scene.ConfigureFocusRingMode(options.FocusRingMode.Value);
+        }
+
         if (options.SmokeCheckMode)
         {
             return RunSmokeCheck(options, scene);

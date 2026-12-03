@@ -326,7 +326,8 @@ internal unsafe partial struct FrameBuilderState
         InteractionFlags interaction,
         ushort eventSlotId,
         bool applyDefaultFocusRing,
-        uint userKey = 0) =>
+        uint userKey = 0,
+        AutofillContentType autofill = AutofillContentType.None) =>
         TextInputCore(
             in style,
             value,
@@ -341,7 +342,8 @@ internal unsafe partial struct FrameBuilderState
             interaction,
             eventSlotId,
             applyDefaultFocusRing,
-            userKey);
+            userKey,
+            autofill);
 
     internal uint TextInputCore(
         in Style style,
@@ -357,7 +359,8 @@ internal unsafe partial struct FrameBuilderState
         InteractionFlags interaction,
         ushort eventSlotId,
         bool applyDefaultFocusRing,
-        uint userKey = 0)
+        uint userKey = 0,
+        AutofillContentType autofill = AutofillContentType.None)
     {
         EnsureActive();
 
@@ -373,7 +376,7 @@ internal unsafe partial struct FrameBuilderState
             outerStyle.MinWidth = Dimension.Px(0f);
         }
 
-        if (applyDefaultFocusRing && focused)
+        if (applyDefaultFocusRing && focused && ShouldShowFocusRing(componentId, stableKey))
         {
             outerStyle.ShadowOffsetX = 0f;
             outerStyle.ShadowOffsetY = 0f;
@@ -405,7 +408,8 @@ internal unsafe partial struct FrameBuilderState
                     fontWeight,
                     _arena.DpiScale,
                     _componentHost.CurrentFrame,
-                    userKey)
+                    userKey,
+                    autofill)
                 : _componentHost.TextInputStates.AcquireForRender(
                     new ComponentId(componentId),
                     stableKey,
@@ -419,7 +423,9 @@ internal unsafe partial struct FrameBuilderState
                     fontWeight,
                     _arena.DpiScale,
                     _componentHost.CurrentFrame,
-                    userKey);
+                    userKey,
+                    isMultiline: false,
+                    autofill);
         }
 
         InteractionFlags flags = interaction |
@@ -643,7 +649,11 @@ internal unsafe partial struct FrameBuilderState
     {
         EnsureActive();
 
-        uint anchorIdx = _depth > 0 ? _stack[_depth - 1].NodeIndex : ElementNode.NoneIndex;
+        uint anchorIdx = placement == OverlayPlacement.ViewportPoint
+            ? ElementNode.NoneIndex
+            : _depth > 0
+                ? _stack[_depth - 1].NodeIndex
+                : ElementNode.NoneIndex;
         StyleFlags flags = style.Flags | StyleFlags.OverlayPortal;
         if (dismissOnOutsideClick)
         {

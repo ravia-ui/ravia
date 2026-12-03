@@ -4,8 +4,11 @@ internal sealed unsafe partial class MacOsWindowBackend
 {
     private const ulong NsEventTypeLeftMouseDown = 1;
     private const ulong NsEventTypeLeftMouseUp = 2;
+    private const ulong NsEventTypeRightMouseDown = 3;
+    private const ulong NsEventTypeRightMouseUp = 4;
     private const ulong NsEventTypeMouseMoved = 5;
     private const ulong NsEventTypeLeftMouseDragged = 6;
+    private const ulong NsEventTypeRightMouseDragged = 7;
     private const ulong NsEventTypeMouseExited = 9;
     private const ulong NsEventTypeKeyDown = 10;
     private const ulong NsEventTypeApplicationDefined = 15;
@@ -153,8 +156,11 @@ internal sealed unsafe partial class MacOsWindowBackend
             {
                 case NsEventTypeLeftMouseDown:
                 case NsEventTypeLeftMouseUp:
+                case NsEventTypeRightMouseDown:
+                case NsEventTypeRightMouseUp:
                 case NsEventTypeMouseMoved:
                 case NsEventTypeLeftMouseDragged:
+                case NsEventTypeRightMouseDragged:
                 case NsEventTypeMouseExited:
                 case NsEventTypeScrollWheel:
                     HandlePointerAppKitEvent(ev, evType);
@@ -180,7 +186,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         KeyModifiers mods = TranslateModifiers(ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags));
         if (evType == NsEventTypeMouseExited)
         {
-            if (!_primaryPressed)
+            if (!_primaryPressed && !_secondaryPressed)
             {
                 _onPointer?.Invoke(new PointerInputEvent(PointerEventKind.Leave, modifiers: mods));
             }
@@ -203,21 +209,49 @@ internal sealed unsafe partial class MacOsWindowBackend
             case NsEventTypeLeftMouseDown:
                 if (inViewBounds)
                 {
-                    _primaryPressed = true;
                     byte clickCount = (byte)Math.Clamp((long)ObjCRuntime.MsgSend_IntPtr(ev, _selClickCount), 1L, 255L);
-                    _onPointer?.Invoke(new PointerInputEvent(
-                        PointerEventKind.Down,
-                        logicalX,
-                        logicalY,
-                        PointerButton.Primary,
-                        mods,
-                        clickCount: clickCount));
+                    bool isCtrlSecondary = (mods & KeyModifiers.Control) != 0 &&
+                        (mods & (KeyModifiers.Meta | KeyModifiers.Alt)) == 0;
+                    if (isCtrlSecondary)
+                    {
+                        _ctrlSecondaryClickActive = true;
+                        _secondaryPressed = true;
+                        _onPointer?.Invoke(new PointerInputEvent(
+                            PointerEventKind.Down,
+                            logicalX,
+                            logicalY,
+                            PointerButton.Secondary,
+                            mods,
+                            clickCount: clickCount));
+                    }
+                    else
+                    {
+                        _primaryPressed = true;
+                        _onPointer?.Invoke(new PointerInputEvent(
+                            PointerEventKind.Down,
+                            logicalX,
+                            logicalY,
+                            PointerButton.Primary,
+                            mods,
+                            clickCount: clickCount));
+                    }
                 }
 
                 break;
 
             case NsEventTypeLeftMouseUp:
-                if (_primaryPressed || inViewBounds)
+                if (_ctrlSecondaryClickActive)
+                {
+                    _ctrlSecondaryClickActive = false;
+                    _secondaryPressed = false;
+                    _onPointer?.Invoke(new PointerInputEvent(
+                        PointerEventKind.Up,
+                        logicalX,
+                        logicalY,
+                        PointerButton.Secondary,
+                        mods));
+                }
+                else if (_primaryPressed || inViewBounds)
                 {
                     _primaryPressed = false;
                     _onPointer?.Invoke(new PointerInputEvent(
@@ -225,6 +259,36 @@ internal sealed unsafe partial class MacOsWindowBackend
                         logicalX,
                         logicalY,
                         PointerButton.Primary,
+                        mods));
+                }
+
+                break;
+
+            case NsEventTypeRightMouseDown:
+                if (inViewBounds)
+                {
+                    _secondaryPressed = true;
+                    byte clickCount = (byte)Math.Clamp((long)ObjCRuntime.MsgSend_IntPtr(ev, _selClickCount), 1L, 255L);
+                    _onPointer?.Invoke(new PointerInputEvent(
+                        PointerEventKind.Down,
+                        logicalX,
+                        logicalY,
+                        PointerButton.Secondary,
+                        mods,
+                        clickCount: clickCount));
+                }
+
+                break;
+
+            case NsEventTypeRightMouseUp:
+                if (_secondaryPressed || inViewBounds)
+                {
+                    _secondaryPressed = false;
+                    _onPointer?.Invoke(new PointerInputEvent(
+                        PointerEventKind.Up,
+                        logicalX,
+                        logicalY,
+                        PointerButton.Secondary,
                         mods));
                 }
 
@@ -244,13 +308,35 @@ internal sealed unsafe partial class MacOsWindowBackend
                 break;
 
             case NsEventTypeLeftMouseDragged:
-                if (_primaryPressed || inViewBounds)
+                if (_ctrlSecondaryClickActive)
+                {
+                    _onPointer?.Invoke(new PointerInputEvent(
+                        PointerEventKind.Move,
+                        logicalX,
+                        logicalY,
+                        PointerButton.Secondary,
+                        mods));
+                }
+                else if (_primaryPressed || inViewBounds)
                 {
                     _onPointer?.Invoke(new PointerInputEvent(
                         PointerEventKind.Move,
                         logicalX,
                         logicalY,
                         PointerButton.Primary,
+                        mods));
+                }
+
+                break;
+
+            case NsEventTypeRightMouseDragged:
+                if (_secondaryPressed || inViewBounds)
+                {
+                    _onPointer?.Invoke(new PointerInputEvent(
+                        PointerEventKind.Move,
+                        logicalX,
+                        logicalY,
+                        PointerButton.Secondary,
                         mods));
                 }
 

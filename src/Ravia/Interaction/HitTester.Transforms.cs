@@ -89,7 +89,8 @@ public static partial class HitTester
         FrameArena arena,
         StyleFlags requiredOverlayFlags,
         out HitTestMatch match,
-        bool requireEventSlot = false)
+        bool requireEventSlot = false,
+        StyleFlags excludedOverlayFlags = StyleFlags.None)
     {
         ArgumentNullException.ThrowIfNull(arena);
         return TryFindTopmostOverlay(
@@ -99,7 +100,8 @@ public static partial class HitTester
             arena.RootNodeIndex,
             requiredOverlayFlags,
             out match,
-            requireEventSlot);
+            requireEventSlot,
+            excludedOverlayFlags);
     }
 
     /// <summary>
@@ -113,7 +115,8 @@ public static partial class HitTester
         uint rootNodeIndex,
         StyleFlags requiredOverlayFlags,
         out HitTestMatch match,
-        bool requireEventSlot = false)
+        bool requireEventSlot = false,
+        StyleFlags excludedOverlayFlags = StyleFlags.None)
     {
         match = HitTestMatch.None;
         if (nodes.IsEmpty || rootNodeIndex >= (uint)nodes.Length)
@@ -130,6 +133,7 @@ public static partial class HitTester
             uint idx = overlays[i];
             ref readonly ElementNode node = ref nodes[(int)idx];
             if ((node.Style.Flags & requiredOverlayFlags) == requiredOverlayFlags &&
+                (excludedOverlayFlags == StyleFlags.None || (node.Style.Flags & excludedOverlayFlags) == 0) &&
                 (!requireEventSlot || (node.ComponentId != 0 && node.EventSlotId != 0)))
             {
                 match = new HitTestMatch(idx, node.ComponentId, node.StableKey, node.EventSlotId, node.InteractionFlags);
@@ -401,7 +405,8 @@ public static partial class HitTester
         ref OverlayQueue overlays,
         ref int overlayCount,
         ref ChainBuffer matches,
-        ref int matchCount)
+        ref int matchCount,
+        bool matchAnyEventSlot = false)
     {
         bool hasEffects = !visualEffects.IsEmpty;
         HitTestStack stack = default;
@@ -465,10 +470,11 @@ public static partial class HitTester
                     matchCount = 0;
                 }
 
+                bool targetMatches = matchAnyEventSlot
+                    ? node.ComponentId != 0 && node.EventSlotId != 0
+                    : (node.InteractionFlags & requiredFlags) != 0 && node.ComponentId != 0 && node.StableKey != 0;
                 if (insideSelf &&
-                    (node.InteractionFlags & requiredFlags) != 0 &&
-                    node.ComponentId != 0 &&
-                    node.StableKey != 0 &&
+                    targetMatches &&
                     matchCount < MaxOverlayQueue)
                 {
                     matches[matchCount++] = new HitTestMatch(nodeIdx, node.ComponentId, node.StableKey, node.EventSlotId, node.InteractionFlags);

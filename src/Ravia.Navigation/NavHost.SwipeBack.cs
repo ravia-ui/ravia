@@ -9,14 +9,16 @@ public sealed partial class NavHost
     private bool _swipeActive;
     private bool _swipeCancelling;
     private bool _swipeCancelJustReleased;
+    private uint _swipeTopEntryKey;
     private float _swipeProgress;
     private float _swipeVelocity;
 
     /// <inheritdoc />
     public bool CanBeginEdgePan(float logicalX, float logicalY)
     {
-        if (!EnableSwipeBack ||
-            Controller is not { CanPop: true } ||
+        if (!IsActive ||
+            !EnableSwipeBack ||
+            Controller is not { CanPop: true, CanDeactivateNow: true, IsLeaveGuardPending: false } ||
             ResolvePlatformStyle() != NavigationPlatformStyle.Cupertino)
         {
             return false;
@@ -36,14 +38,24 @@ public sealed partial class NavHost
     /// <inheritdoc />
     public void OnEdgePanUpdate(float deltaX, float velocityX)
     {
-        if (Controller is not { CanPop: true })
+        if (!IsActive || Controller is not { CanPop: true, CanDeactivateNow: true, IsLeaveGuardPending: false })
         {
-            _swipeActive = false;
+            if (_swipeActive)
+            {
+                _swipeActive = false;
+                _swipeCancelling = false;
+                _swipeCancelJustReleased = false;
+                _swipeProgress = 0f;
+                _swipeVelocity = 0f;
+                StateHasChanged();
+            }
+
             return;
         }
 
         float paneW = _cachedPaneWidth > 1f ? _cachedPaneWidth : 390f;
         _swipeActive = true;
+        _swipeTopEntryKey = Controller.CurrentEntry?.StableKey ?? 0u;
         _swipeCancelling = false;
         _swipeCancelJustReleased = false;
         _swipeProgress = Math.Clamp(deltaX / paneW, 0f, 1f);
@@ -66,8 +78,10 @@ public sealed partial class NavHost
         _swipeProgress = progress;
         _swipeVelocity = normalizedVel;
 
+        bool canCommit = IsActive &&
+            Controller is { CanPop: true, CanDeactivateNow: true, IsLeaveGuardPending: false };
         bool shouldPop = !cancelled &&
-            Controller is { CanPop: true } &&
+            canCommit &&
             (progress >= SwipeCommitProgressThreshold || velocityX >= SwipeCommitVelocityPtPerSec);
 
         if (shouldPop && Controller is not null)

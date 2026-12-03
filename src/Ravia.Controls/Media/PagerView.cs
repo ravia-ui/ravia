@@ -229,7 +229,7 @@ public sealed class PagerView : RaviaComponent, IHorizontalPanHandler
             currentOffsetPx = b.UseSpring(selfId, OffsetSpringKey, 0f, in SnapSpring, out _);
         }
 
-        bool focused = b.IsFocused(selfId.Value, ViewportKey);
+        bool focused = b.ShouldShowFocusRing(selfId.Value, ViewportKey);
         Style vpStyle = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),

@@ -438,7 +438,7 @@ public sealed class BottomSheet : RaviaComponent
         {
             float btnSize = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 28f, ControlMetrics.MinTouchTargetPt);
             bool hovered = b.IsHovered(selfId.Value, CycleBtnKey);
-            bool focused = b.IsFocused(selfId.Value, CycleBtnKey);
+            bool focused = b.ShouldShowFocusRing(selfId.Value, CycleBtnKey);
             Style cycleStyle = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(btnSize),
@@ -475,7 +475,7 @@ public sealed class BottomSheet : RaviaComponent
         {
             float btnSize = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 28f, ControlMetrics.MinTouchTargetPt);
             bool hovered = b.IsHovered(selfId.Value, CloseBtnKey);
-            bool focused = b.IsFocused(selfId.Value, CloseBtnKey);
+            bool focused = b.ShouldShowFocusRing(selfId.Value, CloseBtnKey);
             Style closeStyle = global::Ravia.Style.Default with
             {
                 Width = Dimension.Px(btnSize),

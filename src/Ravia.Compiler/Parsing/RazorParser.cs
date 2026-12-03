@@ -11,6 +11,7 @@ internal sealed partial class RazorParser
     private readonly RazorLexer _lexer;
     private readonly List<RazorDiagnosticInfo> _diagnostics = new();
     private readonly List<string> _usings = new();
+    private readonly List<RazorImplementsDirective> _implements = new();
     private readonly List<RazorCodeBlock> _codeBlocks = new();
     private string? _explicitNamespace;
 
@@ -40,7 +41,8 @@ internal sealed partial class RazorParser
             EquatableArray<string>.FromList(parser._usings),
             EquatableArray<RazorNode>.FromList(rootNodes),
             EquatableArray<RazorCodeBlock>.FromList(parser._codeBlocks),
-            EquatableArray<RazorDiagnosticInfo>.FromList(parser._diagnostics));
+            EquatableArray<RazorDiagnosticInfo>.FromList(parser._diagnostics),
+            EquatableArray<RazorImplementsDirective>.FromList(parser._implements));
     }
 
     private List<RazorNode> ParseNodes(bool stopOnCloseBrace, string? parentTag)
@@ -174,6 +176,9 @@ internal sealed partial class RazorParser
             case "using":
                 ParseUsingDirective(start, line, col);
                 return true;
+            case "implements":
+                ParseImplementsDirective(start, line, col);
+                return true;
             case "inject":
                 ParseInjectDirective(start, line, col);
                 return true;
@@ -303,6 +308,31 @@ internal sealed partial class RazorParser
         }
 
         _usings.Add(value);
+    }
+
+    private void ParseImplementsDirective(int start, int line, int col)
+    {
+        _lexer.SkipHorizontalWhitespace();
+        int typeStart = _lexer.Position;
+        int typeLine = _lexer.Line;
+        int typeCol = _lexer.Column;
+        string raw = _lexer.ReadToEndOfLine();
+        string value = StripDirectiveComments(raw);
+        SourceSpan fullSpan = _lexer.CreateSpan(start, line, col);
+        if (value.Length == 0)
+        {
+            AddDiag("RAV003", fullSpan, "Expected interface type name after '@implements'.");
+            return;
+        }
+
+        if (RazorLexer.ContainsForbiddenJsInterop(value, out string jsToken, out _, out _))
+        {
+            AddDiag("RAV002", fullSpan, jsToken);
+            return;
+        }
+
+        var typeSpan = new SourceSpan(typeStart, value.Length, typeLine, typeCol);
+        _implements.Add(new RazorImplementsDirective(value, fullSpan, typeSpan));
     }
 
     private void ParseInjectDirective(int start, int line, int col)
@@ -804,6 +834,92 @@ internal sealed partial class RazorParser
             return;
         }
 
-        nodes.Add(new RazorTextNode(raw, _lexer.CreateSpan(start, line, col)));
+        string decoded = raw.IndexOf('&') >= 0 ? DecodeMarkupEntities(raw) : raw;
+        nodes.Add(new RazorTextNode(decoded, _lexer.CreateSpan(start, line, col)));
+    }
+
+    private static string DecodeMarkupEntities(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        int i = 0;
+        while (i < text.Length)
+        {
+            char c = text[i];
+            if (c == '&')
+            {
+                int semi = text.IndexOf(';', i + 1);
+                if (semi > i + 1 && semi - i <= 12)
+                {
+                    string entity = text.Substring(i + 1, semi - i - 1);
+                    if (TryDecodeEntity(entity, out string? replacement))
+                    {
+                        sb.Append(replacement);
+                        i = semi + 1;
+                        continue;
+                    }
+                }
+            }
+
+            sb.Append(c);
+            i++;
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool TryDecodeEntity(string entity, out string? replacement)
+    {
+        switch (entity)
+        {
+            case "amp":
+                replacement = "&";
+                return true;
+            case "lt":
+                replacement = "<";
+                return true;
+            case "gt":
+                replacement = ">";
+                return true;
+            case "quot":
+                replacement = "\"";
+                return true;
+            case "apos":
+                replacement = "'";
+                return true;
+            case "nbsp":
+                replacement = "\u00A0";
+                return true;
+        }
+
+        if (entity.Length >= 2 && entity[0] == '#')
+        {
+            int codePoint;
+            bool parsed;
+            if (entity.Length >= 3 && (entity[1] == 'x' || entity[1] == 'X'))
+            {
+                parsed = int.TryParse(
+                    entity.Substring(2),
+                    System.Globalization.NumberStyles.AllowHexSpecifier,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out codePoint);
+            }
+            else
+            {
+                parsed = int.TryParse(
+                    entity.Substring(1),
+                    System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out codePoint);
+            }
+
+            if (parsed && codePoint >= 0 && codePoint <= 0x10FFFF && (codePoint < 0xD800 || codePoint > 0xDFFF))
+            {
+                replacement = char.ConvertFromUtf32(codePoint);
+                return true;
+            }
+        }
+
+        replacement = null;
+        return false;
     }
 }

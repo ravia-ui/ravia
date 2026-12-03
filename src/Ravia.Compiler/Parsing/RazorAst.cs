@@ -75,6 +75,11 @@ internal sealed record RazorCodeBlock(
     int StartLine,
     int StartOffset = 0);
 
+internal sealed record RazorImplementsDirective(
+    string InterfaceName,
+    SourceSpan Span,
+    SourceSpan TypeSpan);
+
 internal sealed record RazorDocumentModel(
     string FilePath,
     string HintName,
@@ -83,4 +88,5 @@ internal sealed record RazorDocumentModel(
     EquatableArray<string> Usings,
     EquatableArray<RazorNode> RootNodes,
     EquatableArray<RazorCodeBlock> CodeBlocks,
-    EquatableArray<RazorDiagnosticInfo> Diagnostics);
+    EquatableArray<RazorDiagnosticInfo> Diagnostics,
+    EquatableArray<RazorImplementsDirective> Implements = default);

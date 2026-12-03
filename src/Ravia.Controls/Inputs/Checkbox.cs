@@ -64,7 +64,7 @@ public sealed class Checkbox : RaviaComponent
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
-        bool focused = !Disabled && b.IsFocused(selfId.Value, RootKey);
+        bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);
         bool filled = Value || Indeterminate;
 
         Style rowStyle = global::Ravia.Style.Default with

@@ -80,7 +80,8 @@ public sealed partial class InteractionController
                 pressedComponentId: 0u,
                 pressedStableKey: 0u,
                 focusedComponentId: _snapshot.FocusedComponentId,
-                focusedStableKey: _snapshot.FocusedStableKey));
+                focusedStableKey: _snapshot.FocusedStableKey,
+                isKeyboardFocus: _snapshot.IsKeyboardFocus));
 
         if (prevCapturedComp != 0 &&
             prevCapturedSlot != 0 &&

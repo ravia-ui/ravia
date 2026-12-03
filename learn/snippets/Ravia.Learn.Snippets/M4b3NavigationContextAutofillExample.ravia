@@ -1,0 +1,94 @@
+@using Ravia
+@using Ravia.Controls
+@using Ravia.Navigation
+@implements ICanDeactivate
+
+<OverlayHost Controller="@Overlays">
+    <AdaptiveScaffold Destinations="@_destinations" ShellController="@Shell">
+        <Body>
+            <Col Class="flex-1 gap-3 p-4">
+                <Row Class="p-3 rounded-lg bg-surface border border-subtle items-center justify-between"
+                     OnContextMenu="OpenRowContextMenu">
+                    <Text Class="text-sm font-semibold text-primary">Right-click or Ctrl+Click this row</Text>
+                    <Button Class="px-3 py-1 rounded bg-surface-elevated" OnClick="MarkDirty">
+                        <Text Class="text-xs text-primary">@(_isDirty ? "Dirty" : "Mark Dirty")</Text>
+                    </Button>
+                </Row>
+
+                <TextInput @bind-Value="_email"
+                           Placeholder="you@example.com"
+                           Autofill="Email"
+                           Class="h-10 px-3 rounded-lg bg-surface border border-subtle text-primary" />
+
+                <TextInput @bind-Value="_otpCode"
+                           Placeholder="6-digit SMS code"
+                           Autofill="OneTimeCode"
+                           Class="h-10 px-3 rounded-lg bg-surface border border-subtle text-primary" />
+
+                <ShellNavHost Controller="@Shell" PlatformStyle="@NavigationPlatformStyle.Auto" />
+            </Col>
+        </Body>
+    </AdaptiveScaffold>
+</OverlayHost>
+
+@code {
+    private static readonly AdaptiveDestination[] _destinations =
+    [
+        new("explore", "Explore", RaviaIcon.Home),
+        new("spots", "Spots", RaviaIcon.MapPin),
+    ];
+
+    private static readonly RaviaMenuItem[] _contextItems =
+    [
+        new("edit", "Edit", RaviaIcon.Edit),
+        new("sep", string.Empty, IsSeparator: true),
+        new("delete", "Delete", RaviaIcon.Trash, IsDestructive: true),
+    ];
+
+    [Parameter] public ShellNavigationController? Shell { get; set; }
+    [Parameter] public OverlayController? Overlays { get; set; }
+
+    private string _email = string.Empty;
+    private string _otpCode = string.Empty;
+    private bool _isDirty;
+
+    public bool CanDeactivateNow => !_isDirty;
+
+    public async ValueTask<bool> CanDeactivateAsync(
+        NavigationLeaveReason reason,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_isDirty || Overlays is null)
+        {
+            return true;
+        }
+
+        return await Overlays.ShowConfirmAsync(
+            new ConfirmDialogOptions("Discard unsaved changes?", "Leave without saving?", "Discard", "Stay", IsDestructive: true));
+    }
+
+    private void MarkDirty()
+    {
+        _isDirty = !_isDirty;
+        StateHasChanged();
+    }
+
+    private void OpenRowContextMenu(in UiEvent e)
+    {
+        if (Overlays is null)
+        {
+            return;
+        }
+
+        float px = e.PointerX;
+        float py = e.PointerY;
+        RunAsync(async () =>
+        {
+            string? selected = await Overlays.ShowContextMenuAsync(_contextItems, px, py);
+            if (selected is not null)
+            {
+                Overlays.ShowSnackbar(new SnackbarOptions($"Context action: {selected}"));
+            }
+        });
+    }
+}

@@ -3,6 +3,7 @@ using Android.Graphics;
 using Android.Text;
 using Android.Util;
 using Android.Views;
+using Android.Views.Autofill;
 using Android.Views.InputMethods;
 
 namespace Ravia.Host.Android;
@@ -21,6 +22,9 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
     private NativeTextInputOverlayCoordinator? _coordinator;
     private EditText? _editText;
     private bool _lastIsPassword;
+    private AutofillContentType _lastAutofill;
+    private uint _lastTargetComponentId;
+    private uint _lastTargetStableKey;
     private float _lastFontSize;
     private bool _hasStyledOnce;
     private bool _disposed;
@@ -89,14 +93,42 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
         _editText.SetTextColor(ToAndroidColor(spec.TextColor));
         _editText.SetHintTextColor(ToAndroidColor(spec.PlaceholderColor));
 
-        // Only update InputType when password mode changes; unconditional assignment triggers InputMethodManager.restartInput.
-        if (!_hasStyledOnce || _lastIsPassword != spec.IsPassword)
+        bool targetChanged = _hasStyledOnce &&
+            (_lastTargetComponentId != spec.ComponentId || _lastTargetStableKey != spec.StableKey);
+        if (targetChanged && OperatingSystem.IsAndroidVersionAtLeast(26))
         {
-            _editText.InputType = spec.IsPassword
-                ? InputTypes.ClassText | InputTypes.TextVariationPassword
-                : InputTypes.ClassText | InputTypes.TextVariationNormal;
+            if (_context.GetSystemService(Java.Lang.Class.FromType(typeof(AutofillManager))) is AutofillManager autofillManager)
+            {
+                autofillManager.Cancel();
+            }
+        }
+
+        _lastTargetComponentId = spec.ComponentId;
+        _lastTargetStableKey = spec.StableKey;
+
+        // Only update InputType and AutofillHints when mode changes; unconditional assignment triggers InputMethodManager.restartInput.
+        if (!_hasStyledOnce || _lastIsPassword != spec.IsPassword || _lastAutofill != spec.AutofillContentType)
+        {
+            AndroidAutofillConfig cfg = MobileAutofillMapping.MapToAndroid(spec.AutofillContentType, spec.IsPassword);
+            _editText.InputType = MapAndroidInputType(cfg.InputVariation);
             _editText.SetSingleLine(true);
+
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
+            {
+                if (cfg.AutofillHint is not null)
+                {
+                    _editText.SetAutofillHints(cfg.AutofillHint);
+                    _editText.ImportantForAutofill = ImportantForAutofill.Yes;
+                }
+                else
+                {
+                    _editText.SetAutofillHints(null);
+                    _editText.ImportantForAutofill = ImportantForAutofill.Auto;
+                }
+            }
+
             _lastIsPassword = spec.IsPassword;
+            _lastAutofill = spec.AutofillContentType;
         }
 
         _hasStyledOnce = true;
@@ -167,6 +199,19 @@ internal sealed class AndroidTextInputOverlay : INativeTextInputOverlayHost
             _requestFrame();
         }
     }
+
+    private static InputTypes MapAndroidInputType(AndroidAutofillInputVariation variation) => variation switch
+    {
+        AndroidAutofillInputVariation.Password => InputTypes.ClassText | InputTypes.TextVariationPassword,
+        AndroidAutofillInputVariation.VisiblePassword => InputTypes.ClassText | InputTypes.TextVariationVisiblePassword,
+        AndroidAutofillInputVariation.OneTimeCode => InputTypes.ClassText | InputTypes.TextFlagNoSuggestions,
+        AndroidAutofillInputVariation.EmailAddress => InputTypes.ClassText | InputTypes.TextVariationEmailAddress,
+        AndroidAutofillInputVariation.Phone => InputTypes.ClassPhone,
+        AndroidAutofillInputVariation.PersonName => InputTypes.ClassText | InputTypes.TextVariationPersonName,
+        AndroidAutofillInputVariation.PostalAddress => InputTypes.ClassText | InputTypes.TextVariationPostalAddress,
+        AndroidAutofillInputVariation.Uri => InputTypes.ClassText | InputTypes.TextVariationUri,
+        _ => InputTypes.ClassText | InputTypes.TextVariationNormal,
+    };
 
     private static Color ToAndroidColor(ThemeColorRgba c) => Color.Argb(
         (byte)Math.Clamp(MathF.Round(c.A * 255f), 0f, 255f),

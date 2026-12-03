@@ -163,14 +163,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         sb.AppendLine();
-        if (_hasSelfDescriptor && _selfDescriptor.HasCustomBaseClass)
-        {
-            sb.AppendLine("public partial class " + _doc.ComponentName);
-        }
-        else
-        {
-            sb.AppendLine("public partial class " + _doc.ComponentName + " : global::Ravia.RaviaComponent");
-        }
+        EmitClassDeclarationHeader(sb);
         sb.AppendLine("{");
         AppendLineHidden(sb);
         if (_staticFields.Length > 0)
@@ -187,6 +180,7 @@ internal sealed partial class RazorCodeEmitter
         sb.AppendLine("    }");
 
         EmitApplyCascadingParametersIfNeeded(sb);
+        EmitAcceptsContextMenuIfNeeded(sb);
 
         if (_eventCases.Count > 0)
         {

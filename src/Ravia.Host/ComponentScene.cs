@@ -26,14 +26,19 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
     /// When <c>true</c> (default), pressing <see cref="KeyCode.T"/> swaps <see cref="ThemePalettes.Dark"/>
     /// and <see cref="ThemePalettes.Light"/> in O(1) without Flexbox relayout.
     /// </param>
+    /// <param name="focusRingMode">
+    /// Global policy controlling automatic default focus rings on primitives and <c>Ravia.Controls</c>
+    /// (defaults to <see cref="FocusRingMode.Always"/>).
+    /// </param>
     public ComponentScene(
         TRoot root,
         ThemePalette? initialPalette = null,
-        bool enableThemeToggleKey = true)
+        bool enableThemeToggleKey = true,
+        FocusRingMode focusRingMode = FocusRingMode.Always)
     {
         ArgumentNullException.ThrowIfNull(root);
         _root = root;
-        _host = new ComponentHost();
+        _host = new ComponentHost { FocusRingMode = focusRingMode };
         _rootId = _host.MountRoot(root);
         _interaction = new InteractionController();
         _initialPalette = initialPalette ?? ThemePalettes.Dark;
@@ -41,6 +46,9 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
             initialPalette.Value.GetColor(ThemeColorId.AppBackground) == ThemePalettes.Dark.GetColor(ThemeColorId.AppBackground);
         _enableThemeToggleKey = enableThemeToggleKey;
     }
+
+    /// <inheritdoc />
+    public void ConfigureFocusRingMode(FocusRingMode mode) => _host.FocusRingMode = mode;
 
     /// <summary>Underlying flat generational component host.</summary>
     public ComponentHost Host => _host;
@@ -495,6 +503,8 @@ public sealed class ComponentScene<TRoot> : IRaviaScene
             PointerEventKind.Move => _interaction.HandlePointerMove(arena, _host, e.X, e.Y, e.Modifiers),
             PointerEventKind.Down when e.Button == PointerButton.Primary => _interaction.HandlePointerDown(arena, _host, e.X, e.Y, e.Modifiers, e.ClickCount),
             PointerEventKind.Up when e.Button == PointerButton.Primary => _interaction.HandlePointerUp(arena, _host, e.X, e.Y, e.Modifiers),
+            PointerEventKind.Down when e.Button == PointerButton.Secondary => _interaction.HandleSecondaryPointerDown(arena, _host, e.X, e.Y, e.Modifiers),
+            PointerEventKind.Up when e.Button == PointerButton.Secondary => _interaction.HandleSecondaryPointerUp(arena, _host, e.X, e.Y, e.Modifiers),
             PointerEventKind.Leave => _interaction.HandlePointerLeave(_host, e.Modifiers),
             PointerEventKind.Scroll => _interaction.HandleScroll(arena, _host, e.X, e.Y, e.ScrollDeltaX, e.ScrollDeltaY, e.Modifiers, e.ScrollPhase, e.Precise),
             _ => false,

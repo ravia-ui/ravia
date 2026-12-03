@@ -185,7 +185,7 @@ public sealed class SegmentedControl : RaviaComponent
                 uint segKey = PackSegmentKey(i);
                 bool isSelected = i == activeIndex;
                 bool segDisabled = Disabled || opt.IsDisabled;
-                bool focused = !segDisabled && b.IsFocused(selfId.Value, segKey);
+                bool focused = !segDisabled && b.ShouldShowFocusRing(selfId.Value, segKey);
                 bool hovered = !segDisabled && !isSelected && b.IsHovered(selfId.Value, segKey);
 
                 Style segStyle = global::Ravia.Style.Default with

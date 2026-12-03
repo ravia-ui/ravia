@@ -154,6 +154,43 @@ internal sealed partial class VirtualCSharpProjector
             return true;
         }
 
+        // Built-in <TextInput Autofill="OneTimeCode" /> or <TextInput Autofill="AutofillContentType.OneTimeCode" /> literal enum projection.
+        if (compVar is null &&
+            string.Equals(tagName, "TextInput", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Autofill", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Literal &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            string rawName = attr.Value.Trim();
+            int prefixLen = 0;
+            if (rawName.StartsWith("global::Ravia.AutofillContentType.", StringComparison.Ordinal))
+            {
+                prefixLen = "global::Ravia.AutofillContentType.".Length;
+            }
+            else if (rawName.StartsWith("Ravia.AutofillContentType.", StringComparison.Ordinal))
+            {
+                prefixLen = "Ravia.AutofillContentType.".Length;
+            }
+            else if (rawName.StartsWith("AutofillContentType.", StringComparison.Ordinal))
+            {
+                prefixLen = "AutofillContentType.".Length;
+            }
+
+            string memberName = rawName.Substring(prefixLen);
+            SourceSpan memberSpan = attr.ValueSpan.Length > prefixLen
+                ? new SourceSpan(
+                    attr.ValueSpan.StartOffset + prefixLen,
+                    memberName.Length,
+                    attr.ValueSpan.Line,
+                    attr.ValueSpan.Column + prefixLen)
+                : attr.ValueSpan;
+            AppendIndent(indent);
+            _sb.Append("_ = global::Ravia.AutofillContentType.");
+            AppendMapped(memberName, memberSpan);
+            _sb.AppendLine(";");
+            return true;
+        }
+
         // [Parameter] RaviaCallback literal method-name binding on custom components (e.g. OnExitComplete="HandleClosed").
         if (compVar is not null &&
             hasCompMetadata &&
