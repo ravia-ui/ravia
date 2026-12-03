@@ -16,13 +16,13 @@ Rules:
 
 | | |
 |---|---|
-| **Updated** | 2026-12-03 (`M4a.2` Zero-GC Motion Engine, GPU Transform/Opacity Side-Table & Declarative Transitions committed on `main` in `314a474`) |
+| **Updated** | 2026-12-03 (`M4b.1` Engine Foundations — CSS Grid, `<Icon>`, SDF Tap-Ripple, `<AnimatedPresence>` & `<TextArea>` committed on `main` in `847c48e`) |
 | **Branch** | `main` |
-| **Last commit** | `314a474` Add MotionExample component and enhance visual effects handling in layout (`M4a.2`) |
-| **Uncommitted** | Tracker updates in `doc/roadmap/` (`progress.md`, `roadmap.md`, `milestones/m4.md`, `known-issues-later.md`) recording `M4a.2` commit `314a474`. |
-| **Current milestone** | **M4 — Blazor App Ergonomics, Responsive Layouts, Navigation, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries: 🟡 In progress** ([`m4.md`](milestones/m4.md): `§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b`/`M4c`/`M4d` next). **M0**–**M3** ✅ Done. |
-| **Next step** | Plan **M4b** (Animated Navigation, Tablet-Adaptive Overlays & `Ravia.Controls`) — or `M4c`/`M4d` in parallel — with `plan-critique-loop` against [`m4.md`](milestones/m4.md) §0 `R5`–`R6`, `R10`–`R11` |
-| **Tests** | At `M4a.2` (`314a474`): `make ci` PASS (`fmt-check` clean, `lint` `0` warnings + Rust `clippy` pedantic/nursery clean, `310/310` C# tests at `90.20%` merged line coverage [`34,651/38,414`], `63/63` Rust tests at `91.98%` line coverage); `make docs` PASS (`docfx metadata --warningsAsErrors` `0` warnings + Astro Starlight `318` pages); Release NativeAOT `Ravia.Samples.M3b --smoke-check` PASS (`0` warnings, `52.74 MiB < 56 MiB`, `1.763 ms` mean Retina frame time, `0 B` GC / 120 frames, `0` idle frames, `O(1)` theme swap PASS; `M0` idle `phys_footprint` measured `~35.2 MiB` vs `35.00 MiB` gate on host, tracked in §5); 2-round `fresh-context-review-loop` + 2 follow-up external code reviews converged cleanly; max non-test file `≤ 984` LOC (`≤ 1,000`). |
+| **Last commit** | `847c48e` Add CSS Grid and SDF Ripple support, enhance TextArea and Icon components (`M4b.1`) |
+| **Uncommitted** | Tracker updates in `doc/roadmap/` (`progress.md`, `roadmap.md`, `milestones/m4.md`) recording `M4b.1` commit `847c48e`. |
+| **Current milestone** | **M4 — Blazor App Ergonomics, Responsive Layouts, Navigation, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries: 🟡 In progress** ([`m4.md`](milestones/m4.md): `§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b.1` ✅ `847c48e`; `M4b.2`/`M4c`/`M4d` next). **M0**–**M3** ✅ Done. |
+| **Next step** | Plan **M4b.2** (Animated Navigation, Tablet-Adaptive Overlays & `Ravia.Controls`) — or `M4c`/`M4d` in parallel — with `plan-critique-loop` against [`m4.md`](milestones/m4.md) §0 `R5`, `R10`–`R11` |
+| **Tests** | At `M4b.1` (`847c48e`): `make ci` PASS (`fmt-check` clean, `lint` `0` warnings + Rust `clippy` pedantic/nursery clean, `350/350` C# tests at `90.22%` merged line coverage [`37,292/41,336`], `72/72` Rust tests at `92.17%` line coverage); `make docs` PASS (`docfx metadata --warningsAsErrors` `0` warnings + Astro Starlight `329` pages); Release NativeAOT `Ravia.Samples.M3b --smoke-check` PASS (`0` warnings, `51.44 MiB < 56 MiB`, `1.965 ms` mean / `3.024 ms` p95 Retina frame time, `0 B` GC / 120 frames, `0` idle frames, `O(1)` theme swap PASS; `M0` idle `phys_footprint` jitter `33.13–35.31 MiB` vs `35.00 MiB` gate tracked in §5); `ravia-code-review` (`verdict: clear`), `spec-auditor` (`Verdict: met`), and external code-review pass converged cleanly; max non-test file `≤ 990` LOC (`≤ 1,000`). |
 | **Quality gate** | `make ci` (plus `make aot-check` and `make docs` on AOT/API/doc changes) |
 
 ## 2. Milestones
@@ -34,7 +34,7 @@ Rules:
 | **M1** Roslyn `.razor` compiler & reactive core | ✅ Done (`febfc1d`; [M1a](../plans/m1a-razor-compiler.plan.md), [M1b](../plans/m1b-reactive-core.plan.md)) |
 | **M2** Core controls, macOS bridge, bare mobile hosts & `.ravia` LSP | ✅ Done (`3c159f5`, `f63de74`, `5c178e4`, `3799010`, `202abdc`; [M2a](../plans/m2a-core-controls.plan.md), [M2a2](../plans/m2a2-images-and-ime.plan.md), [M2b](../plans/m2b.plan.md), [M2c](../plans/m2c.plan.md), [LSP/Rider](../plans/ravia-lsp-rider.plan.md)) |
 | **M3** `<GpuViewport>`, `<Video>`, `<NativeHost>` & Fragments | ✅ Done — [details](milestones/m3.md) (`M3a` `1a21701`/`9fb86fb` ✅, `M3b` `6597ec8` ✅, `M3b.2` `0e20134` ✅) |
-| **M4** Blazor app DX, Responsive Layouts, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries | 🟡 In progress — [details](milestones/m4.md) (`§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b`/`M4c`/`M4d` → `M4e` next) |
+| **M4** Blazor app DX, Responsive Layouts, `Ravia.Controls`, Animations, `Ravia.Testing`, Dev Tooling & `.ravia` Libraries | 🟡 In progress — [details](milestones/m4.md) (`§0` `R1`–`R11` locked ✅; `M4a.1` ✅ `c562a8a`; `M4a.2` ✅ `314a474`; `M4b.1` ✅ `847c48e`; `M4b.2`/`M4c`/`M4d` → `M4e` next) |
 | **M5** Studio canvas, variable fonts, 2D `<Canvas>`, gestures, `Ravia.Maps` & `Ravia.A2Ui` | ⬜ Outline only — needs `milestones/m5.md` grounded against `pt_app` before starting (`M5d` `Ravia.A2Ui` can run in parallel once `M4` closes) |
 | **M6** Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins & `pt_app` rewrite | ⬜ Outline only — needs `milestones/m6.md` grounded against `pt_app` & `pt-engine` before starting |
 | **M7** Windows/Linux desktop hosts & Phase-2 Web | ⬜ Outline only — needs `milestones/m7.md` before starting |
@@ -62,8 +62,8 @@ Shipped & active milestone detail lives in [`milestones/`](milestones/) and lock
 
 The active milestone's remaining steps live in its progress file; this list holds only the next one or two concrete steps.
 
-- [x] **Finish & commit `M4a.2` (Zero-GC Motion Engine, GPU Transform/Opacity Side-Table & Declarative Transitions)** ([`m4.md`](milestones/m4.md) §1): verified (`310/310` C# tests @ `90.20%`, `63/63` Rust tests @ `91.98%`, `make docs` `318` pages, `M3b` NativeAOT `--smoke-check` `52.74 MiB` / `0 B` GC, dual-lens + external code reviews converged) and committed (`314a474`)
-- [ ] **Plan & implement `M4b` (Animated Navigation, Tablet-Adaptive Overlays & `Ravia.Controls`)** ([`m4.md`](milestones/m4.md) §1): run `plan-critique-loop` against §0 `R5`–`R6`, `R10`–`R11` (or start `M4c` `Ravia.Testing` / `M4d` Templates & `Ravia.Diagnostics` in parallel)
+- [x] **Finish & commit `M4b.1` (Engine Foundations: CSS Grid, `<Icon>`, SDF Tap-Ripple, `<AnimatedPresence>` & `<TextArea>`)** ([`m4.md`](milestones/m4.md) §1): verified (`350/350` C# tests @ `90.22%`, `72/72` Rust tests @ `92.17%`, `make docs` `329` pages, `M3b` NativeAOT `--smoke-check` `51.44 MiB` / `0 B` GC, `ravia-code-review` + `spec-auditor` + external review converged) and committed (`847c48e`)
+- [ ] **Plan & implement `M4b.2` (Animated Navigation, Tablet-Adaptive Overlays & `Ravia.Controls`)** ([`m4.md`](milestones/m4.md) §1): run `plan-critique-loop` against §0 `R5`, `R10`–`R11` (or start `M4c` `Ravia.Testing` / `M4d` Templates & `Ravia.Diagnostics` in parallel)
 
 ## 5. Known issues and open points
 
@@ -71,7 +71,7 @@ Issues that affect day-to-day work now. Cross-milestone items deferred to `M5`�
 
 | Item | Notes |
 |---|---|
-| `M0` & `M2b` NativeAOT idle `phys_footprint` on macOS (`make aot-check`) | `Ravia.Samples.M0` measured `35.16–35.30 MiB` vs its `35.00 MiB` gate on this host (while passing `0` warnings, `0 B` GC, `0` idle frames, `7.69 ms` swapchain init, `2.62 ms` mean Retina frame time; `M3b` improved from `53.86` → `52.74 MiB < 56 MiB`). `M2b` (`MacOsBridge.CreateDefault` + `NSApplication.mainMenu`) previously measured `39.86 MiB` vs `35 MiB`. Profile `M0` with `vmmap -summary` before adjusting gates or trimming baseline allocations. |
+| `M0` & `M2b` NativeAOT idle `phys_footprint` on macOS (`make aot-check`) | `Ravia.Samples.M0` fluctuates around `33.13–35.31 MiB` vs its `35.00 MiB` gate depending on macOS WindowServer/Metal state (while passing `0` warnings, `0 B` GC, `0` idle frames, `1.55 ms` mean Retina frame time; `M3b` improved to `49.74–51.44 MiB < 56 MiB`). `M2b` (`MacOsBridge.CreateDefault` + `NSApplication.mainMenu`) previously measured `39.86 MiB` vs `35 MiB`. Profile `M0` with `vmmap -summary` before adjusting gates or trimming baseline allocations. |
 | Mobile `.NET` workloads (`RaviaUi.Mobile.slnx`) | `Ravia.Host.iOS`, `Ravia.Host.Android`, and `Ravia.Bridge.MauiEssentials` live in `RaviaUi.Mobile.slnx` and stay workload-gated; shared mobile logic lives in `src/Ravia.Host/Mobile/*` and is unit-tested under `make ci`, while Rust mobile targets verify via `make check-rust-mobile`. Verify real device/simulator builds once `net11.0-ios` / `net11.0-android` workloads are installed. |
 | NuGet `Ravia` / `Ravia.*` name reservation | Reminder from `doc/05`: publish an alpha placeholder and reserve the `Ravia.*` package prefix on NuGet.org before public announcement (tracked for `M6c` or earlier at user discretion). |
 
@@ -85,6 +85,13 @@ Standard commands from the repository root (`make help` lists every target):
 - `make check-rust-mobile` — cross-check `native/ravia_native` for iOS, iOS Simulator, and Android
 
 ## 7. Session log
+
+### 2026-12-03 — Shipped & committed `M4b.1` (Engine Foundations: CSS Grid, `<Icon>`, SDF Tap-Ripple, `<AnimatedPresence>` & `<TextArea>`, `847c48e`)
+
+- Planned and locked `M4b.1` Path A (`D1`–`D10`, **GO**) in [`m4b1-grid-icon-ripple-presence-textarea.plan.md`](../plans/m4b1-grid-icon-ripple-presence-textarea.plan.md) after `plan-critic` review + `implementation-readiness-check`.
+- Implemented all 5 phases across Rust (`abi_m4b.rs`, `icon_paths.rs`, `icon_atlas.rs`, `atlas_multiline.rs`, `ffi_text.rs`, `gpu/emit_m4b.rs`, `primitives.wgsl`, `layout.rs`), C# core (`GridLayout.cs`, `RaviaIcon.cs`, `RippleEffect.cs`, `RipplePool.cs`, `AnimatedPresence.cs`, `FrameBuilderState.M4b.cs`, `InteractionController.Ripple.cs`, `TextInputBuffer.Multiline.cs`, `TextInputStateTable.Multiline.cs`), Roslyn compiler + LSP (`TailwindParser.GridAndRipple.cs`, `RazorCodeEmitter.M4b.cs`, `VirtualCSharpProjector.M4.cs`), `Ravia.Samples.M3b` (`ResponsiveStatusStrip.ravia`), and Learn docs + compile-checked `M4b1PrimitivesExample`.
+- Converged `ravia-code-review` (`verdict: clear`), `spec-auditor` (`Verdict: met`, all 8 Must-Fail Matrix rows verified), and an external code review pass (growing `ComponentHost` post-prune callback queue cleanly past 32 with 0 B steady-state GC, mirroring native's `8 KiB` SVG path cap in `FrameBuilderState.IconPath`, and fixing empty `IconPath("")` built-in icon aliasing).
+- Verified `make ci` (`350/350` C# tests @ `90.22%`, `72/72` Rust tests @ `92.17%`, `0` warnings), `make docs` (`0` warnings, `329` pages), `Ravia.Samples.M3b` Release NativeAOT `--smoke-check` (`51.44 MiB < 56 MiB`, `1.965 ms` mean Retina frame time, `0 B` GC, `0` idle frames), and all non-test files `≤ 990` LOC. Committed & pushed on `main` (`847c48e`).
 
 ### 2026-12-03 — Shipped & committed `M4a.2` (Zero-GC Motion Engine, GPU Transform/Opacity Side-Table & Declarative Transitions, `314a474`)
 
@@ -124,11 +131,11 @@ Start by reading, in this order:
 3. doc/roadmap/roadmap.md (unified M0–M7 scope and done-when)
 4. doc/roadmap/milestones/m4.md (M4 locked §0 rules R1–R11 & slice breakdown)
 
-State: branch main, last commit 314a474 (M4a.2 Zero-GC Motion Engine, GPU Transform/Opacity Side-Table & Declarative Transitions — 310/310 C# tests @ 90.20%, 63/63 Rust tests @ 91.98%, make docs 318 pages, M3b NativeAOT --smoke-check 52.74 MiB / 0 B GC). M0–M3, M4a.1 (c562a8a), and M4a.2 (314a474) are complete and committed on main. Check git status and git log first.
+State: branch main, last commit 847c48e (M4b.1 Engine Foundations — CSS Grid, `<Icon>`, SDF Tap-Ripple, `<AnimatedPresence>` & `<TextArea>` — 350/350 C# tests @ 90.22%, 72/72 Rust tests @ 92.17%, make docs 329 pages, M3b NativeAOT --smoke-check 51.44 MiB / 0 B GC). M0–M3, M4a.1 (c562a8a), M4a.2 (314a474), and M4b.1 (847c48e) are complete and committed on main. Check git status and git log first.
 
 Next task:
-- Plan M4b (Animated Navigation, Tablet-Adaptive Overlays & Ravia.Controls — `<AnimatedPresence>`, `Ravia.Navigation`, `<AdaptiveScaffold>`, `<SplitView>`, exposed `taffy` CSS Grid, `ShowDialogAsync`/`ShowSheetAsync`, press scale/SDF ripple, `<Icon>`, and standard form controls) using the plan-critique-loop skill against doc/roadmap/milestones/m4.md §0 R5–R6, R10–R11 and wait for approval before implementing.
-- (Optional parallel alternative: M4c `Ravia.Testing` or M4d Templates & `Ravia.Diagnostics` can also be planned independently now that M4a is complete.)
+- Plan M4b.2 (Animated Navigation, Tablet-Adaptive Overlays & Ravia.Controls — `Ravia.Navigation`, `<AdaptiveScaffold>`, `<SplitView>`, animated `ShowDialogAsync<T>` / spring-coupled `ShowSheetAsync<T>`, persistent multi-detent `<BottomSheet>`, `<Menu>`, `<ConfirmDialog>`, `<Snackbar>`, `InputModality` touch sizing, standard form/inspector controls + `<DatePicker>`/`<Calendar>`, `<Carousel>`/`<PagerView>`, `<ScrollView>` pull-to-refresh & `OnEndReached`, and `<Form>`/`<ValidationMessage>`) using the plan-critique-loop skill against doc/roadmap/milestones/m4.md §0 R5, R10–R11 and wait for approval before implementing.
+- (Optional parallel alternative: M4c `Ravia.Testing` or M4d Templates & `Ravia.Diagnostics` can also be planned independently now that M4a and M4b.1 are complete.)
 
 Rules: follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, ≤ 1,000 LOC per non-test file); do not commit or push unless I ask; use the session-handoff skill to update doc/roadmap/ when a slice or session wraps up.
 ```

@@ -146,7 +146,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
    - `@bind-Value` two-way binding and captured-key event lambda lowering (`OnClick="() => Select(el.Id)"` → zero-GC keyed `UiCommand`).
    - **Zero-GC Motion Engine & Declarative Tailwind Transitions:** Expand `AnimationPool` with timed `EasingCurve` tweens, spring initial-velocity handoff, looping curves (`animate-spin`/`animate-pulse`, auto-paused on unmount/background), and `ColorRgba` interpolation; add post-layout GPU `Translate(x,y)`, `Scale(x,y)`, and `Opacity` (animating at 120 Hz with zero `taffy` re-layout); support Tailwind `transition*`, `duration-*`, `ease-*`, `scale-*`, `translate-*`, and `animate-*` tokens with automatic previous-frame style interpolation.
 2. **M4b — Animated Navigation, Tablet-Adaptive Overlays & `Ravia.Controls` *(split into `M4b.1` engine foundations + `M4b.2` controls & navigation)*:**
-   - *`M4b.1` (Engine Foundations — in progress):* `<AnimatedPresence>` exit/unmount lifecycle coordinator, exposed **`taffy` CSS Grid** (`grid`, `grid-cols-*`, `grid-auto-fit-*` / `minmax`), monochrome `<Icon>` primitive (curated icons + arbitrary SVG path atlas), built-in press feedback & single-pass SDF Material tap-ripple in `primitives.wgsl`, and multi-line wrapped `<TextArea>`.
+   - *`M4b.1` (Engine Foundations — ✅ `847c48e`):* `<AnimatedPresence>` exit/unmount lifecycle coordinator, exposed **`taffy` CSS Grid** (`grid`, `grid-cols-*`, `grid-auto-fit-*` / `minmax`), monochrome `<Icon>` primitive (curated icons + arbitrary SVG path atlas), built-in press feedback & single-pass SDF Material tap-ripple in `primitives.wgsl`, and multi-line wrapped `<TextArea>`.
    - *`M4b.2` (Navigation, Adaptive Overlays & `Ravia.Controls`):*
      - **`Ravia.Navigation`:** Stack/route navigation with platform-matched transitions (iOS horizontal slide + parallax + gesture-driven swipe-back with spring velocity handoff; Android fade-up / Back; desktop subtle fade/slide) and explicit, reflection-free composable route registration so app feature libraries (`<ProjectReference>` / NuGet) contribute routes cleanly under NativeAOT.
      - **Tablet-First Adaptive Shells:** `<AdaptiveScaffold>` (Bottom Bar on `Compact` ↔ Navigation Rail on `Medium` ↔ persistent Sidebar on `Expanded`) and `<SplitView>` (Master-Detail on tablet/desktop ↔ pushed route on phone/Slide Over).
@@ -168,7 +168,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** A newly scaffolded `dotnet new ravia` multi-screen app (list + inspector form + adaptive sheet + navigation + ViewModel reactivity) debugs with `.ravia` breakpoints on desktop/emulators, exposes its live visual tree & GPU box-model pick overlay via `Ravia.Diagnostics`, runs with `0 B` steady-state GC, and passes `Ravia.Testing` widget tests.
 
-*Status: 🟡 **In progress** ([`milestones/m4.md`](milestones/m4.md) — `§0` `R1`–`R11` locked; `M4a.1` ✅ `c562a8a`, `M4a.2` ✅ `314a474`; `M4b` / `M4c` / `M4d` next).*
+*Status: 🟡 **In progress** ([`milestones/m4.md`](milestones/m4.md) — `§0` `R1`–`R11` locked; `M4a.1` ✅ `c562a8a`, `M4a.2` ✅ `314a474`, `M4b.1` ✅ `847c48e`; `M4b.2` / `M4c` / `M4d` next).*
 
 ---
 
