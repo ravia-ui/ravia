@@ -75,6 +75,10 @@ public sealed class NumericField : RaviaComponent
     [Parameter]
     public string? AriaLabel { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key attached strictly to the editable input element.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
@@ -187,6 +191,8 @@ public sealed class NumericField : RaviaComponent
         {
             b.SetAccessibilityLabel(inputIdx, selfId.Value, InputKey, AriaLabel);
         }
+
+        b.SetTestId(inputIdx, selfId.Value, InputKey, TestId);
 
         if (!string.IsNullOrEmpty(Suffix))
         {

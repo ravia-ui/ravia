@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Testing</AssemblyName>
+    <RootNamespace>Ravia.Testing</RootNamespace>
+    <PackageId>Ravia.Testing</PackageId>
+    <Description>Headless UI component testing harness, shared IRaviaDriver automation contract, pure-C# PNG golden/mockup heatmap diffing, Layout Geometry JSON dumps, automated visual/layout linters, and 0 B GC assertions for Ravia UI on .NET NativeAOT.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+  </ItemGroup>
+</Project>

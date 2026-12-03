@@ -13,6 +13,7 @@ internal sealed partial class RazorCodeEmitter
         SourceSpan dynamicStyleSpan = default;
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
+        string? testIdExpr = null;
         string sourceExpr = "null";
         string controllerExpr = "null";
         string playingExpr = "false";
@@ -81,7 +82,7 @@ internal sealed partial class RazorCodeEmitter
             {
                 playbackRateExpr = ParseVideoFloatAttr(attr, "PlaybackRate");
             }
-            else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
+            else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
             {
             }
             else if (TryBindVideoEventAttribute(attr, boundEvents))
@@ -148,7 +149,13 @@ internal sealed partial class RazorCodeEmitter
             .AppendLine(");");
 
         AppendIndent(innerIndent);
-        _renderBody.Append("_ = b.OpenVideo(").Append(styleArg)
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr);
+        if (nodeVar is null)
+        {
+            _renderBody.Append("_ = ");
+        }
+
+        _renderBody.Append("b.OpenVideo(").Append(styleArg)
             .Append(", in ").Append(propsVar)
             .Append(", selfId.Value, ").Append(keyArg)
             .Append(", ").Append(interactionFlagsExpr)
@@ -159,6 +166,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.AppendLine(");");
+        EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
 
         if (!el.Children.IsEmpty)
         {

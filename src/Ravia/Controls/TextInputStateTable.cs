@@ -1,6 +1,20 @@
 namespace Ravia;
 
 /// <summary>
+/// Read-only metadata snapshot for a mounted <c>&lt;TextInput&gt;</c> or <c>&lt;TextArea&gt;</c> slot,
+/// queried on demand by <c>Ravia.Testing</c> and inspection tools with 0 B GC.
+/// </summary>
+/// <param name="IsPassword"><c>true</c> when input text must be masked (e.g., <c>'\u2022'</c>) in dumps and accessibility.</param>
+/// <param name="IsReadOnly"><c>true</c> when edits are rejected.</param>
+/// <param name="IsMultiline"><c>true</c> for wrapped multi-line <c>&lt;TextArea&gt;</c> slots.</param>
+/// <param name="TextNodeIndex">Arena node index of the internal shaped text node, or <see cref="ElementNode.NoneIndex"/>.</param>
+public readonly record struct TextInputMetadataSnapshot(
+    bool IsPassword,
+    bool IsReadOnly,
+    bool IsMultiline,
+    uint TextNodeIndex);
+
+/// <summary>
 /// Pre-allocated zero-GC table of active <c>&lt;TextInput&gt;</c> editing buffers and layout/typography
 /// metadata owned by <see cref="ComponentHost"/>.
 /// </summary>
@@ -203,6 +217,27 @@ public sealed partial class TextInputStateTable
 
     /// <summary>Gets the active slot for (<paramref name="componentId"/>, <paramref name="stableKey"/>), or <c>null</c>.</summary>
     internal TextInputSlot? TryGetSlot(uint componentId, uint stableKey) => FindByStableKey(componentId, stableKey);
+
+    /// <summary>
+    /// Looks up read-only metadata (<c>IsPassword</c>, <c>IsReadOnly</c>, <c>IsMultiline</c>, <c>TextNodeIndex</c>)
+    /// for (<paramref name="componentId"/>, <paramref name="stableKey"/>) with 0 B GC.
+    /// </summary>
+    public bool TryGetInputMetadata(uint componentId, uint stableKey, out TextInputMetadataSnapshot snapshot)
+    {
+        TextInputSlot? slot = FindByStableKey(componentId, stableKey);
+        if (slot is null)
+        {
+            snapshot = default;
+            return false;
+        }
+
+        snapshot = new TextInputMetadataSnapshot(
+            slot.IsPassword,
+            slot.IsReadOnly,
+            slot.IsMultiline,
+            slot.TextNodeIndex);
+        return true;
+    }
 
     /// <summary>Reads the UTF-8 editing buffer slice for (<paramref name="componentId"/>, <paramref name="stableKey"/>) with 0 B GC.</summary>
     public bool TryGetTextUtf8(uint componentId, uint stableKey, out ReadOnlySpan<byte> utf8)

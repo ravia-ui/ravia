@@ -16,6 +16,24 @@ internal sealed partial class RazorCodeEmitter
         return true;
     }
 
+    private bool TryParseTestIdAttribute(RazorAttributeNode attr, ref string? testIdExpr)
+    {
+        if (!string.Equals(attr.Name, "TestId", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        testIdExpr = ParseStringAccessibilityAttr(attr);
+        return true;
+    }
+
+    private bool TryParseNodeMetadataAttribute(
+        RazorAttributeNode attr,
+        ref string? ariaLabelExpr,
+        ref string? testIdExpr) =>
+        TryParseAriaLabelAttribute(attr, ref ariaLabelExpr) ||
+        TryParseTestIdAttribute(attr, ref testIdExpr);
+
     private string? ParseStringAccessibilityAttr(RazorAttributeNode attr)
     {
         if (attr.ValueKind == RazorAttributeValueKind.Expression)
@@ -43,9 +61,9 @@ internal sealed partial class RazorCodeEmitter
         return "\"" + EscapeCSharpString(attr.Value) + "\"";
     }
 
-    private string? EmitAccessibilityCapturePrefix(string? ariaLabelExpr, int styleId)
+    private string? EmitAccessibilityCapturePrefix(string? ariaLabelExpr, int styleId, string? testIdExpr = null)
     {
-        if (ariaLabelExpr is null)
+        if (ariaLabelExpr is null && testIdExpr is null)
         {
             return null;
         }
@@ -59,16 +77,28 @@ internal sealed partial class RazorCodeEmitter
         string? ariaLabelExpr,
         string? nodeVar,
         string keyArg,
-        int indent)
+        int indent,
+        string? testIdExpr = null)
     {
-        if (ariaLabelExpr is null || nodeVar is null)
+        if (nodeVar is null)
         {
             return;
         }
 
-        AppendIndent(indent);
-        _renderBody.Append("b.SetAccessibilityLabel(").Append(nodeVar)
-            .Append(", selfId.Value, ").Append(keyArg)
-            .Append(", ").Append(ariaLabelExpr).AppendLine(");");
+        if (ariaLabelExpr is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append("b.SetAccessibilityLabel(").Append(nodeVar)
+                .Append(", selfId.Value, ").Append(keyArg)
+                .Append(", ").Append(ariaLabelExpr).AppendLine(");");
+        }
+
+        if (testIdExpr is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append("b.SetTestId(").Append(nodeVar)
+                .Append(", selfId.Value, ").Append(keyArg)
+                .Append(", ").Append(testIdExpr).AppendLine(");");
+        }
     }
 }

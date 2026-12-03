@@ -60,6 +60,10 @@ public sealed class Slider : RaviaComponent
     [Parameter]
     public string? AriaLabel { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
@@ -143,6 +147,8 @@ public sealed class Slider : RaviaComponent
         {
             b.SetAccessibilityLabel(hitIdx, selfId.Value, TrackKey, AriaLabel);
         }
+
+        b.SetTestId(hitIdx, selfId.Value, TrackKey, TestId);
 
         Span<byte> formattedBuf = stackalloc byte[64];
         int formattedLen = FormatValueUtf8(clamped, ValueFormat, formattedBuf);

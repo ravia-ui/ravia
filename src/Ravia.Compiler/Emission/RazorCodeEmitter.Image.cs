@@ -24,6 +24,7 @@ internal sealed partial class RazorCodeEmitter
         string? srcExpr = null;
         string? altExpr = null;
         string? ariaLabelExpr = null;
+        string? testIdExpr = null;
         bool srcIsStaticLiteral = false;
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
@@ -64,7 +65,7 @@ internal sealed partial class RazorCodeEmitter
             {
                 altExpr = ParseStringAccessibilityAttr(attr);
             }
-            else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
+            else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
             {
             }
             else if (string.Equals(attr.Name, "Placeholder", StringComparison.Ordinal))
@@ -136,7 +137,13 @@ internal sealed partial class RazorCodeEmitter
 
         string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
-        _renderBody.Append("_ = b.Image(").Append(styleArg)
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr);
+        if (nodeVar is null)
+        {
+            _renderBody.Append("_ = ");
+        }
+
+        _renderBody.Append("b.Image(").Append(styleArg)
             .Append(", in ").Append(srcRef)
             .Append(", fitOverride: ").Append(fitExpr)
             .Append(", placeholderBackground: ").Append(placeholderExpr)
@@ -149,6 +156,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.AppendLine(");");
+        EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
 
         EndOptionalBlock(needsBlock: true, indent);
     }

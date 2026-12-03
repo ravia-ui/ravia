@@ -35,6 +35,10 @@ public sealed class ValidationMessage : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {
@@ -91,6 +95,7 @@ public sealed class ValidationMessage : RaviaComponent
 
         uint rootIdx = b.OpenBox(in rowStyle, selfId.Value, RootKey);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Status);
+        b.SetTestId(rootIdx, selfId.Value, RootKey, TestId);
 
         if (ShowIcon)
         {

@@ -428,9 +428,28 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
                 return;
             }
 
-            if (_primaryRenderer is null || !_primaryRenderer.TryGetTarget(out IRaviaContextDetachTarget? lockedPrimary))
+            if (_primaryRenderer is null)
             {
                 Volatile.Write(ref _primaryRenderer, new WeakReference<IRaviaContextDetachTarget>(renderer));
+                return;
+            }
+
+            if (!_primaryRenderer.TryGetTarget(out IRaviaContextDetachTarget? lockedPrimary))
+            {
+                // Reuse the existing WeakReference handle in-place (0 B GC) when a prior renderer is collected.
+                _primaryRenderer.SetTarget(renderer);
+                if (_extraRenderers is not null)
+                {
+                    for (int i = _extraRenderers.Count - 1; i >= 0; i--)
+                    {
+                        if (!_extraRenderers[i].TryGetTarget(out IRaviaContextDetachTarget? existing) ||
+                            ReferenceEquals(existing, renderer))
+                        {
+                            _extraRenderers.RemoveAt(i);
+                        }
+                    }
+                }
+
                 return;
             }
 

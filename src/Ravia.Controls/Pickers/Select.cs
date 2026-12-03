@@ -93,6 +93,10 @@ public sealed class Select : RaviaComponent
     [Parameter]
     public string? AriaLabel { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
@@ -190,6 +194,8 @@ public sealed class Select : RaviaComponent
         {
             b.SetAccessibilityLabel(triggerIdx, selfId.Value, TriggerKey, AriaLabel);
         }
+
+        b.SetTestId(triggerIdx, selfId.Value, TriggerKey, TestId);
 
         if (selected.HasValue)
         {

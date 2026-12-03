@@ -13,6 +13,7 @@ internal sealed partial class RazorCodeEmitter
         SourceSpan dynamicStyleSpan = default;
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
+        string? testIdExpr = null;
         string? hostExpr = null;
         var boundEvents = new List<BoundEvent>();
 
@@ -44,7 +45,7 @@ internal sealed partial class RazorCodeEmitter
                     hostExpr = $"(global::Ravia.INativeHostSurface?)({attr.Value})";
                 }
             }
-            else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
+            else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
             {
             }
             else if (TryBindEventAttribute(attr, boundEvents))
@@ -83,7 +84,7 @@ internal sealed partial class RazorCodeEmitter
 
         SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
-        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) || hasKeyVar || ariaLabelExpr is not null;
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
@@ -103,7 +104,13 @@ internal sealed partial class RazorCodeEmitter
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         AppendIndent(innerIndent);
-        _renderBody.Append("_ = b.OpenNativeHost(").Append(styleArg)
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr);
+        if (nodeVar is null)
+        {
+            _renderBody.Append("_ = ");
+        }
+
+        _renderBody.Append("b.OpenNativeHost(").Append(styleArg)
             .Append(", ").Append(hostExpr)
             .Append(", selfId.Value, ").Append(keyArg)
             .Append(", ").Append(interactionFlagsExpr)
@@ -114,6 +121,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.AppendLine(");");
+        EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
 
         if (!el.Children.IsEmpty)
         {

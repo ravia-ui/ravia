@@ -3,8 +3,26 @@ using System.Text;
 namespace Ravia;
 
 /// <summary>
-/// Flat, zero-GC per-node accessibility metadata table owned by <see cref="ComponentHost"/>.
-/// Stores explicit <c>AriaLabel</c>, <c>&lt;Image Alt&gt;</c>, and <c>&lt;TextInput Placeholder&gt;</c>
+/// Read-only snapshot of explicit per-node accessibility and testing metadata queried on demand
+/// by assistive tech or <c>Ravia.Testing</c> without requiring <c>InternalsVisibleTo</c>.
+/// </summary>
+/// <param name="TestId">Explicit <c>TestId</c> string assigned to the node, or <c>null</c>.</param>
+/// <param name="Label">Explicit <c>AriaLabel</c> or <c>&lt;Image Alt&gt;</c> text, or <c>null</c>.</param>
+/// <param name="Placeholder">Decoded <c>&lt;TextInput&gt;</c> / <c>&lt;TextArea&gt;</c> placeholder text, or <c>null</c>.</param>
+/// <param name="HasRoleOverride"><c>true</c> when an explicit semantic <see cref="AccessibilityRole"/> override was recorded.</param>
+/// <param name="RoleOverride">Explicit semantic <see cref="AccessibilityRole"/> override when <paramref name="HasRoleOverride"/> is <c>true</c>.</param>
+/// <param name="Value">Decoded explicit semantic value text (e.g., <c>"On"</c>, <c>"72%"</c>), or <c>null</c>.</param>
+public readonly record struct NodeMetadataSnapshot(
+    string? TestId,
+    string? Label,
+    string? Placeholder,
+    bool HasRoleOverride,
+    AccessibilityRole RoleOverride,
+    string? Value);
+
+/// <summary>
+/// Flat, zero-GC per-node accessibility and testing metadata table owned by <see cref="ComponentHost"/>.
+/// Stores explicit <c>TestId</c>, <c>AriaLabel</c>, <c>&lt;Image Alt&gt;</c>, and <c>&lt;TextInput Placeholder&gt;</c>
 /// UTF-8 byte buffers without managed heap allocations on steady-state frames when assistive tech is inactive.
 /// </summary>
 public sealed class AccessibilityMetadataTable
@@ -18,6 +36,7 @@ public sealed class AccessibilityMetadataTable
         public ComponentId OwnerId;
         public uint StableKey;
         public uint NodeIndex;
+        public string? TestId;
         public string? Label;
         public byte[]? PlaceholderUtf8;
         public int PlaceholderUtf8Length;
@@ -73,6 +92,50 @@ public sealed class AccessibilityMetadataTable
         if (!ReferenceEquals(slot.Label, label))
         {
             slot.Label = label;
+        }
+
+        slot.VisitedFrame = currentFrame;
+    }
+
+    /// <summary>
+    /// Records or clears an explicit <c>TestId</c> lookup key for <paramref name="nodeIndex"/>
+    /// with 0 B steady-state GC allocation.
+    /// </summary>
+    internal void SetTestId(
+        ComponentId ownerId,
+        uint stableKey,
+        uint nodeIndex,
+        string? testId,
+        uint currentFrame)
+    {
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        ResolveKey(ownerId, stableKey, nodeIndex, out bool isExplicitKey, out uint effectiveKey);
+        if (string.IsNullOrEmpty(testId))
+        {
+            if (_count == 0)
+            {
+                return;
+            }
+
+            int existing = FindExisting(ownerId, isExplicitKey, effectiveKey);
+            if (existing >= 0)
+            {
+                _slots[existing].TestId = null;
+            }
+
+            return;
+        }
+
+        int idx = FindOrAllocate(ownerId, isExplicitKey, effectiveKey);
+        ref MetadataSlot slot = ref _slots[idx];
+        slot.NodeIndex = nodeIndex;
+        if (!ReferenceEquals(slot.TestId, testId) && !string.Equals(slot.TestId, testId, StringComparison.Ordinal))
+        {
+            slot.TestId = testId;
         }
 
         slot.VisitedFrame = currentFrame;
@@ -212,6 +275,74 @@ public sealed class AccessibilityMetadataTable
 
         valueUtf8.CopyTo(slot.ValueUtf8);
         slot.ValueUtf8Length = valueUtf8.Length;
+    }
+
+    /// <summary>
+    /// Looks up the explicit <c>TestId</c> recorded for <paramref name="nodeIndex"/> with 0 B GC.
+    /// Returns <c>true</c> only when an active, non-null <c>TestId</c> is attached to <paramref name="nodeIndex"/>.
+    /// </summary>
+    public bool TryGetTestIdForNode(uint nodeIndex, out string? testId)
+    {
+        if (_count == 0 || nodeIndex == ElementNode.NoneIndex)
+        {
+            testId = null;
+            return false;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref readonly MetadataSlot slot = ref _slots[i];
+            if (slot.Active && slot.NodeIndex == nodeIndex && slot.TestId is not null)
+            {
+                testId = slot.TestId;
+                return true;
+            }
+        }
+
+        testId = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Looks up the complete explicit accessibility and testing metadata recorded for <paramref name="nodeIndex"/>.
+    /// Lazily decodes UTF-8 placeholder/value buffers strictly on demand (never called on steady-state render frames).
+    /// </summary>
+    public bool TryGetNodeMetadata(uint nodeIndex, out NodeMetadataSnapshot snapshot)
+    {
+        if (_count == 0 || nodeIndex == ElementNode.NoneIndex)
+        {
+            snapshot = default;
+            return false;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref readonly MetadataSlot slot = ref _slots[i];
+            if (slot.Active && slot.NodeIndex == nodeIndex)
+            {
+                string? testId = slot.TestId;
+                string? label = slot.Label;
+                string? placeholder = slot.PlaceholderUtf8 is not null && slot.PlaceholderUtf8Length > 0
+                    ? Encoding.UTF8.GetString(slot.PlaceholderUtf8, 0, slot.PlaceholderUtf8Length)
+                    : null;
+                bool hasRoleOverride = slot.HasRoleOverride;
+                AccessibilityRole roleOverride = slot.RoleOverride;
+                string? value = slot.ValueUtf8 is not null && slot.ValueUtf8Length > 0
+                    ? Encoding.UTF8.GetString(slot.ValueUtf8, 0, slot.ValueUtf8Length)
+                    : null;
+                if (testId is not null || label is not null || placeholder is not null || hasRoleOverride || value is not null)
+                {
+                    snapshot = new NodeMetadataSnapshot(testId, label, placeholder, hasRoleOverride, roleOverride, value);
+                    return true;
+                }
+
+                snapshot = default;
+                return false;
+            }
+        }
+
+        snapshot = default;
+        return false;
     }
 
     /// <summary>

@@ -1,0 +1,74 @@
+using Ravia.Bridge;
+
+namespace Ravia.Testing;
+
+/// <summary>
+/// Configuration options for <see cref="RaviaTestHost.Create{TRoot}"/>.
+/// </summary>
+public sealed class RaviaTestHostOptions
+{
+    /// <summary>Default test options (<c>800×600 @ 1x</c>, <see cref="InputModality.Pointer"/>, Dark theme, lazy GPU).</summary>
+    public static RaviaTestHostOptions Default { get; } = new();
+
+    /// <summary>Initial logical viewport width in points (default <c>800</c>).</summary>
+    public float LogicalWidth { get; init; } = 800f;
+
+    /// <summary>Initial logical viewport height in points (default <c>600</c>).</summary>
+    public float LogicalHeight { get; init; } = 600f;
+
+    /// <summary>Initial display DPI scale factor (default <c>1.0</c>).</summary>
+    public float DpiScale { get; init; } = 1f;
+
+    /// <summary>Initial input modality (<see cref="InputModality.Pointer"/> or <see cref="InputModality.Touch"/>).</summary>
+    public InputModality InputModality { get; init; } = InputModality.Pointer;
+
+    /// <summary>Initial OS safe-area and software-keyboard insets.</summary>
+    public SafeAreaInsets SafeArea { get; init; }
+
+    /// <summary>Initial GPU theme palette (defaults to <see cref="ThemePalettes.Dark"/>).</summary>
+    public ThemePalette? InitialPalette { get; init; }
+
+    /// <summary>Global focus-ring visibility policy (defaults to <see cref="FocusRingMode.Always"/>).</summary>
+    public FocusRingMode FocusRingMode { get; init; } = FocusRingMode.Always;
+
+    /// <summary>When <c>true</c> (default), pressing <see cref="KeyCode.T"/> swaps Dark/Light themes in O(1).</summary>
+    public bool EnableThemeToggleKey { get; init; } = true;
+
+    /// <summary>
+    /// When <c>false</c> (default), runs fast layout-only <see cref="Ravia.Gpu.RaviaGpuContext"/> until
+    /// <see cref="IRaviaDriver.CaptureScreenshotAsync"/> or <see cref="IRaviaDriver.CapturePngAsync"/> is invoked.
+    /// Set <c>true</c> to initialize <see cref="Ravia.Gpu.RaviaHeadlessRenderer"/> eagerly on host creation.
+    /// </summary>
+    public bool EnableGpuRendering { get; init; }
+
+    /// <summary>Default virtual frame step duration in seconds (default <c>1 / 60f</c>).</summary>
+    public float VirtualFrameStepSeconds { get; init; } = 1f / 60f;
+
+    /// <summary>Maximum GPU image cache budget in bytes (default <c>32 MiB</c>).</summary>
+    public ulong MaxImageCacheBytes { get; init; } = 32UL * 1024UL * 1024UL;
+
+    /// <summary>Maximum offscreen <c>&lt;GpuViewport&gt;</c> texture budget in bytes (default <c>32 MiB</c>).</summary>
+    public ulong MaxViewportBytes { get; init; } = 32UL * 1024UL * 1024UL;
+
+    /// <summary>Maximum <c>&lt;Video&gt;</c> texture budget in bytes (default <c>32 MiB</c>).</summary>
+    public ulong MaxVideoBytes { get; init; } = 32UL * 1024UL * 1024UL;
+
+    /// <summary>Optional custom <see cref="IRaviaBridge"/>; defaults to a fresh <see cref="InMemoryRaviaBridge"/>.</summary>
+    public IRaviaBridge? Bridge { get; init; }
+
+    /// <summary>Optional remote image fetcher factory passed to <see cref="ImageCacheManager"/>.</summary>
+    public Func<IImageFetcher>? ImageFetcherFactory { get; init; }
+
+    /// <summary>Optional <see cref="IVideoPlayerFactory"/> for testing <c>&lt;Video&gt;</c> playback.</summary>
+    public IVideoPlayerFactory? VideoPlayerFactory { get; init; }
+
+    /// <summary>Optional <see cref="INativeHostBackend"/> for testing <c>&lt;NativeHost&gt;</c> underlays.</summary>
+    public INativeHostBackend? NativeHostBackend { get; init; }
+
+    /// <summary>
+    /// When <c>false</c> (default), uncaught exceptions during render/input dispatch rethrow immediately with
+    /// full stack traces for unit tests. When <c>true</c>, exceptions are recorded into
+    /// <see cref="IRaviaDriver.GetRuntimeErrorsAsync"/> so E2E driver assertions can inspect them.
+    /// </summary>
+    public bool CaptureExceptions { get; init; }
+}

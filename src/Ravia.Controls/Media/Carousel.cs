@@ -71,6 +71,10 @@ public sealed class Carousel : RaviaComponent
     [Parameter]
     public string? AriaLabel { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key forwarded to the underlying <see cref="PagerView"/>.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
@@ -129,6 +133,7 @@ public sealed class Carousel : RaviaComponent
         if (pager.SwipeEnabled != SwipeEnabled) { pager.SwipeEnabled = SwipeEnabled; changed = true; }
         if (MathF.Abs(pager.PageSpacing - PageSpacing) > 1e-4f) { pager.PageSpacing = PageSpacing; changed = true; }
         if (!string.Equals(pager.AriaLabel, AriaLabel, StringComparison.Ordinal)) { pager.AriaLabel = AriaLabel; changed = true; }
+        if (!string.Equals(pager.TestId, TestId, StringComparison.Ordinal)) { pager.TestId = TestId; changed = true; }
         if (!pager.Style.Equals(fillPager)) { pager.Style = fillPager; changed = true; }
 
         b.RenderChild(pager, pagerId, paramsChanged: changed, forceRender: ItemTemplate.HasValue);

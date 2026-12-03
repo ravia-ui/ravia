@@ -7,6 +7,7 @@ namespace Ravia.Controls;
 /// </summary>
 public sealed class ConfirmDialog : RaviaModalComponent<bool>
 {
+    private const uint BodyKey = 0x4346_4244u; // 'CFBD'
     private const uint CancelKey = 0x4346_434Eu; // 'CFCN'
     private const uint ConfirmKey = 0x4346_4F4Bu; // 'CFOK'
     private const ushort CancelSlotId = 1;
@@ -17,6 +18,10 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
     /// <summary>Dialog copy, button labels, and destructive styling options.</summary>
     [Parameter]
     public ConfirmDialogOptions Options { get; set; } = new("Confirm", "Proceed with this action?");
+
+    /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
 
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
@@ -43,7 +48,8 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
             GapRow = 16f,
             Width = Dimension.Percent(100f),
         };
-        _ = b.OpenBox(in bodyStyle);
+        uint bodyIdx = b.OpenBox(in bodyStyle, selfId.Value, BodyKey);
+        b.SetTestId(bodyIdx, selfId.Value, BodyKey, TestId);
 
         Style msgStyle = global::Ravia.Style.Default with
         {

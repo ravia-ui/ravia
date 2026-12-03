@@ -88,6 +88,10 @@ public sealed class BottomSheet : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key attached to the sheet overlay portal.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -207,6 +211,7 @@ public sealed class BottomSheet : RaviaComponent
             interaction: InteractionFlags.None,
             eventSlotId: ElementNode.NoEventSlot);
         b.RegisterLayoutSettleWaiter(selfId, portalIdx, _settledFullWidth, _settledFullHeight, PortalKey);
+        b.SetTestId(portalIdx, selfId.Value, PortalKey, TestId);
 
         RenderHandleBar(ref b, selfId, clampedIndex, detents.Length);
 

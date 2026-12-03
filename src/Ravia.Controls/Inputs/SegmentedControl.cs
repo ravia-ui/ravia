@@ -69,6 +69,10 @@ public sealed class SegmentedControl : RaviaComponent
     [Parameter]
     public string? AriaLabel { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
@@ -139,6 +143,8 @@ public sealed class SegmentedControl : RaviaComponent
         {
             b.SetAccessibilityLabel(trackIdx, selfId.Value, TrackKey, AriaLabel);
         }
+
+        b.SetTestId(trackIdx, selfId.Value, TrackKey, TestId);
 
         if (count > 0 && options is not null)
         {

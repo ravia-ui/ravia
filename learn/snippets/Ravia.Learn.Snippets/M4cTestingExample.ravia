@@ -1,0 +1,30 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Controls
+
+<Col Class="flex-1 p-4 gap-3 bg-app" TestId="profile-root">
+    <Text Class="text-lg font-bold text-primary" TestId="profile-title">Profile Settings</Text>
+    <TextInput Class="min-h-[44px] px-3 py-2 rounded-md bg-surface text-primary"
+               TestId="display-name-input"
+               Placeholder="Display name"
+               @bind-Value="_name" />
+    <Switch TestId="notifications-switch"
+            Label="Enable notifications"
+            @bind-Value="_notifications" />
+    <Button Class="min-h-[44px] min-w-[88px] px-4 py-2 rounded-md bg-surface border border-strong"
+            TestId="save-btn"
+            OnClick="Save">
+        <Text Class="text-sm font-semibold text-primary">Save</Text>
+    </Button>
+    @if (_saved)
+    {
+        <Text Class="text-sm text-primary" TestId="saved-banner">Saved @_name</Text>
+    }
+</Col>
+
+@code {
+    private string _name = string.Empty;
+    private bool _notifications = true;
+    private bool _saved;
+
+    private void Save() => _saved = true;
+}

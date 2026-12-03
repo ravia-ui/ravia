@@ -44,6 +44,10 @@ public sealed class Checkbox : RaviaComponent
     [Parameter]
     public string? AriaLabel { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key for <c>Ravia.Testing</c> and E2E drivers.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
@@ -101,6 +105,8 @@ public sealed class Checkbox : RaviaComponent
         {
             b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);
         }
+
+        b.SetTestId(rootIdx, selfId.Value, RootKey, TestId);
 
         ColorToken targetBg = ColorToken.FromTheme(filled ? ThemeColorId.Accent : ThemeColorId.Surface);
         ColorToken boxBg = b.UseColorTransition(selfId, BoxColorKey, targetBg, 0.14f, EasingCurve.EaseInOut);

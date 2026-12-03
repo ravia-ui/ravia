@@ -707,6 +707,25 @@ internal unsafe partial struct FrameBuilderState
             _componentHost.CurrentFrame);
     }
 
+    internal readonly void SetTestId(
+        uint nodeIndex,
+        uint componentId,
+        uint stableKey,
+        string? testId)
+    {
+        if (_componentHost is null || nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        _componentHost.AccessibilityMetadata.SetTestId(
+            new ComponentId(componentId),
+            stableKey,
+            nodeIndex,
+            testId,
+            _componentHost.CurrentFrame);
+    }
+
     internal uint TextInputUtf8Sync(
         in Style style,
         ReadOnlySpan<byte> syncUtf8,

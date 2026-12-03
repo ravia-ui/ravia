@@ -101,6 +101,10 @@ public sealed class Menu : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional explicit <c>TestId</c> lookup key attached to the open menu portal surface.</summary>
+    [Parameter]
+    public string? TestId { get; set; }
+
     /// <summary>Current keyboard-highlighted menu item index (or <c>-1</c> when none).</summary>
     public int HighlightedIndex => _highlightedIndex;
 
@@ -179,7 +183,7 @@ public sealed class Menu : RaviaComponent
             }
 
             // Clear occlusion, focus trap, outside-click dismissal, and eventSlotId during exit animation.
-            _ = b.OpenOverlay(
+            uint portalIdx = b.OpenOverlay(
                 in portalStyle,
                 effectivePlacement,
                 offsetPx: offsetPx,
@@ -190,6 +194,7 @@ public sealed class Menu : RaviaComponent
                 stableKey: PortalKey,
                 interaction: InteractionFlags.None,
                 eventSlotId: exiting ? ElementNode.NoEventSlot : CloseSlotId);
+            b.SetTestId(portalIdx, selfId.Value, PortalKey, TestId);
 
             if (!b.TryGetChild(selfId, PresenceCallSiteId, 0u, out AnimatedPresence? presence, out ComponentId presenceId))
             {

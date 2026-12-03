@@ -232,6 +232,7 @@ internal sealed partial class RazorCodeEmitter
         SourceSpan dynamicStyleSpan = default;
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
+        string? testIdExpr = null;
         string contextIdent = "bounds";
         var boundEvents = new List<BoundEvent>();
 
@@ -261,7 +262,7 @@ internal sealed partial class RazorCodeEmitter
                     contextIdent = trimmed;
                 }
             }
-            else if (TryParseAriaLabelAttribute(attr, ref ariaLabelExpr))
+            else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
             {
             }
             else if (TryBindEventAttribute(attr, boundEvents))
@@ -319,7 +320,7 @@ internal sealed partial class RazorCodeEmitter
             .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
         AppendLineHidden(_renderBody);
 
-        EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, lbNodeVar, keyVar, inner);
+        EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, lbNodeVar, keyVar, inner, testIdExpr);
 
         AppendIndent(inner);
         _renderBody.Append("global::Ravia.LayoutBox ").Append(contextIdent)

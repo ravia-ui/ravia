@@ -92,6 +92,17 @@ public ref partial struct FrameBuilder
         _state.SetAccessibilityValue(nodeIndex, componentId, stableKey, utf8Value);
 
     /// <summary>
+    /// Attaches an explicit <c>TestId</c> lookup identifier to <paramref name="nodeIndex"/> with
+    /// 0 B steady-state GC allocation (used by <c>Ravia.Testing</c> <c>FindByKeyAsync</c> and live E2E drivers).
+    /// </summary>
+    public readonly void SetTestId(
+        uint nodeIndex,
+        uint componentId,
+        uint stableKey,
+        string? testId) =>
+        _state.SetTestId(nodeIndex, componentId, stableKey, testId);
+
+    /// <summary>
     /// Emits a single-line <c>&lt;TextInput&gt;</c> that optionally synchronizes its UTF-8 buffer directly
     /// from <paramref name="syncUtf8"/> on Frame 1 and external updates with 0 B GC.
     /// </summary>

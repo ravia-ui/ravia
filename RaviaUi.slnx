@@ -10,6 +10,7 @@
     <Project Path="src/Ravia.LanguageServer/Ravia.LanguageServer.csproj" />
     <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <Project Path="src/Ravia.Host/Ravia.Host.csproj" />
+    <Project Path="src/Ravia.Testing/Ravia.Testing.csproj" />
     <Project Path="src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
     <Project Path="src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
   </Folder>
