@@ -66,6 +66,29 @@ public interface IComponentHost
     /// <summary>Current monotonic render frame counter.</summary>
     uint CurrentFrame { get; }
 
+    /// <summary>True when a <c>Ravia.Diagnostics</c> inspector session or overlay is currently attached (0 B GC fast path).</summary>
+    bool IsDiagnosticsAttached => false;
+
+    /// <summary>True when at least one transient live <see cref="StyleOverride"/> is active (0 B GC fast path).</summary>
+    bool HasDiagnosticsOverrides => false;
+
+    /// <summary>Records the compile-time <paramref name="baseKey"/> corresponding to a loop-mixed <paramref name="stableKey"/> when attached.</summary>
+    void RecordDiagnosticsBaseKey(ComponentId ownerId, uint stableKey, uint baseKey)
+    {
+        _ = ownerId;
+        _ = stableKey;
+        _ = baseKey;
+    }
+
+    /// <summary>Looks up a transient live <see cref="StyleOverride"/> for (<paramref name="componentId"/>, <paramref name="stableKey"/>).</summary>
+    bool TryGetDiagnosticsStyleOverride(uint componentId, uint stableKey, out StyleOverride patch)
+    {
+        _ = componentId;
+        _ = stableKey;
+        patch = default;
+        return false;
+    }
+
     /// <summary>
     /// Looks up an already mounted child component matching
     /// (<paramref name="parentId"/>, <paramref name="callSiteId"/>, <paramref name="stableKey"/>)

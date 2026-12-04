@@ -81,6 +81,7 @@ internal sealed partial class RazorCodeEmitter
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: true, isText: false, forceLocalStyleVar: dynamicStyleExpr is not null, keyArg, innerIndent, dynamicStyleExpr, dynamicStyleSpan);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
@@ -442,6 +443,7 @@ internal sealed partial class RazorCodeEmitter
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: false, isText: true, needsTextDynamicFallback || dynamicStyleExpr is not null, keyArg, innerIndent, dynamicStyleExpr, dynamicStyleSpan);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
         string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
@@ -587,6 +589,7 @@ internal sealed partial class RazorCodeEmitter
 
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(styleId, stylePrefix, parsedClass, isButton: false, isContainer: true, isText: false, forceLocalStyleVar: dynamicStyleExpr is not null, keyArg, innerIndent, dynamicStyleExpr, dynamicStyleSpan);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);

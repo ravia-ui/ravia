@@ -152,7 +152,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
 
     public void InvalidateFile(string filePath)
     {
-        _csTreeCache.TryRemove(Path.GetFullPath(filePath), out _);
+        _ = ((IDictionary<string, SyntaxTree>)_csTreeCache).Remove(Path.GetFullPath(filePath));
     }
 
     public void Dispose() => _csTreeCache.Clear();

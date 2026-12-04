@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="('$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true') and '$(IsTestProject)' != 'true' and !$(MSBuildProjectName.EndsWith('.Tests')) and ('$(OutputType)' == 'Exe' or '$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android')">
+    <Compile Include="$(MSBuildThisFileDirectory)RaviaDiagnosticsBootstrap.cs" Visible="false" />
+  </ItemGroup>
+</Project>

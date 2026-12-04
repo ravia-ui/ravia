@@ -76,7 +76,7 @@ internal sealed class DocumentStore
 
     public bool TryGet(string uri, out OpenDocument document) => _documents.TryGetValue(uri, out document!);
 
-    public bool Remove(string uri) => _documents.TryRemove(uri, out _);
+    public bool Remove(string uri) => ((IDictionary<string, OpenDocument>)_documents).Remove(uri);
 
     public IEnumerable<OpenDocument> AllOpenDocuments => _documents.Values;
 

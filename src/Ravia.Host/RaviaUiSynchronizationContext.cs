@@ -12,13 +12,15 @@ public sealed class RaviaUiSynchronizationContext : SynchronizationContext
     private readonly Func<Action, bool> _tryPostToUiThread;
     private readonly Func<bool> _isUiThread;
     private readonly CancellationToken _shutdownToken;
+    private readonly Action<Exception, string>? _onUnhandledException;
 
     /// <summary>Creates a <see cref="RaviaUiSynchronizationContext"/> bound to a host main-thread dispatcher.</summary>
     public RaviaUiSynchronizationContext(Action<Action> postToUiThread, Func<bool> isUiThread)
         : this(
             action => { postToUiThread(action); return true; },
             isUiThread,
-            CancellationToken.None)
+            CancellationToken.None,
+            onUnhandledException: null)
     {
         ArgumentNullException.ThrowIfNull(postToUiThread);
     }
@@ -30,20 +32,33 @@ public sealed class RaviaUiSynchronizationContext : SynchronizationContext
     public RaviaUiSynchronizationContext(
         Func<Action, bool> tryPostToUiThread,
         Func<bool> isUiThread,
-        CancellationToken shutdownToken)
+        CancellationToken shutdownToken,
+        Action<Exception, string>? onUnhandledException = null)
     {
         ArgumentNullException.ThrowIfNull(tryPostToUiThread);
         ArgumentNullException.ThrowIfNull(isUiThread);
         _tryPostToUiThread = tryPostToUiThread;
         _isUiThread = isUiThread;
         _shutdownToken = shutdownToken;
+        _onUnhandledException = onUnhandledException;
     }
 
     /// <inheritdoc />
     public override void Post(SendOrPostCallback d, object? state)
     {
         ArgumentNullException.ThrowIfNull(d);
-        _ = _tryPostToUiThread(() => d(state));
+        _ = _tryPostToUiThread(() =>
+        {
+            try
+            {
+                d(state);
+            }
+            catch (Exception ex) when (_onUnhandledException is not null)
+            {
+                _onUnhandledException(ex, "SynchronizationContext.Post");
+                throw;
+            }
+        });
     }
 
     /// <inheritdoc />

@@ -10,6 +10,7 @@ pub mod atlas;
 mod atlas_caret;
 mod atlas_ellipsis;
 mod atlas_multiline;
+pub mod ffi_capture;
 mod ffi_text;
 mod ffi_video;
 mod ffi_viewport;
@@ -46,6 +47,7 @@ use crate::abi::{
 use crate::gpu::{RaviaHeadless, RaviaSurface};
 use crate::image_decode::{decode_image, RaviaDecodedImage};
 use crate::layout::RaviaContext;
+pub use ffi_capture::ravia_surface_capture_rgba8;
 
 #[inline]
 fn is_non_null_aligned<T>(ptr: *const T) -> bool {

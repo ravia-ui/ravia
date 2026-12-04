@@ -248,7 +248,7 @@ internal unsafe partial struct FrameBuilderState
     /// highlight quads (<c>stackalloc</c>, 0 B GC), wrapped IME preedit underlines, caret, and scrollbar thumb.
     /// </summary>
     internal uint TextArea(
-        in Style style,
+        in Style inputStyle,
         string? value,
         bool hasControlledValue,
         ReadOnlySpan<byte> placeholderUtf8,
@@ -267,6 +267,9 @@ internal unsafe partial struct FrameBuilderState
             _truncated = true;
             return ElementNode.NoneIndex;
         }
+
+        Style style = inputStyle;
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref style);
 
         float fontSize = float.IsFinite(style.FontSize) && style.FontSize > 0f ? style.FontSize : 14f;
         float lineHeight = float.IsFinite(style.LineHeight) && style.LineHeight > 0f
@@ -328,7 +331,7 @@ internal unsafe partial struct FrameBuilderState
             InteractionFlags.PointerCapture |
             InteractionFlags.Scrollable;
 
-        uint containerIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId);
+        uint containerIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId, skipDiagnosticsPatch: true);
         if (containerIdx == ElementNode.NoneIndex)
         {
             return ElementNode.NoneIndex;

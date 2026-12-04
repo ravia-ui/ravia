@@ -105,6 +105,7 @@ internal sealed partial class RazorCodeEmitter
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         int innerIndent = BeginOptionalBlock(needsBlock: true, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleArg = EmitStyleResolution(
             styleId,
             stylePrefix,

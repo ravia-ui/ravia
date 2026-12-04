@@ -74,6 +74,9 @@ public enum KeyCode : ushort
 
     /// <summary>Platform system Back navigation action (Android Back button/gesture or desktop Back).</summary>
     NavigateBack = 22,
+
+    /// <summary>Function key F12 (toggles <c>Ravia.Diagnostics</c> Box-Model / Tap-to-Pick overlay in Debug desktop sessions).</summary>
+    F12 = 23,
 }
 
 /// <summary>

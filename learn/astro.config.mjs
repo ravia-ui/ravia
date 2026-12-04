@@ -89,6 +89,7 @@ export default defineConfig({
             { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },
             { label: 'Zero-GC authoring guide', slug: 'fundamentals/zero-gc-guide' },
             { label: 'UI Testing (Ravia.Testing)', slug: 'fundamentals/testing' },
+            { label: 'Live Diagnostics, Remote E2E & MCP', slug: 'fundamentals/diagnostics-and-live-e2e' },
             { label: 'IDE Tooling (.ravia, Rider & VS Code)', slug: 'fundamentals/ide-tooling' },
           ],
         },

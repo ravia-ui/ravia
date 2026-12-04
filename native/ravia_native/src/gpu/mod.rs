@@ -53,7 +53,10 @@ pub use self::headless::RaviaHeadless;
 pub(crate) use self::pipeline::select_present_mode;
 pub use self::surface::RaviaSurface;
 #[cfg(test)]
-pub(crate) use self::surface::{select_surface_format, select_swapchain_alpha_mode};
+pub(crate) use self::surface::{
+    classify_capture_format, copy_capture_rows_to_rgba8, select_surface_format,
+    select_swapchain_alpha_mode,
+};
 
 const INITIAL_INSTANCE_CAPACITY: usize = 512;
 const KIND_SHADOW: u32 = 0;

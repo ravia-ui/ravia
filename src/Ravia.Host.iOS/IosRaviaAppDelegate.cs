@@ -38,6 +38,8 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     private NativeTextInputOverlayCoordinator? _overlayCoordinator;
     private TouchScrollGestureRecognizer? _touchRecognizer;
     private IosAccessibilityProjection? _accessibility;
+    private RaviaUiSynchronizationContext? _uiSyncContext;
+    private CancellationTokenSource? _shutdownCts;
 
     /// <inheritdoc />
     public override UIWindow? Window { get; set; }
@@ -153,6 +155,55 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         _controller.SetAccessibilityNotificationHandler(_accessibility.NotifyChanged);
 
         _metalView.AttachHost(_controller, _touchRecognizer, _displayLink, _accessibility);
+        IRaviaDiagnosticsSession? diagSession = null;
+        if (RaviaDiagnosticsRegistry.IsSupported)
+        {
+            diagSession = RaviaDiagnosticsRegistry.TryAttach(
+                _controller,
+                new IosDiagnosticsDispatcher(this),
+                new RaviaDiagnosticsHostOptions(hostContext.ApplicationTitle));
+        }
+
+        _shutdownCts = new CancellationTokenSource();
+        _uiSyncContext = new RaviaUiSynchronizationContext(
+            action =>
+            {
+                if (_shutdownCts is { IsCancellationRequested: true } || _controller is null)
+                {
+                    return false;
+                }
+
+                BeginInvokeOnMainThread(() =>
+                {
+                    if (_shutdownCts is { IsCancellationRequested: true } || _controller is null)
+                    {
+                        return;
+                    }
+
+                    if (_uiSyncContext is not null && !ReferenceEquals(SynchronizationContext.Current, _uiSyncContext))
+                    {
+                        SynchronizationContext.SetSynchronizationContext(_uiSyncContext);
+                    }
+
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        if (_controller is { IsDirty: true } or { HasActiveAnimations: true })
+                        {
+                            _displayLink?.RequestFrame();
+                        }
+                    }
+                });
+                return true;
+            },
+            static () => NSThread.IsMain,
+            _shutdownCts.Token,
+            diagSession is null ? null : diagSession.RecordRuntimeError);
+        SynchronizationContext.SetSynchronizationContext(_uiSyncContext);
+
         _displayLink.RequestFrame();
         return Window;
     }
@@ -189,6 +240,8 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     /// <inheritdoc />
     public override void WillTerminate(UIApplication application)
     {
+        _shutdownCts?.Cancel();
+        _controller?.ReleaseDiagnosticsResources();
         _scene?.DetachWakeup();
         _scene?.AttachNativeHostManager(null);
         _scene?.AttachVideoManager(null);
@@ -205,6 +258,9 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         _surface?.Dispose();
         _gpuContext?.Dispose();
         _arena?.Dispose();
+        _shutdownCts?.Dispose();
+        _shutdownCts = null;
+        _uiSyncContext = null;
     }
 
     private sealed class SurfaceRendererAdapter(RaviaGpuContext context, RaviaGpuSurface surface) : IFrameRenderer
@@ -248,6 +304,61 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         }
 
         public bool SetTransparentSwapchain(bool enabled) => surface.SetTransparentSwapchain(enabled);
+
+        public void GetConfiguredDimensions(out uint physicalWidth, out uint physicalHeight) =>
+            surface.GetConfiguredDimensions(out physicalWidth, out physicalHeight);
+
+        public RaviaStatus TryCaptureRgba8(
+            Span<byte> rgbaOutput,
+            out uint physicalWidth,
+            out uint physicalHeight,
+            out RaviaRenderStats stats) =>
+            surface.TryCaptureRgba8(rgbaOutput, out physicalWidth, out physicalHeight, out stats);
+    }
+
+    private sealed class IosDiagnosticsDispatcher(IosRaviaAppDelegate owner) : IDiagnosticsHostDispatcher
+    {
+        public bool IsLiveClockHost => true;
+        public bool IsUiThread => NSThread.IsMain;
+
+        public bool TryPost(Action callback)
+        {
+            if (owner._controller is null)
+            {
+                return false;
+            }
+
+            owner.BeginInvokeOnMainThread(() =>
+            {
+                if (owner._controller is null)
+                {
+                    return;
+                }
+
+                if (owner._uiSyncContext is not null && !ReferenceEquals(SynchronizationContext.Current, owner._uiSyncContext))
+                {
+                    SynchronizationContext.SetSynchronizationContext(owner._uiSyncContext);
+                }
+
+                try
+                {
+                    callback();
+                }
+                catch (Exception ex)
+                {
+                    owner._controller.DiagnosticsSession?.RecordRuntimeError(ex, "IosDiagnosticsDispatcher");
+                    throw;
+                }
+                finally
+                {
+                    if (owner._controller is { IsDirty: true } or { HasActiveAnimations: true })
+                    {
+                        owner._displayLink?.RequestFrame();
+                    }
+                }
+            });
+            return true;
+        }
     }
 
     private sealed class IosBridgeHostContext(UIWindow window, UIView view, UIApplication app) : IBridgeHostContext

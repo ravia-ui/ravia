@@ -8,7 +8,21 @@
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+    <DefineConstants Condition="'$(EnableRaviaDiagnostics)' == 'true'">$(DefineConstants);RAVIA_DIAGNOSTICS</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(Configuration)' == 'Release' and '$(EnableRaviaDiagnostics)' != 'true'">
+    <RuntimeHostConfigurationOption Include="Ravia.Diagnostics.IsSupported" Value="false" Trim="true" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaSkipAnalyzers)' != 'true' and '$(TargetFramework)' != ''">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)tools/Ravia.Analyzers/Ravia.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
 
   <Target Name="IncludeDesktopRaviaNativeDynamicLib"
           BeforeTargets="GetCopyToOutputDirectoryItems"

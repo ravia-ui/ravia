@@ -453,6 +453,32 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         PostWakeup();
     }
 
+    public void SetContentSize(float logicalWidth, float logicalHeight)
+    {
+        if (Volatile.Read(ref _disposedFlag) != 0 || _window == 0 ||
+            !float.IsFinite(logicalWidth) || !float.IsFinite(logicalHeight) ||
+            logicalWidth < 1f || logicalHeight < 1f)
+        {
+            return;
+        }
+
+        nint pool = ObjCRuntime.AutoreleasePoolPush();
+        try
+        {
+            var size = new ObjCRuntime.CGSize(logicalWidth, logicalHeight);
+            ObjCRuntime.MsgSend_Void_CGSize(_window, ObjCRuntime.RegisterSelector("setContentSize:"), size);
+            if (MathF.Abs(_metrics.LogicalWidth - logicalWidth) > 0.5f ||
+                MathF.Abs(_metrics.LogicalHeight - logicalHeight) > 0.5f)
+            {
+                NotifyResizeFromAppKit();
+            }
+        }
+        finally
+        {
+            ObjCRuntime.AutoreleasePoolPop(pool);
+        }
+    }
+
     public AutoreleasePoolScope EnterAutoreleasePool() => new(ObjCRuntime.AutoreleasePoolPush());
 
     public void Dispose()

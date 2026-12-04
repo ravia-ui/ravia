@@ -87,6 +87,29 @@ public interface IFrameRenderer
         _ = enabled;
         return true;
     }
+
+    /// <summary>Queries the currently configured physical render target dimensions (<c>0, 0</c> if unconfigured).</summary>
+    void GetConfiguredDimensions(out uint physicalWidth, out uint physicalHeight)
+    {
+        physicalWidth = 0;
+        physicalHeight = 0;
+    }
+
+    /// <summary>
+    /// Captures the most recently rendered scene into <paramref name="rgbaOutput"/> as tightly packed <c>Rgba8Unorm</c>.
+    /// </summary>
+    RaviaStatus TryCaptureRgba8(
+        Span<byte> rgbaOutput,
+        out uint physicalWidth,
+        out uint physicalHeight,
+        out RaviaRenderStats stats)
+    {
+        _ = rgbaOutput;
+        physicalWidth = 0;
+        physicalHeight = 0;
+        stats = default;
+        return RaviaStatus.UnsupportedFormat;
+    }
 }
 
 /// <summary>
@@ -402,6 +425,11 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     /// <summary>Dispatches a key-down event with <paramref name="modifiers"/> to the scene and merges invalidations.</summary>
     public bool HandleKeyDown(KeyCode key, KeyModifiers modifiers)
     {
+        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null && _diagnosticsSession.HandleKeyDown(key, modifiers, this))
+        {
+            return true;
+        }
+
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnKeyDown(key, modifiers, ref invalidation, _arena);
         MergeInvalidation(in invalidation);
@@ -607,6 +635,11 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     public bool HandlePointerEvent(in PointerInputEvent e)
     {
         UpdateActiveInputModality(e.Modality);
+        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null && _diagnosticsSession.InterceptPointerEvent(in e, this, _arena))
+        {
+            return true;
+        }
+
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnPointerEvent(in e, _arena, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -675,11 +708,20 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             return new FrameStepResult(FrameStepKind.Idle, default);
         }
 
+        long frameStartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (RaviaDiagnosticsRegistry.IsSupported &&
+            _diagnosticsSession is { IsOverlayActive: true } &&
+            (_themeDirty || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws))
+        {
+            _layoutDirty = true;
+        }
+
         if (!_hasRenderedInitialFrame || _layoutDirty || _scene.HasPendingUpdates)
         {
             // Mark layout dirty before _scene.Render drains pending updates so a transient
             // RenderFailed (e.g. occluded/minimized swapchain) preserves dirty state for retry.
             _layoutDirty = true;
+            long diagAllocBefore = SampleDiagnosticsThreadAllocBeforeFrame();
 
             if (_themeDirty)
             {
@@ -738,7 +780,11 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                 _ = SetTransparentSwapchainIfChanged(anyVisibleUnderlay);
             }
 
-            RaviaRenderStats stats = _renderer.RenderFrame(_arena, in _activePalette, out long renderedFrameGen);
+            RaviaRenderStats stats = RenderFrameWithDiagnosticsOverlayIfActive(
+                hasFreshLayout,
+                frameStartTimestamp,
+                diagAllocBefore,
+                out long renderedFrameGen);
             _lastRenderedFrameGeneration = renderedFrameGen;
             _scene.OnAfterRender(_arena);
             _themeDirty = false;
@@ -759,13 +805,18 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                 }
             }
 
-            _afterRenderSync?.Invoke();
+            if (!_suppressAfterRenderSync)
+            {
+                _afterRenderSync?.Invoke();
+            }
+
             SyncCanHandleBack();
             return new FrameStepResult(FrameStepKind.FullRender, stats);
         }
 
         if (_themeDirty || _scene.HasPendingViewportRedraws || _scene.HasPendingVideoRedraws)
         {
+            long diagAllocBefore = SampleDiagnosticsThreadAllocBeforeFrame();
             bool hadThemeDirty = _themeDirty;
             bool hadViewportDirty = _scene.HasPendingViewportRedraws;
             bool hadVideoDirty = _scene.HasPendingVideoRedraws;
@@ -835,7 +886,12 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             {
                 _themeDirty = false;
                 CachedRedrawCount++;
-                _afterRenderSync?.Invoke();
+                RecordCachedFrameTelemetry(frameStartTimestamp, diagAllocBefore, in stats);
+                if (!_suppressAfterRenderSync)
+                {
+                    _afterRenderSync?.Invoke();
+                }
+
                 FrameStepKind stepKind = hadViewportDirty
                     ? FrameStepKind.CachedViewportRedraw
                     : submittedVideo

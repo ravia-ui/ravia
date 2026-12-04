@@ -71,6 +71,11 @@ public static class VisualLinter
         Dictionary<int, List<InteractiveEntry>> interactiveByLayer,
         Dictionary<uint, uint> ancestorMap)
     {
+        if (node.ComponentId == DiagnosticsOverlayIds.SentinelComponentId)
+        {
+            return;
+        }
+
         if (parent is not null)
         {
             ancestorMap[node.NodeIndex] = parent.NodeIndex;

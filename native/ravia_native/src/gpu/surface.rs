@@ -79,7 +79,18 @@ pub struct RaviaSurface {
     supported_alpha_modes: Vec<wgpu::CompositeAlphaMode>,
     transparent_swapchain: bool,
     max_texture_dim: u32,
+    capture_target: Option<SurfaceCaptureTarget>,
     renderer: SharedRenderer,
+}
+
+struct SurfaceCaptureTarget {
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    padded_bytes_per_row: u32,
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    readback_buffer: wgpu::Buffer,
 }
 
 impl RaviaSurface {
@@ -169,6 +180,7 @@ impl RaviaSurface {
             supported_alpha_modes: caps.alpha_modes,
             transparent_swapchain: false,
             max_texture_dim,
+            capture_target: None,
             renderer,
         })
     }
@@ -201,8 +213,13 @@ impl RaviaSurface {
         if physical_width == 0 || physical_height == 0 {
             return Err(RaviaStatus::InvalidArgument);
         }
-        self.config.width = physical_width.min(self.max_texture_dim);
-        self.config.height = physical_height.min(self.max_texture_dim);
+        let next_w = physical_width.min(self.max_texture_dim);
+        let next_h = physical_height.min(self.max_texture_dim);
+        if self.config.width != next_w || self.config.height != next_h {
+            self.capture_target = None;
+        }
+        self.config.width = next_w;
+        self.config.height = next_h;
         self.surface.configure(&self.renderer.device, &self.config);
         Ok(())
     }
@@ -227,6 +244,9 @@ impl RaviaSurface {
     /// Trims GPU image cache memory (`aggressive == true` drops all resident textures and resets
     /// the shelf atlas to `1×1`, invalidating cached batches so the next frame runs a full render).
     pub fn trim_image_cache(&mut self, ctx: &mut RaviaContext, aggressive: bool) {
+        if aggressive {
+            self.capture_target = None;
+        }
         self.renderer.trim_image_cache(ctx, aggressive);
     }
 
@@ -295,6 +315,205 @@ impl RaviaSurface {
             .render_to_view(&view, self.config.width, self.config.height);
         output.present();
         Ok(stats)
+    }
+
+    /// Re-renders the active cached frame into a lazily allocated offscreen texture on the same
+    /// `wgpu::Device` (preserving live `<GpuViewport>` and `<Video>` textures) and copies straight
+    /// `Rgba8Unorm` pixels into `out_rgba` (swizzling `BGRA -> RGBA` on Metal swapchains).
+    ///
+    /// When `out_rgba` is `None`, returns `(width, height, RaviaRenderStats::default())` without
+    /// allocating GPU resources so callers can size their readback slab.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::CacheInvalidated`] when no frame is currently cached,
+    /// [`RaviaStatus::UnsupportedFormat`] for non-8-bit surface formats,
+    /// [`RaviaStatus::OutOfMemory`] when `out_rgba` is smaller than `width * height * 4`,
+    /// or [`RaviaStatus::RenderFailed`] on GPU map failure.
+    pub fn capture_rgba8(
+        &mut self,
+        out_rgba: Option<&mut [u8]>,
+    ) -> Result<(u32, u32, RaviaRenderStats), RaviaStatus> {
+        let width = self.config.width;
+        let height = self.config.height;
+        if width == 0 || height == 0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+
+        let Some(dst) = out_rgba else {
+            return Ok((width, height, RaviaRenderStats::default()));
+        };
+
+        let swizzle_bgra = classify_capture_format(self.config.format)?;
+        if self.renderer.current_frame_id == 0 || self.renderer.is_cached_frame_invalidated() {
+            return Err(RaviaStatus::CacheInvalidated);
+        }
+
+        let required_bytes = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .ok_or(RaviaStatus::InvalidArgument)?;
+        if dst.len() < required_bytes {
+            return Err(RaviaStatus::OutOfMemory);
+        }
+
+        let format = self.config.format;
+        self.ensure_capture_target(width, height, format)?;
+        let Some(target) = self.capture_target.as_ref() else {
+            return Err(RaviaStatus::RenderFailed);
+        };
+
+        let stats = self.renderer.render_to_view(&target.view, width, height);
+        let mut encoder =
+            self.renderer
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("ravia_surface_capture_copy"),
+                });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &target.readback_buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(target.padded_bytes_per_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.renderer
+            .queue
+            .submit(std::iter::once(encoder.finish()));
+
+        let slice = target.readback_buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        self.renderer.device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|_| RaviaStatus::RenderFailed)?
+            .map_err(|_| RaviaStatus::RenderFailed)?;
+
+        let mapped = slice.get_mapped_range();
+        copy_capture_rows_to_rgba8(
+            &mapped,
+            dst,
+            width,
+            height,
+            target.padded_bytes_per_row,
+            swizzle_bgra,
+        );
+        drop(mapped);
+        target.readback_buffer.unmap();
+        Ok((width, height, stats))
+    }
+
+    fn ensure_capture_target(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Result<(), RaviaStatus> {
+        let needs_recreate = self
+            .capture_target
+            .as_ref()
+            .is_none_or(|t| t.width != width || t.height != height || t.format != format);
+        if !needs_recreate {
+            return Ok(());
+        }
+
+        let unpadded = width.checked_mul(4).ok_or(RaviaStatus::InvalidArgument)?;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_bytes_per_row = unpadded.div_ceil(align) * align;
+        let readback_size = u64::from(padded_bytes_per_row) * u64::from(height);
+        if readback_size > self.renderer.device.limits().max_buffer_size {
+            return Err(RaviaStatus::OutOfMemory);
+        }
+
+        let texture = self
+            .renderer
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("ravia_surface_capture_target"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let readback_buffer = self.renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ravia_surface_capture_readback"),
+            size: readback_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        self.capture_target = Some(SurfaceCaptureTarget {
+            width,
+            height,
+            format,
+            padded_bytes_per_row,
+            texture,
+            view,
+            readback_buffer,
+        });
+        Ok(())
+    }
+}
+
+/// Returns `Ok(true)` when `format` requires `BGRA -> RGBA` channel swizzling on readback,
+/// `Ok(false)` for straight `RGBA` 8-bit formats, or `Err(UnsupportedFormat)` otherwise.
+pub const fn classify_capture_format(format: wgpu::TextureFormat) -> Result<bool, RaviaStatus> {
+    match format {
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => Ok(true),
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => Ok(false),
+        _ => Err(RaviaStatus::UnsupportedFormat),
+    }
+}
+
+/// Copies `height` rows of `width * 4` bytes from `mapped` (with row stride `padded_bytes_per_row`)
+/// into tightly packed `dst`, optionally swizzling `BGRA` pixels into `RGBA`.
+pub fn copy_capture_rows_to_rgba8(
+    mapped: &[u8],
+    dst: &mut [u8],
+    width: u32,
+    height: u32,
+    padded_bytes_per_row: u32,
+    swizzle_bgra: bool,
+) {
+    let row_bytes = (width as usize) * 4;
+    let stride = padded_bytes_per_row as usize;
+    for row in 0..(height as usize) {
+        let src_start = row * stride;
+        let dst_start = row * row_bytes;
+        let src_row = &mapped[src_start..src_start + row_bytes];
+        let dst_row = &mut dst[dst_start..dst_start + row_bytes];
+        if swizzle_bgra {
+            for (src_px, dst_px) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
+                dst_px[0] = src_px[2];
+                dst_px[1] = src_px[1];
+                dst_px[2] = src_px[0];
+                dst_px[3] = src_px[3];
+            }
+        } else {
+            dst_row.copy_from_slice(src_row);
+        }
     }
 }
 

@@ -88,6 +88,7 @@ internal sealed partial class RazorCodeEmitter
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(
             styleId,

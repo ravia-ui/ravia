@@ -295,6 +295,7 @@ internal sealed partial class RazorCodeEmitter
         string keyVar = "__k" + styleId.ToString(CultureInfo.InvariantCulture);
         AppendIndent(inner);
         _renderBody.Append("uint ").Append(keyVar).Append(" = ").Append(stableKeyExpr).AppendLine(";");
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyVar, inner);
 
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(

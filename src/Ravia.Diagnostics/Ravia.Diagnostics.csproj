@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Diagnostics</AssemblyName>
+    <RootNamespace>Ravia.Diagnostics</RootNamespace>
+    <PackageId>Ravia.Diagnostics</PackageId>
+    <Description>Zero-overhead Debug / NativeAOT live loopback WebSocket JSON-RPC 2.0 diagnostics agent (ws://127.0.0.1:5921), GPU box-model &amp; tap-to-pick overlay, RaviaRemoteDriver : IRaviaDriver live E2E client, mobile CI permission helpers, and BOM-free MCP bridge for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../Ravia.Testing/Ravia.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="buildTransitive/**/*.cs" />
+    <None Include="buildTransitive/Ravia.Diagnostics.targets" Pack="true" PackagePath="buildTransitive/Ravia.Diagnostics.targets" />
+    <None Include="buildTransitive/RaviaDiagnosticsBootstrap.cs" Pack="true" PackagePath="buildTransitive/RaviaDiagnosticsBootstrap.cs" />
+    <None Include="buildTransitive/Ravia.Diagnostics.targets" Pack="true" PackagePath="build/Ravia.Diagnostics.targets" />
+    <None Include="buildTransitive/RaviaDiagnosticsBootstrap.cs" Pack="true" PackagePath="build/RaviaDiagnosticsBootstrap.cs" />
+  </ItemGroup>
+</Project>

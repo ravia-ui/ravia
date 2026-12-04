@@ -8,7 +8,7 @@ namespace Ravia.Host;
 /// spring animations, and live Hot Reload support.
 /// </summary>
 /// <typeparam name="TRoot">Root component type (compiled from <c>.razor</c> or authored in C#).</typeparam>
-public sealed class ComponentScene<TRoot> : IRaviaScene
+public sealed partial class ComponentScene<TRoot> : IRaviaScene
     where TRoot : RaviaComponent
 {
     private readonly ComponentHost _host;

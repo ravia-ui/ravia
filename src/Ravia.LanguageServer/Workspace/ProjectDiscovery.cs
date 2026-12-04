@@ -97,7 +97,7 @@ internal static class ProjectDiscovery
         }
 
         string projectDir = ResolveProjectDirectory(full);
-        CacheByProjectDir.TryRemove(projectDir, out _);
+        _ = ((IDictionary<string, DiscoveredProjectInfo>)CacheByProjectDir).Remove(projectDir);
     }
 
     private static DiscoveredProjectInfo DiscoverUncached(string projectDir)

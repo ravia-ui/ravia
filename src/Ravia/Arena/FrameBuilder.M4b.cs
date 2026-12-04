@@ -91,6 +91,28 @@ public ref partial struct FrameBuilder
         scoped ReadOnlySpan<byte> utf8Value) =>
         _state.SetAccessibilityValue(nodeIndex, componentId, stableKey, utf8Value);
 
+    /// <summary>True when a <c>Ravia.Diagnostics</c> inspector session or overlay is currently attached (0 B GC).</summary>
+    public readonly bool IsDiagnosticsAttached => _state.IsDiagnosticsAttached;
+
+    /// <summary>
+    /// Records the compile-time <paramref name="baseKey"/> corresponding to a loop-mixed <paramref name="stableKey"/>
+    /// when <see cref="IsDiagnosticsAttached"/> is <c>true</c> (0 B GC steady-state).
+    /// </summary>
+    public readonly void RecordDiagnosticsBaseKey(ComponentId ownerId, uint stableKey, uint baseKey) =>
+        _state.RecordDiagnosticsBaseKey(ownerId, stableKey, baseKey);
+
+    internal static FrameBuilder CreateForDiagnosticsOverlay(
+        FrameArena arena,
+        uint generation,
+        uint attachContainerIdx,
+        uint attachLastChildIdx) =>
+        new(FrameBuilderState.CreateForDiagnosticsOverlay(arena, generation, attachContainerIdx, attachLastChildIdx));
+
+    private FrameBuilder(FrameBuilderState state)
+    {
+        _state = state;
+    }
+
     /// <summary>
     /// Attaches an explicit <c>TestId</c> lookup identifier to <paramref name="nodeIndex"/> with
     /// 0 B steady-state GC allocation (used by <c>Ravia.Testing</c> <c>FindByKeyAsync</c> and live E2E drivers).

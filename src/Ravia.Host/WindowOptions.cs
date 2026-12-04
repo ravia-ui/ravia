@@ -41,6 +41,12 @@ public readonly record struct SmokeCheckOptions(
 /// <see cref="Ravia.FocusRingMode.KeyboardOnly"/>, or <see cref="Ravia.FocusRingMode.ExplicitOnly"/>).
 /// Left <c>null</c> by default to preserve the scene's configured <see cref="ComponentHost.FocusRingMode"/>.
 /// </param>
+/// <param name="DiagnosticsPort">
+/// Optional loopback TCP port override for <c>Ravia.Diagnostics</c> when supported (<c>null</c> uses <c>RAVIA_DIAGNOSTICS_PORT</c> or default <c>5921</c>).
+/// </param>
+/// <param name="DiagnosticsAuthToken">
+/// Optional bearer token required on <c>Ravia.Diagnostics</c> HTTP Upgrade handshakes.
+/// </param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
@@ -53,4 +59,6 @@ public readonly record struct WindowOptions(
     ulong MaxViewportBytes = 64UL * 1024 * 1024,
     ulong MaxVideoBytes = 64UL * 1024 * 1024,
     Func<IVideoPlayerFactory>? VideoPlayerFactory = null,
-    FocusRingMode? FocusRingMode = null);
+    FocusRingMode? FocusRingMode = null,
+    int? DiagnosticsPort = null,
+    string? DiagnosticsAuthToken = null);

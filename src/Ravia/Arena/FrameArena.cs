@@ -558,6 +558,166 @@ public sealed unsafe class FrameArena : IDisposable
         }
     }
 
+    /// <summary>
+    /// Opens a transient post-layout <see cref="FrameBuilder"/> anchored to the current active half-arena
+    /// so <c>Ravia.Diagnostics</c> can append a single-pass <see cref="StyleFlags.OverlayPortal"/> immediately
+    /// before <c>RenderFrame</c> and roll back all arena counts and sibling links via <see cref="RestoreOverlayCheckpoint"/>.
+    /// </summary>
+    public bool BeginDiagnosticsOverlayPass(out FrameBuilder overlayBuilder, out ArenaOverlayCheckpoint checkpoint)
+    {
+        ThrowIfDisposed();
+        if (_generation == 0 || _nodeCount + 4 > MaxNodes)
+        {
+            overlayBuilder = default;
+            checkpoint = default;
+            return false;
+        }
+
+        ElementNode* nodes = GetActiveNodesPointer();
+        uint origNodeCount = _nodeCount;
+        uint origUtf8 = _utf8ByteCount;
+        uint origFx = _visualEffectCount;
+        uint origRipples = _rippleCount;
+        uint origRoot = _rootNodeIndex;
+        bool origHasOverlays = _hasOverlays;
+
+        uint mutatedParent = ElementNode.NoneIndex;
+        uint prevParentFirstChild = ElementNode.NoneIndex;
+        uint prevParentChildCount = 0;
+        uint mutatedLastChild = ElementNode.NoneIndex;
+        uint prevLastChildNextSibling = ElementNode.NoneIndex;
+        uint mutatedLeafRoot = ElementNode.NoneIndex;
+        uint prevLeafRootNextSibling = ElementNode.NoneIndex;
+
+        uint attachContainerIdx;
+        uint attachLastChildIdx;
+
+        if (origRoot == ElementNode.NoneIndex || origNodeCount == 0)
+        {
+            uint emptyRootIdx = _nodeCount++;
+            ElementNode* rootPtr = nodes + emptyRootIdx;
+            *rootPtr = default;
+            rootPtr->Kind = ElementKind.Container;
+            rootPtr->FirstChildIndex = ElementNode.NoneIndex;
+            rootPtr->NextSiblingIndex = ElementNode.NoneIndex;
+            rootPtr->OverlayAnchorIndex = ElementNode.NoneIndex;
+            rootPtr->Style = Style.Default with
+            {
+                Width = Dimension.Percent(100f),
+                Height = Dimension.Percent(100f),
+            };
+            _rootNodeIndex = emptyRootIdx;
+            attachContainerIdx = emptyRootIdx;
+            attachLastChildIdx = ElementNode.NoneIndex;
+        }
+        else
+        {
+            ElementNode* rootPtr = nodes + origRoot;
+            bool isLeafRoot = rootPtr->Kind is ElementKind.Text or ElementKind.Icon or ElementKind.Image;
+            if (isLeafRoot)
+            {
+                mutatedLeafRoot = origRoot;
+                prevLeafRootNextSibling = rootPtr->NextSiblingIndex;
+
+                uint wrapperIdx = _nodeCount++;
+                ElementNode* wrapPtr = nodes + wrapperIdx;
+                *wrapPtr = default;
+                wrapPtr->Kind = ElementKind.Container;
+                wrapPtr->FirstChildIndex = origRoot;
+                wrapPtr->NextSiblingIndex = ElementNode.NoneIndex;
+                wrapPtr->ChildCount = 1;
+                wrapPtr->OverlayAnchorIndex = ElementNode.NoneIndex;
+                wrapPtr->Style = Style.Default with
+                {
+                    Direction = FlexDirection.Column,
+                    AlignItems = AlignItems.FlexStart,
+                    Width = Dimension.Percent(100f),
+                    Height = Dimension.Percent(100f),
+                };
+                rootPtr->NextSiblingIndex = ElementNode.NoneIndex;
+                _rootNodeIndex = wrapperIdx;
+                attachContainerIdx = wrapperIdx;
+                attachLastChildIdx = origRoot;
+            }
+            else
+            {
+                mutatedParent = origRoot;
+                prevParentFirstChild = rootPtr->FirstChildIndex;
+                prevParentChildCount = rootPtr->ChildCount;
+
+                uint last = ElementNode.NoneIndex;
+                uint cur = rootPtr->FirstChildIndex;
+                uint guard = 0;
+                while (cur != ElementNode.NoneIndex && cur < origNodeCount && guard < origNodeCount)
+                {
+                    last = cur;
+                    cur = (nodes + cur)->NextSiblingIndex;
+                    guard++;
+                }
+
+                if (last != ElementNode.NoneIndex)
+                {
+                    mutatedLastChild = last;
+                    prevLastChildNextSibling = (nodes + last)->NextSiblingIndex;
+                }
+
+                attachContainerIdx = origRoot;
+                attachLastChildIdx = last;
+            }
+        }
+
+        checkpoint = new ArenaOverlayCheckpoint(
+            origNodeCount,
+            origUtf8,
+            origFx,
+            origRipples,
+            origRoot,
+            origHasOverlays,
+            mutatedParent,
+            prevParentFirstChild,
+            prevParentChildCount,
+            mutatedLastChild,
+            prevLastChildNextSibling,
+            mutatedLeafRoot,
+            prevLeafRootNextSibling);
+
+        overlayBuilder = FrameBuilder.CreateForDiagnosticsOverlay(this, _generation, attachContainerIdx, attachLastChildIdx);
+        return true;
+    }
+
+    /// <summary>
+    /// Restores the active half-arena counts and mutated child/sibling pointers captured by
+    /// <see cref="BeginDiagnosticsOverlayPass"/> immediately after <c>RenderFrame</c>.
+    /// </summary>
+    public void RestoreOverlayCheckpoint(in ArenaOverlayCheckpoint checkpoint)
+    {
+        ThrowIfDisposed();
+        ElementNode* nodes = GetActiveNodesPointer();
+        if (checkpoint.MutatedParentIndex != ElementNode.NoneIndex && checkpoint.MutatedParentIndex < MaxNodes)
+        {
+            ElementNode* parentPtr = nodes + checkpoint.MutatedParentIndex;
+            parentPtr->FirstChildIndex = checkpoint.PrevParentFirstChild;
+            parentPtr->ChildCount = checkpoint.PrevParentChildCount;
+        }
+
+        if (checkpoint.MutatedLastChildIndex != ElementNode.NoneIndex && checkpoint.MutatedLastChildIndex < MaxNodes)
+        {
+            (nodes + checkpoint.MutatedLastChildIndex)->NextSiblingIndex = checkpoint.PrevLastChildNextSibling;
+        }
+
+        if (checkpoint.MutatedLeafRootIndex != ElementNode.NoneIndex && checkpoint.MutatedLeafRootIndex < MaxNodes)
+        {
+            (nodes + checkpoint.MutatedLeafRootIndex)->NextSiblingIndex = checkpoint.PrevLeafRootNextSibling;
+        }
+
+        _nodeCount = checkpoint.NodeCount;
+        _utf8ByteCount = checkpoint.Utf8ByteCount;
+        _visualEffectCount = checkpoint.VisualEffectCount;
+        _rippleCount = checkpoint.RippleCount;
+        _rootNodeIndex = checkpoint.RootNodeIndex;
+        _hasOverlays = checkpoint.HasOverlays;
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

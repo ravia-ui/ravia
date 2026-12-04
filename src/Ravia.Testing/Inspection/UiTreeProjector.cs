@@ -216,7 +216,7 @@ public static class UiTreeProjector
 
         ref readonly ElementNode node = ref nodes[(int)nodeIndex];
         bool isDisplayNone = (node.Style.Flags & StyleFlags.DisplayNone) != 0;
-        if (isDisplayNone)
+        if (isDisplayNone || node.ComponentId == DiagnosticsOverlayIds.SentinelComponentId)
         {
             return null;
         }

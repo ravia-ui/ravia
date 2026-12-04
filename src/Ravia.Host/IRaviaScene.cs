@@ -118,6 +118,26 @@ public interface IRaviaScene
         _ = mode;
     }
 
+    /// <summary>Optional underlying <see cref="ComponentHost"/> exposed for <c>Ravia.Diagnostics</c> introspection.</summary>
+    ComponentHost? DiagnosticsComponentHost => null;
+
+    /// <summary>Optional underlying <see cref="InteractionController"/> exposed for <c>Ravia.Diagnostics</c> introspection.</summary>
+    InteractionController? DiagnosticsInteractionController => null;
+
+    /// <summary>
+    /// True when mobile native <c>&lt;TextInput&gt;</c> overlay mode suppressed GPU glyphs on a focused input during the last render.
+    /// </summary>
+    bool HasSuppressedMobileGpuText => false;
+
+    /// <summary>
+    /// Temporarily toggles mobile native <c>&lt;TextInput&gt;</c> GPU glyph suppression around on-demand screenshot readback.
+    /// </summary>
+    void SetUseNativeTextInputOverlayForCapture(bool enabled, ref SceneInvalidation invalidation)
+    {
+        _ = enabled;
+        _ = invalidation;
+    }
+
     /// <summary>Handles a key-down event, optionally marking layout or O(1) theme invalidation.</summary>
     /// <param name="key">Pressed key code.</param>
     /// <param name="invalidation">Zero-allocation invalidation sink.</param>

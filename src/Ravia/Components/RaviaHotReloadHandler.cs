@@ -123,9 +123,13 @@ public static class RaviaHotReloadRegistry
     {
         for (int i = s_entries.Count - 1; i >= 0; i--)
         {
-            if (!s_entries[i].HostRef.TryGetTarget(out _))
+            if (!s_entries[i].HostRef.TryGetTarget(out ComponentHost? liveHost))
             {
                 s_entries.RemoveAt(i);
+            }
+            else
+            {
+                _ = liveHost;
             }
         }
     }

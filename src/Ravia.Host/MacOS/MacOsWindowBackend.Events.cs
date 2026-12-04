@@ -123,6 +123,13 @@ internal sealed unsafe partial class MacOsWindowBackend
                 return;
             }
 
+            // 3b. Route F12 diagnostics shortcut before AppKit NSTextInputClient (`interpretKeyEvents:`)
+            // so overlay / Tap-to-Pick toggles cleanly even when a <TextInput> holds focus.
+            if (mapped == KeyCode.F12 && _onKeyDown is not null && _onKeyDown(mapped, modifiers))
+            {
+                return;
+            }
+
             // 4. When a non-password <TextInput> is focused and no Meta/Control shortcut is held, route
             // through AppKit's NSTextInputClient (`interpretKeyEvents:`) FIRST so dead keys, press-and-hold
             // accents, and CJK candidate-popup navigation work natively.
@@ -469,6 +476,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         49 => KeyCode.Space,
         51 => KeyCode.Backspace,
         53 => KeyCode.Escape,
+        111 => KeyCode.F12,
         115 => KeyCode.Home,
         116 => KeyCode.PageUp,
         117 => KeyCode.Delete,

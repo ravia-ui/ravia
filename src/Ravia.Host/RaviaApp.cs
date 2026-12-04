@@ -209,10 +209,20 @@ public static partial class RaviaApp
             onWindowResignKey: () => controller.HandleWindowResignKey());
 
         SynchronizationContext? previousSyncContext = SynchronizationContext.Current;
+        IRaviaDiagnosticsSession? diagnosticsSession = null;
+        if (RaviaDiagnosticsRegistry.IsSupported)
+        {
+            diagnosticsSession = RaviaDiagnosticsRegistry.TryAttach(
+                controller,
+                new MacOsDiagnosticsDispatcher(backend),
+                new RaviaDiagnosticsHostOptions(options.Title, options.DiagnosticsPort, options.DiagnosticsAuthToken));
+        }
+
         var uiSyncContext = new RaviaUiSynchronizationContext(
             backend.TryPostMainThreadAction,
             () => backend.BridgeHostContext.IsMainThread,
-            backend.BridgeHostContext.ShutdownToken);
+            backend.BridgeHostContext.ShutdownToken,
+            diagnosticsSession is null ? null : diagnosticsSession.RecordRuntimeError);
         SynchronizationContext.SetSynchronizationContext(uiSyncContext);
 
         scene.AttachWakeup(backend.PostWakeup);
@@ -299,6 +309,7 @@ public static partial class RaviaApp
         }
         finally
         {
+            controller.ReleaseDiagnosticsResources();
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
             backend.SetImeTarget(null);
@@ -413,6 +424,34 @@ public static partial class RaviaApp
         }
 
         public bool SetTransparentSwapchain(bool enabled) => _surface.SetTransparentSwapchain(enabled);
+
+        public void GetConfiguredDimensions(out uint physicalWidth, out uint physicalHeight) =>
+            _surface.GetConfiguredDimensions(out physicalWidth, out physicalHeight);
+
+        public RaviaStatus TryCaptureRgba8(
+            Span<byte> rgbaOutput,
+            out uint physicalWidth,
+            out uint physicalHeight,
+            out RaviaRenderStats stats) =>
+            _surface.TryCaptureRgba8(rgbaOutput, out physicalWidth, out physicalHeight, out stats);
+    }
+
+    [ExcludeFromCodeCoverage]
+    private sealed class MacOsDiagnosticsDispatcher(MacOsWindowBackend backend) : IDiagnosticsHostDispatcher
+    {
+        public bool IsLiveClockHost => true;
+        public bool IsUiThread => backend.BridgeHostContext.IsMainThread;
+        public bool CanResizeWindow => true;
+
+        public bool TryPost(Action callback) =>
+            backend.TryPostMainThreadAction(() =>
+            {
+                callback();
+                backend.PostWakeup();
+            });
+
+        public void ResizeWindow(float logicalWidth, float logicalHeight) =>
+            backend.SetContentSize(logicalWidth, logicalHeight);
     }
 
     internal sealed class HeadlessFrameRenderer : IFrameRenderer

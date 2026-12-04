@@ -285,12 +285,13 @@ internal unsafe partial struct FrameBuilderState
         RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         Style rowStyle = style;
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref rowStyle);
         if (!rowStyle.IsGrid && rowStyle.Direction != FlexDirection.RowReverse)
         {
             rowStyle.Direction = FlexDirection.Row;
         }
 
-        return OpenContainer(in rowStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode);
+        return OpenContainer(in rowStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode, skipDiagnosticsPatch: true);
     }
 
     internal uint OpenCol(
@@ -302,12 +303,13 @@ internal unsafe partial struct FrameBuilderState
         RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         Style colStyle = style;
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref colStyle);
         if (!colStyle.IsGrid && colStyle.Direction != FlexDirection.ColumnReverse)
         {
             colStyle.Direction = FlexDirection.Column;
         }
 
-        return OpenContainer(in colStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode);
+        return OpenContainer(in colStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode, skipDiagnosticsPatch: true);
     }
 
     internal uint OpenBox(
@@ -329,6 +331,7 @@ internal unsafe partial struct FrameBuilderState
         RippleColorMode rippleColorMode = RippleColorMode.Auto)
     {
         Style buttonStyle = style;
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref buttonStyle);
         buttonStyle.Flags |= StyleFlags.RoleButton;
         if (applyDefaultFocusRing &&
             (interaction & InteractionFlags.Focusable) != 0 &&
@@ -341,7 +344,7 @@ internal unsafe partial struct FrameBuilderState
             buttonStyle.ShadowColor = ColorToken.FromTheme(ThemeColorId.FocusRing);
         }
 
-        return OpenContainer(in buttonStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode);
+        return OpenContainer(in buttonStyle, componentId, stableKey, interaction, eventSlotId, rippleColorMode: rippleColorMode, skipDiagnosticsPatch: true);
     }
 
     internal void SetAccessibilityLabel(uint nodeIndex, uint componentId, uint stableKey, string? label)
@@ -721,7 +724,8 @@ internal unsafe partial struct FrameBuilderState
         float scrollOffsetX = 0f,
         float scrollOffsetY = 0f,
         uint overlayAnchorIndex = ElementNode.NoneIndex,
-        RippleColorMode rippleColorMode = RippleColorMode.Auto)
+        RippleColorMode rippleColorMode = RippleColorMode.Auto,
+        bool skipDiagnosticsPatch = false)
     {
         EnsureActive();
         if (_skippedDepth > 0 || _depth >= FrameBuilder.MaxDepth)
@@ -743,7 +747,8 @@ internal unsafe partial struct FrameBuilderState
             scrollOffsetX,
             scrollOffsetY,
             overlayAnchorIndex,
-            rippleColorMode);
+            rippleColorMode,
+            skipDiagnosticsPatch);
         if (nodeIndex == ElementNode.NoneIndex)
         {
             _skippedDepth++;
@@ -767,12 +772,19 @@ internal unsafe partial struct FrameBuilderState
         float scrollOffsetX = 0f,
         float scrollOffsetY = 0f,
         uint overlayAnchorIndex = ElementNode.NoneIndex,
-        RippleColorMode rippleColorMode = RippleColorMode.Auto)
+        RippleColorMode rippleColorMode = RippleColorMode.Auto,
+        bool skipDiagnosticsPatch = false)
     {
         if (_nodeCount >= FrameArena.MaxNodes || (_depth == 0 && _rootNodeIndex != ElementNode.NoneIndex))
         {
             _truncated = true;
             return ElementNode.NoneIndex;
+        }
+
+        Style effectiveStyle = style;
+        if (!skipDiagnosticsPatch)
+        {
+            ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref effectiveStyle);
         }
 
         InteractionFlags effectiveInteraction = _suppressInteractionDepth > 0
@@ -797,9 +809,9 @@ internal unsafe partial struct FrameBuilderState
         node->ScrollOffsetX = scrollOffsetX;
         node->ScrollOffsetY = scrollOffsetY;
         node->OverlayAnchorIndex = overlayAnchorIndex;
-        node->Style = style;
+        node->Style = effectiveStyle;
 
-        if ((style.Flags & StyleFlags.OverlayPortal) != 0)
+        if ((effectiveStyle.Flags & StyleFlags.OverlayPortal) != 0)
         {
             _hasOverlays = true;
         }

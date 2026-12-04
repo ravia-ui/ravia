@@ -22,5 +22,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" />
+    <ProjectReference Include="../../tools/Ravia.Analyzers/Ravia.Analyzers.csproj" />
   </ItemGroup>
 </Project>

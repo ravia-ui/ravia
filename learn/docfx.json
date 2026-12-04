@@ -13,7 +13,8 @@
             "src/Ravia.Video/Ravia.Video.csproj",
             "src/Ravia.Gpu/Ravia.Gpu.csproj",
             "src/Ravia.Host/Ravia.Host.csproj",
-            "src/Ravia.Testing/Ravia.Testing.csproj"
+            "src/Ravia.Testing/Ravia.Testing.csproj",
+            "src/Ravia.Diagnostics/Ravia.Diagnostics.csproj"
           ]
         }
       ],

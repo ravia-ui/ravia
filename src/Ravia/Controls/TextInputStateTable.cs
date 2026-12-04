@@ -35,6 +35,49 @@ public sealed partial class TextInputStateTable
     public bool UseNativeTextInputOverlay { get; set; }
 
     /// <summary>
+    /// True when <see cref="UseNativeTextInputOverlay"/> is active and at least one focused <c>&lt;TextInput&gt;</c>
+    /// or <c>&lt;TextArea&gt;</c> slot suppressed its GPU text during the most recent render (0 B GC).
+    /// </summary>
+    public bool HasSuppressedGpuText
+    {
+        get
+        {
+            if (!UseNativeTextInputOverlay)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i] is { InUse: true, WasFocusedDuringRender: true, WasGpuTextSuppressed: true })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Updates <see cref="UseNativeTextInputOverlay"/> and marks any focused <c>&lt;TextInput&gt;</c> / <c>&lt;TextArea&gt;</c>
+    /// whose GPU text suppression state changed dirty on <paramref name="host"/>.
+    /// </summary>
+    public void SetUseNativeTextInputOverlay(bool enabled, ComponentHost? host)
+    {
+        if (UseNativeTextInputOverlay == enabled)
+        {
+            return;
+        }
+
+        UseNativeTextInputOverlay = enabled;
+        if (host is not null)
+        {
+            DirtySlotsWithMismatchedGpuSuppression(host);
+        }
+    }
+
+    /// <summary>
     /// Temporarily suppresses mobile native <c>&lt;TextInput&gt;</c> focus activation and GPU text hiding
     /// while a touch sequence is within slop disambiguation, preventing blank text or accidental keyboard
     /// popups during scroll drags.

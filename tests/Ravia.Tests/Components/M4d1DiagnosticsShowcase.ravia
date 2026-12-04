@@ -1,0 +1,56 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+@using Ravia.Controls
+
+<Col TestId="showcase-root" Class="w-full h-full p-4 gap-y-2 bg-app">
+    <Row Class="w-full gap-x-2 items-center">
+        <Button TestId="save-btn" AriaLabel="Save Changes" Class="w-[116px] h-[44px] px-3 py-2 bg-accent rounded-md text-primary"
+                OnClick="HandleSaveClick" OnContextMenu="HandleContextMenu">
+            <Text Class="text-sm text-primary">@($"Saved: {SaveCount}")</Text>
+        </Button>
+        <Button TestId="async-btn" Class="w-[116px] h-[44px] px-3 py-2 bg-surface rounded-md text-primary"
+                OnClick="HandleAsyncClick">
+            <Text Class="text-sm text-primary">@(AsyncCompleted ? "Async OK" : "Run Async")</Text>
+        </Button>
+        <Box TestId="plain-box" Class="w-[100px] h-[44px] p-2 bg-surface-elevated rounded-md">
+            <Text Class="text-xs text-secondary">Plain Box</Text>
+        </Box>
+    </Row>
+
+    <Row Class="w-full gap-x-2 items-center">
+        <TextInput TestId="name-input"
+                   Class="w-[180px] h-[44px] px-2 bg-surface border border-subtle rounded-md text-primary"
+                   Value="@NameValue"
+                   Placeholder="Enter name"
+                   OnInput="HandleNameInput(e)" />
+        <TextInput TestId="readonly-input"
+                   Class="w-[110px] h-[44px] px-2 bg-surface border border-subtle rounded-md text-secondary"
+                   Value="locked"
+                   ReadOnly="true" />
+    </Row>
+
+    <TextArea TestId="bio-area"
+              Class="w-[298px] h-[56px] p-2 bg-surface border border-subtle rounded-md text-primary"
+              Value="@BioValue"
+              Placeholder="Enter bio"
+              OnInput="HandleBioInput(e)" />
+
+    <Row Class="w-full gap-x-3 items-center">
+        <Switch TestId="notify-switch" Label="Notify" @bind-Value="_notify" />
+        <Select TestId="role-select" Options="@_roles" @bind-Value="_selectedRole" Placeholder="Pick role" />
+    </Row>
+
+    @if (ShowMemoBadge)
+    {
+        <M4d1MemoizedBadge BadgeTestId="memo-badge" Label="@BadgeLabel" />
+    }
+
+    <ScrollView TestId="items-scroll" Class="w-full h-[140px] p-2 gap-y-1 bg-surface border border-subtle rounded-md" Direction="Vertical" ShowScrollbar="true">
+        @foreach (int row in _rows)
+        {
+            <Row @key="row" TestId="@_rowIds[row]" Class="w-full h-[32px] px-2 items-center bg-surface-elevated rounded-sm">
+                <Text Class="text-xs text-primary">@($"Item #{row} ({TickCount})")</Text>
+            </Row>
+        }
+    </ScrollView>
+</Col>

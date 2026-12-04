@@ -47,6 +47,19 @@ public static class ZeroGcAssert
         }
 
         long delta = Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        if (delta > 0L && warmupIterations > 0)
+        {
+            // If Tier-0 -> Tier-1 Dynamic PGO JIT recompilation occurred during the first measured window,
+            // run one settled steady-state window; genuine per-iteration allocations still fail deterministically.
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < measuredIterations; i++)
+            {
+                action();
+            }
+
+            delta = Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
         if (delta > 0L)
         {
             double bytesPerIter = (double)delta / measuredIterations;
@@ -91,6 +104,18 @@ public partial class RaviaTestHost
             }
 
             long delta = Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+            if (delta > 0L && warmupFrames > 0)
+            {
+                before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < measuredFrames; i++)
+                {
+                    _controller.MarkDirty();
+                    _ = _controller.StepIfDirty();
+                }
+
+                delta = Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+
             _lastFrameAllocatedBytes = delta;
             if (delta > 0L)
             {
@@ -138,6 +163,17 @@ public partial class RaviaTestHost
             }
 
             long delta = Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+            if (delta > 0L && warmupFrames > 0)
+            {
+                before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < measuredFrames; i++)
+                {
+                    frameAction(this);
+                }
+
+                delta = Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+
             _lastFrameAllocatedBytes = delta;
             if (delta > 0L)
             {

@@ -20,6 +20,7 @@ internal sealed partial class RazorCodeEmitter
         bool hasMetadata = _components.TryResolveComponent(el.TagName, _doc.Namespace, _doc.Usings, out ComponentDescriptor desc);
 
         uint callSiteId = ++_callSiteCounter;
+        RecordChildComponentDiagnostics(callSiteId, el);
         string? explicitKeyExpr = null;
         string? componentContextIdent = null;
         RazorAttributeNode? classAttr = null;

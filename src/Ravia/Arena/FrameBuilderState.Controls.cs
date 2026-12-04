@@ -6,7 +6,7 @@ namespace Ravia;
 internal unsafe partial struct FrameBuilderState
 {
     internal uint OpenScrollView(
-        in Style style,
+        in Style inputStyle,
         ScrollDirection direction,
         bool showScrollbar,
         uint componentId,
@@ -21,6 +21,8 @@ internal unsafe partial struct FrameBuilderState
         float endReachedThreshold = ScrollStateTable.DefaultEndReachedThresholdPx)
     {
         EnsureActive();
+        Style style = inputStyle;
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref style);
 
         // Inner scroll-content direction is computed upfront so vertical/2D `flex-col-reverse`
         // scroll views opt into native bottom-anchored scroll physics; CSS Grid containers preserve
@@ -107,7 +109,7 @@ internal unsafe partial struct FrameBuilderState
         outerStyle.Flags = (outerStyle.Flags & ~(StyleFlags.DisplayGrid | StyleFlags.GridAutoFit)) | StyleFlags.RoleScrollArea;
 
         InteractionFlags outerFlags = interaction | InteractionFlags.Scrollable;
-        uint viewportIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId);
+        uint viewportIdx = OpenContainer(in outerStyle, componentId, stableKey, outerFlags, eventSlotId, skipDiagnosticsPatch: true);
 
         // Inner scroll-content node has `FlexShrink = 0`, unconstrained main axis, user padding/gap, and scroll offsets.
         StyleFlags innerFlags = isAnimating ? StyleFlags.ActiveMotionNoSnap : StyleFlags.None;
@@ -346,7 +348,7 @@ internal unsafe partial struct FrameBuilderState
             autofill);
 
     internal uint TextInputCore(
-        in Style style,
+        in Style inputStyle,
         string? value,
         bool hasControlledValue,
         ReadOnlySpan<byte> syncUtf8,
@@ -363,6 +365,8 @@ internal unsafe partial struct FrameBuilderState
         AutofillContentType autofill = AutofillContentType.None)
     {
         EnsureActive();
+        Style style = inputStyle;
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref style);
 
         bool focused = IsFocused(componentId, stableKey);
         Style outerStyle = style;
@@ -435,7 +439,7 @@ internal unsafe partial struct FrameBuilderState
             InteractionFlags.KeyInput |
             InteractionFlags.PointerCapture;
 
-        uint containerIdx = OpenContainer(in outerStyle, componentId, stableKey, flags, eventSlotId);
+        uint containerIdx = OpenContainer(in outerStyle, componentId, stableKey, flags, eventSlotId, skipDiagnosticsPatch: true);
 
         bool hasHostlessText = slot is null && ((applySyncUtf8 && !syncUtf8.IsEmpty) || !string.IsNullOrEmpty(value));
         bool showingPlaceholder = (slot is null || slot.Buffer.LengthBytes == 0) &&

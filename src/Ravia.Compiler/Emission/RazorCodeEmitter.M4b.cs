@@ -168,6 +168,7 @@ internal sealed partial class RazorCodeEmitter
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleArg = EmitStyleResolution(
             styleId,
             stylePrefix,
@@ -383,6 +384,7 @@ internal sealed partial class RazorCodeEmitter
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
         string styleArg = EmitStyleResolution(
             styleId,
             stylePrefix,

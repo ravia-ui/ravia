@@ -45,6 +45,8 @@ public abstract class AndroidRaviaActivity : Activity
     private FrameLayout? _rootLayout;
     private IOnBackInvokedCallback? _backInvokedCallback;
     private bool _backCallbackRegistered;
+    private RaviaUiSynchronizationContext? _uiSyncContext;
+    private CancellationTokenSource? _shutdownCts;
 
     /// <summary>Creates the root <see cref="IRaviaScene"/> for this Android activity.</summary>
     protected abstract IRaviaScene CreateScene();
@@ -151,6 +153,55 @@ public abstract class AndroidRaviaActivity : Activity
         textOverlay.AttachCoordinator(_overlayCoordinator);
         _touchRecognizer = new TouchScrollGestureRecognizer(_controller, _overlayCoordinator);
         _surfaceView.AttachRuntime(_touchRecognizer, _choreographer, _controller);
+        IRaviaDiagnosticsSession? diagSession = null;
+        if (RaviaDiagnosticsRegistry.IsSupported)
+        {
+            diagSession = RaviaDiagnosticsRegistry.TryAttach(
+                _controller,
+                new AndroidDiagnosticsDispatcher(this),
+                new RaviaDiagnosticsHostOptions(hostContext.ApplicationTitle));
+        }
+
+        _shutdownCts = new CancellationTokenSource();
+        _uiSyncContext = new RaviaUiSynchronizationContext(
+            action =>
+            {
+                if (IsDestroyed || _shutdownCts is { IsCancellationRequested: true } || _controller is null)
+                {
+                    return false;
+                }
+
+                RunOnUiThread(() =>
+                {
+                    if (IsDestroyed || _shutdownCts is { IsCancellationRequested: true } || _controller is null)
+                    {
+                        return;
+                    }
+
+                    if (_uiSyncContext is not null && !ReferenceEquals(SynchronizationContext.Current, _uiSyncContext))
+                    {
+                        SynchronizationContext.SetSynchronizationContext(_uiSyncContext);
+                    }
+
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        if (_controller is { IsDirty: true } or { HasActiveAnimations: true })
+                        {
+                            _choreographer?.RequestFrame();
+                        }
+                    }
+                });
+                return true;
+            },
+            static () => Looper.MyLooper() == Looper.MainLooper,
+            _shutdownCts.Token,
+            diagSession is null ? null : diagSession.RecordRuntimeError);
+        SynchronizationContext.SetSynchronizationContext(_uiSyncContext);
+
         _controller.CanHandleBackChanged += OnCanHandleBackChanged;
         if (OperatingSystem.IsAndroidVersionAtLeast(33))
         {
@@ -268,6 +319,8 @@ public abstract class AndroidRaviaActivity : Activity
     /// <inheritdoc />
     protected override void OnDestroy()
     {
+        _shutdownCts?.Cancel();
+        _controller?.ReleaseDiagnosticsResources();
         if (_controller is not null)
         {
             _controller.CanHandleBackChanged -= OnCanHandleBackChanged;
@@ -291,6 +344,9 @@ public abstract class AndroidRaviaActivity : Activity
         _imageManager?.Dispose();
         _gpuContext?.Dispose();
         _arena?.Dispose();
+        _shutdownCts?.Dispose();
+        _shutdownCts = null;
+        _uiSyncContext = null;
         base.OnDestroy();
     }
 
@@ -430,6 +486,61 @@ public abstract class AndroidRaviaActivity : Activity
         }
 
         public bool SetTransparentSwapchain(bool enabled) => surface.SetTransparentSwapchain(enabled);
+
+        public void GetConfiguredDimensions(out uint physicalWidth, out uint physicalHeight) =>
+            surface.GetConfiguredDimensions(out physicalWidth, out physicalHeight);
+
+        public RaviaStatus TryCaptureRgba8(
+            Span<byte> rgbaOutput,
+            out uint physicalWidth,
+            out uint physicalHeight,
+            out RaviaRenderStats stats) =>
+            surface.TryCaptureRgba8(rgbaOutput, out physicalWidth, out physicalHeight, out stats);
+    }
+
+    private sealed class AndroidDiagnosticsDispatcher(AndroidRaviaActivity owner) : IDiagnosticsHostDispatcher
+    {
+        public bool IsLiveClockHost => true;
+        public bool IsUiThread => Looper.MyLooper() == Looper.MainLooper;
+
+        public bool TryPost(Action callback)
+        {
+            if (owner.IsDestroyed || owner._controller is null)
+            {
+                return false;
+            }
+
+            owner.RunOnUiThread(() =>
+            {
+                if (owner.IsDestroyed || owner._controller is null)
+                {
+                    return;
+                }
+
+                if (owner._uiSyncContext is not null && !ReferenceEquals(SynchronizationContext.Current, owner._uiSyncContext))
+                {
+                    SynchronizationContext.SetSynchronizationContext(owner._uiSyncContext);
+                }
+
+                try
+                {
+                    callback();
+                }
+                catch (Exception ex)
+                {
+                    owner._controller.DiagnosticsSession?.RecordRuntimeError(ex, "AndroidDiagnosticsDispatcher");
+                    throw;
+                }
+                finally
+                {
+                    if (owner._controller is { IsDirty: true } or { HasActiveAnimations: true })
+                    {
+                        owner._choreographer?.RequestFrame();
+                    }
+                }
+            });
+            return true;
+        }
     }
 
     private sealed class AndroidBridgeHostContext(Activity activity, View rootView) : IBridgeHostContext

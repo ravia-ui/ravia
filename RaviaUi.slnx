@@ -11,6 +11,7 @@
     <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <Project Path="src/Ravia.Host/Ravia.Host.csproj" />
     <Project Path="src/Ravia.Testing/Ravia.Testing.csproj" />
+    <Project Path="src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
     <Project Path="src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
     <Project Path="src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
   </Folder>
@@ -30,6 +31,9 @@
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Ravia.Analyzers/Ravia.Analyzers.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />

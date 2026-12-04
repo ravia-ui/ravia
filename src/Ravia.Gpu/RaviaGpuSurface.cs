@@ -20,6 +20,19 @@ internal interface IRaviaSurfaceRenderTarget
     bool TryRedrawCached(out RaviaRenderStats stats);
     bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats);
     bool TrySetThemeAndRedraw(in ThemePalette palette, long expectedFrameGeneration, out RaviaRenderStats stats);
+    void GetConfiguredDimensions(out uint physicalWidth, out uint physicalHeight)
+    {
+        physicalWidth = 0;
+        physicalHeight = 0;
+    }
+    RaviaStatus TryCaptureRgba8(Span<byte> rgbaOutput, out uint physicalWidth, out uint physicalHeight, out RaviaRenderStats stats)
+    {
+        _ = rgbaOutput;
+        physicalWidth = 0;
+        physicalHeight = 0;
+        stats = default;
+        return RaviaStatus.UnsupportedFormat;
+    }
 }
 
 /// <summary>
@@ -218,6 +231,71 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
 
         stats = local;
         return true;
+    }
+
+    /// <summary>Queries the surface's currently configured swapchain dimensions in physical pixels (0 B GC).</summary>
+    public void GetConfiguredDimensions(out uint physicalWidth, out uint physicalHeight)
+    {
+        uint w = 0;
+        uint h = 0;
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.SurfaceCaptureRgba8(GetHandle(), null, 0, &w, &h, null);
+            RaviaNativeException.ThrowIfFailed("ravia_surface_capture_rgba8", status);
+        }
+
+        physicalWidth = w;
+        physicalHeight = h;
+    }
+
+    /// <summary>
+    /// Captures the active cached scene on this surface into <paramref name="rgbaOutput"/> as tightly
+    /// packed <c>Rgba8Unorm</c> pixels on the surface's own <c>wgpu::Device</c> (preserving live
+    /// <c>&lt;GpuViewport&gt;</c> and <c>&lt;Video&gt;</c> textures; 0 B idle VRAM until first called).
+    /// Returns <see cref="RaviaStatus.CacheInvalidated"/> when no cached scene is ready.
+    /// </summary>
+    public RaviaStatus TryCaptureRgba8(
+        Span<byte> rgbaOutput,
+        out uint physicalWidth,
+        out uint physicalHeight,
+        out RaviaRenderStats stats)
+    {
+        if (rgbaOutput.IsEmpty)
+        {
+            physicalWidth = 0;
+            physicalHeight = 0;
+            stats = default;
+            return RaviaStatus.OutOfMemory;
+        }
+
+        uint w = 0;
+        uint h = 0;
+        RaviaRenderStats localStats = default;
+        lock (_nativeLock)
+        {
+            fixed (byte* dstPtr = rgbaOutput)
+            {
+                RaviaStatus status = NativeMethods.SurfaceCaptureRgba8(
+                    GetHandle(),
+                    dstPtr,
+                    (uint)rgbaOutput.Length,
+                    &w,
+                    &h,
+                    &localStats);
+                if (status != RaviaStatus.Ok)
+                {
+                    physicalWidth = w;
+                    physicalHeight = h;
+                    stats = default;
+                    return status;
+                }
+            }
+        }
+
+        physicalWidth = w;
+        physicalHeight = h;
+        stats = localStats;
+        return RaviaStatus.Ok;
     }
 
     /// <summary>Configures the GPU image cache byte budget (<c>MaxImageCacheBytes</c>).</summary>

@@ -58,6 +58,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly EquatableArray<string> CallbackProperties;
     public readonly EquatableArray<TypedCallbackDescriptor> TypedCallbacks;
     public readonly EquatableArray<LiteralParameterDescriptor> LiteralParameters;
+    public readonly EquatableArray<InspectableMemberDescriptor> InspectableMembers;
 
     public ComponentDescriptor(
         string @namespace,
@@ -71,7 +72,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         bool hasCustomBaseClass = false,
         EquatableArray<string> callbackProperties = default,
         EquatableArray<TypedCallbackDescriptor> typedCallbacks = default,
-        EquatableArray<LiteralParameterDescriptor> literalParameters = default)
+        EquatableArray<LiteralParameterDescriptor> literalParameters = default,
+        EquatableArray<InspectableMemberDescriptor> inspectableMembers = default)
     {
         Namespace = @namespace;
         Name = name;
@@ -85,6 +87,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         CallbackProperties = callbackProperties;
         TypedCallbacks = typedCallbacks;
         LiteralParameters = literalParameters;
+        InspectableMembers = inspectableMembers;
     }
 
     public bool TryGetLiteralParameter(string propertyName, out LiteralParameterDescriptor parameter)
@@ -188,7 +191,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         KeyedMethods.Equals(other.KeyedMethods) &&
         CallbackProperties.Equals(other.CallbackProperties) &&
         TypedCallbacks.Equals(other.TypedCallbacks) &&
-        LiteralParameters.Equals(other.LiteralParameters);
+        LiteralParameters.Equals(other.LiteralParameters) &&
+        InspectableMembers.Equals(other.InspectableMembers);
 
     public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
 
@@ -208,6 +212,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ CallbackProperties.GetHashCode();
             h = (h * 397) ^ TypedCallbacks.GetHashCode();
             h = (h * 397) ^ LiteralParameters.GetHashCode();
+            h = (h * 397) ^ InspectableMembers.GetHashCode();
             return h;
         }
     }
@@ -485,6 +490,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         {
             bool isSelfType = SymbolEqualityComparer.Default.Equals(cur, type);
             ExtractM4TypeMembers(cur, isSelfType, in symbols, builder);
+            ExtractDiagnosticsTypeMembers(cur, isSelfType, type.ContainingAssembly, in symbols, builder);
 
             foreach (ISymbol member in cur.GetMembers())
             {
@@ -599,6 +605,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             SyntaxTree tree = CSharpSyntaxTree.ParseText(wrapped, cancellationToken: ct);
             SyntaxNode root = tree.GetRoot(ct);
             ExtractM4FromCodeBlockSyntax(root, doc, compilation, builder);
+            ExtractDiagnosticsFromCodeBlockSyntax(root, builder);
             foreach (PropertyDeclarationSyntax prop in root.DescendantNodes().OfType<PropertyDeclarationSyntax>())
             {
                 if (!HasParameterAttributeSyntax(prop))

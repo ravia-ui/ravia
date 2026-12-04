@@ -1,0 +1,14 @@
+@namespace Ravia.Tests.Components
+@using Ravia
+
+<Box TestId="@BadgeTestId" Class="w-[140px] h-[36px] px-3 py-1 bg-surface-elevated border border-subtle rounded-md">
+    <Text Class="text-sm text-primary">@Label</Text>
+</Box>
+
+@code {
+    [Parameter]
+    public string Label { get; set; } = "Memoized";
+
+    [Parameter]
+    public string BadgeTestId { get; set; } = "memo-badge";
+}

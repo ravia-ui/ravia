@@ -197,6 +197,39 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         return TryRedrawCachedCore(checkGeneration: true, expectedFrameGeneration, out stats);
     }
 
+    public void GetConfiguredDimensions(out uint physicalWidth, out uint physicalHeight)
+    {
+        physicalWidth = _physicalWidth;
+        physicalHeight = _physicalHeight;
+    }
+
+    public RaviaStatus TryCaptureRgba8(
+        Span<byte> rgbaOutput,
+        out uint physicalWidth,
+        out uint physicalHeight,
+        out RaviaRenderStats stats)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureGpuRenderer(out bool newlyActivated);
+        physicalWidth = _physicalWidth;
+        physicalHeight = _physicalHeight;
+        stats = default;
+
+        if (newlyActivated || _headless is null || !_hasValidReadback || _readbackPtr == null)
+        {
+            return RaviaStatus.CacheInvalidated;
+        }
+
+        int required = _headless.RequiredBufferLength;
+        if (rgbaOutput.Length < required)
+        {
+            return RaviaStatus.OutOfMemory;
+        }
+
+        new ReadOnlySpan<byte>(_readbackPtr, required).CopyTo(rgbaOutput);
+        return RaviaStatus.Ok;
+    }
+
     private bool TryRedrawCachedCore(bool checkGeneration, long expectedFrameGeneration, out RaviaRenderStats stats)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

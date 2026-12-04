@@ -2034,7 +2034,12 @@ public sealed class GpuViewportCoverageTests
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static bool IsWeakTargetAlive(WeakReference<GpuViewportManager> weak) => weak.TryGetTarget(out _);
+    private static bool IsWeakTargetAlive(WeakReference<GpuViewportManager> weak)
+    {
+        bool alive = weak.TryGetTarget(out GpuViewportManager? target);
+        _ = target;
+        return alive;
+    }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static WeakReference<GpuViewportManager> CreateAbandonedManagerForBackend(IGpuViewportBackend backend)

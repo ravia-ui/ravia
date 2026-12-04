@@ -1271,6 +1271,34 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
 
         // SAFETY: Live handles and valid stack structures.
         unsafe {
+            let mut cap_w = 0_u32;
+            let mut cap_h = 0_u32;
+            assert_eq!(
+                ravia_surface_capture_rgba8(
+                    surface_ptr,
+                    std::ptr::null_mut(),
+                    0,
+                    &raw mut cap_w,
+                    &raw mut cap_h,
+                    std::ptr::null_mut(),
+                ),
+                RaviaStatus::Ok
+            );
+            assert_eq!((cap_w, cap_h), (160, 120));
+
+            let mut pre_buf = vec![0_u8; 160 * 120 * 4];
+            assert_eq!(
+                ravia_surface_capture_rgba8(
+                    surface_ptr,
+                    pre_buf.as_mut_ptr(),
+                    pre_buf.len() as u32,
+                    &raw mut cap_w,
+                    &raw mut cap_h,
+                    std::ptr::null_mut(),
+                ),
+                RaviaStatus::CacheInvalidated
+            );
+
             assert_eq!(
                 ravia_surface_set_theme(surface_ptr, &raw const palette),
                 RaviaStatus::Ok
@@ -1282,6 +1310,34 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
             );
             assert_eq!(stats.draw_calls, 1);
             assert!(stats.glyph_count > 0);
+
+            assert_eq!(
+                ravia_surface_capture_rgba8(
+                    surface_ptr,
+                    pre_buf.as_mut_ptr(),
+                    16,
+                    &raw mut cap_w,
+                    &raw mut cap_h,
+                    std::ptr::null_mut(),
+                ),
+                RaviaStatus::OutOfMemory
+            );
+            let mut cap_stats = RaviaRenderStats::default();
+            assert_eq!(
+                ravia_surface_capture_rgba8(
+                    surface_ptr,
+                    pre_buf.as_mut_ptr(),
+                    pre_buf.len() as u32,
+                    &raw mut cap_w,
+                    &raw mut cap_h,
+                    &raw mut cap_stats,
+                ),
+                RaviaStatus::Ok
+            );
+            assert_eq!((cap_w, cap_h), (160, 120));
+            assert_eq!(cap_stats.draw_calls, 1);
+            // Corner pixel reflects palette.colors[1] = [0.10, 0.12, 0.16, 1.0] (R < G < B after BGRA->RGBA swizzle).
+            assert!(pre_buf[0] < pre_buf[2] && pre_buf[3] == 255);
             assert_eq!(
                 ravia_surface_resize(surface_ptr, 0, 120),
                 RaviaStatus::InvalidArgument
@@ -1314,6 +1370,25 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
             assert_eq!(
                 ravia_surface_trim_image_cache(surface_ptr, ctx_ptr, 0),
                 RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_surface_trim_image_cache(surface_ptr, ctx_ptr, 1),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_surface_detach_context(surface_ptr, ctx_ptr),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_surface_capture_rgba8(
+                    surface_ptr,
+                    pre_buf.as_mut_ptr(),
+                    pre_buf.len() as u32,
+                    &raw mut cap_w,
+                    &raw mut cap_h,
+                    std::ptr::null_mut(),
+                ),
+                RaviaStatus::CacheInvalidated
             );
             assert_eq!(ravia_surface_destroy(surface_ptr), RaviaStatus::Ok);
             assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);

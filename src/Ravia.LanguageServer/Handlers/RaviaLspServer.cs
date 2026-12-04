@@ -523,13 +523,13 @@ internal sealed class RaviaLspServer : IDisposable
             }
             finally
             {
-                _inFlightTasks.TryRemove(taskId, out _);
+                _ = ((IDictionary<long, Task>)_inFlightTasks).Remove(taskId);
             }
         });
         _inFlightTasks[taskId] = task;
         if (task.IsCompleted)
         {
-            _inFlightTasks.TryRemove(taskId, out _);
+            _ = ((IDictionary<long, Task>)_inFlightTasks).Remove(taskId);
         }
     }
 

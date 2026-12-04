@@ -97,7 +97,8 @@ internal sealed partial class RazorCodeEmitter
                 extracted.HasInheritedCascadingParameters ||
                 !extracted.CascadingParameters.IsEmpty ||
                 !extracted.BindableCallbacks.IsEmpty ||
-                !extracted.KeyedMethods.IsEmpty;
+                !extracted.KeyedMethods.IsEmpty ||
+                !extracted.InspectableMembers.IsEmpty;
         }
 
         _localMethods = EventHandlerSignatureTable.ExtractFromCodeBlocks(doc.CodeBlocks, doc.Namespace, doc.ComponentName);
@@ -181,6 +182,7 @@ internal sealed partial class RazorCodeEmitter
 
         EmitApplyCascadingParametersIfNeeded(sb);
         EmitAcceptsContextMenuIfNeeded(sb);
+        EmitDiagnosticsMembersIfNeeded(sb);
 
         if (_eventCases.Count > 0)
         {
@@ -584,6 +586,8 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("uint ").Append(keyVar).Append(" = ").Append(stableKeyExpr).AppendLine(";");
             keyArg = keyVar;
         }
+
+        EmitElementDiagnostics(el, baseKey, explicitKeyExpr, keyArg, innerIndent);
 
         string styleVar = "__s" + styleId.ToString(CultureInfo.InvariantCulture);
         string styleArg = EmitStyleResolution(

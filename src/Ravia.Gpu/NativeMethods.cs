@@ -46,6 +46,15 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "ravia_surface_redraw_cached")]
     internal static partial RaviaStatus SurfaceRedrawCached(nint surface, RaviaRenderStats* outStats);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_capture_rgba8")]
+    internal static partial RaviaStatus SurfaceCaptureRgba8(
+        nint surface,
+        byte* outRgba,
+        uint outRgbaLen,
+        uint* outWidth,
+        uint* outHeight,
+        RaviaRenderStats* outStats);
+
     [LibraryImport(LibraryName, EntryPoint = "ravia_surface_destroy")]
     internal static partial RaviaStatus SurfaceDestroy(nint surface);
 

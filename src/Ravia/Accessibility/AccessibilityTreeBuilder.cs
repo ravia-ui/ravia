@@ -290,7 +290,8 @@ public static class AccessibilityTreeBuilder
         ref readonly ElementNode node = ref nodes[(int)nodeIdx];
         ref readonly LayoutBox rawBox = ref boxes[(int)nodeIdx];
 
-        if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+        if ((node.Style.Flags & StyleFlags.DisplayNone) != 0 ||
+            node.ComponentId == DiagnosticsOverlayIds.SentinelComponentId)
         {
             return;
         }

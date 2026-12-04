@@ -1,0 +1,94 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
+using Ravia.Testing;
+
+namespace Ravia.Diagnostics;
+
+/// <summary>
+/// NativeAOT source-generated JSON serialization context for <c>Ravia.Diagnostics</c> JSON-RPC 2.0
+/// loopback WebSocket messages and BOM-free compact MCP stdio framing (<c>WriteIndented = false</c>,
+/// zero runtime reflection, zero <c>IL2026</c>/<c>IL3050</c>).
+/// </summary>
+[ExcludeFromCodeCoverage]
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    WriteIndented = false,
+    Converters = [
+        typeof(JsonStringEnumConverter<ElementKind>),
+        typeof(JsonStringEnumConverter<AccessibilityRole>),
+        typeof(JsonStringEnumConverter<InputModality>),
+        typeof(JsonStringEnumConverter<OverflowMode>),
+        typeof(JsonStringEnumConverter<UiTargetKind>),
+        typeof(JsonStringEnumConverter<TextMatchMode>),
+        typeof(JsonStringEnumConverter<ScrollSearchDirection>),
+        typeof(JsonStringEnumConverter<RaviaThemeMode>),
+        typeof(JsonStringEnumConverter<VisualLintRule>),
+        typeof(JsonStringEnumConverter<KeyCode>),
+        typeof(JsonStringEnumConverter<KeyModifiers>),
+        typeof(JsonStringEnumConverter<DiagnosticsMemberKind>)
+    ])]
+[JsonSerializable(typeof(JsonRpcRequestEnvelope))]
+[JsonSerializable(typeof(JsonRpcResponseEnvelope))]
+[JsonSerializable(typeof(JsonRpcErrorDetail))]
+[JsonSerializable(typeof(DiagnosticsServerInfo))]
+[JsonSerializable(typeof(DiagnosticsSourceInfo))]
+[JsonSerializable(typeof(DiagnosticsStateEntry))]
+[JsonSerializable(typeof(DiagnosticsStateEntry[]))]
+[JsonSerializable(typeof(List<DiagnosticsStateEntry>))]
+[JsonSerializable(typeof(DiagnosticsBoxModel))]
+[JsonSerializable(typeof(DiagnosticsElementInspection))]
+[JsonSerializable(typeof(DiagnosticsOverlayOptions))]
+[JsonSerializable(typeof(StyleOverridePatch))]
+[JsonSerializable(typeof(ExportedE2eStep))]
+[JsonSerializable(typeof(ExportedE2eStep[]))]
+[JsonSerializable(typeof(UiTreeSnapshot))]
+[JsonSerializable(typeof(UiTreeNode))]
+[JsonSerializable(typeof(UiElementRef))]
+[JsonSerializable(typeof(UiElementRef[]))]
+[JsonSerializable(typeof(List<UiElementRef>))]
+[JsonSerializable(typeof(UiTarget))]
+[JsonSerializable(typeof(UiRect))]
+[JsonSerializable(typeof(UiPoint))]
+[JsonSerializable(typeof(SafeAreaInsets))]
+[JsonSerializable(typeof(SettleOptions))]
+[JsonSerializable(typeof(SettleResult))]
+[JsonSerializable(typeof(FrameMetricsSnapshot))]
+[JsonSerializable(typeof(RuntimeErrorRecord))]
+[JsonSerializable(typeof(RuntimeErrorRecord[]))]
+[JsonSerializable(typeof(VisualLintReport))]
+[JsonSerializable(typeof(VisualLintViolation))]
+[JsonSerializable(typeof(RpcFindByKeyParams))]
+[JsonSerializable(typeof(RpcFindByTextParams))]
+[JsonSerializable(typeof(RpcFindByAriaLabelParams))]
+[JsonSerializable(typeof(RpcFindByRoleParams))]
+[JsonSerializable(typeof(RpcTargetParams))]
+[JsonSerializable(typeof(RpcLongPressParams))]
+[JsonSerializable(typeof(RpcDragParams))]
+[JsonSerializable(typeof(RpcPinchParams))]
+[JsonSerializable(typeof(RpcScrollUntilVisibleParams))]
+[JsonSerializable(typeof(RpcEnterTextParams))]
+[JsonSerializable(typeof(RpcSendKeyParams))]
+[JsonSerializable(typeof(RpcSetViewportParams))]
+[JsonSerializable(typeof(RpcSetThemeParams))]
+[JsonSerializable(typeof(RpcCapturePngResult))]
+[JsonSerializable(typeof(RpcSetStyleOverrideParams))]
+[JsonSerializable(typeof(RpcClearStyleOverridesResult))]
+[JsonSerializable(typeof(RpcAckResult))]
+[JsonSerializable(typeof(RpcBackResult))]
+[JsonSerializable(typeof(McpServerCapabilities))]
+[JsonSerializable(typeof(McpToolsCapability))]
+[JsonSerializable(typeof(McpImplementationInfo))]
+[JsonSerializable(typeof(McpInitializeResult))]
+[JsonSerializable(typeof(McpToolDefinition))]
+[JsonSerializable(typeof(McpToolDefinition[]))]
+[JsonSerializable(typeof(McpToolsListResult))]
+[JsonSerializable(typeof(McpCallToolParams))]
+[JsonSerializable(typeof(McpContentBlock))]
+[JsonSerializable(typeof(McpContentBlock[]))]
+[JsonSerializable(typeof(McpCallToolResult))]
+[JsonSerializable(typeof(McpInspectElementArgs))]
+[JsonSerializable(typeof(McpTweakStyleArgs))]
+[JsonSerializable(typeof(McpInteractArgs))]
+[JsonSerializable(typeof(McpExportE2eArgs))]
+internal sealed partial class RaviaDiagnosticsJsonContext : JsonSerializerContext;

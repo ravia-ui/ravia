@@ -49,6 +49,7 @@ Applies to all C# projects under `src/`, `tests/`, and `samples/` (`Ravia`, `Rav
 6. **Hygiene, modularity, docs & testing:**
    - **Max 1,000 lines per non-test file:** Never produce a non-test source file exceeding **1,000 lines** (excluding test files under `tests/`). A file over 1,000 lines is an indicator of poor cohesion / monolithic design — split responsibilities into smaller, focused files.
    - Zero compiler/analyzer warnings (`TreatWarningsAsErrors=true`); zero dead code or `#pragma warning disable` workarounds.
+   - **No `out` discards (`_`) on `[MaybeNullWhen]` non-nullable reference parameters (`RVIA1001`):** Never pass `out _`, `out var _`, or `out T? _` to a `[MaybeNullWhen]` / `[MaybeNull]` `out` parameter instantiated with a non-nullable reference type (Rider/ReSharper emits `CS8601` on all `out` discards in that position). Use `((IDictionary<K, V>)dict).Remove(key)` / `Dictionary<K, V>.Remove(key)` or a named `out V? local` variable instead (enforced as a build error by `tools/Ravia.Analyzers`).
    - Public types and methods carry XML `///` doc comments (including `<summary>` and remarks on allocation/thread-safety invariants where relevant).
    - Write real behavioral unit/integration tests plus dedicated `0`-byte GC allocation regression tests for hot loops (`GC.GetAllocatedBytesForCurrentThread()`), aiming for **≥ 90% line coverage** without assertion-free padding.
    - Verify `PublishAot=true` builds cleanly on AOT-targeted hosts/samples whenever touching compiler, FFI, or core runtime boundaries.

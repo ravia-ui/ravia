@@ -1,0 +1,409 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Ravia.Testing;
+
+namespace Ravia.Diagnostics;
+
+/// <summary>
+/// JSON-RPC 2.0 error codes returned by <see cref="RaviaDiagnosticsAgent"/> and mapped to strongly-typed
+/// exceptions by <see cref="RaviaRemoteDriver"/>.
+/// </summary>
+public static class DiagnosticsRpcErrorCodes
+{
+    /// <summary>Invalid JSON received by the server.</summary>
+    public const int ParseError = -32700;
+
+    /// <summary>JSON is not a valid JSON-RPC 2.0 Request object.</summary>
+    public const int InvalidRequest = -32600;
+
+    /// <summary>Requested RPC method does not exist.</summary>
+    public const int MethodNotFound = -32601;
+
+    /// <summary>Invalid method parameters (e.g., malformed Tailwind token).</summary>
+    public const int InvalidParams = -32602;
+
+    /// <summary>Internal server error.</summary>
+    public const int InternalError = -32603;
+
+    /// <summary>UI target resolution, settle timeout, or assertion failure (<see cref="RaviaAssertionException"/>).</summary>
+    public const int AssertionFailed = -32001;
+
+    /// <summary>Unsupported operation (<see cref="NotSupportedException"/>, e.g., <c>PinchAsync</c> prior to M5b).</summary>
+    public const int NotSupported = -32002;
+
+    /// <summary>GPU surface is currently detached, backgrounded, or zero-sized (<see cref="RaviaAssertionException"/>).</summary>
+    public const int SurfaceUnavailable = -32003;
+}
+
+/// <summary>
+/// Server metadata snapshot returned by <c>diagnostics.getServerInfo</c>.
+/// </summary>
+public sealed record DiagnosticsServerInfo(
+    string ServerVersion,
+    string ApplicationTitle,
+    string BoundEndpoint,
+    int ActiveClientCount,
+    bool IsLiveClockHost,
+    bool CanResizeWindow,
+    float LogicalWidth,
+    float LogicalHeight,
+    float DpiScale);
+
+/// <summary>
+/// Compile-time <c>.ravia</c> source location resolved from generated <see cref="RaviaComponent.TryResolveSourceLocation"/>.
+/// </summary>
+public sealed record DiagnosticsSourceInfo(
+    string FilePath,
+    int Line,
+    int Column,
+    string TagName,
+    string? RawClass)
+{
+    internal static DiagnosticsSourceInfo FromCore(in RaviaSourceLocation loc) =>
+        new(loc.FilePath, loc.Line, loc.Column, loc.TagName, loc.RawClass);
+}
+
+/// <summary>
+/// Single reflection-free component parameter, cascading parameter, property, or field snapshot
+/// captured via <see cref="RaviaComponent.InspectState"/>.
+/// </summary>
+public sealed class DiagnosticsStateEntry
+{
+    /// <summary>Member identifier in C# / <c>@code</c>.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Classification (<c>Parameter</c>, <c>CascadingParameter</c>, <c>Property</c>, or <c>Field</c>).</summary>
+    public DiagnosticsMemberKind Kind { get; init; }
+
+    /// <summary>Minimally qualified C# type display string.</summary>
+    public required string TypeName { get; init; }
+
+    /// <summary>Boolean value when <see cref="TypeName"/> is <c>bool</c>.</summary>
+    public bool? BoolValue { get; init; }
+
+    /// <summary>64-bit integer value when numeric integer.</summary>
+    public long? IntValue { get; init; }
+
+    /// <summary>Floating-point value when <c>float</c>, <c>double</c>, or <c>decimal</c>.</summary>
+    public double? DoubleValue { get; init; }
+
+    /// <summary>String value (or masked <c>"••••••••"</c> when <see cref="IsMasked"/> is <c>true</c>).</summary>
+    public string? StringValue { get; init; }
+
+    /// <summary>Item count when the member is a non-null collection or array.</summary>
+    public int? CollectionCount { get; init; }
+
+    /// <summary>Formatted summary string (or <c>"&lt;!ExceptionType&gt;"</c> if a property getter threw).</summary>
+    public string? DisplayValue { get; init; }
+
+    /// <summary><c>true</c> when the member matched secret-masking rules (<c>*Password*</c>, <c>*Secret*</c>, <c>*Token*</c>).</summary>
+    public bool IsMasked { get; init; }
+}
+
+/// <summary>
+/// Resolved CSS Flexbox box-model geometry and edge thicknesses in logical points for an inspected element.
+/// </summary>
+public sealed record DiagnosticsBoxModel(
+    UiRect Bounds,
+    UiRect ClippedBounds,
+    UiRect ContentBounds,
+    float PaddingTop,
+    float PaddingRight,
+    float PaddingBottom,
+    float PaddingLeft,
+    float MarginTop,
+    float MarginRight,
+    float MarginBottom,
+    float MarginLeft,
+    float BorderWidth,
+    float CornerRadiusTopLeft,
+    float CornerRadiusTopRight,
+    float CornerRadiusBottomRight,
+    float CornerRadiusBottomLeft);
+
+/// <summary>
+/// Rich live element inspection combining projected layout geometry, compile-time <c>SourceMap</c>,
+/// C# control parent call-site source, box-model edges, reflection-free component state, and memoization status.
+/// </summary>
+public sealed class DiagnosticsElementInspection
+{
+    /// <summary>Projected <see cref="UiTreeNode"/> from the active <see cref="FrameArena"/>.</summary>
+    public required UiTreeNode Element { get; init; }
+
+    /// <summary>Runtime C# type name of the owning <see cref="RaviaComponent"/>, if mounted.</summary>
+    public string? ComponentTypeName { get; init; }
+
+    /// <summary>
+    /// Primary <c>.ravia</c> source location (leaf element location for <c>.ravia</c> primitives,
+    /// or parent instantiation call-site fallback for C#-authored <c>Ravia.Controls</c>).
+    /// </summary>
+    public DiagnosticsSourceInfo? Source { get; init; }
+
+    /// <summary>
+    /// Parent <c>.ravia</c> component call-site location when this element lives inside a child component.
+    /// </summary>
+    public DiagnosticsSourceInfo? CallSiteSource { get; init; }
+
+    /// <summary>Computed margin, border, padding, and content box-model geometry.</summary>
+    public required DiagnosticsBoxModel BoxModel { get; init; }
+
+    /// <summary>Reflection-free parameter, property, and field state of the owning component.</summary>
+    public required IReadOnlyList<DiagnosticsStateEntry> ComponentState { get; init; }
+
+    /// <summary><c>true</c> when a transient live <see cref="StyleOverride"/> is currently applied to this element.</summary>
+    public bool HasStyleOverride { get; init; }
+
+    /// <summary><c>true</c> when the owning component's subtree was served from ping-pong memoization on the last frame.</summary>
+    public bool IsSubtreeMemoized { get; init; }
+}
+
+/// <summary>
+/// Configuration controlling the in-engine single-pass GPU Box-Model, Safe-Area, Memoization-Flash,
+/// Tap-to-Pick, and Frame/GC HUD overlay.
+/// </summary>
+public sealed class DiagnosticsOverlayOptions
+{
+    /// <summary>Draws Content (blue), Padding (green), Border (amber), and Margin (coral) bands + source callout badge.</summary>
+    public bool ShowBoxModel { get; init; }
+
+    /// <summary>Draws the compact top-right Frame / Nodes / Memo / GC HUD pill.</summary>
+    public bool ShowHud { get; init; }
+
+    /// <summary>Draws translucent safe-area and software-keyboard inset guide bands.</summary>
+    public bool ShowSafeAreas { get; init; }
+
+    /// <summary>Draws cyan outlines around child component subtrees served from ping-pong memoization.</summary>
+    public bool ShowMemoizationFlash { get; init; }
+
+    /// <summary>Intercepts pointer hover/click in the live app window to highlight and select any visible element.</summary>
+    public bool PickMode { get; init; }
+
+    /// <summary>Optional target element to highlight immediately in the Box-Model overlay.</summary>
+    public UiTarget? InspectedTarget { get; init; }
+
+    /// <summary><c>true</c> when any visual overlay layer or pick mode is enabled.</summary>
+    [JsonIgnore]
+    public bool HasAnyActiveLayer =>
+        ShowBoxModel || ShowHud || ShowSafeAreas || ShowMemoizationFlash || PickMode;
+}
+
+/// <summary>
+/// Wire-safe structured style tweak accepted alongside (or instead of) Tailwind utility strings
+/// in <see cref="RaviaRemoteDriver.SetStyleOverrideAsync(UiTarget, StyleOverridePatch, CancellationToken)"/> and MCP <c>tweak_style</c>.
+/// </summary>
+public sealed class StyleOverridePatch
+{
+    /// <summary>Space-separated Tailwind utility tokens (e.g., <c>"px-6 py-3 rounded-xl bg-accent opacity-90"</c>).</summary>
+    public string? TailwindClasses { get; init; }
+
+    /// <summary>Uniform padding in logical points across all 4 edges.</summary>
+    public float? PaddingAll { get; init; }
+
+    /// <summary>Horizontal (left + right) padding in logical points.</summary>
+    public float? PaddingX { get; init; }
+
+    /// <summary>Vertical (top + bottom) padding in logical points.</summary>
+    public float? PaddingY { get; init; }
+
+    /// <summary>Uniform margin in logical points across all 4 edges.</summary>
+    public float? MarginAll { get; init; }
+
+    /// <summary>Row and column Flexbox/Grid gap in logical points.</summary>
+    public float? Gap { get; init; }
+
+    /// <summary>Explicit width in logical points.</summary>
+    public float? Width { get; init; }
+
+    /// <summary>Explicit height in logical points.</summary>
+    public float? Height { get; init; }
+
+    /// <summary>Uniform corner radius in logical points.</summary>
+    public float? BorderRadius { get; init; }
+
+    /// <summary>Border thickness in logical points.</summary>
+    public float? BorderWidth { get; init; }
+
+    /// <summary>Font size in logical points.</summary>
+    public float? FontSize { get; init; }
+
+    /// <summary>Font weight (<c>100..900</c>, e.g., <c>400</c>, <c>600</c>, <c>700</c>).</summary>
+    public ushort? FontWeight { get; init; }
+
+    /// <summary>Post-layout GPU opacity in <c>[0, 1]</c>.</summary>
+    public float? Opacity { get; init; }
+
+    /// <summary>Background color (<c>#RRGGBB</c>, <c>#RRGGBBAA</c>, or theme token name such as <c>"accent"</c>).</summary>
+    public string? Background { get; init; }
+
+    /// <summary>Text/icon color (<c>#RRGGBB</c>, <c>#RRGGBBAA</c>, or theme token name).</summary>
+    public string? TextColor { get; init; }
+
+    /// <summary>Border color (<c>#RRGGBB</c>, <c>#RRGGBBAA</c>, or theme token name).</summary>
+    public string? BorderColor { get; init; }
+
+    /// <summary>Toggles <c>DisplayNone</c> (<c>hidden</c> / <c>block</c>).</summary>
+    public bool? DisplayNone { get; init; }
+}
+
+/// <summary>
+/// Single recorded UI interaction step accepted by MCP <c>export_e2e_test</c> to emit C# <see cref="IRaviaDriver"/> code.
+/// </summary>
+public sealed class ExportedE2eStep
+{
+    /// <summary>Action kind (<c>tap</c>, <c>doubleTap</c>, <c>longPress</c>, <c>contextMenu</c>, <c>enterText</c>, <c>sendKey</c>, <c>back</c>, <c>waitSettled</c>, <c>assertVisible</c>, <c>assertText</c>).</summary>
+    public required string Action { get; init; }
+
+    /// <summary>Target <c>TestId</c> key when targeting by key.</summary>
+    public string? Key { get; init; }
+
+    /// <summary>Target text or assertion text.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>Target <c>AriaLabel</c> when targeting by accessible label.</summary>
+    public string? AriaLabel { get; init; }
+
+    /// <summary>Input text payload for <c>enterText</c> or key name for <c>sendKey</c>.</summary>
+    public string? Value { get; init; }
+
+    /// <summary>Whether <c>enterText</c> clears existing content before typing.</summary>
+    public bool ClearExisting { get; init; }
+}
+
+// ---------------------------------------------------------------------------
+// Internal JSON-RPC 2.0 & MCP Wire Envelopes (source-generated via RaviaDiagnosticsJsonContext)
+// ---------------------------------------------------------------------------
+
+internal sealed class JsonRpcRequestEnvelope
+{
+    [JsonPropertyName("jsonrpc")]
+    public string JsonRpc { get; init; } = "2.0";
+
+    [JsonPropertyName("id")]
+    public JsonElement? Id { get; init; }
+
+    [JsonPropertyName("method")]
+    public string? Method { get; init; }
+
+    [JsonPropertyName("params")]
+    public JsonElement? Params { get; init; }
+}
+
+internal sealed class JsonRpcResponseEnvelope
+{
+    [JsonPropertyName("jsonrpc")]
+    public string JsonRpc { get; init; } = "2.0";
+
+    [JsonPropertyName("id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public JsonElement? Id { get; init; }
+
+    [JsonPropertyName("result")]
+    public JsonElement? Result { get; init; }
+
+    [JsonPropertyName("error")]
+    public JsonRpcErrorDetail? Error { get; init; }
+}
+
+internal sealed record JsonRpcErrorDetail(
+    [property: JsonPropertyName("code")] int Code,
+    [property: JsonPropertyName("message")] string Message);
+
+internal sealed record RpcFindByKeyParams(string Key);
+internal sealed record RpcFindByTextParams(string Text, TextMatchMode MatchMode = TextMatchMode.Exact);
+internal sealed record RpcFindByAriaLabelParams(string Label);
+internal sealed record RpcFindByRoleParams(AccessibilityRole Role, string? Label = null);
+internal sealed record RpcTargetParams(UiTarget Target);
+internal sealed record RpcLongPressParams(UiTarget Target, double? DurationSeconds = null);
+internal sealed record RpcDragParams(UiPoint From, UiPoint To, int Steps = 10, double? DurationSeconds = null);
+internal sealed record RpcPinchParams(UiPoint FocalPoint, float ScaleDelta, int Steps = 10, double? DurationSeconds = null);
+internal sealed record RpcScrollUntilVisibleParams(
+    UiTarget Scrollable,
+    UiTarget Target,
+    ScrollSearchDirection Direction = ScrollSearchDirection.Down,
+    float StepDistancePt = 160f,
+    int MaxScrolls = 30);
+internal sealed record RpcEnterTextParams(UiTarget Target, string Text, bool ClearExisting = false);
+internal sealed record RpcSendKeyParams(KeyCode Key, KeyModifiers Modifiers = KeyModifiers.None);
+internal sealed record RpcSetViewportParams(
+    float LogicalWidth,
+    float LogicalHeight,
+    float DpiScale = 1f,
+    InputModality? Modality = null,
+    SafeAreaInsets? SafeArea = null);
+internal sealed record RpcSetThemeParams(RaviaThemeMode Mode);
+internal sealed record RpcCapturePngResult(string PngBase64, int Width, int Height);
+internal sealed record RpcSetStyleOverrideParams(UiTarget Target, StyleOverridePatch Patch);
+internal sealed record RpcClearStyleOverridesResult(int ClearedCount);
+internal sealed record RpcAckResult(bool Ok = true);
+internal sealed record RpcBackResult(bool Handled);
+
+// MCP 2024-11-05 / 2025-03-26 wire types
+internal sealed record McpServerCapabilities(McpToolsCapability Tools);
+internal sealed record McpToolsCapability(bool ListChanged = false);
+internal sealed record McpImplementationInfo(string Name, string Version);
+internal sealed record McpInitializeResult(
+    string ProtocolVersion,
+    McpServerCapabilities Capabilities,
+    McpImplementationInfo ServerInfo);
+internal sealed record McpToolDefinition(
+    string Name,
+    string Description,
+    JsonElement InputSchema);
+internal sealed record McpToolsListResult(McpToolDefinition[] Tools);
+internal sealed record McpCallToolParams(string Name, JsonElement? Arguments = null);
+internal sealed record McpContentBlock(
+    string Type,
+    string? Text = null,
+    string? Data = null,
+    string? MimeType = null);
+internal sealed record McpCallToolResult(
+    McpContentBlock[] Content,
+    bool IsError = false);
+
+internal sealed class McpInspectElementArgs
+{
+    public string? Key { get; init; }
+    public string? Text { get; init; }
+    public string? AriaLabel { get; init; }
+    public uint? NodeIndex { get; init; }
+    public float? X { get; init; }
+    public float? Y { get; init; }
+}
+
+internal sealed class McpTweakStyleArgs
+{
+    public string? Key { get; init; }
+    public string? Text { get; init; }
+    public string? AriaLabel { get; init; }
+    public string? Classes { get; init; }
+    public string? TailwindClasses { get; init; }
+    public StyleOverridePatch? Patch { get; init; }
+    public bool Reset { get; init; }
+    public bool ResetAll { get; init; }
+}
+
+internal sealed class McpInteractArgs
+{
+    public required string Action { get; init; }
+    public string? Key { get; init; }
+    public string? Text { get; init; }
+    public string? AriaLabel { get; init; }
+    public float? X { get; init; }
+    public float? Y { get; init; }
+    public float? ToX { get; init; }
+    public float? ToY { get; init; }
+    public string? Value { get; init; }
+    public bool ClearExisting { get; init; }
+    public KeyCode? KeyCode { get; init; }
+    public KeyModifiers Modifiers { get; init; } = KeyModifiers.None;
+    public RaviaThemeMode? Theme { get; init; }
+}
+
+internal sealed class McpExportE2eArgs
+{
+    public string TestClassName { get; init; } = "GeneratedRaviaE2ETests";
+    public string TestMethodName { get; init; } = "UserFlow_Succeeds";
+    public string Namespace { get; init; } = "App.Tests";
+    public string? RootComponentType { get; init; }
+    public ExportedE2eStep[]? Steps { get; init; }
+}

@@ -442,7 +442,16 @@ public sealed partial class ComponentHost : IComponentHost
         }
 
         RaviaComponent instance = _entries[slot].Instance!;
-        instance.DispatchEvent(slotId, in e);
+        try
+        {
+            instance.DispatchEvent(slotId, in e);
+        }
+        catch (Exception ex) when (_diagnosticsErrorSink is not null)
+        {
+            _diagnosticsErrorSink(ex, "DispatchEvent");
+            throw;
+        }
+
         return true;
     }
 
@@ -461,6 +470,7 @@ public sealed partial class ComponentHost : IComponentHost
         Array.Clear(_postPruneCallbacks, 0, _postPruneCallbackCount);
         _postPruneCallbackCount = 0;
         ClearControlStates();
+        ClearDiagnosticsTables();
         if (_activeCount == 0)
         {
             _dirtyCount = 0;
@@ -570,6 +580,7 @@ public sealed partial class ComponentHost : IComponentHost
 
         _animations.ReleaseForComponent(departingId);
         ReleaseControlSlotsForComponent(departingId);
+        ReleaseDiagnosticsForComponent(departingId);
 
         entry.Instance = null;
         entry.Id = ComponentId.None;
