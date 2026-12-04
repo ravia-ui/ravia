@@ -1,5 +1,7 @@
 using Microsoft.CodeAnalysis;
+using Ravia.Compiler.Assets;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
 using Ravia.LanguageServer.Projection;
 
 namespace Ravia.LanguageServer.Workspace;
@@ -12,6 +14,8 @@ internal sealed class SemanticSnapshot
     public required IReadOnlyDictionary<string, string> PeerRaviaFilesByComponent { get; init; }
     public string? EffectiveNamespace { get; init; }
     public ComponentMetadataTable ComponentMetadata { get; init; }
+    public AssetPackageTable AssetPackages { get; init; }
+    public CustomThemeModel CustomTheme { get; init; }
 }
 
 /// <summary>

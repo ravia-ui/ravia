@@ -45,12 +45,19 @@ public sealed class RouteRegistry
         }
     }
 
+    private sealed class EmptyRouteServiceProvider : IServiceProvider
+    {
+        public static readonly EmptyRouteServiceProvider Instance = new();
+        public object? GetService(Type serviceType) => null;
+    }
+
     private sealed class RouteDefinition
     {
         public readonly string Pattern;
         public readonly RouteSegment[] Segments;
         public readonly int LiteralCount;
         public readonly Func<RouteParams, RaviaComponent> Factory;
+        public readonly Func<RouteParams, IServiceProvider, RaviaComponent> ServiceFactory;
         public readonly RouteOptions Options;
 
         public RouteDefinition(
@@ -58,12 +65,14 @@ public sealed class RouteRegistry
             RouteSegment[] segments,
             int literalCount,
             Func<RouteParams, RaviaComponent> factory,
+            Func<RouteParams, IServiceProvider, RaviaComponent> serviceFactory,
             RouteOptions options)
         {
             Pattern = pattern;
             Segments = segments;
             LiteralCount = literalCount;
             Factory = factory;
+            ServiceFactory = serviceFactory;
             Options = options;
         }
     }
@@ -80,8 +89,35 @@ public sealed class RouteRegistry
     /// <summary>Registers a parameterized route <paramref name="pattern"/> with factory <paramref name="factory"/> and <paramref name="options"/>.</summary>
     public RouteRegistry Map(string pattern, Func<RouteParams, RaviaComponent> factory, RouteOptions options)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
         ArgumentNullException.ThrowIfNull(factory);
+        return RegisterRoute(pattern, factory, (p, _) => factory(p), options);
+    }
+
+    /// <summary>
+    /// Registers a parameterized route <paramref name="pattern"/> whose factory receives both
+    /// <see cref="RouteParams"/> and the active <see cref="IServiceProvider"/> from <see cref="NavHost"/>
+    /// (zero reflection; NativeAOT-safe).
+    /// </summary>
+    public RouteRegistry Map(string pattern, Func<RouteParams, IServiceProvider, RaviaComponent> factory) =>
+        Map(pattern, factory, default);
+
+    /// <summary>
+    /// Registers a parameterized route <paramref name="pattern"/> with <paramref name="options"/> whose factory
+    /// receives both <see cref="RouteParams"/> and the active <see cref="IServiceProvider"/> from <see cref="NavHost"/>.
+    /// </summary>
+    public RouteRegistry Map(string pattern, Func<RouteParams, IServiceProvider, RaviaComponent> factory, RouteOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return RegisterRoute(pattern, p => factory(p, EmptyRouteServiceProvider.Instance), factory, options);
+    }
+
+    private RouteRegistry RegisterRoute(
+        string pattern,
+        Func<RouteParams, RaviaComponent> factory,
+        Func<RouteParams, IServiceProvider, RaviaComponent> serviceFactory,
+        RouteOptions options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
 
         RouteSegment[] segments = ParsePattern(pattern, out int literalCount);
         string normalized = NormalizePathOnly(pattern);
@@ -103,7 +139,7 @@ public sealed class RouteRegistry
 
         string? branchId = string.IsNullOrWhiteSpace(options.BranchId) ? null : options.BranchId.Trim();
         var normalizedOptions = new RouteOptions(normalizedParent, branchId);
-        var candidate = new RouteDefinition(normalized, segments, literalCount, factory, normalizedOptions);
+        var candidate = new RouteDefinition(normalized, segments, literalCount, factory, serviceFactory, normalizedOptions);
 
         int replaceIndex = -1;
         for (int i = 0; i < _routes.Count; i++)
@@ -196,6 +232,27 @@ public sealed class RouteRegistry
         }
 
         factory = best.Factory;
+        parameters = ExtractParams(best.Segments, pathSegments, querySpan);
+        options = best.Options;
+        return true;
+    }
+
+    internal bool TryMatchWithServices(
+        string pathWithOptionalQuery,
+        out Func<RouteParams, IServiceProvider, RaviaComponent> factory,
+        out RouteParams parameters,
+        out RouteOptions options)
+    {
+        if (!TryMatchDefinition(pathWithOptionalQuery, out RouteDefinition? best, out string[] pathSegments, out ReadOnlySpan<char> querySpan) ||
+            best is null)
+        {
+            factory = null!;
+            parameters = RouteParams.Empty;
+            options = default;
+            return false;
+        }
+
+        factory = best.ServiceFactory;
         parameters = ExtractParams(best.Segments, pathSegments, querySpan);
         options = best.Options;
         return true;

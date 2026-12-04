@@ -1,0 +1,65 @@
+<Row TestId="info-banner"
+     Class="w-full items-center gap-3 px-4 py-3 rounded-lg bg-accent/15 border border-accent/40"
+     Style="@ResolveContainerStyle()">
+    <Icon TestId="info-banner-icon"
+          Src="asset://__RAVIA_PACKAGE_ID__/assets/icons/spark.svg"
+          Class="w-5 h-5 text-accent"
+          Style="@ResolveIconStyle()" />
+    <Col Class="flex-1 min-w-0 gap-1">
+        <Text TestId="info-banner-title" Class="text-sm font-semibold text-primary">@Title</Text>
+        @if (!string.IsNullOrEmpty(Subtitle))
+        {
+            <Text TestId="info-banner-subtitle" Class="text-xs text-secondary">@Subtitle</Text>
+        }
+    </Col>
+    @if (ShowBadge)
+    {
+        <Image TestId="info-banner-badge"
+               Src="asset://__RAVIA_PACKAGE_ID__/assets/badge.png"
+               Class="w-5 h-5 rounded-sm"
+               Alt="Badge" />
+    }
+</Row>
+
+@code {
+    /// <summary>Primary headline rendered inside the banner.</summary>
+    [Parameter]
+    public string Title { get; set; } = "Notice";
+
+    /// <summary>Optional secondary copy rendered beneath <see cref="Title"/>.</summary>
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    /// <summary>When <c>true</c>, renders the library's embedded <c>asset://</c> badge image.</summary>
+    [Parameter]
+    public bool ShowBadge { get; set; } = true;
+
+    /// <summary>Optional style override applied to the banner container.</summary>
+    [Parameter]
+    public StyleOverride Style { get; set; }
+
+    /// <summary>Optional cascading library theme provided by the consuming application.</summary>
+    [CascadingParameter]
+    public RaviaComponentLibTheme? LibTheme { get; set; }
+
+    private StyleOverride ResolveContainerStyle()
+    {
+        StyleOverride themed = StyleOverride.None;
+        if (LibTheme?.BannerSurface is { } bg)
+        {
+            themed = themed.WithBackground(bg);
+        }
+
+        if (LibTheme?.BannerBorder is { } border)
+        {
+            themed = themed.WithBorderColor(border);
+        }
+
+        return StyleOverride.Merge(themed, Style);
+    }
+
+    private StyleOverride ResolveIconStyle() =>
+        LibTheme?.IconTint is { } tint
+            ? StyleOverride.None.WithTextColor(tint)
+            : StyleOverride.None;
+}

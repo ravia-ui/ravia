@@ -38,8 +38,8 @@ internal static class TailwindTokenDescriptions
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "IsPassword", "ReadOnly", "Autofill", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnContextMenu" }),
         new("TextArea", "Multi-line wrapped UTF-8 text area with vertical scrolling, multi-line selection, wrapped IME preedit, and `Cmd/Ctrl+Enter` submit.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "Rows", "ReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnContextMenu" }),
-        new("Icon", "Monochrome vector icon (`Name=\"RaviaIcon\"` or custom SVG `Path`) rasterized into the GPU glyph atlas with `O(1)` theme color tinting.",
-            new[] { "Name", "Path", "ViewBox", "StrokeWidth", "Class", "Style", "@key", "TestId", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown" }),
+        new("Icon", "Monochrome vector icon (`Name=\"RaviaIcon\"`, custom SVG `Path`, or embedded `Src=\"asset://{PackageId}/...\"`) rasterized into the GPU glyph atlas with `O(1)` theme color tinting.",
+            new[] { "Name", "Path", "Src", "ViewBox", "StrokeWidth", "Class", "Style", "@key", "TestId", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("Popover", "Single-pass anchored overlay escaping `<ScrollView>` clips with auto-flip and optional focus trap.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "IsOpen", "Placement", "Offset", "DismissOnOutsideClick", "TrapFocus", "OnClose" }),
         new("Tooltip", "Single-pass hover/focus tooltip anchored to its parent element.",
@@ -229,6 +229,45 @@ internal static class TailwindTokenDescriptions
         }
 
         return $"{prefix}Ravia compile-time Tailwind utility `{token}`.";
+    }
+
+    public static string DescribeToken(string fullToken, CustomThemeModel customTheme)
+    {
+        string baseDesc = DescribeToken(fullToken);
+        if (!customTheme.HasColors)
+        {
+            return baseDesc;
+        }
+
+        string token = fullToken;
+        int lastColon = token.LastIndexOf(':');
+        string variantPrefix = lastColon >= 0 ? token.Substring(0, lastColon + 1) : string.Empty;
+        if (lastColon >= 0)
+        {
+            token = token.Substring(lastColon + 1);
+        }
+
+        string? colorPart = null;
+        string? channelName = null;
+        if (token.StartsWith("bg-", StringComparison.Ordinal)) { colorPart = token.Substring(3); channelName = "Background"; }
+        else if (token.StartsWith("text-", StringComparison.Ordinal)) { colorPart = token.Substring(5); channelName = "Text"; }
+        else if (token.StartsWith("border-", StringComparison.Ordinal)) { colorPart = token.Substring(7); channelName = "Border"; }
+        else if (token.StartsWith("ring-", StringComparison.Ordinal)) { colorPart = token.Substring(5); channelName = "Focus ring"; }
+        else if (token.StartsWith("shadow-", StringComparison.Ordinal)) { colorPart = token.Substring(7); channelName = "Shadow"; }
+
+        if (colorPart is not null && channelName is not null)
+        {
+            int slash = colorPart.IndexOf('/');
+            string colorName = slash >= 0 ? colorPart.Substring(0, slash) : colorPart;
+            string opacitySuffix = slash >= 0 ? $" at `{colorPart.Substring(slash + 1)}%` opacity" : string.Empty;
+            if (customTheme.TryGetCustomColor(colorName, out CustomThemeColorEntry entry))
+            {
+                string prefix = variantPrefix.Length > 0 ? $"Under `{variantPrefix}`: " : string.Empty;
+                return $"{prefix}{channelName} custom `@theme` color `{entry.TokenName}`{opacitySuffix} (GPU slot `{entry.SlotIndex}`, Light `#{entry.LightRgba8:X8}`, Dark `#{entry.DarkRgba8:X8}`, `O(1)` theme swap).";
+            }
+        }
+
+        return baseDesc;
     }
 
     public static IReadOnlyDictionary<string, string> GetExactTokenDescriptions() => ExactDescriptions;

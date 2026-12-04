@@ -47,6 +47,7 @@ internal static class SchemaExporter
             Primitives = includePrimitives ? BuildPrimitives() : null,
             BuiltInComponents = includeControls ? BuildBuiltInComponents() : null,
             ProjectComponents = includeProject ? ScanProjectComponents(projectPath!) : null,
+            CustomThemeColors = includeProject ? ScanProjectCustomThemeColors(projectPath!) : null,
         };
     }
 
@@ -100,6 +101,20 @@ internal static class SchemaExporter
         {
             sb.AppendLine("## Project Components");
             AppendComponentListMarkdown(sb, schema.ProjectComponents);
+        }
+
+        if (schema.CustomThemeColors is { Count: > 0 })
+        {
+            sb.AppendLine("## Project Custom Theme Colors");
+            foreach (SchemaCustomThemeColorEntry c in schema.CustomThemeColors)
+            {
+                sb.Append("- `").Append(c.Token).Append("` (slot `")
+                    .Append(c.SlotIndex.ToString(CultureInfo.InvariantCulture))
+                    .Append("`, light `").Append(c.LightHexRgba)
+                    .Append("`, dark `").Append(c.DarkHexRgba).AppendLine("`)");
+            }
+
+            sb.AppendLine();
         }
 
         return sb.ToString();
@@ -298,6 +313,11 @@ internal static class SchemaExporter
         {
             string source = File.ReadAllText(file);
             RazorDocumentModel parsed = RazorParser.Parse(file, source, projectName, rootDir);
+            if (parsed.IsImportsFile)
+            {
+                continue;
+            }
+
             string key = parsed.Namespace + "." + parsed.ComponentName;
             var paramList = new List<SchemaParameterEntry>();
             bool acceptsClass = false;
@@ -349,6 +369,54 @@ internal static class SchemaExporter
 
         result.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
         return result;
+    }
+
+    private static List<SchemaCustomThemeColorEntry>? ScanProjectCustomThemeColors(string projectPath)
+    {
+        string full = Path.GetFullPath(projectPath);
+        string rootDir = File.Exists(full) ? (Path.GetDirectoryName(full) ?? Directory.GetCurrentDirectory()) : full;
+        if (!Directory.Exists(rootDir))
+        {
+            return null;
+        }
+
+        var files = new List<ThemeSourceFile>(2);
+        string jsonPath = Path.Combine(rootDir, "ravia.theme.json");
+        if (File.Exists(jsonPath))
+        {
+            files.Add(new ThemeSourceFile(jsonPath, File.ReadAllText(jsonPath), isCss: false));
+        }
+
+        string cssPath = Path.Combine(rootDir, "ravia.theme.css");
+        if (File.Exists(cssPath))
+        {
+            files.Add(new ThemeSourceFile(cssPath, File.ReadAllText(cssPath), isCss: true));
+        }
+
+        if (files.Count == 0)
+        {
+            return null;
+        }
+
+        CustomThemeModel parsed = CustomThemeParser.Parse(EquatableArray<ThemeSourceFile>.FromList(files));
+        if (!parsed.HasColors)
+        {
+            return null;
+        }
+
+        var list = new List<SchemaCustomThemeColorEntry>(parsed.Colors.Length);
+        for (int i = 0; i < parsed.Colors.Length; i++)
+        {
+            CustomThemeColorEntry entry = parsed.Colors[i];
+            list.Add(new SchemaCustomThemeColorEntry(
+                entry.TokenName,
+                entry.SlotIndex,
+                entry.IsBuiltInOverride,
+                "#" + entry.LightRgba8.ToString("X8", CultureInfo.InvariantCulture),
+                "#" + entry.DarkRgba8.ToString("X8", CultureInfo.InvariantCulture)));
+        }
+
+        return list;
     }
 
     private static IEnumerable<string> EnumerateProjectSourceFiles(string rootDir, params string[] patterns)

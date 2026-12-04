@@ -1,16 +1,20 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Ravia.Compiler.Assets;
 using Ravia.Compiler.Diagnostics;
 using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Previews;
+using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler;
 
 /// <summary>
-/// Roslyn <see cref="IIncrementalGenerator"/> compiling portable Ravia <c>.razor</c> files and
-/// Tailwind utility classes into zero-GC, Hot-Reload-safe, NativeAOT-compatible C# components.
+/// Roslyn <see cref="IIncrementalGenerator"/> compiling portable Ravia <c>.ravia</c>/<c>.razor</c> files,
+/// folder-scoped <c>_Imports.ravia</c>, project-root custom themes, embedded asset packages, DI constructors,
+/// and Tailwind utility classes into zero-GC, Hot-Reload-safe, NativeAOT-compatible C# components.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class RaviaRazorGenerator : IIncrementalGenerator
@@ -24,8 +28,101 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
                 provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out string? projectDir);
                 provider.GlobalOptions.TryGetValue("build_property._RaviaAssetManifest", out string? assetManifest);
-                return new ProjectOptionsModel(rootNs, projectDir, ParseAssetManifest(assetManifest));
+                provider.GlobalOptions.TryGetValue("build_property._RaviaGlobalUsings", out string? globalUsings);
+                provider.GlobalOptions.TryGetValue("build_property._RaviaPackageId", out string? packageId);
+                return new ProjectOptionsModel(
+                    rootNs,
+                    projectDir,
+                    ParseAssetManifest(assetManifest),
+                    ParseGlobalUsings(globalUsings),
+                    string.IsNullOrWhiteSpace(packageId) ? null : packageId!.Trim());
             });
+
+        IncrementalValueProvider<string?> assemblyNameProvider = context.CompilationProvider
+            .Select(static (compilation, _) => compilation.AssemblyName);
+
+        // Emit compile-time [assembly: RaviaAssetPackage(...)] anchor whenever <RaviaAsset> items exist.
+        context.RegisterSourceOutput(
+            projectOptions.Combine(assemblyNameProvider),
+            static (spc, pair) =>
+            {
+                ProjectOptionsModel opts = pair.Left;
+                string? effectivePackageId = opts.PackageId ?? pair.Right;
+                string? source = RaviaAssetPackageEmitter.Emit(effectivePackageId, opts.Assets);
+                if (source is not null)
+                {
+                    spc.AddSource(RaviaAssetPackageEmitter.HintName, source);
+                }
+            });
+
+        // Parse project-root ravia.theme.json / ravia.theme.css into custom GPU slots (24..63) + built-in overrides.
+        IncrementalValuesProvider<ThemeSourceFile> rawThemeFiles = context.AdditionalTextsProvider
+            .Where(static text => IsThemeCandidateFile(text.Path))
+            .Select(static (text, ct) => new ThemeSourceFile(
+                text.Path,
+                text.GetText(ct)?.ToString() ?? string.Empty,
+                text.Path.EndsWith(".css", StringComparison.OrdinalIgnoreCase)));
+
+        IncrementalValueProvider<CustomThemeModel> customTheme = rawThemeFiles
+            .Collect()
+            .Combine(projectOptions)
+            .Select(static (pair, _) =>
+            {
+                ImmutableArray<ThemeSourceFile> all = pair.Left;
+                string? projectDir = pair.Right.ProjectDir;
+                if (all.IsDefaultOrEmpty)
+                {
+                    return CustomThemeModel.Empty;
+                }
+
+                var rootFiles = new List<ThemeSourceFile>(all.Length);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (CustomThemeParser.IsRootThemeFile(all[i].Path, projectDir))
+                    {
+                        rootFiles.Add(all[i]);
+                    }
+                }
+
+                return rootFiles.Count == 0
+                    ? CustomThemeModel.Empty
+                    : CustomThemeParser.Parse(EquatableArray<ThemeSourceFile>.FromList(rootFiles));
+            });
+
+        context.RegisterSourceOutput(
+            projectOptions.Combine(customTheme),
+            static (spc, pair) =>
+            {
+                ProjectOptionsModel opts = pair.Left;
+                CustomThemeModel theme = pair.Right;
+                for (int i = 0; i < theme.Diagnostics.Length; i++)
+                {
+                    CustomThemeDiagnostic d = theme.Diagnostics[i];
+                    Location loc = string.IsNullOrEmpty(d.FilePath)
+                        ? Location.None
+                        : new SourceSpan(0, 1, 1, 1).ToLocation(d.FilePath);
+                    spc.ReportDiagnostic(Diagnostic.Create(
+                        RaviaDiagnostics.InvalidCustomTheme,
+                        loc,
+                        d.Subject,
+                        d.Message));
+                }
+
+                string? themeSource = RaviaThemeTokensEmitter.Emit(opts.RootNamespace, theme);
+                if (themeSource is not null)
+                {
+                    spc.AddSource(RaviaThemeTokensEmitter.HintName, themeSource);
+                }
+            });
+
+        // Discover cross-package [assembly: RaviaAssetPackage] manifests + local <RaviaAsset> files.
+        IncrementalValueProvider<AssetPackageTable> assetPackages = context.CompilationProvider
+            .Combine(projectOptions)
+            .Select(static (pair, ct) => AssetPackageTable.Build(
+                pair.Left,
+                pair.Right.PackageId,
+                pair.Right.Assets,
+                ct));
 
         IncrementalValuesProvider<RazorSourceFile> razorFiles = context.AdditionalTextsProvider
             .Where(static text => IsRaviaMarkupFile(text.Path))
@@ -54,19 +151,59 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 pair.Right.RootNamespace,
                 pair.Right.ProjectDir));
 
+        // Partition _Imports.ravia / _Imports.razor BEFORE component metadata & preview discovery
+        // so edits to any regular component do not invalidate other components via _Imports.
+        IncrementalValuesProvider<RazorDocumentModel> importsFiles = parsedRazorFiles
+            .Where(static doc => doc.IsImportsFile);
+
+        IncrementalValuesProvider<RazorDocumentModel> componentFiles = parsedRazorFiles
+            .Where(static doc => !doc.IsImportsFile);
+
+        // Surface diagnostics inside _Imports.ravia / _Imports.razor directly.
+        context.RegisterSourceOutput(importsFiles, static (spc, impDoc) =>
+        {
+            for (int i = 0; i < impDoc.Diagnostics.Length; i++)
+            {
+                RazorDiagnosticInfo info = impDoc.Diagnostics[i];
+                DiagnosticDescriptor descriptor = RaviaDiagnostics.Resolve(info.Id);
+                Location location = info.Span.ToLocation(impDoc.FilePath);
+                Diagnostic diag = info.Arg1 is null
+                    ? Diagnostic.Create(descriptor, location, info.Arg0)
+                    : Diagnostic.Create(descriptor, location, info.Arg0, info.Arg1);
+                spc.ReportDiagnostic(diag);
+            }
+        });
+
+        IncrementalValueProvider<EquatableArray<RazorDocumentModel>> collectedImports = importsFiles
+            .Collect()
+            .Select(static (arr, _) => ToEquatableArray(arr));
+
+        IncrementalValuesProvider<RazorDocumentModel> mergedComponentFiles = componentFiles
+            .Combine(collectedImports.Combine(projectOptions))
+            .Select(static (pair, _) => RazorImportsResolver.MergeForDocument(
+                pair.Left,
+                pair.Right.Left,
+                pair.Right.Right.GlobalUsings,
+                pair.Right.Right.ProjectDir));
+
         IncrementalValueProvider<ComponentMetadataTable> componentMetadata = context.CompilationProvider
-            .Combine(parsedRazorFiles.Collect())
+            .Combine(mergedComponentFiles.Collect())
             .Select(static (pair, ct) => ComponentMetadataTable.Build(pair.Left, pair.Right, ct));
 
-        IncrementalValuesProvider<GeneratedRazorResult> generated = parsedRazorFiles
-            .Combine(projectOptions.Combine(partialMethods.Combine(componentMetadata)))
+        IncrementalValuesProvider<GeneratedRazorResult> generated = mergedComponentFiles
+            .Combine(projectOptions
+                .Combine(partialMethods)
+                .Combine(componentMetadata)
+                .Combine(assetPackages.Combine(customTheme)))
             .Select(static (pair, _) =>
             {
                 RazorDocumentModel parsed = pair.Left;
-                ProjectOptionsModel opts = pair.Right.Left;
-                EquatableArray<PartialMethodSignature> methods = pair.Right.Right.Left;
-                ComponentMetadataTable metadata = pair.Right.Right.Right;
-                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata);
+                ProjectOptionsModel opts = pair.Right.Left.Left.Left;
+                EquatableArray<PartialMethodSignature> methods = pair.Right.Left.Left.Right;
+                ComponentMetadataTable metadata = pair.Right.Left.Right;
+                AssetPackageTable pkgs = pair.Right.Right.Left;
+                CustomThemeModel theme = pair.Right.Right.Right;
+                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme);
             });
 
         context.RegisterSourceOutput(generated, static (spc, result) =>
@@ -97,7 +234,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             .Select(static (candidate, _) => candidate!.Value);
 
         IncrementalValueProvider<PreviewDiscoveryResult> previewDiscovery = context.CompilationProvider
-            .Combine(csharpPreviewCandidates.Collect().Combine(parsedRazorFiles.Collect()))
+            .Combine(csharpPreviewCandidates.Collect().Combine(mergedComponentFiles.Collect()))
             .Select(static (pair, ct) => RaviaPreviewDiscovery.Resolve(
                 pair.Left,
                 pair.Right.Left,
@@ -131,6 +268,30 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
         path.EndsWith(".ravia", StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase);
 
+    internal static bool IsThemeCandidateFile(string path)
+    {
+        string fileName = Path.GetFileName(path);
+        return string.Equals(fileName, "ravia.theme.json", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(fileName, "ravia.theme.css", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static EquatableArray<T> ToEquatableArray<T>(ImmutableArray<T> arr)
+        where T : IEquatable<T>
+    {
+        if (arr.IsDefaultOrEmpty)
+        {
+            return EquatableArray<T>.Empty;
+        }
+
+        var list = new List<T>(arr.Length);
+        for (int i = 0; i < arr.Length; i++)
+        {
+            list.Add(arr[i]);
+        }
+
+        return EquatableArray<T>.FromList(list);
+    }
+
     private static EquatableArray<string> ParseAssetManifest(string? manifest)
     {
         if (string.IsNullOrWhiteSpace(manifest))
@@ -138,7 +299,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             return EquatableArray<string>.Empty;
         }
 
-        string[] parts = manifest!.Split(';');
+        string[] parts = manifest!.Split('|', ';');
         var list = new List<string>(parts.Length);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < parts.Length; i++)
@@ -154,23 +315,56 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
         return EquatableArray<string>.FromList(list);
     }
 
+    internal static EquatableArray<string> ParseGlobalUsings(string? rawUsings)
+    {
+        if (string.IsNullOrWhiteSpace(rawUsings))
+        {
+            return EquatableArray<string>.Empty;
+        }
+
+        string[] parts = rawUsings!.Split('|', ';');
+        var list = new List<string>(parts.Length);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string trimmed = parts[i].Trim();
+            if (trimmed.Length > 0 && seen.Add(trimmed))
+            {
+                list.Add(trimmed);
+            }
+        }
+
+        return EquatableArray<string>.FromList(list);
+    }
+
     private readonly struct ProjectOptionsModel : IEquatable<ProjectOptionsModel>
     {
         public readonly string? RootNamespace;
         public readonly string? ProjectDir;
         public readonly EquatableArray<string> Assets;
+        public readonly EquatableArray<string> GlobalUsings;
+        public readonly string? PackageId;
 
-        public ProjectOptionsModel(string? rootNamespace, string? projectDir, EquatableArray<string> assets)
+        public ProjectOptionsModel(
+            string? rootNamespace,
+            string? projectDir,
+            EquatableArray<string> assets,
+            EquatableArray<string> globalUsings,
+            string? packageId)
         {
             RootNamespace = rootNamespace;
             ProjectDir = projectDir;
             Assets = assets;
+            GlobalUsings = globalUsings;
+            PackageId = packageId;
         }
 
         public bool Equals(ProjectOptionsModel other) =>
             string.Equals(RootNamespace, other.RootNamespace, StringComparison.Ordinal) &&
             string.Equals(ProjectDir, other.ProjectDir, StringComparison.Ordinal) &&
-            Assets.Equals(other.Assets);
+            Assets.Equals(other.Assets) &&
+            GlobalUsings.Equals(other.GlobalUsings) &&
+            string.Equals(PackageId, other.PackageId, StringComparison.Ordinal);
 
         public override bool Equals(object? obj) => obj is ProjectOptionsModel other && Equals(other);
 
@@ -181,6 +375,8 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 int h = RootNamespace is null ? 0 : StringComparer.Ordinal.GetHashCode(RootNamespace);
                 h = (h * 397) ^ (ProjectDir is null ? 0 : StringComparer.Ordinal.GetHashCode(ProjectDir));
                 h = (h * 397) ^ Assets.GetHashCode();
+                h = (h * 397) ^ GlobalUsings.GetHashCode();
+                h = (h * 397) ^ (PackageId is null ? 0 : StringComparer.Ordinal.GetHashCode(PackageId));
                 return h;
             }
         }

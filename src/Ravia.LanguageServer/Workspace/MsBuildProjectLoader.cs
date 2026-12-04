@@ -79,6 +79,7 @@ internal static class MsBuildProjectLoader
         {
             workspace = MSBuildWorkspace.Create(props);
             Project project = await workspace.OpenProjectAsync(csprojPath, cancellationToken: ct).ConfigureAwait(false);
+            project = XmlDocumentationResolver.EnsureProjectReferencesHaveXmlDocs(project);
             HashSet<string> evaluatedRefDirs = CollectEvaluatedReferencedProjectDirs(project);
             return new LoadedMsBuildProject
             {

@@ -319,6 +319,17 @@ internal sealed class RaviaLspServer : IDisposable
         {
             OpenDocument doc = _documents.Upsert(p.TextDocument.Uri, p.TextDocument.Version, latestText);
             ScheduleDiagnosticsLocked(doc, ct);
+            if (doc.Parsed.IsImportsFile)
+            {
+                List<OpenDocument> affected = _documents.RefreshMetadata(doc.FilePath);
+                for (int i = 0; i < affected.Count; i++)
+                {
+                    if (!string.Equals(affected[i].Uri, doc.Uri, StringComparison.Ordinal))
+                    {
+                        ScheduleDiagnosticsLocked(affected[i], ct);
+                    }
+                }
+            }
         }
         finally
         {
@@ -342,7 +353,9 @@ internal sealed class RaviaLspServer : IDisposable
         await _diagPublishLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _documents.RefreshMetadata(path, filePath => evaluatedRefs.TryGetValue(filePath, out IReadOnlySet<string>? refs) ? refs : null);
+            List<OpenDocument> affectedDocs = _documents.RefreshMetadata(
+                path,
+                filePath => evaluatedRefs.TryGetValue(filePath, out IReadOnlySet<string>? refs) ? refs : null);
             if (_documents.TryGet(p.TextDocument.Uri, out OpenDocument doc))
             {
                 if (p.Text is not null)
@@ -351,6 +364,17 @@ internal sealed class RaviaLspServer : IDisposable
                 }
 
                 ScheduleDiagnosticsLocked(doc, ct);
+            }
+
+            if (ProjectDiscovery.IsImportsOrThemeFile(path))
+            {
+                for (int i = 0; i < affectedDocs.Count; i++)
+                {
+                    if (!string.Equals(affectedDocs[i].Uri, p.TextDocument.Uri, StringComparison.Ordinal))
+                    {
+                        ScheduleDiagnosticsLocked(affectedDocs[i], ct);
+                    }
+                }
             }
         }
         finally

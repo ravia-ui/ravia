@@ -1,11 +1,10 @@
-using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Ravia.Compiler.Styling;
 using Ravia.LanguageServer.Projection;
 using Ravia.LanguageServer.Protocol;
 using Ravia.LanguageServer.Workspace;
-using Ravia.Compiler.Styling;
 
 namespace Ravia.LanguageServer.Handlers;
 
@@ -60,11 +59,12 @@ internal static class NavigationAndHoverHandler
             string fullToken = ReadWholeTokenAt(document.Text, offset, stopOnQuote: true);
             if (fullToken.Length > 0)
             {
+                CustomThemeModel customTheme = ProjectDiscovery.GetCustomThemeForFile(document.FilePath);
                 return new LspHover
                 {
                     Contents = new LspMarkupContent
                     {
-                        Value = $"**`{fullToken}`**\n\n{TailwindTokenDescriptions.DescribeToken(fullToken)}",
+                        Value = $"**`{fullToken}`**\n\n{TailwindTokenDescriptions.DescribeToken(fullToken, customTheme)}",
                     },
                 };
             }
@@ -94,10 +94,10 @@ internal static class NavigationAndHoverHandler
             if (symbol is not null)
             {
                 string signature = symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-                string? summary = ExtractXmlSummary(symbol.GetDocumentationCommentXml(cancellationToken: ct));
-                string md = string.IsNullOrWhiteSpace(summary)
+                string? docs = XmlDocFormatter.FormatSymbolDocumentation(symbol, ct);
+                string md = string.IsNullOrWhiteSpace(docs)
                     ? $"```csharp\n{signature}\n```"
-                    : $"```csharp\n{signature}\n```\n\n{summary}";
+                    : $"```csharp\n{signature}\n```\n\n{docs}";
                 return new LspHover
                 {
                     Contents = new LspMarkupContent { Value = md },
@@ -284,23 +284,4 @@ internal static class NavigationAndHoverHandler
     }
 
     private static bool IsIdentChar(char c) => char.IsLetterOrDigit(c) || c == '_';
-
-    private static string? ExtractXmlSummary(string? xml)
-    {
-        if (string.IsNullOrWhiteSpace(xml))
-        {
-            return null;
-        }
-
-        try
-        {
-            XDocument doc = XDocument.Parse(xml!);
-            string? val = doc.Descendants("summary").FirstOrDefault()?.Value?.Trim();
-            return string.IsNullOrWhiteSpace(val) ? null : val;
-        }
-        catch
-        {
-            return null;
-        }
-    }
 }

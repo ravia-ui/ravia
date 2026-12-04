@@ -210,7 +210,9 @@ public sealed class ImageCompilerTests
             optionsProvider: optionsProvider);
         driver = driver.RunGenerators(compilation);
         GeneratorDriverRunResult result = driver.GetRunResult();
-        string? text = result.GeneratedTrees.Length > 0 ? result.GeneratedTrees[0].GetText().ToString() : null;
+        SyntaxTree? compTree = result.GeneratedTrees
+            .FirstOrDefault(static t => !t.FilePath.EndsWith("RaviaAssetPackage.g.cs", StringComparison.Ordinal));
+        string? text = compTree?.GetText().ToString();
         return (text, result.Diagnostics.ToArray());
     }
 

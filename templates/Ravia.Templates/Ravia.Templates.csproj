@@ -3,7 +3,7 @@
     <AssemblyName>Ravia.Templates</AssemblyName>
     <PackageId>Ravia.Templates</PackageId>
     <PackageType>Template</PackageType>
-    <Description>dotnet new templates for Ravia UI cross-platform apps (MAUI-style single-project multi-target &amp; --split layouts with zero Microsoft.Maui.Controls).</Description>
+    <Description>dotnet new templates for Ravia UI cross-platform apps (ravia) and portable component libraries (ravialib) with zero Microsoft.Maui.Controls.</Description>
 
     <EnableDefaultItems>false</EnableDefaultItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>

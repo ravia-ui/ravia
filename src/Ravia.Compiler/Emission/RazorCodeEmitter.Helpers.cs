@@ -550,20 +550,10 @@ internal sealed partial class RazorCodeEmitter
         }
         else if (parent.StaticTextColor.HasValue)
         {
-            TailwindColor c = parent.StaticTextColor.Value;
             AppendIndent(indent);
             _renderBody.Append(styleVar).Append(".TextColor = ");
-            if (c.IsLiteral)
-            {
-                _renderBody.Append("global::Ravia.ColorToken.FromHexRgba(0x")
-                    .Append(c.LiteralRgba8.ToString("X8", CultureInfo.InvariantCulture))
-                    .AppendLine("u);");
-            }
-            else
-            {
-                _renderBody.Append("global::Ravia.ColorToken.FromTheme(global::Ravia.ThemeColorId.")
-                    .Append(c.ThemeEnumMember).AppendLine(");");
-            }
+            StyleCodeEmitter.AppendColorToken(_renderBody, parent.StaticTextColor.Value);
+            _renderBody.AppendLine(";");
         }
 
         if (parent.DynamicTextNoWrapVar is not null)

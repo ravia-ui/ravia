@@ -135,6 +135,11 @@ public sealed partial class ComponentHost
     public bool DrainPendingUpdates()
     {
         bool any = DrainPendingHotReload();
+        if (DrainPendingLocalizationDirty())
+        {
+            any = true;
+        }
+
         if (!Volatile.Read(ref _hasPendingCrossThreadDirty))
         {
             return any;

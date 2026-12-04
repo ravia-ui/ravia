@@ -24,6 +24,44 @@ public interface IComponentHost
         _ = callback;
     }
 
+    /// <summary>Root <see cref="IServiceProvider"/> configured on this host, or <c>null</c>.</summary>
+    IServiceProvider? Services => null;
+
+    /// <summary>Active non-null <see cref="IServiceProvider"/> for the currently rendering subtree.</summary>
+    IServiceProvider ActiveServices => Services ?? EmptyServiceProvider.Instance;
+
+    /// <summary>Optional reactive <see cref="ILocalization"/> attached to this host.</summary>
+    ILocalization? Localization => null;
+
+    /// <summary>Creates a child DI scope handle for mounting a <see cref="RaviaScopedAttribute"/> component.</summary>
+    RaviaServiceScopeHandle BeginComponentScope(ComponentId parentId) =>
+        throw new InvalidOperationException("This IComponentHost does not support scoped DI component lifetimes.");
+
+    /// <summary>Pushes a temporary active service provider scope for constructing a scoped child component.</summary>
+    void PushActiveServiceScope(IServiceProvider services)
+    {
+        _ = services;
+    }
+
+    /// <summary>Pops the most recently pushed active service provider scope.</summary>
+    void PopActiveServiceScope()
+    {
+    }
+
+    /// <summary>Mounts a newly constructed <see cref="RaviaScopedAttribute"/> child component and transfers ownership of <paramref name="scope"/> to this host.</summary>
+    ComponentId MountScopedChild(
+        ComponentId parentId,
+        uint callSiteId,
+        uint stableKey,
+        RaviaComponent instance,
+        RaviaServiceScopeHandle scope) =>
+        throw new InvalidOperationException("This IComponentHost does not support scoped DI component lifetimes.");
+
+    /// <summary>Records that the currently rendering component read localization state for selective culture-epoch invalidation.</summary>
+    void NotifyLocalizationRead()
+    {
+    }
+
     /// <summary>Zero-GC scroll state table owned by this host.</summary>
     ScrollStateTable ScrollStates { get; }
 

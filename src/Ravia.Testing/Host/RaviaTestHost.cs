@@ -63,7 +63,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             options.SafeArea,
             options.InputModality);
 
-        ThemePalette palette = options.InitialPalette ?? ThemePalettes.Dark;
+        ThemePalette palette = options.InitialPalette ?? options.DarkPalette ?? ThemePalettes.Dark;
         _renderer = new TestFrameRenderer(
             _gpuContext,
             initialMetrics.PhysicalWidth,
@@ -139,7 +139,12 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             root,
             initialPalette: opts.InitialPalette,
             enableThemeToggleKey: opts.EnableThemeToggleKey,
-            focusRingMode: opts.FocusRingMode);
+            focusRingMode: opts.FocusRingMode,
+            services: opts.Services,
+            serviceScopeFactory: opts.ServiceScopeFactory,
+            localization: opts.Localization,
+            lightPalette: opts.LightPalette,
+            darkPalette: opts.DarkPalette);
         return new RaviaTestHost<TRoot>(scene, opts);
     }
 

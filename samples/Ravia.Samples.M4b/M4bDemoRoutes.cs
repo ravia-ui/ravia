@@ -15,7 +15,11 @@ public sealed class DemoRouteModule : IRouteModule
             .Map("/items/{id}/edit", static p => new M4bItemEditPage { ItemId = p.GetString("id", "0") },
                 new RouteOptions(ParentPath: "/items/{id}", BranchId: "feed"))
             .Map("/spots", static _ => new M4bSpotsPage(), new RouteOptions(BranchId: "spots"))
-            .Map("/controls", static _ => new ControlsShowcaseView(), new RouteOptions(BranchId: "controls"));
+            .Map("/controls", static _ => new ControlsShowcaseView(), new RouteOptions(BranchId: "controls"))
+            .Map("/di-l10n", static (_, sp) => new M4eDiLocalizationPage(
+                    RaviaServiceLookup.GetRequired<IAppInfoService>(sp, typeof(M4eDiLocalizationPage)),
+                    RaviaServiceLookup.GetRequired<IScopedAuditTracker>(sp, typeof(M4eDiLocalizationPage))),
+                new RouteOptions(BranchId: "di-l10n"));
     }
 }
 

@@ -394,6 +394,18 @@ public sealed class RazorParserTests
             refs.Add(MetadataReference.CreateFromFile(sysCollections));
         }
 
+        string sysComponentModel = Path.Combine(runtimeDir, "System.ComponentModel.dll");
+        if (File.Exists(sysComponentModel))
+        {
+            refs.Add(MetadataReference.CreateFromFile(sysComponentModel));
+        }
+
+        string sysObjectModel = Path.Combine(runtimeDir, "System.ObjectModel.dll");
+        if (File.Exists(sysObjectModel))
+        {
+            refs.Add(MetadataReference.CreateFromFile(sysObjectModel));
+        }
+
         return CSharpCompilation.Create(
             assemblyName: "TestRazorAssembly",
             syntaxTrees: extraTrees,

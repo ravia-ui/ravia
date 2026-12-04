@@ -210,11 +210,15 @@ internal sealed partial class RazorCodeEmitter
             .Append(", out global::Ravia.ComponentId ").Append(childIdVar).AppendLine("))");
         AppendIndent(inner);
         _renderBody.AppendLine("{");
-        AppendIndent(inner + 4);
-        _renderBody.Append(childVar).Append(" = new ").Append(el.TagName).AppendLine("();");
-        AppendIndent(inner + 4);
-        _renderBody.Append(childIdVar).Append(" = b.MountChild(selfId, ").Append(idSuffix)
-            .Append("u, ").Append(keyVar).Append(", ").Append(childVar).AppendLine(");");
+        if (!EmitChildConstruction(el, hasMetadata, in desc, idSuffix, childVar, childIdVar, keyVar, inner + 4))
+        {
+            AppendIndent(inner);
+            _renderBody.AppendLine("}");
+            AppendIndent(indent);
+            _renderBody.AppendLine("}");
+            return;
+        }
+
         AppendIndent(inner);
         _renderBody.AppendLine("}");
 

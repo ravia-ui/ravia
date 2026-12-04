@@ -12,16 +12,18 @@ internal static partial class TailwindParser
     public static ParsedClassAttribute ParseClassAttribute(
         string rawValue,
         SourceSpan attrSpan,
-        List<RazorDiagnosticInfo> diagnostics) =>
-        ParseClassAttributeSegmented(rawValue, attrSpan, diagnostics);
+        List<RazorDiagnosticInfo> diagnostics,
+        CustomThemeModel customTheme = default) =>
+        ParseClassAttributeSegmented(rawValue, attrSpan, diagnostics, customTheme);
 
     public static CompiledStyleSpec ParseTokenList(
         string tokenList,
         SourceSpan attrSpan,
-        List<RazorDiagnosticInfo> diagnostics)
+        List<RazorDiagnosticInfo> diagnostics,
+        CustomThemeModel customTheme = default)
     {
         var spec = new CompiledStyleSpec();
-        ApplyTokenListWithSpans(tokenList, spec, attrSpan, 0, tokenList, diagnostics);
+        ApplyTokenListWithSpans(tokenList, spec, attrSpan, 0, tokenList, diagnostics, customTheme);
         FinalizeShadowColors(spec);
         return spec;
     }
@@ -88,15 +90,14 @@ internal static partial class TailwindParser
     }
 
     private static bool IsVisibleShadowColor(TailwindColor? color) =>
-        color.HasValue &&
-        (color.Value.IsLiteral ||
-         !string.Equals(color.Value.ThemeEnumMember, "Transparent", StringComparison.Ordinal));
+        color.HasValue && color.Value.IsVisible;
 
     private static void ParseSingleToken(
         string fullToken,
         CompiledStyleSpec spec,
         SourceSpan attrSpan,
-        List<RazorDiagnosticInfo>? diagnostics)
+        List<RazorDiagnosticInfo>? diagnostics,
+        CustomThemeModel customTheme = default)
     {
         if (!TryResolveTokenTarget(fullToken, spec, attrSpan, diagnostics, out StyleDelta target, out string token, out bool isVariant))
         {
@@ -137,7 +138,7 @@ internal static partial class TailwindParser
             return;
         }
 
-        if (ApplyToken(token, target, out string? malformedReason))
+        if (ApplyToken(token, target, customTheme, out string? malformedReason))
         {
             return;
         }
@@ -152,7 +153,7 @@ internal static partial class TailwindParser
         diagnostics?.Add(new RazorDiagnosticInfo("RAV010", attrSpan, fullToken, suggestion));
     }
 
-    private static bool ApplyToken(string token, StyleDelta d, out string? malformedReason)
+    private static bool ApplyToken(string token, StyleDelta d, CustomThemeModel customTheme, out string? malformedReason)
     {
         malformedReason = null;
 
@@ -406,7 +407,7 @@ internal static partial class TailwindParser
         if (token.StartsWith("bg-", StringComparison.Ordinal))
         {
             string colorPart = token.Substring(3);
-            if (TailwindColorTable.TryParseColor(colorPart, ColorChannelKind.Background, out TailwindColor color, out malformedReason))
+            if (TailwindColorTable.TryParseColor(colorPart, ColorChannelKind.Background, out TailwindColor color, out malformedReason, customTheme))
             {
                 d.Background = color;
                 return true;
@@ -430,7 +431,7 @@ internal static partial class TailwindParser
                 return false;
             }
 
-            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Text, out TailwindColor color, out malformedReason))
+            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Text, out TailwindColor color, out malformedReason, customTheme))
             {
                 d.TextColor = color;
                 return true;
@@ -454,7 +455,7 @@ internal static partial class TailwindParser
                 return false;
             }
 
-            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Border, out TailwindColor color, out malformedReason))
+            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Border, out TailwindColor color, out malformedReason, customTheme))
             {
                 d.BorderColor = color;
                 return true;
@@ -466,7 +467,7 @@ internal static partial class TailwindParser
         if (token.StartsWith("shadow-", StringComparison.Ordinal))
         {
             string val = token.Substring(7);
-            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Shadow, out TailwindColor color, out malformedReason))
+            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Shadow, out TailwindColor color, out malformedReason, customTheme))
             {
                 d.ShadowColor = color;
                 d.ShadowColorExplicit = true;
@@ -480,7 +481,7 @@ internal static partial class TailwindParser
         if (token.StartsWith("ring-", StringComparison.Ordinal))
         {
             string val = token.Substring(5);
-            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Border, out TailwindColor color, out malformedReason))
+            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Border, out TailwindColor color, out malformedReason, customTheme))
             {
                 d.ShadowColor = color;
                 d.ShadowColorExplicit = true;

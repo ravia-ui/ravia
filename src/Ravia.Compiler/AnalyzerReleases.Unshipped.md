@@ -22,3 +22,7 @@ RAV027 | Ravia.Razor | Error | Invalid @bind two-way binding declaration or targ
 RAV028 | Ravia.Events | Error | Unsupported captured-key event lambda shape
 RAV029 | Ravia.Tailwind | Error | Tailwind motion directive not supported on custom component Class attribute
 RAV030 | Ravia.Razor | Error | Invalid [RaviaPreview] target, signature, accessibility, or duplicate preview name
+RAV031 | Ravia.DI | Error | Ambiguous constructor for compile-time component dependency injection
+RAV032 | Ravia.DI | Error | Unsupported parameter modifier on compile-time DI component constructor
+RAV033 | Ravia.DI | Error | Invalid, duplicate, or inaccessible @inject / [Inject] declaration
+RAV034 | Ravia.Tailwind | Error | Invalid custom theme definition in ravia.theme.json or ravia.theme.css

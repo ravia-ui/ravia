@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Ravia.Compiler.Assets;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Styling;
 
@@ -49,6 +50,8 @@ internal sealed partial class RazorCodeEmitter
 {
     private readonly RazorDocumentModel _doc;
     private readonly EquatableArray<string> _assets;
+    private readonly AssetPackageTable _assetPackages;
+    private readonly CustomThemeModel _customTheme;
     private readonly EquatableArray<PartialMethodSignature> _partialMethods;
     private readonly ComponentMetadataTable _components;
     private readonly ComponentDescriptor _selfDescriptor;
@@ -76,10 +79,14 @@ internal sealed partial class RazorCodeEmitter
         RazorDocumentModel doc,
         EquatableArray<string> assets,
         EquatableArray<PartialMethodSignature> partialMethods,
-        ComponentMetadataTable components)
+        ComponentMetadataTable components,
+        AssetPackageTable assetPackages,
+        CustomThemeModel customTheme)
     {
         _doc = doc;
         _assets = assets;
+        _assetPackages = assetPackages;
+        _customTheme = customTheme;
         _partialMethods = partialMethods;
         _components = components;
         if (components.TryResolveSelf(doc.Namespace, doc.ComponentName, out ComponentDescriptor selfDesc))
@@ -98,7 +105,11 @@ internal sealed partial class RazorCodeEmitter
                 !extracted.CascadingParameters.IsEmpty ||
                 !extracted.BindableCallbacks.IsEmpty ||
                 !extracted.KeyedMethods.IsEmpty ||
-                !extracted.InspectableMembers.IsEmpty;
+                !extracted.InspectableMembers.IsEmpty ||
+                extracted.Di.IsScoped ||
+                extracted.Di.HasBaseInjectServicesOverride ||
+                !extracted.Di.InjectProperties.IsEmpty ||
+                extracted.Di.Constructor.Status != DiConstructorStatus.Parameterless;
         }
 
         _localMethods = EventHandlerSignatureTable.ExtractFromCodeBlocks(doc.CodeBlocks, doc.Namespace, doc.ComponentName);
@@ -112,9 +123,11 @@ internal sealed partial class RazorCodeEmitter
         RazorDocumentModel doc,
         EquatableArray<string> assets = default,
         EquatableArray<PartialMethodSignature> partialMethods = default,
-        ComponentMetadataTable components = default)
+        ComponentMetadataTable components = default,
+        AssetPackageTable assetPackages = default,
+        CustomThemeModel customTheme = default)
     {
-        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components);
+        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme);
         string? source = emitter.BuildSource();
         return new GeneratedRazorResult(
             doc.FilePath,
@@ -126,6 +139,7 @@ internal sealed partial class RazorCodeEmitter
     private string? BuildSource()
     {
         EmitNodeList(_doc.RootNodes, indent: 8);
+        ValidateSelfDiDiagnostics();
 
         if (_diagnostics.Count > 0)
         {
@@ -174,6 +188,8 @@ internal sealed partial class RazorCodeEmitter
             sb.AppendLine();
         }
 
+        EmitInjectPropertiesIfNeeded(sb);
+
         sb.AppendLine("    /// <inheritdoc />");
         sb.AppendLine("    public override void Render(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId)");
         sb.AppendLine("    {");
@@ -181,6 +197,7 @@ internal sealed partial class RazorCodeEmitter
         AppendLineHidden(sb);
         sb.AppendLine("    }");
 
+        EmitInjectServicesIfNeeded(sb);
         EmitApplyCascadingParametersIfNeeded(sb);
         EmitAcceptsContextMenuIfNeeded(sb);
         EmitDiagnosticsMembersIfNeeded(sb);
@@ -500,7 +517,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
             }
             else if (TryParseDynamicStyleAttribute(attr, el.TagName, ref dynamicStyleExpr, ref dynamicStyleSpan))
             {

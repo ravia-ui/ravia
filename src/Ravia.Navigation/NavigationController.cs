@@ -819,7 +819,7 @@ public sealed class NavigationController : RaviaObservable, INavigator, IDisposa
 
     private NavStackEntry CreateEntry(string path, NavTransitionKind transition, INavResultCompleter? completer)
     {
-        if (!_registry.TryMatch(path, out Func<RouteParams, RaviaComponent> factory, out RouteParams parameters, out RouteOptions options))
+        if (!_registry.TryMatchWithServices(path, out Func<RouteParams, IServiceProvider, RaviaComponent> factory, out RouteParams parameters, out RouteOptions options))
         {
             throw new InvalidOperationException($"No route registered matching '{path}'.");
         }

@@ -19,16 +19,27 @@ public sealed partial class ComponentHost
         _entries[slot].RenderedBodyFrame = _currentFrame;
         _entries[slot].ReadsViewportSize = false;
         _entries[slot].ReadsBreakpoint = false;
+        _entries[slot].ReadsLocalization = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
         _currentRenderingSlot = slot;
+        bool pushedScope = PushScopedServicesIfOwned(slot);
         CascadingValueScope<ViewportInfo> rootViewportScope = builder.Arena is not null
             ? PushCascadingValue(ComponentId.None, 0u, 0u, in builder.Arena.ViewportInfo, name: null, isFixed: false)
+            : default;
+        ILocalization? rootLoc = _localization;
+        CascadingValueScope<ILocalization> rootLocScope = rootLoc is not null
+            ? PushCascadingValue(ComponentId.None, 0u, 1u, in rootLoc, name: null, isFixed: false)
             : default;
 
         try
         {
+            if (!_entries[slot].IsInitialized)
+            {
+                instance.InvokeInjectServices(ActiveServices);
+            }
+
             bool cascadingChanged = instance.InvokeApplyCascadingParameters(ref builder);
             if (!_entries[slot].IsInitialized)
             {
@@ -62,6 +73,7 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
                 _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
                 _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
+                _entries[slot].CachedCultureEpoch = _cultureEpoch;
                 ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
                 _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
@@ -76,12 +88,19 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedSafeAreaEpoch = 0;
                 _entries[slot].CachedViewportEpoch = 0;
                 _entries[slot].CachedBreakpointEpoch = 0;
+                _entries[slot].CachedCultureEpoch = 0;
                 _entries[slot].CachedCascadingFingerprint = 0;
             }
         }
         finally
         {
+            rootLocScope.Dispose();
             rootViewportScope.Dispose();
+            if (pushedScope)
+            {
+                PopActiveServices();
+            }
+
             _currentRenderingSlot = prevRenderingSlot;
             if (slot <= _allocatedSlots && _entries[slot].IsActive)
             {
@@ -159,13 +178,20 @@ public sealed partial class ComponentHost
         _entries[slot].RenderedBodyFrame = _currentFrame;
         _entries[slot].ReadsViewportSize = false;
         _entries[slot].ReadsBreakpoint = false;
+        _entries[slot].ReadsLocalization = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
         _currentRenderingSlot = slot;
+        bool pushedScope = PushScopedServicesIfOwned(slot);
 
         try
         {
+            if (!_entries[slot].IsInitialized)
+            {
+                child.InvokeInjectServices(ActiveServices);
+            }
+
             bool cascadingChanged = child.InvokeApplyCascadingParameters(ref builder);
             bool effectiveParamsChanged = paramsChanged || cascadingChanged;
             if (!_entries[slot].IsInitialized)
@@ -200,6 +226,7 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedSafeAreaEpoch = builder.Arena.SafeAreaEpoch;
                 _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
                 _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
+                _entries[slot].CachedCultureEpoch = _cultureEpoch;
                 ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
                 _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
@@ -214,11 +241,17 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedSafeAreaEpoch = 0;
                 _entries[slot].CachedViewportEpoch = 0;
                 _entries[slot].CachedBreakpointEpoch = 0;
+                _entries[slot].CachedCultureEpoch = 0;
                 _entries[slot].CachedCascadingFingerprint = 0;
             }
         }
         finally
         {
+            if (pushedScope)
+            {
+                PopActiveServices();
+            }
+
             _currentRenderingSlot = prevRenderingSlot;
             if (slot <= _allocatedSlots && _entries[slot].IsActive)
             {
@@ -241,6 +274,12 @@ public sealed partial class ComponentHost
             return false;
         }
 
+        if ((entry.ReadsLocalization || entry.DescendantReadsLocalization) &&
+            entry.CachedCultureEpoch != _cultureEpoch)
+        {
+            return false;
+        }
+
         ulong mask = entry.CascadingMask | entry.DescendantCascadingMask;
         if (mask != 0UL &&
             entry.CachedCascadingFingerprint != _cascadingContext.ComputeFingerprint(mask))
@@ -256,6 +295,7 @@ public sealed partial class ComponentHost
         bool hasDirty = false;
         bool readsViewport = false;
         bool readsBreakpoint = false;
+        bool readsLocalization = false;
         ulong cascadingMask = 0UL;
 
         int child = _entries[parentSlot].FirstChildSlot;
@@ -281,6 +321,11 @@ public sealed partial class ComponentHost
                         readsBreakpoint = true;
                     }
 
+                    if (c.ReadsLocalization || c.DescendantReadsLocalization)
+                    {
+                        readsLocalization = true;
+                    }
+
                     cascadingMask |= c.CascadingMask | c.DescendantCascadingMask;
                 }
             }
@@ -291,6 +336,7 @@ public sealed partial class ComponentHost
         _entries[parentSlot].HasDirtyDescendant = hasDirty;
         _entries[parentSlot].DescendantReadsViewportSize = readsViewport;
         _entries[parentSlot].DescendantReadsBreakpoint = readsBreakpoint;
+        _entries[parentSlot].DescendantReadsLocalization = readsLocalization;
         _entries[parentSlot].DescendantCascadingMask = cascadingMask;
     }
 

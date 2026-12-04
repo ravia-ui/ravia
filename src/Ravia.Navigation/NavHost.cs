@@ -478,7 +478,7 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         {
             if (!b.TryGetChild(selfId, RouteCallSiteId, entry.StableKey, out RaviaComponent? child, out ComponentId childId))
             {
-                child = entry.CreateComponent();
+                child = entry.CreateComponent(b.ActiveServices);
                 childId = b.MountChild(selfId, RouteCallSiteId, entry.StableKey, child);
             }
 

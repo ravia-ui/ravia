@@ -164,6 +164,10 @@ internal readonly partial struct ComponentMetadataTable
         public readonly INamedTypeSymbol? RaviaCallbackGeneric;
         public readonly INamedTypeSymbol? UiEvent;
         public readonly INamedTypeSymbol? RaviaCallback;
+        public readonly INamedTypeSymbol? InjectAttr;
+        public readonly INamedTypeSymbol? RaviaActivatorAttr;
+        public readonly INamedTypeSymbol? RaviaScopedAttr;
+        public readonly INamedTypeSymbol? ILocalization;
 
         public KnownMetadataSymbols(
             INamedTypeSymbol raviaComponent,
@@ -174,7 +178,11 @@ internal readonly partial struct ComponentMetadataTable
             INamedTypeSymbol? renderFragmentGeneric,
             INamedTypeSymbol? raviaCallbackGeneric,
             INamedTypeSymbol? uiEvent,
-            INamedTypeSymbol? raviaCallback = null)
+            INamedTypeSymbol? raviaCallback = null,
+            INamedTypeSymbol? injectAttr = null,
+            INamedTypeSymbol? raviaActivatorAttr = null,
+            INamedTypeSymbol? raviaScopedAttr = null,
+            INamedTypeSymbol? iLocalization = null)
         {
             RaviaComponent = raviaComponent;
             ParameterAttr = parameterAttr;
@@ -185,6 +193,10 @@ internal readonly partial struct ComponentMetadataTable
             RaviaCallbackGeneric = raviaCallbackGeneric;
             UiEvent = uiEvent;
             RaviaCallback = raviaCallback;
+            InjectAttr = injectAttr;
+            RaviaActivatorAttr = raviaActivatorAttr;
+            RaviaScopedAttr = raviaScopedAttr;
+            ILocalization = iLocalization;
         }
     }
 
@@ -896,7 +908,8 @@ internal readonly partial struct ComponentMetadataTable
                 EquatableArray<string>.FromList(callbacks),
                 EquatableArray<TypedCallbackDescriptor>.FromList(typedCallbacks),
                 BuildLiteralParameters(),
-                BuildInspectableMembers());
+                BuildInspectableMembers(),
+                BuildDiDescriptor());
         }
     }
 }

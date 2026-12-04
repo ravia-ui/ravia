@@ -33,27 +33,15 @@ internal sealed class DocumentStore
     public OpenDocument Upsert(string uri, int version, string text)
     {
         string filePath = PositionMapper.UriToFilePath(uri);
-        string? rootNs;
-        string projectDir;
-        IReadOnlySet<string> refDirs;
-        bool hasUnresolvedGraph;
-        if (_documents.TryGetValue(uri, out OpenDocument? existing))
-        {
-            rootNs = existing.RootNamespace;
-            projectDir = existing.ProjectDirectory;
-            refDirs = existing.ReferencedProjectDirectories;
-            hasUnresolvedGraph = existing.HasUnresolvedProjectGraph;
-        }
-        else
-        {
-            DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(filePath);
-            rootNs = info.RootNamespace;
-            projectDir = info.ProjectDirectory;
-            refDirs = info.ReferencedProjectDirectories;
-            hasUnresolvedGraph = info.HasUnresolvedProjectGraph;
-        }
+        DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(filePath);
+        string? rootNs = info.RootNamespace;
+        string projectDir = info.ProjectDirectory;
+        IReadOnlySet<string> refDirs = info.ReferencedProjectDirectories;
+        bool hasUnresolvedGraph = info.HasUnresolvedProjectGraph;
 
-        RazorDocumentModel parsed = RazorParser.Parse(filePath, text, rootNs, projectDir);
+        IReadOnlyDictionary<string, string> openTexts = SnapshotOpenFileTexts(filePath, text);
+        RazorDocumentModel rawParsed = RazorParser.Parse(filePath, text, rootNs, projectDir);
+        RazorDocumentModel parsed = ProjectDiscovery.MergeImportsForDocument(rawParsed, info, openTexts);
         ProjectedDocument projected = VirtualCSharpProjector.Project(parsed, text);
 
         var doc = new OpenDocument
@@ -131,18 +119,22 @@ internal sealed class DocumentStore
             }
 
             DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(existing.FilePath);
+            IReadOnlyDictionary<string, string> openTexts = SnapshotOpenFileTexts();
+            RazorDocumentModel rawParsed = RazorParser.Parse(existing.FilePath, existing.Text, info.RootNamespace, info.ProjectDirectory);
+            RazorDocumentModel parsed = ProjectDiscovery.MergeImportsForDocument(rawParsed, info, openTexts);
             bool refSetChanged = existing.HasUnresolvedProjectGraph != info.HasUnresolvedProjectGraph ||
                 existing.ReferencedProjectDirectories.Count != info.ReferencedProjectDirectories.Count ||
                 !existing.ReferencedProjectDirectories.All(d => info.ReferencedProjectDirectories.Contains(d));
+            bool parsedChanged = !parsed.Equals(existing.Parsed);
             if (string.Equals(existing.RootNamespace, info.RootNamespace, StringComparison.Ordinal) &&
                 string.Equals(existing.ProjectDirectory, info.ProjectDirectory, StringComparison.OrdinalIgnoreCase) &&
-                !refSetChanged)
+                !refSetChanged &&
+                !parsedChanged)
             {
                 affectedDocs.Add(existing);
                 continue;
             }
 
-            RazorDocumentModel parsed = RazorParser.Parse(existing.FilePath, existing.Text, info.RootNamespace, info.ProjectDirectory);
             ProjectedDocument projected = VirtualCSharpProjector.Project(parsed, existing.Text);
             var updated = new OpenDocument
             {
@@ -173,4 +165,20 @@ internal sealed class DocumentStore
         string.IsNullOrWhiteSpace(changedFilePath)
             ? RefreshMetadata(Array.Empty<string>(), evaluatedRefsLookup)
             : RefreshMetadata(new[] { changedFilePath! }, evaluatedRefsLookup);
+
+    private Dictionary<string, string> SnapshotOpenFileTexts(string? overridePath = null, string? overrideText = null)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (OpenDocument d in _documents.Values)
+        {
+            map[d.FilePath] = d.Text;
+        }
+
+        if (overridePath is not null && overrideText is not null)
+        {
+            map[overridePath] = overrideText;
+        }
+
+        return map;
+    }
 }

@@ -15,35 +15,65 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     private readonly TRoot _root;
     private readonly ComponentId _rootId;
     private readonly InteractionController _interaction;
+    private readonly ThemePalette _lightPalette;
+    private readonly ThemePalette _darkPalette;
     private readonly ThemePalette _initialPalette;
     private readonly bool _enableThemeToggleKey;
     private bool _darkTheme;
 
     /// <summary>Creates a <see cref="ComponentScene{TRoot}"/> hosting <paramref name="root"/>.</summary>
     /// <param name="root">Pre-constructed root component instance (reflection-free for NativeAOT).</param>
-    /// <param name="initialPalette">Optional initial GPU theme palette (defaults to <see cref="ThemePalettes.Dark"/>).</param>
+    /// <param name="initialPalette">Optional initial GPU theme palette (defaults to <paramref name="darkPalette"/> or <see cref="ThemePalettes.Dark"/>).</param>
     /// <param name="enableThemeToggleKey">
-    /// When <c>true</c> (default), pressing <see cref="KeyCode.T"/> swaps <see cref="ThemePalettes.Dark"/>
-    /// and <see cref="ThemePalettes.Light"/> in O(1) without Flexbox relayout.
+    /// When <c>true</c> (default), pressing <see cref="KeyCode.T"/> swaps <paramref name="darkPalette"/>
+    /// and <paramref name="lightPalette"/> in O(1) without Flexbox relayout.
     /// </param>
     /// <param name="focusRingMode">
     /// Global policy controlling automatic default focus rings on primitives and <c>Ravia.Controls</c>
     /// (defaults to <see cref="FocusRingMode.Always"/>).
     /// </param>
+    /// <param name="services">Optional root <see cref="IServiceProvider"/> configured before mounting <paramref name="root"/>.</param>
+    /// <param name="serviceScopeFactory">Optional child DI scope factory for <see cref="RaviaScopedAttribute"/> components.</param>
+    /// <param name="localization">Optional reactive <see cref="ILocalization"/> attached before mounting <paramref name="root"/>.</param>
+    /// <param name="lightPalette">Optional custom Light <see cref="ThemePalette"/> (e.g., <c>RaviaThemeTokens.Light</c>) used by <see cref="KeyCode.T"/> toggle.</param>
+    /// <param name="darkPalette">Optional custom Dark <see cref="ThemePalette"/> (e.g., <c>RaviaThemeTokens.Dark</c>) used by default and by <see cref="KeyCode.T"/> toggle.</param>
+    /// <param name="initialDarkTheme">
+    /// Optional explicit initial theme mode (<c>true</c> = dark, <c>false</c> = light). When <c>null</c>,
+    /// inferred from <paramref name="initialPalette"/> (defaulting to dark when unset).
+    /// </param>
     public ComponentScene(
         TRoot root,
         ThemePalette? initialPalette = null,
         bool enableThemeToggleKey = true,
-        FocusRingMode focusRingMode = FocusRingMode.Always)
+        FocusRingMode focusRingMode = FocusRingMode.Always,
+        IServiceProvider? services = null,
+        Func<RaviaServiceScopeHandle>? serviceScopeFactory = null,
+        ILocalization? localization = null,
+        ThemePalette? lightPalette = null,
+        ThemePalette? darkPalette = null,
+        bool? initialDarkTheme = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         _root = root;
         _host = new ComponentHost { FocusRingMode = focusRingMode };
+        if (services is not null || serviceScopeFactory is not null)
+        {
+            _host.ConfigureServices(services, serviceScopeFactory);
+        }
+
+        if (localization is not null)
+        {
+            _host.Localization = localization;
+        }
+
         _rootId = _host.MountRoot(root);
         _interaction = new InteractionController();
-        _initialPalette = initialPalette ?? ThemePalettes.Dark;
-        _darkTheme = !initialPalette.HasValue ||
-            initialPalette.Value.GetColor(ThemeColorId.AppBackground) == ThemePalettes.Dark.GetColor(ThemeColorId.AppBackground);
+        _lightPalette = lightPalette ?? ThemePalettes.Light;
+        _darkPalette = darkPalette ?? ThemePalettes.Dark;
+        _darkTheme = initialDarkTheme ?? (
+            !initialPalette.HasValue ||
+            initialPalette.Value.GetColor(ThemeColorId.AppBackground) != _lightPalette.GetColor(ThemeColorId.AppBackground));
+        _initialPalette = initialPalette ?? (_darkTheme ? _darkPalette : _lightPalette);
         _enableThemeToggleKey = enableThemeToggleKey;
     }
 
@@ -357,7 +387,7 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
         if (_enableThemeToggleKey && key == KeyCode.T)
         {
             _darkTheme = !_darkTheme;
-            invalidation.SwapThemePalette(_darkTheme ? ThemePalettes.Dark : ThemePalettes.Light);
+            invalidation.SwapThemePalette(_darkTheme ? _darkPalette : _lightPalette);
             return true;
         }
 

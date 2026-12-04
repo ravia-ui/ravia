@@ -85,6 +85,15 @@ internal sealed record RazorAttributeDirective(
     SourceSpan Span,
     SourceSpan ContentSpan);
 
+internal sealed record RazorInjectDirective(
+    string TypeName,
+    string PropertyName,
+    bool IsNullable,
+    SourceSpan Span,
+    SourceSpan TypeSpan,
+    SourceSpan NameSpan,
+    string? SourceFilePath = null);
+
 internal sealed record RazorDocumentModel(
     string FilePath,
     string HintName,
@@ -95,4 +104,6 @@ internal sealed record RazorDocumentModel(
     EquatableArray<RazorCodeBlock> CodeBlocks,
     EquatableArray<RazorDiagnosticInfo> Diagnostics,
     EquatableArray<RazorImplementsDirective> Implements = default,
-    EquatableArray<RazorAttributeDirective> Attributes = default);
+    EquatableArray<RazorAttributeDirective> Attributes = default,
+    EquatableArray<RazorInjectDirective> Injects = default,
+    bool IsImportsFile = false);

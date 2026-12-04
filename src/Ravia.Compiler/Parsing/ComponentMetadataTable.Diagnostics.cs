@@ -121,6 +121,11 @@ internal readonly partial struct ComponentMetadataTable
                     continue;
                 }
 
+                if (TryGetInjectAttribute(prop, symbols.InjectAttr, out _))
+                {
+                    continue;
+                }
+
                 if (ShouldSkipInspectableTypeSymbol(prop.Type, in symbols))
                 {
                     continue;
@@ -200,7 +205,10 @@ internal readonly partial struct ComponentMetadataTable
 
             if (member is PropertyDeclarationSyntax prop)
             {
-                if (prop.ExplicitInterfaceSpecifier is not null || !IsReadablePropertySyntax(prop) || ShouldSkipInspectableTypeSyntax(prop.Type))
+                if (prop.ExplicitInterfaceSpecifier is not null ||
+                    !IsReadablePropertySyntax(prop) ||
+                    TryGetInjectAttributeSyntax(prop, out _) ||
+                    ShouldSkipInspectableTypeSyntax(prop.Type))
                 {
                     continue;
                 }

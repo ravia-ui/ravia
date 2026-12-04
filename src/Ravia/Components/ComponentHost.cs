@@ -152,10 +152,11 @@ public sealed partial class ComponentHost : IComponentHost
     /// <summary>True when a background Hot Reload notification is queued for the UI thread.</summary>
     public bool HasPendingHotReload => Volatile.Read(ref _hasPendingHotReload);
 
-    /// <summary>True when a Hot Reload, cross-thread <see cref="MarkComponentDirty"/>, or async image completion is queued.</summary>
+    /// <summary>True when a Hot Reload, cross-thread <see cref="MarkComponentDirty"/>, localization culture change, or async image completion is queued.</summary>
     public bool HasPendingExternalUpdates =>
         Volatile.Read(ref _hasPendingHotReload) ||
         Volatile.Read(ref _hasPendingCrossThreadDirty) ||
+        Volatile.Read(ref _hasPendingLocalizationDirty) ||
         HasPendingImageCompletions;
 
     /// <summary>Current monotonic render frame counter.</summary>
@@ -469,6 +470,9 @@ public sealed partial class ComponentHost : IComponentHost
         _ripples.Clear();
         Array.Clear(_postPruneCallbacks, 0, _postPruneCallbackCount);
         _postPruneCallbackCount = 0;
+        Array.Clear(_activeServiceStack, 0, _activeServiceStackDepth);
+        _activeServiceStackDepth = 0;
+        Volatile.Write(ref _hasPendingLocalizationDirty, false);
         ClearControlStates();
         ClearDiagnosticsTables();
         if (_activeCount == 0)
@@ -572,6 +576,7 @@ public sealed partial class ComponentHost : IComponentHost
         ref ComponentEntry entry = ref _entries[slot];
         ComponentId departingId = entry.Id;
         RaviaComponent? instance = entry.Instance;
+        RaviaServiceScopeHandle ownedScope = entry.OwnedScope;
         ushort gen = entry.Generation;
         if (entry.IsDirty)
         {
@@ -583,6 +588,7 @@ public sealed partial class ComponentHost : IComponentHost
         ReleaseDiagnosticsForComponent(departingId);
 
         entry.Instance = null;
+        entry.OwnedScope = default;
         entry.Id = ComponentId.None;
         entry.ParentSlot = 0;
         entry.FirstChildSlot = 0;
@@ -596,6 +602,7 @@ public sealed partial class ComponentHost : IComponentHost
         entry.CachedSafeAreaEpoch = 0;
         entry.CachedViewportEpoch = 0;
         entry.CachedBreakpointEpoch = 0;
+        entry.CachedCultureEpoch = 0;
         entry.CachedCascadingFingerprint = 0;
         entry.CascadingMask = 0;
         entry.DescendantCascadingMask = 0;
@@ -612,20 +619,29 @@ public sealed partial class ComponentHost : IComponentHost
         entry.DescendantReadsViewportSize = false;
         entry.ReadsBreakpoint = false;
         entry.DescendantReadsBreakpoint = false;
+        entry.ReadsLocalization = false;
+        entry.DescendantReadsLocalization = false;
         entry.CachedInteractionSuppressed = false;
         entry.Generation = gen;
         entry.NextFreeSlot = _freeListHead;
         _freeListHead = slot;
         _activeCount--;
 
-        if (instance is not null)
+        try
         {
-            instance.Detach();
-            instance.OnUnmount();
-            if (instance is IDisposable disposable)
+            if (instance is not null)
             {
-                disposable.Dispose();
+                instance.Detach();
+                instance.OnUnmount();
+                if (instance is IDisposable disposable)
+                {
+                    disposable.Dispose();
+                }
             }
+        }
+        finally
+        {
+            ownedScope.Dispose();
         }
     }
 
@@ -663,6 +679,7 @@ public sealed partial class ComponentHost : IComponentHost
     {
         public ComponentId Id;
         public RaviaComponent? Instance;
+        public RaviaServiceScopeHandle OwnedScope;
         public int ParentSlot;
         public int FirstChildSlot;
         public int LastChildSlot;
@@ -676,6 +693,7 @@ public sealed partial class ComponentHost : IComponentHost
         public uint CachedSafeAreaEpoch;
         public uint CachedViewportEpoch;
         public uint CachedBreakpointEpoch;
+        public uint CachedCultureEpoch;
         public ulong CachedCascadingFingerprint;
         public ulong CascadingMask;
         public ulong DescendantCascadingMask;
@@ -693,6 +711,8 @@ public sealed partial class ComponentHost : IComponentHost
         public bool DescendantReadsViewportSize;
         public bool ReadsBreakpoint;
         public bool DescendantReadsBreakpoint;
+        public bool ReadsLocalization;
+        public bool DescendantReadsLocalization;
         public bool CachedInteractionSuppressed;
     }
 }

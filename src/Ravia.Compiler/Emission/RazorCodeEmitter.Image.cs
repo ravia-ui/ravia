@@ -35,7 +35,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
             }
             else if (TryParseDynamicStyleAttribute(attr, "Image", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -215,43 +215,12 @@ internal sealed partial class RazorCodeEmitter
             return $"global::Ravia.ImageSource.FromEmbedded(typeof({_doc.ComponentName}).Assembly, \"{EscapeCSharpString(candidate)}\")";
         }
 
-        if (!_assets.IsEmpty)
+        if (!_assets.IsEmpty || !_assetPackages.IsEmpty)
         {
             return EmitEmbeddedAssetOrDiagnostic(candidate, attr.Span);
         }
 
         return $"global::Ravia.ImageSource.FromFile(\"{EscapeCSharpString(raw)}\")";
-    }
-
-    private string EmitEmbeddedAssetOrDiagnostic(string normalized, SourceSpan span)
-    {
-        if (HasDeclaredAsset(normalized))
-        {
-            return $"global::Ravia.ImageSource.FromEmbedded(typeof({_doc.ComponentName}).Assembly, \"{EscapeCSharpString(normalized)}\")";
-        }
-
-        string[] candidates = new string[_assets.Length];
-        for (int i = 0; i < _assets.Length; i++)
-        {
-            candidates[i] = _assets[i];
-        }
-
-        string suggestion = TailwindSuggestions.FormatDidYouMeanFromList(normalized, candidates);
-        _diagnostics.Add(new RazorDiagnosticInfo("RAV021", span, normalized, suggestion));
-        return "global::Ravia.ImageSource.None";
-    }
-
-    private bool HasDeclaredAsset(string normalized)
-    {
-        for (int i = 0; i < _assets.Length; i++)
-        {
-            if (string.Equals(_assets[i], normalized, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool IsRootedFilesystemPath(string path) =>
@@ -305,11 +274,9 @@ internal sealed partial class RazorCodeEmitter
         if (token.StartsWith("bg-", StringComparison.Ordinal))
         {
             string colorPart = token.Substring(3);
-            if (TailwindColorTable.TryParseColor(colorPart, ColorChannelKind.Background, out TailwindColor color, out string? malformed))
+            if (TailwindColorTable.TryParseColor(colorPart, ColorChannelKind.Background, out TailwindColor color, out string? malformed, _customTheme))
             {
-                return color.IsLiteral
-                    ? $"global::Ravia.ColorToken.FromHexRgba(0x{color.LiteralRgba8.ToString("X8", CultureInfo.InvariantCulture)}u)"
-                    : $"global::Ravia.ColorToken.FromTheme(global::Ravia.ThemeColorId.{color.ThemeEnumMember})";
+                return StyleCodeEmitter.FormatColorToken(color);
             }
 
             if (malformed is not null)

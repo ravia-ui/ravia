@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Ravia.Compiler.Assets;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
 using Ravia.LanguageServer.Projection;
 
 namespace Ravia.LanguageServer.Workspace;
@@ -50,6 +52,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         var trees = new List<SyntaxTree> { projectedTree };
         var peerMap = new Dictionary<string, string>(StringComparer.Ordinal);
         var peerDocs = new List<RazorDocumentModel> { document.Parsed };
+        DiscoveredProjectInfo? projectInfo = null;
 
         if (_inMemoryCsFiles is not null)
         {
@@ -60,13 +63,13 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         }
         else
         {
-            DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(document.FilePath);
-            foreach (KeyValuePair<string, string> peer in info.PeerRaviaFilesByComponent)
+            projectInfo = ProjectDiscovery.DiscoverForFile(document.FilePath);
+            foreach (KeyValuePair<string, string> peer in projectInfo.PeerRaviaFilesByComponent)
             {
                 peerMap[peer.Key] = peer.Value;
             }
 
-            foreach (string csPath in info.SiblingCSharpFiles)
+            foreach (string csPath in projectInfo.SiblingCSharpFiles)
             {
                 if (TryGetDiskSyntaxTree(csPath, parseOpts, out SyntaxTree? tree) && tree is not null)
                 {
@@ -75,7 +78,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             }
 
             // Include lightweight compiled stubs for closed peer .ravia files so <PeerComp> resolves cleanly.
-            foreach (KeyValuePair<string, string> peer in info.PeerRaviaFilesByComponent)
+            foreach (KeyValuePair<string, string> peer in projectInfo.PeerRaviaFilesByComponent)
             {
                 if (string.Equals(peer.Value, document.FilePath, StringComparison.OrdinalIgnoreCase))
                 {
@@ -85,7 +88,8 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
                 if (File.Exists(peer.Value))
                 {
                     string peerText = File.ReadAllText(peer.Value);
-                    RazorDocumentModel peerParsed = RazorParser.Parse(peer.Value, peerText, info.RootNamespace, info.ProjectDirectory);
+                    RazorDocumentModel rawPeer = RazorParser.Parse(peer.Value, peerText, projectInfo.RootNamespace, projectInfo.ProjectDirectory);
+                    RazorDocumentModel peerParsed = ProjectDiscovery.MergeImportsForDocument(rawPeer, projectInfo);
                     peerDocs.Add(peerParsed);
                     ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, peerText);
                     trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: peer.Value + ".ide.g.cs", cancellationToken: ct));
@@ -97,6 +101,11 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         {
             foreach (KeyValuePair<string, string> kvp in _inMemoryPeerRaviaFiles)
             {
+                if (RazorParser.IsImportsFilePath(kvp.Key))
+                {
+                    continue;
+                }
+
                 string stem = Path.GetFileNameWithoutExtension(kvp.Key);
                 peerMap[stem] = kvp.Key;
                 if (string.Equals(kvp.Key, document.FilePath, StringComparison.OrdinalIgnoreCase))
@@ -111,7 +120,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             }
         }
 
-        List<MetadataReference> refs = BuildReferences(document.FilePath);
+        List<MetadataReference> refs = BuildReferences(document.FilePath, projectInfo);
         CSharpCompilation compilation = CSharpCompilation.Create(
             "RaviaIdeVirtual_" + document.Parsed.ComponentName,
             trees,
@@ -119,6 +128,13 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         ComponentMetadataTable metadata = ComponentMetadataTable.Build(compilation, peerDocs, ct);
+        AssetPackageTable assetPackages = AssetPackageTable.Build(
+            compilation,
+            projectInfo?.PackageId,
+            projectInfo?.LocalAssets ?? EquatableArray<string>.Empty,
+            ct);
+        CustomThemeModel customTheme = projectInfo?.CustomTheme ?? ProjectDiscovery.GetCustomThemeForFile(document.FilePath);
+
         if (!metadata.IsEmpty)
         {
             // Re-project with resolved component metadata so untyped named fragment slots and implicit typed ChildContent project accurately.
@@ -147,6 +163,8 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             PeerRaviaFilesByComponent = peerMap,
             EffectiveNamespace = document.Parsed.Namespace,
             ComponentMetadata = metadata,
+            AssetPackages = assetPackages,
+            CustomTheme = customTheme,
         });
     }
 
@@ -179,7 +197,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         }
     }
 
-    private List<MetadataReference> BuildReferences(string documentPath)
+    private List<MetadataReference> BuildReferences(string documentPath, DiscoveredProjectInfo? projectInfo)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var refs = new List<MetadataReference>(32);
@@ -193,7 +211,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
 
             try
             {
-                refs.Add(MetadataReference.CreateFromFile(assemblyPath!));
+                refs.Add(XmlDocumentationResolver.CreateReferenceWithXml(assemblyPath!));
             }
             catch
             {
@@ -217,8 +235,9 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             }
         }
 
-        // Pick up built project binaries (e.g., Ravia.dll, Ravia.Bridge.dll) from nearby bin/Debug/net11.0.
-        string? projectDir = Path.GetDirectoryName(ProjectDiscovery.FindOwningCsproj(Path.GetDirectoryName(documentPath)) ?? documentPath);
+        // Pick up built project binaries (e.g., Ravia.dll, Ravia.Bridge.dll) and NuGet packages from obj/project.assets.json.
+        string? projectDir = projectInfo?.ProjectDirectory
+            ?? Path.GetDirectoryName(ProjectDiscovery.FindOwningCsproj(Path.GetDirectoryName(documentPath)) ?? documentPath);
         if (projectDir is not null)
         {
             string debugBin = Path.Combine(projectDir, "bin", "Debug", "net11.0");
@@ -228,6 +247,14 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
                 {
                     AddPath(dll);
                 }
+            }
+
+            List<string> nugetDlls = XmlDocumentationResolver.DiscoverNuGetCompileAssemblies(
+                projectDir,
+                projectInfo?.PreferredTargetFramework);
+            for (int i = 0; i < nugetDlls.Count; i++)
+            {
+                AddPath(nugetDlls[i]);
             }
         }
 

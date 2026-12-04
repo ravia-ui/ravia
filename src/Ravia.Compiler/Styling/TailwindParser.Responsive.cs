@@ -16,12 +16,13 @@ internal static partial class TailwindParser
     private static ParsedClassAttribute ParseClassAttributeSegmented(
         string rawValue,
         SourceSpan attrSpan,
-        List<RazorDiagnosticInfo> diagnostics)
+        List<RazorDiagnosticInfo> diagnostics,
+        CustomThemeModel customTheme = default)
     {
         int firstAt = rawValue.IndexOf('@');
         if (firstAt < 0)
         {
-            CompiledStyleSpec spec = ParseTokenList(rawValue, attrSpan, diagnostics);
+            CompiledStyleSpec spec = ParseTokenList(rawValue, attrSpan, diagnostics, customTheme);
             return new ParsedClassAttribute(spec);
         }
 
@@ -130,15 +131,15 @@ internal static partial class TailwindParser
                 RawClassChunk ch = rawChunks[i];
                 if (!ch.IsConditional)
                 {
-                    ApplyTokenListWithSpans(ch.StaticTokens!, trueSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics);
-                    ApplyTokenListWithSpans(ch.StaticTokens!, falseSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics: null);
+                    ApplyTokenListWithSpans(ch.StaticTokens!, trueSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics, customTheme);
+                    ApplyTokenListWithSpans(ch.StaticTokens!, falseSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics: null, customTheme);
                 }
                 else
                 {
                     condExpr = ch.ConditionExpr!;
                     condSpan = ch.ConditionSpan;
-                    ApplyTokenListWithSpans(ch.TrueTokens!, trueSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics);
-                    ApplyTokenListWithSpans(ch.FalseTokens!, falseSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics);
+                    ApplyTokenListWithSpans(ch.TrueTokens!, trueSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics, customTheme);
+                    ApplyTokenListWithSpans(ch.FalseTokens!, falseSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics, customTheme);
                 }
             }
 
@@ -155,15 +156,15 @@ internal static partial class TailwindParser
             if (!ch.IsConditional)
             {
                 var staticSpec = new CompiledStyleSpec();
-                ApplyTokenListWithSpans(ch.StaticTokens!, staticSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics);
+                ApplyTokenListWithSpans(ch.StaticTokens!, staticSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics, customTheme);
                 segments.Add(new ClassSegment(staticSpec));
             }
             else
             {
                 var tSpec = new CompiledStyleSpec();
                 var fSpec = new CompiledStyleSpec();
-                ApplyTokenListWithSpans(ch.TrueTokens!, tSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics);
-                ApplyTokenListWithSpans(ch.FalseTokens!, fSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics);
+                ApplyTokenListWithSpans(ch.TrueTokens!, tSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics, customTheme);
+                ApplyTokenListWithSpans(ch.FalseTokens!, fSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics, customTheme);
                 segments.Add(new ClassSegment(ch.ConditionExpr!, tSpec, fSpec, ch.ConditionSpan));
             }
         }

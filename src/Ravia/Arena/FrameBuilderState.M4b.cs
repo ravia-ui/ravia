@@ -84,6 +84,44 @@ internal unsafe partial struct FrameBuilderState
             rippleColorMode: rippleColorMode);
     }
 
+    /// <summary>Emits a monochrome <c>&lt;Icon&gt;</c> leaf node backed by a cached <see cref="RaviaIconAsset"/> (0 B steady-state GC).</summary>
+    internal uint IconAsset(
+        in Style style,
+        RaviaIconAsset? asset,
+        float? viewBoxOverride = null,
+        float? strokeWidthOverride = null,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        RippleColorMode rippleColorMode = RippleColorMode.Auto)
+    {
+        if (asset is null || !asset.IsValid)
+        {
+            return IconPath(
+                in style,
+                ReadOnlySpan<byte>.Empty,
+                viewBoxOverride ?? DefaultIconViewBox,
+                strokeWidthOverride ?? 0f,
+                componentId,
+                stableKey,
+                interaction,
+                eventSlotId,
+                rippleColorMode);
+        }
+
+        return IconPath(
+            in style,
+            asset.PathUtf8,
+            viewBoxOverride ?? asset.ViewBox,
+            strokeWidthOverride ?? asset.DefaultStrokeWidth,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            rippleColorMode);
+    }
+
     /// <summary>Emits a custom monochrome SVG path <c>&lt;Icon&gt;</c> leaf node from UTF-8 bytes (0 B GC).</summary>
     internal uint IconPath(
         in Style style,

@@ -59,6 +59,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly EquatableArray<TypedCallbackDescriptor> TypedCallbacks;
     public readonly EquatableArray<LiteralParameterDescriptor> LiteralParameters;
     public readonly EquatableArray<InspectableMemberDescriptor> InspectableMembers;
+    public readonly ComponentDiDescriptor Di;
 
     public ComponentDescriptor(
         string @namespace,
@@ -73,7 +74,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         EquatableArray<string> callbackProperties = default,
         EquatableArray<TypedCallbackDescriptor> typedCallbacks = default,
         EquatableArray<LiteralParameterDescriptor> literalParameters = default,
-        EquatableArray<InspectableMemberDescriptor> inspectableMembers = default)
+        EquatableArray<InspectableMemberDescriptor> inspectableMembers = default,
+        ComponentDiDescriptor di = default)
     {
         Namespace = @namespace;
         Name = name;
@@ -88,6 +90,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         TypedCallbacks = typedCallbacks;
         LiteralParameters = literalParameters;
         InspectableMembers = inspectableMembers;
+        Di = di;
     }
 
     public bool TryGetLiteralParameter(string propertyName, out LiteralParameterDescriptor parameter)
@@ -192,7 +195,8 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         CallbackProperties.Equals(other.CallbackProperties) &&
         TypedCallbacks.Equals(other.TypedCallbacks) &&
         LiteralParameters.Equals(other.LiteralParameters) &&
-        InspectableMembers.Equals(other.InspectableMembers);
+        InspectableMembers.Equals(other.InspectableMembers) &&
+        Di.Equals(other.Di);
 
     public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
 
@@ -213,6 +217,7 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ TypedCallbacks.GetHashCode();
             h = (h * 397) ^ LiteralParameters.GetHashCode();
             h = (h * 397) ^ InspectableMembers.GetHashCode();
+            h = (h * 397) ^ Di.GetHashCode();
             return h;
         }
     }
@@ -331,6 +336,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
     {
         var builder = new ComponentBuilder();
         ExtractFromCodeBlocks(doc, compilation: null, builder, CancellationToken.None);
+        ExtractDiFromDocument(doc, compilation: null, builder, CancellationToken.None);
         return builder.Build(doc.Namespace, doc.ComponentName);
     }
 
@@ -361,14 +367,25 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
 
         // 1. Collect all peer .ravia component names (so .ravia.cs partial classes without explicit `: RaviaComponent` are recognized!).
         var knownRaviaPartials = new HashSet<(string Namespace, string Name)>();
+        var peerRaviaInjectOwners = new HashSet<(string Namespace, string Name)>();
         for (int i = 0; i < peerDocuments.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             RazorDocumentModel doc = peerDocuments[i];
+            if (doc.IsImportsFile)
+            {
+                continue;
+            }
+
             var key = (doc.Namespace, doc.ComponentName);
             knownRaviaPartials.Add(key);
             ComponentBuilder builder = GetOrCreate(builders, key);
             ExtractFromCodeBlocks(doc, compilation, builder, cancellationToken);
+            ExtractDiFromDocument(doc, compilation, builder, cancellationToken);
+            if (builder.HasInjectProperties)
+            {
+                peerRaviaInjectOwners.Add(key);
+            }
         }
 
         // 2. Scan Roslyn Compilation symbols (current assembly + all referenced assemblies).
@@ -383,6 +400,10 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             INamedTypeSymbol? raviaCallbackSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaCallback");
             INamedTypeSymbol? raviaCallbackGenericSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaCallback`1");
             INamedTypeSymbol? uiEventSymbol = compilation.GetTypeByMetadataName("Ravia.UiEvent");
+            INamedTypeSymbol? injectAttrSymbol = compilation.GetTypeByMetadataName("Ravia.InjectAttribute");
+            INamedTypeSymbol? activatorAttrSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaActivatorAttribute");
+            INamedTypeSymbol? scopedAttrSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaScopedAttribute");
+            INamedTypeSymbol? iLocalizationSymbol = compilation.GetTypeByMetadataName("Ravia.ILocalization");
 
             if (raviaComponentSymbol is not null && paramAttrSymbol is not null)
             {
@@ -395,11 +416,17 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                     renderFragmentGenericSymbol,
                     raviaCallbackGenericSymbol,
                     uiEventSymbol,
-                    raviaCallbackSymbol);
+                    raviaCallbackSymbol,
+                    injectAttrSymbol,
+                    activatorAttrSymbol,
+                    scopedAttrSymbol,
+                    iLocalizationSymbol);
                 ScanNamespace(
                     compilation.GlobalNamespace,
+                    compilation,
                     in symbols,
                     knownRaviaPartials,
+                    peerRaviaInjectOwners,
                     builders,
                     cancellationToken);
             }
@@ -427,8 +454,10 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
 
     private static void ScanNamespace(
         INamespaceSymbol ns,
+        Compilation compilation,
         in KnownMetadataSymbols symbols,
         HashSet<(string Namespace, string Name)> knownRaviaPartials,
+        HashSet<(string Namespace, string Name)> peerRaviaInjectOwners,
         Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
         CancellationToken ct)
     {
@@ -436,7 +465,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
 
         foreach (INamedTypeSymbol type in ns.GetTypeMembers())
         {
-            ScanType(type, in symbols, knownRaviaPartials, builders, ct);
+            ScanType(type, compilation, in symbols, knownRaviaPartials, peerRaviaInjectOwners, builders, ct);
         }
 
         foreach (INamespaceSymbol childNs in ns.GetNamespaceMembers())
@@ -451,14 +480,16 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 continue;
             }
 
-            ScanNamespace(childNs, in symbols, knownRaviaPartials, builders, ct);
+            ScanNamespace(childNs, compilation, in symbols, knownRaviaPartials, peerRaviaInjectOwners, builders, ct);
         }
     }
 
     private static void ScanType(
         INamedTypeSymbol type,
+        Compilation compilation,
         in KnownMetadataSymbols symbols,
         HashSet<(string Namespace, string Name)> knownRaviaPartials,
+        HashSet<(string Namespace, string Name)> peerRaviaInjectOwners,
         Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
         CancellationToken ct)
     {
@@ -485,6 +516,8 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         {
             builder.HasCustomBaseClass = true;
         }
+
+        ExtractDiFromTypeSymbol(type, compilation, in symbols, knownRaviaPartials, peerRaviaInjectOwners, builder);
 
         for (INamedTypeSymbol? cur = type; cur is not null && !SymbolEqualityComparer.Default.Equals(cur, symbols.RaviaComponent); cur = cur.BaseType)
         {

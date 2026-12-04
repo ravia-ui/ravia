@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Ravia UI Contributors",
+  "classifications": [
+    "UI",
+    "Library",
+    "Components",
+    "Ravia",
+    "NativeAOT"
+  ],
+  "identity": "Ravia.ComponentLibrary.CSharp",
+  "name": "Ravia UI Portable Component Library",
+  "shortName": "ravialib",
+  "sourceName": "RaviaComponentLib",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "solution"
+  },
+  "symbols": {
+    "package-id": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "",
+      "description": "NuGet PackageId and asset:// package namespace (defaults to the library name)."
+    },
+    "ravia-repo": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "",
+      "replaces": "__RAVIA_REPO_ROOT__",
+      "description": "Optional path to a local RaviaUi repository checkout for ProjectReference dogfooding."
+    },
+    "ravia-version": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "0.0.1-alpha.1",
+      "replaces": "__RAVIA_VERSION__",
+      "description": "Ravia UI NuGet package version when RaviaRepoRoot is unset."
+    },
+    "effectivePackageId": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "package-id",
+        "fallbackVariableName": "name"
+      },
+      "replaces": "__RAVIA_PACKAGE_ID__"
+    }
+  },
+  "sources": [
+    {
+      "include": [
+        "RaviaComponentLib.slnx",
+        "RaviaComponentLib/**",
+        "RaviaComponentLib.Tests/**"
+      ],
+      "exclude": [
+        ".template.config/**"
+      ]
+    }
+  ]
+}

@@ -127,6 +127,10 @@ public sealed partial class ComponentHost
         if (slot > 0 && slot <= _allocatedSlots && _entries[slot].IsActive)
         {
             _entries[slot].CascadingMask |= CascadingContextStore.SlotKeyToBit(slotKey);
+            if (typeof(ILocalization).IsAssignableFrom(typeof(T)))
+            {
+                _entries[slot].ReadsLocalization = true;
+            }
         }
 
         return found;

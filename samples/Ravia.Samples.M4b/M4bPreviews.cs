@@ -15,6 +15,7 @@ public static class M4bPreviews
             new ShellBranch("feed", "/"),
             new ShellBranch("spots", "/spots"),
             new ShellBranch("controls", "/controls"),
+            new ShellBranch("di-l10n", "/di-l10n"),
         ]);
         var overlays = new OverlayController();
         return new M4bDemoShell

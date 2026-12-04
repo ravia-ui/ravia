@@ -55,9 +55,9 @@ public sealed class TailwindParserTests
             """);
         Assert.Equal(2, variantRun.Diagnostics.Count(d => d.Id == "RAV011"));
 
-        // RAV012: Malformed arbitrary values & colors
+        // RAV012: Malformed arbitrary values & colors (note: semantic /0-/100 opacity like bg-surface/50 is supported in M4e; >100 still errors)
         GeneratorDriverRunResult badArbRun = RazorParserTests.RunGenerator("BadArb.razor", """
-            <Box Class="w-[abc] bg-[#12345] bg-black/150 bg-surface/50" />
+            <Box Class="w-[abc] bg-[#12345] bg-black/150 bg-surface/150" />
             """);
         Assert.Equal(4, badArbRun.Diagnostics.Count(d => d.Id == "RAV012"));
     }

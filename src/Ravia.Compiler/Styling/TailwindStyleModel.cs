@@ -31,21 +31,46 @@ internal readonly struct TailwindColor : IEquatable<TailwindColor>
 {
     public readonly bool IsLiteral;
     public readonly string? ThemeEnumMember;
+    public readonly ushort? CustomSlotIndex;
+    public readonly byte? AlphaScale;
     public readonly uint LiteralRgba8;
 
-    private TailwindColor(bool isLiteral, string? themeEnumMember, uint literalRgba8)
+    private TailwindColor(
+        bool isLiteral,
+        string? themeEnumMember,
+        ushort? customSlotIndex,
+        byte? alphaScale,
+        uint literalRgba8)
     {
         IsLiteral = isLiteral;
         ThemeEnumMember = themeEnumMember;
+        CustomSlotIndex = customSlotIndex;
+        AlphaScale = alphaScale == 255 ? null : alphaScale;
         LiteralRgba8 = literalRgba8;
     }
 
-    public static TailwindColor FromTheme(string enumMember) => new(false, enumMember, 0u);
-    public static TailwindColor FromHexRgba(uint rgba8) => new(true, null, rgba8);
+    public static TailwindColor FromTheme(string enumMember, byte? alphaScale = null) =>
+        new(false, enumMember, null, alphaScale, 0u);
+
+    public static TailwindColor FromCustomSlot(ushort slotIndex, byte? alphaScale = null) =>
+        new(false, null, slotIndex, alphaScale, 0u);
+
+    public static TailwindColor FromHexRgba(uint rgba8) =>
+        new(true, null, null, null, rgba8);
+
+    public bool IsVisible =>
+        IsLiteral
+            ? (LiteralRgba8 & 0xFFu) != 0
+            : (CustomSlotIndex.HasValue
+                ? (!AlphaScale.HasValue || AlphaScale.Value != 0)
+                : (!string.Equals(ThemeEnumMember, "Transparent", StringComparison.Ordinal) &&
+                   (!AlphaScale.HasValue || AlphaScale.Value != 0)));
 
     public bool Equals(TailwindColor other) =>
         IsLiteral == other.IsLiteral &&
         string.Equals(ThemeEnumMember, other.ThemeEnumMember, StringComparison.Ordinal) &&
+        CustomSlotIndex == other.CustomSlotIndex &&
+        AlphaScale == other.AlphaScale &&
         LiteralRgba8 == other.LiteralRgba8;
 
     public override bool Equals(object? obj) => obj is TailwindColor other && Equals(other);
@@ -56,6 +81,8 @@ internal readonly struct TailwindColor : IEquatable<TailwindColor>
         {
             int h = IsLiteral ? 1 : 0;
             h = (h * 397) ^ (ThemeEnumMember is null ? 0 : StringComparer.Ordinal.GetHashCode(ThemeEnumMember));
+            h = (h * 397) ^ (CustomSlotIndex.HasValue ? CustomSlotIndex.Value + 1 : 0);
+            h = (h * 397) ^ (AlphaScale.HasValue ? AlphaScale.Value + 1 : 0);
             h = (h * 397) ^ (int)LiteralRgba8;
             return h;
         }

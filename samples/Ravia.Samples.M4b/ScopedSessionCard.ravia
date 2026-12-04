@@ -1,0 +1,53 @@
+@attribute [RaviaScoped]
+@inject ILocalization L
+
+<Col Class="flex-1 min-w-0 gap-3 p-4 rounded-xl bg-brand-teal/15 border border-brand-teal/40">
+    <Row Class="items-center justify-between gap-2">
+        <Row Class="items-center gap-2">
+            <Icon Src="asset://Ravia.Controls/assets/icons/ravia-mark.svg" Class="w-5 h-5 text-brand-teal" />
+            <Text Class="text-sm font-bold text-primary">@Label · @L["di.card_title"] #@_session.ScopeId</Text>
+        </Row>
+        <Text Class="text-xs font-semibold text-brand-teal">Clicks: @_session.ClickCount</Text>
+    </Row>
+
+    <Text Class="text-xs text-secondary">@_appInfo.RuntimeMode</Text>
+    <Text Class="text-xs text-secondary">@(_hint?.Message ?? L["di.optional_missing"])</Text>
+
+    <ScopedDescendantBadge />
+
+    <Row Class="items-center gap-2">
+        <Button OnClick="HandleIncrement" Class="px-3 py-1.5 rounded-lg bg-brand-teal text-primary text-xs font-semibold">
+            @L["di.increment"]
+        </Button>
+    </Row>
+</Col>
+
+@code {
+    private readonly IScopedSessionService _session;
+    private readonly IAppInfoService _appInfo;
+    private readonly IOptionalBannerHint? _hint;
+
+    /// <summary>Title label distinguishing Card A vs Card B.</summary>
+    [Parameter]
+    public string Label { get; set; } = "Card";
+
+    /// <summary>
+    /// Compile-time Constructor DI receiving a per-component <see cref="IScopedSessionService"/>,
+    /// singleton <see cref="IAppInfoService"/>, and optional nullable <see cref="IOptionalBannerHint"/>.
+    /// </summary>
+    public ScopedSessionCard(
+        IScopedSessionService session,
+        IAppInfoService appInfo,
+        IOptionalBannerHint? hint = null)
+    {
+        _session = session;
+        _appInfo = appInfo;
+        _hint = hint;
+    }
+
+    private void HandleIncrement()
+    {
+        _session.Increment();
+        StateHasChanged();
+    }
+}

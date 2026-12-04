@@ -74,6 +74,19 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     protected IRaviaBridge Bridge => _host?.Bridge ?? RaviaBridgeServices.Empty;
 
     /// <summary>
+    /// Reactive <see cref="ILocalization"/> attached to the owning host (records a selective
+    /// localization read on this component when accessed during <see cref="Render"/>; 0 B steady-state GC).
+    /// </summary>
+    protected ILocalization? Localization
+    {
+        get
+        {
+            _host?.NotifyLocalizationRead();
+            return _host?.Localization;
+        }
+    }
+
+    /// <summary>
     /// Executes an asynchronous UI event workflow safely without raw <c>async void</c> process crashes.
     /// Continuations resume on the active host UI <see cref="SynchronizationContext"/> when installed,
     /// and unhandled exceptions route to <see cref="OnUnhandledAsyncException"/>.
@@ -145,6 +158,19 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     {
         _ = sink;
     }
+
+    /// <summary>
+    /// Resolves <see cref="InjectAttribute"/> / <c>@inject</c> properties from <paramref name="services"/>
+    /// once on initial mount immediately before <see cref="OnInitialized"/> with zero reflection and
+    /// <c>0 B</c> steady-state GC. Generated automatically by <c>Ravia.Compiler</c>; pure C# base classes
+    /// may override manually.
+    /// </summary>
+    protected virtual void InjectServices(IServiceProvider services)
+    {
+        _ = services;
+    }
+
+    internal void InvokeInjectServices(IServiceProvider services) => InjectServices(services);
 
     /// <summary>
     /// Invoked once on initial mount after initial <see cref="ParameterAttribute"/> values are assigned

@@ -24,6 +24,10 @@ pub const NONE_INDEX: u32 = u32::MAX;
 /// Sentinel `ColorToken::palette_index` denoting an inline literal `0xRRGGBBAA` color.
 pub const LITERAL_PALETTE_SENTINEL: u16 = 0xFFFF;
 
+/// Flag bit inside `ColorToken::literal_rgba8` (when `palette_index < 64`) indicating that the low
+/// byte (`0..=255`) scales the resolved theme palette color's alpha channel (`a * alpha / 255.0`).
+pub const THEME_ALPHA_SCALE_FLAG: u32 = 0x0000_0100;
+
 /// Number of perceptual sRGB `vec4<f32>` color slots in [`ThemePalette`].
 pub const THEME_SLOT_COUNT: usize = 64;
 
@@ -226,7 +230,10 @@ impl ColorToken {
         if self.palette_index == LITERAL_PALETTE_SENTINEL {
             (self.literal_rgba8 & 0xFF) != 0
         } else {
-            self.palette_index != 0 && (self.palette_index as usize) < THEME_SLOT_COUNT
+            self.palette_index != 0
+                && (self.palette_index as usize) < THEME_SLOT_COUNT
+                && ((self.literal_rgba8 & THEME_ALPHA_SCALE_FLAG) == 0
+                    || (self.literal_rgba8 & 0xFF) != 0)
         }
     }
 

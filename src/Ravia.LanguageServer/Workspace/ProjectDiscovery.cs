@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Xml.Linq;
 using Ravia.Compiler;
+using Ravia.Compiler.Emission;
+using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
 
 namespace Ravia.LanguageServer.Workspace;
 
@@ -15,6 +18,11 @@ internal sealed class DiscoveredProjectInfo
     public required IReadOnlyDictionary<string, string> PeerRaviaFilesByComponent { get; init; }
     public required IReadOnlySet<string> ReferencedProjectDirectories { get; init; }
     public bool HasUnresolvedProjectGraph { get; init; }
+    public IReadOnlyList<string> ImportsFiles { get; init; } = Array.Empty<string>();
+    public EquatableArray<string> GlobalUsings { get; init; }
+    public EquatableArray<string> LocalAssets { get; init; }
+    public string? PackageId { get; init; }
+    public CustomThemeModel CustomTheme { get; init; }
 }
 
 internal static class ProjectDiscovery
@@ -49,6 +57,57 @@ internal static class ProjectDiscovery
         (path!.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
          path.EndsWith(".props", StringComparison.OrdinalIgnoreCase) ||
          path.EndsWith(".targets", StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsImportsOrThemeFile(string? path) =>
+        !string.IsNullOrWhiteSpace(path) &&
+        (RazorParser.IsImportsFilePath(path) || RaviaRazorGenerator.IsThemeCandidateFile(path!));
+
+    public static CustomThemeModel GetCustomThemeForFile(string filePath) =>
+        DiscoverForFile(filePath).CustomTheme;
+
+    public static RazorDocumentModel MergeImportsForDocument(
+        RazorDocumentModel doc,
+        DiscoveredProjectInfo info,
+        IReadOnlyDictionary<string, string>? openFileTexts = null)
+    {
+        if (doc.IsImportsFile || (info.ImportsFiles.Count == 0 && info.GlobalUsings.IsEmpty))
+        {
+            return doc;
+        }
+
+        var parsedImports = new List<RazorDocumentModel>(info.ImportsFiles.Count);
+        for (int i = 0; i < info.ImportsFiles.Count; i++)
+        {
+            string impPath = info.ImportsFiles[i];
+            string? text = null;
+            if (openFileTexts is not null && openFileTexts.TryGetValue(impPath, out string? openText))
+            {
+                text = openText;
+            }
+            else if (File.Exists(impPath))
+            {
+                try
+                {
+                    text = File.ReadAllText(impPath);
+                }
+                catch
+                {
+                    // Ignore transient IO failures.
+                }
+            }
+
+            if (text is not null)
+            {
+                parsedImports.Add(RazorParser.Parse(impPath, text, info.RootNamespace, info.ProjectDirectory));
+            }
+        }
+
+        return RazorImportsResolver.MergeForDocument(
+            doc,
+            EquatableArray<RazorDocumentModel>.FromList(parsedImports),
+            info.GlobalUsings,
+            info.ProjectDirectory);
+    }
 
     public static bool IsGeneratedBuildOutputPath(string? path, string? projectDirectory = null)
     {
@@ -85,6 +144,7 @@ internal static class ProjectDiscovery
         {
             CacheByProjectDir.Clear();
             DirToProjectDir.Clear();
+            XmlDocumentationResolver.InvalidateCache();
             return;
         }
 
@@ -93,6 +153,7 @@ internal static class ProjectDiscovery
         {
             CacheByProjectDir.Clear();
             DirToProjectDir.Clear();
+            XmlDocumentationResolver.InvalidateCache();
             return;
         }
 
@@ -110,11 +171,21 @@ internal static class ProjectDiscovery
         (string? rootNs, string? tfm, bool isMultiTargeted) = FallbackMsBuildEvaluator.EvaluateProjectProperties(projectFile, resolvedProjectDir);
         (HashSet<string> referencedDirs, bool hasUnresolvedGraph) = CollectTransitiveReferencedProjectDirs(projectFile);
         (List<string> csFiles, List<string> markupFiles) = CollectProjectFilesSinglePass(resolvedProjectDir);
+        (EquatableArray<string> globalUsings, EquatableArray<string> localAssets, string? packageId) =
+            ReadRaviaProjectMetadata(projectFile, resolvedProjectDir);
+        CustomThemeModel customTheme = LoadRootCustomTheme(resolvedProjectDir);
 
         var peerMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var importsFiles = new List<string>(4);
         for (int i = 0; i < markupFiles.Count; i++)
         {
             string p = markupFiles[i];
+            if (RazorParser.IsImportsFilePath(p))
+            {
+                importsFiles.Add(p);
+                continue;
+            }
+
             string stem = Path.GetFileNameWithoutExtension(p);
             if (stem.Length > 0 && !peerMap.ContainsKey(stem))
             {
@@ -133,7 +204,241 @@ internal static class ProjectDiscovery
             PeerRaviaFilesByComponent = peerMap,
             ReferencedProjectDirectories = referencedDirs,
             HasUnresolvedProjectGraph = hasUnresolvedGraph,
+            ImportsFiles = importsFiles,
+            GlobalUsings = globalUsings,
+            LocalAssets = localAssets,
+            PackageId = packageId,
+            CustomTheme = customTheme,
         };
+    }
+
+    private static (EquatableArray<string> GlobalUsings, EquatableArray<string> LocalAssets, string? PackageId) ReadRaviaProjectMetadata(
+        string? projectFile,
+        string projectDir)
+    {
+        if (string.IsNullOrWhiteSpace(projectFile) || !File.Exists(projectFile))
+        {
+            return (EquatableArray<string>.Empty, EquatableArray<string>.Empty, null);
+        }
+
+        var usings = new List<string>();
+        var seenUsings = new HashSet<string>(StringComparer.Ordinal);
+        var assets = new List<string>();
+        var seenAssets = new HashSet<string>(StringComparer.Ordinal);
+        string? packageId = null;
+        string? assemblyName = null;
+
+        try
+        {
+            XDocument doc = XDocument.Load(projectFile);
+            foreach (XElement el in doc.Descendants())
+            {
+                string local = el.Name.LocalName;
+                if (string.Equals(local, "PackageId", StringComparison.Ordinal))
+                {
+                    string v = el.Value.Trim();
+                    if (v.Length > 0 && v.IndexOf("$(", StringComparison.Ordinal) < 0)
+                    {
+                        packageId = v;
+                    }
+                }
+                else if (string.Equals(local, "AssemblyName", StringComparison.Ordinal))
+                {
+                    string v = el.Value.Trim();
+                    if (v.Length > 0 && v.IndexOf("$(", StringComparison.Ordinal) < 0)
+                    {
+                        assemblyName = v;
+                    }
+                }
+                else if (string.Equals(local, "RaviaUsing", StringComparison.Ordinal))
+                {
+                    string? inc = el.Attribute("Include")?.Value?.Trim();
+                    if (!string.IsNullOrWhiteSpace(inc) && seenUsings.Add(inc!))
+                    {
+                        usings.Add(inc!);
+                    }
+                }
+                else if (string.Equals(local, "RaviaAsset", StringComparison.Ordinal))
+                {
+                    string? inc = el.Attribute("Include")?.Value?.Trim();
+                    if (string.IsNullOrWhiteSpace(inc))
+                    {
+                        continue;
+                    }
+
+                    string? overrideTemplate = ReadItemMetadata(el, "LogicalName") ?? ReadItemMetadata(el, "Link");
+                    ExpandAssetInclude(inc!, projectDir, overrideTemplate, assets, seenAssets);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore malformed .csproj XML while editing.
+        }
+
+        assets.Sort(StringComparer.Ordinal);
+        string? effectivePkg = packageId ?? assemblyName ?? Path.GetFileNameWithoutExtension(projectFile);
+        return (
+            EquatableArray<string>.FromList(usings),
+            EquatableArray<string>.FromList(assets),
+            effectivePkg);
+    }
+
+    private static string? ReadItemMetadata(XElement item, string metadataName)
+    {
+        string? raw = item.Attribute(metadataName)?.Value;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            foreach (XElement child in item.Elements())
+            {
+                if (string.Equals(child.Name.LocalName, metadataName, StringComparison.Ordinal))
+                {
+                    raw = child.Value;
+                    break;
+                }
+            }
+        }
+
+        string? trimmed = raw?.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed!.IndexOf("$(", StringComparison.Ordinal) >= 0)
+        {
+            return null;
+        }
+
+        return trimmed;
+    }
+
+    private static string ApplyAssetMetadataTemplate(string template, string baseDir, string fullFilePath)
+    {
+        if (template.IndexOf("%(", StringComparison.Ordinal) < 0)
+        {
+            return template;
+        }
+
+        string relFromBase = Path.GetRelativePath(baseDir, fullFilePath).Replace('\\', '/');
+        int lastSlash = relFromBase.LastIndexOf('/');
+        string recursiveDir = lastSlash >= 0 ? relFromBase.Substring(0, lastSlash + 1) : string.Empty;
+        string fileNameNoExt = Path.GetFileNameWithoutExtension(fullFilePath);
+        string ext = Path.GetExtension(fullFilePath);
+
+        return template
+            .Replace("%(RecursiveDir)", recursiveDir, StringComparison.OrdinalIgnoreCase)
+            .Replace("%(Filename)", fileNameNoExt, StringComparison.OrdinalIgnoreCase)
+            .Replace("%(Extension)", ext, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void ExpandAssetInclude(
+        string include,
+        string projectDir,
+        string? overrideTemplate,
+        List<string> results,
+        HashSet<string> seen)
+    {
+        foreach (string rawPart in include.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (rawPart.IndexOf("$(", StringComparison.Ordinal) >= 0)
+            {
+                continue;
+            }
+
+            if (rawPart.IndexOf('*') < 0)
+            {
+                string candidate = rawPart;
+                if (overrideTemplate is not null)
+                {
+                    string fullPath = Path.GetFullPath(Path.Combine(projectDir, rawPart.Replace('/', Path.DirectorySeparatorChar)));
+                    candidate = ApplyAssetMetadataTemplate(overrideTemplate, projectDir, fullPath);
+                }
+
+                string norm = RazorCodeEmitter.NormalizeAssetPath(candidate);
+                if (norm.Length > 0 && seen.Add(norm))
+                {
+                    results.Add(norm);
+                }
+
+                continue;
+            }
+
+            string normalizedPattern = rawPart.Replace('\\', '/');
+            int starIdx = normalizedPattern.IndexOf('*');
+            int slashBefore = normalizedPattern.LastIndexOf('/', starIdx);
+            string baseRel = slashBefore >= 0 ? normalizedPattern.Substring(0, slashBefore) : string.Empty;
+            string searchDir = string.IsNullOrEmpty(baseRel)
+                ? projectDir
+                : Path.Combine(projectDir, baseRel.Replace('/', Path.DirectorySeparatorChar));
+            if (!Directory.Exists(searchDir))
+            {
+                continue;
+            }
+
+            string filePattern = Path.GetFileName(normalizedPattern);
+            if (string.IsNullOrWhiteSpace(filePattern) || filePattern == "**")
+            {
+                filePattern = "*";
+            }
+
+            SearchOption opt = normalizedPattern.Contains("**", StringComparison.Ordinal)
+                ? SearchOption.AllDirectories
+                : SearchOption.TopDirectoryOnly;
+
+            try
+            {
+                foreach (string matched in Directory.EnumerateFiles(searchDir, filePattern, opt))
+                {
+                    string candidate = overrideTemplate is not null
+                        ? ApplyAssetMetadataTemplate(overrideTemplate, searchDir, matched)
+                        : Path.GetRelativePath(projectDir, matched);
+                    string norm = RazorCodeEmitter.NormalizeAssetPath(candidate);
+                    if (norm.Length > 0 && seen.Add(norm))
+                    {
+                        results.Add(norm);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore transient IO failures.
+            }
+        }
+    }
+
+    private static CustomThemeModel LoadRootCustomTheme(string projectDir)
+    {
+        if (string.IsNullOrWhiteSpace(projectDir) || !Directory.Exists(projectDir))
+        {
+            return CustomThemeModel.Empty;
+        }
+
+        var files = new List<ThemeSourceFile>(2);
+        string jsonPath = Path.Combine(projectDir, "ravia.theme.json");
+        if (File.Exists(jsonPath))
+        {
+            try
+            {
+                files.Add(new ThemeSourceFile(jsonPath, File.ReadAllText(jsonPath), isCss: false));
+            }
+            catch
+            {
+                // Ignore transient IO errors.
+            }
+        }
+
+        string cssPath = Path.Combine(projectDir, "ravia.theme.css");
+        if (File.Exists(cssPath))
+        {
+            try
+            {
+                files.Add(new ThemeSourceFile(cssPath, File.ReadAllText(cssPath), isCss: true));
+            }
+            catch
+            {
+                // Ignore transient IO errors.
+            }
+        }
+
+        return files.Count == 0
+            ? CustomThemeModel.Empty
+            : CustomThemeParser.Parse(EquatableArray<ThemeSourceFile>.FromList(files));
     }
 
     private static (HashSet<string> Dirs, bool HasUnresolvedGraph) CollectTransitiveReferencedProjectDirs(string? rootProjectFile)

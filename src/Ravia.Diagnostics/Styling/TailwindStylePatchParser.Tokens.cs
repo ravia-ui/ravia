@@ -185,7 +185,7 @@ public static partial class TailwindStylePatchParser
     private static bool TryApplyColorUtilityToken(string token, ref Style v, ref StyleOverrideMask mask)
     {
         if (TryMatchPrefix(token, "bg-", out string bgSpec) &&
-            TryParseColorSpec(UnwrapBrackets(bgSpec), ColorUsage.Background, out ColorToken bg))
+            TryParseColorSpec(bgSpec, ColorUsage.Background, out ColorToken bg))
         {
             v.Background = bg;
             mask |= StyleOverrideMask.Background;
@@ -193,7 +193,7 @@ public static partial class TailwindStylePatchParser
         }
 
         if (TryMatchPrefix(token, "text-", out string fgSpec) &&
-            TryParseColorSpec(UnwrapBrackets(fgSpec), ColorUsage.Text, out ColorToken fg))
+            TryParseColorSpec(fgSpec, ColorUsage.Text, out ColorToken fg))
         {
             v.TextColor = fg;
             mask |= StyleOverrideMask.TextColor;
@@ -201,7 +201,7 @@ public static partial class TailwindStylePatchParser
         }
 
         if (TryMatchPrefix(token, "border-", out string bcSpec) &&
-            TryParseColorSpec(UnwrapBrackets(bcSpec), ColorUsage.Border, out ColorToken bc))
+            TryParseColorSpec(bcSpec, ColorUsage.Border, out ColorToken bc))
         {
             v.BorderColor = bc;
             mask |= StyleOverrideMask.BorderColor;
@@ -211,12 +211,35 @@ public static partial class TailwindStylePatchParser
         return false;
     }
 
-    private static bool TryParseColorSpec(string spec, ColorUsage usage, out ColorToken token)
+    private static bool TryParseColorSpec(string rawSpec, ColorUsage usage, out ColorToken token)
     {
         token = default;
+        string spec = rawSpec;
+        int? opacityPercent = null;
+        int slashIdx = rawSpec.LastIndexOf('/');
+        if (slashIdx > 0 && slashIdx < rawSpec.Length - 1)
+        {
+            ReadOnlySpan<char> opSpan = rawSpec.AsSpan(slashIdx + 1);
+            if (!int.TryParse(opSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int pct) ||
+                pct < 0 || pct > 100)
+            {
+                return false;
+            }
+
+            opacityPercent = pct;
+            spec = rawSpec[..slashIdx];
+        }
+
+        spec = UnwrapBrackets(spec);
         if (spec.StartsWith('#'))
         {
-            return TryParseHexColor(spec.AsSpan(1), out token);
+            if (!TryParseHexColor(spec.AsSpan(1), out ColorToken hexToken))
+            {
+                return false;
+            }
+
+            token = opacityPercent.HasValue ? ApplyLiteralOpacity(hexToken, opacityPercent.Value) : hexToken;
+            return true;
         }
 
         ThemeColorId? themeId = (spec, usage) switch
@@ -248,7 +271,9 @@ public static partial class TailwindStylePatchParser
 
         if (themeId.HasValue)
         {
-            token = ColorToken.FromTheme(themeId.Value);
+            token = opacityPercent.HasValue
+                ? ColorToken.FromThemeOpacity(themeId.Value, opacityPercent.Value)
+                : ColorToken.FromTheme(themeId.Value);
             return true;
         }
 
@@ -273,11 +298,20 @@ public static partial class TailwindStylePatchParser
 
         if (literal.HasValue)
         {
-            token = ColorToken.FromHexRgba(literal.Value);
+            ColorToken litToken = ColorToken.FromHexRgba(literal.Value);
+            token = opacityPercent.HasValue ? ApplyLiteralOpacity(litToken, opacityPercent.Value) : litToken;
             return true;
         }
 
         return false;
+    }
+
+    private static ColorToken ApplyLiteralOpacity(ColorToken literal, int opacityPercent)
+    {
+        uint rgba = literal.LiteralRgba8;
+        uint baseAlpha = rgba & 0xFFu;
+        uint scaled = (baseAlpha * (uint)opacityPercent + 50u) / 100u;
+        return ColorToken.FromHexRgba((rgba & 0xFFFFFF00u) | (scaled & 0xFFu));
     }
 
     private static bool TryParseHexColor(ReadOnlySpan<char> hex, out ColorToken token)

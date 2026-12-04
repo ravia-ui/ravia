@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>__RAVIA_PACKAGE_ID__</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Portable NativeAOT-ready Ravia UI component library.</Description>
+    <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+  </PropertyGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" Condition="'$(RaviaRepoRoot)' != ''" />
+
+  <ItemGroup>
+    <RaviaAsset Include="assets/**" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != ''">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Compiler/Ravia.Compiler.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+    <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

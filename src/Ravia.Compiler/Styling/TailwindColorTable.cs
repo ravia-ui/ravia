@@ -61,7 +61,8 @@ internal static class TailwindColorTable
         string colorPart,
         ColorChannelKind channel,
         out TailwindColor color,
-        out string? malformedReason)
+        out string? malformedReason,
+        CustomThemeModel customTheme = default)
     {
         color = default;
         malformedReason = null;
@@ -109,15 +110,9 @@ internal static class TailwindColorTable
             return true;
         }
 
-        // Context-aware 'badge' shorthand
+        // Context-aware 'badge' shorthand (supports /0../100 GPU theme alpha multiplier)
         if (string.Equals(basePart, "badge", StringComparison.Ordinal))
         {
-            if (alphaOverride.HasValue)
-            {
-                malformedReason = "opacity modifiers ('/N') are supported on literal colors (black, white, [#RRGGBB]), not theme palette tokens";
-                return false;
-            }
-
             string slot = channel switch
             {
                 ColorChannelKind.Background => "BadgeBackground",
@@ -125,7 +120,7 @@ internal static class TailwindColorTable
                 ColorChannelKind.Text => "BadgeText",
                 _ => "BadgeBackground",
             };
-            color = TailwindColor.FromTheme(slot);
+            color = TailwindColor.FromTheme(slot, alphaOverride);
             return true;
         }
 
@@ -142,18 +137,20 @@ internal static class TailwindColorTable
 
         if (SemanticColors.TryGetValue(basePart, out string? enumMember))
         {
-            if (alphaOverride.HasValue)
-            {
-                malformedReason = "opacity modifiers ('/N') are supported on literal colors (black, white, [#RRGGBB]), not theme palette tokens";
-                return false;
-            }
+            color = TailwindColor.FromTheme(enumMember, alphaOverride);
+            return true;
+        }
 
-            color = TailwindColor.FromTheme(enumMember);
+        if (customTheme.TryGetCustomColor(basePart, out CustomThemeColorEntry customColor))
+        {
+            color = TailwindColor.FromCustomSlot(customColor.SlotIndex, alphaOverride);
             return true;
         }
 
         return false;
     }
+
+    internal static bool TryParseHexRgbaPublic(string hex, out uint rgba8) => TryParseHexRgba(hex, out rgba8);
 
     private static bool TryParseHexRgba(string hex, out uint rgba8)
     {

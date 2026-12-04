@@ -163,9 +163,24 @@ public partial class RaviaTestHost
     public Task SetThemeAsync(RaviaThemeMode mode, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        ThemePalette palette = mode == RaviaThemeMode.Light ? ThemePalettes.Light : ThemePalettes.Dark;
+        ThemePalette palette = mode == RaviaThemeMode.Light
+            ? (_options.LightPalette ?? ThemePalettes.Light)
+            : (_options.DarkPalette ?? ThemePalettes.Dark);
         _ = SetTheme(in palette);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Switches <see cref="ILocalization.CurrentCulture"/> on the host's attached localization service
+    /// and pumps a frame so reactive culture-epoch invalidation takes effect deterministically.
+    /// </summary>
+    public FrameStepResult SetCulture(string culture)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ILocalization loc = _componentHost.Localization
+            ?? throw new InvalidOperationException("Cannot call SetCulture because no ILocalization is configured on RaviaTestHostOptions.");
+        loc.SetCulture(culture);
+        return Pump();
     }
 
     /// <inheritdoc />

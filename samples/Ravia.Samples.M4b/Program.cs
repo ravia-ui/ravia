@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Ravia;
 using Ravia.Controls;
 using Ravia.Host;
@@ -18,8 +19,21 @@ using var shell = new ShellNavigationController(routes, [
     new ShellBranch("feed", "/"),
     new ShellBranch("spots", "/spots"),
     new ShellBranch("controls", "/controls"),
+    new ShellBranch("di-l10n", "/di-l10n"),
 ]);
 using var overlays = new OverlayController();
+
+RaviaLocalization localization = DemoLocalization.Create();
+
+// Standard Microsoft.Extensions.DependencyInjection container (NativeAOT-compatible).
+var serviceCollection = new ServiceCollection();
+serviceCollection.AddSingleton<IAppInfoService, AppInfoService>();
+serviceCollection.AddSingleton<ScopedAuditTracker>();
+serviceCollection.AddSingleton<IScopedAuditTracker>(static sp => sp.GetRequiredService<ScopedAuditTracker>());
+serviceCollection.AddSingleton<ILocalization>(localization);
+serviceCollection.AddScoped<IScopedSessionService, ScopedSessionService>();
+using ServiceProvider serviceProvider = serviceCollection.BuildServiceProvider();
+IServiceScopeFactory scopeFactory = serviceProvider.GetRequiredService<IServiceScopeFactory>();
 
 var options = new WindowOptions(
     Title: "Ravia UI — M4b Navigation, Shells, Overlays & Controls",
@@ -41,5 +55,13 @@ var root = new M4bDemoShell
     Shell = shell,
     Overlays = overlays,
 };
-var scene = new ComponentScene<M4bDemoShell>(root);
+var scene = new ComponentScene<M4bDemoShell>(
+    root,
+    initialPalette: RaviaThemeTokens.Dark,
+    services: serviceProvider,
+    serviceScopeFactory: () => RaviaServiceScopeHandle.From(scopeFactory.CreateScope(), static s => s.ServiceProvider),
+    localization: localization,
+    lightPalette: RaviaThemeTokens.Light,
+    darkPalette: RaviaThemeTokens.Dark,
+    initialDarkTheme: true);
 return RaviaApp.Run(options, scene);

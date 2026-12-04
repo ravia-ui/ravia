@@ -25,8 +25,23 @@ public sealed class RaviaTestHostOptions
     /// <summary>Initial OS safe-area and software-keyboard insets.</summary>
     public SafeAreaInsets SafeArea { get; init; }
 
-    /// <summary>Initial GPU theme palette (defaults to <see cref="ThemePalettes.Dark"/>).</summary>
+    /// <summary>Initial GPU theme palette (defaults to <see cref="DarkPalette"/> or <see cref="ThemePalettes.Dark"/>).</summary>
     public ThemePalette? InitialPalette { get; init; }
+
+    /// <summary>Optional custom Light <see cref="ThemePalette"/> (e.g., <c>RaviaThemeTokens.Light</c>) used by <see cref="IRaviaDriver.SetThemeAsync"/> and <see cref="KeyCode.T"/>.</summary>
+    public ThemePalette? LightPalette { get; init; }
+
+    /// <summary>Optional custom Dark <see cref="ThemePalette"/> (e.g., <c>RaviaThemeTokens.Dark</c>) used by <see cref="IRaviaDriver.SetThemeAsync"/> and <see cref="KeyCode.T"/>.</summary>
+    public ThemePalette? DarkPalette { get; init; }
+
+    /// <summary>Optional root <see cref="IServiceProvider"/> configured on <see cref="ComponentHost"/> before mounting the root component.</summary>
+    public IServiceProvider? Services { get; init; }
+
+    /// <summary>Optional child DI scope factory for <see cref="RaviaScopedAttribute"/> components.</summary>
+    public Func<RaviaServiceScopeHandle>? ServiceScopeFactory { get; init; }
+
+    /// <summary>Optional reactive <see cref="ILocalization"/> attached to <see cref="ComponentHost"/> before mounting the root component.</summary>
+    public ILocalization? Localization { get; init; }
 
     /// <summary>Global focus-ring visibility policy (defaults to <see cref="FocusRingMode.Always"/>).</summary>
     public FocusRingMode FocusRingMode { get; init; } = FocusRingMode.Always;

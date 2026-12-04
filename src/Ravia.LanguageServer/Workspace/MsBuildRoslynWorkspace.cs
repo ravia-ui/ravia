@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using Ravia.Compiler.Assets;
+using Ravia.Compiler.Parsing;
 using Ravia.LanguageServer.Projection;
 
 namespace Ravia.LanguageServer.Workspace;
@@ -165,16 +167,18 @@ internal sealed class MsBuildRoslynWorkspace : IRoslynWorkspace
     {
         try
         {
-            Ravia.Compiler.Parsing.RazorDocumentModel effectiveParsed = document.Parsed;
+            DiscoveredProjectInfo info = ProjectDiscovery.DiscoverForFile(document.FilePath);
+            RazorDocumentModel effectiveParsed = document.Parsed;
             string? evaluatedRootNs = loaded.Project.DefaultNamespace;
             if (!string.IsNullOrWhiteSpace(evaluatedRootNs) &&
                 !string.Equals(evaluatedRootNs, document.RootNamespace, StringComparison.Ordinal))
             {
-                effectiveParsed = Ravia.Compiler.Parsing.RazorParser.Parse(
+                RazorDocumentModel rawReparsed = RazorParser.Parse(
                     document.FilePath,
                     document.Text,
                     evaluatedRootNs,
                     document.ProjectDirectory);
+                effectiveParsed = ProjectDiscovery.MergeImportsForDocument(rawReparsed, info);
             }
 
             ProjectedDocument projected = probeRaviaOffset >= 0 && probeExpression is not null
@@ -215,6 +219,13 @@ internal sealed class MsBuildRoslynWorkspace : IRoslynWorkspace
                 return null;
             }
 
+            ComponentMetadataTable metadata = ComponentMetadataTable.Build(model.Compilation, [effectiveParsed], ct);
+            AssetPackageTable assetPackages = AssetPackageTable.Build(
+                model.Compilation,
+                info.PackageId,
+                info.LocalAssets,
+                ct);
+
             return new SemanticSnapshot
             {
                 SemanticModel = model,
@@ -222,6 +233,9 @@ internal sealed class MsBuildRoslynWorkspace : IRoslynWorkspace
                 Projected = projected,
                 PeerRaviaFilesByComponent = loaded.PeerRaviaFilesByComponent,
                 EffectiveNamespace = effectiveParsed.Namespace,
+                ComponentMetadata = metadata,
+                AssetPackages = assetPackages,
+                CustomTheme = info.CustomTheme,
             };
         }
         catch (Exception ex)

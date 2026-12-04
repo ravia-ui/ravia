@@ -27,7 +27,12 @@ internal sealed partial class RazorParser
         string? projectDir)
     {
         var parser = new RazorParser(source);
+        bool isImports = IsImportsFilePath(filePath);
         var rootNodes = parser.ParseNodes(stopOnCloseBrace: false, parentTag: null);
+        if (isImports)
+        {
+            parser.ValidateImportsFileOnly(rootNodes);
+        }
 
         string componentName = SanitizeComponentName(Path.GetFileNameWithoutExtension(filePath));
         string ns = parser._explicitNamespace ?? ComputeDefaultNamespace(filePath, rootNamespace, projectDir);
@@ -43,7 +48,9 @@ internal sealed partial class RazorParser
             EquatableArray<RazorCodeBlock>.FromList(parser._codeBlocks),
             EquatableArray<RazorDiagnosticInfo>.FromList(parser._diagnostics),
             EquatableArray<RazorImplementsDirective>.FromList(parser._implements),
-            EquatableArray<RazorAttributeDirective>.FromList(parser._attributes));
+            EquatableArray<RazorAttributeDirective>.FromList(parser._attributes),
+            EquatableArray<RazorInjectDirective>.FromList(parser._injects),
+            isImports);
     }
 
     private List<RazorNode> ParseNodes(bool stopOnCloseBrace, string? parentTag)
@@ -337,19 +344,6 @@ internal sealed partial class RazorParser
 
         var typeSpan = new SourceSpan(typeStart, value.Length, typeLine, typeCol);
         _implements.Add(new RazorImplementsDirective(value, fullSpan, typeSpan));
-    }
-
-    private void ParseInjectDirective(int start, int line, int col)
-    {
-        _lexer.SkipHorizontalWhitespace();
-        string rest = _lexer.ReadToEndOfLine().Trim();
-        if (RazorLexer.ContainsForbiddenJsInterop(rest, out string jsToken, out _, out _))
-        {
-            AddDiag("RAV002", _lexer.CreateSpan(start, line, col), jsToken);
-            return;
-        }
-
-        AddDiag("RAV003", _lexer.CreateSpan(start, line, col), "'@inject' is not supported in M1a; pass dependencies via constructor or [Parameter].");
     }
 
     private void ParseCodeBlock(int start, int line, int col)

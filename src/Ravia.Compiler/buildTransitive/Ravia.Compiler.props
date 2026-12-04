@@ -10,11 +10,18 @@
     <CompilerVisibleProperty Include="RootNamespace" />
     <CompilerVisibleProperty Include="ProjectDir" />
     <CompilerVisibleProperty Include="_RaviaAssetManifest" />
+    <CompilerVisibleProperty Include="_RaviaGlobalUsings" />
+    <CompilerVisibleProperty Include="_RaviaPackageId" />
     <!-- Deduplicate .ravia / .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
     <AdditionalFiles Remove="**\*.ravia" />
     <AdditionalFiles Include="**\*.ravia" Exclude="$(_RaviaRazorExcludes)" />
     <AdditionalFiles Remove="**\*.razor" />
     <AdditionalFiles Include="**\*.razor" Exclude="$(_RaviaRazorExcludes)" />
+    <!-- Auto-discover project-root custom theme definition files when present. -->
+    <AdditionalFiles Remove="ravia.theme.json" />
+    <AdditionalFiles Include="ravia.theme.json" Condition="Exists('$(MSBuildProjectDirectory)/ravia.theme.json')" />
+    <AdditionalFiles Remove="ravia.theme.css" />
+    <AdditionalFiles Include="ravia.theme.css" Condition="Exists('$(MSBuildProjectDirectory)/ravia.theme.css')" />
     <!-- Nest code-behind files under their paired *.ravia and *.razor files in IDEs. -->
     <Compile Update="**\*.ravia.cs">
       <DependentUpon>%(Filename)</DependentUpon>
@@ -46,7 +53,22 @@
       <EmbeddedResource Include="@(_RaviaAssetResolved)" LogicalName="%(_RaviaAssetResolved._RaviaLogicalName)" />
     </ItemGroup>
     <PropertyGroup>
-      <_RaviaAssetManifest>@(_RaviaAssetResolved->'%(_RaviaLogicalName)', ';')</_RaviaAssetManifest>
+      <_RaviaAssetManifest>@(_RaviaAssetResolved->'%(_RaviaLogicalName)', '|')</_RaviaAssetManifest>
+    </PropertyGroup>
+  </Target>
+
+  <!--
+    Computes target-timed _RaviaPackageId (PackageId -> AssemblyName -> MSBuildProjectName) and
+    pipe-delimited _RaviaGlobalUsings from <RaviaUsing Include="..." /> items after project
+    and SDK properties have finished evaluating (using '|' so .editorconfig never treats ';' as a comment).
+  -->
+  <Target Name="_RaviaPrepareCompilerProperties"
+          BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore;CoreCompile">
+    <PropertyGroup>
+      <_RaviaPackageId Condition="'$(_RaviaPackageId)' == '' and '$(PackageId)' != ''">$(PackageId)</_RaviaPackageId>
+      <_RaviaPackageId Condition="'$(_RaviaPackageId)' == '' and '$(AssemblyName)' != ''">$(AssemblyName)</_RaviaPackageId>
+      <_RaviaPackageId Condition="'$(_RaviaPackageId)' == ''">$(MSBuildProjectName)</_RaviaPackageId>
+      <_RaviaGlobalUsings Condition="'@(RaviaUsing)' != ''">@(RaviaUsing->'%(Identity)', '|')</_RaviaGlobalUsings>
     </PropertyGroup>
   </Target>
 </Project>

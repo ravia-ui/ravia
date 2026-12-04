@@ -25,8 +25,11 @@ internal sealed partial class RazorCodeEmitter
         string? testIdExpr = null;
         RazorAttributeNode? nameAttr = null;
         RazorAttributeNode? pathAttr = null;
+        RazorAttributeNode? srcAttr = null;
         string viewBoxExpr = "24f";
         string strokeWidthExpr = "0f";
+        bool hasExplicitViewBox = false;
+        bool hasExplicitStrokeWidth = false;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -34,7 +37,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
             }
             else if (TryParseDynamicStyleAttribute(attr, "Icon", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {
@@ -54,13 +57,19 @@ internal sealed partial class RazorCodeEmitter
             {
                 pathAttr = attr;
             }
+            else if (string.Equals(attr.Name, "Src", StringComparison.Ordinal))
+            {
+                srcAttr = attr;
+            }
             else if (string.Equals(attr.Name, "ViewBox", StringComparison.Ordinal))
             {
                 viewBoxExpr = ParseFloatAttr(attr, "ViewBox", "Icon");
+                hasExplicitViewBox = true;
             }
             else if (string.Equals(attr.Name, "StrokeWidth", StringComparison.Ordinal))
             {
                 strokeWidthExpr = ParseFloatAttr(attr, "StrokeWidth", "Icon");
+                hasExplicitStrokeWidth = true;
             }
             else if (TryBindEventAttribute(attr, boundEvents))
             {
@@ -74,27 +83,35 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        if (nameAttr is null && pathAttr is null)
+        int sourceAttrCount = (nameAttr is not null ? 1 : 0) + (pathAttr is not null ? 1 : 0) + (srcAttr is not null ? 1 : 0);
+        if (sourceAttrCount == 0)
         {
             _diagnostics.Add(new RazorDiagnosticInfo(
                 "RAV004",
                 el.Span,
-                "'<Icon>' requires either a 'Name' (built-in RaviaIcon) or 'Path' (monochrome SVG path) attribute."));
+                "'<Icon>' requires exactly one of 'Name' (built-in RaviaIcon), 'Path' (monochrome SVG path), or 'Src' (embedded asset:// SVG icon)."));
             return;
         }
 
-        if (nameAttr is not null && pathAttr is not null)
+        if (sourceAttrCount > 1)
         {
+            SourceSpan conflictSpan = srcAttr?.Span ?? pathAttr!.Span;
             _diagnostics.Add(new RazorDiagnosticInfo(
                 "RAV004",
-                pathAttr.Span,
-                "'<Icon>' cannot specify both 'Name' and 'Path'; provide exactly one."));
+                conflictSpan,
+                "'<Icon>' cannot combine 'Name', 'Path', and 'Src'; provide exactly one."));
             return;
         }
 
         string iconArgExpr;
         bool isPathMode = pathAttr is not null;
-        if (!isPathMode)
+        bool isSrcMode = srcAttr is not null;
+        bool srcIsStaticLiteral = false;
+        if (isSrcMode)
+        {
+            iconArgExpr = ResolveIconSrcAttr(srcAttr!, out srcIsStaticLiteral);
+        }
+        else if (!isPathMode)
         {
             if (nameAttr!.ValueKind == RazorAttributeValueKind.Expression)
             {
@@ -184,10 +201,30 @@ internal sealed partial class RazorCodeEmitter
             inheritTextColorOnly: true);
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
+        string? iconAssetFieldRef = null;
+        if (isSrcMode && srcIsStaticLiteral)
+        {
+            iconAssetFieldRef = "IconSrc_N" + styleId.ToString(CultureInfo.InvariantCulture);
+            _staticFields.Append("    private static readonly global::Ravia.RaviaIconAsset ")
+                .Append(iconAssetFieldRef).Append(" = ").Append(iconArgExpr).AppendLine(";");
+        }
+
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(innerIndent);
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr);
-        if (!isPathMode)
+        if (isSrcMode)
+        {
+            string viewBoxOverrideArg = hasExplicitViewBox ? $"(float?)({viewBoxExpr})" : "null";
+            string strokeOverrideArg = hasExplicitStrokeWidth ? $"(float?)({strokeWidthExpr})" : "null";
+            _renderBody.Append("b.IconAsset(").Append(styleArg)
+                .Append(", ").Append(iconAssetFieldRef ?? iconArgExpr)
+                .Append(", ").Append(viewBoxOverrideArg)
+                .Append(", ").Append(strokeOverrideArg)
+                .Append(", selfId.Value, ").Append(keyArg)
+                .Append(", ").Append(interactionFlagsExpr)
+                .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
+        }
+        else if (!isPathMode)
         {
             _renderBody.Append("b.Icon(").Append(styleArg)
                 .Append(", ").Append(iconArgExpr)
@@ -251,7 +288,7 @@ internal sealed partial class RazorCodeEmitter
             RazorAttributeNode attr = el.Attributes[i];
             if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
-                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics);
+                parsedClass = TailwindParser.ParseClassAttribute(attr.Value, attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span, _diagnostics, _customTheme);
             }
             else if (TryParseDynamicStyleAttribute(attr, "TextArea", ref dynamicStyleExpr, ref dynamicStyleSpan))
             {

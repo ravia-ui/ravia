@@ -1,0 +1,290 @@
+using System.Globalization;
+using System.Text;
+using Ravia.Compiler.Parsing;
+
+namespace Ravia.Compiler.Styling;
+
+internal readonly struct CustomThemeColorEntry : IEquatable<CustomThemeColorEntry>
+{
+    public readonly string TokenName;
+    public readonly ushort SlotIndex;
+    public readonly bool IsBuiltInOverride;
+    public readonly string? BuiltInEnumMember;
+    public readonly uint LightRgba8;
+    public readonly uint DarkRgba8;
+
+    public CustomThemeColorEntry(
+        string tokenName,
+        ushort slotIndex,
+        bool isBuiltInOverride,
+        string? builtInEnumMember,
+        uint lightRgba8,
+        uint darkRgba8)
+    {
+        TokenName = tokenName;
+        SlotIndex = slotIndex;
+        IsBuiltInOverride = isBuiltInOverride;
+        BuiltInEnumMember = builtInEnumMember;
+        LightRgba8 = lightRgba8;
+        DarkRgba8 = darkRgba8;
+    }
+
+    public bool Equals(CustomThemeColorEntry other) =>
+        string.Equals(TokenName, other.TokenName, StringComparison.Ordinal) &&
+        SlotIndex == other.SlotIndex &&
+        IsBuiltInOverride == other.IsBuiltInOverride &&
+        string.Equals(BuiltInEnumMember, other.BuiltInEnumMember, StringComparison.Ordinal) &&
+        LightRgba8 == other.LightRgba8 &&
+        DarkRgba8 == other.DarkRgba8;
+
+    public override bool Equals(object? obj) => obj is CustomThemeColorEntry other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = StringComparer.Ordinal.GetHashCode(TokenName);
+            h = (h * 397) ^ SlotIndex;
+            h = (h * 397) ^ (IsBuiltInOverride ? 1 : 0);
+            h = (h * 397) ^ (BuiltInEnumMember is null ? 0 : StringComparer.Ordinal.GetHashCode(BuiltInEnumMember));
+            h = (h * 397) ^ (int)LightRgba8;
+            h = (h * 397) ^ (int)DarkRgba8;
+            return h;
+        }
+    }
+}
+
+internal readonly struct CustomThemeDiagnostic : IEquatable<CustomThemeDiagnostic>
+{
+    public readonly string FilePath;
+    public readonly string Subject;
+    public readonly string Message;
+
+    public CustomThemeDiagnostic(string filePath, string subject, string message)
+    {
+        FilePath = filePath;
+        Subject = subject;
+        Message = message;
+    }
+
+    public bool Equals(CustomThemeDiagnostic other) =>
+        string.Equals(FilePath, other.FilePath, StringComparison.Ordinal) &&
+        string.Equals(Subject, other.Subject, StringComparison.Ordinal) &&
+        string.Equals(Message, other.Message, StringComparison.Ordinal);
+
+    public override bool Equals(object? obj) => obj is CustomThemeDiagnostic other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            int h = StringComparer.Ordinal.GetHashCode(FilePath);
+            h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Subject);
+            h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(Message);
+            return h;
+        }
+    }
+}
+
+internal readonly struct CustomThemeModel : IEquatable<CustomThemeModel>
+{
+    public const ushort FirstCustomSlot = 24;
+    public const ushort MaxSlotExclusive = 64;
+    public const int MaxCustomColors = MaxSlotExclusive - FirstCustomSlot; // 40 slots (24..63)
+
+    public static CustomThemeModel Empty => default;
+
+    public readonly EquatableArray<CustomThemeColorEntry> Colors;
+    public readonly EquatableArray<CustomThemeDiagnostic> Diagnostics;
+
+    public CustomThemeModel(
+        EquatableArray<CustomThemeColorEntry> colors,
+        EquatableArray<CustomThemeDiagnostic> diagnostics)
+    {
+        Colors = colors;
+        Diagnostics = diagnostics;
+    }
+
+    public bool IsEmpty => Colors.IsEmpty && Diagnostics.IsEmpty;
+
+    public bool HasColors => !Colors.IsEmpty;
+
+    public bool TryGetCustomColor(string tokenName, out CustomThemeColorEntry entry)
+    {
+        for (int i = 0; i < Colors.Length; i++)
+        {
+            if (!Colors[i].IsBuiltInOverride &&
+                string.Equals(Colors[i].TokenName, tokenName, StringComparison.Ordinal))
+            {
+                entry = Colors[i];
+                return true;
+            }
+        }
+
+        entry = default;
+        return false;
+    }
+
+    public bool Equals(CustomThemeModel other) =>
+        Colors.Equals(other.Colors) &&
+        Diagnostics.Equals(other.Diagnostics);
+
+    public override bool Equals(object? obj) => obj is CustomThemeModel other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            return (Colors.GetHashCode() * 397) ^ Diagnostics.GetHashCode();
+        }
+    }
+}
+
+internal static class RaviaThemeTokensEmitter
+{
+    public const string HintName = "RaviaThemeTokens.g.cs";
+
+    public static string? Emit(string? rootNamespace, CustomThemeModel model)
+    {
+        if (!model.HasColors || !model.Diagnostics.IsEmpty)
+        {
+            return null;
+        }
+
+        string ns = string.IsNullOrWhiteSpace(rootNamespace) ? "Ravia.Generated" : rootNamespace!.Trim();
+        var sb = new StringBuilder(1024);
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine("#nullable enable");
+        sb.Append("namespace ").Append(ns).AppendLine(";");
+        sb.AppendLine();
+        sb.AppendLine("/// <summary>");
+        sb.AppendLine("/// Compile-time custom theme palettes and <see cref=\"global::Ravia.ColorToken\"/> constants generated from");
+        sb.AppendLine("/// <c>ravia.theme.json</c> / <c>ravia.theme.css</c> (app-level GPU uniform palette slots <c>24..63</c>).");
+        sb.AppendLine("/// </summary>");
+        sb.AppendLine("public static partial class RaviaThemeTokens");
+        sb.AppendLine("{");
+
+        var usedNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Light",
+            "Dark",
+            "CreateLight",
+            "CreateDark",
+        };
+
+        for (int i = 0; i < model.Colors.Length; i++)
+        {
+            CustomThemeColorEntry entry = model.Colors[i];
+            if (entry.IsBuiltInOverride)
+            {
+                continue;
+            }
+
+            string propName = ToPascalIdentifier(entry.TokenName, usedNames);
+            string slotConst = propName + "Slot";
+            sb.Append("    /// <summary>GPU <see cref=\"global::Ravia.ThemePalette\"/> slot index (<c>")
+                .Append(entry.SlotIndex.ToString(CultureInfo.InvariantCulture))
+                .Append("</c>) for custom theme token <c>")
+                .Append(entry.TokenName)
+                .AppendLine("</c>.</summary>");
+            sb.Append("    public const ushort ").Append(slotConst).Append(" = ")
+                .Append(entry.SlotIndex.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
+            sb.AppendLine();
+
+            sb.Append("    /// <summary>O(1) theme-swappable <see cref=\"global::Ravia.ColorToken\"/> for custom token <c>")
+                .Append(entry.TokenName)
+                .Append("</c> (Light <c>#").Append(entry.LightRgba8.ToString("X8", CultureInfo.InvariantCulture))
+                .Append("</c>, Dark <c>#").Append(entry.DarkRgba8.ToString("X8", CultureInfo.InvariantCulture))
+                .AppendLine("</c>).</summary>");
+            sb.Append("    public static global::Ravia.ColorToken ").Append(propName)
+                .Append(" => global::Ravia.ColorToken.FromThemeSlot(").Append(slotConst).AppendLine(");");
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("    /// <summary>Pre-populated Light <see cref=\"global::Ravia.ThemePalette\"/> including all custom and overridden theme colors.</summary>");
+        sb.AppendLine("    public static global::Ravia.ThemePalette Light => CreateLight();");
+        sb.AppendLine();
+        sb.AppendLine("    /// <summary>Pre-populated Dark <see cref=\"global::Ravia.ThemePalette\"/> including all custom and overridden theme colors.</summary>");
+        sb.AppendLine("    public static global::Ravia.ThemePalette Dark => CreateDark();");
+        sb.AppendLine();
+
+        EmitPaletteFactory(sb, "CreateLight", "ThemePalettes.Light", isDark: false, model);
+        sb.AppendLine();
+        EmitPaletteFactory(sb, "CreateDark", "ThemePalettes.Dark", isDark: true, model);
+
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static void EmitPaletteFactory(
+        StringBuilder sb,
+        string methodName,
+        string basePaletteExpr,
+        bool isDark,
+        CustomThemeModel model)
+    {
+        sb.Append("    /// <summary>Creates a fresh ").Append(isDark ? "Dark" : "Light")
+            .AppendLine(" <see cref=\"global::Ravia.ThemePalette\"/> populated with custom theme colors.</summary>");
+        sb.Append("    public static global::Ravia.ThemePalette ").Append(methodName).AppendLine("()");
+        sb.AppendLine("    {");
+        sb.Append("        global::Ravia.ThemePalette palette = global::Ravia.").Append(basePaletteExpr).AppendLine(";");
+        for (int i = 0; i < model.Colors.Length; i++)
+        {
+            CustomThemeColorEntry entry = model.Colors[i];
+            uint rgba = isDark ? entry.DarkRgba8 : entry.LightRgba8;
+            if (entry.IsBuiltInOverride && entry.BuiltInEnumMember is not null)
+            {
+                sb.Append("        palette.SetColor(global::Ravia.ThemeColorId.")
+                    .Append(entry.BuiltInEnumMember)
+                    .Append(", global::Ravia.ThemeColorRgba.FromHexRgba(0x")
+                    .Append(rgba.ToString("X8", CultureInfo.InvariantCulture))
+                    .AppendLine("u));");
+            }
+            else
+            {
+                sb.Append("        palette.SetColor(")
+                    .Append(entry.SlotIndex.ToString(CultureInfo.InvariantCulture))
+                    .Append(", global::Ravia.ThemeColorRgba.FromHexRgba(0x")
+                    .Append(rgba.ToString("X8", CultureInfo.InvariantCulture))
+                    .AppendLine("u));");
+            }
+        }
+
+        sb.AppendLine("        return palette;");
+        sb.AppendLine("    }");
+    }
+
+    private static string ToPascalIdentifier(string tokenName, HashSet<string> usedNames)
+    {
+        var sb = new StringBuilder(tokenName.Length);
+        bool upperNext = true;
+        for (int i = 0; i < tokenName.Length; i++)
+        {
+            char c = tokenName[i];
+            if (c == '-' || c == '_')
+            {
+                upperNext = true;
+                continue;
+            }
+
+            sb.Append(upperNext ? char.ToUpperInvariant(c) : c);
+            upperNext = false;
+        }
+
+        string candidate = sb.Length > 0 ? sb.ToString() : "CustomColor";
+        if (char.IsDigit(candidate[0]))
+        {
+            candidate = "Color" + candidate;
+        }
+
+        string unique = candidate;
+        int suffix = 2;
+        while (!usedNames.Add(unique))
+        {
+            unique = candidate + suffix.ToString(CultureInfo.InvariantCulture);
+            suffix++;
+        }
+
+        return unique;
+    }
+}

@@ -8,6 +8,7 @@ internal static class RaviaDiagnostics
     private const string TailwindCategory = "Ravia.Tailwind";
     private const string EventsCategory = "Ravia.Events";
     private const string AssetsCategory = "Ravia.Assets";
+    private const string DiCategory = "Ravia.DI";
 
     public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
         id: "RAV001",
@@ -83,8 +84,8 @@ internal static class RaviaDiagnostics
 
     public static readonly DiagnosticDescriptor MissingEmbeddedAsset = new(
         id: "RAV021",
-        title: "Embedded image asset not found in <RaviaAsset> items",
-        messageFormat: "Embedded image asset '{0}' was not found in '<RaviaAsset>' items{1}; declare it via '<RaviaAsset Include=\"...\" />' in your .csproj or prefix with 'file://' for an external filesystem path",
+        title: "Embedded asset not found in <RaviaAsset> items or referenced RaviaAssetPackage",
+        messageFormat: "Embedded asset '{0}' was not found in '<RaviaAsset>' items or referenced Ravia asset packages{1}; declare it via '<RaviaAsset Include=\"...\" />' in your .csproj, reference the owning library package, or prefix with 'file://' for an external filesystem path",
         category: AssetsCategory,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -145,6 +146,38 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor AmbiguousDiConstructor = new(
+        id: "RAV031",
+        title: "Ambiguous constructor for compile-time component DI",
+        messageFormat: "Component '<{0}>' has {1}; mark the single DI constructor with '[RaviaActivator]'",
+        category: DiCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnsupportedDiConstructorParameter = new(
+        id: "RAV032",
+        title: "Unsupported parameter modifier on DI component constructor",
+        messageFormat: "Component '<{0}>' DI constructor parameter '{1}' uses an unsupported modifier (ref, out, in, or params)",
+        category: DiCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidInjectDeclaration = new(
+        id: "RAV033",
+        title: "Invalid, duplicate, or inaccessible @inject / [Inject] declaration",
+        messageFormat: "Invalid dependency injection declaration '{0}': {1}",
+        category: DiCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidCustomTheme = new(
+        id: "RAV034",
+        title: "Invalid custom theme definition",
+        messageFormat: "Invalid custom theme '{0}': {1}",
+        category: TailwindCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -164,6 +197,10 @@ internal static class RaviaDiagnostics
         "RAV028" => UnsupportedKeyedEventLambda,
         "RAV029" => MotionTokenOnCustomComponent,
         "RAV030" => InvalidRaviaPreview,
+        "RAV031" => AmbiguousDiConstructor,
+        "RAV032" => UnsupportedDiConstructorParameter,
+        "RAV033" => InvalidInjectDeclaration,
+        "RAV034" => InvalidCustomTheme,
         _ => SyntaxError,
     };
 }

@@ -15,6 +15,7 @@ internal static class CompletionHandler
     private static readonly (string Name, string Detail)[] RaviaDirectives =
     {
         ("using", "Import a C# namespace into this .ravia component"),
+        ("inject", "Inject a service from IServiceProvider as a component property"),
         ("namespace", "Override the generated C# namespace for this .ravia component"),
         ("implements", "Implement an interface (e.g. ICanDeactivate) on this .ravia component"),
         ("attribute", "Apply a C# attribute (e.g. [RaviaPreview]) to this .ravia component class"),
@@ -32,7 +33,10 @@ internal static class CompletionHandler
 
         return ctx.Kind switch
         {
-            CursorContextKind.TailwindClass => CompleteTailwind(ctx.Prefix, document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength)),
+            CursorContextKind.TailwindClass => CompleteTailwind(
+                ctx.Prefix,
+                document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength),
+                ProjectDiscovery.GetCustomThemeForFile(document.FilePath)),
             CursorContextKind.TagName => await CompleteTagNamesAsync(document, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.AttributeName => await CompleteAttributesAsync(document, ctx.TargetTagName, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpMemberAccess => await CompleteCSharpMembersAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
@@ -42,7 +46,7 @@ internal static class CompletionHandler
         };
     }
 
-    private static LspCompletionList CompleteTailwind(string rawPrefix, LspRange replaceRange)
+    private static LspCompletionList CompleteTailwind(string rawPrefix, LspRange replaceRange, CustomThemeModel customTheme)
     {
         var items = new List<LspCompletionItem>(64);
         string variantPrefix = string.Empty;
@@ -130,10 +134,43 @@ internal static class CompletionHandler
                 Label = fullLabel,
                 Kind = isColor ? LspCompletionItemKind.Color : LspCompletionItemKind.Value,
                 Detail = "Ravia Tailwind utility",
-                Documentation = new LspMarkupContent { Value = TailwindTokenDescriptions.DescribeToken(fullLabel) },
+                Documentation = new LspMarkupContent { Value = TailwindTokenDescriptions.DescribeToken(fullLabel, customTheme) },
                 TextEdit = new LspTextEdit { Range = replaceRange, NewText = fullLabel },
                 SortText = "1_" + fullLabel,
             });
+        }
+
+        if (customTheme.HasColors)
+        {
+            string[] prefixes = { "bg-", "text-", "border-" };
+            for (int i = 0; i < customTheme.Colors.Length; i++)
+            {
+                CustomThemeColorEntry color = customTheme.Colors[i];
+                if (color.IsBuiltInOverride)
+                {
+                    continue;
+                }
+
+                for (int p = 0; p < prefixes.Length; p++)
+                {
+                    string tok = prefixes[p] + color.TokenName;
+                    if (tokenPrefix.Length > 0 && !tok.StartsWith(tokenPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    string fullLabel = variantPrefix + tok;
+                    items.Add(new LspCompletionItem
+                    {
+                        Label = fullLabel,
+                        Kind = LspCompletionItemKind.Color,
+                        Detail = $"Custom @theme color (slot {color.SlotIndex})",
+                        Documentation = new LspMarkupContent { Value = TailwindTokenDescriptions.DescribeToken(fullLabel, customTheme) },
+                        TextEdit = new LspTextEdit { Range = replaceRange, NewText = fullLabel },
+                        SortText = "09_" + fullLabel,
+                    });
+                }
+            }
         }
 
         return new LspCompletionList { Items = items };
@@ -204,11 +241,14 @@ internal static class CompletionHandler
                     (prefix.Length == 0 || comp.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
                 {
                     seen.Add(comp.Name);
+                    string fullMeta = string.IsNullOrEmpty(comp.Namespace) ? comp.Name : comp.Namespace + "." + comp.Name;
+                    INamedTypeSymbol? compSym = snapshot.SemanticModel.Compilation.GetTypeByMetadataName(fullMeta);
                     items.Add(new LspCompletionItem
                     {
                         Label = comp.Name,
                         Kind = LspCompletionItemKind.Class,
                         Detail = string.IsNullOrEmpty(comp.Namespace) ? "Ravia component" : $"Ravia component ({comp.Namespace})",
+                        Documentation = compSym is not null ? XmlDocFormatter.ToLspMarkup(compSym, ct) : null,
                         SortText = "1_" + comp.Name,
                     });
                 }
@@ -315,6 +355,7 @@ internal static class CompletionHandler
                                     Label = prop.Name,
                                     Kind = LspCompletionItemKind.Property,
                                     Detail = prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                                    Documentation = XmlDocFormatter.ToLspMarkup(prop, ct),
                                 });
                             }
                         }
@@ -531,6 +572,7 @@ internal static class CompletionHandler
             Label = sym.Name,
             Kind = kind,
             Detail = sym.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+            Documentation = XmlDocFormatter.ToLspMarkup(sym),
         };
     }
 

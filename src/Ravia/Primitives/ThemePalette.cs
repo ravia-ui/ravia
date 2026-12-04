@@ -195,7 +195,7 @@ public unsafe struct ThemePalette
     /// <summary>Gets the RGBA color stored at <paramref name="colorId"/>.</summary>
     public readonly ThemeColorRgba GetColor(ThemeColorId colorId) => GetColor((int)colorId);
 
-    /// <summary>Resolves a <see cref="ColorToken"/> (palette slot or inline literal) to its perceptual sRGB RGBA color.</summary>
+    /// <summary>Resolves a <see cref="ColorToken"/> (palette slot with optional alpha scale or inline literal) to its perceptual sRGB RGBA color.</summary>
     public readonly ThemeColorRgba Resolve(ColorToken token)
     {
         if (token.IsLiteral)
@@ -203,9 +203,18 @@ public unsafe struct ThemePalette
             return ThemeColorRgba.FromHexRgba(token.LiteralRgba8);
         }
 
-        return token.PaletteIndex < SlotCount
-            ? GetColor(token.PaletteIndex)
-            : default;
+        if (token.PaletteIndex >= SlotCount)
+        {
+            return default;
+        }
+
+        ThemeColorRgba color = GetColor(token.PaletteIndex);
+        if (token.HasThemeAlphaScale)
+        {
+            return new ThemeColorRgba(color.R, color.G, color.B, color.A * token.ThemeAlphaMultiplier);
+        }
+
+        return color;
     }
 
     /// <summary>Sets the RGBA color stored at <paramref name="slotIndex"/>.</summary>

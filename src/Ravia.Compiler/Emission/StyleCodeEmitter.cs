@@ -738,6 +738,45 @@ internal static class StyleCodeEmitter
         }
     }
 
+    public static void AppendColorToken(StringBuilder sb, TailwindColor c)
+    {
+        if (c.IsLiteral)
+        {
+            sb.Append("global::Ravia.ColorToken.FromHexRgba(0x")
+                .Append(c.LiteralRgba8.ToString("X8", CultureInfo.InvariantCulture))
+                .Append("u)");
+        }
+        else if (c.CustomSlotIndex.HasValue)
+        {
+            sb.Append("global::Ravia.ColorToken.FromThemeSlot(")
+                .Append(c.CustomSlotIndex.Value.ToString(CultureInfo.InvariantCulture));
+            if (c.AlphaScale.HasValue)
+            {
+                sb.Append(", ").Append(c.AlphaScale.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            sb.Append(')');
+        }
+        else
+        {
+            sb.Append("global::Ravia.ColorToken.FromTheme(global::Ravia.ThemeColorId.")
+                .Append(c.ThemeEnumMember);
+            if (c.AlphaScale.HasValue)
+            {
+                sb.Append(", ").Append(c.AlphaScale.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            sb.Append(')');
+        }
+    }
+
+    public static string FormatColorToken(TailwindColor c)
+    {
+        var sb = new StringBuilder(64);
+        AppendColorToken(sb, c);
+        return sb.ToString();
+    }
+
     private static void EmitColor(StringBuilder sb, string propertyName, TailwindColor? color)
     {
         if (!color.HasValue)
@@ -745,20 +784,9 @@ internal static class StyleCodeEmitter
             return;
         }
 
-        TailwindColor c = color.Value;
         sb.Append("        ").Append(propertyName).Append(" = ");
-        if (c.IsLiteral)
-        {
-            sb.Append("global::Ravia.ColorToken.FromHexRgba(0x")
-                .Append(c.LiteralRgba8.ToString("X8", CultureInfo.InvariantCulture))
-                .AppendLine("u),");
-        }
-        else
-        {
-            sb.Append("global::Ravia.ColorToken.FromTheme(global::Ravia.ThemeColorId.")
-                .Append(c.ThemeEnumMember)
-                .AppendLine("),");
-        }
+        AppendColorToken(sb, color.Value);
+        sb.AppendLine(",");
     }
 
     public static string FormatFloat(float value)

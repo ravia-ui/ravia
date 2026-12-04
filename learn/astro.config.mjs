@@ -91,6 +91,8 @@ export default defineConfig({
             { label: 'UI Testing (Ravia.Testing)', slug: 'fundamentals/testing' },
             { label: 'Live Diagnostics, Remote E2E & MCP', slug: 'fundamentals/diagnostics-and-live-e2e' },
             { label: 'Templates, [RaviaPreview] & ravia CLI', slug: 'fundamentals/templates-preview-cli' },
+            { label: 'Portable Component Libraries (ravialib)', slug: 'fundamentals/component-libraries' },
+            { label: 'Custom @theme, Constructor DI & ILocalization', slug: 'fundamentals/theming-di-localization' },
             { label: 'IDE Tooling (.ravia, Rider & VS Code)', slug: 'fundamentals/ide-tooling' },
           ],
         },

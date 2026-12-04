@@ -3595,3 +3595,159 @@ fn display_none_child_and_nested_overlay_suppressed() {
         assert_eq!(ravia_context_destroy(ctx), RaviaStatus::Ok);
     }
 }
+
+#[test]
+fn m4e_color_token_theme_opacity_visibility() {
+    use crate::abi::THEME_ALPHA_SCALE_FLAG;
+
+    let accent_full = ColorToken {
+        palette_index: 9,
+        reserved: 0,
+        literal_rgba8: 0,
+    };
+    let accent_half = ColorToken {
+        palette_index: 9,
+        reserved: 0,
+        literal_rgba8: THEME_ALPHA_SCALE_FLAG | 128,
+    };
+    let accent_zero = ColorToken {
+        palette_index: 9,
+        reserved: 0,
+        literal_rgba8: THEME_ALPHA_SCALE_FLAG,
+    };
+    let custom_full = ColorToken {
+        palette_index: 24,
+        reserved: 0,
+        literal_rgba8: 0,
+    };
+    let custom_zero = ColorToken {
+        palette_index: 24,
+        reserved: 0,
+        literal_rgba8: THEME_ALPHA_SCALE_FLAG,
+    };
+
+    assert!(accent_full.is_visible());
+    assert!(accent_half.is_visible());
+    assert!(!accent_zero.is_visible());
+    assert!(custom_full.is_visible());
+    assert!(!custom_zero.is_visible());
+}
+
+#[test]
+fn m4e_color_token_theme_opacity_and_custom_slot_headless_pixels() {
+    use crate::abi::{ThemePalette, THEME_ALPHA_SCALE_FLAG};
+
+    let accent_half = ColorToken {
+        palette_index: 9,
+        reserved: 0,
+        literal_rgba8: THEME_ALPHA_SCALE_FLAG | 128,
+    };
+    let custom_full = ColorToken {
+        palette_index: 24,
+        reserved: 0,
+        literal_rgba8: 0,
+    };
+
+    let mut ctx: *mut RaviaContext = std::ptr::null_mut();
+    // SAFETY: Valid out-pointer.
+    assert_eq!(
+        unsafe { ravia_context_create(&raw mut ctx) },
+        RaviaStatus::Ok
+    );
+    assert!(!ctx.is_null());
+
+    let mut root_style = default_style();
+    root_style.direction = 0; // Row
+    root_style.width = px_dim(64.0);
+    root_style.height = px_dim(64.0);
+    root_style.background = ColorToken {
+        palette_index: LITERAL_PALETTE_SENTINEL,
+        reserved: 0,
+        literal_rgba8: 0x0000_00FF,
+    };
+
+    let mut half_accent_box = default_style();
+    half_accent_box.width = px_dim(32.0);
+    half_accent_box.height = px_dim(64.0);
+    half_accent_box.background = accent_half;
+
+    let mut custom_slot_box = default_style();
+    custom_slot_box.width = px_dim(32.0);
+    custom_slot_box.height = px_dim(64.0);
+    custom_slot_box.background = custom_full;
+
+    let mut tree = [
+        make_node(0, root_style),
+        make_node(0, half_accent_box),
+        make_node(0, custom_slot_box),
+    ];
+    tree[0].first_child_index = 1;
+    tree[0].child_count = 2;
+    tree[1].next_sibling_index = 2;
+
+    let mut headless: *mut RaviaHeadless = std::ptr::null_mut();
+    // SAFETY: Stack buffers and handles outlive all FFI calls.
+    unsafe {
+        if ravia_headless_create(64, 64, &raw mut headless) == RaviaStatus::Ok
+            && !headless.is_null()
+        {
+            let mut pixels = vec![0_u8; 64 * 64 * 4];
+            let stats = render_headless_nodes(headless, ctx, &tree, 64, 64, &mut pixels);
+            assert!(stats.draw_calls >= 1);
+
+            let mut palette_a = ThemePalette::default();
+            palette_a.colors[9] = [1.0, 0.0, 0.0, 1.0]; // Accent = solid red
+            palette_a.colors[24] = [0.0, 1.0, 0.5, 1.0]; // Custom slot 24 = bright teal
+            let mut swap_stats = RaviaRenderStats::default();
+            assert_eq!(
+                ravia_headless_set_theme_and_redraw_rgba8(
+                    headless,
+                    &raw const palette_a,
+                    pixels.as_mut_ptr(),
+                    u32::try_from(pixels.len()).unwrap_or(0),
+                    &raw mut swap_stats,
+                ),
+                RaviaStatus::Ok
+            );
+
+            // Left half: accent red @ ~50% opacity blended over black background.
+            let left = (32 * 64 + 16) * 4;
+            assert!(
+                pixels[left] >= 90 && pixels[left] <= 170 && pixels[left + 1] < 20,
+                "expected ~50% blended red pixel, got {:?}",
+                &pixels[left..left + 4]
+            );
+
+            // Right half: custom slot 24 bright teal.
+            let right = (32 * 64 + 48) * 4;
+            assert!(
+                pixels[right] < 20 && pixels[right + 1] > 220 && pixels[right + 2] >= 100,
+                "expected custom slot 24 teal pixel, got {:?}",
+                &pixels[right..right + 4]
+            );
+
+            // O(1) theme palette swap on custom slot 24 to bright blue without rebuilding nodes.
+            let mut palette_b = palette_a;
+            palette_b.colors[24] = [0.0, 0.25, 1.0, 1.0];
+            assert_eq!(
+                ravia_headless_set_theme_and_redraw_rgba8(
+                    headless,
+                    &raw const palette_b,
+                    pixels.as_mut_ptr(),
+                    u32::try_from(pixels.len()).unwrap_or(0),
+                    &raw mut swap_stats,
+                ),
+                RaviaStatus::Ok
+            );
+            assert!(
+                pixels[right] < 20 && pixels[right + 2] > 220,
+                "expected swapped custom slot 24 blue pixel, got {:?}",
+                &pixels[right..right + 4]
+            );
+
+            assert_eq!(ravia_headless_destroy(headless), RaviaStatus::Ok);
+        }
+
+        assert_eq!(ravia_context_destroy(ctx), RaviaStatus::Ok);
+    }
+}

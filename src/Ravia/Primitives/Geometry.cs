@@ -136,13 +136,26 @@ public readonly struct ColorToken : IEquatable<ColorToken>
     /// <summary>Sentinel <see cref="PaletteIndex"/> indicating <see cref="LiteralRgba8"/> should be used.</summary>
     public const ushort LiteralPaletteSentinel = 0xFFFF;
 
+    /// <summary>
+    /// Flag bit inside <see cref="LiteralRgba8"/> (when <see cref="IsLiteral"/> is <c>false</c>)
+    /// indicating that bits <c>0..7</c> carry a theme-color alpha multiplier (<c>0..255</c>).
+    /// </summary>
+    public const uint ThemeAlphaScaleFlag = 0x0000_0100u;
+
+    /// <summary>Bitmask extracting the 8-bit theme-color alpha multiplier (<c>0..255</c>).</summary>
+    public const uint ThemeAlphaMask = 0x0000_00FFu;
+
     /// <summary>Palette slot index (<c>0..63</c>) or <see cref="LiteralPaletteSentinel"/>.</summary>
     public readonly ushort PaletteIndex;
 
     /// <summary>Reserved alignment padding (always <c>0</c>).</summary>
     public readonly ushort Reserved;
 
-    /// <summary>Packed <c>0xRRGGBBAA</c> perceptual sRGB color used when <see cref="IsLiteral"/> is true.</summary>
+    /// <summary>
+    /// Packed <c>0xRRGGBBAA</c> perceptual sRGB color when <see cref="IsLiteral"/> is <c>true</c>,
+    /// or optional theme alpha-scale encoding (<c>0</c> = full alpha, <see cref="ThemeAlphaScaleFlag"/> | <c>alphaByte</c>)
+    /// when referencing a <see cref="ThemePalette"/> slot.
+    /// </summary>
     public readonly uint LiteralRgba8;
 
     /// <summary>Creates a raw <see cref="ColorToken"/>.</summary>
@@ -159,11 +172,61 @@ public readonly struct ColorToken : IEquatable<ColorToken>
     /// <summary>Returns <c>true</c> when this token carries a literal RGBA8 value rather than a palette slot.</summary>
     public bool IsLiteral => PaletteIndex == LiteralPaletteSentinel;
 
+    /// <summary>Returns <c>true</c> when this theme-palette token applies a non-identity alpha scale.</summary>
+    public bool HasThemeAlphaScale => !IsLiteral && (LiteralRgba8 & ThemeAlphaScaleFlag) != 0;
+
+    /// <summary>Theme alpha multiplier in <c>[0, 1]</c> (<c>1.0</c> when unmodified).</summary>
+    public float ThemeAlphaMultiplier => HasThemeAlphaScale ? (LiteralRgba8 & ThemeAlphaMask) / 255f : 1f;
+
     /// <summary>Returns <c>true</c> when this token resolves to a non-transparent color.</summary>
-    public bool IsVisible => IsLiteral ? (LiteralRgba8 & 0xFF) != 0 : PaletteIndex != 0;
+    public bool IsVisible => IsLiteral
+        ? (LiteralRgba8 & 0xFF) != 0
+        : PaletteIndex != 0 &&
+          PaletteIndex < ThemePalette.SlotCount &&
+          ((LiteralRgba8 & ThemeAlphaScaleFlag) == 0 || (LiteralRgba8 & ThemeAlphaMask) != 0);
 
     /// <summary>Creates a color token referencing a <see cref="ThemePalette"/> slot for O(1) theme swaps.</summary>
     public static ColorToken FromTheme(ThemeColorId colorId) => new((ushort)colorId, 0, 0);
+
+    /// <summary>
+    /// Creates a color token referencing a <see cref="ThemePalette"/> slot with an 8-bit alpha multiplier
+    /// (<c>255</c> canonicalizes to unmodified <c>0</c> so <c>bg-accent == bg-accent/100</c>).
+    /// </summary>
+    public static ColorToken FromTheme(ThemeColorId colorId, byte alphaScale) =>
+        new((ushort)colorId, 0, alphaScale == 255 ? 0u : (ThemeAlphaScaleFlag | alphaScale));
+
+    /// <summary>
+    /// Creates a color token referencing a <see cref="ThemePalette"/> slot with an integer opacity percentage (<c>0..100</c>).
+    /// </summary>
+    public static ColorToken FromThemeOpacity(ThemeColorId colorId, int opacityPercent) =>
+        FromTheme(colorId, PercentToAlphaByte(opacityPercent));
+
+    /// <summary>
+    /// Creates a color token referencing any <see cref="ThemePalette"/> slot (<c>0..63</c>, including app-level custom
+    /// <c>@theme</c> slots <c>24..63</c>) with an optional 8-bit alpha multiplier (<c>255</c> = full alpha).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="slotIndex"/> is outside <c>0..63</c>.</exception>
+    public static ColorToken FromThemeSlot(ushort slotIndex, byte alphaScale = 255)
+    {
+        if (slotIndex >= ThemePalette.SlotCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slotIndex));
+        }
+
+        return new ColorToken(slotIndex, 0, alphaScale == 255 ? 0u : (ThemeAlphaScaleFlag | alphaScale));
+    }
+
+    /// <summary>
+    /// Creates a color token referencing any <see cref="ThemePalette"/> slot (<c>0..63</c>) with an integer opacity percentage (<c>0..100</c>).
+    /// </summary>
+    public static ColorToken FromThemeSlotOpacity(ushort slotIndex, int opacityPercent) =>
+        FromThemeSlot(slotIndex, PercentToAlphaByte(opacityPercent));
+
+    private static byte PercentToAlphaByte(int opacityPercent)
+    {
+        int clamped = Math.Clamp(opacityPercent, 0, 100);
+        return (byte)(((clamped * 255) + 50) / 100);
+    }
 
     /// <summary>Creates a literal RGBA8 color token.</summary>
     public static ColorToken FromRgba(byte r, byte g, byte b, byte a = 255) =>

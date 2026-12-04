@@ -100,7 +100,7 @@ public sealed class NavStackEntry
         uint stableKey,
         string path,
         RouteParams parameters,
-        Func<RouteParams, RaviaComponent> factory,
+        Func<RouteParams, IServiceProvider, RaviaComponent> factory,
         NavTransitionKind transition,
         INavResultCompleter? completer,
         string? resolvedParentPath = null,
@@ -139,9 +139,9 @@ public sealed class NavStackEntry
     /// <summary>Optional shell branch identifier declared on <see cref="RouteOptions.BranchId"/>.</summary>
     public string? BranchId { get; }
 
-    internal Func<RouteParams, RaviaComponent> Factory { get; }
+    internal Func<RouteParams, IServiceProvider, RaviaComponent> Factory { get; }
 
     internal INavResultCompleter? Completer { get; }
 
-    internal RaviaComponent CreateComponent() => Factory(Params);
+    internal RaviaComponent CreateComponent(IServiceProvider services) => Factory(Params, services);
 }

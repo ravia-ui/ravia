@@ -26,6 +26,13 @@ internal sealed record SchemaTokenEntry(string Token, string Description);
 
 internal sealed record SchemaSemanticColorEntry(string Token, string ThemeColorId);
 
+internal sealed record SchemaCustomThemeColorEntry(
+    string Token,
+    ushort SlotIndex,
+    bool IsBuiltInOverride,
+    string LightHexRgba,
+    string DarkHexRgba);
+
 internal sealed record SchemaNamedColorEntry(string Token, string HexRgba);
 
 internal sealed record SchemaShadowPresetEntry(string Token, float OffsetY, float Blur, float Spread);
@@ -64,6 +71,7 @@ internal sealed class RaviaSchemaDocument
     public IReadOnlyList<SchemaPrimitiveEntry>? Primitives { get; init; }
     public IReadOnlyList<SchemaComponentEntry>? BuiltInComponents { get; init; }
     public IReadOnlyList<SchemaComponentEntry>? ProjectComponents { get; init; }
+    public IReadOnlyList<SchemaCustomThemeColorEntry>? CustomThemeColors { get; init; }
 }
 
 [ExcludeFromCodeCoverage]

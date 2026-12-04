@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="RaviaComponentLib/RaviaComponentLib.csproj" />
+  <Project Path="RaviaComponentLib.Tests/RaviaComponentLib.Tests.csproj" />
+</Solution>

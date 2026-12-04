@@ -1,0 +1,12 @@
+{
+  "colors": {
+    "brand-teal": {
+      "light": "#0D9488",
+      "dark": "#2DD4BF"
+    },
+    "brand-coral": {
+      "light": "#EA580C",
+      "dark": "#FB923C"
+    }
+  }
+}

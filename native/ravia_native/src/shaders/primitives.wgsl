@@ -143,7 +143,11 @@ fn unpack_rgba8(packed: u32) -> vec4<f32> {
 
 fn resolve_color(palette_idx: u32, literal_rgba8: u32) -> vec4<f32> {
     if palette_idx < 64u {
-        return theme.colors[palette_idx];
+        var c = theme.colors[palette_idx];
+        if (literal_rgba8 & 0x100u) != 0u {
+            c.a = c.a * (f32(literal_rgba8 & 0xFFu) / 255.0);
+        }
+        return c;
     }
     return unpack_rgba8(literal_rgba8);
 }

@@ -152,6 +152,7 @@ internal sealed partial class VirtualCSharpProjector
         _sb.AppendLine("    private static void __RaviaStyleCheck(global::Ravia.Style _) { }");
         _sb.AppendLine("    private static T __RaviaFragmentContext<T>(global::Ravia.RenderFragment<T> _) => default!;");
         _sb.AppendLine();
+        EmitProjectedInjectProperties();
         _sb.AppendLine("    private void __RaviaIdeRender(scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId)");
         _sb.AppendLine("    {");
         _sb.AppendLine("        global::Ravia.UiEvent e = default;");

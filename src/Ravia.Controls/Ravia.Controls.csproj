@@ -6,9 +6,22 @@
     <Description>Tablet-first adaptive shells, animated overlays, persistent multi-detent BottomSheet, menus, and standard zero-GC controls for Ravia UI on .NET NativeAOT.</Description>
   </PropertyGroup>
 
+  <Import Project="../Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <ItemGroup>
+    <RaviaAsset Include="assets/**" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Navigation/Ravia.Navigation.csproj" />
+    <ProjectReference Include="../Ravia.Compiler/Ravia.Compiler.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 </Project>

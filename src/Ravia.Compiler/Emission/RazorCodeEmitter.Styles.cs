@@ -217,19 +217,8 @@ internal sealed partial class RazorCodeEmitter
                 {
                     AppendIndent(indent);
                     _renderBody.Append(styleVar).Append(".TextColor = ");
-                    TailwindColor tc = parent.StaticTextColor.Value;
-                    if (tc.IsLiteral)
-                    {
-                        _renderBody.Append("global::Ravia.ColorToken.FromHexRgba(0x")
-                            .Append(tc.LiteralRgba8.ToString("X8", CultureInfo.InvariantCulture))
-                            .AppendLine("u);");
-                    }
-                    else
-                    {
-                        _renderBody.Append("global::Ravia.ColorToken.FromTheme(global::Ravia.ThemeColorId.")
-                            .Append(tc.ThemeEnumMember)
-                            .AppendLine(");");
-                    }
+                    StyleCodeEmitter.AppendColorToken(_renderBody, parent.StaticTextColor.Value);
+                    _renderBody.AppendLine(";");
                 }
             }
 
@@ -629,7 +618,7 @@ internal sealed partial class RazorCodeEmitter
         if (classAttr is not null)
         {
             SourceSpan valueSpan = classAttr.ValueSpan.Length > 0 ? classAttr.ValueSpan : classAttr.Span;
-            ParsedClassAttribute parsed = TailwindParser.ParseClassAttribute(classAttr.Value, valueSpan, _diagnostics);
+            ParsedClassAttribute parsed = TailwindParser.ParseClassAttribute(classAttr.Value, valueSpan, _diagnostics, _customTheme);
             if (parsed.HasAnyInteractiveVariant)
             {
                 _diagnostics.Add(new RazorDiagnosticInfo("RAV025", classAttr.Span, tagName));
