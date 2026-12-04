@@ -53,6 +53,10 @@ internal static class TailwindColorTable
         ["white"] = 0xFFFFFFFFu,
     };
 
+    public static IReadOnlyDictionary<string, string> GetSemanticColorEntries() => SemanticColors;
+
+    public static IReadOnlyDictionary<string, uint> GetNamedLiteralColorEntries() => NamedLiteralColors;
+
     public static bool TryParseColor(
         string colorPart,
         ColorChannelKind channel,

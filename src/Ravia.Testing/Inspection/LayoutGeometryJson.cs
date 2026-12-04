@@ -25,6 +25,9 @@ namespace Ravia.Testing;
 [JsonSerializable(typeof(SettleResult))]
 [JsonSerializable(typeof(VisualLintReport))]
 [JsonSerializable(typeof(VisualLintViolation))]
+[JsonSerializable(typeof(PreviewRunManifest))]
+[JsonSerializable(typeof(PreviewArtifactEntry))]
+[JsonSerializable(typeof(PreviewErrorEntry))]
 public sealed partial class RaviaTestingJsonContext : JsonSerializerContext;
 
 [ExcludeFromCodeCoverage]

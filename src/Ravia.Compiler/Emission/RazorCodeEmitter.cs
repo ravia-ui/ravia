@@ -164,6 +164,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         sb.AppendLine();
+        EmitClassAttributes(sb);
         EmitClassDeclarationHeader(sb);
         sb.AppendLine("{");
         AppendLineHidden(sb);

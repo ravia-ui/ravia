@@ -1,5 +1,5 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV029)"
+title: "Compiler Diagnostics (RAV001–RAV030)"
 description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
 ---
 
@@ -23,6 +23,7 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 | **`RAV027`** | `Ravia.Razor` | Invalid `@bind-<Prop>` directive (missing matching `[Parameter] public RaviaCallback<T> <Prop>Changed` on a custom component, or binding to a loop/context local variable) | Declare `[Parameter] public RaviaCallback<T> <Prop>Changed { get; set; }` on the target component and bind to a writable component field/property (never a `@foreach` or `Context` local). |
 | **`RAV028`** | `Ravia.Events` | Unsupported event lambda form (multi-argument call, inline mutation, block body, ambiguous overload, `Task`/`ValueTask` return, or chain deeper than `Member.Method`) | Rewrite as `() => Method(arg)`, `e => Method(arg, e)`, `() => Member.Method(arg)`, or `e => Member.Method(arg, e)` targeting an unambiguous synchronous method, or extract a named handler. |
 | **`RAV029`** | `Ravia.Tailwind` | Motion directive (`transition*`, `duration-*`, `ease-*`, `animate-*`) used inside `Class="..."` on a custom component | Move motion directives onto primitive elements inside the component; pass `opacity-*`, `scale-*`, `translate-*`, or `origin-*` through `StyleOverride` instead. |
+| **`RAV030`** | `Ravia.Razor` | Invalid `[RaviaPreview]` target, non-`static`/parameterized/non-`RaviaComponent` method, inaccessible type/constructor, or duplicate preview `Name` | Place `[RaviaPreview]` on a concrete, accessible parameterless `RaviaComponent` (or `@attribute [RaviaPreview]`), or on a `public`/`internal` `static` parameterless method returning `RaviaComponent`, with a unique `Name`. |
 
 ## Examples
 

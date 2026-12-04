@@ -98,6 +98,21 @@ internal sealed partial class VirtualCSharpProjector
         }
 
         _sb.AppendLine();
+        if (!_doc.Attributes.IsEmpty)
+        {
+            for (int i = 0; i < _doc.Attributes.Length; i++)
+            {
+                RazorAttributeDirective attr = _doc.Attributes[i];
+                if (string.IsNullOrWhiteSpace(attr.AttributeList))
+                {
+                    continue;
+                }
+
+                AppendMapped(attr.AttributeList, attr.ContentSpan);
+                _sb.AppendLine();
+            }
+        }
+
         bool omitDefaultBase = _components.TryResolveSelf(_doc.Namespace, _doc.ComponentName, out ComponentDescriptor selfDesc) &&
             selfDesc.HasCustomBaseClass;
         _sb.Append("public partial class ").Append(_doc.ComponentName);

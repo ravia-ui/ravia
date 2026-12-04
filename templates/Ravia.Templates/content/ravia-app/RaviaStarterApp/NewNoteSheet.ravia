@@ -1,0 +1,51 @@
+@using Ravia.Controls
+
+<Col Class="p-5 gap-4 bg-surface" TestId="new-note-sheet">
+    <Text Class="text-lg font-bold text-primary">Create Note</Text>
+
+    <Col Class="gap-1">
+        <Text Class="text-xs font-medium text-secondary">Title</Text>
+        <TextInput @bind-Value="_title"
+                   TestId="sheet-title-input"
+                   Placeholder="Title..."
+                   Class="min-h-[44px] px-3 rounded-lg bg-app border border-strong text-primary" />
+    </Col>
+
+    <Col Class="gap-1">
+        <Text Class="text-xs font-medium text-secondary">Details</Text>
+        <TextInput @bind-Value="_body"
+                   TestId="sheet-body-input"
+                   Placeholder="Details..."
+                   Class="min-h-[44px] px-3 rounded-lg bg-app border border-strong text-primary" />
+    </Col>
+
+    <Row Class="items-center justify-end gap-2">
+        <Button Class="min-h-[44px] px-4 py-2 rounded-lg bg-surface-elevated border border-subtle"
+                TestId="sheet-cancel-btn"
+                OnClick="Cancel">
+            <Text Class="text-sm font-medium text-primary">Cancel</Text>
+        </Button>
+        <Button Class="min-h-[44px] px-4 py-2 rounded-lg bg-[#0369A1]"
+                TestId="sheet-create-btn"
+                OnClick="Create">
+            <Text Class="text-sm font-semibold text-white">Add</Text>
+        </Button>
+    </Row>
+</Col>
+
+@code {
+    private string _title = string.Empty;
+    private string _body = string.Empty;
+
+    private void Cancel() => Modal?.Cancel();
+
+    private void Create()
+    {
+        if (string.IsNullOrWhiteSpace(_title))
+        {
+            return;
+        }
+
+        Modal?.Close(new NewNoteResult(_title.Trim(), _body.Trim()));
+    }
+}

@@ -11,6 +11,7 @@ internal enum CursorContextKind : byte
     AttributeName = 3,
     CSharpMemberAccess = 4,
     CSharpExpression = 5,
+    Directive = 6,
 }
 
 internal readonly record struct CursorContext(
@@ -54,11 +55,14 @@ internal static class IncompleteCursorScanner
                 ReplaceLength: pos - memberStart);
         }
 
-        // 3. Check for implicit `@ident` expression before caret.
+        // 3. Check for implicit `@ident` expression or top-level `@directive` before caret.
         if (TryDetectAtIdentifier(source, pos, out string identPrefix, out int identStart))
         {
+            bool atLineStart = IsOnlyHorizontalWhitespaceOnLineBefore(source, identStart - 1);
             return new CursorContext(
-                CursorContextKind.CSharpExpression,
+                atLineStart && !IsInsideCSharpContext(source, identStart)
+                    ? CursorContextKind.Directive
+                    : CursorContextKind.CSharpExpression,
                 identPrefix,
                 ReplaceStart: identStart,
                 ReplaceLength: pos - identStart);
@@ -321,6 +325,12 @@ internal static class IncompleteCursorScanner
             }
         }
 
+        // 1b. Inside `@attribute [ ... ]` bracket list (prevents generic attributes like `[MyAttr<int>]` from triggering `<Tag>`).
+        if (IsInsideAttributeDirectiveBrackets(source, offset))
+        {
+            return true;
+        }
+
         // 2. Inside unclosed parentheses of `@(...)`, `@foreach (...)`, `@if (...)`, `@for (...)`, `@switch (...)`.
         int parenBalance = 0;
         int limit = Math.Max(0, offset - 512);
@@ -504,6 +514,63 @@ internal static class IncompleteCursorScanner
             start = i;
             prefix = source.Substring(i, pos - i);
             return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsOnlyHorizontalWhitespaceOnLineBefore(string source, int atOffset)
+    {
+        for (int i = atOffset - 1; i >= 0; i--)
+        {
+            char c = source[i];
+            if (c is '\n' or '\r')
+            {
+                return true;
+            }
+
+            if (c is not (' ' or '\t'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsInsideAttributeDirectiveBrackets(string source, int offset)
+    {
+        int bracketBalance = 0;
+        int limit = Math.Max(0, offset - 1024);
+        for (int i = offset - 1; i >= limit; i--)
+        {
+            char c = source[i];
+            if (c == ']')
+            {
+                bracketBalance++;
+            }
+            else if (c == '[')
+            {
+                if (bracketBalance == 0)
+                {
+                    int k = i - 1;
+                    while (k >= limit && (source[k] is ' ' or '\t'))
+                    {
+                        k--;
+                    }
+
+                    const string Directive = "@attribute";
+                    int start = k - Directive.Length + 1;
+                    return start >= 0 &&
+                        string.Compare(source, start, Directive, 0, Directive.Length, StringComparison.Ordinal) == 0;
+                }
+
+                bracketBalance--;
+            }
+            else if (c is '\n' or '\r')
+            {
+                return false;
+            }
         }
 
         return false;

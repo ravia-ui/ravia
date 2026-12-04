@@ -3,7 +3,7 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
-    <DefineConstants>$(DefineConstants);RAVIA_DIAGNOSTICS</DefineConstants>
+    <DefineConstants>$(DefineConstants);RAVIA_DIAGNOSTICS;RAVIA_PREVIEW</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -38,6 +38,7 @@
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
     <ProjectReference Include="../../src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
+    <ProjectReference Include="../../src/Ravia.Cli/Ravia.Cli.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 </Project>

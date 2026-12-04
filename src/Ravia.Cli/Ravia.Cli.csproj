@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>Ravia.Cli</AssemblyName>
+    <RootNamespace>Ravia.Cli</RootNamespace>
+    <PackageId>Ravia.Cli</PackageId>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>ravia</ToolCommandName>
+    <Description>Unified developer and AI-agent CLI tool for Ravia UI: headless multi-viewport/theme [RaviaPreview] runner (ravia preview), machine-readable Tailwind/component schema dump (ravia schema), live diagnostics MCP stdio bridge (ravia mcp), and mobile device/emulator helper (ravia devices).</Description>
+
+    <!-- CoreCLR dev tool (loads user assemblies via collectible ALC and inspects Roslyn syntax); never AOT-published. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableAotAnalyzer>false</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <IncludeSymbols>false</IncludeSymbols>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Navigation/Ravia.Navigation.csproj" />
+    <ProjectReference Include="../Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../Ravia.Testing/Ravia.Testing.csproj" />
+    <ProjectReference Include="../Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
+    <ProjectReference Include="../Ravia.Compiler/Ravia.Compiler.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+</Project>

@@ -9,6 +9,7 @@
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
     <DefineConstants Condition="'$(EnableRaviaDiagnostics)' == 'true'">$(DefineConstants);RAVIA_DIAGNOSTICS</DefineConstants>
+    <DefineConstants Condition="'$(EnableRaviaPreview)' == 'true'">$(DefineConstants);RAVIA_PREVIEW</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(Configuration)' == 'Release' and '$(EnableRaviaDiagnostics)' != 'true'">

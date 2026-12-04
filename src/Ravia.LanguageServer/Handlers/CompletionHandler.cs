@@ -12,6 +12,14 @@ internal static class CompletionHandler
 {
     private static readonly string[] BreakpointPrefixes = { "sm:", "md:", "lg:", "xl:" };
     private static readonly string[] VariantPrefixes = { "hover:", "focus:", "active:" };
+    private static readonly (string Name, string Detail)[] RaviaDirectives =
+    {
+        ("using", "Import a C# namespace into this .ravia component"),
+        ("namespace", "Override the generated C# namespace for this .ravia component"),
+        ("implements", "Implement an interface (e.g. ICanDeactivate) on this .ravia component"),
+        ("attribute", "Apply a C# attribute (e.g. [RaviaPreview]) to this .ravia component class"),
+        ("code", "Declare C# fields, properties, parameters, and methods for this component"),
+    };
 
     public static async Task<LspCompletionList> HandleAsync(
         OpenDocument document,
@@ -29,6 +37,7 @@ internal static class CompletionHandler
             CursorContextKind.AttributeName => await CompleteAttributesAsync(document, ctx.TargetTagName, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpMemberAccess => await CompleteCSharpMembersAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpExpression => await CompleteCSharpSymbolsAsync(document, offset, ctx.Prefix, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.Directive => await CompleteDirectivesAndCSharpAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
             _ => await TryCompleteProjectedCSharpAsync(document, offset, workspace, ct).ConfigureAwait(false),
         };
     }
@@ -523,6 +532,43 @@ internal static class CompletionHandler
             Kind = kind,
             Detail = sym.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
         };
+    }
+
+    private static async Task<LspCompletionList> CompleteDirectivesAndCSharpAsync(
+        OpenDocument document,
+        int offset,
+        CursorContext ctx,
+        IRoslynWorkspace workspace,
+        CancellationToken ct)
+    {
+        var items = new List<LspCompletionItem>(16);
+        LspRange replaceRange = document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength);
+        for (int i = 0; i < RaviaDirectives.Length; i++)
+        {
+            (string name, string detail) = RaviaDirectives[i];
+            if (name.StartsWith(ctx.Prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                items.Add(new LspCompletionItem
+                {
+                    Label = name,
+                    Kind = LspCompletionItemKind.Keyword,
+                    Detail = detail,
+                    TextEdit = new LspTextEdit { Range = replaceRange, NewText = name },
+                    SortText = "0_" + name,
+                });
+            }
+        }
+
+        LspCompletionList csharp = await CompleteCSharpSymbolsAsync(document, offset, ctx.Prefix, workspace, ct).ConfigureAwait(false);
+        if (csharp.Items is not null)
+        {
+            for (int i = 0; i < csharp.Items.Count; i++)
+            {
+                items.Add(csharp.Items[i]);
+            }
+        }
+
+        return new LspCompletionList { IsIncomplete = false, Items = items };
     }
 
     private static INamedTypeSymbol? ResolveComponentType(

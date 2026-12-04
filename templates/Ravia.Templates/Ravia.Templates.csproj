@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Templates</AssemblyName>
+    <PackageId>Ravia.Templates</PackageId>
+    <PackageType>Template</PackageType>
+    <Description>dotnet new templates for Ravia UI cross-platform apps (MAUI-style single-project multi-target &amp; --split layouts with zero Microsoft.Maui.Controls).</Description>
+
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeContentInPack>true</IncludeContentInPack>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <IncludeSymbols>false</IncludeSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableAotAnalyzer>false</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+    <RaviaSkipAnalyzers>true</RaviaSkipAnalyzers>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="**/*" />
+    <EmbeddedResource Remove="**/*" />
+    <Content Include="content/**/*" Exclude="content/**/bin/**;content/**/obj/**" PackagePath="content" />
+  </ItemGroup>
+</Project>

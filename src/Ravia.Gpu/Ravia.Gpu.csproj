@@ -7,6 +7,10 @@
     <!-- Enable NuGet packing once multi-RID native runtimes/ staticlibs are bundled. -->
     <IsPackable>false</IsPackable>
     <RaviaNativeCargoFlag Condition="'$(Configuration)' == 'Release'">--release</RaviaNativeCargoFlag>
+    <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == '' and '$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>
+    <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
+    <RaviaNativeTargetDir Condition="'$(RaviaNativeTargetDir)' == ''">$(MSBuildThisFileDirectory)../../native/target/$(RaviaNativeTargetProfile)</RaviaNativeTargetDir>
+    <RaviaNativeManifestPath Condition="'$(RaviaNativeManifestPath)' == ''">$(MSBuildThisFileDirectory)../../native/Cargo.toml</RaviaNativeManifestPath>
     <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaNativeDynamicLib>
     <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaNativeDynamicLib>
     <RaviaNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaNativeDynamicLib>

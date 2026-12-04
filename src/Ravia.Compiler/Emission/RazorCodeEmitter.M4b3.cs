@@ -21,6 +21,28 @@ internal sealed partial class RazorCodeEmitter
         "Url",
     };
 
+    private void EmitClassAttributes(StringBuilder sb)
+    {
+        if (_doc.Attributes.IsEmpty)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _doc.Attributes.Length; i++)
+        {
+            RazorAttributeDirective attr = _doc.Attributes[i];
+            if (string.IsNullOrWhiteSpace(attr.AttributeList))
+            {
+                continue;
+            }
+
+            AppendLineDirective(sb, attr.Span);
+            sb.AppendLine(attr.AttributeList);
+        }
+
+        AppendLineHidden(sb);
+    }
+
     private void EmitClassDeclarationHeader(StringBuilder sb)
     {
         bool hasCustomBase = _hasSelfDescriptor && _selfDescriptor.HasCustomBaseClass;

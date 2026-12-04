@@ -137,6 +137,14 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidRaviaPreview = new(
+        id: "RAV030",
+        title: "Invalid [RaviaPreview] declaration",
+        messageFormat: "Invalid [RaviaPreview] on '{0}': {1}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -155,6 +163,7 @@ internal static class RaviaDiagnostics
         "RAV027" => InvalidTwoWayBinding,
         "RAV028" => UnsupportedKeyedEventLambda,
         "RAV029" => MotionTokenOnCustomComponent,
+        "RAV030" => InvalidRaviaPreview,
         _ => SyntaxError,
     };
 }

@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Ravia.Compiler.Diagnostics;
 using Ravia.Compiler.Emission;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Previews;
 
 namespace Ravia.Compiler;
 
@@ -84,6 +85,44 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             if (result.SourceText is not null)
             {
                 spc.AddSource(result.HintName, result.SourceText);
+            }
+        });
+
+        IncrementalValuesProvider<CSharpPreviewCandidate> csharpPreviewCandidates = context.SyntaxProvider
+            .ForAttributeWithMetadataName(
+                fullyQualifiedMetadataName: RaviaPreviewDiscovery.PreviewAttributeMetadataName,
+                predicate: static (node, _) => node is ClassDeclarationSyntax or MethodDeclarationSyntax,
+                transform: static (ctx, _) => RaviaPreviewDiscovery.ExtractCSharpCandidate(ctx))
+            .Where(static candidate => candidate.HasValue)
+            .Select(static (candidate, _) => candidate!.Value);
+
+        IncrementalValueProvider<PreviewDiscoveryResult> previewDiscovery = context.CompilationProvider
+            .Combine(csharpPreviewCandidates.Collect().Combine(parsedRazorFiles.Collect()))
+            .Select(static (pair, ct) => RaviaPreviewDiscovery.Resolve(
+                pair.Left,
+                pair.Right.Left,
+                pair.Right.Right,
+                ct));
+
+        context.RegisterSourceOutput(previewDiscovery, static (spc, discovery) =>
+        {
+            for (int i = 0; i < discovery.Diagnostics.Length; i++)
+            {
+                PreviewDiagnosticModel info = discovery.Diagnostics[i];
+                Location loc = string.IsNullOrEmpty(info.FilePath)
+                    ? Location.None
+                    : info.Span.ToLocation(info.FilePath);
+                spc.ReportDiagnostic(Diagnostic.Create(
+                    RaviaDiagnostics.InvalidRaviaPreview,
+                    loc,
+                    info.TargetDisplay,
+                    info.Message));
+            }
+
+            string? previewSource = RaviaPreviewEmitter.Emit(discovery.Previews);
+            if (previewSource is not null)
+            {
+                spc.AddSource(RaviaPreviewEmitter.HintName, previewSource);
             }
         });
     }

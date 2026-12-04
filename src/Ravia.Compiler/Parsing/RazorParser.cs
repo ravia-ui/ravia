@@ -42,7 +42,8 @@ internal sealed partial class RazorParser
             EquatableArray<RazorNode>.FromList(rootNodes),
             EquatableArray<RazorCodeBlock>.FromList(parser._codeBlocks),
             EquatableArray<RazorDiagnosticInfo>.FromList(parser._diagnostics),
-            EquatableArray<RazorImplementsDirective>.FromList(parser._implements));
+            EquatableArray<RazorImplementsDirective>.FromList(parser._implements),
+            EquatableArray<RazorAttributeDirective>.FromList(parser._attributes));
     }
 
     private List<RazorNode> ParseNodes(bool stopOnCloseBrace, string? parentTag)
@@ -178,6 +179,9 @@ internal sealed partial class RazorParser
                 return true;
             case "implements":
                 ParseImplementsDirective(start, line, col);
+                return true;
+            case "attribute":
+                ParseAttributeDirective(start, line, col);
                 return true;
             case "inject":
                 ParseInjectDirective(start, line, col);

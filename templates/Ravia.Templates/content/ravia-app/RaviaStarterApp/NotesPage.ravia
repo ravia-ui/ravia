@@ -1,0 +1,91 @@
+@using Ravia.Controls
+@using Ravia.Navigation
+@using RaviaStarterApp.Models
+@attribute [RaviaPreview(Name = "NotesPage", Group = "Screens", Viewports = new[] { "phone", "tablet", "desktop" }, Themes = new[] { "light", "dark" })]
+
+<Col Class="flex-1 p-5 gap-4 bg-app" TestId="notes-page">
+    <Row Class="items-center justify-between gap-3">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">@(ShowPinnedOnly ? "Pinned Notes" : "All Notes")</Text>
+            <Text Class="text-sm text-secondary">@($"Showing {CountVisibleNotes()} items — zero-GC reactive store")</Text>
+        </Col>
+        <Button Class="min-h-[44px] px-4 py-2 rounded-lg bg-[#0369A1] text-white font-semibold"
+                TestId="new-note-btn"
+                OnClick="OpenNewNoteSheet">
+            <Text Class="text-sm font-semibold text-white">New Note</Text>
+        </Button>
+    </Row>
+
+    <ScrollView Class="flex-1">
+        <Col Class="gap-3 w-full">
+            @foreach (NoteItem item in ActiveStore.Items)
+            {
+                @if (!ShowPinnedOnly || item.IsPinned)
+                {
+                    <Button @key="@item.Id"
+                            Class="w-full min-h-[56px] p-4 rounded-xl bg-surface border border-subtle items-start justify-between"
+                            TestId="@item.RowTestId"
+                            OnClick="() => OpenInspector(item.Id)">
+                        <Col Class="gap-1 flex-1">
+                            <Text Class="text-base font-semibold text-primary">@item.Title</Text>
+                            <Text Class="text-xs text-secondary">@item.Body</Text>
+                        </Col>
+                        <Text Class="text-xs font-medium text-accent">@(item.IsPinned ? "Pinned" : item.Category)</Text>
+                    </Button>
+                }
+            }
+        </Col>
+    </ScrollView>
+</Col>
+
+@code {
+    private static readonly NotesStore DefaultPreviewStore = new();
+
+    [Parameter] public NotesStore? Store { get; set; }
+    [Parameter] public bool ShowPinnedOnly { get; set; }
+    [CascadingParameter] public INavigator? Navigator { get; set; }
+    [CascadingParameter] public OverlayController? Overlays { get; set; }
+
+    private NotesStore ActiveStore => Store ?? DefaultPreviewStore;
+
+    protected override void OnParametersSet()
+    {
+        Observe(ActiveStore);
+    }
+
+    private int CountVisibleNotes()
+    {
+        int count = 0;
+        List<NoteItem> items = ActiveStore.Items;
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (!ShowPinnedOnly || items[i].IsPinned)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private void OpenInspector(string id)
+    {
+        Navigator?.Push("/notes/" + id);
+    }
+
+    private void OpenNewNoteSheet() => RunAsync(async () =>
+    {
+        if (Overlays is null)
+        {
+            return;
+        }
+
+        OverlayResult<NewNoteResult> res = await Overlays.ShowSheetAsync<NewNoteResult>(
+            new SheetOptions("New Note"),
+            static () => new NewNoteSheet());
+        if (res.IsConfirmed && res.Value is not null)
+        {
+            ActiveStore.AddNote(res.Value.Title, "Note", res.Value.Body);
+        }
+    });
+}

@@ -4,6 +4,15 @@ namespace Ravia.Compiler.Styling;
 
 internal static partial class TailwindParser
 {
+    public static (string Prefix, float MinWidthPoints)[] GetResponsiveBreakpoints() =>
+        new[]
+        {
+            ("sm:", 640f),
+            ("md:", 768f),
+            ("lg:", 1024f),
+            ("xl:", 1280f),
+        };
+
     private static ParsedClassAttribute ParseClassAttributeSegmented(
         string rawValue,
         SourceSpan attrSpan,

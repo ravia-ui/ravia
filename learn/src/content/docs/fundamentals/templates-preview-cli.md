@@ -1,0 +1,49 @@
+---
+title: "Templates, [RaviaPreview] & ravia CLI"
+description: "Scaffolding cross-platform Ravia apps with dotnet new ravia (MAUI-style single-project and --split layouts via Ravia.App.targets), authoring reflection-free [RaviaPreview] components, and using the unified ravia CLI (preview, schema, mcp, devices)."
+---
+
+Ravia UI ships a thin MSBuild target package (`Ravia.App`), a `dotnet new` template pack (`Ravia.Templates`), reflection-free compile-time `[RaviaPreview]` rendering, and a unified `ravia` CLI tool (`Ravia.Cli`) so both developers and AI agents can scaffold, preview, inspect, and validate cross-platform apps with zero `Microsoft.Maui.Controls` and `0 B` steady-state GC.
+
+## Scaffolding a Cross-Platform App (`dotnet new ravia`)
+
+Install the template pack locally (via `make pack`) or from NuGet:
+
+```bash
+make pack
+dotnet new install artifacts/nuget/Ravia.Templates.0.0.1-alpha.1.nupkg
+
+# Default MAUI-style single multi-targeted project (net11.0;net11.0-ios;net11.0-android + Platforms/)
+dotnet new ravia -n FieldNotes --ravia-repo /path/to/RaviaUi
+
+# Split layout (FieldNotes.Shared + FieldNotes.Desktop / iOS / Android heads)
+dotnet new ravia -n FieldNotes --split --ravia-repo /path/to/RaviaUi
+
+# Desktop-only layout (omits net11.0-ios / net11.0-android when mobile workloads are not installed)
+dotnet new ravia -n FieldNotes --desktop-only --ravia-repo /path/to/RaviaUi
+```
+
+`Ravia.App.targets` handles platform scoping automatically without `Microsoft.Maui.Controls`:
+
+- **`Platforms/Desktop/`**, **`Platforms/iOS/`** (`Info.plist` mapped via `Link="Info.plist"`), and **`Platforms/Android/`** (`AndroidManifest.xml`) are scoped automatically by `RaviaTargetPlatform`.
+- **Release NativeAOT defaults:** Desktop `Release` builds enable `PublishAot=true`, `System.GC.ConserveMemory=9`, `DirectPInvoke` (`ravia_native`), and Apple framework linker arguments while stripping `Ravia.Diagnostics` and `RaviaPreviewRegistry.g.cs` to `0 B`.
+- **Starter quality gate:** Every scaffolded solution includes a paired `MyApp.Tests` project verifying multi-screen navigation, `<Form>` editing, `VisualLinter`, and `ZeroGcAssert` (`0 B` steady-state GC).
+
+## Reflection-Free `[RaviaPreview]` & `@attribute`
+
+Annotate any parameterless `.ravia` component (`@attribute [RaviaPreview(...)]`), C# `RaviaComponent` / `.ravia.cs` partial class, or `static` parameterless method returning `RaviaComponent` (for injecting ViewModels or parameters):
+
+[!code-csharp[M4d2PreviewSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/M4d2PreviewSnippets.cs)]
+
+`Ravia.Compiler` validates targets at build time (reporting **`RAV030`** on invalid targets, missing accessible parameterless constructors, non-`static` or parameterized methods, or duplicate preview names) and emits `RaviaPreviewRegistry.g.cs` guarded by `#if DEBUG || RAVIA_PREVIEW` with both `[assembly: RaviaPreviewProviderAttribute]` (`IRaviaPreviewProvider`) and a `[ModuleInitializer]`—incurring **`0 B`** in standard `Release` NativeAOT builds.
+
+## Unified `ravia` CLI (`Ravia.Cli`)
+
+Install `Ravia.Cli` as a .NET tool (`PackAsTool=true`, command `ravia`) or run directly via `dotnet run --project src/Ravia.Cli`:
+
+| Command | Purpose |
+|---|---|
+| `ravia preview --project <csproj>` | Builds with `-p:EnableRaviaPreview=true`, loads target + referenced local assemblies in a collectible `PreviewAssemblyLoadContext` (works for single-project `Exe`, `--split` `Exe` heads, and `Library` projects), and renders `<slug>.png`, annotated `<slug>.redline.png`, `<slug>.layout.json`, `<slug>.lint.json`, and `index.json` across `phone`/`tablet`/`desktop` or custom `WxH[@scale][:touch|pointer]` viewports and `light`/`dark` themes (`--fail-on-lint` for CI). |
+| `ravia schema [--format json\|markdown] [--project <path>]` | Dumps the single-source-of-truth Tailwind utility tokens, scales, semantic colors, breakpoints, built-in primitives, `Ravia.Controls` / `Ravia.Navigation` / `Ravia.Video` components, and optional `--project` custom `.ravia`/C# components for AI agents. |
+| `ravia mcp [--url ws://127.0.0.1:5921/] [--token <bearer>]` | Starts the BOM-free stdio MCP server (`RaviaDiagnosticsMcpServer`) bridged to a live `Ravia.Diagnostics` endpoint. |
+| `ravia devices [list [--json] \| forward [--remove] \| grant-android \| grant-ios]` | Lists desktop host, iOS Simulators (`xcrun simctl`), and Android devices/emulators (`adb`) with graceful missing-tool reporting, and manages `adb forward` + CI permission pre-grants. |

@@ -1,0 +1,118 @@
+@using Ravia.Controls
+@using Ravia.Navigation
+@using RaviaStarterApp.Models
+@implements ICanDeactivate
+
+<ScrollView Class="flex-1 p-5 bg-app">
+    <Col Class="gap-4 w-full" TestId="inspector-page">
+        <Row Class="items-center justify-between gap-2">
+            <Button Class="min-h-[44px] px-3 py-2 rounded-lg bg-surface border border-subtle"
+                    TestId="back-btn"
+                    OnClick="GoBack">
+                <Text Class="text-sm font-medium text-primary">Back</Text>
+            </Button>
+            <Text Class="text-lg font-bold text-primary">Note Inspector</Text>
+            <Box Class="w-16" />
+        </Row>
+
+        <Form Context="@_form" OnValidSubmit="SaveNote" Class="gap-4 p-4 rounded-xl bg-surface border border-subtle">
+            <Col Class="gap-1">
+                <Text Class="text-xs font-medium text-secondary">Title</Text>
+                <TextInput @bind-Value="_title"
+                           TestId="title-input"
+                           Placeholder="Enter note title..."
+                           Class="min-h-[44px] px-3 rounded-lg bg-app border border-strong text-primary" />
+                <ValidationMessage Field="Title" />
+            </Col>
+
+            <Col Class="gap-1">
+                <Text Class="text-xs font-medium text-secondary">Details</Text>
+                <TextInput @bind-Value="_body"
+                           TestId="body-input"
+                           Placeholder="Add details..."
+                           Class="min-h-[44px] px-3 rounded-lg bg-app border border-strong text-primary" />
+            </Col>
+
+            <Row Class="items-center justify-between min-h-[44px]">
+                <Text Class="text-sm font-medium text-primary">Pin to top</Text>
+                <Switch @bind-Value="_isPinned" TestId="pinned-switch" AriaLabel="Pin note" />
+            </Row>
+
+            <Row Class="items-center justify-end gap-3">
+                <Button Class="min-h-[44px] px-4 py-2 rounded-lg bg-[#0369A1]"
+                        TestId="save-note-btn"
+                        OnClick="RequestSave">
+                    <Text Class="text-sm font-semibold text-white">Save</Text>
+                </Button>
+            </Row>
+        </Form>
+    </Col>
+</ScrollView>
+
+@code {
+    private readonly FormContext _form = new();
+    private string _title = string.Empty;
+    private string _body = string.Empty;
+    private bool _isPinned;
+    private string? _loadedId;
+
+    [Parameter] public NotesStore? Store { get; set; }
+    [Parameter] public string NoteId { get; set; } = "1";
+    [CascadingParameter] public INavigator? Navigator { get; set; }
+
+    public bool CanDeactivateNow => !_form.IsDirty;
+
+    public ValueTask<bool> CanDeactivateAsync(NavigationLeaveReason reason, CancellationToken ct = default)
+    {
+        _ = reason;
+        _ = ct;
+        return ValueTask.FromResult(CanDeactivateNow);
+    }
+
+    protected override void OnInitialized()
+    {
+        _form.SetValidator(ctx =>
+        {
+            if (string.IsNullOrWhiteSpace(_title))
+            {
+                ctx.SetError("Title", "Title is required.");
+            }
+        });
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (string.Equals(_loadedId, NoteId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _loadedId = NoteId;
+        NoteItem? item = Store?.FindById(NoteId);
+        if (item is not null)
+        {
+            _title = item.Title;
+            _body = item.Body;
+            _isPinned = item.IsPinned;
+            _form.Reset();
+        }
+    }
+
+    private void RequestSave()
+    {
+        _form.RequestSubmit();
+    }
+
+    private void SaveNote()
+    {
+        Store?.UpdateNote(NoteId, _title, _body, _isPinned);
+        _form.Reset();
+        Navigator?.Pop();
+    }
+
+    private void GoBack()
+    {
+        _form.Reset();
+        Navigator?.Pop();
+    }
+}

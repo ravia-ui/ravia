@@ -1,0 +1,162 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Ravia UI Contributors",
+  "classifications": [
+    "UI",
+    "Desktop",
+    "Mobile",
+    "Ravia",
+    "NativeAOT"
+  ],
+  "identity": "Ravia.App.CSharp",
+  "name": "Ravia UI Cross-Platform App",
+  "shortName": "ravia",
+  "sourceName": "RaviaStarterApp",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "solution"
+  },
+  "forms": {
+    "stripNonAlphaNum": {
+      "identifier": "replace",
+      "pattern": "[^a-zA-Z0-9]",
+      "replacement": ""
+    },
+    "lowerSafe": {
+      "identifier": "chain",
+      "steps": [
+        "stripNonAlphaNum",
+        "lowerCase"
+      ]
+    }
+  },
+  "symbols": {
+    "split": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Use a split layout (MyApp.Shared + MyApp.Desktop/iOS/Android heads) instead of the default MAUI-style single multi-targeted project."
+    },
+    "desktop-only": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Target net11.0 desktop only (omits net11.0-ios and net11.0-android targets and mobile platform files)."
+    },
+    "ravia-repo": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "",
+      "replaces": "__RAVIA_REPO_ROOT__",
+      "description": "Optional path to a local RaviaUi repository checkout for ProjectReference dogfooding."
+    },
+    "app-id": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "",
+      "description": "Reverse-DNS mobile application identifier (defaults to com.companyname.<appname>)."
+    },
+    "ravia-version": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "0.0.1-alpha.1",
+      "replaces": "__RAVIA_VERSION__",
+      "description": "Ravia UI NuGet package version when RaviaRepoRoot is unset."
+    },
+    "lowerName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "lowerSafe"
+    },
+    "defaultAppId": {
+      "type": "generated",
+      "generator": "join",
+      "parameters": {
+        "symbols": [
+          {
+            "type": "const",
+            "value": "com.companyname."
+          },
+          {
+            "type": "ref",
+            "value": "lowerName"
+          }
+        ]
+      }
+    },
+    "effectiveAppId": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "app-id",
+        "fallbackVariableName": "defaultAppId"
+      },
+      "replaces": "com.companyname.raviastarterapp"
+    }
+  },
+  "sources": [
+    {
+      "condition": "(!split)",
+      "include": [
+        "RaviaStarterApp.slnx",
+        "RaviaStarterApp/**",
+        "RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj",
+        "RaviaStarterApp.Tests/AppWidgetTests.cs"
+      ],
+      "exclude": [
+        ".template.config/**"
+      ],
+      "modifiers": [
+        {
+          "condition": "(desktop-only)",
+          "exclude": [
+            "RaviaStarterApp/Platforms/iOS/**",
+            "RaviaStarterApp/Platforms/Android/**"
+          ]
+        }
+      ]
+    },
+    {
+      "condition": "(split)",
+      "source": "./RaviaStarterApp",
+      "target": "./RaviaStarterApp.Shared",
+      "include": [
+        "**/*"
+      ],
+      "exclude": [
+        "RaviaStarterApp.csproj",
+        "Platforms/**"
+      ]
+    },
+    {
+      "condition": "(split)",
+      "include": [
+        "Split/RaviaStarterApp.Split.slnx",
+        "Split/RaviaStarterApp.Shared/**",
+        "Split/RaviaStarterApp.Desktop/**",
+        "Split/RaviaStarterApp.iOS/**",
+        "Split/RaviaStarterApp.Android/**",
+        "Split/RaviaStarterApp.Tests.csproj",
+        "RaviaStarterApp.Tests/AppWidgetTests.cs"
+      ],
+      "rename": {
+        "Split/RaviaStarterApp.Split.slnx": "RaviaStarterApp.slnx",
+        "Split/RaviaStarterApp.Shared/": "RaviaStarterApp.Shared/",
+        "Split/RaviaStarterApp.Desktop/": "RaviaStarterApp.Desktop/",
+        "Split/RaviaStarterApp.iOS/": "RaviaStarterApp.iOS/",
+        "Split/RaviaStarterApp.Android/": "RaviaStarterApp.Android/",
+        "Split/RaviaStarterApp.Tests.csproj": "RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj"
+      },
+      "modifiers": [
+        {
+          "condition": "(desktop-only)",
+          "exclude": [
+            "Split/RaviaStarterApp.iOS/**",
+            "Split/RaviaStarterApp.Android/**"
+          ]
+        }
+      ]
+    }
+  ]
+}

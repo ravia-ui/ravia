@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj" />
+  <Project Path="RaviaStarterApp.Desktop/RaviaStarterApp.Desktop.csproj" />
+<!--#if (!desktop-only)-->
+  <Project Path="RaviaStarterApp.iOS/RaviaStarterApp.iOS.csproj" />
+  <Project Path="RaviaStarterApp.Android/RaviaStarterApp.Android.csproj" />
+<!--#endif-->
+  <Project Path="RaviaStarterApp.Tests/RaviaStarterApp.Tests.csproj" />
+</Solution>

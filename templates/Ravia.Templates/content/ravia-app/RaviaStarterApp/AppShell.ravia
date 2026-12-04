@@ -1,0 +1,43 @@
+@using Ravia.Controls
+@using Ravia.Navigation
+@implements IDisposable
+
+<OverlayHost Controller="@Overlays">
+    <AdaptiveScaffold Destinations="@_destinations" ShellController="@Shell">
+        <Header>
+            <Row Class="items-center gap-2 px-2 py-2">
+                <Icon Name="RaviaIcon.Grid" Class="w-5 h-5 text-accent" />
+                <Text Class="text-sm font-bold text-primary">RaviaStarterApp</Text>
+            </Row>
+        </Header>
+        <RailHeader>
+            <Box Class="py-2 items-center justify-center">
+                <Icon Name="RaviaIcon.Grid" Class="w-6 h-6 text-accent" />
+            </Box>
+        </RailHeader>
+        <Body>
+            <ShellNavHost Controller="@Shell" PlatformStyle="@NavigationPlatformStyle.Cupertino" />
+        </Body>
+    </AdaptiveScaffold>
+</OverlayHost>
+
+@code {
+    private static readonly AdaptiveDestination[] _destinations =
+    [
+        new("notes", "Notes", RaviaIcon.Home),
+        new("pinned", "Pinned", RaviaIcon.Star),
+    ];
+
+    [Parameter] public ShellNavigationController? Shell { get; set; }
+    [Parameter] public OverlayController? Overlays { get; set; }
+    [Parameter] public bool OwnsControllers { get; set; }
+
+    public void Dispose()
+    {
+        if (OwnsControllers)
+        {
+            Overlays?.Dispose();
+            Shell?.Dispose();
+        }
+    }
+}

@@ -80,6 +80,11 @@ internal sealed record RazorImplementsDirective(
     SourceSpan Span,
     SourceSpan TypeSpan);
 
+internal sealed record RazorAttributeDirective(
+    string AttributeList,
+    SourceSpan Span,
+    SourceSpan ContentSpan);
+
 internal sealed record RazorDocumentModel(
     string FilePath,
     string HintName,
@@ -89,4 +94,5 @@ internal sealed record RazorDocumentModel(
     EquatableArray<RazorNode> RootNodes,
     EquatableArray<RazorCodeBlock> CodeBlocks,
     EquatableArray<RazorDiagnosticInfo> Diagnostics,
-    EquatableArray<RazorImplementsDirective> Implements = default);
+    EquatableArray<RazorImplementsDirective> Implements = default,
+    EquatableArray<RazorAttributeDirective> Attributes = default);

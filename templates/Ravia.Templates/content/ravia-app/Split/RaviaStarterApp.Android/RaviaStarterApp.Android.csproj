@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>RaviaStarterApp.Android</AssemblyName>
+    <RootNamespace>RaviaStarterApp.Android</RootNamespace>
+    <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
+    <RaviaSingleProject>false</RaviaSingleProject>
+    <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+  </PropertyGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
+
+  <ItemGroup>
+    <ProjectReference Include="../RaviaStarterApp.Shared/RaviaStarterApp.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+    <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+  </ItemGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.targets" Condition="'$(RaviaRepoRoot)' != ''" />
+</Project>

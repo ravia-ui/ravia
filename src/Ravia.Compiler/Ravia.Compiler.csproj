@@ -20,6 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Cli" />
     <InternalsVisibleTo Include="Ravia.LanguageServer" />
     <InternalsVisibleTo Include="Ravia.LanguageServer.Tests" />
   </ItemGroup>

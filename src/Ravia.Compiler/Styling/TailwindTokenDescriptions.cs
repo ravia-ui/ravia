@@ -231,6 +231,8 @@ internal static class TailwindTokenDescriptions
         return $"{prefix}Ravia compile-time Tailwind utility `{token}`.";
     }
 
+    public static IReadOnlyDictionary<string, string> GetExactTokenDescriptions() => ExactDescriptions;
+
     public static bool TryGetPrimitive(string tagName, out RaviaPrimitiveMetadata metadata)
     {
         for (int i = 0; i < Primitives.Length; i++)

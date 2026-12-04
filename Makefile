@@ -194,4 +194,4 @@ clean: ## Remove .NET, Rust, and coverage build artifacts
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet clean $(DOTNET_SLN); \
 	fi
-	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts *.profraw *.profdata learn/_site learn/.astro learn/api/*.yml learn/api/.manifest learn/src/content/docs/api learn/obj
+	rm -rf target TestResults tests/*/TestResults BenchmarkDotNet.Artifacts artifacts/nuget *.profraw *.profdata learn/_site learn/.astro learn/api/*.yml learn/api/.manifest learn/src/content/docs/api learn/obj

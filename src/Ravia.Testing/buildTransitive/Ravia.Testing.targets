@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaTestingTargetsImported)' != 'true'">
+    <_RaviaTestingTargetsImported>true</_RaviaTestingTargetsImported>
+    <_RaviaTestNativeProfile Condition="'$(Configuration)' == 'Release'">release</_RaviaTestNativeProfile>
+    <_RaviaTestNativeProfile Condition="'$(_RaviaTestNativeProfile)' == ''">debug</_RaviaTestNativeProfile>
+    <_RaviaTestNativeDir Condition="'$(RaviaRepoRoot)' != ''">$(RaviaRepoRoot)/native/target/$(_RaviaTestNativeProfile)</_RaviaTestNativeDir>
+    <_RaviaTestDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</_RaviaTestDesktopDynamicLib>
+    <_RaviaTestDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</_RaviaTestDesktopDynamicLib>
+    <_RaviaTestDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</_RaviaTestDesktopDynamicLib>
+  </PropertyGroup>
+
+  <Target Name="_RaviaTestingIncludeDesktopNativeDynamicLib"
+          BeforeTargets="GetCopyToOutputDirectoryItems"
+          Condition="'$(RaviaRepoRoot)' != '' and '$(PublishAot)' != 'true' and '$(TargetFramework)' != '' and '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == ''">
+    <ItemGroup Condition="Exists('$(_RaviaTestNativeDir)/$(_RaviaTestDesktopDynamicLib)')">
+      <ContentWithTargetPath Include="$(_RaviaTestNativeDir)/$(_RaviaTestDesktopDynamicLib)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>$(_RaviaTestDesktopDynamicLib)</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+</Project>

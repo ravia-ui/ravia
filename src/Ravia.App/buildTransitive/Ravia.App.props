@@ -1,0 +1,29 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaAppPropsImported)' != 'true'">
+    <_RaviaAppPropsImported>true</_RaviaAppPropsImported>
+
+    <LangVersion Condition="'$(LangVersion)' == ''">15.0</LangVersion>
+    <Nullable Condition="'$(Nullable)' == ''">enable</Nullable>
+    <ImplicitUsings Condition="'$(ImplicitUsings)' == ''">enable</ImplicitUsings>
+    <AllowUnsafeBlocks Condition="'$(AllowUnsafeBlocks)' == ''">true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors Condition="'$(TreatWarningsAsErrors)' == ''">true</TreatWarningsAsErrors>
+    <IsAotCompatible Condition="'$(IsAotCompatible)' == ''">true</IsAotCompatible>
+    <EnableAotAnalyzer Condition="'$(EnableAotAnalyzer)' == ''">true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer Condition="'$(EnableTrimAnalyzer)' == ''">true</EnableTrimAnalyzer>
+
+    <!-- TargetFramework-independent Release AOT size/trim defaults evaluated before Sdk.targets. -->
+    <OptimizationPreference Condition="'$(OptimizationPreference)' == '' and '$(Configuration)' == 'Release'">Size</OptimizationPreference>
+    <EventSourceSupport Condition="'$(EventSourceSupport)' == '' and '$(Configuration)' == 'Release'">false</EventSourceSupport>
+    <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == '' and '$(Configuration)' == 'Release'">false</HttpActivityPropagationSupport>
+    <MetricsSupport Condition="'$(MetricsSupport)' == '' and '$(Configuration)' == 'Release'">false</MetricsSupport>
+
+    <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.0.1-alpha.1</RaviaVersion>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == '' and '$(RAVIA_REPO_ROOT)' != ''">$(RAVIA_REPO_ROOT)</RaviaRepoRoot>
+    <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
+  </PropertyGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props"
+          Condition="'$(RaviaRepoRoot)' != '' and Exists('$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props')" />
+</Project>

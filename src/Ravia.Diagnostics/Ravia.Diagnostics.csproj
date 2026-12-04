@@ -4,6 +4,8 @@
     <RootNamespace>Ravia.Diagnostics</RootNamespace>
     <PackageId>Ravia.Diagnostics</PackageId>
     <Description>Zero-overhead Debug / NativeAOT live loopback WebSocket JSON-RPC 2.0 diagnostics agent (ws://127.0.0.1:5921), GPU box-model &amp; tap-to-pick overlay, RaviaRemoteDriver : IRaviaDriver live E2E client, mobile CI permission helpers, and BOM-free MCP bridge for Ravia UI.</Description>
+    <!-- Enable NuGet packing once Ravia.Gpu, Ravia.Host, and Ravia.Testing pack in M6c. -->
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

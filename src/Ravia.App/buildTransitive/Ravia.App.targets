@@ -1,0 +1,204 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaAppTargetsImported)' != 'true'">
+    <_RaviaAppTargetsImported>true</_RaviaAppTargetsImported>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == '' and '$(RAVIA_REPO_ROOT)' != ''">$(RAVIA_REPO_ROOT)</RaviaRepoRoot>
+    <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+    <RaviaAppRole Condition="'$(RaviaAppRole)' == '' and '$(OutputType)' == 'Exe'">App</RaviaAppRole>
+    <RaviaAppRole Condition="'$(RaviaAppRole)' == ''">Library</RaviaAppRole>
+    <RaviaSingleProject Condition="'$(RaviaSingleProject)' == '' and '$(RaviaAppRole)' == 'App' and Exists('$(MSBuildProjectDirectory)/Platforms')">true</RaviaSingleProject>
+
+    <SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == '' and '$(RaviaTargetPlatform)' == 'ios'">16.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == '' and '$(RaviaTargetPlatform)' == 'android'">28.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib Condition="'$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android'">true</RaviaExcludeDesktopNativeLib>
+
+    <!-- Release NativeAOT defaults for desktop App targets (overridable via -p:PublishAot=false). -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaAppRole)' == 'App' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">true</PublishAot>
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == ''">true</InvariantGlobalization>
+    <OptimizationPreference Condition="'$(OptimizationPreference)' == '' and '$(PublishAot)' == 'true'">Size</OptimizationPreference>
+    <EventSourceSupport Condition="'$(EventSourceSupport)' == '' and '$(PublishAot)' == 'true'">false</EventSourceSupport>
+    <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == '' and '$(PublishAot)' == 'true'">false</HttpActivityPropagationSupport>
+    <MetricsSupport Condition="'$(MetricsSupport)' == '' and '$(PublishAot)' == 'true'">false</MetricsSupport>
+
+    <!-- Android manifest path in single-project mode. -->
+    <AndroidManifest Condition="'$(RaviaSingleProject)' == 'true' and '$(RaviaTargetPlatform)' == 'android' and '$(AndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/Platforms/Android/AndroidManifest.xml')">Platforms/Android/AndroidManifest.xml</AndroidManifest>
+
+    <!-- Diagnostics & Preview conditional compilation constants. -->
+    <DefineConstants Condition="'$(EnableRaviaDiagnostics)' == 'true'">$(DefineConstants);RAVIA_DIAGNOSTICS</DefineConstants>
+    <DefineConstants Condition="'$(EnableRaviaPreview)' == 'true'">$(DefineConstants);RAVIA_PREVIEW</DefineConstants>
+
+    <!-- Local repo native artifact paths when RaviaRepoRoot is set. -->
+    <_RaviaNativeProfile Condition="'$(Configuration)' == 'Release'">release</_RaviaNativeProfile>
+    <_RaviaNativeProfile Condition="'$(_RaviaNativeProfile)' == ''">debug</_RaviaNativeProfile>
+    <_RaviaNativeDir Condition="'$(RaviaRepoRoot)' != ''">$(RaviaRepoRoot)/native/target/$(_RaviaNativeProfile)</_RaviaNativeDir>
+    <_RaviaDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</_RaviaDesktopDynamicLib>
+    <_RaviaDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</_RaviaDesktopDynamicLib>
+    <_RaviaDesktopDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</_RaviaDesktopDynamicLib>
+  </PropertyGroup>
+
+  <Target Name="_RaviaAppIncludeDesktopNativeDynamicLib"
+          BeforeTargets="GetCopyToOutputDirectoryItems"
+          Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(PublishAot)' != 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
+    <ItemGroup Condition="Exists('$(_RaviaNativeDir)/$(_RaviaDesktopDynamicLib)')">
+      <ContentWithTargetPath Include="$(_RaviaNativeDir)/$(_RaviaDesktopDynamicLib)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>$(_RaviaDesktopDynamicLib)</TargetPath>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+
+  <!-- Feature switch stripping for Ravia.Diagnostics in Release builds. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Release' and '$(EnableRaviaDiagnostics)' != 'true'">
+    <RuntimeHostConfigurationOption Include="Ravia.Diagnostics.IsSupported" Value="false" Trim="true" />
+  </ItemGroup>
+
+  <!-- Memory-conserving GC defaults for desktop App targets. -->
+  <ItemGroup Condition="'$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+    <RuntimeHostConfigurationOption Include="System.GC.Concurrent" Value="false" />
+  </ItemGroup>
+
+  <!-- MAUI-style single-project Platforms/{Desktop,iOS,Android} scoping (zero Microsoft.Maui.Controls). -->
+  <ItemGroup Condition="'$(RaviaSingleProject)' == 'true' and '$(TargetFramework)' != ''">
+    <Compile Remove="Platforms/**" />
+    <None Remove="Platforms/**" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaSingleProject)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
+    <Compile Include="Platforms/Desktop/**/*.cs" Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Desktop')" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaSingleProject)' == 'true' and '$(RaviaTargetPlatform)' == 'ios'">
+    <Compile Include="Platforms/iOS/**/*.cs" Condition="Exists('$(MSBuildProjectDirectory)/Platforms/iOS')" />
+    <None Include="Platforms/iOS/Info.plist"
+          Link="Info.plist"
+          LogicalName="Info.plist"
+          Condition="Exists('$(MSBuildProjectDirectory)/Platforms/iOS/Info.plist')" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaSingleProject)' == 'true' and '$(RaviaTargetPlatform)' == 'android'">
+    <Compile Include="Platforms/Android/**/*.cs" Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Android')" />
+    <AndroidResource Include="Platforms/Android/Resources/**/*" Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Android/Resources')" />
+  </ItemGroup>
+
+  <!-- Local RaviaRepoRoot ProjectReferences (pre-M6c dogfooding & CI). -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(TargetFramework)' != ''">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Navigation/Ravia.Navigation.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Compiler/Ravia.Compiler.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Diagnostics/Ravia.Diagnostics.csproj"
+                      Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Diagnostics/Ravia.Diagnostics.csproj"
+                      Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'android'">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Diagnostics/Ravia.Diagnostics.csproj"
+                      Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
+  </ItemGroup>
+
+  <!-- Explicit Ravia.Diagnostics.targets import in RaviaRepoRoot mode (ProjectReference does not auto-import buildTransitive). -->
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets"
+          Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and ('$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true') and Exists('$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets')" />
+
+  <!-- NuGet PackageReference mode when RaviaRepoRoot is unset (M6c+ NuGet consumption). -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(TargetFramework)' != ''">
+    <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Navigation" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Controls" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
+    <PackageReference Include="Ravia.Host" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Diagnostics" Version="$(RaviaVersion)" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
+    <PackageReference Include="Ravia.Host.iOS" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Bridge.MauiEssentials" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Diagnostics" Version="$(RaviaVersion)" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'android'">
+    <PackageReference Include="Ravia.Host.Android" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Bridge.MauiEssentials" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Diagnostics" Version="$(RaviaVersion)" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
+  </ItemGroup>
+
+  <!-- DirectPInvoke & staticlib linking for Desktop Release NativeAOT and iOS Exe targets. -->
+  <ItemGroup Condition="'$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(RaviaRepoRoot)' != ''">
+    <DirectPInvoke Include="ravia_native" />
+    <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(_RaviaNativeDir)/libravia_native.a" />
+    <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(_RaviaNativeDir)/ravia_native.lib" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
+    <DirectPInvoke Include="ravia_native" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">
+    <LinkerArg Include="-Wl,-framework,Metal" />
+    <LinkerArg Include="-Wl,-framework,QuartzCore" />
+    <LinkerArg Include="-Wl,-framework,AppKit" />
+    <LinkerArg Include="-Wl,-framework,CoreGraphics" />
+    <LinkerArg Include="-Wl,-framework,CoreText" />
+    <LinkerArg Include="-Wl,-framework,CoreFoundation" />
+    <LinkerArg Include="-Wl,-framework,CoreVideo" />
+    <LinkerArg Include="-Wl,-framework,ImageIO" />
+    <LinkerArg Include="-Wl,-framework,IOSurface" />
+    <LinkerArg Include="-Wl,-framework,Foundation" />
+    <LinkerArg Include="-lobjc" />
+    <LinkerArg Include="-liconv" />
+  </ItemGroup>
+
+  <Target Name="_RaviaAppRemoveNativeDynamicLibForAot"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RaviaAppRemoveDesktopNativeLibForMobile"
+          AfterTargets="_GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences;GetCopyToOutputDirectoryItems;ComputeResolvedFilesToPublishList;_ComputeNativeReferences"
+          BeforeTargets="CopyFilesToOutputDirectory;_ComputeDynamicLibrariesToReidentify"
+          Condition="'$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android'">
+    <ItemGroup>
+      <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)"
+                                           Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_SourceItemsToCopyToOutputDirectoryAlways)"
+                                                 Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <ContentWithTargetPath Remove="@(ContentWithTargetPath)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <_FileNativeReference Remove="@(_FileNativeReference)"
+                            Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+      <NativeReference Remove="@(NativeReference)"
+                       Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+</Project>
