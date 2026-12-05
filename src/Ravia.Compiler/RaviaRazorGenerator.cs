@@ -28,12 +28,14 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
                 provider.GlobalOptions.TryGetValue("build_property.ProjectDir", out string? projectDir);
                 provider.GlobalOptions.TryGetValue("build_property._RaviaAssetManifest", out string? assetManifest);
+                provider.GlobalOptions.TryGetValue("build_property._RaviaFontManifest", out string? fontManifest);
                 provider.GlobalOptions.TryGetValue("build_property._RaviaGlobalUsings", out string? globalUsings);
                 provider.GlobalOptions.TryGetValue("build_property._RaviaPackageId", out string? packageId);
                 return new ProjectOptionsModel(
                     rootNs,
                     projectDir,
                     ParseAssetManifest(assetManifest),
+                    FontPackageTable.ParseManifest(fontManifest),
                     ParseGlobalUsings(globalUsings),
                     string.IsNullOrWhiteSpace(packageId) ? null : packageId!.Trim());
             });
@@ -52,6 +54,47 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 if (source is not null)
                 {
                     spc.AddSource(RaviaAssetPackageEmitter.HintName, source);
+                }
+
+                for (int i = 0; i < opts.Fonts.Diagnostics.Length; i++)
+                {
+                    FontManifestDiagnostic d = opts.Fonts.Diagnostics[i];
+                    spc.ReportDiagnostic(Diagnostic.Create(
+                        RaviaDiagnostics.InvalidRaviaFont,
+                        Location.None,
+                        d.Subject,
+                        d.Message));
+                }
+
+                string? fontPkgSource = RaviaFontPackageEmitter.EmitPackageManifest(
+                    effectivePackageId,
+                    opts.RootNamespace,
+                    opts.Fonts.Entries);
+                if (fontPkgSource is not null)
+                {
+                    spc.AddSource(RaviaFontPackageEmitter.PackageHintName, fontPkgSource);
+                }
+            });
+
+        // Discover local + referenced [assembly: RaviaFontPackage] manifests and emit consumer-side NativeAOT bootstrap.
+        IncrementalValueProvider<FontPackageTable> fontPackages = context.CompilationProvider
+            .Combine(projectOptions)
+            .Select(static (pair, ct) => FontPackageTable.Build(
+                pair.Left,
+                pair.Right.PackageId,
+                pair.Right.Fonts.Entries,
+                ct));
+
+        context.RegisterSourceOutput(
+            fontPackages.Combine(projectOptions.Combine(assemblyNameProvider)),
+            static (spc, pair) =>
+            {
+                FontPackageTable table = pair.Left;
+                string? effectivePackageId = pair.Right.Left.PackageId ?? pair.Right.Right;
+                string? bootstrapSource = RaviaFontPackageEmitter.EmitConsumerBootstrap(effectivePackageId, table);
+                if (bootstrapSource is not null)
+                {
+                    spc.AddSource(RaviaFontPackageEmitter.BootstrapHintName, bootstrapSource);
                 }
             });
 
@@ -342,6 +385,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
         public readonly string? RootNamespace;
         public readonly string? ProjectDir;
         public readonly EquatableArray<string> Assets;
+        public readonly ParsedFontManifest Fonts;
         public readonly EquatableArray<string> GlobalUsings;
         public readonly string? PackageId;
 
@@ -349,12 +393,14 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             string? rootNamespace,
             string? projectDir,
             EquatableArray<string> assets,
+            ParsedFontManifest fonts,
             EquatableArray<string> globalUsings,
             string? packageId)
         {
             RootNamespace = rootNamespace;
             ProjectDir = projectDir;
             Assets = assets;
+            Fonts = fonts;
             GlobalUsings = globalUsings;
             PackageId = packageId;
         }
@@ -363,6 +409,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             string.Equals(RootNamespace, other.RootNamespace, StringComparison.Ordinal) &&
             string.Equals(ProjectDir, other.ProjectDir, StringComparison.Ordinal) &&
             Assets.Equals(other.Assets) &&
+            Fonts.Equals(other.Fonts) &&
             GlobalUsings.Equals(other.GlobalUsings) &&
             string.Equals(PackageId, other.PackageId, StringComparison.Ordinal);
 
@@ -375,6 +422,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 int h = RootNamespace is null ? 0 : StringComparer.Ordinal.GetHashCode(RootNamespace);
                 h = (h * 397) ^ (ProjectDir is null ? 0 : StringComparer.Ordinal.GetHashCode(ProjectDir));
                 h = (h * 397) ^ Assets.GetHashCode();
+                h = (h * 397) ^ Fonts.GetHashCode();
                 h = (h * 397) ^ GlobalUsings.GetHashCode();
                 h = (h * 397) ^ (PackageId is null ? 0 : StringComparer.Ordinal.GetHashCode(PackageId));
                 return h;

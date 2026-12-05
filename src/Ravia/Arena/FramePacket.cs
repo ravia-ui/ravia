@@ -4,7 +4,7 @@ namespace Ravia;
 
 /// <summary>
 /// Zero-copy FFI descriptor pointing into the active half of a <see cref="FrameArena"/>
-/// (<c>80</c> bytes, align <c>8</c>).
+/// (<c>128</c> bytes, align <c>8</c>, exact <c>2 × 64 B</c> cache lines).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FramePacket
@@ -24,7 +24,7 @@ public unsafe struct FramePacket
     /// <summary>Number of populated nodes (<c>&lt;= 4096</c>, offset <c>32</c>).</summary>
     public uint NodeCount;
 
-    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 817,152</c>, offset <c>36</c>).</summary>
+    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 676,352</c>, offset <c>36</c>).</summary>
     public uint Utf8ByteCount;
 
     /// <summary>Number of populated <see cref="VisualEffect"/> side-table entries (<c>&lt;= 4095</c>, offset <c>40</c>).</summary>
@@ -53,4 +53,28 @@ public unsafe struct FramePacket
 
     /// <summary>Reserved alignment padding (offset <c>76</c>).</summary>
     public uint Reserved2;
+
+    /// <summary>Pointer to 1-based <c>ushort[NodeCount]</c> <see cref="NodeExt"/> lookup indices (<c>0</c> = none, offset <c>80</c>).</summary>
+    public ushort* NodeExtIndices;
+
+    /// <summary>Pointer to the active half-arena's <see cref="NodeExt"/> side-table (offset <c>88</c>).</summary>
+    public NodeExt* NodeExts;
+
+    /// <summary>Pointer to the active half-arena's <see cref="RichTextSpan"/> side-table (offset <c>96</c>).</summary>
+    public RichTextSpan* RichTextSpans;
+
+    /// <summary>Pointer to the active half-arena's <see cref="SelectionHighlight"/> side-table (offset <c>104</c>).</summary>
+    public SelectionHighlight* SelectionHighlights;
+
+    /// <summary>Number of populated <see cref="NodeExt"/> side-table entries (<c>&lt;= 2048</c>, offset <c>112</c>).</summary>
+    public uint NodeExtCount;
+
+    /// <summary>Number of populated <see cref="RichTextSpan"/> side-table entries (<c>&lt;= 2048</c>, offset <c>116</c>).</summary>
+    public uint RichTextSpanCount;
+
+    /// <summary>Number of populated <see cref="SelectionHighlight"/> side-table entries (<c>&lt;= 64</c>, offset <c>120</c>).</summary>
+    public uint SelectionHighlightCount;
+
+    /// <summary>OS accessibility text scale multiplier (<c>0</c> treated as <c>1.0</c>, clamped <c>[0.5, 4.0]</c>, offset <c>124</c>).</summary>
+    public float OsTextScale;
 }

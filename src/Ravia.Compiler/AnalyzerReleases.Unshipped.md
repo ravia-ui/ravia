@@ -26,3 +26,5 @@ RAV031 | Ravia.DI | Error | Ambiguous constructor for compile-time component dep
 RAV032 | Ravia.DI | Error | Unsupported parameter modifier on compile-time DI component constructor
 RAV033 | Ravia.DI | Error | Invalid, duplicate, or inaccessible @inject / [Inject] declaration
 RAV034 | Ravia.Tailwind | Error | Invalid custom theme definition in ravia.theme.json or ravia.theme.css
+RAV035 | Ravia.Assets | Error | Invalid, duplicate, or missing-Family RaviaFont declaration
+RAV036 | Ravia.Razor | Error | Invalid RichText or Span placement, child element, or layout utility token

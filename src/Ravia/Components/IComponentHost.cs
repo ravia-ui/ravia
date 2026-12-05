@@ -71,6 +71,12 @@ public interface IComponentHost
     /// <summary>Zero-GC single-line text input buffer table owned by this host.</summary>
     TextInputStateTable TextInputStates { get; }
 
+    /// <summary>Zero-GC read-only <c>&lt;SelectionArea&gt;</c> state table owned by this host.</summary>
+    SelectionAreaStateTable? SelectionAreas => null;
+
+    /// <summary>OS accessibility text scale factor (clamped to <c>[0.5, 4.0]</c>, defaults to <c>1.0</c>).</summary>
+    float OsTextScale => 1.0f;
+
     /// <summary>Zero-GC per-node <c>&lt;Image&gt;</c> slot table for post-layout bucket sizing.</summary>
     ImageSlotTable ImageSlots { get; }
 

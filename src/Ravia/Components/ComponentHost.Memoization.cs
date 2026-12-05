@@ -65,6 +65,11 @@ public sealed partial class ComponentHost
             uint utf8Start = builder.Utf8ByteCount;
 
             instance.Render(ref builder, rootId);
+            if (builder.Arena is not null)
+            {
+                builder.Arena.OsTextScale = _osTextScale;
+                _selectionAreas.FinalizeFrameAndEmitHighlights(builder.Arena, _currentFrame);
+            }
 
             RecomputeDescendantMetadata(slot);
             if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)

@@ -12,7 +12,7 @@ internal sealed partial class RazorParser
         ["header"] = "<Row>",
         ["footer"] = "<Row>",
         ["nav"] = "<Row> or <Col>",
-        ["span"] = "<Text>",
+        ["span"] = "<Text> or <Span> (inside <RichText>)",
         ["p"] = "<Text>",
         ["label"] = "<Text>",
         ["h1"] = "<Text>",
@@ -39,7 +39,7 @@ internal sealed partial class RazorParser
         ["MapMarker"] = "M3",
     };
 
-    private static void NormalizeNodeList(List<RazorNode> children)
+    private static void NormalizeNodeList(List<RazorNode> children, bool preserveBoundaryWhitespace = false)
     {
         var normalized = new List<RazorNode>(children.Count);
         var run = new List<RazorNode>();
@@ -53,18 +53,18 @@ internal sealed partial class RazorParser
             }
             else
             {
-                FlushInlineRun(run, normalized);
+                FlushInlineRun(run, normalized, preserveBoundaryWhitespace);
                 normalized.Add(node);
             }
         }
 
-        FlushInlineRun(run, normalized);
+        FlushInlineRun(run, normalized, preserveBoundaryWhitespace);
 
         children.Clear();
         children.AddRange(normalized);
     }
 
-    private static void FlushInlineRun(List<RazorNode> run, List<RazorNode> output)
+    private static void FlushInlineRun(List<RazorNode> run, List<RazorNode> output, bool preserveBoundaryWhitespace = false)
     {
         if (run.Count == 0)
         {
@@ -85,12 +85,26 @@ internal sealed partial class RazorParser
         bool hasTextOrExpr = false;
         int lineBreakCount = 0;
         SourceSpan firstLineBreakSpan = default;
+        SourceSpan firstTextSpan = default;
+        bool hasAnyTextNode = false;
         for (int i = 0; i < run.Count; i++)
         {
-            if (run[i] is RazorExpressionNode ||
-                (run[i] is RazorTextNode t && !string.IsNullOrWhiteSpace(t.Text)))
+            if (run[i] is RazorExpressionNode)
             {
                 hasTextOrExpr = true;
+            }
+            else if (run[i] is RazorTextNode t)
+            {
+                if (!hasAnyTextNode)
+                {
+                    firstTextSpan = t.Span;
+                    hasAnyTextNode = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(t.Text))
+                {
+                    hasTextOrExpr = true;
+                }
             }
             else if (run[i] is RazorLineBreakNode lb)
             {
@@ -105,6 +119,11 @@ internal sealed partial class RazorParser
 
         if (!hasTextOrExpr && lineBreakCount == 0)
         {
+            if (preserveBoundaryWhitespace && hasAnyTextNode)
+            {
+                output.Add(new RazorTextNode(" ", firstTextSpan));
+            }
+
             run.Clear();
             return;
         }
@@ -123,8 +142,8 @@ internal sealed partial class RazorParser
         {
             if (run[i] is RazorTextNode textNode)
             {
-                bool trimStart = i == 0 || run[i - 1] is RazorLineBreakNode;
-                bool trimEnd = i == run.Count - 1 || run[i + 1] is RazorLineBreakNode;
+                bool trimStart = (!preserveBoundaryWhitespace && i == 0) || (i > 0 && run[i - 1] is RazorLineBreakNode);
+                bool trimEnd = (!preserveBoundaryWhitespace && i == run.Count - 1) || (i < run.Count - 1 && run[i + 1] is RazorLineBreakNode);
                 string collapsed = RazorLexer.NormalizeTextWhitespace(textNode.Text, trimStart: trimStart, trimEnd: trimEnd);
                 if (collapsed.Length > 0)
                 {

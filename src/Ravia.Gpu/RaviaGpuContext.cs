@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Ravia.Gpu;
 
 /// <summary>
@@ -18,7 +20,13 @@ internal interface IRaviaContextDetachTarget
 public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoderBackend, IDisposable
 {
     private readonly Lock _attachLock = new();
+    private readonly List<RaviaFontRegistry.RegisteredFontRecord> _pendingFontScratch = new(16);
     private nint _handle;
+    private long _syncedFontEpoch = -1;
+    private long _syncedFontSequence;
+    private long _syncedRemovalEpoch;
+    private RaviaStatus _lastFontSyncStatus = RaviaStatus.Ok;
+    private int _failedFontSyncCount;
     private object? _imageManagerOwner;
     private WeakReference<IRaviaContextDetachTarget>? _primaryRenderer;
     private List<WeakReference<IRaviaContextDetachTarget>>? _extraRenderers;
@@ -43,12 +51,151 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
     }
 
     /// <summary>
+    /// Status returned by the most recent failed native font registration during
+    /// <see cref="SyncRegisteredFontsIfNeeded"/>, or <see cref="RaviaStatus.Ok"/> when all synced cleanly.
+    /// </summary>
+    public RaviaStatus LastFontSyncStatus => _lastFontSyncStatus;
+
+    /// <summary>
+    /// Number of native font registrations that failed on this context since creation or last full resync.
+    /// </summary>
+    public int FailedFontSyncCount => _failedFontSyncCount;
+
+    /// <summary>
+    /// Lazily synchronizes newly registered fonts from <see cref="RaviaFontRegistry"/> into this
+    /// native context, purging and resyncing if a collectible <c>AssemblyLoadContext</c> unloaded.
+    /// Fast path is a single <c>Volatile.Read</c> epoch comparison (<c>0 B</c> steady-state GC).
+    /// </summary>
+    public void SyncRegisteredFontsIfNeeded()
+    {
+        long currentEpoch = RaviaFontRegistry.FontEpoch;
+        if (Volatile.Read(ref _syncedFontEpoch) == currentEpoch)
+        {
+            return;
+        }
+
+        nint handle = Handle;
+        lock (_attachLock)
+        {
+            long latestEpoch = RaviaFontRegistry.FontEpoch;
+            if (_syncedFontEpoch == latestEpoch)
+            {
+                return;
+            }
+
+            long snapshotEpoch = RaviaFontRegistry.CopyEntriesAfter(
+                _syncedFontSequence,
+                _pendingFontScratch,
+                out long snapshotRemovalEpoch);
+
+            if (snapshotRemovalEpoch != _syncedRemovalEpoch)
+            {
+                RaviaStatus clearStatus = NativeMethods.FontClearCustom(handle);
+                if (clearStatus != RaviaStatus.Ok)
+                {
+                    _pendingFontScratch.Clear();
+                    _lastFontSyncStatus = clearStatus;
+                    _failedFontSyncCount++;
+                    return;
+                }
+
+                _syncedRemovalEpoch = snapshotRemovalEpoch;
+                _syncedFontSequence = 0;
+                _failedFontSyncCount = 0;
+                _lastFontSyncStatus = RaviaStatus.Ok;
+                snapshotEpoch = RaviaFontRegistry.CopyEntriesAfter(
+                    0,
+                    _pendingFontScratch,
+                    out snapshotRemovalEpoch);
+            }
+
+            long maxSeq = _syncedFontSequence;
+            bool hasTransientFailure = false;
+            for (int i = 0; i < _pendingFontScratch.Count; i++)
+            {
+                RaviaFontRegistry.RegisteredFontRecord entry = _pendingFontScratch[i];
+                RaviaStatus status = RaviaStatus.Ok;
+                if (entry.Bytes is { Length: > 0 } fontBytes)
+                {
+                    fixed (byte* ptr = fontBytes)
+                    {
+                        status = NativeMethods.FontRegisterMemory(handle, entry.FamilyId, ptr, (uint)fontBytes.Length);
+                    }
+                }
+                else if (!string.IsNullOrEmpty(entry.FilePath))
+                {
+                    status = RegisterFilePathToNative(handle, entry.FamilyId, entry.FilePath);
+                }
+
+                if (status == RaviaStatus.Ok)
+                {
+                    if (entry.Sequence > maxSeq)
+                    {
+                        maxSeq = entry.Sequence;
+                    }
+                }
+                else if (status is RaviaStatus.OutOfMemory or RaviaStatus.InternalPanic)
+                {
+                    // Transient native failure: preserve sequence/epoch so a later frame retries.
+                    _lastFontSyncStatus = status;
+                    _failedFontSyncCount++;
+                    hasTransientFailure = true;
+                    break;
+                }
+                else
+                {
+                    // Permanent bad font data/path: record diagnostic status and advance past the
+                    // broken entry so steady-state frames stay O(1) 0-GC without retrying at 120 Hz.
+                    _lastFontSyncStatus = status;
+                    _failedFontSyncCount++;
+                    if (entry.Sequence > maxSeq)
+                    {
+                        maxSeq = entry.Sequence;
+                    }
+                }
+            }
+
+            _pendingFontScratch.Clear();
+            _syncedFontSequence = maxSeq;
+            if (!hasTransientFailure && snapshotRemovalEpoch == _syncedRemovalEpoch)
+            {
+                Volatile.Write(ref _syncedFontEpoch, snapshotEpoch);
+            }
+        }
+    }
+
+    private static RaviaStatus RegisterFilePathToNative(nint handle, ushort familyId, string filePath)
+    {
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(filePath.Length);
+        if (maxBytes <= 1024)
+        {
+            Span<byte> stackPath = stackalloc byte[maxBytes];
+            int written = Encoding.UTF8.GetBytes(filePath, stackPath);
+            fixed (byte* ptr = stackPath)
+            {
+                return NativeMethods.FontRegisterFile(handle, familyId, ptr, (uint)written);
+            }
+        }
+
+        byte[] pathUtf8 = Encoding.UTF8.GetBytes(filePath);
+        fixed (byte* ptr = pathUtf8)
+        {
+            return NativeMethods.FontRegisterFile(handle, familyId, ptr, (uint)pathUtf8.Length);
+        }
+    }
+
+    /// <summary>
     /// Computes Flexbox layout for the active frame in <paramref name="arena"/> and writes global
     /// logical <see cref="LayoutBox"/> bounds back into the active half-arena with 0 GC allocations.
     /// </summary>
     public RaviaStatus TryComputeLayout(FrameArena arena)
     {
         ArgumentNullException.ThrowIfNull(arena);
+        if (arena.NodeExtCount > 0)
+        {
+            SyncRegisteredFontsIfNeeded();
+        }
+
         nint handle = Handle;
         FramePacket packet = arena.BuildPacket();
         return NativeMethods.LayoutCompute(handle, &packet);
@@ -263,6 +410,132 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
                 (uint)outRects.Length,
                 &count);
             RaviaNativeException.ThrowIfFailed("ravia_text_measure_multiline_selection", status);
+        }
+
+        return (int)Math.Min(count, (uint)outRects.Length);
+    }
+
+    /// <inheritdoc />
+    public TextHitTestExtResult HitTestTextExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale)
+    {
+        if (hasExt || !spans.IsEmpty)
+        {
+            SyncRegisteredFontsIfNeeded();
+        }
+
+        nint handle = Handle;
+        if (utf8Text.IsEmpty)
+        {
+            return new TextHitTestExtResult(0, -1, 0);
+        }
+
+        float safeDpi = float.IsFinite(dpiScale) && dpiScale > 0f ? dpiScale : 1f;
+        float safeOs = float.IsFinite(osTextScale) && osTextScale > 0f ? osTextScale : 1f;
+        NodeExt localExt = ext;
+        uint byteIndex = 0;
+        uint spanIndex = uint.MaxValue;
+        ushort linkId = 0;
+        fixed (byte* ptr = utf8Text)
+        fixed (RichTextSpan* spansPtr = spans)
+        {
+            RaviaStatus status = NativeMethods.TextHitTestExt(
+                handle,
+                ptr,
+                (uint)utf8Text.Length,
+                hasExt ? &localExt : null,
+                spans.IsEmpty ? null : spansPtr,
+                (uint)spans.Length,
+                logicalX,
+                logicalY,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                noWrap ? (byte)1 : (byte)0,
+                safeDpi,
+                safeOs,
+                &byteIndex,
+                &spanIndex,
+                &linkId);
+            RaviaNativeException.ThrowIfFailed("ravia_text_hit_test_ext", status);
+        }
+
+        int clampedByte = (int)Math.Min(byteIndex, (uint)utf8Text.Length);
+        int resolvedSpan = spanIndex == uint.MaxValue ? -1 : (int)spanIndex;
+        return new TextHitTestExtResult(clampedByte, resolvedSpan, linkId);
+    }
+
+    /// <inheritdoc />
+    public int MeasureSelectionExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        int startByte,
+        int endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale,
+        Span<SelectionRect> outRects)
+    {
+        if (hasExt || !spans.IsEmpty)
+        {
+            SyncRegisteredFontsIfNeeded();
+        }
+
+        nint handle = Handle;
+        if (utf8Text.IsEmpty || outRects.IsEmpty)
+        {
+            return 0;
+        }
+
+        float safeDpi = float.IsFinite(dpiScale) && dpiScale > 0f ? dpiScale : 1f;
+        float safeOs = float.IsFinite(osTextScale) && osTextScale > 0f ? osTextScale : 1f;
+        uint clampedStart = (uint)Math.Clamp(startByte, 0, utf8Text.Length);
+        uint clampedEnd = (uint)Math.Clamp(endByte, 0, utf8Text.Length);
+        NodeExt localExt = ext;
+        uint count = 0;
+        fixed (byte* ptr = utf8Text)
+        fixed (RichTextSpan* spansPtr = spans)
+        fixed (SelectionRect* rectPtr = outRects)
+        {
+            RaviaStatus status = NativeMethods.TextMeasureSelectionExt(
+                handle,
+                ptr,
+                (uint)utf8Text.Length,
+                hasExt ? &localExt : null,
+                spans.IsEmpty ? null : spansPtr,
+                (uint)spans.Length,
+                clampedStart,
+                clampedEnd,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                noWrap ? (byte)1 : (byte)0,
+                safeDpi,
+                safeOs,
+                rectPtr,
+                (uint)outRects.Length,
+                &count);
+            RaviaNativeException.ThrowIfFailed("ravia_text_measure_selection_ext", status);
         }
 
         return (int)Math.Min(count, (uint)outRects.Length);

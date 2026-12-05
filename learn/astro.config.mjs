@@ -74,6 +74,7 @@ export default defineConfig({
           label: 'Styling & Motion',
           items: [
             { label: 'Tailwind utility reference', slug: 'styling/tailwind-tokens' },
+            { label: 'Typography, RichText & SelectionArea', slug: 'styling/typography-richtext-selection' },
             { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
             { label: 'Animations & transitions', slug: 'styling/animations' },
           ],

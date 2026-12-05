@@ -127,7 +127,8 @@ internal sealed partial class RazorParser
 
         if (nodes.Count > 0)
         {
-            NormalizeNodeList(nodes);
+            bool preserveBoundaryWhitespace = string.Equals(parentTag, "Span", StringComparison.Ordinal);
+            NormalizeNodeList(nodes, preserveBoundaryWhitespace);
         }
 
         return nodes;

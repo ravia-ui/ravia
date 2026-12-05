@@ -31,6 +31,9 @@ var image_atlas: texture_2d<f32>;
 @group(0) @binding(5)
 var image_sampler: sampler;
 
+@group(0) @binding(6)
+var color_glyph_atlas: texture_2d<f32>;
+
 @group(1) @binding(0)
 var standalone_image: texture_2d<f32>;
 
@@ -201,8 +204,34 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if kind == 2u {
         // Explicit mip level 0 avoids implicit-derivative WGSL uniformity rules after `discard`
         // and skips texture fetches completely on shadow (kind=0) and quad (kind=1) fragments.
+        // Evaluate optional `TextOverflow.Fade` in unrotated local space (`params = [rx0, rx1, by0, by1]`).
+        let unrotated_px = in.rect_px.xy + in.rect_px.zw * 0.5 + in.local_px;
+        var fade = 1.0;
+        if in.params.y > in.params.x {
+            fade = fade * clamp((in.params.y - unrotated_px.x) / (in.params.y - in.params.x), 0.0, 1.0);
+        }
+        if in.params.w > in.params.z {
+            fade = fade * clamp((in.params.w - unrotated_px.y) / (in.params.w - in.params.z), 0.0, 1.0);
+        }
+        if fade <= 0.001 {
+            discard;
+        }
+
+        let tex_tier = (in.packed_colors.x >> 24u) & 0xFFu;
+        if tex_tier == 1u {
+            // Premultiplied `Rgba8Unorm` color emoji atlas: unpremultiply before straight-alpha blend,
+            // scaling alpha by both hierarchical `VisualEffect.Opacity` and `primary_color.a`.
+            let texel = textureSampleLevel(color_glyph_atlas, glyph_sampler, in.uv, 0.0);
+            let out_alpha = texel.a * primary_color.a * opacity * fade;
+            if out_alpha <= 0.001 {
+                discard;
+            }
+            let rgb = texel.rgb / max(texel.a, 1e-5);
+            return vec4<f32>(rgb, out_alpha);
+        }
+
         let glyph_cov = textureSampleLevel(glyph_atlas, glyph_sampler, in.uv, 0.0).r;
-        let out_alpha = primary_color.a * glyph_cov * opacity;
+        let out_alpha = primary_color.a * glyph_cov * opacity * fade;
         if out_alpha <= 0.001 {
             discard;
         }

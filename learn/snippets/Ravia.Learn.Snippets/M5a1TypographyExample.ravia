@@ -1,0 +1,38 @@
+<SelectionArea Class="flex-col gap-3 p-4 font-[Inter]">
+    <Text Class="font-semibold italic text-2xl text-center tracking-wide text-primary text-scale-none text-fade">
+        Autumn in Kyoto
+    </Text>
+
+    <RichText Class="text-sm text-secondary">
+        <Span>Published by </Span>
+        <Span Class="font-bold text-primary">Ada Lovelace</Span>
+        <Span> — </Span>
+        <Span Class="tabular-nums font-medium text-primary">@($"{PhotoCount:D4}")</Span>
+        <Span> photos 📸 · </Span>
+        @foreach (string tag in Tags)
+        {
+            <Span Class="underline text-accent" OnClick="@(() => OnTagClicked(tag))">@($"#{tag}")</Span>
+            <Span> </Span>
+        }
+    </RichText>
+
+    <Button Class="px-3 py-1 bg-surface rounded" Selectable="false" OnClick="@Share">
+        <Text Class="text-xs text-muted">Share</Text>
+    </Button>
+</SelectionArea>
+
+@code {
+    [Parameter] public int PhotoCount { get; set; } = 12;
+    [Parameter] public string[] Tags { get; set; } = ["kyoto", "autumn"];
+    public string LastTag { get; private set; } = string.Empty;
+
+    private void OnTagClicked(string tag)
+    {
+        LastTag = tag;
+        StateHasChanged();
+    }
+
+    private void Share()
+    {
+    }
+}

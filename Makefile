@@ -6,7 +6,7 @@ DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj
 
-.PHONY: help build build-release check check-rust-mobile build-ios build-android build-mobile build-lsp build-rider-plugin build-vscode-extension fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
+.PHONY: help build build-release check check-rust-mobile build-ios build-android build-mobile android-emu android-emu-create build-lsp build-rider-plugin build-vscode-extension fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -54,6 +54,12 @@ build-android: ## Build net11.0-android host, MauiEssentials bridge, and M2c And
 	dotnet build samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj -c Release
 
 build-mobile: build-ios build-android ## Build iOS and Android M2c mobile heads (requires maui-mobile workload)
+
+android-emu: ## Start (or reuse) a hardware-accelerated Android emulator for Ravia
+	tools/android-emu.sh start
+
+android-emu-create: ## Create a tuned, Play-Store-free Ravia_Fast_API35 Android AVD
+	tools/android-emu.sh create
 
 build-lsp: ## Publish Ravia.LanguageServer in Release mode
 	dotnet publish src/Ravia.LanguageServer/Ravia.LanguageServer.csproj -c Release -o src/Ravia.LanguageServer/bin/Release/net11.0/publish

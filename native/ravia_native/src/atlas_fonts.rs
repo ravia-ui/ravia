@@ -1,0 +1,369 @@
+//! Custom variable-font alias registry, extended/rich text request & output types, and bounded
+//! layout cache structures shared by [`crate::atlas_rich`] and [`crate::atlas_rich_query`].
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use cosmic_text::{fontdb, CacheKeyFlags, FontSystem};
+
+use crate::abi::ColorToken;
+use crate::abi_m5a::{NodeExt, RichTextSpan, FONT_FAMILY_FORCE_SYSTEM};
+
+/// Maps registered C# `FontFamilyId` (`1..=65534`) aliases to actual `fontdb` face family names
+/// and tracks every loaded `fontdb::ID` so unloaded collectible-ALC fonts can be purged cleanly.
+pub struct FontFamilyRegistry {
+    families: BTreeMap<u16, String>,
+    face_ids: BTreeMap<u16, Vec<fontdb::ID>>,
+    font_epoch: u64,
+}
+
+impl FontFamilyRegistry {
+    /// Creates an empty font-family alias registry.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            families: BTreeMap::new(),
+            face_ids: BTreeMap::new(),
+            font_epoch: 0,
+        }
+    }
+
+    /// Number of custom font families currently registered in this native context.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.families.len()
+    }
+
+    /// Returns `true` when no custom font families are registered.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.families.is_empty()
+    }
+
+    /// Monotonic epoch incremented whenever a new font family is registered.
+    #[must_use]
+    pub const fn epoch(&self) -> u64 {
+        self.font_epoch
+    }
+
+    /// Resolves `family_id` (`0` or unknown => `None` / default sans-serif) to its `fontdb` family name.
+    #[must_use]
+    pub fn resolve_name(&self, family_id: u16) -> Option<&str> {
+        if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM {
+            return None;
+        }
+        self.families.get(&family_id).map(String::as_str)
+    }
+
+    /// Registers immutable in-memory TTF/OTF/TTC bytes under `family_id`, storing the actual
+    /// `fontdb` family name discovered from the font's OpenType `name` table.
+    pub fn register_memory(
+        &mut self,
+        font_system: &mut FontSystem,
+        family_id: u16,
+        bytes: Vec<u8>,
+    ) -> bool {
+        if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM || bytes.is_empty() {
+            return false;
+        }
+        let ids = font_system
+            .db_mut()
+            .load_font_source(fontdb::Source::Binary(Arc::new(bytes)));
+        Self::record_loaded_ids(
+            &mut self.families,
+            &mut self.face_ids,
+            &mut self.font_epoch,
+            font_system,
+            family_id,
+            &ids,
+        )
+    }
+
+    /// Memory-maps a font file on disk (`0 B` dirty RAM) and registers it under `family_id`.
+    pub fn register_file(
+        &mut self,
+        font_system: &mut FontSystem,
+        family_id: u16,
+        path: &std::path::Path,
+    ) -> bool {
+        if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM {
+            return false;
+        }
+        let Ok(file) = std::fs::File::open(path) else {
+            return false;
+        };
+        // SAFETY: Caller provides a read-only font file path on disk.
+        let Ok(mmap) = (unsafe { memmap2::Mmap::map(&file) }) else {
+            return false;
+        };
+        let shared: Arc<dyn AsRef<[u8]> + Sync + Send> = Arc::new(mmap);
+        let ids = font_system
+            .db_mut()
+            .load_font_source(fontdb::Source::SharedFile(path.to_path_buf(), shared));
+        Self::record_loaded_ids(
+            &mut self.families,
+            &mut self.face_ids,
+            &mut self.font_epoch,
+            font_system,
+            family_id,
+            &ids,
+        )
+    }
+
+    /// Removes all registered custom faces from `font_system` and rebuilds `FontSystem` over the
+    /// surviving system/fallback `fontdb::Database` so cached `Arc<Font>` backing memory and `Mmap`
+    /// handles are released immediately.
+    pub fn clear_all(&mut self, font_system: &mut FontSystem) -> bool {
+        if self.families.is_empty() && self.face_ids.is_empty() {
+            return false;
+        }
+        let db = font_system.db_mut();
+        for ids in self.face_ids.values() {
+            for &id in ids {
+                db.remove_face(id);
+            }
+        }
+        self.families.clear();
+        self.face_ids.clear();
+        let surviving_db = std::mem::replace(font_system.db_mut(), fontdb::Database::new());
+        *font_system = FontSystem::new_with_locale_and_db("en-US".to_string(), surviving_db);
+        self.font_epoch = self.font_epoch.wrapping_add(1);
+        true
+    }
+
+    fn record_loaded_ids(
+        families: &mut BTreeMap<u16, String>,
+        face_ids: &mut BTreeMap<u16, Vec<fontdb::ID>>,
+        epoch: &mut u64,
+        font_system: &mut FontSystem,
+        family_id: u16,
+        ids: &[fontdb::ID],
+    ) -> bool {
+        let mut found_name: Option<String> = None;
+        for &id in ids {
+            if let Some(face) = font_system.db().face(id) {
+                if let Some((name, _)) = face.families.first() {
+                    found_name = Some(name.clone());
+                    break;
+                }
+            }
+        }
+        if let Some(name) = found_name {
+            families.insert(family_id, name);
+            face_ids
+                .entry(family_id)
+                .or_default()
+                .extend_from_slice(ids);
+            *epoch = epoch.wrapping_add(1);
+            return true;
+        }
+        let db = font_system.db_mut();
+        for &id in ids {
+            db.remove_face(id);
+        }
+        false
+    }
+}
+
+impl Default for FontFamilyRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Complete extended/rich text layout request shared across measure, paint, hit-test, and selection.
+#[derive(Copy, Clone, Debug)]
+pub struct ExtTextRequest<'a> {
+    /// Base logical font size in points.
+    pub font_size: f32,
+    /// Base logical line height (`<= 0` => auto `ceil(eff_size * 1.35)`).
+    pub line_height: f32,
+    /// Base CSS font weight (`100..=900`).
+    pub font_weight: u16,
+    /// Base foreground text color token.
+    pub text_color: ColorToken,
+    /// Disable wrapping (`Wrap::None`).
+    pub no_wrap: bool,
+    /// Single-line ellipsis truncation (`StyleFlags.TextEllipsis` or `NodeExt.TextOverflow::Ellipsis`).
+    pub ellipsis: bool,
+    /// Optional extended node descriptor (`None` => defaults).
+    pub ext: Option<&'a NodeExt>,
+    /// Optional contiguous [`RichTextSpan`] slice for `<RichText>` nodes.
+    pub spans: &'a [RichTextSpan],
+    /// Optional max logical wrap/clip width.
+    pub max_width_logical: Option<f32>,
+    /// Per-window DPI scale factor.
+    pub dpi_scale: f32,
+    /// Sanitized OS accessibility text scale multiplier (`[0.5, 4.0]`).
+    pub os_text_scale: f32,
+}
+
+/// Positioned monochrome or full-color glyph emitted by extended/rich text shaping.
+#[derive(Copy, Clone, Debug)]
+pub struct PositionedGlyphExt {
+    /// Physical `[x, y, width, height]` quad in viewport pixels.
+    pub rect_px: [f32; 4],
+    /// Normalized `[u0, v0, u1, v1]` coordinates inside either monochrome or color glyph atlas.
+    pub uv: [f32; 4],
+    /// Foreground color token (`alpha` modulates both monochrome and color emoji glyphs).
+    pub color: ColorToken,
+    /// `true` when packed in `color_glyph_atlas` (`Rgba8Unorm`), `false` for `glyph_atlas` (`R8Unorm`).
+    pub is_color: bool,
+}
+
+/// Snapped underline or strikethrough decoration bar emitted in `BatchKind::Primary`.
+#[derive(Copy, Clone, Debug)]
+pub struct DecorationQuad {
+    /// Physical `[x, y, width, height]` bar in viewport pixels.
+    pub rect_px: [f32; 4],
+    /// Decoration color token matching the underlying span/node color.
+    pub color: ColorToken,
+}
+
+/// Overflow flags returned alongside shaped glyphs so `TextOverflow.Fade` activates only on overflow.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExtTextPaintOutcome {
+    /// `true` when at least one visual line exceeded `max_width_logical`.
+    pub overflowed_x: bool,
+    /// `true` when total shaped content height exceeded `box_height_logical`.
+    pub overflowed_y: bool,
+}
+
+/// Result of [`crate::atlas::GlyphAtlas::hit_test_ext`] for `<Text>` and `<RichText>` nodes.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExtTextHitResult {
+    /// Nearest valid UTF-8 char-boundary byte offset (`0..=text.len()`).
+    pub byte_index: u32,
+    /// Zero-based owning [`RichTextSpan`] index (`u32::MAX` when not over a span).
+    pub span_index: u32,
+    /// Interactive [`RichTextSpan::link_id`] (`0` when not over a clickable link).
+    pub link_id: u16,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct RichLayoutCacheKey {
+    pub text_hash: u64,
+    pub spans_hash: u64,
+    pub text_len: u32,
+    pub span_count: u32,
+    pub font_epoch: u64,
+    pub font_size_px_bits: u32,
+    pub line_height_px_bits: u32,
+    pub max_w_px_bits: Option<u32>,
+    pub font_weight: u16,
+    pub font_family_id: u16,
+    pub ext_layout_flags: u16,
+    pub letter_spacing_px_bits: u32,
+    pub no_wrap: bool,
+    pub ellipsis: bool,
+    pub dpi_scale_bits: u32,
+    pub os_text_scale_bits: u32,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CachedRichGlyph {
+    pub font_id: fontdb::ID,
+    pub glyph_id: u16,
+    pub font_size_px: f32,
+    pub font_weight: u16,
+    pub flags: CacheKeyFlags,
+    pub x_px: f32,
+    pub y_px: f32,
+    pub w_px: f32,
+    pub byte_start: u32,
+    pub byte_end: u32,
+    pub span_index: u32,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CachedRichLine {
+    pub align_x_px: f32,
+    pub line_top_px: f32,
+    pub baseline_y_px: f32,
+    pub line_w_px: f32,
+    pub line_h_px: f32,
+    pub byte_start: u32,
+    pub byte_end: u32,
+    pub glyph_start: u32,
+    pub glyph_len: u32,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CachedRichEntry {
+    pub text_start: u32,
+    pub text_len: u32,
+    pub line_start: u32,
+    pub line_len: u32,
+    pub measured_w_px: f32,
+    pub measured_h_px: f32,
+    pub overflowed_x: bool,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct ResolvedSpanAttrs {
+    pub span_index: u32,
+    pub font_size_px: f32,
+    pub font_weight: u16,
+    pub font_family_id: u16,
+    pub letter_spacing_px: f32,
+    pub italic: bool,
+    pub tabular_nums: bool,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct UnwrappedGlyph {
+    pub font_id: fontdb::ID,
+    pub glyph_id: u16,
+    pub font_size_px: f32,
+    pub font_weight: u16,
+    pub flags: CacheKeyFlags,
+    pub x_offset_px: f32,
+    pub y_offset_px: f32,
+    pub advance_px: f32,
+    pub letter_spacing_px: f32,
+    pub byte_start: u32,
+    pub byte_end: u32,
+    pub span_index: u32,
+    pub is_whitespace: bool,
+    pub hard_line_idx: u32,
+    pub baseline_rel_px: f32,
+}
+
+/// Bounded zero-steady-state-allocation cache for extended & rich text layouts.
+pub struct RichLayoutCache {
+    pub(crate) entries: BTreeMap<RichLayoutCacheKey, CachedRichEntry>,
+    pub(crate) text_arena: String,
+    pub(crate) glyphs: Vec<CachedRichGlyph>,
+    pub(crate) lines: Vec<CachedRichLine>,
+    pub(crate) raw_scratch: Vec<UnwrappedGlyph>,
+    pub(crate) span_iter_scratch: Vec<(usize, usize, ResolvedSpanAttrs)>,
+}
+
+impl RichLayoutCache {
+    /// Creates an empty bounded rich-layout cache.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            text_arena: String::with_capacity(4096),
+            glyphs: Vec::with_capacity(1024),
+            lines: Vec::with_capacity(128),
+            raw_scratch: Vec::with_capacity(256),
+            span_iter_scratch: Vec::with_capacity(32),
+        }
+    }
+
+    /// Clears all cached layouts (invoked when a new custom font family is registered).
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.text_arena.clear();
+        self.glyphs.clear();
+        self.lines.clear();
+    }
+}
+
+impl Default for RichLayoutCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}

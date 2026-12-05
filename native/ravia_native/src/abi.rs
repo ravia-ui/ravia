@@ -5,18 +5,19 @@ use std::ffi::c_void;
 use std::mem::{align_of, offset_of, size_of};
 use std::panic::UnwindSafe;
 
-use crate::abi_m4b::{
-    validate_icon_node, validate_ripples, validate_ripples_for_nodes, RippleEffect,
-    ELEMENT_KIND_ICON,
-};
-use crate::abi_visual::{validate_visual_effects, VisualEffect};
+use crate::abi_m4b::RippleEffect;
+use crate::abi_m5a::{NodeExt, RichTextSpan, SelectionHighlight};
+pub use crate::abi_validate::validate_frame_packet;
+use crate::abi_visual::VisualEffect;
 
 /// Maximum nodes permitted in a single half of `FrameArena`.
 pub const MAX_NODES: usize = 4096;
 
-/// Maximum UTF-8 byte capacity in a single half of `FrameArena`
-/// (`2,097,152 - 4096 * (256 + 24 + 32) - 64 * 32`).
-pub const UTF8_CAPACITY_BYTES: usize = 817_152;
+/// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
+///
+/// Equals `2,097,152 - 1,420,800 = 676,352` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
+/// `Ripples`, `NodeExtIndices`, `NodeExts`, `RichTextSpans`, and `SelectionHighlights`.
+pub const UTF8_CAPACITY_BYTES: usize = 676_352;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
@@ -538,33 +539,33 @@ pub struct LayoutBox {
     pub content_height: f32,
 }
 
-/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`80` bytes, align `8`).
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`128` bytes, align `8`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct FramePacket {
-    /// Pointer to `ElementNode[node_count]`.
+    /// Pointer to `ElementNode[node_count]` (offset `0`).
     pub nodes: *const ElementNode,
-    /// Pointer to `LayoutBox[node_count]` writeback buffer.
+    /// Pointer to `LayoutBox[node_count]` writeback buffer (offset `8`).
     pub layout_boxes_out: *mut LayoutBox,
-    /// Pointer to contiguous UTF-8 text slab.
+    /// Pointer to contiguous UTF-8 text slab (offset `16`).
     pub utf8_bytes: *const u8,
-    /// Pointer to `VisualEffect[visual_effect_count]` side-table.
+    /// Pointer to `VisualEffect[visual_effect_count]` side-table (offset `24`).
     pub visual_effects: *const VisualEffect,
-    /// Active node count (`<= 4096`).
+    /// Active node count (`<= 4096`, offset `32`).
     pub node_count: u32,
-    /// Active UTF-8 byte count (`<= 817,152`).
+    /// Active UTF-8 byte count (`<= 676,352`, offset `36`).
     pub utf8_byte_count: u32,
-    /// Active [`VisualEffect`] side-table entry count (`<= 4095`).
+    /// Active [`VisualEffect`] side-table entry count (`<= 4095`, offset `40`).
     pub visual_effect_count: u32,
-    /// Root node index (or [`NONE_INDEX`] when empty).
+    /// Root node index (or [`NONE_INDEX`] when empty, offset `44`).
     pub root_node_index: u32,
-    /// Logical viewport width.
+    /// Logical viewport width (offset `48`).
     pub logical_width: f32,
-    /// Logical viewport height.
+    /// Logical viewport height (offset `52`).
     pub logical_height: f32,
-    /// Per-window DPI scale factor.
+    /// Per-window DPI scale factor (offset `56`).
     pub dpi_scale: f32,
-    /// Reserved alignment padding.
+    /// Reserved alignment padding (offset `60`).
     pub reserved: u32,
     /// Pointer to `RippleEffect[ripple_count]` side-table (offset `64`).
     pub ripples: *const RippleEffect,
@@ -572,6 +573,22 @@ pub struct FramePacket {
     pub ripple_count: u32,
     /// Reserved alignment padding (offset `76`).
     pub reserved2: u32,
+    /// Pointer to 1-based `u16[node_count]` [`NodeExt`] lookup indices (`0` = none, offset `80`).
+    pub node_ext_indices: *const u16,
+    /// Pointer to `NodeExt[node_ext_count]` side-table (offset `88`).
+    pub node_exts: *const NodeExt,
+    /// Pointer to `RichTextSpan[rich_text_span_count]` side-table (offset `96`).
+    pub rich_text_spans: *const RichTextSpan,
+    /// Pointer to `SelectionHighlight[selection_highlight_count]` side-table (offset `104`).
+    pub selection_highlights: *const SelectionHighlight,
+    /// Active [`NodeExt`] side-table entry count (`<= 2048`, offset `112`).
+    pub node_ext_count: u32,
+    /// Active [`RichTextSpan`] side-table entry count (`<= 2048`, offset `116`).
+    pub rich_text_span_count: u32,
+    /// Active [`SelectionHighlight`] side-table entry count (`<= 64`, offset `120`).
+    pub selection_highlight_count: u32,
+    /// OS accessibility text scale multiplier (`0.0` sanitized to `1.0`, clamped `[0.5, 4.0]`, offset `124`).
+    pub os_text_scale: f32,
 }
 
 /// Native window surface descriptor (`40` bytes, align `8`).
@@ -646,7 +663,7 @@ const _: () = {
     assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
-    assert!(size_of::<FramePacket>() == 80);
+    assert!(size_of::<FramePacket>() == 128);
     assert!(align_of::<FramePacket>() == 8);
     assert!(offset_of!(FramePacket, visual_effects) == 24);
     assert!(offset_of!(FramePacket, node_count) == 32);
@@ -654,6 +671,14 @@ const _: () = {
     assert!(offset_of!(FramePacket, dpi_scale) == 56);
     assert!(offset_of!(FramePacket, ripples) == 64);
     assert!(offset_of!(FramePacket, ripple_count) == 72);
+    assert!(offset_of!(FramePacket, node_ext_indices) == 80);
+    assert!(offset_of!(FramePacket, node_exts) == 88);
+    assert!(offset_of!(FramePacket, rich_text_spans) == 96);
+    assert!(offset_of!(FramePacket, selection_highlights) == 104);
+    assert!(offset_of!(FramePacket, node_ext_count) == 112);
+    assert!(offset_of!(FramePacket, rich_text_span_count) == 116);
+    assert!(offset_of!(FramePacket, selection_highlight_count) == 120);
+    assert!(offset_of!(FramePacket, os_text_scale) == 124);
     assert!(size_of::<RaviaSurfaceDesc>() == 40);
     assert!(align_of::<RaviaSurfaceDesc>() == 8);
     assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
@@ -680,6 +705,14 @@ pub struct ValidatedFramePacket<'a> {
     pub visual_effects: &'a [VisualEffect],
     /// Validated [`RippleEffect`] side-table entries.
     pub ripples: &'a [RippleEffect],
+    /// Validated 1-based [`NodeExt`] indices parallel to `nodes` (empty when unused).
+    pub node_ext_indices: &'a [u16],
+    /// Validated [`NodeExt`] side-table entries.
+    pub node_exts: &'a [NodeExt],
+    /// Validated [`RichTextSpan`] side-table entries.
+    pub rich_text_spans: &'a [RichTextSpan],
+    /// Validated [`SelectionHighlight`] side-table entries.
+    pub selection_highlights: &'a [SelectionHighlight],
     /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
     pub root_node_index: u32,
     /// Viewport logical width.
@@ -688,9 +721,11 @@ pub struct ValidatedFramePacket<'a> {
     pub logical_height: f32,
     /// Per-window DPI scale factor.
     pub dpi_scale: f32,
+    /// Sanitized OS accessibility text scale multiplier (`[0.5, 4.0]`).
+    pub os_text_scale: f32,
 }
 
-impl ValidatedFramePacket<'_> {
+impl<'a> ValidatedFramePacket<'a> {
     /// Returns the validated UTF-8 text slice for `node`.
     #[must_use]
     pub fn node_text(&self, node: &ElementNode) -> &str {
@@ -704,273 +739,30 @@ impl ValidatedFramePacket<'_> {
             .and_then(|bytes| std::str::from_utf8(bytes).ok())
             .unwrap_or("")
     }
-}
 
-/// Validates a raw FFI [`FramePacket`] pointer in linear `O(N)` time with zero heap allocations.
-///
-/// # Safety
-/// If `packet` is non-null and its sub-pointers are non-null, the caller must guarantee that the
-/// memory spans `[nodes .. nodes + node_count]`, `[layout_boxes_out .. + node_count]`, and
-/// `[utf8_bytes .. + utf8_byte_count]` remain valid and exclusively writable (`layout_boxes_out`)
-/// for the lifetime `'a`.
-///
-/// # Errors
-/// Returns [`RaviaStatus::NullPointer`], [`RaviaStatus::InvalidArgument`],
-/// [`RaviaStatus::InvalidPacket`], or [`RaviaStatus::InvalidUtf8`] if validation fails.
-pub unsafe fn validate_frame_packet<'a>(
-    packet: *const FramePacket,
-) -> Result<ValidatedFramePacket<'a>, RaviaStatus> {
-    if packet.is_null() || !(packet as usize).is_multiple_of(align_of::<FramePacket>()) {
-        return Err(RaviaStatus::NullPointer);
-    }
-
-    // SAFETY: Non-null and aligned pointer checked immediately above; caller guarantees lifetime `'a`.
-    let raw = unsafe { &*packet };
-
-    if !raw.logical_width.is_finite()
-        || raw.logical_width < 0.0
-        || !raw.logical_height.is_finite()
-        || raw.logical_height < 0.0
-        || !raw.dpi_scale.is_finite()
-        || raw.dpi_scale <= 0.0
-    {
-        return Err(RaviaStatus::InvalidArgument);
-    }
-
-    let node_count = raw.node_count as usize;
-    let utf8_count = raw.utf8_byte_count as usize;
-    if node_count > MAX_NODES || utf8_count > UTF8_CAPACITY_BYTES {
-        return Err(RaviaStatus::InvalidPacket);
-    }
-
-    let utf8_bytes = if utf8_count == 0 {
-        &[]
-    } else {
-        if raw.utf8_bytes.is_null() {
-            return Err(RaviaStatus::NullPointer);
+    /// Returns the optional [`NodeExt`] attached to `node_index` (`O(1)` lookup).
+    #[must_use]
+    pub fn node_ext(&self, node_index: usize) -> Option<&'a NodeExt> {
+        let one_based = usize::from(*self.node_ext_indices.get(node_index)?);
+        if one_based == 0 {
+            return None;
         }
-        // SAFETY: Non-null pointer and caller guarantees `utf8_count` readable bytes for `'a`.
-        unsafe { std::slice::from_raw_parts(raw.utf8_bytes, utf8_count) }
-    };
-
-    // Validate `visual_effects` and `ripples` before the `node_count == 0` early return.
-    // SAFETY: Caller upholds lifetime `'a` for `visual_effects[..visual_effect_count]` and `ripples[..ripple_count]`.
-    let visual_effects =
-        unsafe { validate_visual_effects(raw.visual_effects, raw.visual_effect_count)? };
-    let ripples = unsafe { validate_ripples(raw.ripples, raw.ripple_count)? };
-
-    if node_count == 0 {
-        if !ripples.is_empty() {
-            return Err(RaviaStatus::InvalidPacket);
-        }
-        return Ok(ValidatedFramePacket {
-            nodes: &[],
-            layout_boxes_out: &mut [],
-            utf8_bytes,
-            visual_effects,
-            ripples,
-            root_node_index: NONE_INDEX,
-            logical_width: raw.logical_width,
-            logical_height: raw.logical_height,
-            dpi_scale: raw.dpi_scale,
-        });
+        self.node_exts.get(one_based - 1)
     }
 
-    if raw.nodes.is_null()
-        || !(raw.nodes as usize).is_multiple_of(align_of::<ElementNode>())
-        || raw.layout_boxes_out.is_null()
-        || !(raw.layout_boxes_out as usize).is_multiple_of(align_of::<LayoutBox>())
-    {
-        return Err(RaviaStatus::NullPointer);
-    }
-
-    if (raw.root_node_index as usize) >= node_count {
-        return Err(RaviaStatus::InvalidPacket);
-    }
-
-    // Verify byte-range disjointness before creating `&mut [LayoutBox]` to prevent aliasing UB.
-    validate_packet_buffers_disjoint(raw, node_count, utf8_count, visual_effects.len(), ripples)?;
-
-    // SAFETY: Non-null, aligned, disjoint pointers checked above; caller grants exclusive writeback.
-    let nodes = unsafe { std::slice::from_raw_parts(raw.nodes, node_count) };
-    // SAFETY: Non-null, aligned, disjoint writeback pointer checked above; caller grants exclusive access.
-    let layout_boxes_out =
-        unsafe { std::slice::from_raw_parts_mut(raw.layout_boxes_out, node_count) };
-
-    validate_scene_tree(nodes, utf8_bytes, visual_effects.len(), raw.root_node_index)?;
-
-    Ok(ValidatedFramePacket {
-        nodes,
-        layout_boxes_out,
-        utf8_bytes,
-        visual_effects,
-        ripples,
-        root_node_index: raw.root_node_index,
-        logical_width: raw.logical_width,
-        logical_height: raw.logical_height,
-        dpi_scale: raw.dpi_scale,
-    })
-}
-
-fn validate_packet_buffers_disjoint(
-    raw: &FramePacket,
-    node_count: usize,
-    utf8_count: usize,
-    visual_effect_count: usize,
-    ripples: &[RippleEffect],
-) -> Result<(), RaviaStatus> {
-    let nodes_bytes = node_count
-        .checked_mul(size_of::<ElementNode>())
-        .ok_or(RaviaStatus::InvalidPacket)?;
-    let layout_bytes = node_count
-        .checked_mul(size_of::<LayoutBox>())
-        .ok_or(RaviaStatus::InvalidPacket)?;
-    let layout_addr = raw.layout_boxes_out as usize;
-    if ranges_overlap_or_wrap(layout_addr, layout_bytes, raw.nodes as usize, nodes_bytes) {
-        return Err(RaviaStatus::InvalidPacket);
-    }
-    if utf8_count > 0
-        && ranges_overlap_or_wrap(
-            layout_addr,
-            layout_bytes,
-            raw.utf8_bytes as usize,
-            utf8_count,
-        )
-    {
-        return Err(RaviaStatus::InvalidPacket);
-    }
-    if visual_effect_count > 0 {
-        let fx_bytes = visual_effect_count
-            .checked_mul(size_of::<VisualEffect>())
-            .ok_or(RaviaStatus::InvalidPacket)?;
-        if ranges_overlap_or_wrap(
-            layout_addr,
-            layout_bytes,
-            raw.visual_effects as usize,
-            fx_bytes,
-        ) {
-            return Err(RaviaStatus::InvalidPacket);
+    /// Returns the contiguous [`RichTextSpan`] slice owned by `ext`.
+    #[must_use]
+    pub fn rich_spans_for(&self, ext: &NodeExt) -> &'a [RichTextSpan] {
+        let count = ext.rich_span_count as usize;
+        if count == 0 {
+            return &[];
         }
+        let start = ext.rich_span_start as usize;
+        let Some(end) = start.checked_add(count) else {
+            return &[];
+        };
+        self.rich_text_spans.get(start..end).unwrap_or(&[])
     }
-    validate_ripples_for_nodes(ripples, raw.ripples, layout_addr, layout_bytes, node_count)
-}
-
-const fn ranges_overlap_or_wrap(
-    a_start: usize,
-    a_len: usize,
-    b_start: usize,
-    b_len: usize,
-) -> bool {
-    let (Some(a_end), Some(b_end)) = (a_start.checked_add(a_len), b_start.checked_add(b_len))
-    else {
-        return true;
-    };
-    a_start < b_end && b_start < a_end
-}
-
-fn validate_scene_tree(
-    nodes: &[ElementNode],
-    utf8_bytes: &[u8],
-    visual_effect_count: usize,
-    root_node_index: u32,
-) -> Result<(), RaviaStatus> {
-    const MAX_TREE_DEPTH: u16 = 128;
-
-    let node_count = nodes.len();
-    let utf8_count = utf8_bytes.len();
-    let mut visited = [0_u64; MAX_NODES / 64];
-    let mut visited_count: usize = 0;
-    // Pack `(depth << 16) | node_index` into `u32` (`MAX_NODES == 4096`, `MAX_TREE_DEPTH == 128`)
-    // so the iterative validation stack stays <= 16 KiB with zero heap allocation.
-    let mut stack = [0_u32; MAX_NODES];
-    let mut sp: usize = 0;
-
-    if (nodes[root_node_index as usize].style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
-        return Err(RaviaStatus::InvalidPacket);
-    }
-
-    stack[sp] = root_node_index & 0xFFFF;
-    sp += 1;
-
-    while sp > 0 {
-        sp -= 1;
-        let packed = stack[sp];
-        let idx = (packed & 0xFFFF) as usize;
-        let depth = (packed >> 16) as u16;
-        if idx >= node_count || depth > MAX_TREE_DEPTH {
-            return Err(RaviaStatus::InvalidPacket);
-        }
-        let word = idx / 64;
-        let bit = 1_u64 << (idx % 64);
-        if (visited[word] & bit) != 0 {
-            return Err(RaviaStatus::InvalidPacket);
-        }
-        visited[word] |= bit;
-        visited_count += 1;
-
-        let node = &nodes[idx];
-        if node.kind > ELEMENT_KIND_ICON
-            || node.style.overflow > 2
-            || node.style.overflow_y > 3
-            || node.style.overlay_placement > 11
-            || (node.style.visual_effect_index() as usize) > visual_effect_count
-        {
-            return Err(RaviaStatus::InvalidPacket);
-        }
-        if node.overlay_anchor_index != NONE_INDEX
-            && ((node.overlay_anchor_index as usize) >= node_count
-                || node.overlay_anchor_index as usize == idx)
-        {
-            return Err(RaviaStatus::InvalidPacket);
-        }
-        if node.kind == ELEMENT_KIND_TEXT {
-            if node.first_child_index != NONE_INDEX {
-                return Err(RaviaStatus::InvalidPacket);
-            }
-            if node.text_utf8_length > 0 {
-                let start = node.text_utf8_offset as usize;
-                let len = node.text_utf8_length as usize;
-                let end = start.checked_add(len).ok_or(RaviaStatus::InvalidPacket)?;
-                if end > utf8_count {
-                    return Err(RaviaStatus::InvalidPacket);
-                }
-                if std::str::from_utf8(&utf8_bytes[start..end]).is_err() {
-                    return Err(RaviaStatus::InvalidUtf8);
-                }
-            }
-        } else if node.kind == ELEMENT_KIND_ICON {
-            validate_icon_node(node, utf8_bytes)?;
-        } else if node.kind == ELEMENT_KIND_IMAGE && node.first_child_index != NONE_INDEX {
-            return Err(RaviaStatus::InvalidPacket);
-        }
-
-        let mut child = node.first_child_index;
-        let mut seen_children = 0_usize;
-        let next_depth = depth.saturating_add(1);
-        while child != NONE_INDEX {
-            if (child as usize) >= node_count
-                || seen_children >= node_count
-                || sp >= MAX_NODES
-                || next_depth > MAX_TREE_DEPTH
-            {
-                return Err(RaviaStatus::InvalidPacket);
-            }
-            stack[sp] = (u32::from(next_depth) << 16) | (child & 0xFFFF);
-            sp += 1;
-            seen_children += 1;
-            child = nodes[child as usize].next_sibling_index;
-        }
-        if seen_children != node.child_count as usize {
-            return Err(RaviaStatus::InvalidPacket);
-        }
-    }
-
-    // Reject disconnected/orphan subgraphs so `layout.rs` never sees unvalidated sibling cycles.
-    if visited_count != node_count {
-        return Err(RaviaStatus::InvalidPacket);
-    }
-
-    Ok(())
 }
 
 /// Shared unwind-safe FFI barrier trapping panics and converting them to [`RaviaStatus::InternalPanic`].

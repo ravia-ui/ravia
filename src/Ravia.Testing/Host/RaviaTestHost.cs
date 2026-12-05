@@ -127,6 +127,23 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _ = Pump();
     }
 
+    /// <summary>
+    /// OS accessibility text scale multiplier applied to text nodes (clamped to <c>[0.5, 4.0]</c>).
+    /// Updating this property marks the root component dirty and immediately pumps a frame.
+    /// </summary>
+    public float OsTextScale
+    {
+        get => _componentHost.OsTextScale;
+        set
+        {
+            _componentHost.OsTextScale = value;
+            _ = Pump();
+        }
+    }
+
+    /// <summary>Returns the currently selected text inside the active <c>&lt;SelectionArea&gt;</c> (or empty string).</summary>
+    public string GetSelectedText() => _componentHost.GetSelectedText(_arena);
+
     /// <summary>Creates a strongly-typed <see cref="RaviaTestHost{TRoot}"/> mounting <paramref name="root"/>.</summary>
     public static RaviaTestHost<TRoot> Create<TRoot>(
         TRoot root,

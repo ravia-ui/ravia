@@ -1,7 +1,8 @@
 //! Exact, canonical zero-`taffy`-relayout cache for [`crate::layout::RaviaContext`].
 //!
 //! Skips `TaffyTree` construction and solving completely when only post-layout visual fields
-//! (`VisualEffect` side-table, colors, shadows, border-radius, `ActiveMotionNoSnap`) changed.
+//! (`VisualEffect` side-table, colors, shadows, border-radius, `ActiveMotionNoSnap`,
+//! `SelectionHighlight`, or color/decoration-only `RichTextSpan` changes) changed.
 
 use crate::abi::{
     Dimension, Edges, ElementNode, LayoutBox, ValidatedFramePacket, ELEMENT_KIND_IMAGE,
@@ -10,6 +11,10 @@ use crate::abi::{
 };
 use crate::abi_m4b::{
     STYLE_FLAG_DISPLAY_GRID, STYLE_FLAG_GRID_AUTO_FIT, STYLE_FLAG_GRID_ITEM_SPAN,
+};
+use crate::abi_m5a::{
+    NodeExt, RichTextSpan, ELEMENT_KIND_RICH_TEXT, NODE_EXT_LAYOUT_FLAGS_MASK,
+    RICH_SPAN_LAYOUT_FLAGS_MASK,
 };
 use crate::image_cache::ImageStagingStore;
 
@@ -23,7 +28,8 @@ const LAYOUT_STYLE_FLAGS_MASK: u32 = STYLE_FLAG_DISPLAY_NONE
     | STYLE_FLAG_TEXT_ELLIPSIS
     | STYLE_FLAG_ASPECT_RATIO_MASK;
 
-/// Canonical `u32` representation of `f32` normalizing all `NaN`s (e.g., `Edges.Auto`) and `-0.0`.
+/// Canonical `u32` representation of `f32` normalizing all `NaN`s (e.g., `Edges.Auto`, inherited
+/// `RichTextSpan.letter_spacing_px`) and `-0.0`.
 #[inline]
 const fn canonical_f32_bits(v: f32) -> u32 {
     if v.is_nan() {
@@ -71,7 +77,35 @@ impl CanonicalEdges {
     }
 }
 
-/// Exact canonical layout-affecting signature of one [`ElementNode`].
+/// Exact canonical layout-affecting signature of a [`RichTextSpan`] (omits color, underline,
+/// strikethrough, and `link_id` so visual-only span updates skip `taffy` relayout).
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+struct LayoutRichSpanKey {
+    byte_start: u32,
+    byte_length: u32,
+    font_size_bits: u32,
+    letter_spacing_bits: u32,
+    font_weight: u16,
+    font_family_id: u16,
+    layout_flags: u16,
+}
+
+impl LayoutRichSpanKey {
+    #[inline]
+    const fn from_span(span: &RichTextSpan) -> Self {
+        Self {
+            byte_start: span.byte_start,
+            byte_length: span.byte_length,
+            font_size_bits: canonical_f32_bits(span.font_size),
+            letter_spacing_bits: canonical_f32_bits(span.letter_spacing_px),
+            font_weight: span.font_weight,
+            font_family_id: span.font_family_id,
+            layout_flags: span.flags & RICH_SPAN_LAYOUT_FLAGS_MASK,
+        }
+    }
+}
+
+/// Exact canonical layout-affecting signature of one [`ElementNode`] + optional [`NodeExt`].
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 struct LayoutNodeKey {
     kind: u8,
@@ -112,11 +146,20 @@ struct LayoutNodeKey {
     text_utf8_length: u32,
     image_nat_width: u32,
     image_nat_height: u32,
+    ext_font_family_id: u16,
+    ext_layout_flags: u16,
+    ext_letter_spacing_bits: u32,
+    ext_custom_aspect_bits: u32,
+    ext_rich_span_count: u32,
 }
 
 impl LayoutNodeKey {
     #[inline]
-    fn from_node(node: &ElementNode, image_store: &ImageStagingStore) -> Self {
+    fn from_node(
+        node: &ElementNode,
+        ext: Option<&NodeExt>,
+        image_store: &ImageStagingStore,
+    ) -> Self {
         let s = &node.style;
         let (image_nat_width, image_nat_height) = if node.kind == ELEMENT_KIND_IMAGE {
             image_store
@@ -125,11 +168,31 @@ impl LayoutNodeKey {
         } else {
             (0, 0)
         };
-        let text_utf8_length = if node.kind == ELEMENT_KIND_TEXT {
-            node.text_utf8_length
-        } else {
-            0
-        };
+        let text_utf8_length =
+            if node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT {
+                node.text_utf8_length
+            } else {
+                0
+            };
+        let (
+            ext_font_family_id,
+            ext_layout_flags,
+            ext_letter_spacing_bits,
+            ext_custom_aspect_bits,
+            ext_rich_span_count,
+        ) = ext.map_or((0, 0, 0, 0, 0), |e| {
+            (
+                e.font_family_id,
+                e.flags & NODE_EXT_LAYOUT_FLAGS_MASK,
+                canonical_f32_bits(e.letter_spacing_px),
+                canonical_f32_bits(e.custom_aspect_ratio),
+                if node.kind == ELEMENT_KIND_RICH_TEXT {
+                    e.rich_span_count
+                } else {
+                    0
+                },
+            )
+        });
         Self {
             kind: node.kind,
             direction: s.direction,
@@ -169,6 +232,11 @@ impl LayoutNodeKey {
             text_utf8_length,
             image_nat_width,
             image_nat_height,
+            ext_font_family_id,
+            ext_layout_flags,
+            ext_letter_spacing_bits,
+            ext_custom_aspect_bits,
+            ext_rich_span_count,
         }
     }
 }
@@ -180,6 +248,7 @@ struct FrameHeaderKey {
     logical_width_bits: u32,
     logical_height_bits: u32,
     dpi_scale_bits: u32,
+    os_text_scale_bits: u32,
 }
 
 impl FrameHeaderKey {
@@ -191,6 +260,7 @@ impl FrameHeaderKey {
             logical_width_bits: canonical_f32_bits(packet.logical_width),
             logical_height_bits: canonical_f32_bits(packet.logical_height),
             dpi_scale_bits: canonical_f32_bits(packet.dpi_scale),
+            os_text_scale_bits: canonical_f32_bits(packet.os_text_scale),
         }
     }
 }
@@ -200,6 +270,7 @@ pub struct LayoutCache {
     valid: bool,
     header: FrameHeaderKey,
     keys: Vec<LayoutNodeKey>,
+    span_keys: Vec<LayoutRichSpanKey>,
     text_bytes: Vec<u8>,
     boxes: Vec<LayoutBox>,
 }
@@ -215,8 +286,10 @@ impl LayoutCache {
                 logical_width_bits: 0,
                 logical_height_bits: 0,
                 dpi_scale_bits: 0,
+                os_text_scale_bits: 0,
             },
             keys: Vec::new(),
+            span_keys: Vec::new(),
             text_bytes: Vec::new(),
             boxes: Vec::new(),
         }
@@ -245,12 +318,16 @@ impl LayoutCache {
         }
 
         let mut text_cursor = 0_usize;
+        let mut span_cursor = 0_usize;
         for (idx, node) in packet.nodes.iter().enumerate() {
-            let key = LayoutNodeKey::from_node(node, image_store);
+            let ext = packet.node_ext(idx);
+            let key = LayoutNodeKey::from_node(node, ext, image_store);
             if key != self.keys[idx] {
                 return false;
             }
-            if node.kind == ELEMENT_KIND_TEXT && node.text_utf8_length > 0 {
+            if (node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT)
+                && node.text_utf8_length > 0
+            {
                 let start = node.text_utf8_offset as usize;
                 let len = node.text_utf8_length as usize;
                 let Some(src_slice) = packet.utf8_bytes.get(start..start + len) else {
@@ -264,9 +341,23 @@ impl LayoutCache {
                 }
                 text_cursor += len;
             }
+            if node.kind == ELEMENT_KIND_RICH_TEXT {
+                if let Some(ext_ref) = ext {
+                    let spans = packet.rich_spans_for(ext_ref);
+                    for span in spans {
+                        let Some(cached_span) = self.span_keys.get(span_cursor) else {
+                            return false;
+                        };
+                        if LayoutRichSpanKey::from_span(span) != *cached_span {
+                            return false;
+                        }
+                        span_cursor += 1;
+                    }
+                }
+            }
         }
 
-        if text_cursor != self.text_bytes.len() {
+        if text_cursor != self.text_bytes.len() || span_cursor != self.span_keys.len() {
             return false;
         }
 
@@ -274,22 +365,34 @@ impl LayoutCache {
         true
     }
 
-    /// Stores the solved layout keys, concatenated text bytes, and [`LayoutBox`] output for future reuse.
+    /// Stores the solved layout keys, concatenated text bytes, rich span keys, and [`LayoutBox`] output.
     pub fn store(&mut self, packet: &ValidatedFramePacket<'_>, image_store: &ImageStagingStore) {
         self.valid = false;
         self.header = FrameHeaderKey::from_packet(packet);
         self.keys.clear();
+        self.span_keys.clear();
         self.text_bytes.clear();
         self.boxes.clear();
 
         self.keys.reserve(packet.nodes.len());
-        for node in packet.nodes {
-            self.keys.push(LayoutNodeKey::from_node(node, image_store));
-            if node.kind == ELEMENT_KIND_TEXT && node.text_utf8_length > 0 {
+        for (idx, node) in packet.nodes.iter().enumerate() {
+            let ext = packet.node_ext(idx);
+            self.keys
+                .push(LayoutNodeKey::from_node(node, ext, image_store));
+            if (node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT)
+                && node.text_utf8_length > 0
+            {
                 let start = node.text_utf8_offset as usize;
                 let len = node.text_utf8_length as usize;
                 if let Some(slice) = packet.utf8_bytes.get(start..start + len) {
                     self.text_bytes.extend_from_slice(slice);
+                }
+            }
+            if node.kind == ELEMENT_KIND_RICH_TEXT {
+                if let Some(ext_ref) = ext {
+                    for span in packet.rich_spans_for(ext_ref) {
+                        self.span_keys.push(LayoutRichSpanKey::from_span(span));
+                    }
                 }
             }
         }

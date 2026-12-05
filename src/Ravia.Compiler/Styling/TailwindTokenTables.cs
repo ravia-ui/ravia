@@ -75,10 +75,15 @@ internal static class TailwindTokenTables
 
     public static readonly Dictionary<string, ushort> FontWeights = new(StringComparer.Ordinal)
     {
+        ["font-thin"] = 100,
+        ["font-extralight"] = 200,
+        ["font-light"] = 300,
         ["font-normal"] = 400,
         ["font-medium"] = 500,
         ["font-semibold"] = 600,
         ["font-bold"] = 700,
+        ["font-extrabold"] = 800,
+        ["font-black"] = 900,
     };
 
     public static readonly Dictionary<string, (float OffsetY, float Blur, float Spread)> ShadowPresets = new(StringComparer.Ordinal)
@@ -118,8 +123,12 @@ internal static class TailwindTokenTables
         "shadow-none", "shadow-sm", "shadow", "shadow-md", "shadow-lg", "shadow-xl",
         "ring", "ring-0", "ring-1", "ring-2", "ring-4", "ring-focus-ring", "ring-accent",
         "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "text-2xl", "text-3xl",
-        "whitespace-normal", "whitespace-nowrap", "text-ellipsis", "text-clip", "truncate",
-        "font-normal", "font-medium", "font-semibold", "font-bold",
+        "whitespace-normal", "whitespace-nowrap", "text-ellipsis", "text-clip", "truncate", "text-fade", "text-scale-none",
+        "text-left", "text-start", "text-center", "text-right", "text-end",
+        "font-thin", "font-extralight", "font-light", "font-normal", "font-medium", "font-semibold", "font-bold", "font-extrabold", "font-black", "font-sans",
+        "italic", "not-italic", "underline", "no-underline", "line-through", "no-line-through",
+        "tabular-nums", "normal-nums",
+        "tracking-tighter", "tracking-tight", "tracking-normal", "tracking-wide", "tracking-wider", "tracking-widest",
         "bg-app", "bg-surface", "bg-surface-elevated", "bg-surface-hover", "bg-accent", "bg-accent-hover",
         "bg-accent-pressed", "bg-accent-muted", "bg-badge", "bg-success", "bg-danger", "bg-warning", "bg-selection", "bg-scrollbar-thumb", "bg-transparent",
         "text-primary", "text-secondary", "text-muted", "text-accent", "text-badge", "text-success", "text-danger", "text-warning",

@@ -10,6 +10,7 @@
     <CompilerVisibleProperty Include="RootNamespace" />
     <CompilerVisibleProperty Include="ProjectDir" />
     <CompilerVisibleProperty Include="_RaviaAssetManifest" />
+    <CompilerVisibleProperty Include="_RaviaFontManifest" />
     <CompilerVisibleProperty Include="_RaviaGlobalUsings" />
     <CompilerVisibleProperty Include="_RaviaPackageId" />
     <!-- Deduplicate .ravia / .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
@@ -54,6 +55,33 @@
     </ItemGroup>
     <PropertyGroup>
       <_RaviaAssetManifest>@(_RaviaAssetResolved->'%(_RaviaLogicalName)', '|')</_RaviaAssetManifest>
+    </PropertyGroup>
+  </Target>
+
+  <!--
+    Embeds <RaviaFont Include="assets/fonts/Inter-Variable.ttf" Family="Inter" /> items as assembly
+    resources and publishes pipe-delimited "Family=LogicalName" entries via _RaviaFontManifest for
+    compile-time RAV035 validation, [assembly: RaviaFontPackage] emission, and NativeAOT font rooting.
+  -->
+  <Target Name="_RaviaPrepareFonts"
+          BeforeTargets="AssignTargetPaths;PrepareResourceNames;GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore;CoreCompile"
+          Condition="'@(RaviaFont)' != ''">
+    <PropertyGroup>
+      <_RaviaProjectDirWithSlash>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))</_RaviaProjectDirWithSlash>
+    </PropertyGroup>
+    <ItemGroup>
+      <_RaviaFontResolved Remove="@(_RaviaFontResolved)" />
+      <_RaviaFontResolved Include="@(RaviaFont)">
+        <_RaviaLogicalName Condition="'%(RaviaFont.LogicalName)' != ''">$([System.String]::Copy('%(RaviaFont.LogicalName)').Replace('\', '/').TrimStart('/'))</_RaviaLogicalName>
+        <_RaviaLogicalName Condition="'%(RaviaFont.LogicalName)' == '' and '%(RaviaFont.Link)' != ''">$([System.String]::Copy('%(RaviaFont.Link)').Replace('\', '/').TrimStart('/'))</_RaviaLogicalName>
+        <_RaviaLogicalName Condition="'%(RaviaFont.LogicalName)' == '' and '%(RaviaFont.Link)' == ''">$([System.String]::Copy($([MSBuild]::MakeRelative('$(_RaviaProjectDirWithSlash)', '%(RaviaFont.FullPath)'))).Replace('\', '/').TrimStart('/'))</_RaviaLogicalName>
+        <_RaviaFontFamily>%(RaviaFont.Family)</_RaviaFontFamily>
+      </_RaviaFontResolved>
+      <EmbeddedResource Remove="@(_RaviaFontResolved)" />
+      <EmbeddedResource Include="@(_RaviaFontResolved)" LogicalName="%(_RaviaFontResolved._RaviaLogicalName)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_RaviaFontManifest>@(_RaviaFontResolved->'%(_RaviaFontFamily)=%(_RaviaLogicalName)', '|')</_RaviaFontManifest>
     </PropertyGroup>
   </Target>
 

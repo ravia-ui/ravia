@@ -27,6 +27,7 @@
         new("spots", "Spots", RaviaIcon.MapPin, BadgeCount: 3),
         new("controls", "Controls", RaviaIcon.Sliders),
         new("di-l10n", "DI & L10n", RaviaIcon.Settings),
+        new("typography", "Typography", RaviaIcon.Edit),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

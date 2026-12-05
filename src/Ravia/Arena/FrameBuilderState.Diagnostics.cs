@@ -18,6 +18,8 @@ internal unsafe partial struct FrameBuilderState
         state._utf8ByteCount = arena.Utf8ByteCount;
         state._visualEffectCount = arena.VisualEffectCount;
         state._rippleCount = arena.RippleCount;
+        state._nodeExtCount = arena.NodeExtCount;
+        state._richTextSpanCount = arena.RichTextSpanCount;
         state._rootNodeIndex = arena.RootNodeIndex;
         state._hasOverlays = arena.HasOverlays;
         state._stack[0] = new ContainerStackEntry(attachContainerIdx, attachLastChildIdx);
@@ -35,8 +37,43 @@ internal unsafe partial struct FrameBuilderState
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ApplyDiagnosticsNodeExtOverrideIfAny(
+        uint componentId,
+        uint stableKey,
+        ref NodeExt nodeExt,
+        out bool modifiedNodeExt)
+    {
+        modifiedNodeExt = false;
+        if (_componentHost is not { HasDiagnosticsOverrides: true } || componentId == 0 || stableKey == 0)
+        {
+            return;
+        }
+
+        if (!_componentHost.TryGetDiagnosticsStyleOverride(componentId, stableKey, out StyleOverride patch) || !patch.HasNodeExt)
+        {
+            return;
+        }
+
+        patch.ApplyNodeExtTo(ref nodeExt);
+        modifiedNodeExt = true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void ApplyDiagnosticsOverrideIfAny(uint componentId, uint stableKey, ref Style style)
     {
+        NodeExt unused = default;
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref style, ref unused, out _);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ApplyDiagnosticsOverrideIfAny(
+        uint componentId,
+        uint stableKey,
+        ref Style style,
+        ref NodeExt nodeExt,
+        out bool modifiedNodeExt)
+    {
+        modifiedNodeExt = false;
         if (_componentHost is not { HasDiagnosticsOverrides: true } || componentId == 0 || stableKey == 0)
         {
             return;
@@ -48,6 +85,12 @@ internal unsafe partial struct FrameBuilderState
         }
 
         patch.ApplyTo(ref style);
+        if (patch.HasNodeExt)
+        {
+            patch.ApplyNodeExtTo(ref nodeExt);
+            modifiedNodeExt = true;
+        }
+
         if ((patch.Mask & StyleOverrideMask.VisualEffectAll) != 0)
         {
             uint existingFx = style.VisualEffectIndex;

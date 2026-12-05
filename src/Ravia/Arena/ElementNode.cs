@@ -25,6 +25,9 @@ public enum ElementKind : byte
 
     /// <summary>Leaf monochrome vector icon rasterized into the GPU <c>R8Unorm</c> glyph atlas.</summary>
     Icon = 6,
+
+    /// <summary>Leaf multi-span rich text paragraph referencing contiguous <see cref="RichTextSpan"/> entries.</summary>
+    RichText = 7,
 }
 
 /// <summary>

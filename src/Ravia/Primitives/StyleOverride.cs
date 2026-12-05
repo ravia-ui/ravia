@@ -190,6 +190,9 @@ public enum StyleOverrideMask : ulong
     /// <summary>Overrides CSS Grid item row span (<see cref="Style.GridRowSpan"/>).</summary>
     GridRowSpan = 1UL << 59,
 
+    /// <summary>Overrides extended typography/node metadata (<see cref="Ravia.NodeExtPatch"/>).</summary>
+    NodeExt = 1UL << 60,
+
     /// <summary>Both grid item span bits (<see cref="GridColSpan"/> and <see cref="GridRowSpan"/>).</summary>
     GridSpanAll = GridColSpan | GridRowSpan,
 
@@ -238,12 +241,16 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
     /// <summary>Underlying post-layout visual effect values (only channels flagged in <see cref="StyleOverrideMask.VisualEffectAll"/> are meaningful).</summary>
     public readonly VisualEffect VisualEffect;
 
+    /// <summary>Underlying extended per-node metadata patch (meaningful when <see cref="StyleOverrideMask.NodeExt"/> is set).</summary>
+    public readonly NodeExtPatch NodeExt;
+
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/> with <paramref name="mask"/>.</summary>
     public StyleOverride(in Style values, StyleOverrideMask mask)
     {
         Values = values;
         Mask = mask;
         VisualEffect = default;
+        NodeExt = default;
     }
 
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/>, <paramref name="mask"/>, and <paramref name="visualEffect"/>.</summary>
@@ -252,13 +259,26 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Values = values;
         Mask = mask;
         VisualEffect = visualEffect;
+        NodeExt = default;
     }
 
-    /// <summary>True when at least one style field, edge bit, or visual-effect channel is set.</summary>
+    /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/>, <paramref name="mask"/>, <paramref name="visualEffect"/>, and <paramref name="nodeExt"/>.</summary>
+    public StyleOverride(in Style values, StyleOverrideMask mask, in VisualEffect visualEffect, in NodeExtPatch nodeExt)
+    {
+        Values = values;
+        Mask = nodeExt.HasAny ? (mask | StyleOverrideMask.NodeExt) : (mask & ~StyleOverrideMask.NodeExt);
+        VisualEffect = visualEffect;
+        NodeExt = nodeExt;
+    }
+
+    /// <summary>True when at least one style field, edge bit, visual-effect channel, or <see cref="NodeExtPatch"/> field is set.</summary>
     public bool HasAny => Mask != StyleOverrideMask.None;
 
     /// <summary>True when at least one post-layout <see cref="VisualEffect"/> channel (<c>bits 51..56</c>) is set.</summary>
     public bool HasVisualEffect => (Mask & StyleOverrideMask.VisualEffectAll) != 0;
+
+    /// <summary>True when at least one <see cref="NodeExtPatch"/> field (<c>bit 60</c>) is set.</summary>
+    public bool HasNodeExt => (Mask & StyleOverrideMask.NodeExt) != 0 && NodeExt.HasAny;
 
     /// <summary>Returns <c>true</c> if all bits in <paramref name="flag"/> are set on this override.</summary>
     public bool Has(StyleOverrideMask flag) => (Mask & flag) == flag;
@@ -570,6 +590,15 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         }
     }
 
+    /// <summary>Applies all masked <see cref="NodeExtPatch"/> fields onto <paramref name="target"/> in place (0 B GC).</summary>
+    public void ApplyNodeExtTo(ref NodeExt target)
+    {
+        if (HasNodeExt)
+        {
+            NodeExt.ApplyTo(ref target);
+        }
+    }
+
     /// <summary>
     /// Losslessly composes two <see cref="StyleOverride"/> patches so <paramref name="topOverride"/> wins on
     /// overlapping fields while preserving non-overlapping masked fields from <paramref name="baseOverride"/> (0 B GC).
@@ -608,7 +637,8 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         VisualEffect mergedEffect = VisualEffect.Identity;
         baseOverride.ApplyVisualEffectTo(ref mergedEffect);
         topOverride.ApplyVisualEffectTo(ref mergedEffect);
-        return new StyleOverride(in merged, mergedMask, in mergedEffect);
+        NodeExtPatch mergedExt = NodeExtPatch.Merge(in baseOverride.NodeExt, in topOverride.NodeExt);
+        return new StyleOverride(in merged, mergedMask, in mergedEffect, in mergedExt);
     }
 
     /// <inheritdoc />
@@ -624,8 +654,13 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
             return true;
         }
 
-        StyleOverrideMask styleMask = Mask & ~StyleOverrideMask.VisualEffectAll;
+        StyleOverrideMask styleMask = Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt);
         if (styleMask != StyleOverrideMask.None && !Values.Equals(other.Values))
+        {
+            return false;
+        }
+
+        if ((Mask & StyleOverrideMask.NodeExt) != 0 && !NodeExt.Equals(other.NodeExt))
         {
             return false;
         }
@@ -689,9 +724,14 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
 
         HashCode hash = default;
         hash.Add(Mask);
-        if ((Mask & ~StyleOverrideMask.VisualEffectAll) != StyleOverrideMask.None)
+        if ((Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt)) != StyleOverrideMask.None)
         {
             hash.Add(Values);
+        }
+
+        if ((Mask & StyleOverrideMask.NodeExt) != 0)
+        {
+            hash.Add(NodeExt);
         }
 
         StyleOverrideMask fxMask = Mask & StyleOverrideMask.VisualEffectAll;

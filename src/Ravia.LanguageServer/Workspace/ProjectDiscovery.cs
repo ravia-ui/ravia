@@ -21,6 +21,7 @@ internal sealed class DiscoveredProjectInfo
     public IReadOnlyList<string> ImportsFiles { get; init; } = Array.Empty<string>();
     public EquatableArray<string> GlobalUsings { get; init; }
     public EquatableArray<string> LocalAssets { get; init; }
+    public EquatableArray<string> LocalFonts { get; init; }
     public string? PackageId { get; init; }
     public CustomThemeModel CustomTheme { get; init; }
 }
@@ -171,7 +172,7 @@ internal static class ProjectDiscovery
         (string? rootNs, string? tfm, bool isMultiTargeted) = FallbackMsBuildEvaluator.EvaluateProjectProperties(projectFile, resolvedProjectDir);
         (HashSet<string> referencedDirs, bool hasUnresolvedGraph) = CollectTransitiveReferencedProjectDirs(projectFile);
         (List<string> csFiles, List<string> markupFiles) = CollectProjectFilesSinglePass(resolvedProjectDir);
-        (EquatableArray<string> globalUsings, EquatableArray<string> localAssets, string? packageId) =
+        (EquatableArray<string> globalUsings, EquatableArray<string> localAssets, EquatableArray<string> localFonts, string? packageId) =
             ReadRaviaProjectMetadata(projectFile, resolvedProjectDir);
         CustomThemeModel customTheme = LoadRootCustomTheme(resolvedProjectDir);
 
@@ -207,24 +208,27 @@ internal static class ProjectDiscovery
             ImportsFiles = importsFiles,
             GlobalUsings = globalUsings,
             LocalAssets = localAssets,
+            LocalFonts = localFonts,
             PackageId = packageId,
             CustomTheme = customTheme,
         };
     }
 
-    private static (EquatableArray<string> GlobalUsings, EquatableArray<string> LocalAssets, string? PackageId) ReadRaviaProjectMetadata(
+    private static (EquatableArray<string> GlobalUsings, EquatableArray<string> LocalAssets, EquatableArray<string> LocalFonts, string? PackageId) ReadRaviaProjectMetadata(
         string? projectFile,
         string projectDir)
     {
         if (string.IsNullOrWhiteSpace(projectFile) || !File.Exists(projectFile))
         {
-            return (EquatableArray<string>.Empty, EquatableArray<string>.Empty, null);
+            return (EquatableArray<string>.Empty, EquatableArray<string>.Empty, EquatableArray<string>.Empty, null);
         }
 
         var usings = new List<string>();
         var seenUsings = new HashSet<string>(StringComparer.Ordinal);
         var assets = new List<string>();
         var seenAssets = new HashSet<string>(StringComparer.Ordinal);
+        var fonts = new List<string>();
+        var seenFonts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? packageId = null;
         string? assemblyName = null;
 
@@ -269,6 +273,20 @@ internal static class ProjectDiscovery
                     string? overrideTemplate = ReadItemMetadata(el, "LogicalName") ?? ReadItemMetadata(el, "Link");
                     ExpandAssetInclude(inc!, projectDir, overrideTemplate, assets, seenAssets);
                 }
+                else if (string.Equals(local, "RaviaFont", StringComparison.Ordinal))
+                {
+                    string? inc = el.Attribute("Include")?.Value?.Trim();
+                    string? family = ReadItemMetadata(el, "Family");
+                    if (string.IsNullOrWhiteSpace(family) && !string.IsNullOrWhiteSpace(inc) && inc!.IndexOf('*') < 0 && inc.IndexOf("$(", StringComparison.Ordinal) < 0)
+                    {
+                        family = Path.GetFileNameWithoutExtension(inc);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(family) && seenFonts.Add(family!))
+                    {
+                        fonts.Add(family!);
+                    }
+                }
             }
         }
         catch
@@ -277,10 +295,12 @@ internal static class ProjectDiscovery
         }
 
         assets.Sort(StringComparer.Ordinal);
+        fonts.Sort(StringComparer.OrdinalIgnoreCase);
         string? effectivePkg = packageId ?? assemblyName ?? Path.GetFileNameWithoutExtension(projectFile);
         return (
             EquatableArray<string>.FromList(usings),
             EquatableArray<string>.FromList(assets),
+            EquatableArray<string>.FromList(fonts),
             effectivePkg);
     }
 

@@ -421,6 +421,7 @@ public sealed partial class ComponentHost
         _scrollStates.PruneUnvisited(_currentFrame);
         _virtualizeStates.PruneUnvisited(_currentFrame);
         _textInputStates.PruneUnvisited(_currentFrame);
+        _selectionAreas.PruneUnvisited(_currentFrame);
         _imageSlots.PruneUnvisited(_currentFrame);
         _viewportSlots.PruneUnvisited(_currentFrame);
         _videoSlots.PruneUnvisited(_currentFrame);
@@ -447,6 +448,7 @@ public sealed partial class ComponentHost
         _scrollStates.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _virtualizeStates.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _textInputStates.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        _selectionAreas.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _imageSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _viewportSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _videoSlots.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
@@ -464,6 +466,7 @@ public sealed partial class ComponentHost
         _scrollStates.ReleaseForComponent(ownerId);
         _virtualizeStates.ReleaseForComponent(ownerId);
         _textInputStates.ReleaseForComponent(ownerId);
+        _selectionAreas.ReleaseForComponent(ownerId);
         _imageSlots.ReleaseForComponent(ownerId);
         _viewportSlots.ReleaseForComponent(ownerId);
         _videoSlots.ReleaseForComponent(ownerId);
@@ -484,6 +487,7 @@ public sealed partial class ComponentHost
         _scrollStates.Clear();
         _virtualizeStates.Clear();
         _textInputStates.Clear();
+        _selectionAreas.Clear();
         _imageSlots.Clear();
         _viewportSlots.Clear();
         _videoSlots.Clear();

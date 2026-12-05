@@ -3,14 +3,21 @@
 
 pub mod abi;
 pub mod abi_m4b;
+pub mod abi_m5a;
+mod abi_validate;
 pub mod abi_video;
 pub mod abi_viewport;
 pub mod abi_visual;
 pub mod atlas;
 mod atlas_caret;
+pub mod atlas_color;
 mod atlas_ellipsis;
+pub mod atlas_fonts;
 mod atlas_multiline;
+pub mod atlas_rich;
+mod atlas_rich_query;
 pub mod ffi_capture;
+mod ffi_m5a;
 mod ffi_text;
 mod ffi_video;
 mod ffi_viewport;
@@ -33,6 +40,8 @@ mod tests_motion;
 
 #[cfg(test)]
 mod tests_m4b;
+#[cfg(test)]
+mod tests_m5a;
 #[cfg(test)]
 mod tests_video;
 #[cfg(test)]

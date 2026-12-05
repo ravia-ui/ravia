@@ -178,6 +178,22 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidRaviaFont = new(
+        id: "RAV035",
+        title: "Invalid <RaviaFont> MSBuild declaration",
+        messageFormat: "Invalid <RaviaFont> entry '{0}': {1}",
+        category: AssetsCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidRichTextUsage = new(
+        id: "RAV036",
+        title: "Invalid <RichText> or <Span> markup or utility usage",
+        messageFormat: "Invalid <RichText>/<Span> usage '{0}': {1}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -201,6 +217,8 @@ internal static class RaviaDiagnostics
         "RAV032" => UnsupportedDiConstructorParameter,
         "RAV033" => InvalidInjectDeclaration,
         "RAV034" => InvalidCustomTheme,
+        "RAV035" => InvalidRaviaFont,
+        "RAV036" => InvalidRichTextUsage,
         _ => SyntaxError,
     };
 }

@@ -20,6 +20,7 @@ using var shell = new ShellNavigationController(routes, [
     new ShellBranch("spots", "/spots"),
     new ShellBranch("controls", "/controls"),
     new ShellBranch("di-l10n", "/di-l10n"),
+    new ShellBranch("typography", "/typography"),
 ]);
 using var overlays = new OverlayController();
 

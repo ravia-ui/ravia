@@ -1,5 +1,5 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV034)"
+title: "Compiler Diagnostics (RAV001–RAV036)"
 description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
 ---
 
@@ -28,6 +28,8 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 | **`RAV032`** | `Ravia.DI` | Unsupported constructor parameter modifier (`ref`, `out`, `in`, or `params`) on a DI-constructed component | Remove `ref`/`out`/`in`/`params` modifiers from injected constructor parameters. |
 | **`RAV033`** | `Ravia.DI` | `[Inject]` property has no accessible setter (e.g., `private set` on a base class or get-only property) | Give the `[Inject]` property a `public`, `protected`, or `internal` setter (or use constructor injection). |
 | **`RAV034`** | `Ravia.Theme` | Invalid `ravia.theme.json` / `ravia.theme.css` syntax, malformed hex color, duplicate token across JSON/CSS, or > 40 custom color slots (`24..63`) | Fix theme syntax/colors, deduplicate tokens, and keep custom colors within the 40-slot GPU palette budget (`24..63`). |
+| **`RAV035`** | `Ravia.Assets` | Invalid, duplicate, unsupported-extension, or missing-`Family` `<RaviaFont>` MSBuild item | Provide `Family="FontName"` and a `.ttf`/`.otf`/`.ttc` file path on every `<RaviaFont>` item with no duplicate `(Family, Path)` pairs. |
+| **`RAV036`** | `Ravia.Razor` | `<Span>` used outside `<RichText>`, non-`<Span>` child inside `<RichText>`, unsupported attribute on `<Span>`, or box-layout/variant utility on `<Span>` | Place `<Span>` only inside `<RichText>` and restrict `<Span Class="...">` to inline typography utilities (`font-*`, `text-*`, `tracking-*`, `italic`, `underline`, `line-through`, `tabular-nums`). |
 
 ## Examples
 

@@ -90,7 +90,7 @@ public static class VisualLinter
             }
 
             if ((opts.Rules & VisualLintRule.TextTruncation) != 0 &&
-                node.Kind == ElementKind.Text &&
+                node.Kind is ElementKind.Text or ElementKind.RichText &&
                 !node.IsInsideTextInput &&
                 !string.IsNullOrEmpty(node.Text))
             {
@@ -118,7 +118,7 @@ public static class VisualLinter
             }
 
             if ((opts.Rules & VisualLintRule.WcagContrast) != 0 &&
-                node.Kind == ElementKind.Text &&
+                node.Kind is ElementKind.Text or ElementKind.RichText &&
                 !string.IsNullOrEmpty(node.Text))
             {
                 CheckWcagContrast(node, arenaNodes, in palette, opts, violations);

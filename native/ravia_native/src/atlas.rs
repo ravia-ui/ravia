@@ -152,9 +152,11 @@ pub struct PositionedGlyph {
     pub rect_px: [f32; 4],
     /// Normalized atlas `[u0, v0, u1, v1]` coordinates.
     pub uv: [f32; 4],
+    /// `true` when packed in `color_glyph_atlas` (`Rgba8Unorm`), `false` for `glyph_atlas` (`R8Unorm`).
+    pub is_color: bool,
 }
 
-/// Owns `cosmic-text` shaping state and a bounded, multi-renderer-safe `R8Unorm` glyph shelf atlas.
+/// Owns `cosmic-text` shaping state and bounded monochrome (`R8Unorm`) + lazy color (`Rgba8Unorm`) glyph atlases.
 pub struct GlyphAtlas {
     pub(crate) font_system: FontSystem,
     scale_context: ScaleContext,
@@ -169,6 +171,11 @@ pub struct GlyphAtlas {
     pub(crate) caret_cache: crate::atlas_caret::SingleLineCaretCache,
     pub(crate) multiline_cache: crate::atlas_multiline::MultilineTextCache,
     pub(crate) icon_cache: crate::icon_atlas::IconAtlasCache,
+    pub(crate) font_registry: crate::atlas_rich::FontFamilyRegistry,
+    pub(crate) color_atlas: crate::atlas_color::ColorGlyphAtlas,
+    pub(crate) rich_cache: crate::atlas_rich::RichLayoutCache,
+    pub(crate) rich_emit_scratch: Vec<(CacheKey, GlyphAtlasKey, i32, i32, crate::abi::ColorToken)>,
+    pub(crate) emoji_font_attempted: bool,
     pub(crate) allocator: AtlasAllocator,
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -217,6 +224,11 @@ impl GlyphAtlas {
             caret_cache: crate::atlas_caret::SingleLineCaretCache::new(),
             multiline_cache: crate::atlas_multiline::MultilineTextCache::new(),
             icon_cache: crate::icon_atlas::IconAtlasCache::new(),
+            font_registry: crate::atlas_rich::FontFamilyRegistry::new(),
+            color_atlas: crate::atlas_color::ColorGlyphAtlas::new(),
+            rich_cache: crate::atlas_rich::RichLayoutCache::new(),
+            rich_emit_scratch: Vec::with_capacity(128),
+            emoji_font_attempted: false,
             allocator,
             width: INITIAL_ATLAS_DIM,
             height: INITIAL_ATLAS_DIM,
@@ -262,6 +274,71 @@ impl GlyphAtlas {
     #[must_use]
     pub const fn used_bytes(&self) -> u32 {
         self.used_bytes
+            .saturating_add(self.color_atlas.used_bytes())
+    }
+
+    /// Immutable access to the lazy premultiplied `Rgba8Unorm` color-emoji shelf atlas.
+    #[must_use]
+    pub const fn color_atlas(&self) -> &crate::atlas_color::ColorGlyphAtlas {
+        &self.color_atlas
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn color_atlas_mut(&mut self) -> &mut crate::atlas_color::ColorGlyphAtlas {
+        &mut self.color_atlas
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_mono_keys(&self) -> Vec<GlyphAtlasKey> {
+        self.entries.keys().copied().collect()
+    }
+
+    /// Monotonic color-emoji atlas epoch incremented on initial allocation and every grow/reset.
+    #[must_use]
+    pub const fn color_epoch(&self) -> u64 {
+        self.color_atlas.epoch()
+    }
+
+    /// Registers an in-memory TTF/OTF/TTC font under `family_id`, invalidating shaping caches.
+    pub fn register_font_memory(&mut self, family_id: u16, bytes: Vec<u8>) -> bool {
+        let ok = self
+            .font_registry
+            .register_memory(&mut self.font_system, family_id, bytes);
+        if ok {
+            self.invalidate_shaping_caches();
+        }
+        ok
+    }
+
+    /// Memory-maps a font file on disk under `family_id`, invalidating shaping caches.
+    pub fn register_font_file(&mut self, family_id: u16, path: &std::path::Path) -> bool {
+        let ok = self
+            .font_registry
+            .register_file(&mut self.font_system, family_id, path);
+        if ok {
+            self.invalidate_shaping_caches();
+        }
+        ok
+    }
+
+    /// Removes all custom font families registered on this context (preserving system/fallback fonts)
+    /// and invalidates all shaping caches so unloaded collectible-ALC fonts release native memory.
+    pub fn clear_custom_fonts(&mut self) -> bool {
+        let cleared = self.font_registry.clear_all(&mut self.font_system);
+        if cleared {
+            self.invalidate_shaping_caches();
+        }
+        cleared
+    }
+
+    /// Clears all text measurement and shaping caches after font-database updates.
+    pub fn invalidate_shaping_caches(&mut self) {
+        self.measure_cache.clear();
+        self.measure_text_arena.clear();
+        self.shaped_cache.clear();
+        self.shaped_text_arena.clear();
+        self.shaped_glyphs_arena.clear();
+        self.rich_cache.clear();
     }
 
     /// Measures logical `(width, height)` of `text` for Taffy Flexbox leaf measurement with
@@ -288,6 +365,7 @@ impl GlyphAtlas {
         if text.is_empty() {
             return (0.0, safe_line_height);
         }
+        self.ensure_emoji_font_loaded_if_needed(text);
 
         let clamped_weight = font_weight.clamp(100, 900);
         let safe_max_width = max_width.filter(|w| w.is_finite()).map(|w| w.max(0.0));
@@ -384,6 +462,7 @@ impl GlyphAtlas {
         if text.is_empty() {
             return;
         }
+        self.ensure_emoji_font_loaded_if_needed(text);
 
         let safe_logical_size = if req.font_size.is_finite() {
             req.font_size.clamp(6.0, 256.0)
@@ -424,11 +503,8 @@ impl GlyphAtlas {
 
         for idx in 0..self.shaped_scratch.len() {
             let (cache_key, atlas_key, x_int, y_int) = self.shaped_scratch[idx];
-            let sprite = if let Some(existing) = self.entries.get(&atlas_key).copied() {
-                existing
-            } else if let Some(rasterized) = self.rasterize_and_pack(cache_key, atlas_key) {
-                rasterized
-            } else {
+            let Some((sprite, is_color)) = self.get_or_rasterize_glyph_any(cache_key, atlas_key)
+            else {
                 continue;
             };
 
@@ -441,6 +517,7 @@ impl GlyphAtlas {
             out_glyphs.push(PositionedGlyph {
                 rect_px: [quad_x, quad_y, sprite.width as f32, sprite.height as f32],
                 uv: sprite.uv,
+                is_color,
             });
         }
     }
@@ -584,7 +661,49 @@ impl GlyphAtlas {
         }
     }
 
-    fn rasterize_glyph(&mut self, cache_key: CacheKey, font_weight: u16) -> Option<SwashImage> {
+    /// Resolves or rasterizes `cache_key` into either the monochrome `R8Unorm` atlas (`is_color = false`)
+    /// or the lazy premultiplied `Rgba8Unorm` color-emoji atlas (`is_color = true`).
+    pub(crate) fn get_or_rasterize_glyph_any(
+        &mut self,
+        cache_key: CacheKey,
+        atlas_key: GlyphAtlasKey,
+    ) -> Option<(GlyphSprite, bool)> {
+        if let Some(color_sprite) = self.color_atlas.get(&atlas_key) {
+            return Some((color_sprite, true));
+        }
+        if let Some(mono_sprite) = self.entries.get(&atlas_key).copied() {
+            return Some((mono_sprite, false));
+        }
+
+        let (image, is_premultiplied_color, is_straight_color) =
+            self.rasterize_glyph_classified(cache_key, atlas_key.font_weight)?;
+        if is_premultiplied_color || is_straight_color {
+            let w = image.placement.width;
+            let h = image.placement.height;
+            let mut rgba = image.data;
+            if is_straight_color {
+                crate::atlas_color::premultiply_rgba8_in_place(&mut rgba);
+            }
+            let sprite = self.color_atlas.pack_premultiplied(
+                atlas_key,
+                w,
+                h,
+                image.placement.left,
+                image.placement.top,
+                rgba,
+            )?;
+            return Some((sprite, true));
+        }
+
+        let sprite = self.pack_monochrome_image(atlas_key, &image)?;
+        Some((sprite, false))
+    }
+
+    fn rasterize_glyph_classified(
+        &mut self,
+        cache_key: CacheKey,
+        font_weight: u16,
+    ) -> Option<(SwashImage, bool, bool)> {
         let face_base_weight = self
             .font_system
             .db()
@@ -613,31 +732,54 @@ impl GlyphAtlas {
             0.0
         };
         let offset = Vector::new(cache_key.x_bin.as_float(), cache_key.y_bin.as_float());
-        Render::new(&[
-            Source::ColorOutline(0),
-            Source::ColorBitmap(StrikeWith::BestFit),
-            Source::Outline,
-        ])
-        .format(Format::Alpha)
-        .offset(offset)
-        .embolden(faux_bold)
-        .transform(if cache_key.flags.contains(CacheKeyFlags::FAKE_ITALIC) {
+        let transform = if cache_key.flags.contains(CacheKeyFlags::FAKE_ITALIC) {
             Some(Transform::skew(
                 Angle::from_degrees(14.0),
                 Angle::from_degrees(0.0),
             ))
         } else {
             None
-        })
-        .render(&mut scaler, cache_key.glyph_id)
+        };
+
+        // 1) Try COLR vector color outline (already premultiplied RGBA8 in `swash 0.2.10`).
+        if let Some(img) = Render::new(&[Source::ColorOutline(0)])
+            .format(Format::Alpha)
+            .offset(offset)
+            .transform(transform)
+            .render(&mut scaler, cache_key.glyph_id)
+        {
+            if img.content == SwashContent::Color {
+                return Some((img, true, false));
+            }
+        }
+
+        // 2) Try sbix/CBDT color bitmap (straight RGBA8 in `swash 0.2.10` -> CPU premultiply).
+        if let Some(img) = Render::new(&[Source::ColorBitmap(StrikeWith::BestFit)])
+            .format(Format::Alpha)
+            .offset(offset)
+            .transform(transform)
+            .render(&mut scaler, cache_key.glyph_id)
+        {
+            if img.content == SwashContent::Color {
+                return Some((img, false, true));
+            }
+        }
+
+        // 3) Standard monochrome outline (`R8Unorm`).
+        let img = Render::new(&[Source::Outline])
+            .format(Format::Alpha)
+            .offset(offset)
+            .embolden(faux_bold)
+            .transform(transform)
+            .render(&mut scaler, cache_key.glyph_id)?;
+        Some((img, false, false))
     }
 
-    fn rasterize_and_pack(
+    fn pack_monochrome_image(
         &mut self,
-        cache_key: CacheKey,
         atlas_key: GlyphAtlasKey,
+        image: &SwashImage,
     ) -> Option<GlyphSprite> {
-        let image = self.rasterize_glyph(cache_key, atlas_key.font_weight)?;
         let w = image.placement.width;
         let h = image.placement.height;
         if w == 0 || h == 0 {
@@ -769,7 +911,11 @@ const fn subpixel_bin_to_u8(bin: SubpixelBin) -> u8 {
     }
 }
 
-fn build_atlas_key(cache_key: CacheKey, clamped_weight: u16, font_size: f32) -> GlyphAtlasKey {
+pub(crate) fn build_atlas_key(
+    cache_key: CacheKey,
+    clamped_weight: u16,
+    font_size: f32,
+) -> GlyphAtlasKey {
     GlyphAtlasKey {
         font_id: cache_key.font_id,
         glyph_id: cache_key.glyph_id,

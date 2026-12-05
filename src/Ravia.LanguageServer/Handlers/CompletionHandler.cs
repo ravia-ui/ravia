@@ -36,7 +36,7 @@ internal static class CompletionHandler
             CursorContextKind.TailwindClass => CompleteTailwind(
                 ctx.Prefix,
                 document.Positions.GetRange(ctx.ReplaceStart, ctx.ReplaceLength),
-                ProjectDiscovery.GetCustomThemeForFile(document.FilePath)),
+                ProjectDiscovery.DiscoverForFile(document.FilePath)),
             CursorContextKind.TagName => await CompleteTagNamesAsync(document, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.AttributeName => await CompleteAttributesAsync(document, ctx.TargetTagName, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpMemberAccess => await CompleteCSharpMembersAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
@@ -46,8 +46,9 @@ internal static class CompletionHandler
         };
     }
 
-    private static LspCompletionList CompleteTailwind(string rawPrefix, LspRange replaceRange, CustomThemeModel customTheme)
+    private static LspCompletionList CompleteTailwind(string rawPrefix, LspRange replaceRange, DiscoveredProjectInfo projectInfo)
     {
+        CustomThemeModel customTheme = projectInfo.CustomTheme;
         var items = new List<LspCompletionItem>(64);
         string variantPrefix = string.Empty;
         string tokenPrefix = rawPrefix;
@@ -170,6 +171,31 @@ internal static class CompletionHandler
                         SortText = "09_" + fullLabel,
                     });
                 }
+            }
+        }
+
+        if (!projectInfo.LocalFonts.IsEmpty)
+        {
+            for (int i = 0; i < projectInfo.LocalFonts.Length; i++)
+            {
+                string family = projectInfo.LocalFonts[i];
+                string encodedFamily = family.Replace(' ', '_');
+                string tok = $"font-[{encodedFamily}]";
+                if (tokenPrefix.Length > 0 && !tok.StartsWith(tokenPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string fullLabel = variantPrefix + tok;
+                items.Add(new LspCompletionItem
+                {
+                    Label = fullLabel,
+                    Kind = LspCompletionItemKind.Value,
+                    Detail = $"Custom <RaviaFont> family '{family}'",
+                    Documentation = new LspMarkupContent { Value = TailwindTokenDescriptions.DescribeToken(fullLabel, customTheme) },
+                    TextEdit = new LspTextEdit { Range = replaceRange, NewText = fullLabel },
+                    SortText = "08_" + fullLabel,
+                });
             }
         }
 

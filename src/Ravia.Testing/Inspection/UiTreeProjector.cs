@@ -262,7 +262,7 @@ public static class UiTreeProjector
         string effBgHex = FormatHexRgba(effectiveBg);
 
         string? textColorHex = null;
-        if (node.Kind == ElementKind.Text || node.Kind == ElementKind.Icon || (node.Style.Flags & StyleFlags.RoleTextInput) != 0)
+        if (node.Kind is ElementKind.Text or ElementKind.RichText || node.Kind == ElementKind.Icon || (node.Style.Flags & StyleFlags.RoleTextInput) != 0)
         {
             ThemeColorRgba tc = palette.Resolve(node.Style.TextColor);
             if (tc.A > 0f)
@@ -302,7 +302,7 @@ public static class UiTreeProjector
                 nextInsideEmptyPlaceholder = !string.IsNullOrEmpty(placeholder);
             }
         }
-        else if (node.Kind == ElementKind.Text)
+        else if (node.Kind is ElementKind.Text or ElementKind.RichText)
         {
             ReadOnlySpan<byte> utf8 = arena.GetNodeUtf8Text(in node);
             if (!utf8.IsEmpty)
@@ -531,7 +531,7 @@ public static class UiTreeProjector
             return isPassword ? AccessibilityRole.SecureTextInput : AccessibilityRole.TextInput;
         }
 
-        if (node.Kind == ElementKind.Text)
+        if (node.Kind is ElementKind.Text or ElementKind.RichText)
         {
             return AccessibilityRole.StaticText;
         }

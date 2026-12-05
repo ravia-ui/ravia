@@ -1,0 +1,75 @@
+@using Ravia.Controls
+
+<ScrollView Class="flex-1 p-6">
+    <SelectionArea Class="flex-col gap-4 font-[Ravia_Display]" TestId="m5a1-typography-selection">
+        <Text Class="text-2xl font-bold text-primary tracking-wide text-scale-none">
+            Typography, RichText &amp; SelectionArea ✨
+        </Text>
+
+        <Text Class="text-sm text-secondary italic leading-[20px]">
+            Drag across any paragraph below and press Cmd/Ctrl+C to copy multi-node UTF-8 text — or click a #tag link inside RichText.
+        </Text>
+
+        <Box Class="p-4 rounded-lg bg-surface border border-subtle flex-col gap-3">
+            <RichText Class="text-sm text-secondary" TestId="m5a1-richtext-summary">
+                <Span>Published by </Span>
+                <Span Class="font-bold text-primary">Ada Lovelace</Span>
+                <Span> — </Span>
+                <Span Class="tabular-nums font-semibold text-primary">@($"{_photoCount:D4}")</Span>
+                <Span> photos 📸 · </Span>
+                <Span Class="line-through text-muted">Draft</Span>
+                <Span> </Span>
+                @foreach (string tag in _tags)
+                {
+                    <Span Class="underline text-accent" OnClick="@(() => SelectTag(tag))">@($"#{tag}")</Span>
+                    <Span> </Span>
+                }
+            </RichText>
+
+            <Row Class="items-center gap-3">
+                <Text Class="text-xs text-muted">Active tag filter:</Text>
+                <Text Class="text-xs font-semibold text-accent" TestId="m5a1-selected-tag">@_selectedTag</Text>
+            </Row>
+        </Box>
+
+        <Box Class="p-4 rounded-lg bg-surface border border-subtle flex-col gap-2 font-sans">
+            <Text Class="text-base font-light text-primary">Weight 300 (Light) · tracking-normal</Text>
+            <Text Class="text-base font-normal text-primary tracking-wide">Weight 400 (Regular) · tracking-wide</Text>
+            <Text Class="text-base font-semibold text-primary text-center">Weight 600 (Semibold) · text-center</Text>
+            <Text Class="text-base font-extrabold text-primary tabular-nums">Weight 800 · 0123456789 · tabular-nums</Text>
+            <Box Class="w-56 overflow-hidden">
+                <Text Class="text-sm text-secondary whitespace-nowrap text-fade">
+                    Smooth local-space alpha fade when overflowing single-line bounds without clipping harshly
+                </Text>
+            </Box>
+        </Box>
+
+        <Row Class="items-center gap-3">
+            <Button Class="px-3 py-2 rounded-md bg-accent hover:bg-accent-hover active:bg-accent-pressed" Selectable="false" OnClick="@IncrementPhotos" TestId="m5a1-add-photo">
+                <Text Class="text-xs font-semibold text-primary tabular-nums">Add Photo (+1) · @($"{_photoCount:D4}")</Text>
+            </Button>
+
+            <SelectionOptOut Class="px-3 py-2 rounded-md bg-surface border border-subtle">
+                <Text Class="text-xs text-muted">Non-selectable metadata badge (opted out of Cmd/Ctrl+C)</Text>
+            </SelectionOptOut>
+        </Row>
+    </SelectionArea>
+</ScrollView>
+
+@code {
+    private static readonly string[] _tags = ["kyoto", "autumn", "nativeaot", "gpu"];
+    private int _photoCount = 42;
+    private string _selectedTag = "all";
+
+    private void SelectTag(string tag)
+    {
+        _selectedTag = tag;
+        StateHasChanged();
+    }
+
+    private void IncrementPhotos()
+    {
+        _photoCount++;
+        StateHasChanged();
+    }
+}

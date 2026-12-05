@@ -59,6 +59,11 @@ public sealed unsafe partial class RaviaHeadlessRenderer : IGpuViewportBackend, 
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(arena);
+        if (arena.NodeExtCount > 0)
+        {
+            context.SyncRegisteredFontsIfNeeded();
+        }
+
         context.RegisterAttachedRenderer(this);
         FramePacket packet = arena.BuildPacket();
         RaviaRenderStats stats = default;
@@ -111,6 +116,11 @@ public sealed unsafe partial class RaviaHeadlessRenderer : IGpuViewportBackend, 
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(arena);
+        if (arena.NodeExtCount > 0)
+        {
+            context.SyncRegisteredFontsIfNeeded();
+        }
+
         context.RegisterAttachedRenderer(this);
         FramePacket packet = arena.BuildPacket();
         ThemePalette localPalette = palette;

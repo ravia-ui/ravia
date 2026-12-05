@@ -625,4 +625,17 @@ public static class RaviaStyleMerge
         _ = hasEffect;
         target = dynamicStyle;
     }
+
+    /// <summary>Merges masked <see cref="NodeExt"/> typography fields of <paramref name="dynamicStyle"/> onto <paramref name="target"/> (0 B GC).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeExt(ref NodeExt target, in StyleOverride dynamicStyle) =>
+        dynamicStyle.ApplyNodeExtTo(ref target);
+
+    /// <summary>No-op overload for plain <see cref="Style"/> values (0 B GC).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeExt(ref NodeExt target, in Style dynamicStyle)
+    {
+        _ = target;
+        _ = dynamicStyle;
+    }
 }

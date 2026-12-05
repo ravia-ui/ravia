@@ -138,6 +138,17 @@ internal static partial class TailwindParser
             return;
         }
 
+        if (TryApplyTypographyToken(token, target, out string? typoMalformed))
+        {
+            return;
+        }
+
+        if (typoMalformed is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, typoMalformed));
+            return;
+        }
+
         if (ApplyToken(token, target, customTheme, out string? malformedReason))
         {
             return;
@@ -283,9 +294,11 @@ internal static partial class TailwindParser
                 return true;
             case "text-ellipsis":
                 d.TextEllipsis = true;
+                d.TextOverflow = "Ellipsis";
                 return true;
             case "text-clip":
                 d.TextEllipsis = false;
+                d.TextOverflow = "Default";
                 return true;
             case "truncate":
                 d.Overflow = "Clip";
@@ -293,6 +306,7 @@ internal static partial class TailwindParser
                 d.OverflowYExplicit = true;
                 d.TextNoWrap = true;
                 d.TextEllipsis = true;
+                d.TextOverflow = "Ellipsis";
                 return true;
 
             case "border": d.BorderWidth = 1f; return true;

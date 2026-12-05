@@ -21,7 +21,10 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(24, sizeof(LayoutBox));
         Assert.Equal(32, sizeof(VisualEffect));
         Assert.Equal(32, sizeof(RippleEffect));
-        Assert.Equal(80, sizeof(FramePacket));
+        Assert.Equal(32, sizeof(NodeExt));
+        Assert.Equal(32, sizeof(RichTextSpan));
+        Assert.Equal(24, sizeof(SelectionHighlight));
+        Assert.Equal(128, sizeof(FramePacket));
         Assert.Equal(24, sizeof(MultilineCaretMetrics));
         Assert.Equal(16, sizeof(SelectionRect));
         Assert.Equal(40, sizeof(RaviaSurfaceDesc));
@@ -36,8 +39,12 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(1_277_952, FrameArena.RipplesSectionOffset);
         Assert.Equal(2_048, FrameArena.RipplesSectionBytes);
         Assert.Equal(64, FrameArena.MaxRipples);
-        Assert.Equal(1_280_000, FrameArena.Utf8SectionOffset);
-        Assert.Equal(817_152, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_280_000, FrameArena.NodeExtIndicesSectionOffset);
+        Assert.Equal(1_288_192, FrameArena.NodeExtsSectionOffset);
+        Assert.Equal(1_353_728, FrameArena.RichTextSpansSectionOffset);
+        Assert.Equal(1_419_264, FrameArena.SelectionHighlightsSectionOffset);
+        Assert.Equal(1_420_800, FrameArena.Utf8SectionOffset);
+        Assert.Equal(676_352, FrameArena.Utf8CapacityBytes);
 
         // Verify critical field offsets match Rust `offset_of!` assertions.
         Assert.Equal((nint)8, Marshal.OffsetOf<Style>(nameof(Style.Width)));

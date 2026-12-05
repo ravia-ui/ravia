@@ -29,6 +29,7 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly ScrollStateTable _scrollStates = new();
     private readonly VirtualizeStateTable _virtualizeStates = new();
     private readonly TextInputStateTable _textInputStates = new();
+    private readonly SelectionAreaStateTable _selectionAreas = new();
     private readonly ImageSlotTable _imageSlots = new();
     private readonly GpuViewportSlotTable _viewportSlots = new();
     private readonly VideoSlotTable _videoSlots = new();
@@ -47,6 +48,7 @@ public sealed partial class ComponentHost : IComponentHost
     private IRaviaBridge _bridge = RaviaBridgeServices.Empty;
     private bool _hasExplicitBridge;
     private FocusRingMode _focusRingMode = FocusRingMode.Always;
+    private float _osTextScale = 1.0f;
     private ImageCacheManager? _images;
     private GpuViewportManager? _viewports;
     private VideoManager? _videos;
@@ -92,6 +94,35 @@ public sealed partial class ComponentHost : IComponentHost
 
     /// <summary>Pre-allocated zero-GC SDF tap-ripple pool owned by this host.</summary>
     public RipplePool Ripples => _ripples;
+
+    /// <summary>Zero-GC read-only <c>&lt;SelectionArea&gt;</c> state table owned by this host.</summary>
+    public SelectionAreaStateTable SelectionAreas => _selectionAreas;
+
+    /// <summary>
+    /// OS accessibility text scale multiplier applied to text nodes unless opted out with
+    /// <c>text-scale-none</c> (<c>NodeExtFlags.IgnoreTextScale</c>). Clamped to <c>[0.5, 4.0]</c>.
+    /// </summary>
+    public float OsTextScale
+    {
+        get => _osTextScale;
+        set
+        {
+            float clamped = float.IsFinite(value) && value > 0f ? Math.Clamp(value, 0.5f, 4.0f) : 1.0f;
+            if (_osTextScale == clamped)
+            {
+                return;
+            }
+
+            _osTextScale = clamped;
+            if (_rootId.IsValid)
+            {
+                MarkComponentDirty(_rootId);
+            }
+        }
+    }
+
+    /// <summary>Returns the currently selected text inside the active <c>&lt;SelectionArea&gt;</c> (or empty string).</summary>
+    public string GetSelectedText(FrameArena arena) => _selectionAreas.GetSelectedText(arena);
 
     /// <summary>
     /// Global policy controlling when automatic default focus rings render on built-in primitives and controls.

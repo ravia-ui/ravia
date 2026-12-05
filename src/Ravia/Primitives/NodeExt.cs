@@ -1,0 +1,674 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Ravia;
+
+/// <summary>Horizontal text alignment for <c>&lt;Text&gt;</c> and <c>&lt;RichText&gt;</c>.</summary>
+public enum TextAlign : byte
+{
+    /// <summary>Align text to the start (left in LTR).</summary>
+    Start = 0,
+
+    /// <summary>Center each visual line horizontally within the content box.</summary>
+    Center = 1,
+
+    /// <summary>Align text to the end (right in LTR).</summary>
+    End = 2,
+}
+
+/// <summary>Overflow clipping behavior for <c>&lt;Text&gt;</c> and <c>&lt;RichText&gt;</c>.</summary>
+public enum TextOverflow : byte
+{
+    /// <summary>Default clip/wrap behavior.</summary>
+    Default = 0,
+
+    /// <summary>Single-line truncation with a trailing ellipsis (<c>…</c>).</summary>
+    Ellipsis = 1,
+
+    /// <summary>Smooth right/bottom alpha fade-out when content overflows its bounds.</summary>
+    Fade = 2,
+}
+
+/// <summary>Bitflags packed into <see cref="NodeExt.Flags"/>.</summary>
+[Flags]
+public enum NodeExtFlags : ushort
+{
+    /// <summary>No extended flags set.</summary>
+    None = 0,
+
+    /// <summary>Italic typography style.</summary>
+    Italic = 1 << 0,
+
+    /// <summary>Tabular figures (<c>tnum</c>) with uniform digit advance cells.</summary>
+    TabularNums = 1 << 1,
+
+    /// <summary>Opt out of <see cref="FramePacket.OsTextScale"/> accessibility scaling.</summary>
+    IgnoreTextScale = 1 << 2,
+
+    /// <summary>2-bit bitmask storing <see cref="TextAlign"/> in bits <c>3..4</c>.</summary>
+    TextAlignMask = 0b11 << 3,
+
+    /// <summary>Center horizontal alignment encoded in bits <c>3..4</c>.</summary>
+    TextAlignCenter = (ushort)TextAlign.Center << 3,
+
+    /// <summary>End horizontal alignment encoded in bits <c>3..4</c>.</summary>
+    TextAlignEnd = (ushort)TextAlign.End << 3,
+
+    /// <summary>2-bit bitmask storing <see cref="TextOverflow"/> in bits <c>5..6</c>.</summary>
+    TextOverflowMask = 0b11 << 5,
+
+    /// <summary>Ellipsis overflow encoded in bits <c>5..6</c>.</summary>
+    TextOverflowEllipsis = (ushort)TextOverflow.Ellipsis << 5,
+
+    /// <summary>Smooth alpha fade overflow encoded in bits <c>5..6</c>.</summary>
+    TextOverflowFade = (ushort)TextOverflow.Fade << 5,
+
+    /// <summary>Underline text decoration.</summary>
+    Underline = 1 << 7,
+
+    /// <summary>Strikethrough text decoration.</summary>
+    Strikethrough = 1 << 8,
+
+    /// <summary>Reserved for <c>M5a.2</c>: custom float aspect ratio active.</summary>
+    HasCustomAspectRatio = 1 << 9,
+
+    /// <summary>Reserved for <c>M5a.2</c>: focal/zoom image crop active.</summary>
+    HasImageCrop = 1 << 10,
+
+    /// <summary>Reserved for <c>M5a.2</c>: GPU gradient background active.</summary>
+    HasGradient = 1 << 11,
+}
+
+/// <summary>
+/// Blittable extended per-node metadata side-table entry (<c>32</c> bytes, align <c>4</c>) matching
+/// <c>ravia_native::abi_m5a::NodeExt</c>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NodeExt : IEquatable<NodeExt>
+{
+    /// <summary>Registered custom font family alias ID (<c>0</c> = default OS sans-serif, offset <c>0</c>).</summary>
+    public ushort FontFamilyId;
+
+    /// <summary>Extended typography and reserved <c>M5a.2</c> feature bitflags (offset <c>2</c>).</summary>
+    public NodeExtFlags Flags;
+
+    /// <summary>Extra horizontal letter spacing in logical pixels (<c>0</c> = default, offset <c>4</c>).</summary>
+    public float LetterSpacingPx;
+
+    /// <summary>Custom float aspect ratio (<c>width / height</c>, reserved <c>0</c> for <c>M5a.2</c>, offset <c>8</c>).</summary>
+    public float CustomAspectRatio;
+
+    /// <summary>Zero-based start index into <see cref="FramePacket.RichTextSpans"/> (offset <c>12</c>).</summary>
+    public uint RichSpanStart;
+
+    /// <summary>Number of contiguous <see cref="RichTextSpan"/> entries owned by this node (offset <c>16</c>).</summary>
+    public uint RichSpanCount;
+
+    /// <summary>Reserved 1-based index into <c>M5a.2</c> visual extension side-table (<c>0</c>, offset <c>20</c>).</summary>
+    public uint VisualExtIndex;
+
+    /// <summary>Reserved alignment/future field (<c>0</c>, offset <c>24</c>).</summary>
+    public uint Reserved0;
+
+    /// <summary>Reserved alignment/future field (<c>0</c>, offset <c>28</c>).</summary>
+    public uint Reserved1;
+
+    /// <summary>Default empty extended node descriptor (zero overhead; omitted from side-table when default).</summary>
+    public static readonly NodeExt Default;
+
+    /// <summary>True when all fields are at their default zero values.</summary>
+    public readonly bool IsDefault =>
+        FontFamilyId == 0 &&
+        Flags == NodeExtFlags.None &&
+        LetterSpacingPx == 0f &&
+        CustomAspectRatio == 0f &&
+        RichSpanStart == 0 &&
+        RichSpanCount == 0 &&
+        VisualExtIndex == 0;
+
+    /// <summary>True when italic style is enabled.</summary>
+    public bool IsItalic
+    {
+        readonly get => (Flags & NodeExtFlags.Italic) != 0;
+        set => Flags = value ? (Flags | NodeExtFlags.Italic) : (Flags & ~NodeExtFlags.Italic);
+    }
+
+    /// <summary>True when tabular figures (<c>tnum</c>) are enabled.</summary>
+    public bool IsTabularNums
+    {
+        readonly get => (Flags & NodeExtFlags.TabularNums) != 0;
+        set => Flags = value ? (Flags | NodeExtFlags.TabularNums) : (Flags & ~NodeExtFlags.TabularNums);
+    }
+
+    /// <summary>True when OS accessibility text scaling is ignored.</summary>
+    public bool IgnoreTextScale
+    {
+        readonly get => (Flags & NodeExtFlags.IgnoreTextScale) != 0;
+        set => Flags = value ? (Flags | NodeExtFlags.IgnoreTextScale) : (Flags & ~NodeExtFlags.IgnoreTextScale);
+    }
+
+    /// <summary>Horizontal text alignment (<see cref="Ravia.TextAlign"/>).</summary>
+    public TextAlign TextAlign
+    {
+        readonly get
+        {
+            byte raw = (byte)(((ushort)(Flags & NodeExtFlags.TextAlignMask)) >> 3);
+            return raw <= (byte)TextAlign.End ? (TextAlign)raw : TextAlign.Start;
+        }
+        set => Flags = (Flags & ~NodeExtFlags.TextAlignMask) | (NodeExtFlags)(((ushort)value & 0b11) << 3);
+    }
+
+    /// <summary>Text overflow behavior (<see cref="Ravia.TextOverflow"/>).</summary>
+    public TextOverflow TextOverflow
+    {
+        readonly get
+        {
+            byte raw = (byte)(((ushort)(Flags & NodeExtFlags.TextOverflowMask)) >> 5);
+            return raw <= (byte)TextOverflow.Fade ? (TextOverflow)raw : TextOverflow.Default;
+        }
+        set => Flags = (Flags & ~NodeExtFlags.TextOverflowMask) | (NodeExtFlags)(((ushort)value & 0b11) << 5);
+    }
+
+    /// <summary>True when underline decoration is enabled.</summary>
+    public bool IsUnderline
+    {
+        readonly get => (Flags & NodeExtFlags.Underline) != 0;
+        set => Flags = value ? (Flags | NodeExtFlags.Underline) : (Flags & ~NodeExtFlags.Underline);
+    }
+
+    /// <summary>True when strikethrough decoration is enabled.</summary>
+    public bool IsStrikethrough
+    {
+        readonly get => (Flags & NodeExtFlags.Strikethrough) != 0;
+        set => Flags = value ? (Flags | NodeExtFlags.Strikethrough) : (Flags & ~NodeExtFlags.Strikethrough);
+    }
+
+    /// <summary>Returns a sanitized copy with finite clamped letter spacing.</summary>
+    public readonly NodeExt Sanitize()
+    {
+        NodeExt copy = this;
+        copy.LetterSpacingPx = float.IsFinite(LetterSpacingPx) ? Math.Clamp(LetterSpacingPx, -64f, 256f) : 0f;
+        copy.CustomAspectRatio = float.IsFinite(CustomAspectRatio) && CustomAspectRatio > 0f ? CustomAspectRatio : 0f;
+        return copy;
+    }
+
+    /// <inheritdoc />
+    public readonly bool Equals(NodeExt other) =>
+        FontFamilyId == other.FontFamilyId &&
+        Flags == other.Flags &&
+        BitConverter.SingleToInt32Bits(LetterSpacingPx) == BitConverter.SingleToInt32Bits(other.LetterSpacingPx) &&
+        BitConverter.SingleToInt32Bits(CustomAspectRatio) == BitConverter.SingleToInt32Bits(other.CustomAspectRatio) &&
+        RichSpanStart == other.RichSpanStart &&
+        RichSpanCount == other.RichSpanCount &&
+        VisualExtIndex == other.VisualExtIndex &&
+        Reserved0 == other.Reserved0 &&
+        Reserved1 == other.Reserved1;
+
+    /// <inheritdoc />
+    public override readonly bool Equals(object? obj) => obj is NodeExt other && Equals(other);
+
+    /// <inheritdoc />
+    public override readonly int GetHashCode()
+    {
+        HashCode hc = default;
+        hc.Add(FontFamilyId);
+        hc.Add(Flags);
+        hc.Add(BitConverter.SingleToInt32Bits(LetterSpacingPx));
+        hc.Add(BitConverter.SingleToInt32Bits(CustomAspectRatio));
+        hc.Add(RichSpanStart);
+        hc.Add(RichSpanCount);
+        hc.Add(VisualExtIndex);
+        return hc.ToHashCode();
+    }
+
+    /// <summary>Value equality.</summary>
+    public static bool operator ==(in NodeExt left, in NodeExt right) => left.Equals(right);
+
+    /// <summary>Value inequality.</summary>
+    public static bool operator !=(in NodeExt left, in NodeExt right) => !left.Equals(right);
+}
+
+/// <summary>Explicit override/value flag pairs packed into <see cref="RichTextSpan.Flags"/>.</summary>
+[Flags]
+public enum RichTextSpanFlags : ushort
+{
+    /// <summary>Inherit all boolean typography flags from owning <c>&lt;RichText&gt;</c>.</summary>
+    None = 0,
+
+    /// <summary>Explicitly override <see cref="NodeExtFlags.Italic"/>.</summary>
+    ItalicSet = 1 << 0,
+
+    /// <summary>Italic value when <see cref="ItalicSet"/> is set.</summary>
+    ItalicValue = 1 << 1,
+
+    /// <summary>Shorthand setting italic = true.</summary>
+    Italic = ItalicSet | ItalicValue,
+
+    /// <summary>Shorthand setting italic = false (not-italic).</summary>
+    NotItalic = ItalicSet,
+
+    /// <summary>Explicitly override <see cref="NodeExtFlags.Underline"/>.</summary>
+    UnderlineSet = 1 << 2,
+
+    /// <summary>Underline value when <see cref="UnderlineSet"/> is set.</summary>
+    UnderlineValue = 1 << 3,
+
+    /// <summary>Shorthand setting underline = true.</summary>
+    Underline = UnderlineSet | UnderlineValue,
+
+    /// <summary>Shorthand setting underline = false (no-underline).</summary>
+    NoUnderline = UnderlineSet,
+
+    /// <summary>Explicitly override <see cref="NodeExtFlags.Strikethrough"/>.</summary>
+    StrikethroughSet = 1 << 4,
+
+    /// <summary>Strikethrough value when <see cref="StrikethroughSet"/> is set.</summary>
+    StrikethroughValue = 1 << 5,
+
+    /// <summary>Shorthand setting strikethrough = true.</summary>
+    Strikethrough = StrikethroughSet | StrikethroughValue,
+
+    /// <summary>Shorthand setting strikethrough = false.</summary>
+    NoStrikethrough = StrikethroughSet,
+
+    /// <summary>Explicitly override <see cref="NodeExtFlags.TabularNums"/>.</summary>
+    TabularNumsSet = 1 << 6,
+
+    /// <summary>Tabular-figures value when <see cref="TabularNumsSet"/> is set.</summary>
+    TabularNumsValue = 1 << 7,
+
+    /// <summary>Shorthand setting tabular-nums = true.</summary>
+    TabularNums = TabularNumsSet | TabularNumsValue,
+
+    /// <summary>Shorthand setting tabular-nums = false (normal-nums).</summary>
+    NormalNums = TabularNumsSet,
+}
+
+/// <summary>
+/// Blittable inline <c>&lt;RichText&gt;</c> span descriptor (<c>32</c> bytes, align <c>4</c>) matching
+/// <c>ravia_native::abi_m5a::RichTextSpan</c>. Byte offsets are node-relative.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct RichTextSpan : IEquatable<RichTextSpan>
+{
+    /// <summary>Sentinel <see cref="FontFamilyId"/> forcing the default OS sans-serif family.</summary>
+    public const ushort ForceSystemFontFamilyId = 0xFFFF;
+
+    /// <summary>Node-relative start UTF-8 byte offset inside the owning node's text slice (offset <c>0</c>).</summary>
+    public uint ByteStart;
+
+    /// <summary>UTF-8 byte length of this span inside the owning node's text slice (offset <c>4</c>).</summary>
+    public uint ByteLength;
+
+    /// <summary>Foreground color override (<see cref="ColorToken.Transparent"/> inherits owning text color, offset <c>8</c>).</summary>
+    public ColorToken Color;
+
+    /// <summary>Logical font size override (<c>&lt;= 0</c> inherits owning font size, offset <c>16</c>).</summary>
+    public float FontSize;
+
+    /// <summary>Logical letter-spacing override (<see cref="float.NaN"/> inherits owning letter spacing, offset <c>20</c>).</summary>
+    public float LetterSpacingPx;
+
+    /// <summary>CSS font weight override (<c>0</c> inherits owning font weight, offset <c>24</c>).</summary>
+    public ushort FontWeight;
+
+    /// <summary>Font family alias override (<c>0</c> inherits, <see cref="ForceSystemFontFamilyId"/> forces system default, offset <c>26</c>).</summary>
+    public ushort FontFamilyId;
+
+    /// <summary>Explicit style override/value flag pairs (offset <c>28</c>).</summary>
+    public RichTextSpanFlags Flags;
+
+    /// <summary>Optional 1-based interactive click event slot (<c>0</c> = non-interactive, offset <c>30</c>).</summary>
+    public ushort LinkId;
+
+    /// <summary>Default inheriting span style with <c>LetterSpacingPx = NaN</c>.</summary>
+    public static RichTextSpan Inherit => new()
+    {
+        LetterSpacingPx = float.NaN,
+    };
+
+    /// <summary>Sets or clears an explicit italic override on this span.</summary>
+    public void SetItalic(bool italic) =>
+        Flags = (Flags & ~(RichTextSpanFlags.ItalicSet | RichTextSpanFlags.ItalicValue)) |
+                (italic ? RichTextSpanFlags.Italic : RichTextSpanFlags.NotItalic);
+
+    /// <summary>Sets or clears an explicit underline override on this span.</summary>
+    public void SetUnderline(bool underline) =>
+        Flags = (Flags & ~(RichTextSpanFlags.UnderlineSet | RichTextSpanFlags.UnderlineValue)) |
+                (underline ? RichTextSpanFlags.Underline : RichTextSpanFlags.NoUnderline);
+
+    /// <summary>Sets or clears an explicit strikethrough override on this span.</summary>
+    public void SetStrikethrough(bool strikethrough) =>
+        Flags = (Flags & ~(RichTextSpanFlags.StrikethroughSet | RichTextSpanFlags.StrikethroughValue)) |
+                (strikethrough ? RichTextSpanFlags.Strikethrough : RichTextSpanFlags.NoStrikethrough);
+
+    /// <summary>Sets or clears an explicit tabular-figures (<c>tnum</c>) override on this span.</summary>
+    public void SetTabularNums(bool tabularNums) =>
+        Flags = (Flags & ~(RichTextSpanFlags.TabularNumsSet | RichTextSpanFlags.TabularNumsValue)) |
+                (tabularNums ? RichTextSpanFlags.TabularNums : RichTextSpanFlags.NormalNums);
+
+    /// <inheritdoc />
+    public readonly bool Equals(RichTextSpan other) =>
+        ByteStart == other.ByteStart &&
+        ByteLength == other.ByteLength &&
+        Color.Equals(other.Color) &&
+        BitConverter.SingleToInt32Bits(FontSize) == BitConverter.SingleToInt32Bits(other.FontSize) &&
+        BitConverter.SingleToInt32Bits(LetterSpacingPx) == BitConverter.SingleToInt32Bits(other.LetterSpacingPx) &&
+        FontWeight == other.FontWeight &&
+        FontFamilyId == other.FontFamilyId &&
+        Flags == other.Flags &&
+        LinkId == other.LinkId;
+
+    /// <inheritdoc />
+    public override readonly bool Equals(object? obj) => obj is RichTextSpan other && Equals(other);
+
+    /// <inheritdoc />
+    public override readonly int GetHashCode() =>
+        HashCode.Combine(ByteStart, ByteLength, Color, FontSize, FontWeight, FontFamilyId, Flags, LinkId);
+
+    /// <summary>Value equality.</summary>
+    public static bool operator ==(in RichTextSpan left, in RichTextSpan right) => left.Equals(right);
+
+    /// <summary>Value inequality.</summary>
+    public static bool operator !=(in RichTextSpan left, in RichTextSpan right) => !left.Equals(right);
+}
+
+/// <summary>
+/// Blittable behind-text selection highlight descriptor (<c>24</c> bytes, align <c>4</c>) matching
+/// <c>ravia_native::abi_m5a::SelectionHighlight</c>. Byte offsets are node-relative.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct SelectionHighlight : IEquatable<SelectionHighlight>
+{
+    /// <summary>Target <see cref="ElementNode"/> index in the active half-arena (offset <c>0</c>).</summary>
+    public uint TargetNodeIndex;
+
+    /// <summary>Node-relative inclusive start UTF-8 byte offset (offset <c>4</c>).</summary>
+    public uint StartByte;
+
+    /// <summary>Node-relative exclusive end UTF-8 byte offset (offset <c>8</c>).</summary>
+    public uint EndByte;
+
+    /// <summary>Translucent highlight fill color token (offset <c>12</c>).</summary>
+    public ColorToken Color;
+
+    /// <summary>Reserved alignment padding (<c>0</c>, offset <c>20</c>).</summary>
+    public uint Reserved;
+
+    /// <summary>Creates a new behind-text selection highlight.</summary>
+    public SelectionHighlight(uint targetNodeIndex, uint startByte, uint endByte, ColorToken color)
+    {
+        TargetNodeIndex = targetNodeIndex;
+        StartByte = startByte;
+        EndByte = endByte;
+        Color = color;
+        Reserved = 0;
+    }
+
+    /// <inheritdoc />
+    public readonly bool Equals(SelectionHighlight other) =>
+        TargetNodeIndex == other.TargetNodeIndex &&
+        StartByte == other.StartByte &&
+        EndByte == other.EndByte &&
+        Color.Equals(other.Color) &&
+        Reserved == other.Reserved;
+
+    /// <inheritdoc />
+    public override readonly bool Equals(object? obj) => obj is SelectionHighlight other && Equals(other);
+
+    /// <inheritdoc />
+    public override readonly int GetHashCode() =>
+        HashCode.Combine(TargetNodeIndex, StartByte, EndByte, Color, Reserved);
+
+    /// <summary>Value equality.</summary>
+    public static bool operator ==(in SelectionHighlight left, in SelectionHighlight right) => left.Equals(right);
+
+    /// <summary>Value inequality.</summary>
+    public static bool operator !=(in SelectionHighlight left, in SelectionHighlight right) => !left.Equals(right);
+}
+
+/// <summary>Field mask for lossless partial merging of <see cref="NodeExtPatch"/>.</summary>
+[Flags]
+public enum NodeExtPatchMask : ushort
+{
+    /// <summary>No extended typography fields specified.</summary>
+    None = 0,
+
+    /// <summary>Overrides <see cref="NodeExt.FontFamilyId"/>.</summary>
+    FontFamilyId = 1 << 0,
+
+    /// <summary>Overrides <see cref="NodeExt.IsItalic"/>.</summary>
+    Italic = 1 << 1,
+
+    /// <summary>Overrides <see cref="NodeExt.IsTabularNums"/>.</summary>
+    TabularNums = 1 << 2,
+
+    /// <summary>Overrides <see cref="NodeExt.IgnoreTextScale"/>.</summary>
+    IgnoreTextScale = 1 << 3,
+
+    /// <summary>Overrides <see cref="NodeExt.TextAlign"/>.</summary>
+    TextAlign = 1 << 4,
+
+    /// <summary>Overrides <see cref="NodeExt.TextOverflow"/>.</summary>
+    TextOverflow = 1 << 5,
+
+    /// <summary>Overrides <see cref="NodeExt.IsUnderline"/>.</summary>
+    Underline = 1 << 6,
+
+    /// <summary>Overrides <see cref="NodeExt.IsStrikethrough"/>.</summary>
+    Strikethrough = 1 << 7,
+
+    /// <summary>Overrides <see cref="NodeExt.LetterSpacingPx"/>.</summary>
+    LetterSpacingPx = 1 << 8,
+}
+
+/// <summary>
+/// Compact zero-GC partial override patch for <see cref="NodeExt"/> fields carried inside
+/// <see cref="StyleOverride"/> (<c>StyleOverrideMask.NodeExt</c>).
+/// </summary>
+public struct NodeExtPatch : IEquatable<NodeExtPatch>
+{
+    /// <summary>Mask of explicitly specified <see cref="NodeExt"/> fields.</summary>
+    public NodeExtPatchMask Mask;
+
+    /// <summary>Font family alias ID value.</summary>
+    public ushort FontFamilyId;
+
+    /// <summary>Boolean/enum flag values.</summary>
+    public NodeExtFlags Flags;
+
+    /// <summary>Extra letter spacing in logical pixels.</summary>
+    public float LetterSpacingPx;
+
+    /// <summary>Creates a <see cref="NodeExtPatch"/> with explicit mask and field values.</summary>
+    public NodeExtPatch(
+        NodeExtPatchMask mask,
+        ushort fontFamilyId,
+        NodeExtFlags flags,
+        float letterSpacingPx)
+    {
+        Mask = mask;
+        FontFamilyId = fontFamilyId;
+        Flags = flags;
+        LetterSpacingPx = letterSpacingPx;
+    }
+
+    /// <summary>True when at least one field is specified.</summary>
+    public readonly bool HasAny => Mask != NodeExtPatchMask.None;
+
+    /// <summary>Applies only masked fields onto <paramref name="target"/> with 0 B GC.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly void ApplyTo(ref NodeExt target)
+    {
+        NodeExtPatchMask m = Mask;
+        if (m == NodeExtPatchMask.None)
+        {
+            return;
+        }
+
+        if ((m & NodeExtPatchMask.FontFamilyId) != 0)
+        {
+            target.FontFamilyId = FontFamilyId;
+        }
+
+        if ((m & NodeExtPatchMask.Italic) != 0)
+        {
+            target.IsItalic = (Flags & NodeExtFlags.Italic) != 0;
+        }
+
+        if ((m & NodeExtPatchMask.TabularNums) != 0)
+        {
+            target.IsTabularNums = (Flags & NodeExtFlags.TabularNums) != 0;
+        }
+
+        if ((m & NodeExtPatchMask.IgnoreTextScale) != 0)
+        {
+            target.IgnoreTextScale = (Flags & NodeExtFlags.IgnoreTextScale) != 0;
+        }
+
+        if ((m & NodeExtPatchMask.TextAlign) != 0)
+        {
+            target.Flags = (target.Flags & ~NodeExtFlags.TextAlignMask) | (Flags & NodeExtFlags.TextAlignMask);
+        }
+
+        if ((m & NodeExtPatchMask.TextOverflow) != 0)
+        {
+            target.Flags = (target.Flags & ~NodeExtFlags.TextOverflowMask) | (Flags & NodeExtFlags.TextOverflowMask);
+        }
+
+        if ((m & NodeExtPatchMask.Underline) != 0)
+        {
+            target.IsUnderline = (Flags & NodeExtFlags.Underline) != 0;
+        }
+
+        if ((m & NodeExtPatchMask.Strikethrough) != 0)
+        {
+            target.IsStrikethrough = (Flags & NodeExtFlags.Strikethrough) != 0;
+        }
+
+        if ((m & NodeExtPatchMask.LetterSpacingPx) != 0)
+        {
+            target.LetterSpacingPx = LetterSpacingPx;
+        }
+    }
+
+    /// <summary>Creates a patch setting <see cref="FontFamilyId"/>.</summary>
+    public static NodeExtPatch ForFontFamily(ushort familyId) =>
+        new(NodeExtPatchMask.FontFamilyId, familyId, NodeExtFlags.None, 0f);
+
+    /// <summary>Creates a patch setting italic styling.</summary>
+    public static NodeExtPatch ForItalic(bool italic) =>
+        new(NodeExtPatchMask.Italic, 0, italic ? NodeExtFlags.Italic : NodeExtFlags.None, 0f);
+
+    /// <summary>Creates a patch setting tabular figures (<c>tnum</c>).</summary>
+    public static NodeExtPatch ForTabularNums(bool tabularNums) =>
+        new(NodeExtPatchMask.TabularNums, 0, tabularNums ? NodeExtFlags.TabularNums : NodeExtFlags.None, 0f);
+
+    /// <summary>Creates a patch setting OS text-scale opt-out.</summary>
+    public static NodeExtPatch ForIgnoreTextScale(bool ignoreTextScale) =>
+        new(NodeExtPatchMask.IgnoreTextScale, 0, ignoreTextScale ? NodeExtFlags.IgnoreTextScale : NodeExtFlags.None, 0f);
+
+    /// <summary>Creates a patch setting horizontal <see cref="TextAlign"/>.</summary>
+    public static NodeExtPatch ForTextAlign(TextAlign align) =>
+        new(NodeExtPatchMask.TextAlign, 0, (NodeExtFlags)(((ushort)align & 0b11) << 3), 0f);
+
+    /// <summary>Creates a patch setting <see cref="TextOverflow"/>.</summary>
+    public static NodeExtPatch ForTextOverflow(TextOverflow overflow) =>
+        new(NodeExtPatchMask.TextOverflow, 0, (NodeExtFlags)(((ushort)overflow & 0b11) << 5), 0f);
+
+    /// <summary>Creates a patch setting underline text decoration.</summary>
+    public static NodeExtPatch ForUnderline(bool underline) =>
+        new(NodeExtPatchMask.Underline, 0, underline ? NodeExtFlags.Underline : NodeExtFlags.None, 0f);
+
+    /// <summary>Creates a patch setting strikethrough text decoration.</summary>
+    public static NodeExtPatch ForStrikethrough(bool strikethrough) =>
+        new(NodeExtPatchMask.Strikethrough, 0, strikethrough ? NodeExtFlags.Strikethrough : NodeExtFlags.None, 0f);
+
+    /// <summary>Creates a patch setting extra letter spacing in logical pixels.</summary>
+    public static NodeExtPatch ForLetterSpacing(float letterSpacingPx) =>
+        new(NodeExtPatchMask.LetterSpacingPx, 0, NodeExtFlags.None, letterSpacingPx);
+
+    /// <summary>Merges <paramref name="overlay"/> on top of <paramref name="basePatch"/> losslessly.</summary>
+    public static NodeExtPatch Merge(in NodeExtPatch basePatch, in NodeExtPatch overlay)
+    {
+        if (!overlay.HasAny)
+        {
+            return basePatch;
+        }
+
+        if (!basePatch.HasAny)
+        {
+            return overlay;
+        }
+
+        NodeExtPatch merged = basePatch;
+        NodeExtPatchMask m = overlay.Mask;
+        merged.Mask |= m;
+        if ((m & NodeExtPatchMask.FontFamilyId) != 0)
+        {
+            merged.FontFamilyId = overlay.FontFamilyId;
+        }
+
+        if ((m & NodeExtPatchMask.Italic) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.Italic) | (overlay.Flags & NodeExtFlags.Italic);
+        }
+
+        if ((m & NodeExtPatchMask.TabularNums) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.TabularNums) | (overlay.Flags & NodeExtFlags.TabularNums);
+        }
+
+        if ((m & NodeExtPatchMask.IgnoreTextScale) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.IgnoreTextScale) | (overlay.Flags & NodeExtFlags.IgnoreTextScale);
+        }
+
+        if ((m & NodeExtPatchMask.TextAlign) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.TextAlignMask) | (overlay.Flags & NodeExtFlags.TextAlignMask);
+        }
+
+        if ((m & NodeExtPatchMask.TextOverflow) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.TextOverflowMask) | (overlay.Flags & NodeExtFlags.TextOverflowMask);
+        }
+
+        if ((m & NodeExtPatchMask.Underline) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.Underline) | (overlay.Flags & NodeExtFlags.Underline);
+        }
+
+        if ((m & NodeExtPatchMask.Strikethrough) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.Strikethrough) | (overlay.Flags & NodeExtFlags.Strikethrough);
+        }
+
+        if ((m & NodeExtPatchMask.LetterSpacingPx) != 0)
+        {
+            merged.LetterSpacingPx = overlay.LetterSpacingPx;
+        }
+
+        return merged;
+    }
+
+    /// <inheritdoc />
+    public readonly bool Equals(NodeExtPatch other) =>
+        Mask == other.Mask &&
+        FontFamilyId == other.FontFamilyId &&
+        Flags == other.Flags &&
+        BitConverter.SingleToInt32Bits(LetterSpacingPx) == BitConverter.SingleToInt32Bits(other.LetterSpacingPx);
+
+    /// <inheritdoc />
+    public override readonly bool Equals(object? obj) => obj is NodeExtPatch other && Equals(other);
+
+    /// <inheritdoc />
+    public override readonly int GetHashCode() =>
+        HashCode.Combine(Mask, FontFamilyId, Flags, BitConverter.SingleToInt32Bits(LetterSpacingPx));
+
+    /// <summary>Value equality.</summary>
+    public static bool operator ==(in NodeExtPatch left, in NodeExtPatch right) => left.Equals(right);
+
+    /// <summary>Value inequality.</summary>
+    public static bool operator !=(in NodeExtPatch left, in NodeExtPatch right) => !left.Equals(right);
+}

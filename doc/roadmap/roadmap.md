@@ -199,7 +199,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** An interactive page-canvas + map sample supports drag/resize/rotate/pinch/snap/undo shortcuts with bundled variable fonts and exports a pixel-accurate offscreen PNG with `0 B` steady-state GC, and an A2UI v1.0 `<A2UiSurface>` sample streams, binds 2-way `@path` inputs, mixes a custom `@catalogId` control, and passes `Ravia.Testing` + NativeAOT `0 B` steady-state GC checks.
 
-*Status: ⬜ **Not started**.*
+*Status: 🟡 **In progress** (`M5a.1` implemented & gate-verified, uncommitted; [`milestones/m5.md`](milestones/m5.md)).*
 
 ---
 

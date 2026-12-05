@@ -16,7 +16,9 @@ use crate::abi::{
     STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::abi_m4b::GRID_COL_SPAN_FULL;
+use crate::abi_m5a::{ELEMENT_KIND_RICH_TEXT, TEXT_OVERFLOW_ELLIPSIS, TEXT_OVERFLOW_FADE};
 use crate::atlas::GlyphAtlas;
+use crate::atlas_rich::ExtTextRequest;
 use crate::image_cache::ImageStagingStore;
 use crate::layout_cache::LayoutCache;
 use crate::overlay::{place_overlay_box, PLACEMENT_VIEWPORT_POINT};
@@ -24,6 +26,7 @@ use crate::overlay::{place_overlay_box, PLACEMENT_VIEWPORT_POINT};
 /// Per-node text measurement context attached to `taffy` leaf nodes.
 #[derive(Copy, Clone, Debug)]
 struct NodeTextContext {
+    node_index: u32,
     text_offset: u32,
     text_length: u32,
     font_size: f32,
@@ -31,6 +34,7 @@ struct NodeTextContext {
     font_weight: u16,
     no_wrap: bool,
     ellipsis: bool,
+    is_rich_text: bool,
 }
 
 /// Per-node custom measurement context attached to `taffy` leaf nodes (text or intrinsic image).
@@ -153,15 +157,16 @@ impl RaviaContext {
         self.node_ids.clear();
         self.overlay_roots.clear();
 
-        for node in packet.nodes {
+        for (node_idx, node) in packet.nodes.iter().enumerate() {
             let is_overlay = (node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0;
             let taffy_style = if is_overlay {
                 to_taffy_overlay_style(&node.style, packet.logical_width, packet.logical_height)
             } else {
                 to_taffy_style(&node.style)
             };
-            let id = if node.kind == ELEMENT_KIND_TEXT {
+            let id = if node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT {
                 let ctx = NodeMeasureContext::Text(NodeTextContext {
+                    node_index: node_idx as u32,
                     text_offset: node.text_utf8_offset,
                     text_length: node.text_utf8_length,
                     font_size: node.style.font_size,
@@ -169,6 +174,7 @@ impl RaviaContext {
                     font_weight: node.style.font_weight,
                     no_wrap: (node.style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
                     ellipsis: (node.style.flags & STYLE_FLAG_TEXT_ELLIPSIS) != 0,
+                    is_rich_text: node.kind == ELEMENT_KIND_RICH_TEXT,
                 });
                 self.taffy
                     .new_leaf_with_context(taffy_style, ctx)
@@ -225,10 +231,9 @@ impl RaviaContext {
             height: AvailableSpace::Definite(packet.logical_height),
         };
 
-        let utf8_bytes = packet.utf8_bytes;
         let atlas = &mut self.atlas;
 
-        Self::compute_subtree_layout(&mut self.taffy, atlas, utf8_bytes, root_id, available)?;
+        Self::compute_subtree_layout(&mut self.taffy, atlas, packet, root_id, available)?;
 
         // Pass 1: Write global logical coordinates (applying scroll translation) and collect
         // `OverlayPortal` roots in exact DFS order.
@@ -262,7 +267,7 @@ impl RaviaContext {
             Self::compute_subtree_layout(
                 &mut self.taffy,
                 &mut self.atlas,
-                packet.utf8_bytes,
+                packet,
                 overlay_id,
                 available,
             )?;
@@ -327,13 +332,19 @@ impl RaviaContext {
         Ok(())
     }
 
+    /// Invalidates cached layout solutions (called after registering new custom fonts).
+    pub const fn invalidate_layout_cache(&mut self) {
+        self.layout_cache.invalidate();
+    }
+
     fn compute_subtree_layout(
         taffy: &mut TaffyTree<NodeMeasureContext>,
         atlas: &mut GlyphAtlas,
-        utf8_bytes: &[u8],
+        packet: &ValidatedFramePacket<'_>,
         root_id: NodeId,
         available: Size<AvailableSpace>,
     ) -> Result<(), RaviaStatus> {
+        let utf8_bytes = packet.utf8_bytes;
         taffy
             .compute_layout_with_measure(
                 root_id,
@@ -343,49 +354,14 @@ impl RaviaContext {
                         return Size::ZERO;
                     };
                     match *measure_ctx {
-                        NodeMeasureContext::Text(ctx) => {
-                            let start = ctx.text_offset as usize;
-                            let end = start + ctx.text_length as usize;
-                            let text = utf8_bytes
-                                .get(start..end)
-                                .and_then(|s| std::str::from_utf8(s).ok())
-                                .unwrap_or("");
-
-                            let constraint_w = if ctx.no_wrap {
-                                None
-                            } else {
-                                known_dims.width.or(match avail_space.width {
-                                    AvailableSpace::Definite(w) => Some(w),
-                                    AvailableSpace::MinContent => Some(0.0),
-                                    AvailableSpace::MaxContent => None,
-                                })
-                            };
-
-                            let (w, h) = atlas.measure_text(
-                                text,
-                                ctx.font_size,
-                                ctx.line_height,
-                                ctx.font_weight,
-                                constraint_w,
-                            );
-                            let resolved_w = known_dims.width.unwrap_or_else(|| {
-                                if ctx.ellipsis && ctx.no_wrap {
-                                    match avail_space.width {
-                                        AvailableSpace::Definite(avail_w) => {
-                                            w.min(avail_w.max(0.0))
-                                        }
-                                        AvailableSpace::MinContent => 0.0,
-                                        AvailableSpace::MaxContent => w,
-                                    }
-                                } else {
-                                    w
-                                }
-                            });
-                            Size {
-                                width: resolved_w,
-                                height: known_dims.height.unwrap_or(h),
-                            }
-                        }
+                        NodeMeasureContext::Text(ctx) => measure_text_leaf(
+                            atlas,
+                            packet,
+                            utf8_bytes,
+                            ctx,
+                            known_dims,
+                            avail_space,
+                        ),
                         NodeMeasureContext::Image {
                             natural_width_logical,
                             natural_height_logical,
@@ -462,6 +438,88 @@ impl RaviaContext {
 impl Default for RaviaContext {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn measure_text_leaf(
+    atlas: &mut GlyphAtlas,
+    packet: &ValidatedFramePacket<'_>,
+    utf8_bytes: &[u8],
+    ctx: NodeTextContext,
+    known_dims: Size<Option<f32>>,
+    avail_space: Size<AvailableSpace>,
+) -> Size<f32> {
+    let start = ctx.text_offset as usize;
+    let end = start + ctx.text_length as usize;
+    let text = utf8_bytes
+        .get(start..end)
+        .and_then(|s| std::str::from_utf8(s).ok())
+        .unwrap_or("");
+
+    let constraint_w = if ctx.no_wrap {
+        None
+    } else {
+        known_dims.width.or(match avail_space.width {
+            AvailableSpace::Definite(w) => Some(w),
+            AvailableSpace::MinContent => Some(0.0),
+            AvailableSpace::MaxContent => None,
+        })
+    };
+
+    let ext = packet.node_ext(ctx.node_index as usize);
+    let spans = if ctx.is_rich_text {
+        ext.map_or(&[][..], |e| packet.rich_spans_for(e))
+    } else {
+        &[]
+    };
+    let clamp_overflow = ctx.ellipsis
+        || ext.is_some_and(|e| {
+            let ov = e.text_overflow();
+            ov == TEXT_OVERFLOW_ELLIPSIS || ov == TEXT_OVERFLOW_FADE
+        });
+
+    let (w, h) = if ctx.is_rich_text
+        || GlyphAtlas::needs_ext_pipeline(ext, spans, packet.os_text_scale, ctx.font_weight)
+    {
+        atlas.measure_text_ext(
+            text,
+            ExtTextRequest {
+                font_size: ctx.font_size,
+                line_height: ctx.line_height,
+                font_weight: ctx.font_weight,
+                text_color: packet.nodes[ctx.node_index as usize].style.text_color,
+                no_wrap: ctx.no_wrap,
+                ellipsis: ctx.ellipsis,
+                ext,
+                spans,
+                max_width_logical: constraint_w,
+                dpi_scale: packet.dpi_scale,
+                os_text_scale: packet.os_text_scale,
+            },
+        )
+    } else {
+        atlas.measure_text(
+            text,
+            ctx.font_size,
+            ctx.line_height,
+            ctx.font_weight,
+            constraint_w,
+        )
+    };
+    let resolved_w = known_dims.width.unwrap_or_else(|| {
+        if clamp_overflow && ctx.no_wrap {
+            match avail_space.width {
+                AvailableSpace::Definite(avail_w) => w.min(avail_w.max(0.0)),
+                AvailableSpace::MinContent => 0.0,
+                AvailableSpace::MaxContent => w,
+            }
+        } else {
+            w
+        }
+    });
+    Size {
+        width: resolved_w,
+        height: known_dims.height.unwrap_or(h),
     }
 }
 

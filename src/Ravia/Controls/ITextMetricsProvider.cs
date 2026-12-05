@@ -102,4 +102,96 @@ public interface ITextMetricsProvider
         outRects[0] = new SelectionRect(x0, 0f, x1 - x0, lh);
         return 1;
     }
+
+    /// <summary>
+    /// Hit-tests logical <c>(logicalX, logicalY)</c> inside an extended <c>&lt;Text&gt;</c> or
+    /// <c>&lt;RichText&gt;</c> node, returning the UTF-8 byte boundary, hit span index (<c>-1</c> if none),
+    /// and clickable link event slot ID (<c>0</c> if none) with <c>0 B</c> GC.
+    /// </summary>
+    TextHitTestExtResult HitTestTextExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale)
+    {
+        _ = ext;
+        _ = hasExt;
+        _ = noWrap;
+        _ = osTextScale;
+        int byteIdx = HitTestMultiline(
+            utf8Text,
+            logicalX,
+            logicalY,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            dpiScale);
+        int spanIdx = -1;
+        ushort linkId = 0;
+        for (int i = 0; i < spans.Length; i++)
+        {
+            uint start = spans[i].ByteStart;
+            uint end = start + spans[i].ByteLength;
+            if ((uint)byteIdx >= start && (uint)byteIdx < end)
+            {
+                spanIdx = i;
+                linkId = spans[i].LinkId;
+                break;
+            }
+        }
+
+        return new TextHitTestExtResult(byteIdx, spanIdx, linkId);
+    }
+
+    /// <summary>
+    /// Writes per-visual-line logical selection rectangles for <c>[startByte, endByte)</c> inside
+    /// an extended <c>&lt;Text&gt;</c> or <c>&lt;RichText&gt;</c> node into <paramref name="outRects"/> (<c>0 B</c> GC).
+    /// </summary>
+    int MeasureSelectionExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        int startByte,
+        int endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale,
+        Span<SelectionRect> outRects)
+    {
+        _ = ext;
+        _ = hasExt;
+        _ = spans;
+        _ = noWrap;
+        _ = osTextScale;
+        return MeasureMultilineSelectionRects(
+            utf8Text,
+            startByte,
+            endByte,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            dpiScale,
+            outRects);
+    }
 }
+
+/// <summary>
+/// Result of extended <c>&lt;Text&gt;</c> / <c>&lt;RichText&gt;</c> hit-testing (<c>0 B</c> GC).
+/// </summary>
+public readonly record struct TextHitTestExtResult(int ByteIndex, int SpanIndex, ushort LinkId);

@@ -14,6 +14,10 @@
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
 
   <ItemGroup>
+    <RaviaFont Include="assets/fonts/RaviaDisplay.ttf" Family="Ravia Display" />
+  </ItemGroup>
+
+  <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
     <RuntimeHostConfigurationOption Include="System.GC.Concurrent" Value="false" />
   </ItemGroup>

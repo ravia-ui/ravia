@@ -353,7 +353,7 @@ public static class AccessibilityTreeBuilder
             (node.ComponentId != 0 && node.StableKey != 0 &&
              host is not null && host.TextInputStates.Contains(node.ComponentId, node.StableKey));
         bool isScrollArea = (node.Style.Flags & StyleFlags.RoleScrollArea) != 0;
-        bool isText = node.Kind == ElementKind.Text;
+        bool isText = node.Kind is ElementKind.Text or ElementKind.RichText;
         bool isImage = node.Kind == ElementKind.Image;
         bool isIcon = node.Kind == ElementKind.Icon;
         bool isGpuViewport = node.Kind is ElementKind.GpuViewport or ElementKind.Video or ElementKind.NativeHost;
@@ -653,7 +653,7 @@ public static class AccessibilityTreeBuilder
                 : AccessibilityRole.Tooltip;
         }
 
-        if (node.Kind == ElementKind.Text)
+        if (node.Kind is ElementKind.Text or ElementKind.RichText)
         {
             return AccessibilityRole.StaticText;
         }
@@ -728,7 +728,7 @@ public static class AccessibilityTreeBuilder
             ref readonly ElementNode n = ref nodes[(int)idx];
             if ((n.Style.Flags & (StyleFlags.OverlayPortal | StyleFlags.DisplayNone)) == 0)
             {
-                if (n.Kind == ElementKind.Text && n.TextUtf8Length > 0)
+                if (n.Kind is ElementKind.Text or ElementKind.RichText && n.TextUtf8Length > 0)
                 {
                     ReadOnlySpan<byte> utf8 = arena.GetNodeUtf8Text(in n);
                     if (!utf8.IsEmpty)

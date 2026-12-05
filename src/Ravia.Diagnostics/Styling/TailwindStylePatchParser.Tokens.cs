@@ -15,10 +15,99 @@ public static partial class TailwindStylePatchParser
         string token,
         ref Style v,
         ref StyleOverrideMask mask,
-        ref VisualEffect fx)
+        ref VisualEffect fx,
+        ref NodeExtPatch nodeExt)
     {
         switch (token)
         {
+            case "font-thin": v.FontWeight = 100; mask |= StyleOverrideMask.FontWeight; return true;
+            case "font-extralight": v.FontWeight = 200; mask |= StyleOverrideMask.FontWeight; return true;
+            case "font-light": v.FontWeight = 300; mask |= StyleOverrideMask.FontWeight; return true;
+            case "font-extrabold": v.FontWeight = 800; mask |= StyleOverrideMask.FontWeight; return true;
+            case "font-black": v.FontWeight = 900; mask |= StyleOverrideMask.FontWeight; return true;
+            case "font-sans":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForFontFamily(RaviaFontRegistry.DefaultSansFamilyId));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "italic":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForItalic(true));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "not-italic":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForItalic(false));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "underline":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForUnderline(true));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "no-underline":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForUnderline(false));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "line-through":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForStrikethrough(true));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "no-line-through":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForStrikethrough(false));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "tabular-nums":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForTabularNums(true));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "normal-nums":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForTabularNums(false));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "text-left":
+            case "text-start":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForTextAlign(TextAlign.Start));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "text-center":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForTextAlign(TextAlign.Center));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "text-right":
+            case "text-end":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForTextAlign(TextAlign.End));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "text-fade":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForTextOverflow(TextOverflow.Fade));
+                v.Overflow = OverflowMode.Clip;
+                mask |= StyleOverrideMask.NodeExt | StyleOverrideMask.Overflow;
+                return true;
+            case "text-scale-none":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForIgnoreTextScale(true));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "tracking-tighter":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(-0.8f));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "tracking-tight":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(-0.4f));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "tracking-normal":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(0f));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "tracking-wide":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(0.4f));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "tracking-wider":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(0.8f));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            case "tracking-widest":
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(1.6f));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
             case "text-xs":
                 v.FontSize = 12f;
                 v.LineHeight = 16f;
@@ -75,6 +164,49 @@ public static partial class TailwindStylePatchParser
             case "shadow-2xl":
                 ApplyShadowPreset(ref v, ref mask, 20f, 36f, -6f, ColorToken.FromRgba(0, 0, 0, 115));
                 return true;
+        }
+
+        if (TryMatchPrefix(token, "font-[", out string famRaw) && famRaw.EndsWith(']') && famRaw.Length > 1)
+        {
+            string family = famRaw[..^1].Trim().Replace('_', ' ');
+            bool valid = family.Length > 0;
+            for (int i = 0; i < family.Length && valid; i++)
+            {
+                char ch = family[i];
+                if (ch is '"' or '\'' or '|' or '\\' || char.IsControl(ch))
+                {
+                    valid = false;
+                }
+            }
+
+            if (valid)
+            {
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForFontFamily(RaviaFontRegistry.GetOrRegisterId(family)));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            }
+        }
+
+        if (TryMatchPrefix(token, "tracking-[", out string trkRaw) && trkRaw.EndsWith(']') && trkRaw.Length > 2)
+        {
+            string inner = trkRaw[..^1].Trim();
+            if (inner.EndsWith("px", StringComparison.OrdinalIgnoreCase) &&
+                float.TryParse(inner[..^2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float trkPx) &&
+                float.IsFinite(trkPx))
+            {
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(trkPx));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            }
+
+            if (inner.EndsWith("em", StringComparison.OrdinalIgnoreCase) &&
+                float.TryParse(inner[..^2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float trkEm) &&
+                float.IsFinite(trkEm))
+            {
+                nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForLetterSpacing(trkEm * 16f));
+                mask |= StyleOverrideMask.NodeExt;
+                return true;
+            }
         }
 
         if (TryMatchPrefix(token, "text-", out string s) && TryParseBracketPx(s, out float fsPx) && fsPx > 0f)

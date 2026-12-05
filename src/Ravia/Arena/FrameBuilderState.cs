@@ -18,6 +18,9 @@ internal unsafe partial struct FrameBuilderState
     private readonly byte* _utf8Base;
     private readonly VisualEffect* _visualEffects;
     private readonly RippleEffect* _ripples;
+    private readonly ushort* _nodeExtIndices;
+    private readonly NodeExt* _nodeExts;
+    private readonly RichTextSpan* _richTextSpans;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -32,9 +35,22 @@ internal unsafe partial struct FrameBuilderState
     private uint _utf8ByteCount;
     private uint _visualEffectCount;
     private uint _rippleCount;
+    private uint _nodeExtCount;
+    private uint _richTextSpanCount;
     private uint _rootNodeIndex;
     private bool _truncated;
     private bool _hasOverlays;
+    private bool _inRichText;
+    private bool _richTextOverflowed;
+    private Style _richTextStyle;
+    private NodeExt _richTextExt;
+    private uint _richTextComponentId;
+    private uint _richTextStableKey;
+    private InteractionFlags _richTextInteraction;
+    private ushort _richTextEventSlotId;
+    private uint _richTextUtf8Start;
+    private uint _richTextSpanStart;
+    private uint _pendingRichTextSpanCount;
 
     internal FrameBuilderState(
         FrameArena arena,
@@ -47,6 +63,9 @@ internal unsafe partial struct FrameBuilderState
         _utf8Base = arena.GetActiveUtf8Pointer();
         _visualEffects = arena.GetActiveVisualEffectsPointer();
         _ripples = arena.GetActiveRipplesPointer();
+        _nodeExtIndices = arena.GetActiveNodeExtIndicesPointer();
+        _nodeExts = arena.GetActiveNodeExtsPointer();
+        _richTextSpans = arena.GetActiveRichTextSpansPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -61,6 +80,8 @@ internal unsafe partial struct FrameBuilderState
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
         _rippleCount = 0;
+        _nodeExtCount = 0;
+        _richTextSpanCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
         _hasOverlays = false;
@@ -558,12 +579,20 @@ internal unsafe partial struct FrameBuilderState
             return false;
         }
 
-        // Pre-validate all VisualEffect side-table references and capacity before mutating destination state.
+        // Pre-validate all VisualEffect, NodeExt, and RichTextSpan side-table references and capacity before mutating destination state.
         uint prevVisualEffectCount = _arena.PreviousVisualEffectCount;
+        uint prevNodeExtCount = _arena.PreviousNodeExtCount;
+        uint prevRichTextSpanCount = _arena.PreviousRichTextSpanCount;
+        ushort* prevNodeExtIndices = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtIndicesPointer() : null;
+        NodeExt* prevNodeExts = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtsPointer() : null;
+        RichTextSpan* prevRichTextSpans = prevRichTextSpanCount > 0 ? _arena.GetPreviousRichTextSpansPointer() : null;
         uint neededVisualEffects = 0;
+        uint neededNodeExts = 0;
+        uint neededRichSpans = 0;
         for (uint i = 0; i < prevNodeCount; i++)
         {
-            uint fxIdx = (prevNodes + prevNodeStart + i)->Style.VisualEffectIndex;
+            uint srcIdx = prevNodeStart + i;
+            uint fxIdx = (prevNodes + srcIdx)->Style.VisualEffectIndex;
             if (fxIdx != 0)
             {
                 if (fxIdx > prevVisualEffectCount)
@@ -573,9 +602,35 @@ internal unsafe partial struct FrameBuilderState
 
                 neededVisualEffects++;
             }
+
+            if (prevNodeExtIndices != null)
+            {
+                ushort extIdx = prevNodeExtIndices[srcIdx];
+                if (extIdx != 0)
+                {
+                    if (extIdx > prevNodeExtCount)
+                    {
+                        return false;
+                    }
+
+                    neededNodeExts++;
+                    NodeExt prevExt = prevNodeExts[extIdx - 1];
+                    if (prevExt.RichSpanCount > 0)
+                    {
+                        if ((ulong)prevExt.RichSpanStart + prevExt.RichSpanCount > prevRichTextSpanCount)
+                        {
+                            return false;
+                        }
+
+                        neededRichSpans += prevExt.RichSpanCount;
+                    }
+                }
+            }
         }
 
-        if ((ulong)_visualEffectCount + neededVisualEffects > FrameArena.MaxVisualEffects)
+        if ((ulong)_visualEffectCount + neededVisualEffects > FrameArena.MaxVisualEffects ||
+            (ulong)_nodeExtCount + neededNodeExts > FrameArena.MaxNodeExts ||
+            (ulong)_richTextSpanCount + neededRichSpans > FrameArena.MaxRichTextSpans)
         {
             return false;
         }
@@ -593,11 +648,16 @@ internal unsafe partial struct FrameBuilderState
         long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
         VisualEffect* prevVisualEffects = neededVisualEffects > 0 ? _arena.GetPreviousVisualEffectsPointer() : null;
         uint nextVisualEffectCount = _visualEffectCount;
+        uint nextNodeExtCount = _nodeExtCount;
+        uint nextRichTextSpanCount = _richTextSpanCount;
 
         bool copiedHasOverlays = false;
         for (uint i = 0; i < prevNodeCount; i++)
         {
-            ElementNode* dst = _nodes + dstNodeStart + i;
+            uint srcIdx = prevNodeStart + i;
+            uint dstIdx = dstNodeStart + i;
+            ElementNode* dst = _nodes + dstIdx;
+            _nodeExtIndices[dstIdx] = 0;
             if (dst->FirstChildIndex != ElementNode.NoneIndex)
             {
                 if (dst->FirstChildIndex < prevNodeStart || dst->FirstChildIndex >= prevNodeEnd)
@@ -645,7 +705,33 @@ internal unsafe partial struct FrameBuilderState
                 dst->Style.VisualEffectIndex = nextVisualEffectCount;
             }
 
-            if (dst->Kind == ElementKind.Text || (dst->Kind == ElementKind.Icon && dst->TextUtf8Length > 0))
+            if (prevNodeExtIndices != null)
+            {
+                ushort prevExtIdx = prevNodeExtIndices[srcIdx];
+                if (prevExtIdx != 0)
+                {
+                    NodeExt copiedExt = prevNodeExts[prevExtIdx - 1];
+                    if (copiedExt.RichSpanCount > 0)
+                    {
+                        uint dstSpanStart = nextRichTextSpanCount;
+                        long spanBytes = (long)copiedExt.RichSpanCount * sizeof(RichTextSpan);
+                        Buffer.MemoryCopy(
+                            prevRichTextSpans + copiedExt.RichSpanStart,
+                            _richTextSpans + dstSpanStart,
+                            spanBytes,
+                            spanBytes);
+                        copiedExt.RichSpanStart = dstSpanStart;
+                        nextRichTextSpanCount += copiedExt.RichSpanCount;
+                    }
+
+                    _nodeExts[nextNodeExtCount] = copiedExt;
+                    nextNodeExtCount++;
+                    _nodeExtIndices[dstIdx] = (ushort)nextNodeExtCount;
+                }
+            }
+
+            if (dst->Kind is ElementKind.Text or ElementKind.RichText ||
+                (dst->Kind == ElementKind.Icon && dst->TextUtf8Length > 0))
             {
                 if (dst->TextUtf8Length == 0)
                 {
@@ -689,6 +775,8 @@ internal unsafe partial struct FrameBuilderState
         _nodeCount = dstNodeStart + prevNodeCount;
         _utf8ByteCount = dstUtf8Start + prevUtf8Length;
         _visualEffectCount = nextVisualEffectCount;
+        _nodeExtCount = nextNodeExtCount;
+        _richTextSpanCount = nextRichTextSpanCount;
         if (copiedHasOverlays)
         {
             _hasOverlays = true;
@@ -696,6 +784,7 @@ internal unsafe partial struct FrameBuilderState
 
         _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
         _arena.SyncVisualEffectCount(_visualEffectCount);
+        _arena.SyncNodeExtCounts(_nodeExtCount, _richTextSpanCount);
         return true;
     }
 
@@ -782,9 +871,11 @@ internal unsafe partial struct FrameBuilderState
         }
 
         Style effectiveStyle = style;
+        NodeExt diagNodeExt = default;
+        bool hasDiagNodeExt = false;
         if (!skipDiagnosticsPatch)
         {
-            ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref effectiveStyle);
+            ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref effectiveStyle, ref diagNodeExt, out hasDiagNodeExt);
         }
 
         InteractionFlags effectiveInteraction = _suppressInteractionDepth > 0
@@ -795,6 +886,7 @@ internal unsafe partial struct FrameBuilderState
             : eventSlotId;
 
         uint index = _nodeCount++;
+        _nodeExtIndices[index] = 0;
         ElementNode* node = _nodes + index;
         node->Kind = kind;
         node->InteractionFlags = effectiveInteraction;
@@ -810,6 +902,11 @@ internal unsafe partial struct FrameBuilderState
         node->ScrollOffsetY = scrollOffsetY;
         node->OverlayAnchorIndex = overlayAnchorIndex;
         node->Style = effectiveStyle;
+
+        if (hasDiagNodeExt)
+        {
+            _ = TryAttachNodeExt(index, in diagNodeExt);
+        }
 
         if ((effectiveStyle.Flags & StyleFlags.OverlayPortal) != 0)
         {

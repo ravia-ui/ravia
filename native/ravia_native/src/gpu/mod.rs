@@ -4,6 +4,7 @@
 //! and deterministic headless offscreen rendering (`Rgba8Unorm`).
 
 mod emit_m4b;
+mod emit_m5a;
 mod glyph_atlas_gpu;
 mod headless;
 mod image_atlas;
@@ -25,13 +26,15 @@ use crate::abi::{
     RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket,
     ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_NATIVE_HOST, ELEMENT_KIND_TEXT,
     ELEMENT_KIND_VIDEO, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_DISPLAY_NONE,
-    STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
+    STYLE_FLAG_OVERLAY_PORTAL,
 };
 use crate::abi_m4b::ELEMENT_KIND_ICON;
+use crate::abi_m5a::ELEMENT_KIND_RICH_TEXT;
 use crate::abi_video::RaviaVideoHandle;
 use crate::abi_viewport::RaviaViewportHandle;
-use crate::atlas::{PositionedGlyph, TextShapeRequest};
-use crate::layout::{snap_hairline, snap_rect, PhysicalRect, RaviaContext};
+use crate::atlas::PositionedGlyph;
+use crate::atlas_rich::{DecorationQuad, PositionedGlyphExt};
+use crate::layout::{snap_hairline, PhysicalRect, RaviaContext};
 
 use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
 use self::image_atlas::{ContextImageKey, ImageGpuCache};
@@ -135,6 +138,8 @@ pub struct SharedRenderer {
     instances: Vec<PrimitiveInstance>,
     batches: Vec<DrawBatch>,
     glyph_scratch: Vec<PositionedGlyph>,
+    pub(super) glyph_ext_scratch: Vec<PositionedGlyphExt>,
+    pub(super) decoration_scratch: Vec<DecorationQuad>,
     overlay_scratch: Vec<u32>,
     current_theme: ThemePalette,
     last_stats: RaviaRenderStats,
@@ -250,6 +255,8 @@ impl SharedRenderer {
             instances: Vec::with_capacity(INITIAL_INSTANCE_CAPACITY),
             batches: Vec::with_capacity(16),
             glyph_scratch: Vec::with_capacity(256),
+            glyph_ext_scratch: Vec::with_capacity(256),
+            decoration_scratch: Vec::with_capacity(32),
             overlay_scratch: Vec::with_capacity(16),
             current_theme: default_theme,
             last_stats: RaviaRenderStats::default(),
@@ -404,9 +411,11 @@ impl SharedRenderer {
                 viewport_height_px as f32,
             ];
             let start_epoch = ctx.atlas().epoch();
+            let start_color_epoch = ctx.atlas().color_epoch();
             self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
-            // If `grow_or_reset` fired mid-frame, earlier glyphs hold pre-grow UVs; re-emit once.
-            if ctx.atlas().epoch() != start_epoch {
+            // If `grow_or_reset` fired mid-frame on either monochrome or color atlas, re-emit once.
+            if ctx.atlas().epoch() != start_epoch || ctx.atlas().color_epoch() != start_color_epoch
+            {
                 self.instances.clear();
                 self.batches.clear();
                 glyph_count = 0;
@@ -725,9 +734,8 @@ impl SharedRenderer {
         glyph_count: &mut u32,
     ) {
         let node = &packet.nodes[idx];
-        if node.kind == ELEMENT_KIND_TEXT
+        if (node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT)
             && node.text_utf8_length > 0
-            && node.style.text_color.is_visible()
         {
             self.emit_node_text(
                 ctx,
@@ -830,108 +838,6 @@ impl SharedRenderer {
                 },
                 BatchKind::Primary,
             );
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn emit_node_text(
-        &mut self,
-        ctx: &mut RaviaContext,
-        packet: &ValidatedFramePacket<'_>,
-        node_index: usize,
-        clip_rect_px: [f32; 4],
-        transform: Transform2D,
-        packed_fx: u32,
-        glyph_count: &mut u32,
-    ) {
-        let node = &packet.nodes[node_index];
-        let layout_box = &packet.layout_boxes_out[node_index];
-        let style = &node.style;
-        let scale = packet.dpi_scale;
-        let no_snap =
-            (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
-        let border_logical = finite_non_neg(style.border_width);
-        let pad_left = finite_non_neg(style.padding.left) + border_logical;
-        let pad_right = finite_non_neg(style.padding.right) + border_logical;
-        let pad_top = finite_non_neg(style.padding.top) + border_logical;
-        let pad_bottom = finite_non_neg(style.padding.bottom) + border_logical;
-        let content_box = crate::abi::LayoutBox {
-            x: layout_box.x + pad_left,
-            y: layout_box.y + pad_top,
-            width: layout_box.width - (pad_left + pad_right),
-            height: layout_box.height - (pad_top + pad_bottom),
-            content_width: layout_box.content_width,
-            content_height: layout_box.content_height,
-        };
-        let local_content_phys = snap_rect(&content_box, scale, no_snap);
-        let (_, transformed_aabb) = transform.map_physical_rect(local_content_phys);
-        let text_visible = aabb_intersects_clip(transformed_aabb, clip_rect_px);
-        if content_box.width > 0.0
-            && content_box.height > 0.0
-            && local_content_phys.width > 0.0
-            && local_content_phys.height > 0.0
-            && text_visible
-        {
-            // Shape glyphs at unscaled `dpi_scale` so 120 Hz scale transitions never thrash `GlyphAtlas`;
-            // transform each emitted glyph quad by `transform` in `emit_text_glyphs`.
-            self.emit_text_glyphs(
-                ctx,
-                packet.node_text(node),
-                TextShapeRequest {
-                    font_size: style.font_size,
-                    line_height: style.line_height,
-                    font_weight: style.font_weight,
-                    max_width_logical: content_box.width,
-                    dpi_scale: scale,
-                    origin_px: [local_content_phys.x, local_content_phys.y],
-                    no_wrap: (style.flags & STYLE_FLAG_TEXT_NO_WRAP) != 0,
-                    ellipsis: (style.flags & STYLE_FLAG_TEXT_ELLIPSIS) != 0,
-                },
-                style.text_color,
-                clip_rect_px,
-                transform,
-                packed_fx,
-                glyph_count,
-            );
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn emit_text_glyphs(
-        &mut self,
-        ctx: &mut RaviaContext,
-        text: &str,
-        req: TextShapeRequest,
-        text_color: crate::abi::ColorToken,
-        clip_rect_px: [f32; 4],
-        transform: Transform2D,
-        packed_fx: u32,
-        glyph_count: &mut u32,
-    ) {
-        self.glyph_scratch.clear();
-        ctx.atlas_mut()
-            .shape_and_rasterize(text, req, &mut self.glyph_scratch);
-        let tag = KIND_GLYPH | (text_color.gpu_palette_tag() << 8) | (255 << 16);
-        let is_identity = transform.is_identity();
-        let count = self.glyph_scratch.len();
-        for i in 0..count {
-            let g = self.glyph_scratch[i];
-            let rect_px = if is_identity {
-                g.rect_px
-            } else {
-                transform.map_rect_array(g.rect_px)
-            };
-            self.push_instance(
-                PrimitiveInstance {
-                    rect_px,
-                    radii_or_uv: g.uv,
-                    clip_rect_px,
-                    params: [0.0; 4],
-                    packed_colors: [tag, text_color.literal_rgba8, 0, packed_fx],
-                },
-                BatchKind::Primary,
-            );
-            *glyph_count += 1;
         }
     }
 

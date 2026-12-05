@@ -19,7 +19,8 @@ public sealed class DemoRouteModule : IRouteModule
             .Map("/di-l10n", static (_, sp) => new M4eDiLocalizationPage(
                     RaviaServiceLookup.GetRequired<IAppInfoService>(sp, typeof(M4eDiLocalizationPage)),
                     RaviaServiceLookup.GetRequired<IScopedAuditTracker>(sp, typeof(M4eDiLocalizationPage))),
-                new RouteOptions(BranchId: "di-l10n"));
+                new RouteOptions(BranchId: "di-l10n"))
+            .Map("/typography", static _ => new M5a1TypographyPage(), new RouteOptions(BranchId: "typography"));
     }
 }
 

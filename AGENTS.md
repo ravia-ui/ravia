@@ -74,4 +74,11 @@ Run the standard CI gate via:
 make ci
 ```
 
-Other common targets: `make help`, `make build`, `make build-release`, `make test`, `make docs`, `make docs-serve`, `make bench`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only.
+Other common targets: `make help`, `make build`, `make build-release`, `make test`, `make android-emu`, `make android-emu-create`, `make docs`, `make docs-serve`, `make bench`, `make clean`. Skip code gates only when the user explicitly scopes a task as docs-only.
+
+## Android Emulator Convention
+
+Ravia's Android host renders through Vulkan (`wgpu::Backends::VULKAN`). Never launch Android emulators with software GPU flags (`-gpu swiftshader*`, `-gpu software`) or `-no-snapshot` on local dev machines unless explicitly debugging software rendering:
+
+1. Check `adb devices` first and reuse any already-running emulator.
+2. Otherwise start an emulator via `make android-emu` (`tools/android-emu.sh`), which enforces `-gpu host`, Vulkan/`GLDirectMem`/`HostComposition`, `-no-snapshot-save`, and auto-selects the leanest Play-Store-free host-arch AVD (preferring `Ravia_Fast_API35` created via `make android-emu-create`). Use `ANDROID_EMU_AUDIO=1 make android-emu` when testing `<Video>` audio or `ANDROID_EMU_HEADLESS=1 make android-emu` for headless runs.

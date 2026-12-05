@@ -10,7 +10,7 @@ namespace Ravia;
 /// Allocate one instance per window/renderer at startup and reuse across all frames for 0 bytes of
 /// managed GC heap allocation per frame. Not thread-safe; call only on the owning UI/render thread.
 /// </remarks>
-public sealed unsafe class FrameArena : IDisposable
+public sealed unsafe partial class FrameArena : IDisposable
 {
     /// <summary>Total unmanaged allocation size in bytes (4.00 MiB).</summary>
     public const int TotalBytes = 4 * 1024 * 1024;
@@ -48,10 +48,10 @@ public sealed unsafe class FrameArena : IDisposable
     /// <summary>Reserved byte span of the <see cref="RippleEffect"/> side-table section (<c>64 × 32 B = 2,048 B</c>, 64-byte aligned).</summary>
     public const int RipplesSectionBytes = MaxRipples * 32;
 
-    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,280,000</c>, 64-byte aligned).</summary>
-    public const int Utf8SectionOffset = RipplesSectionOffset + RipplesSectionBytes;
+    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,420,800</c>, 64-byte aligned).</summary>
+    public const int Utf8SectionOffset = SelectionHighlightsSectionOffset + SelectionHighlightsSectionBytes;
 
-    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>817,152</c> bytes).</summary>
+    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>676,352</c> bytes).</summary>
     public const int Utf8CapacityBytes = HalfArenaBytes - Utf8SectionOffset;
 
     private byte* _basePtr;
@@ -433,6 +433,8 @@ public sealed unsafe class FrameArena : IDisposable
             _previousNodeCount = _nodeCount;
             _previousUtf8ByteCount = _utf8ByteCount;
             _previousVisualEffectCount = _visualEffectCount;
+            _previousNodeExtCount = _nodeExtCount;
+            _previousRichTextSpanCount = _richTextSpanCount;
             _previousRootNodeIndex = _rootNodeIndex;
             _previousGeneration = _generation;
         }
@@ -442,6 +444,9 @@ public sealed unsafe class FrameArena : IDisposable
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
         _rippleCount = 0;
+        _nodeExtCount = 0;
+        _richTextSpanCount = 0;
+        _selectionHighlightCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _hasOverlays = false;
         _logicalWidth = logicalWidth;
@@ -480,6 +485,14 @@ public sealed unsafe class FrameArena : IDisposable
             Ripples = GetActiveRipplesPointer(),
             RippleCount = _rippleCount,
             Reserved2 = 0,
+            NodeExtIndices = GetActiveNodeExtIndicesPointer(),
+            NodeExts = GetActiveNodeExtsPointer(),
+            RichTextSpans = GetActiveRichTextSpansPointer(),
+            SelectionHighlights = GetActiveSelectionHighlightsPointer(),
+            NodeExtCount = _nodeExtCount,
+            RichTextSpanCount = _richTextSpanCount,
+            SelectionHighlightCount = _selectionHighlightCount,
+            OsTextScale = _osTextScale,
         };
     }
 
@@ -574,10 +587,14 @@ public sealed unsafe class FrameArena : IDisposable
         }
 
         ElementNode* nodes = GetActiveNodesPointer();
+        ushort* nodeExtIndices = GetActiveNodeExtIndicesPointer();
         uint origNodeCount = _nodeCount;
         uint origUtf8 = _utf8ByteCount;
         uint origFx = _visualEffectCount;
         uint origRipples = _rippleCount;
+        uint origNodeExts = _nodeExtCount;
+        uint origRichSpans = _richTextSpanCount;
+        uint origHighlights = _selectionHighlightCount;
         uint origRoot = _rootNodeIndex;
         bool origHasOverlays = _hasOverlays;
 
@@ -595,6 +612,7 @@ public sealed unsafe class FrameArena : IDisposable
         if (origRoot == ElementNode.NoneIndex || origNodeCount == 0)
         {
             uint emptyRootIdx = _nodeCount++;
+            nodeExtIndices[emptyRootIdx] = 0;
             ElementNode* rootPtr = nodes + emptyRootIdx;
             *rootPtr = default;
             rootPtr->Kind = ElementKind.Container;
@@ -613,13 +631,14 @@ public sealed unsafe class FrameArena : IDisposable
         else
         {
             ElementNode* rootPtr = nodes + origRoot;
-            bool isLeafRoot = rootPtr->Kind is ElementKind.Text or ElementKind.Icon or ElementKind.Image;
+            bool isLeafRoot = rootPtr->Kind is ElementKind.Text or ElementKind.Icon or ElementKind.Image or ElementKind.RichText;
             if (isLeafRoot)
             {
                 mutatedLeafRoot = origRoot;
                 prevLeafRootNextSibling = rootPtr->NextSiblingIndex;
 
                 uint wrapperIdx = _nodeCount++;
+                nodeExtIndices[wrapperIdx] = 0;
                 ElementNode* wrapPtr = nodes + wrapperIdx;
                 *wrapPtr = default;
                 wrapPtr->Kind = ElementKind.Container;
@@ -671,6 +690,9 @@ public sealed unsafe class FrameArena : IDisposable
             origUtf8,
             origFx,
             origRipples,
+            origNodeExts,
+            origRichSpans,
+            origHighlights,
             origRoot,
             origHasOverlays,
             mutatedParent,
@@ -714,6 +736,9 @@ public sealed unsafe class FrameArena : IDisposable
         _utf8ByteCount = checkpoint.Utf8ByteCount;
         _visualEffectCount = checkpoint.VisualEffectCount;
         _rippleCount = checkpoint.RippleCount;
+        _nodeExtCount = checkpoint.NodeExtCount;
+        _richTextSpanCount = checkpoint.RichTextSpanCount;
+        _selectionHighlightCount = checkpoint.SelectionHighlightCount;
         _rootNodeIndex = checkpoint.RootNodeIndex;
         _hasOverlays = checkpoint.HasOverlays;
     }

@@ -104,6 +104,11 @@ internal sealed class PreviewAssemblyLoadContext : AssemblyLoadContext
                 }
             }
 
+            foreach (RaviaFontPackageAttribute fontAttr in current.GetCustomAttributes<RaviaFontPackageAttribute>())
+            {
+                _ = RaviaFontRegistry.RegisterPackage(current, fontAttr.Entries);
+            }
+
             foreach (AssemblyName refName in current.GetReferencedAssemblies())
             {
                 string? simple = refName.Name;

@@ -214,6 +214,73 @@ internal sealed class StyleDelta
     public bool? TransitionUseSpring;
     public string? PresetAnimation;
 
+    // Extended per-node typography metadata (M5a.1 NodeExt side-table).
+    public string? FontFamily;
+    public bool? Italic;
+    public bool? Underline;
+    public bool? Strikethrough;
+    public bool? TabularNums;
+    public bool? IgnoreTextScale;
+    public string? TextAlign;
+    public string? TextOverflow;
+    public float? LetterSpacingPx;
+
+    public bool HasAnyNodeExt =>
+        FontFamily is not null ||
+        Italic.HasValue ||
+        Underline.HasValue ||
+        Strikethrough.HasValue ||
+        TabularNums.HasValue ||
+        IgnoreTextScale.HasValue ||
+        TextAlign is not null ||
+        TextOverflow is not null ||
+        LetterSpacingPx.HasValue;
+
+    public bool HasAnyNonSpanLayoutTokens =>
+        Direction is not null ||
+        JustifyContent is not null ||
+        AlignItems is not null ||
+        FlexWrap is not null ||
+        Position is not null ||
+        Overflow is not null ||
+        OverflowY is not null ||
+        Width.HasValue ||
+        Height.HasValue ||
+        MinWidth.HasValue ||
+        MinHeight.HasValue ||
+        MaxWidth.HasValue ||
+        MaxHeight.HasValue ||
+        HasAnyPadding ||
+        HasAnyMargin ||
+        HasAnyInset ||
+        FlexGrow.HasValue ||
+        FlexShrink.HasValue ||
+        FlexBasis.HasValue ||
+        GapRow.HasValue ||
+        GapColumn.HasValue ||
+        HasAnyRadius ||
+        BorderWidth.HasValue ||
+        Background.HasValue ||
+        BorderColor.HasValue ||
+        ShadowOffsetX.HasValue ||
+        ShadowOffsetY.HasValue ||
+        ShadowBlur.HasValue ||
+        ShadowSpread.HasValue ||
+        ShadowColor.HasValue ||
+        ImageFit is not null ||
+        AspectRatio is not null ||
+        DisplayNone.HasValue ||
+        HasAnyGridLayout ||
+        HasAnyGridSpan ||
+        RippleMode is not null ||
+        HasAnyVisualEffect ||
+        HasAnyMotionDirective ||
+        TextAlign is not null ||
+        TextOverflow is not null ||
+        TextNoWrap.HasValue ||
+        TextEllipsis.HasValue ||
+        IgnoreTextScale.HasValue;
+
     public bool HasAnyVisualEffect =>
         Opacity.HasValue ||
         TranslateX.HasValue ||
@@ -282,7 +349,7 @@ internal sealed class StyleDelta
         ShadowSpread.HasValue ||
         ShadowColor.HasValue;
 
-    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect;
+    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt;
 }
 
 internal enum TailwindBreakpoint : byte
@@ -517,6 +584,56 @@ internal sealed class ParsedClassAttribute
     public bool HasAnyVisualEffect => AnyDelta(static d => d.HasAnyVisualEffect);
     public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
     public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
+
+    public bool HasAnyNodeExt
+    {
+        get
+        {
+            for (int i = 0; i < Segments.Count; i++)
+            {
+                ClassSegment seg = Segments[i];
+                foreach (StyleDelta d in seg.Primary.AllDeltas())
+                {
+                    if (d.HasAnyNodeExt) return true;
+                }
+
+                if (seg.FalseBranch is not null)
+                {
+                    foreach (StyleDelta d in seg.FalseBranch.AllDeltas())
+                    {
+                        if (d.HasAnyNodeExt) return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
+
+    public bool HasAnyNonSpanLayoutTokens
+    {
+        get
+        {
+            for (int i = 0; i < Segments.Count; i++)
+            {
+                ClassSegment seg = Segments[i];
+                foreach (StyleDelta d in seg.Primary.AllDeltas())
+                {
+                    if (d.HasAnyNonSpanLayoutTokens) return true;
+                }
+
+                if (seg.FalseBranch is not null)
+                {
+                    foreach (StyleDelta d in seg.FalseBranch.AllDeltas())
+                    {
+                        if (d.HasAnyNonSpanLayoutTokens) return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
 
     public bool HasAnyResponsive
     {

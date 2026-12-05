@@ -189,6 +189,14 @@ impl FramePacket {
             ripples: std::ptr::null(),
             ripple_count: 0,
             reserved2: 0,
+            node_ext_indices: std::ptr::null(),
+            node_exts: std::ptr::null(),
+            rich_text_spans: std::ptr::null(),
+            selection_highlights: std::ptr::null(),
+            node_ext_count: 0,
+            rich_text_span_count: 0,
+            selection_highlight_count: 0,
+            os_text_scale: 1.0,
         }
     }
 }

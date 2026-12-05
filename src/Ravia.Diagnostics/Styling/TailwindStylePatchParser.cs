@@ -26,6 +26,7 @@ public static partial class TailwindStylePatchParser
         Style values = Style.Default;
         StyleOverrideMask mask = StyleOverrideMask.None;
         VisualEffect fx = VisualEffect.Identity;
+        NodeExtPatch nodeExt = default;
 
         if (!string.IsNullOrWhiteSpace(patch.TailwindClasses))
         {
@@ -50,7 +51,7 @@ public static partial class TailwindStylePatchParser
                 }
 
                 string token = span[start..i].ToString();
-                if (!TryApplyToken(token, ref values, ref mask, ref fx, out errorMessage))
+                if (!TryApplyToken(token, ref values, ref mask, ref fx, ref nodeExt, out errorMessage))
                 {
                     styleOverride = StyleOverride.Empty;
                     return false;
@@ -64,7 +65,9 @@ public static partial class TailwindStylePatchParser
             return false;
         }
 
-        styleOverride = new StyleOverride(in values, mask, in fx);
+        styleOverride = nodeExt.HasAny
+            ? new StyleOverride(in values, mask | StyleOverrideMask.NodeExt, in fx, in nodeExt)
+            : new StyleOverride(in values, mask, in fx);
         return true;
     }
 
@@ -206,6 +209,7 @@ public static partial class TailwindStylePatchParser
         ref Style v,
         ref StyleOverrideMask mask,
         ref VisualEffect fx,
+        ref NodeExtPatch nodeExt,
         out string? error)
     {
         error = null;
@@ -419,7 +423,7 @@ public static partial class TailwindStylePatchParser
         }
 
         if (TryApplySpacingOrSizingToken(token, ref v, ref mask) ||
-            TryApplyTypographyOrGridOrEffectToken(token, ref v, ref mask, ref fx) ||
+            TryApplyTypographyOrGridOrEffectToken(token, ref v, ref mask, ref fx, ref nodeExt) ||
             TryApplyColorUtilityToken(token, ref v, ref mask))
         {
             return true;

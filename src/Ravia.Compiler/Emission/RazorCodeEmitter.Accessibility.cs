@@ -61,9 +61,13 @@ internal sealed partial class RazorCodeEmitter
         return "\"" + EscapeCSharpString(attr.Value) + "\"";
     }
 
-    private string? EmitAccessibilityCapturePrefix(string? ariaLabelExpr, int styleId, string? testIdExpr = null)
+    private string? EmitAccessibilityCapturePrefix(
+        string? ariaLabelExpr,
+        int styleId,
+        string? testIdExpr = null,
+        bool forceCapture = false)
     {
-        if (ariaLabelExpr is null && testIdExpr is null)
+        if (ariaLabelExpr is null && testIdExpr is null && !forceCapture)
         {
             return null;
         }

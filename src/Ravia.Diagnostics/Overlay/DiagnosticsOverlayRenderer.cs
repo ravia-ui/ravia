@@ -380,6 +380,7 @@ internal static class DiagnosticsOverlayRenderer
         ElementKind.Video => "Video",
         ElementKind.NativeHost => "NativeHost",
         ElementKind.Icon => "Icon",
+        ElementKind.RichText => "RichText",
         _ => "Element",
     };
 }

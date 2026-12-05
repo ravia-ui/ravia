@@ -130,6 +130,11 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(arena);
+        if (arena.NodeExtCount > 0)
+        {
+            context.SyncRegisteredFontsIfNeeded();
+        }
+
         context.RegisterAttachedRenderer(this);
         FramePacket packet = arena.BuildPacket();
         ThemePalette localPalette = palette;

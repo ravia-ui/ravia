@@ -60,7 +60,7 @@ internal static class StyleCodeEmitter
                 .Append("UL");
         }
 
-        if (delta.HasAnyVisualEffect)
+        if (delta.HasAnyVisualEffect || delta.HasAnyNodeExt)
         {
             sb.AppendLine(",");
             sb.Append("        new global::Ravia.VisualEffect(")
@@ -70,7 +70,18 @@ internal static class StyleCodeEmitter
                 .Append(FormatFloat(delta.ScaleY ?? 1f)).Append(", ")
                 .Append(FormatFloat(delta.Opacity ?? 1f)).Append(", 0f, ")
                 .Append(FormatFloat(delta.OriginX ?? 0.5f)).Append(", ")
-                .Append(FormatFloat(delta.OriginY ?? 0.5f)).AppendLine("));");
+                .Append(FormatFloat(delta.OriginY ?? 0.5f)).Append(')');
+            if (delta.HasAnyNodeExt)
+            {
+                sb.AppendLine(",");
+                sb.Append("        ");
+                AppendNodeExtPatchExpr(sb, delta);
+                sb.AppendLine(");");
+            }
+            else
+            {
+                sb.AppendLine(");");
+            }
         }
         else
         {
@@ -194,7 +205,120 @@ internal static class StyleCodeEmitter
         if (d.HasAnyGridLayout) mask |= 1UL << 57;
         if (d.GridColSpan.HasValue) mask |= 1UL << 58;
         if (d.GridRowSpan.HasValue) mask |= 1UL << 59;
+        if (d.HasAnyNodeExt) mask |= 1UL << 60;
         return mask;
+    }
+
+    public static void AppendNodeExtPatchExpr(StringBuilder sb, StyleDelta d)
+    {
+        ushort patchMask = 0;
+        ushort flags = 0;
+        if (d.FontFamily is not null) patchMask |= 1 << 0;
+        if (d.Italic.HasValue)
+        {
+            patchMask |= 1 << 1;
+            if (d.Italic.Value) flags |= 1 << 0;
+        }
+        if (d.TabularNums.HasValue)
+        {
+            patchMask |= 1 << 2;
+            if (d.TabularNums.Value) flags |= 1 << 1;
+        }
+        if (d.IgnoreTextScale.HasValue)
+        {
+            patchMask |= 1 << 3;
+            if (d.IgnoreTextScale.Value) flags |= 1 << 2;
+        }
+        if (d.TextAlign is not null)
+        {
+            patchMask |= 1 << 4;
+            ushort alignVal = d.TextAlign switch { "Center" => 1, "End" => 2, _ => 0 };
+            flags |= (ushort)(alignVal << 3);
+        }
+        if (d.TextOverflow is not null)
+        {
+            patchMask |= 1 << 5;
+            ushort ovVal = d.TextOverflow switch { "Ellipsis" => 1, "Fade" => 2, _ => 0 };
+            flags |= (ushort)(ovVal << 5);
+        }
+        if (d.Underline.HasValue)
+        {
+            patchMask |= 1 << 6;
+            if (d.Underline.Value) flags |= 1 << 7;
+        }
+        if (d.Strikethrough.HasValue)
+        {
+            patchMask |= 1 << 7;
+            if (d.Strikethrough.Value) flags |= 1 << 8;
+        }
+        if (d.LetterSpacingPx.HasValue) patchMask |= 1 << 8;
+
+        string familyIdExpr = FormatFontFamilyIdExpr(d.FontFamily);
+        sb.Append("new global::Ravia.NodeExtPatch((global::Ravia.NodeExtPatchMask)0x")
+            .Append(patchMask.ToString("X", CultureInfo.InvariantCulture))
+            .Append("u, ")
+            .Append(familyIdExpr)
+            .Append(", (global::Ravia.NodeExtFlags)0x")
+            .Append(flags.ToString("X", CultureInfo.InvariantCulture))
+            .Append("u, ")
+            .Append(FormatFloat(d.LetterSpacingPx ?? 0f))
+            .Append(')');
+    }
+
+    public static void AppendRichTextSpanExpr(StringBuilder sb, StyleDelta d, ushort linkSlotId)
+    {
+        ushort flags = 0;
+        if (d.Italic.HasValue) flags |= (ushort)((1 << 0) | (d.Italic.Value ? (1 << 1) : 0));
+        if (d.Underline.HasValue) flags |= (ushort)((1 << 2) | (d.Underline.Value ? (1 << 3) : 0));
+        if (d.Strikethrough.HasValue) flags |= (ushort)((1 << 4) | (d.Strikethrough.Value ? (1 << 5) : 0));
+        if (d.TabularNums.HasValue) flags |= (ushort)((1 << 6) | (d.TabularNums.Value ? (1 << 7) : 0));
+
+        sb.Append("new global::Ravia.RichTextSpan { ");
+        if (d.TextColor.HasValue)
+        {
+            sb.Append("Color = ");
+            AppendColorToken(sb, d.TextColor.Value);
+            sb.Append(", ");
+        }
+        if (d.FontSize.HasValue)
+        {
+            sb.Append("FontSize = ").Append(FormatFloat(d.FontSize.Value)).Append(", ");
+        }
+        sb.Append("LetterSpacingPx = ").Append(d.LetterSpacingPx.HasValue ? FormatFloat(d.LetterSpacingPx.Value) : "float.NaN").Append(", ");
+        if (d.FontWeight.HasValue)
+        {
+            sb.Append("FontWeight = ").Append(d.FontWeight.Value.ToString(CultureInfo.InvariantCulture)).Append(", ");
+        }
+        if (d.FontFamily is not null)
+        {
+            sb.Append("FontFamilyId = ").Append(FormatFontFamilyIdExpr(d.FontFamily)).Append(", ");
+        }
+        if (flags != 0)
+        {
+            sb.Append("Flags = (global::Ravia.RichTextSpanFlags)0x").Append(flags.ToString("X", CultureInfo.InvariantCulture)).Append("u, ");
+        }
+        if (linkSlotId != 0)
+        {
+            sb.Append("LinkId = ").Append(linkSlotId.ToString(CultureInfo.InvariantCulture)).Append(", ");
+        }
+
+        sb.Append('}');
+    }
+
+    public static string FormatFontFamilyIdExpr(string? family)
+    {
+        if (family is null)
+        {
+            return "0";
+        }
+
+        if (family.Equals("sans", StringComparison.OrdinalIgnoreCase))
+        {
+            return "global::Ravia.RaviaFontRegistry.DefaultSansFamilyId";
+        }
+
+        string escaped = family.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        return $"global::Ravia.RaviaFontRegistry.GetOrRegisterId(\"{escaped}\")";
     }
 
     public static void EmitVariantStyleMethod(

@@ -18,7 +18,7 @@ internal static class TailwindTokenDescriptions
 {
     private static readonly string[] CommonAttrs =
     {
-        "Class", "Style", "@key", "TestId", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
+        "Class", "Style", "@key", "TestId", "AriaLabel", "Selectable", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
         "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown",
     };
 
@@ -28,7 +28,11 @@ internal static class TailwindTokenDescriptions
         new("Col", "Vertical Flexbox container (`FlexDirection.Column`, honors `flex-col-reverse`).", CommonAttrs),
         new("Column", "Alias for `<Col>` — vertical Flexbox container (`FlexDirection.Column`).", CommonAttrs),
         new("Box", "Generic Flexbox/visual primitive for cards, dividers, badges, and spacers.", CommonAttrs),
-        new("Text", "OS-shaped UTF-8 text leaf with zero-GC interpolation and single-line `truncate` support.", CommonAttrs),
+        new("Text", "OS-shaped UTF-8 text leaf with zero-GC interpolation, custom variable fonts, color emoji, and single-line `truncate`/`text-fade` support.", CommonAttrs),
+        new("RichText", "Inline attributed multi-span text container wrapping mixed `<Span>` fonts, weights, colors, decorations, color emoji, and clickable links with 0 B GC.", CommonAttrs),
+        new("Span", "Inline attributed text run inside `<RichText>` supporting typography tokens and clickable `OnClick` links.", new[] { "Class", "OnClick" }),
+        new("SelectionArea", "Non-focusable read-only multi-node text selection container painting native selection quads behind glyphs with `Cmd/Ctrl+A` and `Cmd/Ctrl+C` clipboard copy.", new[] { "Class", "Style", "@key", "TestId", "AriaLabel" }),
+        new("SelectionOptOut", "Container opting its entire descendant subtree out of enclosing `<SelectionArea>` selection and clipboard copy.", new[] { "Class", "Style", "@key", "TestId", "AriaLabel" }),
         new("Button", "Interactive focusable button with automatic focus ring and centered label defaults.", CommonAttrs),
         new("ScrollView", "Hardware-clipped scroll viewport with Apple rubber-band / Android fling physics, pull-to-refresh, `OnEndReached` paging, and native `flex-col-reverse` bottom anchoring.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Direction", "ShowScrollbar", "ScrollToEndKey", "IsRefreshing", "PullToRefreshThreshold", "EndReachedThreshold", "OnScroll", "OnRefresh", "OnEndReached", "OnContextMenu" }),
@@ -96,6 +100,33 @@ internal static class TailwindTokenDescriptions
         ["text-ellipsis"] = "Truncate overflowing single-line text with `…` when combined with `whitespace-nowrap` (`StyleFlags.TextEllipsis`).",
         ["text-clip"] = "Disable ellipsis truncation (`StyleFlags.TextEllipsis` cleared).",
         ["truncate"] = "Shorthand for `overflow-hidden whitespace-nowrap text-ellipsis` (clips and appends `…`).",
+        ["text-fade"] = "Smooth right/bottom local-space alpha fade-out when text overflows its bounds (`TextOverflow.Fade`).",
+        ["text-scale-none"] = "Opts this text node out of `OsTextScale` accessibility scaling (`NodeExtFlags.IgnoreTextScale`).",
+        ["text-left"] = "Aligns each visual text line to the start/left edge (`TextAlign.Start`).",
+        ["text-start"] = "Aligns each visual text line to the start edge (`TextAlign.Start`).",
+        ["text-center"] = "Centers each visual text line horizontally (`TextAlign.Center`).",
+        ["text-right"] = "Aligns each visual text line to the end/right edge (`TextAlign.End`).",
+        ["text-end"] = "Aligns each visual text line to the end edge (`TextAlign.End`).",
+        ["italic"] = "Applies italic font styling (`NodeExtFlags.Italic`).",
+        ["not-italic"] = "Clears italic font styling.",
+        ["underline"] = "Renders a snapped underline decoration bar beneath text (`NodeExtFlags.Underline`).",
+        ["no-underline"] = "Clears underline text decoration.",
+        ["line-through"] = "Renders a snapped strikethrough decoration bar across text (`NodeExtFlags.Strikethrough`).",
+        ["no-line-through"] = "Clears strikethrough text decoration.",
+        ["tabular-nums"] = "Enables uniform-width tabular digits (`tnum`) pre-wrap (`NodeExtFlags.TabularNums`).",
+        ["normal-nums"] = "Disables tabular figures (`tnum`).",
+        ["font-sans"] = "Resets custom font family override back to the default OS sans-serif family.",
+        ["font-thin"] = "Sets variable/static font weight to `100` (Thin).",
+        ["font-extralight"] = "Sets variable/static font weight to `200` (Extra Light).",
+        ["font-light"] = "Sets variable/static font weight to `300` (Light).",
+        ["font-extrabold"] = "Sets variable/static font weight to `800` (Extra Bold).",
+        ["font-black"] = "Sets variable/static font weight to `900` (Black).",
+        ["tracking-tighter"] = "Sets extra letter spacing to `-0.8px` pre-wrap (`NodeExt.LetterSpacingPx`).",
+        ["tracking-tight"] = "Sets extra letter spacing to `-0.4px` pre-wrap (`NodeExt.LetterSpacingPx`).",
+        ["tracking-normal"] = "Resets extra letter spacing to `0px` (`NodeExt.LetterSpacingPx`).",
+        ["tracking-wide"] = "Sets extra letter spacing to `+0.4px` pre-wrap (`NodeExt.LetterSpacingPx`).",
+        ["tracking-wider"] = "Sets extra letter spacing to `+0.8px` pre-wrap (`NodeExt.LetterSpacingPx`).",
+        ["tracking-widest"] = "Sets extra letter spacing to `+1.6px` pre-wrap (`NodeExt.LetterSpacingPx`).",
         ["pt-safe"] = "Additive top OS safe-area inset (`SafeAreaInsets.Top`, e.g. Dynamic Island / status bar).",
         ["pr-safe"] = "Additive right OS safe-area inset (`SafeAreaInsets.Right`).",
         ["pb-safe"] = "Additive bottom OS safe-area inset (`SafeAreaInsets.Bottom`, home indicator).",
@@ -221,6 +252,12 @@ internal static class TailwindTokenDescriptions
         if (token.StartsWith("translate-", StringComparison.Ordinal) || token.StartsWith("-translate-", StringComparison.Ordinal))
         {
             return $"{prefix}Post-layout GPU translation transform utility `{token}` (0 Flexbox relayouts).";
+        }
+
+        if (token.StartsWith("font-[", StringComparison.Ordinal) && token.EndsWith("]", StringComparison.Ordinal))
+        {
+            string family = token.Substring(6, token.Length - 7).Replace('_', ' ');
+            return $"{prefix}Custom registered font family `{family}` (resolved via `RaviaFontRegistry` / `<RaviaFont>`).";
         }
 
         if (token.StartsWith("duration-", StringComparison.Ordinal))

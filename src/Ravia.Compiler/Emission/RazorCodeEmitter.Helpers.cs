@@ -290,7 +290,20 @@ internal sealed partial class RazorCodeEmitter
         string styleArg = ResolveInheritedTextStyleArg();
         uint textKey = ++_keyCounter;
         string textKeyExpr = BuildStableKeyExpression(textKey, explicitKeyExpr: null);
-        EmitTextCall(styleArg, EquatableArray<RazorNode>.FromList(run), textKeyExpr, "global::Ravia.InteractionFlags.None", 0, indent);
+        string? extVar = null;
+        if (HasInheritedNodeExt)
+        {
+            int extStyleId = _styleCounter++;
+            extVar = EmitResolvedNodeExtLocal(
+                extStyleId,
+                new ParsedClassAttribute(new CompiledStyleSpec()),
+                dynamicStyleExpr: null,
+                keyArg: textKeyExpr,
+                indent,
+                varSuffix: "_BareExt");
+        }
+
+        EmitTextCall(styleArg, EquatableArray<RazorNode>.FromList(run), textKeyExpr, "global::Ravia.InteractionFlags.None", 0, indent, extVar: extVar);
     }
 
     private void SeedInheritedStaticTextDefaults(ParsedClassAttribute parsedClass, bool seedAllUnsetBase)
