@@ -33,6 +33,7 @@ pub(super) struct PrimaryBindGroupResources<'a> {
     pub atlas_sampler: &'a wgpu::Sampler,
     pub image_atlas_texture: &'a wgpu::Texture,
     pub image_sampler: &'a wgpu::Sampler,
+    pub frame_extras_buffer: &'a wgpu::Buffer,
 }
 
 struct ContextGlyphAtlasSlot {
@@ -666,5 +667,6 @@ fn build_bind_group(
         resources.image_atlas_texture,
         resources.image_sampler,
         color_atlas_texture,
+        resources.frame_extras_buffer,
     )
 }

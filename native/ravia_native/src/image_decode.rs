@@ -117,6 +117,10 @@ pub fn decode_image(
         max_target_px.min(MAX_IMAGE_DIMENSION)
     };
 
+    if crate::svg_raster::is_svg_payload(encoded) {
+        return crate::svg_raster::rasterize_svg(encoded, effective_target);
+    }
+
     #[cfg(target_vendor = "apple")]
     if decoder_mode == DECODER_MODE_AUTO {
         match crate::image_decode_apple::decode_apple(encoded, effective_target) {

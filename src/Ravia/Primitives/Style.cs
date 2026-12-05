@@ -638,4 +638,38 @@ public static class RaviaStyleMerge
         _ = target;
         _ = dynamicStyle;
     }
+
+    /// <summary>
+    /// Attaches element-local custom aspect ratio and/or gradient overrides from <paramref name="dynamicStyle"/>
+    /// onto <paramref name="nodeIndex"/> inside <paramref name="builder"/> (0 B GC).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeVisuals(ref FrameBuilder builder, uint nodeIndex, in StyleOverride dynamicStyle)
+    {
+        if (nodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        bool hasAr = (dynamicStyle.NodeExt.Mask & NodeExtPatchMask.CustomAspectRatio) != 0;
+        float arVal = hasAr && (dynamicStyle.NodeExt.Flags & NodeExtFlags.HasCustomAspectRatio) != 0
+            ? dynamicStyle.NodeExt.CustomAspectRatio
+            : 0f;
+        bool hasGrad = dynamicStyle.HasGradient;
+        bool clearGrad = hasGrad && dynamicStyle.GradientCleared;
+        if (hasAr || hasGrad)
+        {
+            GradientSpec g = hasGrad && !clearGrad ? dynamicStyle.Gradient : GradientSpec.None;
+            builder.AttachNodeVisuals(nodeIndex, arVal, hasAr, in g, hasGrad && !clearGrad, clearGrad);
+        }
+    }
+
+    /// <summary>No-op overload for plain <see cref="Style"/> values (0 B GC).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeVisuals(ref FrameBuilder builder, uint nodeIndex, in Style dynamicStyle)
+    {
+        _ = builder;
+        _ = nodeIndex;
+        _ = dynamicStyle;
+    }
 }

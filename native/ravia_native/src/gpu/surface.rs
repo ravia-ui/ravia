@@ -185,6 +185,13 @@ impl RaviaSurface {
         })
     }
 
+    /// Clones the surface's `Arc`-backed `wgpu::Device` and `wgpu::Queue` for shared-device
+    /// offscreen rendering without creating a second GPU device.
+    #[must_use]
+    pub fn clone_device_and_queue(&self) -> (wgpu::Device, wgpu::Queue) {
+        (self.renderer.device.clone(), self.renderer.queue.clone())
+    }
+
     /// Dynamically toggles transparent swapchain compositing for `<NativeHost>` / DRM underlays.
     ///
     /// On Apple Metal (`wgpu-hal 24.0.4`), selects `PostMultiplied` (the mode that sets

@@ -75,6 +75,7 @@ export default defineConfig({
           items: [
             { label: 'Tailwind utility reference', slug: 'styling/tailwind-tokens' },
             { label: 'Typography, RichText & SelectionArea', slug: 'styling/typography-richtext-selection' },
+            { label: 'Gradients, Crop, Rotation, SvgImage & Offscreen', slug: 'styling/visuals-svg-and-offscreen-export' },
             { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
             { label: 'Animations & transitions', slug: 'styling/animations' },
           ],

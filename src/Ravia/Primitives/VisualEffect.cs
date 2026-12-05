@@ -72,8 +72,8 @@ public struct VisualEffect : IEquatable<VisualEffect>
     public readonly VisualEffect Sanitize() => new(
         float.IsFinite(TranslateX) ? TranslateX : 0f,
         float.IsFinite(TranslateY) ? TranslateY : 0f,
-        float.IsFinite(ScaleX) ? MathF.Max(0f, ScaleX) : 1f,
-        float.IsFinite(ScaleY) ? MathF.Max(0f, ScaleY) : 1f,
+        float.IsFinite(ScaleX) ? ScaleX : 1f,
+        float.IsFinite(ScaleY) ? ScaleY : 1f,
         float.IsFinite(Opacity) ? Math.Clamp(Opacity, 0f, 1f) : 1f,
         float.IsFinite(RotationRadians) ? RotationRadians : 0f,
         float.IsFinite(OriginX) ? OriginX : 0.5f,
@@ -185,8 +185,11 @@ public readonly struct Transform2D
         MathF.Abs(TranslateX) <= 1e-6f &&
         MathF.Abs(TranslateY) <= 1e-6f;
 
-    /// <summary>True when either scale axis has collapsed to zero.</summary>
-    public bool IsCollapsed => ScaleX <= 1e-5f || ScaleY <= 1e-5f;
+    /// <summary>True when either scale axis or the 2×2 determinant has collapsed to zero.</summary>
+    public bool IsCollapsed =>
+        ScaleX <= 1e-5f ||
+        ScaleY <= 1e-5f ||
+        MathF.Abs((A * D) - (B * C)) <= 1e-8f;
 
     /// <summary>True when opacity is effectively invisible (<c>&lt;= 0.001</c>).</summary>
     public bool IsInvisible => Opacity <= 0.001f;
@@ -195,8 +198,8 @@ public readonly struct Transform2D
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Transform2D Compose(in VisualEffect effect, in LayoutBox box)
     {
-        float sx = float.IsFinite(effect.ScaleX) ? MathF.Max(0f, effect.ScaleX) : 1f;
-        float sy = float.IsFinite(effect.ScaleY) ? MathF.Max(0f, effect.ScaleY) : 1f;
+        float sx = float.IsFinite(effect.ScaleX) ? effect.ScaleX : 1f;
+        float sy = float.IsFinite(effect.ScaleY) ? effect.ScaleY : 1f;
         float tx = float.IsFinite(effect.TranslateX) ? effect.TranslateX : 0f;
         float ty = float.IsFinite(effect.TranslateY) ? effect.TranslateY : 0f;
         float op = float.IsFinite(effect.Opacity) ? Math.Clamp(effect.Opacity, 0f, 1f) : 1f;

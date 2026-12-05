@@ -193,6 +193,12 @@ public enum StyleOverrideMask : ulong
     /// <summary>Overrides extended typography/node metadata (<see cref="Ravia.NodeExtPatch"/>).</summary>
     NodeExt = 1UL << 60,
 
+    /// <summary>Overrides <see cref="VisualEffect.RotationRadians"/>.</summary>
+    Rotation = 1UL << 61,
+
+    /// <summary>Overrides element-local analytical GPU <see cref="Ravia.GradientSpec"/> (or clears it via <c>bg-none</c>).</summary>
+    Gradient = 1UL << 62,
+
     /// <summary>Both grid item span bits (<see cref="GridColSpan"/> and <see cref="GridRowSpan"/>).</summary>
     GridSpanAll = GridColSpan | GridRowSpan,
 
@@ -214,8 +220,8 @@ public enum StyleOverrideMask : ulong
     /// <summary>Both horizontal and vertical scale bits.</summary>
     ScaleAll = ScaleX | ScaleY,
 
-    /// <summary>All post-layout <see cref="VisualEffect"/> override bits (<c>51..56</c>).</summary>
-    VisualEffectAll = Opacity | TranslateX | TranslateY | ScaleX | ScaleY | TransformOrigin,
+    /// <summary>All post-layout <see cref="VisualEffect"/> override bits (<c>51..56, 61</c>).</summary>
+    VisualEffectAll = Opacity | TranslateX | TranslateY | ScaleX | ScaleY | TransformOrigin | Rotation,
 }
 
 /// <summary>
@@ -244,6 +250,12 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
     /// <summary>Underlying extended per-node metadata patch (meaningful when <see cref="StyleOverrideMask.NodeExt"/> is set).</summary>
     public readonly NodeExtPatch NodeExt;
 
+    /// <summary>Underlying analytical GPU gradient (meaningful when <see cref="StyleOverrideMask.Gradient"/> is set and <see cref="GradientCleared"/> is <c>false</c>).</summary>
+    public readonly GradientSpec Gradient;
+
+    /// <summary>When <c>true</c> alongside <see cref="StyleOverrideMask.Gradient"/>, clears any base gradient (<c>bg-none</c>).</summary>
+    public readonly bool GradientCleared;
+
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/> with <paramref name="mask"/>.</summary>
     public StyleOverride(in Style values, StyleOverrideMask mask)
     {
@@ -251,6 +263,8 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Mask = mask;
         VisualEffect = default;
         NodeExt = default;
+        Gradient = default;
+        GradientCleared = false;
     }
 
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/>, <paramref name="mask"/>, and <paramref name="visualEffect"/>.</summary>
@@ -260,6 +274,8 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Mask = mask;
         VisualEffect = visualEffect;
         NodeExt = default;
+        Gradient = default;
+        GradientCleared = false;
     }
 
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/>, <paramref name="mask"/>, <paramref name="visualEffect"/>, and <paramref name="nodeExt"/>.</summary>
@@ -269,16 +285,48 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Mask = nodeExt.HasAny ? (mask | StyleOverrideMask.NodeExt) : (mask & ~StyleOverrideMask.NodeExt);
         VisualEffect = visualEffect;
         NodeExt = nodeExt;
+        Gradient = default;
+        GradientCleared = false;
     }
 
-    /// <summary>True when at least one style field, edge bit, visual-effect channel, or <see cref="NodeExtPatch"/> field is set.</summary>
+    /// <summary>Creates a <see cref="StyleOverride"/> pairing style, visual effect, node-ext, and gradient overrides.</summary>
+    public StyleOverride(
+        in Style values,
+        StyleOverrideMask mask,
+        in VisualEffect visualEffect,
+        in NodeExtPatch nodeExt,
+        in GradientSpec gradient,
+        bool gradientCleared = false)
+    {
+        Values = values;
+        StyleOverrideMask effectiveMask = nodeExt.HasAny ? (mask | StyleOverrideMask.NodeExt) : (mask & ~StyleOverrideMask.NodeExt);
+        if (gradientCleared || gradient.IsActive)
+        {
+            effectiveMask |= StyleOverrideMask.Gradient;
+        }
+        else
+        {
+            effectiveMask &= ~StyleOverrideMask.Gradient;
+        }
+
+        Mask = effectiveMask;
+        VisualEffect = visualEffect;
+        NodeExt = nodeExt;
+        Gradient = gradientCleared ? GradientSpec.None : gradient;
+        GradientCleared = gradientCleared;
+    }
+
+    /// <summary>True when at least one style field, edge bit, visual-effect channel, gradient, or <see cref="NodeExtPatch"/> field is set.</summary>
     public bool HasAny => Mask != StyleOverrideMask.None;
 
-    /// <summary>True when at least one post-layout <see cref="VisualEffect"/> channel (<c>bits 51..56</c>) is set.</summary>
+    /// <summary>True when at least one post-layout <see cref="VisualEffect"/> channel (<c>bits 51..56, 61</c>) is set.</summary>
     public bool HasVisualEffect => (Mask & StyleOverrideMask.VisualEffectAll) != 0;
 
     /// <summary>True when at least one <see cref="NodeExtPatch"/> field (<c>bit 60</c>) is set.</summary>
     public bool HasNodeExt => (Mask & StyleOverrideMask.NodeExt) != 0 && NodeExt.HasAny;
+
+    /// <summary>True when this override sets or explicitly clears (<c>bg-none</c>) an analytical GPU gradient (<c>bit 62</c>).</summary>
+    public bool HasGradient => (Mask & StyleOverrideMask.Gradient) != 0;
 
     /// <summary>Returns <c>true</c> if all bits in <paramref name="flag"/> are set on this override.</summary>
     public bool Has(StyleOverrideMask flag) => (Mask & flag) == flag;
@@ -588,6 +636,11 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
             target.OriginX = VisualEffect.OriginX;
             target.OriginY = VisualEffect.OriginY;
         }
+
+        if ((m & StyleOverrideMask.Rotation) != 0)
+        {
+            target.RotationRadians = VisualEffect.RotationRadians;
+        }
     }
 
     /// <summary>Applies all masked <see cref="NodeExtPatch"/> fields onto <paramref name="target"/> in place (0 B GC).</summary>
@@ -638,7 +691,9 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         baseOverride.ApplyVisualEffectTo(ref mergedEffect);
         topOverride.ApplyVisualEffectTo(ref mergedEffect);
         NodeExtPatch mergedExt = NodeExtPatch.Merge(in baseOverride.NodeExt, in topOverride.NodeExt);
-        return new StyleOverride(in merged, mergedMask, in mergedEffect, in mergedExt);
+        GradientSpec mergedGradient = topOverride.HasGradient ? topOverride.Gradient : baseOverride.Gradient;
+        bool mergedGradientCleared = topOverride.HasGradient ? topOverride.GradientCleared : baseOverride.GradientCleared;
+        return new StyleOverride(in merged, mergedMask, in mergedEffect, in mergedExt, in mergedGradient, mergedGradientCleared);
     }
 
     /// <inheritdoc />
@@ -654,13 +709,19 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
             return true;
         }
 
-        StyleOverrideMask styleMask = Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt);
+        StyleOverrideMask styleMask = Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt | StyleOverrideMask.Gradient);
         if (styleMask != StyleOverrideMask.None && !Values.Equals(other.Values))
         {
             return false;
         }
 
         if ((Mask & StyleOverrideMask.NodeExt) != 0 && !NodeExt.Equals(other.NodeExt))
+        {
+            return false;
+        }
+
+        if ((Mask & StyleOverrideMask.Gradient) != 0 &&
+            (GradientCleared != other.GradientCleared || (!GradientCleared && !Gradient.Equals(other.Gradient))))
         {
             return false;
         }
@@ -708,6 +769,12 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
             return false;
         }
 
+        if ((fxMask & StyleOverrideMask.Rotation) != 0 &&
+            BitConverter.SingleToInt32Bits(VisualEffect.RotationRadians) != BitConverter.SingleToInt32Bits(other.VisualEffect.RotationRadians))
+        {
+            return false;
+        }
+
         return true;
     }
 
@@ -724,7 +791,7 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
 
         HashCode hash = default;
         hash.Add(Mask);
-        if ((Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt)) != StyleOverrideMask.None)
+        if ((Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt | StyleOverrideMask.Gradient)) != StyleOverrideMask.None)
         {
             hash.Add(Values);
         }
@@ -732,6 +799,15 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         if ((Mask & StyleOverrideMask.NodeExt) != 0)
         {
             hash.Add(NodeExt);
+        }
+
+        if ((Mask & StyleOverrideMask.Gradient) != 0)
+        {
+            hash.Add(GradientCleared);
+            if (!GradientCleared)
+            {
+                hash.Add(Gradient);
+            }
         }
 
         StyleOverrideMask fxMask = Mask & StyleOverrideMask.VisualEffectAll;
@@ -764,6 +840,11 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         {
             hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.OriginX));
             hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.OriginY));
+        }
+
+        if ((fxMask & StyleOverrideMask.Rotation) != 0)
+        {
+            hash.Add(BitConverter.SingleToInt32Bits(VisualEffect.RotationRadians));
         }
 
         return hash.ToHashCode();

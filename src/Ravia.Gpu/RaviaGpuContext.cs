@@ -19,6 +19,8 @@ internal interface IRaviaContextDetachTarget
 /// </remarks>
 public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoderBackend, IDisposable
 {
+    private static long s_clearedSvgRemovalEpoch;
+
     private readonly Lock _attachLock = new();
     private readonly List<RaviaFontRegistry.RegisteredFontRecord> _pendingFontScratch = new(16);
     private nint _handle;
@@ -97,6 +99,11 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
                     _lastFontSyncStatus = clearStatus;
                     _failedFontSyncCount++;
                     return;
+                }
+
+                if (TryAdvanceClearedSvgRemovalEpoch(snapshotRemovalEpoch))
+                {
+                    _ = NativeMethods.SvgClearCustomFonts();
                 }
 
                 _syncedRemovalEpoch = snapshotRemovalEpoch;
@@ -600,6 +607,163 @@ public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoder
         {
             _ = NativeMethods.DecodedImageFree(decodedPtr);
         }
+    }
+
+    /// <inheritdoc />
+    public bool TryRasterizeSvgOffThread(
+        ReadOnlySpan<byte> svgUtf8Bytes,
+        uint maxTargetPx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata)
+    {
+        decodedPtr = 0;
+        metadata = default;
+        if (svgUtf8Bytes.IsEmpty)
+        {
+            return false;
+        }
+
+        nint ptr = 0;
+        RaviaDecodedImageInfo info = default;
+        fixed (byte* svgPtr = svgUtf8Bytes)
+        {
+            RaviaStatus status = NativeMethods.SvgRasterize(
+                svgPtr,
+                (nuint)svgUtf8Bytes.Length,
+                maxTargetPx,
+                &ptr,
+                &info);
+            if (status != RaviaStatus.Ok || ptr == 0)
+            {
+                return false;
+            }
+        }
+
+        decodedPtr = ptr;
+        metadata = new DecodedImageMetadata(
+            info.NaturalWidth,
+            info.NaturalHeight,
+            info.DecodedWidth,
+            info.DecodedHeight);
+        return true;
+    }
+
+    /// <summary>
+    /// Statelessly rasterizes UTF-8 SVG bytes fitted inside asymmetric (<paramref name="targetWidthPx"/>,
+    /// <paramref name="targetHeightPx"/>) physical bounds while preserving <c>viewBox</c> aspect ratio.
+    /// </summary>
+    public bool TryRasterizeSvgFitOffThread(
+        ReadOnlySpan<byte> svgUtf8Bytes,
+        uint targetWidthPx,
+        uint targetHeightPx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata)
+    {
+        decodedPtr = 0;
+        metadata = default;
+        if (svgUtf8Bytes.IsEmpty || targetWidthPx == 0 || targetHeightPx == 0)
+        {
+            return false;
+        }
+
+        nint ptr = 0;
+        RaviaDecodedImageInfo info = default;
+        fixed (byte* svgPtr = svgUtf8Bytes)
+        {
+            RaviaStatus status = NativeMethods.SvgRasterizeFit(
+                svgPtr,
+                (nuint)svgUtf8Bytes.Length,
+                targetWidthPx,
+                targetHeightPx,
+                &ptr,
+                &info);
+            if (status != RaviaStatus.Ok || ptr == 0)
+            {
+                return false;
+            }
+        }
+
+        decodedPtr = ptr;
+        metadata = new DecodedImageMetadata(
+            info.NaturalWidth,
+            info.NaturalHeight,
+            info.DecodedWidth,
+            info.DecodedHeight);
+        return true;
+    }
+
+    private static bool TryAdvanceClearedSvgRemovalEpoch(long removalEpoch)
+    {
+        while (true)
+        {
+            long current = Volatile.Read(ref s_clearedSvgRemovalEpoch);
+            if (removalEpoch <= current)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref s_clearedSvgRemovalEpoch, removalEpoch, current) == current)
+            {
+                return true;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TryStageRawRgba8OnUiThread(
+        ReadOnlySpan<byte> rgba8,
+        uint width,
+        uint height,
+        out ImageHandle handle)
+    {
+        handle = ImageHandle.None;
+        nint ctxHandle = _handle;
+        if (ctxHandle == 0 || rgba8.IsEmpty || width == 0 || height == 0)
+        {
+            return false;
+        }
+
+        ImageHandle staged = default;
+        fixed (byte* ptr = rgba8)
+        {
+            RaviaStatus status = NativeMethods.ImageStageRgba8(
+                ctxHandle,
+                ptr,
+                (nuint)rgba8.Length,
+                width,
+                height,
+                &staged);
+            if (status != RaviaStatus.Ok || !staged.IsValid)
+            {
+                return false;
+            }
+        }
+
+        handle = staged;
+        return true;
+    }
+
+    /// <summary>
+    /// UI-thread only: stages caller-supplied straight-alpha <c>RGBA8</c> pixels directly into this
+    /// context and returns a generation-tagged <see cref="ImageHandle"/>.
+    /// </summary>
+    public ImageHandle StageRawRgba8(ReadOnlySpan<byte> rgba8, uint width, uint height)
+    {
+        nint ctxHandle = Handle;
+        ImageHandle staged = default;
+        fixed (byte* ptr = rgba8)
+        {
+            RaviaStatus status = NativeMethods.ImageStageRgba8(
+                ctxHandle,
+                ptr,
+                (nuint)rgba8.Length,
+                width,
+                height,
+                &staged);
+            RaviaNativeException.ThrowIfFailed("ravia_image_stage_rgba8", status);
+        }
+
+        return staged;
     }
 
     /// <inheritdoc />

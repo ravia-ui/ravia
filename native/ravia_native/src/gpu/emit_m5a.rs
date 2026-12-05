@@ -60,6 +60,7 @@ impl SharedRenderer {
         clip_rect_px: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
         glyph_count: &mut u32,
     ) {
         let node = &packet.nodes[node_index];
@@ -112,6 +113,7 @@ impl SharedRenderer {
             clip_rect_px,
             transform,
             packed_fx,
+            use_affine,
         );
 
         let has_selection = packet
@@ -133,6 +135,7 @@ impl SharedRenderer {
                 clip_rect_px,
                 transform,
                 packed_fx,
+                use_affine,
                 glyph_count,
             );
         } else if style.text_color.is_visible() {
@@ -154,6 +157,7 @@ impl SharedRenderer {
                 clip_rect_px,
                 transform,
                 packed_fx,
+                use_affine,
                 glyph_count,
             );
         }
@@ -172,6 +176,7 @@ impl SharedRenderer {
         clip_rect_px: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
     ) {
         if packet.selection_highlights.is_empty() || text.is_empty() {
             return;
@@ -204,7 +209,7 @@ impl SharedRenderer {
                 let mapped = if is_identity {
                     phys_rect
                 } else {
-                    transform.map_rect_array(phys_rect)
+                    transform.map_rect_array_for_gpu(phys_rect, use_affine)
                 };
                 self.push_instance(
                     PrimitiveInstance {
@@ -233,6 +238,7 @@ impl SharedRenderer {
         clip_rect_px: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
         glyph_count: &mut u32,
     ) {
         self.glyph_ext_scratch.clear();
@@ -258,12 +264,15 @@ impl SharedRenderer {
                     local_content_phys.height,
                 ]
             } else {
-                transform.map_rect_array([
-                    local_content_phys.x,
-                    local_content_phys.y,
-                    local_content_phys.width,
-                    local_content_phys.height,
-                ])
+                transform.map_rect_array_for_gpu(
+                    [
+                        local_content_phys.x,
+                        local_content_phys.y,
+                        local_content_phys.width,
+                        local_content_phys.height,
+                    ],
+                    use_affine,
+                )
             };
             if outcome.overflowed_x {
                 let fade_w = (24.0 * dpi_scale).min(fade_box[2] * 0.35);
@@ -285,7 +294,7 @@ impl SharedRenderer {
             let rect_px = if is_identity {
                 g.rect_px
             } else {
-                transform.map_rect_array(g.rect_px)
+                transform.map_rect_array_for_gpu(g.rect_px, use_affine)
             };
             let tier = u32::from(g.is_color);
             let tag = KIND_GLYPH | (g.color.gpu_palette_tag() << 8) | (255 << 16) | (tier << 24);
@@ -308,7 +317,7 @@ impl SharedRenderer {
             let rect_px = if is_identity {
                 d.rect_px
             } else {
-                transform.map_rect_array(d.rect_px)
+                transform.map_rect_array_for_gpu(d.rect_px, use_affine)
             };
             let tag = KIND_QUAD | (d.color.gpu_palette_tag() << 8) | (255 << 16);
             self.push_instance(
@@ -334,6 +343,7 @@ impl SharedRenderer {
         clip_rect_px: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
         glyph_count: &mut u32,
     ) {
         self.glyph_scratch.clear();
@@ -346,7 +356,7 @@ impl SharedRenderer {
             let rect_px = if is_identity {
                 g.rect_px
             } else {
-                transform.map_rect_array(g.rect_px)
+                transform.map_rect_array_for_gpu(g.rect_px, use_affine)
             };
             let tier = u32::from(g.is_color);
             let tag = KIND_GLYPH | (text_color.gpu_palette_tag() << 8) | (255 << 16) | (tier << 24);

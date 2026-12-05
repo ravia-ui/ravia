@@ -24,7 +24,9 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(32, sizeof(NodeExt));
         Assert.Equal(32, sizeof(RichTextSpan));
         Assert.Equal(24, sizeof(SelectionHighlight));
-        Assert.Equal(128, sizeof(FramePacket));
+        Assert.Equal(32, sizeof(ImageCrop));
+        Assert.Equal(48, sizeof(GradientSpec));
+        Assert.Equal(152, sizeof(FramePacket));
         Assert.Equal(24, sizeof(MultilineCaretMetrics));
         Assert.Equal(16, sizeof(SelectionRect));
         Assert.Equal(40, sizeof(RaviaSurfaceDesc));
@@ -43,8 +45,10 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(1_288_192, FrameArena.NodeExtsSectionOffset);
         Assert.Equal(1_353_728, FrameArena.RichTextSpansSectionOffset);
         Assert.Equal(1_419_264, FrameArena.SelectionHighlightsSectionOffset);
-        Assert.Equal(1_420_800, FrameArena.Utf8SectionOffset);
-        Assert.Equal(676_352, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_420_800, FrameArena.ImageCropsSectionOffset);
+        Assert.Equal(1_437_184, FrameArena.GradientsSectionOffset);
+        Assert.Equal(1_461_760, FrameArena.Utf8SectionOffset);
+        Assert.Equal(635_392, FrameArena.Utf8CapacityBytes);
 
         // Verify critical field offsets match Rust `offset_of!` assertions.
         Assert.Equal((nint)8, Marshal.OffsetOf<Style>(nameof(Style.Width)));
@@ -88,6 +92,32 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)64, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Ripples)));
         Assert.Equal((nint)72, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.RippleCount)));
         Assert.Equal((nint)76, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Reserved2)));
+        Assert.Equal((nint)128, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.ImageCrops)));
+        Assert.Equal((nint)136, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Gradients)));
+        Assert.Equal((nint)144, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.ImageCropCount)));
+        Assert.Equal((nint)148, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.GradientCount)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.FocalX)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.FocalY)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.Zoom)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.Flags)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.SrcX)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.SrcY)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.SrcW)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.SrcH)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Stop0)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Stop1)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Stop2)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Param0)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Param1)));
+        Assert.Equal((nint)32, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Param2)));
+        Assert.Equal((nint)36, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Param3)));
+        Assert.Equal((nint)40, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Kind)));
+        Assert.Equal((nint)41, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.StopCount)));
+        Assert.Equal((nint)42, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Stop0PosU16)));
+        Assert.Equal((nint)44, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Stop1PosU16)));
+        Assert.Equal((nint)46, Marshal.OffsetOf<GradientSpec>(nameof(GradientSpec.Stop2PosU16)));
 
         Assert.Equal((nint)0, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.TargetNodeIndex)));
         Assert.Equal((nint)4, Marshal.OffsetOf<RippleEffect>(nameof(RippleEffect.OriginU)));

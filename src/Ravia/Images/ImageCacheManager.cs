@@ -19,7 +19,7 @@ public enum ImageLoadStatus : byte
     Failed = 3,
 }
 
-/// <summary>Zero-allocation lookup result returned during <see cref="FrameBuilder.Image"/>.</summary>
+/// <summary>Zero-allocation lookup result returned during <c>FrameBuilder.Image</c>.</summary>
 public readonly struct ImageLookupResult
 {
     /// <summary>Current load status.</summary>
@@ -41,7 +41,7 @@ public readonly struct ImageLookupResult
 /// LIFO visible-first background fetches/decodes, UI-thread native staging, GPU eviction recovery,
 /// and UI-thread <see cref="UiEventKind.ImageLoad"/> / <see cref="UiEventKind.ImageError"/> dispatch.
 /// </summary>
-public sealed class ImageCacheManager : IDisposable
+public sealed partial class ImageCacheManager : IDisposable
 {
     /// <summary>Maximum number of managed cache entries retained before LRU pruning.</summary>
     public const int MaxCacheEntries = 1024;
@@ -181,6 +181,29 @@ public sealed class ImageCacheManager : IDisposable
     /// <summary>Current number of entries tracked in the bounded managed table.</summary>
     public int EntryCount => _entries.Count;
 
+    /// <summary>
+    /// When <c>true</c> (used by <c>RaviaOffscreenRenderer</c>), cache misses decode and stage
+    /// synchronously on the calling thread and preserve exact unquantized target sizes up to
+    /// <c>16384</c> px so 300 DPI offscreen exports never render Frame-1 placeholders.
+    /// </summary>
+    public bool SynchronousMode { get; set; }
+
+    /// <summary>Computes the target longest-edge pixel size for <paramref name="maxPhysicalPx"/>.</summary>
+    internal ushort ComputeTargetPx(float maxPhysicalPx)
+    {
+        if (!SynchronousMode)
+        {
+            return ImageSlotTable.QuantizeBucket(maxPhysicalPx);
+        }
+
+        if (!float.IsFinite(maxPhysicalPx) || maxPhysicalPx <= 1f)
+        {
+            return 128;
+        }
+
+        return (ushort)Math.Clamp((int)MathF.Ceiling(maxPhysicalPx), 1, 16384);
+    }
+
     /// <summary>Attaches the thread-safe host wakeup callback invoked when background decodes complete.</summary>
     public void SetWakeup(Action? postWakeup) => Volatile.Write(ref _postWakeup, postWakeup);
 
@@ -215,7 +238,17 @@ public sealed class ImageCacheManager : IDisposable
         ushort eventSlotId,
         uint currentFrame)
     {
-        if (_disposed || source.IsEmpty || string.IsNullOrEmpty(source.Location))
+        if (_disposed || source.IsEmpty)
+        {
+            return new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
+        }
+
+        if (source.Kind == ImageSourceKind.NativeHandle)
+        {
+            return new ImageLookupResult(ImageLoadStatus.Ready, source.Handle);
+        }
+
+        if (string.IsNullOrEmpty(source.Location))
         {
             return new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
         }
@@ -228,6 +261,11 @@ public sealed class ImageCacheManager : IDisposable
             entry.LastAccessedFrame = currentFrame;
             AddSubscriberComponentIfMissing(entry, ownerId);
             return new ImageLookupResult(entry.Status, entry.Handle);
+        }
+
+        if (SynchronousMode)
+        {
+            return ResolveOrDecodeSynchronously(in source, key, ownerId, currentFrame, out _);
         }
 
         PruneIfAtCapacity(currentFrame);
@@ -249,15 +287,28 @@ public sealed class ImageCacheManager : IDisposable
     /// <summary>Zero-GC read-only status lookup without enqueuing new work.</summary>
     internal ImageLookupResult TryLookupCurrent(in ImageSource source, ushort bucketPx)
     {
-        if (_disposed || source.IsEmpty || string.IsNullOrEmpty(source.Location) || bucketPx == 0)
+        if (source.Kind == ImageSourceKind.NativeHandle)
+        {
+            return new ImageLookupResult(ImageLoadStatus.Ready, source.Handle);
+        }
+
+        if (string.IsNullOrEmpty(source.Location) || bucketPx == 0)
         {
             return new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
         }
 
         var key = new CacheKey(source.Kind, source.ResourceOwner, source.Location, bucketPx);
-        return _entries.TryGetValue(key, out CacheEntry? entry)
-            ? new ImageLookupResult(entry.Status, entry.Handle)
-            : new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
+        if (_entries.TryGetValue(key, out CacheEntry? entry))
+        {
+            return new ImageLookupResult(entry.Status, entry.Handle);
+        }
+
+        if (SynchronousMode && TryFindBestFitReadyEntry(key, out CacheEntry? bestFit))
+        {
+            return new ImageLookupResult(bestFit.Status, bestFit.Handle);
+        }
+
+        return new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
     }
 
     /// <summary>
@@ -531,6 +582,14 @@ public sealed class ImageCacheManager : IDisposable
                 {
                     success = _decoder.TryDecodeOffThread(
                         item.Source.Bytes.Span,
+                        item.Key.BucketPx,
+                        out decodedPtr,
+                        out metadata);
+                }
+                else if (item.Source.Kind == ImageSourceKind.SvgMarkup)
+                {
+                    success = TryRasterizeSvgMarkup(
+                        item.Source.SvgMarkup,
                         item.Key.BucketPx,
                         out decodedPtr,
                         out metadata);

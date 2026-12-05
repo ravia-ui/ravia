@@ -5,6 +5,8 @@
 
 mod emit_m4b;
 mod emit_m5a;
+mod emit_m5a2;
+pub(crate) mod frame_extras;
 mod glyph_atlas_gpu;
 mod headless;
 mod image_atlas;
@@ -12,6 +14,8 @@ mod image_fit;
 mod pipeline;
 mod surface;
 mod transform;
+#[cfg(test)]
+pub(crate) use self::transform::pack_opacity_and_rotation;
 pub mod video;
 #[cfg(target_vendor = "apple")]
 pub mod video_metal;
@@ -36,6 +40,7 @@ use crate::atlas::PositionedGlyph;
 use crate::atlas_rich::{DecorationQuad, PositionedGlyphExt};
 use crate::layout::{snap_hairline, PhysicalRect, RaviaContext};
 
+use self::frame_extras::FrameExtrasTable;
 use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
 use self::image_atlas::{ContextImageKey, ImageGpuCache};
 use self::image_fit::compute_content_clip;
@@ -45,8 +50,7 @@ use self::pipeline::{
     create_video_render_pipeline,
 };
 use self::transform::{
-    aabb_intersects_clip, map_layout_box, node_visual_effect, pack_opacity_and_rotation,
-    Transform2D,
+    aabb_intersects_clip, map_layout_box_for_gpu, node_visual_effect, Transform2D,
 };
 use self::video::VideoRegistry;
 use self::viewport::ViewportRegistry;
@@ -124,6 +128,7 @@ pub struct SharedRenderer {
     pub(super) video_bind_group_layout: wgpu::BindGroupLayout,
     viewport_buffer: wgpu::Buffer,
     theme_buffer: wgpu::Buffer,
+    frame_extras: FrameExtrasTable,
     atlas_sampler: wgpu::Sampler,
     image_sampler: wgpu::Sampler,
     pub(super) image_cache: ImageGpuCache,
@@ -210,6 +215,7 @@ impl SharedRenderer {
         let image_cache = ImageGpuCache::new(&device, &queue, &standalone_image_layout);
         let viewports = ViewportRegistry::new(&device);
         let videos = VideoRegistry::new(&device);
+        let frame_extras = FrameExtrasTable::new(&device);
         let glyph_atlases = GlyphAtlasGpuCache::new(
             &device,
             &PrimaryBindGroupResources {
@@ -219,6 +225,7 @@ impl SharedRenderer {
                 atlas_sampler: &atlas_sampler,
                 image_atlas_texture: image_cache.atlas_texture(),
                 image_sampler: &image_sampler,
+                frame_extras_buffer: frame_extras.buffer(),
             },
         );
 
@@ -241,6 +248,7 @@ impl SharedRenderer {
             video_bind_group_layout,
             viewport_buffer,
             theme_buffer,
+            frame_extras,
             atlas_sampler,
             image_sampler,
             image_cache,
@@ -328,6 +336,7 @@ impl SharedRenderer {
                 atlas_sampler: &self.atlas_sampler,
                 image_atlas_texture: self.image_cache.atlas_texture(),
                 image_sampler: &self.image_sampler,
+                frame_extras_buffer: self.frame_extras.buffer(),
             },
         );
         if atlas_recreated {
@@ -360,6 +369,7 @@ impl SharedRenderer {
                 atlas_sampler: &self.atlas_sampler,
                 image_atlas_texture: self.image_cache.atlas_texture(),
                 image_sampler: &self.image_sampler,
+                frame_extras_buffer: self.frame_extras.buffer(),
             },
         );
     }
@@ -401,6 +411,7 @@ impl SharedRenderer {
 
         self.instances.clear();
         self.batches.clear();
+        self.frame_extras.clear();
         let mut glyph_count = 0_u32;
 
         if !packet.nodes.is_empty() && packet.root_node_index != NONE_INDEX {
@@ -418,12 +429,14 @@ impl SharedRenderer {
             {
                 self.instances.clear();
                 self.batches.clear();
+                self.frame_extras.clear();
                 glyph_count = 0;
                 self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
             }
         }
 
         self.sync_atlas(ctx);
+        self.frame_extras.upload(&self.queue);
         self.upload_instances();
         self.last_prepared_context_id = context_id;
 
@@ -630,10 +643,17 @@ impl SharedRenderer {
 
         let no_snap =
             (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
-        let (phys, aabb) = map_layout_box(layout_box, scale, no_snap, transform);
+        let (packed_fx, use_affine) = self.resolve_node_transform_fx(transform, effective_opacity);
+        let (phys, aabb) =
+            map_layout_box_for_gpu(layout_box, scale, no_snap, transform, use_affine);
         let uniform_scale = transform.uniform_scale();
-        let effect_scale = scale * uniform_scale;
-        let packed_fx = pack_opacity_and_rotation(effective_opacity, transform.rotation_radians());
+        // Sheared/flipped (`use_affine`) instances evaluate SDF radii, borders, shadows, and ripples
+        // in unscaled local physical space so WGSL applies the 2×2 affine matrix `[a, b; c, d]` once.
+        let effect_scale = if use_affine {
+            scale
+        } else {
+            scale * uniform_scale
+        };
 
         let radii_px = [
             finite_non_neg(style.border_radius.top_left) * effect_scale,
@@ -642,30 +662,25 @@ impl SharedRenderer {
             finite_non_neg(style.border_radius.bottom_left) * effect_scale,
         ];
 
-        self.emit_node_shadow(style, phys, radii_px, effect_scale, clip_rect_px, packed_fx);
-
-        let border_px = snap_hairline(style.border_width, scale, no_snap) * uniform_scale;
+        let local_border_px = snap_hairline(style.border_width, scale, no_snap);
+        let border_px = if use_affine {
+            local_border_px
+        } else {
+            local_border_px * uniform_scale
+        };
+        let screen_border_px = local_border_px * uniform_scale;
         let intersects_clip = aabb_intersects_clip(aabb, clip_rect_px);
-        let defer_textured_border = self.emit_node_background_quad(
-            node,
-            phys,
-            radii_px,
-            border_px,
-            clip_rect_px,
-            intersects_clip,
-            packed_fx,
-        );
-
-        self.emit_node_ripples(
+        let defer_textured_border = self.emit_node_chrome(
             packet,
             node_index,
             phys,
             radii_px,
+            border_px,
             effect_scale,
             effective_opacity,
-            transform.rotation_radians(),
             clip_rect_px,
             intersects_clip,
+            packed_fx,
         );
 
         let clip_box = PhysicalRect {
@@ -674,7 +689,7 @@ impl SharedRenderer {
             width: (aabb[2] - aabb[0]).max(0.0),
             height: (aabb[3] - aabb[1]).max(0.0),
         };
-        let content_clip = compute_content_clip(style, clip_box, border_px, clip_rect_px);
+        let content_clip = compute_content_clip(style, clip_box, screen_border_px, clip_rect_px);
 
         self.emit_node_content(
             ctx,
@@ -686,20 +701,18 @@ impl SharedRenderer {
             intersects_clip,
             transform,
             packed_fx,
+            use_affine,
             glyph_count,
         );
 
-        if defer_textured_border && phys.width > 0.0 && phys.height > 0.0 && intersects_clip {
-            let tag = KIND_QUAD | (style.border_color.gpu_palette_tag() << 16);
-            self.push_instance(
-                PrimitiveInstance {
-                    rect_px: [phys.x, phys.y, phys.width, phys.height],
-                    radii_or_uv: radii_px,
-                    clip_rect_px,
-                    params: [border_px, 0.0, 0.0, 0.0],
-                    packed_colors: [tag, 0, style.border_color.literal_rgba8, packed_fx],
-                },
-                BatchKind::Primary,
+        if defer_textured_border && intersects_clip {
+            self.emit_deferred_textured_border(
+                style,
+                phys,
+                radii_px,
+                border_px,
+                clip_rect_px,
+                packed_fx,
             );
         }
 
@@ -731,6 +744,7 @@ impl SharedRenderer {
         intersects_clip: bool,
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
         glyph_count: &mut u32,
     ) {
         let node = &packet.nodes[idx];
@@ -744,6 +758,7 @@ impl SharedRenderer {
                 content_clip,
                 transform,
                 packed_fx,
+                use_affine,
                 glyph_count,
             );
         } else if node.kind == ELEMENT_KIND_ICON && intersects_clip {
@@ -754,6 +769,7 @@ impl SharedRenderer {
                 content_clip,
                 transform,
                 packed_fx,
+                use_affine,
                 glyph_count,
             );
         } else if node.kind == ELEMENT_KIND_IMAGE && intersects_clip {
@@ -766,6 +782,7 @@ impl SharedRenderer {
                 content_clip,
                 transform,
                 packed_fx,
+                use_affine,
             );
         } else if node.kind == ELEMENT_KIND_GPU_VIEWPORT && intersects_clip {
             self.emit_node_viewport(
@@ -776,6 +793,7 @@ impl SharedRenderer {
                 content_clip,
                 transform,
                 packed_fx,
+                use_affine,
             );
         } else if node.kind == ELEMENT_KIND_VIDEO && intersects_clip {
             self.emit_node_video(
@@ -786,6 +804,7 @@ impl SharedRenderer {
                 content_clip,
                 transform,
                 packed_fx,
+                use_affine,
             );
         } else if node.kind == ELEMENT_KIND_NATIVE_HOST {
             self.emit_node_native_host(
@@ -854,6 +873,7 @@ impl SharedRenderer {
                 atlas_sampler: &self.atlas_sampler,
                 image_atlas_texture: self.image_cache.atlas_texture(),
                 image_sampler: &self.image_sampler,
+                frame_extras_buffer: self.frame_extras.buffer(),
             },
         );
     }

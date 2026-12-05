@@ -179,9 +179,10 @@ internal sealed partial class RazorCodeEmitter
         // Inherit ONLY TextColor from parent text scopes (never FontSize/LineHeight/FontWeight/TextNoWrap/TextEllipsis).
         SeedInheritedIconTextColor(parsedClass);
         bool needsIconDynamicColor = NeedsInheritedDynamicIconTextColor(parsedClass);
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
-                          needsIconDynamicColor || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null;
+                          needsIconDynamicColor || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
@@ -211,7 +212,7 @@ internal sealed partial class RazorCodeEmitter
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr);
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         if (isSrcMode)
         {
             string viewBoxOverrideArg = hasExplicitViewBox ? $"(float?)({viewBoxExpr})" : "null";
@@ -252,6 +253,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
         EndOptionalBlock(needsBlock, indent);
     }
 
@@ -415,9 +417,10 @@ internal sealed partial class RazorCodeEmitter
 
         SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: true);
         bool needsTextDynamicFallback = NeedsInheritedDynamicTextFallback(parsedClass);
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
-                          needsTextDynamicFallback || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null;
+                          needsTextDynamicFallback || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
@@ -439,7 +442,7 @@ internal sealed partial class RazorCodeEmitter
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr);
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         if (placeholderAttr is { ValueKind: RazorAttributeValueKind.Expression })
         {
             if (RazorLexer.ContainsForbiddenJsInterop(placeholderAttr.Value, out string jsToken, out _, out _))
@@ -481,6 +484,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
         EndOptionalBlock(needsBlock, indent);
     }
 

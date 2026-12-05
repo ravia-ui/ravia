@@ -4,7 +4,7 @@
 use crate::abi::ValidatedFramePacket;
 use crate::layout::{PhysicalRect, RaviaContext};
 
-use super::transform::{pack_opacity_and_rotation, Transform2D};
+use super::transform::{pack_opacity_with_transform_bits, Transform2D};
 use super::{BatchKind, PrimitiveInstance, SharedRenderer, KIND_GLYPH};
 
 /// WGSL primitive kind discriminant for single-pass rounded-box-clipped circular SDF tap-ripples.
@@ -22,7 +22,7 @@ impl SharedRenderer {
         radii_px: [f32; 4],
         effect_scale: f32,
         effective_opacity: f32,
-        rotation_radians: f32,
+        packed_transform_bits: u32,
         clip_rect_px: [f32; 4],
         intersects_clip: bool,
     ) {
@@ -70,7 +70,8 @@ impl SharedRenderer {
             let local_origin_x = (u - 0.5) * phys.width;
             let local_origin_y = (v - 0.5) * phys.height;
             let tag = KIND_RIPPLE | (ripple.color.gpu_palette_tag() << 8);
-            let packed_fx = pack_opacity_and_rotation(combined_opacity, rotation_radians);
+            let packed_fx =
+                pack_opacity_with_transform_bits(combined_opacity, packed_transform_bits);
             self.push_instance(
                 PrimitiveInstance {
                     rect_px: [phys.x, phys.y, phys.width, phys.height],
@@ -95,6 +96,7 @@ impl SharedRenderer {
         content_clip: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
         glyph_count: &mut u32,
     ) {
         let node = &packet.nodes[idx];
@@ -150,21 +152,15 @@ impl SharedRenderer {
             inner_w * scale,
             inner_h * scale,
         ];
-        let (rx, ry, rw, rh) = if transform.is_identity() {
-            (
+        let [rx, ry, rw, rh] = if transform.is_identity() {
+            [
                 unscaled_rect[0].round(),
                 unscaled_rect[1].round(),
                 unscaled_rect[2].round().max(1.0),
                 unscaled_rect[3].round().max(1.0),
-            )
+            ]
         } else {
-            let [cx, cy] = transform.transform_point(
-                unscaled_rect[2].mul_add(0.5, unscaled_rect[0]),
-                unscaled_rect[3].mul_add(0.5, unscaled_rect[1]),
-            );
-            let sw = (unscaled_rect[2] * transform.scale_x()).max(0.0);
-            let sh = (unscaled_rect[3] * transform.scale_y()).max(0.0);
-            (cx - sw * 0.5, cy - sh * 0.5, sw, sh)
+            transform.map_rect_array_for_gpu(unscaled_rect, use_affine)
         };
 
         if rw <= 0.0 || rh <= 0.0 {

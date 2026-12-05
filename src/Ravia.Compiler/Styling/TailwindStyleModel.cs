@@ -203,8 +203,22 @@ internal sealed class StyleDelta
     public float? TranslateY;
     public float? ScaleX;
     public float? ScaleY;
+    public float? RotationRadians;
     public float? OriginX;
     public float? OriginY;
+
+    // Element-local M5a.2 visual extensions (custom float aspect ratio + analytical GPU gradients).
+    public float? CustomAspectRatio;
+    public bool CustomAspectRatioCleared;
+    public byte? GradientKind; // 0 = cleared (bg-none), 1 = Linear, 2 = Radial
+    public float? GradientAngleDeg;
+    public TailwindColor? GradientFrom;
+    public TailwindColor? GradientVia;
+    public TailwindColor? GradientTo;
+    public float? GradientFromPos;
+    public float? GradientViaPos;
+    public float? GradientToPos;
+    public bool GradientCleared;
 
     // Motion directives (allowed in base and conditional ternaries only; rejected under variants with RAV012 and custom components with RAV029).
     public ushort? TransitionPropertyMask;
@@ -274,6 +288,7 @@ internal sealed class StyleDelta
         HasAnyGridSpan ||
         RippleMode is not null ||
         HasAnyVisualEffect ||
+        HasAnyNodeVisuals ||
         HasAnyMotionDirective ||
         TextAlign is not null ||
         TextOverflow is not null ||
@@ -287,8 +302,24 @@ internal sealed class StyleDelta
         TranslateY.HasValue ||
         ScaleX.HasValue ||
         ScaleY.HasValue ||
+        RotationRadians.HasValue ||
         OriginX.HasValue ||
         OriginY.HasValue;
+
+    public bool HasAnyGradient =>
+        GradientKind.HasValue ||
+        GradientFrom.HasValue ||
+        GradientVia.HasValue ||
+        GradientTo.HasValue ||
+        GradientFromPos.HasValue ||
+        GradientViaPos.HasValue ||
+        GradientToPos.HasValue ||
+        GradientCleared;
+
+    public bool HasAnyNodeVisuals =>
+        CustomAspectRatio.HasValue ||
+        CustomAspectRatioCleared ||
+        HasAnyGradient;
 
     public bool HasAnyMotionDirective =>
         TransitionPropertyMask.HasValue ||
@@ -349,7 +380,7 @@ internal sealed class StyleDelta
         ShadowSpread.HasValue ||
         ShadowColor.HasValue;
 
-    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt;
+    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt || HasAnyNodeVisuals;
 }
 
 internal enum TailwindBreakpoint : byte
@@ -582,6 +613,7 @@ internal sealed class ParsedClassAttribute
     public bool IsPureStatic => !HasConditionals && !IsMultiSegment && !Primary.HasAnyVariant && !HasAnyMotion;
 
     public bool HasAnyVisualEffect => AnyDelta(static d => d.HasAnyVisualEffect);
+    public bool HasAnyNodeVisuals => AnyDelta(static d => d.HasAnyNodeVisuals);
     public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
     public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
 

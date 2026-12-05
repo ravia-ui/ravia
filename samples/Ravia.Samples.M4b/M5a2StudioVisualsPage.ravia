@@ -1,0 +1,113 @@
+@using Ravia.Gpu
+
+<ScrollView Class="flex-1 bg-app">
+    <Col Class="p-6 gap-5">
+        <Col Class="gap-1">
+            <Text Class="text-2xl font-bold text-primary">M5a.2 Studio Visuals, SVG &amp; Offscreen Export</Text>
+            <Text Class="text-sm text-secondary">Arbitrary float aspect ratios, analytical GPU gradients, rotation &amp; reflection flips, focal/zoom crops, and pure-Rust resvg &lt;SvgImage&gt;.</Text>
+        </Col>
+
+        <Row Class="gap-4 flex-wrap">
+            <Col Class="w-[260px] aspect-[21/9] rounded-xl border border-subtle p-4 gap-1 justify-center bg-gradient-to-r from-[#3B82F6] via-[#8B5CF6] to-[#EC4899]">
+                <Text Class="text-sm font-bold text-[#FFFFFF]">21:9 Linear 3-Stop Gradient</Text>
+                <Text Class="text-xs text-[#E2E8F0]">aspect-[21/9] · 0 relayouts on theme swap</Text>
+            </Col>
+
+            <Col Class="w-[220px] aspect-[1.618] rounded-xl border border-subtle p-4 gap-1 justify-center bg-surface bg-radial from-accent/80 to-transparent">
+                <Text Class="text-sm font-bold text-primary">Golden Ratio Radial</Text>
+                <Text Class="text-xs text-secondary">Source-over Style.Background</Text>
+            </Col>
+        </Row>
+
+        <Col Class="gap-3">
+            <Row Class="gap-4 items-center flex-wrap">
+                <Box Class="w-24 h-24 rounded-xl bg-surface-elevated border border-subtle items-center justify-center">
+                    <SvgImage Src="assets/ravia-badge.svg" Class="w-16 h-16" Alt="Ravia SVG badge" />
+                </Box>
+
+                <Box Class="w-24 h-24 rounded-xl bg-surface-elevated border border-subtle items-center justify-center">
+                    <SvgImage Svg="@_inlineSvg" CacheKey="m5a2:inline-star" Class="@(_tilted ? "w-16 h-16 transition-transform duration-300 rotate-12" : "w-16 h-16 transition-transform duration-300 rotate-0")" Alt="Inline SVG star" />
+                </Box>
+
+                <Box Class="w-24 h-24 rounded-xl bg-surface-elevated border border-subtle items-center justify-center">
+                    <SvgImage Src="assets/ravia-badge.svg" Class="@(_flipped ? "w-16 h-16 -scale-x-100" : "w-16 h-16 scale-100")" FocalX="@_focalX" FocalY="0.5" Zoom="@_zoom" Fit="Cover" Alt="Cropped mirrored SVG" />
+                </Box>
+            </Row>
+
+            <Col Class="gap-2">
+                <Row Class="gap-2 flex-wrap">
+                    <Button Class="min-w-[116px] px-3 py-2 rounded-lg bg-accent items-center justify-center" OnClick="ToggleTilt">
+                        <Text Class="text-xs font-semibold text-[#FFFFFF]">@(_tilted ? "Reset Tilt (0°)" : "Tilt +12°")</Text>
+                    </Button>
+                    <Button Class="min-w-[84px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="ToggleFlip">
+                        <Text Class="text-xs font-semibold text-primary">@(_flipped ? "Unflip" : "Mirror X")</Text>
+                    </Button>
+                    <Button Class="min-w-[92px] px-3 py-2 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="CycleZoom">
+                        <Text Class="text-xs font-semibold text-primary">@($"Zoom {_zoom:F1}x")</Text>
+                    </Button>
+                    <Button Class="px-3 py-2 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="ExportSnapshot">
+                        <Text Class="text-xs font-semibold text-primary">Export Offscreen PNG</Text>
+                    </Button>
+                </Row>
+                <Text Class="text-xs text-muted">@($"FocalX={_focalX:F2} · Zoom={_zoom:F1}x · Flipped={_flipped}{_exportStatus}")</Text>
+            </Col>
+        </Col>
+
+        <Row Class="gap-4 items-center">
+            <Box Class="w-40 h-16 rounded-xl bg-surface-elevated border border-subtle items-center justify-center scale-x-125 scale-y-75">
+                <Box Class="w-24 h-8 rounded-md bg-gradient-to-r from-[#0EA5E9] to-[#6366F1] items-center justify-center rotate-12">
+                    <Text Class="text-xs font-semibold text-[#FFFFFF]">Nested Shear</Text>
+                </Box>
+            </Box>
+        </Row>
+    </Col>
+</ScrollView>
+
+@code {
+    private const string _inlineSvg =
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>" +
+        "<rect width='64' height='64' rx='14' fill='#0F172A'/>" +
+        "<polygon points='32,8 39,24 56,26 43,38 47,55 32,46 17,55 21,38 8,26 25,24' fill='#F59E0B'/>" +
+        "</svg>";
+
+    private bool _tilted;
+    private bool _flipped;
+    private float _focalX = 0.5f;
+    private float _zoom = 1.0f;
+    private string _exportStatus = string.Empty;
+
+    private void ToggleTilt()
+    {
+        _tilted = !_tilted;
+        StateHasChanged();
+    }
+
+    private void ToggleFlip()
+    {
+        _flipped = !_flipped;
+        StateHasChanged();
+    }
+
+    private void CycleZoom()
+    {
+        _zoom = _zoom < 1.5f ? 1.8f : (_zoom < 2.2f ? 2.5f : 1.0f);
+        _focalX = _zoom > 1.2f ? 0.8f : 0.5f;
+        StateHasChanged();
+    }
+
+    private void ExportSnapshot()
+    {
+        using RaviaOffscreenRenderer renderer = RaviaOffscreenRenderer.CreateStandalone(320, 180);
+        using RaviaEncodedImage png = renderer.RenderToPng((ref FrameBuilder b) =>
+        {
+            var root = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f), Padding = Edges.All(16f) };
+            uint node = b.OpenBox(root, 1u, 1u);
+            var g = GradientSpec.Linear(90f, ColorToken.FromHexRgba(0x3B82F6FFu), ColorToken.FromHexRgba(0xEC4899FFu));
+            _ = b.TryAttachGradient(node, in g);
+            b.Text(Style.Default with { FontSize = 18f, TextColor = ColorToken.FromHexRgba(0xFFFFFFFFu) }, "Ravia M5a.2 Export"u8, 1u, 2u);
+            b.CloseBox();
+        });
+        _exportStatus = $" · Exported {png.ByteLength} B PNG";
+        StateHasChanged();
+    }
+}

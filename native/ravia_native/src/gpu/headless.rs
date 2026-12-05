@@ -56,6 +56,70 @@ impl RaviaHeadless {
             None,
         ))
         .map_err(|_| RaviaStatus::GpuInitFailed)?;
+        Self::create_shared(device, queue, width, height)
+    }
+
+    /// Creates an offscreen `Rgba8Unorm` renderer of size `width × height` physical pixels sharing
+    /// an existing `Arc`-backed `wgpu::Device` and `wgpu::Queue` (zero second GPU device).
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::InvalidArgument`] when dimensions exceed GPU texture/buffer limits.
+    pub fn create_shared(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RaviaStatus> {
+        let (padded_bytes_per_row, render_texture, render_view, readback_buffer) =
+            Self::create_target_resources(&device, width, height)?;
+        let renderer = SharedRenderer::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+
+        Ok(Self {
+            width,
+            height,
+            padded_bytes_per_row,
+            render_texture,
+            render_view,
+            readback_buffer,
+            renderer,
+        })
+    }
+
+    /// Clones the underlying `Arc`-backed `wgpu::Device` and `wgpu::Queue` for shared-device tests.
+    #[cfg(test)]
+    #[must_use]
+    pub fn clone_device_and_queue(&self) -> (wgpu::Device, wgpu::Queue) {
+        (self.renderer.device.clone(), self.renderer.queue.clone())
+    }
+
+    /// Resizes the offscreen `Rgba8Unorm` render target and readback buffer in-place, preserving
+    /// compiled pipelines and GPU caches. Leaves existing resources untouched on validation error.
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::InvalidArgument`] when dimensions are zero or exceed GPU limits.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), RaviaStatus> {
+        if width == self.width && height == self.height {
+            return Ok(());
+        }
+        let (padded_bytes_per_row, render_texture, render_view, readback_buffer) =
+            Self::create_target_resources(&self.renderer.device, width, height)?;
+        self.width = width;
+        self.height = height;
+        self.padded_bytes_per_row = padded_bytes_per_row;
+        self.render_texture = render_texture;
+        self.render_view = render_view;
+        self.readback_buffer = readback_buffer;
+        Ok(())
+    }
+
+    fn create_target_resources(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> Result<(u32, wgpu::Texture, wgpu::TextureView, wgpu::Buffer), RaviaStatus> {
+        if width == 0 || height == 0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
         let max_dim = device.limits().max_texture_dimension_2d;
         if width > max_dim || height > max_dim {
             return Err(RaviaStatus::InvalidArgument);
@@ -93,17 +157,12 @@ impl RaviaHeadless {
             mapped_at_creation: false,
         });
 
-        let renderer = SharedRenderer::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
-
-        Ok(Self {
-            width,
-            height,
+        Ok((
             padded_bytes_per_row,
             render_texture,
             render_view,
             readback_buffer,
-            renderer,
-        })
+        ))
     }
 
     /// Updates the theme palette UBO in O(1).

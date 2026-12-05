@@ -66,17 +66,22 @@ impl FontFamilyRegistry {
         if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM || bytes.is_empty() {
             return false;
         }
+        let shared: Arc<dyn AsRef<[u8]> + Sync + Send> = Arc::new(bytes);
         let ids = font_system
             .db_mut()
-            .load_font_source(fontdb::Source::Binary(Arc::new(bytes)));
-        Self::record_loaded_ids(
+            .load_font_source(fontdb::Source::Binary(Arc::clone(&shared)));
+        let loaded = Self::record_loaded_ids(
             &mut self.families,
             &mut self.face_ids,
             &mut self.font_epoch,
             font_system,
             family_id,
             &ids,
-        )
+        );
+        if loaded {
+            crate::svg_raster::register_svg_custom_font(family_id, shared);
+        }
+        loaded
     }
 
     /// Memory-maps a font file on disk (`0 B` dirty RAM) and registers it under `family_id`.
@@ -99,15 +104,22 @@ impl FontFamilyRegistry {
         let shared: Arc<dyn AsRef<[u8]> + Sync + Send> = Arc::new(mmap);
         let ids = font_system
             .db_mut()
-            .load_font_source(fontdb::Source::SharedFile(path.to_path_buf(), shared));
-        Self::record_loaded_ids(
+            .load_font_source(fontdb::Source::SharedFile(
+                path.to_path_buf(),
+                Arc::clone(&shared),
+            ));
+        let loaded = Self::record_loaded_ids(
             &mut self.families,
             &mut self.face_ids,
             &mut self.font_epoch,
             font_system,
             family_id,
             &ids,
-        )
+        );
+        if loaded {
+            crate::svg_raster::register_svg_custom_font(family_id, shared);
+        }
+        loaded
     }
 
     /// Removes all registered custom faces from `font_system` and rebuilds `FontSystem` over the

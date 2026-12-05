@@ -83,8 +83,9 @@ internal sealed partial class RazorCodeEmitter
             forceHoverable: hasTooltipChild);
 
         SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
-        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null;
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
@@ -105,7 +106,7 @@ internal sealed partial class RazorCodeEmitter
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr);
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         if (nodeVar is null)
         {
             _renderBody.Append("_ = ");
@@ -123,6 +124,7 @@ internal sealed partial class RazorCodeEmitter
 
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
 
         if (!el.Children.IsEmpty)
         {

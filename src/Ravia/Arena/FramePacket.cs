@@ -4,7 +4,7 @@ namespace Ravia;
 
 /// <summary>
 /// Zero-copy FFI descriptor pointing into the active half of a <see cref="FrameArena"/>
-/// (<c>128</c> bytes, align <c>8</c>, exact <c>2 × 64 B</c> cache lines).
+/// (<c>152</c> bytes, align <c>8</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FramePacket
@@ -24,7 +24,7 @@ public unsafe struct FramePacket
     /// <summary>Number of populated nodes (<c>&lt;= 4096</c>, offset <c>32</c>).</summary>
     public uint NodeCount;
 
-    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 676,352</c>, offset <c>36</c>).</summary>
+    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 635,392</c>, offset <c>36</c>).</summary>
     public uint Utf8ByteCount;
 
     /// <summary>Number of populated <see cref="VisualEffect"/> side-table entries (<c>&lt;= 4095</c>, offset <c>40</c>).</summary>
@@ -77,4 +77,16 @@ public unsafe struct FramePacket
 
     /// <summary>OS accessibility text scale multiplier (<c>0</c> treated as <c>1.0</c>, clamped <c>[0.5, 4.0]</c>, offset <c>124</c>).</summary>
     public float OsTextScale;
+
+    /// <summary>Pointer to the active half-arena's <see cref="ImageCrop"/> side-table (offset <c>128</c>).</summary>
+    public ImageCrop* ImageCrops;
+
+    /// <summary>Pointer to the active half-arena's <see cref="GradientSpec"/> side-table (offset <c>136</c>).</summary>
+    public GradientSpec* Gradients;
+
+    /// <summary>Number of populated <see cref="ImageCrop"/> side-table entries (<c>&lt;= 512</c>, offset <c>144</c>).</summary>
+    public uint ImageCropCount;
+
+    /// <summary>Number of populated <see cref="GradientSpec"/> side-table entries (<c>&lt;= 512</c>, offset <c>148</c>).</summary>
+    public uint GradientCount;
 }

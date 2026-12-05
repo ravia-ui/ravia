@@ -83,7 +83,8 @@ internal sealed partial class RazorCodeEmitter
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr);
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         _renderBody.Append("b.OpenOverlay(").Append(styleArg)
             .Append(", ").Append(placementExpr)
             .Append(", ").Append(offsetExpr)
@@ -91,6 +92,7 @@ internal sealed partial class RazorCodeEmitter
             .AppendLine(", global::Ravia.InteractionFlags.None, 0);");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
 
         bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
         EmitNodeList(el.Children, innerIndent);

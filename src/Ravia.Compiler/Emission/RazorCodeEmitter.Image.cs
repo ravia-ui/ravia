@@ -28,6 +28,7 @@ internal sealed partial class RazorCodeEmitter
         bool srcIsStaticLiteral = false;
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
+        ImageCropAttributes cropAttrs = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -72,6 +73,9 @@ internal sealed partial class RazorCodeEmitter
             {
                 placeholderExpr = ParsePlaceholderColorAttr(attr);
             }
+            else if (TryParseImageCropAttribute(attr, "Image", ref cropAttrs))
+            {
+            }
             else if (TryBindEventAttribute(attr, boundEvents))
             {
             }
@@ -83,6 +87,8 @@ internal sealed partial class RazorCodeEmitter
                     $"Unsupported attribute '{attr.Name}' on Ravia primitive '<Image>'."));
             }
         }
+
+        ValidateImageCropAttributes(in cropAttrs, "Image");
 
         if (srcExpr is null)
         {
@@ -136,9 +142,14 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
         }
 
+        bool needsVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
         string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr);
+        string? nodeVar = EmitAccessibilityCapturePrefix(
+            ariaLabelExpr: null,
+            styleId,
+            testIdExpr,
+            forceCapture: cropAttrs.HasAny || needsVisuals);
         if (nodeVar is null)
         {
             _renderBody.Append("_ = ");
@@ -158,6 +169,8 @@ internal sealed partial class RazorCodeEmitter
 
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
+        EmitImageCropAttachmentIfNeeded(in cropAttrs, styleId, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
 
         EndOptionalBlock(needsBlock: true, indent);
     }

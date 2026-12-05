@@ -487,6 +487,9 @@ internal sealed partial class RazorCodeEmitter
             case "Image":
                 EmitImage(el, indent);
                 break;
+            case "SvgImage":
+                EmitSvgImage(el, indent);
+                break;
             case "GpuViewport":
                 EmitGpuViewport(el, indent);
                 break;
@@ -600,11 +603,12 @@ internal sealed partial class RazorCodeEmitter
         }
 
         bool needsTextDynamicFallback = isText && NeedsInheritedDynamicTextFallback(parsedClass);
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
         bool needsNodeExt = (isText && (HasInheritedNodeExt || parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null)) ||
                             (isContainer && (parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null));
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
         bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
-                          needsTextDynamicFallback || needsNodeExt || hasKeyVar ||
+                          needsTextDynamicFallback || needsNodeExt || needsNodeVisuals || hasKeyVar ||
                           ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null;
 
         int innerIndent = indent;
@@ -657,13 +661,14 @@ internal sealed partial class RazorCodeEmitter
             }
 
             _ = TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyArg, innerIndent, out string? extVar);
-            EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId, el.Span, testIdExpr, extVar, selectableExpr);
+            string? textNodeVar = EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId, el.Span, testIdExpr, extVar, selectableExpr, forceCaptureNode: needsNodeVisuals);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, textNodeVar, innerIndent);
         }
         else if (!isContainer)
         {
             AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
-            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals);
             _renderBody.Append("b.Box(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
             if (rippleModeExpr is not null)
@@ -675,13 +680,14 @@ internal sealed partial class RazorCodeEmitter
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
         }
         else if (isButton)
         {
             string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
             AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
-            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals);
             _renderBody.Append("b.OpenButton(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
             if (focusRingArg is not null)
@@ -698,6 +704,7 @@ internal sealed partial class RazorCodeEmitter
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
 
             KeyScopeFrame? shadowedBtnScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
@@ -740,7 +747,7 @@ internal sealed partial class RazorCodeEmitter
 
             AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
-            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals);
             _renderBody.Append("b.").Append(openMethod).Append('(').Append(styleArg)
                 .Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr)
@@ -754,6 +761,7 @@ internal sealed partial class RazorCodeEmitter
             AppendLineHidden(_renderBody);
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
+            EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
             bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent);
@@ -782,7 +790,7 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
-    private void EmitTextCall(
+    private string? EmitTextCall(
         string styleArg,
         EquatableArray<RazorNode> children,
         string keyArg,
@@ -794,7 +802,8 @@ internal sealed partial class RazorCodeEmitter
         SourceSpan elementSpan = default,
         string? testIdExpr = null,
         string? extVar = null,
-        string? selectableExpr = null)
+        string? selectableExpr = null,
+        bool forceCaptureNode = false)
     {
         SourceSpan lineSpan = elementSpan;
         if (lineSpan.Line <= 0 && !children.IsEmpty)
@@ -808,7 +817,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         AppendIndent(indent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null);
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || forceCaptureNode);
         _renderBody.Append("b.Text(").Append(styleArg).Append(", ");
         if (extVar is not null)
         {
@@ -861,5 +870,6 @@ internal sealed partial class RazorCodeEmitter
 
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, indent, testIdExpr);
         EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, indent);
+        return nodeVar;
     }
 }

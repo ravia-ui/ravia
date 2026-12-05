@@ -1,8 +1,10 @@
 // Ravia UI single-pass instanced WGSL shader (perceptual sRGB Unorm pipeline).
-// Renders analytic Gaussian SDF shadows (kind=0), rounded quads with inner hairline borders
-// (kind=1), 4-bin subpixel R8Unorm glyph sprites (kind=2), and rounded Rgba8Unorm images (kind=3)
-// in 1 render pass, with packed hierarchical opacity (packed_colors.w[0..15]) and clockwise
-// 2D vertex rotation (packed_colors.w[16..31], quantized over 65536).
+// Renders analytic Gaussian SDF shadows (kind=0), rounded quads with inner hairline borders and
+// analytical 2/3-stop linear/radial gradients (kind=1), 4-bin subpixel R8Unorm & premultiplied
+// Rgba8Unorm glyph sprites (kind=2), rounded Rgba8Unorm images (kind=3), and SDF tap-ripples
+// (kind=4) in 1 render pass, with packed hierarchical opacity (packed_colors.w[0..15]) and either
+// 15-bit rigid rotation (bit 31 == 0, quantized over 32768) or full 2×2 affine shear/flip
+// (bit 31 == 1, indexing FrameExtrasUniform.affines).
 
 struct ViewportUniform {
     viewport_px: vec2<f32>,
@@ -11,6 +13,21 @@ struct ViewportUniform {
 
 struct ThemePaletteUniform {
     colors: array<vec4<f32>, 64>,
+};
+
+struct GpuGradientEntry {
+    // x: pal0 | (pal1 << 8) | (pal2 << 16) | (kind << 24) | (stop_count << 28)
+    // y: lit0, z: lit1, w: lit2
+    packed_stops: vec4<u32>,
+    // Linear: (dir_x, dir_y, 0, 0); Radial: (center_x, center_y, radius_x, radius_y)
+    geom: vec4<f32>,
+    // (pos0, pos1, pos2, 0)
+    positions: vec4<f32>,
+};
+
+struct FrameExtrasUniform {
+    gradients: array<GpuGradientEntry, 255>,
+    affines: array<vec4<f32>, 255>,
 };
 
 @group(0) @binding(0)
@@ -33,6 +50,9 @@ var image_sampler: sampler;
 
 @group(0) @binding(6)
 var color_glyph_atlas: texture_2d<f32>;
+
+@group(0) @binding(7)
+var<uniform> frame_extras: FrameExtrasUniform;
 
 @group(1) @binding(0)
 var standalone_image: texture_2d<f32>;
@@ -75,6 +95,20 @@ fn vs_main(
         default: { corner = vec2<f32>(1.0, 1.0); }
     }
 
+    let is_affine = (inst.packed_colors.w & 0x80000000u) != 0u;
+    var expand_px = 1.0;
+    var affine_m = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+    if is_affine {
+        let raw_slot = (inst.packed_colors.w >> 16u) & 0x7FFFu;
+        let slot = min(max(raw_slot, 1u) - 1u, 254u);
+        affine_m = frame_extras.affines[slot];
+        let aa_min = min(
+            length(vec2<f32>(affine_m.x, affine_m.z)),
+            length(vec2<f32>(affine_m.y, affine_m.w)),
+        );
+        expand_px = max(1.0, 1.0 / max(aa_min, 1e-3));
+    }
+
     let kind = inst.packed_colors.x & 0xFFu;
     var quad_min = inst.rect_px.xy;
     var quad_max = inst.rect_px.xy + inst.rect_px.zw;
@@ -85,32 +119,39 @@ fn vs_main(
         let shadow_origin = inst.rect_px.xy + inst.params.xy;
         let blur_px = max(0.0, inst.params.z);
         let spread_px = inst.params.w;
-        let expand = max(0.0, spread_px) + 3.0 * blur_px + 1.0;
+        let expand = max(0.0, spread_px) + 3.0 * blur_px + expand_px;
         quad_min = shadow_origin - vec2<f32>(expand);
         quad_max = shadow_origin + inst.rect_px.zw + vec2<f32>(expand);
         pivot = shadow_origin + inst.rect_px.zw * 0.5;
     } else if kind == 1u || kind == 3u || kind == 4u {
-        // Expand SDF quad/image/ripple geometry by 1 px so fractional `ActiveMotionNoSnap` and rotated
-        // edges cover adjacent pixel centers (`0.5 - dist > 0`); integer-snapped edges evaluate
-        // `dist == 0.5 -> alpha 0` outside the rect and `discard` cleanly with zero bleed.
-        quad_min = quad_min - vec2<f32>(1.0);
-        quad_max = quad_max + vec2<f32>(1.0);
+        // Expand SDF quad/image/ripple geometry by >= 1 physical px so fractional/rotated/sheared
+        // edges cover adjacent pixel centers without clipping AA.
+        quad_min = quad_min - vec2<f32>(expand_px);
+        quad_max = quad_max + vec2<f32>(expand_px);
     }
 
     let unrotated_px = mix(quad_min, quad_max, corner);
     let local_px = unrotated_px - pivot;
 
-    let rot_u16 = (inst.packed_colors.w >> 16u) & 0xFFFFu;
     var pos_px = unrotated_px;
-    if rot_u16 != 0u {
-        let angle = f32(rot_u16) * (TAU / 65536.0);
-        let c = cos(angle);
-        let s = sin(angle);
-        let rotated = vec2<f32>(
-            local_px.x * c - local_px.y * s,
-            local_px.x * s + local_px.y * c,
+    if is_affine {
+        let transformed = vec2<f32>(
+            affine_m.x * local_px.x + affine_m.y * local_px.y,
+            affine_m.z * local_px.x + affine_m.w * local_px.y,
         );
-        pos_px = pivot + rotated;
+        pos_px = pivot + transformed;
+    } else {
+        let rot_u15 = (inst.packed_colors.w >> 16u) & 0x7FFFu;
+        if rot_u15 != 0u {
+            let angle = f32(rot_u15) * (TAU / 32768.0);
+            let c = cos(angle);
+            let s = sin(angle);
+            let rotated = vec2<f32>(
+                local_px.x * c - local_px.y * s,
+                local_px.x * s + local_px.y * c,
+            );
+            pos_px = pivot + rotated;
+        }
     }
 
     let safe_vp = max(viewport.viewport_px, vec2<f32>(1.0, 1.0));
@@ -127,7 +168,7 @@ fn vs_main(
     out.packed_colors = inst.packed_colors;
     out.local_px = local_px;
     if kind == 3u {
-        // Compute UVs in unrotated local space before vertex rotation.
+        // Compute UVs in unrotated local space before vertex rotation/shear.
         let local_t = (unrotated_px - inst.rect_px.xy) / max(inst.rect_px.zw, vec2<f32>(1e-4, 1e-4));
         out.uv = mix(inst.radii_or_uv.xy, inst.radii_or_uv.zw, local_t);
     } else {
@@ -158,6 +199,89 @@ fn resolve_color(palette_idx: u32, literal_rgba8: u32) -> vec4<f32> {
 fn unpack_opacity(packed_fx: u32) -> f32 {
     let inv_u16 = packed_fx & 0xFFFFu;
     return clamp(1.0 - f32(inv_u16) / 65535.0, 0.0, 1.0);
+}
+
+fn resolve_aa_scale(packed_fx: u32) -> f32 {
+    if (packed_fx & 0x80000000u) != 0u {
+        let raw_slot = (packed_fx >> 16u) & 0x7FFFu;
+        let slot = min(max(raw_slot, 1u) - 1u, 254u);
+        let m = frame_extras.affines[slot];
+        return max(
+            min(
+                length(vec2<f32>(m.x, m.z)),
+                length(vec2<f32>(m.y, m.w)),
+            ),
+            1e-3,
+        );
+    }
+    return 1.0;
+}
+
+// Premultiplied-alpha color interpolation preventing dark fringes when fading to transparent.
+fn mix_premul(a: vec4<f32>, b: vec4<f32>, t: f32) -> vec4<f32> {
+    let pa = vec4<f32>(a.rgb * a.a, a.a);
+    let pb = vec4<f32>(b.rgb * b.a, b.a);
+    let p = mix(pa, pb, t);
+    let rgb = p.rgb / max(p.a, 1e-5);
+    return vec4<f32>(rgb, p.a);
+}
+
+// Analytical 2- or 3-stop CSS-compatible linear or radial gradient resolved live against `theme`.
+fn eval_gradient(slot_idx: u32, local_px: vec2<f32>, half_size: vec2<f32>) -> vec4<f32> {
+    let g = frame_extras.gradients[min(slot_idx, 254u)];
+    let g_meta = g.packed_stops.x;
+    let pal0 = g_meta & 0xFFu;
+    let pal1 = (g_meta >> 8u) & 0xFFu;
+    let pal2 = (g_meta >> 16u) & 0xFFu;
+    let g_kind = (g_meta >> 24u) & 0x0Fu;
+    let stop_count = (g_meta >> 28u) & 0x0Fu;
+
+    let c0 = resolve_color(pal0, g.packed_stops.y);
+    let c1 = resolve_color(pal1, g.packed_stops.z);
+
+    var t = 0.0;
+    if g_kind == 1u {
+        // CSS linear-gradient line projection across box `half_size`.
+        let dir = g.geom.xy;
+        let half_extent = abs(dir.x) * half_size.x + abs(dir.y) * half_size.y;
+        t = clamp(dot(local_px, dir) / max(2.0 * half_extent, 1e-4) + 0.5, 0.0, 1.0);
+    } else if g_kind == 2u {
+        // Analytical radial gradient centered at normalized `g.geom.xy`.
+        let size = max(half_size * 2.0, vec2<f32>(1e-4));
+        let uv_local = (local_px / size) + vec2<f32>(0.5);
+        let center = g.geom.xy;
+        let delta_px = (uv_local - center) * size;
+        var rx = 0.0;
+        var ry = 0.0;
+        if g.geom.z > 0.0 {
+            rx = g.geom.z * size.x;
+            ry = select(g.geom.z * size.y, g.geom.w * size.y, g.geom.w > 0.0);
+        } else {
+            // Auto farthest-corner circle radius.
+            let far = max(center, vec2<f32>(1.0) - center) * size;
+            let r = max(length(far), 1e-4);
+            rx = r;
+            ry = r;
+        }
+        t = clamp(length(delta_px / max(vec2<f32>(rx, ry), vec2<f32>(1e-4))), 0.0, 1.0);
+    }
+
+    let p0 = g.positions.x;
+    let p1 = g.positions.y;
+    if stop_count == 3u {
+        let c2 = resolve_color(pal2, g.packed_stops.w);
+        let p2 = g.positions.z;
+        if t <= p1 {
+            let f = clamp((t - p0) / max(p1 - p0, 1e-5), 0.0, 1.0);
+            return mix_premul(c0, c1, f);
+        } else {
+            let f = clamp((t - p1) / max(p2 - p1, 1e-5), 0.0, 1.0);
+            return mix_premul(c1, c2, f);
+        }
+    }
+
+    let f = clamp((t - p0) / max(p1 - p0, 1e-5), 0.0, 1.0);
+    return mix_premul(c0, c1, f);
 }
 
 // Asymmetric per-corner rounded box signed distance (radii = [tl, tr, br, bl]).
@@ -238,10 +362,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(primary_color.rgb, out_alpha);
     }
 
+    let aa = resolve_aa_scale(in.packed_colors.w);
+
     if kind == 3u {
         let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
         let dist = sd_rounded_box(in.local_px, half_size, in.params);
-        let outer_alpha = clamp(0.5 - dist, 0.0, 1.0);
+        let outer_alpha = clamp(0.5 - dist * aa, 0.0, 1.0);
         if outer_alpha <= 0.001 {
             discard;
         }
@@ -279,7 +405,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
         var shadow_alpha = 0.0;
         if blur_px <= 0.5 {
-            shadow_alpha = clamp(0.5 - dist, 0.0, 1.0);
+            shadow_alpha = clamp(0.5 - dist * aa, 0.0, 1.0);
         } else {
             let sigma = blur_px * 0.5;
             shadow_alpha = 0.5 * (1.0 - fast_erf(dist / (sigma * 1.41421356)));
@@ -296,13 +422,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         // Single-pass SDF Material tap-ripple clipped cleanly to the host rounded box.
         let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
         let box_dist = sd_rounded_box(in.local_px, half_size, in.radii_or_uv);
-        let outer_alpha = clamp(0.5 - box_dist, 0.0, 1.0);
+        let outer_alpha = clamp(0.5 - box_dist * aa, 0.0, 1.0);
         if outer_alpha <= 0.001 {
             discard;
         }
         let d_ripple = length(in.local_px - in.params.xy) - in.params.z;
         let feather = max(1.0, in.params.w);
-        let ripple_cov = 1.0 - smoothstep(-feather, 0.5, d_ripple);
+        let ripple_cov = 1.0 - smoothstep(-feather, 0.5 / aa, d_ripple);
         let final_a = primary_color.a * outer_alpha * ripple_cov * opacity;
         if final_a <= 0.001 {
             discard;
@@ -310,35 +436,50 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(primary_color.rgb, final_a);
     }
 
-    // kind == 1u: Rounded SDF quad with optional anti-aliased inner hairline border.
+    // kind == 1u: Rounded SDF quad with optional analytical gradient (composited Porter-Duff
+    // source-over `Style.Background`) and optional anti-aliased inner hairline border.
     let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
     let dist = sd_rounded_box(in.local_px, half_size, in.radii_or_uv);
-    let outer_alpha = clamp(0.5 - dist, 0.0, 1.0);
+    let outer_alpha = clamp(0.5 - dist * aa, 0.0, 1.0);
     if outer_alpha <= 0.001 {
         discard;
+    }
+
+    var fill_color = primary_color;
+    let grad_slot = (in.packed_colors.x >> 24u) & 0xFFu;
+    if grad_slot != 0u {
+        let grad_color = eval_gradient(grad_slot - 1u, in.local_px, half_size);
+        if primary_color.a > 0.001 {
+            let under_a = primary_color.a * (1.0 - grad_color.a);
+            let combined_a = grad_color.a + under_a;
+            let combined_rgb = (grad_color.rgb * grad_color.a + primary_color.rgb * under_a) / max(combined_a, 1e-5);
+            fill_color = vec4<f32>(combined_rgb, combined_a);
+        } else {
+            fill_color = grad_color;
+        }
     }
 
     let border_width = max(0.0, in.params.x);
     if border_width > 0.0 {
         let border_color = resolve_color(secondary_palette, in.packed_colors.z);
         let inner_dist = dist + border_width;
-        let border_mix = clamp(0.5 + inner_dist, 0.0, 1.0);
+        let border_mix = clamp(0.5 + inner_dist * aa, 0.0, 1.0);
         // Porter-Duff source-over: composite border over quad fill so translucent or zero-alpha
         // borders never punch transparent holes through opaque card/badge backgrounds.
         let border_a = border_color.a * border_mix;
-        let bg_under_a = primary_color.a * (1.0 - border_a);
+        let bg_under_a = fill_color.a * (1.0 - border_a);
         let combined_a = border_a + bg_under_a;
         let final_a = combined_a * outer_alpha * opacity;
         if final_a <= 0.001 {
             discard;
         }
-        let rgb = (border_color.rgb * border_a + primary_color.rgb * bg_under_a) / max(combined_a, 1e-5);
+        let rgb = (border_color.rgb * border_a + fill_color.rgb * bg_under_a) / max(combined_a, 1e-5);
         return vec4<f32>(rgb, final_a);
     }
 
-    let final_a = primary_color.a * outer_alpha * opacity;
+    let final_a = fill_color.a * outer_alpha * opacity;
     if final_a <= 0.001 {
         discard;
     }
-    return vec4<f32>(primary_color.rgb, final_a);
+    return vec4<f32>(fill_color.rgb, final_a);
 }

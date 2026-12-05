@@ -7,6 +7,7 @@ use std::panic::UnwindSafe;
 
 use crate::abi_m4b::RippleEffect;
 use crate::abi_m5a::{NodeExt, RichTextSpan, SelectionHighlight};
+use crate::abi_m5a2::{GradientSpec, ImageCrop};
 pub use crate::abi_validate::validate_frame_packet;
 use crate::abi_visual::VisualEffect;
 
@@ -15,9 +16,10 @@ pub const MAX_NODES: usize = 4096;
 
 /// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
 ///
-/// Equals `2,097,152 - 1,420,800 = 676,352` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
-/// `Ripples`, `NodeExtIndices`, `NodeExts`, `RichTextSpans`, and `SelectionHighlights`.
-pub const UTF8_CAPACITY_BYTES: usize = 676_352;
+/// Equals `2,097,152 - 1,461,760 = 635,392` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
+/// `Ripples`, `NodeExtIndices`, `NodeExts`, `RichTextSpans`, `SelectionHighlights`, `ImageCrops`,
+/// and `Gradients`.
+pub const UTF8_CAPACITY_BYTES: usize = 635_392;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
@@ -539,7 +541,7 @@ pub struct LayoutBox {
     pub content_height: f32,
 }
 
-/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`128` bytes, align `8`).
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`152` bytes, align `8`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct FramePacket {
@@ -553,7 +555,7 @@ pub struct FramePacket {
     pub visual_effects: *const VisualEffect,
     /// Active node count (`<= 4096`, offset `32`).
     pub node_count: u32,
-    /// Active UTF-8 byte count (`<= 676,352`, offset `36`).
+    /// Active UTF-8 byte count (`<= 635,392`, offset `36`).
     pub utf8_byte_count: u32,
     /// Active [`VisualEffect`] side-table entry count (`<= 4095`, offset `40`).
     pub visual_effect_count: u32,
@@ -589,6 +591,14 @@ pub struct FramePacket {
     pub selection_highlight_count: u32,
     /// OS accessibility text scale multiplier (`0.0` sanitized to `1.0`, clamped `[0.5, 4.0]`, offset `124`).
     pub os_text_scale: f32,
+    /// Pointer to `ImageCrop[image_crop_count]` side-table (offset `128`).
+    pub image_crops: *const ImageCrop,
+    /// Pointer to `GradientSpec[gradient_count]` side-table (offset `136`).
+    pub gradients: *const GradientSpec,
+    /// Active [`ImageCrop`] side-table entry count (`<= 512`, offset `144`).
+    pub image_crop_count: u32,
+    /// Active [`GradientSpec`] side-table entry count (`<= 512`, offset `148`).
+    pub gradient_count: u32,
 }
 
 /// Native window surface descriptor (`40` bytes, align `8`).
@@ -663,7 +673,7 @@ const _: () = {
     assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
-    assert!(size_of::<FramePacket>() == 128);
+    assert!(size_of::<FramePacket>() == 152);
     assert!(align_of::<FramePacket>() == 8);
     assert!(offset_of!(FramePacket, visual_effects) == 24);
     assert!(offset_of!(FramePacket, node_count) == 32);
@@ -679,6 +689,10 @@ const _: () = {
     assert!(offset_of!(FramePacket, rich_text_span_count) == 116);
     assert!(offset_of!(FramePacket, selection_highlight_count) == 120);
     assert!(offset_of!(FramePacket, os_text_scale) == 124);
+    assert!(offset_of!(FramePacket, image_crops) == 128);
+    assert!(offset_of!(FramePacket, gradients) == 136);
+    assert!(offset_of!(FramePacket, image_crop_count) == 144);
+    assert!(offset_of!(FramePacket, gradient_count) == 148);
     assert!(size_of::<RaviaSurfaceDesc>() == 40);
     assert!(align_of::<RaviaSurfaceDesc>() == 8);
     assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
@@ -713,6 +727,10 @@ pub struct ValidatedFramePacket<'a> {
     pub rich_text_spans: &'a [RichTextSpan],
     /// Validated [`SelectionHighlight`] side-table entries.
     pub selection_highlights: &'a [SelectionHighlight],
+    /// Validated [`ImageCrop`] side-table entries.
+    pub image_crops: &'a [ImageCrop],
+    /// Validated [`GradientSpec`] side-table entries.
+    pub gradients: &'a [GradientSpec],
     /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
     pub root_node_index: u32,
     /// Viewport logical width.
@@ -762,6 +780,28 @@ impl<'a> ValidatedFramePacket<'a> {
             return &[];
         };
         self.rich_text_spans.get(start..end).unwrap_or(&[])
+    }
+
+    /// Returns the optional [`ImageCrop`] attached to `node_index` (`O(1)` lookup).
+    #[must_use]
+    pub fn node_image_crop(&self, node_index: usize) -> Option<&'a ImageCrop> {
+        let ext = self.node_ext(node_index)?;
+        let one_based = usize::from(ext.image_crop_index());
+        if one_based == 0 {
+            return None;
+        }
+        self.image_crops.get(one_based - 1)
+    }
+
+    /// Returns the optional [`GradientSpec`] attached to `node_index` (`O(1)` lookup).
+    #[must_use]
+    pub fn node_gradient(&self, node_index: usize) -> Option<&'a GradientSpec> {
+        let ext = self.node_ext(node_index)?;
+        let one_based = usize::from(ext.gradient_index());
+        if one_based == 0 {
+            return None;
+        }
+        self.gradients.get(one_based - 1)
     }
 }
 

@@ -121,21 +121,29 @@ public sealed class ImageSlotTable
     /// Synchronizes post-layout <see cref="LayoutBox"/> sizes for <c>Percent</c>/<c>Auto</c>
     /// <c>&lt;Image&gt;</c> nodes and enqueues async decodes at the exact physical bucket.
     /// </summary>
-    public void SyncFromLayout(FrameArena arena, ComponentHost host, uint currentFrame)
+    public void SyncFromLayout(FrameArena arena, ComponentHost host, uint currentFrame) =>
+        _ = SyncFromLayoutAndReportUpgrades(arena, host, currentFrame);
+
+    /// <summary>
+    /// Synchronizes post-layout <see cref="LayoutBox"/> sizes and returns <c>true</c> if any slot
+    /// upgraded its target bucket or bound a newly ready handle (used by offscreen layout settle loops).
+    /// </summary>
+    public bool SyncFromLayoutAndReportUpgrades(FrameArena arena, ComponentHost host, uint currentFrame)
     {
         if (_count == 0)
         {
-            return;
+            return false;
         }
 
         ImageCacheManager? manager = host.Images;
         if (manager is null)
         {
-            return;
+            return false;
         }
 
         ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
         float dpi = float.IsFinite(arena.DpiScale) && arena.DpiScale > 0f ? arena.DpiScale : 1f;
+        bool anyUpgraded = false;
 
         for (int i = 0; i < _slots.Length; i++)
         {
@@ -164,20 +172,24 @@ public sealed class ImageSlotTable
                 // Auto-sized <Image> laid out as 0x0 before natural dimensions are known: kick off an
                 // initial bounded decode so Taffy receives natural intrinsic aspect ratio on next frame.
                 float fallbackPx = MathF.Min(MathF.Max(arena.LogicalWidth, arena.LogicalHeight) * dpi, 1024f);
-                laidOutBucket = QuantizeBucket(fallbackPx > 0.5f ? fallbackPx : 512f);
+                laidOutBucket = manager.ComputeTargetPx(fallbackPx > 0.5f ? fallbackPx : 512f);
             }
             else
             {
-                laidOutBucket = QuantizeBucket(maxPhys);
+                laidOutBucket = manager.ComputeTargetPx(maxPhys);
             }
 
             bool shouldUpgrade = slot.TargetBucketPx == 0 ||
-                (slot.NeedsPostLayoutBucket && maxPhys > slot.TargetBucketPx * 1.25f && laidOutBucket > slot.TargetBucketPx);
+                (slot.NeedsPostLayoutBucket &&
+                 (manager.SynchronousMode
+                     ? laidOutBucket > slot.TargetBucketPx
+                     : maxPhys > slot.TargetBucketPx * 1.25f && laidOutBucket > slot.TargetBucketPx));
 
             if (shouldUpgrade)
             {
                 slot.TargetBucketPx = laidOutBucket;
                 slot.LastBucketPx = laidOutBucket;
+                anyUpgraded = true;
                 ImageLookupResult result = manager.ResolveOrRequest(
                     in slot.Source,
                     laidOutBucket,
@@ -194,6 +206,7 @@ public sealed class ImageSlotTable
         }
 
         DispatchPendingStatusEvents(host, manager);
+        return anyUpgraded;
     }
 
     /// <summary>

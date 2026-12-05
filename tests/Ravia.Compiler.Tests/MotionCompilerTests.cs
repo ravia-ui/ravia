@@ -179,7 +179,7 @@ public sealed class MotionCompilerTests
     [InlineData("-translate-x-[-12px]", "RAV012")]
     [InlineData("opacity-[1.5]", "RAV012")]
     [InlineData("opacity-[-0.1]", "RAV012")]
-    [InlineData("scale-[-1]", "RAV012")]
+    [InlineData("scale-[abc]", "RAV012")]
     [InlineData("duration-[-50ms]", "RAV012")]
     [InlineData("duration-[200s]", "RAV012")]
     [InlineData("animate-wiggle", "RAV010")]

@@ -197,6 +197,10 @@ impl FramePacket {
             rich_text_span_count: 0,
             selection_highlight_count: 0,
             os_text_scale: 1.0,
+            image_crops: std::ptr::null(),
+            gradients: std::ptr::null(),
+            image_crop_count: 0,
+            gradient_count: 0,
         }
     }
 }

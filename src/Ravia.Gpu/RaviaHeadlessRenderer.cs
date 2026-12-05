@@ -24,17 +24,43 @@ public sealed unsafe partial class RaviaHeadlessRenderer : IGpuViewportBackend, 
         _handle = handle;
     }
 
+    /// <summary>Creates an offscreen GPU renderer sharing a live surface's GPU device and queue.</summary>
+    internal RaviaHeadlessRenderer(nint sharedSurfaceHandle, uint width, uint height)
+    {
+        nint handle = 0;
+        RaviaStatus status = NativeMethods.HeadlessCreateFromSurface(sharedSurfaceHandle, width, height, &handle);
+        RaviaNativeException.ThrowIfFailed("ravia_headless_create_from_surface", status);
+        Width = width;
+        Height = height;
+        _handle = handle;
+    }
+
     /// <summary>Monotonic generation incremented on every completed <see cref="RenderFrame(RaviaGpuContext, FrameArena, Span{byte})"/>.</summary>
     public long CachedFrameGeneration => Volatile.Read(ref _cachedFrameGeneration);
 
     /// <summary>Offscreen render target width in physical pixels.</summary>
-    public uint Width { get; }
+    public uint Width { get; private set; }
 
     /// <summary>Offscreen render target height in physical pixels.</summary>
-    public uint Height { get; }
+    public uint Height { get; private set; }
 
     /// <summary>Required RGBA8 readback buffer size in bytes (<c>Width × Height × 4</c>).</summary>
     public int RequiredBufferLength => checked((int)(Width * Height * 4));
+
+    /// <summary>
+    /// Resizes the offscreen render target and readback buffer in-place, preserving compiled GPU
+    /// pipelines and caches.
+    /// </summary>
+    public void Resize(uint width, uint height)
+    {
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.HeadlessResize(GetHandle(), width, height);
+            RaviaNativeException.ThrowIfFailed("ravia_headless_resize", status);
+            Width = width;
+            Height = height;
+        }
+    }
 
     /// <summary>
     /// Computes layout, renders the active <paramref name="arena"/> frame using the previously set

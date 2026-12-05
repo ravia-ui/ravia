@@ -7,6 +7,17 @@ struct ViewportUniform {
     atlas_size_px: vec2<f32>,
 };
 
+struct GpuGradientEntry {
+    packed_stops: vec4<u32>,
+    geom: vec4<f32>,
+    positions: vec4<f32>,
+};
+
+struct FrameExtrasUniform {
+    gradients: array<GpuGradientEntry, 255>,
+    affines: array<vec4<f32>, 255>,
+};
+
 struct VideoYuvUniform {
     // Columns/rows of YCbCr -> R'G'B' matrix:
     //   r = y + yuv_matrix_r.x * cb + yuv_matrix_r.y * cr
@@ -28,6 +39,9 @@ var<uniform> viewport: ViewportUniform;
 
 @group(0) @binding(5)
 var image_sampler: sampler;
+
+@group(0) @binding(7)
+var<uniform> frame_extras: FrameExtrasUniform;
 
 @group(1) @binding(0)
 var y_plane: texture_2d<f32>;
@@ -75,23 +89,45 @@ fn vs_main(
         default: { corner = vec2<f32>(1.0, 1.0); }
     }
 
-    let quad_min = inst.rect_px.xy - vec2<f32>(1.0);
-    let quad_max = inst.rect_px.xy + inst.rect_px.zw + vec2<f32>(1.0);
+    let is_affine = (inst.packed_colors.w & 0x80000000u) != 0u;
+    var expand_px = 1.0;
+    var affine_m = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+    if is_affine {
+        let raw_slot = (inst.packed_colors.w >> 16u) & 0x7FFFu;
+        let slot = min(max(raw_slot, 1u) - 1u, 254u);
+        affine_m = frame_extras.affines[slot];
+        let aa_min = min(
+            length(vec2<f32>(affine_m.x, affine_m.z)),
+            length(vec2<f32>(affine_m.y, affine_m.w)),
+        );
+        expand_px = max(1.0, 1.0 / max(aa_min, 1e-3));
+    }
+
+    let quad_min = inst.rect_px.xy - vec2<f32>(expand_px);
+    let quad_max = inst.rect_px.xy + inst.rect_px.zw + vec2<f32>(expand_px);
     let unrotated_px = mix(quad_min, quad_max, corner);
     let pivot = inst.rect_px.xy + inst.rect_px.zw * 0.5;
     let local_px = unrotated_px - pivot;
 
-    let rot_u16 = (inst.packed_colors.w >> 16u) & 0xFFFFu;
     var pos_px = unrotated_px;
-    if rot_u16 != 0u {
-        let angle = f32(rot_u16) * (TAU / 65536.0);
-        let c = cos(angle);
-        let s = sin(angle);
-        let rotated = vec2<f32>(
-            local_px.x * c - local_px.y * s,
-            local_px.x * s + local_px.y * c,
+    if is_affine {
+        let transformed = vec2<f32>(
+            affine_m.x * local_px.x + affine_m.y * local_px.y,
+            affine_m.z * local_px.x + affine_m.w * local_px.y,
         );
-        pos_px = pivot + rotated;
+        pos_px = pivot + transformed;
+    } else {
+        let rot_u15 = (inst.packed_colors.w >> 16u) & 0x7FFFu;
+        if rot_u15 != 0u {
+            let angle = f32(rot_u15) * (TAU / 32768.0);
+            let c = cos(angle);
+            let s = sin(angle);
+            let rotated = vec2<f32>(
+                local_px.x * c - local_px.y * s,
+                local_px.x * s + local_px.y * c,
+            );
+            pos_px = pivot + rotated;
+        }
     }
 
     let safe_vp = max(viewport.viewport_px, vec2<f32>(1.0, 1.0));
@@ -207,9 +243,23 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
 
+    var aa = 1.0;
+    if (in.packed_fx & 0x80000000u) != 0u {
+        let raw_slot = (in.packed_fx >> 16u) & 0x7FFFu;
+        let slot = min(max(raw_slot, 1u) - 1u, 254u);
+        let m = frame_extras.affines[slot];
+        aa = max(
+            min(
+                length(vec2<f32>(m.x, m.z)),
+                length(vec2<f32>(m.y, m.w)),
+            ),
+            1e-3,
+        );
+    }
+
     let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
     let dist = sd_rounded_box(in.local_px, half_size, in.params);
-    let outer_alpha = clamp(0.5 - dist, 0.0, 1.0);
+    let outer_alpha = clamp(0.5 - dist * aa, 0.0, 1.0);
     let final_a = outer_alpha * opacity;
     if final_a <= 0.001 {
         discard;

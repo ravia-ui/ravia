@@ -16,6 +16,10 @@ use crate::abi_m5a::{
     validate_selection_highlights, validate_selection_highlights_for_nodes, NodeExt, RichTextSpan,
     ELEMENT_KIND_RICH_TEXT,
 };
+use crate::abi_m5a2::{
+    validate_gradients, validate_image_crops, validate_m5a2_buffers_disjoint,
+    validate_node_ext_m5a2, GradientSpec, ImageCrop,
+};
 use crate::abi_visual::validate_visual_effects;
 
 /// Validates a raw FFI [`FramePacket`] pointer in linear `O(N)` time with zero heap allocations.
@@ -49,6 +53,8 @@ pub unsafe fn validate_frame_packet<'a>(
         rich_text_spans,
         selection_highlights,
         node_ext_indices,
+        image_crops,
+        gradients,
     ) = unsafe { validate_side_tables(raw, node_count)? };
 
     if node_count == 0 {
@@ -65,6 +71,8 @@ pub unsafe fn validate_frame_packet<'a>(
             node_exts,
             rich_text_spans,
             selection_highlights,
+            image_crops,
+            gradients,
             root_node_index: NONE_INDEX,
             logical_width: raw.logical_width,
             logical_height: raw.logical_height,
@@ -96,6 +104,8 @@ pub unsafe fn validate_frame_packet<'a>(
         node_exts.len(),
         rich_text_spans.len(),
         selection_highlights.len(),
+        image_crops.len(),
+        gradients.len(),
     )?;
 
     // SAFETY: Non-null, aligned, disjoint pointers checked above; caller grants exclusive writeback.
@@ -111,6 +121,8 @@ pub unsafe fn validate_frame_packet<'a>(
         node_ext_indices,
         node_exts,
         rich_text_spans,
+        image_crops.len(),
+        gradients.len(),
         raw.root_node_index,
     )?;
     validate_selection_highlights_for_nodes(selection_highlights, nodes, utf8_bytes)?;
@@ -125,6 +137,8 @@ pub unsafe fn validate_frame_packet<'a>(
         node_exts,
         rich_text_spans,
         selection_highlights,
+        image_crops,
+        gradients,
         root_node_index: raw.root_node_index,
         logical_width: raw.logical_width,
         logical_height: raw.logical_height,
@@ -177,6 +191,8 @@ fn validate_packet_buffers_disjoint(
     node_ext_count: usize,
     rich_text_span_count: usize,
     selection_highlight_count: usize,
+    image_crop_count: usize,
+    gradient_count: usize,
 ) -> Result<(), RaviaStatus> {
     let nodes_bytes = node_count
         .checked_mul(size_of::<ElementNode>())
@@ -220,6 +236,13 @@ fn validate_packet_buffers_disjoint(
         node_ext_count,
         rich_text_span_count,
         selection_highlight_count,
+    )?;
+    validate_m5a2_buffers_disjoint(
+        raw,
+        layout_addr,
+        layout_bytes,
+        image_crop_count,
+        gradient_count,
     )
 }
 
@@ -236,6 +259,7 @@ pub const fn ranges_overlap_or_wrap(
     a_start < b_end && b_start < a_end
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_scene_tree(
     nodes: &[ElementNode],
     utf8_bytes: &[u8],
@@ -243,6 +267,8 @@ fn validate_scene_tree(
     node_ext_indices: &[u16],
     node_exts: &[NodeExt],
     rich_text_spans: &[RichTextSpan],
+    image_crop_count: usize,
+    gradient_count: usize,
     root_node_index: u32,
 ) -> Result<(), RaviaStatus> {
     const MAX_TREE_DEPTH: u16 = 128;
@@ -285,7 +311,9 @@ fn validate_scene_tree(
             return Err(RaviaStatus::InvalidPacket);
         }
         let ext = if ext_one_based > 0 {
-            Some(&node_exts[ext_one_based - 1])
+            let ext_ref = &node_exts[ext_one_based - 1];
+            validate_node_ext_m5a2(ext_ref, image_crop_count, gradient_count)?;
+            Some(ext_ref)
         } else {
             None
         };
@@ -368,6 +396,8 @@ unsafe fn validate_side_tables<'a>(
         &'a [crate::abi_m5a::RichTextSpan],
         &'a [crate::abi_m5a::SelectionHighlight],
         &'a [u16],
+        &'a [ImageCrop],
+        &'a [GradientSpec],
     ),
     RaviaStatus,
 > {
@@ -383,6 +413,8 @@ unsafe fn validate_side_tables<'a>(
     };
     let node_ext_indices =
         unsafe { validate_node_ext_indices(raw.node_ext_indices, node_count, node_exts.len())? };
+    let image_crops = unsafe { validate_image_crops(raw.image_crops, raw.image_crop_count)? };
+    let gradients = unsafe { validate_gradients(raw.gradients, raw.gradient_count)? };
     Ok((
         visual_effects,
         ripples,
@@ -390,5 +422,7 @@ unsafe fn validate_side_tables<'a>(
         rich_text_spans,
         selection_highlights,
         node_ext_indices,
+        image_crops,
+        gradients,
     ))
 }

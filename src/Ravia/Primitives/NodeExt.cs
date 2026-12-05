@@ -69,13 +69,13 @@ public enum NodeExtFlags : ushort
     /// <summary>Strikethrough text decoration.</summary>
     Strikethrough = 1 << 8,
 
-    /// <summary>Reserved for <c>M5a.2</c>: custom float aspect ratio active.</summary>
+    /// <summary>Custom float aspect ratio active (<see cref="NodeExt.CustomAspectRatio"/>).</summary>
     HasCustomAspectRatio = 1 << 9,
 
-    /// <summary>Reserved for <c>M5a.2</c>: focal/zoom image crop active.</summary>
+    /// <summary>Focal/zoom <see cref="ImageCrop"/> side-table entry active.</summary>
     HasImageCrop = 1 << 10,
 
-    /// <summary>Reserved for <c>M5a.2</c>: GPU gradient background active.</summary>
+    /// <summary>GPU <see cref="GradientSpec"/> background side-table entry active.</summary>
     HasGradient = 1 << 11,
 }
 
@@ -167,6 +167,55 @@ public struct NodeExt : IEquatable<NodeExt>
             return raw <= (byte)TextOverflow.Fade ? (TextOverflow)raw : TextOverflow.Default;
         }
         set => Flags = (Flags & ~NodeExtFlags.TextOverflowMask) | (NodeExtFlags)(((ushort)value & 0b11) << 5);
+    }
+
+    /// <summary>True when a custom float <see cref="CustomAspectRatio"/> is active.</summary>
+    public readonly bool HasCustomAspectRatio =>
+        (Flags & NodeExtFlags.HasCustomAspectRatio) != 0 &&
+        float.IsFinite(CustomAspectRatio) &&
+        CustomAspectRatio > 0f;
+
+    /// <summary>True when an <see cref="ImageCrop"/> side-table entry is attached.</summary>
+    public readonly bool HasImageCrop => (Flags & NodeExtFlags.HasImageCrop) != 0 && ImageCropIndex != 0;
+
+    /// <summary>True when a <see cref="GradientSpec"/> side-table entry is attached.</summary>
+    public readonly bool HasGradient => (Flags & NodeExtFlags.HasGradient) != 0 && GradientIndex != 0;
+
+    /// <summary>1-based <see cref="ImageCrop"/> side-table index packed in low 16 bits of <see cref="VisualExtIndex"/>.</summary>
+    public ushort ImageCropIndex
+    {
+        readonly get => (ushort)(VisualExtIndex & 0xFFFFu);
+        set
+        {
+            VisualExtIndex = (VisualExtIndex & 0xFFFF_0000u) | value;
+            Flags = value != 0 ? (Flags | NodeExtFlags.HasImageCrop) : (Flags & ~NodeExtFlags.HasImageCrop);
+        }
+    }
+
+    /// <summary>1-based <see cref="GradientSpec"/> side-table index packed in high 16 bits of <see cref="VisualExtIndex"/>.</summary>
+    public ushort GradientIndex
+    {
+        readonly get => (ushort)(VisualExtIndex >> 16);
+        set
+        {
+            VisualExtIndex = (VisualExtIndex & 0x0000_FFFFu) | ((uint)value << 16);
+            Flags = value != 0 ? (Flags | NodeExtFlags.HasGradient) : (Flags & ~NodeExtFlags.HasGradient);
+        }
+    }
+
+    /// <summary>Sets or clears <see cref="CustomAspectRatio"/> alongside <see cref="NodeExtFlags.HasCustomAspectRatio"/>.</summary>
+    public void SetCustomAspectRatio(float? ratio)
+    {
+        if (ratio.HasValue && float.IsFinite(ratio.Value) && ratio.Value > 0f)
+        {
+            CustomAspectRatio = ratio.Value;
+            Flags |= NodeExtFlags.HasCustomAspectRatio;
+        }
+        else
+        {
+            CustomAspectRatio = 0f;
+            Flags &= ~NodeExtFlags.HasCustomAspectRatio;
+        }
     }
 
     /// <summary>True when underline decoration is enabled.</summary>
@@ -460,6 +509,9 @@ public enum NodeExtPatchMask : ushort
 
     /// <summary>Overrides <see cref="NodeExt.LetterSpacingPx"/>.</summary>
     LetterSpacingPx = 1 << 8,
+
+    /// <summary>Overrides <see cref="NodeExt.CustomAspectRatio"/> (and <see cref="NodeExtFlags.HasCustomAspectRatio"/>).</summary>
+    CustomAspectRatio = 1 << 9,
 }
 
 /// <summary>
@@ -480,17 +532,22 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
     /// <summary>Extra letter spacing in logical pixels.</summary>
     public float LetterSpacingPx;
 
+    /// <summary>Custom float aspect ratio (<c>&gt; 0</c> when <see cref="NodeExtFlags.HasCustomAspectRatio"/> is set, <c>0</c> to clear).</summary>
+    public float CustomAspectRatio;
+
     /// <summary>Creates a <see cref="NodeExtPatch"/> with explicit mask and field values.</summary>
     public NodeExtPatch(
         NodeExtPatchMask mask,
         ushort fontFamilyId,
         NodeExtFlags flags,
-        float letterSpacingPx)
+        float letterSpacingPx,
+        float customAspectRatio = 0f)
     {
         Mask = mask;
         FontFamilyId = fontFamilyId;
         Flags = flags;
         LetterSpacingPx = letterSpacingPx;
+        CustomAspectRatio = customAspectRatio;
     }
 
     /// <summary>True when at least one field is specified.</summary>
@@ -550,6 +607,22 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
         {
             target.LetterSpacingPx = LetterSpacingPx;
         }
+
+        if ((m & NodeExtPatchMask.CustomAspectRatio) != 0)
+        {
+            if ((Flags & NodeExtFlags.HasCustomAspectRatio) != 0 &&
+                float.IsFinite(CustomAspectRatio) &&
+                CustomAspectRatio > 0f)
+            {
+                target.CustomAspectRatio = CustomAspectRatio;
+                target.Flags |= NodeExtFlags.HasCustomAspectRatio;
+            }
+            else
+            {
+                target.CustomAspectRatio = 0f;
+                target.Flags &= ~NodeExtFlags.HasCustomAspectRatio;
+            }
+        }
     }
 
     /// <summary>Creates a patch setting <see cref="FontFamilyId"/>.</summary>
@@ -587,6 +660,15 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
     /// <summary>Creates a patch setting extra letter spacing in logical pixels.</summary>
     public static NodeExtPatch ForLetterSpacing(float letterSpacingPx) =>
         new(NodeExtPatchMask.LetterSpacingPx, 0, NodeExtFlags.None, letterSpacingPx);
+
+    /// <summary>
+    /// Creates a patch setting an arbitrary positive float aspect ratio (<c>width / height</c>),
+    /// or clearing <see cref="NodeExtFlags.HasCustomAspectRatio"/> when <paramref name="ratio"/> is <c>null</c> or non-positive.
+    /// </summary>
+    public static NodeExtPatch ForCustomAspectRatio(float? ratio) =>
+        ratio.HasValue && float.IsFinite(ratio.Value) && ratio.Value > 0f
+            ? new(NodeExtPatchMask.CustomAspectRatio, 0, NodeExtFlags.HasCustomAspectRatio, 0f, ratio.Value)
+            : new(NodeExtPatchMask.CustomAspectRatio, 0, NodeExtFlags.None, 0f, 0f);
 
     /// <summary>Merges <paramref name="overlay"/> on top of <paramref name="basePatch"/> losslessly.</summary>
     public static NodeExtPatch Merge(in NodeExtPatch basePatch, in NodeExtPatch overlay)
@@ -649,6 +731,12 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
             merged.LetterSpacingPx = overlay.LetterSpacingPx;
         }
 
+        if ((m & NodeExtPatchMask.CustomAspectRatio) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.HasCustomAspectRatio) | (overlay.Flags & NodeExtFlags.HasCustomAspectRatio);
+            merged.CustomAspectRatio = overlay.CustomAspectRatio;
+        }
+
         return merged;
     }
 
@@ -657,14 +745,20 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
         Mask == other.Mask &&
         FontFamilyId == other.FontFamilyId &&
         Flags == other.Flags &&
-        BitConverter.SingleToInt32Bits(LetterSpacingPx) == BitConverter.SingleToInt32Bits(other.LetterSpacingPx);
+        BitConverter.SingleToInt32Bits(LetterSpacingPx) == BitConverter.SingleToInt32Bits(other.LetterSpacingPx) &&
+        BitConverter.SingleToInt32Bits(CustomAspectRatio) == BitConverter.SingleToInt32Bits(other.CustomAspectRatio);
 
     /// <inheritdoc />
     public override readonly bool Equals(object? obj) => obj is NodeExtPatch other && Equals(other);
 
     /// <inheritdoc />
     public override readonly int GetHashCode() =>
-        HashCode.Combine(Mask, FontFamilyId, Flags, BitConverter.SingleToInt32Bits(LetterSpacingPx));
+        HashCode.Combine(
+            Mask,
+            FontFamilyId,
+            Flags,
+            BitConverter.SingleToInt32Bits(LetterSpacingPx),
+            BitConverter.SingleToInt32Bits(CustomAspectRatio));
 
     /// <summary>Value equality.</summary>
     public static bool operator ==(in NodeExtPatch left, in NodeExtPatch right) => left.Equals(right);

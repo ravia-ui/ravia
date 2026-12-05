@@ -60,6 +60,31 @@ public sealed unsafe partial class RaviaGpuSurface : IGpuViewportBackend, IVideo
     /// <summary>Monotonic generation incremented on every completed <see cref="RenderFrame(RaviaGpuContext, FrameArena)"/>.</summary>
     public long CachedFrameGeneration => Volatile.Read(ref _cachedFrameGeneration);
 
+    /// <summary>
+    /// Creates an isolated <see cref="RaviaOffscreenRenderer"/> sharing this live surface's GPU
+    /// device and queue (zero second GPU device allocation) for print/export or thumbnail rendering.
+    /// </summary>
+    public RaviaOffscreenRenderer CreateOffscreenRenderer(OffscreenRenderOptions options) =>
+        RaviaOffscreenRenderer.CreateShared(this, options);
+
+    /// <summary>
+    /// Creates an isolated <see cref="RaviaOffscreenRenderer"/> of <paramref name="widthPx"/> ×
+    /// <paramref name="heightPx"/> physical pixels sharing this live surface's GPU device and queue.
+    /// </summary>
+    public RaviaOffscreenRenderer CreateOffscreenRenderer(
+        uint widthPx,
+        uint heightPx,
+        OffscreenRenderOptions? options = null) =>
+        RaviaOffscreenRenderer.CreateShared(this, widthPx, heightPx, options);
+
+    internal RaviaHeadlessRenderer CreateSharedHeadless(uint width, uint height)
+    {
+        lock (_nativeLock)
+        {
+            return new RaviaHeadlessRenderer(GetHandle(), width, height);
+        }
+    }
+
     /// <summary>Reconfigures swapchain dimensions after a window resize or DPI change.</summary>
     public void Resize(uint physicalWidth, uint physicalHeight)
     {

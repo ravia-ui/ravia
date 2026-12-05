@@ -1,8 +1,8 @@
 @inject ILocalization L
 
-<Row Class="items-center gap-2 px-2.5 py-1.5 rounded-md bg-brand-coral/15 border border-brand-coral/35">
-    <Icon Name="RaviaIcon.CheckCircle" Class="w-4 h-4 text-brand-coral" />
-    <Text Class="text-xs font-medium text-primary">@L["di.descendant_prefix"] #@_session.ScopeId</Text>
+<Row Class="items-center gap-2 px-2.5 py-1.5 min-w-0 rounded-md bg-brand-coral/15 border border-brand-coral/35">
+    <Icon Name="RaviaIcon.CheckCircle" Class="w-4 h-4 shrink-0 text-brand-coral" />
+    <Text Class="text-xs font-medium text-primary flex-1 min-w-0">@L["di.descendant_prefix"] #@_session.ScopeId</Text>
 </Row>
 
 @code {

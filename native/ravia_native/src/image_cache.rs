@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::abi::RaviaImageHandle;
-use crate::image_decode::RaviaDecodedImage;
+use crate::abi::{RaviaImageHandle, RaviaStatus};
+use crate::image_decode::{validate_image_dimensions, RaviaDecodedImage};
 
 /// Per-image metadata and optional pending CPU RGBA8 staging buffer.
 #[derive(Debug)]
@@ -74,6 +74,30 @@ impl ImageStagingStore {
         self.entries.insert(id, entry);
         self.pending_upload_ids.push(id);
         handle
+    }
+
+    /// Stages caller-supplied straight-alpha `RGBA8` pixels directly on the UI thread (used by
+    /// `RaviaOffscreenRenderer.UploadDecodedRgba8` with zero disk or codec round-trip).
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::InvalidArgument`] or [`RaviaStatus::ImageTooLarge`].
+    pub fn stage_raw_rgba8(
+        &mut self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<RaviaImageHandle, RaviaStatus> {
+        let expected = validate_image_dimensions(width, height)?;
+        if rgba.len() != expected {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        Ok(self.stage(RaviaDecodedImage {
+            natural_width: width,
+            natural_height: height,
+            decoded_width: width,
+            decoded_height: height,
+            rgba8: rgba.to_vec(),
+        }))
     }
 
     /// Explicitly releases a staged or resident image handle, queuing GPU destruction.

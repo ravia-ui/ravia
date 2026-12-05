@@ -23,9 +23,10 @@ impl super::SharedRenderer {
         clip_rect_px: [f32; 4],
         intersects_clip: bool,
         packed_fx: u32,
+        gradient_slot: u32,
     ) -> bool {
         let style = &node.style;
-        let has_bg = style.background.is_visible();
+        let has_bg = style.background.is_visible() || gradient_slot != 0;
         let has_border = border_px > 0.0 && style.border_color.is_visible();
         let defer_textured_border = (node.kind == crate::abi::ELEMENT_KIND_IMAGE
             || node.kind == crate::abi::ELEMENT_KIND_GPU_VIEWPORT
@@ -45,7 +46,8 @@ impl super::SharedRenderer {
             };
             let tag = KIND_QUAD
                 | (style.background.gpu_palette_tag() << 8)
-                | (style.border_color.gpu_palette_tag() << 16);
+                | (style.border_color.gpu_palette_tag() << 16)
+                | ((gradient_slot & 0xFF) << 24);
             self.push_instance(
                 PrimitiveInstance {
                     rect_px: [phys.x, phys.y, phys.width, phys.height],
@@ -197,6 +199,7 @@ impl super::SharedRenderer {
         clip_rect_px: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
     ) {
         let node = &packet.nodes[node_index];
         let handle = node.image_handle();
@@ -221,13 +224,15 @@ impl super::SharedRenderer {
             clip_rect_px,
             transform,
             false,
+            use_affine,
         ) else {
             return;
         };
 
         let style = &node.style;
+        let crop = packet.node_image_crop(node_index);
         // Compute fit/crop in untransformed local space before applying `transform` so `IMAGE_FIT_NONE`
-        // and aspect-ratio crops stay invariant under scale/translate animations.
+        // and aspect-ratio/focal crops stay invariant under scale/translate/rotation animations.
         let (local_dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
             local_content_phys,
             resolved.natural_width as f32,
@@ -235,11 +240,12 @@ impl super::SharedRenderer {
             packet.dpi_scale,
             resolved.uv_rect,
             style.image_fit(),
+            crop,
         );
         if local_dst_rect[2] <= 0.0 || local_dst_rect[3] <= 0.0 {
             return;
         }
-        let dst_rect = transform.map_rect_array(local_dst_rect);
+        let dst_rect = transform.map_rect_array_for_gpu(local_dst_rect, use_affine);
         if dst_rect[2] <= 0.0 || dst_rect[3] <= 0.0 {
             return;
         }
@@ -273,6 +279,7 @@ impl super::SharedRenderer {
         clip_rect_px: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
     ) {
         let node = &packet.nodes[node_index];
         let handle = node.viewport_handle();
@@ -293,6 +300,7 @@ impl super::SharedRenderer {
             clip_rect_px,
             transform,
             false,
+            use_affine,
         ) else {
             return;
         };
@@ -331,6 +339,7 @@ impl super::SharedRenderer {
         clip_rect_px: [f32; 4],
         transform: Transform2D,
         packed_fx: u32,
+        use_affine: bool,
     ) {
         let node = &packet.nodes[node_index];
         let handle = node.video_handle();
@@ -352,6 +361,7 @@ impl super::SharedRenderer {
             clip_rect_px,
             transform,
             false,
+            use_affine,
         ) else {
             return;
         };
@@ -368,11 +378,12 @@ impl super::SharedRenderer {
             packet.dpi_scale,
             base_uv,
             node.style.image_fit(),
+            None,
         );
         if local_dst_rect[2] <= 0.0 || local_dst_rect[3] <= 0.0 {
             return;
         }
-        let dst_rect = transform.map_rect_array(local_dst_rect);
+        let dst_rect = transform.map_rect_array_for_gpu(local_dst_rect, use_affine);
         if dst_rect[2] <= 0.0 || dst_rect[3] <= 0.0 {
             return;
         }
@@ -412,6 +423,7 @@ impl super::SharedRenderer {
             clip_rect_px,
             transform,
             true,
+            false,
         ) else {
             return;
         };
@@ -434,6 +446,7 @@ impl super::SharedRenderer {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compute_media_box(
     packet: &ValidatedFramePacket<'_>,
     node_index: usize,
@@ -442,6 +455,7 @@ fn compute_media_box(
     clip_rect_px: [f32; 4],
     transform: Transform2D,
     clip_to_unrotated: bool,
+    use_affine: bool,
 ) -> Option<(
     crate::layout::PhysicalRect,
     crate::layout::PhysicalRect,
@@ -473,7 +487,7 @@ fn compute_media_box(
     if local_content_phys.width <= 0.0 || local_content_phys.height <= 0.0 {
         return None;
     }
-    let (content_phys, aabb) = transform.map_physical_rect(local_content_phys);
+    let (content_phys, aabb) = transform.map_physical_rect_for_gpu(local_content_phys, use_affine);
     if content_phys.width <= 0.0 || content_phys.height <= 0.0 {
         return None;
     }

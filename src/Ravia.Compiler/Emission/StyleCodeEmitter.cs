@@ -4,7 +4,7 @@ using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler.Emission;
 
-internal static class StyleCodeEmitter
+internal static partial class StyleCodeEmitter
 {
     public static void EmitBaseStyleMethod(
         StringBuilder sb,
@@ -60,7 +60,8 @@ internal static class StyleCodeEmitter
                 .Append("UL");
         }
 
-        if (delta.HasAnyVisualEffect || delta.HasAnyNodeExt)
+        bool hasNodeExtOrCustomAr = delta.HasAnyNodeExt || delta.CustomAspectRatio.HasValue || delta.CustomAspectRatioCleared;
+        if (delta.HasAnyVisualEffect || hasNodeExtOrCustomAr || delta.HasAnyGradient)
         {
             sb.AppendLine(",");
             sb.Append("        new global::Ravia.VisualEffect(")
@@ -68,14 +69,32 @@ internal static class StyleCodeEmitter
                 .Append(FormatFloat(delta.TranslateY ?? 0f)).Append(", ")
                 .Append(FormatFloat(delta.ScaleX ?? 1f)).Append(", ")
                 .Append(FormatFloat(delta.ScaleY ?? 1f)).Append(", ")
-                .Append(FormatFloat(delta.Opacity ?? 1f)).Append(", 0f, ")
+                .Append(FormatFloat(delta.Opacity ?? 1f)).Append(", ")
+                .Append(FormatFloat(delta.RotationRadians ?? 0f)).Append(", ")
                 .Append(FormatFloat(delta.OriginX ?? 0.5f)).Append(", ")
                 .Append(FormatFloat(delta.OriginY ?? 0.5f)).Append(')');
-            if (delta.HasAnyNodeExt)
+            if (hasNodeExtOrCustomAr || delta.HasAnyGradient)
             {
                 sb.AppendLine(",");
                 sb.Append("        ");
-                AppendNodeExtPatchExpr(sb, delta);
+                if (hasNodeExtOrCustomAr)
+                {
+                    AppendNodeExtPatchExpr(sb, delta);
+                }
+                else
+                {
+                    sb.Append("default(global::Ravia.NodeExtPatch)");
+                }
+
+                if (delta.HasAnyGradient)
+                {
+                    sb.AppendLine(",");
+                    sb.Append("        ");
+                    bool hasGrad = TryFormatGradientSpecExpr(delta, out string gradExpr);
+                    sb.Append(hasGrad ? gradExpr : "global::Ravia.GradientSpec.None");
+                    sb.Append(", ").Append(delta.GradientCleared ? "true" : "false");
+                }
+
                 sb.AppendLine(");");
             }
             else
@@ -127,6 +146,11 @@ internal static class StyleCodeEmitter
         if (delta.Opacity.HasValue)
         {
             sb.Append("        Opacity = ").Append(FormatFloat(delta.Opacity.Value)).AppendLine(",");
+        }
+
+        if (delta.RotationRadians.HasValue)
+        {
+            sb.Append("        RotationRadians = ").Append(FormatFloat(delta.RotationRadians.Value)).AppendLine(",");
         }
 
         if (delta.OriginX.HasValue)
@@ -205,7 +229,9 @@ internal static class StyleCodeEmitter
         if (d.HasAnyGridLayout) mask |= 1UL << 57;
         if (d.GridColSpan.HasValue) mask |= 1UL << 58;
         if (d.GridRowSpan.HasValue) mask |= 1UL << 59;
-        if (d.HasAnyNodeExt) mask |= 1UL << 60;
+        if (d.HasAnyNodeExt || d.CustomAspectRatio.HasValue || d.CustomAspectRatioCleared) mask |= 1UL << 60;
+        if (d.RotationRadians.HasValue) mask |= 1UL << 61;
+        if (d.HasAnyGradient) mask |= 1UL << 62;
         return mask;
     }
 
@@ -252,6 +278,11 @@ internal static class StyleCodeEmitter
             if (d.Strikethrough.Value) flags |= 1 << 8;
         }
         if (d.LetterSpacingPx.HasValue) patchMask |= 1 << 8;
+        if (d.CustomAspectRatio.HasValue || d.CustomAspectRatioCleared)
+        {
+            patchMask |= 1 << 9;
+            if (d.CustomAspectRatio.HasValue) flags |= 1 << 9;
+        }
 
         string familyIdExpr = FormatFontFamilyIdExpr(d.FontFamily);
         sb.Append("new global::Ravia.NodeExtPatch((global::Ravia.NodeExtPatchMask)0x")
@@ -261,8 +292,13 @@ internal static class StyleCodeEmitter
             .Append(", (global::Ravia.NodeExtFlags)0x")
             .Append(flags.ToString("X", CultureInfo.InvariantCulture))
             .Append("u, ")
-            .Append(FormatFloat(d.LetterSpacingPx ?? 0f))
-            .Append(')');
+            .Append(FormatFloat(d.LetterSpacingPx ?? 0f));
+        if (d.CustomAspectRatio.HasValue || d.CustomAspectRatioCleared)
+        {
+            sb.Append(", ").Append(FormatFloat(d.CustomAspectRatio ?? 0f));
+        }
+
+        sb.Append(')');
     }
 
     public static void AppendRichTextSpanExpr(StringBuilder sb, StyleDelta d, ushort linkSlotId)

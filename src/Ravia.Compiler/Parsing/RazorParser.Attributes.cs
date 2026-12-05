@@ -207,6 +207,7 @@ internal sealed partial class RazorParser
         "Popover",
         "Tooltip",
         "Image",
+        "SvgImage",
         "GpuViewport",
         "VideoSurface",
         "NativeHost",

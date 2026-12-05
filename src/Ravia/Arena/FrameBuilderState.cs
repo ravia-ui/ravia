@@ -21,6 +21,8 @@ internal unsafe partial struct FrameBuilderState
     private readonly ushort* _nodeExtIndices;
     private readonly NodeExt* _nodeExts;
     private readonly RichTextSpan* _richTextSpans;
+    private readonly ImageCrop* _imageCrops;
+    private readonly GradientSpec* _gradients;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -37,6 +39,8 @@ internal unsafe partial struct FrameBuilderState
     private uint _rippleCount;
     private uint _nodeExtCount;
     private uint _richTextSpanCount;
+    private uint _imageCropCount;
+    private uint _gradientCount;
     private uint _rootNodeIndex;
     private bool _truncated;
     private bool _hasOverlays;
@@ -66,6 +70,8 @@ internal unsafe partial struct FrameBuilderState
         _nodeExtIndices = arena.GetActiveNodeExtIndicesPointer();
         _nodeExts = arena.GetActiveNodeExtsPointer();
         _richTextSpans = arena.GetActiveRichTextSpansPointer();
+        _imageCrops = arena.GetActiveImageCropsPointer();
+        _gradients = arena.GetActiveGradientsPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -82,6 +88,8 @@ internal unsafe partial struct FrameBuilderState
         _rippleCount = 0;
         _nodeExtCount = 0;
         _richTextSpanCount = 0;
+        _imageCropCount = 0;
+        _gradientCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
         _hasOverlays = false;
@@ -509,283 +517,6 @@ internal unsafe partial struct FrameBuilderState
         }
 
         return nodeIndex;
-    }
-
-    internal bool TryCopySubtreeFromPreviousHalf(
-        uint expectedPrevGeneration,
-        uint prevNodeStart,
-        uint prevNodeCount,
-        uint prevUtf8Start,
-        uint prevUtf8Length,
-        out uint dstNodeStart,
-        out uint dstUtf8Start)
-    {
-        EnsureActive();
-        dstNodeStart = _nodeCount;
-        dstUtf8Start = _utf8ByteCount;
-
-        if (_skippedDepth > 0 ||
-            expectedPrevGeneration == 0 ||
-            _arena.PreviousGeneration != expectedPrevGeneration)
-        {
-            return false;
-        }
-
-        if (prevNodeCount == 0)
-        {
-            return true;
-        }
-
-        if ((ulong)prevNodeStart + prevNodeCount > _arena.PreviousNodeCount ||
-            (ulong)prevUtf8Start + prevUtf8Length > _arena.PreviousUtf8ByteCount)
-        {
-            return false;
-        }
-
-        if ((ulong)_nodeCount + prevNodeCount > FrameArena.MaxNodes ||
-            (ulong)_utf8ByteCount + prevUtf8Length > FrameArena.Utf8CapacityBytes)
-        {
-            return false;
-        }
-
-        uint prevNodeEnd = prevNodeStart + prevNodeCount;
-        uint prevUtf8End = prevUtf8Start + prevUtf8Length;
-        ElementNode* prevNodes = _arena.GetPreviousNodesPointer();
-
-        // Pre-scan top-level root chain in [prevNodeStart, prevNodeEnd) before mutating destination state.
-        uint rootCount = 0;
-        uint lastPrevRoot = prevNodeStart;
-        uint cursor = prevNodeStart;
-        while (cursor != ElementNode.NoneIndex && cursor >= prevNodeStart && cursor < prevNodeEnd)
-        {
-            rootCount++;
-            if (rootCount > prevNodeCount)
-            {
-                return false;
-            }
-
-            lastPrevRoot = cursor;
-            uint next = (prevNodes + cursor)->NextSiblingIndex;
-            if (next == ElementNode.NoneIndex || next < prevNodeStart || next >= prevNodeEnd)
-            {
-                break;
-            }
-
-            cursor = next;
-        }
-
-        if (rootCount == 0 || (_depth == 0 && (rootCount > 1 || _rootNodeIndex != ElementNode.NoneIndex)))
-        {
-            return false;
-        }
-
-        // Pre-validate all VisualEffect, NodeExt, and RichTextSpan side-table references and capacity before mutating destination state.
-        uint prevVisualEffectCount = _arena.PreviousVisualEffectCount;
-        uint prevNodeExtCount = _arena.PreviousNodeExtCount;
-        uint prevRichTextSpanCount = _arena.PreviousRichTextSpanCount;
-        ushort* prevNodeExtIndices = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtIndicesPointer() : null;
-        NodeExt* prevNodeExts = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtsPointer() : null;
-        RichTextSpan* prevRichTextSpans = prevRichTextSpanCount > 0 ? _arena.GetPreviousRichTextSpansPointer() : null;
-        uint neededVisualEffects = 0;
-        uint neededNodeExts = 0;
-        uint neededRichSpans = 0;
-        for (uint i = 0; i < prevNodeCount; i++)
-        {
-            uint srcIdx = prevNodeStart + i;
-            uint fxIdx = (prevNodes + srcIdx)->Style.VisualEffectIndex;
-            if (fxIdx != 0)
-            {
-                if (fxIdx > prevVisualEffectCount)
-                {
-                    return false;
-                }
-
-                neededVisualEffects++;
-            }
-
-            if (prevNodeExtIndices != null)
-            {
-                ushort extIdx = prevNodeExtIndices[srcIdx];
-                if (extIdx != 0)
-                {
-                    if (extIdx > prevNodeExtCount)
-                    {
-                        return false;
-                    }
-
-                    neededNodeExts++;
-                    NodeExt prevExt = prevNodeExts[extIdx - 1];
-                    if (prevExt.RichSpanCount > 0)
-                    {
-                        if ((ulong)prevExt.RichSpanStart + prevExt.RichSpanCount > prevRichTextSpanCount)
-                        {
-                            return false;
-                        }
-
-                        neededRichSpans += prevExt.RichSpanCount;
-                    }
-                }
-            }
-        }
-
-        if ((ulong)_visualEffectCount + neededVisualEffects > FrameArena.MaxVisualEffects ||
-            (ulong)_nodeExtCount + neededNodeExts > FrameArena.MaxNodeExts ||
-            (ulong)_richTextSpanCount + neededRichSpans > FrameArena.MaxRichTextSpans)
-        {
-            return false;
-        }
-
-        long nodeBytes = (long)prevNodeCount * sizeof(ElementNode);
-        Buffer.MemoryCopy(prevNodes + prevNodeStart, _nodes + dstNodeStart, nodeBytes, nodeBytes);
-
-        if (prevUtf8Length > 0)
-        {
-            byte* prevUtf8 = _arena.GetPreviousUtf8Pointer();
-            Buffer.MemoryCopy(prevUtf8 + prevUtf8Start, _utf8Base + dstUtf8Start, prevUtf8Length, prevUtf8Length);
-        }
-
-        long nodeDelta = (long)dstNodeStart - prevNodeStart;
-        long utf8Delta = (long)dstUtf8Start - prevUtf8Start;
-        VisualEffect* prevVisualEffects = neededVisualEffects > 0 ? _arena.GetPreviousVisualEffectsPointer() : null;
-        uint nextVisualEffectCount = _visualEffectCount;
-        uint nextNodeExtCount = _nodeExtCount;
-        uint nextRichTextSpanCount = _richTextSpanCount;
-
-        bool copiedHasOverlays = false;
-        for (uint i = 0; i < prevNodeCount; i++)
-        {
-            uint srcIdx = prevNodeStart + i;
-            uint dstIdx = dstNodeStart + i;
-            ElementNode* dst = _nodes + dstIdx;
-            _nodeExtIndices[dstIdx] = 0;
-            if (dst->FirstChildIndex != ElementNode.NoneIndex)
-            {
-                if (dst->FirstChildIndex < prevNodeStart || dst->FirstChildIndex >= prevNodeEnd)
-                {
-                    return false;
-                }
-
-                dst->FirstChildIndex = (uint)((long)dst->FirstChildIndex + nodeDelta);
-            }
-
-            if (dst->NextSiblingIndex != ElementNode.NoneIndex)
-            {
-                if (dst->NextSiblingIndex >= prevNodeStart && dst->NextSiblingIndex < prevNodeEnd)
-                {
-                    dst->NextSiblingIndex = (uint)((long)dst->NextSiblingIndex + nodeDelta);
-                }
-                else
-                {
-                    // Former external sibling pointer from previous parent — detach cleanly.
-                    dst->NextSiblingIndex = ElementNode.NoneIndex;
-                }
-            }
-
-            if (dst->OverlayAnchorIndex != ElementNode.NoneIndex)
-            {
-                if (dst->OverlayAnchorIndex < prevNodeStart || dst->OverlayAnchorIndex >= prevNodeEnd)
-                {
-                    // Overlay anchored outside the copied component slice — fall back cleanly to full render.
-                    return false;
-                }
-
-                dst->OverlayAnchorIndex = (uint)((long)dst->OverlayAnchorIndex + nodeDelta);
-            }
-
-            if ((dst->Style.Flags & StyleFlags.OverlayPortal) != 0)
-            {
-                copiedHasOverlays = true;
-            }
-
-            uint prevFxIdx = dst->Style.VisualEffectIndex;
-            if (prevFxIdx != 0)
-            {
-                _visualEffects[nextVisualEffectCount] = prevVisualEffects[prevFxIdx - 1];
-                nextVisualEffectCount++;
-                dst->Style.VisualEffectIndex = nextVisualEffectCount;
-            }
-
-            if (prevNodeExtIndices != null)
-            {
-                ushort prevExtIdx = prevNodeExtIndices[srcIdx];
-                if (prevExtIdx != 0)
-                {
-                    NodeExt copiedExt = prevNodeExts[prevExtIdx - 1];
-                    if (copiedExt.RichSpanCount > 0)
-                    {
-                        uint dstSpanStart = nextRichTextSpanCount;
-                        long spanBytes = (long)copiedExt.RichSpanCount * sizeof(RichTextSpan);
-                        Buffer.MemoryCopy(
-                            prevRichTextSpans + copiedExt.RichSpanStart,
-                            _richTextSpans + dstSpanStart,
-                            spanBytes,
-                            spanBytes);
-                        copiedExt.RichSpanStart = dstSpanStart;
-                        nextRichTextSpanCount += copiedExt.RichSpanCount;
-                    }
-
-                    _nodeExts[nextNodeExtCount] = copiedExt;
-                    nextNodeExtCount++;
-                    _nodeExtIndices[dstIdx] = (ushort)nextNodeExtCount;
-                }
-            }
-
-            if (dst->Kind is ElementKind.Text or ElementKind.RichText ||
-                (dst->Kind == ElementKind.Icon && dst->TextUtf8Length > 0))
-            {
-                if (dst->TextUtf8Length == 0)
-                {
-                    dst->TextUtf8Offset = dstUtf8Start;
-                }
-                else
-                {
-                    if (dst->TextUtf8Offset < prevUtf8Start ||
-                        (ulong)dst->TextUtf8Offset + dst->TextUtf8Length > prevUtf8End)
-                    {
-                        return false;
-                    }
-
-                    dst->TextUtf8Offset = (uint)((long)dst->TextUtf8Offset + utf8Delta);
-                }
-            }
-        }
-
-        uint lastDstRoot = (uint)((long)lastPrevRoot + nodeDelta);
-        if (_depth == 0)
-        {
-            _rootNodeIndex = dstNodeStart;
-        }
-        else
-        {
-            ref ContainerStackEntry parentEntry = ref _stack[_depth - 1];
-            ElementNode* parentNode = _nodes + parentEntry.NodeIndex;
-            if (parentEntry.LastChildIndex == ElementNode.NoneIndex)
-            {
-                parentNode->FirstChildIndex = dstNodeStart;
-            }
-            else
-            {
-                (_nodes + parentEntry.LastChildIndex)->NextSiblingIndex = dstNodeStart;
-            }
-
-            parentEntry.LastChildIndex = lastDstRoot;
-            parentNode->ChildCount += rootCount;
-        }
-
-        _nodeCount = dstNodeStart + prevNodeCount;
-        _utf8ByteCount = dstUtf8Start + prevUtf8Length;
-        _visualEffectCount = nextVisualEffectCount;
-        _nodeExtCount = nextNodeExtCount;
-        _richTextSpanCount = nextRichTextSpanCount;
-        if (copiedHasOverlays)
-        {
-            _hasOverlays = true;
-        }
-
-        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
-        _arena.SyncVisualEffectCount(_visualEffectCount);
-        _arena.SyncNodeExtCounts(_nodeExtCount, _richTextSpanCount);
-        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

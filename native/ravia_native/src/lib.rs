@@ -4,6 +4,7 @@
 pub mod abi;
 pub mod abi_m4b;
 pub mod abi_m5a;
+pub mod abi_m5a2;
 mod abi_validate;
 pub mod abi_video;
 pub mod abi_viewport;
@@ -18,6 +19,7 @@ pub mod atlas_rich;
 mod atlas_rich_query;
 pub mod ffi_capture;
 mod ffi_m5a;
+pub mod ffi_m5a2;
 mod ffi_text;
 mod ffi_video;
 mod ffi_viewport;
@@ -28,9 +30,11 @@ pub mod image_cache;
 pub mod image_decode;
 #[cfg(target_vendor = "apple")]
 pub mod image_decode_apple;
+pub mod image_encode;
 pub mod layout;
 mod layout_cache;
 pub mod overlay;
+pub mod svg_raster;
 mod system_fonts;
 
 #[cfg(test)]
@@ -42,6 +46,8 @@ mod tests_motion;
 mod tests_m4b;
 #[cfg(test)]
 mod tests_m5a;
+#[cfg(test)]
+mod tests_m5a2;
 #[cfg(test)]
 mod tests_video;
 #[cfg(test)]

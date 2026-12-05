@@ -42,6 +42,35 @@ public interface IImageDecoderBackend
     void FreeDecoded(nint decodedPtr);
 
     /// <summary>
+    /// Statelessly rasterizes UTF-8 SVG markup off-thread into an owned opaque native buffer
+    /// (<paramref name="decodedPtr"/>), upscaling cleanly to <paramref name="maxTargetPx"/> while
+    /// preserving logical <c>viewBox</c> natural dimensions.
+    /// </summary>
+    bool TryRasterizeSvgOffThread(
+        ReadOnlySpan<byte> svgUtf8Bytes,
+        uint maxTargetPx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata) =>
+        TryDecodeOffThread(svgUtf8Bytes, maxTargetPx, out decodedPtr, out metadata);
+
+    /// <summary>
+    /// UI-thread only: stages caller-supplied straight-alpha <c>RGBA8</c> pixels directly into the
+    /// native staging store and returns its generation-tagged <see cref="ImageHandle"/>.
+    /// </summary>
+    bool TryStageRawRgba8OnUiThread(
+        ReadOnlySpan<byte> rgba8,
+        uint width,
+        uint height,
+        out ImageHandle handle)
+    {
+        _ = rgba8;
+        _ = width;
+        _ = height;
+        handle = ImageHandle.None;
+        return false;
+    }
+
+    /// <summary>
     /// UI-thread only: transfers ownership of <paramref name="decodedPtr"/> into the native staging
     /// store and returns its unique generation-tagged <see cref="ImageHandle"/>.
     /// </summary>

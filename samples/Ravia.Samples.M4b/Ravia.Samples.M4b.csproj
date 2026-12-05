@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <RaviaFont Include="assets/fonts/RaviaDisplay.ttf" Family="Ravia Display" />
+    <RaviaAsset Include="assets/ravia-badge.svg" />
   </ItemGroup>
 
   <ItemGroup>

@@ -20,6 +20,7 @@ public sealed partial class AnimationPool
     private const byte ChRadiusTR = 20;
     private const byte ChRadiusBR = 21;
     private const byte ChRadiusBL = 22;
+    private const byte ChRotation = 23;
 
     /// <summary>
     /// Interpolates a <see cref="ColorToken"/> smoothly via perceptual sRGB <see cref="ThemeColorRgba"/>
@@ -126,12 +127,14 @@ public sealed partial class AnimationPool
             float ty = StepLazyScalarChannel(ownerId, stableKey, ChTranslateY, snap.TranslateY, effect.TranslateY, in spec, ref anyAnimating, out bool aTy);
             float sx = StepLazyScalarChannel(ownerId, stableKey, ChScaleX, snap.ScaleX, effect.ScaleX, in spec, ref anyAnimating, out bool aSx);
             float sy = StepLazyScalarChannel(ownerId, stableKey, ChScaleY, snap.ScaleY, effect.ScaleY, in spec, ref anyAnimating, out bool aSy);
-            if (aTx || aTy || aSx || aSy)
+            float rot = StepLazyScalarChannel(ownerId, stableKey, ChRotation, snap.RotationRadians, effect.RotationRadians, in spec, ref anyAnimating, out bool aRot);
+            if (aTx || aTy || aSx || aSy || aRot)
             {
                 effect.TranslateX = tx;
                 effect.TranslateY = ty;
-                effect.ScaleX = MathF.Max(0f, sx);
-                effect.ScaleY = MathF.Max(0f, sy);
+                effect.ScaleX = sx;
+                effect.ScaleY = sy;
+                effect.RotationRadians = rot;
                 hasEffect = true;
             }
         }
@@ -758,6 +761,7 @@ public sealed partial class AnimationPool
         snap.TranslateY = effect.TranslateY;
         snap.ScaleX = effect.ScaleX;
         snap.ScaleY = effect.ScaleY;
+        snap.RotationRadians = effect.RotationRadians;
     }
 
     private static void UpdateSnapshotScalar(ref TransitionSnapshotSlot snap, byte channel, float value)
@@ -769,6 +773,7 @@ public sealed partial class AnimationPool
             case ChTranslateY: snap.TranslateY = value; break;
             case ChScaleX: snap.ScaleX = value; break;
             case ChScaleY: snap.ScaleY = value; break;
+            case ChRotation: snap.RotationRadians = value; break;
             case ChShadowOffsetX: snap.ShadowOffsetX = value; break;
             case ChShadowOffsetY: snap.ShadowOffsetY = value; break;
             case ChShadowBlur: snap.ShadowBlur = value; break;
@@ -829,6 +834,7 @@ public sealed partial class AnimationPool
         public float TranslateY;
         public float ScaleX;
         public float ScaleY;
+        public float RotationRadians;
         public ulong LastAccessSeq;
         public uint VisitedFrame;
         public bool IsAllocated;

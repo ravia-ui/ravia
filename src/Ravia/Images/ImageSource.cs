@@ -20,6 +20,12 @@ public enum ImageSourceKind : byte
 
     /// <summary>Project-embedded assembly resource declared via <c>&lt;RaviaAsset&gt;</c> or <c>&lt;EmbeddedResource&gt;</c>.</summary>
     Embedded = 4,
+
+    /// <summary>Inline UTF-16 SVG XML markup keyed by a stable cache key (<see cref="ImageSource.Location"/>).</summary>
+    SvgMarkup = 5,
+
+    /// <summary>Pre-staged native <see cref="ImageHandle"/> (zero-lookup fast path for offscreen rendering).</summary>
+    NativeHandle = 6,
 }
 
 /// <summary>
@@ -48,6 +54,12 @@ public readonly struct ImageSource : IEquatable<ImageSource>
     /// <summary>Compressed image bytes when <see cref="Kind"/> is <see cref="ImageSourceKind.Memory"/>.</summary>
     public readonly ReadOnlyMemory<byte> Bytes;
 
+    /// <summary>Inline SVG XML markup when <see cref="Kind"/> is <see cref="ImageSourceKind.SvgMarkup"/>.</summary>
+    public readonly string? SvgMarkup;
+
+    /// <summary>Pre-staged native image handle when <see cref="Kind"/> is <see cref="ImageSourceKind.NativeHandle"/>.</summary>
+    public readonly ImageHandle Handle;
+
     internal readonly object? ResourceOwner;
     private readonly Func<object, string, Stream?>? _streamOpener;
 
@@ -56,23 +68,31 @@ public readonly struct ImageSource : IEquatable<ImageSource>
         string? location,
         ReadOnlyMemory<byte> bytes,
         object? resourceOwner,
-        Func<object, string, Stream?>? streamOpener)
+        Func<object, string, Stream?>? streamOpener,
+        string? svgMarkup = null,
+        ImageHandle handle = default)
     {
         Kind = kind;
         Location = location;
         Bytes = bytes;
         ResourceOwner = resourceOwner;
         _streamOpener = streamOpener;
+        SvgMarkup = svgMarkup;
+        Handle = handle;
     }
 
     /// <summary>Owning assembly when <see cref="Kind"/> is <see cref="ImageSourceKind.Embedded"/>.</summary>
     public Assembly? ResourceAssembly => ResourceOwner as Assembly;
 
-    /// <summary>True when this source has no usable location, owner, or byte payload.</summary>
-    public bool IsEmpty =>
-        Kind == ImageSourceKind.None ||
-        string.IsNullOrEmpty(Location) ||
-        (Kind == ImageSourceKind.Embedded && (ResourceOwner is null || _streamOpener is null));
+    /// <summary>True when this source has no usable location, owner, handle, or payload.</summary>
+    public bool IsEmpty => Kind switch
+    {
+        ImageSourceKind.None => true,
+        ImageSourceKind.NativeHandle => !Handle.IsValid,
+        ImageSourceKind.SvgMarkup => string.IsNullOrEmpty(Location) || string.IsNullOrEmpty(SvgMarkup),
+        ImageSourceKind.Embedded => string.IsNullOrEmpty(Location) || ResourceOwner is null || _streamOpener is null,
+        _ => string.IsNullOrEmpty(Location),
+    };
 
     /// <summary>Creates a local filesystem <see cref="ImageSource"/>.</summary>
     public static ImageSource FromFile(string path)
@@ -101,6 +121,29 @@ public readonly struct ImageSource : IEquatable<ImageSource>
         string.IsNullOrWhiteSpace(cacheKey) || compressedBytes.IsEmpty
             ? None
             : new ImageSource(ImageSourceKind.Memory, cacheKey, compressedBytes, null, null);
+
+    /// <summary>
+    /// Creates an inline SVG markup <see cref="ImageSource"/> keyed by <paramref name="cacheKey"/>.
+    /// </summary>
+    public static ImageSource FromSvgMarkup(string cacheKey, string svgMarkup) =>
+        string.IsNullOrWhiteSpace(cacheKey) || string.IsNullOrWhiteSpace(svgMarkup)
+            ? None
+            : new ImageSource(ImageSourceKind.SvgMarkup, cacheKey, ReadOnlyMemory<byte>.Empty, null, null, svgMarkup);
+
+    /// <summary>
+    /// Creates an in-memory UTF-8 SVG byte <see cref="ImageSource"/> keyed by <paramref name="cacheKey"/>.
+    /// </summary>
+    public static ImageSource FromSvgBytes(string cacheKey, ReadOnlyMemory<byte> svgUtf8Bytes) =>
+        FromBytes(cacheKey, svgUtf8Bytes);
+
+    /// <summary>
+    /// Wraps an already-staged native <see cref="ImageHandle"/> (zero cache-lookup fast path for
+    /// <c>RaviaOffscreenRenderer</c> pre-decoded assets).
+    /// </summary>
+    public static ImageSource FromHandle(ImageHandle handle) =>
+        !handle.IsValid
+            ? None
+            : new ImageSource(ImageSourceKind.NativeHandle, null, ReadOnlyMemory<byte>.Empty, null, null, null, handle);
 
     /// <summary>
     /// Creates an embedded assembly-resource <see cref="ImageSource"/> (zero-allocation when
@@ -189,9 +232,11 @@ public readonly struct ImageSource : IEquatable<ImageSource>
     /// <inheritdoc />
     public bool Equals(ImageSource other) =>
         Kind == other.Kind &&
+        Handle == other.Handle &&
         ReferenceEquals(ResourceOwner, other.ResourceOwner) &&
         string.Equals(Location, other.Location, StringComparison.Ordinal) &&
-        Bytes.Length == other.Bytes.Length;
+        Bytes.Length == other.Bytes.Length &&
+        string.Equals(SvgMarkup, other.SvgMarkup, StringComparison.Ordinal);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ImageSource other && Equals(other);
@@ -200,9 +245,11 @@ public readonly struct ImageSource : IEquatable<ImageSource>
     public override int GetHashCode() =>
         HashCode.Combine(
             (byte)Kind,
+            Handle,
             RuntimeHelpers.GetHashCode(ResourceOwner),
             Location is null ? 0 : StringComparer.Ordinal.GetHashCode(Location),
-            Bytes.Length);
+            Bytes.Length,
+            SvgMarkup is null ? 0 : StringComparer.Ordinal.GetHashCode(SvgMarkup));
 
     /// <summary>Equality operator.</summary>
     public static bool operator ==(ImageSource left, ImageSource right) => left.Equals(right);

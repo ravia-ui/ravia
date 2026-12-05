@@ -94,6 +94,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         // Dynamic/conditional container typography scope: materialize a local NodeExt var.
+        // Strip CustomAspectRatio so container aspect-[w/h] never leaks into descendant <Text>/<RichText>.
         string extVar = EmitResolvedNodeExtLocal(
             styleId,
             parsedClass,
@@ -101,6 +102,8 @@ internal sealed partial class RazorCodeEmitter
             keyArg: "0u",
             indent,
             varSuffix: "_ScopeExt");
+        AppendIndent(indent);
+        _renderBody.Append(extVar).AppendLine(".SetCustomAspectRatio(null);");
         _nodeExtScopes.Add(new NodeExtScopeFrame(extVar, null, null, null, null, null, null, null, null));
         return true;
     }
@@ -454,7 +457,8 @@ internal sealed partial class RazorCodeEmitter
         EmitRichTextChildren(el.Children, inner);
 
         AppendIndent(inner);
-        bool captureNode = ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null;
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool captureNode = ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null || needsNodeVisuals;
         string? nodeVar = null;
         if (captureNode)
         {
@@ -465,6 +469,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("b.EndRichText();");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyVar, inner, testIdExpr);
         EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, inner);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner);
 
         AppendIndent(indent);
         _renderBody.AppendLine("}");
@@ -914,11 +919,13 @@ internal sealed partial class RazorCodeEmitter
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(inner);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr);
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         _renderBody.Append(isOptOut ? "b.BeginSelectionOptOut(" : "b.BeginSelectionArea(")
             .Append(styleArg).Append(", selfId.Value, ").Append(keyVar).AppendLine(");");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyVar, inner, testIdExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner);
 
         KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyVar) : null;
         bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);

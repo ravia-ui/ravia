@@ -322,6 +322,7 @@ internal sealed partial class RazorCodeEmitter
         AppendLineHidden(_renderBody);
 
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, lbNodeVar, keyVar, inner, testIdExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, lbNodeVar, inner);
 
         AppendIndent(inner);
         _renderBody.Append("global::Ravia.LayoutBox ").Append(contextIdent)

@@ -16,7 +16,7 @@ use crate::abi::{
     STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
 };
 use crate::abi_m4b::GRID_COL_SPAN_FULL;
-use crate::abi_m5a::{ELEMENT_KIND_RICH_TEXT, TEXT_OVERFLOW_ELLIPSIS, TEXT_OVERFLOW_FADE};
+use crate::abi_m5a::{NodeExt, ELEMENT_KIND_RICH_TEXT, TEXT_OVERFLOW_ELLIPSIS, TEXT_OVERFLOW_FADE};
 use crate::atlas::GlyphAtlas;
 use crate::atlas_rich::ExtTextRequest;
 use crate::image_cache::ImageStagingStore;
@@ -158,11 +158,17 @@ impl RaviaContext {
         self.overlay_roots.clear();
 
         for (node_idx, node) in packet.nodes.iter().enumerate() {
+            let ext = packet.node_ext(node_idx);
             let is_overlay = (node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0;
             let taffy_style = if is_overlay {
-                to_taffy_overlay_style(&node.style, packet.logical_width, packet.logical_height)
+                to_taffy_overlay_style(
+                    &node.style,
+                    ext,
+                    packet.logical_width,
+                    packet.logical_height,
+                )
             } else {
-                to_taffy_style(&node.style)
+                to_taffy_style(&node.style, ext)
             };
             let id = if node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT {
                 let ctx = NodeMeasureContext::Text(NodeTextContext {
@@ -613,7 +619,7 @@ fn to_taffy_edges_lpa(edges: Edges) -> Rect<LengthPercentageAuto> {
     }
 }
 
-fn to_taffy_style(s: &Style) -> TaffyStyle {
+fn to_taffy_style(s: &Style, ext: Option<&NodeExt>) -> TaffyStyle {
     let flex_direction = match s.direction {
         1 => FlexDirection::Column,
         2 => FlexDirection::RowReverse,
@@ -680,7 +686,9 @@ fn to_taffy_style(s: &Style) -> TaffyStyle {
             width: to_taffy_dimension(s.max_width),
             height: to_taffy_dimension(s.max_height),
         },
-        aspect_ratio: s.aspect_ratio(),
+        aspect_ratio: ext
+            .and_then(|e| e.custom_aspect_ratio())
+            .or_else(|| s.aspect_ratio()),
         padding: to_taffy_edges_lp(s.padding),
         margin: to_taffy_edges_lpa(s.margin),
         border: Rect::length(border_px),
@@ -819,8 +827,13 @@ fn clamp_overlay_max_dim(dim: Dimension, viewport_limit: f32) -> TaffyDimension 
     }
 }
 
-fn to_taffy_overlay_style(s: &Style, viewport_w: f32, viewport_h: f32) -> TaffyStyle {
-    let mut style = to_taffy_style(s);
+fn to_taffy_overlay_style(
+    s: &Style,
+    ext: Option<&NodeExt>,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> TaffyStyle {
+    let mut style = to_taffy_style(s, ext);
     // Overlay roots are positioned explicitly by `place_overlay_box`; keep them relative at (0,0)
     // and cap `max_size` to the viewport so long tooltips wrap cleanly inside viewport bounds.
     style.position = Position::Relative;

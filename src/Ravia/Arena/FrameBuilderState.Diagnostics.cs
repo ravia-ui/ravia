@@ -20,6 +20,8 @@ internal unsafe partial struct FrameBuilderState
         state._rippleCount = arena.RippleCount;
         state._nodeExtCount = arena.NodeExtCount;
         state._richTextSpanCount = arena.RichTextSpanCount;
+        state._imageCropCount = arena.ImageCropCount;
+        state._gradientCount = arena.GradientCount;
         state._rootNodeIndex = arena.RootNodeIndex;
         state._hasOverlays = arena.HasOverlays;
         state._stack[0] = new ContainerStackEntry(attachContainerIdx, attachLastChildIdx);
@@ -89,6 +91,23 @@ internal unsafe partial struct FrameBuilderState
         {
             patch.ApplyNodeExtTo(ref nodeExt);
             modifiedNodeExt = true;
+        }
+
+        if (patch.HasGradient)
+        {
+            if (patch.GradientCleared || !patch.Gradient.IsActive)
+            {
+                nodeExt.GradientIndex = 0;
+                modifiedNodeExt = true;
+            }
+            else if (_gradientCount < FrameArena.MaxGradients)
+            {
+                _gradients[_gradientCount] = patch.Gradient;
+                _gradientCount++;
+                _arena.SyncM5a2Counts(_imageCropCount, _gradientCount);
+                nodeExt.GradientIndex = (ushort)_gradientCount;
+                modifiedNodeExt = true;
+            }
         }
 
         if ((patch.Mask & StyleOverrideMask.VisualEffectAll) != 0)

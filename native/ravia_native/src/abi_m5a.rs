@@ -182,6 +182,34 @@ impl NodeExt {
             0.0
         }
     }
+
+    /// Returns the custom positive float aspect ratio (`width / height`) when
+    /// [`NODE_EXT_FLAG_HAS_CUSTOM_ASPECT_RATIO`] is set.
+    #[must_use]
+    pub const fn custom_aspect_ratio(self) -> Option<f32> {
+        if (self.flags & NODE_EXT_FLAG_HAS_CUSTOM_ASPECT_RATIO) != 0
+            && self.custom_aspect_ratio.is_finite()
+            && self.custom_aspect_ratio > 0.0
+        {
+            Some(self.custom_aspect_ratio)
+        } else {
+            None
+        }
+    }
+
+    /// Extracts the 1-based [`crate::abi_m5a2::ImageCrop`] index (`0` = none, `1..=512`) from the
+    /// low 16 bits of [`Self::visual_ext_index`].
+    #[must_use]
+    pub const fn image_crop_index(self) -> u16 {
+        (self.visual_ext_index & 0xFFFF) as u16
+    }
+
+    /// Extracts the 1-based [`crate::abi_m5a2::GradientSpec`] index (`0` = none, `1..=512`) from
+    /// the high 16 bits of [`Self::visual_ext_index`].
+    #[must_use]
+    pub const fn gradient_index(self) -> u16 {
+        (self.visual_ext_index >> 16) as u16
+    }
 }
 
 /// Blittable inline `<RichText>` span descriptor (`32` bytes, align `4`).

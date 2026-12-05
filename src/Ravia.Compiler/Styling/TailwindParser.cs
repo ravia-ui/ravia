@@ -149,6 +149,17 @@ internal static partial class TailwindParser
             return;
         }
 
+        if (TryApplyM5a2Token(token, target, customTheme, out string? m5a2Malformed))
+        {
+            return;
+        }
+
+        if (m5a2Malformed is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, m5a2Malformed));
+            return;
+        }
+
         if (ApplyToken(token, target, customTheme, out string? malformedReason))
         {
             return;
@@ -221,11 +232,11 @@ internal static partial class TailwindParser
             case "object-cover": d.ImageFit = "Cover"; return true;
             case "object-contain": d.ImageFit = "Contain"; return true;
             case "object-none": d.ImageFit = "None"; return true;
-            case "aspect-auto": d.AspectRatio = "None"; return true;
-            case "aspect-square": d.AspectRatio = "Square"; return true;
-            case "aspect-video": d.AspectRatio = "Video"; return true;
-            case "aspect-4/3": d.AspectRatio = "Photo"; return true;
-            case "aspect-9/16": d.AspectRatio = "Portrait"; return true;
+            case "aspect-auto": d.AspectRatio = "None"; d.CustomAspectRatio = null; d.CustomAspectRatioCleared = true; return true;
+            case "aspect-square": d.AspectRatio = "Square"; d.CustomAspectRatio = null; d.CustomAspectRatioCleared = true; return true;
+            case "aspect-video": d.AspectRatio = "Video"; d.CustomAspectRatio = null; d.CustomAspectRatioCleared = true; return true;
+            case "aspect-4/3": d.AspectRatio = "Photo"; d.CustomAspectRatio = null; d.CustomAspectRatioCleared = true; return true;
+            case "aspect-9/16": d.AspectRatio = "Portrait"; d.CustomAspectRatio = null; d.CustomAspectRatioCleared = true; return true;
             case "flex-wrap-reverse": d.FlexWrap = "WrapReverse"; return true;
 
             case "justify-start": d.JustifyContent = "FlexStart"; return true;

@@ -48,8 +48,10 @@ internal static class TailwindTokenDescriptions
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "IsOpen", "Placement", "Offset", "DismissOnOutsideClick", "TrapFocus", "OnClose" }),
         new("Tooltip", "Single-pass hover/focus tooltip anchored to its parent element.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Placement", "Offset" }),
-        new("Image", "Zero-LOH async decoded image (`object-cover`/`contain`/`fill`/`none`) with bounded LRU GPU cache.",
-            new[] { "Class", "Style", "@key", "TestId", "Alt", "AriaLabel", "Src", "Asset", "Placeholder", "OnLoad", "OnError", "OnContextMenu" }),
+        new("Image", "Zero-LOH async decoded image (`object-cover`/`contain`/`fill`/`none`) with focal/zoom UV crop (`FocalX`/`FocalY`/`Zoom`/`Crop`) and bounded LRU GPU cache.",
+            new[] { "Class", "Style", "@key", "TestId", "Alt", "AriaLabel", "Src", "Asset", "Fit", "Placeholder", "FocalX", "FocalY", "Zoom", "Crop", "OnLoad", "OnError", "OnContextMenu" }),
+        new("SvgImage", "Multi-color vector SVG image rasterized via pure-Rust `resvg` at physical HiDPI pixel size into the bounded GPU image cache (`Src` or inline `Svg` + `CacheKey`).",
+            new[] { "Class", "Style", "@key", "TestId", "Alt", "AriaLabel", "Src", "Svg", "CacheKey", "Fit", "Placeholder", "FocalX", "FocalY", "Zoom", "Crop", "OnLoad", "OnError", "OnContextMenu" }),
         new("GpuViewport", "Zero-copy offscreen `wgpu` texture & custom WGSL render-pass container (`IGpuViewport`) supporting direct `.ravia` HUD overlays at 120 Hz.",
             new[] { "Class", "Style", "@key", "TestId", "Viewport", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("VideoSurface", "Low-level zero-copy single-pass hardware YUV (`NV12`/`P010`) video surface with automatic `<NativeHost>` DRM underlay fallback (`DrmProtected=\"true\"`). For batteries-included playback with aspect-fit and transport controls, use `<Video>` from `Ravia.Video`.",
@@ -138,6 +140,16 @@ internal static class TailwindTokenDescriptions
         ["aspect-auto"] = "Unconstrained Flexbox aspect ratio (`AspectRatioPreset.None`).",
         ["aspect-square"] = "Fixed `1:1` square Flexbox aspect ratio (`AspectRatioPreset.Square`).",
         ["aspect-video"] = "Fixed `16:9` widescreen video Flexbox aspect ratio (`AspectRatioPreset.Video`).",
+        ["bg-none"] = "Clears any analytical GPU gradient fill on this element.",
+        ["bg-radial"] = "Enables an analytical GPU radial gradient fill composited source-over `Style.Background`.",
+        ["bg-gradient-to-t"] = "Analytical GPU linear gradient directed upward (`0deg`).",
+        ["bg-gradient-to-tr"] = "Analytical GPU linear gradient directed to top-right (`45deg`).",
+        ["bg-gradient-to-r"] = "Analytical GPU linear gradient directed rightward (`90deg`).",
+        ["bg-gradient-to-br"] = "Analytical GPU linear gradient directed to bottom-right (`135deg`).",
+        ["bg-gradient-to-b"] = "Analytical GPU linear gradient directed downward (`180deg`).",
+        ["bg-gradient-to-bl"] = "Analytical GPU linear gradient directed to bottom-left (`225deg`).",
+        ["bg-gradient-to-l"] = "Analytical GPU linear gradient directed leftward (`270deg`).",
+        ["bg-gradient-to-tl"] = "Analytical GPU linear gradient directed to top-left (`315deg`).",
         ["aspect-4/3"] = "Fixed `4:3` photo Flexbox aspect ratio (`AspectRatioPreset.Photo`).",
         ["aspect-9/16"] = "Fixed `9:16` vertical portrait Flexbox aspect ratio (`AspectRatioPreset.Portrait`).",
         ["transition"] = "Smoothly transitions colors, opacity, shadow, and transform at 120 Hz with 0 Flexbox relayouts (`TransitionProperty.Default`).",
@@ -214,6 +226,18 @@ internal static class TailwindTokenDescriptions
             return $"{prefix}CSS Grid item row span (`{token}`).";
         }
 
+        if (token.StartsWith("bg-gradient-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Analytical GPU linear gradient direction `{token}` (zero relayouts, `O(1)` theme swap).";
+        }
+
+        if (token.StartsWith("from-", StringComparison.Ordinal) ||
+            token.StartsWith("via-", StringComparison.Ordinal) ||
+            token.StartsWith("to-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Analytical GPU gradient color/position stop `{token}` (premultiplied-alpha interpolation).";
+        }
+
         if (token.StartsWith("bg-", StringComparison.Ordinal))
         {
             return $"{prefix}Background color token `{token}` (`O(1)` GPU palette-indexed for theme tokens).";
@@ -244,9 +268,19 @@ internal static class TailwindTokenDescriptions
             return $"{prefix}Post-layout hierarchical GPU opacity utility `{token}` (0 Flexbox relayouts).";
         }
 
-        if (token.StartsWith("scale-", StringComparison.Ordinal))
+        if (token.StartsWith("scale-", StringComparison.Ordinal) || token.StartsWith("-scale-", StringComparison.Ordinal))
         {
-            return $"{prefix}Post-layout GPU scale transform utility `{token}` (0 Flexbox relayouts).";
+            return $"{prefix}Post-layout GPU scale / reflection transform utility `{token}` (0 Flexbox relayouts).";
+        }
+
+        if (token.StartsWith("rotate-", StringComparison.Ordinal) || token.StartsWith("-rotate-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Post-layout GPU 2D rotation transform utility `{token}` (0 Flexbox relayouts, animates smoothly via `transition-transform`).";
+        }
+
+        if (token.StartsWith("aspect-[", StringComparison.Ordinal))
+        {
+            return $"{prefix}Arbitrary float Flexbox aspect ratio `{token}` (`NodeExt.CustomAspectRatio`).";
         }
 
         if (token.StartsWith("translate-", StringComparison.Ordinal) || token.StartsWith("-translate-", StringComparison.Ordinal))
@@ -291,6 +325,9 @@ internal static class TailwindTokenDescriptions
         else if (token.StartsWith("border-", StringComparison.Ordinal)) { colorPart = token.Substring(7); channelName = "Border"; }
         else if (token.StartsWith("ring-", StringComparison.Ordinal)) { colorPart = token.Substring(5); channelName = "Focus ring"; }
         else if (token.StartsWith("shadow-", StringComparison.Ordinal)) { colorPart = token.Substring(7); channelName = "Shadow"; }
+        else if (token.StartsWith("from-", StringComparison.Ordinal)) { colorPart = token.Substring(5); channelName = "Gradient start"; }
+        else if (token.StartsWith("via-", StringComparison.Ordinal)) { colorPart = token.Substring(4); channelName = "Gradient midpoint"; }
+        else if (token.StartsWith("to-", StringComparison.Ordinal)) { colorPart = token.Substring(3); channelName = "Gradient end"; }
 
         if (colorPart is not null && channelName is not null)
         {

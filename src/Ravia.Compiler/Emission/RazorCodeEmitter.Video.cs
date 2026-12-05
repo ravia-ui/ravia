@@ -150,7 +150,8 @@ internal sealed partial class RazorCodeEmitter
             .AppendLine(");");
 
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr);
+        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         if (nodeVar is null)
         {
             _renderBody.Append("_ = ");
@@ -168,6 +169,7 @@ internal sealed partial class RazorCodeEmitter
 
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
 
         if (!el.Children.IsEmpty)
         {

@@ -221,6 +221,8 @@ public readonly struct ArenaOverlayCheckpoint
     internal readonly uint NodeExtCount;
     internal readonly uint RichTextSpanCount;
     internal readonly uint SelectionHighlightCount;
+    internal readonly uint ImageCropCount;
+    internal readonly uint GradientCount;
     internal readonly uint RootNodeIndex;
     internal readonly bool HasOverlays;
     internal readonly uint MutatedParentIndex;
@@ -239,6 +241,8 @@ public readonly struct ArenaOverlayCheckpoint
         uint nodeExtCount,
         uint richTextSpanCount,
         uint selectionHighlightCount,
+        uint imageCropCount,
+        uint gradientCount,
         uint rootNodeIndex,
         bool hasOverlays,
         uint mutatedParentIndex,
@@ -256,6 +260,8 @@ public readonly struct ArenaOverlayCheckpoint
         NodeExtCount = nodeExtCount;
         RichTextSpanCount = richTextSpanCount;
         SelectionHighlightCount = selectionHighlightCount;
+        ImageCropCount = imageCropCount;
+        GradientCount = gradientCount;
         RootNodeIndex = rootNodeIndex;
         HasOverlays = hasOverlays;
         MutatedParentIndex = mutatedParentIndex;

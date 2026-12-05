@@ -322,7 +322,7 @@ internal static partial class TailwindParser
             return true;
         }
 
-        return TryParseArbitraryUnitless(val, 0f, float.MaxValue, "non-negative scale factor (e.g., scale-[1.03])", out scale, out malformedReason);
+        return TryParseArbitraryUnitless(val, -1000f, 1000f, "finite scale factor (e.g., scale-[1.03] or scale-[-1])", out scale, out malformedReason);
     }
 
     private static bool TryParseNegatedTranslate(string val, out float pixels, out string? malformedReason)

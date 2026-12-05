@@ -130,7 +130,7 @@ public sealed class VisualEffectAndTransitionTests
         VisualEffect clean = nanFx.Sanitize();
         Assert.Equal(0f, clean.TranslateX);
         Assert.Equal(0f, clean.TranslateY);
-        Assert.Equal(0f, clean.ScaleX);
+        Assert.Equal(-2f, clean.ScaleX);
         Assert.Equal(1f, clean.ScaleY);
         Assert.Equal(1f, clean.Opacity);
         Assert.Equal(0f, clean.RotationRadians);

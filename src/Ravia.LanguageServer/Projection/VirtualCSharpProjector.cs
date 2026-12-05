@@ -19,7 +19,7 @@ internal sealed partial class VirtualCSharpProjector
     private static readonly HashSet<string> PrimitiveTags = new(StringComparer.Ordinal)
     {
         "Row", "Col", "Column", "Box", "Text", "RichText", "Span", "SelectionArea", "SelectionOptOut", "Button",
-        "ScrollView", "Virtualize", "TextInput", "TextArea", "Icon", "Popover", "Tooltip", "Image",
+        "ScrollView", "Virtualize", "TextInput", "TextArea", "Icon", "Popover", "Tooltip", "Image", "SvgImage",
         "VideoSurface", "MapView", "MapMarker", "GpuViewport", "NativeHost", "Br", "br",
         "CascadingValue", "LayoutBox",
     };

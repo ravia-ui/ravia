@@ -27,6 +27,7 @@ public static partial class TailwindStylePatchParser
         StyleOverrideMask mask = StyleOverrideMask.None;
         VisualEffect fx = VisualEffect.Identity;
         NodeExtPatch nodeExt = default;
+        GradientAccumulator grad = GradientAccumulator.Empty;
 
         if (!string.IsNullOrWhiteSpace(patch.TailwindClasses))
         {
@@ -51,7 +52,7 @@ public static partial class TailwindStylePatchParser
                 }
 
                 string token = span[start..i].ToString();
-                if (!TryApplyToken(token, ref values, ref mask, ref fx, ref nodeExt, out errorMessage))
+                if (!TryApplyToken(token, ref values, ref mask, ref fx, ref nodeExt, ref grad, out errorMessage))
                 {
                     styleOverride = StyleOverride.Empty;
                     return false;
@@ -65,9 +66,18 @@ public static partial class TailwindStylePatchParser
             return false;
         }
 
-        styleOverride = nodeExt.HasAny
-            ? new StyleOverride(in values, mask | StyleOverrideMask.NodeExt, in fx, in nodeExt)
-            : new StyleOverride(in values, mask, in fx);
+        if (grad.TryBuild(out GradientSpec builtGrad, out bool gradCleared))
+        {
+            StyleOverrideMask finalMask = nodeExt.HasAny ? (mask | StyleOverrideMask.NodeExt) : mask;
+            styleOverride = new StyleOverride(in values, finalMask | StyleOverrideMask.Gradient, in fx, in nodeExt, in builtGrad, gradCleared);
+        }
+        else
+        {
+            styleOverride = nodeExt.HasAny
+                ? new StyleOverride(in values, mask | StyleOverrideMask.NodeExt, in fx, in nodeExt)
+                : new StyleOverride(in values, mask, in fx);
+        }
+
         return true;
     }
 
@@ -210,6 +220,7 @@ public static partial class TailwindStylePatchParser
         ref StyleOverrideMask mask,
         ref VisualEffect fx,
         ref NodeExtPatch nodeExt,
+        ref GradientAccumulator grad,
         out string? error)
     {
         error = null;
@@ -424,6 +435,7 @@ public static partial class TailwindStylePatchParser
 
         if (TryApplySpacingOrSizingToken(token, ref v, ref mask) ||
             TryApplyTypographyOrGridOrEffectToken(token, ref v, ref mask, ref fx, ref nodeExt) ||
+            TryApplyM5a2DiagnosticToken(token, ref v, ref mask, ref fx, ref nodeExt, ref grad) ||
             TryApplyColorUtilityToken(token, ref v, ref mask))
         {
             return true;
