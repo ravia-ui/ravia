@@ -116,12 +116,115 @@ public partial class RaviaTestHost
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        _ = focalPoint;
-        _ = scaleDelta;
-        _ = steps;
-        _ = duration;
-        throw new NotSupportedException(
-            "Multi-touch Pinch gestures are not yet supported in RaviaTestHost (scheduled for M5b multi-touch gesture disambiguation).");
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!float.IsFinite(focalPoint.X) || !float.IsFinite(focalPoint.Y))
+        {
+            throw new ArgumentOutOfRangeException(nameof(focalPoint), "Pinch focal point must be finite.");
+        }
+
+        if (!float.IsFinite(scaleDelta) || scaleDelta <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scaleDelta), "Pinch scaleDelta must be positive and finite.");
+        }
+
+        int clampedSteps = Math.Max(1, steps);
+        float totalSeconds = duration.HasValue && duration.Value > TimeSpan.Zero
+            ? (float)duration.Value.TotalSeconds
+            : clampedSteps * _options.VirtualFrameStepSeconds;
+        float dt = totalSeconds / clampedSteps;
+
+        if (_currentModality == InputModality.Touch)
+        {
+            DispatchTouchPinch(focalPoint, scaleDelta, clampedSteps, dt);
+        }
+        else
+        {
+            DispatchTrackpadPinch(focalPoint, scaleDelta, clampedSteps, dt);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void DispatchTouchPinch(UiPoint focalPoint, float targetScale, int steps, float dt)
+    {
+        const float BaseHalfSpan = 60f;
+        const int FingerA = 1;
+        const int FingerB = 2;
+
+        RunWithUiContext(() =>
+        {
+            double t = _virtualClockSeconds;
+            _ = _touchRecognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, FingerA, focalPoint.X - BaseHalfSpan, focalPoint.Y, t));
+            _ = _touchRecognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, FingerB, focalPoint.X + BaseHalfSpan, focalPoint.Y, t));
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+
+        for (int i = 1; i <= steps; i++)
+        {
+            float frac = (float)i / steps;
+            float scale = 1f + ((targetScale - 1f) * frac);
+            float halfSpan = BaseHalfSpan * scale;
+            _virtualClockSeconds += dt;
+            RunWithUiContext(() =>
+            {
+                double t = _virtualClockSeconds;
+                _ = _touchRecognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Move, FingerA, focalPoint.X - halfSpan, focalPoint.Y, t));
+                _ = _touchRecognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Move, FingerB, focalPoint.X + halfSpan, focalPoint.Y, t));
+                _ = _controller.TickAnimations(dt);
+                _ = _controller.TickGestureTimers(dt);
+                DrainUiQueue();
+                _ = StepControllerWithMetrics();
+            });
+        }
+
+        float finalHalfSpan = BaseHalfSpan * targetScale;
+        RunWithUiContext(() =>
+        {
+            double t = _virtualClockSeconds;
+            _ = _touchRecognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, FingerB, focalPoint.X + finalHalfSpan, focalPoint.Y, t));
+            _ = _touchRecognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, FingerA, focalPoint.X - finalHalfSpan, focalPoint.Y, t));
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+    }
+
+    private void DispatchTrackpadPinch(UiPoint focalPoint, float targetScale, int steps, float dt)
+    {
+        RunWithUiContext(() =>
+        {
+            var began = new PinchInputEvent(GesturePhase.Began, focalPoint.X, focalPoint.Y, scaleDelta: 1f, modality: InputModality.Pointer, cumulativeScale: 1f);
+            _ = _controller.HandlePinchEvent(in began);
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+
+        float prevCumulative = 1f;
+        for (int i = 1; i <= steps; i++)
+        {
+            float frac = (float)i / steps;
+            float nextCumulative = 1f + ((targetScale - 1f) * frac);
+            float stepScaleDelta = nextCumulative / MathF.Max(0.01f, prevCumulative);
+            prevCumulative = nextCumulative;
+            _virtualClockSeconds += dt;
+            RunWithUiContext(() =>
+            {
+                var changed = new PinchInputEvent(GesturePhase.Changed, focalPoint.X, focalPoint.Y, scaleDelta: stepScaleDelta, modality: InputModality.Pointer, cumulativeScale: nextCumulative);
+                _ = _controller.HandlePinchEvent(in changed);
+                _ = _controller.TickAnimations(dt);
+                _ = _controller.TickGestureTimers(dt);
+                DrainUiQueue();
+                _ = StepControllerWithMetrics();
+            });
+        }
+
+        RunWithUiContext(() =>
+        {
+            var ended = new PinchInputEvent(GesturePhase.Ended, focalPoint.X, focalPoint.Y, scaleDelta: 1f, modality: InputModality.Pointer, cumulativeScale: targetScale);
+            _ = _controller.HandlePinchEvent(in ended);
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
     }
 
     /// <inheritdoc />

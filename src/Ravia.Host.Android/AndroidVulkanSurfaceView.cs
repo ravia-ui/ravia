@@ -154,12 +154,13 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
             // ACTION_CANCEL cancels all active pointers regardless of ActionIndex.
             _touchRecognizer.Reset();
             _choreographer?.RequestFrame();
+            _choreographer?.SyncGestureTimer();
             return true;
         }
 
         TouchEventKind? kind = e.ActionMasked switch
         {
-            MotionEventActions.Down => TouchEventKind.Down,
+            MotionEventActions.Down or MotionEventActions.PointerDown => TouchEventKind.Down,
             MotionEventActions.Move => TouchEventKind.Move,
             MotionEventActions.Up or MotionEventActions.PointerUp => TouchEventKind.Up,
             _ => null,
@@ -169,27 +170,44 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
             return base.OnTouchEvent(e);
         }
 
-        int idx = kind.Value == TouchEventKind.Move && _touchRecognizer.HasActivePointer
-            ? e.FindPointerIndex(_touchRecognizer.ActivePointerId)
-            : e.ActionIndex;
-        if (idx < 0 || idx >= e.PointerCount)
+        float scale = DpiScale;
+        double timestampSec = e.EventTime * 0.001;
+        bool handled = false;
+        if (kind.Value == TouchEventKind.Move)
         {
-            return true;
+            int pointerCount = e.PointerCount;
+            for (int i = 0; i < pointerCount; i++)
+            {
+                var moveTouch = new TouchInputEvent(
+                    TouchEventKind.Move,
+                    e.GetPointerId(i),
+                    e.GetX(i) / scale,
+                    e.GetY(i) / scale,
+                    timestampSec);
+                handled |= _touchRecognizer.ProcessTouch(in moveTouch);
+            }
+        }
+        else
+        {
+            int idx = e.ActionIndex;
+            if (idx >= 0 && idx < e.PointerCount)
+            {
+                var touch = new TouchInputEvent(
+                    kind.Value,
+                    e.GetPointerId(idx),
+                    e.GetX(idx) / scale,
+                    e.GetY(idx) / scale,
+                    timestampSec);
+                handled = _touchRecognizer.ProcessTouch(in touch);
+            }
         }
 
-        float scale = DpiScale;
-        var touch = new TouchInputEvent(
-            kind.Value,
-            e.GetPointerId(idx),
-            e.GetX(idx) / scale,
-            e.GetY(idx) / scale,
-            e.EventTime * 0.001);
-        if (_touchRecognizer.ProcessTouch(in touch))
+        if (handled)
         {
             _choreographer?.RequestFrame();
-            return true;
         }
 
+        _choreographer?.SyncGestureTimer();
         return true;
     }
 

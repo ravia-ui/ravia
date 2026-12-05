@@ -240,9 +240,9 @@ public sealed partial class RaviaDiagnosticsAgent
 
             case "driver.pinch":
                 {
-                    _ = ReadParams(rawParams, RaviaDiagnosticsJsonContext.Default.RpcPinchParams);
-                    throw new NotSupportedException(
-                        "Multi-touch Pinch gestures are not yet supported in RaviaRemoteDriver (scheduled for M5b multi-touch gesture disambiguation).");
+                    RpcPinchParams p = ReadParams(rawParams, RaviaDiagnosticsJsonContext.Default.RpcPinchParams);
+                    await ExecutePinchRpcAsync(p.FocalPoint, p.ScaleDelta, p.Steps, p.DurationSeconds, ct).ConfigureAwait(false);
+                    return ToElement(new RpcAckResult(), RaviaDiagnosticsJsonContext.Default.RpcAckResult);
                 }
 
             case "driver.scrollUntilVisible":

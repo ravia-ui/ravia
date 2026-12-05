@@ -371,4 +371,30 @@ public interface IComponentHost
         _ = e;
         return false;
     }
+
+    /// <summary>Zero-GC per-frame registry of gesture, draggable, and drop-target nodes owned by this host.</summary>
+    GestureTargetTable? GestureTargets => null;
+
+    /// <summary>Per-host zero-GC, zero-boxing in-app drag-and-drop session coordinator.</summary>
+    DragSessionManager? DragSession => null;
+
+    /// <summary>Zero-GC per-frame registry of window/route-scoped <c>&lt;ShortcutScope&gt;</c> containers.</summary>
+    ShortcutScopeTable? ShortcutScopes => null;
+
+    /// <summary>Live keyboard modifier bitmask currently held on the host window.</summary>
+    KeyModifiers HeldModifiers => KeyModifiers.None;
+
+    /// <summary>Registers a zero-GC <see cref="IModifierObserver"/> scoped to <paramref name="ownerId"/>'s mount lifetime.</summary>
+    void RegisterModifierObserver(ComponentId ownerId, IModifierObserver observer)
+    {
+        _ = ownerId;
+        _ = observer;
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IModifierObserver"/> owned by <paramref name="ownerId"/>.</summary>
+    void UnregisterModifierObserver(ComponentId ownerId, IModifierObserver observer)
+    {
+        _ = ownerId;
+        _ = observer;
+    }
 }

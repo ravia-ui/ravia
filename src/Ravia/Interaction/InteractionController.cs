@@ -76,7 +76,30 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
-        if (TryProcessPanMove(host, x, y, modifiers))
+        if (TryProcessM5b1PriorityMove(arena, host, x, y, modifiers))
+        {
+            return true;
+        }
+
+        if (TryProcessEdgePanMove(host, x, y, modifiers))
+        {
+            _pendingHorizontalPan = null;
+            DisarmPendingM5b1Gestures();
+            return true;
+        }
+
+        if (TryProcessM5b1EagerOrDragMove(arena, host, x, y, modifiers))
+        {
+            return true;
+        }
+
+        if (TryProcessHorizontalPanMove(host, x, y, modifiers))
+        {
+            DisarmPendingM5b1Gestures();
+            return true;
+        }
+
+        if (TryProcessM5b1DeferredPanMove(host, x, y, modifiers))
         {
             return true;
         }
@@ -200,6 +223,7 @@ public sealed partial class InteractionController
         }
 
         TryArmEdgePan(arena, host, x, y);
+        ArmM5b1GesturesOnPointerDown(arena, host, x, y, modifiers, clickCount);
 
         HitTestMatch clickHit = HitTester.HitTest(
             arena,
@@ -345,6 +369,12 @@ public sealed partial class InteractionController
 
         host.Ripples.ReleaseAllHeld(host);
 
+        if (TryCompleteM5b1PointerUp(arena, host, x, y, modifiers, out bool suppressClick))
+        {
+            ClearDeferredTouchFocus();
+            return true;
+        }
+
         if (TryCompletePanUp(host, x))
         {
             ClearDeferredTouchFocus();
@@ -402,7 +432,7 @@ public sealed partial class InteractionController
                     nodeIndex: hitNodeIdx,
                     stableKey: capturedKey));
 
-            if (insideCaptured && (capturedFlags & InteractionFlags.Clickable) != 0)
+            if (insideCaptured && !suppressClick && (capturedFlags & InteractionFlags.Clickable) != 0)
             {
                 _ = host.DispatchEvent(
                     new ComponentId(capturedComp),
@@ -474,14 +504,15 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(host);
         host.Ripples.ReleaseAllHeld(host);
         ClearPendingSelectionAndLinkState();
-        bool hadPan = CancelEdgePan(host) | CancelHorizontalPan(host);
+        bool hadPan = CancelEdgePan(host) | CancelHorizontalPan(host) | CancelM5b1Gestures(null, host, KeyModifiers.None);
+        bool hadMods = host.SetHeldModifiers(KeyModifiers.None);
         bool hadAny = HasPointerCapture ||
             _snapshot.HoveredComponentId != 0 ||
             _snapshot.PressedComponentId != 0 ||
             _snapshot.FocusedComponentId != 0;
         if (!hadAny)
         {
-            return hadPan;
+            return hadPan || hadMods;
         }
 
         uint prevHoveredComp = _snapshot.HoveredComponentId;
@@ -559,13 +590,15 @@ public sealed partial class InteractionController
         }
 
         bool anyHandled = false;
+        float remX = deltaX;
+        float remY = deltaY;
         for (int i = 0; i < count; i++)
         {
             HitTestMatch target = chain[i];
             if (host.TextInputStates.ApplyMultilineWheelDelta(
                 target.ComponentId,
                 target.StableKey,
-                deltaY,
+                remY,
                 host,
                 out bool textConsumed))
             {
@@ -578,14 +611,37 @@ public sealed partial class InteractionController
                 continue;
             }
 
-            bool scrolled = host.ScrollStates.ApplyWheelDelta(
+            bool hasOuterX = false;
+            bool hasOuterY = false;
+            for (int j = i + 1; j < count; j++)
+            {
+                host.ScrollStates.QueryAxisScrollCapacity(
+                    chain[j].ComponentId,
+                    chain[j].StableKey,
+                    remX,
+                    remY,
+                    out bool outerCanX,
+                    out bool outerCanY);
+                hasOuterX |= outerCanX;
+                hasOuterY |= outerCanY;
+                if (hasOuterX && hasOuterY)
+                {
+                    break;
+                }
+            }
+
+            bool scrolled = host.ScrollStates.ApplyWheelDeltaWithResidual(
                 target.ComponentId,
                 target.StableKey,
-                deltaX,
-                deltaY,
+                remX,
+                remY,
                 phase,
                 precise,
+                hasOuterX,
+                hasOuterY,
                 host,
+                out float nextRemX,
+                out float nextRemY,
                 out bool consumed);
 
             bool scrollHooksDispatched = host.ScrollStates.DrainPendingEvents(host);
@@ -600,15 +656,17 @@ public sealed partial class InteractionController
                         UiEventKind.Scroll,
                         pointerX: x,
                         pointerY: y,
-                        scrollDeltaX: deltaX,
-                        scrollDeltaY: deltaY,
+                        scrollDeltaX: remX,
+                        scrollDeltaY: remY,
                         modifiers: (byte)modifiers,
                         nodeIndex: target.NodeIndex,
                         stableKey: target.StableKey));
             }
 
             anyHandled |= scrolled || scrollHooksDispatched || dispatched;
-            if (consumed)
+            remX = nextRemX;
+            remY = nextRemY;
+            if (consumed || (MathF.Abs(remX) <= 0.01f && MathF.Abs(remY) <= 0.01f))
             {
                 break;
             }
@@ -626,10 +684,36 @@ public sealed partial class InteractionController
         FrameArena arena,
         ComponentHost host,
         KeyCode key,
-        KeyModifiers modifiers)
+        KeyModifiers modifiers) =>
+        HandleKeyDown(arena, host, key, modifiers, isRepeat: false);
+
+    /// <summary>
+    /// Handles keyboard traversal, <c>Escape</c> drag/IME/overlay dismissal, <c>&lt;TextInput&gt;</c>
+    /// editing, window/route-scoped <c>&lt;ShortcutScope&gt;</c> dispatch, <c>PageUp</c>/<c>PageDown</c>
+    /// scrolling, focused <see cref="InteractionFlags.KeyInput"/> dispatch, and <c>Enter</c>/<c>Space</c> activation.
+    /// </summary>
+    public bool HandleKeyDown(
+        FrameArena arena,
+        ComponentHost host,
+        KeyCode key,
+        KeyModifiers modifiers,
+        bool isRepeat)
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
+
+        _ = host.SetHeldModifiers(modifiers);
+
+        if (key == KeyCode.Escape && host.DragSession.IsDragging)
+        {
+            return host.DragSession.CompleteDrag(
+                arena,
+                host,
+                host.DragSession.FeedbackX,
+                host.DragSession.FeedbackY,
+                modifiers,
+                cancelled: true);
+        }
 
         if (key == KeyCode.NavigateBack)
         {
@@ -678,11 +762,22 @@ public sealed partial class InteractionController
                 _snapshot.FocusedStableKey,
                 out focusedNode);
 
-        // Focused <TextInput> intercepts editing/shortcut keys BEFORE <SelectionArea> and suppresses Button Enter/Space click activation.
+        // Focused <TextInput> intercepts editing/shortcut keys BEFORE <ShortcutScope> and <SelectionArea>.
         if (hasFocusedNode &&
             host.TextInputStates.TryGetSlot(focusedNode.ComponentId, focusedNode.StableKey) is { } textSlot)
         {
-            return HandleTextInputKeyDown(host, textSlot, focusedNode, key, modifiers);
+            if (HandleTextInputKeyDown(host, textSlot, focusedNode, key, modifiers))
+            {
+                return true;
+            }
+
+            return TryDispatchShortcut(arena, host, key, modifiers, isRepeat, isTextInputFocused: true);
+        }
+
+        // Window/route-scoped <ShortcutScope> runs before <SelectionArea> and focused element KeyDown.
+        if (TryDispatchShortcut(arena, host, key, modifiers, isRepeat, isTextInputFocused: false))
+        {
+            return true;
         }
 
         // Non-Focusable <SelectionArea> shortcuts (Cmd/Ctrl+C, Cmd/Ctrl+A, Escape) run after <TextInput>
@@ -708,7 +803,8 @@ public sealed partial class InteractionController
                     keyCode: (ushort)key,
                     modifiers: (byte)modifiers,
                     nodeIndex: focusedNode.NodeIndex,
-                    stableKey: focusedNode.StableKey));
+                    stableKey: focusedNode.StableKey,
+                    isRepeat: isRepeat));
         }
 
         if ((key == KeyCode.Enter || key == KeyCode.Space) &&

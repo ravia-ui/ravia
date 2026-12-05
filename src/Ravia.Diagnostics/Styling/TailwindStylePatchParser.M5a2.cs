@@ -117,6 +117,19 @@ public static partial class TailwindStylePatchParser
             case "bg-gradient-to-bl": grad.Kind = 1; grad.AngleDeg = 225f; grad.Cleared = false; return true;
             case "bg-gradient-to-l": grad.Kind = 1; grad.AngleDeg = 270f; grad.Cleared = false; return true;
             case "bg-gradient-to-tl": grad.Kind = 1; grad.AngleDeg = 315f; grad.Cleared = false; return true;
+            case "cursor-auto": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Auto)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-default": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Default)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-pointer": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Pointer)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-text": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Text)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-grab": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Grab)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-grabbing": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Grabbing)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-move": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Move)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-crosshair": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.Crosshair)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-not-allowed": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.NotAllowed)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-ew-resize": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.ResizeEw)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-ns-resize": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.ResizeNs)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-nwse-resize": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.ResizeNwse)); mask |= StyleOverrideMask.NodeExt; return true;
+            case "cursor-nesw-resize": nodeExt = NodeExtPatch.Merge(in nodeExt, NodeExtPatch.ForCursorStyle(CursorStyle.ResizeNesw)); mask |= StyleOverrideMask.NodeExt; return true;
         }
 
         if (TryMatchPrefix(token, "aspect-[", out string arRaw) && arRaw.EndsWith(']') && arRaw.Length > 1)

@@ -197,6 +197,7 @@ internal sealed partial class RazorCodeEmitter
                     focusable = true;
                     break;
                 case "KeyDown":
+                case "KeyUp":
                 case "Input":
                 case "Change":
                 case "Submit":

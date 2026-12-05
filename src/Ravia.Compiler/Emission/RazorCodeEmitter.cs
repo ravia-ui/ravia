@@ -202,7 +202,7 @@ internal sealed partial class RazorCodeEmitter
         EmitAcceptsContextMenuIfNeeded(sb);
         EmitDiagnosticsMembersIfNeeded(sb);
 
-        if (_eventCases.Count > 0)
+        if (_eventCases.Count > 0 || _dropEventCases.Count > 0)
         {
             sb.AppendLine();
             AppendLineHidden(sb);
@@ -249,6 +249,7 @@ internal sealed partial class RazorCodeEmitter
                 sb.AppendLine("                break;");
             }
 
+            EmitDropEventCases(sb);
             sb.AppendLine("        }");
             sb.AppendLine("    }");
         }
@@ -505,6 +506,21 @@ internal sealed partial class RazorCodeEmitter
             case "LayoutBox":
                 EmitLayoutBox(el, indent);
                 break;
+            case "Canvas":
+                EmitCanvas(el, indent);
+                break;
+            case "Draggable":
+                EmitDraggable(el, indent);
+                break;
+            case "DropTarget":
+                EmitDropTarget(el, indent);
+                break;
+            case "ShortcutScope":
+                EmitShortcutScope(el, indent);
+                break;
+            case "Feedback":
+                EmitStandaloneFeedbackDiagnostic(el);
+                break;
             case "MapView":
             case "MapMarker":
                 return;
@@ -526,6 +542,7 @@ internal sealed partial class RazorCodeEmitter
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
         string? selectableExpr = null;
+        string? gestureEagerExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -546,6 +563,9 @@ internal sealed partial class RazorCodeEmitter
             {
             }
             else if (TryParseSelectableAttribute(attr, el.TagName, ref selectableExpr))
+            {
+            }
+            else if (TryParseGestureEagerAttribute(attr, el.TagName, ref gestureEagerExpr))
             {
             }
             else if (TryBindEventAttribute(attr, boundEvents))
@@ -604,11 +624,12 @@ internal sealed partial class RazorCodeEmitter
 
         bool needsTextDynamicFallback = isText && NeedsInheritedDynamicTextFallback(parsedClass);
         bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool hasGestureEvents = HasAnyGestureEvent(boundEvents);
         bool needsNodeExt = (isText && (HasInheritedNodeExt || parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null)) ||
                             (isContainer && (parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null));
-        bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
+        bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild || hasGestureEvents;
         bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
-                          needsTextDynamicFallback || needsNodeExt || needsNodeVisuals || hasKeyVar ||
+                          needsTextDynamicFallback || needsNodeExt || needsNodeVisuals || hasKeyVar || hasGestureEvents ||
                           ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null;
 
         int innerIndent = indent;
@@ -661,14 +682,15 @@ internal sealed partial class RazorCodeEmitter
             }
 
             _ = TryEmitNodeExtForText(styleId, parsedClass, dynamicStyleExpr, keyArg, innerIndent, out string? extVar);
-            string? textNodeVar = EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId, el.Span, testIdExpr, extVar, selectableExpr, forceCaptureNode: needsNodeVisuals);
+            string? textNodeVar = EmitTextCall(styleArg, el.Children, keyArg, interactionFlagsExpr, eventSlotId, innerIndent, ariaLabelExpr, styleId, el.Span, testIdExpr, extVar, selectableExpr, forceCaptureNode: needsNodeVisuals || hasGestureEvents);
             EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, textNodeVar, innerIndent);
+            EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, textNodeVar, keyArg, eventSlotId, innerIndent);
         }
         else if (!isContainer)
         {
             AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
-            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals || hasGestureEvents);
             _renderBody.Append("b.Box(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
             if (rippleModeExpr is not null)
@@ -681,13 +703,14 @@ internal sealed partial class RazorCodeEmitter
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
             EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+            EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyArg, eventSlotId, innerIndent);
         }
         else if (isButton)
         {
             string? focusRingArg = BuildDefaultFocusRingArg(styleId, parsedClass);
             AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
-            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals || hasGestureEvents);
             _renderBody.Append("b.OpenButton(").Append(styleArg).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture));
             if (focusRingArg is not null)
@@ -705,6 +728,7 @@ internal sealed partial class RazorCodeEmitter
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
             EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+            EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyArg, eventSlotId, innerIndent);
 
             KeyScopeFrame? shadowedBtnScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
@@ -747,7 +771,7 @@ internal sealed partial class RazorCodeEmitter
 
             AppendLineDirective(_renderBody, el.Span);
             AppendIndent(innerIndent);
-            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals);
+            string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: selectableExpr is not null || needsNodeVisuals || hasGestureEvents);
             _renderBody.Append("b.").Append(openMethod).Append('(').Append(styleArg)
                 .Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(interactionFlagsExpr)
@@ -762,6 +786,7 @@ internal sealed partial class RazorCodeEmitter
             EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
             EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, innerIndent);
             EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+            EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyArg, eventSlotId, innerIndent);
             KeyScopeFrame? shadowedScope = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
             bool pushedTextScope = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
             bool pushedNodeExtScope = PushNodeExtScope(styleId, parsedClass, dynamicStyleExpr, innerIndent);

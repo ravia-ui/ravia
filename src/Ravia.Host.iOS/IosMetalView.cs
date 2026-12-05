@@ -17,13 +17,19 @@ public sealed class IosMetalView : UIView
     private NSObject? _kbWillChangeObserver;
     private NSObject? _kbWillHideObserver;
     private float _keyboardOverlapPt;
+    private readonly NSSetEnumerator _touchEnumerator;
+    private TouchEventKind _pendingTouchKind;
+    private bool _pendingTouchHandled;
+    private nint _touchHandle0;
+    private nint _touchHandle1;
 
     /// <summary>Creates an <see cref="IosMetalView"/> sized to <paramref name="frame"/>.</summary>
     public IosMetalView(CGRect frame)
         : base(frame)
     {
         IsAccessibilityElement = false;
-        MultipleTouchEnabled = false;
+        MultipleTouchEnabled = true;
+        _touchEnumerator = OnEnumerateTouch;
         ContentScaleFactor = ResolveScreenScale();
         if (Layer is CAMetalLayer metalLayer)
         {
@@ -175,16 +181,89 @@ public sealed class IosMetalView : UIView
 
     private void DispatchTouch(NSSet touches, TouchEventKind kind)
     {
-        if (_touchRecognizer is null || touches.AnyObject is not UITouch touch)
+        if (_touchRecognizer is null || touches.Count == 0)
+        {
+            return;
+        }
+
+        _pendingTouchKind = kind;
+        _pendingTouchHandled = false;
+        touches.Enumerate(_touchEnumerator);
+        if (_pendingTouchHandled)
+        {
+            _displayLink?.RequestFrame();
+        }
+
+        _displayLink?.SyncGestureTimer();
+    }
+
+    private void OnEnumerateTouch(NSObject obj, ref bool stop)
+    {
+        _ = stop;
+        if (_touchRecognizer is null || obj is not UITouch touch)
+        {
+            return;
+        }
+
+        nint handle = touch.Handle.Handle;
+        int pointerId = ResolveTouchPointerId(handle, _pendingTouchKind);
+        if (pointerId < 0)
         {
             return;
         }
 
         CGPoint pt = touch.LocationInView(this);
-        var e = new TouchInputEvent(kind, (int)touch.Handle.Handle, (float)pt.X, (float)pt.Y, touch.Timestamp);
+        var e = new TouchInputEvent(_pendingTouchKind, pointerId, (float)pt.X, (float)pt.Y, touch.Timestamp);
         if (_touchRecognizer.ProcessTouch(in e))
         {
-            _displayLink?.RequestFrame();
+            _pendingTouchHandled = true;
+        }
+
+        if (_pendingTouchKind is TouchEventKind.Up or TouchEventKind.Cancel)
+        {
+            ReleaseTouchPointerId(handle);
+        }
+    }
+
+    private int ResolveTouchPointerId(nint handle, TouchEventKind kind)
+    {
+        if (handle == _touchHandle0)
+        {
+            return 0;
+        }
+
+        if (handle == _touchHandle1)
+        {
+            return 1;
+        }
+
+        if (kind == TouchEventKind.Down)
+        {
+            if (_touchHandle0 == 0)
+            {
+                _touchHandle0 = handle;
+                return 0;
+            }
+
+            if (_touchHandle1 == 0)
+            {
+                _touchHandle1 = handle;
+                return 1;
+            }
+        }
+
+        return -1;
+    }
+
+    private void ReleaseTouchPointerId(nint handle)
+    {
+        if (_touchHandle0 == handle)
+        {
+            _touchHandle0 = 0;
+        }
+        else if (_touchHandle1 == handle)
+        {
+            _touchHandle1 = 0;
         }
     }
 

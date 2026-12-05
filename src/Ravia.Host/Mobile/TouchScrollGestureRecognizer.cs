@@ -34,6 +34,19 @@ public sealed class TouchScrollGestureRecognizer
     private float _velocityX;
     private float _velocityY;
 
+    // Inline 2-finger pinch/scale/rotate state (0 B GC).
+    private bool _hasSecondPointer;
+    private int _secondPointerId;
+    private float _secondX;
+    private float _secondY;
+    private bool _isPinching;
+    private float _pinchInitialDist;
+    private float _pinchInitialAngle;
+    private float _pinchLastFocalX;
+    private float _pinchLastFocalY;
+    private float _pinchLastScale = 1f;
+    private float _pinchLastRotation;
+
     /// <summary>Creates a <see cref="TouchScrollGestureRecognizer"/> bound to <paramref name="controller"/>.</summary>
     public TouchScrollGestureRecognizer(
         FrameLoopController controller,
@@ -56,6 +69,9 @@ public sealed class TouchScrollGestureRecognizer
     /// <summary>True once the active touch sequence crossed touch slop into scroll-drag mode.</summary>
     public bool IsDragging => _isDragging;
 
+    /// <summary>True while a 2-finger multi-touch pinch/scale/rotate gesture is active.</summary>
+    public bool IsPinching => _isPinching;
+
     /// <summary>Processes a raw <see cref="TouchInputEvent"/> with 0 B GC allocation.</summary>
     public bool ProcessTouch(in TouchInputEvent e)
     {
@@ -77,15 +93,33 @@ public sealed class TouchScrollGestureRecognizer
     /// <summary>Resets any in-flight touch gesture (e.g., on background transition).</summary>
     public void Reset()
     {
-        if (!_hasActivePointer)
+        if (!_hasActivePointer && !_hasSecondPointer && !_isPinching)
         {
             return;
         }
 
+        if (_isPinching)
+        {
+            var cancelPinch = new PinchInputEvent(
+                GesturePhase.Cancelled,
+                _pinchLastFocalX,
+                _pinchLastFocalY,
+                scaleDelta: 1f,
+                rotationDeltaRadians: 0f,
+                modality: InputModality.Touch,
+                cumulativeScale: _pinchLastScale,
+                cumulativeRotationRadians: _pinchLastRotation);
+            _ = _controller.HandlePinchEvent(in cancelPinch);
+        }
+
         _hasActivePointer = false;
+        _hasSecondPointer = false;
+        _isPinching = false;
         _isDragging = false;
         _velocityX = 0f;
         _velocityY = 0f;
+        _pinchLastScale = 1f;
+        _pinchLastRotation = 0f;
         if (_overlayCoordinator is not null)
         {
             _overlayCoordinator.SuppressActivationDuringTouch = false;
@@ -96,10 +130,62 @@ public sealed class TouchScrollGestureRecognizer
 
     private bool HandleDown(in TouchInputEvent e)
     {
-        // Track a single primary touch pointer cleanly; ignore secondary contacts.
         if (_hasActivePointer)
         {
-            return false;
+            if (_hasSecondPointer || e.PointerId == _activePointerId)
+            {
+                return false;
+            }
+
+            // Second finger touched down: promote into 2-finger pinch (highest precedence) when a
+            // pinch target exists at the midpoint; otherwise ignore stray secondary touches so
+            // single-finger scroll/tap on non-pinchable surfaces continues uninterrupted.
+            float dx = e.X - _lastX;
+            float dy = e.Y - _lastY;
+            float focalX = (_lastX + e.X) * 0.5f;
+            float focalY = (_lastY + e.Y) * 0.5f;
+            var began = new PinchInputEvent(
+                GesturePhase.Began,
+                focalX,
+                focalY,
+                scaleDelta: 1f,
+                rotationDeltaRadians: 0f,
+                deltaX: 0f,
+                deltaY: 0f,
+                modality: InputModality.Touch,
+                cumulativeScale: 1f,
+                cumulativeRotationRadians: 0f);
+            if (!_controller.HandlePinchEvent(in began))
+            {
+                return false;
+            }
+
+            _hasSecondPointer = true;
+            _secondPointerId = e.PointerId;
+            _secondX = e.X;
+            _secondY = e.Y;
+
+            if (_isDragging)
+            {
+                _isDragging = false;
+                var cancelScroll = new PointerInputEvent(
+                    PointerEventKind.Scroll,
+                    x: _lastX,
+                    y: _lastY,
+                    scrollPhase: ScrollPhase.Cancelled,
+                    precise: true,
+                    modality: InputModality.Touch);
+                _ = _controller.HandlePointerEvent(in cancelScroll);
+            }
+
+            _pinchInitialDist = MathF.Max(1f, MathF.Sqrt((dx * dx) + (dy * dy)));
+            _pinchInitialAngle = MathF.Atan2(dy, dx);
+            _pinchLastFocalX = focalX;
+            _pinchLastFocalY = focalY;
+            _pinchLastScale = 1f;
+            _pinchLastRotation = 0f;
+            _isPinching = true;
+            return true;
         }
 
         _hasActivePointer = true;
@@ -130,6 +216,55 @@ public sealed class TouchScrollGestureRecognizer
 
     private bool HandleMove(in TouchInputEvent e)
     {
+        if (_isPinching)
+        {
+            if (e.PointerId == _activePointerId)
+            {
+                _lastX = e.X;
+                _lastY = e.Y;
+            }
+            else if (_hasSecondPointer && e.PointerId == _secondPointerId)
+            {
+                _secondX = e.X;
+                _secondY = e.Y;
+            }
+            else
+            {
+                return false;
+            }
+
+            float pdx = _secondX - _lastX;
+            float pdy = _secondY - _lastY;
+            float dist = MathF.Max(1f, MathF.Sqrt((pdx * pdx) + (pdy * pdy)));
+            float cumulativeScale = Math.Clamp(dist / _pinchInitialDist, 0.01f, 100f);
+            float scaleDelta = Math.Clamp(cumulativeScale / MathF.Max(0.01f, _pinchLastScale), 0.01f, 100f);
+            float angle = MathF.Atan2(pdy, pdx);
+            float cumulativeRotation = WrapAngleRadians(angle - _pinchInitialAngle);
+            float rotationDelta = WrapAngleRadians(cumulativeRotation - _pinchLastRotation);
+            float focalX = (_lastX + _secondX) * 0.5f;
+            float focalY = (_lastY + _secondY) * 0.5f;
+            float focalDx = focalX - _pinchLastFocalX;
+            float focalDy = focalY - _pinchLastFocalY;
+
+            _pinchLastFocalX = focalX;
+            _pinchLastFocalY = focalY;
+            _pinchLastScale = cumulativeScale;
+            _pinchLastRotation = cumulativeRotation;
+
+            var changed = new PinchInputEvent(
+                GesturePhase.Changed,
+                focalX,
+                focalY,
+                scaleDelta: scaleDelta,
+                rotationDeltaRadians: rotationDelta,
+                deltaX: focalDx,
+                deltaY: focalDy,
+                modality: InputModality.Touch,
+                cumulativeScale: cumulativeScale,
+                cumulativeRotationRadians: cumulativeRotation);
+            return _controller.HandlePinchEvent(in changed) || _controller.IsDirty;
+        }
+
         if (!_hasActivePointer || e.PointerId != _activePointerId)
         {
             return false;
@@ -156,7 +291,11 @@ public sealed class TouchScrollGestureRecognizer
 
         if (!_isDragging)
         {
-            if (_controller.HasActiveEdgePan || _controller.HasActiveHorizontalPan || _controller.HasRawPointerMoveCapture)
+            if (_controller.HasActiveEdgePan ||
+                _controller.HasActiveHorizontalPan ||
+                _controller.HasActivePan ||
+                _controller.HasActiveDrag ||
+                _controller.HasRawPointerMoveCapture)
             {
                 var rawDrag = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
                 return _controller.HandlePointerEvent(in rawDrag) || _controller.IsDirty;
@@ -170,13 +309,18 @@ public sealed class TouchScrollGestureRecognizer
                 return _controller.HandlePointerEvent(in move) || _controller.IsDirty;
             }
 
-            // If a directional edge-pan or bidirectional horizontal-pan handler was armed on Down,
-            // give it first opportunity to promote on the slop-crossing move before falling through to scroll promotion.
-            if (_controller.HasPendingEdgePan || _controller.HasPendingHorizontalPan)
+            // Disambiguator precedence before ScrollView promotion: EdgePan > PanEager / Draggable > HorizontalPan.
+            if (_controller.HasPendingEdgePan ||
+                _controller.HasPendingEagerPan ||
+                _controller.HasPendingDrag ||
+                _controller.HasPendingHorizontalPan)
             {
                 var panMove = new PointerInputEvent(PointerEventKind.Move, x: e.X, y: e.Y, modality: InputModality.Touch);
                 bool panHandled = _controller.HandlePointerEvent(in panMove);
-                if (_controller.HasActiveEdgePan || _controller.HasActiveHorizontalPan)
+                if (_controller.HasActiveEdgePan ||
+                    _controller.HasActivePan ||
+                    _controller.HasActiveDrag ||
+                    _controller.HasActiveHorizontalPan)
                 {
                     return panHandled || _controller.IsDirty;
                 }
@@ -211,6 +355,38 @@ public sealed class TouchScrollGestureRecognizer
 
     private bool HandleUp(in TouchInputEvent e)
     {
+        if (_isPinching)
+        {
+            if (e.PointerId != _activePointerId && (!_hasSecondPointer || e.PointerId != _secondPointerId))
+            {
+                return false;
+            }
+
+            _isPinching = false;
+            _hasActivePointer = false;
+            _hasSecondPointer = false;
+            _isDragging = false;
+            _velocityX = 0f;
+            _velocityY = 0f;
+            if (_overlayCoordinator is not null)
+            {
+                _overlayCoordinator.SuppressActivationDuringTouch = false;
+            }
+
+            var ended = new PinchInputEvent(
+                GesturePhase.Ended,
+                _pinchLastFocalX,
+                _pinchLastFocalY,
+                scaleDelta: 1f,
+                rotationDeltaRadians: 0f,
+                modality: InputModality.Touch,
+                cumulativeScale: _pinchLastScale,
+                cumulativeRotationRadians: _pinchLastRotation);
+            _pinchLastScale = 1f;
+            _pinchLastRotation = 0f;
+            return _controller.HandlePinchEvent(in ended) || _controller.IsDirty;
+        }
+
         if (!_hasActivePointer || e.PointerId != _activePointerId)
         {
             return false;
@@ -268,6 +444,38 @@ public sealed class TouchScrollGestureRecognizer
 
     private bool HandleCancel(in TouchInputEvent e)
     {
+        if (_isPinching)
+        {
+            if (e.PointerId != _activePointerId && (!_hasSecondPointer || e.PointerId != _secondPointerId))
+            {
+                return false;
+            }
+
+            _isPinching = false;
+            _hasActivePointer = false;
+            _hasSecondPointer = false;
+            _isDragging = false;
+            _velocityX = 0f;
+            _velocityY = 0f;
+            if (_overlayCoordinator is not null)
+            {
+                _overlayCoordinator.SuppressActivationDuringTouch = false;
+            }
+
+            var cancelled = new PinchInputEvent(
+                GesturePhase.Cancelled,
+                _pinchLastFocalX,
+                _pinchLastFocalY,
+                scaleDelta: 1f,
+                rotationDeltaRadians: 0f,
+                modality: InputModality.Touch,
+                cumulativeScale: _pinchLastScale,
+                cumulativeRotationRadians: _pinchLastRotation);
+            _pinchLastScale = 1f;
+            _pinchLastRotation = 0f;
+            return _controller.HandlePinchEvent(in cancelled) || _controller.IsDirty;
+        }
+
         if (!_hasActivePointer || e.PointerId != _activePointerId)
         {
             return false;
@@ -297,5 +505,20 @@ public sealed class TouchScrollGestureRecognizer
         }
 
         return _controller.HandlePointerCancel() || _controller.IsDirty;
+    }
+
+    private static float WrapAngleRadians(float radians)
+    {
+        while (radians > MathF.PI)
+        {
+            radians -= MathF.Tau;
+        }
+
+        while (radians < -MathF.PI)
+        {
+            radians += MathF.Tau;
+        }
+
+        return radians;
     }
 }

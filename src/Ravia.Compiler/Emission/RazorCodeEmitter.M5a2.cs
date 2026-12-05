@@ -395,9 +395,11 @@ internal sealed partial class RazorCodeEmitter
             bool hasAr = d.CustomAspectRatio.HasValue;
             string arExpr = hasAr ? StyleCodeEmitter.FormatFloat(d.CustomAspectRatio!.Value) : "0f";
             bool hasGrad = StyleCodeEmitter.TryFormatGradientSpecExpr(d, out string gradExpr);
+            bool hasCursor = d.CursorStyle is not null;
+            string cursorExpr = hasCursor ? $"global::Ravia.CursorStyle.{d.CursorStyle}" : "global::Ravia.CursorStyle.Auto";
             string idStr = styleId.ToString(CultureInfo.InvariantCulture);
 
-            if (hasAr || hasGrad || d.GradientCleared)
+            if (hasAr || hasGrad || d.GradientCleared || hasCursor)
             {
                 string gVar = "__grad" + idStr;
                 AppendIndent(indent);
@@ -410,6 +412,8 @@ internal sealed partial class RazorCodeEmitter
                     .Append(", in ").Append(gVar)
                     .Append(", ").Append(hasGrad ? "true" : "false")
                     .Append(", ").Append(d.GradientCleared ? "true" : "false")
+                    .Append(", ").Append(cursorExpr)
+                    .Append(", ").Append(hasCursor ? "true" : "false")
                     .AppendLine(");");
             }
 
@@ -440,9 +444,13 @@ internal sealed partial class RazorCodeEmitter
         string gtpVar = "__gtp" + id;
         string gClrVar = "__gClr" + id;
         string gSpecVar = "__gSpec" + id;
+        string curVar = "__cur" + id;
+        string hasCurVar = "__hasCur" + id;
 
         AppendIndent(indent);
         _renderBody.Append("float ").Append(arVar).Append(" = 0f; bool ").Append(hasArVar).AppendLine(" = false;");
+        AppendIndent(indent);
+        _renderBody.Append("global::Ravia.CursorStyle ").Append(curVar).Append(" = global::Ravia.CursorStyle.Auto; bool ").Append(hasCurVar).AppendLine(" = false;");
         AppendIndent(indent);
         _renderBody.Append("byte ").Append(gkVar).Append(" = 0; float ").Append(gaVar).Append(" = 90f; bool ").Append(gClrVar).AppendLine(" = false;");
         AppendIndent(indent);
@@ -469,11 +477,11 @@ internal sealed partial class RazorCodeEmitter
             ClassSegment seg = parsedClass.Segments[i];
             if (!seg.IsConditional)
             {
-                EmitVisualsDeltaAssignments(seg.Primary.Base, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent);
+                EmitVisualsDeltaAssignments(seg.Primary.Base, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent);
             }
             else
             {
-                EmitConditionalVisualsDelta(seg.Primary.Base, seg.FalseBranch!.Base, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent);
+                EmitConditionalVisualsDelta(seg.Primary.Base, seg.FalseBranch!.Base, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent);
             }
         }
 
@@ -506,12 +514,12 @@ internal sealed partial class RazorCodeEmitter
                 {
                     if (td is { HasAnyNodeVisuals: true })
                     {
-                        EmitVisualsDeltaAssignments(td, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent + 4);
+                        EmitVisualsDeltaAssignments(td, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent + 4);
                     }
                 }
                 else
                 {
-                    EmitConditionalVisualsDelta(td, fd, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent + 4);
+                    EmitConditionalVisualsDelta(td, fd, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent + 4);
                 }
             }
 
@@ -520,9 +528,9 @@ internal sealed partial class RazorCodeEmitter
         }
 
         // 3. Interactive variants (hover -> focus -> active, unscoped then sm..xl)
-        EmitInteractiveVisualsPass("Hover", "IsHovered", parsedClass, condVars, keyArg, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent);
-        EmitInteractiveVisualsPass("Focus", "IsFocused", parsedClass, condVars, keyArg, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent);
-        EmitInteractiveVisualsPass("Active", "IsPressed", parsedClass, condVars, keyArg, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent);
+        EmitInteractiveVisualsPass("Hover", "IsHovered", parsedClass, condVars, keyArg, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent);
+        EmitInteractiveVisualsPass("Focus", "IsFocused", parsedClass, condVars, keyArg, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent);
+        EmitInteractiveVisualsPass("Active", "IsPressed", parsedClass, condVars, keyArg, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent);
 
         // 4. Materialize GradientSpec and attach
         AppendIndent(indent);
@@ -557,7 +565,9 @@ internal sealed partial class RazorCodeEmitter
             .Append(", ").Append(hasArVar)
             .Append(", in ").Append(gSpecVar)
             .Append(", ").Append(gSpecVar).Append(".IsActive")
-            .Append(", ").Append(gClrVar).AppendLine(");");
+            .Append(", ").Append(gClrVar)
+            .Append(", ").Append(curVar)
+            .Append(", ").Append(hasCurVar).AppendLine(");");
 
         if (dynamicStyleExpr is not null)
         {
@@ -587,6 +597,8 @@ internal sealed partial class RazorCodeEmitter
         string gvpVar,
         string gtpVar,
         string gClrVar,
+        string curVar,
+        string hasCurVar,
         int indent)
     {
         bool any = false;
@@ -618,12 +630,12 @@ internal sealed partial class RazorCodeEmitter
             {
                 if (td.HasAnyNodeVisuals)
                 {
-                    EmitVisualsDeltaAssignments(td, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, inner);
+                    EmitVisualsDeltaAssignments(td, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, inner);
                 }
             }
             else
             {
-                EmitConditionalVisualsDelta(td, fd, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, inner);
+                EmitConditionalVisualsDelta(td, fd, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, inner);
             }
         }
 
@@ -657,12 +669,12 @@ internal sealed partial class RazorCodeEmitter
                 {
                     if (td is { HasAnyNodeVisuals: true })
                     {
-                        EmitVisualsDeltaAssignments(td, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, inner + 4);
+                        EmitVisualsDeltaAssignments(td, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, inner + 4);
                     }
                 }
                 else
                 {
-                    EmitConditionalVisualsDelta(td, fd, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, inner + 4);
+                    EmitConditionalVisualsDelta(td, fd, condVars[i]!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, inner + 4);
                 }
             }
 
@@ -721,6 +733,8 @@ internal sealed partial class RazorCodeEmitter
         string gvpVar,
         string gtpVar,
         string gClrVar,
+        string curVar,
+        string hasCurVar,
         int indent)
     {
         bool hasTrue = trueDelta is { HasAnyNodeVisuals: true };
@@ -733,7 +747,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("if (").Append(condVar).AppendLine(")");
             AppendIndent(indent);
             _renderBody.AppendLine("{");
-            EmitVisualsDeltaAssignments(trueDelta!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent + 4);
+            EmitVisualsDeltaAssignments(trueDelta!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent + 4);
             AppendIndent(indent);
             _renderBody.AppendLine("}");
         }
@@ -744,7 +758,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append(hasTrue ? "else" : $"if (!{condVar})").AppendLine();
             AppendIndent(indent);
             _renderBody.AppendLine("{");
-            EmitVisualsDeltaAssignments(falseDelta!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, indent + 4);
+            EmitVisualsDeltaAssignments(falseDelta!, arVar, hasArVar, gkVar, gaVar, gfVar, gvVar, gtVar, hasGfVar, hasGvVar, hasGtVar, gfpVar, gvpVar, gtpVar, gClrVar, curVar, hasCurVar, indent + 4);
             AppendIndent(indent);
             _renderBody.AppendLine("}");
         }
@@ -766,8 +780,16 @@ internal sealed partial class RazorCodeEmitter
         string gvpVar,
         string gtpVar,
         string gClrVar,
+        string curVar,
+        string hasCurVar,
         int indent)
     {
+        if (d.CursorStyle is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(curVar).Append(" = global::Ravia.CursorStyle.").Append(d.CursorStyle)
+                .Append("; ").Append(hasCurVar).AppendLine(" = true;");
+        }
         if (d.CustomAspectRatio.HasValue)
         {
             AppendIndent(indent);

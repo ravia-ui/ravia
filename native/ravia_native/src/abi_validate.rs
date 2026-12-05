@@ -20,6 +20,10 @@ use crate::abi_m5a2::{
     validate_gradients, validate_image_crops, validate_m5a2_buffers_disjoint,
     validate_node_ext_m5a2, GradientSpec, ImageCrop,
 };
+use crate::abi_m5b1::{
+    validate_canvas_commands, validate_canvas_node, validate_canvas_points,
+    validate_m5b1_buffers_disjoint, CanvasCommand, CanvasPoint, ELEMENT_KIND_CANVAS,
+};
 use crate::abi_visual::validate_visual_effects;
 
 /// Validates a raw FFI [`FramePacket`] pointer in linear `O(N)` time with zero heap allocations.
@@ -32,6 +36,7 @@ use crate::abi_visual::validate_visual_effects;
 /// # Errors
 /// Returns [`RaviaStatus::NullPointer`], [`RaviaStatus::InvalidArgument`],
 /// [`RaviaStatus::InvalidPacket`], or [`RaviaStatus::InvalidUtf8`] if validation fails.
+#[allow(clippy::too_many_lines)]
 pub unsafe fn validate_frame_packet<'a>(
     packet: *const FramePacket,
 ) -> Result<ValidatedFramePacket<'a>, RaviaStatus> {
@@ -55,6 +60,8 @@ pub unsafe fn validate_frame_packet<'a>(
         node_ext_indices,
         image_crops,
         gradients,
+        canvas_commands,
+        canvas_points,
     ) = unsafe { validate_side_tables(raw, node_count)? };
 
     if node_count == 0 {
@@ -73,6 +80,8 @@ pub unsafe fn validate_frame_packet<'a>(
             selection_highlights,
             image_crops,
             gradients,
+            canvas_commands,
+            canvas_points,
             root_node_index: NONE_INDEX,
             logical_width: raw.logical_width,
             logical_height: raw.logical_height,
@@ -106,6 +115,8 @@ pub unsafe fn validate_frame_packet<'a>(
         selection_highlights.len(),
         image_crops.len(),
         gradients.len(),
+        canvas_commands.len(),
+        canvas_points.len(),
     )?;
 
     // SAFETY: Non-null, aligned, disjoint pointers checked above; caller grants exclusive writeback.
@@ -123,6 +134,7 @@ pub unsafe fn validate_frame_packet<'a>(
         rich_text_spans,
         image_crops.len(),
         gradients.len(),
+        canvas_commands,
         raw.root_node_index,
     )?;
     validate_selection_highlights_for_nodes(selection_highlights, nodes, utf8_bytes)?;
@@ -139,6 +151,8 @@ pub unsafe fn validate_frame_packet<'a>(
         selection_highlights,
         image_crops,
         gradients,
+        canvas_commands,
+        canvas_points,
         root_node_index: raw.root_node_index,
         logical_width: raw.logical_width,
         logical_height: raw.logical_height,
@@ -193,6 +207,8 @@ fn validate_packet_buffers_disjoint(
     selection_highlight_count: usize,
     image_crop_count: usize,
     gradient_count: usize,
+    canvas_command_count: usize,
+    canvas_point_count: usize,
 ) -> Result<(), RaviaStatus> {
     let nodes_bytes = node_count
         .checked_mul(size_of::<ElementNode>())
@@ -243,6 +259,13 @@ fn validate_packet_buffers_disjoint(
         layout_bytes,
         image_crop_count,
         gradient_count,
+    )?;
+    validate_m5b1_buffers_disjoint(
+        raw,
+        layout_addr,
+        layout_bytes,
+        canvas_command_count,
+        canvas_point_count,
     )
 }
 
@@ -259,7 +282,7 @@ pub const fn ranges_overlap_or_wrap(
     a_start < b_end && b_start < a_end
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn validate_scene_tree(
     nodes: &[ElementNode],
     utf8_bytes: &[u8],
@@ -269,6 +292,7 @@ fn validate_scene_tree(
     rich_text_spans: &[RichTextSpan],
     image_crop_count: usize,
     gradient_count: usize,
+    canvas_commands: &[CanvasCommand],
     root_node_index: u32,
 ) -> Result<(), RaviaStatus> {
     const MAX_TREE_DEPTH: u16 = 128;
@@ -318,7 +342,7 @@ fn validate_scene_tree(
             None
         };
 
-        if node.kind > ELEMENT_KIND_RICH_TEXT
+        if node.kind > ELEMENT_KIND_CANVAS
             || node.style.overflow > 2
             || node.style.overflow_y > 3
             || node.style.overlay_placement > 11
@@ -351,6 +375,8 @@ fn validate_scene_tree(
             validate_rich_text_node(node, utf8_bytes, ext, rich_text_spans)?;
         } else if node.kind == ELEMENT_KIND_ICON {
             validate_icon_node(node, utf8_bytes)?;
+        } else if node.kind == ELEMENT_KIND_CANVAS {
+            validate_canvas_node(node, ext, canvas_commands)?;
         } else if node.kind == ELEMENT_KIND_IMAGE && node.first_child_index != NONE_INDEX {
             return Err(RaviaStatus::InvalidPacket);
         }
@@ -398,6 +424,8 @@ unsafe fn validate_side_tables<'a>(
         &'a [u16],
         &'a [ImageCrop],
         &'a [GradientSpec],
+        &'a [CanvasCommand],
+        &'a [CanvasPoint],
     ),
     RaviaStatus,
 > {
@@ -415,6 +443,15 @@ unsafe fn validate_side_tables<'a>(
         unsafe { validate_node_ext_indices(raw.node_ext_indices, node_count, node_exts.len())? };
     let image_crops = unsafe { validate_image_crops(raw.image_crops, raw.image_crop_count)? };
     let gradients = unsafe { validate_gradients(raw.gradients, raw.gradient_count)? };
+    let canvas_points =
+        unsafe { validate_canvas_points(raw.canvas_points, raw.canvas_point_count)? };
+    let canvas_commands = unsafe {
+        validate_canvas_commands(
+            raw.canvas_commands,
+            raw.canvas_command_count,
+            canvas_points.len(),
+        )?
+    };
     Ok((
         visual_effects,
         ripples,
@@ -424,5 +461,7 @@ unsafe fn validate_side_tables<'a>(
         node_ext_indices,
         image_crops,
         gradients,
+        canvas_commands,
+        canvas_points,
     ))
 }

@@ -52,6 +52,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _scene = scene;
         _componentHost = componentHost;
         _interaction = interaction;
+        _interaction.UseManualGestureClock = true;
         _currentModality = options.InputModality;
 
         _arena = new FrameArena();
@@ -121,6 +122,11 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         }
 
         _controller = new FrameLoopController(_scene, _arena, _renderer, initialMetrics);
+        if (options.PlatformPrimaryModifier.HasValue)
+        {
+            _interaction.PlatformPrimaryModifier = options.PlatformPrimaryModifier.Value;
+        }
+
         _touchRecognizer = new TouchScrollGestureRecognizer(_controller);
 
         // Render initial Frame 1 immediately so queries work right after Create().
@@ -185,6 +191,77 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
 
     /// <summary>Active input modality (<see cref="InputModality.Pointer"/> or <see cref="InputModality.Touch"/>).</summary>
     public InputModality CurrentModality => _currentModality;
+
+    /// <summary>Latest resolved desktop mouse cursor shape tracked by <see cref="FrameLoopController"/>.</summary>
+    public CursorStyle CurrentCursor => _controller.CurrentCursor;
+
+    /// <summary>Dispatches a key-down event with explicit OS repeat state and pumps the host.</summary>
+    public Task SendKeyAsync(
+        KeyCode key,
+        KeyModifiers modifiers,
+        bool isRepeat,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            _ = _controller.HandleKeyDown(key, modifiers, isRepeat);
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Dispatches a key-up event and pumps the host.</summary>
+    public Task SendKeyUpAsync(
+        KeyCode key,
+        KeyModifiers modifiers = KeyModifiers.None,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            _ = _controller.HandleKeyUp(key, modifiers);
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Updates live held keyboard modifiers (simulating <c>FlagsChanged</c>) and pumps the host.</summary>
+    public Task SetHeldModifiersAsync(KeyModifiers modifiers, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            _ = _controller.HandleModifiersChanged(modifiers);
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Moves the desktop pointer to (<paramref name="x"/>, <paramref name="y"/>) and pumps the host.</summary>
+    public Task MovePointerAsync(
+        float x,
+        float y,
+        KeyModifiers modifiers = KeyModifiers.None,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            var ev = new PointerInputEvent(PointerEventKind.Move, x, y, modifiers: modifiers, modality: InputModality.Pointer);
+            _ = _controller.HandlePointerEvent(in ev);
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
 
     /// <summary>Drains posted UI continuations and executes at most one demand-driven frame if dirty (0 B GC).</summary>
     public FrameStepResult Pump()
@@ -260,6 +337,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
                 _virtualClockSeconds += slice;
                 _ = DrainUiQueue();
                 _ = _controller.TickAnimations(slice);
+                _ = _controller.TickGestureTimers(slice);
                 _ = DrainUiQueue();
                 _ = StepControllerWithMetrics();
                 steps++;

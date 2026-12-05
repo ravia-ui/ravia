@@ -192,9 +192,9 @@ fn m5a1_abi_sizes_and_packet_validation() {
     assert_eq!(align_of::<RichTextSpan>(), 4);
     assert_eq!(size_of::<SelectionHighlight>(), 24);
     assert_eq!(align_of::<SelectionHighlight>(), 4);
-    assert_eq!(size_of::<FramePacket>(), 152);
+    assert_eq!(size_of::<FramePacket>(), 176);
     assert_eq!(align_of::<FramePacket>(), 8);
-    assert_eq!(UTF8_CAPACITY_BYTES, 635_392);
+    assert_eq!(UTF8_CAPACITY_BYTES, 438_784);
 
     // os_text_scale sanitization
     assert!((sanitize_os_text_scale(0.0).unwrap() - 1.0).abs() < 1e-6);

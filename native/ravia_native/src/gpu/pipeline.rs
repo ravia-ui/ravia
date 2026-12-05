@@ -58,6 +58,7 @@ pub(super) fn create_bind_group(
     image_sampler: &wgpu::Sampler,
     color_atlas_texture: &wgpu::Texture,
     frame_extras_buffer: &wgpu::Buffer,
+    canvas_clips_buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     let atlas_view = atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
     let image_atlas_view = image_atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -97,6 +98,10 @@ pub(super) fn create_bind_group(
             wgpu::BindGroupEntry {
                 binding: 7,
                 resource: frame_extras_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: canvas_clips_buffer.as_entire_binding(),
             },
         ],
     })
@@ -171,6 +176,16 @@ pub(super) fn create_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroup
             wgpu::BindGroupLayoutEntry {
                 binding: 7,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,

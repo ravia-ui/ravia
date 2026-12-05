@@ -170,12 +170,14 @@ impl ImageGpuCache {
         self.budget_bytes = max_bytes.max(1024 * 1024);
     }
 
-    /// Pre-pins all resident GPU handles referenced by `nodes` for `current_frame` before
-    /// `sync_from_store` uploads newly staged textures, preventing same-frame LRU eviction.
+    /// Pre-pins all resident GPU handles referenced by `nodes` and `canvas_commands` (`ImageRect`)
+    /// for `current_frame` before `sync_from_store` uploads newly staged textures, preventing
+    /// same-frame LRU eviction.
     pub fn pin_frame_handles(
         &mut self,
         context_id: u64,
         nodes: &[ElementNode],
+        canvas_commands: &[crate::abi_m5b1::CanvasCommand],
         current_frame: u64,
     ) {
         if self.atlas_tiles.is_empty() && self.standalone_textures.is_empty() {
@@ -189,15 +191,30 @@ impl ImageGpuCache {
                 id: node.text_utf8_offset,
                 generation: node.text_utf8_length,
             };
-            if !handle.is_valid() {
+            self.pin_single_handle(context_id, handle, current_frame);
+        }
+        for cmd in canvas_commands {
+            if cmd.op != crate::abi_m5b1::CANVAS_OP_IMAGE_RECT {
                 continue;
             }
-            let key = ContextImageKey { context_id, handle };
-            if let Some(tile) = self.atlas_tiles.get_mut(&key) {
-                tile.last_used_frame = current_frame;
-            } else if let Some(standalone) = self.standalone_textures.get_mut(&key) {
-                standalone.last_used_frame = current_frame;
-            }
+            let handle = RaviaImageHandle {
+                id: cmd.u0,
+                generation: cmd.u1,
+            };
+            self.pin_single_handle(context_id, handle, current_frame);
+        }
+    }
+
+    #[inline]
+    fn pin_single_handle(&mut self, context_id: u64, handle: RaviaImageHandle, current_frame: u64) {
+        if !handle.is_valid() {
+            return;
+        }
+        let key = ContextImageKey { context_id, handle };
+        if let Some(tile) = self.atlas_tiles.get_mut(&key) {
+            tile.last_used_frame = current_frame;
+        } else if let Some(standalone) = self.standalone_textures.get_mut(&key) {
+            standalone.last_used_frame = current_frame;
         }
     }
 

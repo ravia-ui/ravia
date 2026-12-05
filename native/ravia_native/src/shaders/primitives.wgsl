@@ -30,6 +30,17 @@ struct FrameExtrasUniform {
     affines: array<vec4<f32>, 255>,
 };
 
+struct GpuRoundedClip {
+    center_half: vec4<f32>, // [cx_px, cy_px, hw_px, hh_px]
+    radii_px: vec4<f32>,    // [r_tl, r_tr, r_br, r_bl]
+    inv_affine: vec4<f32>,  // inverse 2x2 [inv_a, inv_b, inv_c, inv_d]
+    clip_meta: vec4<u32>,   // [parent_slot (0..=63), 0, 0, 0]
+};
+
+struct CanvasClipUniform {
+    clips: array<GpuRoundedClip, 63>,
+};
+
 @group(0) @binding(0)
 var<uniform> viewport: ViewportUniform;
 
@@ -53,6 +64,9 @@ var color_glyph_atlas: texture_2d<f32>;
 
 @group(0) @binding(7)
 var<uniform> frame_extras: FrameExtrasUniform;
+
+@group(0) @binding(8)
+var<uniform> canvas_clips: CanvasClipUniform;
 
 @group(1) @binding(0)
 var standalone_image: texture_2d<f32>;
@@ -109,7 +123,7 @@ fn vs_main(
         expand_px = max(1.0, 1.0 / max(aa_min, 1e-3));
     }
 
-    let kind = inst.packed_colors.x & 0xFFu;
+    let kind = inst.packed_colors.x & 0x0Fu;
     var quad_min = inst.rect_px.xy;
     var quad_max = inst.rect_px.xy + inst.rect_px.zw;
     var pivot = inst.rect_px.xy + inst.rect_px.zw * 0.5;
@@ -123,9 +137,9 @@ fn vs_main(
         quad_min = shadow_origin - vec2<f32>(expand);
         quad_max = shadow_origin + inst.rect_px.zw + vec2<f32>(expand);
         pivot = shadow_origin + inst.rect_px.zw * 0.5;
-    } else if kind == 1u || kind == 3u || kind == 4u {
-        // Expand SDF quad/image/ripple geometry by >= 1 physical px so fractional/rotated/sheared
-        // edges cover adjacent pixel centers without clipping AA.
+    } else if kind == 1u || kind == 3u || kind == 4u || kind == 5u || kind == 6u || kind == 7u {
+        // Expand SDF geometry by >= 1 physical px so fractional/rotated/sheared edges cover
+        // adjacent pixel centers without clipping anti-aliasing.
         quad_min = quad_min - vec2<f32>(expand_px);
         quad_max = quad_max + vec2<f32>(expand_px);
     }
@@ -303,6 +317,98 @@ fn fast_erf(x: f32) -> f32 {
     return s * sqrt(max(0.0, 1.0 - exp(-term)));
 }
 
+// Bounded 4-deep rotated/sheared rounded-clip evaluation (`0` = no clip, 1-step fast path when unnested).
+fn eval_rounded_clip(rclip_slot: u32, pos_px: vec2<f32>) -> f32 {
+    var slot = rclip_slot;
+    var cov = 1.0;
+    for (var step = 0u; step < 4u; step = step + 1u) {
+        if slot == 0u {
+            break;
+        }
+        let clip = canvas_clips.clips[min(slot - 1u, 62u)];
+        let d = pos_px - clip.center_half.xy;
+        let inv = clip.inv_affine;
+        let local = vec2<f32>(inv.x * d.x + inv.y * d.y, inv.z * d.x + inv.w * d.y);
+        let half_sz = max(clip.center_half.zw, vec2<f32>(0.5));
+        let dist = sd_rounded_box(local, half_sz, clip.radii_px);
+        let grad_len = max(
+            min(length(vec2<f32>(inv.x, inv.y)), length(vec2<f32>(inv.z, inv.w))),
+            1e-3,
+        );
+        let aa_clip = 1.0 / max(grad_len, 1e-3);
+        cov = cov * clamp(0.5 - dist * aa_clip, 0.0, 1.0);
+        if cov <= 0.001 {
+            return 0.0;
+        }
+        slot = clip.clip_meta.x;
+    }
+    return cov;
+}
+
+// Gradient-normalized ellipse signed distance (exact constant-width AA stroke for circles & eccentric ovals).
+fn sd_ellipse_norm(p: vec2<f32>, r: vec2<f32>) -> f32 {
+    let safe_r = max(r, vec2<f32>(0.5));
+    let k0 = length(p / safe_r);
+    if k0 <= 1e-6 {
+        return -min(safe_r.x, safe_r.y);
+    }
+    let k1 = length(p / (safe_r * safe_r));
+    return k0 * (k0 - 1.0) / max(k1, 1e-6);
+}
+
+// Perimeter arc-length coordinate `s` around a rounded rectangle for crisp corner-wrapping dashes.
+fn rrect_perimeter_pos(p: vec2<f32>, half_size: vec2<f32>, raw_r: f32) -> f32 {
+    let r = clamp(raw_r, 0.0, min(half_size.x, half_size.y));
+    let sx = max(half_size.x - r, 0.0);
+    let sy = max(half_size.y - r, 0.0);
+    let top_len = 2.0 * sx;
+    let right_len = 2.0 * sy;
+    let arc_len = 1.57079632679 * r;
+
+    if abs(p.x) < sx && abs(p.y) < sy {
+        let d_top = p.y + half_size.y;
+        let d_bot = half_size.y - p.y;
+        let d_left = p.x + half_size.x;
+        let d_right = half_size.x - p.x;
+        if d_top <= d_bot && d_top <= d_left && d_top <= d_right {
+            return p.x + sx;
+        }
+        if d_right <= d_bot && d_right <= d_left {
+            return top_len + arc_len + (p.y + sy);
+        }
+        if d_bot <= d_left {
+            return top_len + 2.0 * arc_len + right_len + (sx - p.x);
+        }
+        return 2.0 * top_len + 3.0 * arc_len + right_len + (sy - p.y);
+    }
+    if p.y <= -sy && abs(p.x) <= sx {
+        return p.x + sx;
+    }
+    if p.x > sx && p.y < -sy {
+        let ang = atan2(p.y + sy, p.x - sx) + 1.57079632679;
+        return top_len + clamp(ang, 0.0, 1.57079632679) * r;
+    }
+    if p.x >= sx && abs(p.y) <= sy {
+        return top_len + arc_len + (p.y + sy);
+    }
+    if p.x > sx && p.y > sy {
+        let ang = atan2(p.y - sy, p.x - sx);
+        return top_len + arc_len + right_len + clamp(ang, 0.0, 1.57079632679) * r;
+    }
+    if p.y >= sy && abs(p.x) <= sx {
+        return top_len + 2.0 * arc_len + right_len + (sx - p.x);
+    }
+    if p.x < -sx && p.y > sy {
+        let ang = atan2(p.y - sy, p.x + sx) - 1.57079632679;
+        return 2.0 * top_len + 2.0 * arc_len + right_len + clamp(ang, 0.0, 1.57079632679) * r;
+    }
+    if p.x <= -sx && abs(p.y) <= sy {
+        return 2.0 * top_len + 3.0 * arc_len + right_len + (sy - p.y);
+    }
+    let ang = atan2(-(p.x + sx), -(p.y + sy));
+    return 2.0 * top_len + 3.0 * arc_len + 2.0 * right_len + clamp(1.57079632679 - ang, 0.0, 1.57079632679) * r;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Hierarchical clip rect enforcement (`OverflowMode::Clip`), including zero-area collapsed rects.
@@ -315,14 +421,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
 
-    let opacity = unpack_opacity(in.packed_colors.w);
+    let rclip_slot = ((in.packed_colors.x >> 4u) & 0x0Fu)
+        | (((in.packed_colors.x >> 15u) & 1u) << 4u)
+        | (((in.packed_colors.x >> 23u) & 1u) << 5u);
+    var rclip_cov = 1.0;
+    if rclip_slot != 0u {
+        rclip_cov = eval_rounded_clip(rclip_slot, in.pos_px);
+        if rclip_cov <= 0.001 {
+            discard;
+        }
+    }
+
+    let opacity = unpack_opacity(in.packed_colors.w) * rclip_cov;
     if opacity <= 0.001 {
         discard;
     }
 
-    let kind = in.packed_colors.x & 0xFFu;
-    let primary_palette = (in.packed_colors.x >> 8u) & 0xFFu;
-    let secondary_palette = (in.packed_colors.x >> 16u) & 0xFFu;
+    let kind = in.packed_colors.x & 0x0Fu;
+    let primary_palette = (in.packed_colors.x >> 8u) & 0x7Fu;
+    let secondary_palette = (in.packed_colors.x >> 16u) & 0x7Fu;
     let primary_color = resolve_color(primary_palette, in.packed_colors.y);
 
     if kind == 2u {
@@ -430,6 +547,114 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let feather = max(1.0, in.params.w);
         let ripple_cov = 1.0 - smoothstep(-feather, 0.5 / aa, d_ripple);
         let final_a = primary_color.a * outer_alpha * ripple_cov * opacity;
+        if final_a <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(primary_color.rgb, final_a);
+    }
+
+    if kind == 5u {
+        // kind == 5u: Analytic oval / ellipse / circle with optional fill + constant-width AA stroke.
+        let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
+        let dist = sd_ellipse_norm(in.local_px, half_size);
+        let outer_alpha = clamp(0.5 - dist * aa, 0.0, 1.0);
+        if outer_alpha <= 0.001 {
+            discard;
+        }
+        let stroke_w = max(0.0, in.params.x);
+        if stroke_w > 0.0 {
+            let stroke_color = resolve_color(secondary_palette, in.packed_colors.z);
+            let inner_dist = dist + stroke_w;
+            let stroke_mix = clamp(0.5 + inner_dist * aa, 0.0, 1.0);
+            let stroke_a = stroke_color.a * stroke_mix;
+            let fill_under_a = primary_color.a * (1.0 - stroke_a);
+            let combined_a = stroke_a + fill_under_a;
+            let final_a = combined_a * outer_alpha * opacity;
+            if final_a <= 0.001 {
+                discard;
+            }
+            let rgb = (stroke_color.rgb * stroke_a + primary_color.rgb * fill_under_a) / max(combined_a, 1e-5);
+            return vec4<f32>(rgb, final_a);
+        }
+        let final_a = primary_color.a * outer_alpha * opacity;
+        if final_a <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(primary_color.rgb, final_a);
+    }
+
+    if kind == 6u {
+        // kind == 6u: Analytic line/polyline segment with round or butt caps, optional dashes, and
+        // optional start-vertex disk subtraction for translucent polyline joints.
+        let a_pt = in.radii_or_uv.xy;
+        let b_pt = in.radii_or_uv.zw;
+        let ab = b_pt - a_pt;
+        let seg_len = max(length(ab), 1e-4);
+        let dir = ab / seg_len;
+        let ap = in.local_px - a_pt;
+        let proj = dot(ap, dir);
+        let perp = abs(ap.x * dir.y - ap.y * dir.x);
+        let half_w = max(in.params.x, 0.5);
+        let seg_flags = (in.packed_colors.x >> 24u) & 0xFFu;
+        let round_caps = (seg_flags & 1u) != 0u;
+        let trim_start = (seg_flags & 2u) != 0u;
+
+        var sd = 0.0;
+        if round_caps {
+            let t = clamp(proj / seg_len, 0.0, 1.0);
+            sd = length(in.local_px - (a_pt + ab * t)) - half_w;
+        } else {
+            let cap_d = max(-proj, proj - seg_len);
+            let edge_d = perp - half_w;
+            sd = max(cap_d, edge_d);
+        }
+
+        if trim_start {
+            let start_disk = length(in.local_px - a_pt) - half_w;
+            sd = max(sd, -start_disk);
+        }
+
+        var cov = clamp(0.5 - sd * aa, 0.0, 1.0);
+        let dash_len = in.params.y;
+        let gap_len = in.params.z;
+        if dash_len > 0.0 && gap_len > 0.0 {
+            let period = dash_len + gap_len;
+            let s = proj + in.params.w;
+            let cycle = s - floor(s / period) * period;
+            let dash_d = max(-cycle, cycle - dash_len);
+            let dash_cov = clamp(0.5 - dash_d * aa, 0.0, 1.0);
+            cov = cov * dash_cov;
+        }
+
+        let final_a = primary_color.a * cov * opacity;
+        if final_a <= 0.001 {
+            discard;
+        }
+        return vec4<f32>(primary_color.rgb, final_a);
+    }
+
+    if kind == 7u {
+        // kind == 7u: Analytic dashed rounded-rectangle outline with exact perimeter arc-length dashes.
+        let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
+        let stroke_w = max(in.params.x, 1.0);
+        let dist = sd_rounded_box(in.local_px, half_size, in.radii_or_uv);
+        let ring_d = abs(dist + stroke_w * 0.5) - stroke_w * 0.5;
+        var cov = clamp(0.5 - ring_d * aa, 0.0, 1.0);
+        if cov <= 0.001 {
+            discard;
+        }
+
+        let dash_len = in.params.y;
+        let gap_len = in.params.z;
+        if dash_len > 0.0 && gap_len > 0.0 {
+            let period = dash_len + gap_len;
+            let s = rrect_perimeter_pos(in.local_px, half_size, in.radii_or_uv.x) + in.params.w;
+            let cycle = s - floor(s / period) * period;
+            let dash_d = max(-cycle, cycle - dash_len);
+            cov = cov * clamp(0.5 - dash_d * aa, 0.0, 1.0);
+        }
+
+        let final_a = primary_color.a * cov * opacity;
         if final_a <= 0.001 {
             discard;
         }

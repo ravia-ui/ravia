@@ -54,7 +54,7 @@ public interface IRaviaDriver : IAsyncDisposable
         TimeSpan? duration = null,
         CancellationToken ct = default);
 
-    /// <summary>Dispatches a two-finger pinch gesture around <paramref name="focalPoint"/> (throws <see cref="NotSupportedException"/> in <see cref="RaviaTestHost"/> until M5b multi-touch lands).</summary>
+    /// <summary>Dispatches a two-finger touch or trackpad pinch gesture around <paramref name="focalPoint"/> scaling linearly to <paramref name="scaleDelta"/>.</summary>
     Task PinchAsync(
         UiPoint focalPoint,
         float scaleDelta,

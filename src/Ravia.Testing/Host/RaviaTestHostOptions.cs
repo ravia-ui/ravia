@@ -86,4 +86,10 @@ public sealed class RaviaTestHostOptions
     /// <see cref="IRaviaDriver.GetRuntimeErrorsAsync"/> so E2E driver assertions can inspect them.
     /// </summary>
     public bool CaptureExceptions { get; init; }
+
+    /// <summary>
+    /// Optional override for the platform primary shortcut modifier (<see cref="KeyModifiers.Meta"/> on macOS,
+    /// <see cref="KeyModifiers.Control"/> on Windows/Linux/Android) for deterministic cross-platform shortcut tests.
+    /// </summary>
+    public KeyModifiers? PlatformPrimaryModifier { get; init; }
 }

@@ -69,6 +69,21 @@ public interface IRaviaScene
     /// <summary>True while a bidirectional horizontal pan gesture is actively captured.</summary>
     bool HasActiveHorizontalPan => false;
 
+    /// <summary>True when a pending 2D pan gesture has <c>GestureEager</c> enabled.</summary>
+    bool HasPendingEagerPan => false;
+
+    /// <summary>True while a 2D pan gesture is actively tracking pointer/touch movement.</summary>
+    bool HasActivePan => false;
+
+    /// <summary>True while a <c>&lt;Draggable&gt;</c> source is armed and awaiting drag activation.</summary>
+    bool HasPendingDrag => false;
+
+    /// <summary>True while an in-app <c>&lt;Draggable&gt;</c> drag session is active.</summary>
+    bool HasActiveDrag => false;
+
+    /// <summary>Remaining seconds until the next demand-driven gesture timer fires, or <c>-1</c> when idle.</summary>
+    float NextGestureTimerDelaySeconds => -1f;
+
     /// <summary>Returns <c>true</c> if a platform Back navigation action would currently be handled by this scene.</summary>
     bool CanHandleBack(FrameArena arena)
     {
@@ -153,6 +168,67 @@ public interface IRaviaScene
         _ = modifiers;
         _ = arena;
         return OnKeyDown(key, ref invalidation);
+    }
+
+    /// <summary>
+    /// Handles a key-down event with modifier flags, active <see cref="FrameArena"/>, and OS repeat state
+    /// (defaults to forwarding to <see cref="OnKeyDown(KeyCode, KeyModifiers, ref SceneInvalidation, FrameArena)"/>).
+    /// </summary>
+    bool OnKeyDown(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena, bool isRepeat)
+    {
+        _ = isRepeat;
+        return OnKeyDown(key, modifiers, ref invalidation, arena);
+    }
+
+    /// <summary>Handles a key-up event, updating held modifiers and dispatching <see cref="UiEventKind.KeyUp"/>.</summary>
+    bool OnKeyUp(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena)
+    {
+        _ = key;
+        _ = modifiers;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Handles a live held-modifier transition (e.g., macOS <c>FlagsChanged</c>).</summary>
+    bool OnModifiersChanged(KeyModifiers modifiers, ref SceneInvalidation invalidation)
+    {
+        _ = modifiers;
+        return false;
+    }
+
+    /// <summary>Read-only peek checking whether an active <c>&lt;ShortcutScope&gt;</c> matches the chord.</summary>
+    bool HasMatchingShortcut(KeyCode key, KeyModifiers modifiers, bool isRepeat, FrameArena arena)
+    {
+        _ = key;
+        _ = modifiers;
+        _ = isRepeat;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Handles a 2-finger touch or trackpad pinch/scale/rotate gesture event.</summary>
+    bool OnPinchEvent(in PinchInputEvent e, FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        _ = e;
+        _ = arena;
+        return false;
+    }
+
+    /// <summary>Advances demand-driven gesture timers (<c>OnLongPress</c> / long-press drag).</summary>
+    bool TickGestureTimers(FrameArena arena, float deltaTimeSeconds, ref SceneInvalidation invalidation)
+    {
+        _ = arena;
+        _ = deltaTimeSeconds;
+        return false;
+    }
+
+    /// <summary>Resolves the effective desktop <see cref="CursorStyle"/> at (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>
+    CursorStyle ResolveCursor(FrameArena arena, float logicalX, float logicalY)
+    {
+        _ = arena;
+        _ = logicalX;
+        _ = logicalY;
+        return CursorStyle.Default;
     }
 
     /// <summary>Handles printable UTF-8 text input routed to a focused <c>&lt;TextInput&gt;</c>.</summary>

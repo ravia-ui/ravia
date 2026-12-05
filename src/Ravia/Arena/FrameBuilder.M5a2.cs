@@ -30,8 +30,8 @@ public unsafe ref partial struct FrameBuilder
         _state.TryAttachGradient(nodeIndex, in gradient);
 
     /// <summary>
-    /// Attaches element-local custom aspect ratio and/or GPU gradient metadata to <paramref name="nodeIndex"/>
-    /// without affecting inheritable typography scopes (0 B GC).
+    /// Attaches element-local custom aspect ratio, GPU gradient, and/or desktop mouse cursor metadata
+    /// to <paramref name="nodeIndex"/> without affecting inheritable typography scopes (0 B GC).
     /// </summary>
     public void AttachNodeVisuals(
         uint nodeIndex,
@@ -39,8 +39,10 @@ public unsafe ref partial struct FrameBuilder
         bool hasCustomAspectRatio,
         in GradientSpec gradient,
         bool hasGradient,
-        bool clearGradient = false) =>
-        _state.AttachNodeVisuals(nodeIndex, customAspectRatio, hasCustomAspectRatio, in gradient, hasGradient, clearGradient);
+        bool clearGradient = false,
+        CursorStyle cursor = CursorStyle.Auto,
+        bool hasCursor = false) =>
+        _state.AttachNodeVisuals(nodeIndex, customAspectRatio, hasCustomAspectRatio, in gradient, hasGradient, clearGradient, cursor, hasCursor);
 
     /// <summary>
     /// Emits an <c>&lt;Image&gt;</c> or <c>&lt;SvgImage&gt;</c> leaf node with an attached

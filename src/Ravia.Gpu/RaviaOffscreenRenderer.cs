@@ -328,11 +328,15 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 FrameBuilder builder = _arena.BeginFrame(LogicalWidth, LogicalHeight, DpiScale, in interaction, _host);
                 buildFrame(ref builder);
 
-                if (pass < MaxLayoutSettlePasses - 1 && _host.ImageSlots.HasAnySlots)
+                if (pass < MaxLayoutSettlePasses - 1 &&
+                    (_host.ImageSlots.HasAnySlots || _host.HasPendingLayoutSettleWaiters))
                 {
                     _context.ComputeLayout(_arena);
-                    bool upgraded = _host.ImageSlots.SyncFromLayoutAndReportUpgrades(_arena, _host, _host.CurrentFrame);
-                    if (upgraded || HasPendingPostLayoutUpgrade())
+                    bool upgraded = _host.ImageSlots.HasAnySlots &&
+                        _host.ImageSlots.SyncFromLayoutAndReportUpgrades(_arena, _host, _host.CurrentFrame);
+                    bool settledDirtied = _host.HasPendingLayoutSettleWaiters &&
+                        _host.SyncLayoutSettleWaiters(_arena);
+                    if (upgraded || settledDirtied || HasPendingPostLayoutUpgrade() || _host.HasDirtyComponents)
                     {
                         continue;
                     }
@@ -346,6 +350,7 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         finally
         {
             _host.ImageSlots.Clear();
+            _host.ClearControlStates();
         }
     }
 
@@ -393,11 +398,15 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 _host.RenderRoot(ref builder, rootId);
                 _host.PruneUnvisitedChildren();
 
-                if (pass < MaxLayoutSettlePasses - 1 && _host.ImageSlots.HasAnySlots)
+                if (pass < MaxLayoutSettlePasses - 1 &&
+                    (_host.ImageSlots.HasAnySlots || _host.HasPendingLayoutSettleWaiters))
                 {
                     _context.ComputeLayout(_arena);
-                    bool upgraded = _host.ImageSlots.SyncFromLayoutAndReportUpgrades(_arena, _host, _host.CurrentFrame);
-                    if (upgraded || _host.HasDirtyComponents)
+                    bool upgraded = _host.ImageSlots.HasAnySlots &&
+                        _host.ImageSlots.SyncFromLayoutAndReportUpgrades(_arena, _host, _host.CurrentFrame);
+                    bool settledDirtied = _host.HasPendingLayoutSettleWaiters &&
+                        _host.SyncLayoutSettleWaiters(_arena);
+                    if (upgraded || settledDirtied || _host.HasDirtyComponents)
                     {
                         continue;
                     }

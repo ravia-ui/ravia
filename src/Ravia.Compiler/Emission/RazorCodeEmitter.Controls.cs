@@ -630,7 +630,13 @@ internal sealed partial class RazorCodeEmitter
 
     private bool TryBindEventAttribute(RazorAttributeNode attr, List<BoundEvent> boundEvents)
     {
-        if (!EventAttributeToKind.TryGetValue(attr.Name, out string? eventKind))
+        if (!EventAttributeToKind.TryGetValue(attr.Name, out string? eventKind) &&
+            !TryMapM5b1EventAttribute(attr.Name, out eventKind))
+        {
+            return false;
+        }
+
+        if (eventKind is null)
         {
             return false;
         }

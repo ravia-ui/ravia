@@ -85,6 +85,14 @@ public sealed partial class RaviaRemoteDriver
         TimeSpan? duration = null,
         CancellationToken ct = default)
     {
+        RaviaDiagnosticsAgent.ValidateFinitePoint(focalPoint, nameof(focalPoint));
+        _ = RaviaDiagnosticsAgent.ValidatePinchScaleDelta(scaleDelta);
+        RaviaDiagnosticsAgent.ValidateDragSteps(steps);
+        if (duration.HasValue)
+        {
+            _ = RaviaDiagnosticsAgent.ValidateGestureDurationSeconds(duration.Value.TotalSeconds, defaultSeconds: steps * (1f / 60f));
+        }
+
         _ = await CallRequiredAsync(
             "driver.pinch",
             new RpcPinchParams(focalPoint, scaleDelta, steps, duration?.TotalSeconds),

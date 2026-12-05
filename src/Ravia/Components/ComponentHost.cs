@@ -42,6 +42,11 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly BackHandlerStack _backHandlers = new();
     private readonly EdgePanHandlerStack _edgePanHandlers = new();
     private readonly HorizontalPanHandlerStack _horizontalPanHandlers = new();
+    private readonly GestureTargetTable _gestureTargets = new();
+    private readonly DragSessionManager _dragSession = new();
+    private readonly ShortcutScopeTable _shortcutScopes = new();
+    private readonly ModifierObserverStack _modifierObservers = new();
+    private KeyModifiers _heldModifiers;
     private readonly Lock _pendingLock = new();
 
     private ITextMetricsProvider? _textMetrics;

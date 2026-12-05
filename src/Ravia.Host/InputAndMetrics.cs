@@ -154,6 +154,78 @@ public readonly struct TouchInputEvent
 }
 
 /// <summary>
+/// Zero-GC multi-touch or trackpad pinch/scale/rotate gesture payload delivered into <see cref="FrameLoopController"/>.
+/// </summary>
+public readonly struct PinchInputEvent
+{
+    /// <summary>Continuous gesture phase.</summary>
+    public readonly GesturePhase Phase;
+
+    /// <summary>Focal point logical X coordinate in viewport space.</summary>
+    public readonly float FocalX;
+
+    /// <summary>Focal point logical Y coordinate in viewport space.</summary>
+    public readonly float FocalY;
+
+    /// <summary>Per-update multiplicative scale delta (<c>1.0</c> = no change; positive finite).</summary>
+    public readonly float ScaleDelta;
+
+    /// <summary>Cumulative multiplicative scale relative to <see cref="GesturePhase.Began"/> (<c>1.0</c> at start).</summary>
+    public readonly float CumulativeScale;
+
+    /// <summary>Per-update clockwise rotation delta in radians.</summary>
+    public readonly float RotationDeltaRadians;
+
+    /// <summary>Cumulative clockwise rotation in radians relative to <see cref="GesturePhase.Began"/>.</summary>
+    public readonly float CumulativeRotationRadians;
+
+    /// <summary>Focal-point horizontal pan delta in logical points.</summary>
+    public readonly float DeltaX;
+
+    /// <summary>Focal-point vertical pan delta in logical points.</summary>
+    public readonly float DeltaY;
+
+    /// <summary>Active keyboard modifier bitflags.</summary>
+    public readonly KeyModifiers Modifiers;
+
+    /// <summary>Input modality originating this pinch event.</summary>
+    public readonly InputModality Modality;
+
+    /// <summary>Alias for <see cref="ScaleDelta"/> mapped to <see cref="UiEvent.Scale"/>.</summary>
+    public float Scale => ScaleDelta;
+
+    /// <summary>Alias for <see cref="RotationDeltaRadians"/> mapped to <see cref="UiEvent.RotationRadians"/>.</summary>
+    public float RotationRadians => RotationDeltaRadians;
+
+    /// <summary>Creates a <see cref="PinchInputEvent"/>.</summary>
+    public PinchInputEvent(
+        GesturePhase phase,
+        float focalX,
+        float focalY,
+        float scaleDelta = 1f,
+        float rotationDeltaRadians = 0f,
+        float deltaX = 0f,
+        float deltaY = 0f,
+        KeyModifiers modifiers = KeyModifiers.None,
+        InputModality modality = InputModality.Touch,
+        float cumulativeScale = 0f,
+        float cumulativeRotationRadians = 0f)
+    {
+        Phase = phase;
+        FocalX = focalX;
+        FocalY = focalY;
+        ScaleDelta = scaleDelta;
+        CumulativeScale = cumulativeScale > 0f ? cumulativeScale : scaleDelta;
+        RotationDeltaRadians = rotationDeltaRadians;
+        CumulativeRotationRadians = cumulativeRotationRadians;
+        DeltaX = deltaX;
+        DeltaY = deltaY;
+        Modifiers = modifiers;
+        Modality = modality;
+    }
+}
+
+/// <summary>
 /// Per-window logical and physical viewport metrics (never stored as a static global).
 /// </summary>
 public readonly record struct ViewportMetrics(

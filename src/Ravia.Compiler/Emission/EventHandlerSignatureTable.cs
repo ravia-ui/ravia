@@ -11,6 +11,11 @@ internal enum EventHandlerParamKind : byte
     None = 0,
     InUiEvent = 1,
     ByValueUiEvent = 2,
+    DropPayloadOnly = 3,
+    DropPayloadAndInArgs = 4,
+    DropPayloadAndByValueArgs = 5,
+    CanvasContextOnly = 6,
+    CanvasContextAndSize = 7,
 }
 
 internal readonly struct PartialMethodSignature : IEquatable<PartialMethodSignature>, IComparable<PartialMethodSignature>
@@ -204,6 +209,186 @@ internal static class EventHandlerSignatureTable
         return "()";
     }
 
+    public static string ResolveDropCallArgs(
+        string handlerName,
+        string payloadVar,
+        string argsVar,
+        string ns,
+        string componentName,
+        EquatableArray<PartialMethodSignature> externalMethods,
+        List<PartialMethodSignature> localMethods,
+        out bool usesArgs)
+    {
+        usesArgs = false;
+        string lookup = handlerName.StartsWith("this.", StringComparison.Ordinal)
+            ? handlerName.Substring(5)
+            : handlerName;
+        if (lookup.IndexOf('.') >= 0)
+        {
+            return $"({payloadVar})";
+        }
+
+        bool hasZeroParam = false;
+        bool hasInUiEvent = false;
+        bool hasByValueUiEvent = false;
+        bool hasPayloadOnly = false;
+        bool hasPayloadAndInArgs = false;
+        bool hasPayloadAndByValArgs = false;
+
+        ScanDropList(localMethods, ns, componentName, lookup,
+            ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent,
+            ref hasPayloadOnly, ref hasPayloadAndInArgs, ref hasPayloadAndByValArgs);
+        for (int i = 0; i < externalMethods.Length; i++)
+        {
+            PartialMethodSignature sig = externalMethods[i];
+            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+                string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
+                string.Equals(sig.MethodName, lookup, StringComparison.Ordinal))
+            {
+                RecordDropKind(sig.ParamKind,
+                    ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent,
+                    ref hasPayloadOnly, ref hasPayloadAndInArgs, ref hasPayloadAndByValArgs);
+            }
+        }
+
+        if (hasPayloadAndInArgs)
+        {
+            usesArgs = true;
+            return $"({payloadVar}, in {argsVar})";
+        }
+
+        if (hasPayloadAndByValArgs)
+        {
+            usesArgs = true;
+            return $"({payloadVar}, {argsVar})";
+        }
+
+        if (hasPayloadOnly)
+        {
+            return $"({payloadVar})";
+        }
+
+        if (hasZeroParam)
+        {
+            return "()";
+        }
+
+        if (hasInUiEvent)
+        {
+            return "(in e)";
+        }
+
+        if (hasByValueUiEvent)
+        {
+            return "(e)";
+        }
+
+        return $"({payloadVar})";
+    }
+
+    public static string ResolveCanvasPaintCallArgs(
+        string ns,
+        string componentName,
+        string methodName,
+        List<PartialMethodSignature> codeBlockSignatures,
+        EquatableArray<PartialMethodSignature> partialSignatures,
+        string ctxVar,
+        string widthVar,
+        string heightVar)
+    {
+        bool hasContextOnly = false;
+        bool hasContextAndSize = false;
+        ScanCanvasPaintList(codeBlockSignatures, ns, componentName, methodName, ref hasContextOnly, ref hasContextAndSize);
+        if (!partialSignatures.IsEmpty)
+        {
+            for (int i = 0; i < partialSignatures.Length; i++)
+            {
+                PartialMethodSignature sig = partialSignatures[i];
+                if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+                    string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
+                    string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
+                {
+                    if (sig.ParamKind == EventHandlerParamKind.CanvasContextOnly) hasContextOnly = true;
+                    else if (sig.ParamKind == EventHandlerParamKind.CanvasContextAndSize) hasContextAndSize = true;
+                }
+            }
+        }
+
+        if (hasContextOnly && !hasContextAndSize)
+        {
+            return $"(ref {ctxVar})";
+        }
+
+        return $"(ref {ctxVar}, {widthVar}, {heightVar})";
+    }
+
+    private static void ScanCanvasPaintList(
+        List<PartialMethodSignature> list,
+        string ns,
+        string componentName,
+        string methodName,
+        ref bool hasContextOnly,
+        ref bool hasContextAndSize)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            PartialMethodSignature sig = list[i];
+            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+                string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
+                string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
+            {
+                if (sig.ParamKind == EventHandlerParamKind.CanvasContextOnly) hasContextOnly = true;
+                else if (sig.ParamKind == EventHandlerParamKind.CanvasContextAndSize) hasContextAndSize = true;
+            }
+        }
+    }
+
+    private static void ScanDropList(
+        List<PartialMethodSignature> list,
+        string ns,
+        string componentName,
+        string methodName,
+        ref bool hasZeroParam,
+        ref bool hasInUiEvent,
+        ref bool hasByValueUiEvent,
+        ref bool hasPayloadOnly,
+        ref bool hasPayloadAndInArgs,
+        ref bool hasPayloadAndByValArgs)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            PartialMethodSignature sig = list[i];
+            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+                string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
+                string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
+            {
+                RecordDropKind(sig.ParamKind,
+                    ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent,
+                    ref hasPayloadOnly, ref hasPayloadAndInArgs, ref hasPayloadAndByValArgs);
+            }
+        }
+    }
+
+    private static void RecordDropKind(
+        EventHandlerParamKind kind,
+        ref bool hasZeroParam,
+        ref bool hasInUiEvent,
+        ref bool hasByValueUiEvent,
+        ref bool hasPayloadOnly,
+        ref bool hasPayloadAndInArgs,
+        ref bool hasPayloadAndByValArgs)
+    {
+        switch (kind)
+        {
+            case EventHandlerParamKind.None: hasZeroParam = true; break;
+            case EventHandlerParamKind.InUiEvent: hasInUiEvent = true; break;
+            case EventHandlerParamKind.ByValueUiEvent: hasByValueUiEvent = true; break;
+            case EventHandlerParamKind.DropPayloadOnly: hasPayloadOnly = true; break;
+            case EventHandlerParamKind.DropPayloadAndInArgs: hasPayloadAndInArgs = true; break;
+            case EventHandlerParamKind.DropPayloadAndByValueArgs: hasPayloadAndByValArgs = true; break;
+        }
+    }
+
     private static void ScanList(
         List<PartialMethodSignature> list,
         string ns,
@@ -258,6 +443,12 @@ internal static class EventHandlerSignatureTable
         if (parameters.Count == 1)
         {
             ParameterSyntax p = parameters[0];
+            if (p.Type is not null && IsCanvasDrawContextTypeSyntax(p.Type) && p.Modifiers.Any(SyntaxKind.RefKeyword))
+            {
+                kind = EventHandlerParamKind.CanvasContextOnly;
+                return true;
+            }
+
             if (p.Type is not null && IsUiEventTypeSyntax(p.Type))
             {
                 bool isIn = p.Modifiers.Any(SyntaxKind.InKeyword) ||
@@ -274,11 +465,85 @@ internal static class EventHandlerSignatureTable
                     return true;
                 }
             }
+            else if (p.Type is not null && !p.Modifiers.Any(SyntaxKind.RefKeyword) && !p.Modifiers.Any(SyntaxKind.OutKeyword))
+            {
+                kind = EventHandlerParamKind.DropPayloadOnly;
+                return true;
+            }
+        }
+
+        if (parameters.Count == 2)
+        {
+            ParameterSyntax p0 = parameters[0];
+            ParameterSyntax p1 = parameters[1];
+            if (p0.Type is not null &&
+                !p0.Modifiers.Any(SyntaxKind.RefKeyword) &&
+                !p0.Modifiers.Any(SyntaxKind.OutKeyword) &&
+                p1.Type is not null &&
+                IsDropEventArgsTypeSyntax(p1.Type))
+            {
+                bool isIn = p1.Modifiers.Any(SyntaxKind.InKeyword) ||
+                    (p1.Modifiers.Any(SyntaxKind.RefKeyword) && p1.Modifiers.Any(SyntaxKind.ReadOnlyKeyword));
+                if (isIn)
+                {
+                    kind = EventHandlerParamKind.DropPayloadAndInArgs;
+                    return true;
+                }
+
+                if (!p1.Modifiers.Any(SyntaxKind.RefKeyword) && !p1.Modifiers.Any(SyntaxKind.OutKeyword))
+                {
+                    kind = EventHandlerParamKind.DropPayloadAndByValueArgs;
+                    return true;
+                }
+            }
+        }
+
+        if (parameters.Count == 3)
+        {
+            ParameterSyntax p0 = parameters[0];
+            ParameterSyntax p1 = parameters[1];
+            ParameterSyntax p2 = parameters[2];
+            if (p0.Type is not null &&
+                IsCanvasDrawContextTypeSyntax(p0.Type) &&
+                p0.Modifiers.Any(SyntaxKind.RefKeyword) &&
+                p1.Type is not null &&
+                IsFloatTypeSyntax(p1.Type) &&
+                p2.Type is not null &&
+                IsFloatTypeSyntax(p2.Type))
+            {
+                kind = EventHandlerParamKind.CanvasContextAndSize;
+                return true;
+            }
         }
 
         kind = EventHandlerParamKind.None;
         return false;
     }
+
+    private static bool IsCanvasDrawContextTypeSyntax(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax id => string.Equals(id.Identifier.ValueText, "CanvasDrawContext", StringComparison.Ordinal),
+        QualifiedNameSyntax q => string.Equals(q.Right.Identifier.ValueText, "CanvasDrawContext", StringComparison.Ordinal),
+        AliasQualifiedNameSyntax a => string.Equals(a.Name.Identifier.ValueText, "CanvasDrawContext", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    private static bool IsFloatTypeSyntax(TypeSyntax type) => type switch
+    {
+        PredefinedTypeSyntax p => p.Keyword.IsKind(SyntaxKind.FloatKeyword),
+        IdentifierNameSyntax id => string.Equals(id.Identifier.ValueText, "Single", StringComparison.Ordinal),
+        QualifiedNameSyntax q => string.Equals(q.Right.Identifier.ValueText, "Single", StringComparison.Ordinal),
+        AliasQualifiedNameSyntax a => string.Equals(a.Name.Identifier.ValueText, "Single", StringComparison.Ordinal),
+        _ => false,
+    };
+
+    private static bool IsDropEventArgsTypeSyntax(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax id => string.Equals(id.Identifier.ValueText, "DropEventArgs", StringComparison.Ordinal),
+        QualifiedNameSyntax q => string.Equals(q.Right.Identifier.ValueText, "DropEventArgs", StringComparison.Ordinal),
+        AliasQualifiedNameSyntax a => string.Equals(a.Name.Identifier.ValueText, "DropEventArgs", StringComparison.Ordinal),
+        _ => false,
+    };
 
     private static bool IsUiEventTypeSyntax(TypeSyntax type) => type switch
     {

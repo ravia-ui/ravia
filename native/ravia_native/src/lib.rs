@@ -5,6 +5,7 @@ pub mod abi;
 pub mod abi_m4b;
 pub mod abi_m5a;
 pub mod abi_m5a2;
+pub mod abi_m5b1;
 mod abi_validate;
 pub mod abi_video;
 pub mod abi_viewport;
@@ -48,6 +49,8 @@ mod tests_m4b;
 mod tests_m5a;
 #[cfg(test)]
 mod tests_m5a2;
+#[cfg(test)]
+mod tests_m5b1;
 #[cfg(test)]
 mod tests_video;
 #[cfg(test)]

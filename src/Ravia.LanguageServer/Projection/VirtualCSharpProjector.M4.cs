@@ -6,6 +6,56 @@ namespace Ravia.LanguageServer.Projection;
 
 internal sealed partial class VirtualCSharpProjector
 {
+    private void ProjectDropTarget(RazorElementNode el, int indent)
+    {
+        string? payloadType = null;
+        for (int i = 0; i < el.Attributes.Length; i++)
+        {
+            RazorAttributeNode attr = el.Attributes[i];
+            if (string.Equals(attr.Name, "TPayload", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(attr.Value))
+            {
+                payloadType = attr.Value.Trim();
+                AppendIndent(indent);
+                _sb.Append("global::System.Type __dt")
+                    .Append((++_tempCounter).ToString(CultureInfo.InvariantCulture))
+                    .Append(" = typeof(");
+                AppendMapped(payloadType, attr.ValueSpan);
+                _sb.AppendLine(");");
+                break;
+            }
+        }
+
+        for (int i = 0; i < el.Attributes.Length; i++)
+        {
+            RazorAttributeNode attr = el.Attributes[i];
+            if (string.Equals(attr.Name, "TPayload", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (attr.Name is "CanAccept" or "OnDrop" or "OnDragEnter" or "OnDragOver")
+            {
+                string raw = attr.Value.Trim();
+                if (!string.IsNullOrWhiteSpace(raw) && raw.IndexOf("=>", StringComparison.Ordinal) < 0 && payloadType is not null)
+                {
+                    int n = ++_tempCounter;
+                    AppendIndent(indent);
+                    _sb.Append("var __dh").Append(n.ToString(CultureInfo.InvariantCulture))
+                        .Append(" = ");
+                    AppendMapped(raw, attr.ValueSpan);
+                    _sb.AppendLine(";");
+                }
+
+                continue;
+            }
+
+            ProjectAttribute(attr, el.TagName, compVar: null, indent);
+        }
+
+        ProjectNodeList(el.Children, indent);
+        MaybeEmitScopedCursorProbe(el.Span.StartOffset, ComputeElementEndOffset(el), indent);
+    }
+
     private void ProjectLayoutBox(RazorElementNode el, int indent)
     {
         string contextVar = "bounds";
@@ -235,6 +285,54 @@ internal sealed partial class VirtualCSharpProjector
             !string.IsNullOrWhiteSpace(attr.Value))
         {
             return ProjectTypedLiteralParameter(compVar, attr, litParam, indent);
+        }
+
+        // Built-in <Canvas OnPaint="MethodName" />: type-check both (ref CanvasDrawContext) and (ref CanvasDrawContext, float, float).
+        if (compVar is null &&
+            string.Equals(tagName, "Canvas", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "OnPaint", StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            string raw = attr.Value.Trim();
+            if (raw.IndexOf("=>", StringComparison.Ordinal) < 0)
+            {
+                AppendIndent(indent);
+                _sb.Append("__RaviaPaint(");
+                AppendMapped(raw, attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+
+            return true;
+        }
+
+        // Built-in <Draggable Trigger="PointerMove|LongPress" /> literal enum projection.
+        if (compVar is null &&
+            string.Equals(tagName, "Draggable", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Trigger", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Literal &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("_ = global::Ravia.DragTrigger.");
+            AppendMapped(attr.Value.Trim(), attr.ValueSpan);
+            _sb.AppendLine(";");
+            return true;
+        }
+
+        // Built-in <ShortcutScope Bindings="@expr" /> type-checked against IShortcutHandler?.
+        if (compVar is null &&
+            string.Equals(tagName, "ShortcutScope", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Bindings", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Expression &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("global::Ravia.IShortcutHandler? __sc")
+                .Append((++_tempCounter).ToString(CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
+            return true;
         }
 
         // Dynamic Style="@expr" on primitives: type-check against StyleOverride / Style.

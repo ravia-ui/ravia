@@ -22,6 +22,7 @@ using var shell = new ShellNavigationController(routes, [
     new ShellBranch("di-l10n", "/di-l10n"),
     new ShellBranch("typography", "/typography"),
     new ShellBranch("studio", "/studio"),
+    new ShellBranch("canvas", "/canvas"),
 ]);
 using var overlays = new OverlayController();
 

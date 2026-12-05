@@ -23,6 +23,8 @@ internal unsafe partial struct FrameBuilderState
     private readonly RichTextSpan* _richTextSpans;
     private readonly ImageCrop* _imageCrops;
     private readonly GradientSpec* _gradients;
+    private readonly CanvasCommand* _canvasCommands;
+    private readonly CanvasPoint* _canvasPoints;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -41,6 +43,8 @@ internal unsafe partial struct FrameBuilderState
     private uint _richTextSpanCount;
     private uint _imageCropCount;
     private uint _gradientCount;
+    private uint _canvasCommandCount;
+    private uint _canvasPointCount;
     private uint _rootNodeIndex;
     private bool _truncated;
     private bool _hasOverlays;
@@ -72,6 +76,8 @@ internal unsafe partial struct FrameBuilderState
         _richTextSpans = arena.GetActiveRichTextSpansPointer();
         _imageCrops = arena.GetActiveImageCropsPointer();
         _gradients = arena.GetActiveGradientsPointer();
+        _canvasCommands = arena.GetActiveCanvasCommandsPointer();
+        _canvasPoints = arena.GetActiveCanvasPointsPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -90,6 +96,8 @@ internal unsafe partial struct FrameBuilderState
         _richTextSpanCount = 0;
         _imageCropCount = 0;
         _gradientCount = 0;
+        _canvasCommandCount = 0;
+        _canvasPointCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
         _hasOverlays = false;
@@ -545,7 +553,8 @@ internal unsafe partial struct FrameBuilderState
         float scrollOffsetY = 0f,
         uint overlayAnchorIndex = ElementNode.NoneIndex,
         RippleColorMode rippleColorMode = RippleColorMode.Auto,
-        bool skipDiagnosticsPatch = false)
+        bool skipDiagnosticsPatch = false,
+        ElementKind kind = ElementKind.Container)
     {
         EnsureActive();
         if (_skippedDepth > 0 || _depth >= FrameBuilder.MaxDepth)
@@ -556,7 +565,7 @@ internal unsafe partial struct FrameBuilderState
         }
 
         uint nodeIndex = EmitNode(
-            ElementKind.Container,
+            kind,
             in style,
             0,
             0,

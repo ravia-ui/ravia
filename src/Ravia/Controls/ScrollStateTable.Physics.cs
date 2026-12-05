@@ -13,6 +13,204 @@ public enum ScrollPhysicsProfile : byte
 public sealed partial class ScrollStateTable
 {
     /// <summary>
+    /// Returns <c>true</c> when (<paramref name="componentId"/>, <paramref name="stableKey"/>) can scroll
+    /// along the X and/or Y axis in the direction of (<paramref name="deltaX"/>, <paramref name="deltaY"/>)
+    /// (sign convention: positive delta pulls content down/right, decreasing offset).
+    /// </summary>
+    public void QueryAxisScrollCapacity(
+        uint componentId,
+        uint stableKey,
+        float deltaX,
+        float deltaY,
+        out bool canScrollX,
+        out bool canScrollY)
+    {
+        canScrollX = false;
+        canScrollY = false;
+        int idx = Find(componentId, stableKey);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        ref readonly ScrollSlot slot = ref _slots[idx];
+        float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
+        float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
+        if (slot.AllowsX && maxX > 0.01f && float.IsFinite(deltaX) && MathF.Abs(deltaX) > 0.0001f)
+        {
+            float stepX = -deltaX;
+            canScrollX = (stepX > 0f && slot.OffsetX < maxX - 0.01f) || (stepX < 0f && slot.OffsetX > 0.01f);
+        }
+
+        if (slot.AllowsY && maxY > 0.01f && float.IsFinite(deltaY) && MathF.Abs(deltaY) > 0.0001f)
+        {
+            float stepY = -deltaY;
+            canScrollY = (stepY > 0f && slot.OffsetY < maxY - 0.01f) || (stepY < 0f && slot.OffsetY > 0.01f);
+        }
+    }
+
+    /// <summary>
+    /// Applies a scroll delta with nested boundary handoff: when an enclosing outer <c>&lt;ScrollView&gt;</c>
+    /// still has remaining travel along an axis, inner rubber-banding is suppressed on that axis and any
+    /// unconsumed delta past <c>[0, max]</c> is returned in (<paramref name="residualX"/>, <paramref name="residualY"/>)
+    /// for seamless handoff to the outer scrollable (0 B GC).
+    /// </summary>
+    public bool ApplyWheelDeltaWithResidual(
+        uint componentId,
+        uint stableKey,
+        float deltaX,
+        float deltaY,
+        ScrollPhase phase,
+        bool precise,
+        bool hasOuterScrollableX,
+        bool hasOuterScrollableY,
+        IComponentHost host,
+        out float residualX,
+        out float residualY,
+        out bool consumed)
+    {
+        residualX = deltaX;
+        residualY = deltaY;
+        consumed = false;
+
+        if (!hasOuterScrollableX && !hasOuterScrollableY)
+        {
+            bool moved = ApplyWheelDelta(componentId, stableKey, deltaX, deltaY, phase, precise, host, out consumed);
+            if (consumed)
+            {
+                residualX = 0f;
+                residualY = 0f;
+            }
+
+            return moved;
+        }
+
+        int idx = Find(componentId, stableKey);
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        ref ScrollSlot slot = ref _slots[idx];
+        float safeDx = slot.AllowsX && float.IsFinite(deltaX) ? deltaX : 0f;
+        float safeDy = slot.AllowsY && float.IsFinite(deltaY) ? deltaY : 0f;
+        float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
+        float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
+
+        if (precise && phase != ScrollPhase.None && !hasOuterScrollableY &&
+            TryApplyPullToRefreshGesture(ref slot, safeDy, phase, host, out bool pullConsumed))
+        {
+            consumed = pullConsumed;
+            if (pullConsumed)
+            {
+                residualY = 0f;
+            }
+
+            return true;
+        }
+
+        bool movedAny = false;
+        bool allowRubberX = precise && phase != ScrollPhase.None && PhysicsProfile == ScrollPhysicsProfile.AppleRubberBand && !hasOuterScrollableX;
+        bool allowRubberY = precise && phase != ScrollPhase.None && PhysicsProfile == ScrollPhysicsProfile.AppleRubberBand && !hasOuterScrollableY;
+
+        if (precise && phase is ScrollPhase.Began or ScrollPhase.Changed or ScrollPhase.MomentumChanged)
+        {
+            slot.IsGestureActive = true;
+            slot.IsRubberBanding = false;
+            slot.VelocityX = 0f;
+            slot.VelocityY = 0f;
+            if (!slot.IsPullAnimating)
+            {
+                SetAnimating(ref slot, false);
+            }
+        }
+
+        if (MathF.Abs(safeDx) > 0.0001f && maxX > 0f)
+        {
+            if (allowRubberX)
+            {
+                float nextX = ApplyRubberBandDelta(slot.OffsetX, -safeDx, maxX, slot.ViewportWidth);
+                if (MathF.Abs(nextX - slot.OffsetX) > 0.0001f)
+                {
+                    slot.OffsetX = nextX;
+                    residualX = 0f;
+                    movedAny = true;
+                }
+            }
+            else
+            {
+                float clampedX = Math.Clamp(slot.OffsetX - safeDx, 0f, maxX);
+                float appliedOffsetDelta = clampedX - slot.OffsetX;
+                if (MathF.Abs(appliedOffsetDelta) > 0.0001f)
+                {
+                    slot.OffsetX = clampedX;
+                    float consumedDx = -appliedOffsetDelta;
+                    residualX = safeDx - consumedDx;
+                    if (MathF.Abs(residualX) <= 0.01f)
+                    {
+                        residualX = 0f;
+                    }
+
+                    movedAny = true;
+                }
+            }
+        }
+
+        if (MathF.Abs(safeDy) > 0.0001f && maxY > 0f)
+        {
+            if (allowRubberY)
+            {
+                float nextY = ApplyRubberBandDelta(slot.OffsetY, -safeDy, maxY, slot.ViewportHeight);
+                if (MathF.Abs(nextY - slot.OffsetY) > 0.0001f)
+                {
+                    slot.OffsetY = nextY;
+                    residualY = 0f;
+                    movedAny = true;
+                }
+            }
+            else
+            {
+                float clampedY = Math.Clamp(slot.OffsetY - safeDy, 0f, maxY);
+                float appliedOffsetDelta = clampedY - slot.OffsetY;
+                if (MathF.Abs(appliedOffsetDelta) > 0.0001f)
+                {
+                    slot.OffsetY = clampedY;
+                    float consumedDy = -appliedOffsetDelta;
+                    residualY = safeDy - consumedDy;
+                    if (MathF.Abs(residualY) <= 0.01f)
+                    {
+                        residualY = 0f;
+                    }
+
+                    movedAny = true;
+                }
+            }
+        }
+
+        if (precise && phase is ScrollPhase.Ended or ScrollPhase.Cancelled or ScrollPhase.MomentumEnded)
+        {
+            slot.IsGestureActive = false;
+            if ((allowRubberX || allowRubberY) && IsOutOfBounds(in slot, maxX, maxY))
+            {
+                slot.IsRubberBanding = true;
+                slot.IsTouchFling = false;
+                SetAnimating(ref slot, true);
+                movedAny = true;
+            }
+        }
+
+        if (movedAny)
+        {
+            UpdatePinnedToBottom(ref slot, maxY);
+            CheckEndReached(ref slot);
+            host.MarkComponentDirty(slot.OwnerId);
+        }
+
+        consumed = MathF.Abs(residualX) <= 0.01f && MathF.Abs(residualY) <= 0.01f;
+        return movedAny;
+    }
+
+    /// <summary>
     /// Launches a mobile touch fling gesture on (<paramref name="componentId"/>, <paramref name="stableKey"/>)
     /// with scroll-offset velocity in logical points per second (positive increases scroll offset).
     /// </summary>

@@ -153,6 +153,21 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     public bool HasActiveHorizontalPan => _interaction.HasActiveHorizontalPan;
 
     /// <inheritdoc />
+    public bool HasPendingEagerPan => _interaction.HasPendingEagerPan;
+
+    /// <inheritdoc />
+    public bool HasActivePan => _interaction.HasActivePan;
+
+    /// <inheritdoc />
+    public bool HasPendingDrag => _interaction.HasPendingDrag;
+
+    /// <inheritdoc />
+    public bool HasActiveDrag => _host.DragSession.IsDragging;
+
+    /// <inheritdoc />
+    public float NextGestureTimerDelaySeconds => _interaction.NextGestureTimerDelaySeconds;
+
+    /// <inheritdoc />
     public bool CanHandleBack(FrameArena arena) => _interaction.CanHandleBack(arena, _host);
 
     /// <inheritdoc />
@@ -395,9 +410,13 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     }
 
     /// <inheritdoc />
-    public bool OnKeyDown(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena)
+    public bool OnKeyDown(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena) =>
+        OnKeyDown(key, modifiers, ref invalidation, arena, isRepeat: false);
+
+    /// <inheritdoc />
+    public bool OnKeyDown(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena, bool isRepeat)
     {
-        bool handled = _interaction.HandleKeyDown(arena, _host, key, modifiers);
+        bool handled = _interaction.HandleKeyDown(arena, _host, key, modifiers, isRepeat);
         if (handled)
         {
             if (_host.HasDirtyComponents)
@@ -421,6 +440,72 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
 
         return false;
     }
+
+    /// <inheritdoc />
+    public bool OnKeyUp(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena)
+    {
+        bool handled = _interaction.HandleKeyUp(arena, _host, key, modifiers);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnModifiersChanged(KeyModifiers modifiers, ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandleModifiersChanged(_host, modifiers);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool HasMatchingShortcut(KeyCode key, KeyModifiers modifiers, bool isRepeat, FrameArena arena) =>
+        _interaction.HasMatchingShortcut(arena, _host, key, modifiers, isRepeat);
+
+    /// <inheritdoc />
+    public bool OnPinchEvent(in PinchInputEvent e, FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.HandlePinch(
+            arena,
+            _host,
+            e.Phase,
+            e.FocalX,
+            e.FocalY,
+            e.Scale,
+            e.RotationRadians,
+            e.DeltaX,
+            e.DeltaY,
+            e.Modifiers);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public bool TickGestureTimers(FrameArena arena, float deltaTimeSeconds, ref SceneInvalidation invalidation)
+    {
+        bool handled = _interaction.TickGestureTimers(arena, _host, deltaTimeSeconds);
+        if (handled && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return handled;
+    }
+
+    /// <inheritdoc />
+    public CursorStyle ResolveCursor(FrameArena arena, float logicalX, float logicalY) =>
+        HitTester.ResolveCursorAt(arena, _host, logicalX, logicalY);
 
     /// <inheritdoc />
     public bool OnTextInput(ReadOnlySpan<byte> utf8, FrameArena arena, ref SceneInvalidation invalidation)

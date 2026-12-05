@@ -64,6 +64,7 @@ export default defineConfig({
                 { label: 'Navigation, Shells & Adaptive Overlays', slug: 'components/controls/navigation-and-overlays' },
                 { label: 'Form, Picker, Media & Validation Controls', slug: 'components/controls/form-and-media-controls' },
                 { label: 'Image & GPU Cache', slug: 'components/controls/image' },
+                { label: 'Canvas, Gestures, DnD, Cursors & Shortcuts', slug: 'components/controls/canvas-gestures-shortcuts' },
                 { label: 'GpuViewport & Custom WGSL', slug: 'components/controls/gpu-viewport' },
                 { label: 'Video & NativeHost', slug: 'components/controls/video-and-native-host' },
               ],

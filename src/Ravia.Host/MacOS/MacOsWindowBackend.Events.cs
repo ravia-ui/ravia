@@ -89,17 +89,31 @@ internal sealed unsafe partial class MacOsWindowBackend
         {
             ulong rawMods = ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags);
             ushort keyCode = ObjCRuntime.MsgSend_Ushort(ev, _selKeyCode);
+            bool isRepeat = _selIsARepeat != 0 && ObjCRuntime.MsgSend_Bool(ev, _selIsARepeat);
             KeyModifiers modifiers = TranslateModifiers(rawMods);
-            KeyCode mapped = TranslateKeyCode(keyCode);
+            KeyCode mapped = TranslateKeyCodeExtended(keyCode);
             bool hasMeta = (modifiers & KeyModifiers.Meta) != 0;
             bool textInputFocused = _imeTarget is not null && _imeTarget.GetImeFocusState().IsFocused;
 
             // 1. Focused <TextInput> editing shortcuts (Cmd+A/C/V/X/Left/Right/Backspace, etc.) take priority.
             bool dispatchedKeyDown = false;
-            if (textInputFocused && hasMeta && mapped != KeyCode.Unknown && mapped != KeyCode.Q && _onKeyDown is not null)
+            if (textInputFocused && hasMeta && mapped != KeyCode.Unknown && mapped != KeyCode.Q)
             {
                 dispatchedKeyDown = true;
-                if (_onKeyDown(mapped, modifiers))
+                if (InvokeKeyDown(mapped, modifiers, isRepeat))
+                {
+                    return;
+                }
+            }
+
+            // 1b. Active <ShortcutScope> takes precedence before macOS mainMenu equivalents (unmatched chords like Cmd+Q still fall through).
+            if (!dispatchedKeyDown &&
+                mapped != KeyCode.Unknown &&
+                _hasMatchingShortcut is not null &&
+                _hasMatchingShortcut(mapped, modifiers, isRepeat))
+            {
+                dispatchedKeyDown = true;
+                if (InvokeKeyDown(mapped, modifiers, isRepeat))
                 {
                     return;
                 }
@@ -125,7 +139,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
             // 3b. Route F12 diagnostics shortcut before AppKit NSTextInputClient (`interpretKeyEvents:`)
             // so overlay / Tap-to-Pick toggles cleanly even when a <TextInput> holds focus.
-            if (mapped == KeyCode.F12 && _onKeyDown is not null && _onKeyDown(mapped, modifiers))
+            if (mapped == KeyCode.F12 && InvokeKeyDown(mapped, modifiers, isRepeat))
             {
                 return;
             }
@@ -139,7 +153,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             }
 
             // 5. Route command/navigation/shortcut keys; if consumed, skip AppKit sendEvent: (prevents beep).
-            if (!dispatchedKeyDown && mapped != KeyCode.Unknown && _onKeyDown is not null && _onKeyDown(mapped, modifiers))
+            if (!dispatchedKeyDown && mapped != KeyCode.Unknown && InvokeKeyDown(mapped, modifiers, isRepeat))
             {
                 return;
             }
@@ -157,6 +171,31 @@ internal sealed unsafe partial class MacOsWindowBackend
             return;
         }
 
+        if (evType == NsEventTypeKeyUp)
+        {
+            HandleKeyUpEvent(ev);
+            ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
+            Interlocked.Exchange(ref _wakeupPending, 0);
+            return;
+        }
+
+        if (evType == NsEventTypeFlagsChanged)
+        {
+            HandleFlagsChangedEvent(ev);
+            ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
+            Interlocked.Exchange(ref _wakeupPending, 0);
+            return;
+        }
+
+        if (evType is NsEventTypeMagnify or NsEventTypeRotate)
+        {
+            HandleMagnifyOrRotateEvent(ev, evType);
+            ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
+            Interlocked.Exchange(ref _wakeupPending, 0);
+            return;
+        }
+
+        bool isPointerMoveOrDrag = false;
         if (_onPointer is not null)
         {
             switch (evType)
@@ -170,6 +209,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                 case NsEventTypeRightMouseDragged:
                 case NsEventTypeMouseExited:
                 case NsEventTypeScrollWheel:
+                    isPointerMoveOrDrag = evType is NsEventTypeMouseMoved or NsEventTypeLeftMouseDragged or NsEventTypeRightMouseDragged;
                     HandlePointerAppKitEvent(ev, evType);
                     break;
             }
@@ -177,6 +217,11 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         // Forward non-key events to AppKit so native window activation, titlebar drag, and close work seamlessly.
         ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
+        if (isPointerMoveOrDrag && _currentCursor != CursorStyle.Default && _currentCursor != CursorStyle.Auto)
+        {
+            ApplyCurrentCursor();
+        }
+
         // AppKit nested modal loops (live-resize, titlebar drag, menu tracking) inside sendEvent:
         // can dequeue ApplicationDefined events directly; clear _wakeupPending so future PostWakeup calls never stall.
         Interlocked.Exchange(ref _wakeupPending, 0);
@@ -461,31 +506,4 @@ internal sealed unsafe partial class MacOsWindowBackend
         if ((rawMods & NsEventModifierFlagCommand) != 0) result |= KeyModifiers.Meta;
         return result;
     }
-
-    private static KeyCode TranslateKeyCode(ushort macKeyCode) => macKeyCode switch
-    {
-        0 => KeyCode.A,
-        6 => KeyCode.Z,
-        7 => KeyCode.X,
-        8 => KeyCode.C,
-        9 => KeyCode.V,
-        12 => KeyCode.Q,
-        17 => KeyCode.T,
-        36 or 76 => KeyCode.Enter, // Return or Numpad Enter
-        48 => KeyCode.Tab,
-        49 => KeyCode.Space,
-        51 => KeyCode.Backspace,
-        53 => KeyCode.Escape,
-        111 => KeyCode.F12,
-        115 => KeyCode.Home,
-        116 => KeyCode.PageUp,
-        117 => KeyCode.Delete,
-        119 => KeyCode.End,
-        121 => KeyCode.PageDown,
-        123 => KeyCode.Left,
-        124 => KeyCode.Right,
-        125 => KeyCode.Down,
-        126 => KeyCode.Up,
-        _ => KeyCode.Unknown,
-    };
 }

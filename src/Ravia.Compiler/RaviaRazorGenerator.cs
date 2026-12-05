@@ -177,7 +177,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             .CreateSyntaxProvider(
                 predicate: static (node, _) =>
                     node is MethodDeclarationSyntax m &&
-                    m.ParameterList.Parameters.Count <= 1 &&
+                    m.ParameterList.Parameters.Count <= 3 &&
                     m.Parent is ClassDeclarationSyntax cls &&
                     cls.Modifiers.Any(SyntaxKind.PartialKeyword),
                 transform: static (ctx, _) => EventHandlerSignatureTable.TryExtract((MethodDeclarationSyntax)ctx.Node))

@@ -3,9 +3,11 @@
 //! Powers both live `CAMetalLayer` surfaces (`Bgra8Unorm`, `desired_maximum_frame_latency = 1`)
 //! and deterministic headless offscreen rendering (`Rgba8Unorm`).
 
+pub(crate) mod canvas_clips;
 mod emit_m4b;
 mod emit_m5a;
 mod emit_m5a2;
+mod emit_m5b1;
 pub(crate) mod frame_extras;
 mod glyph_atlas_gpu;
 mod headless;
@@ -34,12 +36,14 @@ use crate::abi::{
 };
 use crate::abi_m4b::ELEMENT_KIND_ICON;
 use crate::abi_m5a::ELEMENT_KIND_RICH_TEXT;
+use crate::abi_m5b1::ELEMENT_KIND_CANVAS;
 use crate::abi_video::RaviaVideoHandle;
 use crate::abi_viewport::RaviaViewportHandle;
 use crate::atlas::PositionedGlyph;
 use crate::atlas_rich::{DecorationQuad, PositionedGlyphExt};
 use crate::layout::{snap_hairline, PhysicalRect, RaviaContext};
 
+use self::canvas_clips::CanvasClipTable;
 use self::frame_extras::FrameExtrasTable;
 use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
 use self::image_atlas::{ContextImageKey, ImageGpuCache};
@@ -70,6 +74,9 @@ const KIND_SHADOW: u32 = 0;
 const KIND_QUAD: u32 = 1;
 const KIND_GLYPH: u32 = 2;
 pub(super) const KIND_IMAGE: u32 = 3;
+pub(super) const KIND_OVAL: u32 = 5;
+pub(super) const KIND_SEGMENT: u32 = 6;
+pub(super) const KIND_DASHED_RRECT: u32 = 7;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum BatchKind {
@@ -129,6 +136,7 @@ pub struct SharedRenderer {
     viewport_buffer: wgpu::Buffer,
     theme_buffer: wgpu::Buffer,
     frame_extras: FrameExtrasTable,
+    canvas_clips: CanvasClipTable,
     atlas_sampler: wgpu::Sampler,
     image_sampler: wgpu::Sampler,
     pub(super) image_cache: ImageGpuCache,
@@ -159,6 +167,7 @@ impl Drop for SharedRenderer {
 }
 
 impl SharedRenderer {
+    #[allow(clippy::too_many_lines)]
     pub(super) fn new(
         device: wgpu::Device,
         queue: wgpu::Queue,
@@ -216,6 +225,7 @@ impl SharedRenderer {
         let viewports = ViewportRegistry::new(&device);
         let videos = VideoRegistry::new(&device);
         let frame_extras = FrameExtrasTable::new(&device);
+        let canvas_clips = CanvasClipTable::new(&device);
         let glyph_atlases = GlyphAtlasGpuCache::new(
             &device,
             &PrimaryBindGroupResources {
@@ -226,6 +236,7 @@ impl SharedRenderer {
                 image_atlas_texture: image_cache.atlas_texture(),
                 image_sampler: &image_sampler,
                 frame_extras_buffer: frame_extras.buffer(),
+                canvas_clips_buffer: canvas_clips.buffer(),
             },
         );
 
@@ -249,6 +260,7 @@ impl SharedRenderer {
             viewport_buffer,
             theme_buffer,
             frame_extras,
+            canvas_clips,
             atlas_sampler,
             image_sampler,
             image_cache,
@@ -337,6 +349,7 @@ impl SharedRenderer {
                 image_atlas_texture: self.image_cache.atlas_texture(),
                 image_sampler: &self.image_sampler,
                 frame_extras_buffer: self.frame_extras.buffer(),
+                canvas_clips_buffer: self.canvas_clips.buffer(),
             },
         );
         if atlas_recreated {
@@ -370,6 +383,7 @@ impl SharedRenderer {
                 image_atlas_texture: self.image_cache.atlas_texture(),
                 image_sampler: &self.image_sampler,
                 frame_extras_buffer: self.frame_extras.buffer(),
+                canvas_clips_buffer: self.canvas_clips.buffer(),
             },
         );
     }
@@ -394,8 +408,12 @@ impl SharedRenderer {
         let context_id = ctx.id();
         // Pre-pin handles referenced by this frame before uploading newly staged images so
         // frame-pinned LRU never evicts a texture actively rendered in the same frame.
-        self.image_cache
-            .pin_frame_handles(context_id, packet.nodes, self.current_frame_id);
+        self.image_cache.pin_frame_handles(
+            context_id,
+            packet.nodes,
+            packet.canvas_commands,
+            self.current_frame_id,
+        );
 
         // Drain newly staged images into the 2-tier GPU cache once before instance emission.
         if self.image_cache.sync_from_store(
@@ -412,6 +430,7 @@ impl SharedRenderer {
         self.instances.clear();
         self.batches.clear();
         self.frame_extras.clear();
+        self.canvas_clips.clear();
         let mut glyph_count = 0_u32;
 
         if !packet.nodes.is_empty() && packet.root_node_index != NONE_INDEX {
@@ -430,6 +449,7 @@ impl SharedRenderer {
                 self.instances.clear();
                 self.batches.clear();
                 self.frame_extras.clear();
+                self.canvas_clips.clear();
                 glyph_count = 0;
                 self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
             }
@@ -437,6 +457,7 @@ impl SharedRenderer {
 
         self.sync_atlas(ctx);
         self.frame_extras.upload(&self.queue);
+        self.canvas_clips.upload(&self.queue);
         self.upload_instances();
         self.last_prepared_context_id = context_id;
 
@@ -609,7 +630,7 @@ impl SharedRenderer {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn emit_subtree(
         &mut self,
         ctx: &mut RaviaContext,
@@ -700,6 +721,7 @@ impl SharedRenderer {
             content_clip,
             intersects_clip,
             transform,
+            effective_opacity,
             packed_fx,
             use_affine,
             glyph_count,
@@ -743,6 +765,7 @@ impl SharedRenderer {
         content_clip: [f32; 4],
         intersects_clip: bool,
         transform: Transform2D,
+        effective_opacity: f32,
         packed_fx: u32,
         use_affine: bool,
         glyph_count: &mut u32,
@@ -816,6 +839,17 @@ impl SharedRenderer {
                 transform,
                 packed_fx,
             );
+        } else if node.kind == ELEMENT_KIND_CANVAS && intersects_clip {
+            self.emit_node_canvas(
+                ctx,
+                packet,
+                idx,
+                content_clip,
+                transform,
+                effective_opacity,
+                packed_fx,
+                use_affine,
+            );
         }
     }
 
@@ -841,7 +875,9 @@ impl SharedRenderer {
             && phys.width > 0.0
             && phys.height > 0.0
         {
-            let tag = KIND_SHADOW | (style.shadow_color.gpu_palette_tag() << 8) | (255 << 16);
+            let tag = KIND_SHADOW
+                | (style.shadow_color.gpu_palette_tag() << 8)
+                | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16);
             self.push_instance(
                 PrimitiveInstance {
                     rect_px: [phys.x, phys.y, phys.width, phys.height],
@@ -874,6 +910,7 @@ impl SharedRenderer {
                 image_atlas_texture: self.image_cache.atlas_texture(),
                 image_sampler: &self.image_sampler,
                 frame_extras_buffer: self.frame_extras.buffer(),
+                canvas_clips_buffer: self.canvas_clips.buffer(),
             },
         );
     }

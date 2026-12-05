@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CoreAnimation;
 
 namespace Ravia.Host.iOS;
@@ -5,12 +6,15 @@ namespace Ravia.Host.iOS;
 /// <summary>
 /// Demand-driven <see cref="CADisplayLink"/> scheduler that pauses (<c>Paused = true</c>) whenever
 /// <see cref="FrameLoopController.IsDirty"/> and <see cref="FrameLoopController.HasActiveAnimations"/>
-/// are both false, guaranteeing 0.0% idle CPU on iOS.
+/// are both false, guaranteeing 0.0% idle CPU on iOS (with one-shot <see cref="NSTimer"/> wakeup for
+/// armed long-press gestures).
 /// </summary>
 internal sealed class IosDisplayLinkDriver : IDisposable
 {
     private readonly FrameLoopController _controller;
     private readonly CADisplayLink _displayLink;
+    private NSTimer? _gestureTimer;
+    private long _gestureTimerStartTicks;
     private double _lastTimestamp;
     private bool _disposed;
 
@@ -38,6 +42,28 @@ internal sealed class IosDisplayLinkDriver : IDisposable
         }
     }
 
+    /// <summary>Arms or cancels a one-shot <see cref="NSTimer"/> for demand-driven gesture timers (0.0% idle CPU).</summary>
+    public void SyncGestureTimer()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        float delay = _controller.NextGestureTimerDelaySeconds;
+        if (delay < 0f)
+        {
+            CancelGestureTimer();
+            return;
+        }
+
+        if (_gestureTimer is null)
+        {
+            _gestureTimerStartTicks = Stopwatch.GetTimestamp();
+            _gestureTimer = NSTimer.CreateScheduledTimer(Math.Max(0.005, delay), OnGestureTimerFired);
+        }
+    }
+
     /// <summary>Pauses vsync delivery immediately (e.g., when entering background).</summary>
     public void Pause()
     {
@@ -45,6 +71,35 @@ internal sealed class IosDisplayLinkDriver : IDisposable
         {
             _displayLink.Paused = true;
             _lastTimestamp = 0;
+            CancelGestureTimer();
+        }
+    }
+
+    private void OnGestureTimerFired(NSTimer timer)
+    {
+        _ = timer;
+        CancelGestureTimer();
+        if (_disposed)
+        {
+            return;
+        }
+
+        float elapsed = (float)Stopwatch.GetElapsedTime(_gestureTimerStartTicks).TotalSeconds;
+        if (_controller.TickGestureTimers(elapsed) || _controller.IsDirty)
+        {
+            RequestFrame();
+        }
+
+        SyncGestureTimer();
+    }
+
+    private void CancelGestureTimer()
+    {
+        if (_gestureTimer is not null)
+        {
+            _gestureTimer.Invalidate();
+            _gestureTimer.Dispose();
+            _gestureTimer = null;
         }
     }
 
@@ -56,10 +111,15 @@ internal sealed class IosDisplayLinkDriver : IDisposable
         }
 
         double now = _displayLink.Timestamp;
-        if (_controller.HasActiveAnimations && _lastTimestamp > 0)
+        if (_lastTimestamp > 0)
         {
             float dt = (float)Math.Clamp(now - _lastTimestamp, 0.0, 0.05);
-            _ = _controller.TickAnimations(dt);
+            if (_controller.HasActiveAnimations)
+            {
+                _ = _controller.TickAnimations(dt);
+            }
+
+            _ = _controller.TickGestureTimers(dt);
         }
 
         _lastTimestamp = now;
@@ -69,6 +129,7 @@ internal sealed class IosDisplayLinkDriver : IDisposable
         {
             _displayLink.Paused = true;
             _lastTimestamp = 0;
+            SyncGestureTimer();
         }
     }
 
@@ -80,6 +141,7 @@ internal sealed class IosDisplayLinkDriver : IDisposable
         }
 
         _disposed = true;
+        CancelGestureTimer();
         _displayLink.Invalidate();
         _displayLink.Dispose();
     }

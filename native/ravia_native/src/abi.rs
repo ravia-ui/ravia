@@ -8,6 +8,7 @@ use std::panic::UnwindSafe;
 use crate::abi_m4b::RippleEffect;
 use crate::abi_m5a::{NodeExt, RichTextSpan, SelectionHighlight};
 use crate::abi_m5a2::{GradientSpec, ImageCrop};
+use crate::abi_m5b1::{CanvasCommand, CanvasPoint};
 pub use crate::abi_validate::validate_frame_packet;
 use crate::abi_visual::VisualEffect;
 
@@ -16,16 +17,22 @@ pub const MAX_NODES: usize = 4096;
 
 /// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
 ///
-/// Equals `2,097,152 - 1,461,760 = 635,392` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
+/// Equals `2,097,152 - 1,658,368 = 438,784` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
 /// `Ripples`, `NodeExtIndices`, `NodeExts`, `RichTextSpans`, `SelectionHighlights`, `ImageCrops`,
-/// and `Gradients`.
-pub const UTF8_CAPACITY_BYTES: usize = 635_392;
+/// `Gradients`, `CanvasCommands`, and `CanvasPoints`.
+pub const UTF8_CAPACITY_BYTES: usize = 438_784;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
 
 /// Sentinel `ColorToken::palette_index` denoting an inline literal `0xRRGGBBAA` color.
 pub const LITERAL_PALETTE_SENTINEL: u16 = 0xFFFF;
+
+/// 7-bit GPU palette tag (`64`, `0x40`) denoting an inline literal `0xRRGGBBAA` color.
+///
+/// Used in `PrimitiveInstance::packed_colors[0]` and `GpuGradientEntry::packed_stops[0]` so
+/// bit 7 of both palette bytes remains free for the 6-bit `rclip_slot`.
+pub const GPU_LITERAL_PALETTE_TAG: u32 = 64;
 
 /// Flag bit inside `ColorToken::literal_rgba8` (when `palette_index < 64`) indicating that the low
 /// byte (`0..=255`) scales the resolved theme palette color's alpha channel (`a * alpha / 255.0`).
@@ -240,13 +247,13 @@ impl ColorToken {
         }
     }
 
-    /// Encodes the palette index into an 8-bit GPU uniform tag (`0..63` or `255` for literal).
+    /// Encodes the palette index into a 7-bit GPU uniform tag (`0..63` or [`GPU_LITERAL_PALETTE_TAG`] `64` for literal).
     #[must_use]
     pub const fn gpu_palette_tag(self) -> u32 {
         if (self.palette_index as usize) < THEME_SLOT_COUNT {
             self.palette_index as u32
         } else {
-            255
+            GPU_LITERAL_PALETTE_TAG
         }
     }
 }
@@ -541,7 +548,7 @@ pub struct LayoutBox {
     pub content_height: f32,
 }
 
-/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`152` bytes, align `8`).
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`176` bytes, align `8`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct FramePacket {
@@ -555,7 +562,7 @@ pub struct FramePacket {
     pub visual_effects: *const VisualEffect,
     /// Active node count (`<= 4096`, offset `32`).
     pub node_count: u32,
-    /// Active UTF-8 byte count (`<= 635,392`, offset `36`).
+    /// Active UTF-8 byte count (`<= 438,784`, offset `36`).
     pub utf8_byte_count: u32,
     /// Active [`VisualEffect`] side-table entry count (`<= 4095`, offset `40`).
     pub visual_effect_count: u32,
@@ -599,6 +606,14 @@ pub struct FramePacket {
     pub image_crop_count: u32,
     /// Active [`GradientSpec`] side-table entry count (`<= 512`, offset `148`).
     pub gradient_count: u32,
+    /// Pointer to `CanvasCommand[canvas_command_count]` side-table (offset `152`).
+    pub canvas_commands: *const CanvasCommand,
+    /// Pointer to `CanvasPoint[canvas_point_count]` side-table (offset `160`).
+    pub canvas_points: *const CanvasPoint,
+    /// Active [`CanvasCommand`] side-table entry count (`<= 2048`, offset `168`).
+    pub canvas_command_count: u32,
+    /// Active [`CanvasPoint`] side-table entry count (`<= 8192`, offset `172`).
+    pub canvas_point_count: u32,
 }
 
 /// Native window surface descriptor (`40` bytes, align `8`).
@@ -673,7 +688,7 @@ const _: () = {
     assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
-    assert!(size_of::<FramePacket>() == 152);
+    assert!(size_of::<FramePacket>() == 176);
     assert!(align_of::<FramePacket>() == 8);
     assert!(offset_of!(FramePacket, visual_effects) == 24);
     assert!(offset_of!(FramePacket, node_count) == 32);
@@ -693,6 +708,10 @@ const _: () = {
     assert!(offset_of!(FramePacket, gradients) == 136);
     assert!(offset_of!(FramePacket, image_crop_count) == 144);
     assert!(offset_of!(FramePacket, gradient_count) == 148);
+    assert!(offset_of!(FramePacket, canvas_commands) == 152);
+    assert!(offset_of!(FramePacket, canvas_points) == 160);
+    assert!(offset_of!(FramePacket, canvas_command_count) == 168);
+    assert!(offset_of!(FramePacket, canvas_point_count) == 172);
     assert!(size_of::<RaviaSurfaceDesc>() == 40);
     assert!(align_of::<RaviaSurfaceDesc>() == 8);
     assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
@@ -731,6 +750,10 @@ pub struct ValidatedFramePacket<'a> {
     pub image_crops: &'a [ImageCrop],
     /// Validated [`GradientSpec`] side-table entries.
     pub gradients: &'a [GradientSpec],
+    /// Validated [`CanvasCommand`] side-table entries.
+    pub canvas_commands: &'a [CanvasCommand],
+    /// Validated [`CanvasPoint`] side-table entries.
+    pub canvas_points: &'a [CanvasPoint],
     /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
     pub root_node_index: u32,
     /// Viewport logical width.
@@ -802,6 +825,23 @@ impl<'a> ValidatedFramePacket<'a> {
             return None;
         }
         self.gradients.get(one_based - 1)
+    }
+
+    /// Returns the contiguous [`CanvasCommand`] slice owned by `node_index` (`O(1)` lookup).
+    #[must_use]
+    pub fn node_canvas_commands(&self, node_index: usize) -> &'a [CanvasCommand] {
+        let Some(ext) = self.node_ext(node_index) else {
+            return &[];
+        };
+        let count = ext.canvas_cmd_count as usize;
+        if count == 0 {
+            return &[];
+        }
+        let start = ext.canvas_cmd_start as usize;
+        let Some(end) = start.checked_add(count) else {
+            return &[];
+        };
+        self.canvas_commands.get(start..end).unwrap_or(&[])
     }
 }
 

@@ -4,7 +4,7 @@ namespace Ravia;
 
 /// <summary>
 /// Zero-copy FFI descriptor pointing into the active half of a <see cref="FrameArena"/>
-/// (<c>152</c> bytes, align <c>8</c>).
+/// (<c>176</c> bytes, align <c>8</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FramePacket
@@ -24,7 +24,7 @@ public unsafe struct FramePacket
     /// <summary>Number of populated nodes (<c>&lt;= 4096</c>, offset <c>32</c>).</summary>
     public uint NodeCount;
 
-    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 635,392</c>, offset <c>36</c>).</summary>
+    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 438,784</c>, offset <c>36</c>).</summary>
     public uint Utf8ByteCount;
 
     /// <summary>Number of populated <see cref="VisualEffect"/> side-table entries (<c>&lt;= 4095</c>, offset <c>40</c>).</summary>
@@ -89,4 +89,16 @@ public unsafe struct FramePacket
 
     /// <summary>Number of populated <see cref="GradientSpec"/> side-table entries (<c>&lt;= 512</c>, offset <c>148</c>).</summary>
     public uint GradientCount;
+
+    /// <summary>Pointer to the active half-arena's <see cref="CanvasCommand"/> side-table (offset <c>152</c>).</summary>
+    public CanvasCommand* CanvasCommands;
+
+    /// <summary>Pointer to the active half-arena's <see cref="CanvasPoint"/> side-table (offset <c>160</c>).</summary>
+    public CanvasPoint* CanvasPoints;
+
+    /// <summary>Number of populated <see cref="CanvasCommand"/> side-table entries (<c>&lt;= 2048</c>, offset <c>168</c>).</summary>
+    public uint CanvasCommandCount;
+
+    /// <summary>Number of populated <see cref="CanvasPoint"/> side-table entries (<c>&lt;= 8192</c>, offset <c>172</c>).</summary>
+    public uint CanvasPointCount;
 }

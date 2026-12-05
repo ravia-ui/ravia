@@ -316,9 +316,10 @@ public sealed class M4cDriverAndTestHostTests
         await driver.ContextMenuAsync(UiTarget.ByKey("action-btn"));
         Assert.Equal(1, host.Root.ContextMenuCount);
 
-        // 3. Pinch throws NotSupportedException until M5b.
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            driver.PinchAsync(new UiPoint(100f, 100f), scaleDelta: 1.5f));
+        // 3. Pinch completes cleanly in M5b.1 and rejects non-positive scaleDelta.
+        await driver.PinchAsync(new UiPoint(100f, 100f), scaleDelta: 1.5f);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            driver.PinchAsync(new UiPoint(100f, 100f), scaleDelta: 0f));
 
         // 4. EnterText (clear + type + empty clear), NumericField single-owner TestId, Switch, ValidationMessage.
         await driver.EnterTextAsync(UiTarget.ByKey("name-input"), "Ada", clearExisting: true);

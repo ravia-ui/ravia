@@ -43,8 +43,12 @@ pub const NODE_EXT_FLAG_STRIKETHROUGH: u16 = 1 << 8;
 pub const NODE_EXT_FLAG_HAS_CUSTOM_ASPECT_RATIO: u16 = 1 << 9;
 /// [`NodeExt::flags`] bit 10 (reserved for `M5a.2`): image focal/zoom crop active.
 pub const NODE_EXT_FLAG_HAS_IMAGE_CROP: u16 = 1 << 10;
-/// [`NodeExt::flags`] bit 11 (reserved for `M5a.2`): GPU gradient fill active.
+/// [`NodeExt::flags`] bit 11: GPU gradient fill active.
 pub const NODE_EXT_FLAG_HAS_GRADIENT: u16 = 1 << 11;
+/// [`NodeExt::flags`] bits `12..=15`: 4-bit desktop `CursorStyle` (`0` = Auto, `1..=12` explicit).
+pub const NODE_EXT_FLAG_CURSOR_SHIFT: u16 = 12;
+/// Bitmask for `CursorStyle` inside [`NodeExt::flags`] (excluded from [`NODE_EXT_LAYOUT_FLAGS_MASK`]).
+pub const NODE_EXT_FLAG_CURSOR_MASK: u16 = 0b1111 << NODE_EXT_FLAG_CURSOR_SHIFT;
 
 /// Horizontal text alignment: start / left.
 pub const TEXT_ALIGN_START: u8 = 0;
@@ -110,12 +114,12 @@ pub struct NodeExt {
     pub rich_span_start: u32,
     /// Number of contiguous [`RichTextSpan`]s owned by an [`ELEMENT_KIND_RICH_TEXT`] node (offset `16`).
     pub rich_span_count: u32,
-    /// Reserved 1-based index into `M5a.2` visual extension side-table (`0` in `M5a.1`, offset `20`).
+    /// Packed 1-based `ImageCrop` (low 16) + `GradientSpec` (high 16) indices (offset `20`).
     pub visual_ext_index: u32,
-    /// Reserved for alignment/future extensions (`0`, offset `24`).
-    pub reserved0: u32,
-    /// Reserved for alignment/future extensions (`0`, offset `28`).
-    pub reserved1: u32,
+    /// Zero-based start index into `FramePacket::canvas_commands` for [`crate::abi_m5b1::ELEMENT_KIND_CANVAS`] (offset `24`).
+    pub canvas_cmd_start: u32,
+    /// Number of contiguous [`crate::abi_m5b1::CanvasCommand`] entries owned by a canvas node (offset `28`).
+    pub canvas_cmd_count: u32,
 }
 
 impl NodeExt {
@@ -628,8 +632,8 @@ const _: () = {
     assert!(offset_of!(NodeExt, rich_span_start) == 12);
     assert!(offset_of!(NodeExt, rich_span_count) == 16);
     assert!(offset_of!(NodeExt, visual_ext_index) == 20);
-    assert!(offset_of!(NodeExt, reserved0) == 24);
-    assert!(offset_of!(NodeExt, reserved1) == 28);
+    assert!(offset_of!(NodeExt, canvas_cmd_start) == 24);
+    assert!(offset_of!(NodeExt, canvas_cmd_count) == 28);
 
     assert!(size_of::<RichTextSpan>() == 32);
     assert!(align_of::<RichTextSpan>() == 4);

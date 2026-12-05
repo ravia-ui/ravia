@@ -22,6 +22,8 @@ internal unsafe partial struct FrameBuilderState
         state._richTextSpanCount = arena.RichTextSpanCount;
         state._imageCropCount = arena.ImageCropCount;
         state._gradientCount = arena.GradientCount;
+        state._canvasCommandCount = arena.CanvasCommandCount;
+        state._canvasPointCount = arena.CanvasPointCount;
         state._rootNodeIndex = arena.RootNodeIndex;
         state._hasOverlays = arena.HasOverlays;
         state._stack[0] = new ContainerStackEntry(attachContainerIdx, attachLastChildIdx);

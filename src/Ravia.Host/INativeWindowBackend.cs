@@ -184,4 +184,28 @@ public interface INativeWindowBackend : IDisposable
         _ = onLifecycleChanged;
         _ = onMemoryPressure;
     }
+
+    /// <summary>Sets the active desktop OS mouse cursor shape (0 B GC; no-op on mobile/headless backends).</summary>
+    void SetCursor(CursorStyle cursor)
+    {
+        _ = cursor;
+    }
+
+    /// <summary>
+    /// Registers extended M5b.1 input callbacks: trackpad/touch pinch-rotate, <c>KeyUp</c>,
+    /// live held-modifier changes, repeat-aware <c>KeyDown</c>, and active-scope shortcut peek.
+    /// </summary>
+    void SetExtendedInputCallbacks(
+        Action<PinchInputEvent>? onPinch,
+        Action<KeyCode, KeyModifiers>? onKeyUp,
+        Action<KeyModifiers>? onModifiersChanged,
+        Func<KeyCode, KeyModifiers, bool, bool>? onKeyDownWithRepeat = null,
+        Func<KeyCode, KeyModifiers, bool, bool>? hasMatchingShortcut = null)
+    {
+        _ = onPinch;
+        _ = onKeyUp;
+        _ = onModifiersChanged;
+        _ = onKeyDownWithRepeat;
+        _ = hasMatchingShortcut;
+    }
 }

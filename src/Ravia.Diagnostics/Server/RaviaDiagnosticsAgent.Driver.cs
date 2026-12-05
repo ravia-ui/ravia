@@ -626,6 +626,7 @@ public sealed partial class RaviaDiagnosticsAgent
     {
         _virtualClockSeconds += dt;
         _ = _controller.TickAnimations(dt);
+        _ = _controller.TickGestureTimers(dt);
         if (_controller.IsDirty)
         {
             _ = _controller.StepIfDirty();

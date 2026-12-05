@@ -19,7 +19,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private const nuint NsBackingStoreBuffered = 2;
     private const nint NsApplicationActivationPolicyRegular = 0;
     private const nint NsViewLayerContentsRedrawDuringViewResize = 2;
-    private const nuint NsTrackingOptions = 0x01 | 0x80 | 0x200; // MouseEnteredAndExited | ActiveAlways | InVisibleRect
+    private const nuint NsTrackingOptions = 0x01 | 0x04 | 0x80 | 0x200; // MouseEnteredAndExited | CursorUpdate | ActiveAlways | InVisibleRect
 
     private static bool s_classesRegistered;
     private static nint s_nsViewClass;
@@ -249,6 +249,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             }
 
             _metrics = QueryCurrentMetrics();
+            InitM5b1Selectors();
             _bridgeHostContext = new MacOsBridgeHostContext(this);
             s_activeInstance = this;
         }
@@ -547,6 +548,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
 
             ReleaseAccessibilityResources();
             ReleaseImeResources();
+            ReleaseCachedCursors();
         }
         finally
         {
@@ -676,6 +678,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _ = ObjCRuntime.AddMethod(viewCls, ObjCRuntime.RegisterSelector("keyDown:"), (nint)keyDownImp, "v@:@");
             RegisterImeProtocolAndMethods(viewCls);
             RegisterAccessibilityMethods(viewCls);
+            RegisterCursorUpdateMethod(viewCls);
 
             ObjCRuntime.RegisterClassPair(viewCls);
         }

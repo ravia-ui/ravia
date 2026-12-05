@@ -77,6 +77,111 @@ public enum KeyCode : ushort
 
     /// <summary>Function key F12 (toggles <c>Ravia.Diagnostics</c> Box-Model / Tap-to-Pick overlay in Debug desktop sessions).</summary>
     F12 = 23,
+
+    /// <summary>Letter B key.</summary>
+    B = 24,
+    /// <summary>Letter D key.</summary>
+    D = 25,
+    /// <summary>Letter E key.</summary>
+    E = 26,
+    /// <summary>Letter F key.</summary>
+    F = 27,
+    /// <summary>Letter G key.</summary>
+    G = 28,
+    /// <summary>Letter H key.</summary>
+    H = 29,
+    /// <summary>Letter I key.</summary>
+    I = 30,
+    /// <summary>Letter J key.</summary>
+    J = 31,
+    /// <summary>Letter K key.</summary>
+    K = 32,
+    /// <summary>Letter L key.</summary>
+    L = 33,
+    /// <summary>Letter M key.</summary>
+    M = 34,
+    /// <summary>Letter N key.</summary>
+    N = 35,
+    /// <summary>Letter O key.</summary>
+    O = 36,
+    /// <summary>Letter P key.</summary>
+    P = 37,
+    /// <summary>Letter R key.</summary>
+    R = 38,
+    /// <summary>Letter S key.</summary>
+    S = 39,
+    /// <summary>Letter U key.</summary>
+    U = 40,
+    /// <summary>Letter W key.</summary>
+    W = 41,
+    /// <summary>Letter Y key.</summary>
+    Y = 42,
+    /// <summary>Digit 0 key.</summary>
+    Digit0 = 43,
+    /// <summary>Digit 1 key.</summary>
+    Digit1 = 44,
+    /// <summary>Digit 2 key.</summary>
+    Digit2 = 45,
+    /// <summary>Digit 3 key.</summary>
+    Digit3 = 46,
+    /// <summary>Digit 4 key.</summary>
+    Digit4 = 47,
+    /// <summary>Digit 5 key.</summary>
+    Digit5 = 48,
+    /// <summary>Digit 6 key.</summary>
+    Digit6 = 49,
+    /// <summary>Digit 7 key.</summary>
+    Digit7 = 50,
+    /// <summary>Digit 8 key.</summary>
+    Digit8 = 51,
+    /// <summary>Digit 9 key.</summary>
+    Digit9 = 52,
+    /// <summary>Function key F1.</summary>
+    F1 = 53,
+    /// <summary>Function key F2.</summary>
+    F2 = 54,
+    /// <summary>Function key F3.</summary>
+    F3 = 55,
+    /// <summary>Function key F4.</summary>
+    F4 = 56,
+    /// <summary>Function key F5.</summary>
+    F5 = 57,
+    /// <summary>Function key F6.</summary>
+    F6 = 58,
+    /// <summary>Function key F7.</summary>
+    F7 = 59,
+    /// <summary>Function key F8.</summary>
+    F8 = 60,
+    /// <summary>Function key F9.</summary>
+    F9 = 61,
+    /// <summary>Function key F10.</summary>
+    F10 = 62,
+    /// <summary>Function key F11.</summary>
+    F11 = 63,
+    /// <summary>Minus / hyphen key (<c>-</c>).</summary>
+    Minus = 64,
+    /// <summary>Equal / plus key (<c>=</c>).</summary>
+    Equal = 65,
+    /// <summary>Left square bracket key (<c>[</c>).</summary>
+    BracketLeft = 66,
+    /// <summary>Right square bracket key (<c>]</c>).</summary>
+    BracketRight = 67,
+    /// <summary>Semicolon key (<c>;</c>).</summary>
+    Semicolon = 68,
+    /// <summary>Apostrophe / quote key (<c>'</c>).</summary>
+    Quote = 69,
+    /// <summary>Comma key (<c>,</c>).</summary>
+    Comma = 70,
+    /// <summary>Period / dot key (<c>.</c>).</summary>
+    Period = 71,
+    /// <summary>Forward slash key (<c>/</c>).</summary>
+    Slash = 72,
+    /// <summary>Backslash key (<c>\</c>).</summary>
+    Backslash = 73,
+    /// <summary>Backquote / grave accent key (<c>`</c>).</summary>
+    Backquote = 74,
+    /// <summary>Caps Lock key.</summary>
+    CapsLock = 75,
 }
 
 /// <summary>
@@ -181,6 +286,54 @@ public enum UiEventKind : byte
 
     /// <summary>Secondary pointer button context-menu invocation (right-click or macOS Control+Click).</summary>
     ContextMenu = 24,
+
+    /// <summary>Key released while the element holds focus.</summary>
+    KeyUp = 25,
+
+    /// <summary>Rapid double-tap / double-click gesture on an element.</summary>
+    DoubleTap = 26,
+
+    /// <summary>Demand-driven sustained press gesture (~500 ms without moving past slop).</summary>
+    LongPress = 27,
+
+    /// <summary>2D pan gesture started after crossing touch/pointer slop.</summary>
+    PanStart = 28,
+
+    /// <summary>2D pan gesture incremental update (<see cref="UiEvent.DeltaX"/>, <see cref="UiEvent.DeltaY"/>).</summary>
+    PanUpdate = 29,
+
+    /// <summary>2D pan gesture completed or cancelled.</summary>
+    PanEnd = 30,
+
+    /// <summary>Multi-touch or trackpad pinch-scale/rotation gesture started at focal point (<see cref="UiEvent.PointerX"/>, <see cref="UiEvent.PointerY"/>).</summary>
+    PinchStart = 31,
+
+    /// <summary>Multi-touch or trackpad pinch-scale/rotation update (<see cref="UiEvent.Scale"/>, <see cref="UiEvent.RotationRadians"/>, focal pan <see cref="UiEvent.DeltaX"/>/<see cref="UiEvent.DeltaY"/>).</summary>
+    PinchUpdate = 32,
+
+    /// <summary>Multi-touch or trackpad pinch-scale/rotation gesture ended or cancelled.</summary>
+    PinchEnd = 33,
+
+    /// <summary>Internal zero-GC <c>&lt;DropTarget&gt;</c> acceptance query lowered via <c>DispatchEvent</c>.</summary>
+    DragCanAccept = 34,
+
+    /// <summary>In-app <c>&lt;Draggable&gt;</c> drag session started.</summary>
+    DragStart = 35,
+
+    /// <summary>In-app <c>&lt;Draggable&gt;</c> drag session completed or cancelled.</summary>
+    DragEnd = 36,
+
+    /// <summary>Active drag entered a compatible <c>&lt;DropTarget&gt;</c>.</summary>
+    DragEnter = 37,
+
+    /// <summary>Active drag moved over a compatible <c>&lt;DropTarget&gt;</c>.</summary>
+    DragOver = 38,
+
+    /// <summary>Active drag left a <c>&lt;DropTarget&gt;</c>.</summary>
+    DragLeave = 39,
+
+    /// <summary>Active drag dropped onto an accepting <c>&lt;DropTarget&gt;</c>.</summary>
+    Drop = 40,
 }
 
 /// <summary>
@@ -227,6 +380,27 @@ public readonly struct UiEvent
     /// <summary>Structured error code for <see cref="UiEventKind.VideoError"/> (<c>0</c> = none).</summary>
     public readonly int MediaErrorCode;
 
+    /// <summary>Multiplicative incremental scale delta for <c>Pinch*</c> events (<c>1.0</c> = neutral).</summary>
+    public readonly float Scale;
+
+    /// <summary>Incremental rotation delta in radians for <c>Pinch*</c> events.</summary>
+    public readonly float RotationRadians;
+
+    /// <summary>Horizontal incremental delta in logical points (pan delta or pinch focal translation).</summary>
+    public readonly float DeltaX;
+
+    /// <summary>Vertical incremental delta in logical points (pan delta or pinch focal translation).</summary>
+    public readonly float DeltaY;
+
+    /// <summary>Horizontal gesture velocity in logical points per second.</summary>
+    public readonly float VelocityX;
+
+    /// <summary>Vertical gesture velocity in logical points per second.</summary>
+    public readonly float VelocityY;
+
+    /// <summary>True when a <see cref="UiEventKind.KeyDown"/> originated from OS key-repeat, or a gesture/drag ended cancelled.</summary>
+    public readonly bool IsRepeat;
+
     /// <summary>Typed view of <see cref="Modifiers"/> as <see cref="KeyModifiers"/> bitflags.</summary>
     public KeyModifiers ModifierFlags => (KeyModifiers)Modifiers;
 
@@ -244,7 +418,14 @@ public readonly struct UiEvent
         double mediaPositionSeconds = 0.0,
         double mediaDurationSeconds = 0.0,
         VideoPlaybackState mediaState = VideoPlaybackState.Idle,
-        int mediaErrorCode = 0)
+        int mediaErrorCode = 0,
+        float scale = 1f,
+        float rotationRadians = 0f,
+        float deltaX = 0f,
+        float deltaY = 0f,
+        float velocityX = 0f,
+        float velocityY = 0f,
+        bool isRepeat = false)
     {
         Kind = kind;
         Modifiers = modifiers;
@@ -259,6 +440,13 @@ public readonly struct UiEvent
         MediaDurationSeconds = mediaDurationSeconds;
         MediaState = mediaState;
         MediaErrorCode = mediaErrorCode;
+        Scale = scale;
+        RotationRadians = rotationRadians;
+        DeltaX = deltaX;
+        DeltaY = deltaY;
+        VelocityX = velocityX;
+        VelocityY = velocityY;
+        IsRepeat = isRepeat;
     }
 }
 

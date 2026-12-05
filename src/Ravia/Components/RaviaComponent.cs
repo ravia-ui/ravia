@@ -718,6 +718,50 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
         }
     }
 
+    /// <summary>Live keyboard modifier bitmask currently held on the active host window (0 B GC).</summary>
+    protected KeyModifiers HeldModifiers => _host?.HeldModifiers ?? KeyModifiers.None;
+
+    /// <summary>Registers a zero-GC <see cref="IModifierObserver"/> scoped to this component's mount lifetime.</summary>
+    protected void RegisterModifierObserver(IModifierObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        if (_id.IsValid)
+        {
+            _host?.RegisterModifierObserver(_id, observer);
+        }
+    }
+
+    /// <summary>Unregisters a previously registered <see cref="IModifierObserver"/> owned by this component.</summary>
+    protected void UnregisterModifierObserver(IModifierObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        if (_id.IsValid)
+        {
+            _host?.UnregisterModifierObserver(_id, observer);
+        }
+    }
+
+    /// <summary>
+    /// Reads the active in-app drag payload of type <typeparamref name="TPayload"/> without boxing (0 B GC).
+    /// Used by compiler-lowered <c>&lt;DropTarget&gt;</c> event dispatch and custom drag-aware components.
+    /// </summary>
+    protected bool TryGetActiveDragPayload<TPayload>(out TPayload payload)
+    {
+        if (_host?.DragSession is { } drag)
+        {
+            return drag.TryGetActivePayload(out payload);
+        }
+
+        payload = default!;
+        return false;
+    }
+
+    /// <summary>Current <see cref="DropEventArgs"/> during a <c>&lt;DropTarget&gt;</c> <c>CanAccept</c>/<c>DragEnter</c>/<c>DragOver</c>/<c>Drop</c> event.</summary>
+    protected DropEventArgs CurrentDropArgs => _host?.DragSession?.CurrentDropArgs ?? default;
+
+    /// <summary>Records the boolean result of a compiler-lowered <c>&lt;DropTarget&gt;</c> <c>CanAccept</c> predicate (0 B GC).</summary>
+    protected void SetDragCanAcceptResult(bool accepted) => _host?.DragSession?.SetCanAcceptResult(accepted);
+
     /// <summary>
     /// Invoked once when this component is unmounted and pruned from its <see cref="IComponentHost"/>
     /// (followed automatically by <see cref="IDisposable.Dispose"/> when implemented).

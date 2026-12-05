@@ -18,8 +18,9 @@ internal static class TailwindTokenDescriptions
 {
     private static readonly string[] CommonAttrs =
     {
-        "Class", "Style", "@key", "TestId", "AriaLabel", "Selectable", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
-        "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown",
+        "Class", "Style", "@key", "TestId", "AriaLabel", "Selectable", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
+        "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp",
+        "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress",
     };
 
     public static readonly RaviaPrimitiveMetadata[] Primitives =
@@ -62,6 +63,16 @@ internal static class TailwindTokenDescriptions
             new[] { "Value", "TValue", "Name", "IsFixed", "@key" }),
         new("LayoutBox", "Measured-bounds container exposing its settled `Ravia.LayoutBox` via `Context` (default `bounds`) for container-adaptive layouts with 0 B GC.",
             new[] { "Class", "Style", "Context", "@key", "TestId", "AriaLabel" }),
+        new("Canvas", "Hardware-accelerated 2D vector drawing primitive (`OnPaint=\"Method(ref CanvasDrawContext[, float, float])\"`) with zero-GC `FrameArena` draw-lists, rotated nested rounded clips, and optional `.ravia` overlay children.",
+            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "OnPaint", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
+        new("Draggable", "Zero-GC, zero-boxing in-app drag source staging a typed `Payload` with optional inline `<Feedback>` `OverlayPortal`.",
+            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Payload", "Trigger", "OnDragStart", "OnDragEnd", "OnClick", "OnContextMenu" }),
+        new("DropTarget", "Zero-GC, zero-boxing in-app drop zone receiving typed `TPayload` drags with `CanAccept`, `OnDragEnter`, `OnDragOver`, `OnDragLeave`, and `OnDrop` (`DropEventArgs` inverse-transformed local coordinates).",
+            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "TPayload", "CanAccept", "OnDragEnter", "OnDragOver", "OnDragLeave", "OnDrop" }),
+        new("Feedback", "Inline dragged ghost visual child slot inside `<Draggable>` rendered into a non-occluding `OverlayPortal` while actively dragging.",
+            Array.Empty<string>()),
+        new("ShortcutScope", "Window/route-scoped keyboard shortcut container dispatching chords in LIFO order with modal focus-trap scoping and `<TextInput>` deferral.",
+            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Bindings", "Active" }),
     };
 
     private static readonly Dictionary<string, string> ExactDescriptions = new(StringComparer.Ordinal)
@@ -79,6 +90,19 @@ internal static class TailwindTokenDescriptions
         ["ripple"] = "Enables single-pass GPU SDF tap ripple tinted with `ThemeColorId.TextPrimary` (`0` relayouts, `0 B` GC).",
         ["ripple-accent"] = "Enables single-pass GPU SDF tap ripple tinted with `ThemeColorId.Accent` (`0` relayouts, `0 B` GC).",
         ["ripple-none"] = "Disables GPU SDF tap ripple on this element.",
+        ["cursor-auto"] = "Inherits desktop mouse cursor from nearest explicit ancestor or control default (`CursorStyle.Auto`).",
+        ["cursor-default"] = "Standard system arrow cursor (`CursorStyle.Default`).",
+        ["cursor-pointer"] = "Pointing hand cursor (`CursorStyle.Pointer`).",
+        ["cursor-text"] = "I-beam text cursor (`CursorStyle.Text`).",
+        ["cursor-grab"] = "Open-hand grab cursor (`CursorStyle.Grab`).",
+        ["cursor-grabbing"] = "Closed-hand dragging cursor (`CursorStyle.Grabbing`).",
+        ["cursor-move"] = "Omnidirectional move cursor (`CursorStyle.Move`).",
+        ["cursor-crosshair"] = "Precision studio/canvas crosshair cursor (`CursorStyle.Crosshair`).",
+        ["cursor-not-allowed"] = "Prohibited / drop-rejected cursor (`CursorStyle.NotAllowed`).",
+        ["cursor-ew-resize"] = "Horizontal east-west resize cursor (`CursorStyle.ResizeEw`).",
+        ["cursor-ns-resize"] = "Vertical north-south resize cursor (`CursorStyle.ResizeNs`).",
+        ["cursor-nwse-resize"] = "Diagonal NW-SE resize cursor (`CursorStyle.ResizeNwse`).",
+        ["cursor-nesw-resize"] = "Diagonal NE-SW resize cursor (`CursorStyle.ResizeNesw`).",
         ["flex-row"] = "Horizontal Flexbox direction (`FlexDirection.Row`).",
         ["flex-col"] = "Vertical Flexbox direction (`FlexDirection.Column`).",
         ["flex-row-reverse"] = "Reversed horizontal Flexbox direction (`FlexDirection.RowReverse`).",

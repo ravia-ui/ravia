@@ -21,15 +21,19 @@ internal sealed partial class VirtualCSharpProjector
         "Row", "Col", "Column", "Box", "Text", "RichText", "Span", "SelectionArea", "SelectionOptOut", "Button",
         "ScrollView", "Virtualize", "TextInput", "TextArea", "Icon", "Popover", "Tooltip", "Image", "SvgImage",
         "VideoSurface", "MapView", "MapMarker", "GpuViewport", "NativeHost", "Br", "br",
-        "CascadingValue", "LayoutBox",
+        "CascadingValue", "LayoutBox", "Canvas", "Draggable", "DropTarget", "Feedback", "ShortcutScope",
     };
 
     private static readonly HashSet<string> EventAttributes = new(StringComparer.Ordinal)
     {
         "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp",
-        "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnInput", "OnChange", "OnSubmit",
+        "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp", "OnScroll", "OnInput", "OnChange", "OnSubmit",
         "OnClose", "OnLoad", "OnError", "OnStateChanged", "OnTimeUpdated", "OnEnded",
         "OnRefresh", "OnEndReached",
+        "OnPinchStart", "OnPinchUpdate", "OnPinchEnd",
+        "OnPanStart", "OnPanUpdate", "OnPanEnd",
+        "OnDoubleTap", "OnLongPress",
+        "OnDragStart", "OnDragEnd", "OnDragLeave",
     };
 
     private readonly RazorDocumentModel _doc;
@@ -143,6 +147,10 @@ internal sealed partial class VirtualCSharpProjector
         _sb.AppendLine();
         _sb.AppendLine("{");
         _sb.AppendLine("    private delegate void __RaviaInHandler(in global::Ravia.UiEvent e);");
+        _sb.AppendLine("    private delegate void __RaviaPaint1Handler(ref global::Ravia.CanvasDrawContext ctx);");
+        _sb.AppendLine("    private delegate void __RaviaPaint3Handler(ref global::Ravia.CanvasDrawContext ctx, float width, float height);");
+        _sb.AppendLine("    private static void __RaviaPaint(__RaviaPaint1Handler _) { }");
+        _sb.AppendLine("    private static void __RaviaPaint(__RaviaPaint3Handler _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action _) { }");
         _sb.AppendLine("    private static void __RaviaBind<__T>(global::System.Action<__T> _) { }");
         _sb.AppendLine("    private static void __RaviaBind(__RaviaInHandler _) { }");
@@ -327,6 +335,12 @@ internal sealed partial class VirtualCSharpProjector
         if (string.Equals(el.TagName, "CascadingValue", StringComparison.Ordinal))
         {
             ProjectCascadingValue(el, indent);
+            return;
+        }
+
+        if (string.Equals(el.TagName, "DropTarget", StringComparison.Ordinal))
+        {
+            ProjectDropTarget(el, indent);
             return;
         }
 

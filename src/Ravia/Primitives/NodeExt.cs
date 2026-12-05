@@ -77,6 +77,9 @@ public enum NodeExtFlags : ushort
 
     /// <summary>GPU <see cref="GradientSpec"/> background side-table entry active.</summary>
     HasGradient = 1 << 11,
+
+    /// <summary>4-bit bitmask storing <see cref="CursorStyle"/> in bits <c>12..15</c>.</summary>
+    CursorStyleMask = 0b1111 << 12,
 }
 
 /// <summary>
@@ -104,14 +107,14 @@ public struct NodeExt : IEquatable<NodeExt>
     /// <summary>Number of contiguous <see cref="RichTextSpan"/> entries owned by this node (offset <c>16</c>).</summary>
     public uint RichSpanCount;
 
-    /// <summary>Reserved 1-based index into <c>M5a.2</c> visual extension side-table (<c>0</c>, offset <c>20</c>).</summary>
+    /// <summary>Packed 1-based <see cref="ImageCrop"/> (low 16) and <see cref="GradientSpec"/> (high 16) indices (offset <c>20</c>).</summary>
     public uint VisualExtIndex;
 
-    /// <summary>Reserved alignment/future field (<c>0</c>, offset <c>24</c>).</summary>
-    public uint Reserved0;
+    /// <summary>Zero-based start index into <see cref="FramePacket.CanvasCommands"/> for <see cref="ElementKind.Canvas"/> (offset <c>24</c>).</summary>
+    public uint CanvasCmdStart;
 
-    /// <summary>Reserved alignment/future field (<c>0</c>, offset <c>28</c>).</summary>
-    public uint Reserved1;
+    /// <summary>Number of contiguous <see cref="CanvasCommand"/> entries owned by this canvas node (offset <c>28</c>).</summary>
+    public uint CanvasCmdCount;
 
     /// <summary>Default empty extended node descriptor (zero overhead; omitted from side-table when default).</summary>
     public static readonly NodeExt Default;
@@ -124,7 +127,20 @@ public struct NodeExt : IEquatable<NodeExt>
         CustomAspectRatio == 0f &&
         RichSpanStart == 0 &&
         RichSpanCount == 0 &&
-        VisualExtIndex == 0;
+        VisualExtIndex == 0 &&
+        CanvasCmdStart == 0 &&
+        CanvasCmdCount == 0;
+
+    /// <summary>Explicit desktop mouse cursor shape packed in bits <c>12..15</c> of <see cref="Flags"/>.</summary>
+    public CursorStyle CursorStyle
+    {
+        readonly get
+        {
+            byte raw = (byte)(((ushort)(Flags & NodeExtFlags.CursorStyleMask)) >> 12);
+            return raw <= (byte)CursorStyle.ResizeNesw ? (CursorStyle)raw : CursorStyle.Auto;
+        }
+        set => Flags = (Flags & ~NodeExtFlags.CursorStyleMask) | (NodeExtFlags)(((ushort)value & 0b1111) << 12);
+    }
 
     /// <summary>True when italic style is enabled.</summary>
     public bool IsItalic
@@ -250,8 +266,8 @@ public struct NodeExt : IEquatable<NodeExt>
         RichSpanStart == other.RichSpanStart &&
         RichSpanCount == other.RichSpanCount &&
         VisualExtIndex == other.VisualExtIndex &&
-        Reserved0 == other.Reserved0 &&
-        Reserved1 == other.Reserved1;
+        CanvasCmdStart == other.CanvasCmdStart &&
+        CanvasCmdCount == other.CanvasCmdCount;
 
     /// <inheritdoc />
     public override readonly bool Equals(object? obj) => obj is NodeExt other && Equals(other);
@@ -267,6 +283,8 @@ public struct NodeExt : IEquatable<NodeExt>
         hc.Add(RichSpanStart);
         hc.Add(RichSpanCount);
         hc.Add(VisualExtIndex);
+        hc.Add(CanvasCmdStart);
+        hc.Add(CanvasCmdCount);
         return hc.ToHashCode();
     }
 
@@ -512,6 +530,9 @@ public enum NodeExtPatchMask : ushort
 
     /// <summary>Overrides <see cref="NodeExt.CustomAspectRatio"/> (and <see cref="NodeExtFlags.HasCustomAspectRatio"/>).</summary>
     CustomAspectRatio = 1 << 9,
+
+    /// <summary>Overrides <see cref="NodeExt.CursorStyle"/>.</summary>
+    CursorStyle = 1 << 10,
 }
 
 /// <summary>
@@ -623,6 +644,11 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
                 target.Flags &= ~NodeExtFlags.HasCustomAspectRatio;
             }
         }
+
+        if ((m & NodeExtPatchMask.CursorStyle) != 0)
+        {
+            target.Flags = (target.Flags & ~NodeExtFlags.CursorStyleMask) | (Flags & NodeExtFlags.CursorStyleMask);
+        }
     }
 
     /// <summary>Creates a patch setting <see cref="FontFamilyId"/>.</summary>
@@ -669,6 +695,13 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
         ratio.HasValue && float.IsFinite(ratio.Value) && ratio.Value > 0f
             ? new(NodeExtPatchMask.CustomAspectRatio, 0, NodeExtFlags.HasCustomAspectRatio, 0f, ratio.Value)
             : new(NodeExtPatchMask.CustomAspectRatio, 0, NodeExtFlags.None, 0f, 0f);
+
+    /// <summary>Creates a patch setting <see cref="NodeExt.CursorStyle"/>.</summary>
+    public static NodeExtPatch ForCursorStyle(CursorStyle cursor) =>
+        new(NodeExtPatchMask.CursorStyle, 0, (NodeExtFlags)(((ushort)cursor & 0b1111) << 12), 0f);
+
+    /// <summary>Extracts the patched <see cref="Ravia.CursorStyle"/> encoded in <see cref="Flags"/>.</summary>
+    public CursorStyle CursorStyle => (CursorStyle)(((ushort)Flags >> 12) & 0b1111);
 
     /// <summary>Merges <paramref name="overlay"/> on top of <paramref name="basePatch"/> losslessly.</summary>
     public static NodeExtPatch Merge(in NodeExtPatch basePatch, in NodeExtPatch overlay)
@@ -735,6 +768,11 @@ public struct NodeExtPatch : IEquatable<NodeExtPatch>
         {
             merged.Flags = (merged.Flags & ~NodeExtFlags.HasCustomAspectRatio) | (overlay.Flags & NodeExtFlags.HasCustomAspectRatio);
             merged.CustomAspectRatio = overlay.CustomAspectRatio;
+        }
+
+        if ((m & NodeExtPatchMask.CursorStyle) != 0)
+        {
+            merged.Flags = (merged.Flags & ~NodeExtFlags.CursorStyleMask) | (overlay.Flags & NodeExtFlags.CursorStyleMask);
         }
 
         return merged;

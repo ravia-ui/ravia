@@ -298,7 +298,7 @@ public sealed class FrameArenaAndUtf8Tests
     [Fact]
     public void FrameArena_RippleCapacityCapAndPingPongReset()
     {
-        Assert.Equal(635_392, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(438_784, FrameArena.Utf8CapacityBytes);
         using var arena = new FrameArena();
 
         FrameBuilder b1 = arena.BeginFrame(200f, 100f, 1f);

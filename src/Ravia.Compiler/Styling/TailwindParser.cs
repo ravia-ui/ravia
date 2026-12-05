@@ -149,6 +149,11 @@ internal static partial class TailwindParser
             return;
         }
 
+        if (TryApplyM5b1Token(token, target))
+        {
+            return;
+        }
+
         if (TryApplyM5a2Token(token, target, customTheme, out string? m5a2Malformed))
         {
             return;

@@ -7,6 +7,22 @@ namespace Ravia.Tests;
 
 public sealed class M4b2bPickersMediaAndFormTests
 {
+    private static void WaitUntilSheetResult(Func<bool> predicate, FrameLoopController controller)
+    {
+        // OverlayEntry<TResult> completes via TaskCreationOptions.RunContinuationsAsynchronously,
+        // so in synchronous xUnit tests without a UI SynchronizationContext the ShowSheetAsync
+        // continuation runs on the ThreadPool. Drain it deterministically before asserting.
+        bool settled = SpinWait.SpinUntil(
+            () =>
+            {
+                _ = controller.StepIfDirty();
+                return predicate();
+            },
+            TimeSpan.FromSeconds(2));
+        _ = controller.StepIfDirty();
+        Assert.True(settled, "Timed out waiting for async sheet continuation to commit result.");
+    }
+
     private sealed class LayoutMockRenderer(RaviaGpuContext ctx) : IFrameRenderer
     {
         public void Resize(uint physicalWidth, uint physicalHeight) { }
@@ -414,7 +430,7 @@ public sealed class M4b2bPickersMediaAndFormTests
 
         _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, gammaSheetBox.X + 10f, gammaSheetBox.Y + 10f, PointerButton.Primary));
         _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, gammaSheetBox.X + 10f, gammaSheetBox.Y + 10f, PointerButton.Primary));
-        _ = controller.StepIfDirty();
+        WaitUntilSheetResult(() => root.SelectedValue == "gamma", controller);
         Assert.Equal("gamma", root.SelectedValue);
         Assert.False(root.Overlays.HasOpenModal);
 
@@ -448,8 +464,7 @@ public sealed class M4b2bPickersMediaAndFormTests
         Assert.True(foundClear);
         _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, sheetClearBox.X + 8f, sheetClearBox.Y + 8f, PointerButton.Primary));
         _ = controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, sheetClearBox.X + 8f, sheetClearBox.Y + 8f, PointerButton.Primary));
-        _ = controller.StepIfDirty();
-        _ = controller.StepIfDirty();
+        WaitUntilSheetResult(() => root.SelectedValue is null, controller);
         Assert.Null(root.SelectedValue);
         Assert.False(root.Overlays.HasOpenModal);
 
@@ -615,7 +630,7 @@ public sealed class M4b2bPickersMediaAndFormTests
         Assert.True(foundTodayBtn);
         _ = dpCtrl.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, todayBtnBox.X + 8f, todayBtnBox.Y + 8f, PointerButton.Primary));
         _ = dpCtrl.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, todayBtnBox.X + 8f, todayBtnBox.Y + 8f, PointerButton.Primary));
-        _ = dpCtrl.StepIfDirty();
+        WaitUntilSheetResult(() => dpRoot.SelectedDate.HasValue, dpCtrl);
         Assert.True(dpRoot.SelectedDate.HasValue);
         Assert.False(dpRoot.Overlays.HasOpenModal);
 
@@ -650,8 +665,7 @@ public sealed class M4b2bPickersMediaAndFormTests
         Assert.True(foundDpSheetClear);
         _ = dpCtrl.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, dpSheetClearBox.X + 8f, dpSheetClearBox.Y + 8f, PointerButton.Primary));
         _ = dpCtrl.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, dpSheetClearBox.X + 8f, dpSheetClearBox.Y + 8f, PointerButton.Primary));
-        _ = dpCtrl.StepIfDirty();
-        _ = dpCtrl.StepIfDirty();
+        WaitUntilSheetResult(() => !dpRoot.SelectedDate.HasValue, dpCtrl);
         Assert.Null(dpRoot.SelectedDate);
         Assert.False(dpRoot.Overlays.HasOpenModal);
     }

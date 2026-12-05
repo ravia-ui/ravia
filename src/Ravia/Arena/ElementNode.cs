@@ -28,6 +28,9 @@ public enum ElementKind : byte
 
     /// <summary>Leaf multi-span rich text paragraph referencing contiguous <see cref="RichTextSpan"/> entries.</summary>
     RichText = 7,
+
+    /// <summary>2D vector canvas container referencing contiguous <see cref="CanvasCommand"/> entries with optional overlay children.</summary>
+    Canvas = 8,
 }
 
 /// <summary>

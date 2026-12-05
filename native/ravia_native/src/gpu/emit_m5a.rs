@@ -198,7 +198,9 @@ impl SharedRenderer {
                 hl.end_byte as usize,
                 &mut rect_buf,
             );
-            let tag = KIND_QUAD | (hl.color.gpu_palette_tag() << 8) | (255 << 16);
+            let tag = KIND_QUAD
+                | (hl.color.gpu_palette_tag() << 8)
+                | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16);
             for rect in &rect_buf[..count] {
                 let phys_rect = [
                     rect.x.mul_add(dpi_scale, origin_px[0]),
@@ -297,7 +299,10 @@ impl SharedRenderer {
                 transform.map_rect_array_for_gpu(g.rect_px, use_affine)
             };
             let tier = u32::from(g.is_color);
-            let tag = KIND_GLYPH | (g.color.gpu_palette_tag() << 8) | (255 << 16) | (tier << 24);
+            let tag = KIND_GLYPH
+                | (g.color.gpu_palette_tag() << 8)
+                | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16)
+                | (tier << 24);
             self.push_instance(
                 PrimitiveInstance {
                     rect_px,
@@ -319,7 +324,9 @@ impl SharedRenderer {
             } else {
                 transform.map_rect_array_for_gpu(d.rect_px, use_affine)
             };
-            let tag = KIND_QUAD | (d.color.gpu_palette_tag() << 8) | (255 << 16);
+            let tag = KIND_QUAD
+                | (d.color.gpu_palette_tag() << 8)
+                | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16);
             self.push_instance(
                 PrimitiveInstance {
                     rect_px,
@@ -359,7 +366,10 @@ impl SharedRenderer {
                 transform.map_rect_array_for_gpu(g.rect_px, use_affine)
             };
             let tier = u32::from(g.is_color);
-            let tag = KIND_GLYPH | (text_color.gpu_palette_tag() << 8) | (255 << 16) | (tier << 24);
+            let tag = KIND_GLYPH
+                | (text_color.gpu_palette_tag() << 8)
+                | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16)
+                | (tier << 24);
             self.push_instance(
                 PrimitiveInstance {
                     rect_px,

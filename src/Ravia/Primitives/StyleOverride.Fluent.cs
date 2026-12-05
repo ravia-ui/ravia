@@ -511,4 +511,16 @@ public readonly partial struct StyleOverride
         ext.LetterSpacingPx = float.IsFinite(letterSpacingPx) ? Math.Clamp(letterSpacingPx, -64f, 256f) : 0f;
         return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
     }
+
+    /// <summary>Returns a copy setting explicit desktop <see cref="NodeExt.CursorStyle"/> (0 B GC).</summary>
+    public StyleOverride WithCursor(CursorStyle cursor)
+    {
+        NodeExtPatch ext = NodeExt;
+        ext.Mask |= NodeExtPatchMask.CursorStyle;
+        ext.Flags = (ext.Flags & ~NodeExtFlags.CursorStyleMask) | (NodeExtFlags)(((ushort)cursor & 0b1111) << 12);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+    }
+
+    /// <summary>Returns a copy clearing explicit desktop cursor back to <see cref="CursorStyle.Auto"/> (0 B GC).</summary>
+    public StyleOverride WithoutCursor() => WithCursor(CursorStyle.Auto);
 }

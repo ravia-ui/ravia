@@ -207,6 +207,23 @@ public static partial class RaviaApp
             onTextInput: utf8 => _ = controller.HandleTextInput(utf8),
             onPointer: pointerEvent => _ = controller.HandlePointerEvent(in pointerEvent),
             onWindowResignKey: () => controller.HandleWindowResignKey());
+        controller.SetCursorChangedHandler(backend.SetCursor);
+        backend.SetExtendedInputCallbacks(
+            onPinch: pinchEvent => _ = controller.HandlePinchEvent(in pinchEvent),
+            onKeyUp: (key, modifiers) => _ = controller.HandleKeyUp(key, modifiers),
+            onModifiersChanged: modifiers => _ = controller.HandleModifiersChanged(modifiers),
+            onKeyDownWithRepeat: (key, modifiers, isRepeat) =>
+            {
+                bool handled = controller.HandleKeyDown(key, modifiers, isRepeat);
+                if (!handled && !isRepeat && key == KeyCode.Escape && modifiers == KeyModifiers.None)
+                {
+                    backend.RequestClose();
+                    return true;
+                }
+
+                return handled;
+            },
+            hasMatchingShortcut: (key, modifiers, isRepeat) => controller.HasMatchingShortcut(key, modifiers, isRepeat));
 
         SynchronizationContext? previousSyncContext = SynchronizationContext.Current;
         IRaviaDiagnosticsSession? diagnosticsSession = null;
@@ -251,6 +268,7 @@ public static partial class RaviaApp
                     wasAnimating = true;
 
                     _ = controller.TickAnimations(dt);
+                    _ = controller.TickGestureTimers(dt);
 
                     double frameElapsedMs = 0.0;
                     bool renderSkipped = false;
@@ -285,10 +303,18 @@ public static partial class RaviaApp
                         continue;
                     }
 
-                    backend.WaitAndPumpEvents(timeoutSeconds: null);
+                    float gestureDelay = controller.NextGestureTimerDelaySeconds;
+                    long waitStartTicks = Stopwatch.GetTimestamp();
+                    backend.WaitAndPumpEvents(timeoutSeconds: gestureDelay >= 0f ? gestureDelay : null);
                     if (backend.ShouldClose)
                     {
                         break;
+                    }
+
+                    if (gestureDelay >= 0f)
+                    {
+                        float waitedSec = (float)Stopwatch.GetElapsedTime(waitStartTicks).TotalSeconds;
+                        _ = controller.TickGestureTimers(waitedSec);
                     }
 
                     if (controller.HasActiveAnimations)

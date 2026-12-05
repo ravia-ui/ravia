@@ -219,6 +219,7 @@ internal sealed class StyleDelta
     public float? GradientViaPos;
     public float? GradientToPos;
     public bool GradientCleared;
+    public string? CursorStyle;
 
     // Motion directives (allowed in base and conditional ternaries only; rejected under variants with RAV012 and custom components with RAV029).
     public ushort? TransitionPropertyMask;
@@ -319,7 +320,8 @@ internal sealed class StyleDelta
     public bool HasAnyNodeVisuals =>
         CustomAspectRatio.HasValue ||
         CustomAspectRatioCleared ||
-        HasAnyGradient;
+        HasAnyGradient ||
+        CursorStyle is not null;
 
     public bool HasAnyMotionDirective =>
         TransitionPropertyMask.HasValue ||

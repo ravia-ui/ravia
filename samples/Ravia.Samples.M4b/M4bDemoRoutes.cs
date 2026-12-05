@@ -21,7 +21,8 @@ public sealed class DemoRouteModule : IRouteModule
                     RaviaServiceLookup.GetRequired<IScopedAuditTracker>(sp, typeof(M4eDiLocalizationPage))),
                 new RouteOptions(BranchId: "di-l10n"))
             .Map("/typography", static _ => new M5a1TypographyPage(), new RouteOptions(BranchId: "typography"))
-            .Map("/studio", static _ => new M5a2StudioVisualsPage(), new RouteOptions(BranchId: "studio"));
+            .Map("/studio", static _ => new M5a2StudioVisualsPage(), new RouteOptions(BranchId: "studio"))
+            .Map("/canvas", static _ => new M5b1CanvasGesturesPage(), new RouteOptions(BranchId: "canvas"));
     }
 }
 

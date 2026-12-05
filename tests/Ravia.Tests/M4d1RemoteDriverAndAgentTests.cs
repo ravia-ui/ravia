@@ -713,8 +713,9 @@ public sealed class M4d1RemoteDriverAndAgentTests
         await driver.ContextMenuAsync(UiTarget.ByKey("save-btn"));
         Assert.Equal(1, (await getRootAsync()).ContextMenuCount);
 
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
-            driver.PinchAsync(new UiPoint(80f, 80f), scaleDelta: 1.25f));
+        await driver.PinchAsync(new UiPoint(80f, 80f), scaleDelta: 1.25f);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            driver.PinchAsync(new UiPoint(80f, 80f), scaleDelta: -1f));
 
         // EnterText, SendKey, and read-only / non-input rejection.
         await driver.EnterTextAsync(UiTarget.ByKey("name-input"), "Grace", clearExisting: true);

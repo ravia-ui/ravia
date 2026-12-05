@@ -251,7 +251,10 @@ impl super::SharedRenderer {
         }
 
         let tier_flag = u32::from(resolved.is_standalone);
-        let tag = KIND_IMAGE | (255 << 8) | (255 << 16) | (tier_flag << 24);
+        let tag = KIND_IMAGE
+            | (crate::abi::GPU_LITERAL_PALETTE_TAG << 8)
+            | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16)
+            | (tier_flag << 24);
         let batch_kind = if resolved.is_standalone {
             BatchKind::StandaloneImage(ContextImageKey { context_id, handle })
         } else {
@@ -311,7 +314,10 @@ impl super::SharedRenderer {
             [0.0, 0.0, 1.0, 1.0]
         };
         let tier_flag: u32 = if premul { 2 } else { 1 };
-        let tag = KIND_IMAGE | (255 << 8) | (255 << 16) | (tier_flag << 24);
+        let tag = KIND_IMAGE
+            | (crate::abi::GPU_LITERAL_PALETTE_TAG << 8)
+            | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16)
+            | (tier_flag << 24);
         self.push_instance(
             PrimitiveInstance {
                 rect_px: [

@@ -296,6 +296,9 @@ internal static unsafe partial class ObjCRuntime
     internal static partial double MsgSend_Double(nint receiver, nint selector);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial float MsgSend_Float(nint receiver, nint selector);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial CGPoint MsgSend_CGPoint(nint receiver, nint selector);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
@@ -349,6 +352,9 @@ internal static unsafe partial class ObjCRuntime
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial nint MsgSend_IntPtr_Ulong(nint receiver, nint selector, ulong arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Nuint_Nuint(nint receiver, nint selector, nuint arg0, nuint arg1);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial nint MsgSend_IntPtr_CGPoint(nint receiver, nint selector, CGPoint arg0);

@@ -201,6 +201,10 @@ impl FramePacket {
             gradients: std::ptr::null(),
             image_crop_count: 0,
             gradient_count: 0,
+            canvas_commands: std::ptr::null(),
+            canvas_points: std::ptr::null(),
+            canvas_command_count: 0,
+            canvas_point_count: 0,
         }
     }
 }

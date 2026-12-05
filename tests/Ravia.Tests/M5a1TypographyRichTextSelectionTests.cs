@@ -190,8 +190,8 @@ public sealed class M5a1TypographyRichTextSelectionTests
         Assert.Equal(32, Unsafe.SizeOf<NodeExt>());
         Assert.Equal(32, Unsafe.SizeOf<RichTextSpan>());
         Assert.Equal(24, Unsafe.SizeOf<SelectionHighlight>());
-        Assert.Equal(152, Unsafe.SizeOf<FramePacket>());
-        Assert.Equal(635_392, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(176, Unsafe.SizeOf<FramePacket>());
+        Assert.Equal(438_784, FrameArena.Utf8CapacityBytes);
 
         // Root <RichText> with 2+ interpolated spans + ArenaOverlayCheckpoint save/restore
         using var arena = new FrameArena();

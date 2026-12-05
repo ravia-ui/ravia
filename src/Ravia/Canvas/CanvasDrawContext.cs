@@ -1,0 +1,543 @@
+namespace Ravia;
+
+/// <summary>
+/// Stack-only, zero-GC 2D vector drawing surface writing blittable <see cref="CanvasCommand"/> and
+/// <see cref="CanvasPoint"/> entries straight into the active <see cref="FrameArena"/> half-arena.
+/// </summary>
+public unsafe ref struct CanvasDrawContext
+{
+    private readonly CanvasCommand* _commands;
+    private readonly CanvasPoint* _points;
+    private readonly uint _cmdStart;
+    private uint _cmdCount;
+    private uint _pointCount;
+    private int _clipDepth;
+    private bool _truncated;
+
+    internal CanvasDrawContext(
+        CanvasCommand* commands,
+        CanvasPoint* points,
+        uint currentCommandCount,
+        uint currentPointCount)
+    {
+        _commands = commands;
+        _points = points;
+        _cmdStart = currentCommandCount;
+        _cmdCount = currentCommandCount;
+        _pointCount = currentPointCount;
+        _clipDepth = 0;
+        _truncated = false;
+    }
+
+    /// <summary>Number of commands emitted into the owning <c>&lt;Canvas&gt;</c> node.</summary>
+    public readonly uint EmittedCommandCount => _cmdCount - _cmdStart;
+
+    /// <summary>True when one or more draw commands or polyline points exceeded <see cref="FrameArena"/> capacity.</summary>
+    public readonly bool Truncated => _truncated;
+
+    internal readonly uint FinalCommandCount => _cmdCount;
+    internal readonly uint FinalPointCount => _pointCount;
+    internal readonly uint CommandStart => _cmdStart;
+
+    /// <summary>Fills an axis-aligned rectangle (optionally rounded with uniform <paramref name="radius"/>).</summary>
+    public void FillRect(float x, float y, float width, float height, ColorToken fill, float radius = 0f) =>
+        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill, stroke: default, strokeWidth: 0f);
+
+    /// <summary>Strokes an axis-aligned rectangle outline (optionally rounded with uniform <paramref name="radius"/>).</summary>
+    public void StrokeRect(float x, float y, float width, float height, ColorToken stroke, float strokeWidth, float radius = 0f) =>
+        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill: default, stroke, strokeWidth);
+
+    /// <summary>Draws a sharp rectangle with optional <paramref name="fill"/> and/or <paramref name="stroke"/>.</summary>
+    public void DrawRect(
+        float x,
+        float y,
+        float width,
+        float height,
+        ColorToken fill = default,
+        ColorToken stroke = default,
+        float strokeWidth = 0f) =>
+        DrawRoundedRect(x, y, width, height, Corners.Zero, fill, stroke, strokeWidth);
+
+    /// <summary>Draws a rounded rectangle with uniform <paramref name="radius"/> and optional fill and/or stroke.</summary>
+    public void DrawRoundedRect(
+        float x,
+        float y,
+        float width,
+        float height,
+        float radius,
+        ColorToken fill = default,
+        ColorToken stroke = default,
+        float strokeWidth = 0f) =>
+        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill, stroke, strokeWidth);
+
+    /// <summary>Draws an asymmetric rounded rectangle with optional fill and/or stroke in a single GPU command.</summary>
+    public void DrawRoundedRect(
+        float x,
+        float y,
+        float width,
+        float height,
+        Corners radii,
+        ColorToken fill = default,
+        ColorToken stroke = default,
+        float strokeWidth = 0f)
+    {
+        if (!AreFinite(x, y, width, height) || width <= 0f || height <= 0f)
+        {
+            return;
+        }
+
+        CanvasFlags flags = CanvasFlags.None;
+        if (fill.IsVisible)
+        {
+            flags |= CanvasFlags.FillActive;
+        }
+
+        float safeStroke = float.IsFinite(strokeWidth) && strokeWidth > 0f ? strokeWidth : 0f;
+        if (safeStroke > 0f && stroke.IsVisible)
+        {
+            flags |= CanvasFlags.StrokeActive;
+        }
+
+        if (flags == CanvasFlags.None)
+        {
+            return;
+        }
+
+        Emit(new CanvasCommand
+        {
+            Op = CanvasOp.Rect,
+            Flags = flags,
+            Color = fill,
+            StrokeColor = stroke,
+            P0 = x,
+            P1 = y,
+            P2 = width,
+            P3 = height,
+            P4 = SanitizeNonNegative(radii.TopLeft),
+            P5 = SanitizeNonNegative(radii.TopRight),
+            P6 = SanitizeNonNegative(radii.BottomRight),
+            P7 = SanitizeNonNegative(radii.BottomLeft),
+            P8 = safeStroke,
+        });
+    }
+
+    /// <summary>Draws an axis-aligned oval/ellipse inscribed in (<paramref name="x"/>, <paramref name="y"/>, <paramref name="width"/>, <paramref name="height"/>).</summary>
+    public void DrawOval(
+        float x,
+        float y,
+        float width,
+        float height,
+        ColorToken fill = default,
+        ColorToken stroke = default,
+        float strokeWidth = 0f)
+    {
+        if (!AreFinite(x, y, width, height) || width <= 0f || height <= 0f)
+        {
+            return;
+        }
+
+        CanvasFlags flags = CanvasFlags.None;
+        if (fill.IsVisible)
+        {
+            flags |= CanvasFlags.FillActive;
+        }
+
+        float safeStroke = float.IsFinite(strokeWidth) && strokeWidth > 0f ? strokeWidth : 0f;
+        if (safeStroke > 0f && stroke.IsVisible)
+        {
+            flags |= CanvasFlags.StrokeActive;
+        }
+
+        if (flags == CanvasFlags.None)
+        {
+            return;
+        }
+
+        Emit(new CanvasCommand
+        {
+            Op = CanvasOp.Oval,
+            Flags = flags,
+            Color = fill,
+            StrokeColor = stroke,
+            P0 = x,
+            P1 = y,
+            P2 = width,
+            P3 = height,
+            P4 = safeStroke,
+        });
+    }
+
+    /// <summary>Draws a circle or map/studio pin centered at (<paramref name="cx"/>, <paramref name="cy"/>) with optional fill and border stroke.</summary>
+    public void DrawCircle(
+        float cx,
+        float cy,
+        float radius,
+        ColorToken fill = default,
+        ColorToken stroke = default,
+        float strokeWidth = 0f)
+    {
+        if (!float.IsFinite(radius) || radius <= 0f)
+        {
+            return;
+        }
+
+        float d = radius * 2f;
+        DrawOval(cx - radius, cy - radius, d, d, fill, stroke, strokeWidth);
+    }
+
+    /// <summary>Draws a solid line segment from (<paramref name="x0"/>, <paramref name="y0"/>) to (<paramref name="x1"/>, <paramref name="y1"/>).</summary>
+    public void DrawLine(
+        float x0,
+        float y0,
+        float x1,
+        float y1,
+        float strokeWidth,
+        ColorToken color,
+        bool roundCaps = true)
+    {
+        if (!AreFinite(x0, y0, x1, y1) || !float.IsFinite(strokeWidth) || strokeWidth <= 0f || !color.IsVisible)
+        {
+            return;
+        }
+
+        Emit(new CanvasCommand
+        {
+            Op = CanvasOp.Line,
+            Flags = roundCaps ? CanvasFlags.RoundCapsAndJoins : CanvasFlags.None,
+            Color = color,
+            P0 = x0,
+            P1 = y0,
+            P2 = x1,
+            P3 = y1,
+            P4 = strokeWidth,
+        });
+    }
+
+    /// <summary>Draws a dashed line segment with optional contrast halo (<paramref name="haloColor"/>).</summary>
+    public void DrawDashedLine(
+        float x0,
+        float y0,
+        float x1,
+        float y1,
+        float strokeWidth,
+        float dashLength,
+        float gapLength,
+        float phase,
+        ColorToken color,
+        bool roundCaps = false,
+        ColorToken haloColor = default,
+        float haloWidth = 0f)
+    {
+        if (!AreFinite(x0, y0, x1, y1) || !float.IsFinite(strokeWidth) || strokeWidth <= 0f || !color.IsVisible)
+        {
+            return;
+        }
+
+        float safeDash = float.IsFinite(dashLength) && dashLength > 0f ? dashLength : 4f;
+        float safeGap = float.IsFinite(gapLength) && gapLength >= 0f ? gapLength : 4f;
+        float safePhase = float.IsFinite(phase) ? phase : 0f;
+        float safeHalo = float.IsFinite(haloWidth) && haloWidth > 0f ? haloWidth : 0f;
+        CanvasFlags flags = roundCaps ? CanvasFlags.RoundCapsAndJoins : CanvasFlags.None;
+        if (safeHalo > 0f && haloColor.IsVisible)
+        {
+            flags |= CanvasFlags.HasStrokeHalo;
+        }
+
+        Emit(new CanvasCommand
+        {
+            Op = CanvasOp.DashedLine,
+            Flags = flags,
+            Color = color,
+            StrokeColor = haloColor,
+            P0 = x0,
+            P1 = y0,
+            P2 = x1,
+            P3 = y1,
+            P4 = strokeWidth,
+            P5 = safeDash,
+            P6 = safeGap,
+            P7 = safePhase,
+            P8 = safeHalo,
+        });
+    }
+
+    /// <summary>Draws a dashed rounded-rectangle outline with optional contrast halo (<paramref name="haloColor"/>).</summary>
+    public void DrawDashedRect(
+        float x,
+        float y,
+        float width,
+        float height,
+        float radius,
+        float strokeWidth,
+        float dashLength,
+        float gapLength,
+        float phase,
+        ColorToken color,
+        ColorToken haloColor = default)
+    {
+        if (!AreFinite(x, y, width, height) || width <= 0f || height <= 0f ||
+            !float.IsFinite(strokeWidth) || strokeWidth <= 0f || !color.IsVisible)
+        {
+            return;
+        }
+
+        CanvasFlags flags = haloColor.IsVisible ? CanvasFlags.HasStrokeHalo : CanvasFlags.None;
+        Emit(new CanvasCommand
+        {
+            Op = CanvasOp.DashedRect,
+            Flags = flags,
+            Color = color,
+            StrokeColor = haloColor,
+            P0 = x,
+            P1 = y,
+            P2 = width,
+            P3 = height,
+            P4 = SanitizeNonNegative(radius),
+            P5 = strokeWidth,
+            P6 = float.IsFinite(dashLength) && dashLength > 0f ? dashLength : 4f,
+            P7 = float.IsFinite(gapLength) && gapLength >= 0f ? gapLength : 4f,
+            P8 = float.IsFinite(phase) ? phase : 0f,
+        });
+    }
+
+    /// <summary>Draws a stroked polyline with round or butt caps/joins (optionally closed or dashed).</summary>
+    public void DrawPolyline(
+        scoped ReadOnlySpan<CanvasPoint> points,
+        float strokeWidth,
+        ColorToken color,
+        bool roundCapsAndJoins = true,
+        bool closed = false,
+        float dashLength = 0f,
+        float gapLength = 0f,
+        float phase = 0f)
+    {
+        if (points.Length < 2 || !float.IsFinite(strokeWidth) || strokeWidth <= 0f || !color.IsVisible)
+        {
+            return;
+        }
+
+        if (!HasCommandSlotForDraw())
+        {
+            _truncated = true;
+            return;
+        }
+
+        uint available = _pointCount < FrameArena.MaxCanvasPoints
+            ? (uint)FrameArena.MaxCanvasPoints - _pointCount
+            : 0u;
+        if (available < 2)
+        {
+            _truncated = true;
+            return;
+        }
+
+        int copyCount = points.Length;
+        if ((uint)copyCount > available)
+        {
+            copyCount = (int)available;
+            _truncated = true;
+        }
+
+        uint ptStart = _pointCount;
+        uint emittedPts = 0;
+        for (int i = 0; i < copyCount; i++)
+        {
+            CanvasPoint pt = points[i];
+            if (float.IsFinite(pt.X) && float.IsFinite(pt.Y))
+            {
+                _points[_pointCount++] = pt;
+                emittedPts++;
+            }
+        }
+
+        if (emittedPts < 2)
+        {
+            _pointCount = ptStart;
+            return;
+        }
+
+        CanvasFlags flags = CanvasFlags.None;
+        if (roundCapsAndJoins)
+        {
+            flags |= CanvasFlags.RoundCapsAndJoins;
+        }
+
+        if (closed)
+        {
+            flags |= CanvasFlags.ClosedPolyline;
+        }
+
+        Emit(new CanvasCommand
+        {
+            Op = CanvasOp.Polyline,
+            Flags = flags,
+            Color = color,
+            U0 = ptStart,
+            U1 = emittedPts,
+            P0 = strokeWidth,
+            P1 = float.IsFinite(dashLength) && dashLength > 0f ? dashLength : 0f,
+            P2 = float.IsFinite(gapLength) && gapLength >= 0f ? gapLength : 0f,
+            P3 = float.IsFinite(phase) ? phase : 0f,
+        });
+    }
+
+    /// <summary>
+    /// Blits a normalized sub-rectangle (<paramref name="srcX"/>, <paramref name="srcY"/>, <paramref name="srcWidth"/>, <paramref name="srcHeight"/>)
+    /// of a resident <see cref="ImageHandle"/> into destination bounds with optional corner rounding and opacity.
+    /// </summary>
+    public void DrawImageRect(
+        ImageHandle handle,
+        float dstX,
+        float dstY,
+        float dstWidth,
+        float dstHeight,
+        float srcX = 0f,
+        float srcY = 0f,
+        float srcWidth = 1f,
+        float srcHeight = 1f,
+        float cornerRadius = 0f,
+        float opacity = 1f)
+    {
+        if (!handle.IsValid || !AreFinite(dstX, dstY, dstWidth, dstHeight) || dstWidth <= 0f || dstHeight <= 0f)
+        {
+            return;
+        }
+
+        if (!AreFinite(srcX, srcY, srcWidth, srcHeight))
+        {
+            return;
+        }
+
+        float sx = Math.Clamp(srcX, 0f, 1f);
+        float sy = Math.Clamp(srcY, 0f, 1f);
+        float sw = Math.Clamp(srcWidth, 0f, 1f - sx);
+        float sh = Math.Clamp(srcHeight, 0f, 1f - sy);
+        if (sw <= 1e-6f || sh <= 1e-6f)
+        {
+            return;
+        }
+
+        Emit(new CanvasCommand
+        {
+            Op = CanvasOp.ImageRect,
+            Aux = CanvasCommand.EncodeInvertedOpacity(opacity),
+            U0 = handle.Id,
+            U1 = handle.Generation,
+            P0 = dstX,
+            P1 = dstY,
+            P2 = dstWidth,
+            P3 = dstHeight,
+            P4 = sx,
+            P5 = sy,
+            P6 = sw,
+            P7 = sh,
+            P8 = SanitizeNonNegative(cornerRadius),
+        });
+    }
+
+    /// <summary>Pushes a local axis-aligned clip rectangle onto the canvas clip stack.</summary>
+    public void PushClipRect(float x, float y, float width, float height)
+    {
+        if (!AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
+        {
+            _truncated = true;
+            return;
+        }
+
+        // Reserve command slots for this push AND its matching PopClip so truncation can never unbalance clips.
+        if ((ulong)_cmdCount + (uint)_clipDepth + 2 > FrameArena.MaxCanvasCommands)
+        {
+            _truncated = true;
+            return;
+        }
+
+        _commands[_cmdCount++] = new CanvasCommand
+        {
+            Op = CanvasOp.PushClipRect,
+            P0 = x,
+            P1 = y,
+            P2 = MathF.Max(0f, width),
+            P3 = MathF.Max(0f, height),
+        };
+        _clipDepth++;
+    }
+
+    /// <summary>Pushes a local rounded clip rectangle with uniform <paramref name="radius"/> onto the canvas clip stack.</summary>
+    public void PushClipRoundedRect(float x, float y, float width, float height, float radius) =>
+        PushClipRoundedRect(x, y, width, height, Corners.All(radius));
+
+    /// <summary>Pushes a local asymmetric rounded clip rectangle onto the canvas clip stack.</summary>
+    public void PushClipRoundedRect(float x, float y, float width, float height, Corners radii)
+    {
+        if (!AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
+        {
+            _truncated = true;
+            return;
+        }
+
+        if ((ulong)_cmdCount + (uint)_clipDepth + 2 > FrameArena.MaxCanvasCommands)
+        {
+            _truncated = true;
+            return;
+        }
+
+        _commands[_cmdCount++] = new CanvasCommand
+        {
+            Op = CanvasOp.PushClipRoundedRect,
+            P0 = x,
+            P1 = y,
+            P2 = MathF.Max(0f, width),
+            P3 = MathF.Max(0f, height),
+            P4 = SanitizeNonNegative(radii.TopLeft),
+            P5 = SanitizeNonNegative(radii.TopRight),
+            P6 = SanitizeNonNegative(radii.BottomRight),
+            P7 = SanitizeNonNegative(radii.BottomLeft),
+        };
+        _clipDepth++;
+    }
+
+    /// <summary>Pops the innermost clip rectangle or rounded clip from the canvas clip stack.</summary>
+    public void PopClip()
+    {
+        if (_clipDepth <= 0)
+        {
+            return;
+        }
+
+        if (_cmdCount < FrameArena.MaxCanvasCommands)
+        {
+            _commands[_cmdCount++] = new CanvasCommand { Op = CanvasOp.PopClip };
+        }
+
+        _clipDepth--;
+    }
+
+    /// <summary>Automatically balances any unclosed <see cref="PushClipRect"/>/<see cref="PushClipRoundedRect(float, float, float, float, float)"/> calls at canvas end.</summary>
+    internal void AutoBalanceClips()
+    {
+        while (_clipDepth > 0)
+        {
+            PopClip();
+        }
+    }
+
+    private readonly bool HasCommandSlotForDraw() =>
+        (ulong)_cmdCount + (uint)_clipDepth + 1 <= FrameArena.MaxCanvasCommands;
+
+    private void Emit(in CanvasCommand cmd)
+    {
+        if (!HasCommandSlotForDraw())
+        {
+            _truncated = true;
+            return;
+        }
+
+        _commands[_cmdCount++] = cmd;
+    }
+
+    private static bool AreFinite(float a, float b, float c, float d) =>
+        float.IsFinite(a) && float.IsFinite(b) && float.IsFinite(c) && float.IsFinite(d);
+
+    private static float SanitizeNonNegative(float v) =>
+        float.IsFinite(v) && v > 0f ? v : 0f;
+}

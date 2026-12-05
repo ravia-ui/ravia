@@ -111,8 +111,26 @@ internal unsafe partial struct FrameBuilderState
     }
 
     /// <summary>
+    /// Attaches an explicit desktop <see cref="CursorStyle"/> to <paramref name="nodeIndex"/> inside
+    /// <see cref="NodeExt"/> without affecting layout (0 B GC, 0 relayouts).
+    /// </summary>
+    internal bool TryAttachCursorStyle(uint nodeIndex, CursorStyle cursor)
+    {
+        if (nodeIndex >= _nodeCount)
+        {
+            return false;
+        }
+
+        NodeExt ext = GetOrDefaultNodeExt(nodeIndex);
+        ext.CursorStyle = cursor;
+        return ext.IsDefault && _nodeExtIndices[nodeIndex] == 0
+            ? true
+            : TryAttachNodeExt(nodeIndex, in ext);
+    }
+
+    /// <summary>
     /// Uniform element-local post-emit attachment helper used by generated <c>.ravia</c> code for
-    /// custom float <c>aspect-[w/h]</c>, GPU gradients, and <c>&lt;Image&gt;</c>/<c>&lt;SvgImage&gt;</c>
+    /// custom float <c>aspect-[w/h]</c>, GPU gradients, desktop mouse cursors, and <c>&lt;Image&gt;</c>/<c>&lt;SvgImage&gt;</c>
     /// focal/zoom crops (strictly isolated from inheritable typography <c>_nodeExtScopes</c>; 0 B GC).
     /// </summary>
     internal void AttachNodeVisuals(
@@ -121,7 +139,9 @@ internal unsafe partial struct FrameBuilderState
         bool hasCustomAspectRatio,
         in GradientSpec gradient,
         bool hasGradient,
-        bool clearGradient = false)
+        bool clearGradient = false,
+        CursorStyle cursor = CursorStyle.Auto,
+        bool hasCursor = false)
     {
         if (nodeIndex >= _nodeCount)
         {
@@ -146,6 +166,11 @@ internal unsafe partial struct FrameBuilderState
             _ = TryAttachGradient(nodeIndex, in gradient);
         }
 
+        if (hasCursor)
+        {
+            _ = TryAttachCursorStyle(nodeIndex, cursor);
+        }
+
         // Preserve live diagnostics overrides (M4f) above base/compiled Class visuals (0 B GC).
         if (_componentHost is { HasDiagnosticsOverrides: true })
         {
@@ -157,6 +182,13 @@ internal unsafe partial struct FrameBuilderState
                 if (diagPatch.HasNodeExt && (diagPatch.NodeExt.Mask & NodeExtPatchMask.CustomAspectRatio) != 0)
                 {
                     _ = TryAttachCustomAspectRatio(nodeIndex, diagPatch.NodeExt.CustomAspectRatio);
+                }
+
+                if (diagPatch.HasNodeExt && (diagPatch.NodeExt.Mask & NodeExtPatchMask.CursorStyle) != 0)
+                {
+                    byte rawCursor = (byte)(((ushort)(diagPatch.NodeExt.Flags & NodeExtFlags.CursorStyleMask)) >> 12);
+                    CursorStyle diagCursor = rawCursor <= (byte)CursorStyle.ResizeNesw ? (CursorStyle)rawCursor : CursorStyle.Auto;
+                    _ = TryAttachCursorStyle(nodeIndex, diagCursor);
                 }
 
                 if (diagPatch.HasGradient)

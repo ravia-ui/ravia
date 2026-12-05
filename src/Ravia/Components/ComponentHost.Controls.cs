@@ -35,6 +35,39 @@ public sealed partial class ComponentHost
     public KeyedEventTable KeyedEvents => _keyedEvents;
 
     /// <inheritdoc />
+    public GestureTargetTable GestureTargets => _gestureTargets;
+
+    /// <inheritdoc />
+    public DragSessionManager DragSession => _dragSession;
+
+    /// <inheritdoc />
+    public ShortcutScopeTable ShortcutScopes => _shortcutScopes;
+
+    /// <inheritdoc />
+    public KeyModifiers HeldModifiers => _heldModifiers;
+
+    /// <inheritdoc />
+    public void RegisterModifierObserver(ComponentId ownerId, IModifierObserver observer) =>
+        _modifierObservers.Register(ownerId, observer);
+
+    /// <inheritdoc />
+    public void UnregisterModifierObserver(ComponentId ownerId, IModifierObserver observer) =>
+        _modifierObservers.Unregister(ownerId, observer);
+
+    /// <summary>Updates the host's live held keyboard modifiers and notifies registered <see cref="IModifierObserver"/>s if changed (0 B GC).</summary>
+    public bool SetHeldModifiers(KeyModifiers modifiers)
+    {
+        if (_heldModifiers == modifiers)
+        {
+            return false;
+        }
+
+        _heldModifiers = modifiers;
+        _modifierObservers.Notify(modifiers);
+        return true;
+    }
+
+    /// <inheritdoc />
     public void RegisterBackHandler(ComponentId ownerId, IBackHandler handler) =>
         _backHandlers.Register(ownerId, handler);
 
@@ -155,6 +188,16 @@ public sealed partial class ComponentHost
 
     /// <summary>True when at least one mounted layout-settle waiter has not yet received its initial measured box.</summary>
     public bool HasUnsettledLayoutWaiters => _layoutSettleWaiters.HasUnsettledWaiters;
+
+    /// <summary>
+    /// Evaluates registered post-layout settle waiters against <paramref name="arena"/>'s fresh
+    /// <see cref="LayoutBox"/>es and returns <c>true</c> if any owning component was dirtied (0 B GC).
+    /// </summary>
+    public bool SyncLayoutSettleWaiters(FrameArena arena)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        return _layoutSettleWaiters.Evaluate(arena, this, _currentFrame);
+    }
 
     /// <inheritdoc />
     public void BindContextCommand(
@@ -408,6 +451,7 @@ public sealed partial class ComponentHost
         _textInputStates.SyncFromLayout(arena, _currentFrame, this);
         _imageSlots.SyncFromLayout(arena, this, _currentFrame);
         _ = _layoutSettleWaiters.Evaluate(arena, this, _currentFrame);
+        _dragSession.CancelIfSourceMissing(arena, this);
         _ = _images?.DrainEvictionsOnUiThread(this);
     }
 
@@ -431,6 +475,9 @@ public sealed partial class ComponentHost
         _keyedEvents.PruneUnvisited(_currentFrame);
         _cascadingContext.PruneUnvisited(_currentFrame);
         _layoutSettleWaiters.PruneUnvisited(_currentFrame);
+        _gestureTargets.PruneUnvisited(_currentFrame);
+        _dragSession.PruneUnvisited(_currentFrame);
+        _shortcutScopes.PruneUnvisited(_currentFrame);
         _animations.PruneUnvisited(_currentFrame);
     }
 
@@ -458,6 +505,9 @@ public sealed partial class ComponentHost
         _keyedEvents.TouchForComponent(ownerId, _currentFrame);
         _cascadingContext.TouchForComponent(ownerId, _currentFrame);
         _layoutSettleWaiters.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        _gestureTargets.RebaseForComponent(ownerId.Value, nodeDelta, _currentFrame);
+        _dragSession.TouchForComponent(ownerId.Value, _currentFrame);
+        _shortcutScopes.RebaseForComponent(ownerId.Value, nodeDelta, _currentFrame);
         _animations.TouchForComponent(ownerId, _currentFrame);
     }
 
@@ -480,9 +530,14 @@ public sealed partial class ComponentHost
         _backHandlers.ReleaseForComponent(ownerId);
         _edgePanHandlers.ReleaseForComponent(ownerId);
         _horizontalPanHandlers.ReleaseForComponent(ownerId);
+        _gestureTargets.ReleaseForComponent(ownerId.Value);
+        _dragSession.ReleaseForComponent(ownerId.Value, this);
+        _shortcutScopes.ReleaseForComponent(ownerId.Value);
+        _modifierObservers.ReleaseForComponent(ownerId);
     }
 
-    private void ClearControlStates()
+    /// <summary>Clears all per-control state tables (used by offscreen/test teardown).</summary>
+    public void ClearControlStates()
     {
         _scrollStates.Clear();
         _virtualizeStates.Clear();
@@ -500,5 +555,10 @@ public sealed partial class ComponentHost
         _backHandlers.Clear();
         _edgePanHandlers.Clear();
         _horizontalPanHandlers.Clear();
+        _gestureTargets.Clear();
+        _dragSession.Clear();
+        _shortcutScopes.Clear();
+        _modifierObservers.Clear();
+        _heldModifiers = KeyModifiers.None;
     }
 }

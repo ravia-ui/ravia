@@ -657,10 +657,19 @@ public static class RaviaStyleMerge
             : 0f;
         bool hasGrad = dynamicStyle.HasGradient;
         bool clearGrad = hasGrad && dynamicStyle.GradientCleared;
-        if (hasAr || hasGrad)
+        bool hasCursor = (dynamicStyle.NodeExt.Mask & NodeExtPatchMask.CursorStyle) != 0;
+        if (hasAr || hasGrad || hasCursor)
         {
             GradientSpec g = hasGrad && !clearGrad ? dynamicStyle.Gradient : GradientSpec.None;
-            builder.AttachNodeVisuals(nodeIndex, arVal, hasAr, in g, hasGrad && !clearGrad, clearGrad);
+            builder.AttachNodeVisuals(
+                nodeIndex,
+                arVal,
+                hasAr,
+                in g,
+                hasGrad && !clearGrad,
+                clearGrad,
+                dynamicStyle.NodeExt.CursorStyle,
+                hasCursor);
         }
     }
 

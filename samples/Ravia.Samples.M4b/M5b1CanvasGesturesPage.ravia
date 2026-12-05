@@ -1,0 +1,438 @@
+<ShortcutScope Bindings="@_shortcuts" Class="w-full h-full flex-1 flex-col min-w-0 min-h-0">
+    <ScrollView Class="flex-1 bg-app">
+        <Col Class="p-5 gap-4 w-full min-w-0">
+            <Row Class="items-center justify-between gap-3 flex-wrap">
+                <Col Class="gap-1 flex-1 min-w-[220px]">
+                    <Text Class="text-xl font-bold text-primary">M5b.1 Canvas, Gestures, DnD, Cursors &amp; Shortcuts</Text>
+                    <Text Class="text-sm text-secondary">Zero-GC 2D vector Canvas, pinch/pan/long-press/double-tap, typed Drag-and-Drop, desktop cursors, and LIFO ShortcutScope.</Text>
+                </Col>
+                <Row Class="items-center gap-2 flex-wrap">
+                    <Box Class="px-3 py-1.5 rounded-md bg-surface border border-subtle shrink-0">
+                        <Text Class="text-xs text-secondary whitespace-nowrap">@($"Zoom: {_zoom:F2}x | Rect: ({_rectX:F0}, {_rectY:F0}) | Snap: {((_held & KeyModifiers.Shift) != 0 ? "ON" : "OFF")}")</Text>
+                    </Box>
+                    <Button Class="px-3 py-1.5 rounded-md bg-surface border border-subtle cursor-pointer shrink-0" OnClick="ExportCanvasPng">
+                        <Text Class="text-xs font-semibold text-primary whitespace-nowrap">Export PNG</Text>
+                    </Button>
+                    <Button Class="px-3 py-1.5 rounded-md bg-accent cursor-pointer shrink-0" OnClick="ResetView">
+                        <Text Class="text-xs font-semibold text-[#0F1117] whitespace-nowrap">Reset (Cmd/Ctrl+0)</Text>
+                    </Button>
+                </Row>
+            </Row>
+
+            <Box Class="flex-col lg:flex-row gap-4 w-full items-stretch">
+                <Canvas OnPaint="PaintStudio"
+                        GestureEager="true"
+                        OnPinchUpdate="HandlePinch"
+                        OnPanStart="HandlePanStart"
+                        OnPanUpdate="HandlePanUpdate"
+                        OnPanEnd="HandlePanEnd"
+                        OnDoubleTap="ResetView"
+                        OnLongPress="HandleLongPress"
+                        TestId="m5b1-canvas"
+                        Class="w-full lg:flex-1 min-w-0 h-[340px] lg:h-[440px] rounded-xl bg-surface border border-subtle overflow-hidden cursor-crosshair">
+                    <Box Class="absolute top-3 left-3 right-3 px-2.5 py-1 rounded-md bg-app/80 border border-subtle">
+                        <Text Class="text-xs text-primary">@_status</Text>
+                    </Box>
+                </Canvas>
+
+                <Col Class="w-full lg:w-64 shrink-0 gap-3">
+                    <Text Class="text-sm font-semibold text-primary">Drag &amp; Drop + Cursors</Text>
+                    @foreach (string card in _cards)
+                    {
+                        <Draggable @key="@card"
+                                   Payload="@card"
+                                   OnDragEnd="HandleDragEnd"
+                                   Class="@(IsCardDropped(card) ? "p-3 rounded-lg bg-surface border border-accent cursor-grab" : "p-3 rounded-lg bg-surface border border-subtle cursor-grab")">
+                            <Row Class="w-full items-center justify-between gap-2">
+                                <Text Class="text-sm text-primary">@card</Text>
+                                @if (!CanAcceptCard(card))
+                                {
+                                    <Box Class="px-1.5 py-0.5 rounded bg-surface-elevated border border-subtle shrink-0">
+                                        <Text Class="text-xs text-secondary whitespace-nowrap">Locked</Text>
+                                    </Box>
+                                }
+                                else if (IsCardDropped(card))
+                                {
+                                    <Box Class="px-1.5 py-0.5 rounded bg-accent/20 border border-accent shrink-0">
+                                        <Text Class="text-xs font-semibold text-accent whitespace-nowrap">Active</Text>
+                                    </Box>
+                                }
+                            </Row>
+                        </Draggable>
+                    }
+
+                    <DropTarget TPayload="string"
+                                CanAccept="CanAcceptCard"
+                                OnDragEnter="HandleDragEnter"
+                                OnDragLeave="HandleDragLeave"
+                                OnDrop="HandleDropCard"
+                                TestId="m5b1-dropzone"
+                                Class="@(_isDropHovering ? "min-h-36 p-3 rounded-xl border-2 border-accent bg-accent/15 items-center justify-center" : "min-h-36 p-3 rounded-xl border border-subtle bg-surface items-center justify-center")">
+                        <Col Class="gap-2 w-full items-center">
+                            <Text Class="@(_isDropHovering ? "text-xs font-semibold text-accent" : "text-xs text-secondary")">@GetDropZoneLabel()</Text>
+                            @if (_droppedLayers.Count > 0)
+                            {
+                                <Row Class="gap-1.5 flex-wrap justify-center">
+                                    @foreach (DroppedLayerItem item in _droppedLayers)
+                                    {
+                                        <Box @key="@item.Name" Class="px-2.5 py-1 rounded-full bg-accent/20 border border-accent">
+                                            <Text Class="text-xs font-semibold text-primary whitespace-nowrap">@($"{item.Name} ({item.LocalX:F0},{item.LocalY:F0})")</Text>
+                                        </Box>
+                                    }
+                                </Row>
+                            }
+                        </Col>
+                    </DropTarget>
+                </Col>
+            </Box>
+        </Col>
+    </ScrollView>
+</ShortcutScope>
+
+@code {
+    private enum CanvasDragMode : byte
+    {
+        None = 0,
+        MoveRect = 1,
+        ResizeRect = 2,
+    }
+
+    private readonly record struct DroppedLayerItem(string Name, float LocalX, float LocalY);
+
+    private static readonly string[] _cards = ["Layer: Grid", "Layer: Route", "Locked: Axis"];
+    private static readonly CanvasPoint[] _routePoints =
+    [
+        new(24f, 160f),
+        new(96f, 92f),
+        new(180f, 134f),
+        new(270f, 64f),
+        new(350f, 118f),
+    ];
+
+    private readonly ShortcutMap _shortcuts = new();
+    private readonly ModifierTracker _modTracker = new();
+    private readonly List<DroppedLayerItem> _droppedLayers = new(4);
+    private float _zoom = 1f;
+    private float _rectX = 48f;
+    private float _rectY = 72f;
+    private float _rectW = 180f;
+    private float _rectH = 110f;
+    private CanvasDragMode _dragMode;
+    private KeyModifiers _held;
+    private bool _isDropHovering;
+    private string? _hoveringPayload;
+    private string _status = "Drag inside dashed box (or corner handle) · pinch to zoom";
+    private string _dropSummary = "Drop non-locked layer here";
+
+    protected override void OnInitialized()
+    {
+        _modTracker.Bind(this);
+        RegisterModifierObserver(_modTracker);
+        _shortcuts
+            .Bind(ShortcutChord.Primary(KeyCode.Digit0), ResetView)
+            .Bind(ShortcutChord.Primary(KeyCode.Z), UndoAction);
+    }
+
+    private void OnModifiersUpdated(KeyModifiers held)
+    {
+        _held = held;
+        StateHasChanged();
+    }
+
+    private void HandlePinch(in UiEvent e)
+    {
+        _zoom = Math.Clamp(_zoom * e.Scale, 0.25f, 8f);
+        _status = $"Pinch scale {_zoom:F2}x";
+        StateHasChanged();
+    }
+
+    private void HandlePanStart(in UiEvent e)
+    {
+        if (!TryGetSettledLayoutBox(out LayoutBox canvasBox, e.StableKey))
+        {
+            _dragMode = CanvasDragMode.None;
+            return;
+        }
+
+        float localX = e.PointerX - canvasBox.X;
+        float localY = e.PointerY - canvasBox.Y;
+        float w = _rectW * _zoom;
+        float h = _rectH * _zoom;
+        float handleX = _rectX + w;
+        float handleY = _rectY + h;
+        float hdx = localX - handleX;
+        float hdy = localY - handleY;
+
+        if ((hdx * hdx) + (hdy * hdy) <= 18f * 18f)
+        {
+            _dragMode = CanvasDragMode.ResizeRect;
+            _status = $"Resizing box ({w:F0}×{h:F0})";
+            StateHasChanged();
+        }
+        else if (localX >= _rectX && localX <= _rectX + w && localY >= _rectY && localY <= _rectY + h)
+        {
+            _dragMode = CanvasDragMode.MoveRect;
+            _status = $"Moving box ({_rectX:F0}, {_rectY:F0})";
+            StateHasChanged();
+        }
+        else
+        {
+            _dragMode = CanvasDragMode.None;
+            _status = "Start drag inside the dashed rectangle (or corner handle)";
+            StateHasChanged();
+        }
+    }
+
+    private void HandlePanUpdate(in UiEvent e)
+    {
+        if (_dragMode == CanvasDragMode.None)
+        {
+            return;
+        }
+
+        bool snap = (_held & KeyModifiers.Shift) != 0;
+        if (_dragMode == CanvasDragMode.MoveRect)
+        {
+            _rectX += e.DeltaX;
+            _rectY += e.DeltaY;
+            if (snap)
+            {
+                _rectX = MathF.Round(_rectX / 10f) * 10f;
+                _rectY = MathF.Round(_rectY / 10f) * 10f;
+            }
+
+            _status = $"Moving box ({_rectX:F0}, {_rectY:F0})";
+            StateHasChanged();
+        }
+        else if (_dragMode == CanvasDragMode.ResizeRect)
+        {
+            float safeZoom = MathF.Max(0.25f, _zoom);
+            _rectW = Math.Clamp(_rectW + (e.DeltaX / safeZoom), 60f, 480f);
+            _rectH = Math.Clamp(_rectH + (e.DeltaY / safeZoom), 44f, 320f);
+            if (snap)
+            {
+                _rectW = MathF.Round(_rectW / 10f) * 10f;
+                _rectH = MathF.Round(_rectH / 10f) * 10f;
+            }
+
+            _status = $"Resizing box ({_rectW * _zoom:F0}×{_rectH * _zoom:F0})";
+            StateHasChanged();
+        }
+    }
+
+    private void HandlePanEnd(in UiEvent e)
+    {
+        if (_dragMode != CanvasDragMode.None)
+        {
+            _dragMode = CanvasDragMode.None;
+            StateHasChanged();
+        }
+    }
+
+    private void HandleLongPress(in UiEvent e)
+    {
+        _status = $"Long-press @ ({e.PointerX:F0}, {e.PointerY:F0})";
+        StateHasChanged();
+    }
+
+    private void ResetView()
+    {
+        _zoom = 1f;
+        _rectX = 48f;
+        _rectY = 72f;
+        _rectW = 180f;
+        _rectH = 110f;
+        _dragMode = CanvasDragMode.None;
+        _droppedLayers.Clear();
+        _isDropHovering = false;
+        _hoveringPayload = null;
+        _dropSummary = "Drop non-locked layer here";
+        _status = "View reset";
+        StateHasChanged();
+    }
+
+    private void UndoAction()
+    {
+        _status = "Undo shortcut triggered";
+        StateHasChanged();
+    }
+
+    private void ExportCanvasPng()
+    {
+        using var renderer = Ravia.Gpu.RaviaOffscreenRenderer.CreateStandalone(
+            new Ravia.Gpu.OffscreenRenderOptions(400, 240, 1f, ThemePalettes.Dark));
+        using Ravia.Gpu.RaviaEncodedImage png = renderer.RenderToPng(
+            static (ref FrameBuilder b) =>
+            {
+                Style s = Style.Default with { Width = Dimension.Percent(100f), Height = Dimension.Percent(100f), Background = ColorToken.FromTheme(ThemeColorId.Surface) };
+                CanvasDrawContext ctx = b.BeginCanvas(in s, out uint n, out float w, out float h, componentId: 1u, stableKey: 1u);
+                if (n != ElementNode.NoneIndex && w > 0f && h > 0f)
+                {
+                    ctx.DrawDashedRect(16f, 16f, w - 32f, h - 32f, 10f, 2f, 8f, 6f, 0f, ColorToken.FromTheme(ThemeColorId.Accent));
+                    ctx.DrawPolyline(_routePoints, 4f, ColorToken.FromHexRgba(0x38BDF8C0u), roundCapsAndJoins: true);
+                    b.CommitCanvasCommands(n, ctx);
+                }
+
+                b.EndCanvas();
+            });
+        _status = $"Exported offscreen PNG ({png.ByteLength:N0} B)";
+        StateHasChanged();
+    }
+
+    private bool CanAcceptCard(string payload) => !payload.StartsWith("Locked:", StringComparison.Ordinal);
+
+    private void HandleDragEnter(string payload, in DropEventArgs args)
+    {
+        _ = args;
+        _isDropHovering = true;
+        _hoveringPayload = payload;
+        StateHasChanged();
+    }
+
+    private void HandleDragLeave()
+    {
+        if (_isDropHovering || _hoveringPayload is not null)
+        {
+            _isDropHovering = false;
+            _hoveringPayload = null;
+            StateHasChanged();
+        }
+    }
+
+    private void HandleDragEnd()
+    {
+        if (_isDropHovering || _hoveringPayload is not null)
+        {
+            _isDropHovering = false;
+            _hoveringPayload = null;
+            StateHasChanged();
+        }
+    }
+
+    private void HandleDropCard(string payload, in DropEventArgs args)
+    {
+        _isDropHovering = false;
+        _hoveringPayload = null;
+        int existing = -1;
+        for (int i = 0; i < _droppedLayers.Count; i++)
+        {
+            if (string.Equals(_droppedLayers[i].Name, payload, StringComparison.Ordinal))
+            {
+                existing = i;
+                break;
+            }
+        }
+
+        var item = new DroppedLayerItem(payload, args.LocalX, args.LocalY);
+        if (existing >= 0)
+        {
+            _droppedLayers[existing] = item;
+        }
+        else
+        {
+            _droppedLayers.Add(item);
+        }
+
+        _dropSummary = $"Dropped '{payload}' @ ({args.LocalX:F0}, {args.LocalY:F0})";
+        StateHasChanged();
+    }
+
+    private bool IsCardDropped(string card)
+    {
+        for (int i = 0; i < _droppedLayers.Count; i++)
+        {
+            if (string.Equals(_droppedLayers[i].Name, card, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private string GetDropZoneLabel() =>
+        _isDropHovering && _hoveringPayload is not null
+            ? $"Release to drop '{_hoveringPayload}'"
+            : _dropSummary;
+
+    private void PaintStudio(ref CanvasDrawContext ctx, float width, float height)
+    {
+        if (width <= 0f || height <= 0f)
+        {
+            return;
+        }
+
+        ctx.PushClipRoundedRect(12f, 12f, MathF.Max(1f, width - 24f), MathF.Max(1f, height - 24f), 12f);
+
+        // Dropping "Layer: Grid" activates a crisp studio alignment grid on the canvas.
+        if (IsCardDropped("Layer: Grid"))
+        {
+            ColorToken gridColor = ColorToken.FromHexRgba(0x94A3B830u);
+            for (float gx = 40f; gx < width - 12f; gx += 40f)
+            {
+                ctx.DrawLine(gx, 12f, gx, height - 12f, 1f, gridColor);
+            }
+
+            for (float gy = 40f; gy < height - 12f; gy += 40f)
+            {
+                ctx.DrawLine(12f, gy, width - 12f, gy, 1f, gridColor);
+            }
+        }
+
+        ColorToken routeColor = IsCardDropped("Layer: Route")
+            ? ColorToken.FromHexRgba(0x22D3EEFFu)
+            : ColorToken.FromHexRgba(0x38BDF8B0u);
+        float routeWidth = IsCardDropped("Layer: Route") ? 6f : 4f;
+        ctx.DrawPolyline(_routePoints, strokeWidth: routeWidth, color: routeColor, roundCapsAndJoins: true);
+
+        float rw = _rectW * _zoom;
+        float rh = _rectH * _zoom;
+        if (_dragMode != CanvasDragMode.None)
+        {
+            ctx.FillRect(_rectX, _rectY, rw, rh, ColorToken.FromHexRgba(0x38BDF824u), radius: 10f);
+        }
+
+        ctx.DrawDashedRect(
+            _rectX,
+            _rectY,
+            rw,
+            rh,
+            radius: 10f,
+            strokeWidth: 2f,
+            dashLength: 8f,
+            gapLength: 6f,
+            phase: 0f,
+            color: ColorToken.FromTheme(ThemeColorId.Accent),
+            haloColor: ColorToken.FromHexRgba(0x00000088u));
+
+        ctx.DrawDashedLine(
+            24f,
+            height - 32f,
+            width - 24f,
+            height - 32f,
+            strokeWidth: 2f,
+            dashLength: 10f,
+            gapLength: 6f,
+            phase: 0f,
+            color: ColorToken.FromTheme(ThemeColorId.TextSecondary),
+            roundCaps: true,
+            haloColor: ColorToken.FromHexRgba(0x00000066u),
+            haloWidth: 2f);
+
+        ctx.DrawCircle(
+            _rectX + rw,
+            _rectY + rh,
+            10f * Math.Clamp(_zoom, 0.75f, 1.5f),
+            fill: ColorToken.FromTheme(ThemeColorId.Accent),
+            stroke: ColorToken.FromHexRgba(0xFFFFFFFFu),
+            strokeWidth: 2f);
+        ctx.PopClip();
+    }
+
+    private sealed class ModifierTracker : IModifierObserver
+    {
+        private M5b1CanvasGesturesPage? _owner;
+        public void Bind(M5b1CanvasGesturesPage owner) => _owner = owner;
+        public void OnHeldModifiersChanged(KeyModifiers heldModifiers) => _owner?.OnModifiersUpdated(heldModifiers);
+    }
+}
