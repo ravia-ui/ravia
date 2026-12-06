@@ -26,6 +26,7 @@ internal static unsafe class MapLibreNativeCallbacks
         public ulong FrameHandle;
         public IMapLibreNativeApi? Api;
         public int[]? InFlightBox;
+        public int Generation;
         public int State; // 0 = Free, 1 = Active, 2 = Releasing
     }
 
@@ -41,6 +42,9 @@ internal static unsafe class MapLibreNativeCallbacks
     private const int EngineIndexBits = 6;
     private const int EngineGenMask = 0x3FFFF; // 18-bit generation -> 24-bit engine token
     private const int EngineTokenMask = 0x00FF_FFFF;
+    private const int RetirementIndexMask = MaxRetirementSlots - 1;
+    private const int RetirementIndexBits = 6;
+    private const int RetirementGenMask = 0x00FF_FFFF;
     private const int CompletionIndexMask = MaxCompletionSlots - 1;
     private const int CompletionIndexBits = 7;
     private const int CompletionGenMask = 0x00FF_FFFF;
@@ -51,6 +55,7 @@ internal static unsafe class MapLibreNativeCallbacks
     private static readonly CompletionSlot[] s_completionSlots = new CompletionSlot[MaxCompletionSlots];
     private static int s_nextEngineGen;
     private static int s_nextRetireCursor;
+    private static int s_nextRetireGen;
     private static int s_nextCompletionCursor;
     private static int s_nextCompletionGen;
 
@@ -122,47 +127,65 @@ internal static unsafe class MapLibreNativeCallbacks
         }
     }
 
-    internal static nint PackReadbackUserData(int engineToken, int readbackEpoch) =>
-        ((nint)(uint)readbackEpoch << 24) | (nint)(engineToken & EngineTokenMask);
+    internal static nint PackEngineEpochUserData(int engineToken, int epoch) =>
+        ((nint)(uint)epoch << 24) | (nint)(engineToken & EngineTokenMask);
 
     internal static int AllocateRetirementSlot(ulong frameHandle, IMapLibreNativeApi api, int[] inFlightBox)
     {
-        int start = Interlocked.Increment(ref s_nextRetireCursor) & (MaxRetirementSlots - 1);
+        int start = Interlocked.Increment(ref s_nextRetireCursor) & RetirementIndexMask;
         for (int offset = 0; offset < MaxRetirementSlots; offset++)
         {
-            int idx = (start + offset) & (MaxRetirementSlots - 1);
+            int idx = (start + offset) & RetirementIndexMask;
             if (Interlocked.CompareExchange(ref s_retireSlots[idx].State, 2, 0) == 0)
             {
+                int gen = NextNonZeroGen(ref s_nextRetireGen, RetirementGenMask);
                 s_retireSlots[idx].FrameHandle = frameHandle;
                 s_retireSlots[idx].Api = api;
                 s_retireSlots[idx].InFlightBox = inFlightBox;
+                Volatile.Write(ref s_retireSlots[idx].Generation, gen);
                 _ = Interlocked.Increment(ref inFlightBox[0]);
                 Volatile.Write(ref s_retireSlots[idx].State, 1);
-                return idx;
+                return (gen << RetirementIndexBits) | idx;
             }
         }
 
         return -1;
     }
 
-    internal static void CancelRetirementSlot(int idx)
+    internal static void CancelRetirementSlot(int token)
     {
-        if ((uint)idx >= MaxRetirementSlots)
+        if (token <= 0)
         {
             return;
         }
 
-        if (Interlocked.CompareExchange(ref s_retireSlots[idx].State, 2, 1) == 1)
+        int idx = token & RetirementIndexMask;
+        int gen = token >> RetirementIndexBits;
+        if (Volatile.Read(ref s_retireSlots[idx].Generation) != gen)
         {
-            int[]? box = s_retireSlots[idx].InFlightBox;
-            s_retireSlots[idx].FrameHandle = 0;
-            s_retireSlots[idx].Api = null;
-            s_retireSlots[idx].InFlightBox = null;
-            Volatile.Write(ref s_retireSlots[idx].State, 0);
-            if (box is not null)
-            {
-                _ = Interlocked.Decrement(ref box[0]);
-            }
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref s_retireSlots[idx].State, 2, 1) != 1)
+        {
+            return;
+        }
+
+        if (s_retireSlots[idx].Generation != gen)
+        {
+            Volatile.Write(ref s_retireSlots[idx].State, 1);
+            return;
+        }
+
+        int[]? box = s_retireSlots[idx].InFlightBox;
+        s_retireSlots[idx].FrameHandle = 0;
+        s_retireSlots[idx].Api = null;
+        s_retireSlots[idx].InFlightBox = null;
+        Volatile.Write(ref s_retireSlots[idx].Generation, 0);
+        Volatile.Write(ref s_retireSlots[idx].State, 0);
+        if (box is not null)
+        {
+            _ = Interlocked.Decrement(ref box[0]);
         }
     }
 
@@ -285,8 +308,15 @@ internal static unsafe class MapLibreNativeCallbacks
 
     private static void DispatchExternalFrameRetired(nint slotContext)
     {
-        int idx = (int)slotContext;
-        if ((uint)idx >= MaxRetirementSlots)
+        int token = (int)slotContext;
+        if (token <= 0)
+        {
+            return;
+        }
+
+        int idx = token & RetirementIndexMask;
+        int gen = token >> RetirementIndexBits;
+        if (Volatile.Read(ref s_retireSlots[idx].Generation) != gen)
         {
             return;
         }
@@ -296,12 +326,19 @@ internal static unsafe class MapLibreNativeCallbacks
             return;
         }
 
+        if (s_retireSlots[idx].Generation != gen)
+        {
+            Volatile.Write(ref s_retireSlots[idx].State, 1);
+            return;
+        }
+
         ulong frame = s_retireSlots[idx].FrameHandle;
         IMapLibreNativeApi? api = s_retireSlots[idx].Api;
         int[]? box = s_retireSlots[idx].InFlightBox;
         s_retireSlots[idx].FrameHandle = 0;
         s_retireSlots[idx].Api = null;
         s_retireSlots[idx].InFlightBox = null;
+        Volatile.Write(ref s_retireSlots[idx].Generation, 0);
         Volatile.Write(ref s_retireSlots[idx].State, 0);
 
         try
@@ -403,10 +440,12 @@ internal static unsafe class MapLibreNativeCallbacks
     {
         try
         {
-            NativeMapLibreEngine? engine = LookupEngine(userData);
+            int engineToken = (int)(userData & EngineTokenMask);
+            int attachEpoch = (int)((nuint)userData >> 24);
+            NativeMapLibreEngine? engine = LookupEngine((nint)engineToken);
             if (engine is not null && result is not null)
             {
-                engine.HandleSessionAttachedCompletion(in *result);
+                engine.HandleSessionAttachedCompletion(attachEpoch, in *result);
             }
         }
         catch

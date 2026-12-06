@@ -56,6 +56,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
 
     private int _isMapReady;
     private int _isSessionAttached;
+    private int _sessionAttachEpoch;
     private int _pendingMapReadyFlush;
     private int _pendingSessionAttachFlush;
     private int _needsDemand;
@@ -483,6 +484,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
 
         ReleaseStashedAppleFrame();
         ResetReadbackState();
+        _ = Interlocked.Increment(ref _sessionAttachEpoch);
 
         MlnDiagnostic diag = MlnDiagnostic.Create();
         if (_session != 0)
@@ -594,9 +596,12 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
         Volatile.Read(ref _host)?.RequestWake();
     }
 
-    internal void HandleSessionAttachedCompletion(in MlnCompletionResult result)
+    internal void HandleSessionAttachedCompletion(in MlnCompletionResult result) =>
+        HandleSessionAttachedCompletion(Volatile.Read(ref _sessionAttachEpoch), in result);
+
+    internal void HandleSessionAttachedCompletion(int callbackEpoch, in MlnCompletionResult result)
     {
-        if (Volatile.Read(ref _disposed) != 0)
+        if (Volatile.Read(ref _disposed) != 0 || callbackEpoch != Volatile.Read(ref _sessionAttachEpoch))
         {
             return;
         }
@@ -784,9 +789,10 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
             UserData = (nint)_engineToken,
         };
 
+        int attachEpoch = Interlocked.Increment(ref _sessionAttachEpoch);
         MlnCompletion attachedComp = MlnCompletion.Create(
             MapLibreNativeCallbacks.SessionAttachedCompletionCallbackPtr,
-            (nint)_engineToken);
+            MapLibreNativeCallbacks.PackEngineEpochUserData(_engineToken, attachEpoch));
         MlnDiagnostic diag = MlnDiagnostic.Create();
         ulong session = 0;
         MlnStatus st = _api.MapAttach(_map, &target, device: 0, &attachOpts, &session, &attachedComp, &diag);

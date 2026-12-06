@@ -1427,19 +1427,30 @@ public sealed class M5c2NativeEngineUnitTests
             rbEngine.HandleSessionAttachedCompletion(in okRes);
             rbEngine.DrainEventsOnUiThread();
 
-            // Session A starts offscreen readback -> capture Session A's exact native MlnCompletion.UserData!
+            // Session A starts offscreen readback -> capture Session A's exact native attach & readback MlnCompletion!
+            MlnCompletion sessionAAttachComp = rbApi.LastSessionAttachedCompletion;
             rbApi.NextFrameResult.View.Camera.Center.Latitude = 11.0;
             rbEngine.HandleFrameWake();
             _ = rbEngine.AcquireAndStashFrameOnUiThread();
             Assert.Equal(1, rbApi.CallLog.Count(static c => c == "read_texture"));
             MlnCompletion sessionAComp = rbApi.LastReadTextureCompletion;
 
-            // Trigger TargetLost recovery -> disposes Session A & reattaches Session B.
+            // Trigger TargetLost recovery -> disposes Session A & reattaches Session B (NOT yet attached!).
             rbApi.FailNextDemandWithTargetLost = true;
             rbEngine.RequestDemand();
             rbEngine.DemandFrameOnUiThread();
-            rbEngine.HandleSessionAttachedCompletion(in okRes);
+            MlnCompletion sessionBAttachComp = rbApi.LastSessionAttachedCompletion;
+            Assert.NotEqual(sessionAAttachComp.UserData, sessionBAttachComp.UserData);
+
+            // A stale attach completion from Session A MUST be rejected and NOT mark Session B attached!
+            InvokeVoidOrAttachCallback(sessionAAttachComp, in okRes);
             rbEngine.DrainEventsOnUiThread();
+            Assert.False(rbEngine.IsSessionAttached);
+
+            // Session B's own attach completion marks Session B attached cleanly.
+            InvokeVoidOrAttachCallback(sessionBAttachComp, in okRes);
+            rbEngine.DrainEventsOnUiThread();
+            Assert.True(rbEngine.IsSessionAttached);
 
             // Session B starts its OWN readback (lat 22.0) -> _readbackInFlight is now 1 for Session B!
             rbApi.NextFrameResult.View.Camera.Center.Latitude = 22.0;
@@ -1530,11 +1541,31 @@ public sealed class M5c2NativeEngineUnitTests
             MapLibreNativeCallbacks.InvokeCompletionForTesting(oldSlotToken, in okRes);
             Assert.False(newSlotFired);
             MapLibreNativeCallbacks.CancelCompletionSlot(newSlotToken);
+
+            // Stale retirement token from an earlier generation must NOT release a newly allocated retirement slot's frame!
+            int[] retireBox = new int[1];
+            int oldRetireToken = MapLibreNativeCallbacks.AllocateRetirementSlot(901UL, dispApi2, retireBox);
+            MapLibreNativeCallbacks.CancelRetirementSlot(oldRetireToken);
+            int newRetireToken = MapLibreNativeCallbacks.AllocateRetirementSlot(902UL, dispApi2, retireBox);
+            Assert.Equal(1, retireBox[0]);
+            MapLibreNativeCallbacks.InvokeRetirementForTesting((nint)oldRetireToken);
+            Assert.Equal(1, retireBox[0]);
+            Assert.DoesNotContain(902UL, dispApi2.ReleasedFrames);
+            MapLibreNativeCallbacks.InvokeRetirementForTesting((nint)newRetireToken);
+            Assert.Equal(0, retireBox[0]);
+            Assert.Contains(902UL, dispApi2.ReleasedFrames);
         }
 
         // 5. Explicit resolver registration is idempotent without [ModuleInitializer] / CA2255 suppression.
         MapLibreNativeLoader.EnsureResolverRegistered();
         MapLibreNativeLoader.EnsureResolverRegistered();
+    }
+
+    private static unsafe void InvokeVoidOrAttachCallback(MlnCompletion comp, in MlnCompletionResult result)
+    {
+        MlnCompletionResult copy = result;
+        var fn = (delegate* unmanaged[Cdecl]<nint, MlnCompletionResult*, void>)comp.Callback;
+        fn(comp.UserData, &copy);
     }
 
     private static unsafe void InvokeReadTextureCallback(MlnCompletion comp, byte red, byte green)

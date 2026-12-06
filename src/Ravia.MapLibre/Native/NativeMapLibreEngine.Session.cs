@@ -52,7 +52,7 @@ internal sealed unsafe partial class NativeMapLibreEngine
         MlnDiagnostic diag = MlnDiagnostic.Create();
         MlnCompletion rbComp = MlnCompletion.Create(
             MapLibreNativeCallbacks.ReadTextureCompletionCallbackPtr,
-            MapLibreNativeCallbacks.PackReadbackUserData(_engineToken, epoch));
+            MapLibreNativeCallbacks.PackEngineEpochUserData(_engineToken, epoch));
         MlnStatus rbStatus = _api.RenderSessionReadTexture(_session, &rbComp, &diag);
         if (rbStatus != MlnStatus.Ok)
         {
@@ -104,6 +104,7 @@ internal sealed unsafe partial class NativeMapLibreEngine
     private void RecoverFromSessionFailure(string message)
     {
         EnqueueEvent(MapLibreEngineEventKind.Error, message);
+        _ = Interlocked.Increment(ref _sessionAttachEpoch);
         Volatile.Write(ref _isSessionAttached, 0);
         Volatile.Write(ref _pendingSessionAttachFlush, 0);
         ReleaseStashedAppleFrame();
