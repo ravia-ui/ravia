@@ -20,14 +20,14 @@ internal sealed partial class VirtualCSharpProjector
     {
         "Row", "Col", "Column", "Box", "Text", "RichText", "Span", "SelectionArea", "SelectionOptOut", "Button",
         "ScrollView", "Virtualize", "TextInput", "TextArea", "Icon", "Popover", "Tooltip", "Image", "SvgImage",
-        "VideoSurface", "MapView", "MapMarker", "GpuViewport", "NativeHost", "Br", "br",
+        "VideoSurface", "GpuViewport", "NativeHost", "Br", "br",
         "CascadingValue", "LayoutBox", "Canvas", "Draggable", "DropTarget", "Feedback", "ShortcutScope",
     };
 
     private static readonly HashSet<string> EventAttributes = new(StringComparer.Ordinal)
     {
         "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp",
-        "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp", "OnScroll", "OnInput", "OnChange", "OnSubmit",
+        "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp", "OnScroll", "OnWheel", "OnInput", "OnChange", "OnSubmit",
         "OnClose", "OnLoad", "OnError", "OnStateChanged", "OnTimeUpdated", "OnEnded",
         "OnRefresh", "OnEndReached",
         "OnPinchStart", "OnPinchUpdate", "OnPinchEnd",

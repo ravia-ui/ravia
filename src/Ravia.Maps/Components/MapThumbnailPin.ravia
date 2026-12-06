@@ -1,0 +1,61 @@
+@namespace Ravia.Maps
+
+<Button OnClick="HandleClick"
+        TestId="@TestId"
+        AriaLabel="@EffectiveAriaLabel"
+        Class="@(Selected ? "w-11 h-11 rounded-full bg-accent border-2 border-accent shadow-md items-center justify-center cursor-pointer" : "w-11 h-11 rounded-full bg-surface border-2 border-subtle shadow-md items-center justify-center cursor-pointer")">
+    <Box Class="w-9 h-9 rounded-full overflow-hidden bg-surface-elevated items-center justify-center">
+        @if (!Source.IsEmpty)
+        {
+            <Image Src="@Source" Fit="ImageFit.Cover" Alt="@EffectiveAriaLabel" Class="w-9 h-9 rounded-full" />
+        }
+        else if (!string.IsNullOrEmpty(Label))
+        {
+            <Text Class="text-xs font-bold text-primary whitespace-nowrap">@Label</Text>
+        }
+    </Box>
+</Button>
+
+@code {
+    /// <summary>Thumbnail image source rendered inside the circular pin (uses fixed <c>36×36</c> pt inner bounds for Frame-1 offscreen export).</summary>
+    [Parameter] public ImageSource Source { get; set; }
+
+    /// <summary>Fallback short label (e.g. initials or waypoint index) displayed when <see cref="Source"/> is empty.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>When <c>true</c>, highlights the outer ring using the active theme accent color.</summary>
+    [Parameter] public bool Selected { get; set; }
+
+    /// <summary>Optional deterministic <c>TestId</c> forwarded to the pin button.</summary>
+    [Parameter] public string? TestId { get; set; }
+
+    /// <summary>Optional accessibility label forwarded to the pin button and thumbnail image.</summary>
+    [Parameter] public string? AriaLabel { get; set; }
+
+    /// <summary>Optional key passed to <see cref="OnSelect"/> (falls back to <see cref="Label"/> when null).</summary>
+    [Parameter] public string? PinKey { get; set; }
+
+    /// <summary>Zero-GC click callback invoked when the pin is tapped or activated.</summary>
+    [Parameter] public RaviaCallback OnClick { get; set; }
+
+    /// <summary>Zero-GC keyed selection callback invoked with <see cref="PinKey"/> (or <see cref="Label"/>) when tapped — ideal inside <c>@foreach</c> loops.</summary>
+    [Parameter] public RaviaCallback<string> OnSelect { get; set; }
+
+    private string EffectiveAriaLabel =>
+        !string.IsNullOrWhiteSpace(AriaLabel)
+            ? AriaLabel
+            : (!string.IsNullOrWhiteSpace(Label) ? Label : "Map thumbnail pin");
+
+    private void HandleClick()
+    {
+        if (OnClick.HasValue)
+        {
+            OnClick.Invoke();
+        }
+
+        if (OnSelect.HasValue)
+        {
+            OnSelect.Invoke(PinKey ?? Label ?? string.Empty);
+        }
+    }
+}

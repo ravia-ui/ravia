@@ -66,6 +66,7 @@ export default defineConfig({
                 { label: 'Image & GPU Cache', slug: 'components/controls/image' },
                 { label: 'Canvas, Gestures, DnD, Cursors & Shortcuts', slug: 'components/controls/canvas-gestures-shortcuts' },
                 { label: 'DataGrid (2D Virtualized Grid)', slug: 'components/controls/datagrid' },
+                { label: 'Maps (2D Slippy Map & GPX)', slug: 'components/controls/maps' },
                 { label: 'GpuViewport & Custom WGSL', slug: 'components/controls/gpu-viewport' },
                 { label: 'Video & NativeHost', slug: 'components/controls/video-and-native-host' },
               ],

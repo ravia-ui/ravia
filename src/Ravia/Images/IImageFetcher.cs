@@ -23,6 +23,33 @@ public interface IImageFetcher
 }
 
 /// <summary>
+/// Stateless zero-LOH image loader invoked by <see cref="ImageCacheManager"/> for
+/// <see cref="ImageSourceKind.Custom"/> cache misses (e.g., <c>Ravia.Maps</c> slippy tiles).
+/// Avoids per-miss closure and delegate allocations while reusing Ravia's bounded off-thread decode
+/// pool, GPU eviction tracking, and <c>RaviaOffscreenRenderer</c> synchronous staging mode.
+/// </summary>
+public interface ICustomImageLoader
+{
+    /// <summary>
+    /// Asynchronously fetches compressed image bytes (PNG/JPEG/WebP) for <paramref name="cacheKey"/>
+    /// into an unmanaged <see cref="UnmanagedByteBuffer"/> (disposed by <see cref="ImageCacheManager"/>
+    /// immediately after native off-thread decoding).
+    /// </summary>
+    ValueTask<UnmanagedByteBuffer?> FetchAsync(string cacheKey, CancellationToken ct);
+
+    /// <summary>
+    /// Synchronously fetches compressed image bytes for <paramref name="cacheKey"/> when
+    /// <see cref="ImageCacheManager.SynchronousMode"/> is enabled (e.g., <c>RaviaOffscreenRenderer</c>
+    /// static export). Returns <c>null</c> when synchronous loading is unavailable.
+    /// </summary>
+    UnmanagedByteBuffer? TryFetchSync(string cacheKey)
+    {
+        _ = cacheKey;
+        return null;
+    }
+}
+
+/// <summary>
 /// Native decoder and UI-thread staging seam implemented by <c>Ravia.Gpu.RaviaGpuContext</c>
 /// (and mockable in unit tests without GPU hardware).
 /// </summary>

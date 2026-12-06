@@ -611,6 +611,26 @@ public sealed partial class InteractionController
                 continue;
             }
 
+            if (target.EventSlotId != 0 &&
+                host.TryGetComponent(new ComponentId(target.ComponentId), out RaviaComponent? wheelComponent) &&
+                wheelComponent.AcceptsWheel(target.EventSlotId, modifiers))
+            {
+                bool wheelHandled = host.DispatchEvent(
+                    new ComponentId(target.ComponentId),
+                    target.EventSlotId,
+                    new UiEvent(
+                        UiEventKind.Wheel,
+                        pointerX: x,
+                        pointerY: y,
+                        scrollDeltaX: remX,
+                        scrollDeltaY: remY,
+                        modifiers: (byte)modifiers,
+                        nodeIndex: target.NodeIndex,
+                        stableKey: target.StableKey));
+                anyHandled |= wheelHandled;
+                break;
+            }
+
             bool hasOuterX = false;
             bool hasOuterY = false;
             for (int j = i + 1; j < count; j++)

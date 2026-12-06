@@ -503,4 +503,42 @@ public partial class RaviaTestHost
             _ = StepControllerWithMetrics();
         });
     }
+
+    /// <summary>
+    /// Dispatches a mouse-wheel or trackpad scroll event at logical viewport coordinates
+    /// (<paramref name="logicalX"/>, <paramref name="logicalY"/>) with (<paramref name="deltaX"/>,
+    /// <paramref name="deltaY"/>) and active keyboard <paramref name="modifiers"/>, stepping the scene
+    /// immediately (positive <paramref name="deltaY"/> scrolls up / zooms in).
+    /// </summary>
+    public Task SendWheelAsync(
+        float logicalX,
+        float logicalY,
+        float deltaX,
+        float deltaY,
+        KeyModifiers modifiers = KeyModifiers.None,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(
+                PointerEventKind.Move,
+                logicalX,
+                logicalY,
+                modifiers: modifiers,
+                modality: InputModality.Pointer));
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(
+                PointerEventKind.Scroll,
+                logicalX,
+                logicalY,
+                modifiers: modifiers,
+                scrollDeltaX: deltaX,
+                scrollDeltaY: deltaY,
+                modality: InputModality.Pointer));
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
 }

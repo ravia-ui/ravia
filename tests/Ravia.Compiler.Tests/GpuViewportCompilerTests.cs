@@ -55,16 +55,15 @@ public sealed class GpuViewportCompilerTests
     }
 
     [Fact]
-    public void FutureM3cPrimitives_RemainReservedWithRav005()
+    public void MapViewAndMapMarker_AreUnlockedAsComponentsInM5c1()
     {
-        GeneratorDriverRunResult result = RazorParserTests.RunGenerator("ReservedM3c.ravia", """
+        GeneratorDriverRunResult result = RazorParserTests.RunGenerator("UnlockedM5c1.ravia", """
             <Col>
                 <MapView />
                 <MapMarker />
             </Col>
             """);
 
-        Assert.Equal(2, result.Diagnostics.Length);
-        Assert.All(result.Diagnostics, d => Assert.Equal("RAV005", d.Id));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Id == "RAV005");
     }
 }

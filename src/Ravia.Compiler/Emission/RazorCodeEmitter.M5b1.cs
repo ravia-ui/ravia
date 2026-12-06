@@ -22,6 +22,7 @@ internal sealed partial class RazorCodeEmitter
             "OnDragStart" => "DragStart",
             "OnDragEnd" => "DragEnd",
             "OnDragLeave" => "DragLeave",
+            "OnWheel" => "Wheel",
             _ => null,
         };
         return eventKind is not null;

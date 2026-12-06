@@ -15,7 +15,7 @@ public delegate void OffscreenFrameBuilder(ref FrameBuilder builder);
 /// </summary>
 public sealed unsafe class RaviaOffscreenRenderer : IDisposable
 {
-    private const int MaxLayoutSettlePasses = 3;
+    private const int MaxLayoutSettlePasses = 5;
 
     private readonly RaviaHeadlessRenderer _headless;
     private readonly RaviaGpuContext _context;

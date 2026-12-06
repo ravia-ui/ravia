@@ -196,6 +196,7 @@ internal sealed partial class RazorParser
         "OnDragLeave",
         "OnDrop",
         "OnScroll",
+        "OnWheel",
         "OnRefresh",
         "OnEndReached",
         "OnInput",
@@ -235,8 +236,6 @@ internal sealed partial class RazorParser
         "DropTarget",
         "Feedback",
         "ShortcutScope",
-        "MapView",
-        "MapMarker",
     };
 
     private static bool IsBuiltInElementTag(string tagName) =>

@@ -48,15 +48,30 @@ public sealed class RazorParserTests
             """);
         Assert.Contains(dynClassRun.Diagnostics, d => d.Id == "RAV004");
 
-        // 5. RAV005: Reserved M3c primitives (<Image> unlocked in M2a.2, <GpuViewport> in M3a, <Video>/<NativeHost> in M3b)
-        GeneratorDriverRunResult futureRun = RunGenerator("FutureView.razor", """
+        // 5. <MapView> & <MapMarker> unlocked in M5c.1 (compile as standard components with zero RAV005)
+        GeneratorDriverRunResult mapsRun = RunGenerator("MapsUnlocked.razor", """
             <Col>
                 <MapMarker />
                 <MapView />
             </Col>
             """);
-        Assert.Contains(futureRun.Diagnostics, d => d.Id == "RAV005" && d.GetMessage().Contains("MapMarker") && d.GetMessage().Contains("M3"));
-        Assert.Contains(futureRun.Diagnostics, d => d.Id == "RAV005" && d.GetMessage().Contains("MapView") && d.GetMessage().Contains("M3"));
+        Assert.DoesNotContain(mapsRun.Diagnostics, d => d.Id == "RAV005");
+
+        // 5b. OnWheel emits InteractionFlags.Scrollable, UiEventKind.Wheel dispatch, and AcceptsWheel override
+        GeneratorDriverRunResult wheelRun = RunGenerator("WheelView.ravia", """
+            @namespace TestApp
+            @using Ravia
+            <Canvas OnPaint="Paint" OnWheel="HandleWheel" Class="w-full h-64" />
+            @code {
+                private void Paint(ref CanvasDrawContext ctx, float w, float h) { }
+                private void HandleWheel(in UiEvent e) { }
+            }
+            """);
+        Assert.Empty(wheelRun.Diagnostics);
+        string wheelSrc = wheelRun.GeneratedTrees.Single(t => t.FilePath.EndsWith("WheelView.ravia.g.cs", StringComparison.Ordinal)).GetText().ToString();
+        Assert.Contains("InteractionFlags.Scrollable", wheelSrc, StringComparison.Ordinal);
+        Assert.Contains("UiEventKind.Wheel", wheelSrc, StringComparison.Ordinal);
+        Assert.Contains("AcceptsWheel(int slotId)", wheelSrc, StringComparison.Ordinal);
 
         // 6. RAV028: Unsupported event lambda form; RAV020: invalid non-lambda event handler
         GeneratorDriverRunResult lambdaRun = RunGenerator("LambdaEvent.razor", """

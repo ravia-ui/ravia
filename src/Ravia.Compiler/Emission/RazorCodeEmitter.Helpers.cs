@@ -205,6 +205,7 @@ internal sealed partial class RazorCodeEmitter
                     keyInput = true;
                     break;
                 case "Scroll":
+                case "Wheel":
                     scrollable = true;
                     break;
             }

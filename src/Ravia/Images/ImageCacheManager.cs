@@ -98,12 +98,14 @@ public sealed partial class ImageCacheManager : IDisposable
         public readonly CacheKey Key;
         public readonly ImageSource Source;
         public readonly uint EnqueuedFrame;
+        public readonly ICustomImageLoader? CustomLoader;
 
-        public WorkItem(CacheKey key, ImageSource source, uint enqueuedFrame)
+        public WorkItem(CacheKey key, ImageSource source, uint enqueuedFrame, ICustomImageLoader? customLoader = null)
         {
             Key = key;
             Source = source;
             EnqueuedFrame = enqueuedFrame;
+            CustomLoader = customLoader;
         }
     }
 
@@ -362,6 +364,12 @@ public sealed partial class ImageCacheManager : IDisposable
                 _decoder.TryStageOnUiThread(item.DecodedPtr, out ImageHandle handle) &&
                 handle.IsValid)
             {
+                if (entry.Handle.IsValid && entry.Handle != handle)
+                {
+                    _handleToKey.Remove(entry.Handle);
+                    _decoder.ReleaseImage(entry.Handle);
+                }
+
                 entry.Status = ImageLoadStatus.Ready;
                 entry.Handle = handle;
                 entry.Metadata = item.Metadata;
@@ -374,6 +382,12 @@ public sealed partial class ImageCacheManager : IDisposable
                 if (item.DecodedPtr != 0 && !item.Success)
                 {
                     _decoder.FreeDecoded(item.DecodedPtr);
+                }
+
+                if (entry.Handle.IsValid)
+                {
+                    _handleToKey.Remove(entry.Handle);
+                    _decoder.ReleaseImage(entry.Handle);
                 }
 
                 entry.Status = ImageLoadStatus.Failed;
@@ -578,7 +592,24 @@ public sealed partial class ImageCacheManager : IDisposable
             CancellationToken ct = _cts.Token;
             if (!ct.IsCancellationRequested)
             {
-                if (item.Source.Kind == ImageSourceKind.Memory)
+                if (item.Key.Kind == ImageSourceKind.Custom)
+                {
+                    if (item.CustomLoader is not null)
+                    {
+                        using UnmanagedByteBuffer? raw = await item.CustomLoader
+                            .FetchAsync(item.Key.Location, ct)
+                            .ConfigureAwait(false);
+                        if (raw is not null && raw.Length > 0 && raw.Length <= _maxDownloadBytes && !ct.IsCancellationRequested)
+                        {
+                            success = _decoder.TryDecodeOffThread(
+                                raw.WrittenSpan,
+                                item.Key.BucketPx,
+                                out decodedPtr,
+                                out metadata);
+                        }
+                    }
+                }
+                else if (item.Source.Kind == ImageSourceKind.Memory)
                 {
                     success = _decoder.TryDecodeOffThread(
                         item.Source.Bytes.Span,

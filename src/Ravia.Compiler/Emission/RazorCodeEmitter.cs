@@ -200,6 +200,7 @@ internal sealed partial class RazorCodeEmitter
         EmitInjectServicesIfNeeded(sb);
         EmitApplyCascadingParametersIfNeeded(sb);
         EmitAcceptsContextMenuIfNeeded(sb);
+        EmitAcceptsWheelIfNeeded(sb);
         EmitDiagnosticsMembersIfNeeded(sb);
 
         if (_eventCases.Count > 0 || _dropEventCases.Count > 0)
@@ -521,9 +522,6 @@ internal sealed partial class RazorCodeEmitter
             case "Feedback":
                 EmitStandaloneFeedbackDiagnostic(el);
                 break;
-            case "MapView":
-            case "MapMarker":
-                return;
             default:
                 EmitChildComponent(el, indent);
                 break;

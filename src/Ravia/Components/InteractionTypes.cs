@@ -334,6 +334,9 @@ public enum UiEventKind : byte
 
     /// <summary>Active drag dropped onto an accepting <c>&lt;DropTarget&gt;</c>.</summary>
     Drop = 40,
+
+    /// <summary>Mouse wheel or trackpad scroll gesture targeting an explicit <c>OnWheel</c> handler.</summary>
+    Wheel = 41,
 }
 
 /// <summary>

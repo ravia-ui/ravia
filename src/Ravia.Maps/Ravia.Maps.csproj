@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Maps</AssemblyName>
+    <RootNamespace>Ravia.Maps</RootNamespace>
+    <PackageId>Ravia.Maps</PackageId>
+    <Description>Zero-GC 2D slippy map over Ravia Canvas with Web Mercator projection, pluggable offline tile caches, GPX polylines, GPU-projected .ravia MapMarker overlays, and offscreen PNG export.</Description>
+  </PropertyGroup>
+
+  <Import Project="../Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Compiler/Ravia.Compiler.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

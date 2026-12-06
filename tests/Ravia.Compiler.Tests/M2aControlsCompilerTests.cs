@@ -151,14 +151,14 @@ public sealed class M2aControlsCompilerTests
             """);
         Assert.True(badAttrs.Diagnostics.Count(d => d.Id == "RAV004") >= 8);
 
-        // RAV005 retained on M3c primitives (<MapView>, <MapMarker>); <GpuViewport> unlocked in M3a and <Video>/<NativeHost> in M3b.
-        GeneratorDriverRunResult reserved = RazorParserTests.RunGenerator("ReservedM2a.razor", """
+        // <MapView> & <MapMarker> unlocked in M5c.1 (no longer reserved with RAV005).
+        GeneratorDriverRunResult unlockedMaps = RazorParserTests.RunGenerator("UnlockedMapsM5c1.razor", """
             <Col>
                 <MapView />
                 <MapMarker />
             </Col>
             """);
-        Assert.Equal(2, reserved.Diagnostics.Count(d => d.Id == "RAV005"));
+        Assert.DoesNotContain(unlockedMaps.Diagnostics, d => d.Id == "RAV005");
 
         // Regression (carbon-r1): overflow-x-* preserves shorthand overflow-hidden & variant overflow-y-*,
         // @if-wrapped <Tooltip> adds Hoverable to parent, direct <Tooltip> inside <Virtualize> diagnoses RAV004,

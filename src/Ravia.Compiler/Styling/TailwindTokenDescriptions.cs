@@ -19,7 +19,7 @@ internal static class TailwindTokenDescriptions
     private static readonly string[] CommonAttrs =
     {
         "Class", "Style", "@key", "TestId", "AriaLabel", "Selectable", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
-        "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp",
+        "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp",
         "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress",
     };
 
@@ -64,7 +64,7 @@ internal static class TailwindTokenDescriptions
         new("LayoutBox", "Measured-bounds container exposing its settled `Ravia.LayoutBox` via `Context` (default `bounds`) for container-adaptive layouts with 0 B GC.",
             new[] { "Class", "Style", "Context", "@key", "TestId", "AriaLabel" }),
         new("Canvas", "Hardware-accelerated 2D vector drawing primitive (`OnPaint=\"Method(ref CanvasDrawContext[, float, float])\"`) with zero-GC `FrameArena` draw-lists, rotated nested rounded clips, and optional `.ravia` overlay children.",
-            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "OnPaint", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
+            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "OnPaint", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
         new("Draggable", "Zero-GC, zero-boxing in-app drag source staging a typed `Payload` with optional inline `<Feedback>` `OverlayPortal`.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Payload", "Trigger", "OnDragStart", "OnDragEnd", "OnClick", "OnContextMenu" }),
         new("DropTarget", "Zero-GC, zero-boxing in-app drop zone receiving typed `TPayload` drags with `CanAccept`, `OnDragEnter`, `OnDragOver`, `OnDragLeave`, and `OnDrop` (`DropEventArgs` inverse-transformed local coordinates).",

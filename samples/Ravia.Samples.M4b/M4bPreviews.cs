@@ -27,4 +27,8 @@ public static class M4bPreviews
     /// <summary>Builds the M5b.2 2D DataGrid &amp; FLIP transition-layout showcase across phone, tablet, and desktop viewports.</summary>
     [RaviaPreview(Name = "M5b2DataGridFlip", Group = "M5b2", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateDataGridFlipPreview() => new M5b2DataGridFlipPage();
+
+    /// <summary>Builds the M5c.1 2D Slippy Map, GPX &amp; MapMarker showcase using deterministic offline procedural tiles.</summary>
+    [RaviaPreview(Name = "M5c1Maps", Group = "M5c1", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
+    public static RaviaComponent CreateMapsPreview() => new M5c1MapsPage { UseOfflineTiles = true };
 }

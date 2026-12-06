@@ -120,6 +120,51 @@ internal sealed partial class RazorCodeEmitter
         sb.AppendLine(";");
     }
 
+    private void EmitAcceptsWheelIfNeeded(StringBuilder sb)
+    {
+        if (_eventCases.Count == 0)
+        {
+            return;
+        }
+
+        List<ushort>? slots = null;
+        for (int i = 0; i < _eventCases.Count; i++)
+        {
+            EventDispatchCase c = _eventCases[i];
+            if (!string.Equals(c.EventKind, "Wheel", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            slots ??= new List<ushort>(4);
+            if (!slots.Contains(c.SlotId))
+            {
+                slots.Add(c.SlotId);
+            }
+        }
+
+        if (slots is null || slots.Count == 0)
+        {
+            return;
+        }
+
+        sb.AppendLine();
+        AppendLineHidden(sb);
+        sb.AppendLine("    /// <inheritdoc />");
+        sb.Append("    public override bool AcceptsWheel(int slotId) => slotId is ");
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(" or ");
+            }
+
+            sb.Append(slots[i].ToString(CultureInfo.InvariantCulture));
+        }
+
+        sb.AppendLine(";");
+    }
+
     private string? ParseAutofillAttr(RazorAttributeNode attr)
     {
         if (attr.ValueKind == RazorAttributeValueKind.Expression)

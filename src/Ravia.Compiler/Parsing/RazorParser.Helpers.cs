@@ -33,11 +33,7 @@ internal sealed partial class RazorParser
         ["li"] = "<Row> or <Box>",
     };
 
-    private static readonly Dictionary<string, string> ReservedPrimitives = new(StringComparer.Ordinal)
-    {
-        ["MapView"] = "M3",
-        ["MapMarker"] = "M3",
-    };
+    private static readonly Dictionary<string, string> ReservedPrimitives = new(StringComparer.Ordinal);
 
     private static void NormalizeNodeList(List<RazorNode> children, bool preserveBoundaryWhitespace = false)
     {

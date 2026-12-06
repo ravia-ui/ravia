@@ -26,6 +26,9 @@ public enum ImageSourceKind : byte
 
     /// <summary>Pre-staged native <see cref="ImageHandle"/> (zero-lookup fast path for offscreen rendering).</summary>
     NativeHandle = 6,
+
+    /// <summary>Application-supplied custom zero-LOH loader entry (e.g., <c>Ravia.Maps</c> slippy tiles).</summary>
+    Custom = 7,
 }
 
 /// <summary>

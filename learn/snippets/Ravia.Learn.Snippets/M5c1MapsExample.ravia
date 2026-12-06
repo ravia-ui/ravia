@@ -1,0 +1,33 @@
+@using Ravia.Maps
+
+<MapView Controller="@_map"
+         TileSource="@_tiles"
+         Polylines="@_tracks"
+         WheelZoomMode="WheelZoomMode.Always"
+         ShowScaleBar="true"
+         Class="w-full h-[360px] rounded-xl border border-subtle overflow-hidden">
+    <MapMarker Latitude="46.5475" Longitude="7.9826" AnchorX="0.5" AnchorY="0.5" Width="44" Height="44">
+        <MapThumbnailPin Label="JJ" Selected="@_selected" OnClick="ToggleSelected" />
+    </MapMarker>
+</MapView>
+
+@code {
+    private readonly MapController _map = new(new GeoPoint(46.575, 7.975), zoom: 10.6);
+    private readonly ProceduralMapTileSource _tiles = MapTileSources.CreateProcedural();
+    private readonly MapPolyline[] _tracks =
+    [
+        new(
+            [new GeoPoint(46.5935, 7.9091), new GeoPoint(46.5475, 7.9826), new GeoPoint(46.6242, 8.0414)],
+            ColorToken.FromHexRgba(0x2563EBFFu),
+            strokeWidth: 4f,
+            casingColor: ColorToken.FromHexRgba(0xFFFFFFFFu),
+            casingWidth: 6.5f),
+    ];
+    private bool _selected = true;
+
+    private void ToggleSelected()
+    {
+        _selected = !_selected;
+        StateHasChanged();
+    }
+}

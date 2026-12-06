@@ -16,6 +16,7 @@ public sealed class DemoRouteModule : IRouteModule
         new ShellBranch("studio", "/studio"),
         new ShellBranch("canvas", "/canvas"),
         new ShellBranch("grid", "/grid"),
+        new ShellBranch("maps", "/maps"),
     ];
 
     /// <inheritdoc />
@@ -36,7 +37,8 @@ public sealed class DemoRouteModule : IRouteModule
             .Map("/typography", static _ => new M5a1TypographyPage(), new RouteOptions(BranchId: "typography"))
             .Map("/studio", static _ => new M5a2StudioVisualsPage(), new RouteOptions(BranchId: "studio"))
             .Map("/canvas", static _ => new M5b1CanvasGesturesPage(), new RouteOptions(BranchId: "canvas"))
-            .Map("/grid", static _ => new M5b2DataGridFlipPage(), new RouteOptions(BranchId: "grid"));
+            .Map("/grid", static _ => new M5b2DataGridFlipPage(), new RouteOptions(BranchId: "grid"))
+            .Map("/maps", static _ => new M5c1MapsPage(), new RouteOptions(BranchId: "maps"));
     }
 }
 

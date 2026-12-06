@@ -1,0 +1,217 @@
+@using Ravia.Gpu
+@using Ravia.Maps
+
+<Col Class="w-full h-full flex-1 min-h-0 p-4 gap-3 bg-app">
+    <Row Class="items-center justify-between gap-2 flex-wrap">
+        <Col Class="gap-1 min-w-0">
+            <Text Class="text-lg font-bold text-primary">M5c.1 — Ravia.Maps 2D Slippy Map &amp; GPX</Text>
+            <Text Class="text-xs text-secondary">Zero-GC Web Mercator tiles, GPX polylines, GPU-projected MapMarker pins &amp; Frame-1 PNG export</Text>
+        </Col>
+        <Row Class="items-center gap-2 flex-wrap">
+            <Button Class="min-w-11 min-h-11 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle cursor-pointer shrink-0"
+                    TestId="m5c1-zoom-out"
+                    AriaLabel="Zoom out"
+                    OnClick="ZoomOut">
+                <Text Class="text-sm font-bold text-primary">-</Text>
+            </Button>
+            <Button Class="min-w-11 min-h-11 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle cursor-pointer shrink-0"
+                    TestId="m5c1-zoom-in"
+                    AriaLabel="Zoom in"
+                    OnClick="ZoomIn">
+                <Text Class="text-sm font-bold text-primary">+</Text>
+            </Button>
+            <Button Class="min-h-11 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle cursor-pointer shrink-0"
+                    TestId="m5c1-fit-route"
+                    OnClick="FitRoute">
+                <Text Class="text-xs font-semibold text-primary whitespace-nowrap">Fit Route</Text>
+            </Button>
+            <Button Class="min-h-11 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle cursor-pointer shrink-0"
+                    TestId="m5c1-toggle-source"
+                    OnClick="ToggleTileSource">
+                <Text Class="text-xs font-semibold text-primary whitespace-nowrap">@(_useOffline ? "Offline Topo" : "Spotgide Live")</Text>
+            </Button>
+            <Button Class="min-h-11 px-3 py-2 rounded-lg bg-accent cursor-pointer shrink-0"
+                    TestId="m5c1-export-png"
+                    OnClick="ExportMapPng">
+                <Text Class="text-xs font-semibold text-[#0F1117] whitespace-nowrap">Export PNG</Text>
+            </Button>
+        </Row>
+    </Row>
+
+    <MapView Controller="@_map"
+             TileSource="@ActiveTileSource"
+             Polylines="@_tracks"
+             WheelZoomMode="WheelZoomMode.Always"
+             ShowScaleBar="true"
+             OnMapClick="HandleMapClick"
+             TestId="m5c1-map"
+             AriaLabel="Interactive Alpine slippy map"
+             Class="w-full flex-1 min-h-[260px] rounded-xl border border-subtle overflow-hidden">
+        @for (int i = 0; i < _stops.Length; i++)
+        {
+            <MapMarker @key="@_stops[i].Id"
+                       Index="@i"
+                       Latitude="@_stops[i].Latitude"
+                       Longitude="@_stops[i].Longitude"
+                       AnchorX="0.5"
+                       AnchorY="0.5"
+                       Width="44"
+                       Height="44">
+                <Template Context="idx">
+                    <MapThumbnailPin Label="@_stops[idx].Code"
+                                     PinKey="@_stops[idx].Id"
+                                     Selected="@(_selectedStopId == _stops[idx].Id)"
+                                     TestId="@_stops[idx].TestId"
+                                     AriaLabel="@_stops[idx].Name"
+                                     OnSelect="SelectStop" />
+                </Template>
+            </MapMarker>
+        }
+    </MapView>
+
+    <Row Class="items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-lg bg-surface-elevated border border-subtle">
+        <Text Class="text-xs text-primary">@_status</Text>
+        <Text Class="text-xs text-secondary">@($"Center: {_map.Center.Latitude:F4}, {_map.Center.Longitude:F4} | Zoom: {_map.Zoom:F2}")</Text>
+    </Row>
+</Col>
+
+@code {
+    private sealed record AlpineStop(string Id, string Code, string Name, double Latitude, double Longitude, string TestId);
+
+    private const string AlpineGpx = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gpx version="1.1" creator="Ravia.Maps">
+          <metadata><name>Bernese Oberland Loop</name></metadata>
+          <trk>
+            <name>Lauterbrunnen to Grindelwald via Jungfraujoch</name>
+            <trkseg>
+              <trkpt lat="46.5935" lon="7.9091"><ele>796</ele></trkpt>
+              <trkpt lat="46.5820" lon="7.9260"><ele>1274</ele></trkpt>
+              <trkpt lat="46.5640" lon="7.9520"><ele>2061</ele></trkpt>
+              <trkpt lat="46.5475" lon="7.9826"><ele>3454</ele></trkpt>
+              <trkpt lat="46.5720" lon="8.0060"><ele>2320</ele></trkpt>
+              <trkpt lat="46.5990" lon="8.0240"><ele>1560</ele></trkpt>
+              <trkpt lat="46.6242" lon="8.0414"><ele>1034</ele></trkpt>
+            </trkseg>
+          </trk>
+        </gpx>
+        """;
+
+    private static readonly AlpineStop[] _stops =
+    [
+        new("lauterbrunnen", "LB", "Lauterbrunnen (796 m)", 46.5935, 7.9091, "m5c1-pin-lb"),
+        new("jungfraujoch", "JJ", "Jungfraujoch (3454 m)", 46.5475, 7.9826, "m5c1-pin-jj"),
+        new("grindelwald", "GW", "Grindelwald (1034 m)", 46.6242, 8.0414, "m5c1-pin-gw"),
+    ];
+
+    private readonly MapController _map = new(center: new GeoPoint(46.575, 7.975), zoom: 10.6, minZoom: 2.0, maxZoom: 19.0);
+    private readonly ProceduralMapTileSource _proceduralTiles = MapTileSources.CreateProcedural(darkTheme: true);
+    private readonly HttpMapTileSource _spotgideTiles = MapTileSources.CreateSpotgide(
+        cache: new DiskMapTileCache(Path.Combine(Path.GetTempPath(), "ravia-m5c1-spotgide-tiles")));
+    private readonly GpxDocument _gpx;
+    private readonly MapPolyline[] _tracks;
+
+    private bool _useOffline;
+    private bool _initializedOfflineParam;
+    private string _selectedStopId = "jungfraujoch";
+    private string _status = "Drag to pan, scroll/pinch to zoom, tap a pin, or export PNG";
+
+    /// <summary>When <c>true</c>, starts in deterministic offline procedural tile mode (used by <c>[RaviaPreview]</c>).</summary>
+    [Parameter]
+    public bool UseOfflineTiles { get; set; }
+
+    public M5c1MapsPage()
+    {
+        _gpx = GpxParser.Parse(AlpineGpx);
+        _tracks = _gpx.ToPolylines(
+            strokeColor: ColorToken.FromHexRgba(0x38BDF8FFu),
+            strokeWidth: 4f,
+            casingColor: ColorToken.FromHexRgba(0x0F172AFFu),
+            casingWidth: 7f);
+    }
+
+    private IMapTileSource ActiveTileSource => _useOffline ? _proceduralTiles : _spotgideTiles;
+
+    protected override void OnInitialized()
+    {
+        _useOffline = UseOfflineTiles;
+        _initializedOfflineParam = true;
+        Observe(_map);
+    }
+
+    public override void OnUnmount()
+    {
+        base.OnUnmount();
+        _spotgideTiles.Dispose();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!_initializedOfflineParam)
+        {
+            _useOffline = UseOfflineTiles;
+            _initializedOfflineParam = true;
+        }
+    }
+
+    private void ZoomIn() => _map.ZoomIn(0.75);
+
+    private void ZoomOut() => _map.ZoomOut(0.75);
+
+    private void FitRoute()
+    {
+        if (_gpx.TryGetBounds(out GeoBounds bounds))
+        {
+            _map.FitBounds(bounds, viewportWidth: 480f, viewportHeight: 360f, paddingPt: 48f);
+            _status = "Fitted Bernese Oberland GPX route bounds";
+            StateHasChanged();
+        }
+    }
+
+    private void ToggleTileSource()
+    {
+        _useOffline = !_useOffline;
+        _status = _useOffline
+            ? "Switched to deterministic Offline Topo tiles"
+            : "Switched to Spotgide Live raster tiles (maps.spotgide.com)";
+        StateHasChanged();
+    }
+
+    private void SelectStop(string id)
+    {
+        _selectedStopId = id;
+        for (int i = 0; i < _stops.Length; i++)
+        {
+            if (string.Equals(_stops[i].Id, id, StringComparison.Ordinal))
+            {
+                _status = $"Selected {_stops[i].Name}";
+                break;
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    private void HandleMapClick(GeoPoint point)
+    {
+        _status = $"Tapped ({point.Latitude:F4}, {point.Longitude:F4})";
+        StateHasChanged();
+    }
+
+    private void ExportMapPng()
+    {
+        using var offscreen = RaviaOffscreenRenderer.CreateStandalone(
+            new OffscreenRenderOptions(width: 1200, height: 720, dpiScale: 2f, theme: ThemePalettes.Dark));
+        var exportView = new MapView
+        {
+            Controller = new MapController(_map.Center, _map.Zoom),
+            TileSource = _proceduralTiles,
+            Polylines = _tracks,
+            ShowScaleBar = true,
+            Style = StyleOverride.Empty.WithWidth(Dimension.Percent(100f)).WithHeight(Dimension.Percent(100f)),
+        };
+        using RaviaEncodedImage png = offscreen.RenderComponentToPng(exportView);
+        _status = $"Exported {png.Width}×{png.Height} PNG ({png.ByteLength:N0} B)";
+        StateHasChanged();
+    }
+}
