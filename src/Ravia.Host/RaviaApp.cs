@@ -201,9 +201,9 @@ public static partial class RaviaApp
                 if (controller.HasActiveAnimations)
                 {
                     float dt = Math.Clamp((float)Stopwatch.GetElapsedTime(lastResizeAnimTicks, nowTicks).TotalSeconds, 0f, 0.05f);
+                    _ = controller.TickAnimations(dt);
                     if (dt > 0f)
                     {
-                        _ = controller.TickAnimations(dt);
                         _ = controller.TickGestureTimers(dt);
                     }
                 }

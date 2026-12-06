@@ -294,6 +294,9 @@ impl super::SharedRenderer {
         };
         let premul = resolved.premultiplied_alpha;
         let flip_y = resolved.flip_y;
+        let pixel_centered = resolved.pixel_centered;
+        let tex_w = resolved.texture_width as f32;
+        let tex_h = resolved.texture_height as f32;
 
         let Some((_, content_phys, inner_radii, vp_clip)) = compute_media_box(
             packet,
@@ -308,10 +311,60 @@ impl super::SharedRenderer {
             return;
         };
 
-        let uv_rect = if flip_y {
-            [0.0, 1.0, 1.0, 0.0]
+        let (draw_rect, uv_rect) = if pixel_centered && !use_affine && tex_w > 0.0 && tex_h > 0.0 {
+            let (draw_x, draw_w, u0, u1) = if content_phys.width <= tex_w {
+                let half_u = 0.5 * (content_phys.width / tex_w);
+                (
+                    content_phys.x,
+                    content_phys.width,
+                    (0.5 - half_u).clamp(0.0, 1.0),
+                    (0.5 + half_u).clamp(0.0, 1.0),
+                )
+            } else {
+                (
+                    0.5f32.mul_add(content_phys.width - tex_w, content_phys.x),
+                    tex_w,
+                    0.0,
+                    1.0,
+                )
+            };
+            let (draw_y, draw_h, v_top, v_bot) = if content_phys.height <= tex_h {
+                let half_v = 0.5 * (content_phys.height / tex_h);
+                (
+                    content_phys.y,
+                    content_phys.height,
+                    (0.5 - half_v).clamp(0.0, 1.0),
+                    (0.5 + half_v).clamp(0.0, 1.0),
+                )
+            } else {
+                (
+                    0.5f32.mul_add(content_phys.height - tex_h, content_phys.y),
+                    tex_h,
+                    0.0,
+                    1.0,
+                )
+            };
+            let uv = if flip_y {
+                [u0, 1.0 - v_top, u1, 1.0 - v_bot]
+            } else {
+                [u0, v_top, u1, v_bot]
+            };
+            ([draw_x, draw_y, draw_w, draw_h], uv)
         } else {
-            [0.0, 0.0, 1.0, 1.0]
+            let uv = if flip_y {
+                [0.0, 1.0, 1.0, 0.0]
+            } else {
+                [0.0, 0.0, 1.0, 1.0]
+            };
+            (
+                [
+                    content_phys.x,
+                    content_phys.y,
+                    content_phys.width,
+                    content_phys.height,
+                ],
+                uv,
+            )
         };
         let tier_flag: u32 = if premul { 2 } else { 1 };
         let tag = KIND_IMAGE
@@ -320,12 +373,7 @@ impl super::SharedRenderer {
             | (tier_flag << 24);
         self.push_instance(
             PrimitiveInstance {
-                rect_px: [
-                    content_phys.x,
-                    content_phys.y,
-                    content_phys.width,
-                    content_phys.height,
-                ],
+                rect_px: draw_rect,
                 radii_or_uv: uv_rect,
                 clip_rect_px: vp_clip,
                 params: inner_radii,

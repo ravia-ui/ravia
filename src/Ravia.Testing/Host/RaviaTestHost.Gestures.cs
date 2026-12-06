@@ -101,9 +101,34 @@ public partial class RaviaTestHost
         }
         else
         {
-            DispatchPointerDrag(from, to, clampedSteps, dt);
+            DispatchPointerDrag(from, to, clampedSteps, dt, KeyModifiers.None);
         }
 
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Performs a primary-button pointer drag from <paramref name="from"/> to <paramref name="to"/>
+    /// while holding keyboard <paramref name="modifiers"/> (e.g., <see cref="KeyModifiers.Shift"/> or
+    /// <see cref="KeyModifiers.Alt"/> for 3D map tilt/bearing).
+    /// </summary>
+    public Task DragAsync(
+        UiPoint from,
+        UiPoint to,
+        KeyModifiers modifiers,
+        int steps = 10,
+        TimeSpan? duration = null,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        int clampedSteps = Math.Max(1, steps);
+        float totalSeconds = duration.HasValue && duration.Value > TimeSpan.Zero
+            ? (float)duration.Value.TotalSeconds
+            : clampedSteps * _options.VirtualFrameStepSeconds;
+        float dt = totalSeconds / clampedSteps;
+
+        DispatchPointerDrag(from, to, clampedSteps, dt, modifiers);
         return Task.CompletedTask;
     }
 
@@ -449,12 +474,12 @@ public partial class RaviaTestHost
         });
     }
 
-    private void DispatchPointerDrag(UiPoint from, UiPoint to, int steps, float dt)
+    private void DispatchPointerDrag(UiPoint from, UiPoint to, int steps, float dt, KeyModifiers modifiers)
     {
         RunWithUiContext(() =>
         {
-            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, from.X, from.Y, modality: InputModality.Pointer));
-            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, from.X, from.Y, PointerButton.Primary, clickCount: 1, modality: InputModality.Pointer));
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, from.X, from.Y, modifiers: modifiers, modality: InputModality.Pointer));
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, from.X, from.Y, PointerButton.Primary, clickCount: 1, modifiers: modifiers, modality: InputModality.Pointer));
             DrainUiQueue();
             _ = StepControllerWithMetrics();
 
@@ -464,13 +489,13 @@ public partial class RaviaTestHost
                 float x = from.X + ((to.X - from.X) * t);
                 float y = from.Y + ((to.Y - from.Y) * t);
                 _virtualClockSeconds += dt;
-                _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, x, y, PointerButton.Primary, modality: InputModality.Pointer));
+                _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, x, y, PointerButton.Primary, modifiers: modifiers, modality: InputModality.Pointer));
                 _ = _controller.TickAnimations(dt);
                 DrainUiQueue();
                 _ = StepControllerWithMetrics();
             }
 
-            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, to.X, to.Y, PointerButton.Primary, clickCount: 1, modality: InputModality.Pointer));
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, to.X, to.Y, PointerButton.Primary, clickCount: 1, modifiers: modifiers, modality: InputModality.Pointer));
             DrainUiQueue();
             _ = StepControllerWithMetrics();
         });

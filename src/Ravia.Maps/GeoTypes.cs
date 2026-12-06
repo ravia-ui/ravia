@@ -237,8 +237,29 @@ public readonly struct ScaleBarStep
 }
 
 /// <summary>
-/// Immutable zero-boxing viewport snapshot cascaded from <see cref="MapView"/> to descendant
-/// <see cref="MapMarker"/> overlays (0 B steady-state GC).
+/// Frame-matched geographic projector for custom map engines (e.g., 3D tilted Mercator or spherical
+/// globe projections in <c>Ravia.MapLibre</c>). Implementations must allocate 0 bytes on the managed
+/// GC heap during steady-state <see cref="TryProject"/> / <see cref="Unproject"/> calls.
+/// </summary>
+public interface IMapProjector
+{
+    /// <summary>
+    /// Projects WGS-84 (<paramref name="latitude"/>, <paramref name="longitude"/>) into viewport-local
+    /// logical coordinates. Returns <c>false</c> when the point is occluded (e.g., on the far side of
+    /// a 3D globe) or cannot be projected cleanly.
+    /// </summary>
+    bool TryProject(double latitude, double longitude, out float localX, out float localY);
+
+    /// <summary>Unprojects viewport-local logical coordinates back to a WGS-84 <see cref="GeoPoint"/>.</summary>
+    GeoPoint Unproject(float localX, float localY);
+
+    /// <summary>Returns approximate ground meters per logical point at <paramref name="latitude"/>.</summary>
+    double MetersPerPixelAt(double latitude);
+}
+
+/// <summary>
+/// Immutable zero-boxing viewport snapshot cascaded from <see cref="MapView"/> (or a custom map host
+/// such as <c>MapLibreView</c>) to descendant <see cref="MapMarker"/> overlays (0 B steady-state GC).
 /// </summary>
 public readonly record struct MapViewportSnapshot(
     double CenterLatitude,
@@ -248,16 +269,56 @@ public readonly record struct MapViewportSnapshot(
     float Height,
     float DpiScale,
     int TileSize,
-    uint Version)
+    uint Version,
+    IMapProjector? CustomProjector = null)
 {
-    /// <summary>True when the owning <see cref="MapView"/> has settled non-zero dimensions.</summary>
+    /// <summary>True when the owning map view has settled non-zero dimensions.</summary>
     public bool HasSettledSize => Width > 0f && Height > 0f && double.IsFinite(Zoom);
 
+    /// <summary>Creates a <see cref="MapViewportSnapshot"/> backed by a frame-matched <see cref="IMapProjector"/>.</summary>
+    public static MapViewportSnapshot ForProjector(
+        IMapProjector projector,
+        double centerLatitude,
+        double centerLongitude,
+        double zoom,
+        float width,
+        float height,
+        float dpiScale,
+        uint version)
+    {
+        ArgumentNullException.ThrowIfNull(projector);
+        return new MapViewportSnapshot(
+            centerLatitude,
+            centerLongitude,
+            zoom,
+            width,
+            height,
+            dpiScale,
+            TileSize: 512,
+            version,
+            CustomProjector: projector);
+    }
+
     /// <summary>
-    /// Projects (<paramref name="latitude"/>, <paramref name="longitude"/>) into canvas-local
-    /// logical coordinates, selecting the horizontally wrapped copy nearest to the viewport center.
+    /// Projects (<paramref name="latitude"/>, <paramref name="longitude"/>) into viewport-local
+    /// logical coordinates. Returns <c>false</c> when occluded (e.g., far side of a 3D globe) or non-finite.
     /// </summary>
-    public void Project(double latitude, double longitude, out float localX, out float localY) =>
+    public bool TryProject(double latitude, double longitude, out float localX, out float localY)
+    {
+        if (CustomProjector is not null)
+        {
+            if (CustomProjector.TryProject(latitude, longitude, out localX, out localY) &&
+                float.IsFinite(localX) &&
+                float.IsFinite(localY))
+            {
+                return true;
+            }
+
+            localX = float.NaN;
+            localY = float.NaN;
+            return false;
+        }
+
         WebMercatorProjection.ProjectToViewport(
             latitude,
             longitude,
@@ -269,16 +330,28 @@ public readonly record struct MapViewportSnapshot(
             TileSize,
             out localX,
             out localY);
+        return float.IsFinite(localX) && float.IsFinite(localY);
+    }
+
+    /// <summary>
+    /// Projects (<paramref name="latitude"/>, <paramref name="longitude"/>) into canvas-local
+    /// logical coordinates, delegating to <see cref="CustomProjector"/> when present or selecting the
+    /// horizontally wrapped Web Mercator copy nearest to the viewport center.
+    /// </summary>
+    public void Project(double latitude, double longitude, out float localX, out float localY) =>
+        _ = TryProject(latitude, longitude, out localX, out localY);
 
     /// <summary>Unprojects canvas-local logical coordinates back to a WGS-84 <see cref="GeoPoint"/>.</summary>
     public GeoPoint Unproject(float localX, float localY) =>
-        WebMercatorProjection.UnprojectFromViewport(
-            localX,
-            localY,
-            CenterLatitude,
-            CenterLongitude,
-            Zoom,
-            Width,
-            Height,
-            TileSize);
+        CustomProjector is not null
+            ? CustomProjector.Unproject(localX, localY)
+            : WebMercatorProjection.UnprojectFromViewport(
+                localX,
+                localY,
+                CenterLatitude,
+                CenterLongitude,
+                Zoom,
+                Width,
+                Height,
+                TileSize);
 }

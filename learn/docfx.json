@@ -11,6 +11,7 @@
             "src/Ravia.Navigation/Ravia.Navigation.csproj",
             "src/Ravia.Controls/Ravia.Controls.csproj",
             "src/Ravia.Maps/Ravia.Maps.csproj",
+            "src/Ravia.MapLibre/Ravia.MapLibre.csproj",
             "src/Ravia.Video/Ravia.Video.csproj",
             "src/Ravia.Gpu/Ravia.Gpu.csproj",
             "src/Ravia.Host/Ravia.Host.csproj",

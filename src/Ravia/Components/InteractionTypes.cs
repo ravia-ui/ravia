@@ -337,6 +337,15 @@ public enum UiEventKind : byte
 
     /// <summary>Mouse wheel or trackpad scroll gesture targeting an explicit <c>OnWheel</c> handler.</summary>
     Wheel = 41,
+
+    /// <summary>Secondary-button (right-click / Control+drag) pan gesture started.</summary>
+    SecondaryPanStart = 42,
+
+    /// <summary>Secondary-button pan incremental update (<see cref="UiEvent.DeltaX"/>, <see cref="UiEvent.DeltaY"/>).</summary>
+    SecondaryPanUpdate = 43,
+
+    /// <summary>Secondary-button pan gesture ended or cancelled.</summary>
+    SecondaryPanEnd = 44,
 }
 
 /// <summary>

@@ -76,6 +76,11 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
 
+        if (TryProcessSecondaryPanMove(host, x, y, modifiers))
+        {
+            return true;
+        }
+
         if (TryProcessM5b1PriorityMove(arena, host, x, y, modifiers))
         {
             return true;
@@ -504,7 +509,7 @@ public sealed partial class InteractionController
         ArgumentNullException.ThrowIfNull(host);
         host.Ripples.ReleaseAllHeld(host);
         ClearPendingSelectionAndLinkState();
-        bool hadPan = CancelEdgePan(host) | CancelHorizontalPan(host) | CancelM5b1Gestures(null, host, KeyModifiers.None);
+        bool hadPan = CancelSecondaryPan(host) | CancelEdgePan(host) | CancelHorizontalPan(host) | CancelM5b1Gestures(null, host, KeyModifiers.None);
         bool hadMods = host.SetHeldModifiers(KeyModifiers.None);
         bool hadAny = HasPointerCapture ||
             _snapshot.HoveredComponentId != 0 ||

@@ -23,6 +23,9 @@ pub mod video;
 pub mod video_metal;
 mod video_renderer;
 pub mod viewport;
+mod viewport_external;
+#[cfg(target_vendor = "apple")]
+pub mod viewport_metal;
 mod viewport_pass;
 mod viewport_renderer;
 
@@ -160,8 +163,10 @@ pub struct SharedRenderer {
 
 impl Drop for SharedRenderer {
     fn drop(&mut self) {
-        // Locked Decision #1: drain in-flight GPU work and flush CoreVideo texture caches before
-        // `VideoRegistry` (`MetalFrameBacking`, `AppleMetalVideoCache`) and `device`/`queue` drop.
+        // Locked Decision #1 / M5c.2 D2: drain in-flight GPU work and flush external viewport &
+        // CoreVideo backings before `ViewportRegistry`, `VideoRegistry`, and `device`/`queue` drop.
+        self.viewports
+            .purge_textures(&self.device, &self.queue, true);
         self.videos.purge_videos(&self.device, &self.queue, true);
     }
 }

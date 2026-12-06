@@ -1032,7 +1032,7 @@ public sealed partial class VideoAndNativeHostTests
         }
     }
 
-    private static unsafe partial class AppleMp4TestDecoder
+    internal static unsafe partial class AppleMp4TestDecoder
     {
         private const string ObjCLib = "/usr/lib/libobjc.A.dylib";
         private const string CoreMediaLib = "/System/Library/Frameworks/CoreMedia.framework/CoreMedia";

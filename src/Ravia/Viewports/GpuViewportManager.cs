@@ -89,6 +89,9 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
         }
     }
 
+    /// <inheritdoc />
+    public void RequestWake() => Volatile.Read(ref _wakeup)?.Invoke();
+
     /// <summary>
     /// Replaces the active <see cref="IGpuViewportBackend"/> (e.g., Android <c>OnSurfaceDestroyed</c>/<c>OnSurfaceCreated</c>
     /// or <c>--smoke-check</c> Stage 4b <c>retinaBench</c> handoff), destroying old handles when detaching,
@@ -898,6 +901,11 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong EstimateSlotBytes(uint widthPx, uint heightPx, in GpuViewportOptions options)
     {
+        if ((options.Flags & GpuViewportFlags.ExternalBacking) != 0)
+        {
+            return 0UL;
+        }
+
         ulong colorBytes = (ulong)widthPx * heightPx * 4UL;
         return options.DepthFormat == GpuViewportDepthFormat.Depth24Plus ? colorBytes * 2UL : colorBytes;
     }

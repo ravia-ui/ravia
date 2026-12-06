@@ -1,0 +1,49 @@
+<Project>
+  <!--
+    Offline-safe native asset bundling for Ravia.MapLibre (maplibre-native-c v0.202612.2).
+    Copies a cached single-RID libmaplibre-native-c.{dylib,so,dll} into the build/publish output
+    when present in $(MAPLIBRE_NATIVE_C_DIR) or ~/.cache/ravia/maplibre-native-c/v0.202612.2/<rid>/lib/.
+    Never fails offline builds or tests, and gates copies by target OS so desktop binaries never
+    leak into iOS/Android mobile outputs.
+  -->
+  <PropertyGroup>
+    <_RaviaMapLibreTag>v0.202612.2</_RaviaMapLibreTag>
+    <_RaviaMapLibreIsMobile Condition="$(TargetFramework.Contains('-ios')) or $(TargetFramework.Contains('-android')) or '$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android'">true</_RaviaMapLibreIsMobile>
+    <_RaviaMapLibreIsMobile Condition="'$(_RaviaMapLibreIsMobile)' == ''">false</_RaviaMapLibreIsMobile>
+
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'osx-arm64'">macos-arm64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'osx-x64'">macos-x64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'linux-arm64'">linux-gnu-arm64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'linux-x64'">linux-gnu-x64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'win-arm64'">windows-arm64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">windows-x64</_RaviaMapLibreRid>
+
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">macos-arm64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">macos-x64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">linux-gnu-arm64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">linux-gnu-x64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">windows-arm64</_RaviaMapLibreRid>
+    <_RaviaMapLibreRid Condition="'$(_RaviaMapLibreRid)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">windows-x64</_RaviaMapLibreRid>
+
+    <_RaviaMapLibreFileName Condition="$(_RaviaMapLibreRid.StartsWith('macos-'))">libmaplibre-native-c.dylib</_RaviaMapLibreFileName>
+    <_RaviaMapLibreFileName Condition="$(_RaviaMapLibreRid.StartsWith('linux-'))">libmaplibre-native-c.so</_RaviaMapLibreFileName>
+    <_RaviaMapLibreFileName Condition="$(_RaviaMapLibreRid.StartsWith('windows-'))">maplibre-native-c.dll</_RaviaMapLibreFileName>
+
+    <_RaviaMapLibreHomeDir Condition="'$(HOME)' != ''">$(HOME)</_RaviaMapLibreHomeDir>
+    <_RaviaMapLibreHomeDir Condition="'$(_RaviaMapLibreHomeDir)' == '' and '$(USERPROFILE)' != ''">$(USERPROFILE)</_RaviaMapLibreHomeDir>
+    <_RaviaMapLibreCacheLib Condition="'$(_RaviaMapLibreHomeDir)' != '' and '$(_RaviaMapLibreRid)' != '' and '$(_RaviaMapLibreFileName)' != ''">$(_RaviaMapLibreHomeDir)/.cache/ravia/maplibre-native-c/$(_RaviaMapLibreTag)/$(_RaviaMapLibreRid)/lib/$(_RaviaMapLibreFileName)</_RaviaMapLibreCacheLib>
+
+    <_RaviaMapLibreResolvedLib Condition="'$(MAPLIBRE_NATIVE_C_DIR)' != '' and Exists('$(MAPLIBRE_NATIVE_C_DIR)/$(_RaviaMapLibreFileName)')">$(MAPLIBRE_NATIVE_C_DIR)/$(_RaviaMapLibreFileName)</_RaviaMapLibreResolvedLib>
+    <_RaviaMapLibreResolvedLib Condition="'$(_RaviaMapLibreResolvedLib)' == '' and '$(MAPLIBRE_NATIVE_C_DIR)' != '' and Exists('$(MAPLIBRE_NATIVE_C_DIR)/lib/$(_RaviaMapLibreFileName)')">$(MAPLIBRE_NATIVE_C_DIR)/lib/$(_RaviaMapLibreFileName)</_RaviaMapLibreResolvedLib>
+    <_RaviaMapLibreResolvedLib Condition="'$(_RaviaMapLibreResolvedLib)' == '' and '$(_RaviaMapLibreCacheLib)' != '' and Exists('$(_RaviaMapLibreCacheLib)')">$(_RaviaMapLibreCacheLib)</_RaviaMapLibreResolvedLib>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_RaviaMapLibreIsMobile)' != 'true' and '$(_RaviaMapLibreResolvedLib)' != '' and Exists('$(_RaviaMapLibreResolvedLib)')">
+    <Content Include="$(_RaviaMapLibreResolvedLib)">
+      <Link>$(_RaviaMapLibreFileName)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Visible>false</Visible>
+    </Content>
+  </ItemGroup>
+</Project>

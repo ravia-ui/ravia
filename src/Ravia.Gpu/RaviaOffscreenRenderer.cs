@@ -21,6 +21,7 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
     private readonly RaviaGpuContext _context;
     private readonly FrameArena _arena;
     private readonly ImageCacheManager _images;
+    private readonly GpuViewportManager _viewportManager;
     private readonly ComponentHost _host;
     private readonly List<ImageHandle> _stagedHandles = new(8);
     private ThemePalette _theme;
@@ -34,6 +35,7 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         _context = new RaviaGpuContext();
         _arena = new FrameArena();
         _images = new ImageCacheManager(_context) { SynchronousMode = true };
+        _viewportManager = new GpuViewportManager(_headless);
         _host = new ComponentHost
         {
             OsTextScale = float.IsFinite(options.OsTextScale) && options.OsTextScale > 0f
@@ -41,6 +43,7 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 : 1f,
         };
         _host.AttachPlatformServices(_context, clipboard: null, _images);
+        _host.AttachViewportManager(_viewportManager);
 
         DpiScale = ValidateDpi(options.DpiScale);
         _theme = options.Theme ?? ThemePalettes.Light;
@@ -345,10 +348,17 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 break;
             }
 
+            if (_host.ViewportSlots.HasAnySlots)
+            {
+                _context.ComputeLayout(_arena);
+                _viewportManager.PrepareViewports(_arena, _host.ViewportSlots);
+            }
+
             return _headless.RenderFrame(_context, _arena, in _theme, rgbaOutput);
         }
         finally
         {
+            _host.ViewportSlots.Clear();
             _host.ImageSlots.Clear();
             _host.ClearControlStates();
         }
@@ -413,6 +423,12 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
                 }
 
                 break;
+            }
+
+            if (_host.ViewportSlots.HasAnySlots)
+            {
+                _context.ComputeLayout(_arena);
+                _viewportManager.PrepareViewports(_arena, _host.ViewportSlots);
             }
 
             return _headless.RenderFrame(_context, _arena, in _theme, rgbaOutput);
@@ -502,6 +518,7 @@ public sealed unsafe class RaviaOffscreenRenderer : IDisposable
         }
 
         _host.Clear();
+        _viewportManager.Dispose();
         _images.Dispose();
         _arena.Dispose();
         _context.Dispose();

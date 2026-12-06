@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.MapLibre</AssemblyName>
+    <RootNamespace>Ravia.MapLibre</RootNamespace>
+    <PackageId>Ravia.MapLibre</PackageId>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Opt-in NativeAOT vector and 3D globe map component (&lt;MapLibreView&gt;) backed by maplibre-native-c over Ravia's zero-copy &lt;GpuViewport&gt;, with deterministic headless mock for Ravia.Testing.</Description>
+  </PropertyGroup>
+
+  <Import Project="../Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Maps/Ravia.Maps.csproj" />
+    <ProjectReference Include="../Ravia.Compiler/Ravia.Compiler.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

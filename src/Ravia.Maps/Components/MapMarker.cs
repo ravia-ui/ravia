@@ -99,8 +99,7 @@ public sealed class MapMarker : RaviaComponent
             return;
         }
 
-        _viewport.Project(Latitude, Longitude, out float px, out float py);
-        if (!float.IsFinite(px) || !float.IsFinite(py))
+        if (!_viewport.TryProject(Latitude, Longitude, out float px, out float py))
         {
             return;
         }

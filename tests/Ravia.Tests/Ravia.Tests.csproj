@@ -34,6 +34,7 @@
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
     <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" />
+    <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
@@ -42,4 +43,6 @@
     <ProjectReference Include="../../src/Ravia.Cli/Ravia.Cli.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
+
+  <Import Project="../../src/Ravia.MapLibre/buildTransitive/Ravia.MapLibre.targets" />
 </Project>

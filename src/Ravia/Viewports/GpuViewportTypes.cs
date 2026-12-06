@@ -25,6 +25,20 @@ public enum GpuViewportFlags : uint
 
     /// <summary>Inverts vertical sampling (<c>v0 = 1.0, v1 = 0.0</c>) for bottom-up renderers.</summary>
     FlipY = 1u << 1,
+
+    /// <summary>
+    /// Backing texture is supplied externally (e.g., Apple <c>IOSurfaceRef</c> zero-copy import or
+    /// premultiplied RGBA8 upload), so <c>ResizeViewport</c> records target dimensions without
+    /// pre-allocating a <c>RENDER_ATTACHMENT</c> texture.
+    /// </summary>
+    ExternalBacking = 1u << 2,
+
+    /// <summary>
+    /// Composites the backing texture at 1:1 physical pixels centered inside the viewport rect
+    /// (cropping when the viewport is smaller than the texture and centering without stretching
+    /// when larger), avoiding squeeze/zoom distortion during asynchronous resize.
+    /// </summary>
+    PixelCentered = 1u << 3,
 }
 
 /// <summary>Vertex attribute formats supported by custom WGSL <see cref="GpuPipelineDescriptor"/> layouts.</summary>

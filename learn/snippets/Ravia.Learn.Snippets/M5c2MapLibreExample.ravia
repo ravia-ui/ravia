@@ -1,0 +1,38 @@
+@using Ravia
+@using Ravia.Maps
+@using Ravia.MapLibre
+
+<MapLibreView Controller="@_map"
+              StyleUrl="@MapLibreStylePresets.SpotgideStyleUrl"
+              Projection="@(_globe ? MapProjectionKind.Globe : MapProjectionKind.Mercator)"
+              UserLocation="@_userLocation"
+              ShowHeadingPuck="true"
+              ShowScaleBar="true"
+              WheelZoomMode="WheelZoomMode.Always"
+              OnStyleLoaded="HandleStyleLoaded"
+              OnMapClick="HandleMapClick"
+              TestId="spotgide-map"
+              AriaLabel="Spotgide interactive vector globe map"
+              Class="w-full h-[420px] rounded-xl border border-subtle overflow-hidden">
+    <MapMarker Latitude="50.0540" Longitude="19.9354" AnchorX="0.5" AnchorY="1.0" Width="44" Height="44">
+        <MapThumbnailPin Label="WW" Selected="true" />
+    </MapMarker>
+</MapLibreView>
+
+@code {
+    private readonly MapLibreController _map = new(
+        center: new GeoPoint(50.0647, 19.9450),
+        zoom: 12.5,
+        pitch: 35.0,
+        bearing: -15.0,
+        engineFactory: static _ => new MockMapLibreEngine());
+
+    private bool _globe = true;
+    private MapLocationFix? _userLocation = new(new GeoPoint(50.0619, 19.9368), HeadingDegrees: 42.0, AccuracyMeters: 18.0);
+
+    private void HandleStyleLoaded() => _ = _map.SetGeoJsonSourceAsync(
+        "route-src",
+        MapLibreJsonHelpers.BuildLineStringGeoJson([new GeoPoint(50.0619, 19.9368), new GeoPoint(50.0540, 19.9354)]));
+
+    private void HandleMapClick(MapLibreTapEvent tap) => _ = _map.QueryRenderedFeaturesAsync(tap.ScreenX, tap.ScreenY);
+}

@@ -1,0 +1,78 @@
+@using Ravia
+@using Ravia.Maps
+@using Ravia.MapLibre
+
+<Col Class="w-full h-full bg-surface p-4 gap-3">
+    <Row Class="w-full items-center justify-between gap-2">
+        <Col Class="gap-0.5">
+            <Text Class="text-lg font-bold text-primary">Ravia.MapLibre — Spotgide Vector &amp; Globe Showcase</Text>
+            <Text Class="text-xs text-secondary">@_statusText</Text>
+        </Col>
+        <Row Class="gap-2 items-center">
+            <Button Class="@(_globe ? "px-3 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+                    OnClick="ToggleProjection"
+                    TestId="btn-toggle-globe">
+                @(_globe ? "Globe: ON" : "Globe: OFF")
+            </Button>
+            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+                    OnClick="FlyToKrakow"
+                    TestId="btn-fly-krakow">
+                Fly Kraków
+            </Button>
+            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+                    OnClick="FlyToAlps"
+                    TestId="btn-fly-alps">
+                Fly Alps 3D
+            </Button>
+            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+                    OnClick="FitDemoBounds"
+                    TestId="btn-fit-bounds">
+                Fit Route
+            </Button>
+            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+                    OnClick="ToggleRouteLayer"
+                    TestId="btn-toggle-route">
+                @(_showRoute ? "Hide Route" : "Show Route")
+            </Button>
+        </Row>
+    </Row>
+
+    <MapLibreView Controller="@ActiveController"
+                  StyleUrl="@MapLibreStylePresets.SpotgideStyleUrl"
+                  Projection="@(_globe ? MapProjectionKind.Globe : MapProjectionKind.Mercator)"
+                  UserLocation="@_userLocation"
+                  ShowHeadingPuck="true"
+                  ShowScaleBar="true"
+                  WheelZoomMode="WheelZoomMode.Always"
+                  OnStyleLoaded="HandleStyleLoaded"
+                  OnMapClick="HandleMapClick"
+                  OnMapIdle="HandleMapIdle"
+                  OnError="HandleMapError"
+                  TestId="spotgide-map"
+                  AriaLabel="Spotgide interactive vector globe map"
+                  Class="w-full flex-1 min-h-[320px] rounded-xl border border-subtle overflow-hidden">
+        @for (int i = 0; i < _hotspots.Length; i++)
+        {
+            <MapMarker @key="@_hotspots[i].Id"
+                       Index="@i"
+                       Latitude="@_hotspots[i].Latitude"
+                       Longitude="@_hotspots[i].Longitude"
+                       AnchorX="0.5"
+                       AnchorY="1.0"
+                       Width="44"
+                       Height="44">
+                <Template Context="idx">
+                    <MapThumbnailPin Label="@_hotspots[idx].Code"
+                                     PinKey="@_hotspots[idx].Id"
+                                     Selected="@(_selectedHotspot == _hotspots[idx].Id)"
+                                     OnSelect="SelectHotspot" />
+                </Template>
+            </MapMarker>
+        }
+    </MapLibreView>
+
+    <Row Class="w-full items-center justify-between px-1">
+        <Text Class="text-xs text-secondary">Drag: Pan · Right-Drag / Shift+Drag: 3D Pitch &amp; Bearing · Wheel/Pinch: Zoom · Click: QueryRenderedFeatures</Text>
+        <Text Class="text-xs text-secondary" TestId="feature-readout">@_featureSummary</Text>
+    </Row>
+</Col>

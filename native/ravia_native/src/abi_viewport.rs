@@ -15,6 +15,16 @@ pub const VIEWPORT_FLAG_PREMULTIPLIED_ALPHA: u32 = 1 << 0;
 /// Viewport option bitflag: invert vertical texture sampling (`v0 = 1.0, v1 = 0.0`).
 pub const VIEWPORT_FLAG_FLIP_Y: u32 = 1 << 1;
 
+/// Viewport option bitflag: backing texture is supplied externally.
+///
+/// Used with `import_apple_iosurface` or `upload_rgba8`, so `resize_viewport` records target
+/// dimensions without pre-allocating a `RENDER_ATTACHMENT` texture.
+pub const VIEWPORT_FLAG_EXTERNAL_BACKING: u32 = 1 << 2;
+
+/// Viewport option bitflag: composite the backing texture at 1:1 physical pixels centered inside
+/// the viewport rect (cropping when smaller, centering without stretching when larger).
+pub const VIEWPORT_FLAG_PIXEL_CENTERED: u32 = 1 << 3;
+
 /// Vertex attribute format discriminants (`GpuVertexFormat`).
 pub const VERTEX_FORMAT_FLOAT32: u32 = 0;
 /// Two 32-bit floats (`vec2<f32>`).

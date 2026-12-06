@@ -33,6 +33,7 @@ public sealed class GpuViewportSlotTable
         public bool IsZeroSized;
         public bool BudgetExceeded;
         public bool DirtyInLastCachedRedraw;
+        public bool HasExternalBacking;
     }
 
     private ViewportSlot[] _slots = new ViewportSlot[InitialCapacity];
@@ -290,6 +291,7 @@ public sealed class GpuViewportSlotTable
                 _slots[i].AllocatedHeightPx = 0;
                 _slots[i].TexturePurged = true;
                 _slots[i].BudgetExceeded = false;
+                _slots[i].HasExternalBacking = false;
                 _slots[i].NeedsRender = true;
             }
         }
@@ -309,6 +311,7 @@ public sealed class GpuViewportSlotTable
             _slots[i].AllocatedHeightPx = 0;
             _slots[i].TexturePurged = false;
             _slots[i].BudgetExceeded = false;
+            _slots[i].HasExternalBacking = false;
             _slots[i].NeedsRender = true;
             _slots[i].Viewport?.OnGpuDeviceLost();
         }
@@ -418,7 +421,8 @@ public sealed class GpuViewportSlotTable
         }
     }
 
-    internal void Clear()
+    /// <summary>Releases all mounted viewport slots and destroys their native offscreen handles.</summary>
+    public void Clear()
     {
         if (_count == 0)
         {

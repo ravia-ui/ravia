@@ -289,4 +289,56 @@ public ref struct GpuViewportRenderContext
         };
         _manager.AppendDrawCommand(in cmd);
     }
+
+    /// <summary>
+    /// Imports an Apple <c>IOSurfaceRef</c> zero-copy into this viewport handle (0 B GC).
+    /// Returns <c>false</c> when unsupported on the host platform or when <c>MaxViewportBytes</c>
+    /// would be exceeded (leaving any existing backing intact and never invoking <paramref name="releaseCallback"/>).
+    /// </summary>
+    public bool TryImportAppleIoSurface(
+        nint ioSurfaceRef,
+        uint expectedWidth,
+        uint expectedHeight,
+        GpuViewportFlags flags = GpuViewportFlags.PremultipliedAlpha,
+        nint releaseCallback = 0,
+        nint releaseContext = 0) =>
+        _manager.TryImportAppleIoSurfaceLocked(
+            _backend,
+            ViewportHandle,
+            ioSurfaceRef,
+            expectedWidth,
+            expectedHeight,
+            flags,
+            releaseCallback,
+            releaseContext);
+
+    /// <summary>
+    /// Uploads RGBA8 pixels into this viewport's external texture with 0 B managed allocations.
+    /// Returns <c>false</c> when <c>MaxViewportBytes</c> would be exceeded.
+    /// </summary>
+    public bool TryUploadRgba8(
+        scoped ReadOnlySpan<byte> rgba8,
+        uint width,
+        uint height,
+        uint strideBytes = 0,
+        GpuViewportFlags flags = GpuViewportFlags.PremultipliedAlpha) =>
+        _manager.TryUploadViewportRgba8Locked(
+            _backend,
+            ViewportHandle,
+            rgba8,
+            width,
+            height,
+            strideBytes,
+            flags);
+
+    /// <summary>
+    /// Drops any active external backing texture on this viewport and synchronously flushes
+    /// pending GPU retirements.
+    /// </summary>
+    public void ClearExternalBacking() =>
+        _manager.ClearExternalViewportBackingLocked(_backend, ViewportHandle);
+
+    /// <summary>Polls completed GPU work on the active backend to retire external frames promptly.</summary>
+    public void PollExternalRetirements() =>
+        _manager.PollExternalViewportRetirementsLocked(_backend);
 }

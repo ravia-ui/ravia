@@ -24,6 +24,7 @@ pub mod ffi_m5a2;
 mod ffi_text;
 mod ffi_video;
 mod ffi_viewport;
+mod ffi_viewport_external;
 pub mod gpu;
 pub mod icon_atlas;
 pub mod icon_paths;
@@ -55,6 +56,8 @@ mod tests_m5b1;
 mod tests_video;
 #[cfg(test)]
 mod tests_viewport;
+#[cfg(test)]
+mod tests_viewport_external;
 
 use std::panic::AssertUnwindSafe;
 

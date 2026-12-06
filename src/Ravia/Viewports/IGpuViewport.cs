@@ -11,6 +11,29 @@ public interface IGpuViewportInvalidationHost
     /// demand-driven host event loop without triggering a full UI relayout.
     /// </summary>
     void RequestRedraw();
+
+    /// <summary>
+    /// Wakes the demand-driven host event loop without marking viewport slots dirty for redraw
+    /// (used by external-texture engines that pace frame acquisition in <see cref="IGpuViewport.Tick"/>).
+    /// </summary>
+    void RequestWake() => RequestRedraw();
+
+    /// <summary>
+    /// Polls completed GPU work on the active backend so retired external textures (such as Apple
+    /// <c>IOSurfaceRef</c> rings) invoke their release callbacks without blocking.
+    /// </summary>
+    void PollExternalRetirements()
+    {
+    }
+
+    /// <summary>
+    /// Synchronously clears any external backing texture on <paramref name="handle"/> and flushes
+    /// pending GPU retirements before producer teardown.
+    /// </summary>
+    void ClearExternalBacking(GpuViewportHandle handle)
+    {
+        _ = handle;
+    }
 }
 
 /// <summary>
@@ -191,4 +214,92 @@ public interface IGpuViewportBackend
         float clearDepth,
         GpuLoadOp loadOp,
         GpuDepthLoadOp depthLoadOp);
+
+    /// <summary>
+    /// Imports an Apple <c>IOSurfaceRef</c> zero-copy into <paramref name="handle"/>.
+    /// Returns <c>false</c> when unsupported on the current platform or when <c>MaxViewportBytes</c>
+    /// would be exceeded (in which case <paramref name="releaseCallback"/> is never invoked).
+    /// </summary>
+    bool TryImportAppleIoSurface(
+        GpuViewportHandle handle,
+        nint ioSurfaceRef,
+        uint expectedWidth,
+        uint expectedHeight,
+        GpuViewportFlags flags,
+        nint releaseCallback = 0,
+        nint releaseContext = 0)
+    {
+        _ = handle;
+        _ = ioSurfaceRef;
+        _ = expectedWidth;
+        _ = expectedHeight;
+        _ = flags;
+        _ = releaseCallback;
+        _ = releaseContext;
+        return false;
+    }
+
+    /// <summary>
+    /// Imports an Apple <c>IOSurfaceRef</c> zero-copy into <paramref name="handle"/>, reporting via
+    /// <paramref name="budgetExceeded"/> whether a <c>false</c> return was caused specifically by
+    /// <c>MaxViewportBytes</c> rather than an unsupported platform or pixel format.
+    /// </summary>
+    bool TryImportAppleIoSurface(
+        GpuViewportHandle handle,
+        nint ioSurfaceRef,
+        uint expectedWidth,
+        uint expectedHeight,
+        GpuViewportFlags flags,
+        nint releaseCallback,
+        nint releaseContext,
+        out bool budgetExceeded)
+    {
+        budgetExceeded = false;
+        return TryImportAppleIoSurface(
+            handle,
+            ioSurfaceRef,
+            expectedWidth,
+            expectedHeight,
+            flags,
+            releaseCallback,
+            releaseContext);
+    }
+
+    /// <summary>
+    /// Uploads RGBA8 pixels into an external-backing viewport texture with 0 B managed allocations.
+    /// Returns <c>false</c> when <c>MaxViewportBytes</c> would be exceeded.
+    /// </summary>
+    bool TryUploadViewportRgba8(
+        GpuViewportHandle handle,
+        ReadOnlySpan<byte> rgba8,
+        uint width,
+        uint height,
+        uint strideBytes,
+        GpuViewportFlags flags)
+    {
+        _ = handle;
+        _ = rgba8;
+        _ = width;
+        _ = height;
+        _ = strideBytes;
+        _ = flags;
+        return false;
+    }
+
+    /// <summary>
+    /// Drops any external backing texture bound to <paramref name="handle"/> and synchronously
+    /// drains retired GPU work so producer release callbacks complete before teardown.
+    /// </summary>
+    void ClearExternalViewportBacking(GpuViewportHandle handle)
+    {
+        _ = handle;
+    }
+
+    /// <summary>
+    /// Polls completed GPU work on the active backend so retired external textures invoke their
+    /// release callbacks promptly without starving fixed-depth producer rings.
+    /// </summary>
+    void PollExternalViewportRetirements()
+    {
+    }
 }

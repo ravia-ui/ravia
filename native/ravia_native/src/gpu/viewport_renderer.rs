@@ -1,5 +1,7 @@
 //! `SharedRenderer` delegation methods for offscreen `<GpuViewport>` resources and passes.
 
+use std::ffi::c_void;
+
 use crate::abi::RaviaStatus;
 use crate::abi_viewport::{
     RaviaGpuBufferHandle, RaviaGpuDrawCmd, RaviaGpuPipelineDesc, RaviaGpuPipelineHandle,
@@ -9,6 +11,7 @@ use crate::abi_viewport::{
 #[cfg(test)]
 use super::viewport::ViewportAllocFault;
 use super::viewport::ViewportProducer;
+use super::viewport_external::ExternalReleaseCallback;
 
 impl super::SharedRenderer {
     /// Updates the configured offscreen viewport VRAM byte budget (`MaxViewportBytes`).
@@ -108,7 +111,10 @@ impl super::SharedRenderer {
     /// # Errors
     /// Propagates [`super::viewport::ViewportRegistry::destroy_viewport`] errors.
     pub fn destroy_viewport(&mut self, handle: RaviaViewportHandle) -> Result<(), RaviaStatus> {
-        if self.viewports.destroy_viewport(handle)? {
+        if self
+            .viewports
+            .destroy_viewport(&self.device, &self.queue, handle)?
+        {
             self.cached_frame_invalidated = true;
         }
         Ok(())
@@ -116,12 +122,116 @@ impl super::SharedRenderer {
 
     /// Purges all allocated offscreen viewport textures (mobile background / critical memory hook).
     pub fn purge_viewports(&mut self, aggressive: bool) {
-        if self.viewports.purge_textures(aggressive) {
+        if self
+            .viewports
+            .purge_textures(&self.device, &self.queue, aggressive)
+        {
             self.cached_frame_invalidated = true;
         }
         if aggressive {
             self.viewports.retire_pending(&self.device);
         }
+    }
+
+    /// Imports a borrowed Apple `IOSurfaceRef` zero-copy into `handle`.
+    ///
+    /// # Safety
+    /// Caller upholds `iosurface` and `release_cb` safety invariants from
+    /// [`super::viewport::ViewportRegistry::import_apple_iosurface`].
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::import_apple_iosurface`] errors.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn import_viewport_apple_iosurface(
+        &mut self,
+        handle: RaviaViewportHandle,
+        iosurface: *const c_void,
+        expected_width: u32,
+        expected_height: u32,
+        flags: u32,
+        release_cb: Option<ExternalReleaseCallback>,
+        release_ctx: *mut c_void,
+    ) -> Result<(), RaviaStatus> {
+        let mut invalidated = false;
+        // SAFETY: Caller upholds `iosurface` and `release_cb` invariants.
+        let res = unsafe {
+            self.viewports.import_apple_iosurface(
+                &self.device,
+                &self.queue,
+                &self.standalone_image_layout,
+                handle,
+                iosurface,
+                expected_width,
+                expected_height,
+                flags,
+                release_cb,
+                release_ctx,
+                &mut invalidated,
+            )
+        };
+        if invalidated {
+            self.cached_frame_invalidated = true;
+        }
+        res
+    }
+
+    /// Uploads tight or strided `RGBA8` pixels into `handle`.
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::upload_rgba8`] errors.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upload_viewport_rgba8(
+        &mut self,
+        handle: RaviaViewportHandle,
+        data: &[u8],
+        width: u32,
+        height: u32,
+        stride_bytes: u32,
+        flags: u32,
+    ) -> Result<(), RaviaStatus> {
+        let mut invalidated = false;
+        let res = self.viewports.upload_rgba8(
+            &self.device,
+            &self.queue,
+            &self.standalone_image_layout,
+            handle,
+            data,
+            width,
+            height,
+            stride_bytes,
+            flags,
+            &mut invalidated,
+        );
+        if invalidated {
+            self.cached_frame_invalidated = true;
+        }
+        res
+    }
+
+    /// Clears any external backing on `handle` and synchronously drains GPU retirements.
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::clear_external_backing`] errors.
+    pub fn clear_viewport_external_backing(
+        &mut self,
+        handle: RaviaViewportHandle,
+    ) -> Result<(), RaviaStatus> {
+        let mut invalidated = false;
+        let res = self.viewports.clear_external_backing(
+            &self.device,
+            &self.queue,
+            handle,
+            &mut invalidated,
+        );
+        if invalidated {
+            self.cached_frame_invalidated = true;
+        }
+        res
+    }
+
+    /// Polls GPU work completion to trigger retired external viewport release callbacks.
+    pub fn poll_viewport_external(&self) {
+        self.viewports.poll_external(&self.device);
     }
 
     /// Compiles and registers a custom WGSL render pipeline for offscreen viewport passes.

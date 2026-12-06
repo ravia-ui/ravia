@@ -1,14 +1,19 @@
 //! Offscreen `<GpuViewport>` texture registry, VRAM budget enforcement, background purge,
 //! and internal [`ViewportProducer`] trait for `M3b` (`<Video>`) and `M3c` (`MapLibre`).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use crate::abi::RaviaStatus;
 use crate::abi_viewport::{
     RaviaGpuBufferHandle, RaviaGpuDrawCmd, RaviaGpuPipelineDesc, RaviaGpuPipelineHandle,
     RaviaViewportHandle, RaviaViewportOptions, RaviaViewportPassDesc, RaviaViewportStats,
-    VIEWPORT_DEPTH_24_PLUS, VIEWPORT_DEPTH_NONE, VIEWPORT_FLAG_FLIP_Y,
-    VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
+    VIEWPORT_DEPTH_24_PLUS, VIEWPORT_DEPTH_NONE, VIEWPORT_FLAG_EXTERNAL_BACKING,
+    VIEWPORT_FLAG_FLIP_Y, VIEWPORT_FLAG_PIXEL_CENTERED, VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
 };
 
+#[cfg(target_vendor = "apple")]
+use super::viewport_metal::AppleViewportBacking;
 use super::viewport_pass::ViewportPassResources;
 
 /// Default desktop offscreen viewport VRAM budget (`64 MiB`).
@@ -49,12 +54,20 @@ pub struct ResolvedViewport<'a> {
     pub premultiplied_alpha: bool,
     /// `true` when vertical UVs should be inverted (`v0 = 1.0, v1 = 0.0`).
     pub flip_y: bool,
+    /// `true` when the texture should composite 1:1 physical pixels centered (crop/clip on resize).
+    pub pixel_centered: bool,
+    /// Backing texture width in physical pixels.
+    pub texture_width: u32,
+    /// Backing texture height in physical pixels.
+    pub texture_height: u32,
 }
 
 pub(super) struct ViewportSlot {
     pub(super) active: bool,
     pub(super) generation: u32,
     pub(super) options: RaviaViewportOptions,
+    pub(super) effective_flags: u32,
+    pub(super) is_external_backing: bool,
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) byte_size: u64,
@@ -65,6 +78,8 @@ pub(super) struct ViewportSlot {
     pub(super) bind_group: Option<wgpu::BindGroup>,
     pub(super) has_rendered: bool,
     pub(super) producer: Option<Box<dyn ViewportProducer>>,
+    #[cfg(target_vendor = "apple")]
+    pub(super) external_metal_backing: Option<AppleViewportBacking>,
 }
 
 struct AllocatedBacking {
@@ -86,6 +101,8 @@ impl ViewportSlot {
                 flags: 0,
                 reserved: 0,
             },
+            effective_flags: 0,
+            is_external_backing: false,
             width: 0,
             height: 0,
             byte_size: 0,
@@ -96,6 +113,8 @@ impl ViewportSlot {
             bind_group: None,
             has_rendered: false,
             producer: None,
+            #[cfg(target_vendor = "apple")]
+            external_metal_backing: None,
         }
     }
 
@@ -103,10 +122,27 @@ impl ViewportSlot {
         self.options.depth_format == VIEWPORT_DEPTH_24_PLUS
     }
 
-    fn drop_textures(&mut self) -> u64 {
+    pub(super) const fn has_apple_external_backing(&self) -> bool {
+        #[cfg(target_vendor = "apple")]
+        {
+            self.external_metal_backing.is_some()
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        {
+            false
+        }
+    }
+
+    pub(super) fn drop_textures(
+        &mut self,
+        queue: Option<&wgpu::Queue>,
+        pending_external: Option<&Arc<AtomicUsize>>,
+    ) -> (u64, bool) {
         let freed = self.byte_size;
         if let Some(color) = self.color_texture.take() {
-            color.destroy();
+            if !self.is_external_backing {
+                color.destroy();
+            }
         }
         self.color_view = None;
         if let Some(depth) = self.depth_texture.take() {
@@ -118,10 +154,35 @@ impl ViewportSlot {
         self.height = 0;
         self.byte_size = 0;
         self.has_rendered = false;
+
+        #[cfg(target_vendor = "apple")]
+        let retired_external = self.external_metal_backing.take().is_some_and(|backing| {
+            if let Some(q) = queue {
+                let counter = pending_external.map(|p| {
+                    p.fetch_add(1, Ordering::AcqRel);
+                    Arc::clone(p)
+                });
+                q.on_submitted_work_done(move || {
+                    drop(backing);
+                    if let Some(c) = counter {
+                        c.fetch_sub(1, Ordering::AcqRel);
+                    }
+                });
+            } else {
+                drop(backing);
+            }
+            true
+        });
+        #[cfg(not(target_vendor = "apple"))]
+        let retired_external = {
+            let _ = (queue, pending_external);
+            false
+        };
+
         if let Some(prod) = self.producer.as_mut() {
             prod.on_surface_purged();
         }
-        freed
+        (freed, retired_external)
     }
 }
 
@@ -139,13 +200,14 @@ pub(crate) enum ViewportAllocFault {
 /// Bounded generational registry of offscreen `<GpuViewport>` targets, custom WGSL pipelines,
 /// and GPU vertex/index buffers owned by [`super::SharedRenderer`].
 pub struct ViewportRegistry {
-    budget_bytes: u64,
-    resident_bytes: u64,
+    pub(super) budget_bytes: u64,
+    pub(super) resident_bytes: u64,
     pending_retirement_bytes: u64,
     max_texture_dim: u32,
-    slots: Vec<ViewportSlot>,
+    pub(super) slots: Vec<ViewportSlot>,
     active_count: u32,
-    allocated_texture_count: u32,
+    pub(super) allocated_texture_count: u32,
+    pub(super) pending_external_retirements: Arc<AtomicUsize>,
     pass_resources: ViewportPassResources,
     #[cfg(test)]
     alloc_fault: ViewportAllocFault,
@@ -165,6 +227,7 @@ impl ViewportRegistry {
             slots: Vec::new(),
             active_count: 0,
             allocated_texture_count: 0,
+            pending_external_retirements: Arc::new(AtomicUsize::new(0)),
             pass_resources: ViewportPassResources::new(device),
             #[cfg(test)]
             alloc_fault: ViewportAllocFault::None,
@@ -186,6 +249,14 @@ impl ViewportRegistry {
     #[cfg(test)]
     pub(crate) const fn retire_wait_count(&self) -> u64 {
         self.retire_wait_count
+    }
+
+    pub(super) const fn max_texture_dim(&self) -> u32 {
+        self.max_texture_dim
+    }
+
+    pub(super) fn has_pending_external_retirements(&self) -> bool {
+        self.pending_external_retirements.load(Ordering::Acquire) > 0
     }
 
     /// Synchronously retires in-flight GPU work referencing recently destroyed/purged viewport
@@ -240,6 +311,8 @@ impl ViewportRegistry {
                 slot.active = true;
                 slot.generation = slot.generation.wrapping_add(1).max(1);
                 slot.options = normalized;
+                slot.effective_flags = normalized.flags;
+                slot.is_external_backing = (normalized.flags & VIEWPORT_FLAG_EXTERNAL_BACKING) != 0;
                 slot.has_rendered = false;
                 slot.producer = None;
                 self.active_count += 1;
@@ -254,6 +327,8 @@ impl ViewportRegistry {
         let mut slot = ViewportSlot::empty(1);
         slot.active = true;
         slot.options = normalized;
+        slot.effective_flags = normalized.flags;
+        slot.is_external_backing = (normalized.flags & VIEWPORT_FLAG_EXTERNAL_BACKING) != 0;
         self.slots.push(slot);
         self.active_count += 1;
         Ok(RaviaViewportHandle { id, generation: 1 })
@@ -344,15 +419,12 @@ impl ViewportRegistry {
         physical_height: u32,
         invalidated: &mut bool,
     ) -> Result<(), RaviaStatus> {
-        if physical_width == 0
-            || physical_height == 0
-            || physical_width > self.max_texture_dim
-            || physical_height > self.max_texture_dim
-        {
-            return Err(RaviaStatus::InvalidArgument);
+        self.validate_dims(physical_width, physical_height)?;
+        let idx = self.validate_index(handle)?;
+        if self.try_resize_external_slot(idx, physical_width, physical_height) {
+            return Ok(());
         }
 
-        let idx = self.validate_index(handle)?;
         let (has_depth, same_size, old_bytes, mut had_texture) = {
             let slot = &self.slots[idx];
             (
@@ -387,7 +459,7 @@ impl ViewportRegistry {
 
         // Release the existing backing first whenever resident + replacement would exceed budget.
         if had_texture && self.resident_bytes.saturating_add(new_bytes) > self.budget_bytes {
-            let freed = self.slots[idx].drop_textures();
+            let (freed, _) = self.slots[idx].drop_textures(None, None);
             self.resident_bytes = self.resident_bytes.saturating_sub(freed);
             self.pending_retirement_bytes = self.pending_retirement_bytes.saturating_add(freed);
             self.allocated_texture_count = self.allocated_texture_count.saturating_sub(1);
@@ -420,7 +492,7 @@ impl ViewportRegistry {
                 // Keep native and managed accounting strictly coherent on allocation failure:
                 // explicitly discard any surviving old backing and invalidate cached frames.
                 if had_texture {
-                    let freed = self.slots[idx].drop_textures();
+                    let (freed, _) = self.slots[idx].drop_textures(None, None);
                     self.resident_bytes = self.resident_bytes.saturating_sub(freed);
                     self.pending_retirement_bytes =
                         self.pending_retirement_bytes.saturating_add(freed);
@@ -613,16 +685,24 @@ impl ViewportRegistry {
     }
 
     /// Destroys a viewport handle and frees its offscreen GPU textures immediately.
-    /// Returns `Ok(true)` if the destroyed viewport had an allocated texture (invalidating cached frames).
+    /// Synchronously flushes retired external Metal backings so producer release callbacks complete
+    /// before teardown. Returns `Ok(true)` if the destroyed viewport had an allocated texture.
     ///
     /// # Errors
     /// Returns [`RaviaStatus::InvalidHandle`] when `handle` is stale or unknown.
-    pub fn destroy_viewport(&mut self, handle: RaviaViewportHandle) -> Result<bool, RaviaStatus> {
+    pub fn destroy_viewport(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        handle: RaviaViewportHandle,
+    ) -> Result<bool, RaviaStatus> {
         let idx = self.validate_index(handle)?;
         let slot = &mut self.slots[idx];
         let had_texture = slot.color_texture.is_some();
-        let freed = slot.drop_textures();
+        let (freed, retired_external) =
+            slot.drop_textures(Some(queue), Some(&self.pending_external_retirements));
         slot.active = false;
+        slot.is_external_backing = false;
         slot.producer = None;
         self.resident_bytes = self.resident_bytes.saturating_sub(freed);
         self.pending_retirement_bytes = self.pending_retirement_bytes.saturating_add(freed);
@@ -630,22 +710,61 @@ impl ViewportRegistry {
         if had_texture {
             self.allocated_texture_count = self.allocated_texture_count.saturating_sub(1);
         }
+        if retired_external || self.has_pending_external_retirements() {
+            Self::flush_retired_external_sync(device, queue);
+        }
         Ok(had_texture)
+    }
+
+    const fn validate_dims(&self, width: u32, height: u32) -> Result<(), RaviaStatus> {
+        if width == 0
+            || height == 0
+            || width > self.max_texture_dim
+            || height > self.max_texture_dim
+        {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        Ok(())
+    }
+
+    fn try_resize_external_slot(&mut self, idx: usize, width: u32, height: u32) -> bool {
+        let is_external = (self.slots[idx].options.flags & VIEWPORT_FLAG_EXTERNAL_BACKING) != 0
+            || self.slots[idx].is_external_backing;
+        if !is_external {
+            return false;
+        }
+        self.slots[idx].is_external_backing = true;
+        if self.slots[idx].color_texture.is_none() {
+            self.slots[idx].width = width;
+            self.slots[idx].height = height;
+        }
+        true
     }
 
     /// Purges all allocated offscreen viewport textures (mobile background / critical memory hook).
     /// Preserves logical viewport handles, compiled WGSL pipelines, and GPU buffers so foreground
-    /// resume reallocates cleanly. Returns `true` if any texture was purged.
-    pub fn purge_textures(&mut self, _aggressive: bool) -> bool {
+    /// resume reallocates cleanly. Synchronously flushes retired external Metal backings.
+    pub fn purge_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        aggressive: bool,
+    ) -> bool {
         let mut purged_any = false;
+        let mut retired_any_external = false;
         for slot in &mut self.slots {
             if slot.active && slot.color_texture.is_some() {
-                let freed = slot.drop_textures();
+                let (freed, retired_external) =
+                    slot.drop_textures(Some(queue), Some(&self.pending_external_retirements));
                 self.resident_bytes = self.resident_bytes.saturating_sub(freed);
                 self.pending_retirement_bytes = self.pending_retirement_bytes.saturating_add(freed);
                 self.allocated_texture_count = self.allocated_texture_count.saturating_sub(1);
                 purged_any = true;
+                retired_any_external |= retired_external;
             }
+        }
+        if aggressive || retired_any_external || self.has_pending_external_retirements() {
+            Self::flush_retired_external_sync(device, queue);
         }
         purged_any
     }
@@ -663,8 +782,11 @@ impl ViewportRegistry {
         let bind_group = slot.bind_group.as_ref()?;
         Some(ResolvedViewport {
             bind_group,
-            premultiplied_alpha: (slot.options.flags & VIEWPORT_FLAG_PREMULTIPLIED_ALPHA) != 0,
-            flip_y: (slot.options.flags & VIEWPORT_FLAG_FLIP_Y) != 0,
+            premultiplied_alpha: (slot.effective_flags & VIEWPORT_FLAG_PREMULTIPLIED_ALPHA) != 0,
+            flip_y: (slot.effective_flags & VIEWPORT_FLAG_FLIP_Y) != 0,
+            pixel_centered: (slot.effective_flags & VIEWPORT_FLAG_PIXEL_CENTERED) != 0,
+            texture_width: slot.width,
+            texture_height: slot.height,
         })
     }
 
@@ -761,7 +883,7 @@ impl ViewportRegistry {
         Ok(newly_rendered)
     }
 
-    fn validate_index(&self, handle: RaviaViewportHandle) -> Result<usize, RaviaStatus> {
+    pub(super) fn validate_index(&self, handle: RaviaViewportHandle) -> Result<usize, RaviaStatus> {
         if !handle.is_valid() {
             return Err(RaviaStatus::InvalidHandle);
         }
@@ -796,7 +918,10 @@ const fn validate_options(options: RaviaViewportOptions) -> Result<(), RaviaStat
     if options.sample_count > 1 {
         return Err(RaviaStatus::InvalidArgument);
     }
-    let known_flags = VIEWPORT_FLAG_PREMULTIPLIED_ALPHA | VIEWPORT_FLAG_FLIP_Y;
+    let known_flags = VIEWPORT_FLAG_PREMULTIPLIED_ALPHA
+        | VIEWPORT_FLAG_FLIP_Y
+        | VIEWPORT_FLAG_EXTERNAL_BACKING
+        | VIEWPORT_FLAG_PIXEL_CENTERED;
     if (options.flags & !known_flags) != 0 || options.reserved != 0 {
         return Err(RaviaStatus::InvalidArgument);
     }

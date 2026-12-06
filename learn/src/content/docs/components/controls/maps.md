@@ -69,3 +69,7 @@ using RaviaEncodedImage png = offscreen.RenderComponentToPng(new MapView
     ShowScaleBar = true,
 });
 ```
+
+## Need Vector Tiles, Curved SDF Labels, or 3D Globe Projection?
+
+See [MapLibre (Vector & 3D Globe Maps)](/components/controls/maplibre/) for the opt-in [`Ravia.MapLibre`](/api/ravia.maplibre/) package backed by native `maplibre-native-c` over Ravia's zero-copy `<GpuViewport>`.

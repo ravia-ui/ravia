@@ -62,6 +62,9 @@ public enum GestureCapabilities : ushort
 
     /// <summary><c>&lt;DropTarget&gt;</c> provides a custom <c>CanAccept</c> predicate via <see cref="UiEventKind.DragCanAccept"/>.</summary>
     DropHasCanAccept = 1 << 8,
+
+    /// <summary>Receives secondary-button (right-click or macOS Control+drag) <see cref="UiEventKind.SecondaryPanStart"/>/<c>SecondaryPanUpdate</c>/<c>SecondaryPanEnd</c> drag deltas (e.g., 3D map tilt/rotate).</summary>
+    SecondaryPan = 1 << 9,
 }
 
 /// <summary>
