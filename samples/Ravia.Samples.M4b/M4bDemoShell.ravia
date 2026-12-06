@@ -30,6 +30,7 @@
         new("typography", "Typography", RaviaIcon.Edit),
         new("studio", "Studio", RaviaIcon.Star),
         new("canvas", "Canvas & DnD", RaviaIcon.Grid),
+        new("grid", "Grid & FLIP", RaviaIcon.Sort),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

@@ -191,8 +191,26 @@ public static partial class RaviaApp
         controller.SetDiscardImeHandler(backend.DiscardImeMarkedText);
 
         // `MacOsWindowBackend.NotifyResizeFromAppKit` already wraps `_onResize` in an autorelease pool.
+        // Advance any active non-FLIP animations during macOS modal live-resize tracking so animations
+        // never stall while the user drags the window edge.
+        long lastResizeAnimTicks = Stopwatch.GetTimestamp();
         backend.SetInteractiveCallbacks(
-            onResize: metrics => _ = controller.HandleResize(metrics),
+            onResize: metrics =>
+            {
+                long nowTicks = Stopwatch.GetTimestamp();
+                if (controller.HasActiveAnimations)
+                {
+                    float dt = Math.Clamp((float)Stopwatch.GetElapsedTime(lastResizeAnimTicks, nowTicks).TotalSeconds, 0f, 0.05f);
+                    if (dt > 0f)
+                    {
+                        _ = controller.TickAnimations(dt);
+                        _ = controller.TickGestureTimers(dt);
+                    }
+                }
+
+                lastResizeAnimTicks = nowTicks;
+                _ = controller.HandleResize(metrics);
+            },
             onKeyDown: (key, modifiers) =>
             {
                 bool handled = controller.HandleKeyDown(key, modifiers);

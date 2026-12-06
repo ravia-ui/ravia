@@ -227,6 +227,7 @@ internal sealed class StyleDelta
     public float? TransitionDurationSeconds;
     public string? TransitionEasing;
     public bool? TransitionUseSpring;
+    public bool TransitionHasExplicitTiming;
     public string? PresetAnimation;
 
     // Extended per-node typography metadata (M5a.1 NodeExt side-table).
@@ -616,6 +617,8 @@ internal sealed class ParsedClassAttribute
 
     public bool HasAnyVisualEffect => AnyDelta(static d => d.HasAnyVisualEffect);
     public bool HasAnyNodeVisuals => AnyDelta(static d => d.HasAnyNodeVisuals);
+    public bool HasAnyLayoutTransition => AnyDelta(static d => (d.TransitionPropertyMask.GetValueOrDefault() & 0x20u) != 0);
+    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyLayoutTransition;
     public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
     public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
 

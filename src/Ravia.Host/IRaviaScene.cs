@@ -125,6 +125,26 @@ public interface IRaviaScene
     /// </summary>
     bool HasLayoutSettleWaiters => false;
 
+    /// <summary>True when at least one <c>transition-layout</c> FLIP slot is tracked (including slots awaiting committed-frame pruning).</summary>
+    bool HasAnyFlipLayoutTargets => false;
+
+    /// <summary>True when at least one <c>transition-layout</c> FLIP target was emitted or rebased on the current frame and requires pre-present layout boxes.</summary>
+    bool HasCurrentFrameFlipLayoutTargets => false;
+
+    /// <summary>
+    /// Prunes stale FLIP slots once per committed frame and, when <paramref name="hasFreshLayout"/> is
+    /// <c>true</c>, composes inverted GPU translates onto <paramref name="arena"/>'s fresh
+    /// <see cref="FrameArena.ActiveLayoutBoxes"/> before GPU submission (0 B GC).
+    /// Pass <paramref name="snapToLayout"/> = <c>true</c> on viewport/safe-area resize frames so elements
+    /// track live window resizing 1:1 without freezing or lagging.
+    /// </summary>
+    void ApplyPostLayoutFlip(FrameArena arena, bool hasFreshLayout = true, bool snapToLayout = false)
+    {
+        _ = arena;
+        _ = hasFreshLayout;
+        _ = snapToLayout;
+    }
+
     /// <summary>
     /// Applies a host-configured global <see cref="FocusRingMode"/> (e.g., from <see cref="WindowOptions.FocusRingMode"/>).
     /// </summary>

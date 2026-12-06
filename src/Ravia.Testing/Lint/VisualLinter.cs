@@ -86,7 +86,7 @@ public static class VisualLinter
         {
             if (parent is not null && (opts.Rules & VisualLintRule.ChildOverflow) != 0)
             {
-                CheckChildOverflow(node, parent, opts, violations);
+                CheckChildOverflow(node, parent, arenaNodes, opts, violations);
             }
 
             if ((opts.Rules & VisualLintRule.TextTruncation) != 0 &&
@@ -97,7 +97,7 @@ public static class VisualLinter
                 CheckTextTruncation(node, tree, arena, arenaNodes, textMetrics, opts, violations);
             }
 
-            if (node.IsInteractive)
+            if (node.IsInteractive && !IsOverlayScrollbarThumb(node, parent, arenaNodes))
             {
                 if ((opts.Rules & VisualLintRule.TouchTargetSize) != 0 &&
                     (tree.InputModality == InputModality.Touch || opts.AlwaysCheckTouchTargets))
@@ -142,9 +142,30 @@ public static class VisualLinter
         }
     }
 
+    private static bool IsOverlayScrollbarThumb(
+        UiTreeNode node,
+        UiTreeNode? parent,
+        ReadOnlySpan<ElementNode> arenaNodes)
+    {
+        if (parent is null || (parent.InteractionFlags & InteractionFlags.Scrollable) == 0)
+        {
+            return false;
+        }
+
+        if (node.NodeIndex >= (uint)arenaNodes.Length)
+        {
+            return false;
+        }
+
+        ref readonly ElementNode raw = ref arenaNodes[(int)node.NodeIndex];
+        return raw.EventSlotId == ElementNode.NoEventSlot &&
+            raw.Style.Background == ColorToken.FromTheme(ThemeColorId.ScrollbarThumb);
+    }
+
     private static void CheckChildOverflow(
         UiTreeNode child,
         UiTreeNode parent,
+        ReadOnlySpan<ElementNode> arenaNodes,
         VisualLintOptions opts,
         List<VisualLintViolation> violations)
     {
@@ -167,14 +188,24 @@ public static class VisualLinter
             return;
         }
 
+        bool scrollX = parent.Overflow == OverflowMode.Scroll;
+        bool scrollY = scrollX;
+        if (parent.NodeIndex < (uint)arenaNodes.Length)
+        {
+            ref readonly ElementNode rawParent = ref arenaNodes[(int)parent.NodeIndex];
+            scrollX = rawParent.Style.Overflow == OverflowMode.Scroll;
+            scrollY = rawParent.Style.OverflowY == OverflowAxis.Scroll ||
+                (rawParent.Style.OverflowY == OverflowAxis.Inherit && scrollX);
+        }
+
         float tol = MathF.Max(0f, opts.OverflowTolerancePt);
         UiRect p = parent.TransformedBounds;
         UiRect c = child.TransformedBounds;
 
-        float leftOver = p.X - c.X;
-        float topOver = p.Y - c.Y;
-        float rightOver = c.Right - p.Right;
-        float bottomOver = c.Bottom - p.Bottom;
+        float leftOver = scrollX ? 0f : p.X - c.X;
+        float topOver = scrollY ? 0f : p.Y - c.Y;
+        float rightOver = scrollX ? 0f : c.Right - p.Right;
+        float bottomOver = scrollY ? 0f : c.Bottom - p.Bottom;
         float maxOver = MathF.Max(MathF.Max(leftOver, topOver), MathF.Max(rightOver, bottomOver));
 
         if (maxOver > tol)

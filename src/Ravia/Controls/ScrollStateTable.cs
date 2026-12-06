@@ -278,6 +278,7 @@ public sealed partial class ScrollStateTable
             slot.VelocityY = 0f;
             slot.IsGestureActive = false;
             slot.IsRubberBanding = false;
+            ClearAutoScroll(ref slot);
             if (!slot.IsPullAnimating)
             {
                 SetAnimating(ref slot, false);
@@ -333,6 +334,7 @@ public sealed partial class ScrollStateTable
         }
 
         ref ScrollSlot slot = ref _slots[idx];
+        ClearAutoScroll(ref slot);
         float safeDx = slot.AllowsX && float.IsFinite(deltaX) ? deltaX : 0f;
         float safeDy = slot.AllowsY && float.IsFinite(deltaY) ? deltaY : 0f;
         float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
@@ -463,6 +465,7 @@ public sealed partial class ScrollStateTable
             slot.VelocityY = 0f;
             slot.IsGestureActive = false;
             slot.IsRubberBanding = false;
+            ClearAutoScroll(ref slot);
             if (!slot.IsPullAnimating)
             {
                 SetAnimating(ref slot, false);
@@ -523,6 +526,7 @@ public sealed partial class ScrollStateTable
                 slot.VelocityY = 0f;
                 slot.IsGestureActive = false;
                 slot.IsRubberBanding = false;
+                ClearAutoScroll(ref slot);
                 SetAnimating(ref slot, false);
                 return true;
             }
@@ -537,6 +541,7 @@ public sealed partial class ScrollStateTable
                 slot.VelocityY = 0f;
                 slot.IsGestureActive = false;
                 slot.IsRubberBanding = false;
+                ClearAutoScroll(ref slot);
                 SetAnimating(ref slot, false);
                 return true;
             }
@@ -930,6 +935,9 @@ public sealed partial class ScrollStateTable
         public bool IsGestureActive;
         public bool IsRubberBanding;
         public bool IsTouchFling;
+        public bool IsAutoScrolling;
+        public float AutoScrollVelX;
+        public float AutoScrollVelY;
         public bool IsAnimating;
         public ushort EventSlotId;
         public bool EnablePullToRefresh;

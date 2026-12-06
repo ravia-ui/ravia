@@ -50,6 +50,8 @@ public sealed partial class InteractionController
     // DoubleTap recognition state.
     private byte _pendingClickCount;
     private bool _doubleTapCandidate;
+    private float _doubleTapStartX;
+    private float _doubleTapStartY;
     private GestureTargetTable.Entry _doubleTapTarget;
     private uint _lastTapComponentId;
     private uint _lastTapStableKey;
@@ -426,6 +428,8 @@ public sealed partial class InteractionController
             {
                 foundDoubleTap = true;
                 _doubleTapCandidate = true;
+                _doubleTapStartX = x;
+                _doubleTapStartY = y;
                 _doubleTapTarget = entry;
             }
         }
@@ -460,6 +464,16 @@ public sealed partial class InteractionController
             if ((dx * dx) + (dy * dy) > GestureSlopPx * GestureSlopPx)
             {
                 _longPressArmed = false;
+            }
+        }
+
+        if (_doubleTapCandidate)
+        {
+            float dx = x - _doubleTapStartX;
+            float dy = y - _doubleTapStartY;
+            if ((dx * dx) + (dy * dy) > GestureSlopPx * GestureSlopPx)
+            {
+                _doubleTapCandidate = false;
             }
         }
 

@@ -8,6 +8,7 @@ internal static class RaviaDiagnostics
     private const string TailwindCategory = "Ravia.Tailwind";
     private const string EventsCategory = "Ravia.Events";
     private const string AssetsCategory = "Ravia.Assets";
+    private const string MotionCategory = "Ravia.Motion";
     private const string DiCategory = "Ravia.DI";
 
     public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
@@ -194,6 +195,14 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MissingKeyForLayoutTransition = new(
+        id: "RAV037",
+        title: "'transition-layout' inside a loop requires an explicit '@key'",
+        messageFormat: "'transition-layout' on '<{0}>' inside a loop requires an explicit '@key' attribute so FLIP can track each item's identity across reorders",
+        category: MotionCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -219,6 +228,7 @@ internal static class RaviaDiagnostics
         "RAV034" => InvalidCustomTheme,
         "RAV035" => InvalidRaviaFont,
         "RAV036" => InvalidRichTextUsage,
+        "RAV037" => MissingKeyForLayoutTransition,
         _ => SyntaxError,
     };
 }

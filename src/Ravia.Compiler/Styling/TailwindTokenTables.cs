@@ -152,7 +152,7 @@ internal static class TailwindTokenTables
         "translate-x-0", "translate-x-1", "translate-x-2", "translate-x-4", "-translate-x-1", "-translate-x-2", "-translate-x-4",
         "translate-y-0", "translate-y-1", "translate-y-2", "translate-y-4", "-translate-y-1", "-translate-y-2", "-translate-y-4",
         "origin-center", "origin-top", "origin-top-right", "origin-right", "origin-bottom-right", "origin-bottom", "origin-bottom-left", "origin-left", "origin-top-left",
-        "transition", "transition-none", "transition-all", "transition-colors", "transition-opacity", "transition-shadow", "transition-transform",
+        "transition", "transition-none", "transition-all", "transition-colors", "transition-opacity", "transition-shadow", "transition-transform", "transition-layout",
         "duration-0", "duration-75", "duration-100", "duration-150", "duration-200", "duration-300", "duration-500", "duration-700", "duration-1000",
         "ease-linear", "ease-in", "ease-out", "ease-in-out", "ease-spring",
         "animate-none", "animate-spin", "animate-pulse", "animate-bounce", "animate-ping",

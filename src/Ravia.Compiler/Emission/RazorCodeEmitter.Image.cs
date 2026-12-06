@@ -142,7 +142,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
         }
 
-        bool needsVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
         string? nodeVar = EmitAccessibilityCapturePrefix(

@@ -524,7 +524,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             {
                 if (!hasFreshLayout)
                 {
-                    _ = _renderer.ComputeLayoutOnly(_arena);
+                    hasFreshLayout = _renderer.ComputeLayoutOnly(_arena);
                 }
 
                 if (_scene.HasGpuViewports)
@@ -556,6 +556,16 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             {
                 bool anyVisibleUnderlay = _scene.SyncNativeHosts(_arena, hostVisible: true);
                 _ = SetTransparentSwapchainIfChanged(anyVisibleUnderlay);
+            }
+
+            if (_scene.HasCurrentFrameFlipLayoutTargets && !hasFreshLayout)
+            {
+                hasFreshLayout = _renderer.ComputeLayoutOnly(_arena);
+            }
+
+            if (_scene.HasAnyFlipLayoutTargets)
+            {
+                _scene.ApplyPostLayoutFlip(_arena, hasFreshLayout, snapToLayout: _viewportOrSafeAreaChanged);
             }
 
             RaviaRenderStats stats = RenderFrameWithDiagnosticsOverlayIfActive(

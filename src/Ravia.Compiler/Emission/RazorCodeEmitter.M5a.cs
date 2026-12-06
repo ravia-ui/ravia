@@ -457,7 +457,7 @@ internal sealed partial class RazorCodeEmitter
         EmitRichTextChildren(el.Children, inner);
 
         AppendIndent(inner);
-        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         bool captureNode = ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null || needsNodeVisuals;
         string? nodeVar = null;
         if (captureNode)
@@ -919,7 +919,7 @@ internal sealed partial class RazorCodeEmitter
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(inner);
-        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         _renderBody.Append(isOptOut ? "b.BeginSelectionOptOut(" : "b.BeginSelectionArea(")
             .Append(styleArg).Append(", selfId.Value, ").Append(keyVar).AppendLine(");");

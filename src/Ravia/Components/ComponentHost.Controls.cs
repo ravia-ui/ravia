@@ -258,9 +258,32 @@ public sealed partial class ComponentHost
     public IClipboard? Clipboard =>
         ReferenceEquals(_bridge.Clipboard, NullClipboard.Instance) ? null : _bridge.Clipboard;
 
-    /// <summary>True while any spring animation, scroll deceleration/rubber-band animation, or ripple animation is active.</summary>
+    /// <summary>True while any spring animation, FLIP layout glide, scroll deceleration/rubber-band/auto-scroll animation, or ripple animation is active.</summary>
     public bool HasActiveControlAnimations =>
-        _animations.HasActiveAnimations || _scrollStates.HasActiveAnimations || _ripples.HasActiveRipples;
+        _animations.HasActiveAnimations || _flipLayouts.HasActiveAnimations || _scrollStates.HasActiveAnimations || _ripples.HasActiveRipples;
+
+    /// <summary>True when at least one <c>transition-layout</c> FLIP slot is tracked (including stale slots awaiting committed-frame pruning).</summary>
+    public bool HasAnyFlipLayoutTargets => _flipLayouts.HasAnyTargets;
+
+    /// <summary>True when at least one <c>transition-layout</c> FLIP target was emitted or rebased on the current frame.</summary>
+    public bool HasCurrentFrameFlipLayoutTargets => _flipLayouts.HasCurrentFrameTargets(_currentFrame);
+
+    /// <summary>
+    /// Prunes stale FLIP slots once per committed frame and, when <paramref name="hasFreshLayout"/> is
+    /// <c>true</c>, composes inverted GPU translates onto <paramref name="arena"/>'s fresh
+    /// <see cref="FrameArena.ActiveLayoutBoxes"/> before GPU submission (0 B GC).
+    /// Pass <paramref name="snapToLayout"/> = <c>true</c> on viewport/safe-area resize frames so elements
+    /// track live window resizing 1:1 without freezing or lagging.
+    /// </summary>
+    public void ApplyPostLayoutFlip(FrameArena arena, bool hasFreshLayout = true, bool snapToLayout = false)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        _flipLayouts.PruneUnvisited(_currentFrame);
+        if (hasFreshLayout && _flipLayouts.HasAnyTargets)
+        {
+            _flipLayouts.EvaluateAndPatch(arena, _currentFrame, snapToLayout);
+        }
+    }
 
     /// <summary>True when at least one <c>&lt;GpuViewport&gt;</c> is mounted or has a deferred handle destruction pending.</summary>
     public bool HasGpuViewports => _viewportSlots.HasAnySlots || (_viewports is { HasPendingHandleDestroys: true });
@@ -481,10 +504,11 @@ public sealed partial class ComponentHost
         _animations.PruneUnvisited(_currentFrame);
     }
 
-    /// <summary>Advances spring, scroll, and SDF tap-ripple animations by <paramref name="deltaTimeSeconds"/>.</summary>
+    /// <summary>Advances spring, FLIP layout, scroll, and SDF tap-ripple animations by <paramref name="deltaTimeSeconds"/>.</summary>
     public bool StepControlAnimations(float deltaTimeSeconds)
     {
         bool stepped = _animations.Step(deltaTimeSeconds, this);
+        stepped |= _flipLayouts.Step(deltaTimeSeconds, this);
         stepped |= _scrollStates.Step(deltaTimeSeconds, this);
         stepped |= _ripples.Step(deltaTimeSeconds, this);
         return stepped;
@@ -508,6 +532,7 @@ public sealed partial class ComponentHost
         _gestureTargets.RebaseForComponent(ownerId.Value, nodeDelta, _currentFrame);
         _dragSession.TouchForComponent(ownerId.Value, _currentFrame);
         _shortcutScopes.RebaseForComponent(ownerId.Value, nodeDelta, _currentFrame);
+        _flipLayouts.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _animations.TouchForComponent(ownerId, _currentFrame);
     }
 
@@ -527,6 +552,7 @@ public sealed partial class ComponentHost
         _cascadingContext.ReleaseForComponent(ownerId);
         _layoutSettleWaiters.ReleaseForComponent(ownerId);
         _ripples.RemoveComponent(ownerId);
+        _flipLayouts.ReleaseForComponent(ownerId);
         _backHandlers.ReleaseForComponent(ownerId);
         _edgePanHandlers.ReleaseForComponent(ownerId);
         _horizontalPanHandlers.ReleaseForComponent(ownerId);
@@ -559,6 +585,7 @@ public sealed partial class ComponentHost
         _dragSession.Clear();
         _shortcutScopes.Clear();
         _modifierObservers.Clear();
+        _flipLayouts.Clear();
         _heldModifiers = KeyModifiers.None;
     }
 }

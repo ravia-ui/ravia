@@ -20,6 +20,7 @@ Add `transition*`, `duration-*`, `ease-*`, `opacity-*`, `scale-*`, `translate-*`
 | `transition` | Transitions colors, opacity, shadow, and transform (`TransitionProperty.Default`). |
 | `transition-all` | Transitions colors, opacity, shadow, transform, and border radius (`TransitionProperty.All`; excludes `BorderWidth` to keep layout 0-relayout). |
 | `transition-colors` / `transition-opacity` / `transition-shadow` / `transition-transform` / `transition-none` | Scoped zero-relayout transition groups. |
+| `transition-layout` | Automatic same-frame 0-flicker FLIP layout/position gliding (`TransitionProperty.Layout`; opt-in, excluded from `transition-all`, spring default). |
 | `duration-0` … `duration-1000`, `duration-[250ms]` | Transition duration (`150ms` default). |
 | `ease-linear`, `ease-in`, `ease-out`, `ease-in-out`, `ease-spring` | Cubic-Bézier [`EasingCurve`](/api/ravia/easingcurve/) or damped spring (`ease-spring`). |
 | `opacity-0` … `opacity-100`, `opacity-[0.35]` | Hierarchical single-pass GPU opacity (culls `<= 0.001` subtrees & overlays; blends `<NativeHost>` underlays via premultiplied hole-punch scaling). |
@@ -67,6 +68,26 @@ For gesture velocity handoffs, custom curves, or programmatic loops, use `FrameB
 - **Exit / Unmount Lifecycle (`<AnimatedPresence>`):** Wrap conditionally visible subtrees in `<AnimatedPresence Visible="@_open" Enter="@PresenceTransition.SlideUpFade" Exit="@PresenceTransition.Fade" OnExitComplete="HandleClosed">` to keep exiting children mounted while animating out, automatically suppress pointer/focus interaction across direct and memoized children during exit, support gesture-driven `ManualProgress` + spring handoff (`ManualVelocity`), and fire `OnExitComplete` strictly after unmounted children are pruned.
 
 [!code-razor[M4b1PrimitivesExample.ravia](../../../../snippets/Ravia.Learn.Snippets/M4b1PrimitivesExample.ravia)]
+
+## Automatic FLIP Layout Motion (`transition-layout`)
+
+Add `transition-layout` to any keyed primitive (`<Box>`, `<Row>`, `<Col>`, `<Draggable>`, etc.) to automatically glide moved items into their new `taffy` `LayoutBox` positions using post-layout GPU `TranslateX`/`TranslateY` with **0-frame flicker**, **0 extra `taffy` relayouts**, and **0 B steady-state GC**:
+
+```razor
+<Box Class="grid grid-cols-2 md:grid-cols-4 gap-3">
+    @foreach (TaskCard item in _items)
+    {
+        <Draggable @key="item.Id" Payload="@item.Id"
+                   Class="transition-layout transition-colors ease-spring p-3 rounded-lg bg-surface-elevated">
+            <Text Class="text-sm font-semibold text-primary">@item.Title</Text>
+        </Draggable>
+    }
+</Box>
+```
+
+- **Spring default & curve precedence:** `transition-layout` defaults to `SpringConfig.Default` for interruptible mid-flight retargeting. Adding explicit `duration-*` or `ease-linear`/`ease-in`/`ease-out`/`ease-in-out` switches FLIP to that timed cubic-Bézier curve; adding `ease-spring` explicitly selects spring physics even when paired with `duration-*` for sibling `transition-colors`.
+- **Scroll-offset immune & nesting-safe:** `FlipLayoutTable` tracks positions in scroll-content space relative to the nearest FLIP-enabled ancestor, resets across `OverlayPortal`, skips suppressed drag-ghost overlays, rebases memoized clean children, and restores exact `BaseVisualEffect` + hairline snapping upon settle (`0.0%` idle CPU).
+- **Loop `@key` lint (`RAV037`):** Using `transition-layout` inside an unkeyed `@foreach`/`@for` loop without `@key` on the element or an enclosing ancestor emits compiler warning **`RAV037`**.
 
 ## Next Steps
 

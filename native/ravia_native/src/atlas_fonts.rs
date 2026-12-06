@@ -268,6 +268,7 @@ pub(crate) struct RichLayoutCacheKey {
     pub letter_spacing_px_bits: u32,
     pub no_wrap: bool,
     pub ellipsis: bool,
+    pub min_content: bool,
     pub dpi_scale_bits: u32,
     pub os_text_scale_bits: u32,
 }

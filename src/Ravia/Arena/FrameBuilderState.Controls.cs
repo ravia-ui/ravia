@@ -95,7 +95,7 @@ internal unsafe partial struct FrameBuilderState
         Style outerStyle = style;
         outerStyle.Direction = direction == ScrollDirection.Horizontal ? FlexDirection.Row : FlexDirection.Column;
         outerStyle.JustifyContent = JustifyContent.FlexStart;
-        outerStyle.AlignItems = AlignItems.Stretch;
+        outerStyle.AlignItems = direction == ScrollDirection.Both ? AlignItems.FlexStart : AlignItems.Stretch;
         outerStyle.FlexWrap = FlexWrap.NoWrap;
         outerStyle.Padding = Edges.Zero;
         outerStyle.GapRow = 0f;
@@ -128,8 +128,8 @@ internal unsafe partial struct FrameBuilderState
             FlexShrink = 0f,
             Width = direction == ScrollDirection.Vertical ? Dimension.Percent(100f) : Dimension.Auto,
             Height = direction == ScrollDirection.Horizontal ? Dimension.Percent(100f) : Dimension.Auto,
-            MinWidth = direction == ScrollDirection.Horizontal ? Dimension.Percent(100f) : Dimension.Auto,
-            MinHeight = direction == ScrollDirection.Vertical ? Dimension.Percent(100f) : Dimension.Auto,
+            MinWidth = direction is ScrollDirection.Horizontal or ScrollDirection.Both ? Dimension.Percent(100f) : Dimension.Auto,
+            MinHeight = direction is ScrollDirection.Vertical or ScrollDirection.Both ? Dimension.Percent(100f) : Dimension.Auto,
             Padding = style.Padding,
             GapRow = style.GapRow,
             GapColumn = style.GapColumn,

@@ -433,11 +433,78 @@ public enum TransitionProperty : ushort
     /// <summary>Per-corner border radii (included in <c>transition-all</c>).</summary>
     BorderRadius = 1 << 4,
 
+    /// <summary>Automatic post-layout FLIP position gliding (<c>transition-layout</c>; opt-in, excluded from <see cref="All"/>).</summary>
+    Layout = 1 << 5,
+
     /// <summary>Standard Tailwind <c>transition</c> shorthand (colors, opacity, shadow, transform).</summary>
     Default = Colors | Opacity | Shadow | Transform,
 
     /// <summary>Tailwind <c>transition-all</c> post-layout visual set (colors, opacity, shadow, transform, border-radius).</summary>
     All = Colors | Opacity | Shadow | Transform | BorderRadius,
+}
+
+/// <summary>
+/// Blittable declarative FLIP layout-motion configuration compiled from Tailwind <c>transition-layout</c>
+/// paired with optional <c>duration-*</c>, <c>ease-*</c>, and <c>ease-spring</c> tokens (0 B GC).
+/// </summary>
+public readonly struct FlipLayoutSpec : IEquatable<FlipLayoutSpec>
+{
+    /// <summary>Default FLIP motion specification: damped harmonic spring (<see cref="SpringConfig.Default"/>).</summary>
+    public static FlipLayoutSpec Default => new(
+        TransitionSpec.DefaultDurationSeconds,
+        EasingCurve.EaseInOut,
+        useSpring: true,
+        SpringConfig.Default);
+
+    /// <summary>Duration in seconds when <see cref="UseSpring"/> is <c>false</c> (<c>0.15s</c> default).</summary>
+    public readonly float DurationSeconds;
+
+    /// <summary>Cubic-Bézier timing curve when <see cref="UseSpring"/> is <c>false</c>.</summary>
+    public readonly EasingCurve Curve;
+
+    /// <summary>When <c>true</c>, FLIP offsets glide via damped harmonic springs instead of timed cubic-Bézier tweens.</summary>
+    public readonly bool UseSpring;
+
+    /// <summary>Spring physics parameters used when <see cref="UseSpring"/> is <c>true</c>.</summary>
+    public readonly SpringConfig Spring;
+
+    /// <summary>Creates a <see cref="FlipLayoutSpec"/>.</summary>
+    public FlipLayoutSpec(
+        float durationSeconds = TransitionSpec.DefaultDurationSeconds,
+        EasingCurve curve = default,
+        bool useSpring = true,
+        SpringConfig spring = default)
+    {
+        DurationSeconds = float.IsFinite(durationSeconds) && durationSeconds >= 0f
+            ? durationSeconds
+            : TransitionSpec.DefaultDurationSeconds;
+        Curve = curve.Equals(default) ? EasingCurve.EaseInOut : curve;
+        UseSpring = useSpring;
+        Spring = spring.Stiffness > 0f ? spring.Sanitize() : SpringConfig.Default;
+    }
+
+    /// <inheritdoc />
+    public bool Equals(FlipLayoutSpec other) =>
+        BitConverter.SingleToInt32Bits(DurationSeconds) == BitConverter.SingleToInt32Bits(other.DurationSeconds) &&
+        Curve.Equals(other.Curve) &&
+        UseSpring == other.UseSpring &&
+        Spring.Equals(other.Spring);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is FlipLayoutSpec other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(
+        BitConverter.SingleToInt32Bits(DurationSeconds),
+        Curve,
+        UseSpring,
+        Spring);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(FlipLayoutSpec left, FlipLayoutSpec right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(FlipLayoutSpec left, FlipLayoutSpec right) => !left.Equals(right);
 }
 
 /// <summary>

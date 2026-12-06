@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler.Emission;
@@ -135,8 +136,8 @@ internal sealed partial class RazorCodeEmitter
             bool fHas = seg.FalseBranch is not null && HasTransitionDirective(seg.FalseBranch.Base);
             if (pHas || fHas)
             {
-                if (seg.Primary.Base.TransitionPropertyMask.HasValue ||
-                    (seg.FalseBranch?.Base.TransitionPropertyMask.HasValue ?? false))
+                if (((seg.Primary.Base.TransitionPropertyMask ?? 0) & ~0x20u) != 0 ||
+                    ((seg.FalseBranch?.Base.TransitionPropertyMask ?? 0) & ~0x20u) != 0)
                 {
                     anyTransitionProp = true;
                 }
@@ -180,9 +181,16 @@ internal sealed partial class RazorCodeEmitter
                 return;
             }
 
+            // Exclude TransitionProperty.Layout (0x20u): FLIP registers post-emit on nodeIndex without a style snapshot slot.
+            ushort stylePropsMask = (ushort)(propsMask & ~0x20u);
+            if (stylePropsMask == 0)
+            {
+                return;
+            }
+
             AppendIndent(indent);
             _renderBody.Append("var ").Append(tsVar).Append(" = new global::Ravia.TransitionSpec(")
-                .Append(FormatTransitionPropertyMask(propsMask)).Append(", ").Append(StyleCodeEmitter.FormatFloat(duration))
+                .Append(FormatTransitionPropertyMask(stylePropsMask)).Append(", ").Append(StyleCodeEmitter.FormatFloat(duration))
                 .Append(", global::Ravia.EasingCurve.").Append(easing)
                 .Append(", ").Append(useSpring ? "true" : "false").AppendLine(");");
             AppendIndent(indent);
@@ -277,19 +285,23 @@ internal sealed partial class RazorCodeEmitter
     {
         if (d.TransitionPropertyMask.HasValue)
         {
-            ushort mask = d.TransitionPropertyMask.Value;
-            AppendIndent(indent);
-            if (mask == 0)
+            ushort styleMask = (ushort)(d.TransitionPropertyMask.Value & ~0x20u);
+            if (d.TransitionPropertyMask.Value == 0)
             {
+                AppendIndent(indent);
                 _renderBody.Append(tpVar).AppendLine(" = global::Ravia.TransitionProperty.None;");
             }
             else if (d.TransitionPropertyReset)
             {
-                _renderBody.Append(tpVar).Append(" = ").Append(FormatTransitionPropertyMask(mask)).AppendLine(";");
+                AppendIndent(indent);
+                _renderBody.Append(tpVar).Append(" = ")
+                    .Append(styleMask == 0 ? "global::Ravia.TransitionProperty.None" : FormatTransitionPropertyMask(styleMask))
+                    .AppendLine(";");
             }
-            else
+            else if (styleMask != 0)
             {
-                _renderBody.Append(tpVar).Append(" |= ").Append(FormatTransitionPropertyMask(mask)).AppendLine(";");
+                AppendIndent(indent);
+                _renderBody.Append(tpVar).Append(" |= ").Append(FormatTransitionPropertyMask(styleMask)).AppendLine(";");
             }
         }
 
@@ -440,6 +452,229 @@ internal sealed partial class RazorCodeEmitter
         if ((mask & 0x04u) != 0) parts.Add("global::Ravia.TransitionProperty.Transform");
         if ((mask & 0x08u) != 0) parts.Add("global::Ravia.TransitionProperty.Shadow");
         if ((mask & 0x10u) != 0) parts.Add("global::Ravia.TransitionProperty.BorderRadius");
+        if ((mask & 0x20u) != 0) parts.Add("global::Ravia.TransitionProperty.Layout");
         return string.Join(" | ", parts);
+    }
+
+    private bool HasUnkeyedEffectiveKeyScope(bool currentElementHasExplicitKey)
+    {
+        int scopeLimit = _keyScopes.Count;
+        // Mirror BuildStableKeyExpression: explicit @key supersedes only the immediately enclosing unkeyed loop frame.
+        if (currentElementHasExplicitKey && scopeLimit > 0 && !_keyScopes[scopeLimit - 1].IsExplicitKey)
+        {
+            scopeLimit--;
+        }
+
+        for (int i = 0; i < scopeLimit; i++)
+        {
+            if (!_keyScopes[i].IsExplicitKey)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void EmitFlipLayoutRegistrationIfNeeded(
+        int styleId,
+        ParsedClassAttribute parsedClass,
+        string keyArg,
+        string nodeVar,
+        int indent)
+    {
+        if (!parsedClass.HasAnyLayoutTransition)
+        {
+            return;
+        }
+
+        if (HasUnkeyedEffectiveKeyScope(_currentElementHasExplicitKey))
+        {
+            _diagnostics.Add(new RazorDiagnosticInfo(
+                "RAV037",
+                _currentElementSpan,
+                _currentElementTagName));
+        }
+
+        bool anyConditionalTransition = false;
+        for (int i = 0; i < parsedClass.Segments.Count; i++)
+        {
+            ClassSegment seg = parsedClass.Segments[i];
+            if (seg.IsConditional &&
+                (HasTransitionDirective(seg.Primary.Base) ||
+                 (seg.FalseBranch is not null && HasTransitionDirective(seg.FalseBranch.Base))))
+            {
+                anyConditionalTransition = true;
+                break;
+            }
+        }
+
+        string idStr = styleId.ToString(CultureInfo.InvariantCulture);
+        string flVar = "__fl" + idStr;
+
+        if (!anyConditionalTransition)
+        {
+            bool layoutEnabled = false;
+            float duration = 0.15f;
+            string easing = "EaseInOut";
+            bool? explicitSpring = null;
+            bool hasExplicitTiming = false;
+
+            for (int i = 0; i < parsedClass.Segments.Count; i++)
+            {
+                StyleDelta d = parsedClass.Segments[i].Primary.Base;
+                if (d.TransitionPropertyMask.HasValue)
+                {
+                    ushort m = d.TransitionPropertyMask.Value;
+                    layoutEnabled = (m == 0 || d.TransitionPropertyReset)
+                        ? (m & 0x20u) != 0
+                        : layoutEnabled || (m & 0x20u) != 0;
+                }
+
+                if (d.TransitionDurationSeconds.HasValue) duration = d.TransitionDurationSeconds.Value;
+                if (d.TransitionEasing is not null) easing = d.TransitionEasing;
+                if (d.TransitionUseSpring.HasValue) explicitSpring = d.TransitionUseSpring.Value;
+                if (d.TransitionHasExplicitTiming) hasExplicitTiming = true;
+            }
+
+            if (!layoutEnabled)
+            {
+                return;
+            }
+
+            bool useSpring = explicitSpring ?? !hasExplicitTiming;
+            AppendIndent(indent);
+            _renderBody.Append("var ").Append(flVar).Append(" = new global::Ravia.FlipLayoutSpec(")
+                .Append(StyleCodeEmitter.FormatFloat(duration))
+                .Append(", global::Ravia.EasingCurve.").Append(easing)
+                .Append(", ").Append(useSpring ? "true" : "false").AppendLine(");");
+            AppendIndent(indent);
+            _renderBody.Append("b.RegisterFlipLayoutTarget(selfId, ").Append(keyArg)
+                .Append(", ").Append(nodeVar).Append(", in ").Append(flVar).AppendLine(");");
+            return;
+        }
+
+        string flEnVar = "__flEn" + idStr;
+        string flDurVar = "__flDur" + idStr;
+        string flEaseVar = "__flEase" + idStr;
+        string flSprVar = "__flSpr" + idStr;
+        string flExpSprVar = "__flExpSpr" + idStr;
+        string flExpTimVar = "__flExpTim" + idStr;
+
+        AppendIndent(indent);
+        _renderBody.Append("bool ").Append(flEnVar).AppendLine(" = false;");
+        AppendIndent(indent);
+        _renderBody.Append("float ").Append(flDurVar).AppendLine(" = 0.15f;");
+        AppendIndent(indent);
+        _renderBody.Append("global::Ravia.EasingCurve ").Append(flEaseVar).AppendLine(" = global::Ravia.EasingCurve.EaseInOut;");
+        AppendIndent(indent);
+        _renderBody.Append("bool ").Append(flSprVar).Append(" = true; bool ").Append(flExpSprVar).Append(" = false; bool ").Append(flExpTimVar).AppendLine(" = false;");
+
+        for (int i = 0; i < parsedClass.Segments.Count; i++)
+        {
+            ClassSegment seg = parsedClass.Segments[i];
+            if (!seg.IsConditional)
+            {
+                EmitFlipDeltaAssignments(seg.Primary.Base, flEnVar, flDurVar, flEaseVar, flSprVar, flExpSprVar, flExpTimVar, indent);
+            }
+            else
+            {
+                bool pHas = HasTransitionDirective(seg.Primary.Base);
+                bool fHas = seg.FalseBranch is not null && HasTransitionDirective(seg.FalseBranch.Base);
+                if (!pHas && !fHas)
+                {
+                    continue;
+                }
+
+                string cond = parsedClass.IsMultiSegment
+                    ? $"__c{idStr}_{i.ToString(CultureInfo.InvariantCulture)}"
+                    : $"__c{idStr}";
+                if (pHas)
+                {
+                    AppendIndent(indent);
+                    _renderBody.Append("if (").Append(cond).AppendLine(")");
+                    AppendIndent(indent);
+                    _renderBody.AppendLine("{");
+                    EmitFlipDeltaAssignments(seg.Primary.Base, flEnVar, flDurVar, flEaseVar, flSprVar, flExpSprVar, flExpTimVar, indent + 4);
+                    AppendIndent(indent);
+                    _renderBody.AppendLine("}");
+                }
+
+                if (fHas)
+                {
+                    AppendIndent(indent);
+                    _renderBody.Append(pHas ? "else" : "if (!" + cond + ")").AppendLine();
+                    AppendIndent(indent);
+                    _renderBody.AppendLine("{");
+                    EmitFlipDeltaAssignments(seg.FalseBranch!.Base, flEnVar, flDurVar, flEaseVar, flSprVar, flExpSprVar, flExpTimVar, indent + 4);
+                    AppendIndent(indent);
+                    _renderBody.AppendLine("}");
+                }
+            }
+        }
+
+        AppendIndent(indent);
+        _renderBody.Append("if (").Append(flEnVar).AppendLine(")");
+        AppendIndent(indent);
+        _renderBody.AppendLine("{");
+        AppendIndent(indent + 4);
+        _renderBody.Append("var ").Append(flVar).Append(" = new global::Ravia.FlipLayoutSpec(")
+            .Append(flDurVar).Append(", ").Append(flEaseVar).Append(", ")
+            .Append(flExpSprVar).Append(" ? ").Append(flSprVar).Append(" : !").Append(flExpTimVar).AppendLine(");");
+        AppendIndent(indent + 4);
+        _renderBody.Append("b.RegisterFlipLayoutTarget(selfId, ").Append(keyArg)
+            .Append(", ").Append(nodeVar).Append(", in ").Append(flVar).AppendLine(");");
+        AppendIndent(indent);
+        _renderBody.AppendLine("}");
+    }
+
+    private void EmitFlipDeltaAssignments(
+        StyleDelta d,
+        string flEnVar,
+        string flDurVar,
+        string flEaseVar,
+        string flSprVar,
+        string flExpSprVar,
+        string flExpTimVar,
+        int indent)
+    {
+        if (d.TransitionPropertyMask.HasValue)
+        {
+            ushort mask = d.TransitionPropertyMask.Value;
+            AppendIndent(indent);
+            if (mask == 0 || d.TransitionPropertyReset)
+            {
+                _renderBody.Append(flEnVar).Append(" = ").Append((mask & 0x20u) != 0 ? "true" : "false").AppendLine(";");
+            }
+            else if ((mask & 0x20u) != 0)
+            {
+                _renderBody.Append(flEnVar).AppendLine(" = true;");
+            }
+        }
+
+        if (d.TransitionDurationSeconds.HasValue)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(flDurVar).Append(" = ").Append(StyleCodeEmitter.FormatFloat(d.TransitionDurationSeconds.Value)).AppendLine(";");
+        }
+
+        if (d.TransitionEasing is not null)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(flEaseVar).Append(" = global::Ravia.EasingCurve.").Append(d.TransitionEasing).AppendLine(";");
+        }
+
+        if (d.TransitionUseSpring.HasValue)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(flSprVar).Append(" = ").Append(d.TransitionUseSpring.Value ? "true" : "false")
+                .Append("; ").Append(flExpSprVar).AppendLine(" = true;");
+        }
+
+        if (d.TransitionHasExplicitTiming)
+        {
+            AppendIndent(indent);
+            _renderBody.Append(flExpTimVar).AppendLine(" = true;");
+        }
     }
 }

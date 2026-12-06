@@ -15,6 +15,9 @@ public interface IComponentHost
     /// <summary>Fixed-size zero-GC SDF tap-ripple pool owned by this host.</summary>
     RipplePool? Ripples => null;
 
+    /// <summary>Lazy-allocated zero-GC FLIP layout-motion table (<c>transition-layout</c>) owned by this host.</summary>
+    FlipLayoutTable? FlipLayouts => null;
+
     /// <summary>
     /// Enqueues a zero-GC <see cref="RaviaCallback"/> to be drained strictly after
     /// <see cref="ComponentHost.PruneUnvisitedChildren"/> finishes unmounting outgoing children.

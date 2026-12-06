@@ -183,6 +183,7 @@ internal static class TailwindTokenDescriptions
         ["transition-opacity"] = "Smoothly interpolates post-layout GPU opacity (`TransitionProperty.Opacity`).",
         ["transition-shadow"] = "Smoothly interpolates analytic SDF shadow offset, blur, spread, and color (`TransitionProperty.Shadow`).",
         ["transition-transform"] = "Smoothly interpolates post-layout GPU translation and scale (`TransitionProperty.Transform`).",
+        ["transition-layout"] = "Automatic same-frame 0-flicker FLIP layout/position gliding via post-layout GPU translates (`TransitionProperty.Layout`, spring default; honors explicit `duration-*`/`ease-*`/`ease-spring`; 0 extra Flexbox relayouts).",
         ["ease-linear"] = "Linear transition timing curve (`EasingCurve.Linear`).",
         ["ease-in"] = "CSS ease-in cubic-Bézier timing curve (`EasingCurve.EaseIn`).",
         ["ease-out"] = "CSS ease-out cubic-Bézier timing curve (`EasingCurve.EaseOut`).",

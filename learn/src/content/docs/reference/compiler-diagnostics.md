@@ -1,5 +1,5 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV036)"
+title: "Compiler Diagnostics (RAV001–RAV037)"
 description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
 ---
 
@@ -30,6 +30,7 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 | **`RAV034`** | `Ravia.Theme` | Invalid `ravia.theme.json` / `ravia.theme.css` syntax, malformed hex color, duplicate token across JSON/CSS, or > 40 custom color slots (`24..63`) | Fix theme syntax/colors, deduplicate tokens, and keep custom colors within the 40-slot GPU palette budget (`24..63`). |
 | **`RAV035`** | `Ravia.Assets` | Invalid, duplicate, unsupported-extension, or missing-`Family` `<RaviaFont>` MSBuild item | Provide `Family="FontName"` and a `.ttf`/`.otf`/`.ttc` file path on every `<RaviaFont>` item with no duplicate `(Family, Path)` pairs. |
 | **`RAV036`** | `Ravia.Razor` | `<Span>` used outside `<RichText>`, non-`<Span>` child inside `<RichText>`, unsupported attribute on `<Span>`, or box-layout/variant utility on `<Span>` | Place `<Span>` only inside `<RichText>` and restrict `<Span Class="...">` to inline typography utilities (`font-*`, `text-*`, `tracking-*`, `italic`, `underline`, `line-through`, `tabular-nums`). |
+| **`RAV037`** | `Ravia.Motion` | *(Warning)* `transition-layout` placed inside an unkeyed `@foreach`/`@for` loop with no explicit `@key` on the element or an enclosing loop-scoped ancestor | Add `@key="item.Id"` on the `transition-layout` element (or its enclosing loop item wrapper) so FLIP tracks each item's identity across reorders. |
 
 ## Examples
 

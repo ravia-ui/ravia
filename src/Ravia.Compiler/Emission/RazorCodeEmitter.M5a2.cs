@@ -317,7 +317,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
         }
 
-        bool needsVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
         string? nodeVar = EmitAccessibilityCapturePrefix(
@@ -370,8 +370,18 @@ internal sealed partial class RazorCodeEmitter
         string? nodeVar,
         int indent)
     {
+        if (nodeVar is null)
+        {
+            return;
+        }
+
+        if (parsedClass.HasAnyLayoutTransition)
+        {
+            EmitFlipLayoutRegistrationIfNeeded(styleId, parsedClass, keyArg, nodeVar, indent);
+        }
+
         bool hasClassVisuals = parsedClass.HasAnyNodeVisuals;
-        if (nodeVar is null || (!hasClassVisuals && dynamicStyleExpr is null))
+        if (!hasClassVisuals && dynamicStyleExpr is null)
         {
             return;
         }

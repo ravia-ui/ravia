@@ -230,26 +230,34 @@ internal static partial class TailwindParser
                 if (isVariant) { malformedReason = VariantRejection; return false; }
                 d.TransitionPropertyMask = (ushort)((d.TransitionPropertyMask ?? 0) | 0x08u);
                 return true;
+            case "transition-layout":
+                if (isVariant) { malformedReason = VariantRejection; return false; }
+                d.TransitionPropertyMask = (ushort)((d.TransitionPropertyMask ?? 0) | 0x20u);
+                return true;
 
             case "ease-linear":
                 if (isVariant) { malformedReason = VariantRejection; return false; }
                 d.TransitionEasing = "Linear";
                 d.TransitionUseSpring = false;
+                d.TransitionHasExplicitTiming = true;
                 return true;
             case "ease-in":
                 if (isVariant) { malformedReason = VariantRejection; return false; }
                 d.TransitionEasing = "EaseIn";
                 d.TransitionUseSpring = false;
+                d.TransitionHasExplicitTiming = true;
                 return true;
             case "ease-out":
                 if (isVariant) { malformedReason = VariantRejection; return false; }
                 d.TransitionEasing = "EaseOut";
                 d.TransitionUseSpring = false;
+                d.TransitionHasExplicitTiming = true;
                 return true;
             case "ease-in-out":
                 if (isVariant) { malformedReason = VariantRejection; return false; }
                 d.TransitionEasing = "EaseInOut";
                 d.TransitionUseSpring = false;
+                d.TransitionHasExplicitTiming = true;
                 return true;
             case "ease-spring":
                 if (isVariant) { malformedReason = VariantRejection; return false; }
@@ -290,6 +298,7 @@ internal static partial class TailwindParser
                 }
 
                 d.TransitionDurationSeconds = durSec;
+                d.TransitionHasExplicitTiming = true;
                 return true;
             }
 
@@ -304,6 +313,7 @@ internal static partial class TailwindParser
                     }
 
                     d.TransitionDurationSeconds = arbSec;
+                    d.TransitionHasExplicitTiming = true;
                     return true;
                 }
 

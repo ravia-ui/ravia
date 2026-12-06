@@ -763,6 +763,57 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     protected void SetDragCanAcceptResult(bool accepted) => _host?.DragSession?.SetCanAcceptResult(accepted);
 
     /// <summary>
+    /// Reads current viewport, content, and scroll-offset metrics for a <c>&lt;ScrollView&gt;</c>
+    /// owned by this component without mutating scroll state (0 B GC).
+    /// </summary>
+    protected bool TryGetScrollMetrics(
+        uint scrollKey,
+        out float offsetX,
+        out float offsetY,
+        out float viewportWidth,
+        out float viewportHeight,
+        out float contentWidth,
+        out float contentHeight)
+    {
+        if (_host is not null && _id.IsValid && scrollKey != 0)
+        {
+            return _host.ScrollStates.TryGetMetrics(
+                _id,
+                scrollKey,
+                out offsetX,
+                out offsetY,
+                out viewportWidth,
+                out viewportHeight,
+                out contentWidth,
+                out contentHeight);
+        }
+
+        offsetX = offsetY = viewportWidth = viewportHeight = contentWidth = contentHeight = 0f;
+        return false;
+    }
+
+    /// <summary>Programmatically sets the clamped scroll offset of a <c>&lt;ScrollView&gt;</c> owned by this component (0 B GC).</summary>
+    protected void SetScrollOffset(uint scrollKey, float offsetX, float offsetY)
+    {
+        if (_host is not null && _id.IsValid && scrollKey != 0)
+        {
+            _host.ScrollStates.SetScrollOffset(_id, scrollKey, offsetX, offsetY, _host);
+        }
+    }
+
+    /// <summary>
+    /// Sets or clears demand-driven edge auto-scroll velocity (logical points per second) on a
+    /// <c>&lt;ScrollView&gt;</c> owned by this component (0 B GC; <c>0.0%</c> idle CPU when stopped or at bounds).
+    /// </summary>
+    protected void SetScrollAutoVelocity(uint scrollKey, float velocityX, float velocityY)
+    {
+        if (_host is not null && _id.IsValid && scrollKey != 0)
+        {
+            _host.ScrollStates.SetAutoScrollVelocity(_id, scrollKey, velocityX, velocityY, _host);
+        }
+    }
+
+    /// <summary>
     /// Invoked once when this component is unmounted and pruned from its <see cref="IComponentHost"/>
     /// (followed automatically by <see cref="IDisposable.Dispose"/> when implemented).
     /// </summary>

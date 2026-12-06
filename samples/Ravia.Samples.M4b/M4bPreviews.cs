@@ -11,15 +11,7 @@ public static class M4bPreviews
     public static RaviaComponent CreateWiredShell()
     {
         RouteRegistry routes = new RouteRegistry().MapModule(new DemoRouteModule());
-        var shell = new ShellNavigationController(routes, [
-            new ShellBranch("feed", "/"),
-            new ShellBranch("spots", "/spots"),
-            new ShellBranch("controls", "/controls"),
-            new ShellBranch("di-l10n", "/di-l10n"),
-            new ShellBranch("typography", "/typography"),
-            new ShellBranch("studio", "/studio"),
-            new ShellBranch("canvas", "/canvas"),
-        ]);
+        var shell = new ShellNavigationController(routes, DemoRouteModule.CreateBranches());
         var overlays = new OverlayController();
         return new M4bDemoShell
         {
@@ -31,4 +23,8 @@ public static class M4bPreviews
     /// <summary>Builds the M5b.1 Canvas, Gestures, DnD, Cursors &amp; Shortcuts showcase across phone, tablet, and desktop viewports.</summary>
     [RaviaPreview(Name = "M5b1CanvasGestures", Group = "M5b1", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateCanvasGesturesPreview() => new M5b1CanvasGesturesPage();
+
+    /// <summary>Builds the M5b.2 2D DataGrid &amp; FLIP transition-layout showcase across phone, tablet, and desktop viewports.</summary>
+    [RaviaPreview(Name = "M5b2DataGridFlip", Group = "M5b2", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
+    public static RaviaComponent CreateDataGridFlipPreview() => new M5b2DataGridFlipPage();
 }

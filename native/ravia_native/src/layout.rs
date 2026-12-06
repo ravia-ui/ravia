@@ -462,13 +462,15 @@ fn measure_text_leaf(
         .and_then(|s| std::str::from_utf8(s).ok())
         .unwrap_or("");
 
-    let constraint_w = if ctx.no_wrap {
+    let is_min_content = !ctx.no_wrap
+        && known_dims.width.is_none()
+        && matches!(avail_space.width, AvailableSpace::MinContent);
+    let constraint_w = if ctx.no_wrap || is_min_content {
         None
     } else {
         known_dims.width.or(match avail_space.width {
             AvailableSpace::Definite(w) => Some(w),
-            AvailableSpace::MinContent => Some(0.0),
-            AvailableSpace::MaxContent => None,
+            AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
         })
     };
 
@@ -487,22 +489,26 @@ fn measure_text_leaf(
     let (w, h) = if ctx.is_rich_text
         || GlyphAtlas::needs_ext_pipeline(ext, spans, packet.os_text_scale, ctx.font_weight)
     {
-        atlas.measure_text_ext(
-            text,
-            ExtTextRequest {
-                font_size: ctx.font_size,
-                line_height: ctx.line_height,
-                font_weight: ctx.font_weight,
-                text_color: packet.nodes[ctx.node_index as usize].style.text_color,
-                no_wrap: ctx.no_wrap,
-                ellipsis: ctx.ellipsis,
-                ext,
-                spans,
-                max_width_logical: constraint_w,
-                dpi_scale: packet.dpi_scale,
-                os_text_scale: packet.os_text_scale,
-            },
-        )
+        let req = ExtTextRequest {
+            font_size: ctx.font_size,
+            line_height: ctx.line_height,
+            font_weight: ctx.font_weight,
+            text_color: packet.nodes[ctx.node_index as usize].style.text_color,
+            no_wrap: ctx.no_wrap,
+            ellipsis: ctx.ellipsis,
+            ext,
+            spans,
+            max_width_logical: constraint_w,
+            dpi_scale: packet.dpi_scale,
+            os_text_scale: packet.os_text_scale,
+        };
+        if is_min_content {
+            atlas.measure_text_ext_min_content(text, req)
+        } else {
+            atlas.measure_text_ext(text, req)
+        }
+    } else if is_min_content {
+        atlas.measure_text_min_content(text, ctx.font_size, ctx.line_height, ctx.font_weight)
     } else {
         atlas.measure_text(
             text,

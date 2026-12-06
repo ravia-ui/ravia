@@ -12,6 +12,7 @@ namespace Ravia.Controls;
 public sealed class AdaptiveScaffold : RaviaComponent
 {
     private const uint DestKeySalt = 0x4144_5343u; // 'ADSC'
+    private const uint CompactBarScrollKey = 0x4144_5342u; // 'ADSB'
     private const ushort DestSlotBase = 100;
     private const int MaxDestinations = 64;
 
@@ -397,28 +398,55 @@ public sealed class AdaptiveScaffold : RaviaComponent
         EmitHorizontalDivider(ref b);
 
         float itemHeight = ControlMetrics.ResolveMinHeight(modality, 52f, 56f);
+        float compactItemMinH = ControlMetrics.ResolveMinHeight(modality, 48f, ControlMetrics.ComfortableTouchTargetPt);
+        float scrollableBarHeight = MathF.Max(itemHeight, compactItemMinH + 8f) + safe.Bottom;
+        float minItemWidth = ControlMetrics.ResolveMinWidth(modality, 44f, ControlMetrics.MinTouchTargetPt);
+        int count = Math.Min(Destinations?.Count ?? 0, MaxDestinations);
+        float requiredCompactWidth = count > 0
+            ? (count * minItemWidth) + (Math.Max(0, count - 1) * 4f) + 16f + safe.Left + safe.Right
+            : 0f;
+        float viewportW = b.ViewportWidth;
+        bool scrollable = count > 0 && viewportW > 0f && requiredCompactWidth > viewportW;
+
         Style barStyle = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
-            MinHeight = Dimension.Px(itemHeight + safe.Bottom),
+            Height = scrollable ? Dimension.Px(scrollableBarHeight) : Dimension.Auto,
+            MinHeight = Dimension.Px(scrollable ? scrollableBarHeight : itemHeight + safe.Bottom),
             FlexShrink = 0f,
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Center,
-            JustifyContent = JustifyContent.SpaceAround,
+            JustifyContent = scrollable ? JustifyContent.FlexStart : JustifyContent.SpaceAround,
             Background = ColorToken.FromTheme(ThemeColorId.Surface),
             Padding = new Edges(4f, 8f + safe.Right, 4f + safe.Bottom, 8f + safe.Left),
             GapColumn = 4f,
         };
-        _ = b.OpenBox(in barStyle);
-        RenderDestinations(ref b, selfId, WindowSizeClass.Compact, modality);
-        b.CloseBox();
+        if (scrollable)
+        {
+            _ = b.OpenScrollView(
+                in barStyle,
+                ScrollDirection.Horizontal,
+                showScrollbar: false,
+                selfId.Value,
+                CompactBarScrollKey,
+                InteractionFlags.Scrollable);
+            RenderDestinations(ref b, selfId, WindowSizeClass.Compact, modality, compactScrollable: true);
+            b.CloseScrollView();
+        }
+        else
+        {
+            _ = b.OpenBox(in barStyle);
+            RenderDestinations(ref b, selfId, WindowSizeClass.Compact, modality, compactScrollable: false);
+            b.CloseBox();
+        }
     }
 
     private void RenderDestinations(
         scoped ref FrameBuilder b,
         ComponentId selfId,
         WindowSizeClass sizeClass,
-        InputModality modality)
+        InputModality modality,
+        bool compactScrollable = false)
     {
         IReadOnlyList<AdaptiveDestination>? destinations = Destinations;
         if (destinations is null || destinations.Count == 0)
@@ -451,8 +479,8 @@ public sealed class AdaptiveScaffold : RaviaComponent
 
             Style itemStyle = global::Ravia.Style.Default with
             {
-                FlexGrow = sizeClass == WindowSizeClass.Compact ? 1f : 0f,
-                FlexShrink = 1f,
+                FlexGrow = sizeClass == WindowSizeClass.Compact && !compactScrollable ? 1f : 0f,
+                FlexShrink = compactScrollable ? 0f : 1f,
                 Width = sizeClass == WindowSizeClass.Compact ? Dimension.Auto : Dimension.Percent(100f),
                 MinWidth = Dimension.Px(ControlMetrics.ResolveMinWidth(modality, 44f, ControlMetrics.MinTouchTargetPt)),
                 MinHeight = Dimension.Px(minH),

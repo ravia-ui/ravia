@@ -200,7 +200,7 @@ public sealed partial class FrameLoopController
             return stats;
         }
 
-        if (!hasFreshLayout && !_scene.HasGpuViewports && !_scene.HasVideos && !_scene.HasNativeHosts)
+        if (!hasFreshLayout)
         {
             _ = _renderer.ComputeLayoutOnly(_arena);
         }

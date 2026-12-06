@@ -623,7 +623,7 @@ internal sealed partial class RazorCodeEmitter
         }
 
         bool needsTextDynamicFallback = isText && NeedsInheritedDynamicTextFallback(parsedClass);
-        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         bool hasGestureEvents = HasAnyGestureEvent(boundEvents);
         bool needsNodeExt = (isText && (HasInheritedNodeExt || parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null)) ||
                             (isContainer && (parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null));

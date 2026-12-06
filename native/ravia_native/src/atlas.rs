@@ -52,6 +52,7 @@ struct MeasureCacheKey {
     line_height_bits: u32,
     font_weight: u16,
     max_width_bits: Option<u32>,
+    min_content: bool,
 }
 
 /// Cached text measurement referencing its verified text slice in `measure_text_arena`.
@@ -351,6 +352,30 @@ impl GlyphAtlas {
         font_weight: u16,
         max_width: Option<f32>,
     ) -> (f32, f32) {
+        self.measure_text_inner(text, font_size, line_height, font_weight, max_width, false)
+    }
+
+    /// Measures CSS `min-content` logical `(width, height)` by wrapping only at word boundaries
+    /// (`Wrap::Word`), never breaking mid-word into 1-glyph-per-line vertical towers.
+    pub(crate) fn measure_text_min_content(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        line_height: f32,
+        font_weight: u16,
+    ) -> (f32, f32) {
+        self.measure_text_inner(text, font_size, line_height, font_weight, None, true)
+    }
+
+    fn measure_text_inner(
+        &mut self,
+        text: &str,
+        font_size: f32,
+        line_height: f32,
+        font_weight: u16,
+        max_width: Option<f32>,
+        min_content: bool,
+    ) -> (f32, f32) {
         let safe_size = if font_size.is_finite() {
             font_size.clamp(6.0, 256.0)
         } else {
@@ -368,7 +393,11 @@ impl GlyphAtlas {
         self.ensure_emoji_font_loaded_if_needed(text);
 
         let clamped_weight = font_weight.clamp(100, 900);
-        let safe_max_width = max_width.filter(|w| w.is_finite()).map(|w| w.max(0.0));
+        let safe_max_width = if min_content {
+            None
+        } else {
+            max_width.filter(|w| w.is_finite()).map(|w| w.max(0.0))
+        };
         let max_width_bits = safe_max_width.map(|w| if w == 0.0 { 0 } else { w.to_bits() });
         let cache_key = MeasureCacheKey {
             text_hash: fnv1a_64(text.as_bytes()),
@@ -377,6 +406,7 @@ impl GlyphAtlas {
             line_height_bits: safe_line_height.to_bits(),
             font_weight: clamped_weight,
             max_width_bits,
+            min_content,
         };
         if let Some(entry) = self.measure_cache.get(&cache_key).copied() {
             let start = entry.text_start as usize;
@@ -389,16 +419,23 @@ impl GlyphAtlas {
         let metrics = Metrics::new(safe_size, safe_line_height);
         self.scratch_buffer
             .set_metrics(&mut self.font_system, metrics);
-        self.scratch_buffer.set_wrap(
-            &mut self.font_system,
-            if safe_max_width.is_some() {
-                Wrap::WordOrGlyph
-            } else {
-                Wrap::None
-            },
-        );
-        self.scratch_buffer
-            .set_size(&mut self.font_system, safe_max_width, None);
+        if min_content {
+            self.scratch_buffer
+                .set_wrap(&mut self.font_system, Wrap::Word);
+            self.scratch_buffer
+                .set_size(&mut self.font_system, Some(0.001), None);
+        } else {
+            self.scratch_buffer.set_wrap(
+                &mut self.font_system,
+                if safe_max_width.is_some() {
+                    Wrap::WordOrGlyph
+                } else {
+                    Wrap::None
+                },
+            );
+            self.scratch_buffer
+                .set_size(&mut self.font_system, safe_max_width, None);
+        }
         let attrs = Attrs::new()
             .family(Family::SansSerif)
             .weight(Weight(clamped_weight));

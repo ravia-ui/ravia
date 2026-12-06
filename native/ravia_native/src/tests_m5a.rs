@@ -1593,3 +1593,168 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
         .measure_text("StillWorks", 16.0, 20.0, 400, None);
     assert!(w_after > 10.0 && h_after >= 16.0);
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn narrow_flex_wrap_row_with_bold_and_normal_text_does_not_explode_min_content_height() {
+    let mut ctx = RaviaContext::new();
+    let title = "M5b.2 — 2D DataGrid & FLIP transition-layout";
+    let subtitle = "50 × 14 virtualized sticky-header shift grid + 0-flicker same-frame FLIP motion (0 B steady-state GC)";
+
+    // 1. Direct min-content assertions: both normal and bold/ext paths wrap strictly at word boundaries.
+    let (norm_max_w, _) = ctx
+        .atlas_mut()
+        .measure_text(subtitle, 12.0, 17.0, 400, None);
+    let (norm_min_w, norm_min_h) = ctx
+        .atlas_mut()
+        .measure_text_min_content(subtitle, 12.0, 17.0, 400);
+    assert!(
+        norm_min_w > 20.0 && norm_min_w < norm_max_w * 0.5,
+        "expected word-wrapped min-content width < half of max-content ({norm_max_w}), got {norm_min_w}"
+    );
+    assert!(
+        norm_min_h < 400.0,
+        "min-content height must wrap by words, not per-glyph (~1700pt), got {norm_min_h}"
+    );
+
+    let bold_req = ExtTextRequest {
+        font_size: 18.0,
+        line_height: 22.0,
+        font_weight: 700,
+        text_color: literal_rgba(248, 250, 252, 255),
+        no_wrap: false,
+        ellipsis: false,
+        ext: None,
+        spans: &[],
+        max_width_logical: None,
+        dpi_scale: 1.0,
+        os_text_scale: 1.0,
+    };
+    let (bold_max_w, _) = ctx.atlas_mut().measure_text_ext(title, bold_req);
+    let (bold_min_w, bold_min_h) = ctx
+        .atlas_mut()
+        .measure_text_ext_min_content(title, bold_req);
+    assert!(
+        bold_min_w > 30.0 && bold_min_w < bold_max_w * 0.65,
+        "bold min-content width must be longest word, not full unwrapped ({bold_max_w}), got {bold_min_w}"
+    );
+    assert!(
+        bold_min_h < 300.0,
+        "bold min-content height must wrap by words, got {bold_min_h}"
+    );
+
+    // 2. End-to-end Taffy layout at narrow 300x700 viewport: <Col> inside <Row Class="flex-wrap">
+    // without explicit min-w-0 must NOT explode vertically or push sibling controls off-screen.
+    let mut utf8 = Vec::new();
+    let title_off = 0_u32;
+    utf8.extend_from_slice(title.as_bytes());
+    let sub_off = utf8.len() as u32;
+    utf8.extend_from_slice(subtitle.as_bytes());
+
+    let mut root_s = default_style();
+    root_s.direction = 1; // Column
+    root_s.width = Dimension {
+        unit: DimensionUnit::Percent as u32,
+        value: 100.0,
+    };
+    root_s.height = Dimension {
+        unit: DimensionUnit::Percent as u32,
+        value: 100.0,
+    };
+    root_s.padding = Edges {
+        top: 16.0,
+        right: 16.0,
+        bottom: 16.0,
+        left: 16.0,
+    };
+    root_s.gap_row = 12.0;
+
+    let mut header_row_s = default_style();
+    header_row_s.direction = 0; // Row
+    header_row_s.flex_wrap = 1; // Wrap
+    header_row_s.align_items = 2; // Center
+    header_row_s.justify_content = 3; // SpaceBetween
+    header_row_s.gap_row = 8.0;
+    header_row_s.gap_column = 8.0;
+
+    let mut title_col_s = default_style();
+    title_col_s.direction = 1; // Column (intentionally no explicit min-w-0)
+    title_col_s.gap_row = 4.0;
+
+    let mut title_txt_s = default_style();
+    title_txt_s.font_size = 18.0;
+    title_txt_s.line_height = 22.0;
+    title_txt_s.font_weight = 700;
+
+    let mut sub_txt_s = default_style();
+    sub_txt_s.font_size = 12.0;
+    sub_txt_s.line_height = 17.0;
+    sub_txt_s.font_weight = 400;
+
+    let mut body_s = default_style();
+    body_s.flex_grow = 1.0;
+    body_s.min_height = Dimension {
+        unit: DimensionUnit::Pixels as u32,
+        value: 0.0,
+    };
+
+    let mut n0 = make_node(ELEMENT_KIND_CONTAINER, root_s);
+    n0.first_child_index = 1;
+    n0.child_count = 2;
+
+    let mut n1 = make_node(ELEMENT_KIND_CONTAINER, header_row_s);
+    n1.first_child_index = 2;
+    n1.next_sibling_index = 5;
+    n1.child_count = 1;
+
+    let mut n2 = make_node(ELEMENT_KIND_CONTAINER, title_col_s);
+    n2.first_child_index = 3;
+    n2.child_count = 2;
+
+    let mut n3 = make_node(ELEMENT_KIND_TEXT, title_txt_s);
+    n3.text_utf8_offset = title_off;
+    n3.text_utf8_length = title.len() as u32;
+    n3.next_sibling_index = 4;
+
+    let mut n4 = make_node(ELEMENT_KIND_TEXT, sub_txt_s);
+    n4.text_utf8_offset = sub_off;
+    n4.text_utf8_length = subtitle.len() as u32;
+
+    let n5 = make_node(ELEMENT_KIND_CONTAINER, body_s);
+
+    let nodes = [n0, n1, n2, n3, n4, n5];
+    let mut boxes = [LayoutBox::default(); 6];
+    let mut pkt = FramePacket::empty();
+    pkt.nodes = nodes.as_ptr();
+    pkt.node_count = nodes.len() as u32;
+    pkt.root_node_index = 0;
+    pkt.utf8_bytes = utf8.as_ptr();
+    pkt.utf8_byte_count = utf8.len() as u32;
+    pkt.layout_boxes_out = boxes.as_mut_ptr();
+    pkt.logical_width = 300.0;
+    pkt.logical_height = 700.0;
+    pkt.dpi_scale = 1.0;
+    pkt.os_text_scale = 1.0;
+
+    let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid packet");
+    ctx.compute_layout(&mut validated).expect("layout succeeds");
+
+    // Header row & title column must stay compact (< 160pt tall) and within 268pt inner width,
+    // leaving >= 450pt of vertical space visible for the sibling body/DataGrid below!
+    assert!(
+        boxes[2].width <= 269.0,
+        "title_col width should shrink to fit 268pt inner width, got {}",
+        boxes[2].width
+    );
+    assert!(
+        boxes[2].height < 160.0,
+        "title_col height must not explode (was ~1743pt), got {}",
+        boxes[2].height
+    );
+    assert!(
+        boxes[5].y < 200.0 && boxes[5].height > 450.0,
+        "sibling body must remain visible on screen, got y={} h={}",
+        boxes[5].y,
+        boxes[5].height
+    );
+}

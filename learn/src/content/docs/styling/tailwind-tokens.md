@@ -62,7 +62,7 @@ Prefix any utility with an optional responsive width breakpoint (**`sm:`** `≥ 
 | **Text Wrapping & Ellipsis** | `whitespace-normal`, `whitespace-nowrap`, `text-ellipsis`, `text-clip`, `truncate` (`overflow-hidden whitespace-nowrap text-ellipsis`; propagates to `<Button>` label text) |
 | **Image Fit (`<Image>`)** | `object-fill`, `object-cover`, `object-contain`, `object-none` (also supports `hover:object-*` / `focus:object-*`) |
 | **GPU Opacity & Transforms** | `opacity-0`–`opacity-100`, `opacity-[0.35]`, `scale-*` / `scale-x-*` / `scale-y-*` / `scale-[1.03]`, `translate-x-*` / `translate-y-*` / `-translate-x-*` / `-translate-y-*`, `origin-center` / `origin-top-left` / … (0 Flexbox relayouts; supported in base, `sm:`–`xl:`, `hover:`/`focus:`/`active:`, and custom component `StyleOverride`) |
-| **Transitions & Presets** | `transition`, `transition-none`, `transition-all`, `transition-colors`, `transition-opacity`, `transition-shadow`, `transition-transform`, `duration-0`–`duration-1000`, `duration-[250ms]`, `ease-linear` / `ease-in` / `ease-out` / `ease-in-out` / `ease-spring`, `animate-none` / `animate-spin` / `animate-pulse` / `animate-bounce` / `animate-ping` (base & conditional ternaries only) |
+| **Transitions & Presets** | `transition`, `transition-none`, `transition-all`, `transition-colors`, `transition-opacity`, `transition-shadow`, `transition-transform`, `transition-layout`, `duration-0`–`duration-1000`, `duration-[250ms]`, `ease-linear` / `ease-in` / `ease-out` / `ease-in-out` / `ease-spring`, `animate-none` / `animate-spin` / `animate-pulse` / `animate-bounce` / `animate-ping` (base & conditional ternaries only) |
 
 ## Colors (Semantic & Literal)
 

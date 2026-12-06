@@ -1,0 +1,253 @@
+@using Ravia.Controls
+@implements IDataGridCellTextProvider
+
+<Col Class="w-full h-full flex-1 min-h-0 p-4 gap-3 bg-app">
+    <Row Class="items-center justify-between flex-wrap gap-2">
+        <Col Class="gap-1 min-w-0">
+            <Text Class="text-lg font-bold text-primary">M5b.2 — 2D DataGrid &amp; FLIP transition-layout</Text>
+            <Text Class="text-xs text-secondary">50 × 14 virtualized sticky-header shift grid + 0-flicker same-frame FLIP motion (0 B steady-state GC)</Text>
+        </Col>
+        <Row Class="items-center gap-2 flex-wrap">
+            <Button OnClick="ReverseCards" Class="min-h-11 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-xs font-medium text-primary hover:bg-surface-hover">Reverse FLIP</Button>
+            <Button OnClick="RotateCards" Class="min-h-11 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-xs font-medium text-primary hover:bg-surface-hover">Rotate</Button>
+            <Button OnClick="ToggleColumns" Class="min-h-11 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-xs font-medium text-primary hover:bg-surface-hover">@(_wideGrid ? "2 Cols" : "4 Cols")</Button>
+            <Button OnClick="CopySelection" Class="min-h-11 px-3 py-2 rounded-lg bg-accent-muted border border-accent text-xs font-semibold text-primary hover:bg-surface-hover">Copy TSV</Button>
+        </Row>
+    </Row>
+
+    @* FLIP transition-layout playground *@
+    <Box Class="@(_wideGrid ? "grid grid-cols-2 md:grid-cols-4 gap-2" : "grid grid-cols-2 gap-2")">
+        @foreach (FlipCardItem card in _cards)
+        {
+            <Box @key="card.Id"
+                 Class="transition-layout transition-colors ease-spring px-3 py-2 rounded-lg bg-surface-elevated border border-subtle">
+                <Row Class="items-center justify-between gap-2">
+                    <Text Class="text-xs font-semibold text-primary truncate">@card.Label</Text>
+                    <Text Class="text-xs text-accent font-medium">@card.ShiftTag</Text>
+                </Row>
+            </Box>
+        }
+    </Box>
+
+    @* Status bar *@
+    <Row Class="items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle">
+        <Text Class="text-xs text-secondary truncate">@_statusText</Text>
+        <Text Class="text-xs text-secondary">Drag / Shift+Click / Arrows / Cmd+A / Cmd+C / Right-Click</Text>
+    </Row>
+
+    @* 50 × 14 2D virtualized sticky-header <DataGrid> *@
+    <DataGrid RowCount="@_staffNames.Length"
+              ColumnCount="@_dayLabels.Length"
+              RowHeaderWidth="136"
+              HeaderHeight="44"
+              RowHeight="36"
+              DefaultColumnWidth="94"
+              Selection="@_selection"
+              SelectionChanged="OnSelectionChanged"
+              CellTextProvider="@this"
+              OnCellClick="OnCellClicked"
+              OnCellDoubleClick="OnCellDoubleClicked"
+              OnContextMenu="OnGridContextMenu"
+              OnCopy="OnGridCopied"
+              Class="flex-1 min-h-0"
+              AriaLabel="50 by 14 weekly staff shift schedule"
+              TestId="m5b2-schedule-grid">
+        <CornerTemplate Context="ctx">
+            <Text Class="text-xs font-semibold text-secondary px-2 truncate">Staff (50)</Text>
+        </CornerTemplate>
+        <ColumnHeaderTemplate Context="ctx">
+            <Text Class="text-xs font-semibold text-primary px-2 truncate">@_dayLabels[ctx.ColumnIndex]</Text>
+        </ColumnHeaderTemplate>
+        <RowHeaderTemplate Context="ctx">
+            <Text Class="text-xs font-medium text-primary px-2 truncate">@_staffNames[ctx.RowIndex]</Text>
+        </RowHeaderTemplate>
+        <CellTemplate Context="ctx">
+            <Text Class="@(ctx.IsActiveCell ? "text-xs font-bold text-primary px-2 truncate" : "text-xs text-primary px-2 truncate")">@GetShiftLabel(ctx.RowIndex, ctx.ColumnIndex)</Text>
+        </CellTemplate>
+    </DataGrid>
+</Col>
+
+@code {
+    private sealed record FlipCardItem(int Id, string Label, string ShiftTag);
+
+    private static readonly string[] ShiftCodes = ["08:00-16:00", "12:00-20:00", "16:00-23:00", "OFF", "07:00-15:00"];
+    private static readonly string[] _dayLabels =
+    [
+        "Mon 01", "Tue 02", "Wed 03", "Thu 04", "Fri 05", "Sat 06", "Sun 07",
+        "Mon 08", "Tue 09", "Wed 10", "Thu 11", "Fri 12", "Sat 13", "Sun 14",
+    ];
+
+    private static readonly string[] _staffNames = BuildStaffNames();
+    private readonly byte[] _shifts = BuildInitialShifts();
+    private readonly List<FlipCardItem> _cards =
+    [
+        new(1, "Kitchen Lead", "AM"),
+        new(2, "Barista Station", "MID"),
+        new(3, "Floor Host", "PM"),
+        new(4, "Pastry Prep", "AM"),
+    ];
+
+    private bool _wideGrid = true;
+    private DataGridCellRange _selection = DataGridCellRange.Single(0, 0);
+    private string _statusText = "Selected: R1:C1 (08:00-16:00)";
+
+    [CascadingParameter]
+    private IOverlayService? Overlays { get; set; }
+
+    private static string[] BuildStaffNames()
+    {
+        var names = new string[50];
+        for (int i = 0; i < names.Length; i++)
+        {
+            names[i] = $"Staff #{i + 1:00}";
+        }
+
+        return names;
+    }
+
+    private static byte[] BuildInitialShifts()
+    {
+        var data = new byte[50 * 14];
+        for (int r = 0; r < 50; r++)
+        {
+            for (int c = 0; c < 14; c++)
+            {
+                data[(r * 14) + c] = (byte)((r + c) % ShiftCodes.Length);
+            }
+        }
+
+        return data;
+    }
+
+    private string GetShiftLabel(int row, int col)
+    {
+        int idx = (row * 14) + col;
+        return (uint)idx < (uint)_shifts.Length ? ShiftCodes[_shifts[idx]] : string.Empty;
+    }
+
+    public string? GetCellText(int rowIndex, int columnIndex) => GetShiftLabel(rowIndex, columnIndex);
+
+    private void ReverseCards()
+    {
+        _cards.Reverse();
+        _statusText = "FLIP reversed 4 cards";
+    }
+
+    private void RotateCards()
+    {
+        if (_cards.Count > 1)
+        {
+            FlipCardItem first = _cards[0];
+            _cards.RemoveAt(0);
+            _cards.Add(first);
+            _statusText = $"FLIP rotated '{first.Label}' to end";
+        }
+    }
+
+    private void ToggleColumns()
+    {
+        _wideGrid = !_wideGrid;
+        _statusText = _wideGrid ? "FLIP reflowed to 4 columns" : "FLIP reflowed to 2 columns";
+    }
+
+    private void OnSelectionChanged(DataGridCellRange range)
+    {
+        _selection = range;
+        _statusText = range.IsEmpty
+            ? "Selection cleared"
+            : $"Selected: R{range.MinRow + 1}:C{range.MinColumn + 1}..R{range.MaxRow + 1}:C{range.MaxColumn + 1} ({range.RowSpan}×{range.ColumnSpan})";
+    }
+
+    private void OnCellClicked(DataGridCellEvent ev)
+    {
+        _statusText = $"Clicked {_staffNames[ev.RowIndex]} / {_dayLabels[ev.ColumnIndex]}: {GetShiftLabel(ev.RowIndex, ev.ColumnIndex)}";
+    }
+
+    private void OnCellDoubleClicked(DataGridCellEvent ev)
+    {
+        int idx = (ev.RowIndex * 14) + ev.ColumnIndex;
+        if ((uint)idx < (uint)_shifts.Length)
+        {
+            _shifts[idx] = (byte)((_shifts[idx] + 1) % ShiftCodes.Length);
+            _statusText = $"Updated {_staffNames[ev.RowIndex]} / {_dayLabels[ev.ColumnIndex]} → {ShiftCodes[_shifts[idx]]}";
+        }
+    }
+
+    private void OnGridCopied(DataGridCellRange range)
+    {
+        _statusText = $"Copied {range.RowSpan}×{range.ColumnSpan} cells as TSV";
+    }
+
+    private void CopySelection()
+    {
+        if (_selection.IsEmpty)
+        {
+            return;
+        }
+
+        var sb = new System.Text.StringBuilder();
+        for (int r = _selection.MinRow; r <= _selection.MaxRow; r++)
+        {
+            if (r > _selection.MinRow) sb.Append('\n');
+            for (int c = _selection.MinColumn; c <= _selection.MaxColumn; c++)
+            {
+                if (c > _selection.MinColumn) sb.Append('\t');
+                sb.Append(GetShiftLabel(r, c));
+            }
+        }
+
+        Bridge.Clipboard.SetText(sb.ToString());
+        _statusText = $"Copied {_selection.RowSpan}×{_selection.ColumnSpan} cells to clipboard";
+    }
+
+    private void OnGridContextMenu(DataGridContextMenuEvent ev)
+    {
+        if (Overlays is null)
+        {
+            return;
+        }
+
+        RunAsync(async () =>
+        {
+            RaviaMenuItem[] items =
+            [
+                new RaviaMenuItem("copy", "Copy Selection (TSV)", RaviaIcon.Copy),
+                new RaviaMenuItem("cycle", "Cycle Shift", RaviaIcon.Refresh),
+                new RaviaMenuItem("off", "Mark OFF", RaviaIcon.Close),
+            ];
+            string? picked = await Overlays.ShowContextMenuAsync(items, ev.PointerX, ev.PointerY);
+            if (picked == "copy")
+            {
+                CopySelection();
+                StateHasChanged();
+            }
+            else if (picked == "cycle" && !ev.Selection.IsEmpty)
+            {
+                for (int r = ev.Selection.MinRow; r <= ev.Selection.MaxRow; r++)
+                {
+                    for (int c = ev.Selection.MinColumn; c <= ev.Selection.MaxColumn; c++)
+                    {
+                        int idx = (r * 14) + c;
+                        _shifts[idx] = (byte)((_shifts[idx] + 1) % ShiftCodes.Length);
+                    }
+                }
+
+                _statusText = $"Cycled {ev.Selection.RowSpan}×{ev.Selection.ColumnSpan} shifts";
+                StateHasChanged();
+            }
+            else if (picked == "off" && !ev.Selection.IsEmpty)
+            {
+                for (int r = ev.Selection.MinRow; r <= ev.Selection.MaxRow; r++)
+                {
+                    for (int c = ev.Selection.MinColumn; c <= ev.Selection.MaxColumn; c++)
+                    {
+                        _shifts[(r * 14) + c] = 3;
+                    }
+                }
+
+                _statusText = $"Marked {ev.Selection.RowSpan}×{ev.Selection.ColumnSpan} shifts OFF";
+                StateHasChanged();
+            }
+        });
+    }
+}

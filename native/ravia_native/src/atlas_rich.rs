@@ -63,6 +63,25 @@ impl GlyphAtlas {
     /// Measures logical `(width, height)` for extended `<Text>` or `<RichText>` with `0` steady-state
     /// Rust heap allocations on cache hits.
     pub fn measure_text_ext(&mut self, text: &str, req: ExtTextRequest<'_>) -> (f32, f32) {
+        self.measure_text_ext_inner(text, req, false)
+    }
+
+    /// Measures CSS `min-content` logical `(width, height)` for extended `<Text>` or `<RichText>`
+    /// by wrapping strictly at word boundaries (longest unbreakable word width).
+    pub(crate) fn measure_text_ext_min_content(
+        &mut self,
+        text: &str,
+        req: ExtTextRequest<'_>,
+    ) -> (f32, f32) {
+        self.measure_text_ext_inner(text, req, true)
+    }
+
+    fn measure_text_ext_inner(
+        &mut self,
+        text: &str,
+        req: ExtTextRequest<'_>,
+        min_content: bool,
+    ) -> (f32, f32) {
         let scale = if req.dpi_scale.is_finite() && req.dpi_scale > 0.0 {
             req.dpi_scale
         } else {
@@ -73,7 +92,7 @@ impl GlyphAtlas {
             return (0.0, eff_line_h_logical);
         }
         self.ensure_emoji_font_loaded_if_needed(text);
-        let entry = self.get_or_build_rich_layout(text, req);
+        let entry = self.get_or_build_rich_layout_inner(text, req, min_content);
         (
             (entry.measured_w_px / scale).ceil(),
             (entry.measured_h_px / scale).ceil().max(eff_line_h_logical),
@@ -85,6 +104,15 @@ impl GlyphAtlas {
         text: &str,
         req: ExtTextRequest<'_>,
     ) -> CachedRichEntry {
+        self.get_or_build_rich_layout_inner(text, req, false)
+    }
+
+    fn get_or_build_rich_layout_inner(
+        &mut self,
+        text: &str,
+        req: ExtTextRequest<'_>,
+        min_content: bool,
+    ) -> CachedRichEntry {
         let scale = if req.dpi_scale.is_finite() && req.dpi_scale > 0.0 {
             req.dpi_scale
         } else {
@@ -93,10 +121,14 @@ impl GlyphAtlas {
         let (eff_size_logical, eff_line_h_logical) = resolve_effective_metrics(req);
         let size_px = (eff_size_logical * scale).clamp(6.0, 512.0);
         let line_h_px = (eff_line_h_logical * scale).clamp(1.0, 2048.0);
-        let max_w_px = req
-            .max_width_logical
-            .filter(|w| w.is_finite() && *w > 0.0)
-            .map(|w| w * scale);
+        let effective_min_content = min_content && !req.no_wrap;
+        let max_w_px = if effective_min_content {
+            None
+        } else {
+            req.max_width_logical
+                .filter(|w| w.is_finite() && *w > 0.0)
+                .map(|w| w * scale)
+        };
         let ext_flags = req.ext.map_or(0, |e| e.flags & NODE_EXT_LAYOUT_FLAGS_MASK);
         let ext_family_id = req.ext.map_or(0, |e| e.font_family_id);
         let ext_letter_spacing = req.ext.map_or(0.0, |e| e.safe_letter_spacing());
@@ -120,6 +152,7 @@ impl GlyphAtlas {
             letter_spacing_px_bits: ext_letter_spacing.to_bits(),
             no_wrap: req.no_wrap,
             ellipsis: effective_ellipsis,
+            min_content: effective_min_content,
             dpi_scale_bits: scale.to_bits(),
             os_text_scale_bits: req.os_text_scale.to_bits(),
         };
@@ -140,6 +173,7 @@ impl GlyphAtlas {
             line_h_px,
             max_w_px,
             effective_ellipsis,
+            effective_min_content,
             scale,
         )
     }
@@ -154,6 +188,7 @@ impl GlyphAtlas {
         line_h_px: f32,
         max_w_px: Option<f32>,
         effective_ellipsis: bool,
+        min_content: bool,
         scale: f32,
     ) -> CachedRichEntry {
         if self.rich_cache.entries.len() >= MAX_RICH_CACHE_ENTRIES
@@ -410,7 +445,21 @@ impl GlyphAtlas {
                 let line_start_raw = idx;
                 let mut line_end_raw = seg_end;
 
-                if let Some(limit) = wrap_limit_px {
+                if min_content {
+                    let mut scan = idx;
+                    let mut saw_non_ws = false;
+                    while scan < seg_end {
+                        if self.rich_cache.raw_scratch[scan].is_whitespace {
+                            if saw_non_ws {
+                                line_end_raw = scan + 1;
+                                break;
+                            }
+                        } else {
+                            saw_non_ws = true;
+                        }
+                        scan += 1;
+                    }
+                } else if let Some(limit) = wrap_limit_px {
                     let mut scan = idx;
                     while scan < seg_end {
                         let g = self.rich_cache.raw_scratch[scan];
@@ -433,6 +482,13 @@ impl GlyphAtlas {
                 }
 
                 let mut emit_end = line_end_raw;
+                if min_content {
+                    while emit_end > line_start_raw
+                        && self.rich_cache.raw_scratch[emit_end - 1].is_whitespace
+                    {
+                        emit_end -= 1;
+                    }
+                }
                 if req.no_wrap && effective_ellipsis {
                     if let Some(limit) = max_w_px {
                         let full_w = measure_raw_slice_width(

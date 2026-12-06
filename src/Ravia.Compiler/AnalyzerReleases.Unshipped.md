@@ -28,3 +28,4 @@ RAV033 | Ravia.DI | Error | Invalid, duplicate, or inaccessible @inject / [Injec
 RAV034 | Ravia.Tailwind | Error | Invalid custom theme definition in ravia.theme.json or ravia.theme.css
 RAV035 | Ravia.Assets | Error | Invalid, duplicate, or missing-Family RaviaFont declaration
 RAV036 | Ravia.Razor | Error | Invalid RichText or Span placement, child element, or layout utility token
+RAV037 | Ravia.Motion | Warning | transition-layout inside an unkeyed loop requires an explicit @key attribute

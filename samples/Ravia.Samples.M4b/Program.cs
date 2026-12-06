@@ -15,15 +15,7 @@ bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check
 var routes = new RouteRegistry()
     .MapModule(new DemoRouteModule());
 
-using var shell = new ShellNavigationController(routes, [
-    new ShellBranch("feed", "/"),
-    new ShellBranch("spots", "/spots"),
-    new ShellBranch("controls", "/controls"),
-    new ShellBranch("di-l10n", "/di-l10n"),
-    new ShellBranch("typography", "/typography"),
-    new ShellBranch("studio", "/studio"),
-    new ShellBranch("canvas", "/canvas"),
-]);
+using var shell = new ShellNavigationController(routes, DemoRouteModule.CreateBranches());
 using var overlays = new OverlayController();
 
 RaviaLocalization localization = DemoLocalization.Create();

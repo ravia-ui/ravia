@@ -179,7 +179,7 @@ internal sealed partial class RazorCodeEmitter
         // Inherit ONLY TextColor from parent text scopes (never FontSize/LineHeight/FontWeight/TextNoWrap/TextEllipsis).
         SeedInheritedIconTextColor(parsedClass);
         bool needsIconDynamicColor = NeedsInheritedDynamicIconTextColor(parsedClass);
-        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
                           needsIconDynamicColor || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;
@@ -417,7 +417,7 @@ internal sealed partial class RazorCodeEmitter
 
         SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: true);
         bool needsTextDynamicFallback = NeedsInheritedDynamicTextFallback(parsedClass);
-        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
                           needsTextDynamicFallback || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;

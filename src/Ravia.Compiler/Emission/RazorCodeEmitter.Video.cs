@@ -150,7 +150,7 @@ internal sealed partial class RazorCodeEmitter
             .AppendLine(");");
 
         AppendIndent(innerIndent);
-        bool needsNodeVisuals = parsedClass.HasAnyNodeVisuals || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr, forceCapture: needsNodeVisuals);
         if (nodeVar is null)
         {

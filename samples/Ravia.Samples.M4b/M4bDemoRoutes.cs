@@ -5,6 +5,19 @@ namespace Ravia.Samples.M4b;
 /// <summary>Composable reflection-free route module for the M4b showcase app.</summary>
 public sealed class DemoRouteModule : IRouteModule
 {
+    /// <summary>Creates the canonical top-level <see cref="ShellBranch"/> array shared by desktop app startup and previews.</summary>
+    public static ShellBranch[] CreateBranches() =>
+    [
+        new ShellBranch("feed", "/"),
+        new ShellBranch("spots", "/spots"),
+        new ShellBranch("controls", "/controls"),
+        new ShellBranch("di-l10n", "/di-l10n"),
+        new ShellBranch("typography", "/typography"),
+        new ShellBranch("studio", "/studio"),
+        new ShellBranch("canvas", "/canvas"),
+        new ShellBranch("grid", "/grid"),
+    ];
+
     /// <inheritdoc />
     public void RegisterRoutes(RouteRegistry registry)
     {
@@ -22,7 +35,8 @@ public sealed class DemoRouteModule : IRouteModule
                 new RouteOptions(BranchId: "di-l10n"))
             .Map("/typography", static _ => new M5a1TypographyPage(), new RouteOptions(BranchId: "typography"))
             .Map("/studio", static _ => new M5a2StudioVisualsPage(), new RouteOptions(BranchId: "studio"))
-            .Map("/canvas", static _ => new M5b1CanvasGesturesPage(), new RouteOptions(BranchId: "canvas"));
+            .Map("/canvas", static _ => new M5b1CanvasGesturesPage(), new RouteOptions(BranchId: "canvas"))
+            .Map("/grid", static _ => new M5b2DataGridFlipPage(), new RouteOptions(BranchId: "grid"));
     }
 }
 

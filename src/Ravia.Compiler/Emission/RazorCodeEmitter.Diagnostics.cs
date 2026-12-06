@@ -26,6 +26,9 @@ internal sealed partial class RazorCodeEmitter
     }
 
     private readonly List<DiagnosticsSourceEntry> _sourceEntries = new();
+    private string _currentElementTagName = string.Empty;
+    private SourceSpan _currentElementSpan;
+    private bool _currentElementHasExplicitKey;
 
     private void EmitElementDiagnostics(
         RazorElementNode el,
@@ -34,6 +37,10 @@ internal sealed partial class RazorCodeEmitter
         string keyArg,
         int indent)
     {
+        _currentElementTagName = el.TagName;
+        _currentElementSpan = el.Span;
+        _currentElementHasExplicitKey = explicitKeyExpr is not null;
+
         if (baseKey > 0 && baseKey < ChildCallSiteKeyMask)
         {
             _sourceEntries.Add(new DiagnosticsSourceEntry(baseKey, el.Span, el.TagName, ExtractRawClassAttribute(el)));

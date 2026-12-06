@@ -93,6 +93,7 @@ public sealed partial class ScrollStateTable
 
         ref ScrollSlot slot = ref _slots[idx];
         float safeDx = slot.AllowsX && float.IsFinite(deltaX) ? deltaX : 0f;
+        ClearAutoScroll(ref slot);
         float safeDy = slot.AllowsY && float.IsFinite(deltaY) ? deltaY : 0f;
         float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
         float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
@@ -277,6 +278,7 @@ public sealed partial class ScrollStateTable
             slot.VelocityY = 0f;
             slot.IsRubberBanding = false;
             slot.IsTouchFling = false;
+            ClearAutoScroll(ref slot);
             if (!slot.IsPullAnimating)
             {
                 SetAnimating(ref slot, false);
@@ -289,6 +291,7 @@ public sealed partial class ScrollStateTable
         slot.VelocityY = vy;
         slot.IsRubberBanding = false;
         slot.IsTouchFling = true;
+        ClearAutoScroll(ref slot);
         SetAnimating(ref slot, true);
         host.MarkComponentDirty(slot.OwnerId);
         return true;
@@ -324,7 +327,11 @@ public sealed partial class ScrollStateTable
                 remaining -= subDt;
                 _ = StepPullToRefreshSpring(ref slot, subDt);
 
-                if (slot.IsRubberBanding)
+                if (slot.IsAutoScrolling)
+                {
+                    StepAutoScrollSubStep(ref slot, maxX, maxY, subDt);
+                }
+                else if (slot.IsRubberBanding)
                 {
                     if (appleProfile)
                     {
@@ -383,7 +390,7 @@ public sealed partial class ScrollStateTable
                 slot.OffsetY <= maxY + PositionEpsilon &&
                 MathF.Abs(slot.VelocityY) <= VelocityEpsilon);
 
-            if (settledX && settledY && !slot.IsPullAnimating)
+            if (settledX && settledY && !slot.IsPullAnimating && !slot.IsAutoScrolling)
             {
                 slot.OffsetX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
                 slot.OffsetY = slot.AllowsY ? Math.Clamp(slot.OffsetY, 0f, maxY) : 0f;

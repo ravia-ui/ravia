@@ -23,6 +23,7 @@ public sealed partial class ComponentHost : IComponentHost
 
     private readonly AnimationPool _animations;
     private readonly RipplePool _ripples = new();
+    private readonly FlipLayoutTable _flipLayouts = new();
     private RaviaCallback[] _postPruneCallbacks = new RaviaCallback[InitialPostPruneCapacity];
     private RaviaCallback[] _postPruneDrainScratch = new RaviaCallback[InitialPostPruneCapacity];
     private int _postPruneCallbackCount;
@@ -99,6 +100,9 @@ public sealed partial class ComponentHost : IComponentHost
 
     /// <summary>Pre-allocated zero-GC SDF tap-ripple pool owned by this host.</summary>
     public RipplePool Ripples => _ripples;
+
+    /// <summary>Lazy-allocated zero-GC FLIP layout-motion table (<c>transition-layout</c>) owned by this host.</summary>
+    public FlipLayoutTable FlipLayouts => _flipLayouts;
 
     /// <summary>Zero-GC read-only <c>&lt;SelectionArea&gt;</c> state table owned by this host.</summary>
     public SelectionAreaStateTable SelectionAreas => _selectionAreas;
@@ -215,11 +219,13 @@ public sealed partial class ComponentHost : IComponentHost
         {
             _animations.SetPaused(true);
             _ripples.SetPaused(true);
+            _flipLayouts.SetPaused(true);
         }
         else if (state == AppLifecycleState.Active)
         {
             _animations.SetPaused(false);
             _ripples.SetPaused(false);
+            _flipLayouts.SetPaused(false);
         }
 
         for (int i = 1; i <= _allocatedSlots; i++)
