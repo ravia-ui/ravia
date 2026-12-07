@@ -61,7 +61,9 @@ public readonly record struct MapLibreCameraDelta(
     double PitchDelta = 0.0,
     float AnchorX = 0f,
     float AnchorY = 0f,
-    bool HasAnchor = false);
+    bool HasAnchor = false,
+    int DurationMs = 0,
+    bool UseEaseOut = false);
 
 /// <summary>
 /// Pluggable vector/globe map engine seam implemented by <c>NativeMapLibreEngine</c>
@@ -368,4 +370,87 @@ public interface IMapLibreEngine : IDisposable
 
     /// <summary>Clears any active URL query rules or rewrite callback from the runtime.</summary>
     Task ClearUrlTransformAsync(CancellationToken ct = default);
+
+    /// <summary>Registers dedicated zero-boxing UI-thread callbacks for observed offline region status and error events.</summary>
+    void AttachOfflineEventHandlers(
+        Action<MapOfflineRegionStatusEvent>? onStatusChanged,
+        Action<MapOfflineRegionErrorEvent>? onError);
+
+    /// <summary>Reads the active network status (<see cref="MapNetworkStatus.Online"/> or <see cref="MapNetworkStatus.Offline"/>).</summary>
+    MapNetworkStatus GetNetworkStatus();
+
+    /// <summary>Sets the active network status (<see cref="MapNetworkStatus.Online"/> or <see cref="MapNetworkStatus.Offline"/>).</summary>
+    void SetNetworkStatus(MapNetworkStatus status);
+
+    /// <summary>Runs a maintenance operation on the runtime's SQLite cache database.</summary>
+    Task RunCacheDatabaseOperationAsync(MapCacheDatabaseOperation operation, CancellationToken ct = default);
+
+    /// <summary>Updates the maximum byte limit of the runtime's ambient tile cache.</summary>
+    Task SetMaximumAmbientCacheSizeAsync(ulong maxBytes, CancellationToken ct = default);
+
+    /// <summary>Creates an offline region in the runtime's cache database (inactive until download is started).</summary>
+    Task<MapOfflineRegionInfo> CreateOfflineRegionAsync(
+        MapOfflineRegionDefinition definition,
+        ReadOnlyMemory<byte> metadata = default,
+        CancellationToken ct = default);
+
+    /// <summary>Reads a stored offline region by ID, or <c>null</c> when no matching region exists.</summary>
+    Task<MapOfflineRegionInfo?> GetOfflineRegionAsync(long regionId, CancellationToken ct = default);
+
+    /// <summary>Lists all offline regions stored in the runtime's cache database.</summary>
+    Task<IReadOnlyList<MapOfflineRegionInfo>> ListOfflineRegionsAsync(CancellationToken ct = default);
+
+    /// <summary>Merges offline regions from a side SQLite cache database file into this runtime's cache database.</summary>
+    Task<IReadOnlyList<MapOfflineRegionInfo>> MergeOfflineRegionsAsync(string sideDatabasePath, CancellationToken ct = default);
+
+    /// <summary>Replaces the arbitrary metadata bytes associated with an offline region.</summary>
+    Task<MapOfflineRegionInfo> UpdateOfflineRegionMetadataAsync(
+        long regionId,
+        ReadOnlyMemory<byte> metadata,
+        CancellationToken ct = default);
+
+    /// <summary>Reads the current download progress of an offline region.</summary>
+    Task<MapOfflineRegionStatus> GetOfflineRegionStatusAsync(long regionId, CancellationToken ct = default);
+
+    /// <summary>Reads expiration and staleness information for resources stored in an offline region.</summary>
+    Task<MapOfflineRegionExpiry> GetOfflineRegionExpiryAsync(long regionId, CancellationToken ct = default);
+
+    /// <summary>Enables or disables runtime progress and error events for an offline region.</summary>
+    Task SetOfflineRegionObservedAsync(long regionId, bool observed, CancellationToken ct = default);
+
+    /// <summary>Starts or pauses downloading resources for an offline region.</summary>
+    Task SetOfflineRegionDownloadStateAsync(
+        long regionId,
+        MapOfflineRegionDownloadState state,
+        CancellationToken ct = default);
+
+    /// <summary>Marks every resource of an offline region stale so maps revalidate on next use.</summary>
+    Task InvalidateOfflineRegionAsync(long regionId, CancellationToken ct = default);
+
+    /// <summary>Deletes an offline region from the runtime's cache database.</summary>
+    Task DeleteOfflineRegionAsync(long regionId, CancellationToken ct = default);
+
+    /// <summary>Adds a 3D <c>raster-dem</c> elevation source to the active style.</summary>
+    Task AddRasterDemSourceAsync(MapRasterDemSourceSpec spec, CancellationToken ct = default);
+
+    /// <summary>Sets or resets (when <c>null</c>) the style's 3D <c>"terrain"</c> root property.</summary>
+    Task SetTerrainAsync(MapTerrainSpec? terrain, CancellationToken ct = default);
+
+    /// <summary>Reads the active style's <c>"terrain"</c> root property, or <c>null</c> when unset.</summary>
+    Task<MapTerrainSpec?> GetTerrainAsync(CancellationToken ct = default);
+
+    /// <summary>Sets or resets (when <c>null</c>) the style's <c>"sky"</c> root property.</summary>
+    Task SetSkyAsync(MapSkySpec? sky, CancellationToken ct = default);
+
+    /// <summary>Reads the active style's <c>"sky"</c> root property, or <c>null</c> when unset.</summary>
+    Task<MapSkySpec?> GetSkyAsync(CancellationToken ct = default);
+
+    /// <summary>Sets or resets (when <c>null</c>) the style's <c>"light"</c> root property.</summary>
+    Task SetLightAsync(MapLightSpec? light, CancellationToken ct = default);
+
+    /// <summary>Reads the active style's <c>"light"</c> root property, or <c>null</c> when unset.</summary>
+    Task<MapLightSpec?> GetLightAsync(CancellationToken ct = default);
+
+    /// <summary>Renders a static full-load map snapshot (<c>Style + Camera + Padding + Projection</c>) via <c>MLN_MAP_MODE_STATIC</c>.</summary>
+    Task<MapStillImage> RequestStillImageAsync(MapStillImageRequest resolvedRequest, CancellationToken ct = default);
 }

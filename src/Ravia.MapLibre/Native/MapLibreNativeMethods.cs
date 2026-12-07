@@ -258,6 +258,54 @@ internal static unsafe partial class MapLibreNativeMethods
 
     [LibraryImport(Lib, EntryPoint = "mln_resource_transform_request_release")]
     internal static partial void ResourceTransformRequestRelease(ulong request);
+
+    [LibraryImport(Lib, EntryPoint = "mln_network_get_status")]
+    internal static partial MlnStatus NetworkGetStatus(MlnNetworkStatus* outStatus, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_network_set_status")]
+    internal static partial MlnStatus NetworkSetStatus(MlnNetworkStatus status, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_run_cache_database_operation")]
+    internal static partial MlnStatus RuntimeRunCacheDatabaseOperation(ulong runtime, MlnCacheDatabaseOperation operation, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_create_offline_region")]
+    internal static partial MlnStatus RuntimeCreateOfflineRegion(ulong runtime, MlnOfflineRegionDefinition* definition, byte* metadata, nuint metadataSize, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_get_offline_region")]
+    internal static partial MlnStatus RuntimeGetOfflineRegion(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_list_offline_regions")]
+    internal static partial MlnStatus RuntimeListOfflineRegions(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_merge_offline_regions")]
+    internal static partial MlnStatus RuntimeMergeOfflineRegions(ulong runtime, MlnBufferView sideDatabasePath, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_update_offline_region_metadata")]
+    internal static partial MlnStatus RuntimeUpdateOfflineRegionMetadata(ulong runtime, long regionId, byte* metadata, nuint metadataSize, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_get_offline_region_status")]
+    internal static partial MlnStatus RuntimeGetOfflineRegionStatus(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_get_offline_region_expiry")]
+    internal static partial MlnStatus RuntimeGetOfflineRegionExpiry(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_set_offline_region_observed")]
+    internal static partial MlnStatus RuntimeSetOfflineRegionObserved(ulong runtime, long regionId, MlnRuntimeEventFlags events, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_set_offline_region_download_state")]
+    internal static partial MlnStatus RuntimeSetOfflineRegionDownloadState(ulong runtime, long regionId, MlnOfflineRegionDownloadState state, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_invalidate_offline_region")]
+    internal static partial MlnStatus RuntimeInvalidateOfflineRegion(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_delete_offline_region")]
+    internal static partial MlnStatus RuntimeDeleteOfflineRegion(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_get_style_root_property")]
+    internal static partial MlnStatus MapGetStyleRootProperty(ulong map, MlnBufferView propertyName, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_request_still_image")]
+    internal static partial MlnStatus MapRequestStillImage(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
 }
 
 /// <summary>Thin forwarding adapter implementing <see cref="IMapLibreNativeApi"/> over <see cref="MapLibreNativeMethods"/>.</summary>
@@ -341,4 +389,20 @@ internal sealed unsafe class MapLibreNativeApi : IMapLibreNativeApi
     public MlnStatus ResourceTransformRequestComplete(ulong request, MlnBufferView url, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.ResourceTransformRequestComplete(request, url, outDiagnostic);
     public MlnStatus ResourceTransformRequestFail(ulong request, MlnResourceTransformError* error, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.ResourceTransformRequestFail(request, error, outDiagnostic);
     public void ResourceTransformRequestRelease(ulong request) => MapLibreNativeMethods.ResourceTransformRequestRelease(request);
+    public MlnStatus NetworkGetStatus(MlnNetworkStatus* outStatus, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.NetworkGetStatus(outStatus, outDiagnostic);
+    public MlnStatus NetworkSetStatus(MlnNetworkStatus status, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.NetworkSetStatus(status, outDiagnostic);
+    public MlnStatus RuntimeRunCacheDatabaseOperation(ulong runtime, MlnCacheDatabaseOperation operation, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeRunCacheDatabaseOperation(runtime, operation, completion, outDiagnostic);
+    public MlnStatus RuntimeCreateOfflineRegion(ulong runtime, MlnOfflineRegionDefinition* definition, byte* metadata, nuint metadataSize, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeCreateOfflineRegion(runtime, definition, metadata, metadataSize, completion, outDiagnostic);
+    public MlnStatus RuntimeGetOfflineRegion(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeGetOfflineRegion(runtime, regionId, completion, outDiagnostic);
+    public MlnStatus RuntimeListOfflineRegions(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeListOfflineRegions(runtime, completion, outDiagnostic);
+    public MlnStatus RuntimeMergeOfflineRegions(ulong runtime, MlnBufferView sideDatabasePath, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeMergeOfflineRegions(runtime, sideDatabasePath, completion, outDiagnostic);
+    public MlnStatus RuntimeUpdateOfflineRegionMetadata(ulong runtime, long regionId, byte* metadata, nuint metadataSize, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeUpdateOfflineRegionMetadata(runtime, regionId, metadata, metadataSize, completion, outDiagnostic);
+    public MlnStatus RuntimeGetOfflineRegionStatus(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeGetOfflineRegionStatus(runtime, regionId, completion, outDiagnostic);
+    public MlnStatus RuntimeGetOfflineRegionExpiry(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeGetOfflineRegionExpiry(runtime, regionId, completion, outDiagnostic);
+    public MlnStatus RuntimeSetOfflineRegionObserved(ulong runtime, long regionId, MlnRuntimeEventFlags events, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeSetOfflineRegionObserved(runtime, regionId, events, completion, outDiagnostic);
+    public MlnStatus RuntimeSetOfflineRegionDownloadState(ulong runtime, long regionId, MlnOfflineRegionDownloadState state, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeSetOfflineRegionDownloadState(runtime, regionId, state, completion, outDiagnostic);
+    public MlnStatus RuntimeInvalidateOfflineRegion(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeInvalidateOfflineRegion(runtime, regionId, completion, outDiagnostic);
+    public MlnStatus RuntimeDeleteOfflineRegion(ulong runtime, long regionId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeDeleteOfflineRegion(runtime, regionId, completion, outDiagnostic);
+    public MlnStatus MapGetStyleRootProperty(ulong map, MlnBufferView propertyName, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapGetStyleRootProperty(map, propertyName, completion, outDiagnostic);
+    public MlnStatus MapRequestStillImage(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapRequestStillImage(map, completion, outDiagnostic);
 }

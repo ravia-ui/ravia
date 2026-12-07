@@ -16,6 +16,8 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
     private const uint ViewportStableKey = 0x4D4C_5650u; // 'MLVP'
     private const uint CascadeStableKey = 0x4D4C_4353u;  // 'MLCS'
     private const uint CascadeCallSiteId = 0x4D4C_0001u;
+    private const uint PopupCascadeStableKey = 0x4D4C_5048u; // 'MLPH'
+    private const uint PopupCascadeCallSiteId = 0x4D4C_0002u;
     private const ushort ViewportEventSlot = 1;
     private const ushort NavZoomInSlot = 2;
     private const ushort NavZoomOutSlot = 3;
@@ -135,6 +137,7 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
     {
         EndViewUserGesture(_observedController);
         _observedController?.DetachViewSink(this);
+        _popupHost.Clear();
         ResetInteractionTrackingState();
         _appliedCameraPadding = null;
         _observedController = null;
@@ -211,9 +214,14 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
             interaction |= InteractionFlags.Scrollable;
         }
 
-        if (OnMapClick.HasValue)
+        if (OnMapClick.HasValue || ChildContent.HasValue || (Interactive && InertiaEnabled))
         {
             interaction |= InteractionFlags.Clickable;
+        }
+
+        if (Interactive && KeyboardEnabled)
+        {
+            interaction |= InteractionFlags.Focusable | InteractionFlags.KeyInput;
         }
 
         if (OnMouseMove.HasValue)
@@ -282,6 +290,13 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
 
         if (ChildContent.HasValue)
         {
+            MapLibrePopupHost popupHost = _popupHost;
+            using CascadingValueScope<MapLibrePopupHost> popupScope = b.PushCascadingValue(
+                selfId,
+                PopupCascadeCallSiteId,
+                PopupCascadeStableKey,
+                in popupHost,
+                isFixed: true);
             using CascadingValueScope<MapViewportSnapshot> scope = b.PushCascadingValue(
                 selfId,
                 CascadeCallSiteId,

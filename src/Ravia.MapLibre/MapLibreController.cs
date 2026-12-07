@@ -32,6 +32,10 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
         UpdateImageSourceImage = 17,
         SetImageSourceUrl = 18,
         SetImageSourceCoordinates = 19,
+        AddRasterDemSource = 20,
+        SetTerrain = 21,
+        SetSky = 22,
+        SetLight = 23,
     }
 
     private readonly struct PendingStyleCommand
@@ -125,6 +129,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
             : CreateDefaultEngine(Options);
         _bridge = new MapLibreViewportBridge(this, _engine);
         _engine.AttachHost(null, HandleEngineEvent);
+        _engine.AttachOfflineEventHandlers(HandleOfflineRegionStatusChanged, HandleOfflineRegionError);
 
         _engine.JumpTo(in _targetCamera);
     }
@@ -627,6 +632,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
                     PendingStyleOpKind.MoveLayer => _engine.MoveLayerAsync(cmd.Id, cmd.TextArg1, cmd.Token),
                     PendingStyleOpKind.SetFeatureState => _engine.SetFeatureStateAsync(cmd.FeatureTarget, cmd.TextArg1 ?? "{}", cmd.Token),
                     PendingStyleOpKind.RemoveFeatureState => _engine.RemoveFeatureStateAsync(cmd.FeatureTarget, cmd.TextArg1, cmd.Token),
+                    >= PendingStyleOpKind.AddRasterDemSource => DispatchTier3PendingStyleOp(in cmd),
                     _ => DispatchTier2PendingStyleOp(in cmd),
                 };
             }

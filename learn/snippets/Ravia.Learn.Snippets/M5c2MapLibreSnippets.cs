@@ -71,9 +71,32 @@ public static class M5c2MapLibreSnippets
         MapCameraState preview = await map.CameraForBoundsAsync(visible, paddingPt: 24f);
         IReadOnlyList<MapStyleLayerInfo> layers = await map.ListLayersAsync();
 
+        // Filtered rendered query (supports null layerIds with expression filter)
         map.FlyTo(preview.Center, zoom: 14.0, pitch: 45.0, bearing: 20.0, durationMs: 900);
         IReadOnlyList<MapRenderedFeature> hits = await map.QueryRenderedFeaturesAsync(
             400f, 300f, ["poi-label"], filterJson: """["<=",["get","rank"],2]""");
+
+        // Tier 3: offline regions, cache DB maintenance, 3D terrain/sky/light, and static PNG snapshot
+        MapOfflineRegionDefinition offlineDef = MapOfflineRegionDefinition.FromBounds(
+            MapLibreStylePresets.SpotgideStyleUrl,
+            new GeoBounds(50.04, 19.92, 50.07, 19.96),
+            minZoom: 10.0,
+            maxZoom: 14.0);
+        MapOfflineRegionInfo region = await map.CreateOfflineRegionAsync(offlineDef, "Krakow"u8.ToArray());
+        await map.StartOfflineRegionDownloadAsync(region.Id, observeEvents: true);
+        await map.PauseOfflineRegionDownloadAsync(region.Id);
+        await map.RunCacheDatabaseOperationAsync(MapCacheDatabaseOperation.Pack);
+
+        await map.AddRasterDemSourceAsync(new MapRasterDemSourceSpec(
+            "dem-src",
+            Tiles: ["https://dem.example/{z}/{x}/{y}.png"],
+            Encoding: MapRasterDemEncoding.Terrarium));
+        await map.SetTerrainAsync(new MapTerrainSpec("dem-src", Exaggeration: 1.4));
+        await map.SetSkyAsync(new MapSkySpec(SkyColor: "#3B82F6", HorizonColor: "#E0F2FE", AtmosphereBlend: 0.75));
+        await map.SetLightAsync(new MapLightSpec(Anchor: "viewport", Color: "#FFFFFF", Intensity: 0.65));
+
+        using MapStillImage snapshot = await map.RequestStillImageAsync(new MapStillImageRequest(Width: 320, Height: 240, ScaleFactor: 1f));
+        byte[] staticPng = snapshot.EncodePng();
 
         using var offscreen = RaviaOffscreenRenderer.CreateStandalone(
             new OffscreenRenderOptions(640, 480, dpiScale: 1f, theme: ThemePalettes.Dark));
@@ -84,6 +107,6 @@ public static class M5c2MapLibreSnippets
             ShowScaleBar = true,
         });
 
-        return hits.Count + srcFeatures.Count + layers.Count + (png.ByteLength > 0 ? 1 : 0);
+        return hits.Count + srcFeatures.Count + layers.Count + (png.ByteLength > 0 && staticPng.Length > 0 ? 1 : 0);
     }
 }

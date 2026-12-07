@@ -309,8 +309,15 @@ internal sealed unsafe partial class NativeMapLibreEngine
             nativeDelta.Pitch = delta.PitchDelta;
         }
 
+        bool hasOffset = (nativeDelta.Fields & MlnCameraDeltaFields.Offset) != 0;
+        bool isAnimated = delta.DurationMs > 0;
         bool hasScaleBearingOrPitch = (nativeDelta.Fields & (MlnCameraDeltaFields.Scale | MlnCameraDeltaFields.Bearing | MlnCameraDeltaFields.Pitch)) != 0;
-        if (delta.HasAnchor && hasScaleBearingOrPitch && float.IsFinite(delta.AnchorX) && float.IsFinite(delta.AnchorY))
+        // Per camera.h:68 / map.h:519, Anchor cannot combine with Offset when DurationMs > 0.
+        if (delta.HasAnchor &&
+            hasScaleBearingOrPitch &&
+            !(hasOffset && isAnimated) &&
+            float.IsFinite(delta.AnchorX) &&
+            float.IsFinite(delta.AnchorY))
         {
             nativeDelta.Fields |= MlnCameraDeltaFields.Anchor;
             nativeDelta.Anchor = new MlnScreenPoint { X = delta.AnchorX, Y = delta.AnchorY };
@@ -319,6 +326,17 @@ internal sealed unsafe partial class NativeMapLibreEngine
         if (nativeDelta.Fields == MlnCameraDeltaFields.None)
         {
             return;
+        }
+
+        if (isAnimated)
+        {
+            nativeDelta.Animation.Fields = MlnAnimationOptionFields.Duration;
+            nativeDelta.Animation.DurationMs = delta.DurationMs;
+            if (delta.UseEaseOut)
+            {
+                nativeDelta.Animation.Fields |= MlnAnimationOptionFields.Easing;
+                nativeDelta.Animation.Easing = new MlnUnitBezier { X1 = 0.25, Y1 = 1.0, X2 = 0.5, Y2 = 1.0 };
+            }
         }
 
         MlnCompletion voidComp = MlnCompletion.Create(MapLibreNativeCallbacks.VoidCompletionCallbackPtr, (nint)_engineToken);

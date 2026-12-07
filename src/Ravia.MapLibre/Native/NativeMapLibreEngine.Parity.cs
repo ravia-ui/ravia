@@ -846,7 +846,8 @@ internal sealed unsafe partial class NativeMapLibreEngine
         string opName,
         NativeAsyncCommandDispatch dispatch,
         NativeAsyncResultDecoder<T> decode,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool returnDefaultOnNotFound = false)
     {
         ct.ThrowIfCancellationRequested();
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -864,6 +865,10 @@ internal sealed unsafe partial class NativeMapLibreEngine
                 {
                     _ = tcs.TrySetException(ex);
                 }
+            }
+            else if (returnDefaultOnNotFound && result.Status == MlnStatus.NotFound)
+            {
+                _ = tcs.TrySetResult(default!);
             }
             else if (result.Status == MlnStatus.Cancelled)
             {

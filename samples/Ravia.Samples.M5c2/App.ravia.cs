@@ -4,7 +4,7 @@ using Ravia.Maps;
 
 namespace Ravia.Samples.M5c2;
 
-/// <summary>M5c.2 / M5c.3a / M5c.3b sample application showcasing live Spotgide vector &amp; 3D globe maps with Tier 1 &amp; Tier 2 parity controls.</summary>
+/// <summary>M5c.2 / M5c.3a / M5c.3b / M5c.3c sample application showcasing live Spotgide vector &amp; 3D globe maps with full MapLibre GL JS parity controls.</summary>
 public sealed partial class App : RaviaComponent
 {
     private readonly record struct Hotspot(string Id, string Code, string Name, double Latitude, double Longitude);
@@ -68,6 +68,13 @@ public sealed partial class App : RaviaComponent
     private bool _showImageOverlay;
     private bool _imageOverlayAdded;
     private bool _bottomSheetPadding;
+    private bool _atmosphereEnabled;
+    private long? _offlineRegionId;
+    private bool _popupOpen;
+    private double _popupLat = 50.0540;
+    private double _popupLon = 19.9354;
+    private string _popupTitle = "Wawel Royal Castle";
+    private string _popupSubtitle = "50.0540, 19.9354";
     private bool _polandBoundsLocked;
     private bool _interactive = true;
     private int _routeColorIdx;
@@ -212,6 +219,41 @@ public sealed partial class App : RaviaComponent
         StateHasChanged();
     }
 
+    private void ToggleSkyAndLight()
+    {
+        _atmosphereEnabled = !_atmosphereEnabled;
+        _ = UpdateSkyAndLightAsync();
+        StateHasChanged();
+    }
+
+    private void ToggleOfflinePack()
+    {
+        _ = ToggleOfflinePackAsync();
+    }
+
+    private void ExportStillSnapshot()
+    {
+        _ = ExportStillSnapshotAsync();
+    }
+
+    private void ClosePopup()
+    {
+        _popupOpen = false;
+        StateHasChanged();
+    }
+
+    private void HandleOfflineStatusChanged(MapOfflineRegionStatusEvent ev)
+    {
+        _featureSummary = $"Offline #{ev.RegionId}: {ev.Status.CompletedResourceCount}/{ev.Status.RequiredResourceCount} ({ev.Status.DownloadState})";
+        StateHasChanged();
+    }
+
+    private void HandleOfflineError(MapOfflineRegionErrorEvent ev)
+    {
+        _featureSummary = $"Offline #{ev.RegionId} error ({ev.Reason}): {ev.Message}";
+        StateHasChanged();
+    }
+
     private void SelectHotspot(string id)
     {
         _selectedHotspot = id;
@@ -220,6 +262,11 @@ public sealed partial class App : RaviaComponent
             if (string.Equals(_hotspots[i].Id, id, StringComparison.Ordinal))
             {
                 ActiveController.EaseTo(new GeoPoint(_hotspots[i].Latitude, _hotspots[i].Longitude), zoom: 14.2, durationMs: 500);
+                _popupLat = _hotspots[i].Latitude;
+                _popupLon = _hotspots[i].Longitude;
+                _popupTitle = _hotspots[i].Name;
+                _popupSubtitle = $"{_hotspots[i].Latitude:F4}, {_hotspots[i].Longitude:F4}";
+                _popupOpen = true;
                 _statusText = $"Selected: {_hotspots[i].Name}";
                 break;
             }
@@ -250,6 +297,11 @@ public sealed partial class App : RaviaComponent
         if (_showImageOverlay)
         {
             _ = UpdateImageOverlayAsync();
+        }
+
+        if (_atmosphereEnabled)
+        {
+            _ = UpdateSkyAndLightAsync();
         }
     }
 
@@ -300,7 +352,105 @@ public sealed partial class App : RaviaComponent
 
     private void HandleMapClick(MapLibreTapEvent tap)
     {
+        _popupLat = tap.Coordinate.Latitude;
+        _popupLon = tap.Coordinate.Longitude;
+        _popupTitle = "Map Coordinate";
+        _popupSubtitle = $"{tap.Coordinate.Latitude:F4}, {tap.Coordinate.Longitude:F4}";
+        _popupOpen = true;
+        StateHasChanged();
         _ = QueryFeaturesAtAsync(tap);
+    }
+
+    private async Task UpdateSkyAndLightAsync()
+    {
+        try
+        {
+            if (_atmosphereEnabled)
+            {
+                await ActiveController.SetSkyAsync(new MapSkySpec(
+                    SkyColor: "#3B82F6",
+                    HorizonColor: "#E0F2FE",
+                    FogColor: "#DBEAFE",
+                    SkyHorizonBlend: 0.5,
+                    AtmosphereBlend: 0.75));
+                await ActiveController.SetLightAsync(new MapLightSpec(
+                    Anchor: "viewport",
+                    Color: "#FFF7ED",
+                    Intensity: 0.65,
+                    PositionRadial: 1.15,
+                    PositionAzimuthal: 210.0,
+                    PositionPolar: 30.0));
+                _statusText = "Applied 3D sky atmosphere & directional light";
+            }
+            else
+            {
+                await ActiveController.SetSkyAsync(null);
+                await ActiveController.SetLightAsync(null);
+                _statusText = "Reset sky & light to style defaults";
+            }
+
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _statusText = $"Sky/Light update failed: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private async Task ToggleOfflinePackAsync()
+    {
+        try
+        {
+            if (_offlineRegionId is long existingId)
+            {
+                await ActiveController.DeleteOfflineRegionAsync(existingId);
+                await ActiveController.RunCacheDatabaseOperationAsync(MapCacheDatabaseOperation.Pack);
+                _offlineRegionId = null;
+                _statusText = $"Deleted offline pack #{existingId} & packed SQLite cache";
+            }
+            else
+            {
+                var bounds = new GeoBounds(50.045, 19.920, 50.072, 19.960);
+                MapOfflineRegionDefinition def = MapOfflineRegionDefinition.FromBounds(
+                    MapLibreStylePresets.SpotgideStyleUrl,
+                    bounds,
+                    minZoom: 12.0,
+                    maxZoom: 13.0,
+                    pixelRatio: 1f);
+                MapOfflineRegionInfo region = await ActiveController.CreateOfflineRegionAsync(def, "Krakow Old Town"u8.ToArray());
+                _offlineRegionId = region.Id;
+                await ActiveController.StartOfflineRegionDownloadAsync(region.Id, observeEvents: true);
+                IReadOnlyList<MapOfflineRegionInfo> all = await ActiveController.ListOfflineRegionsAsync();
+                _statusText = $"Started offline pack #{region.Id} ({all.Count} stored)";
+            }
+
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _statusText = $"Offline pack failed: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private async Task ExportStillSnapshotAsync()
+    {
+        try
+        {
+            using MapStillImage img = await ActiveController.RequestStillImageAsync(
+                new MapStillImageRequest(Width: 640, Height: 480, ScaleFactor: 1f));
+            byte[] png = img.EncodePng();
+            string outPath = Path.Combine(Path.GetTempPath(), "ravia-maplibre-snapshot.png");
+            await File.WriteAllBytesAsync(outPath, png);
+            _featureSummary = $"Exported {img.Width}×{img.Height} static PNG ({png.Length:N0} B) → {outPath}";
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _featureSummary = $"Snapshot failed: {ex.Message}";
+            StateHasChanged();
+        }
     }
 
     private async Task EnsureRouteLayerAsync()

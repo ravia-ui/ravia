@@ -242,6 +242,7 @@ public sealed unsafe partial class MockMapLibreEngine
         }
 
         AppendTier2ImageSources(result);
+        AppendTier3RasterDemSources(result);
         return Task.FromResult<IReadOnlyList<MapStyleSourceInfo>>(result);
     }
 
@@ -391,6 +392,7 @@ public sealed unsafe partial class MockMapLibreEngine
         _layerProperties.Clear();
         _featureStates.Clear();
         ResetTier2MockStyleState();
+        ResetTier3StyleState();
     }
 
     private void AddLayerMetadata(in MapLayerSpec spec)

@@ -10,6 +10,8 @@
               DragPanEnabled="true"
               ScrollZoomEnabled="true"
               DragRotateEnabled="true"
+              InertiaEnabled="true"
+              KeyboardEnabled="true"
               UserLocation="@_userLocation"
               ShowHeadingPuck="true"
               ShowScaleBar="true"
@@ -18,6 +20,8 @@
               OnStyleLoaded="HandleStyleLoaded"
               OnStyleImageMissing="HandleStyleImageMissing"
               OnSourceData="HandleSourceData"
+              OnOfflineRegionStatusChanged="HandleOfflineStatus"
+              OnOfflineRegionError="HandleOfflineError"
               OnMoveEnd="HandleMoveEnd"
               OnContextMenu="HandleContextMenu"
               OnMapClick="HandleMapClick"
@@ -27,6 +31,9 @@
     <MapMarker Latitude="50.0540" Longitude="19.9354" AnchorX="0.5" AnchorY="1.0" Width="44" Height="44">
         <MapThumbnailPin Label="WW" Selected="true" />
     </MapMarker>
+    <MapPopup IsOpen="@_popupOpen" Latitude="50.0540" Longitude="19.9354" OnClose="ClosePopup">
+        <Text Class="text-xs font-semibold text-primary">Wawel Royal Castle</Text>
+    </MapPopup>
 </MapLibreView>
 
 @code {
@@ -39,6 +46,7 @@
 
     private bool _globe = true;
     private bool _interactive = true;
+    private bool _popupOpen = true;
     private MapEdgeInsets _cameraPadding = new(Top: 12, Right: 12, Bottom: 96, Left: 12);
     private MapLocationFix? _userLocation = new(new GeoPoint(50.0619, 19.9368), HeadingDegrees: 42.0, AccuracyMeters: 18.0);
 
@@ -53,6 +61,12 @@
         new MapImageData(2, 2, new byte[16]));
 
     private void HandleSourceData(MapSourceDataEvent ev) { _ = ev; }
+
+    private void HandleOfflineStatus(MapOfflineRegionStatusEvent ev) { _ = ev; }
+
+    private void HandleOfflineError(MapOfflineRegionErrorEvent ev) { _ = ev; }
+
+    private void ClosePopup() => _popupOpen = false;
 
     private void HandleMoveEnd(MapLibreCameraEvent ev) { _ = ev; }
 

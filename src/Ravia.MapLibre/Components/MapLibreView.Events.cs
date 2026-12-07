@@ -191,6 +191,14 @@ public sealed partial class MapLibreView
                 HandlePointerLeave(controller, in e);
                 break;
 
+            case UiEventKind.PointerDown:
+                CancelActiveInertiaGlide(controller);
+                break;
+
+            case UiEventKind.KeyDown:
+                HandleKeyDown(controller, in e);
+                break;
+
             case UiEventKind.ContextMenu:
                 if (OnContextMenu.HasValue && TryBuildPointerEvent(controller, in e, out MapLibrePointerEvent ctxEv))
                 {
@@ -226,6 +234,7 @@ public sealed partial class MapLibreView
             case UiEventKind.PinchStart:
                 if (Interactive && TouchZoomRotateEnabled)
                 {
+                    CancelActiveInertiaGlide(controller);
                     _isPinching = true;
                     BeginViewUserGesture(controller);
                 }
@@ -262,6 +271,14 @@ public sealed partial class MapLibreView
                 break;
 
             case UiEventKind.Click:
+                // Ignore keyboard-synthesized Enter/Space Click (InteractionController sets KeyCode != 0).
+                if (e.KeyCode != 0)
+                {
+                    break;
+                }
+
+                // Dismiss CloseOnMapClick popups BEFORE OnMapClick so an app opening a popup in OnMapClick keeps it open.
+                _popupHost.NotifyMapClicked();
                 if (OnMapClick.HasValue && TryGetViewportLocalPoint(e.PointerX, e.PointerY, out float lx, out float ly, out float w, out float h))
                 {
                     GeoPoint geo = controller.CreateSnapshot(w, h, 1f).Unproject(lx, ly);
@@ -396,6 +413,7 @@ public sealed partial class MapLibreView
             return;
         }
 
+        CancelActiveInertiaGlide(controller);
         bool isTiltModifier = (e.ModifierFlags & (KeyModifiers.Shift | KeyModifiers.Alt)) != 0;
         if (isTiltModifier)
         {
@@ -418,6 +436,7 @@ public sealed partial class MapLibreView
 
         _isPrimaryDragging = true;
         _isPrimaryTilting = false;
+        _lastPrimaryPanTimestamp = GetCurrentTimestamp();
         SetPanningState(true);
         BeginViewUserGesture(controller);
         if (OnDragStart.HasValue && TryBuildPointerEvent(controller, in e, out MapLibrePointerEvent dragEv))
@@ -469,6 +488,7 @@ public sealed partial class MapLibreView
             return;
         }
 
+        _lastPrimaryPanTimestamp = GetCurrentTimestamp();
         var panDelta = new MapLibreCameraDelta(PanX: e.DeltaX, PanY: e.DeltaY);
         controller.ApplyUserGestureDelta(in panDelta);
         if (_isPrimaryDragging && OnDrag.HasValue && TryBuildPointerEvent(controller, in e, out MapLibrePointerEvent dragEv))
@@ -484,11 +504,27 @@ public sealed partial class MapLibreView
         _isPrimaryDragging = false;
         _isPrimaryTilting = false;
 
-        if (wasDragging || wasTilting)
+        if (wasDragging &&
+            !e.IsRepeat &&
+            Interactive &&
+            DragPanEnabled &&
+            InertiaEnabled &&
+            !_secDragged &&
+            !_isPinching &&
+            TryComputeInertiaDelta(controller, in e, out MapLibreCameraDelta flingDelta))
+        {
+            _isInertiaGlideActive = true;
+            _hasActiveUserGesture = false;
+            SetPanningState(false);
+            controller.TransitionUserGestureToAnimatedDelta(in flingDelta);
+        }
+        else if (wasDragging || wasTilting)
         {
             SetPanningState(_secDragged);
             EndViewUserGestureIfIdle(controller);
         }
+
+        _lastPrimaryPanTimestamp = 0;
 
         if (wasDragging && OnDragEnd.HasValue && TryBuildPointerEvent(controller, in e, out MapLibrePointerEvent dragEndEv))
         {
@@ -496,143 +532,6 @@ public sealed partial class MapLibreView
         }
 
         DispatchLeaveIfOutsideViewport(controller, in e);
-    }
-
-    private void HandleSecondaryPanStart(MapLibreController controller, in UiEvent e)
-    {
-        if (!Interactive || !DragRotateEnabled)
-        {
-            return;
-        }
-
-        _secButtonDown = true;
-        _secDownX = e.PointerX;
-        _secDownY = e.PointerY;
-
-        if (OnContextMenu.HasValue)
-        {
-            // Defer cursor/gesture activation until 4 pt movement slop is crossed so right-clicks stay crisp.
-            _secDragged = false;
-            return;
-        }
-
-        _secDragged = true;
-        SetPanningState(true);
-        BeginViewUserGesture(controller);
-    }
-
-    private void HandleSecondaryPanUpdate(MapLibreController controller, in UiEvent e)
-    {
-        if (!_secButtonDown || !Interactive || !DragRotateEnabled)
-        {
-            return;
-        }
-
-        if (!_secDragged)
-        {
-            float dx = e.PointerX - _secDownX;
-            float dy = e.PointerY - _secDownY;
-            if ((dx * dx) + (dy * dy) < SecondaryDragSlopSq)
-            {
-                return;
-            }
-
-            _secDragged = true;
-            SetPanningState(true);
-            BeginViewUserGesture(controller);
-        }
-
-        var delta = new MapLibreCameraDelta(
-            BearingDelta: e.DeltaX * BearingDegreesPerPt,
-            PitchDelta: -e.DeltaY * PitchDegreesPerPt);
-        controller.ApplyUserGestureDelta(in delta);
-    }
-
-    private void HandleSecondaryPanEnd(MapLibreController controller, in UiEvent e)
-    {
-        bool wasDown = _secButtonDown;
-        bool wasDragged = _secDragged;
-        _secButtonDown = false;
-        _secDragged = false;
-
-        if (!wasDown)
-        {
-            return;
-        }
-
-        if (wasDragged)
-        {
-            SetPanningState(_isPrimaryDragging || _isPrimaryTilting);
-            EndViewUserGestureIfIdle(controller);
-            DispatchLeaveIfOutsideViewport(controller, in e);
-            return;
-        }
-
-        if (!e.IsRepeat && OnContextMenu.HasValue && TryBuildPointerEvent(controller, in e, out MapLibrePointerEvent ctxEv))
-        {
-            OnContextMenu.Invoke(ctxEv);
-        }
-
-        DispatchLeaveIfOutsideViewport(controller, in e);
-    }
-
-    private void HandlePinchUpdate(MapLibreController controller, in UiEvent e)
-    {
-        double zoomDelta = float.IsFinite(e.Scale) && e.Scale > 0f && MathF.Abs(e.Scale - 1f) > 1e-5f
-            ? Math.Log2(e.Scale)
-            : 0.0;
-        double bearingDelta = float.IsFinite(e.RotationRadians) && MathF.Abs(e.RotationRadians) > 1e-5f
-            ? e.RotationRadians * (180.0 / Math.PI)
-            : 0.0;
-
-        bool hasAnchor = TryResolveZoomAnchor(controller, e.PointerX, e.PointerY, zoomDelta, out float lx, out float ly);
-        var delta = new MapLibreCameraDelta(
-            PanX: e.DeltaX,
-            PanY: e.DeltaY,
-            ZoomDelta: zoomDelta,
-            BearingDelta: bearingDelta,
-            AnchorX: lx,
-            AnchorY: ly,
-            HasAnchor: hasAnchor);
-        controller.ApplyUserGestureDelta(in delta);
-    }
-
-    private void HandleWheel(MapLibreController controller, in UiEvent e)
-    {
-        if (!float.IsFinite(e.ScrollDeltaY) || MathF.Abs(e.ScrollDeltaY) <= 1e-5f)
-        {
-            return;
-        }
-
-        double deltaZoom = Math.Clamp(e.ScrollDeltaY * WheelZoomSensitivity, -MaxWheelZoomDeltaPerEvent, MaxWheelZoomDeltaPerEvent);
-        bool hasAnchor = TryResolveZoomAnchor(controller, e.PointerX, e.PointerY, deltaZoom, out float lx, out float ly);
-        var delta = new MapLibreCameraDelta(
-            ZoomDelta: deltaZoom,
-            AnchorX: lx,
-            AnchorY: ly,
-            HasAnchor: hasAnchor);
-        controller.ApplyDiscreteInteractiveDelta(in delta);
-    }
-
-    private void HandleDoubleTap(MapLibreController controller, in UiEvent e)
-    {
-        if (OnDoubleClick.HasValue && TryBuildPointerEvent(controller, in e, out MapLibrePointerEvent dblEv))
-        {
-            OnDoubleClick.Invoke(dblEv);
-        }
-
-        if (!Interactive || !DoubleClickZoomEnabled)
-        {
-            return;
-        }
-
-        bool hasAnchor = TryResolveZoomAnchor(controller, e.PointerX, e.PointerY, deltaZoom: 1.0, out float lx, out float ly);
-        var delta = new MapLibreCameraDelta(
-            ZoomDelta: 1.0,
-            AnchorX: lx,
-            AnchorY: ly,
-            HasAnchor: hasAnchor);
-        controller.ApplyDiscreteInteractiveDelta(in delta);
     }
 
     private bool TryBuildPointerEvent(MapLibreController controller, in UiEvent e, out MapLibrePointerEvent ev)
@@ -709,6 +608,12 @@ public sealed partial class MapLibreView
             _isPrimaryDragging = false;
         }
 
+        if ((!Interactive || !DragPanEnabled || !InertiaEnabled) && _isInertiaGlideActive)
+        {
+            _isInertiaGlideActive = false;
+            active.CancelAnimations();
+        }
+
         if (!Interactive || !TouchZoomRotateEnabled)
         {
             _isPinching = false;
@@ -767,6 +672,8 @@ public sealed partial class MapLibreView
         _secDragged = false;
         _isPointerInsideMap = false;
         _hasLastLocalPoint = false;
+        _isInertiaGlideActive = false;
+        _lastPrimaryPanTimestamp = 0;
     }
 
     void IMapLibreViewEventSink.OnControllerLoaded()
@@ -787,6 +694,7 @@ public sealed partial class MapLibreView
 
     void IMapLibreViewEventSink.OnControllerMapIdle()
     {
+        _isInertiaGlideActive = false;
         if (OnMapIdle.HasValue)
         {
             OnMapIdle.Invoke();
@@ -827,6 +735,7 @@ public sealed partial class MapLibreView
 
     void IMapLibreViewEventSink.OnControllerMoveEnded(in MapLibreCameraEvent ev)
     {
+        _isInertiaGlideActive = false;
         if (OnMoveEnd.HasValue)
         {
             OnMoveEnd.Invoke(ev);

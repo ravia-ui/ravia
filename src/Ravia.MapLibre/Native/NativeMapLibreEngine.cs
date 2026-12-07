@@ -133,6 +133,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
          Volatile.Read(ref _needsDemand) != 0 ||
          Volatile.Read(ref _hasPendingFrameWake) != 0 ||
          Volatile.Read(ref _hasPendingEvents) != 0 ||
+         Volatile.Read(ref _hasPendingOfflineEvents) != 0 ||
          Volatile.Read(ref _hasPendingReadback) != 0 ||
          Volatile.Read(ref _needsFollowupReadback) != 0 ||
          Volatile.Read(ref _inFlightBox[0]) >= 2);
@@ -228,6 +229,8 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
             FlushDeferredSessionQueries();
             RequestDemand();
         }
+
+        DrainOfflineEventsOnUiThread();
 
         if (Interlocked.Exchange(ref _hasPendingEvents, 0) == 0)
         {
@@ -487,6 +490,8 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
 
         Volatile.Write(ref _host, null);
         Volatile.Write(ref _onEvent, null);
+        Volatile.Write(ref _onOfflineStatusChanged, null);
+        Volatile.Write(ref _onOfflineError, null);
 
         ReleaseStashedAppleFrame();
         ResetReadbackState();
@@ -510,16 +515,26 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
         if (_map != 0)
         {
             ulong m = _map;
-            _map = 0;
+            Volatile.Write(ref _map, 0);
             _ = _api.MapDispose(m, &diag);
         }
 
         ulong rtToDispose;
+        StillImageJob[]? activeSnapshots;
         lock (_runtimeLock)
         {
             rtToDispose = _runtime;
-            _runtime = 0;
+            Volatile.Write(ref _runtime, 0);
+            activeSnapshots = DetachActiveStillImageJobsUnderLock();
             DeactivateTransformSlotsOnDispose();
+        }
+
+        if (activeSnapshots is not null)
+        {
+            for (int i = 0; i < activeSnapshots.Length; i++)
+            {
+                activeSnapshots[i].DisposeHandles();
+            }
         }
 
         if (rtToDispose != 0)
@@ -568,6 +583,52 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
     internal void HandleRuntimeEvent(in MlnRuntimeEvent ev)
     {
         if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        if (ev.Type == MlnRuntimeEventType.OfflineRegionStatusChanged)
+        {
+            ulong activeRt = Volatile.Read(ref _runtime);
+            if (ev.Source != 0 && activeRt != 0 && ev.Source != activeRt)
+            {
+                return;
+            }
+
+            if (ev.PayloadType == MlnRuntimeEventPayloadType.OfflineRegionStatus)
+            {
+                var statusEv = new MapOfflineRegionStatusEvent(
+                    ev.OfflineRegionStatus.RegionId,
+                    ConvertOfflineStatus(in ev.OfflineRegionStatus.Status));
+                EnqueueOfflineStatusEvent(in statusEv);
+            }
+
+            return;
+        }
+
+        if (ev.Type == MlnRuntimeEventType.OfflineRegionResponseError)
+        {
+            ulong activeRt = Volatile.Read(ref _runtime);
+            if (ev.Source != 0 && activeRt != 0 && ev.Source != activeRt)
+            {
+                return;
+            }
+
+            if (ev.PayloadType == MlnRuntimeEventPayloadType.OfflineRegionResponseError)
+            {
+                var errEv = new MapOfflineRegionErrorEvent(
+                    ev.OfflineRegionResponseError.RegionId,
+                    (MapResourceErrorReason)ev.OfflineRegionResponseError.Reason,
+                    ev.Message.DecodeUtf8());
+                EnqueueOfflineErrorEvent(in errEv);
+            }
+
+            return;
+        }
+
+        // Ignore events originating from ephemeral static snapshot maps (Source == 0 accepted for synthetic unit tests).
+        ulong activeMap = Volatile.Read(ref _map);
+        if (ev.Source != 0 && activeMap != 0 && ev.Source != activeMap)
         {
             return;
         }
@@ -759,7 +820,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
                 throw new InvalidOperationException($"mln_runtime_create failed ({st}): {diag.GetMessage()}");
             }
 
-            _runtime = rt;
+            Volatile.Write(ref _runtime, rt);
         }
 
         MlnRuntimeEventHandler evHandler = MlnRuntimeEventHandler.Create(
@@ -776,6 +837,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
         ApplyInitialRuntimeTransforms();
 
         MlnMapOptions mapOpts = MlnMapOptions.Create(DefaultInitialWidth, DefaultInitialHeight, _dpiScale, _options.TileCacheEnabled);
+        ApplyTerrainMapOptions(ref mapOpts);
         MlnCompletion mapCreatedComp = MlnCompletion.Create(
             MapLibreNativeCallbacks.MapCreatedCompletionCallbackPtr,
             (nint)_engineToken);
@@ -786,8 +848,25 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
             throw new InvalidOperationException($"mln_runtime_create_map failed ({mapStatus}): {diag.GetMessage()}");
         }
 
-        _map = map;
+        Volatile.Write(ref _map, map);
         AttachRenderSession(DefaultInitialWidth, DefaultInitialHeight);
+    }
+
+    private void ApplyTerrainMapOptions(ref MlnMapOptions mapOpts)
+    {
+        if (_options.TerrainSkirtLength is MapTerrainSkirtLength skirt)
+        {
+            mapOpts.Fields |= MlnMapOptionFields.TerrainSkirtLength;
+            mapOpts.TerrainSkirtLength = (uint)(skirt == MapTerrainSkirtLength.None
+                ? MlnTerrainSkirtLength.None
+                : MlnTerrainSkirtLength.Auto);
+        }
+
+        if (_options.TerrainDrapeMemoryLimitBytes is ulong limit)
+        {
+            mapOpts.Fields |= MlnMapOptionFields.TerrainDrapeMemoryLimit;
+            mapOpts.TerrainDrapeMemoryLimit = limit;
+        }
     }
 
     internal void RequestDemand()

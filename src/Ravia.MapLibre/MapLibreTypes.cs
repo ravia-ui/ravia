@@ -214,6 +214,17 @@ public sealed record MapLibreOptions
     /// Cannot be combined with <see cref="UrlQueryRules"/>.
     /// </summary>
     public MapUrlTransformCallback? UrlTransform { get; init; }
+
+    /// <summary>
+    /// Optional 3D terrain tile skirt policy passed to <c>mln_map_options.terrain_skirt_length</c>.
+    /// </summary>
+    public MapTerrainSkirtLength? TerrainSkirtLength { get; init; }
+
+    /// <summary>
+    /// Optional maximum GPU memory in bytes for layers draped over 3D terrain
+    /// (<c>mln_map_options.terrain_drape_memory_limit</c>).
+    /// </summary>
+    public ulong? TerrainDrapeMemoryLimitBytes { get; init; }
 }
 
 /// <summary>Curated style URLs and attribution presets for <see cref="MapLibreView"/>.</summary>

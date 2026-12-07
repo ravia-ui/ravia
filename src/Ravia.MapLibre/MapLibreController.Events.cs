@@ -75,6 +75,18 @@ public sealed partial class MapLibreController
     /// </summary>
     public event Action<MapSourceDataEvent>? SourceData;
 
+    /// <summary>
+    /// Raised on the UI thread when an observed offline region's download status updates.
+    /// Does not call <see cref="RaviaObservable.NotifyChanged"/> or demand a frame on its own.
+    /// </summary>
+    public event Action<MapOfflineRegionStatusEvent>? OfflineRegionStatusChanged;
+
+    /// <summary>
+    /// Raised on the UI thread when an observed offline region resource download encounters an error.
+    /// Does not call <see cref="RaviaObservable.NotifyChanged"/> or demand a frame on its own.
+    /// </summary>
+    public event Action<MapOfflineRegionErrorEvent>? OfflineRegionError;
+
     private bool _pendingMapIdleEvent;
 
     internal bool HasPendingResizeEvent => _hasPendingResizeEvent;
@@ -107,6 +119,22 @@ public sealed partial class MapLibreController
 
     internal void EndUserGesture() =>
         _cameraLifecycle.EndUserGesture(this);
+
+    internal void TransitionUserGestureToAnimatedDelta(in MapLibreCameraDelta delta)
+    {
+        ThrowIfDisposed();
+        _hasActiveTransition = delta.DurationMs > 0;
+        _cameraLifecycle.TransitionUserGestureToAnimated(this, in _renderedCamera);
+        _engine.ApplyCameraDelta(in delta);
+    }
+
+    internal void ApplyAnimatedUserDelta(in MapLibreCameraDelta delta)
+    {
+        ThrowIfDisposed();
+        _hasActiveTransition = delta.DurationMs > 0;
+        _cameraLifecycle.NoteAnimatedUserDelta(this, in _renderedCamera);
+        _engine.ApplyCameraDelta(in delta);
+    }
 
     internal void ApplyDiscreteInteractiveDelta(in MapLibreCameraDelta delta)
     {
@@ -361,5 +389,27 @@ public sealed partial class MapLibreController
     {
         PitchEnded?.Invoke(ev);
         _viewSink?.OnControllerPitchEnded(in ev);
+    }
+
+    private void HandleOfflineRegionStatusChanged(MapOfflineRegionStatusEvent ev)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        OfflineRegionStatusChanged?.Invoke(ev);
+        _viewSink?.OnControllerOfflineRegionStatusChanged(in ev);
+    }
+
+    private void HandleOfflineRegionError(MapOfflineRegionErrorEvent ev)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        OfflineRegionError?.Invoke(ev);
+        _viewSink?.OnControllerOfflineRegionError(in ev);
     }
 }

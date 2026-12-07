@@ -119,6 +119,30 @@ internal sealed class UnavailableMapLibreEngine : IMapLibreEngine, IMapProjector
     public Task SetUrlQueryRulesAsync(IReadOnlyList<MapUrlQueryRule> rules, CancellationToken ct = default) => UnavailableTask(ct);
     public Task SetUrlTransformAsync(MapUrlTransformCallback callback, CancellationToken ct = default) => UnavailableTask(ct);
     public Task ClearUrlTransformAsync(CancellationToken ct = default) => UnavailableTask(ct);
+    public void AttachOfflineEventHandlers(Action<MapOfflineRegionStatusEvent>? onStatusChanged, Action<MapOfflineRegionErrorEvent>? onError) { }
+    public MapNetworkStatus GetNetworkStatus() => throw new InvalidOperationException(_reason);
+    public void SetNetworkStatus(MapNetworkStatus status) => throw new InvalidOperationException(_reason);
+    public Task RunCacheDatabaseOperationAsync(MapCacheDatabaseOperation operation, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task SetMaximumAmbientCacheSizeAsync(ulong maxBytes, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task<MapOfflineRegionInfo> CreateOfflineRegionAsync(MapOfflineRegionDefinition definition, ReadOnlyMemory<byte> metadata = default, CancellationToken ct = default) => UnavailableTask<MapOfflineRegionInfo>(ct);
+    public Task<MapOfflineRegionInfo?> GetOfflineRegionAsync(long regionId, CancellationToken ct = default) => UnavailableTask<MapOfflineRegionInfo?>(ct);
+    public Task<IReadOnlyList<MapOfflineRegionInfo>> ListOfflineRegionsAsync(CancellationToken ct = default) => ResultOrCanceled<IReadOnlyList<MapOfflineRegionInfo>>(Array.Empty<MapOfflineRegionInfo>(), ct);
+    public Task<IReadOnlyList<MapOfflineRegionInfo>> MergeOfflineRegionsAsync(string sideDatabasePath, CancellationToken ct = default) => UnavailableTask<IReadOnlyList<MapOfflineRegionInfo>>(ct);
+    public Task<MapOfflineRegionInfo> UpdateOfflineRegionMetadataAsync(long regionId, ReadOnlyMemory<byte> metadata, CancellationToken ct = default) => UnavailableTask<MapOfflineRegionInfo>(ct);
+    public Task<MapOfflineRegionStatus> GetOfflineRegionStatusAsync(long regionId, CancellationToken ct = default) => UnavailableTask<MapOfflineRegionStatus>(ct);
+    public Task<MapOfflineRegionExpiry> GetOfflineRegionExpiryAsync(long regionId, CancellationToken ct = default) => UnavailableTask<MapOfflineRegionExpiry>(ct);
+    public Task SetOfflineRegionObservedAsync(long regionId, bool observed, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task SetOfflineRegionDownloadStateAsync(long regionId, MapOfflineRegionDownloadState state, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task InvalidateOfflineRegionAsync(long regionId, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task DeleteOfflineRegionAsync(long regionId, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task AddRasterDemSourceAsync(MapRasterDemSourceSpec spec, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task SetTerrainAsync(MapTerrainSpec? terrain, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task<MapTerrainSpec?> GetTerrainAsync(CancellationToken ct = default) => ResultOrCanceled<MapTerrainSpec?>(null, ct);
+    public Task SetSkyAsync(MapSkySpec? sky, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task<MapSkySpec?> GetSkyAsync(CancellationToken ct = default) => ResultOrCanceled<MapSkySpec?>(null, ct);
+    public Task SetLightAsync(MapLightSpec? light, CancellationToken ct = default) => UnavailableTask(ct);
+    public Task<MapLightSpec?> GetLightAsync(CancellationToken ct = default) => ResultOrCanceled<MapLightSpec?>(null, ct);
+    public Task<MapStillImage> RequestStillImageAsync(MapStillImageRequest resolvedRequest, CancellationToken ct = default) => UnavailableTask<MapStillImage>(ct);
     public bool TryProject(double latitude, double longitude, out float localX, out float localY) { localX = float.NaN; localY = float.NaN; return false; }
     public GeoPoint Unproject(float localX, float localY) => _camera.Center;
     public double MetersPerPixelAt(double latitude) => WebMercatorProjection.MetersPerLogicalPixel(latitude, _camera.Zoom, tileSize: 512);

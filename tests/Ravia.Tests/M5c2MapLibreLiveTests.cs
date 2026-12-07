@@ -605,6 +605,140 @@ public sealed class M5c2MapLibreLiveTests
         await ctrl.ClearUrlTransformAsync();
     }
 
+    [Fact]
+    public async Task LiveSpotgide_M5c3c_Tier3_Network_CachePack_SkyLight_And_StillImage()
+    {
+        if (!ShouldRunLive)
+        {
+            return;
+        }
+
+        string tempCache = Path.Combine(Path.GetTempPath(), $"ravia-m5c3c-live-{Guid.NewGuid():N}.sqlite");
+        try
+        {
+            var opts = new MapLibreOptions { CachePath = tempCache };
+            using var ctrl = new MapLibreController(
+                center: new GeoPoint(50.0619, 19.9368),
+                zoom: 13.0,
+                pitch: 40.0,
+                bearing: 15.0,
+                options: opts);
+
+            var styleLoadedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var headless = new RaviaHeadlessRenderer(400, 300);
+            using var gpuCtx = new RaviaGpuContext();
+            using var arena = new FrameArena();
+            using var viewports = new GpuViewportManager(headless);
+            var host = new ComponentHost();
+            host.AttachPlatformServices(gpuCtx, clipboard: null, images: null);
+            host.AttachViewportManager(viewports);
+
+            var view = new MapLibreView
+            {
+                Controller = ctrl,
+                StyleUrl = MapLibreStylePresets.SpotgideStyleUrl,
+                Style = StyleOverride.Empty.WithWidth(Dimension.Px(400f)).WithHeight(Dimension.Px(300f)),
+                OnStyleLoaded = new RaviaCallback(styleLoadedTcs, static o => ((TaskCompletionSource)o).TrySetResult()),
+            };
+
+            ComponentId rootId = host.MountRoot(view);
+            InteractionSnapshot interaction = default;
+            ThemePalette light = ThemePalettes.Light;
+            byte[] rgba = new byte[headless.RequiredBufferLength];
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            while (!timeout.IsCancellationRequested && !styleLoadedTcs.Task.IsCompleted)
+            {
+                _ = host.ViewportSlots.TickAll(1f / 60f);
+                host.BeginRenderFrame();
+                FrameBuilder fb = arena.BeginFrame(400f, 300f, 1f, in interaction, host);
+                host.RenderRoot(ref fb, rootId);
+                host.PruneUnvisitedChildren();
+                gpuCtx.ComputeLayout(arena);
+                _ = host.SyncLayoutSettleWaiters(arena);
+                viewports.PrepareViewports(arena, host.ViewportSlots);
+                _ = headless.RenderFrame(gpuCtx, arena, in light, rgba);
+                await Task.Delay(30, timeout.Token);
+            }
+
+            Assert.True(styleLoadedTcs.Task.IsCompleted, "Spotgide style did not finish loading within timeout.");
+
+            // 1. Network status round-trip (always restore Online in finally!).
+            try
+            {
+                Assert.Equal(MapNetworkStatus.Online, ctrl.GetNetworkStatus());
+                ctrl.SetNetworkStatus(MapNetworkStatus.Offline);
+                Assert.Equal(MapNetworkStatus.Offline, ctrl.GetNetworkStatus());
+            }
+            finally
+            {
+                ctrl.SetNetworkStatus(MapNetworkStatus.Online);
+            }
+
+            Assert.Equal(MapNetworkStatus.Online, MapLibreController.GetGlobalNetworkStatus());
+
+            // 2. Cache database Pack + ambient cache limit.
+            await ctrl.SetMaximumAmbientCacheSizeAsync(24UL * 1024UL * 1024UL);
+            await ctrl.RunCacheDatabaseOperationAsync(MapCacheDatabaseOperation.Pack);
+
+            // 3. Sky & Light root properties round-trip + reset.
+            await ctrl.SetSkyAsync(new MapSkySpec(SkyColor: "#88c6fc", HorizonColor: "#ffffff", SkyHorizonBlend: 0.5));
+            MapSkySpec? sky = await ctrl.GetSkyAsync();
+            Assert.NotNull(sky);
+
+            await ctrl.SetLightAsync(new MapLightSpec(Anchor: "viewport", Color: "#ffffff", Intensity: 0.7));
+            MapLightSpec? lightSpec = await ctrl.GetLightAsync();
+            Assert.NotNull(lightSpec);
+
+            await ctrl.SetSkyAsync(null);
+            await ctrl.SetLightAsync(null);
+
+            // 4. Static snapshot export via MLN_MAP_MODE_STATIC + streaming PNG encoding with varied pixels.
+            using MapStillImage snapshot = await ctrl.RequestStillImageAsync(
+                new MapStillImageRequest(Width: 320, Height: 240, ScaleFactor: 1f),
+                timeout.Token);
+            Assert.Equal(320u, snapshot.Width);
+            Assert.Equal(240u, snapshot.Height);
+
+            byte[] png = snapshot.EncodePng();
+            Assert.True(png.Length > 4096, $"Expected non-blank PNG > 4 KB, got {png.Length} bytes.");
+            ReadOnlySpan<byte> pix = snapshot.Pixels;
+            var colors = new HashSet<uint>();
+            for (int i = 0; i + 3 < pix.Length; i += 16)
+            {
+                uint c = (uint)pix[i] | ((uint)pix[i + 1] << 8) | ((uint)pix[i + 2] << 16) | ((uint)pix[i + 3] << 24);
+                _ = colors.Add(c);
+                if (colors.Count >= 32)
+                {
+                    break;
+                }
+            }
+
+            Assert.True(colors.Count >= 16, $"Expected varied pixels in live static snapshot, got {colors.Count} distinct colors.");
+
+            host.Clear();
+        }
+        finally
+        {
+            if (MapLibreNativeLoader.IsAvailable)
+            {
+                MapLibreController.SetGlobalNetworkStatus(MapNetworkStatus.Online);
+            }
+
+            try
+            {
+                if (File.Exists(tempCache))
+                {
+                    File.Delete(tempCache);
+                }
+            }
+            catch
+            {
+                // Best-effort temp cleanup.
+            }
+        }
+    }
+
     private sealed class HeadlessSceneFrameRenderer(RaviaGpuContext ctx, RaviaHeadlessRenderer headless) : Ravia.Host.IFrameRenderer
     {
         public byte[] LastRgba { get; } = new byte[headless.RequiredBufferLength];

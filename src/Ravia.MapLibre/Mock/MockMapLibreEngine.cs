@@ -101,7 +101,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
 
     /// <inheritdoc />
     public bool HasPendingWork =>
-        !_disposed && (_needsDemand || _hasCompletedFrame || _eventCount > 0 || _pendingIdleEvent || _pendingLoadedEvent || _pendingCameraDidChange);
+        !_disposed && (_needsDemand || _hasCompletedFrame || _eventCount > 0 || _pendingIdleEvent || _pendingLoadedEvent || _pendingCameraDidChange || HasPendingTier3Work);
 
     /// <inheritdoc />
     public bool IsIdle => _isIdle;
@@ -214,6 +214,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     /// <inheritdoc />
     public void DrainEventsOnUiThread()
     {
+        DrainMockOfflineEventsOnUiThread();
         Action<MapLibreEngineEvent>? sink = _onEvent;
         while (_eventCount > 0)
         {
@@ -293,11 +294,16 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
 
         _needsDemand = false;
         DemandedFrameCount++;
+        bool moreAnimSteps = AdvanceTimedDeltaOnDemand();
         _completedViewChanged =
             _renderedCamera.DiffersFrom(in _targetCamera) ||
             _renderedPadding.DiffersFrom(in _targetPadding);
         _hasCompletedFrame = true;
-        _pendingIdleEvent = true;
+        if (!moreAnimSteps)
+        {
+            _pendingIdleEvent = true;
+        }
+
         _host?.RequestWake();
     }
 
@@ -429,6 +435,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
             _targetPadding = p;
         }
 
+        CancelTimedDeltaAnimation();
         _targetCamera = ClampToActiveBounds(camera.Normalized());
         ScheduleDemand();
     }
@@ -442,6 +449,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
             _targetPadding = p;
         }
 
+        CancelTimedDeltaAnimation();
         bool animated = durationMs > 0;
         _targetCamera = ClampToActiveBounds(camera.Normalized());
         if (animated)
@@ -463,6 +471,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
             _targetPadding = p;
         }
 
+        CancelTimedDeltaAnimation();
         bool animated = durationMs > 0;
         _targetCamera = ClampToActiveBounds(camera.Normalized());
         if (animated)
@@ -478,6 +487,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     /// <inheritdoc />
     public void FitBounds(GeoBounds bounds, float paddingPt, double? maxZoom, double bearing, double pitch, int durationMs)
     {
+        CancelTimedDeltaAnimation();
         double marginVal = float.IsFinite(paddingPt) && paddingPt > 0f ? paddingPt : 0.0;
         ApplyMockFitBounds(bounds, _targetPadding, MapEdgeInsets.Uniform(marginVal), maxZoom, bearing, pitch, durationMs);
     }
@@ -485,6 +495,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     /// <inheritdoc />
     public void ApplyCameraDelta(in MapLibreCameraDelta delta)
     {
+        CancelTimedDeltaAnimation();
         MapCameraState cur = _targetCamera;
         double nextZoom = MapCameraState.ClampZoom(cur.Zoom + delta.ZoomDelta);
         double nextBearing = MapCameraState.NormalizeBearing(cur.Bearing + delta.BearingDelta);
@@ -516,13 +527,21 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
             nextCenter = WebMercatorProjection.UnprojectWorld(cx + shiftX, cy + shiftY, nextZoom, tileSize: 512);
         }
 
-        _targetCamera = ClampToActiveBounds(new MapCameraState(nextCenter, nextZoom, nextPitch, nextBearing, cur.Projection).Normalized());
+        MapCameraState target = ClampToActiveBounds(new MapCameraState(nextCenter, nextZoom, nextPitch, nextBearing, cur.Projection).Normalized());
+        if (delta.DurationMs > 0)
+        {
+            StartTimedDeltaAnimation(in cur, in target, delta.DurationMs);
+            return;
+        }
+
+        _targetCamera = target;
         ScheduleDemand();
     }
 
     /// <inheritdoc />
     public void CancelAnimations()
     {
+        CancelTimedDeltaAnimation();
         _targetCamera = _renderedCamera;
         _targetPadding = _renderedPadding;
         _pendingCameraDidChange = false;
@@ -607,6 +626,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         _ = _geoJsonSources.Remove(sourceId);
         _ = _vectorSources.Remove(sourceId);
         RemoveTier2SourceState(sourceId);
+        RemoveTier3SourceState(sourceId);
         ClearFeatureStateForSource(sourceId);
         ScheduleDemand();
         return Task.CompletedTask;
@@ -739,6 +759,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         _hasStashedFrame = false;
         _host = null;
         _onEvent = null;
+        DisposeTier3State();
         if (_pixelSlab is not null)
         {
             NativeMemory.Free(_pixelSlab);

@@ -19,18 +19,47 @@ public sealed unsafe partial class MockMapLibreEngine
         }
 
         ProceduralRenderCount++;
-        bool globe = _renderedCamera.Projection == MapProjectionKind.Globe;
-        int w = (int)width;
-        int h = (int)height;
+        byte* dst = _pixelSlab;
+        FillProceduralPixels(dst, (int)width, (int)height, in _renderedCamera, _tileRevision, _layers.Count);
+    }
+
+    private static OwnedRgbaBuffer RenderProceduralSnapshotBuffer(
+        uint width,
+        uint height,
+        in MapCameraState camera,
+        uint tileRevision,
+        int layerCount)
+    {
+        nuint totalBytes = checked((nuint)width * height * 4u);
+        byte* temp = (byte*)NativeMemory.Alloc(totalBytes);
+        try
+        {
+            FillProceduralPixels(temp, (int)width, (int)height, in camera, tileRevision, layerCount);
+            return OwnedRgbaBuffer.CreateFromPremultipliedPtr(temp, totalBytes, width, height, width * 4u);
+        }
+        finally
+        {
+            NativeMemory.Free(temp);
+        }
+    }
+
+    private static void FillProceduralPixels(
+        byte* dst,
+        int w,
+        int h,
+        in MapCameraState camera,
+        uint tileRevision,
+        int layerCount)
+    {
+        bool globe = camera.Projection == MapProjectionKind.Globe;
         double cx = w * 0.5;
         double cy = h * 0.5;
         double globeR = Math.Min(w, h) * 0.42;
         double globeR2 = globeR * globeR;
-        int shiftX = (int)Math.Round(_renderedCamera.Center.Longitude * 4.0) + (int)(_tileRevision * 7u);
-        int shiftY = (int)Math.Round(_renderedCamera.Center.Latitude * 4.0);
-        int hasCustomLayers = _layers.Count > 0 ? 1 : 0;
+        int shiftX = (int)Math.Round(camera.Center.Longitude * 4.0) + (int)(tileRevision * 7u);
+        int shiftY = (int)Math.Round(camera.Center.Latitude * 4.0);
+        int hasCustomLayers = layerCount > 0 ? 1 : 0;
 
-        byte* dst = _pixelSlab;
         for (int y = 0; y < h; y++)
         {
             int rowOffset = y * w * 4;

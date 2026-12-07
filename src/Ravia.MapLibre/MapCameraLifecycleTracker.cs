@@ -14,6 +14,7 @@ internal struct MapCameraLifecycleTracker
     private bool _awaitingDeltaRender;
     private bool _endingPendingRender;
     private bool _hasPendingInteractiveDelta;
+    private bool _isAnimatedUserTransitionActive;
     private bool _isProgrammaticTransitionActive;
     private bool _hasPendingProgrammaticImmediate;
     private bool _latchedCameraDidChange;
@@ -47,6 +48,7 @@ internal struct MapCameraLifecycleTracker
             CloseOpenAxes(owner);
         }
 
+        _isAnimatedUserTransitionActive = false;
         _isUserGestureHeld = true;
         _awaitingDeltaRender = false;
         _endingPendingRender = false;
@@ -92,6 +94,54 @@ internal struct MapCameraLifecycleTracker
         }
     }
 
+    internal void TransitionUserGestureToAnimated(MapLibreController owner, in MapCameraState currentCamera)
+    {
+        EnsureBaseline(in currentCamera);
+        _isUserGestureHeld = false;
+        _awaitingDeltaRender = false;
+        _endingPendingRender = false;
+        _hasPendingInteractiveDelta = false;
+        _isProgrammaticTransitionActive = false;
+        _hasPendingProgrammaticImmediate = false;
+        _shouldCloseOnFlush = false;
+        _latchedCameraDidChange = false;
+        _latchedMapIdle = false;
+        _isAnimatedUserTransitionActive = true;
+        _activeOrigin = MapCameraChangeOrigin.UserGesture;
+
+        if (!_moveOpen)
+        {
+            _moveOpen = true;
+            owner.DispatchMoveStarted(new MapLibreCameraEvent(_lastEmittedCamera, _activeOrigin));
+        }
+    }
+
+    internal void NoteAnimatedUserDelta(MapLibreController owner, in MapCameraState currentCamera)
+    {
+        EnsureBaseline(in currentCamera);
+        if (_isProgrammaticTransitionActive || _hasPendingProgrammaticImmediate)
+        {
+            _isProgrammaticTransitionActive = false;
+            _hasPendingProgrammaticImmediate = false;
+            CloseOpenAxes(owner);
+        }
+
+        _endingPendingRender = false;
+        _hasPendingInteractiveDelta = false;
+        _awaitingDeltaRender = false;
+        _shouldCloseOnFlush = false;
+        _latchedCameraDidChange = false;
+        _latchedMapIdle = false;
+        _isAnimatedUserTransitionActive = true;
+        _activeOrigin = MapCameraChangeOrigin.UserGesture;
+
+        if (!_moveOpen)
+        {
+            _moveOpen = true;
+            owner.DispatchMoveStarted(new MapLibreCameraEvent(_lastEmittedCamera, _activeOrigin));
+        }
+    }
+
     internal void NoteDiscreteUserDelta(in MapCameraState currentCamera)
     {
         EnsureBaseline(in currentCamera);
@@ -111,6 +161,12 @@ internal struct MapCameraLifecycleTracker
         _endingPendingRender = false;
         _hasPendingInteractiveDelta = false;
         _awaitingDeltaRender = false;
+        if (_isAnimatedUserTransitionActive)
+        {
+            _isAnimatedUserTransitionActive = false;
+            CloseOpenAxes(owner);
+        }
+
         _activeOrigin = MapCameraChangeOrigin.Programmatic;
 
         if (animated)
@@ -134,6 +190,7 @@ internal struct MapCameraLifecycleTracker
     internal void CancelProgrammaticTransition(MapLibreController owner)
     {
         _isProgrammaticTransitionActive = false;
+        _isAnimatedUserTransitionActive = false;
         _hasPendingProgrammaticImmediate = false;
         _latchedCameraDidChange = false;
         if (!_isUserGestureHeld && !_endingPendingRender && _moveOpen)
@@ -145,7 +202,7 @@ internal struct MapCameraLifecycleTracker
     internal void OnNativeCameraWillChange(MapLibreController owner, in MapCameraState currentCamera, bool animated)
     {
         EnsureBaseline(in currentCamera);
-        if (_isUserGestureHeld || _endingPendingRender || _hasPendingInteractiveDelta)
+        if (_isUserGestureHeld || _endingPendingRender || _hasPendingInteractiveDelta || _isAnimatedUserTransitionActive)
         {
             return;
         }
@@ -191,7 +248,7 @@ internal struct MapCameraLifecycleTracker
             return;
         }
 
-        MapCameraChangeOrigin origin = (_isUserGestureHeld || _endingPendingRender || _hasPendingInteractiveDelta)
+        MapCameraChangeOrigin origin = (_isUserGestureHeld || _endingPendingRender || _hasPendingInteractiveDelta || _isAnimatedUserTransitionActive)
             ? MapCameraChangeOrigin.UserGesture
             : MapCameraChangeOrigin.Programmatic;
 
@@ -244,7 +301,7 @@ internal struct MapCameraLifecycleTracker
         if (_hasPendingInteractiveDelta)
         {
             _hasPendingInteractiveDelta = false;
-            if (!_isUserGestureHeld && !_isProgrammaticTransitionActive)
+            if (!_isUserGestureHeld && !_isProgrammaticTransitionActive && !_isAnimatedUserTransitionActive)
             {
                 _shouldCloseOnFlush = true;
             }
@@ -253,7 +310,7 @@ internal struct MapCameraLifecycleTracker
         if (_hasPendingProgrammaticImmediate)
         {
             _hasPendingProgrammaticImmediate = false;
-            if (!_isUserGestureHeld && !_isProgrammaticTransitionActive)
+            if (!_isUserGestureHeld && !_isProgrammaticTransitionActive && !_isAnimatedUserTransitionActive)
             {
                 _shouldCloseOnFlush = true;
             }
@@ -270,17 +327,19 @@ internal struct MapCameraLifecycleTracker
         }
 
         bool closeEndingGesture = _endingPendingRender && (frameAcquired || _latchedMapIdle || _latchedCameraDidChange);
+        bool closeAnimatedUser = _isAnimatedUserTransitionActive && (_latchedCameraDidChange || _latchedMapIdle) && !_isUserGestureHeld;
         bool closeProgrammatic = _isProgrammaticTransitionActive && (_latchedCameraDidChange || _latchedMapIdle) && !_isUserGestureHeld;
         bool closeIdle = _latchedMapIdle && !_isUserGestureHeld && _moveOpen;
-        bool closeDiscrete = _shouldCloseOnFlush && !_isUserGestureHeld && !_isProgrammaticTransitionActive;
+        bool closeDiscrete = _shouldCloseOnFlush && !_isUserGestureHeld && !_isProgrammaticTransitionActive && !_isAnimatedUserTransitionActive;
 
         _latchedCameraDidChange = false;
         _latchedMapIdle = false;
         _shouldCloseOnFlush = false;
 
-        if (closeEndingGesture || closeProgrammatic || closeIdle || closeDiscrete)
+        if (closeEndingGesture || closeAnimatedUser || closeProgrammatic || closeIdle || closeDiscrete)
         {
             _endingPendingRender = false;
+            _isAnimatedUserTransitionActive = false;
             _isProgrammaticTransitionActive = false;
             CloseOpenAxes(owner);
         }

@@ -416,4 +416,276 @@ public static class MapLibreJsonHelpers
         writer.WriteNumberValue(pt.Latitude);
         writer.WriteEndArray();
     }
+
+    /// <summary>Builds an AOT-safe MapLibre <c>"raster-dem"</c> source JSON definition.</summary>
+    public static string BuildRasterDemSourceJson(in MapRasterDemSourceSpec spec)
+    {
+        spec.ValidateOrThrow(nameof(spec));
+
+        using var stream = new MemoryStream(256);
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type", "raster-dem");
+            if (!string.IsNullOrWhiteSpace(spec.Url))
+            {
+                writer.WriteString("url", spec.Url);
+            }
+
+            if (spec.Tiles is { Length: > 0 })
+            {
+                writer.WriteStartArray("tiles");
+                for (int i = 0; i < spec.Tiles.Length; i++)
+                {
+                    writer.WriteStringValue(spec.Tiles[i]);
+                }
+
+                writer.WriteEndArray();
+            }
+
+            writer.WriteString("encoding", spec.Encoding == MapRasterDemEncoding.Mapbox ? "mapbox" : "terrarium");
+            writer.WriteNumber("tileSize", spec.TileSize);
+            writer.WriteNumber("minzoom", spec.MinZoom);
+            writer.WriteNumber("maxzoom", spec.MaxZoom);
+            if (!string.IsNullOrWhiteSpace(spec.Attribution))
+            {
+                writer.WriteString("attribution", spec.Attribution);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+    }
+
+    /// <summary>Builds an AOT-safe MapLibre root <c>"terrain"</c> JSON object.</summary>
+    public static string BuildTerrainJson(in MapTerrainSpec spec)
+    {
+        spec.ValidateOrThrow(nameof(spec));
+        using var stream = new MemoryStream(96);
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("source", spec.SourceId);
+            writer.WriteNumber("exaggeration", spec.Exaggeration);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+    }
+
+    /// <summary>Parses a MapLibre root <c>"terrain"</c> JSON value into <see cref="MapTerrainSpec"/>, or <c>null</c> when unset.</summary>
+    public static MapTerrainSpec? ParseTerrainJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string sourceId = doc.RootElement.TryGetProperty("source", out JsonElement srcEl) && srcEl.ValueKind == JsonValueKind.String
+            ? srcEl.GetString() ?? string.Empty
+            : string.Empty;
+        if (string.IsNullOrEmpty(sourceId))
+        {
+            return null;
+        }
+
+        double exaggeration = doc.RootElement.TryGetProperty("exaggeration", out JsonElement exEl) && exEl.ValueKind == JsonValueKind.Number
+            ? exEl.GetDouble()
+            : 1.0;
+        return new MapTerrainSpec(sourceId, exaggeration);
+    }
+
+    /// <summary>Builds an AOT-safe MapLibre root <c>"sky"</c> JSON object.</summary>
+    public static string BuildSkyJson(in MapSkySpec spec)
+    {
+        if (!string.IsNullOrWhiteSpace(spec.RawJson))
+        {
+            using JsonDocument doc = JsonDocument.Parse(spec.RawJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new ArgumentException("MapSkySpec.RawJson must be a JSON object.", nameof(spec));
+            }
+
+            return spec.RawJson;
+        }
+
+        using var stream = new MemoryStream(160);
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            if (!string.IsNullOrWhiteSpace(spec.SkyColor))
+            {
+                writer.WriteString("sky-color", spec.SkyColor);
+            }
+
+            if (!string.IsNullOrWhiteSpace(spec.HorizonColor))
+            {
+                writer.WriteString("horizon-color", spec.HorizonColor);
+            }
+
+            if (!string.IsNullOrWhiteSpace(spec.FogColor))
+            {
+                writer.WriteString("fog-color", spec.FogColor);
+            }
+
+            WriteOptionalNumber(writer, "sky-horizon-blend", spec.SkyHorizonBlend);
+            WriteOptionalNumber(writer, "horizon-fog-blend", spec.HorizonFogBlend);
+            WriteOptionalNumber(writer, "fog-ground-blend", spec.FogGroundBlend);
+            WriteOptionalNumber(writer, "atmosphere-blend", spec.AtmosphereBlend);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+    }
+
+    /// <summary>Parses a MapLibre root <c>"sky"</c> JSON value into <see cref="MapSkySpec"/>, or <c>null</c> when unset.</summary>
+    public static MapSkySpec? ParseSkyJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        JsonElement root = doc.RootElement;
+        return new MapSkySpec(
+            SkyColor: ReadOptionalString(root, "sky-color"),
+            HorizonColor: ReadOptionalString(root, "horizon-color"),
+            FogColor: ReadOptionalString(root, "fog-color"),
+            SkyHorizonBlend: ReadOptionalDouble(root, "sky-horizon-blend"),
+            HorizonFogBlend: ReadOptionalDouble(root, "horizon-fog-blend"),
+            FogGroundBlend: ReadOptionalDouble(root, "fog-ground-blend"),
+            AtmosphereBlend: ReadOptionalDouble(root, "atmosphere-blend"),
+            RawJson: json);
+    }
+
+    /// <summary>Builds an AOT-safe MapLibre root <c>"light"</c> JSON object.</summary>
+    public static string BuildLightJson(in MapLightSpec spec)
+    {
+        if (!string.IsNullOrWhiteSpace(spec.RawJson))
+        {
+            using JsonDocument doc = JsonDocument.Parse(spec.RawJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new ArgumentException("MapLightSpec.RawJson must be a JSON object.", nameof(spec));
+            }
+
+            return spec.RawJson;
+        }
+
+        using var stream = new MemoryStream(160);
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            if (!string.IsNullOrWhiteSpace(spec.Anchor))
+            {
+                writer.WriteString("anchor", spec.Anchor);
+            }
+
+            if (!string.IsNullOrWhiteSpace(spec.Color))
+            {
+                writer.WriteString("color", spec.Color);
+            }
+
+            WriteOptionalNumber(writer, "intensity", spec.Intensity);
+            if (spec.PositionRadial.HasValue || spec.PositionAzimuthal.HasValue || spec.PositionPolar.HasValue)
+            {
+                double r = spec.PositionRadial ?? 1.15;
+                double a = spec.PositionAzimuthal ?? 210.0;
+                double p = spec.PositionPolar ?? 30.0;
+                if (!double.IsFinite(r) || !double.IsFinite(a) || !double.IsFinite(p))
+                {
+                    throw new ArgumentException("MapLightSpec position components must be finite.", nameof(spec));
+                }
+
+                writer.WriteStartArray("position");
+                writer.WriteNumberValue(r);
+                writer.WriteNumberValue(a);
+                writer.WriteNumberValue(p);
+                writer.WriteEndArray();
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+    }
+
+    /// <summary>Parses a MapLibre root <c>"light"</c> JSON value into <see cref="MapLightSpec"/>, or <c>null</c> when unset.</summary>
+    public static MapLightSpec? ParseLightJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        JsonElement root = doc.RootElement;
+        double? r = null;
+        double? a = null;
+        double? p = null;
+        if (root.TryGetProperty("position", out JsonElement posEl) &&
+            posEl.ValueKind == JsonValueKind.Array &&
+            posEl.GetArrayLength() >= 3)
+        {
+            JsonElement e0 = posEl[0];
+            JsonElement e1 = posEl[1];
+            JsonElement e2 = posEl[2];
+            if (e0.ValueKind == JsonValueKind.Number && e1.ValueKind == JsonValueKind.Number && e2.ValueKind == JsonValueKind.Number)
+            {
+                r = e0.GetDouble();
+                a = e1.GetDouble();
+                p = e2.GetDouble();
+            }
+        }
+
+        return new MapLightSpec(
+            Anchor: ReadOptionalString(root, "anchor"),
+            Color: ReadOptionalString(root, "color"),
+            Intensity: ReadOptionalDouble(root, "intensity"),
+            PositionRadial: r,
+            PositionAzimuthal: a,
+            PositionPolar: p,
+            RawJson: json);
+    }
+
+    private static void WriteOptionalNumber(Utf8JsonWriter writer, string name, double? value)
+    {
+        if (value is double d)
+        {
+            if (!double.IsFinite(d))
+            {
+                throw new ArgumentOutOfRangeException(name, d, $"{name} must be finite.");
+            }
+
+            writer.WriteNumber(name, d);
+        }
+    }
+
+    private static string? ReadOptionalString(JsonElement root, string name) =>
+        root.TryGetProperty(name, out JsonElement el) && el.ValueKind == JsonValueKind.String
+            ? el.GetString()
+            : null;
+
+    private static double? ReadOptionalDouble(JsonElement root, string name) =>
+        root.TryGetProperty(name, out JsonElement el) && el.ValueKind == JsonValueKind.Number
+            ? el.GetDouble()
+            : null;
 }

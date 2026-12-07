@@ -100,6 +100,8 @@ internal enum MlnRuntimeEventType : uint
     MapRenderError = 9,
     MapStyleImageMissing = 14,
     MapSourceChanged = 16,
+    OfflineRegionStatusChanged = 17,
+    OfflineRegionResponseError = 18,
 }
 
 [Flags]
@@ -115,6 +117,9 @@ internal enum MlnRuntimeEventFlags : ulong
     MapRenderError = 1UL << (int)MlnRuntimeEventType.MapRenderError,
     MapStyleImageMissing = 1UL << (int)MlnRuntimeEventType.MapStyleImageMissing,
     MapSourceChanged = 1UL << (int)MlnRuntimeEventType.MapSourceChanged,
+    OfflineRegionStatusChanged = 1UL << (int)MlnRuntimeEventType.OfflineRegionStatusChanged,
+    OfflineRegionResponseError = 1UL << (int)MlnRuntimeEventType.OfflineRegionResponseError,
+    AllRuntimeEvents = OfflineRegionStatusChanged | OfflineRegionResponseError,
     DefaultSubscription =
         MapCameraWillChange |
         MapCameraDidChange |
@@ -135,6 +140,8 @@ internal enum MlnMapOptionFields : uint
     TileCacheEnabled = 1u << 1,
     SystemFontsEnabled = 1u << 2,
     LocalIdeographsEnabled = 1u << 3,
+    TerrainSkirtLength = 1u << 4,
+    TerrainDrapeMemoryLimit = 1u << 5,
 }
 
 [Flags]
@@ -362,6 +369,8 @@ internal struct MlnRuntimeEvent
     [FieldOffset(48)] public MlnRuntimeEventCameraChange CameraChange;
     [FieldOffset(48)] public MlnRuntimeEventStyleImage StyleImage;
     [FieldOffset(48)] public MlnRuntimeEventSourceChanged SourceChanged;
+    [FieldOffset(48)] public MlnRuntimeEventOfflineRegionStatus OfflineRegionStatus;
+    [FieldOffset(48)] public MlnRuntimeEventOfflineRegionResponseError OfflineRegionResponseError;
     [FieldOffset(48)] private ulong _payloadAlignAnchor;
 }
 

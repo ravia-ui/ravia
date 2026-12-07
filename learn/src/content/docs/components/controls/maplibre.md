@@ -1,6 +1,6 @@
 ---
 title: "MapLibre (Vector & 3D Globe Maps)"
-description: "Opt-in NativeAOT vector & 3D globe maps via maplibre-native-c over Ravia's zero-copy <GpuViewport>, with curved SDF labels, GeoJSON clustering, source/filtered queries, custom sprites & image overlays, HTTP/URL transforms, camera padding, feature state, and MockMapLibreEngine."
+description: "Opt-in NativeAOT vector & 3D globe maps via maplibre-native-c over Ravia's zero-copy <GpuViewport>, with curved SDF labels, clustering, sprites/overlays, HTTP/URL transforms, offline regions, kinetic inertia, keyboard nav, 3D terrain/sky/light, static PNG snapshots, and <MapPopup>."
 ---
 
 [`Ravia.MapLibre`](/api/ravia.maplibre/) is an opt-in, NativeAOT-compatible vector and 3D globe map package (`0 B` overhead for apps that do not reference it) backed by pinned `maplibre-native-c` (`v0.202612.2`, BSD-2-Clause) composited directly inside Ravia's single-pass `<GpuViewport>` via zero-copy Apple Metal `IOSurfaceRef` import (`MTLDevice::newTextureWithDescriptor:iosurface:plane:`) on macOS/iOS and zero-LOH premultiplied RGBA8 upload elsewhere.
@@ -25,6 +25,12 @@ For lightweight 2D raster slippy maps and 300 DPI static print export with zero 
   - **Runtime Custom Sprites & Geo-Referenced Image Overlays:** `AddImageAsync` (straight or premultiplied RGBA8 via `MapImageData`, auto-premultiplied off the LOH, with `MapStyleImageOptions` for pixel ratio, SDF, 9-slice `StretchX`/`StretchY`, `Content`, and text fit), `RemoveImageAsync`, `HasImageAsync`, `OnStyleImageMissing` / `StyleImageMissing`, plus 4-corner `MapImageQuad` overlays (`AddImageSourceAsync`, `AddImageSourceFromUrlAsync`, `UpdateImageSourceImageAsync`, `SetImageSourceUrlAsync`, `SetImageSourceCoordinatesAsync`, `GetImageSourceCoordinatesAsync`).
   - **HTTP Header & URL Transforms (`TransformRequest`) + `OnSourceData`:** Declarative native-evaluated `HttpHeaderRules` / `UrlQueryRules` (glob `*`/`**`/`?` + `\` escapes, `MapResourceKindFlags`, first-match-wins) and dynamic `HttpHeaderTransform` / `UrlTransform` callbacks configurable at startup on `MapLibreOptions` (applied before initial style/tile fetches) or swapped at runtime via `SetHttpHeaderRulesAsync` / `SetHttpHeaderTransformAsync` / `SetUrlQueryRulesAsync` / `SetUrlTransformAsync` / `Clear*`, alongside `OnSourceData` / `SourceData` (0.0% idle CPU, no spurious re-renders).
   - **Camera Padding & Asymmetric Fit:** `MapEdgeInsets(Top, Right, Bottom, Left)`, `SetPadding(MapEdgeInsets, durationMs)`, trailing `MapEdgeInsets? padding` on `JumpTo`/`EaseTo`/`FlyTo`, `<MapLibreView CameraPadding />`, and clean `FitBounds` margin-vs-padding separation (`FitBounds(bounds, float paddingPt)` preserves active `CameraPadding`; `FitBounds(bounds, MapEdgeInsets padding, ...)` explicitly updates padding).
+- **MapLibre GL JS Tier 3 Parity (Offline Packs, Inertia, Keyboard Nav, 3D Terrain/Sky/Light, Static Snapshots & `<MapPopup>`):**
+  - **Offline Region Packs, Network Status & Cache Maintenance:** Full `mln_runtime_*_offline_region*` lifecycle (`CreateOfflineRegionAsync` with non-boxing `MapOfflineRegionDefinition.FromBounds`/`FromGeometry`, `GetOfflineRegionAsync`, `ListOfflineRegionsAsync`, `MergeOfflineRegionsAsync`, `UpdateOfflineRegionMetadataAsync`, `GetOfflineRegionStatusAsync`, `GetOfflineRegionExpiryAsync`, `SetOfflineRegionObservedAsync`, `StartOfflineRegionDownloadAsync`/`PauseOfflineRegionDownloadAsync`, `InvalidateOfflineRegionAsync`, `DeleteOfflineRegionAsync`), dedicated zero-boxing `OnOfflineRegionStatusChanged`/`OnOfflineRegionError` callbacks (`0.0%` idle CPU), `GetNetworkStatus`/`SetNetworkStatus` (plus guarded static `GetGlobalNetworkStatus`/`SetGlobalNetworkStatus`), `RunCacheDatabaseOperationAsync` (`Clear`, `Invalidate`, `Pack`, `Reset`), and `SetMaximumAmbientCacheSizeAsync`.
+  - **Kinetic Pan Fling Inertia & Keyboard Navigation:** Primary drag release triggers smooth ease-out inertia glide (`InertiaEnabled`, `InertiaOptions`) with a `100 ms` stop-and-hold guard, instant `PointerDown` cancellation, and unbroken `UserGesture` camera lifecycle events. Focused `<MapLibreView>` supports arrow-key panning (`KeyboardEnabled`, `KeyboardPanStepPt`), `Equal`/`Minus` (+ `Shift`) zoom, `Shift+Arrows` 3D bearing & pitch, and `Escape` to dismiss popups or cancel animations while ignoring `Ctrl`/`Alt`/`Meta` combos.
+  - **3D DEM Terrain, Sky Atmosphere & Directional Light:** `AddRasterDemSourceAsync` (`MapRasterDemSourceSpec` with `Terrarium`/`Mapbox` encoding), `SetTerrainAsync`/`GetTerrainAsync`, `SetSkyAsync`/`GetSkyAsync`, `SetLightAsync`/`GetLightAsync` (pass `null` to reset via `"null"` JSON literal, auto-buffered pre-style without replay across style switches), plus `MapLibreOptions.TerrainSkirtLength` and `TerrainDrapeMemoryLimitBytes`.
+  - **Static Snapshot Export (`RequestStillImageAsync`):** Renders an ephemeral `MLN_MAP_MODE_STATIC` map applying `Style + Camera + Padding + Projection`, returning a zero-LOH unmanaged `MapStillImage` (`IDisposable`) with streaming straight-RGBA8 `EncodePng()` / `WritePng(Stream)` export.
+  - **Declarative `<MapPopup>` Anchored Callout:** Zero-GC GPU-projected callout (`VisualEffect.TranslateX`/`TranslateY`, `0` relayouts on pan/zoom/inertia) with automatic `Bottom`↔`Top` edge flip, horizontal viewport clamping, optional rotated SDF pointer tip (`ShowTip`), focusable close button (`ShowCloseButton`), interior click swallowing, `CloseOnMapClick`, `CloseOnEscape`, and 3D globe far-hemisphere occlusion culling.
 - **3D Tilt, Bearing, Navigation Controls & Heading Puck:** Bare drag pans, right-click drag (macOS `Control+Drag`) or `Shift+Drag` / `Alt+Drag` adjusts 3D pitch (`0°..60°`) & bearing, two-finger pinch zooms & rotates around the focal point, `ShowNavigationControl="true"` (default) renders top-right Zoom `+/-`, live-rotating Compass (`ResetNorth`), and `2D`/`3D` (`TogglePitch`) buttons, and `ShowHeadingPuck="true"` renders a zero-GC projected GPS accuracy ring + compass arrow.
 - **Deterministic Headless Testing:** [`MockMapLibreEngine`](/api/ravia.maplibre/mockmaplibreengine/) powers offline `Ravia.Testing` and `RaviaOffscreenRenderer` PNG export without downloading native binaries, including deterministic GeoJSON clustering, expression filter evaluation, custom sprite & image overlay registries, and `SimulateHttpHeaders`/`SimulateUrlTransform`.
 
@@ -54,6 +60,8 @@ Cached binaries are automatically copied on desktop builds/publishes via `Ravia.
               DragPanEnabled="true"
               ScrollZoomEnabled="true"
               DragRotateEnabled="true"
+              InertiaEnabled="true"
+              KeyboardEnabled="true"
               UserLocation="@_userLocation"
               ShowHeadingPuck="true"
               ShowScaleBar="true"
@@ -62,6 +70,8 @@ Cached binaries are automatically copied on desktop builds/publishes via `Ravia.
               OnStyleLoaded="HandleStyleLoaded"
               OnStyleImageMissing="HandleStyleImageMissing"
               OnSourceData="HandleSourceData"
+              OnOfflineRegionStatusChanged="HandleOfflineStatus"
+              OnOfflineRegionError="HandleOfflineError"
               OnMoveEnd="HandleMoveEnd"
               OnContextMenu="HandleContextMenu"
               OnMapClick="HandleMapClick"
@@ -70,6 +80,9 @@ Cached binaries are automatically copied on desktop builds/publishes via `Ravia.
     <MapMarker Latitude="50.0540" Longitude="19.9354" AnchorX="0.5" AnchorY="1.0" Width="44" Height="44">
         <MapThumbnailPin Label="WW" Selected="true" />
     </MapMarker>
+    <MapPopup IsOpen="@_popupOpen" Latitude="50.0540" Longitude="19.9354" OnClose="ClosePopup">
+        <Text Class="text-xs font-semibold text-primary">Wawel Royal Castle</Text>
+    </MapPopup>
 </MapLibreView>
 ```
 
@@ -130,6 +143,28 @@ await map.AddImageSourceAsync(
 // Filtered rendered query (supports null layerIds with expression filter)
 IReadOnlyList<MapRenderedFeature> hits = await map.QueryRenderedFeaturesAsync(
     400f, 300f, layerIds: ["poi-label"], filterJson: """["<=",["get","rank"],2]""");
+
+// Offline region download + cache compaction
+MapOfflineRegionDefinition offlineDef = MapOfflineRegionDefinition.FromBounds(
+    MapLibreStylePresets.SpotgideStyleUrl,
+    new GeoBounds(50.04, 19.92, 50.07, 19.96),
+    minZoom: 10.0,
+    maxZoom: 14.0);
+MapOfflineRegionInfo region = await map.CreateOfflineRegionAsync(offlineDef, "Krakow"u8.ToArray());
+await map.StartOfflineRegionDownloadAsync(region.Id, observeEvents: true);
+await map.RunCacheDatabaseOperationAsync(MapCacheDatabaseOperation.Pack);
+
+// 3D raster-DEM terrain, sky atmosphere, and directional light
+await map.AddRasterDemSourceAsync(new MapRasterDemSourceSpec(
+    "dem-src", Tiles: ["https://dem.example/{z}/{x}/{y}.png"], Encoding: MapRasterDemEncoding.Terrarium));
+await map.SetTerrainAsync(new MapTerrainSpec("dem-src", Exaggeration: 1.4));
+await map.SetSkyAsync(new MapSkySpec(SkyColor: "#3B82F6", HorizonColor: "#E0F2FE", AtmosphereBlend: 0.75));
+await map.SetLightAsync(new MapLightSpec(Anchor: "viewport", Color: "#FFFFFF", Intensity: 0.65));
+
+// Static snapshot export (MLN_MAP_MODE_STATIC -> streaming straight-RGBA8 PNG)
+using MapStillImage snapshot = await map.RequestStillImageAsync(
+    new MapStillImageRequest(Width: 640, Height: 480, ScaleFactor: 1f));
+byte[] pngBytes = snapshot.EncodePng();
 ```
 
 ## Memory & Resize Behavior
