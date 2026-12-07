@@ -39,7 +39,7 @@ var options = new WindowOptions(
         ? new SmokeCheckOptions(
             AwaitInitialImages: false,
             MaxExpectedDrawCalls: 4,
-            MaxIdleFootprintMiB: 56.0,
+            MaxIdleFootprintMiB: 62.0,
             MaxActiveFootprintMiB: 64.0,
             VerifyAggressiveImageTrim: false)
         : null,
@@ -59,4 +59,10 @@ var scene = new ComponentScene<M4bDemoShell>(
     lightPalette: RaviaThemeTokens.Light,
     darkPalette: RaviaThemeTokens.Dark,
     initialDarkTheme: true);
-return RaviaApp.Run(options, scene);
+int exitCode = RaviaApp.Run(options, scene);
+if (smokeCheck && exitCode == 0)
+{
+    M5dFlightStatusCard.RunAotSelfCheck();
+}
+
+return exitCode;

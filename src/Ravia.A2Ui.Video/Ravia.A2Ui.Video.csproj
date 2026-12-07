@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.A2Ui.Video</AssemblyName>
+    <RootNamespace>Ravia.A2Ui.Video</RootNamespace>
+    <PackageId>Ravia.A2Ui.Video</PackageId>
+    <Description>Optional Ravia.Video adapter mounting Ravia's hardware-accelerated Video control for A2UI v1.0 Basic Catalog Video components.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.A2Ui/Ravia.A2Ui.csproj" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

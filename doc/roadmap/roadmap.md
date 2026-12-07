@@ -10,7 +10,7 @@ This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibil
 
 Live status, session hand-over, and per-milestone slice checklists live in [`progress.md`](progress.md) and [`milestones/`](milestones/).
 
-> **Planning horizon note:** Detailed plans and milestone progress trackers currently exist for **`M0`–`M4`** (`doc/plans/` + `milestones/m3.md`, `milestones/m4.md`). Milestones **`M5`–`M7`** are high-level outlines—before starting each of them, create its `milestones/m<N>.md` file (with `§0` open forks and slice breakdown) and validate its scope against the **`pt_app`** reference benchmark below.
+> **Planning horizon note:** Detailed plans and milestone progress trackers exist for **`M0`–`M6`** (`doc/plans/` + `milestones/m3.md`, `milestones/m4.md`, `milestones/m5.md`, `milestones/m6.md`). **`M7`** remains a high-level outline—before starting `M7`, create `milestones/m7.md` (with `§0` open forks and slice breakdown).
 
 ### Reference Benchmarks (`pt_app`, `Spotgide-Blazor` & `gastro-support`)
 
@@ -199,7 +199,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** An interactive page-canvas + map sample supports drag/resize/rotate/pinch/snap/undo shortcuts with bundled variable fonts and exports a pixel-accurate offscreen PNG with `0 B` steady-state GC, and an A2UI v1.0 `<A2UiSurface>` sample streams, binds 2-way `@path` inputs, mixes a custom `@catalogId` control, and passes `Ravia.Testing` + NativeAOT `0 B` steady-state GC checks.
 
-*Status: 🟡 **In progress** (`M5a.1` ✅ `43480e7`; `M5a.2` ✅ `7210ca5`/`4b990bd`; `M5b.1` ✅ `6048b90`/`0c8c2ca`; `M5b.2` ✅ `d809e8b`/`22e64a0`; `M5c.1` ✅ `f0073e9`; `M5c.2` ✅ `77527cc`/`a7b67b4`; `M5c.3a` ✅ `d4a9a78`; `M5c.3b` ✅ `71291e6`/`f63f9a6`; `M5c.3c` ✅ `9ff4a88`; `M5d` next — final `M5` slice; [`milestones/m5.md`](milestones/m5.md)).*
+*Status: 🟡 **Ready to commit** (`M5a.1` ✅ `43480e7`; `M5a.2` ✅ `7210ca5`/`4b990bd`; `M5b.1` ✅ `6048b90`/`0c8c2ca`; `M5b.2` ✅ `d809e8b`/`22e64a0`; `M5c.1` ✅ `f0073e9`; `M5c.2` ✅ `77527cc`/`a7b67b4`; `M5c.3a` ✅ `d4a9a78`; `M5c.3b` ✅ `71291e6`/`f63f9a6`; `M5c.3c` ✅ `9ff4a88`/`6b03546`; `M5d` implemented & verified uncommitted — commit closes `M5`; [`milestones/m5.md`](milestones/m5.md)).*
 
 ---
 
@@ -229,7 +229,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** `pt_app` runs on macOS, iOS, and Android over Rust `pt-engine` with feature parity against the Flutter shell, within Ravia's memory and `0 B` GC budgets, a reference Swift/Kotlin native plugin packages and runs cleanly through `RaviaAppBuilder`, and `Ravia.*` NuGet packages are published.
 
-*Status: ⬜ **Not started**.*
+*Status: ⬜ **Not started** ([`milestones/m6.md`](milestones/m6.md) drafted with `§0` open forks `R1`–`R9` grounded against `pt_app` & `pt-engine` — ready to lock forks after `M5d` commits).*
 
 ---
 

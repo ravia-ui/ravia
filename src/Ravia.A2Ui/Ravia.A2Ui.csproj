@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.A2Ui</AssemblyName>
+    <RootNamespace>Ravia.A2Ui</RootNamespace>
+    <PackageId>Ravia.A2Ui</PackageId>
+    <Description>Opt-in, pure net11.0, NativeAOT-safe, zero-GC-steady-state A2UI v1.0 generative UI renderer and Basic Catalog for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="../Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.A2Ui.Video" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaSkipAnalyzers)' != 'true'">
+    <None Include="../Ravia.A2Ui.Generators/bin/$(Configuration)/netstandard2.0/Ravia.A2Ui.Generators.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
+  </ItemGroup>
+</Project>

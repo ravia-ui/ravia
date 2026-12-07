@@ -31,4 +31,8 @@ public static class M4bPreviews
     /// <summary>Builds the M5c.1 2D Slippy Map, GPX &amp; MapMarker showcase using deterministic offline procedural tiles.</summary>
     [RaviaPreview(Name = "M5c1Maps", Group = "M5c1", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateMapsPreview() => new M5c1MapsPage { UseOfflineTiles = true };
+
+    /// <summary>Builds the M5d A2UI v1.0 generative UI showcase with offline embedded assets and custom [A2UiCatalogComponent].</summary>
+    [RaviaPreview(Name = "M5dA2Ui", Group = "M5d", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
+    public static RaviaComponent CreateA2UiPreview() => new M5dA2UiPage();
 }

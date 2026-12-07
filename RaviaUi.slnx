@@ -5,6 +5,9 @@
     <Project Path="src/Ravia/Ravia.csproj" />
     <Project Path="src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <Project Path="src/Ravia.Controls/Ravia.Controls.csproj" />
+    <Project Path="src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
+    <Project Path="src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" />
+    <Project Path="src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
     <Project Path="src/Ravia.Maps/Ravia.Maps.csproj" />
     <Project Path="src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />

@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
+    <ProjectReference Include="../../src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" SetTargetFramework="TargetFramework=netstandard2.0" GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <ProjectReference Include="../../tools/Ravia.Analyzers/Ravia.Analyzers.csproj" />
   </ItemGroup>

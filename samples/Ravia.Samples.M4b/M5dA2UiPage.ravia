@@ -1,0 +1,187 @@
+@using Ravia.A2Ui
+
+<ScrollView Class="flex-1">
+    <Col Class="p-5 gap-4">
+        <Row Class="items-center justify-between gap-3">
+            <Col Class="gap-1">
+                <Text Class="text-xl font-bold text-primary">M5d — Ravia.A2Ui (A2UI v1.0 Generative UI)</Text>
+                <Text Class="text-xs text-secondary">Streaming NativeAOT A2UI v1.0 surface mixing Basic Catalog, 2-way @@path bindings, @@checks, Markdown RichText, and source-generated [A2UiCatalogComponent].</Text>
+            </Col>
+            <Row Class="gap-2">
+                <Button Class="px-3 py-3 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-xs font-semibold text-primary" OnClick="StreamGateUpdate">
+                    <Text>Stream Gate Update</Text>
+                </Button>
+                <Button Class="px-3 py-3 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-xs font-semibold text-primary" OnClick="ResetSurface">
+                    <Text>Reset Surface</Text>
+                </Button>
+            </Row>
+        </Row>
+
+        <A2UiSurface Session="@_session"
+                     SurfaceId="rebook_demo"
+                     Options="@_options"
+                     OnClientMessage="LogSurfaceUiAction"
+                     Class="w-full" />
+
+        <Col Class="p-3 rounded-lg bg-surface border border-subtle gap-1">
+            <Row Class="items-center justify-between gap-2">
+                <Text Class="text-xs font-semibold text-secondary">Last Outgoing A2UI v1.0 Client Message</Text>
+                <Text Class="text-xs font-semibold text-primary">@_agentReplyStatus</Text>
+            </Row>
+            <Text Class="text-xs text-secondary">@_lastClientEvent</Text>
+        </Col>
+    </Col>
+</ScrollView>
+
+@code {
+    private static readonly A2UiCatalogRegistry s_catalog = new A2UiCatalogBuilder()
+        .AddBasicCatalog()
+        .AddCatalog(M5dDemoA2UiCatalog.Instance)
+        .Build();
+
+    private readonly A2UiSession _session;
+    private readonly A2UiSurfaceOptions _options;
+    private string _lastClientEvent = "No actions dispatched yet. Edit any field and click Confirm Rebooking to send a canonical v1.0 action to the simulated agent.";
+    private string _agentReplyStatus = "Simulated local agent ready";
+    private int _gateStep;
+    private int _confirmationNumber;
+
+    public M5dA2UiPage()
+    {
+        var policy = new A2UiUrlPolicy()
+            .RegisterAssetPackage("Ravia.Samples.M4b", typeof(M5dA2UiPage).Assembly);
+
+        _options = new A2UiSurfaceOptions
+        {
+            UrlPolicy = policy,
+            OpenUrlHandler = uri =>
+            {
+                _lastClientEvent = "openUrl activated: " + uri.AbsoluteUri;
+                _agentReplyStatus = "Renderer handled openUrl locally (A2UiUrlPolicy allowed)";
+                StateHasChanged();
+                return true;
+            },
+        };
+        _session = new A2UiSession(s_catalog, options: _options);
+    }
+
+    protected override void OnInitialized() => LoadInitialSurface();
+
+    private void LoadInitialSurface()
+    {
+        _gateStep = 0;
+        _session.IngestMessage("""
+        {
+          "version": "1.0",
+          "createSurface": {
+            "surfaceId": "rebook_demo",
+            "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+            "sendDataModel": true,
+            "dataModel": {
+              "passenger": { "name": "Jane Doe", "email": "jane@example.com", "seatClass": "window", "bags": 1, "date": "2026-12-10" },
+              "flight": { "code": "LH454", "gate": "B12", "alerts": true, "fare": 450 }
+            },
+            "components": [
+              { "id": "root", "component": "Card", "child": "main_col" },
+              { "id": "main_col", "component": "Column", "children": ["hdr_row", "summary_txt", "flight_card", "div1", "email_in", "seat_pick", "bag_slider", "date_in", "actions_row"] },
+              { "id": "hdr_row", "component": "Row", "justify": "spaceBetween", "children": ["hdr_title", "badge_img"] },
+              { "id": "hdr_title", "component": "Text", "variant": "h2", "text": "Flight Rebooking Assistant" },
+              { "id": "badge_img", "component": "Image", "variant": "icon", "url": "asset://Ravia.Samples.M4b/assets/ravia-badge.svg", "alt": "Ravia Badge" },
+              { "id": "summary_txt", "component": "Text", "text": { "@call": "formatString", "args": { "value": "Rebooking **${/passenger/name}** on `${/flight/code}` — fare *${formatCurrency(value: /flight/fare, currency: 'EUR')}*. [Fare rules](https://a2ui.org)" } } },
+              { "id": "flight_card", "@catalogId": "urn:ravia:demo", "component": "FlightStatusCard", "flightCode": { "@path": "/flight/code" }, "gate": { "@path": "/flight/gate" }, "alertsEnabled": { "@path": "/flight/alerts" } },
+              { "id": "div1", "component": "Divider" },
+              { "id": "email_in", "component": "TextField", "label": "Receipt Email", "placeholder": "name@company.com", "value": { "@path": "/passenger/email" }, "@checks": [ { "condition": { "@call": "email", "args": { "value": { "@path": "/passenger/email" } } }, "message": "Enter a valid email address." } ] },
+              { "id": "seat_pick", "component": "ChoicePicker", "label": "Seat Preference", "displayStyle": "chips", "value": { "@path": "/passenger/seatClass" }, "options": [ { "label": "Window", "value": "window" }, { "label": "Aisle", "value": "aisle" }, { "label": "Extra Legroom", "value": "extra" } ] },
+              { "id": "bag_slider", "component": "Slider", "label": "Checked Bags", "min": 0, "max": 3, "steps": 3, "value": { "@path": "/passenger/bags" } },
+              { "id": "date_in", "component": "DateTimeInput", "label": "Departure Date", "enableDate": true, "enableTime": false, "value": { "@path": "/passenger/date" } },
+              { "id": "actions_row", "component": "Row", "justify": "end", "children": ["confirm_btn"] },
+              { "id": "confirm_btn", "component": "Button", "variant": "primary", "child": "confirm_lbl", "@checks": [ { "condition": { "@call": "email", "args": { "value": { "@path": "/passenger/email" } } }, "message": "Valid email required." } ], "action": { "event": { "name": "confirm_rebooking", "context": { "flight": { "@path": "/flight/code" }, "email": { "@path": "/passenger/email" }, "seat": { "@path": "/passenger/seatClass" }, "bags": { "@path": "/passenger/bags" } } } } },
+              { "id": "confirm_lbl", "component": "Text", "text": "Confirm Rebooking" }
+            ]
+          }
+        }
+        """u8);
+    }
+
+    private void StreamGateUpdate()
+    {
+        _gateStep++;
+        string nextGate = _gateStep % 2 == 1 ? "C24" : "A08";
+        _session.IngestMessage($"{{\"version\":\"1.0\",\"updateDataModel\":{{\"surfaceId\":\"rebook_demo\",\"path\":\"/flight/gate\",\"value\":\"{nextGate}\"}}}}");
+        _agentReplyStatus = $"Agent streamed: updateDataModel(/flight/gate -> {nextGate})";
+        StateHasChanged();
+    }
+
+    private void ResetSurface()
+    {
+        LoadInitialSurface();
+        _lastClientEvent = "Surface reset to initial A2UI v1.0 stream.";
+        _agentReplyStatus = "Simulated local agent ready";
+        StateHasChanged();
+    }
+
+    private void LogSurfaceUiAction(A2UiClientMessage msg)
+    {
+        _lastClientEvent = A2UiProtocolSerializer.SerializeToString(in msg);
+
+        if (msg.Kind == A2UiClientMessageKind.Action)
+        {
+            if (string.Equals(msg.Name, "confirm_rebooking", StringComparison.Ordinal))
+            {
+                StreamSimulatedConfirmation();
+            }
+            else if (string.Equals(msg.Name, "modify_rebooking", StringComparison.Ordinal))
+            {
+                StreamEditableFormRestore();
+            }
+        }
+
+        StateHasChanged();
+    }
+
+    private void StreamSimulatedConfirmation()
+    {
+        _confirmationNumber++;
+        string pnr = $"RV-454{_confirmationNumber:D2}";
+        _session.IngestMessage(
+            $"{{\"version\":\"1.0\",\"updateDataModel\":{{\"surfaceId\":\"rebook_demo\",\"path\":\"/booking\",\"value\":{{\"pnr\":\"{pnr}\",\"status\":\"Confirmed\"}}}}}}");
+
+        _session.IngestMessage("""
+        {
+          "version": "1.0",
+          "updateComponents": {
+            "surfaceId": "rebook_demo",
+            "components": [
+              { "id": "main_col", "component": "Column", "children": ["conf_hdr_row", "conf_banner", "flight_card", "div1", "conf_details", "conf_actions_row"] },
+              { "id": "conf_hdr_row", "component": "Row", "justify": "spaceBetween", "children": ["conf_title", "badge_img"] },
+              { "id": "conf_title", "component": "Text", "variant": "h2", "text": "Rebooking Confirmed" },
+              { "id": "conf_banner", "component": "Text", "text": { "@call": "formatString", "args": { "value": "Booking `${/booking/pnr}` is confirmed for **${/passenger/name}** on `${/flight/code}` — total *${formatCurrency(value: /flight/fare, currency: 'EUR')}*." } } },
+              { "id": "conf_details", "component": "Text", "text": { "@call": "formatString", "args": { "value": "Receipt sent to **${/passenger/email}** · Seat: **${/passenger/seatClass}** · Checked bags: **${/passenger/bags}** · Departure: **${/passenger/date}**." } } },
+              { "id": "conf_actions_row", "component": "Row", "justify": "end", "children": ["modify_btn"] },
+              { "id": "modify_btn", "component": "Button", "variant": "primary", "child": "modify_lbl", "action": { "event": { "name": "modify_rebooking", "context": { "pnr": { "@path": "/booking/pnr" } } } } },
+              { "id": "modify_lbl", "component": "Text", "text": "Modify Rebooking" }
+            ]
+          }
+        }
+        """u8);
+
+        _agentReplyStatus = $"Agent replied: updateDataModel(/booking) + updateComponents -> Confirmed ({pnr})";
+    }
+
+    private void StreamEditableFormRestore()
+    {
+        _session.IngestMessage("""
+        {
+          "version": "1.0",
+          "updateComponents": {
+            "surfaceId": "rebook_demo",
+            "components": [
+              { "id": "main_col", "component": "Column", "children": ["hdr_row", "summary_txt", "flight_card", "div1", "email_in", "seat_pick", "bag_slider", "date_in", "actions_row"] }
+            ]
+          }
+        }
+        """u8);
+
+        _agentReplyStatus = "Agent replied: updateComponents -> Editable form restored (edits preserved)";
+    }
+}

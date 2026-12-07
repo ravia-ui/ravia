@@ -10,6 +10,8 @@
             "src/Ravia/Ravia.csproj",
             "src/Ravia.Navigation/Ravia.Navigation.csproj",
             "src/Ravia.Controls/Ravia.Controls.csproj",
+            "src/Ravia.A2Ui/Ravia.A2Ui.csproj",
+            "src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj",
             "src/Ravia.Maps/Ravia.Maps.csproj",
             "src/Ravia.MapLibre/Ravia.MapLibre.csproj",
             "src/Ravia.Video/Ravia.Video.csproj",

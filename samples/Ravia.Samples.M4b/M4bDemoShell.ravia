@@ -32,6 +32,7 @@
         new("canvas", "Canvas & DnD", RaviaIcon.Grid),
         new("grid", "Grid & FLIP", RaviaIcon.Sort),
         new("maps", "Maps", RaviaIcon.MapPin),
+        new("a2ui", "A2UI", RaviaIcon.Star),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

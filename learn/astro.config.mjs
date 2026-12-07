@@ -70,6 +70,7 @@ export default defineConfig({
                 { label: 'MapLibre (Vector & 3D Globe Maps)', slug: 'components/controls/maplibre' },
                 { label: 'GpuViewport & Custom WGSL', slug: 'components/controls/gpu-viewport' },
                 { label: 'Video & NativeHost', slug: 'components/controls/video-and-native-host' },
+                { label: 'A2UI (Generative UI v1.0)', slug: 'components/controls/a2ui' },
               ],
             },
           ],

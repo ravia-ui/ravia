@@ -33,6 +33,8 @@
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="../../src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
+    <ProjectReference Include="../../src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
     <ProjectReference Include="../../src/Ravia.Maps/Ravia.Maps.csproj" />
     <ProjectReference Include="../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
@@ -42,6 +44,12 @@
     <ProjectReference Include="../../src/Ravia.Diagnostics/Ravia.Diagnostics.csproj" />
     <ProjectReference Include="../../src/Ravia.Cli/Ravia.Cli.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
+    <ProjectReference Include="../../src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
   <Import Project="../../src/Ravia.MapLibre/buildTransitive/Ravia.MapLibre.targets" />
