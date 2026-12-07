@@ -580,6 +580,120 @@ public sealed class M5c2NativeEngineUnitTests
             return MlnStatus.Ok;
         }
 
+        public MlnStatus MapSetGeoJsonSourceUrl(ulong map, MlnBufferView sourceId, MlnBufferView url, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapSetGeoJsonSourceSynchronousTiling(ulong map, MlnBufferView sourceId, byte enabled, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus RenderSessionQuerySourceFeatures(ulong session, MlnBufferView sourceId, MlnSourceFeatureQueryOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus RenderSessionGetClusterChildren(ulong session, MlnBufferView sourceId, uint clusterId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus RenderSessionGetClusterLeaves(ulong session, MlnBufferView sourceId, uint clusterId, uint limit, uint offset, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus RenderSessionGetClusterExpansionZoom(ulong session, MlnBufferView sourceId, uint clusterId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapSetStyleImage(ulong map, MlnBufferView imageId, MlnPremultipliedRgba8Image* image, MlnStyleImageOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapRemoveStyleImage(ulong map, MlnBufferView imageId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapGetStyleImage(ulong map, MlnBufferView imageId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapAddImageSourceImage(ulong map, MlnBufferView sourceId, MlnLatLng* coordinates, nuint coordinateCount, MlnPremultipliedRgba8Image* image, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapSetImageSourceUrl(ulong map, MlnBufferView sourceId, MlnBufferView url, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapSetImageSourceImage(ulong map, MlnBufferView sourceId, MlnPremultipliedRgba8Image* image, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapSetImageSourceCoordinates(ulong map, MlnBufferView sourceId, MlnLatLng* coordinates, nuint coordinateCount, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapGetImageSourceCoordinates(ulong map, MlnBufferView sourceId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus RuntimeSetHttpHeaderTransform(ulong runtime, MlnHttpHeaderTransform* transform, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus RuntimeClearHttpHeaderTransform(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus HttpHeaderTransformResponseSetHeader(MlnHttpHeaderTransformResponse* response, MlnBufferView name, MlnBufferView value, MlnDiagnostic* outDiagnostic) => MlnStatus.Ok;
+
+        public MlnStatus RuntimeSetResourceTransform(ulong runtime, MlnResourceTransform* transform, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus RuntimeClearResourceTransform(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus ResourceTransformRequestComplete(ulong request, MlnBufferView url, MlnDiagnostic* outDiagnostic) => MlnStatus.Ok;
+        public MlnStatus ResourceTransformRequestFail(ulong request, MlnResourceTransformError* error, MlnDiagnostic* outDiagnostic) => MlnStatus.Ok;
+        public void ResourceTransformRequestRelease(ulong request) { }
+
         private static void CompleteOk(MlnCompletion* completion)
         {
             MlnCompletionResult res = new()

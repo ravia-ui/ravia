@@ -75,36 +75,7 @@ public sealed unsafe partial class MockMapLibreEngine
             throw new ArgumentOutOfRangeException(nameof(paddingPt), "Padding must be finite and non-negative.");
         }
 
-        float w = _logicalWidth > 0f ? _logicalWidth : 800f;
-        float h = _logicalHeight > 0f ? _logicalHeight : 600f;
-        if (paddingPt * 2f >= MathF.Min(w, h))
-        {
-            throw new ArgumentException("Padding leaves no room inside the current map viewport.", nameof(paddingPt));
-        }
-
-        double effectiveMinZoom = _activeBounds.MinZoom ?? MapCameraState.MinZoom;
-        double effectiveMaxZoom = _activeBounds.MaxZoom ?? MapCameraState.MaxZoom;
-        double clampedMax = maxZoom.HasValue
-            ? Math.Min(MapCameraState.ClampZoom(maxZoom.Value), effectiveMaxZoom)
-            : effectiveMaxZoom;
-
-        WebMercatorProjection.FitBounds(
-            bounds,
-            w,
-            h,
-            paddingPt,
-            effectiveMinZoom,
-            clampedMax,
-            out GeoPoint center,
-            out double zoom,
-            tileSize: 512);
-
-        MapCameraState result = ClampToActiveBounds(new MapCameraState(
-            center,
-            zoom,
-            pitch.HasValue ? MapCameraState.ClampPitch(pitch.Value) : _targetCamera.Pitch,
-            bearing.HasValue ? MapCameraState.NormalizeBearing(bearing.Value) : _targetCamera.Bearing,
-            _targetCamera.Projection).Normalized());
+        MapCameraState result = ComputeMockCameraForBounds(bounds, _targetPadding, MapEdgeInsets.Uniform(paddingPt), maxZoom, bearing, pitch);
         return Task.FromResult(result);
     }
 
@@ -270,6 +241,7 @@ public sealed unsafe partial class MockMapLibreEngine
                 kvp.Value.Url ?? string.Empty));
         }
 
+        AppendTier2ImageSources(result);
         return Task.FromResult<IReadOnlyList<MapStyleSourceInfo>>(result);
     }
 
@@ -418,6 +390,7 @@ public sealed unsafe partial class MockMapLibreEngine
         _layerOrder.Clear();
         _layerProperties.Clear();
         _featureStates.Clear();
+        ResetTier2MockStyleState();
     }
 
     private void AddLayerMetadata(in MapLayerSpec spec)

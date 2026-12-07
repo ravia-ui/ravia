@@ -7,7 +7,8 @@ internal sealed unsafe partial class NativeMapLibreEngine
 {
     private readonly record struct DeferredFitBounds(
         GeoBounds Bounds,
-        float PaddingPt,
+        MapEdgeInsets? Padding,
+        MapEdgeInsets? Margin,
         double? MaxZoom,
         double Bearing,
         double Pitch,
@@ -27,6 +28,7 @@ internal sealed unsafe partial class NativeMapLibreEngine
         lock (_geoJsonLock)
         {
             _addedGeoJsonSources.Clear();
+            _geoJsonSourceOptions.Clear();
         }
 
         if (Volatile.Read(ref _isMapReady) == 0)
@@ -51,6 +53,7 @@ internal sealed unsafe partial class NativeMapLibreEngine
         lock (_geoJsonLock)
         {
             _addedGeoJsonSources.Clear();
+            _geoJsonSourceOptions.Clear();
         }
 
         if (Volatile.Read(ref _isMapReady) == 0)
@@ -81,8 +84,13 @@ internal sealed unsafe partial class NativeMapLibreEngine
     }
 
     /// <inheritdoc />
-    public void JumpTo(in MapCameraState camera)
+    public void JumpTo(in MapCameraState camera, MapEdgeInsets? padding = null)
     {
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+        }
+
         if (Volatile.Read(ref _disposed) != 0)
         {
             return;
@@ -93,15 +101,26 @@ internal sealed unsafe partial class NativeMapLibreEngine
         {
             _deferredJumpCamera = norm;
             _deferredFitBounds = null;
+            if (padding.HasValue)
+            {
+                _deferredPadding = padding.Value;
+                _deferredPaddingDurationMs = 0;
+            }
+
             return;
         }
 
-        SendCameraUpdate(in norm, MlnCameraUpdateMode.Jump, durationMs: 0);
+        SendCameraUpdate(in norm, MlnCameraUpdateMode.Jump, durationMs: 0, padding);
     }
 
     /// <inheritdoc />
-    public void EaseTo(in MapCameraState camera, int durationMs)
+    public void EaseTo(in MapCameraState camera, int durationMs, MapEdgeInsets? padding = null)
     {
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+        }
+
         if (Volatile.Read(ref _disposed) != 0)
         {
             return;
@@ -112,15 +131,26 @@ internal sealed unsafe partial class NativeMapLibreEngine
         {
             _deferredJumpCamera = norm;
             _deferredFitBounds = null;
+            if (padding.HasValue)
+            {
+                _deferredPadding = padding.Value;
+                _deferredPaddingDurationMs = 0;
+            }
+
             return;
         }
 
-        SendCameraUpdate(in norm, MlnCameraUpdateMode.Ease, durationMs);
+        SendCameraUpdate(in norm, MlnCameraUpdateMode.Ease, durationMs, padding);
     }
 
     /// <inheritdoc />
-    public void FlyTo(in MapCameraState camera, int durationMs)
+    public void FlyTo(in MapCameraState camera, int durationMs, MapEdgeInsets? padding = null)
     {
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+        }
+
         if (Volatile.Read(ref _disposed) != 0)
         {
             return;
@@ -131,10 +161,16 @@ internal sealed unsafe partial class NativeMapLibreEngine
         {
             _deferredJumpCamera = norm;
             _deferredFitBounds = null;
+            if (padding.HasValue)
+            {
+                _deferredPadding = padding.Value;
+                _deferredPaddingDurationMs = 0;
+            }
+
             return;
         }
 
-        SendCameraUpdate(in norm, MlnCameraUpdateMode.Fly, durationMs);
+        SendCameraUpdate(in norm, MlnCameraUpdateMode.Fly, durationMs, padding);
     }
 
     /// <inheritdoc />
@@ -145,17 +181,59 @@ internal sealed unsafe partial class NativeMapLibreEngine
             return;
         }
 
+        double marginVal = float.IsFinite(paddingPt) && paddingPt > 0f ? paddingPt : 0.0;
+        MapEdgeInsets margin = MapEdgeInsets.Uniform(marginVal);
         if (Volatile.Read(ref _isMapReady) == 0)
         {
-            _deferredFitBounds = new DeferredFitBounds(bounds, paddingPt, maxZoom, bearing, pitch, durationMs);
+            _deferredFitBounds = new DeferredFitBounds(bounds, Padding: null, Margin: margin, maxZoom, bearing, pitch, durationMs);
             _deferredJumpCamera = null;
             return;
         }
 
-        SendFitBounds(bounds, paddingPt, maxZoom, bearing, pitch, durationMs);
+        SendFitBounds(bounds, padding: null, margin: margin, maxZoom, bearing, pitch, durationMs);
     }
 
-    private void SendFitBounds(GeoBounds bounds, float paddingPt, double? maxZoom, double bearing, double pitch, int durationMs)
+    /// <inheritdoc />
+    public void FitBounds(
+        GeoBounds bounds,
+        MapEdgeInsets padding,
+        double? maxZoom,
+        double bearing,
+        double pitch,
+        int durationMs,
+        MapEdgeInsets? margin = null)
+    {
+        padding.ValidateOrThrow(nameof(padding));
+        if (margin is MapEdgeInsets m)
+        {
+            m.ValidateOrThrow(nameof(margin));
+        }
+
+        if (Volatile.Read(ref _disposed) != 0 || !bounds.IsValid)
+        {
+            return;
+        }
+
+        if (Volatile.Read(ref _isMapReady) == 0)
+        {
+            _deferredFitBounds = new DeferredFitBounds(bounds, padding, margin, maxZoom, bearing, pitch, durationMs);
+            _deferredJumpCamera = null;
+            _deferredPadding = padding;
+            _deferredPaddingDurationMs = 0;
+            return;
+        }
+
+        SendFitBounds(bounds, padding, margin, maxZoom, bearing, pitch, durationMs);
+    }
+
+    private void SendFitBounds(
+        GeoBounds bounds,
+        MapEdgeInsets? padding,
+        MapEdgeInsets? margin,
+        double? maxZoom,
+        double bearing,
+        double pitch,
+        int durationMs)
     {
         var nativeBounds = new MlnLatLngBounds
         {
@@ -165,9 +243,19 @@ internal sealed unsafe partial class NativeMapLibreEngine
 
         MlnCameraUpdateMode mode = durationMs > 0 ? MlnCameraUpdateMode.Ease : MlnCameraUpdateMode.Jump;
         MlnCameraFitUpdate update = MlnCameraFitUpdate.Create(mode);
-        double pad = float.IsFinite(paddingPt) && paddingPt > 0f ? paddingPt : 0.0;
-        update.Fit.Fields = MlnCameraFitOptionFields.Padding | MlnCameraFitOptionFields.Bearing | MlnCameraFitOptionFields.Pitch;
-        update.Fit.Padding = new MlnEdgeInsets { Top = pad, Left = pad, Bottom = pad, Right = pad };
+        update.Fit.Fields = MlnCameraFitOptionFields.Bearing | MlnCameraFitOptionFields.Pitch;
+        if (padding is MapEdgeInsets pad)
+        {
+            update.Fit.Fields |= MlnCameraFitOptionFields.Padding;
+            update.Fit.Padding = pad.ToMlnEdgeInsets();
+        }
+
+        if (margin is MapEdgeInsets mar)
+        {
+            update.Fit.Fields |= MlnCameraFitOptionFields.Margin;
+            update.Fit.Margin = mar.ToMlnEdgeInsets();
+        }
+
         update.Fit.Bearing = MapCameraState.NormalizeBearing(bearing);
         update.Fit.Pitch = MapCameraState.ClampPitch(pitch);
         if (maxZoom.HasValue && double.IsFinite(maxZoom.Value))
@@ -252,53 +340,14 @@ internal sealed unsafe partial class NativeMapLibreEngine
         _ = _api.MapCancelCameraTransitions(_map, &voidComp, &diag);
     }
 
-    /// <inheritdoc />
-    public Task SetGeoJsonSourceAsync(string sourceId, string geoJson, CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        ThrowIfDisposed();
-
-        bool isNew;
-        lock (_geoJsonLock)
-        {
-            isNew = _addedGeoJsonSources.Add(sourceId);
-        }
-
-        if (!isNew)
-        {
-            return GeoJsonUpsertHelper.SetDataOnlyAsync(this, sourceId, geoJson, ct);
-        }
-
-        return GeoJsonUpsertHelper.AddThenSetDataAsync(this, sourceId, geoJson, ct);
-    }
-
     internal void RollbackAddedGeoJsonSource(string sourceId)
     {
         lock (_geoJsonLock)
         {
             _ = _addedGeoJsonSources.Remove(sourceId);
+            _ = _geoJsonSourceOptions.Remove(sourceId);
         }
     }
-
-    internal Task AddGeoJsonSourceCoreAsync(string sourceId, CancellationToken ct) =>
-        RunAsyncCommand(
-            "mln_map_add_geo_json_source",
-            (compPtr, diagPtr) =>
-            {
-                byte[] idBytes = Encoding.UTF8.GetBytes(sourceId);
-                MlnGeoJsonSourceOptions opts = MlnGeoJsonSourceOptions.Create();
-                fixed (byte* idPtr = idBytes)
-                {
-                    return _api.MapAddGeoJsonSource(
-                        _map,
-                        MlnBufferView.FromPointer(idPtr, idBytes.Length),
-                        &opts,
-                        default,
-                        compPtr,
-                        diagPtr);
-                }
-            },
-            ct);
 
     internal Task SetGeoJsonSourceDataCoreAsync(string sourceId, string geoJson, CancellationToken ct) =>
         RunAsyncCommand(
@@ -410,6 +459,7 @@ internal sealed unsafe partial class NativeMapLibreEngine
         lock (_geoJsonLock)
         {
             _ = _addedGeoJsonSources.Remove(sourceId);
+            _ = _geoJsonSourceOptions.Remove(sourceId);
         }
 
         return RunAsyncCommand(
@@ -427,163 +477,6 @@ internal sealed unsafe partial class NativeMapLibreEngine
                 }
             },
             ct);
-    }
-
-    /// <inheritdoc />
-    public Task<IReadOnlyList<MapRenderedFeature>> QueryRenderedFeaturesAsync(
-        float screenX,
-        float screenY,
-        IReadOnlyList<string>? layerIds = null,
-        CancellationToken ct = default)
-    {
-        MlnRenderedQueryGeometry geom = MlnRenderedQueryGeometry.FromPoint(screenX, screenY);
-        return QueryRenderedFeaturesCoreAsync(geom, layerIds, ct);
-    }
-
-    /// <inheritdoc />
-    public Task<IReadOnlyList<MapRenderedFeature>> QueryRenderedFeaturesInBoxAsync(
-        float minX,
-        float minY,
-        float maxX,
-        float maxY,
-        IReadOnlyList<string>? layerIds = null,
-        CancellationToken ct = default)
-    {
-        MlnRenderedQueryGeometry geom = MlnRenderedQueryGeometry.FromBox(minX, minY, maxX, maxY);
-        return QueryRenderedFeaturesCoreAsync(geom, layerIds, ct);
-    }
-
-    private Task<IReadOnlyList<MapRenderedFeature>> QueryRenderedFeaturesCoreAsync(
-        MlnRenderedQueryGeometry geometry,
-        IReadOnlyList<string>? layerIds,
-        CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        ThrowIfDisposed();
-        if (_session == 0 || Volatile.Read(ref _isSessionAttached) == 0)
-        {
-            return Task.FromResult<IReadOnlyList<MapRenderedFeature>>(Array.Empty<MapRenderedFeature>());
-        }
-
-        var tcs = new TaskCompletionSource<IReadOnlyList<MapRenderedFeature>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        PendingCancellation? cancel = ct.CanBeCanceled ? new PendingCancellation() : null;
-        int slot = MapLibreNativeCallbacks.AllocateCompletionSlot(_engineToken, result =>
-        {
-            cancel?.Complete();
-            if (result.Status == MlnStatus.Cancelled)
-            {
-                if (Volatile.Read(ref _disposed) != 0)
-                {
-                    _ = tcs.TrySetException(new ObjectDisposedException(nameof(NativeMapLibreEngine)));
-                }
-                else
-                {
-                    _ = tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
-                }
-
-                return;
-            }
-
-            if (result.Status != MlnStatus.Ok)
-            {
-                _ = tcs.TrySetException(new InvalidOperationException(
-                    $"mln_render_session_query_rendered_features failed ({result.Status}): {result.Diagnostic.DecodeUtf8()}"));
-                return;
-            }
-
-            if (result.Value is null || result.ValueCount == 0)
-            {
-                _ = tcs.TrySetResult(Array.Empty<MapRenderedFeature>());
-                return;
-            }
-
-            nuint stride = result.ValueSize >= (uint)sizeof(MlnRenderedFeature)
-                ? result.ValueSize
-                : (uint)sizeof(MlnRenderedFeature);
-            int count = result.ValueCount > (nuint)int.MaxValue ? int.MaxValue : (int)result.ValueCount;
-            var list = new MapRenderedFeature[count];
-            for (int i = 0; i < count; i++)
-            {
-                MlnRenderedFeature* item = (MlnRenderedFeature*)(result.Value + ((nuint)i * stride));
-                string featureJson = item->Feature.DecodeUtf8();
-                string layerId = item->LayerId.DecodeUtf8();
-                string sourceId = item->SourceId.DecodeUtf8();
-                string sourceLayer = item->SourceLayerId.DecodeUtf8();
-                string props = MapLibreJsonHelpers.ExtractFeaturePropertiesJson(featureJson);
-                list[i] = new MapRenderedFeature(
-                    layerId,
-                    sourceId,
-                    string.IsNullOrEmpty(sourceLayer) ? null : sourceLayer,
-                    featureJson,
-                    props);
-            }
-
-            _ = tcs.TrySetResult(list);
-        });
-
-        MlnCompletion comp = MlnCompletion.Create(MapLibreNativeCallbacks.AsyncOpCompletionCallbackPtr, (nint)slot);
-        MlnDiagnostic diag = MlnDiagnostic.Create();
-        MlnStatus status;
-
-        if (layerIds is { Count: > 0 })
-        {
-            int n = layerIds.Count;
-            byte[][] encoded = new byte[n][];
-            var handles = new System.Runtime.InteropServices.GCHandle[n];
-            MlnBufferView* views = stackalloc MlnBufferView[n];
-            try
-            {
-                for (int i = 0; i < n; i++)
-                {
-                    encoded[i] = Encoding.UTF8.GetBytes(layerIds[i]);
-                    handles[i] = System.Runtime.InteropServices.GCHandle.Alloc(encoded[i], System.Runtime.InteropServices.GCHandleType.Pinned);
-                    views[i] = MlnBufferView.FromPointer((byte*)handles[i].AddrOfPinnedObject(), encoded[i].Length);
-                }
-
-                MlnRenderedFeatureQueryOptions opts = MlnRenderedFeatureQueryOptions.Create();
-                opts.Fields = MlnRenderedFeatureQueryOptionFields.LayerIds;
-                opts.LayerIds = views;
-                opts.LayerIdCount = (nuint)n;
-                status = _api.RenderSessionQueryRenderedFeatures(_session, &geometry, &opts, &comp, &diag);
-            }
-            finally
-            {
-                for (int i = 0; i < n; i++)
-                {
-                    if (handles[i].IsAllocated)
-                    {
-                        handles[i].Free();
-                    }
-                }
-            }
-        }
-        else
-        {
-            status = _api.RenderSessionQueryRenderedFeatures(_session, &geometry, null, &comp, &diag);
-        }
-
-        if (status != MlnStatus.Ok)
-        {
-            MapLibreNativeCallbacks.CancelCompletionSlot(slot);
-            cancel?.Complete();
-            _ = tcs.TrySetException(new InvalidOperationException(
-                $"mln_render_session_query_rendered_features dispatch failed ({status}): {diag.GetMessage()}"));
-        }
-        else if (cancel is not null && !tcs.Task.IsCompleted)
-        {
-            cancel.Slot = slot;
-            cancel.Target = tcs;
-            cancel.Attach(ct.Register(
-                static (state, token) =>
-                {
-                    var pending = (PendingCancellation)state!;
-                    MapLibreNativeCallbacks.CancelCompletionSlot(pending.Slot);
-                    _ = ((TaskCompletionSource<IReadOnlyList<MapRenderedFeature>>)pending.Target!).TrySetCanceled(token);
-                },
-                cancel));
-        }
-
-        return tcs.Task;
     }
 
     private delegate MlnStatus NativeAsyncCommandDispatch(MlnCompletion* completion, MlnDiagnostic* diagnostic);
@@ -646,7 +539,17 @@ internal sealed unsafe partial class NativeMapLibreEngine
 
         MlnCompletion comp = MlnCompletion.Create(MapLibreNativeCallbacks.AsyncOpCompletionCallbackPtr, (nint)slot);
         MlnDiagnostic diag = MlnDiagnostic.Create();
-        MlnStatus status = dispatch(&comp, &diag);
+        MlnStatus status;
+        try
+        {
+            status = dispatch(&comp, &diag);
+        }
+        catch
+        {
+            MapLibreNativeCallbacks.CancelCompletionSlot(slot);
+            cancel?.Complete();
+            throw;
+        }
         if (status != MlnStatus.Ok)
         {
             MapLibreNativeCallbacks.CancelCompletionSlot(slot);
@@ -676,16 +579,30 @@ internal sealed unsafe partial class NativeMapLibreEngine
         ApplyMapTilePolicy();
         FlushDeferredBounds();
 
+        MapEdgeInsets? pendingPad = _deferredPadding;
+        int pendingPadDuration = _deferredPaddingDurationMs;
+        _deferredPadding = null;
+        _deferredPaddingDurationMs = 0;
+
         if (_deferredFitBounds is DeferredFitBounds fit)
         {
             _deferredFitBounds = null;
             _deferredJumpCamera = null;
-            SendFitBounds(fit.Bounds, fit.PaddingPt, fit.MaxZoom, fit.Bearing, fit.Pitch, fit.DurationMs);
+            if (pendingPad is MapEdgeInsets p && !fit.Padding.HasValue)
+            {
+                SendSetPadding(in p, durationMs: 0);
+            }
+
+            SendFitBounds(fit.Bounds, fit.Padding, fit.Margin, fit.MaxZoom, fit.Bearing, fit.Pitch, fit.DurationMs);
         }
         else if (_deferredJumpCamera is MapCameraState jump)
         {
             _deferredJumpCamera = null;
-            SendCameraUpdate(in jump, MlnCameraUpdateMode.Jump, durationMs: 0);
+            SendCameraUpdate(in jump, MlnCameraUpdateMode.Jump, durationMs: 0, padding: pendingPad);
+        }
+        else if (pendingPad is MapEdgeInsets p)
+        {
+            SendSetPadding(in p, pendingPadDuration);
         }
 
         if (_deferredStyleJson is not null)
@@ -755,7 +672,7 @@ internal sealed unsafe partial class NativeMapLibreEngine
         RequestDemand();
     }
 
-    private void SendCameraUpdate(in MapCameraState camera, MlnCameraUpdateMode mode, int durationMs)
+    private void SendCameraUpdate(in MapCameraState camera, MlnCameraUpdateMode mode, int durationMs, MapEdgeInsets? padding = null)
     {
         MlnCameraUpdate update = MlnCameraUpdate.Create(mode);
         update.Camera.Fields =
@@ -767,6 +684,11 @@ internal sealed unsafe partial class NativeMapLibreEngine
         update.Camera.Zoom = camera.Zoom;
         update.Camera.Bearing = camera.Bearing;
         update.Camera.Pitch = camera.Pitch;
+        if (padding is MapEdgeInsets pad)
+        {
+            update.Camera.Fields |= MlnCameraOptionFields.Padding;
+            update.Camera.Padding = pad.ToMlnEdgeInsets();
+        }
 
         if (mode != MlnCameraUpdateMode.Jump && durationMs > 0)
         {
@@ -891,19 +813,22 @@ internal sealed unsafe partial class NativeMapLibreEngine
             view.Camera.Bearing,
             projKind).Normalized();
 
+        MapEdgeInsets nextPadding = MapEdgeInsets.FromMlnEdgeInsets(in view.Camera.Padding);
         bool hadProjection = _projectionHandle != 0;
         bool cameraChanged = _renderedCamera.DiffersFrom(in nextCamera);
+        bool paddingChanged = _renderedPadding.DiffersFrom(in nextPadding);
         bool extentChanged =
             _renderedExtent.Width != view.Extent.Width ||
             _renderedExtent.Height != view.Extent.Height ||
             Math.Abs(_renderedExtent.ScaleFactor - view.Extent.ScaleFactor) > 0.001;
-        bool changed = !hadProjection || extentChanged || cameraChanged;
-        if (cameraChanged)
+        bool changed = !hadProjection || extentChanged || cameraChanged || paddingChanged;
+        if (cameraChanged || paddingChanged)
         {
             NotifyCameraMovedForMemoryTrim();
         }
 
         _renderedCamera = nextCamera;
+        _renderedPadding = nextPadding;
         _renderedExtent = view.Extent;
 
         if (Volatile.Read(ref _isMapReady) != 0 && _map != 0 && (changed || !hadProjection))
@@ -922,38 +847,5 @@ internal sealed unsafe partial class NativeMapLibreEngine
         }
 
         return changed;
-    }
-}
-
-internal static class GeoJsonUpsertHelper
-{
-    public static async Task AddThenSetDataAsync(
-        NativeMapLibreEngine engine,
-        string sourceId,
-        string geoJson,
-        CancellationToken ct)
-    {
-        try
-        {
-            await engine.AddGeoJsonSourceCoreAsync(sourceId, ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            engine.RollbackAddedGeoJsonSource(sourceId);
-            throw;
-        }
-
-        await engine.SetGeoJsonSourceDataCoreAsync(sourceId, geoJson, ct).ConfigureAwait(false);
-        engine.RequestDemand();
-    }
-
-    public static async Task SetDataOnlyAsync(
-        NativeMapLibreEngine engine,
-        string sourceId,
-        string geoJson,
-        CancellationToken ct)
-    {
-        await engine.SetGeoJsonSourceDataCoreAsync(sourceId, geoJson, ct).ConfigureAwait(false);
-        engine.RequestDemand();
     }
 }

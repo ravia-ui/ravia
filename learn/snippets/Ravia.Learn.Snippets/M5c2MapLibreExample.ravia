@@ -5,6 +5,7 @@
 <MapLibreView Controller="@_map"
               StyleUrl="@MapLibreStylePresets.SpotgideStyleUrl"
               Projection="@(_globe ? MapProjectionKind.Globe : MapProjectionKind.Mercator)"
+              CameraPadding="@_cameraPadding"
               Interactive="@_interactive"
               DragPanEnabled="true"
               ScrollZoomEnabled="true"
@@ -15,6 +16,8 @@
               WheelZoomMode="WheelZoomMode.Always"
               OnLoad="HandleMapLoad"
               OnStyleLoaded="HandleStyleLoaded"
+              OnStyleImageMissing="HandleStyleImageMissing"
+              OnSourceData="HandleSourceData"
               OnMoveEnd="HandleMoveEnd"
               OnContextMenu="HandleContextMenu"
               OnMapClick="HandleMapClick"
@@ -36,6 +39,7 @@
 
     private bool _globe = true;
     private bool _interactive = true;
+    private MapEdgeInsets _cameraPadding = new(Top: 12, Right: 12, Bottom: 96, Left: 12);
     private MapLocationFix? _userLocation = new(new GeoPoint(50.0619, 19.9368), HeadingDegrees: 42.0, AccuracyMeters: 18.0);
 
     private void HandleMapLoad() => _map.SetBounds(new MapCameraBoundsOptions { MinZoom = 3.0, MaxZoom = 19.0 });
@@ -43,6 +47,12 @@
     private void HandleStyleLoaded() => _ = _map.SetGeoJsonSourceAsync(
         "route-src",
         MapLibreJsonHelpers.BuildLineStringGeoJson([new GeoPoint(50.0619, 19.9368), new GeoPoint(50.0540, 19.9354)]));
+
+    private void HandleStyleImageMissing(string imageId) => _ = _map.AddImageAsync(
+        imageId,
+        new MapImageData(2, 2, new byte[16]));
+
+    private void HandleSourceData(MapSourceDataEvent ev) { _ = ev; }
 
     private void HandleMoveEnd(MapLibreCameraEvent ev) { _ = ev; }
 

@@ -21,6 +21,17 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
         MoveLayer = 6,
         SetFeatureState = 7,
         RemoveFeatureState = 8,
+        AddGeoJsonSource = 9,
+        SetGeoJsonSourceWithOptions = 10,
+        SetGeoJsonSourceUrl = 11,
+        SetGeoJsonSourceSynchronousTiling = 12,
+        AddImage = 13,
+        RemoveImage = 14,
+        AddImageSource = 15,
+        AddImageSourceFromUrl = 16,
+        UpdateImageSourceImage = 17,
+        SetImageSourceUrl = 18,
+        SetImageSourceCoordinates = 19,
     }
 
     private readonly struct PendingStyleCommand
@@ -32,6 +43,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
         public readonly MapVectorSourceSpec VectorSpec;
         public readonly MapLayerSpec LayerSpec;
         public readonly MapFeatureTarget FeatureTarget;
+        public readonly object? Payload;
         public readonly TaskCompletionSource Completion;
         public readonly CancellationTokenRegistration CancellationRegistration;
         public readonly CancellationToken Token;
@@ -46,7 +58,8 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
             string? textArg2 = null,
             MapVectorSourceSpec vectorSpec = default,
             MapLayerSpec layerSpec = default,
-            MapFeatureTarget featureTarget = default)
+            MapFeatureTarget featureTarget = default,
+            object? payload = null)
         {
             Kind = kind;
             Id = id;
@@ -58,15 +71,18 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
             VectorSpec = vectorSpec;
             LayerSpec = layerSpec;
             FeatureTarget = featureTarget;
+            Payload = payload;
         }
     }
 
     private readonly IMapLibreEngine _engine;
     private readonly MapLibreViewportBridge _bridge;
-    private readonly List<PendingStyleCommand> _pendingStyleCommands = new(8);
+    private List<PendingStyleCommand>? _pendingStyleCommands;
 
     private MapCameraState _targetCamera;
     private MapCameraState _renderedCamera;
+    private MapEdgeInsets _targetPadding;
+    private MapEdgeInsets _renderedPadding;
     private MapProjectionKind _desiredProjection;
     private MapCameraBoundsOptions _activeBounds;
     private bool _hasActiveTransition;
@@ -92,6 +108,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
         Func<MapLibreOptions, IMapLibreEngine>? engineFactory = null)
     {
         Options = options ?? MapLibreOptions.Default;
+        MapLibreTier2Validation.ValidateOptions(Options);
         _desiredProjection = projection;
         _targetCamera = new MapCameraState(
             center ?? GeoPoint.Zero,
@@ -162,15 +179,22 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
 
     internal MapLibreViewportBridge Bridge => _bridge;
 
-    /// <summary>Immediately moves the camera with zero animation.</summary>
+    /// <summary>Immediately moves the camera with zero animation and optional camera edge padding.</summary>
     public void JumpTo(
         GeoPoint center,
         double? zoom = null,
         double? pitch = null,
         double? bearing = null,
-        MapProjectionKind? projection = null)
+        MapProjectionKind? projection = null,
+        MapEdgeInsets? padding = null)
     {
         ThrowIfDisposed();
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+            _targetPadding = p;
+        }
+
         if (projection.HasValue)
         {
             _desiredProjection = projection.Value;
@@ -186,18 +210,25 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
                 _desiredProjection).Normalized(),
             in _activeBounds);
         _cameraLifecycle.NoteProgrammaticUpdate(this, in _renderedCamera, animated: false);
-        _engine.JumpTo(in _targetCamera);
+        _engine.JumpTo(in _targetCamera, padding);
     }
 
-    /// <summary>Smoothly eases the camera to the target state over <paramref name="durationMs"/> milliseconds.</summary>
+    /// <summary>Smoothly eases the camera to the target state over <paramref name="durationMs"/> milliseconds with optional camera edge padding.</summary>
     public void EaseTo(
         GeoPoint center,
         double? zoom = null,
         double? pitch = null,
         double? bearing = null,
-        int durationMs = 450)
+        int durationMs = 450,
+        MapEdgeInsets? padding = null)
     {
         ThrowIfDisposed();
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+            _targetPadding = p;
+        }
+
         int clampedMs = Math.Max(0, durationMs);
         _hasActiveTransition = clampedMs > 0;
         _targetCamera = MockMapLibreEngine.ClampCameraToBounds(
@@ -209,18 +240,25 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
                 _desiredProjection).Normalized(),
             in _activeBounds);
         _cameraLifecycle.NoteProgrammaticUpdate(this, in _renderedCamera, animated: clampedMs > 0);
-        _engine.EaseTo(in _targetCamera, clampedMs);
+        _engine.EaseTo(in _targetCamera, clampedMs, padding);
     }
 
-    /// <summary>Flies the camera along a smooth parabolic zoom/pan curve over <paramref name="durationMs"/> milliseconds.</summary>
+    /// <summary>Flies the camera along a smooth parabolic zoom/pan curve over <paramref name="durationMs"/> milliseconds with optional camera edge padding.</summary>
     public void FlyTo(
         GeoPoint center,
         double? zoom = null,
         double? pitch = null,
         double? bearing = null,
-        int durationMs = 900)
+        int durationMs = 900,
+        MapEdgeInsets? padding = null)
     {
         ThrowIfDisposed();
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+            _targetPadding = p;
+        }
+
         int clampedMs = Math.Max(0, durationMs);
         _hasActiveTransition = clampedMs > 0;
         _targetCamera = MockMapLibreEngine.ClampCameraToBounds(
@@ -232,10 +270,13 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
                 _desiredProjection).Normalized(),
             in _activeBounds);
         _cameraLifecycle.NoteProgrammaticUpdate(this, in _renderedCamera, animated: clampedMs > 0);
-        _engine.FlyTo(in _targetCamera, clampedMs);
+        _engine.FlyTo(in _targetCamera, clampedMs, padding);
     }
 
-    /// <summary>Fits geographic <paramref name="bounds"/> inside the map viewport with optional padding, bearing, pitch, and animation duration.</summary>
+    /// <summary>
+    /// Fits geographic <paramref name="bounds"/> inside the currently padded map viewport using uniform
+    /// <paramref name="paddingPt"/> margin (preserving active <see cref="Padding"/>), with optional bearing, pitch, and animation duration.
+    /// </summary>
     public void FitBounds(
         GeoBounds bounds,
         float paddingPt = 36f,
@@ -283,6 +324,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
     {
         ThrowIfDisposed();
         _hasActiveTransition = false;
+        _targetPadding = _renderedPadding;
         _engine.CancelAnimations();
         _cameraLifecycle.CancelProgrammaticTransition(this);
     }
@@ -382,6 +424,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
 
         if (!_engine.IsStyleLoaded)
         {
+            ValidateAndTrackPendingGeoJsonOptions(sourceId, options: null, hasExplicitOptions: false);
             return EnqueuePendingStyleOp(PendingStyleOpKind.SetGeoJsonSource, sourceId, ct, textArg1: geoJson);
         }
 
@@ -442,6 +485,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
 
         if (!_engine.IsStyleLoaded)
         {
+            RemovePendingGeoJsonTracking(sourceId);
             return EnqueuePendingStyleOp(PendingStyleOpKind.RemoveSource, sourceId, ct);
         }
 
@@ -507,15 +551,31 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
         string? textArg2 = null,
         MapVectorSourceSpec vectorSpec = default,
         MapLayerSpec layerSpec = default,
-        MapFeatureTarget featureTarget = default)
+        MapFeatureTarget featureTarget = default,
+        object? payload = null)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationTokenRegistration ctr = default;
         if (ct.CanBeCanceled)
         {
-            ctr = ct.Register(static (state, token) => ((TaskCompletionSource)state!).TrySetCanceled(token), tcs);
+            if (payload is IDisposable disp)
+            {
+                ctr = ct.Register(
+                    static (state, token) =>
+                    {
+                        var cancelState = (PendingCancelState)state!;
+                        cancelState.DisposablePayload?.Dispose();
+                        _ = cancelState.Completion.TrySetCanceled(token);
+                    },
+                    new PendingCancelState(tcs, disp));
+            }
+            else
+            {
+                ctr = ct.Register(static (state, token) => ((TaskCompletionSource)state!).TrySetCanceled(token), tcs);
+            }
         }
 
+        _pendingStyleCommands ??= new List<PendingStyleCommand>(8);
         _pendingStyleCommands.Add(new PendingStyleCommand(
             kind,
             id,
@@ -526,13 +586,15 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
             textArg2,
             vectorSpec,
             layerSpec,
-            featureTarget));
+            featureTarget,
+            payload));
         return tcs.Task;
     }
 
     private void FlushPendingStyleCommands()
     {
-        if (_pendingStyleCommands.Count == 0)
+        ClearPendingGeoJsonTracking();
+        if (_pendingStyleCommands is null || _pendingStyleCommands.Count == 0)
         {
             return;
         }
@@ -546,6 +608,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
             cmd.CancellationRegistration.Dispose();
             if (cmd.Completion.Task.IsCanceled || cmd.Token.IsCancellationRequested)
             {
+                DisposePendingPayload(cmd.Payload);
                 _ = cmd.Completion.TrySetCanceled(cmd.Token);
                 continue;
             }
@@ -564,7 +627,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
                     PendingStyleOpKind.MoveLayer => _engine.MoveLayerAsync(cmd.Id, cmd.TextArg1, cmd.Token),
                     PendingStyleOpKind.SetFeatureState => _engine.SetFeatureStateAsync(cmd.FeatureTarget, cmd.TextArg1 ?? "{}", cmd.Token),
                     PendingStyleOpKind.RemoveFeatureState => _engine.RemoveFeatureStateAsync(cmd.FeatureTarget, cmd.TextArg1, cmd.Token),
-                    _ => Task.CompletedTask,
+                    _ => DispatchTier2PendingStyleOp(in cmd),
                 };
             }
             catch (OperationCanceledException)
@@ -576,6 +639,10 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
             {
                 _ = cmd.Completion.TrySetException(ex);
                 continue;
+            }
+            finally
+            {
+                DisposePendingPayload(cmd.Payload);
             }
 
             if (opTask.IsCompletedSuccessfully)
@@ -611,7 +678,8 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
 
     private void FaultPendingStyleCommands(string message)
     {
-        if (_pendingStyleCommands.Count == 0)
+        ClearPendingGeoJsonTracking();
+        if (_pendingStyleCommands is null || _pendingStyleCommands.Count == 0)
         {
             return;
         }
@@ -620,6 +688,7 @@ public sealed partial class MapLibreController : RaviaObservable, IDisposable
         for (int i = 0; i < _pendingStyleCommands.Count; i++)
         {
             _pendingStyleCommands[i].CancellationRegistration.Dispose();
+            DisposePendingPayload(_pendingStyleCommands[i].Payload);
             _ = _pendingStyleCommands[i].Completion.TrySetException(ex);
         }
 

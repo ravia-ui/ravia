@@ -133,6 +133,14 @@ public sealed partial class MapLibreView
     [Parameter]
     public RaviaCallback<MapLibrePointerEvent> OnContextMenu { get; set; }
 
+    /// <summary>Raised on the UI thread when the active style requests a sprite image ID that is not yet registered.</summary>
+    [Parameter]
+    public RaviaCallback<string> OnStyleImageMissing { get; set; }
+
+    /// <summary>Raised on the UI thread when a style source loads or updates its data.</summary>
+    [Parameter]
+    public RaviaCallback<MapSourceDataEvent> OnSourceData { get; set; }
+
     /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
@@ -894,6 +902,22 @@ public sealed partial class MapLibreView
         if (OnPitchEnd.HasValue)
         {
             OnPitchEnd.Invoke(ev);
+        }
+    }
+
+    void IMapLibreViewEventSink.OnControllerStyleImageMissing(string imageId)
+    {
+        if (OnStyleImageMissing.HasValue)
+        {
+            OnStyleImageMissing.Invoke(imageId);
+        }
+    }
+
+    void IMapLibreViewEventSink.OnControllerSourceData(in MapSourceDataEvent ev)
+    {
+        if (OnSourceData.HasValue)
+        {
+            OnSourceData.Invoke(ev);
         }
     }
 }

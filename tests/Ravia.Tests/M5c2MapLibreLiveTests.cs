@@ -437,6 +437,174 @@ public sealed class M5c2MapLibreLiveTests
         Assert.Equal("{}", afterClear);
     }
 
+    [Fact]
+    public async Task LiveSpotgide_M5c3bTier2_Clustering_Queries_Sprites_ImageOverlay_Transforms_SourceData_And_Padding()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("RAVIA_LIVE_MAP_TESTS"), "1", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Assert.True(MapLibreNativeLoader.IsAvailable, MapLibreNativeLoader.UnavailableReason);
+
+        using var ctrl = new MapLibreController(
+            center: new GeoPoint(50.0619, 19.9368),
+            zoom: 12.0,
+            pitch: 0.0,
+            bearing: 0.0,
+            projection: MapProjectionKind.Mercator,
+            options: new MapLibreOptions
+            {
+                HttpHeaderRules =
+                [
+                    new MapHttpHeaderRule(
+                        "https://maps.spotgide.com/**",
+                        [new MapHttpHeader("X-Ravia-Live-Test", "M5c3b")]),
+                ],
+                UrlQueryRules =
+                [
+                    new MapUrlQueryRule(
+                        "https://maps.spotgide.com/styles/**",
+                        [new MapUrlQueryParameter("ravia_test", "1")]),
+                ],
+            });
+
+        int sourceDataCount = 0;
+        ctrl.SourceData += _ => sourceDataCount++;
+
+        var root = new MapLibreView
+        {
+            Controller = ctrl,
+            StyleUrl = MapLibreStylePresets.SpotgideStyleUrl,
+            ShowScaleBar = false,
+            ShowNavigationControl = false,
+            Style = StyleOverride.Empty.WithWidth(Dimension.Px(512f)).WithHeight(Dimension.Px(512f)),
+        };
+
+        using var headless = new RaviaHeadlessRenderer(512, 512);
+        using var gpuCtx = new RaviaGpuContext();
+        using var arena = new FrameArena();
+        using var viewports = new GpuViewportManager(headless);
+        var scene = new Ravia.Host.ComponentScene<MapLibreView>(root, ThemePalettes.Dark);
+        scene.AttachPlatformServices(gpuCtx, clipboard: null, images: null);
+        scene.AttachViewportManager(viewports);
+        var renderer = new HeadlessSceneFrameRenderer(gpuCtx, headless);
+        var metrics = Ravia.Host.ViewportMetrics.FromLogical(512f, 512f, 1f);
+        var loop = new Ravia.Host.FrameLoopController(scene, arena, renderer, metrics);
+        scene.AttachWakeup(static () => { });
+        _ = loop.StepIfDirty();
+
+        for (int i = 0; i < 400 && (!ctrl.IsStyleLoaded || !ctrl.IsLoaded); i++)
+        {
+            if (loop.HasActiveAnimations) { _ = loop.TickAnimations(1f / 60f); }
+            if (loop.IsDirty) { _ = loop.StepIfDirty(); }
+            await Task.Delay(25);
+        }
+
+        Assert.True(ctrl.IsStyleLoaded, $"Spotgide style did not load. LastError={ctrl.LastError}");
+        Assert.True(sourceDataCount > 0, "Expected at least one OnSourceData event during style load.");
+
+        // 1. GeoJSON clustering + synchronous tiling + cluster queries
+        string pointsJson = """
+            {
+              "type": "FeatureCollection",
+              "features": [
+                {"type":"Feature","id":1,"properties":{"name":"P1"},"geometry":{"type":"Point","coordinates":[19.935,50.061]}},
+                {"type":"Feature","id":2,"properties":{"name":"P2"},"geometry":{"type":"Point","coordinates":[19.936,50.0615]}},
+                {"type":"Feature","id":3,"properties":{"name":"P3"},"geometry":{"type":"Point","coordinates":[19.937,50.062]}}
+              ]
+            }
+            """;
+        await ctrl.AddGeoJsonSourceAsync(
+            "m5c3b-clusters",
+            pointsJson,
+            new MapGeoJsonSourceOptions
+            {
+                Cluster = true,
+                ClusterRadius = 80,
+                ClusterMaxZoom = 15.0,
+                ClusterMinPoints = 2,
+            });
+        await ctrl.SetGeoJsonSourceSynchronousTilingAsync("m5c3b-clusters", true);
+        await ctrl.AddLayerAsync(new MapLayerSpec(
+            "m5c3b-cluster-circles",
+            MapLayerKind.Circle,
+            "m5c3b-clusters",
+            PaintJson: """{"circle-color":"#F59E0B","circle-radius":16}"""));
+
+        // Pump a couple of frames so the clustered tiles render.
+        for (int i = 0; i < 40; i++)
+        {
+            if (loop.HasActiveAnimations) { _ = loop.TickAnimations(1f / 60f); }
+            if (loop.IsDirty) { _ = loop.StepIfDirty(); }
+            await Task.Delay(20);
+        }
+
+        IReadOnlyList<MapSourceFeature> srcFeatures = await ctrl.QuerySourceFeaturesAsync("m5c3b-clusters");
+        Assert.NotEmpty(srcFeatures);
+
+        MapSourceFeature? clusterFeat = null;
+        for (int i = 0; i < srcFeatures.Count; i++)
+        {
+            if (srcFeatures[i].PropertiesJson.Contains("\"cluster_id\"", StringComparison.Ordinal))
+            {
+                clusterFeat = srcFeatures[i];
+                break;
+            }
+        }
+
+        if (clusterFeat.HasValue)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(clusterFeat.Value.PropertiesJson);
+            uint clusterId = doc.RootElement.GetProperty("cluster_id").GetUInt32();
+            uint expansionZoom = await ctrl.GetClusterExpansionZoomAsync("m5c3b-clusters", clusterId);
+            IReadOnlyList<MapSourceFeature> children = await ctrl.GetClusterChildrenAsync("m5c3b-clusters", clusterId);
+            IReadOnlyList<MapSourceFeature> leaves = await ctrl.GetClusterLeavesAsync("m5c3b-clusters", clusterId, limit: 10, offset: 0);
+            Assert.True(expansionZoom > 0);
+            Assert.NotEmpty(children);
+            Assert.NotEmpty(leaves);
+        }
+
+        // Filtered rendered query (even with layerIds == null)
+        _ = await ctrl.QueryRenderedFeaturesAsync(256f, 256f, layerIds: null, filterJson: """["has","cluster"]""");
+
+        // 2. Custom sprite AddImage / HasImage / RemoveImage
+        byte[] spritePixels = new byte[16 * 16 * 4];
+        for (int i = 0; i < spritePixels.Length; i += 4)
+        {
+            spritePixels[i] = 37;
+            spritePixels[i + 1] = 99;
+            spritePixels[i + 2] = 235;
+            spritePixels[i + 3] = 200;
+        }
+
+        await ctrl.AddImageAsync("m5c3b-sprite", new MapImageData(16, 16, spritePixels), new MapStyleImageOptions { PixelRatio = 2f });
+        Assert.True(await ctrl.HasImageAsync("m5c3b-sprite"));
+        await ctrl.RemoveImageAsync("m5c3b-sprite");
+        Assert.False(await ctrl.HasImageAsync("m5c3b-sprite"));
+
+        // 3. Geo-referenced image overlay AddImageSource / GetImageSourceCoordinates
+        var quad = new MapImageQuad(
+            new GeoPoint(50.07, 19.92),
+            new GeoPoint(50.07, 19.95),
+            new GeoPoint(50.05, 19.95),
+            new GeoPoint(50.05, 19.92));
+        await ctrl.AddImageSourceAsync("m5c3b-overlay", quad, new MapImageData(16, 16, spritePixels));
+        MapImageQuad fetchedQuad = await ctrl.GetImageSourceCoordinatesAsync("m5c3b-overlay");
+        Assert.InRange(fetchedQuad.TopLeft.Latitude, 50.069, 50.071);
+        Assert.InRange(fetchedQuad.BottomRight.Longitude, 19.949, 19.951);
+
+        // 4. CameraPadding + FitBounds margin preservation
+        var pad = new MapEdgeInsets(Top: 10, Right: 12, Bottom: 96, Left: 14);
+        ctrl.SetPadding(pad, durationMs: 0);
+        ctrl.FitBounds(new GeoBounds(50.05, 19.92, 50.07, 19.95), paddingPt: 16f);
+        Assert.Equal(pad, ctrl.Padding);
+
+        // 5. Runtime Clear transforms
+        await ctrl.ClearHttpHeaderTransformAsync();
+        await ctrl.ClearUrlTransformAsync();
+    }
+
     private sealed class HeadlessSceneFrameRenderer(RaviaGpuContext ctx, RaviaHeadlessRenderer headless) : Ravia.Host.IFrameRenderer
     {
         public byte[] LastRgba { get; } = new byte[headless.RequiredBufferLength];

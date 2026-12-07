@@ -187,6 +187,77 @@ internal static unsafe partial class MapLibreNativeMethods
         MlnRenderedFeatureQueryOptions* options,
         MlnCompletion* completion,
         MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_geo_json_source_url")]
+    internal static partial MlnStatus MapSetGeoJsonSourceUrl(ulong map, MlnBufferView sourceId, MlnBufferView url, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_geo_json_source_synchronous_tiling")]
+    internal static partial MlnStatus MapSetGeoJsonSourceSynchronousTiling(ulong map, MlnBufferView sourceId, byte enabled, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_render_session_query_source_features")]
+    internal static partial MlnStatus RenderSessionQuerySourceFeatures(
+        ulong session,
+        MlnBufferView sourceId,
+        MlnSourceFeatureQueryOptions* options,
+        MlnCompletion* completion,
+        MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_render_session_get_cluster_children")]
+    internal static partial MlnStatus RenderSessionGetClusterChildren(ulong session, MlnBufferView sourceId, uint clusterId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_render_session_get_cluster_leaves")]
+    internal static partial MlnStatus RenderSessionGetClusterLeaves(ulong session, MlnBufferView sourceId, uint clusterId, uint limit, uint offset, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_render_session_get_cluster_expansion_zoom")]
+    internal static partial MlnStatus RenderSessionGetClusterExpansionZoom(ulong session, MlnBufferView sourceId, uint clusterId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_style_image")]
+    internal static partial MlnStatus MapSetStyleImage(ulong map, MlnBufferView imageId, MlnPremultipliedRgba8Image* image, MlnStyleImageOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_remove_style_image")]
+    internal static partial MlnStatus MapRemoveStyleImage(ulong map, MlnBufferView imageId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_get_style_image")]
+    internal static partial MlnStatus MapGetStyleImage(ulong map, MlnBufferView imageId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_add_image_source_image")]
+    internal static partial MlnStatus MapAddImageSourceImage(ulong map, MlnBufferView sourceId, MlnLatLng* coordinates, nuint coordinateCount, MlnPremultipliedRgba8Image* image, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_image_source_url")]
+    internal static partial MlnStatus MapSetImageSourceUrl(ulong map, MlnBufferView sourceId, MlnBufferView url, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_image_source_image")]
+    internal static partial MlnStatus MapSetImageSourceImage(ulong map, MlnBufferView sourceId, MlnPremultipliedRgba8Image* image, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_image_source_coordinates")]
+    internal static partial MlnStatus MapSetImageSourceCoordinates(ulong map, MlnBufferView sourceId, MlnLatLng* coordinates, nuint coordinateCount, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_get_image_source_coordinates")]
+    internal static partial MlnStatus MapGetImageSourceCoordinates(ulong map, MlnBufferView sourceId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_set_http_header_transform")]
+    internal static partial MlnStatus RuntimeSetHttpHeaderTransform(ulong runtime, MlnHttpHeaderTransform* transform, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_clear_http_header_transform")]
+    internal static partial MlnStatus RuntimeClearHttpHeaderTransform(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_http_header_transform_response_set_header")]
+    internal static partial MlnStatus HttpHeaderTransformResponseSetHeader(MlnHttpHeaderTransformResponse* response, MlnBufferView name, MlnBufferView value, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_set_resource_transform")]
+    internal static partial MlnStatus RuntimeSetResourceTransform(ulong runtime, MlnResourceTransform* transform, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_runtime_clear_resource_transform")]
+    internal static partial MlnStatus RuntimeClearResourceTransform(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_resource_transform_request_complete")]
+    internal static partial MlnStatus ResourceTransformRequestComplete(ulong request, MlnBufferView url, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_resource_transform_request_fail")]
+    internal static partial MlnStatus ResourceTransformRequestFail(ulong request, MlnResourceTransformError* error, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_resource_transform_request_release")]
+    internal static partial void ResourceTransformRequestRelease(ulong request);
 }
 
 /// <summary>Thin forwarding adapter implementing <see cref="IMapLibreNativeApi"/> over <see cref="MapLibreNativeMethods"/>.</summary>
@@ -248,4 +319,26 @@ internal sealed unsafe class MapLibreNativeApi : IMapLibreNativeApi
     public MlnStatus MapGetFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapGetFeatureState(map, selector, completion, outDiagnostic);
     public MlnStatus MapRemoveFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapRemoveFeatureState(map, selector, completion, outDiagnostic);
     public MlnStatus RenderSessionQueryRenderedFeatures(ulong session, MlnRenderedQueryGeometry* geometry, MlnRenderedFeatureQueryOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RenderSessionQueryRenderedFeatures(session, geometry, options, completion, outDiagnostic);
+    public MlnStatus MapSetGeoJsonSourceUrl(ulong map, MlnBufferView sourceId, MlnBufferView url, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetGeoJsonSourceUrl(map, sourceId, url, completion, outDiagnostic);
+    public MlnStatus MapSetGeoJsonSourceSynchronousTiling(ulong map, MlnBufferView sourceId, byte enabled, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetGeoJsonSourceSynchronousTiling(map, sourceId, enabled, completion, outDiagnostic);
+    public MlnStatus RenderSessionQuerySourceFeatures(ulong session, MlnBufferView sourceId, MlnSourceFeatureQueryOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RenderSessionQuerySourceFeatures(session, sourceId, options, completion, outDiagnostic);
+    public MlnStatus RenderSessionGetClusterChildren(ulong session, MlnBufferView sourceId, uint clusterId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RenderSessionGetClusterChildren(session, sourceId, clusterId, completion, outDiagnostic);
+    public MlnStatus RenderSessionGetClusterLeaves(ulong session, MlnBufferView sourceId, uint clusterId, uint limit, uint offset, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RenderSessionGetClusterLeaves(session, sourceId, clusterId, limit, offset, completion, outDiagnostic);
+    public MlnStatus RenderSessionGetClusterExpansionZoom(ulong session, MlnBufferView sourceId, uint clusterId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RenderSessionGetClusterExpansionZoom(session, sourceId, clusterId, completion, outDiagnostic);
+    public MlnStatus MapSetStyleImage(ulong map, MlnBufferView imageId, MlnPremultipliedRgba8Image* image, MlnStyleImageOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetStyleImage(map, imageId, image, options, completion, outDiagnostic);
+    public MlnStatus MapRemoveStyleImage(ulong map, MlnBufferView imageId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapRemoveStyleImage(map, imageId, completion, outDiagnostic);
+    public MlnStatus MapGetStyleImage(ulong map, MlnBufferView imageId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapGetStyleImage(map, imageId, completion, outDiagnostic);
+    public MlnStatus MapAddImageSourceImage(ulong map, MlnBufferView sourceId, MlnLatLng* coordinates, nuint coordinateCount, MlnPremultipliedRgba8Image* image, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapAddImageSourceImage(map, sourceId, coordinates, coordinateCount, image, completion, outDiagnostic);
+    public MlnStatus MapSetImageSourceUrl(ulong map, MlnBufferView sourceId, MlnBufferView url, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetImageSourceUrl(map, sourceId, url, completion, outDiagnostic);
+    public MlnStatus MapSetImageSourceImage(ulong map, MlnBufferView sourceId, MlnPremultipliedRgba8Image* image, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetImageSourceImage(map, sourceId, image, completion, outDiagnostic);
+    public MlnStatus MapSetImageSourceCoordinates(ulong map, MlnBufferView sourceId, MlnLatLng* coordinates, nuint coordinateCount, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetImageSourceCoordinates(map, sourceId, coordinates, coordinateCount, completion, outDiagnostic);
+    public MlnStatus MapGetImageSourceCoordinates(ulong map, MlnBufferView sourceId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapGetImageSourceCoordinates(map, sourceId, completion, outDiagnostic);
+    public MlnStatus RuntimeSetHttpHeaderTransform(ulong runtime, MlnHttpHeaderTransform* transform, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeSetHttpHeaderTransform(runtime, transform, completion, outDiagnostic);
+    public MlnStatus RuntimeClearHttpHeaderTransform(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeClearHttpHeaderTransform(runtime, completion, outDiagnostic);
+    public MlnStatus HttpHeaderTransformResponseSetHeader(MlnHttpHeaderTransformResponse* response, MlnBufferView name, MlnBufferView value, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.HttpHeaderTransformResponseSetHeader(response, name, value, outDiagnostic);
+    public MlnStatus RuntimeSetResourceTransform(ulong runtime, MlnResourceTransform* transform, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeSetResourceTransform(runtime, transform, completion, outDiagnostic);
+    public MlnStatus RuntimeClearResourceTransform(ulong runtime, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RuntimeClearResourceTransform(runtime, completion, outDiagnostic);
+    public MlnStatus ResourceTransformRequestComplete(ulong request, MlnBufferView url, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.ResourceTransformRequestComplete(request, url, outDiagnostic);
+    public MlnStatus ResourceTransformRequestFail(ulong request, MlnResourceTransformError* error, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.ResourceTransformRequestFail(request, error, outDiagnostic);
+    public void ResourceTransformRequestRelease(ulong request) => MapLibreNativeMethods.ResourceTransformRequestRelease(request);
 }

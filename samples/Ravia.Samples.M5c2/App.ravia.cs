@@ -1,9 +1,10 @@
+using System.Text.Json;
 using Ravia.MapLibre;
 using Ravia.Maps;
 
 namespace Ravia.Samples.M5c2;
 
-/// <summary>M5c.2 / M5c.3a sample application showcasing live Spotgide vector &amp; 3D globe maps with Tier 1 parity controls.</summary>
+/// <summary>M5c.2 / M5c.3a / M5c.3b sample application showcasing live Spotgide vector &amp; 3D globe maps with Tier 1 &amp; Tier 2 parity controls.</summary>
 public sealed partial class App : RaviaComponent
 {
     private readonly record struct Hotspot(string Id, string Code, string Name, double Latitude, double Longitude);
@@ -25,16 +26,52 @@ public sealed partial class App : RaviaComponent
     ];
 
     private static readonly string[] _routeColors = ["\"#2563EB\"", "\"#EF4444\"", "\"#10B981\"", "\"#F59E0B\""];
+    private static readonly string[] _clusterLayerFilter = ["krakow-poi-clusters"];
     private static readonly GeoBounds _polandBounds = new(49.0, 14.0, 55.0, 24.5);
+    private static readonly MapEdgeInsets _bottomSheetInsets = new(Top: 12.0, Right: 12.0, Bottom: 140.0, Left: 12.0);
     private static readonly string _routeGeoJson = MapLibreJsonHelpers.BuildLineStringGeoJson(_krakowWalkRoute, "Kraków Old Town Walk");
+    private static readonly string _clusteredPoisGeoJson = """
+        {
+          "type": "FeatureCollection",
+          "features": [
+            {"type":"Feature","properties":{"name":"Sukiennice","category":"landmark"},"geometry":{"type":"Point","coordinates":[19.9373,50.0617]}},
+            {"type":"Feature","properties":{"name":"St. Mary's Basilica","category":"landmark"},"geometry":{"type":"Point","coordinates":[19.9393,50.0616]}},
+            {"type":"Feature","properties":{"name":"Florian Gate","category":"landmark"},"geometry":{"type":"Point","coordinates":[19.9414,50.0648]}},
+            {"type":"Feature","properties":{"name":"Barbican","category":"landmark"},"geometry":{"type":"Point","coordinates":[19.9416,50.0655]}},
+            {"type":"Feature","properties":{"name":"Wawel Cathedral","category":"landmark"},"geometry":{"type":"Point","coordinates":[19.9354,50.0546]}},
+            {"type":"Feature","properties":{"name":"Dragon's Den","category":"landmark"},"geometry":{"type":"Point","coordinates":[19.9336,50.0531]}},
+            {"type":"Feature","properties":{"name":"Old Synagogue","category":"heritage"},"geometry":{"type":"Point","coordinates":[19.9485,50.0512]}},
+            {"type":"Feature","properties":{"name":"Plac Nowy","category":"food"},"geometry":{"type":"Point","coordinates":[19.9449,50.0516]}}
+          ]
+        }
+        """;
+
+    private static readonly MapImageQuad _krakowOverlayQuad = new(
+        TopLeft: new GeoPoint(50.0645, 19.9325),
+        TopRight: new GeoPoint(50.0645, 19.9435),
+        BottomRight: new GeoPoint(50.0580, 19.9435),
+        BottomLeft: new GeoPoint(50.0580, 19.9325));
+
+    private static readonly MapHttpHeaderRule[] _startupHeaderRules =
+    [
+        new(
+            UrlPattern: "https://maps.spotgide.com/**",
+            Headers: [new MapHttpHeader("X-Ravia-Client", "RaviaUi-Sample")]),
+    ];
 
     private MapLibreController? _ownedController;
     private bool _globe;
     private bool _showRoute = true;
     private bool _routeLayerAdded;
+    private bool _showClusters;
+    private bool _clustersAdded;
+    private bool _showImageOverlay;
+    private bool _imageOverlayAdded;
+    private bool _bottomSheetPadding;
     private bool _polandBoundsLocked;
     private bool _interactive = true;
     private int _routeColorIdx;
+    private int _sourceDataCount;
     private string _selectedHotspot = "wawel";
     private string _statusText = "Loading Spotgide vector style...";
     private string _featureSummary = "Tap the map to query rendered vector features";
@@ -66,8 +103,9 @@ public sealed partial class App : RaviaComponent
                 options: new MapLibreOptions
                 {
                     CachePath = Path.Combine(Path.GetTempPath(), "ravia-maplibre-m5c2-cache.sqlite"),
+                    HttpHeaderRules = _startupHeaderRules,
                 },
-                engineFactory: UseMockEngine ? static _ => new MockMapLibreEngine() : null);
+                engineFactory: UseMockEngine ? static opts => new MockMapLibreEngine(options: opts) : null);
         }
     }
 
@@ -153,6 +191,27 @@ public sealed partial class App : RaviaComponent
         StateHasChanged();
     }
 
+    private void ToggleClusters()
+    {
+        _showClusters = !_showClusters;
+        _ = UpdateClustersAsync();
+        StateHasChanged();
+    }
+
+    private void ToggleImageOverlay()
+    {
+        _showImageOverlay = !_showImageOverlay;
+        _ = UpdateImageOverlayAsync();
+        StateHasChanged();
+    }
+
+    private void ToggleBottomPadding()
+    {
+        _bottomSheetPadding = !_bottomSheetPadding;
+        _statusText = _bottomSheetPadding ? "Camera padding: bottom 140pt (optical center shifted)" : "Camera padding: reset to 0pt";
+        StateHasChanged();
+    }
+
     private void SelectHotspot(string id)
     {
         _selectedHotspot = id;
@@ -178,9 +237,34 @@ public sealed partial class App : RaviaComponent
     private void HandleStyleLoaded()
     {
         _routeLayerAdded = false;
+        _clustersAdded = false;
+        _imageOverlayAdded = false;
         _statusText = "Spotgide vector style loaded";
         StateHasChanged();
         _ = EnsureRouteLayerAsync();
+        if (_showClusters)
+        {
+            _ = UpdateClustersAsync();
+        }
+
+        if (_showImageOverlay)
+        {
+            _ = UpdateImageOverlayAsync();
+        }
+    }
+
+    private void HandleStyleImageMissing(string imageId)
+    {
+        if (string.Equals(imageId, "ravia-pin-badge", StringComparison.Ordinal))
+        {
+            _ = AddProceduralSpriteAsync(imageId);
+        }
+    }
+
+    private void HandleSourceData(MapSourceDataEvent ev)
+    {
+        _sourceDataCount++;
+        StateHasChanged();
     }
 
     private void HandleMapResize(MapLibreResizeEvent ev)
@@ -243,6 +327,139 @@ public sealed partial class App : RaviaComponent
         }
     }
 
+    private async Task UpdateClustersAsync()
+    {
+        try
+        {
+            if (!_clustersAdded)
+            {
+                await AddProceduralSpriteAsync("ravia-pin-badge");
+                await ActiveController.AddGeoJsonSourceAsync(
+                    "krakow-pois",
+                    _clusteredPoisGeoJson,
+                    new MapGeoJsonSourceOptions
+                    {
+                        Cluster = true,
+                        ClusterRadius = 48,
+                        ClusterMaxZoom = 15.0,
+                        ClusterMinPoints = 2,
+                    });
+                await ActiveController.AddLayerAsync(new MapLayerSpec(
+                    "krakow-poi-clusters",
+                    MapLayerKind.Circle,
+                    "krakow-pois",
+                    PaintJson: """{"circle-color":"#F59E0B","circle-radius":18,"circle-stroke-width":2,"circle-stroke-color":"#FFFFFF"}""",
+                    FilterJson: """["has","point_count"]"""));
+                await ActiveController.AddLayerAsync(new MapLayerSpec(
+                    "krakow-poi-unclustered",
+                    MapLayerKind.Symbol,
+                    "krakow-pois",
+                    LayoutJson: """{"icon-image":"ravia-pin-badge","icon-allow-overlap":true}""",
+                    FilterJson: """["!",["has","point_count"]]"""));
+                _clustersAdded = true;
+            }
+
+            await ActiveController.SetLayerVisibilityAsync("krakow-poi-clusters", _showClusters);
+            await ActiveController.SetLayerVisibilityAsync("krakow-poi-unclustered", _showClusters);
+            _statusText = _showClusters ? "Clustered Kraków POIs enabled (tap a cluster to expand)" : "Clustered POIs hidden";
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _statusText = $"Cluster update failed: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private async Task UpdateImageOverlayAsync()
+    {
+        try
+        {
+            if (!_imageOverlayAdded)
+            {
+                byte[] rgba = CreateOverlayRgba8(32, 32);
+                await ActiveController.AddImageSourceAsync("krakow-overlay", _krakowOverlayQuad, new MapImageData(32, 32, rgba));
+                await ActiveController.AddLayerAsync(new MapLayerSpec(
+                    "krakow-overlay-raster",
+                    MapLayerKind.Raster,
+                    "krakow-overlay",
+                    PaintJson: """{"raster-opacity":0.55}"""));
+                _imageOverlayAdded = true;
+            }
+
+            await ActiveController.SetLayerVisibilityAsync("krakow-overlay-raster", _showImageOverlay);
+            _statusText = _showImageOverlay ? "Geo-referenced RGBA8 image overlay visible" : "Image overlay hidden";
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _statusText = $"Image overlay update failed: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddProceduralSpriteAsync(string imageId)
+    {
+        try
+        {
+            byte[] rgba = CreateBadgeSpriteRgba8(24, 24);
+            await ActiveController.AddImageAsync(
+                imageId,
+                new MapImageData(24, 24, rgba),
+                new MapStyleImageOptions { PixelRatio = 2.0f });
+        }
+        catch (Exception ex)
+        {
+            _statusText = $"Sprite '{imageId}' failed: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private static byte[] CreateBadgeSpriteRgba8(uint width, uint height)
+    {
+        byte[] pixels = new byte[width * height * 4];
+        float cx = (width - 1) * 0.5f;
+        float cy = (height - 1) * 0.5f;
+        float r2 = (width * 0.42f) * (width * 0.42f);
+        for (uint y = 0; y < height; y++)
+        {
+            for (uint x = 0; x < width; x++)
+            {
+                float dx = x - cx;
+                float dy = y - cy;
+                int idx = (int)(((y * width) + x) * 4);
+                if ((dx * dx) + (dy * dy) <= r2)
+                {
+                    pixels[idx] = 37;
+                    pixels[idx + 1] = 99;
+                    pixels[idx + 2] = 235;
+                    pixels[idx + 3] = 255;
+                }
+            }
+        }
+
+        return pixels;
+    }
+
+    private static byte[] CreateOverlayRgba8(uint width, uint height)
+    {
+        byte[] pixels = new byte[width * height * 4];
+        for (uint y = 0; y < height; y++)
+        {
+            for (uint x = 0; x < width; x++)
+            {
+                int idx = (int)(((y * width) + x) * 4);
+                bool checker = ((x / 4) + (y / 4)) % 2 == 0;
+                pixels[idx] = checker ? (byte)16 : (byte)59;
+                pixels[idx + 1] = checker ? (byte)185 : (byte)130;
+                pixels[idx + 2] = checker ? (byte)129 : (byte)246;
+                pixels[idx + 3] = 180;
+            }
+        }
+
+        return pixels;
+    }
+
     private async Task UpdateRouteVisibilityAsync()
     {
         try
@@ -286,6 +503,24 @@ public sealed partial class App : RaviaComponent
     {
         try
         {
+            if (_showClusters && _clustersAdded)
+            {
+                IReadOnlyList<MapRenderedFeature> clusters = await ActiveController.QueryRenderedFeaturesAsync(
+                    tap.ScreenX,
+                    tap.ScreenY,
+                    _clusterLayerFilter,
+                    filterJson: """["has","point_count"]""");
+                if (clusters.Count > 0 && TryExtractClusterId(clusters[0].PropertiesJson, out uint clusterId))
+                {
+                    uint expansionZoom = await ActiveController.GetClusterExpansionZoomAsync("krakow-pois", clusterId);
+                    IReadOnlyList<MapSourceFeature> leaves = await ActiveController.GetClusterLeavesAsync("krakow-pois", clusterId, limit: 5, offset: 0);
+                    ActiveController.EaseTo(tap.Coordinate, zoom: expansionZoom, durationMs: 450);
+                    _featureSummary = $"Expanded cluster #{clusterId} → z{expansionZoom} ({leaves.Count} leaves sampled)";
+                    StateHasChanged();
+                    return;
+                }
+            }
+
             IReadOnlyList<MapRenderedFeature> hits = await ActiveController.QueryRenderedFeaturesAsync(tap.ScreenX, tap.ScreenY);
             _featureSummary = hits.Count > 0
                 ? $"Hit {hits.Count} feature(s): layer={hits[0].LayerId} ({tap.Coordinate.Latitude:F4}, {tap.Coordinate.Longitude:F4})"
@@ -297,5 +532,17 @@ public sealed partial class App : RaviaComponent
             _featureSummary = $"Query error: {ex.Message}";
             StateHasChanged();
         }
+    }
+
+    private static bool TryExtractClusterId(string propertiesJson, out uint clusterId)
+    {
+        clusterId = 0;
+        if (string.IsNullOrWhiteSpace(propertiesJson))
+        {
+            return false;
+        }
+
+        using var doc = JsonDocument.Parse(propertiesJson);
+        return doc.RootElement.TryGetProperty("cluster_id", out JsonElement el) && el.TryGetUInt32(out clusterId);
     }
 }

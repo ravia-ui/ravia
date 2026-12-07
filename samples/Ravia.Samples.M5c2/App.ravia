@@ -8,46 +8,61 @@
             <Text Class="text-lg font-bold text-primary">Ravia.MapLibre — Spotgide Vector &amp; Globe Showcase</Text>
             <Text Class="text-xs text-secondary">@_statusText</Text>
         </Col>
-        <Row Class="gap-2 items-center">
-            <Button Class="@(_globe ? "px-3 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+        <Row Class="gap-1.5 items-center">
+            <Button Class="@(_globe ? "px-2.5 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
                     OnClick="ToggleProjection"
                     TestId="btn-toggle-globe">
                 @(_globe ? "Globe: ON" : "Globe: OFF")
             </Button>
-            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+            <Button Class="px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
                     OnClick="FlyToKrakow"
                     TestId="btn-fly-krakow">
                 Fly Kraków
             </Button>
-            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+            <Button Class="px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
                     OnClick="FlyToAlps"
                     TestId="btn-fly-alps">
                 Fly Alps 3D
             </Button>
-            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+            <Button Class="px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
                     OnClick="FitDemoBounds"
                     TestId="btn-fit-bounds">
                 Fit Route
             </Button>
-            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+            <Button Class="px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
                     OnClick="ToggleRouteVisibility"
                     TestId="btn-toggle-route">
                 @(_showRoute ? "Hide Route" : "Show Route")
             </Button>
-            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+            <Button Class="px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
                     OnClick="CycleRouteColor"
                     TestId="btn-cycle-route-color">
                 Route Color
             </Button>
-            <Button Class="@(_polandBoundsLocked ? "px-3 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+            <Button Class="@(_polandBoundsLocked ? "px-2.5 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
                     OnClick="ToggleBoundsLock"
                     TestId="btn-toggle-bounds">
                 @(_polandBoundsLocked ? "Bounds: PL" : "Bounds: Free")
             </Button>
-            <Button Class="@(!_interactive ? "px-3 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+            <Button Class="@(!_interactive ? "px-2.5 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
                     OnClick="ToggleInteractive"
                     TestId="btn-toggle-interactive">
                 @(_interactive ? "Unlocked" : "Locked")
+            </Button>
+            <Button Class="@(_showClusters ? "px-2.5 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+                    OnClick="ToggleClusters"
+                    TestId="btn-toggle-clusters">
+                @(_showClusters ? "Clusters: ON" : "Clusters: OFF")
+            </Button>
+            <Button Class="@(_showImageOverlay ? "px-2.5 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+                    OnClick="ToggleImageOverlay"
+                    TestId="btn-toggle-overlay">
+                @(_showImageOverlay ? "Overlay: ON" : "Overlay: OFF")
+            </Button>
+            <Button Class="@(_bottomSheetPadding ? "px-2.5 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+                    OnClick="ToggleBottomPadding"
+                    TestId="btn-toggle-padding">
+                @(_bottomSheetPadding ? "Padding: 140pt" : "Padding: 0pt")
             </Button>
         </Row>
     </Row>
@@ -55,6 +70,7 @@
     <MapLibreView Controller="@ActiveController"
                   StyleUrl="@MapLibreStylePresets.SpotgideStyleUrl"
                   Projection="@(_globe ? MapProjectionKind.Globe : MapProjectionKind.Mercator)"
+                  CameraPadding="@(_bottomSheetPadding ? _bottomSheetInsets : MapEdgeInsets.Zero)"
                   Interactive="@_interactive"
                   UserLocation="@_userLocation"
                   ShowHeadingPuck="true"
@@ -62,6 +78,8 @@
                   WheelZoomMode="WheelZoomMode.Always"
                   OnLoad="HandleMapLoad"
                   OnStyleLoaded="HandleStyleLoaded"
+                  OnStyleImageMissing="HandleStyleImageMissing"
+                  OnSourceData="HandleSourceData"
                   OnResize="HandleMapResize"
                   OnMoveEnd="HandleMoveEnd"
                   OnContextMenu="HandleContextMenu"
@@ -92,7 +110,7 @@
     </MapLibreView>
 
     <Row Class="w-full items-center justify-between px-1">
-        <Text Class="text-xs text-secondary">Drag: Pan · Right-Drag / Shift+Drag: 3D Pitch &amp; Bearing · Right-Click: Coords · Wheel/Pinch: Zoom · Click: Query</Text>
+        <Text Class="text-xs text-secondary">@($"Drag: Pan · Shift+Drag: 3D · Click: Query/Expand Cluster · SourceData: {_sourceDataCount}")</Text>
         <Text Class="text-xs text-secondary" TestId="feature-readout">@_featureSummary</Text>
     </Row>
 </Col>

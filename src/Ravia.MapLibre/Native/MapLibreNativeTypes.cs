@@ -98,6 +98,8 @@ internal enum MlnRuntimeEventType : uint
     MapLoadingFailed = 7,
     MapIdle = 8,
     MapRenderError = 9,
+    MapStyleImageMissing = 14,
+    MapSourceChanged = 16,
 }
 
 [Flags]
@@ -111,6 +113,8 @@ internal enum MlnRuntimeEventFlags : ulong
     MapLoadingFailed = 1UL << (int)MlnRuntimeEventType.MapLoadingFailed,
     MapIdle = 1UL << (int)MlnRuntimeEventType.MapIdle,
     MapRenderError = 1UL << (int)MlnRuntimeEventType.MapRenderError,
+    MapStyleImageMissing = 1UL << (int)MlnRuntimeEventType.MapStyleImageMissing,
+    MapSourceChanged = 1UL << (int)MlnRuntimeEventType.MapSourceChanged,
     DefaultSubscription =
         MapCameraWillChange |
         MapCameraDidChange |
@@ -118,7 +122,9 @@ internal enum MlnRuntimeEventFlags : ulong
         MapLoadingFinished |
         MapLoadingFailed |
         MapIdle |
-        MapRenderError,
+        MapRenderError |
+        MapStyleImageMissing |
+        MapSourceChanged,
 }
 
 [Flags]
@@ -354,6 +360,8 @@ internal struct MlnRuntimeEvent
     [FieldOffset(24)] public MlnRuntimeEventPayloadType PayloadType;
     [FieldOffset(32)] public MlnBufferView Message;
     [FieldOffset(48)] public MlnRuntimeEventCameraChange CameraChange;
+    [FieldOffset(48)] public MlnRuntimeEventStyleImage StyleImage;
+    [FieldOffset(48)] public MlnRuntimeEventSourceChanged SourceChanged;
     [FieldOffset(48)] private ulong _payloadAlignAnchor;
 }
 

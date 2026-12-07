@@ -75,11 +75,14 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
     private bool _hasPendingResize;
 
     private MapCameraState _renderedCamera = MapCameraState.Default;
+    private MapEdgeInsets _renderedPadding;
     private MlnLogicalExtent _renderedExtent;
     private string? _deferredStyleUrl;
     private string? _deferredStyleJson;
     private MapProjectionKind? _deferredProjection;
     private MapCameraState? _deferredJumpCamera;
+    private MapEdgeInsets? _deferredPadding;
+    private int _deferredPaddingDurationMs;
     private DeferredFitBounds? _deferredFitBounds;
 
     internal NativeMapLibreEngine(
@@ -88,6 +91,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
         bool? useAppleIoSurface = null)
     {
         _options = options ?? MapLibreOptions.Default;
+        MapLibreTier2Validation.ValidateOptions(_options);
         _api = api ?? MapLibreNativeApi.Instance;
         _useAppleIoSurface = useAppleIoSurface
             ?? (!_options.ForceOffscreenCpuReadback && (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS()));
@@ -221,6 +225,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
             }
 
             FlushDeferredQueriesIfReady();
+            FlushDeferredSessionQueries();
             RequestDemand();
         }
 
@@ -509,15 +514,22 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
             _ = _api.MapDispose(m, &diag);
         }
 
-        if (_runtime != 0)
+        ulong rtToDispose;
+        lock (_runtimeLock)
         {
-            ulong r = _runtime;
+            rtToDispose = _runtime;
             _runtime = 0;
-            _ = _api.RuntimeDispose(r, &diag);
+            DeactivateTransformSlotsOnDispose();
+        }
+
+        if (rtToDispose != 0)
+        {
+            _ = _api.RuntimeDispose(rtToDispose, &diag);
         }
 
         // Settle pending async completions BEFORE unregistering the generation-tagged engine token.
         FailDeferredQueriesOnDispose();
+        FailDeferredSessionQueriesOnDispose();
         MapLibreNativeCallbacks.FailPendingCompletionsForEngine(_engineToken);
         MapLibreNativeCallbacks.UnregisterEngine(_engineToken, this);
 
@@ -761,6 +773,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
         }
 
         ApplyRuntimeCachePolicy();
+        ApplyInitialRuntimeTransforms();
 
         MlnMapOptions mapOpts = MlnMapOptions.Create(DefaultInitialWidth, DefaultInitialHeight, _dpiScale, _options.TileCacheEnabled);
         MlnCompletion mapCreatedComp = MlnCompletion.Create(
@@ -775,157 +788,6 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
 
         _map = map;
         AttachRenderSession(DefaultInitialWidth, DefaultInitialHeight);
-    }
-
-    private void AttachRenderSession(uint width, uint height)
-    {
-        MlnRenderTarget target = _useAppleIoSurface
-            ? MlnRenderTarget.CreateExportedRingIoSurface(width, height, ExportedRingTextureCount)
-            : MlnRenderTarget.CreateOffscreen(width, height);
-
-        MlnRenderSessionAttachOptions attachOpts = MlnRenderSessionAttachOptions.Create();
-        attachOpts.FrameWake = new MlnWake
-        {
-            Callback = MapLibreNativeCallbacks.FrameWakeCallbackPtr,
-            UserData = (nint)_engineToken,
-        };
-        attachOpts.RedrawWake = new MlnWake
-        {
-            Callback = MapLibreNativeCallbacks.RedrawWakeCallbackPtr,
-            UserData = (nint)_engineToken,
-        };
-
-        int attachEpoch = Interlocked.Increment(ref _sessionAttachEpoch);
-        MlnCompletion attachedComp = MlnCompletion.Create(
-            MapLibreNativeCallbacks.SessionAttachedCompletionCallbackPtr,
-            MapLibreNativeCallbacks.PackEngineEpochUserData(_engineToken, attachEpoch));
-        MlnDiagnostic diag = MlnDiagnostic.Create();
-        ulong session = 0;
-        MlnStatus st = _api.MapAttach(_map, &target, device: 0, &attachOpts, &session, &attachedComp, &diag);
-        if (st != MlnStatus.Ok || session == 0)
-        {
-            throw new InvalidOperationException($"mln_map_attach failed ({st}): {diag.GetMessage()}");
-        }
-
-        _session = session;
-    }
-
-    private MapLibreFrameAcquireOutcome ProcessFrameWakeOnUiThread()
-    {
-        ulong batch = 0;
-        MlnRenderFrameBatchView batchView = MlnRenderFrameBatchView.Create();
-        MlnDiagnostic diag = MlnDiagnostic.Create();
-        MlnStatus drainStatus = _api.RenderSessionDrainFrameResults(_session, &batch, &batchView, &diag);
-        bool anyRendered = false;
-        bool anyFailed = false;
-        bool needsRepaint = false;
-        MlnRenderFrameResult latestResult = default;
-
-        try
-        {
-            if (drainStatus == MlnStatus.Ok && batchView.Results is not null && batchView.ResultCount > 0)
-            {
-                nuint stride = batchView.ResultSize >= (uint)sizeof(MlnRenderFrameResult)
-                    ? batchView.ResultSize
-                    : (uint)sizeof(MlnRenderFrameResult);
-                for (nuint i = 0; i < batchView.ResultCount; i++)
-                {
-                    MlnRenderFrameResult* r = (MlnRenderFrameResult*)(batchView.Results + (i * stride));
-                    if (r->Disposition == MlnRenderResult.Rendered)
-                    {
-                        anyRendered = true;
-                        latestResult = *r;
-                    }
-                    else if (r->Disposition == MlnRenderResult.Failed)
-                    {
-                        anyFailed = true;
-                    }
-
-                    if (r->NeedsRepaint != 0)
-                    {
-                        needsRepaint = true;
-                    }
-                }
-            }
-            else if (drainStatus == MlnStatus.TargetLost)
-            {
-                anyFailed = true;
-            }
-        }
-        finally
-        {
-            if (batch != 0)
-            {
-                _api.RenderFrameBatchRelease(batch);
-            }
-        }
-
-        if (anyFailed)
-        {
-            CheckSessionFailureAndRecover();
-            return MapLibreFrameAcquireOutcome.None;
-        }
-
-        if (needsRepaint)
-        {
-            RequestDemand();
-        }
-
-        if (_useAppleIoSurface)
-        {
-            ulong frame = 0;
-            MlnStatus acq = _api.RenderSessionAcquireFrame(_session, &frame, &diag);
-            if (acq != MlnStatus.Ok || frame == 0)
-            {
-                return MapLibreFrameAcquireOutcome.None;
-            }
-
-            MlnRenderFrameResult frameResult = MlnRenderFrameResult.Create();
-            MlnStatus resSt = _api.AcquiredFrameGetResult(frame, &frameResult, &diag);
-            if (resSt != MlnStatus.Ok)
-            {
-                ReleaseAcquiredFrameImmediate(frame);
-                return MapLibreFrameAcquireOutcome.None;
-            }
-
-            ReleaseStashedAppleFrame();
-            _stashedAcquiredFrame = frame;
-            _stashedResult = frameResult;
-            _hasStashedAppleFrame = true;
-
-            bool viewChanged = UpdateRenderedViewAndProjection(in frameResult.View);
-            return viewChanged
-                ? MapLibreFrameAcquireOutcome.ViewChanged
-                : MapLibreFrameAcquireOutcome.ViewUnchanged;
-        }
-
-        if (anyRendered)
-        {
-            if (!_hasStashedOffscreenFrame && Interlocked.CompareExchange(ref _readbackInFlight, 1, 0) == 0)
-            {
-                StartOffscreenReadback(in latestResult);
-            }
-            else
-            {
-                lock (_readbackLock)
-                {
-                    _followupReadbackResult = latestResult;
-                }
-
-                Volatile.Write(ref _needsFollowupReadback, 1);
-            }
-        }
-
-        return MapLibreFrameAcquireOutcome.None;
-    }
-
-    private void SendSessionResize(uint width, uint height, float dpiScale)
-    {
-        var extent = new MlnLogicalExtent { Width = width, Height = height, ScaleFactor = dpiScale };
-        MlnCompletion voidComp = MlnCompletion.Create(MapLibreNativeCallbacks.VoidCompletionCallbackPtr, (nint)_engineToken);
-        MlnDiagnostic diag = MlnDiagnostic.Create();
-        _ = _api.RenderSessionResize(_session, extent, &voidComp, &diag);
-        RequestDemand();
     }
 
     internal void RequestDemand()

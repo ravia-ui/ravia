@@ -8,6 +8,7 @@ namespace Ravia.MapLibre;
 internal struct MapCameraLifecycleTracker
 {
     private MapCameraState _lastEmittedCamera;
+    private MapEdgeInsets _lastEmittedPadding;
     private bool _hasBaseline;
     private bool _isUserGestureHeld;
     private bool _awaitingDeltaRender;
@@ -29,9 +30,10 @@ internal struct MapCameraLifecycleTracker
         _latchedCameraDidChange ||
         _latchedMapIdle;
 
-    internal void InitializeBaseline(in MapCameraState camera)
+    internal void InitializeBaseline(in MapCameraState camera, in MapEdgeInsets padding = default)
     {
         _lastEmittedCamera = camera;
+        _lastEmittedPadding = padding;
         _hasBaseline = true;
     }
 
@@ -164,11 +166,12 @@ internal struct MapCameraLifecycleTracker
 
     internal void OnNativeMapIdle() => _latchedMapIdle = true;
 
-    internal void OnRenderedCamera(MapLibreController owner, in MapCameraState rendered)
+    internal void OnRenderedCamera(MapLibreController owner, in MapCameraState rendered, in MapEdgeInsets renderedPadding = default)
     {
         if (!_hasBaseline)
         {
             _lastEmittedCamera = rendered;
+            _lastEmittedPadding = renderedPadding;
             _hasBaseline = true;
             return;
         }
@@ -179,10 +182,12 @@ internal struct MapCameraLifecycleTracker
         bool zoomChanged = Math.Abs(rendered.Zoom - _lastEmittedCamera.Zoom) > 1e-5;
         bool bearingChanged = Math.Abs(rendered.Bearing - _lastEmittedCamera.Bearing) > 1e-4;
         bool pitchChanged = Math.Abs(rendered.Pitch - _lastEmittedCamera.Pitch) > 1e-4;
+        bool paddingChanged = renderedPadding.DiffersFrom(in _lastEmittedPadding);
 
-        if (!centerChanged && !zoomChanged && !bearingChanged && !pitchChanged)
+        if (!centerChanged && !zoomChanged && !bearingChanged && !pitchChanged && !paddingChanged)
         {
             _lastEmittedCamera = rendered;
+            _lastEmittedPadding = renderedPadding;
             return;
         }
 
@@ -191,6 +196,7 @@ internal struct MapCameraLifecycleTracker
             : MapCameraChangeOrigin.Programmatic;
 
         _lastEmittedCamera = rendered;
+        _lastEmittedPadding = renderedPadding;
         _awaitingDeltaRender = false;
 
         if (!_moveOpen)

@@ -29,6 +29,7 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
 
     private MapLibreController? _defaultController;
     private MapLibreController? _observedController;
+    private MapEdgeInsets? _appliedCameraPadding;
     private bool _isPanning;
     private string? _cachedAttributionSource;
     private byte[]? _cachedAttributionUtf8;
@@ -48,6 +49,14 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
     /// <summary>Map projection mode (<see cref="MapProjectionKind.Mercator"/> or <see cref="MapProjectionKind.Globe"/>).</summary>
     [Parameter]
     public MapProjectionKind? Projection { get; set; }
+
+    /// <summary>
+    /// Optional declarative camera edge padding in logical points (e.g., to shift the optical map center
+    /// above a bottom sheet). Transitioning back to <c>null</c> leaves <see cref="MapLibreController.Padding"/>
+    /// untouched so imperative <see cref="MapLibreController.SetPadding"/> calls can take over cleanly.
+    /// </summary>
+    [Parameter]
+    public MapEdgeInsets? CameraPadding { get; set; }
 
     /// <summary>Optional live GPS fix + compass heading rendered when <see cref="ShowHeadingPuck"/> is <c>true</c>.</summary>
     [Parameter]
@@ -127,6 +136,7 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
         EndViewUserGesture(_observedController);
         _observedController?.DetachViewSink(this);
         ResetInteractionTrackingState();
+        _appliedCameraPadding = null;
         _observedController = null;
         if (_defaultController is not null)
         {
@@ -476,6 +486,7 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
             EndViewUserGesture(_observedController);
             _observedController?.DetachViewSink(this);
             ResetInteractionTrackingState();
+            _appliedCameraPadding = null;
         }
 
         Observe(ref _observedController, active);
@@ -495,6 +506,19 @@ public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSin
         if (Projection.HasValue)
         {
             active.SetProjection(Projection.Value);
+        }
+
+        if (CameraPadding is MapEdgeInsets pad)
+        {
+            if (pad.IsValid && (!_appliedCameraPadding.HasValue || _appliedCameraPadding.Value.DiffersFrom(in pad)))
+            {
+                _appliedCameraPadding = pad;
+                active.SetPadding(pad);
+            }
+        }
+        else
+        {
+            _appliedCameraPadding = null;
         }
     }
 }

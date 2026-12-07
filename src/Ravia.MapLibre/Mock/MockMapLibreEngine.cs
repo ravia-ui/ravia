@@ -27,6 +27,8 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
 
     private MapCameraState _targetCamera = MapCameraState.Default;
     private MapCameraState _renderedCamera = MapCameraState.Default;
+    private MapEdgeInsets _targetPadding;
+    private MapEdgeInsets _renderedPadding;
     private float _logicalWidth;
     private float _logicalHeight;
     private float _dpiScale = 1f;
@@ -52,9 +54,13 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     private uint _tileRevision;
 
     /// <summary>Creates a deterministic <see cref="MockMapLibreEngine"/>.</summary>
-    public MockMapLibreEngine(bool autoLoadStyle = true)
+    public MockMapLibreEngine(bool autoLoadStyle = true, MapLibreOptions? options = null)
     {
         AutoLoadStyle = autoLoadStyle;
+        if (options is not null)
+        {
+            ApplyInitialMockOptions(options);
+        }
     }
 
     /// <summary>When <c>true</c> (default), setting a style URL/JSON completes style load automatically on the next tick.</summary>
@@ -104,9 +110,12 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     public MapCameraState RenderedCamera => _renderedCamera;
 
     /// <inheritdoc />
+    public MapEdgeInsets RenderedPadding => _renderedPadding;
+
+    /// <inheritdoc />
     public IMapProjector CurrentProjector => this;
 
-    /// <summary>Registers a deterministic feature returned by <see cref="QueryRenderedFeaturesAsync"/>.</summary>
+    /// <summary>Registers a deterministic feature returned by <see cref="QueryRenderedFeaturesAsync(float, float, IReadOnlyList{string}?, CancellationToken)"/>.</summary>
     public void AddMockFeature(MapRenderedFeature feature) => _mockFeatures.Add(feature);
 
     /// <summary>Clears all registered mock query features.</summary>
@@ -250,9 +259,14 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
             MathF.Abs(_renderedLogicalWidth - _logicalWidth) > 0.01f ||
             MathF.Abs(_renderedLogicalHeight - _logicalHeight) > 0.01f ||
             MathF.Abs(_renderedDpiScale - _dpiScale) > 0.001f;
-        bool viewChanged = _completedViewChanged || extentChanged || _renderedCamera.DiffersFrom(in _targetCamera);
+        bool viewChanged =
+            _completedViewChanged ||
+            extentChanged ||
+            _renderedCamera.DiffersFrom(in _targetCamera) ||
+            _renderedPadding.DiffersFrom(in _targetPadding);
         _completedViewChanged = false;
         _renderedCamera = _targetCamera;
+        _renderedPadding = _targetPadding;
         _renderedLogicalWidth = _logicalWidth;
         _renderedLogicalHeight = _logicalHeight;
         _renderedDpiScale = _dpiScale;
@@ -279,7 +293,9 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
 
         _needsDemand = false;
         DemandedFrameCount++;
-        _completedViewChanged = _renderedCamera.DiffersFrom(in _targetCamera);
+        _completedViewChanged =
+            _renderedCamera.DiffersFrom(in _targetCamera) ||
+            _renderedPadding.DiffersFrom(in _targetPadding);
         _hasCompletedFrame = true;
         _pendingIdleEvent = true;
         _host?.RequestWake();
@@ -303,6 +319,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         if (!_hasStashedFrame || _stashedWidth != context.PhysicalWidth || _stashedHeight != context.PhysicalHeight)
         {
             _renderedCamera = _targetCamera;
+            _renderedPadding = _targetPadding;
             RenderProceduralRgba8(context.PhysicalWidth, context.PhysicalHeight);
             _stashedWidth = context.PhysicalWidth;
             _stashedHeight = context.PhysicalHeight;
@@ -404,15 +421,27 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     }
 
     /// <inheritdoc />
-    public void JumpTo(in MapCameraState camera)
+    public void JumpTo(in MapCameraState camera, MapEdgeInsets? padding = null)
     {
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+            _targetPadding = p;
+        }
+
         _targetCamera = ClampToActiveBounds(camera.Normalized());
         ScheduleDemand();
     }
 
     /// <inheritdoc />
-    public void EaseTo(in MapCameraState camera, int durationMs)
+    public void EaseTo(in MapCameraState camera, int durationMs, MapEdgeInsets? padding = null)
     {
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+            _targetPadding = p;
+        }
+
         bool animated = durationMs > 0;
         _targetCamera = ClampToActiveBounds(camera.Normalized());
         if (animated)
@@ -426,8 +455,14 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     }
 
     /// <inheritdoc />
-    public void FlyTo(in MapCameraState camera, int durationMs)
+    public void FlyTo(in MapCameraState camera, int durationMs, MapEdgeInsets? padding = null)
     {
+        if (padding is MapEdgeInsets p)
+        {
+            p.ValidateOrThrow(nameof(padding));
+            _targetPadding = p;
+        }
+
         bool animated = durationMs > 0;
         _targetCamera = ClampToActiveBounds(camera.Normalized());
         if (animated)
@@ -443,36 +478,8 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     /// <inheritdoc />
     public void FitBounds(GeoBounds bounds, float paddingPt, double? maxZoom, double bearing, double pitch, int durationMs)
     {
-        bool animated = durationMs > 0;
-        float w = _logicalWidth > 0f ? _logicalWidth : 800f;
-        float h = _logicalHeight > 0f ? _logicalHeight : 600f;
-        double effectiveMinZoom = _activeBounds.MinZoom ?? MapCameraState.MinZoom;
-        double effectiveMaxZoom = _activeBounds.MaxZoom ?? MapCameraState.MaxZoom;
-        double clampedMax = maxZoom.HasValue ? Math.Min(MapCameraState.ClampZoom(maxZoom.Value), effectiveMaxZoom) : effectiveMaxZoom;
-        WebMercatorProjection.FitBounds(
-            bounds,
-            w,
-            h,
-            paddingPt,
-            effectiveMinZoom,
-            clampedMax,
-            out GeoPoint center,
-            out double zoom,
-            tileSize: 512);
-        _targetCamera = ClampToActiveBounds(new MapCameraState(
-            center,
-            zoom,
-            MapCameraState.ClampPitch(pitch),
-            MapCameraState.NormalizeBearing(bearing),
-            _targetCamera.Projection).Normalized());
-        if (animated)
-        {
-            EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.CameraWillChange, null, IsAnimated: true));
-            _pendingCameraDidChange = true;
-            _pendingCameraDidChangeAnimated = true;
-        }
-
-        ScheduleDemand();
+        double marginVal = float.IsFinite(paddingPt) && paddingPt > 0f ? paddingPt : 0.0;
+        ApplyMockFitBounds(bounds, _targetPadding, MapEdgeInsets.Uniform(marginVal), maxZoom, bearing, pitch, durationMs);
     }
 
     /// <inheritdoc />
@@ -517,6 +524,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     public void CancelAnimations()
     {
         _targetCamera = _renderedCamera;
+        _targetPadding = _renderedPadding;
         _pendingCameraDidChange = false;
         _pendingCameraDidChangeAnimated = false;
         DropQueuedEvents(MapLibreEngineEventKind.CameraWillChange);
@@ -556,6 +564,8 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         ArgumentNullException.ThrowIfNull(geoJson);
         _geoJsonSources[sourceId] = geoJson;
+        _ = _clusterTables.Remove(sourceId);
+        EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.SourceData, sourceId));
         ScheduleDemand();
         return Task.CompletedTask;
     }
@@ -566,6 +576,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         ct.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(spec.Id);
         _vectorSources[spec.Id] = spec;
+        EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.SourceData, spec.Id));
         ScheduleDemand();
         return Task.CompletedTask;
     }
@@ -595,6 +606,7 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         ct.ThrowIfCancellationRequested();
         _ = _geoJsonSources.Remove(sourceId);
         _ = _vectorSources.Remove(sourceId);
+        RemoveTier2SourceState(sourceId);
         ClearFeatureStateForSource(sourceId);
         ScheduleDemand();
         return Task.CompletedTask;
@@ -667,8 +679,10 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         double rx = (dx * cos) - (dy * sin);
         double ry = ((dx * sin) + (dy * cos)) * pitchScale;
 
-        localX = (float)((_logicalWidth * 0.5) + rx);
-        localY = (float)((_logicalHeight * 0.5) + ry);
+        double centerX = (_logicalWidth + _renderedPadding.Left - _renderedPadding.Right) * 0.5;
+        double centerY = (_logicalHeight + _renderedPadding.Top - _renderedPadding.Bottom) * 0.5;
+        localX = (float)(centerX + rx);
+        localY = (float)(centerY + ry);
         return float.IsFinite(localX) && float.IsFinite(localY);
     }
 
@@ -686,8 +700,10 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
             return UnprojectGlobe(cam, localX, localY);
         }
 
-        double rx = localX - (_logicalWidth * 0.5);
-        double ry = localY - (_logicalHeight * 0.5);
+        double centerX = (_logicalWidth + _renderedPadding.Left - _renderedPadding.Right) * 0.5;
+        double centerY = (_logicalHeight + _renderedPadding.Top - _renderedPadding.Bottom) * 0.5;
+        double rx = localX - centerX;
+        double ry = localY - centerY;
         double pitchScale = Math.Max(0.35, Math.Cos(cam.Pitch * (Math.PI / 180.0)));
         double unpitchedY = ry / pitchScale;
         double rad = cam.Bearing * (Math.PI / 180.0);
@@ -764,8 +780,10 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         double ry = (-ex * sinB) + (ey * cosB);
 
         double radius = GlobeRadiusPx(cam.Zoom);
-        localX = (float)((_logicalWidth * 0.5) + (rx * radius));
-        localY = (float)((_logicalHeight * 0.5) - (ry * radius));
+        double centerX = (_logicalWidth + _renderedPadding.Left - _renderedPadding.Right) * 0.5;
+        double centerY = (_logicalHeight + _renderedPadding.Top - _renderedPadding.Bottom) * 0.5;
+        localX = (float)(centerX + (rx * radius));
+        localY = (float)(centerY - (ry * radius));
         return float.IsFinite(localX) && float.IsFinite(localY);
     }
 
@@ -773,8 +791,10 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
     {
         const double Deg2Rad = Math.PI / 180.0;
         double radius = GlobeRadiusPx(cam.Zoom);
-        double rx = (localX - (_logicalWidth * 0.5)) / radius;
-        double ry = ((_logicalHeight * 0.5) - localY) / radius;
+        double centerX = (_logicalWidth + _renderedPadding.Left - _renderedPadding.Right) * 0.5;
+        double centerY = (_logicalHeight + _renderedPadding.Top - _renderedPadding.Bottom) * 0.5;
+        double rx = (localX - centerX) / radius;
+        double ry = (centerY - localY) / radius;
         double bearRad = -cam.Bearing * Deg2Rad;
         double cosB = Math.Cos(bearRad);
         double sinB = Math.Sin(bearRad);
@@ -862,111 +882,5 @@ public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapPro
         }
 
         return result;
-    }
-
-    private void RenderProceduralRgba8(uint width, uint height)
-    {
-        nuint needed = (nuint)width * height * 4u;
-        if (_pixelSlab is null || _pixelSlabBytes < needed)
-        {
-            if (_pixelSlab is not null)
-            {
-                NativeMemory.Free(_pixelSlab);
-            }
-
-            _pixelSlab = (byte*)NativeMemory.Alloc(needed);
-            _pixelSlabBytes = needed;
-        }
-
-        ProceduralRenderCount++;
-        bool globe = _renderedCamera.Projection == MapProjectionKind.Globe;
-        int w = (int)width;
-        int h = (int)height;
-        double cx = w * 0.5;
-        double cy = h * 0.5;
-        double globeR = Math.Min(w, h) * 0.42;
-        double globeR2 = globeR * globeR;
-        int shiftX = (int)Math.Round(_renderedCamera.Center.Longitude * 4.0) + (int)(_tileRevision * 7u);
-        int shiftY = (int)Math.Round(_renderedCamera.Center.Latitude * 4.0);
-        int hasCustomLayers = _layers.Count > 0 ? 1 : 0;
-
-        byte* dst = _pixelSlab;
-        for (int y = 0; y < h; y++)
-        {
-            int rowOffset = y * w * 4;
-            for (int x = 0; x < w; x++)
-            {
-                int idx = rowOffset + (x * 4);
-                byte r;
-                byte g;
-                byte b;
-
-                if (globe)
-                {
-                    double dx = x - cx;
-                    double dy = y - cy;
-                    double d2 = (dx * dx) + (dy * dy);
-                    if (d2 > globeR2)
-                    {
-                        // Deep space background outside globe limb.
-                        r = 14;
-                        g = 22;
-                        b = 38;
-                    }
-                    else
-                    {
-                        double limb = 1.0 - (Math.Sqrt(d2) / Math.Max(1.0, globeR));
-                        bool grid = ((x + shiftX) & 31) == 0 || ((y + shiftY) & 31) == 0;
-                        bool land = (((x + shiftX) / 24 + (y + shiftY) / 24) & 1) == 0;
-                        if (grid)
-                        {
-                            r = 120;
-                            g = 178;
-                            b = 220;
-                        }
-                        else if (land)
-                        {
-                            r = (byte)Math.Clamp((int)(186 + (limb * 42)), 0, 255);
-                            g = (byte)Math.Clamp((int)(206 + (limb * 32)), 0, 255);
-                            b = (byte)Math.Clamp((int)(168 + (limb * 24)), 0, 255);
-                        }
-                        else
-                        {
-                            r = (byte)Math.Clamp((int)(52 + (limb * 36)), 0, 255);
-                            g = (byte)Math.Clamp((int)(122 + (limb * 48)), 0, 255);
-                            b = (byte)Math.Clamp((int)(192 + (limb * 40)), 0, 255);
-                        }
-                    }
-                }
-                else
-                {
-                    bool grid = ((x + shiftX) & 31) == 0 || ((y + shiftY) & 31) == 0;
-                    bool water = ((x + shiftX + y + shiftY) & 63) < 18;
-                    if (grid)
-                    {
-                        r = 212;
-                        g = 218;
-                        b = 226;
-                    }
-                    else if (water)
-                    {
-                        r = 164;
-                        g = 208;
-                        b = 236;
-                    }
-                    else
-                    {
-                        r = 236;
-                        g = (byte)(234 - (hasCustomLayers * 8));
-                        b = 224;
-                    }
-                }
-
-                dst[idx] = r;
-                dst[idx + 1] = g;
-                dst[idx + 2] = b;
-                dst[idx + 3] = 255;
-            }
-        }
     }
 }

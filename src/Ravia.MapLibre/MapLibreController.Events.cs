@@ -63,6 +63,18 @@ public sealed partial class MapLibreController
     /// <summary>Raised on the UI thread when camera pitch adjustment settles.</summary>
     public event Action<MapLibreCameraEvent>? PitchEnded;
 
+    /// <summary>
+    /// Raised on the UI thread when the style requests a sprite image ID that is not yet registered.
+    /// Does not call <see cref="RaviaObservable.NotifyChanged"/> or demand a frame on its own.
+    /// </summary>
+    public event Action<string>? StyleImageMissing;
+
+    /// <summary>
+    /// Raised on the UI thread when a style source loads or changes (e.g. TileJSON or GeoJSON update).
+    /// Does not call <see cref="RaviaObservable.NotifyChanged"/> or demand a frame on its own.
+    /// </summary>
+    public event Action<MapSourceDataEvent>? SourceData;
+
     private bool _pendingMapIdleEvent;
 
     internal bool HasPendingResizeEvent => _hasPendingResizeEvent;
@@ -152,12 +164,14 @@ public sealed partial class MapLibreController
         _viewSink?.OnControllerResized(in ev);
     }
 
-    internal void SyncRenderedView(in MapCameraState renderedCamera)
+    internal void SyncRenderedView(in MapCameraState renderedCamera, in MapEdgeInsets renderedPadding = default)
     {
         _renderedCamera = renderedCamera;
+        _renderedPadding = renderedPadding;
         if (!_hasActiveTransition)
         {
             _targetCamera = renderedCamera with { Projection = _desiredProjection };
+            _targetPadding = renderedPadding;
         }
 
         unchecked
@@ -170,7 +184,7 @@ public sealed partial class MapLibreController
         }
 
         NotifyChanged();
-        _cameraLifecycle.OnRenderedCamera(this, in renderedCamera);
+        _cameraLifecycle.OnRenderedCamera(this, in renderedCamera, in renderedPadding);
     }
 
     internal void FlushCameraLifecycleOnUiThread(bool frameAcquired)
@@ -186,6 +200,7 @@ public sealed partial class MapLibreController
             _pendingMapIdleEvent = false;
             _hasActiveTransition = false;
             _targetCamera = _renderedCamera with { Projection = _desiredProjection };
+            _targetPadding = _renderedPadding;
             MapIdle?.Invoke();
             _viewSink?.OnControllerMapIdle();
         }
@@ -253,6 +268,25 @@ public sealed partial class MapLibreController
                 NotifyChanged();
                 Error?.Invoke(errMsg);
                 _viewSink?.OnControllerError(errMsg);
+                break;
+
+            case MapLibreEngineEventKind.StyleImageMissing:
+                if (!string.IsNullOrEmpty(ev.Message))
+                {
+                    StyleImageMissing?.Invoke(ev.Message);
+                    _viewSink?.OnControllerStyleImageMissing(ev.Message);
+                }
+
+                break;
+
+            case MapLibreEngineEventKind.SourceData:
+                if (!string.IsNullOrEmpty(ev.Message))
+                {
+                    var sourceEv = new MapSourceDataEvent(ev.Message);
+                    SourceData?.Invoke(sourceEv);
+                    _viewSink?.OnControllerSourceData(in sourceEv);
+                }
+
                 break;
         }
     }

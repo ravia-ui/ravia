@@ -65,12 +65,13 @@ internal sealed unsafe partial class NativeMapLibreEngine
             throw new ArgumentOutOfRangeException(nameof(paddingPt), "Padding must be finite and non-negative.");
         }
 
+        MapEdgeInsets margin = MapEdgeInsets.Uniform(paddingPt);
         if (!IsReadyForGeometryQueries())
         {
-            return EnqueueDeferredQuery(token => CameraForBoundsCoreAsync(bounds, paddingPt, maxZoom, bearing, pitch, token), ct);
+            return EnqueueDeferredQuery(token => CameraForBoundsCoreAsync(bounds, padding: null, margin, maxZoom, bearing, pitch, token), ct);
         }
 
-        return CameraForBoundsCoreAsync(bounds, paddingPt, maxZoom, bearing, pitch, ct);
+        return CameraForBoundsCoreAsync(bounds, padding: null, margin, maxZoom, bearing, pitch, ct);
     }
 
     /// <inheritdoc />
@@ -290,6 +291,30 @@ internal sealed unsafe partial class NativeMapLibreEngine
                     ev.CameraChange.Mode == MlnCameraChangeMode.Animated;
                 EnqueueEvent(MapLibreEngineEventKind.CameraDidChange, null, didAnimated);
                 break;
+
+            case MlnRuntimeEventType.MapStyleImageMissing:
+                if (ev.PayloadType == MlnRuntimeEventPayloadType.StyleImage)
+                {
+                    string imageId = ev.StyleImage.ImageId.DecodeUtf8();
+                    if (!string.IsNullOrEmpty(imageId))
+                    {
+                        EnqueueEvent(MapLibreEngineEventKind.StyleImageMissing, imageId);
+                    }
+                }
+
+                break;
+
+            case MlnRuntimeEventType.MapSourceChanged:
+                if (ev.PayloadType == MlnRuntimeEventPayloadType.SourceChanged)
+                {
+                    string sourceId = ev.SourceChanged.SourceId.DecodeUtf8();
+                    if (!string.IsNullOrEmpty(sourceId))
+                    {
+                        EnqueueEvent(MapLibreEngineEventKind.SourceData, sourceId);
+                    }
+                }
+
+                break;
         }
     }
 
@@ -436,7 +461,8 @@ internal sealed unsafe partial class NativeMapLibreEngine
 
     private Task<MapCameraState> CameraForBoundsCoreAsync(
         GeoBounds bounds,
-        float paddingPt,
+        MapEdgeInsets? padding,
+        MapEdgeInsets? margin,
         double? maxZoom,
         double? bearing,
         double? pitch,
@@ -453,9 +479,18 @@ internal sealed unsafe partial class NativeMapLibreEngine
                     Northeast = new MlnLatLng { Latitude = bounds.MaxLatitude, Longitude = bounds.MaxLongitude },
                 };
                 MlnCameraFitOptions fit = MlnCameraFitOptions.Create();
-                double pad = paddingPt;
-                fit.Fields = MlnCameraFitOptionFields.Padding;
-                fit.Padding = new MlnEdgeInsets { Top = pad, Left = pad, Bottom = pad, Right = pad };
+                if (padding is MapEdgeInsets pad)
+                {
+                    fit.Fields |= MlnCameraFitOptionFields.Padding;
+                    fit.Padding = pad.ToMlnEdgeInsets();
+                }
+
+                if (margin is MapEdgeInsets mar)
+                {
+                    fit.Fields |= MlnCameraFitOptionFields.Margin;
+                    fit.Margin = mar.ToMlnEdgeInsets();
+                }
+
                 if (maxZoom.HasValue && double.IsFinite(maxZoom.Value))
                 {
                     fit.Fields |= MlnCameraFitOptionFields.MaxZoom;
@@ -850,7 +885,17 @@ internal sealed unsafe partial class NativeMapLibreEngine
 
         MlnCompletion comp = MlnCompletion.Create(MapLibreNativeCallbacks.AsyncOpCompletionCallbackPtr, (nint)slot);
         MlnDiagnostic diag = MlnDiagnostic.Create();
-        MlnStatus status = dispatch(&comp, &diag);
+        MlnStatus status;
+        try
+        {
+            status = dispatch(&comp, &diag);
+        }
+        catch
+        {
+            MapLibreNativeCallbacks.CancelCompletionSlot(slot);
+            cancel?.Complete();
+            throw;
+        }
         if (status != MlnStatus.Ok)
         {
             MapLibreNativeCallbacks.CancelCompletionSlot(slot);

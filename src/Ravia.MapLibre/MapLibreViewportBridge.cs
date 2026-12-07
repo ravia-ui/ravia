@@ -60,7 +60,8 @@ internal sealed class MapLibreViewportBridge : IGpuViewport
             // so PrepareGpuViewports runs IGpuViewport.Render(ref ctx) in the exact same frame
             // (0-frame marker lag and zero extra present).
             MapCameraState rendered = _engine.RenderedCamera;
-            _controller.SyncRenderedView(in rendered);
+            MapEdgeInsets renderedPadding = _engine.RenderedPadding;
+            _controller.SyncRenderedView(in rendered, in renderedPadding);
             _invalidationHost?.RequestRedraw();
         }
         else if (outcome == MapLibreFrameAcquireOutcome.ViewUnchanged)

@@ -294,4 +294,6 @@ internal interface IMapLibreViewEventSink
     void OnControllerPitchStarted(in MapLibreCameraEvent ev);
     void OnControllerPitched(in MapLibreCameraEvent ev);
     void OnControllerPitchEnded(in MapLibreCameraEvent ev);
+    void OnControllerStyleImageMissing(string imageId);
+    void OnControllerSourceData(in MapSourceDataEvent ev);
 }

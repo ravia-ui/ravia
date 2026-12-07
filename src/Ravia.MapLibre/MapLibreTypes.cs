@@ -132,7 +132,7 @@ public readonly record struct MapVectorSourceSpec(
     double MinZoom = 0.0,
     double MaxZoom = 22.0);
 
-/// <summary>Rendered map feature returned by <see cref="MapLibreController.QueryRenderedFeaturesAsync"/>.</summary>
+/// <summary>Rendered map feature returned by <see cref="MapLibreController.QueryRenderedFeaturesAsync(float, float, IReadOnlyList{string}?, CancellationToken)"/>.</summary>
 public readonly record struct MapRenderedFeature(
     string LayerId,
     string SourceId,
@@ -190,6 +190,30 @@ public sealed record MapLibreOptions
     /// releases freed native malloc pages once the map settles to idle after camera navigation.
     /// </summary>
     public bool AutoReduceMemoryOnIdle { get; init; } = true;
+
+    /// <summary>
+    /// Optional declarative HTTP header rules applied natively immediately after runtime creation
+    /// (before the initial <c>style.json</c> fetch). Cannot be combined with <see cref="HttpHeaderTransform"/>.
+    /// </summary>
+    public IReadOnlyList<MapHttpHeaderRule>? HttpHeaderRules { get; init; }
+
+    /// <summary>
+    /// Optional dynamic HTTP header callback applied immediately after runtime creation.
+    /// Cannot be combined with <see cref="HttpHeaderRules"/>.
+    /// </summary>
+    public MapHttpHeaderTransformCallback? HttpHeaderTransform { get; init; }
+
+    /// <summary>
+    /// Optional declarative URL query-parameter rules applied natively immediately after runtime creation
+    /// (before the initial <c>style.json</c> fetch). Cannot be combined with <see cref="UrlTransform"/>.
+    /// </summary>
+    public IReadOnlyList<MapUrlQueryRule>? UrlQueryRules { get; init; }
+
+    /// <summary>
+    /// Optional dynamic URL rewrite callback applied immediately after runtime creation.
+    /// Cannot be combined with <see cref="UrlQueryRules"/>.
+    /// </summary>
+    public MapUrlTransformCallback? UrlTransform { get; init; }
 }
 
 /// <summary>Curated style URLs and attribution presets for <see cref="MapLibreView"/>.</summary>

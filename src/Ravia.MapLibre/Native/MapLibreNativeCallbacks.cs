@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Ravia.MapLibre.Native;
 
@@ -14,6 +15,7 @@ internal static unsafe class MapLibreNativeCallbacks
     internal const int MaxEngines = 64;
     internal const int MaxRetirementSlots = 64;
     internal const int MaxCompletionSlots = 128;
+    internal const int MaxTransformSlots = 128;
 
     private struct EngineSlot
     {
@@ -38,6 +40,14 @@ internal static unsafe class MapLibreNativeCallbacks
         public int State; // 0 = Free, 1 = Active, 2 = Completing
     }
 
+    private struct TransformCallbackSlot
+    {
+        public IMapLibreNativeApi? Api;
+        public Delegate? Callback;
+        public int Generation;
+        public int State; // 0 = Free, 1 = Active, 2 = Transitioning
+    }
+
     private const int EngineIndexMask = MaxEngines - 1;
     private const int EngineIndexBits = 6;
     private const int EngineGenMask = 0x3FFFF; // 18-bit generation -> 24-bit engine token
@@ -48,16 +58,23 @@ internal static unsafe class MapLibreNativeCallbacks
     private const int CompletionIndexMask = MaxCompletionSlots - 1;
     private const int CompletionIndexBits = 7;
     private const int CompletionGenMask = 0x00FF_FFFF;
+    private const int TransformIndexMask = MaxTransformSlots - 1;
+    private const int TransformIndexBits = 7;
+    private const int TransformGenMask = 0x00FF_FFFF;
 
     private static readonly Lock s_engineLock = new();
+    private static readonly Lock s_transformLock = new();
     private static readonly EngineSlot[] s_engines = new EngineSlot[MaxEngines];
     private static readonly RetirementSlot[] s_retireSlots = new RetirementSlot[MaxRetirementSlots];
     private static readonly CompletionSlot[] s_completionSlots = new CompletionSlot[MaxCompletionSlots];
+    private static readonly TransformCallbackSlot[] s_transformSlots = new TransformCallbackSlot[MaxTransformSlots];
     private static int s_nextEngineGen;
     private static int s_nextRetireCursor;
     private static int s_nextRetireGen;
     private static int s_nextCompletionCursor;
     private static int s_nextCompletionGen;
+    private static int s_nextTransformCursor;
+    private static int s_nextTransformGen;
 
     internal static nint ExternalFrameRetiredCallbackPtr =>
         (nint)(delegate* unmanaged[Cdecl]<nint, void>)&OnExternalFrameRetired;
@@ -88,6 +105,15 @@ internal static unsafe class MapLibreNativeCallbacks
 
     internal static nint MemoryReliefCompletionCallbackPtr =>
         (nint)(delegate* unmanaged[Cdecl]<nint, MlnCompletionResult*, void>)&OnMemoryReliefCompletion;
+
+    internal static nint HttpHeaderTransformCallbackPtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, MlnResourceKind, MlnBufferView, MlnHttpHeaderTransformResponse*, MlnStatus>)&OnHttpHeaderTransform;
+
+    internal static nint ResourceTransformCallbackPtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, MlnResourceKind, MlnBufferView, ulong, void>)&OnResourceTransform;
+
+    internal static nint ReleaseTransformSlotCallbackPtr =>
+        (nint)(delegate* unmanaged[Cdecl]<nint, void>)&OnReleaseTransformSlot;
 
     internal static int RegisterEngine(NativeMapLibreEngine engine)
     {
@@ -284,6 +310,103 @@ internal static unsafe class MapLibreNativeCallbacks
     /// Managed test helper exercising the exact same retirement release path as the unmanaged
     /// <see cref="OnExternalFrameRetired"/> callback (verifying disposal-order UAF safety offline).
     /// </summary>
+    internal static int AllocateTransformSlot(IMapLibreNativeApi api, Delegate callback)
+    {
+        lock (s_transformLock)
+        {
+            int start = Interlocked.Increment(ref s_nextTransformCursor) & TransformIndexMask;
+            for (int offset = 0; offset < MaxTransformSlots; offset++)
+            {
+                int idx = (start + offset) & TransformIndexMask;
+                if (Volatile.Read(ref s_transformSlots[idx].State) == 0)
+                {
+                    int gen = NextNonZeroGen(ref s_nextTransformGen, TransformGenMask);
+                    Volatile.Write(ref s_transformSlots[idx].State, 2);
+                    s_transformSlots[idx].Api = api;
+                    Volatile.Write(ref s_transformSlots[idx].Callback, callback);
+                    Volatile.Write(ref s_transformSlots[idx].Generation, gen);
+                    Volatile.Write(ref s_transformSlots[idx].State, 1);
+                    return (gen << TransformIndexBits) | idx;
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"Exceeded maximum concurrent MapLibre transform callback slots ({MaxTransformSlots}).");
+    }
+
+    /// <summary>
+    /// Atomically clears the managed callback while keeping <c>Api</c> alive so late background
+    /// MapLibre callbacks arriving before <c>release_user_data</c> can still release owned
+    /// <c>mln_resource_transform_request</c> handles safely (including on offline fake APIs).
+    /// Serialized under <see cref="s_transformLock"/> to prevent TOCTOU races against slot reuse.
+    /// </summary>
+    internal static void DeactivateTransformSlot(int token)
+    {
+        if (token <= 0)
+        {
+            return;
+        }
+
+        int idx = token & TransformIndexMask;
+        int gen = token >> TransformIndexBits;
+        lock (s_transformLock)
+        {
+            if (Volatile.Read(ref s_transformSlots[idx].State) == 1 &&
+                Volatile.Read(ref s_transformSlots[idx].Generation) == gen)
+            {
+                Volatile.Write(ref s_transformSlots[idx].Callback, null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Releases a transform slot immediately when native registration failed synchronously
+    /// (per <c>base.h:221-222</c>, MapLibre never calls <c>release_user_data</c> on sync failure)
+    /// or inside <c>release_user_data</c>.
+    /// </summary>
+    internal static void ReleaseTransformSlot(nint userData)
+    {
+        int token = (int)userData;
+        if (token <= 0)
+        {
+            return;
+        }
+
+        int idx = token & TransformIndexMask;
+        int gen = token >> TransformIndexBits;
+        lock (s_transformLock)
+        {
+            if (Volatile.Read(ref s_transformSlots[idx].State) != 1 ||
+                Volatile.Read(ref s_transformSlots[idx].Generation) != gen)
+            {
+                return;
+            }
+
+            Volatile.Write(ref s_transformSlots[idx].State, 2);
+            Volatile.Write(ref s_transformSlots[idx].Callback, null);
+            s_transformSlots[idx].Api = null;
+            Volatile.Write(ref s_transformSlots[idx].Generation, 0);
+            Volatile.Write(ref s_transformSlots[idx].State, 0);
+        }
+    }
+
+    internal static MlnStatus InvokeHttpHeaderTransformForTesting(
+        nint userData,
+        MlnResourceKind kind,
+        MlnBufferView url,
+        MlnHttpHeaderTransformResponse* outResponse) =>
+        DispatchHttpHeaderTransform(userData, kind, url, outResponse);
+
+    internal static void InvokeResourceTransformForTesting(
+        nint userData,
+        MlnResourceKind kind,
+        MlnBufferView url,
+        ulong requestHandle) =>
+        DispatchResourceTransform(userData, kind, url, requestHandle);
+
+    internal static void InvokeReleaseTransformSlotForTesting(nint userData) =>
+        ReleaseTransformSlot(userData);
+
     internal static void InvokeRetirementForTesting(nint slotContext) =>
         DispatchExternalFrameRetired(slotContext);
 
@@ -543,6 +666,203 @@ internal static unsafe class MapLibreNativeCallbacks
         {
             // Never allow managed exceptions to unwind across native C callbacks.
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnReleaseTransformSlot(nint userData)
+    {
+        try
+        {
+            ReleaseTransformSlot(userData);
+        }
+        catch
+        {
+            // Never unwind managed exceptions into native C callbacks.
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static MlnStatus OnHttpHeaderTransform(
+        nint userData,
+        MlnResourceKind kind,
+        MlnBufferView url,
+        MlnHttpHeaderTransformResponse* outResponse)
+    {
+        try
+        {
+            return DispatchHttpHeaderTransform(userData, kind, url, outResponse);
+        }
+        catch
+        {
+            return MlnStatus.NativeError;
+        }
+    }
+
+    private static MlnStatus DispatchHttpHeaderTransform(
+        nint userData,
+        MlnResourceKind kind,
+        MlnBufferView url,
+        MlnHttpHeaderTransformResponse* outResponse)
+    {
+        if (!TryReadTransformSlot(userData, out IMapLibreNativeApi? api, out Delegate? cb) ||
+            api is null ||
+            cb is not MapHttpHeaderTransformCallback callback)
+        {
+            // Deactivated or post-dispose callback: do not fail teardown.
+            return MlnStatus.Ok;
+        }
+
+        try
+        {
+            string urlText = url.DecodeUtf8();
+            IReadOnlyList<MapHttpHeader>? headers = callback((MapResourceKind)kind, urlText);
+            if (headers is null || headers.Count == 0 || outResponse is null)
+            {
+                return MlnStatus.Ok;
+            }
+
+            MlnDiagnostic diag = MlnDiagnostic.Create();
+            for (int i = 0; i < headers.Count; i++)
+            {
+                MapHttpHeader h = headers[i];
+                MapLibreTier2Validation.ValidateHttpHeader(in h, nameof(headers));
+                byte[] nameBytes = Encoding.UTF8.GetBytes(h.Name);
+                byte[] valueBytes = Encoding.UTF8.GetBytes(h.Value);
+                fixed (byte* namePtr = nameBytes)
+                fixed (byte* valuePtr = valueBytes)
+                {
+                    MlnStatus st = api.HttpHeaderTransformResponseSetHeader(
+                        outResponse,
+                        MlnBufferView.FromPointer(namePtr, nameBytes.Length),
+                        MlnBufferView.FromPointer(valuePtr, valueBytes.Length),
+                        &diag);
+                    if (st != MlnStatus.Ok)
+                    {
+                        return st;
+                    }
+                }
+            }
+
+            return MlnStatus.Ok;
+        }
+        catch
+        {
+            // Never silently send unauthenticated requests when a header callback throws (runtime.h:826).
+            return MlnStatus.NativeError;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnResourceTransform(
+        nint userData,
+        MlnResourceKind kind,
+        MlnBufferView url,
+        ulong requestHandle)
+    {
+        try
+        {
+            DispatchResourceTransform(userData, kind, url, requestHandle);
+        }
+        catch
+        {
+            // Never unwind managed exceptions into native C callbacks.
+        }
+    }
+
+    private static void DispatchResourceTransform(
+        nint userData,
+        MlnResourceKind kind,
+        MlnBufferView url,
+        ulong requestHandle)
+    {
+        if (!TryReadTransformSlot(userData, out IMapLibreNativeApi? api, out Delegate? cb) || api is null)
+        {
+            if (requestHandle != 0)
+            {
+                MapLibreNativeApi.Instance.ResourceTransformRequestRelease(requestHandle);
+            }
+
+            return;
+        }
+
+        if (cb is not MapUrlTransformCallback callback)
+        {
+            if (requestHandle != 0)
+            {
+                api.ResourceTransformRequestRelease(requestHandle);
+            }
+
+            return;
+        }
+
+        MlnDiagnostic diag = MlnDiagnostic.Create();
+        try
+        {
+            string originalUrl = url.DecodeUtf8();
+            string? rewritten = callback((MapResourceKind)kind, originalUrl);
+            if (string.IsNullOrEmpty(rewritten) || string.Equals(rewritten, originalUrl, StringComparison.Ordinal))
+            {
+                _ = api.ResourceTransformRequestComplete(requestHandle, url, &diag);
+                return;
+            }
+
+            byte[] rewrittenBytes = Encoding.UTF8.GetBytes(rewritten);
+            fixed (byte* ptr = rewrittenBytes)
+            {
+                _ = api.ResourceTransformRequestComplete(
+                    requestHandle,
+                    MlnBufferView.FromPointer(ptr, rewrittenBytes.Length),
+                    &diag);
+            }
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                byte[] msgBytes = Encoding.UTF8.GetBytes(string.IsNullOrEmpty(ex.Message) ? "URL transform callback failed." : ex.Message);
+                fixed (byte* msgPtr = msgBytes)
+                {
+                    MlnResourceTransformError err = MlnResourceTransformError.Create(
+                        MlnResourceErrorReason.Other,
+                        MlnBufferView.FromPointer(msgPtr, msgBytes.Length));
+                    _ = api.ResourceTransformRequestFail(requestHandle, &err, &diag);
+                }
+            }
+            catch
+            {
+                // Swallow secondary failure to keep native boundary exception-free.
+            }
+        }
+    }
+
+    private static bool TryReadTransformSlot(nint userData, out IMapLibreNativeApi? api, out Delegate? callback)
+    {
+        api = null;
+        callback = null;
+        int token = (int)userData;
+        if (token <= 0)
+        {
+            return false;
+        }
+
+        int idx = token & TransformIndexMask;
+        int gen = token >> TransformIndexBits;
+        if (Volatile.Read(ref s_transformSlots[idx].State) != 1 ||
+            Volatile.Read(ref s_transformSlots[idx].Generation) != gen)
+        {
+            return false;
+        }
+
+        IMapLibreNativeApi? slotApi = Volatile.Read(ref s_transformSlots[idx].Api);
+        Delegate? slotCb = Volatile.Read(ref s_transformSlots[idx].Callback);
+        if (Volatile.Read(ref s_transformSlots[idx].Generation) != gen)
+        {
+            return false;
+        }
+
+        api = slotApi;
+        callback = slotCb;
+        return slotApi is not null;
     }
 
     internal static void ReleaseOsMallocPressure()

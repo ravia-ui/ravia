@@ -340,4 +340,80 @@ public static class MapLibreJsonHelpers
 
         return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
     }
+
+    /// <summary>
+    /// Builds an AOT-safe MapLibre geo-referenced <c>"image"</c> source JSON definition with GeoJSON
+    /// <c>[longitude, latitude]</c> corner coordinates ordered clockwise from top-left.
+    /// </summary>
+    public static string BuildImageSourceJson(in MapImageQuad coordinates, string url)
+    {
+        coordinates.ValidateOrThrow(nameof(coordinates));
+        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+
+        using var stream = new MemoryStream(256);
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type", "image");
+            writer.WriteString("url", url);
+            writer.WriteStartArray("coordinates");
+            WriteLonLatPair(writer, coordinates.TopLeft);
+            WriteLonLatPair(writer, coordinates.TopRight);
+            WriteLonLatPair(writer, coordinates.BottomRight);
+            WriteLonLatPair(writer, coordinates.BottomLeft);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+    }
+
+    /// <summary>
+    /// Parses a GeoJSON <c>FeatureCollection</c> JSON document (such as from cluster children/leaves
+    /// queries) into a list of <see cref="MapSourceFeature"/> items without runtime reflection.
+    /// </summary>
+    internal static IReadOnlyList<MapSourceFeature> ParseFeatureCollectionToSourceFeatures(string sourceId, string featureCollectionJson)
+    {
+        if (string.IsNullOrWhiteSpace(featureCollectionJson))
+        {
+            return Array.Empty<MapSourceFeature>();
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(featureCollectionJson);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+            !doc.RootElement.TryGetProperty("features", out JsonElement featuresEl) ||
+            featuresEl.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<MapSourceFeature>();
+        }
+
+        int count = featuresEl.GetArrayLength();
+        if (count == 0)
+        {
+            return Array.Empty<MapSourceFeature>();
+        }
+
+        var list = new MapSourceFeature[count];
+        int index = 0;
+        foreach (JsonElement featureEl in featuresEl.EnumerateArray())
+        {
+            string raw = featureEl.GetRawText();
+            string props = featureEl.ValueKind == JsonValueKind.Object &&
+                           featureEl.TryGetProperty("properties", out JsonElement pEl) &&
+                           pEl.ValueKind == JsonValueKind.Object
+                ? pEl.GetRawText()
+                : "{}";
+            list[index++] = new MapSourceFeature(sourceId, null, raw, props);
+        }
+
+        return list;
+    }
+
+    private static void WriteLonLatPair(Utf8JsonWriter writer, GeoPoint pt)
+    {
+        writer.WriteStartArray();
+        writer.WriteNumberValue(pt.Longitude);
+        writer.WriteNumberValue(pt.Latitude);
+        writer.WriteEndArray();
+    }
 }

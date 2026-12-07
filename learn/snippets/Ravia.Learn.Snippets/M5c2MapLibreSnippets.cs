@@ -8,13 +8,23 @@ public static class M5c2MapLibreSnippets
 {
     public static async Task<int> QueryAndExportHeadlessAsync()
     {
-        using var mock = new MockMapLibreEngine();
+        var options = new MapLibreOptions
+        {
+            HttpHeaderRules =
+            [
+                new MapHttpHeaderRule(
+                    UrlPattern: "https://maps.spotgide.com/**",
+                    Headers: [new MapHttpHeader("X-App-Client", "RaviaUi")]),
+            ],
+        };
+
+        using var mock = new MockMapLibreEngine(options: options);
         mock.AddMockFeature(new MapRenderedFeature(
             "poi-label",
             "openmaptiles",
             "poi",
-            """{"type":"Feature","properties":{"name":"Wawel"}}""",
-            """{"name":"Wawel"}"""));
+            """{"type":"Feature","properties":{"name":"Wawel","rank":1}}""",
+            """{"name":"Wawel","rank":1}"""));
 
         using var map = new MapLibreController(
             center: new GeoPoint(50.0647, 19.9450),
@@ -22,10 +32,13 @@ public static class M5c2MapLibreSnippets
             pitch: 35.0,
             bearing: -15.0,
             projection: MapProjectionKind.Globe,
+            options: options,
             engineFactory: _ => mock);
 
         map.SetStyleUrl(MapLibreStylePresets.SpotgideStyleUrl);
         map.SetBounds(new MapCameraBoundsOptions { MinZoom = 4.0, MaxZoom = 18.0 });
+        map.SetPadding(new MapEdgeInsets(Top: 12, Right: 12, Bottom: 96, Left: 12));
+
         await map.SetGeoJsonSourceAsync(
             "route-src",
             MapLibreJsonHelpers.BuildLineStringGeoJson([new GeoPoint(50.0619, 19.9368), new GeoPoint(50.0540, 19.9354)]));
@@ -34,6 +47,20 @@ public static class M5c2MapLibreSnippets
             MapLayerKind.Line,
             "route-src",
             PaintJson: """{"line-color":"#2563EB","line-width":4.0}"""));
+
+        // Tier 2: clustered GeoJSON source, source query, custom sprite, and image overlay
+        await map.AddGeoJsonSourceAsync(
+            "pois-src",
+            """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"A"},"geometry":{"type":"Point","coordinates":[19.936,50.061]}},{"type":"Feature","properties":{"name":"B"},"geometry":{"type":"Point","coordinates":[19.937,50.062]}}]}""",
+            new MapGeoJsonSourceOptions { Cluster = true, ClusterRadius = 50, ClusterMaxZoom = 14 });
+        IReadOnlyList<MapSourceFeature> srcFeatures = await map.QuerySourceFeaturesAsync("pois-src");
+
+        byte[] rgba = new byte[4 * 4 * 4];
+        await map.AddImageAsync("pin-badge", new MapImageData(4, 4, rgba), new MapStyleImageOptions { PixelRatio = 2f });
+        await map.AddImageSourceAsync(
+            "radar-src",
+            new MapImageQuad(new GeoPoint(50.08, 19.91), new GeoPoint(50.08, 19.97), new GeoPoint(50.04, 19.97), new GeoPoint(50.04, 19.91)),
+            new MapImageData(4, 4, rgba));
 
         await map.SetPaintPropertyAsync("route-line", "line-color", "\"#EF4444\"");
         await map.SetLayerVisibilityAsync("route-line", true);
@@ -45,7 +72,8 @@ public static class M5c2MapLibreSnippets
         IReadOnlyList<MapStyleLayerInfo> layers = await map.ListLayersAsync();
 
         map.FlyTo(preview.Center, zoom: 14.0, pitch: 45.0, bearing: 20.0, durationMs: 900);
-        IReadOnlyList<MapRenderedFeature> hits = await map.QueryRenderedFeaturesAsync(400f, 300f, ["poi-label"]);
+        IReadOnlyList<MapRenderedFeature> hits = await map.QueryRenderedFeaturesAsync(
+            400f, 300f, ["poi-label"], filterJson: """["<=",["get","rank"],2]""");
 
         using var offscreen = RaviaOffscreenRenderer.CreateStandalone(
             new OffscreenRenderOptions(640, 480, dpiScale: 1f, theme: ThemePalettes.Dark));
@@ -56,6 +84,6 @@ public static class M5c2MapLibreSnippets
             ShowScaleBar = true,
         });
 
-        return hits.Count + layers.Count + (png.ByteLength > 0 ? 1 : 0);
+        return hits.Count + srcFeatures.Count + layers.Count + (png.ByteLength > 0 ? 1 : 0);
     }
 }
