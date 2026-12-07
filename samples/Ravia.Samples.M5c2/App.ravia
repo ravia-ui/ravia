@@ -30,9 +30,24 @@
                 Fit Route
             </Button>
             <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
-                    OnClick="ToggleRouteLayer"
+                    OnClick="ToggleRouteVisibility"
                     TestId="btn-toggle-route">
                 @(_showRoute ? "Hide Route" : "Show Route")
+            </Button>
+            <Button Class="px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary"
+                    OnClick="CycleRouteColor"
+                    TestId="btn-cycle-route-color">
+                Route Color
+            </Button>
+            <Button Class="@(_polandBoundsLocked ? "px-3 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+                    OnClick="ToggleBoundsLock"
+                    TestId="btn-toggle-bounds">
+                @(_polandBoundsLocked ? "Bounds: PL" : "Bounds: Free")
+            </Button>
+            <Button Class="@(!_interactive ? "px-3 py-1.5 rounded-lg bg-accent text-xs font-semibold text-white" : "px-3 py-1.5 rounded-lg bg-surface border border-subtle text-xs font-semibold text-primary")"
+                    OnClick="ToggleInteractive"
+                    TestId="btn-toggle-interactive">
+                @(_interactive ? "Unlocked" : "Locked")
             </Button>
         </Row>
     </Row>
@@ -40,11 +55,16 @@
     <MapLibreView Controller="@ActiveController"
                   StyleUrl="@MapLibreStylePresets.SpotgideStyleUrl"
                   Projection="@(_globe ? MapProjectionKind.Globe : MapProjectionKind.Mercator)"
+                  Interactive="@_interactive"
                   UserLocation="@_userLocation"
                   ShowHeadingPuck="true"
                   ShowScaleBar="true"
                   WheelZoomMode="WheelZoomMode.Always"
+                  OnLoad="HandleMapLoad"
                   OnStyleLoaded="HandleStyleLoaded"
+                  OnResize="HandleMapResize"
+                  OnMoveEnd="HandleMoveEnd"
+                  OnContextMenu="HandleContextMenu"
                   OnMapClick="HandleMapClick"
                   OnMapIdle="HandleMapIdle"
                   OnError="HandleMapError"
@@ -72,7 +92,7 @@
     </MapLibreView>
 
     <Row Class="w-full items-center justify-between px-1">
-        <Text Class="text-xs text-secondary">Drag: Pan · Right-Drag / Shift+Drag: 3D Pitch &amp; Bearing · Wheel/Pinch: Zoom · Click: QueryRenderedFeatures</Text>
+        <Text Class="text-xs text-secondary">Drag: Pan · Right-Drag / Shift+Drag: 3D Pitch &amp; Bearing · Right-Click: Coords · Wheel/Pinch: Zoom · Click: Query</Text>
         <Text Class="text-xs text-secondary" TestId="feature-readout">@_featureSummary</Text>
     </Row>
 </Col>

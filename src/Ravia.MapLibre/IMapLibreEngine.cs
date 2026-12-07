@@ -29,10 +29,22 @@ public enum MapLibreEngineEventKind : byte
 
     /// <summary>Non-fatal or recoverable engine error diagnostic.</summary>
     Error = 3,
+
+    /// <summary>Map finished loading its style and all visible resources and rendered a complete frame.</summary>
+    MapLoaded = 4,
+
+    /// <summary>Camera began changing (immediate or animated).</summary>
+    CameraWillChange = 5,
+
+    /// <summary>Camera finished changing (immediate or animated).</summary>
+    CameraDidChange = 6,
 }
 
 /// <summary>Event payload dispatched from <see cref="IMapLibreEngine.DrainEventsOnUiThread"/>.</summary>
-public readonly record struct MapLibreEngineEvent(MapLibreEngineEventKind Kind, string? Message = null);
+public readonly record struct MapLibreEngineEvent(
+    MapLibreEngineEventKind Kind,
+    string? Message = null,
+    bool IsAnimated = false);
 
 /// <summary>Relative interactive camera gesture delta applied to an <see cref="IMapLibreEngine"/> (0 B GC).</summary>
 public readonly record struct MapLibreCameraDelta(
@@ -130,6 +142,21 @@ public interface IMapLibreEngine : IDisposable
     /// <summary>Cancels any active camera animation immediately.</summary>
     void CancelAnimations();
 
+    /// <summary>Constrains the camera center, zoom range, and pitch range (partial-update merge).</summary>
+    void SetBounds(in MapCameraBoundsOptions options);
+
+    /// <summary>Computes the geographic bounding box currently visible in the viewport.</summary>
+    Task<GeoBounds> GetBoundsAsync(CancellationToken ct = default);
+
+    /// <summary>Computes a camera that fits <paramref name="bounds"/> inside the viewport without moving the camera.</summary>
+    Task<MapCameraState> CameraForBoundsAsync(
+        GeoBounds bounds,
+        float paddingPt = 32f,
+        double? maxZoom = null,
+        double? bearing = null,
+        double? pitch = null,
+        CancellationToken ct = default);
+
     /// <summary>Adds or updates a named GeoJSON source in the active style.</summary>
     Task SetGeoJsonSourceAsync(string sourceId, string geoJson, CancellationToken ct = default);
 
@@ -144,6 +171,30 @@ public interface IMapLibreEngine : IDisposable
 
     /// <summary>Removes a style source by identifier.</summary>
     Task RemoveSourceAsync(string sourceId, CancellationToken ct = default);
+
+    /// <summary>Sets or resets (when <paramref name="valueJson"/> is <c>null</c>) a paint, layout, filter, or visibility property on a style layer.</summary>
+    Task SetLayerPropertyAsync(string layerId, string propertyName, string? valueJson, CancellationToken ct = default);
+
+    /// <summary>Reads a style layer property as a JSON value, or <c>null</c> when unset.</summary>
+    Task<string?> GetLayerPropertyAsync(string layerId, string propertyName, CancellationToken ct = default);
+
+    /// <summary>Moves a style layer below <paramref name="beforeLayerId"/>, or to the top when <c>null</c>.</summary>
+    Task MoveLayerAsync(string layerId, string? beforeLayerId = null, CancellationToken ct = default);
+
+    /// <summary>Lists all style layers in bottom-to-top render order.</summary>
+    Task<IReadOnlyList<MapStyleLayerInfo>> ListLayersAsync(CancellationToken ct = default);
+
+    /// <summary>Lists all sources registered in the active style.</summary>
+    Task<IReadOnlyList<MapStyleSourceInfo>> ListSourcesAsync(CancellationToken ct = default);
+
+    /// <summary>Merges JSON keys into the runtime feature state of a vector or GeoJSON feature.</summary>
+    Task SetFeatureStateAsync(MapFeatureTarget target, string stateJson, CancellationToken ct = default);
+
+    /// <summary>Reads the runtime feature state of a vector or GeoJSON feature as a JSON object.</summary>
+    Task<string> GetFeatureStateAsync(MapFeatureTarget target, CancellationToken ct = default);
+
+    /// <summary>Removes a single state key, all keys on a feature, or all feature states in a source/source-layer.</summary>
+    Task RemoveFeatureStateAsync(MapFeatureTarget target, string? stateKey = null, CancellationToken ct = default);
 
     /// <summary>Queries rendered vector features at viewport-local logical coordinates (<paramref name="screenX"/>, <paramref name="screenY"/>).</summary>
     Task<IReadOnlyList<MapRenderedFeature>> QueryRenderedFeaturesAsync(

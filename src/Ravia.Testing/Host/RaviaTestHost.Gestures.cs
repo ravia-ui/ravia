@@ -132,6 +132,101 @@ public partial class RaviaTestHost
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Performs a secondary-button (right-button) pointer drag from <paramref name="from"/> to
+    /// <paramref name="to"/> (e.g., 3D map bearing/pitch drag vs. right-click context menu).
+    /// </summary>
+    public Task SecondaryDragAsync(
+        UiPoint from,
+        UiPoint to,
+        int steps = 10,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        int clampedSteps = Math.Max(1, steps);
+        float dt = _options.VirtualFrameStepSeconds;
+
+        RunWithUiContext(() =>
+        {
+            InputModality mod = _currentModality;
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, from.X, from.Y, modality: mod));
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, from.X, from.Y, PointerButton.Secondary, clickCount: 1, modality: mod));
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+
+        for (int i = 1; i <= clampedSteps; i++)
+        {
+            float t = (float)i / clampedSteps;
+            float x = from.X + ((to.X - from.X) * t);
+            float y = from.Y + ((to.Y - from.Y) * t);
+            _virtualClockSeconds += dt;
+            RunWithUiContext(() =>
+            {
+                InputModality mod = _currentModality;
+                _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, x, y, modality: mod));
+                _ = _controller.TickAnimations(dt);
+                _ = _controller.TickGestureTimers(dt);
+                DrainUiQueue();
+                _ = StepControllerWithMetrics();
+            });
+        }
+
+        RunWithUiContext(() =>
+        {
+            InputModality mod = _currentModality;
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Up, to.X, to.Y, PointerButton.Secondary, clickCount: 1, modality: mod));
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Simulates the pointer leaving the host window (dispatching <see cref="PointerEventKind.Leave"/>).</summary>
+    public Task LeavePointerAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Leave, 0f, 0f, modality: InputModality.Pointer));
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Simulates the host window losing key focus (cancelling active secondary/primary drags cleanly).</summary>
+    public Task SimulateWindowResignKeyAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            _controller.HandleWindowResignKey();
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Presses the secondary pointer button at (<paramref name="x"/>, <paramref name="y"/>) without releasing it.</summary>
+    public Task SecondaryPointerDownAsync(float x, float y, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RunWithUiContext(() =>
+        {
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Move, x, y, modality: InputModality.Pointer));
+            _ = _controller.HandlePointerEvent(new PointerInputEvent(PointerEventKind.Down, x, y, PointerButton.Secondary, clickCount: 1, modality: InputModality.Pointer));
+            DrainUiQueue();
+            _ = StepControllerWithMetrics();
+        });
+        return Task.CompletedTask;
+    }
+
     /// <inheritdoc />
     public Task PinchAsync(
         UiPoint focalPoint,

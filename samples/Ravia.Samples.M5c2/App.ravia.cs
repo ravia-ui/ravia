@@ -3,7 +3,7 @@ using Ravia.Maps;
 
 namespace Ravia.Samples.M5c2;
 
-/// <summary>M5c.2 sample application showcasing live Spotgide vector and 3D globe maps.</summary>
+/// <summary>M5c.2 / M5c.3a sample application showcasing live Spotgide vector &amp; 3D globe maps with Tier 1 parity controls.</summary>
 public sealed partial class App : RaviaComponent
 {
     private readonly record struct Hotspot(string Id, string Code, string Name, double Latitude, double Longitude);
@@ -24,11 +24,17 @@ public sealed partial class App : RaviaComponent
         new(50.0516, 19.9449),
     ];
 
+    private static readonly string[] _routeColors = ["\"#2563EB\"", "\"#EF4444\"", "\"#10B981\"", "\"#F59E0B\""];
+    private static readonly GeoBounds _polandBounds = new(49.0, 14.0, 55.0, 24.5);
     private static readonly string _routeGeoJson = MapLibreJsonHelpers.BuildLineStringGeoJson(_krakowWalkRoute, "Kraków Old Town Walk");
 
     private MapLibreController? _ownedController;
     private bool _globe;
     private bool _showRoute = true;
+    private bool _routeLayerAdded;
+    private bool _polandBoundsLocked;
+    private bool _interactive = true;
+    private int _routeColorIdx;
     private string _selectedHotspot = "wawel";
     private string _statusText = "Loading Spotgide vector style...";
     private string _featureSummary = "Tap the map to query rendered vector features";
@@ -117,10 +123,33 @@ public sealed partial class App : RaviaComponent
         }
     }
 
-    private void ToggleRouteLayer()
+    private void ToggleRouteVisibility()
     {
         _showRoute = !_showRoute;
-        _ = SyncRouteOverlayAsync();
+        _ = UpdateRouteVisibilityAsync();
+        StateHasChanged();
+    }
+
+    private void CycleRouteColor()
+    {
+        _routeColorIdx = (_routeColorIdx + 1) % _routeColors.Length;
+        _ = UpdateRouteColorAsync();
+    }
+
+    private void ToggleBoundsLock()
+    {
+        _polandBoundsLocked = !_polandBoundsLocked;
+        ActiveController.SetBounds(_polandBoundsLocked
+            ? new MapCameraBoundsOptions { MaxBounds = _polandBounds, MinZoom = 5.0, MaxZoom = 18.0 }
+            : new MapCameraBoundsOptions { ClearMaxBounds = true, MinZoom = 0.0, MaxZoom = 22.0 });
+        _statusText = _polandBoundsLocked ? "Camera locked to Poland bounds (z5..18)" : "Camera bounds unlocked";
+        StateHasChanged();
+    }
+
+    private void ToggleInteractive()
+    {
+        _interactive = !_interactive;
+        _statusText = _interactive ? "Map gestures enabled" : "Map gestures locked (nav buttons & click still active)";
         StateHasChanged();
     }
 
@@ -140,11 +169,36 @@ public sealed partial class App : RaviaComponent
         StateHasChanged();
     }
 
+    private void HandleMapLoad()
+    {
+        _statusText = "Map fully loaded (OnLoad)";
+        StateHasChanged();
+    }
+
     private void HandleStyleLoaded()
     {
+        _routeLayerAdded = false;
         _statusText = "Spotgide vector style loaded";
         StateHasChanged();
-        _ = SyncRouteOverlayAsync();
+        _ = EnsureRouteLayerAsync();
+    }
+
+    private void HandleMapResize(MapLibreResizeEvent ev)
+    {
+        _featureSummary = $"Viewport resized: {ev.Width:F0}×{ev.Height:F0} @{ev.DpiScale:F1}x";
+        StateHasChanged();
+    }
+
+    private void HandleMoveEnd(MapLibreCameraEvent ev)
+    {
+        _statusText = $"{ev.Origin} · ({ev.Camera.Center.Latitude:F4}, {ev.Camera.Center.Longitude:F4}) · z{ev.Camera.Zoom:F1} · pitch {ev.Camera.Pitch:F0}°";
+        StateHasChanged();
+    }
+
+    private void HandleContextMenu(MapLibrePointerEvent ev)
+    {
+        _featureSummary = $"Right-click @ ({ev.Coordinate.Latitude:F4}, {ev.Coordinate.Longitude:F4})";
+        StateHasChanged();
     }
 
     private void HandleMapIdle()
@@ -165,28 +219,65 @@ public sealed partial class App : RaviaComponent
         _ = QueryFeaturesAtAsync(tap);
     }
 
-    private async Task SyncRouteOverlayAsync()
+    private async Task EnsureRouteLayerAsync()
     {
         try
         {
-            if (_showRoute)
+            await ActiveController.SetGeoJsonSourceAsync("krakow-walk", _routeGeoJson);
+            await ActiveController.AddLayerAsync(new MapLayerSpec(
+                "krakow-walk-line",
+                MapLayerKind.Line,
+                "krakow-walk",
+                PaintJson: """{"line-color":"#2563EB","line-width":4.5,"line-opacity":0.9}""",
+                LayoutJson: """{"line-cap":"round","line-join":"round"}"""));
+            _routeLayerAdded = true;
+            if (!_showRoute)
             {
-                await ActiveController.SetGeoJsonSourceAsync("krakow-walk", _routeGeoJson);
-                await ActiveController.AddLayerAsync(new MapLayerSpec(
-                    "krakow-walk-line",
-                    MapLayerKind.Line,
-                    "krakow-walk",
-                    PaintJson: """{"line-color":"#2563EB","line-width":4.5,"line-opacity":0.9}""",
-                    LayoutJson: """{"line-cap":"round","line-join":"round"}"""));
-            }
-            else
-            {
-                await ActiveController.RemoveLayerAsync("krakow-walk-line");
+                await ActiveController.SetLayerVisibilityAsync("krakow-walk-line", false);
             }
         }
         catch (Exception ex)
         {
             _statusText = $"Overlay update failed: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private async Task UpdateRouteVisibilityAsync()
+    {
+        try
+        {
+            if (!_routeLayerAdded)
+            {
+                await EnsureRouteLayerAsync();
+                return;
+            }
+
+            await ActiveController.SetLayerVisibilityAsync("krakow-walk-line", _showRoute);
+        }
+        catch (Exception ex)
+        {
+            _statusText = $"Visibility update failed: {ex.Message}";
+            StateHasChanged();
+        }
+    }
+
+    private async Task UpdateRouteColorAsync()
+    {
+        try
+        {
+            if (!_routeLayerAdded)
+            {
+                await EnsureRouteLayerAsync();
+            }
+
+            await ActiveController.SetPaintPropertyAsync("krakow-walk-line", "line-color", _routeColors[_routeColorIdx]);
+            _featureSummary = $"Updated route line-color → {_routeColors[_routeColorIdx]}";
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            _statusText = $"Paint update failed: {ex.Message}";
             StateHasChanged();
         }
     }

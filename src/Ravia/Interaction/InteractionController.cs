@@ -377,6 +377,7 @@ public sealed partial class InteractionController
         if (TryCompleteM5b1PointerUp(arena, host, x, y, modifiers, out bool suppressClick))
         {
             ClearDeferredTouchFocus();
+            _ = UpdateHoverAt(arena, host, x, y, modifiers);
             return true;
         }
 

@@ -239,6 +239,10 @@ public sealed class M5c2MapLibreComponentTests
         Assert.Equal(45.0, ctrl.Pitch, precision: 2);
 
         ctrl.EaseTo(new GeoPoint(48.2082, 16.3738), zoom: 10.0, durationMs: 300);
+        await host.WaitForSettledAsync();
+        Assert.InRange(ctrl.Center.Latitude, 48.1, 48.3);
+
+        ctrl.EaseTo(new GeoPoint(52.2297, 21.0122), zoom: 9.0, durationMs: 600);
         ctrl.CancelAnimations();
         await host.WaitForSettledAsync();
         Assert.InRange(ctrl.Center.Latitude, 48.1, 48.3);

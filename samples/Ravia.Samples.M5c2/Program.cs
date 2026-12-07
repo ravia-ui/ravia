@@ -7,6 +7,12 @@ using Ravia.MapLibre.Native;
 using Ravia.Maps;
 using Ravia.Samples.M5c2;
 
+bool warmupOnly = Array.Exists(args, static a => string.Equals(a, "--warmup-shader-cache", StringComparison.Ordinal));
+if (warmupOnly)
+{
+    return RaviaApp.WarmupShaderCache();
+}
+
 bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check", StringComparison.Ordinal));
 bool useMock = Array.Exists(args, static a => string.Equals(a, "--mock", StringComparison.Ordinal));
 

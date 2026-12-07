@@ -185,7 +185,8 @@ public sealed partial class InteractionController
                 pointerY: lastY,
                 modifiers: (byte)modifiers,
                 nodeIndex: nodeIdx,
-                stableKey: stableKey));
+                stableKey: stableKey,
+                isRepeat: true));
         return true;
     }
 

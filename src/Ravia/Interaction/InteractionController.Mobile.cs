@@ -41,7 +41,7 @@ public sealed partial class InteractionController
         return CancelPointerPressAndCapture(host, modifiers) || hadPan;
     }
 
-    private bool CancelPointerPressAndCapture(ComponentHost host, KeyModifiers modifiers)
+    private bool CancelPointerPressAndCapture(ComponentHost host, KeyModifiers modifiers, bool isGestureTakeover = false)
     {
         host.Ripples.ReleaseAllHeld(host);
         bool hadDeferred = _deferredFocusComponentId != 0;
@@ -98,7 +98,7 @@ public sealed partial class InteractionController
             _ = host.DispatchEvent(
                 new ComponentId(prevHoveredComp),
                 prevHoveredSlot,
-                new UiEvent(UiEventKind.PointerLeave, modifiers: (byte)modifiers, stableKey: prevHoveredKey));
+                new UiEvent(UiEventKind.PointerLeave, modifiers: (byte)modifiers, stableKey: prevHoveredKey, isRepeat: isGestureTakeover));
         }
 
         return true;

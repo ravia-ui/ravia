@@ -32,7 +32,7 @@ internal sealed class MapLibreViewportBridge : IGpuViewport
     public GpuViewportOptions Options => s_viewportOptions;
 
     /// <inheritdoc />
-    public bool WantsAnimationTick => _engine.HasPendingWork;
+    public bool WantsAnimationTick => _engine.HasPendingWork || _controller.HasPendingLifecycleWork;
 
     /// <inheritdoc />
     public void AttachInvalidationHost(IGpuViewportInvalidationHost? host)
@@ -69,7 +69,10 @@ internal sealed class MapLibreViewportBridge : IGpuViewport
             _invalidationHost?.RequestRedraw();
         }
 
-        // 4. Demand at most one new frame per vsync tick when redraw work is pending.
+        // 4. Flush post-acquire camera lifecycle transitions & any fallback pending resize.
+        _controller.FlushCameraLifecycleOnUiThread(frameAcquired: outcome != MapLibreFrameAcquireOutcome.None);
+
+        // 5. Demand at most one new frame per vsync tick when redraw work is pending.
         _engine.DemandFrameOnUiThread();
     }
 
@@ -85,6 +88,11 @@ internal sealed class MapLibreViewportBridge : IGpuViewport
     {
         _lastHandle = context.ViewportHandle;
         _controller.SyncViewportMetrics(context.LogicalWidth, context.LogicalHeight, context.DpiScale);
+        if (_controller.HasPendingLifecycleWork)
+        {
+            _invalidationHost?.RequestWake();
+        }
+
         _ = _engine.TryPresentStashedFrame(ref context);
     }
 

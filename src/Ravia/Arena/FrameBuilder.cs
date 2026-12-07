@@ -54,6 +54,13 @@ public unsafe ref partial struct FrameBuilder
     internal readonly IComponentHost? ComponentHost => _state.ComponentHost;
 
     /// <summary>
+    /// Enqueues a zero-GC callback to run after the current frame render and unmount prune pass
+    /// complete (when <c>IsRendering</c> is <c>false</c> and <c>StateHasChanged()</c> is safe).
+    /// </summary>
+    public readonly void EnqueuePostPruneCallback(RaviaCallback callback) =>
+        _state.ComponentHost?.EnqueuePostPruneCallback(callback);
+
+    /// <summary>
     /// Pushes a stack-only scope that strips all <see cref="InteractionFlags"/> from emitted nodes
     /// (used by <see cref="AnimatedPresence"/> during <see cref="PresencePhase.Exiting"/>).
     /// </summary>

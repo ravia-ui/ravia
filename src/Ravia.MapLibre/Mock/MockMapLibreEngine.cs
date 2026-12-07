@@ -9,7 +9,7 @@ namespace Ravia.MapLibre;
 /// RGBA8 Mercator/Globe frames into a reusable unmanaged <see cref="NativeMemory"/> slab (0 B LOH,
 /// 0 B steady-state GC) with true spherical hemisphere occlusion for <see cref="MapProjectionKind.Globe"/>.
 /// </summary>
-public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
+public sealed unsafe partial class MockMapLibreEngine : IMapLibreEngine, IMapProjector
 {
     private const int EventRingCapacity = 16;
 
@@ -43,6 +43,9 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
     private bool _hasCompletedFrame;
     private bool _completedViewChanged;
     private bool _pendingIdleEvent;
+    private bool _pendingLoadedEvent;
+    private bool _pendingCameraDidChange;
+    private bool _pendingCameraDidChangeAnimated;
     private bool _isStyleLoaded;
     private bool _isIdle = true;
     private bool _disposed;
@@ -92,7 +95,7 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
 
     /// <inheritdoc />
     public bool HasPendingWork =>
-        !_disposed && (_needsDemand || _hasCompletedFrame || _eventCount > 0 || _pendingIdleEvent);
+        !_disposed && (_needsDemand || _hasCompletedFrame || _eventCount > 0 || _pendingIdleEvent || _pendingLoadedEvent || _pendingCameraDidChange);
 
     /// <inheritdoc />
     public bool IsIdle => _isIdle;
@@ -141,6 +144,7 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
         }
 
         _isStyleLoaded = false;
+        _pendingLoadedEvent = false;
         EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.StyleLoadFailed, message));
         _host?.RequestWake();
     }
@@ -154,6 +158,7 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
         }
 
         _isStyleLoaded = true;
+        _pendingLoadedEvent = true;
         EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.StyleLoaded));
         ScheduleDemand();
     }
@@ -208,6 +213,20 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
             _eventHead = (_eventHead + 1) % EventRingCapacity;
             _eventCount--;
             sink?.Invoke(ev);
+        }
+
+        if (_pendingCameraDidChange && !_needsDemand && !_hasCompletedFrame)
+        {
+            bool wasAnimated = _pendingCameraDidChangeAnimated;
+            _pendingCameraDidChange = false;
+            _pendingCameraDidChangeAnimated = false;
+            sink?.Invoke(new MapLibreEngineEvent(MapLibreEngineEventKind.CameraDidChange, null, wasAnimated));
+        }
+
+        if (_pendingLoadedEvent && _isStyleLoaded && !_needsDemand && !_hasCompletedFrame)
+        {
+            _pendingLoadedEvent = false;
+            sink?.Invoke(new MapLibreEngineEvent(MapLibreEngineEventKind.MapLoaded));
         }
 
         if (_pendingIdleEvent && !_needsDemand && !_hasCompletedFrame)
@@ -339,14 +358,14 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
     {
         ActiveStyleUrl = styleUrl;
         ActiveStyleJson = null;
-        _geoJsonSources.Clear();
-        _vectorSources.Clear();
-        _layers.Clear();
+        ResetMockStyleState();
         _isStyleLoaded = false;
+        _pendingLoadedEvent = false;
 
         if (AutoLoadStyle)
         {
             _isStyleLoaded = true;
+            _pendingLoadedEvent = true;
             EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.StyleLoaded));
         }
 
@@ -358,14 +377,14 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
     {
         ActiveStyleJson = styleJson;
         ActiveStyleUrl = null;
-        _geoJsonSources.Clear();
-        _vectorSources.Clear();
-        _layers.Clear();
+        ResetMockStyleState();
         _isStyleLoaded = false;
+        _pendingLoadedEvent = false;
 
         if (AutoLoadStyle)
         {
             _isStyleLoaded = true;
+            _pendingLoadedEvent = true;
             EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.StyleLoaded));
         }
 
@@ -387,49 +406,72 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
     /// <inheritdoc />
     public void JumpTo(in MapCameraState camera)
     {
-        _targetCamera = camera.Normalized();
+        _targetCamera = ClampToActiveBounds(camera.Normalized());
         ScheduleDemand();
     }
 
     /// <inheritdoc />
     public void EaseTo(in MapCameraState camera, int durationMs)
     {
-        _ = durationMs;
-        _targetCamera = camera.Normalized();
+        bool animated = durationMs > 0;
+        _targetCamera = ClampToActiveBounds(camera.Normalized());
+        if (animated)
+        {
+            EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.CameraWillChange, null, IsAnimated: true));
+            _pendingCameraDidChange = true;
+            _pendingCameraDidChangeAnimated = true;
+        }
+
         ScheduleDemand();
     }
 
     /// <inheritdoc />
     public void FlyTo(in MapCameraState camera, int durationMs)
     {
-        _ = durationMs;
-        _targetCamera = camera.Normalized();
+        bool animated = durationMs > 0;
+        _targetCamera = ClampToActiveBounds(camera.Normalized());
+        if (animated)
+        {
+            EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.CameraWillChange, null, IsAnimated: true));
+            _pendingCameraDidChange = true;
+            _pendingCameraDidChangeAnimated = true;
+        }
+
         ScheduleDemand();
     }
 
     /// <inheritdoc />
     public void FitBounds(GeoBounds bounds, float paddingPt, double? maxZoom, double bearing, double pitch, int durationMs)
     {
-        _ = durationMs;
+        bool animated = durationMs > 0;
         float w = _logicalWidth > 0f ? _logicalWidth : 800f;
         float h = _logicalHeight > 0f ? _logicalHeight : 600f;
-        double clampedMax = maxZoom.HasValue ? MapCameraState.ClampZoom(maxZoom.Value) : MapCameraState.MaxZoom;
+        double effectiveMinZoom = _activeBounds.MinZoom ?? MapCameraState.MinZoom;
+        double effectiveMaxZoom = _activeBounds.MaxZoom ?? MapCameraState.MaxZoom;
+        double clampedMax = maxZoom.HasValue ? Math.Min(MapCameraState.ClampZoom(maxZoom.Value), effectiveMaxZoom) : effectiveMaxZoom;
         WebMercatorProjection.FitBounds(
             bounds,
             w,
             h,
             paddingPt,
-            MapCameraState.MinZoom,
+            effectiveMinZoom,
             clampedMax,
             out GeoPoint center,
             out double zoom,
             tileSize: 512);
-        _targetCamera = new MapCameraState(
+        _targetCamera = ClampToActiveBounds(new MapCameraState(
             center,
             zoom,
             MapCameraState.ClampPitch(pitch),
             MapCameraState.NormalizeBearing(bearing),
-            _targetCamera.Projection).Normalized();
+            _targetCamera.Projection).Normalized());
+        if (animated)
+        {
+            EnqueueEvent(new MapLibreEngineEvent(MapLibreEngineEventKind.CameraWillChange, null, IsAnimated: true));
+            _pendingCameraDidChange = true;
+            _pendingCameraDidChangeAnimated = true;
+        }
+
         ScheduleDemand();
     }
 
@@ -467,14 +509,44 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
             nextCenter = WebMercatorProjection.UnprojectWorld(cx + shiftX, cy + shiftY, nextZoom, tileSize: 512);
         }
 
-        _targetCamera = new MapCameraState(nextCenter, nextZoom, nextPitch, nextBearing, cur.Projection).Normalized();
+        _targetCamera = ClampToActiveBounds(new MapCameraState(nextCenter, nextZoom, nextPitch, nextBearing, cur.Projection).Normalized());
         ScheduleDemand();
     }
 
     /// <inheritdoc />
     public void CancelAnimations()
     {
-        // Mock transitions settle in one tick; nothing extra to cancel.
+        _targetCamera = _renderedCamera;
+        _pendingCameraDidChange = false;
+        _pendingCameraDidChangeAnimated = false;
+        DropQueuedEvents(MapLibreEngineEventKind.CameraWillChange);
+    }
+
+    private void DropQueuedEvents(MapLibreEngineEventKind kind)
+    {
+        int remaining = _eventCount;
+        if (remaining == 0)
+        {
+            return;
+        }
+
+        int read = _eventHead;
+        int write = _eventHead;
+        int kept = 0;
+        for (int i = 0; i < remaining; i++)
+        {
+            MapLibreEngineEvent ev = _eventRing[read];
+            _eventRing[read] = default;
+            read = (read + 1) % EventRingCapacity;
+            if (ev.Kind != kind)
+            {
+                _eventRing[write] = ev;
+                write = (write + 1) % EventRingCapacity;
+                kept++;
+            }
+        }
+
+        _eventCount = kept;
     }
 
     /// <inheritdoc />
@@ -503,7 +575,7 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
     {
         ct.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(spec.Id);
-        _layers[spec.Id] = spec;
+        AddLayerMetadata(in spec);
         ScheduleDemand();
         return Task.CompletedTask;
     }
@@ -512,7 +584,7 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
     public Task RemoveLayerAsync(string layerId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        _ = _layers.Remove(layerId);
+        RemoveLayerMetadata(layerId);
         ScheduleDemand();
         return Task.CompletedTask;
     }
@@ -523,6 +595,7 @@ public sealed unsafe class MockMapLibreEngine : IMapLibreEngine, IMapProjector
         ct.ThrowIfCancellationRequested();
         _ = _geoJsonSources.Remove(sourceId);
         _ = _vectorSources.Remove(sourceId);
+        ClearFeatureStateForSource(sourceId);
         ScheduleDemand();
         return Task.CompletedTask;
     }

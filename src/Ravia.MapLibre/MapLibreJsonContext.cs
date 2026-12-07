@@ -254,4 +254,90 @@ public static class MapLibreJsonHelpers
 
     internal static string FormatDouble(double value) =>
         value.ToString("G17", CultureInfo.InvariantCulture);
+
+    /// <summary>Returns the canonical MapLibre JSON string for layer visibility (<c>"\"visible\""</c> or <c>"\"none\""</c>).</summary>
+    internal static string VisibilityJson(bool visible) => visible ? "\"visible\"" : "\"none\"";
+
+    /// <summary>
+    /// Merges top-level keys from <paramref name="patchJson"/> into <paramref name="existingJson"/>
+    /// without runtime reflection (NativeAOT-safe).
+    /// </summary>
+    internal static string MergeFeatureStateJson(string? existingJson, string patchJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(patchJson);
+        using JsonDocument patchDoc = JsonDocument.Parse(patchJson);
+        if (patchDoc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException("Feature state JSON must be a JSON object.", nameof(patchJson));
+        }
+
+        var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(existingJson))
+        {
+            using JsonDocument existingDoc = JsonDocument.Parse(existingJson);
+            if (existingDoc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty prop in existingDoc.RootElement.EnumerateObject())
+                {
+                    merged[prop.Name] = prop.Value.GetRawText();
+                }
+            }
+        }
+
+        foreach (JsonProperty prop in patchDoc.RootElement.EnumerateObject())
+        {
+            merged[prop.Name] = prop.Value.GetRawText();
+        }
+
+        return WriteRawObjectDictionary(merged);
+    }
+
+    /// <summary>Removes <paramref name="stateKey"/> from a feature-state JSON object without runtime reflection.</summary>
+    internal static string RemoveFeatureStateKeyJson(string? existingJson, string stateKey)
+    {
+        if (string.IsNullOrWhiteSpace(existingJson))
+        {
+            return "{}";
+        }
+
+        using JsonDocument existingDoc = JsonDocument.Parse(existingJson);
+        if (existingDoc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return "{}";
+        }
+
+        var remaining = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (JsonProperty prop in existingDoc.RootElement.EnumerateObject())
+        {
+            if (!string.Equals(prop.Name, stateKey, StringComparison.Ordinal))
+            {
+                remaining[prop.Name] = prop.Value.GetRawText();
+            }
+        }
+
+        return WriteRawObjectDictionary(remaining);
+    }
+
+    private static string WriteRawObjectDictionary(Dictionary<string, string> entries)
+    {
+        if (entries.Count == 0)
+        {
+            return "{}";
+        }
+
+        using var stream = new MemoryStream(128);
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (KeyValuePair<string, string> kvp in entries)
+            {
+                writer.WritePropertyName(kvp.Key);
+                writer.WriteRawValue(kvp.Value);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.GetBuffer(), 0, (int)stream.Length);
+    }
 }

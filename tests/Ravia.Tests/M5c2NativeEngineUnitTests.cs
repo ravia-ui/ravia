@@ -350,6 +350,52 @@ public sealed class M5c2NativeEngineUnitTests
             return MlnStatus.Ok;
         }
 
+        public MlnStatus MapSetBounds(ulong map, MlnBoundOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add("set_bounds");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapLatLngBoundsForCamera(ulong map, MlnCameraOptions* camera, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add("get_bounds");
+            var bounds = new MlnLatLngBounds
+            {
+                Southwest = new MlnLatLng { Latitude = 49.5, Longitude = 19.5 },
+                Northeast = new MlnLatLng { Latitude = 50.5, Longitude = 20.5 },
+            };
+            var res = new MlnCompletionResult
+            {
+                Size = (uint)sizeof(MlnCompletionResult),
+                Status = MlnStatus.Ok,
+                Value = (byte*)&bounds,
+                ValueSize = (uint)sizeof(MlnLatLngBounds),
+                ValueCount = 1,
+            };
+            MapLibreNativeCallbacks.InvokeCompletionForTesting((int)completion->UserData, in res);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapCameraForLatLngBounds(ulong map, MlnLatLngBounds bounds, MlnCameraFitOptions* fitOptions, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add("camera_for_bounds");
+            MlnCameraOptions cam = MlnCameraOptions.Create();
+            cam.Fields = MlnCameraOptionFields.Center | MlnCameraOptionFields.Zoom;
+            cam.Center = new MlnLatLng { Latitude = 50.0, Longitude = 20.0 };
+            cam.Zoom = 11.0;
+            var res = new MlnCompletionResult
+            {
+                Size = (uint)sizeof(MlnCompletionResult),
+                Status = MlnStatus.Ok,
+                Value = (byte*)&cam,
+                ValueSize = (uint)sizeof(MlnCameraOptions),
+                ValueCount = 1,
+            };
+            MapLibreNativeCallbacks.InvokeCompletionForTesting((int)completion->UserData, in res);
+            return MlnStatus.Ok;
+        }
+
         public MlnStatus MapSetTileOptions(ulong map, MlnMapTileOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
         {
             LastPrefetchZoomDelta = options->PrefetchZoomDelta;
@@ -391,6 +437,13 @@ public sealed class M5c2NativeEngineUnitTests
             return MlnStatus.Ok;
         }
 
+        public MlnStatus MapListStyleSources(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add("list_sources");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
         public MlnStatus MapAddStyleLayerJson(ulong map, MlnBufferView layerJson, MlnBufferView beforeLayerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
         {
             CallLog.Add("add_layer");
@@ -413,6 +466,55 @@ public sealed class M5c2NativeEngineUnitTests
         public MlnStatus MapRemoveStyleLayer(ulong map, MlnBufferView layerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
         {
             CallLog.Add($"remove_layer:{layerId.DecodeUtf8()}");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapMoveStyleLayer(ulong map, MlnBufferView layerId, MlnBufferView beforeLayerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add($"move_layer:{layerId.DecodeUtf8()}");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapListStyleLayers(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add("list_layers");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapSetStyleLayerProperty(ulong map, MlnBufferView layerId, MlnBufferView propertyName, MlnBufferView valueJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add($"set_layer_prop:{layerId.DecodeUtf8()}.{propertyName.DecodeUtf8()}");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapGetStyleLayerProperty(ulong map, MlnBufferView layerId, MlnBufferView propertyName, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add($"get_layer_prop:{layerId.DecodeUtf8()}.{propertyName.DecodeUtf8()}");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapSetFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnBufferView stateJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add($"set_feature_state:{selector->SourceId.DecodeUtf8()}");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapGetFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add($"get_feature_state:{selector->SourceId.DecodeUtf8()}");
+            CompleteOk(completion);
+            return MlnStatus.Ok;
+        }
+
+        public MlnStatus MapRemoveFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic)
+        {
+            CallLog.Add($"remove_feature_state:{selector->SourceId.DecodeUtf8()}");
             CompleteOk(completion);
             return MlnStatus.Ok;
         }
@@ -843,10 +945,10 @@ public sealed class M5c2NativeEngineUnitTests
         using (var unavailCtrl = new MapLibreController(
             center: new GeoPoint(50.0, 19.9),
             zoom: 11.0,
-            engineFactory: static _ => new MapLibreController.UnavailableMapLibreEngine("run ./tools/fetch-maplibre-native.sh")))
+            engineFactory: static _ => new UnavailableMapLibreEngine("run ./tools/fetch-maplibre-native.sh")))
         {
             string? unavailErr = null;
-            unavailCtrl.ViewErrorHandler = msg => unavailErr = msg;
+            unavailCtrl.Error += msg => unavailErr = msg;
             Assert.False(unavailCtrl.IsStyleLoaded);
             Assert.True(unavailCtrl.Engine.HasPendingWork);
             Assert.False(unavailCtrl.Engine.IsIdle);
@@ -889,7 +991,7 @@ public sealed class M5c2NativeEngineUnitTests
             Assert.Contains("fetch-maplibre", MapLibreNativeLoader.UnavailableReason, StringComparison.Ordinal);
             using var ctrl = new MapLibreController();
             string? err = null;
-            ctrl.ViewErrorHandler = msg => err = msg;
+            ctrl.Error += msg => err = msg;
             ctrl.Engine.DrainEventsOnUiThread();
             Assert.NotNull(err);
             Assert.Contains("fetch-maplibre", err, StringComparison.Ordinal);

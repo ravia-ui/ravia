@@ -5,11 +5,18 @@
 <MapLibreView Controller="@_map"
               StyleUrl="@MapLibreStylePresets.SpotgideStyleUrl"
               Projection="@(_globe ? MapProjectionKind.Globe : MapProjectionKind.Mercator)"
+              Interactive="@_interactive"
+              DragPanEnabled="true"
+              ScrollZoomEnabled="true"
+              DragRotateEnabled="true"
               UserLocation="@_userLocation"
               ShowHeadingPuck="true"
               ShowScaleBar="true"
               WheelZoomMode="WheelZoomMode.Always"
+              OnLoad="HandleMapLoad"
               OnStyleLoaded="HandleStyleLoaded"
+              OnMoveEnd="HandleMoveEnd"
+              OnContextMenu="HandleContextMenu"
               OnMapClick="HandleMapClick"
               TestId="spotgide-map"
               AriaLabel="Spotgide interactive vector globe map"
@@ -28,11 +35,18 @@
         engineFactory: static _ => new MockMapLibreEngine());
 
     private bool _globe = true;
+    private bool _interactive = true;
     private MapLocationFix? _userLocation = new(new GeoPoint(50.0619, 19.9368), HeadingDegrees: 42.0, AccuracyMeters: 18.0);
+
+    private void HandleMapLoad() => _map.SetBounds(new MapCameraBoundsOptions { MinZoom = 3.0, MaxZoom = 19.0 });
 
     private void HandleStyleLoaded() => _ = _map.SetGeoJsonSourceAsync(
         "route-src",
         MapLibreJsonHelpers.BuildLineStringGeoJson([new GeoPoint(50.0619, 19.9368), new GeoPoint(50.0540, 19.9354)]));
+
+    private void HandleMoveEnd(MapLibreCameraEvent ev) { _ = ev; }
+
+    private void HandleContextMenu(MapLibrePointerEvent ev) { _ = ev; }
 
     private void HandleMapClick(MapLibreTapEvent tap) => _ = _map.QueryRenderedFeaturesAsync(tap.ScreenX, tap.ScreenY);
 }

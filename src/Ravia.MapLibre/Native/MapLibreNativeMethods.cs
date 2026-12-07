@@ -126,6 +126,15 @@ internal static unsafe partial class MapLibreNativeMethods
     [LibraryImport(Lib, EntryPoint = "mln_map_fit_camera_to_lat_lng_bounds")]
     internal static partial MlnStatus MapFitCameraToLatLngBounds(ulong map, MlnLatLngBounds bounds, MlnCameraFitUpdate* update, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
 
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_bounds")]
+    internal static partial MlnStatus MapSetBounds(ulong map, MlnBoundOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_lat_lng_bounds_for_camera")]
+    internal static partial MlnStatus MapLatLngBoundsForCamera(ulong map, MlnCameraOptions* camera, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_camera_for_lat_lng_bounds")]
+    internal static partial MlnStatus MapCameraForLatLngBounds(ulong map, MlnLatLngBounds bounds, MlnCameraFitOptions* fitOptions, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
     [LibraryImport(Lib, EntryPoint = "mln_map_set_tile_options")]
     internal static partial MlnStatus MapSetTileOptions(ulong map, MlnMapTileOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
 
@@ -141,11 +150,35 @@ internal static unsafe partial class MapLibreNativeMethods
     [LibraryImport(Lib, EntryPoint = "mln_map_remove_style_source")]
     internal static partial MlnStatus MapRemoveStyleSource(ulong map, MlnBufferView sourceId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
 
+    [LibraryImport(Lib, EntryPoint = "mln_map_list_style_sources")]
+    internal static partial MlnStatus MapListStyleSources(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
     [LibraryImport(Lib, EntryPoint = "mln_map_add_style_layer_json")]
     internal static partial MlnStatus MapAddStyleLayerJson(ulong map, MlnBufferView layerJson, MlnBufferView beforeLayerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
 
     [LibraryImport(Lib, EntryPoint = "mln_map_remove_style_layer")]
     internal static partial MlnStatus MapRemoveStyleLayer(ulong map, MlnBufferView layerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_move_style_layer")]
+    internal static partial MlnStatus MapMoveStyleLayer(ulong map, MlnBufferView layerId, MlnBufferView beforeLayerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_list_style_layers")]
+    internal static partial MlnStatus MapListStyleLayers(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_style_layer_property")]
+    internal static partial MlnStatus MapSetStyleLayerProperty(ulong map, MlnBufferView layerId, MlnBufferView propertyName, MlnBufferView valueJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_get_style_layer_property")]
+    internal static partial MlnStatus MapGetStyleLayerProperty(ulong map, MlnBufferView layerId, MlnBufferView propertyName, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_set_feature_state")]
+    internal static partial MlnStatus MapSetFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnBufferView stateJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_get_feature_state")]
+    internal static partial MlnStatus MapGetFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
+
+    [LibraryImport(Lib, EntryPoint = "mln_map_remove_feature_state")]
+    internal static partial MlnStatus MapRemoveFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic);
 
     [LibraryImport(Lib, EntryPoint = "mln_render_session_query_rendered_features")]
     internal static partial MlnStatus RenderSessionQueryRenderedFeatures(
@@ -196,12 +229,23 @@ internal sealed unsafe class MapLibreNativeApi : IMapLibreNativeApi
     public MlnStatus MapApplyCameraDelta(ulong map, MlnCameraDelta* delta, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapApplyCameraDelta(map, delta, completion, outDiagnostic);
     public MlnStatus MapCancelCameraTransitions(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapCancelCameraTransitions(map, completion, outDiagnostic);
     public MlnStatus MapFitCameraToLatLngBounds(ulong map, MlnLatLngBounds bounds, MlnCameraFitUpdate* update, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapFitCameraToLatLngBounds(map, bounds, update, completion, outDiagnostic);
+    public MlnStatus MapSetBounds(ulong map, MlnBoundOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetBounds(map, options, completion, outDiagnostic);
+    public MlnStatus MapLatLngBoundsForCamera(ulong map, MlnCameraOptions* camera, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapLatLngBoundsForCamera(map, camera, completion, outDiagnostic);
+    public MlnStatus MapCameraForLatLngBounds(ulong map, MlnLatLngBounds bounds, MlnCameraFitOptions* fitOptions, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapCameraForLatLngBounds(map, bounds, fitOptions, completion, outDiagnostic);
     public MlnStatus MapSetTileOptions(ulong map, MlnMapTileOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetTileOptions(map, options, completion, outDiagnostic);
     public MlnStatus MapAddGeoJsonSource(ulong map, MlnBufferView sourceId, MlnGeoJsonSourceOptions* options, MlnBufferView attribution, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapAddGeoJsonSource(map, sourceId, options, attribution, completion, outDiagnostic);
     public MlnStatus MapSetGeoJsonSourceData(ulong map, MlnBufferView sourceId, MlnBufferView dataJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetGeoJsonSourceData(map, sourceId, dataJson, completion, outDiagnostic);
     public MlnStatus MapAddStyleSourceJson(ulong map, MlnBufferView sourceId, MlnBufferView sourceJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapAddStyleSourceJson(map, sourceId, sourceJson, completion, outDiagnostic);
     public MlnStatus MapRemoveStyleSource(ulong map, MlnBufferView sourceId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapRemoveStyleSource(map, sourceId, completion, outDiagnostic);
+    public MlnStatus MapListStyleSources(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapListStyleSources(map, completion, outDiagnostic);
     public MlnStatus MapAddStyleLayerJson(ulong map, MlnBufferView layerJson, MlnBufferView beforeLayerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapAddStyleLayerJson(map, layerJson, beforeLayerId, completion, outDiagnostic);
     public MlnStatus MapRemoveStyleLayer(ulong map, MlnBufferView layerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapRemoveStyleLayer(map, layerId, completion, outDiagnostic);
+    public MlnStatus MapMoveStyleLayer(ulong map, MlnBufferView layerId, MlnBufferView beforeLayerId, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapMoveStyleLayer(map, layerId, beforeLayerId, completion, outDiagnostic);
+    public MlnStatus MapListStyleLayers(ulong map, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapListStyleLayers(map, completion, outDiagnostic);
+    public MlnStatus MapSetStyleLayerProperty(ulong map, MlnBufferView layerId, MlnBufferView propertyName, MlnBufferView valueJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetStyleLayerProperty(map, layerId, propertyName, valueJson, completion, outDiagnostic);
+    public MlnStatus MapGetStyleLayerProperty(ulong map, MlnBufferView layerId, MlnBufferView propertyName, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapGetStyleLayerProperty(map, layerId, propertyName, completion, outDiagnostic);
+    public MlnStatus MapSetFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnBufferView stateJson, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapSetFeatureState(map, selector, stateJson, completion, outDiagnostic);
+    public MlnStatus MapGetFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapGetFeatureState(map, selector, completion, outDiagnostic);
+    public MlnStatus MapRemoveFeatureState(ulong map, MlnFeatureStateSelector* selector, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.MapRemoveFeatureState(map, selector, completion, outDiagnostic);
     public MlnStatus RenderSessionQueryRenderedFeatures(ulong session, MlnRenderedQueryGeometry* geometry, MlnRenderedFeatureQueryOptions* options, MlnCompletion* completion, MlnDiagnostic* outDiagnostic) => MapLibreNativeMethods.RenderSessionQueryRenderedFeatures(session, geometry, options, completion, outDiagnostic);
 }

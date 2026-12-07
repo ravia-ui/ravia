@@ -220,6 +220,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
                 SendSessionResize((uint)MathF.Round(_logicalWidth), (uint)MathF.Round(_logicalHeight), _dpiScale);
             }
 
+            FlushDeferredQueriesIfReady();
             RequestDemand();
         }
 
@@ -516,6 +517,7 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
         }
 
         // Settle pending async completions BEFORE unregistering the generation-tagged engine token.
+        FailDeferredQueriesOnDispose();
         MapLibreNativeCallbacks.FailPendingCompletionsForEngine(_engineToken);
         MapLibreNativeCallbacks.UnregisterEngine(_engineToken, this);
 
@@ -575,6 +577,10 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
 
             case MlnRuntimeEventType.MapRenderError:
                 EnqueueEvent(MapLibreEngineEventKind.Error, ev.Message.DecodeUtf8());
+                break;
+
+            default:
+                HandleParityRuntimeEvent(in ev);
                 break;
         }
     }
@@ -929,11 +935,11 @@ internal sealed unsafe partial class NativeMapLibreEngine : IMapLibreEngine, IMa
         Volatile.Read(ref _host)?.RequestWake();
     }
 
-    private void EnqueueEvent(MapLibreEngineEventKind kind, string? message)
+    private void EnqueueEvent(MapLibreEngineEventKind kind, string? message, bool isAnimated = false)
     {
         lock (_eventLock)
         {
-            _eventQueue.Enqueue(new MapLibreEngineEvent(kind, message));
+            _eventQueue.Enqueue(new MapLibreEngineEvent(kind, message, isAnimated));
         }
 
         Volatile.Write(ref _hasPendingEvents, 1);

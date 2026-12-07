@@ -329,6 +329,114 @@ public sealed class M5c2MapLibreLiveTests
         Assert.InRange(gy, 215f, 235f);
     }
 
+    [Fact]
+    public async Task LiveSpotgide_M5c3aTier1_OnLoad_Bounds_Layers_And_FeatureState_RoundTrip()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("RAVIA_LIVE_MAP_TESTS"), "1", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Assert.True(MapLibreNativeLoader.IsAvailable, MapLibreNativeLoader.UnavailableReason);
+
+        using var ctrl = new MapLibreController(
+            center: new GeoPoint(50.0647, 19.9450),
+            zoom: 12.0,
+            pitch: 0.0,
+            bearing: 0.0,
+            projection: MapProjectionKind.Mercator,
+            options: MapLibreOptions.Default);
+
+        int loadedCount = 0;
+        ctrl.Loaded += () => loadedCount++;
+
+        var root = new MapLibreView
+        {
+            Controller = ctrl,
+            StyleUrl = MapLibreStylePresets.SpotgideStyleUrl,
+            ShowScaleBar = false,
+            ShowNavigationControl = false,
+            Style = StyleOverride.Empty.WithWidth(Dimension.Px(512f)).WithHeight(Dimension.Px(512f)),
+        };
+
+        using var headless = new RaviaHeadlessRenderer(512, 512);
+        using var gpuCtx = new RaviaGpuContext();
+        using var arena = new FrameArena();
+        using var viewports = new GpuViewportManager(headless);
+        var scene = new Ravia.Host.ComponentScene<MapLibreView>(root, ThemePalettes.Dark);
+        scene.AttachPlatformServices(gpuCtx, clipboard: null, images: null);
+        scene.AttachViewportManager(viewports);
+        var renderer = new HeadlessSceneFrameRenderer(gpuCtx, headless);
+        var metrics = Ravia.Host.ViewportMetrics.FromLogical(512f, 512f, 1f);
+        var loop = new Ravia.Host.FrameLoopController(scene, arena, renderer, metrics);
+        scene.AttachWakeup(static () => { });
+        _ = loop.StepIfDirty();
+
+        for (int i = 0; i < 400 && (!ctrl.IsStyleLoaded || !ctrl.IsLoaded); i++)
+        {
+            if (loop.HasActiveAnimations) { _ = loop.TickAnimations(1f / 60f); }
+            if (loop.IsDirty) { _ = loop.StepIfDirty(); }
+            await Task.Delay(25);
+        }
+
+        Assert.True(ctrl.IsStyleLoaded, $"Spotgide style did not load. LastError={ctrl.LastError}");
+        Assert.Equal(1, loadedCount);
+
+        // Bounds & CameraForBoundsAsync
+        ctrl.SetBounds(new MapCameraBoundsOptions { MinZoom = 4.0, MaxZoom = 18.0 });
+        GeoBounds visible = await ctrl.GetBoundsAsync();
+        Assert.True(visible.IsValid);
+        Assert.True(visible.MaxLatitude > visible.MinLatitude);
+
+        MapCameraState fitCam = await ctrl.CameraForBoundsAsync(new GeoBounds(50.04, 19.90, 50.08, 19.98), paddingPt: 20f);
+        Assert.InRange(fitCam.Center.Latitude, 50.03, 50.09);
+        Assert.InRange(fitCam.Zoom, 4.0, 18.0);
+
+        // ListSourcesAsync / ListLayersAsync + runtime layer mutation + null filter reset + MoveLayerAsync
+        IReadOnlyList<MapStyleSourceInfo> sources = await ctrl.ListSourcesAsync();
+        IReadOnlyList<MapStyleLayerInfo> baseLayers = await ctrl.ListLayersAsync();
+        Assert.NotEmpty(sources);
+        Assert.NotEmpty(baseLayers);
+
+        string routeJson = MapLibreJsonHelpers.BuildLineStringGeoJson([new GeoPoint(50.06, 19.93), new GeoPoint(50.05, 19.95)]);
+        await ctrl.SetGeoJsonSourceAsync("m5c3a-route", routeJson);
+        await ctrl.AddLayerAsync(new MapLayerSpec("m5c3a-layer-a", MapLayerKind.Line, "m5c3a-route", PaintJson: """{"line-color":"#2563EB","line-width":3.0}"""));
+        await ctrl.AddLayerAsync(new MapLayerSpec("m5c3a-layer-b", MapLayerKind.Line, "m5c3a-route", PaintJson: """{"line-color":"#10B981","line-width":2.0}"""));
+
+        await ctrl.SetPaintPropertyAsync("m5c3a-layer-a", "line-color", "\"#EF4444\"");
+        string? colorVal = await ctrl.GetLayerPropertyAsync("m5c3a-layer-a", "line-color");
+        Assert.False(string.IsNullOrWhiteSpace(colorVal));
+
+        await ctrl.SetLayerVisibilityAsync("m5c3a-layer-a", false);
+        await ctrl.SetLayerFilterAsync("m5c3a-layer-a", """["==", ["geometry-type"], "LineString"]""");
+        await ctrl.SetLayerFilterAsync("m5c3a-layer-a", null);
+        await ctrl.MoveLayerAsync("m5c3a-layer-b", "m5c3a-layer-a");
+
+        IReadOnlyList<MapStyleLayerInfo> updatedLayers = await ctrl.ListLayersAsync();
+        int idxA = -1;
+        int idxB = -1;
+        for (int i = 0; i < updatedLayers.Count; i++)
+        {
+            if (updatedLayers[i].Id == "m5c3a-layer-a") { idxA = i; Assert.False(updatedLayers[i].Visible); }
+            if (updatedLayers[i].Id == "m5c3a-layer-b") { idxB = i; }
+        }
+
+        Assert.True(idxB >= 0 && idxA > idxB, $"Expected m5c3a-layer-b ({idxB}) below m5c3a-layer-a ({idxA}).");
+
+        // Vector feature state round-trip
+        var target = new MapFeatureTarget("m5c3a-route", MapFeatureId.FromInt64(7));
+        await ctrl.SetFeatureStateAsync(target, """{"hover":true,"rank":3}""");
+        string state = await ctrl.GetFeatureStateAsync(target);
+        Assert.Contains("\"hover\":true", state, StringComparison.Ordinal);
+        await ctrl.RemoveFeatureStateAsync(target, "hover");
+        string afterKeyRemove = await ctrl.GetFeatureStateAsync(target);
+        Assert.DoesNotContain("hover", afterKeyRemove, StringComparison.Ordinal);
+        Assert.Contains("\"rank\":3", afterKeyRemove, StringComparison.Ordinal);
+        await ctrl.RemoveFeatureStateAsync(target);
+        string afterClear = await ctrl.GetFeatureStateAsync(target);
+        Assert.Equal("{}", afterClear);
+    }
+
     private sealed class HeadlessSceneFrameRenderer(RaviaGpuContext ctx, RaviaHeadlessRenderer headless) : Ravia.Host.IFrameRenderer
     {
         public byte[] LastRgba { get; } = new byte[headless.RequiredBufferLength];

@@ -466,11 +466,21 @@ internal sealed unsafe partial class NativeMapLibreEngine
         }
 
         var tcs = new TaskCompletionSource<IReadOnlyList<MapRenderedFeature>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        PendingCancellation? cancel = ct.CanBeCanceled ? new PendingCancellation() : null;
         int slot = MapLibreNativeCallbacks.AllocateCompletionSlot(_engineToken, result =>
         {
-            if (result.Status == MlnStatus.Cancelled && Volatile.Read(ref _disposed) != 0)
+            cancel?.Complete();
+            if (result.Status == MlnStatus.Cancelled)
             {
-                _ = tcs.TrySetException(new ObjectDisposedException(nameof(NativeMapLibreEngine)));
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    _ = tcs.TrySetException(new ObjectDisposedException(nameof(NativeMapLibreEngine)));
+                }
+                else
+                {
+                    _ = tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
+                }
+
                 return;
             }
 
@@ -555,8 +565,22 @@ internal sealed unsafe partial class NativeMapLibreEngine
         if (status != MlnStatus.Ok)
         {
             MapLibreNativeCallbacks.CancelCompletionSlot(slot);
+            cancel?.Complete();
             _ = tcs.TrySetException(new InvalidOperationException(
                 $"mln_render_session_query_rendered_features dispatch failed ({status}): {diag.GetMessage()}"));
+        }
+        else if (cancel is not null && !tcs.Task.IsCompleted)
+        {
+            cancel.Slot = slot;
+            cancel.Target = tcs;
+            cancel.Attach(ct.Register(
+                static (state, token) =>
+                {
+                    var pending = (PendingCancellation)state!;
+                    MapLibreNativeCallbacks.CancelCompletionSlot(pending.Slot);
+                    _ = ((TaskCompletionSource<IReadOnlyList<MapRenderedFeature>>)pending.Target!).TrySetCanceled(token);
+                },
+                cancel));
         }
 
         return tcs.Task;
@@ -564,19 +588,54 @@ internal sealed unsafe partial class NativeMapLibreEngine
 
     private delegate MlnStatus NativeAsyncCommandDispatch(MlnCompletion* completion, MlnDiagnostic* diagnostic);
 
+    private sealed class PendingCancellation
+    {
+        private CancellationTokenRegistration _registration;
+        private int _state;
+
+        public int Slot;
+        public object? Target;
+
+        public void Attach(CancellationTokenRegistration registration)
+        {
+            _registration = registration;
+            if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
+            {
+                _registration.Dispose();
+            }
+        }
+
+        public void Complete()
+        {
+            if (Interlocked.Exchange(ref _state, 2) == 1)
+            {
+                _registration.Dispose();
+            }
+        }
+    }
+
     private Task RunAsyncCommand(string opName, NativeAsyncCommandDispatch dispatch, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        PendingCancellation? cancel = ct.CanBeCanceled ? new PendingCancellation() : null;
         int slot = MapLibreNativeCallbacks.AllocateCompletionSlot(_engineToken, result =>
         {
+            cancel?.Complete();
             if (result.Status == MlnStatus.Ok)
             {
                 _ = tcs.TrySetResult();
             }
-            else if (result.Status == MlnStatus.Cancelled && Volatile.Read(ref _disposed) != 0)
+            else if (result.Status == MlnStatus.Cancelled)
             {
-                _ = tcs.TrySetException(new ObjectDisposedException(nameof(NativeMapLibreEngine)));
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    _ = tcs.TrySetException(new ObjectDisposedException(nameof(NativeMapLibreEngine)));
+                }
+                else
+                {
+                    _ = tcs.TrySetCanceled(ct.IsCancellationRequested ? ct : CancellationToken.None);
+                }
             }
             else
             {
@@ -591,8 +650,22 @@ internal sealed unsafe partial class NativeMapLibreEngine
         if (status != MlnStatus.Ok)
         {
             MapLibreNativeCallbacks.CancelCompletionSlot(slot);
+            cancel?.Complete();
             _ = tcs.TrySetException(new InvalidOperationException(
                 $"{opName} dispatch failed ({status}): {diag.GetMessage()}"));
+        }
+        else if (cancel is not null && !tcs.Task.IsCompleted)
+        {
+            cancel.Slot = slot;
+            cancel.Target = tcs;
+            cancel.Attach(ct.Register(
+                static (state, token) =>
+                {
+                    var pending = (PendingCancellation)state!;
+                    MapLibreNativeCallbacks.CancelCompletionSlot(pending.Slot);
+                    _ = ((TaskCompletionSource)pending.Target!).TrySetCanceled(token);
+                },
+                cancel));
         }
 
         return tcs.Task;
@@ -601,6 +674,7 @@ internal sealed unsafe partial class NativeMapLibreEngine
     private void FlushDeferredMapCommands()
     {
         ApplyMapTilePolicy();
+        FlushDeferredBounds();
 
         if (_deferredFitBounds is DeferredFitBounds fit)
         {
@@ -632,6 +706,8 @@ internal sealed unsafe partial class NativeMapLibreEngine
             _deferredProjection = null;
             SendSetProjection(proj);
         }
+
+        FlushDeferredQueriesIfReady();
     }
 
     private void SendSetStyleUrl(string styleUrl)

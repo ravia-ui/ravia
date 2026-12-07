@@ -10,7 +10,7 @@ namespace Ravia.MapLibre;
 /// <c>&lt;Box&gt;</c> so outer borders/padding never offset <see cref="MapMarker"/> overlays,
 /// heading puck coordinates, or pointer hit tests.
 /// </summary>
-public sealed class MapLibreView : RaviaComponent
+public sealed partial class MapLibreView : RaviaComponent, IMapLibreViewEventSink
 {
     private const uint OuterBoxStableKey = 0x4D4C_4258u; // 'MLBX'
     private const uint ViewportStableKey = 0x4D4C_5650u; // 'MLVP'
@@ -25,24 +25,13 @@ public sealed class MapLibreView : RaviaComponent
     private const double MaxWheelZoomDeltaPerEvent = 0.75;
     private const double BearingDegreesPerPt = 0.45;
     private const double PitchDegreesPerPt = 0.35;
-
-    private readonly Action _onStyleLoadedAction;
-    private readonly Action _onMapIdleAction;
-    private readonly Action<string> _onErrorAction;
+    private const float SecondaryDragSlopSq = 16f; // 4 pt
 
     private MapLibreController? _defaultController;
     private MapLibreController? _observedController;
     private bool _isPanning;
     private string? _cachedAttributionSource;
     private byte[]? _cachedAttributionUtf8;
-
-    /// <summary>Creates a <see cref="MapLibreView"/> component with pre-allocated event delegates (0 B steady-state GC).</summary>
-    public MapLibreView()
-    {
-        _onStyleLoadedAction = InvokeStyleLoaded;
-        _onMapIdleAction = InvokeMapIdle;
-        _onErrorAction = InvokeError;
-    }
 
     /// <summary>Optional external camera/style controller; an internal default controller is created when omitted.</summary>
     [Parameter]
@@ -75,6 +64,7 @@ public sealed class MapLibreView : RaviaComponent
     /// <summary>
     /// When <c>true</c> (default), displays MapLibre-style floating navigation controls at the top-right
     /// (Zoom <c>+</c>/<c>−</c>, live-rotating Compass / Reset North, and 2D/3D Flat/Perspective toggle).
+    /// Controlled independently of <see cref="Interactive"/>.
     /// </summary>
     [Parameter]
     public bool ShowNavigationControl { get; set; } = true;
@@ -134,8 +124,9 @@ public sealed class MapLibreView : RaviaComponent
     /// <inheritdoc />
     public override void OnUnmount()
     {
-        DetachControllerCallbacks(_observedController);
-        _isPanning = false;
+        EndViewUserGesture(_observedController);
+        _observedController?.DetachViewSink(this);
+        ResetInteractionTrackingState();
         _observedController = null;
         if (_defaultController is not null)
         {
@@ -146,12 +137,15 @@ public sealed class MapLibreView : RaviaComponent
 
     /// <inheritdoc />
     public override bool AcceptsWheel(int slotId) =>
-        slotId == ViewportEventSlot && WheelZoomMode == WheelZoomMode.Always;
+        slotId == ViewportEventSlot &&
+        Interactive &&
+        ScrollZoomEnabled &&
+        WheelZoomMode == WheelZoomMode.Always;
 
     /// <inheritdoc />
     public override bool AcceptsWheel(int slotId, KeyModifiers modifiers)
     {
-        if (slotId != ViewportEventSlot)
+        if (slotId != ViewportEventSlot || !Interactive || !ScrollZoomEnabled)
         {
             return false;
         }
@@ -165,13 +159,17 @@ public sealed class MapLibreView : RaviaComponent
     }
 
     /// <inheritdoc />
+    public override bool AcceptsContextMenu(int slotId) =>
+        slotId == ViewportEventSlot &&
+        OnContextMenu.HasValue &&
+        (!Interactive || !DragRotateEnabled);
+
+    /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
         MapLibreController controller = ResolveActiveController();
         SyncControllerAndParameters();
 
-        // Styled outer <Box> absorbs border/padding/radius/clip so inner <GpuViewport> content box
-        // has exact (0, 0) origin for <MapMarker> overlays, heading puck, and hit testing.
         Style outerStyle = global::Ravia.Style.Default with
         {
             Position = PositionMode.Relative,
@@ -197,10 +195,20 @@ public sealed class MapLibreView : RaviaComponent
             Overflow = OverflowMode.Clip,
         };
 
-        InteractionFlags interaction = InteractionFlags.Hoverable | InteractionFlags.Scrollable;
+        InteractionFlags interaction = InteractionFlags.Hoverable;
+        if (Interactive && ScrollZoomEnabled && WheelZoomMode != WheelZoomMode.Disabled)
+        {
+            interaction |= InteractionFlags.Scrollable;
+        }
+
         if (OnMapClick.HasValue)
         {
             interaction |= InteractionFlags.Clickable;
+        }
+
+        if (OnMouseMove.HasValue)
+        {
+            interaction |= InteractionFlags.PointerMove;
         }
 
         uint vpNodeIdx = b.OpenGpuViewport(
@@ -222,9 +230,16 @@ public sealed class MapLibreView : RaviaComponent
             if (settledW > 0f && settledH > 0f)
             {
                 controller.SyncViewportMetrics(settledW, settledH, b.DpiScale);
+                if (controller.HasPendingResizeEvent)
+                {
+                    b.EnqueuePostPruneCallback(controller.FlushPendingResizeCallback);
+                }
             }
 
-            _ = b.TryAttachCursorStyle(vpNodeIdx, _isPanning ? CursorStyle.Grabbing : CursorStyle.Grab);
+            CursorStyle cursor = Interactive && DragPanEnabled
+                ? (_isPanning ? CursorStyle.Grabbing : CursorStyle.Grab)
+                : CursorStyle.Default;
+            _ = b.TryAttachCursorStyle(vpNodeIdx, cursor);
             b.SetAccessibilityRole(vpNodeIdx, selfId.Value, ViewportStableKey, AccessibilityRole.Group);
             if (!string.IsNullOrEmpty(AriaLabel))
             {
@@ -236,12 +251,16 @@ public sealed class MapLibreView : RaviaComponent
                 b.SetTestId(vpNodeIdx, selfId.Value, ViewportStableKey, TestId);
             }
 
-            b.RegisterGestureTarget(
-                selfId.Value,
-                ViewportStableKey,
-                vpNodeIdx,
-                ViewportEventSlot,
-                GestureCapabilities.Pan | GestureCapabilities.PanEager | GestureCapabilities.SecondaryPan | GestureCapabilities.Pinch | GestureCapabilities.DoubleTap);
+            GestureCapabilities caps = ComposeGestureCapabilities();
+            if (caps != GestureCapabilities.None)
+            {
+                b.RegisterGestureTarget(
+                    selfId.Value,
+                    ViewportStableKey,
+                    vpNodeIdx,
+                    ViewportEventSlot,
+                    caps);
+            }
         }
 
         MapViewportSnapshot viewport = controller.CreateSnapshot(settledW, settledH, b.DpiScale);
@@ -288,159 +307,6 @@ public sealed class MapLibreView : RaviaComponent
         b.CloseBox();
     }
 
-    /// <inheritdoc />
-    public override void DispatchEvent(int slotId, in UiEvent e)
-    {
-        MapLibreController controller = ResolveActiveController();
-
-        if (e.Kind == UiEventKind.Click)
-        {
-            switch (slotId)
-            {
-                case NavZoomInSlot:
-                    controller.ZoomBy(1.0);
-                    return;
-                case NavZoomOutSlot:
-                    controller.ZoomBy(-1.0);
-                    return;
-                case NavCompassSlot:
-                    controller.ResetNorth();
-                    return;
-                case NavPitchSlot:
-                    controller.TogglePitch();
-                    return;
-            }
-        }
-
-        if (slotId != ViewportEventSlot)
-        {
-            return;
-        }
-
-        switch (e.Kind)
-        {
-            case UiEventKind.PanStart:
-            case UiEventKind.SecondaryPanStart:
-                if (!_isPanning)
-                {
-                    _isPanning = true;
-                    StateHasChanged();
-                }
-
-                break;
-
-            case UiEventKind.PanUpdate:
-                HandlePanUpdate(controller, in e);
-                break;
-
-            case UiEventKind.SecondaryPanUpdate:
-                HandleTiltRotateUpdate(controller, in e);
-                break;
-
-            case UiEventKind.PanEnd:
-            case UiEventKind.SecondaryPanEnd:
-                if (_isPanning)
-                {
-                    _isPanning = false;
-                    StateHasChanged();
-                }
-
-                break;
-
-            case UiEventKind.PinchUpdate:
-                HandlePinchUpdate(controller, in e);
-                break;
-
-            case UiEventKind.Wheel:
-                HandleWheel(controller, in e);
-                break;
-
-            case UiEventKind.DoubleTap:
-                HandleDoubleTap(controller, in e);
-                break;
-
-            case UiEventKind.Click:
-                if (OnMapClick.HasValue && TryGetViewportLocalPoint(e.PointerX, e.PointerY, out float lx, out float ly, out float w, out float h))
-                {
-                    GeoPoint geo = controller.CreateSnapshot(w, h, 1f).Unproject(lx, ly);
-                    OnMapClick.Invoke(new MapLibreTapEvent(geo, lx, ly));
-                }
-
-                break;
-        }
-    }
-
-    private static void HandlePanUpdate(MapLibreController controller, in UiEvent e)
-    {
-        bool isTiltOrRotate = (e.ModifierFlags & (KeyModifiers.Shift | KeyModifiers.Alt)) != 0;
-        if (isTiltOrRotate)
-        {
-            HandleTiltRotateUpdate(controller, in e);
-        }
-        else
-        {
-            var delta = new MapLibreCameraDelta(PanX: e.DeltaX, PanY: e.DeltaY);
-            controller.ApplyCameraDelta(in delta);
-        }
-    }
-
-    private static void HandleTiltRotateUpdate(MapLibreController controller, in UiEvent e)
-    {
-        var delta = new MapLibreCameraDelta(
-            BearingDelta: e.DeltaX * BearingDegreesPerPt,
-            PitchDelta: -e.DeltaY * PitchDegreesPerPt);
-        controller.ApplyCameraDelta(in delta);
-    }
-
-    private void HandlePinchUpdate(MapLibreController controller, in UiEvent e)
-    {
-        double zoomDelta = float.IsFinite(e.Scale) && e.Scale > 0f && MathF.Abs(e.Scale - 1f) > 1e-5f
-            ? Math.Log2(e.Scale)
-            : 0.0;
-        double bearingDelta = float.IsFinite(e.RotationRadians) && MathF.Abs(e.RotationRadians) > 1e-5f
-            ? e.RotationRadians * (180.0 / Math.PI)
-            : 0.0;
-
-        bool hasAnchor = TryResolveZoomAnchor(controller, e.PointerX, e.PointerY, zoomDelta, out float lx, out float ly);
-        var delta = new MapLibreCameraDelta(
-            PanX: e.DeltaX,
-            PanY: e.DeltaY,
-            ZoomDelta: zoomDelta,
-            BearingDelta: bearingDelta,
-            AnchorX: lx,
-            AnchorY: ly,
-            HasAnchor: hasAnchor);
-        controller.ApplyCameraDelta(in delta);
-    }
-
-    private void HandleWheel(MapLibreController controller, in UiEvent e)
-    {
-        if (!float.IsFinite(e.ScrollDeltaY) || MathF.Abs(e.ScrollDeltaY) <= 1e-5f)
-        {
-            return;
-        }
-
-        double deltaZoom = Math.Clamp(e.ScrollDeltaY * WheelZoomSensitivity, -MaxWheelZoomDeltaPerEvent, MaxWheelZoomDeltaPerEvent);
-        bool hasAnchor = TryResolveZoomAnchor(controller, e.PointerX, e.PointerY, deltaZoom, out float lx, out float ly);
-        var delta = new MapLibreCameraDelta(
-            ZoomDelta: deltaZoom,
-            AnchorX: lx,
-            AnchorY: ly,
-            HasAnchor: hasAnchor);
-        controller.ApplyCameraDelta(in delta);
-    }
-
-    private void HandleDoubleTap(MapLibreController controller, in UiEvent e)
-    {
-        bool hasAnchor = TryResolveZoomAnchor(controller, e.PointerX, e.PointerY, deltaZoom: 1.0, out float lx, out float ly);
-        var delta = new MapLibreCameraDelta(
-            ZoomDelta: 1.0,
-            AnchorX: lx,
-            AnchorY: ly,
-            HasAnchor: hasAnchor);
-        controller.ApplyCameraDelta(in delta);
-    }
-
     private bool TryResolveZoomAnchor(
         MapLibreController controller,
         float globalX,
@@ -456,8 +322,6 @@ public sealed class MapLibreView : RaviaComponent
 
         if (controller.Projection == MapProjectionKind.Globe)
         {
-            // Keep the 3D globe centered when zooming out at global zoom or when the pointer lies
-            // over empty space outside the visible globe sphere.
             if (deltaZoom < 0.0 && controller.RenderedCamera.Zoom < 3.5)
             {
                 return false;
@@ -609,13 +473,15 @@ public sealed class MapLibreView : RaviaComponent
         MapLibreController active = ResolveActiveController();
         if (!ReferenceEquals(_observedController, active))
         {
-            DetachControllerCallbacks(_observedController);
+            EndViewUserGesture(_observedController);
+            _observedController?.DetachViewSink(this);
+            ResetInteractionTrackingState();
         }
 
         Observe(ref _observedController, active);
-        active.ViewStyleLoadedHandler = _onStyleLoadedAction;
-        active.ViewMapIdleHandler = _onMapIdleAction;
-        active.ViewErrorHandler = _onErrorAction;
+        active.AttachViewSink(this);
+
+        ReconcileActiveGesturesWithToggles(active);
 
         if (!string.IsNullOrWhiteSpace(StyleJson))
         {
@@ -629,42 +495,6 @@ public sealed class MapLibreView : RaviaComponent
         if (Projection.HasValue)
         {
             active.SetProjection(Projection.Value);
-        }
-    }
-
-    private static void DetachControllerCallbacks(MapLibreController? controller)
-    {
-        if (controller is null)
-        {
-            return;
-        }
-
-        controller.ViewStyleLoadedHandler = null;
-        controller.ViewMapIdleHandler = null;
-        controller.ViewErrorHandler = null;
-    }
-
-    private void InvokeStyleLoaded()
-    {
-        if (OnStyleLoaded.HasValue)
-        {
-            OnStyleLoaded.Invoke();
-        }
-    }
-
-    private void InvokeMapIdle()
-    {
-        if (OnMapIdle.HasValue)
-        {
-            OnMapIdle.Invoke();
-        }
-    }
-
-    private void InvokeError(string message)
-    {
-        if (OnError.HasValue)
-        {
-            OnError.Invoke(message);
         }
     }
 }

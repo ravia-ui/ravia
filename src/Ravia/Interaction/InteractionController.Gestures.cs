@@ -597,7 +597,7 @@ public sealed partial class InteractionController
         _panVelX = 0f;
         _panVelY = 0f;
 
-        _ = CancelPointerPressAndCapture(host, modifiers);
+        _ = CancelPointerPressAndCapture(host, modifiers, isGestureTakeover: true);
         _ = CancelHorizontalPan(host);
 
         if (_panTarget.EventSlotId != ElementNode.NoEventSlot)
@@ -838,7 +838,7 @@ public sealed partial class InteractionController
             _ = host.DragSession.CompleteDrag(arena, host, host.DragSession.FeedbackX, host.DragSession.FeedbackY, modifiers, cancelled: true);
         }
 
-        _ = CancelPointerPressAndCapture(host, modifiers);
+        _ = CancelPointerPressAndCapture(host, modifiers, isGestureTakeover: true);
         _ = CancelEdgePan(host);
         _ = CancelHorizontalPan(host);
     }
