@@ -199,7 +199,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** An interactive page-canvas + map sample supports drag/resize/rotate/pinch/snap/undo shortcuts with bundled variable fonts and exports a pixel-accurate offscreen PNG with `0 B` steady-state GC, and an A2UI v1.0 `<A2UiSurface>` sample streams, binds 2-way `@path` inputs, mixes a custom `@catalogId` control, and passes `Ravia.Testing` + NativeAOT `0 B` steady-state GC checks.
 
-*Status: 🟡 **Ready to commit** (`M5a.1` ✅ `43480e7`; `M5a.2` ✅ `7210ca5`/`4b990bd`; `M5b.1` ✅ `6048b90`/`0c8c2ca`; `M5b.2` ✅ `d809e8b`/`22e64a0`; `M5c.1` ✅ `f0073e9`; `M5c.2` ✅ `77527cc`/`a7b67b4`; `M5c.3a` ✅ `d4a9a78`; `M5c.3b` ✅ `71291e6`/`f63f9a6`; `M5c.3c` ✅ `9ff4a88`/`6b03546`; `M5d` implemented & verified uncommitted — commit closes `M5`; [`milestones/m5.md`](milestones/m5.md)).*
+*Status: ✅ **Done** (`43480e7`, `7210ca5`/`4b990bd`, `6048b90`/`0c8c2ca`, `d809e8b`/`22e64a0`, `f0073e9`, `77527cc`/`a7b67b4`, `d4a9a78`, `71291e6`/`f63f9a6`, `9ff4a88`/`6b03546`, `bf1c75b`; [`milestones/m5.md`](milestones/m5.md)).*
 
 ---
 
@@ -229,7 +229,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** `pt_app` runs on macOS, iOS, and Android over Rust `pt-engine` with feature parity against the Flutter shell, within Ravia's memory and `0 B` GC budgets, a reference Swift/Kotlin native plugin packages and runs cleanly through `RaviaAppBuilder`, and `Ravia.*` NuGet packages are published.
 
-*Status: ⬜ **Not started** ([`milestones/m6.md`](milestones/m6.md) drafted with `§0` open forks `R1`–`R9` grounded against `pt_app` & `pt-engine` — ready to lock forks after `M5d` commits).*
+*Status: ⬜ **Not started** ([`milestones/m6.md`](milestones/m6.md) drafted with `§0` open forks `R1`–`R9` grounded against `pt_app` & `pt-engine` — ready to lock forks and plan `M6a.1`).*
 
 ---
 
