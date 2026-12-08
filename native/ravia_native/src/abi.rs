@@ -9,6 +9,7 @@ use crate::abi_m4b::RippleEffect;
 use crate::abi_m5a::{NodeExt, RichTextSpan, SelectionHighlight};
 use crate::abi_m5a2::{GradientSpec, ImageCrop};
 use crate::abi_m5b1::{CanvasCommand, CanvasPoint};
+use crate::abi_m6c::{ExtraShadow, NodeEffectExt};
 pub use crate::abi_validate::validate_frame_packet;
 use crate::abi_visual::VisualEffect;
 
@@ -17,10 +18,11 @@ pub const MAX_NODES: usize = 4096;
 
 /// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
 ///
-/// Equals `2,097,152 - 1,658,368 = 438,784` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
+/// Equals `2,097,152 - 1,695,232 = 401,920` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
 /// `Ripples`, `NodeExtIndices`, `NodeExts`, `RichTextSpans`, `SelectionHighlights`, `ImageCrops`,
-/// `Gradients`, `CanvasCommands`, and `CanvasPoints`.
-pub const UTF8_CAPACITY_BYTES: usize = 438_784;
+/// `Gradients`, `CanvasCommands`, `CanvasPoints`, `NodeEffectIndices`, `NodeEffects`, and
+/// `ExtraShadows`.
+pub const UTF8_CAPACITY_BYTES: usize = 401_920;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
@@ -548,7 +550,7 @@ pub struct LayoutBox {
     pub content_height: f32,
 }
 
-/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`176` bytes, align `8`).
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`208` bytes, align `8`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct FramePacket {
@@ -562,7 +564,7 @@ pub struct FramePacket {
     pub visual_effects: *const VisualEffect,
     /// Active node count (`<= 4096`, offset `32`).
     pub node_count: u32,
-    /// Active UTF-8 byte count (`<= 438,784`, offset `36`).
+    /// Active UTF-8 byte count (`<= 401,920`, offset `36`).
     pub utf8_byte_count: u32,
     /// Active [`VisualEffect`] side-table entry count (`<= 4095`, offset `40`).
     pub visual_effect_count: u32,
@@ -574,8 +576,8 @@ pub struct FramePacket {
     pub logical_height: f32,
     /// Per-window DPI scale factor (offset `56`).
     pub dpi_scale: f32,
-    /// Reserved alignment padding (offset `60`).
-    pub reserved: u32,
+    /// Per-frame accessibility/rendering bitflags (`FRAME_FLAG_*`, offset `60`).
+    pub frame_flags: u32,
     /// Pointer to `RippleEffect[ripple_count]` side-table (offset `64`).
     pub ripples: *const RippleEffect,
     /// Active [`RippleEffect`] side-table entry count (`<= 64`, offset `72`).
@@ -614,6 +616,16 @@ pub struct FramePacket {
     pub canvas_command_count: u32,
     /// Active [`CanvasPoint`] side-table entry count (`<= 8192`, offset `172`).
     pub canvas_point_count: u32,
+    /// Pointer to 1-based `u16[node_count]` [`NodeEffectExt`] lookup indices (`0` = none, offset `176`).
+    pub node_effect_indices: *const u16,
+    /// Pointer to `NodeEffectExt[node_effect_count]` side-table (offset `184`).
+    pub node_effects: *const NodeEffectExt,
+    /// Pointer to `ExtraShadow[extra_shadow_count]` side-table (offset `192`).
+    pub extra_shadows: *const ExtraShadow,
+    /// Active [`NodeEffectExt`] side-table entry count (`<= 512`, offset `200`).
+    pub node_effect_count: u32,
+    /// Active [`ExtraShadow`] side-table entry count (`<= 512`, offset `204`).
+    pub extra_shadow_count: u32,
 }
 
 /// Native window surface descriptor (`40` bytes, align `8`).
@@ -688,12 +700,13 @@ const _: () = {
     assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
-    assert!(size_of::<FramePacket>() == 176);
+    assert!(size_of::<FramePacket>() == 208);
     assert!(align_of::<FramePacket>() == 8);
     assert!(offset_of!(FramePacket, visual_effects) == 24);
     assert!(offset_of!(FramePacket, node_count) == 32);
     assert!(offset_of!(FramePacket, visual_effect_count) == 40);
     assert!(offset_of!(FramePacket, dpi_scale) == 56);
+    assert!(offset_of!(FramePacket, frame_flags) == 60);
     assert!(offset_of!(FramePacket, ripples) == 64);
     assert!(offset_of!(FramePacket, ripple_count) == 72);
     assert!(offset_of!(FramePacket, node_ext_indices) == 80);
@@ -712,6 +725,11 @@ const _: () = {
     assert!(offset_of!(FramePacket, canvas_points) == 160);
     assert!(offset_of!(FramePacket, canvas_command_count) == 168);
     assert!(offset_of!(FramePacket, canvas_point_count) == 172);
+    assert!(offset_of!(FramePacket, node_effect_indices) == 176);
+    assert!(offset_of!(FramePacket, node_effects) == 184);
+    assert!(offset_of!(FramePacket, extra_shadows) == 192);
+    assert!(offset_of!(FramePacket, node_effect_count) == 200);
+    assert!(offset_of!(FramePacket, extra_shadow_count) == 204);
     assert!(size_of::<RaviaSurfaceDesc>() == 40);
     assert!(align_of::<RaviaSurfaceDesc>() == 8);
     assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
@@ -754,6 +772,12 @@ pub struct ValidatedFramePacket<'a> {
     pub canvas_commands: &'a [CanvasCommand],
     /// Validated [`CanvasPoint`] side-table entries.
     pub canvas_points: &'a [CanvasPoint],
+    /// Validated 1-based [`NodeEffectExt`] indices parallel to `nodes` (empty when unused).
+    pub node_effect_indices: &'a [u16],
+    /// Validated [`NodeEffectExt`] side-table entries.
+    pub node_effects: &'a [NodeEffectExt],
+    /// Validated [`ExtraShadow`] side-table entries.
+    pub extra_shadows: &'a [ExtraShadow],
     /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
     pub root_node_index: u32,
     /// Viewport logical width.
@@ -762,6 +786,8 @@ pub struct ValidatedFramePacket<'a> {
     pub logical_height: f32,
     /// Per-window DPI scale factor.
     pub dpi_scale: f32,
+    /// Per-frame accessibility/rendering bitflags (`FRAME_FLAG_*`).
+    pub frame_flags: u32,
     /// Sanitized OS accessibility text scale multiplier (`[0.5, 4.0]`).
     pub os_text_scale: f32,
 }
@@ -842,6 +868,30 @@ impl<'a> ValidatedFramePacket<'a> {
             return &[];
         };
         self.canvas_commands.get(start..end).unwrap_or(&[])
+    }
+
+    /// Returns the optional [`NodeEffectExt`] attached to `node_index` (`O(1)` lookup).
+    #[must_use]
+    pub fn node_effect(&self, node_index: usize) -> Option<&'a NodeEffectExt> {
+        let one_based = usize::from(*self.node_effect_indices.get(node_index)?);
+        if one_based == 0 {
+            return None;
+        }
+        self.node_effects.get(one_based - 1)
+    }
+
+    /// Returns the contiguous [`ExtraShadow`] slice owned by `fx`.
+    #[must_use]
+    pub fn extra_shadows_for(&self, fx: &NodeEffectExt) -> &'a [ExtraShadow] {
+        let count = usize::from(fx.extra_shadow_count);
+        if count == 0 {
+            return &[];
+        }
+        let start = usize::from(fx.extra_shadow_start);
+        let Some(end) = start.checked_add(count) else {
+            return &[];
+        };
+        self.extra_shadows.get(start..end).unwrap_or(&[])
     }
 }
 

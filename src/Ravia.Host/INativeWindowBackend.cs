@@ -208,4 +208,13 @@ public interface INativeWindowBackend : IDisposable
         _ = onKeyDownWithRepeat;
         _ = hasMatchingShortcut;
     }
+
+    /// <summary>Current OS accessibility and appearance preferences queried from the host platform.</summary>
+    AccessibilityPreferences CurrentAccessibilityPreferences => AccessibilityPreferences.Default;
+
+    /// <summary>Registers a callback invoked on the UI thread whenever OS accessibility or dark/light appearance preferences change.</summary>
+    void SetAccessibilityPreferencesCallback(Action<AccessibilityPreferences>? onChanged)
+    {
+        _ = onChanged;
+    }
 }

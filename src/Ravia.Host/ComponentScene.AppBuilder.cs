@@ -20,7 +20,8 @@ public sealed partial class ComponentScene<TRoot>
         ILocalization? localization = null,
         ThemePalette? lightPalette = null,
         ThemePalette? darkPalette = null,
-        bool? initialDarkTheme = null)
+        bool? initialDarkTheme = null,
+        ThemeFollowMode themeFollowMode = ThemeFollowMode.Explicit)
     {
         ArgumentNullException.ThrowIfNull(rootFactory);
         _deferredRootFactory = rootFactory;
@@ -39,6 +40,7 @@ public sealed partial class ComponentScene<TRoot>
         _interaction = new InteractionController();
         _lightPalette = lightPalette ?? ThemePalettes.Light;
         _darkPalette = darkPalette ?? ThemePalettes.Dark;
+        _themeFollowMode = themeFollowMode;
         _darkTheme = initialDarkTheme ?? (
             !initialPalette.HasValue ||
             initialPalette.Value.GetColor(ThemeColorId.AppBackground) != _lightPalette.GetColor(ThemeColorId.AppBackground));
@@ -110,7 +112,8 @@ public static class ComponentSceneFactory
             localization: configuration.Localization,
             lightPalette: configuration.LightPalette,
             darkPalette: configuration.DarkPalette,
-            initialDarkTheme: configuration.InitialDarkTheme);
+            initialDarkTheme: configuration.InitialDarkTheme,
+            themeFollowMode: configuration.ThemeFollowMode);
     }
 
     /// <summary>Mounts the deferred root component if <paramref name="scene"/> was created via <see cref="CreateDeferred"/>.</summary>

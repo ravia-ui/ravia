@@ -487,7 +487,9 @@ public sealed partial class RaviaDiagnosticsAgent
             nextLogicalH,
             nextDpi,
             nextSafeArea,
-            nextModality);
+            nextModality,
+            cur.PrimaryDisplayFeature,
+            cur.HasDisplayFeature);
         _ = _controller.HandleResize(nextMetrics);
         StepIfManualClockOnUi();
     }

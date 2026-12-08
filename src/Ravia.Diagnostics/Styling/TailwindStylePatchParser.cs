@@ -28,6 +28,7 @@ public static partial class TailwindStylePatchParser
         VisualEffect fx = VisualEffect.Identity;
         NodeExtPatch nodeExt = default;
         GradientAccumulator grad = GradientAccumulator.Empty;
+        EffectsAccumulator effects = default;
 
         if (!string.IsNullOrWhiteSpace(patch.TailwindClasses))
         {
@@ -52,10 +53,20 @@ public static partial class TailwindStylePatchParser
                 }
 
                 string token = span[start..i].ToString();
-                if (!TryApplyToken(token, ref values, ref mask, ref fx, ref nodeExt, ref grad, out errorMessage))
+                if (!TryApplyM6cEffectToken(token, ref effects) &&
+                    !TryApplyToken(token, ref values, ref mask, ref fx, ref nodeExt, ref grad, out errorMessage))
                 {
                     styleOverride = StyleOverride.Empty;
                     return false;
+                }
+
+                if (string.Equals(token, "shadow-none", StringComparison.Ordinal))
+                {
+                    effects.Mask |= NodeEffectPatchMask.ClearExtraShadows;
+                }
+                else if (token is "shadow" or "shadow-sm" or "shadow-md" or "shadow-lg" or "shadow-xl" or "shadow-2xl")
+                {
+                    effects.Mask &= ~NodeEffectPatchMask.ClearExtraShadows;
                 }
             }
         }
@@ -76,6 +87,12 @@ public static partial class TailwindStylePatchParser
             styleOverride = nodeExt.HasAny
                 ? new StyleOverride(in values, mask | StyleOverrideMask.NodeExt, in fx, in nodeExt)
                 : new StyleOverride(in values, mask, in fx);
+        }
+
+        if (effects.HasAny)
+        {
+            NodeEffectPatch builtEffects = effects.Build();
+            styleOverride = styleOverride.WithEffectPatch(in builtEffects);
         }
 
         return true;

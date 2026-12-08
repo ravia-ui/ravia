@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class M4b2bZeroGcTests
 {
     private sealed class LayoutMockRenderer(RaviaGpuContext ctx) : IFrameRenderer

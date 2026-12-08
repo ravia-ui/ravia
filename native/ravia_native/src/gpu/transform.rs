@@ -114,6 +114,23 @@ impl Transform2D {
         [self.a, self.b, self.c, self.d]
     }
 
+    /// Returns the inverse linear 2×2 matrix `[inv_a, inv_b, inv_c, inv_d]` (identity if singular).
+    #[inline]
+    pub fn inverse_linear_matrix(self) -> [f32; 4] {
+        let det = self.a.mul_add(self.d, -(self.b * self.c));
+        if det.abs() < 1e-6 || !det.is_finite() {
+            return [1.0, 0.0, 0.0, 1.0];
+        }
+        let inv = 1.0 / det;
+        [self.d * inv, -self.b * inv, -self.c * inv, self.a * inv]
+    }
+
+    /// Returns the smaller column scale magnitude of the 2×2 linear transform.
+    #[inline]
+    pub fn min_axis_scale(self) -> f32 {
+        self.scale_x().min(self.scale_y())
+    }
+
     #[inline]
     pub const fn transform_point(self, x: f32, y: f32) -> [f32; 2] {
         [

@@ -18,7 +18,7 @@ internal static class TailwindTokenDescriptions
 {
     private static readonly string[] CommonAttrs =
     {
-        "Class", "Style", "@key", "TestId", "AriaLabel", "Selectable", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
+        "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "Selectable", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
         "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp",
         "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress",
     };
@@ -44,15 +44,15 @@ internal static class TailwindTokenDescriptions
         new("TextArea", "Multi-line wrapped UTF-8 text area with vertical scrolling, multi-line selection, wrapped IME preedit, and `Cmd/Ctrl+Enter` submit.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "Rows", "ReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnContextMenu" }),
         new("Icon", "Monochrome vector icon (`Name=\"RaviaIcon\"`, custom SVG `Path`, or embedded `Src=\"asset://{PackageId}/...\"`) rasterized into the GPU glyph atlas with `O(1)` theme color tinting.",
-            new[] { "Name", "Path", "Src", "ViewBox", "StrokeWidth", "Class", "Style", "@key", "TestId", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown" }),
+            new[] { "Name", "Path", "Src", "ViewBox", "StrokeWidth", "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("Popover", "Single-pass anchored overlay escaping `<ScrollView>` clips with auto-flip and optional focus trap.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "IsOpen", "Placement", "Offset", "DismissOnOutsideClick", "TrapFocus", "OnClose" }),
         new("Tooltip", "Single-pass hover/focus tooltip anchored to its parent element.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Placement", "Offset" }),
         new("Image", "Zero-LOH async decoded image (`object-cover`/`contain`/`fill`/`none`) with focal/zoom UV crop (`FocalX`/`FocalY`/`Zoom`/`Crop`) and bounded LRU GPU cache.",
-            new[] { "Class", "Style", "@key", "TestId", "Alt", "AriaLabel", "Src", "Asset", "Fit", "Placeholder", "FocalX", "FocalY", "Zoom", "Crop", "OnLoad", "OnError", "OnContextMenu" }),
+            new[] { "Class", "Style", "@key", "HeroKey", "TestId", "Alt", "AriaLabel", "Src", "Asset", "Fit", "Placeholder", "FocalX", "FocalY", "Zoom", "Crop", "OnLoad", "OnError", "OnContextMenu" }),
         new("SvgImage", "Multi-color vector SVG image rasterized via pure-Rust `resvg` at physical HiDPI pixel size into the bounded GPU image cache (`Src` or inline `Svg` + `CacheKey`).",
-            new[] { "Class", "Style", "@key", "TestId", "Alt", "AriaLabel", "Src", "Svg", "CacheKey", "Fit", "Placeholder", "FocalX", "FocalY", "Zoom", "Crop", "OnLoad", "OnError", "OnContextMenu" }),
+            new[] { "Class", "Style", "@key", "HeroKey", "TestId", "Alt", "AriaLabel", "Src", "Svg", "CacheKey", "Fit", "Placeholder", "FocalX", "FocalY", "Zoom", "Crop", "OnLoad", "OnError", "OnContextMenu" }),
         new("GpuViewport", "Zero-copy offscreen `wgpu` texture & custom WGSL render-pass container (`IGpuViewport`) supporting direct `.ravia` HUD overlays at 120 Hz.",
             new[] { "Class", "Style", "@key", "TestId", "Viewport", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("VideoSurface", "Low-level zero-copy single-pass hardware YUV (`NV12`/`P010`) video surface with automatic `<NativeHost>` DRM underlay fallback (`DrmProtected=\"true\"`). For batteries-included playback with aspect-fit and transport controls, use `<Video>` from `Ravia.Video`.",
@@ -64,7 +64,7 @@ internal static class TailwindTokenDescriptions
         new("LayoutBox", "Measured-bounds container exposing its settled `Ravia.LayoutBox` via `Context` (default `bounds`) for container-adaptive layouts with 0 B GC.",
             new[] { "Class", "Style", "Context", "@key", "TestId", "AriaLabel" }),
         new("Canvas", "Hardware-accelerated 2D vector drawing primitive (`OnPaint=\"Method(ref CanvasDrawContext[, float, float])\"`) with zero-GC `FrameArena` draw-lists, rotated nested rounded clips, and optional `.ravia` overlay children.",
-            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "OnPaint", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
+            new[] { "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "OnPaint", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
         new("Draggable", "Zero-GC, zero-boxing in-app drag source staging a typed `Payload` with optional inline `<Feedback>` `OverlayPortal`.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Payload", "Trigger", "OnDragStart", "OnDragEnd", "OnClick", "OnContextMenu" }),
         new("DropTarget", "Zero-GC, zero-boxing in-app drop zone receiving typed `TPayload` drags with `CanAccept`, `OnDragEnter`, `OnDragOver`, `OnDragLeave`, and `OnDrop` (`DropEventArgs` inverse-transformed local coordinates).",
@@ -286,6 +286,21 @@ internal static class TailwindTokenDescriptions
         if (token.StartsWith("shadow", StringComparison.Ordinal) || token.StartsWith("ring", StringComparison.Ordinal))
         {
             return $"{prefix}Analytic SDF shadow / focus-ring utility `{token}`.";
+        }
+
+        if (token.StartsWith("backdrop-blur", StringComparison.Ordinal))
+        {
+            return $"{prefix}Dual-Kawase GPU backdrop frosted-glass blur utility `{token}` (auto-degrades on `PrefersReducedTransparency` / `PrefersHighContrast`).";
+        }
+
+        if (token.StartsWith("backdrop-saturate", StringComparison.Ordinal))
+        {
+            return $"{prefix}Rec. 709 GPU backdrop color saturation utility `{token}`.";
+        }
+
+        if (token.StartsWith("blur", StringComparison.Ordinal))
+        {
+            return $"{prefix}Dual-Kawase GPU foreground full-subtree blur utility `{token}` (0 Flexbox relayouts).";
         }
 
         if (token.StartsWith("opacity-", StringComparison.Ordinal))

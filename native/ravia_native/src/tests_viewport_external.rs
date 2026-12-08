@@ -164,7 +164,7 @@ fn render_vp_frame(
         logical_width: w as f32,
         logical_height: h as f32,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let palette = ThemePalette::default();

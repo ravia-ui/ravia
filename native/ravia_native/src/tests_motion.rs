@@ -163,7 +163,7 @@ fn visual_effect_validation_rejects_malformed_packets() {
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let res = unsafe { validate_frame_packet(&raw const bad_empty) };
@@ -197,7 +197,7 @@ fn visual_effect_validation_rejects_malformed_packets() {
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let res3 = unsafe { validate_frame_packet(&raw const bad_index) };
@@ -217,7 +217,7 @@ fn visual_effect_validation_rejects_malformed_packets() {
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let res4 = unsafe { validate_frame_packet(&raw const overlap_pkt) };
@@ -259,7 +259,7 @@ fn layout_cache_skips_taffy_on_visual_only_motion_and_invalidates_on_layout_chan
             logical_width: 300.0,
             logical_height: 200.0,
             dpi_scale: 2.0,
-            reserved: 0,
+            frame_flags: 0,
             ..FramePacket::empty()
         };
         let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
@@ -282,7 +282,7 @@ fn layout_cache_skips_taffy_on_visual_only_motion_and_invalidates_on_layout_chan
         logical_width: 300.0,
         logical_height: 200.0,
         dpi_scale: 2.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated2 = unsafe { validate_frame_packet(&raw const pkt2) }.expect("valid");
@@ -322,7 +322,7 @@ fn layout_cache_distinguishes_text_slice_boundaries() {
         logical_width: 300.0,
         logical_height: 200.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut vtp1 = unsafe { validate_frame_packet(&raw const tp1) }.expect("valid");
@@ -344,7 +344,7 @@ fn layout_cache_distinguishes_text_slice_boundaries() {
         logical_width: 300.0,
         logical_height: 200.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut vtp2 = unsafe { validate_frame_packet(&raw const tp2) }.expect("valid");
@@ -406,7 +406,7 @@ fn headless_gpu_renders_translate_hierarchical_opacity_and_culls_overlay() {
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
@@ -443,7 +443,7 @@ fn headless_gpu_renders_translate_hierarchical_opacity_and_culls_overlay() {
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated_ov = unsafe { validate_frame_packet(&raw const ov_pkt) }.expect("valid");
@@ -500,7 +500,7 @@ fn headless_gpu_renders_bit_exact_90_and_45_degree_rotation() {
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated_rot = unsafe { validate_frame_packet(&raw const rot_pkt) }.expect("valid");
@@ -575,7 +575,7 @@ fn headless_gpu_renders_180_degree_rotation_without_displacement() {
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
@@ -683,7 +683,7 @@ fn headless_gpu_native_host_hole_punch_respects_partial_opacity() {
         logical_width: 120.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated_half = unsafe { validate_frame_packet(&raw const pkt_half) }.expect("valid");
@@ -775,7 +775,7 @@ fn headless_gpu_native_host_hole_punch_respects_rotated_ancestor() {
         logical_width: 120.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated_rot = unsafe { validate_frame_packet(&raw const pkt_rot) }.expect("valid");
@@ -850,7 +850,7 @@ fn headless_gpu_native_host_hole_punch_not_culled_near_clip_edge_under_rotation(
         logical_width: 100.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");

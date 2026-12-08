@@ -25,6 +25,9 @@ internal unsafe partial struct FrameBuilderState
     private readonly GradientSpec* _gradients;
     private readonly CanvasCommand* _canvasCommands;
     private readonly CanvasPoint* _canvasPoints;
+    private readonly ushort* _nodeEffectIndices;
+    private readonly NodeEffectExt* _nodeEffects;
+    private readonly ExtraShadow* _extraShadows;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -45,6 +48,14 @@ internal unsafe partial struct FrameBuilderState
     private uint _gradientCount;
     private uint _canvasCommandCount;
     private uint _canvasPointCount;
+    private uint _nodeEffectCount;
+    private uint _extraShadowCount;
+    private int _heroRouteDepth;
+    private int _heroRouteOverflowDepth;
+    private HeroRouteContext _heroRoute0;
+    private HeroRouteContext _heroRoute1;
+    private HeroRouteContext _heroRoute2;
+    private HeroRouteContext _heroRoute3;
     private uint _rootNodeIndex;
     private bool _truncated;
     private bool _hasOverlays;
@@ -78,6 +89,9 @@ internal unsafe partial struct FrameBuilderState
         _gradients = arena.GetActiveGradientsPointer();
         _canvasCommands = arena.GetActiveCanvasCommandsPointer();
         _canvasPoints = arena.GetActiveCanvasPointsPointer();
+        _nodeEffectIndices = arena.GetActiveNodeEffectIndicesPointer();
+        _nodeEffects = arena.GetActiveNodeEffectsPointer();
+        _extraShadows = arena.GetActiveExtraShadowsPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -98,6 +112,14 @@ internal unsafe partial struct FrameBuilderState
         _gradientCount = 0;
         _canvasCommandCount = 0;
         _canvasPointCount = 0;
+        _nodeEffectCount = 0;
+        _extraShadowCount = 0;
+        _heroRouteDepth = 0;
+        _heroRouteOverflowDepth = 0;
+        _heroRoute0 = default;
+        _heroRoute1 = default;
+        _heroRoute2 = default;
+        _heroRoute3 = default;
         _rootNodeIndex = ElementNode.NoneIndex;
         _truncated = false;
         _hasOverlays = false;
@@ -613,9 +635,27 @@ internal unsafe partial struct FrameBuilderState
         Style effectiveStyle = style;
         NodeExt diagNodeExt = default;
         bool hasDiagNodeExt = false;
+        NodeEffectPatch diagEffects = default;
+        bool hasDiagEffects = false;
         if (!skipDiagnosticsPatch)
         {
-            ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref effectiveStyle, ref diagNodeExt, out hasDiagNodeExt);
+            ApplyDiagnosticsOverrideIfAny(
+                componentId,
+                stableKey,
+                ref effectiveStyle,
+                ref diagNodeExt,
+                out hasDiagNodeExt,
+                out diagEffects,
+                out hasDiagEffects);
+        }
+        else if (_componentHost is { HasDiagnosticsOverrides: true } &&
+                 componentId != 0 &&
+                 stableKey != 0 &&
+                 _componentHost.TryGetDiagnosticsStyleOverride(componentId, stableKey, out StyleOverride diagFxOverride) &&
+                 diagFxOverride.HasEffects)
+        {
+            diagEffects = diagFxOverride.Effects;
+            hasDiagEffects = true;
         }
 
         InteractionFlags effectiveInteraction = _suppressInteractionDepth > 0
@@ -627,6 +667,7 @@ internal unsafe partial struct FrameBuilderState
 
         uint index = _nodeCount++;
         _nodeExtIndices[index] = 0;
+        _nodeEffectIndices[index] = 0;
         ElementNode* node = _nodes + index;
         node->Kind = kind;
         node->InteractionFlags = effectiveInteraction;
@@ -646,6 +687,11 @@ internal unsafe partial struct FrameBuilderState
         if (hasDiagNodeExt)
         {
             _ = TryAttachNodeExt(index, in diagNodeExt);
+        }
+
+        if (hasDiagEffects)
+        {
+            ApplyNodeEffectPatch(index, in diagEffects, preserveDiagnosticsOverride: false);
         }
 
         if ((effectiveStyle.Flags & StyleFlags.OverlayPortal) != 0)

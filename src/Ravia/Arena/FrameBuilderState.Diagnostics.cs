@@ -24,6 +24,8 @@ internal unsafe partial struct FrameBuilderState
         state._gradientCount = arena.GradientCount;
         state._canvasCommandCount = arena.CanvasCommandCount;
         state._canvasPointCount = arena.CanvasPointCount;
+        state._nodeEffectCount = arena.NodeEffectCount;
+        state._extraShadowCount = arena.ExtraShadowCount;
         state._rootNodeIndex = arena.RootNodeIndex;
         state._hasOverlays = arena.HasOverlays;
         state._stack[0] = new ContainerStackEntry(attachContainerIdx, attachLastChildIdx);
@@ -77,7 +79,22 @@ internal unsafe partial struct FrameBuilderState
         ref NodeExt nodeExt,
         out bool modifiedNodeExt)
     {
+        ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref style, ref nodeExt, out modifiedNodeExt, out _, out _);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ApplyDiagnosticsOverrideIfAny(
+        uint componentId,
+        uint stableKey,
+        ref Style style,
+        ref NodeExt nodeExt,
+        out bool modifiedNodeExt,
+        out NodeEffectPatch effectPatch,
+        out bool hasEffectPatch)
+    {
         modifiedNodeExt = false;
+        effectPatch = default;
+        hasEffectPatch = false;
         if (_componentHost is not { HasDiagnosticsOverrides: true } || componentId == 0 || stableKey == 0)
         {
             return;
@@ -93,6 +110,12 @@ internal unsafe partial struct FrameBuilderState
         {
             patch.ApplyNodeExtTo(ref nodeExt);
             modifiedNodeExt = true;
+        }
+
+        if (patch.HasEffects)
+        {
+            effectPatch = patch.Effects;
+            hasEffectPatch = true;
         }
 
         if (patch.HasGradient)

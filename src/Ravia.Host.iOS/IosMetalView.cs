@@ -16,6 +16,11 @@ public sealed class IosMetalView : UIView
     private IosAccessibilityProjection? _accessibility;
     private NSObject? _kbWillChangeObserver;
     private NSObject? _kbWillHideObserver;
+    private NSObject? _reduceMotionObserver;
+    private NSObject? _reduceTransparencyObserver;
+    private NSObject? _darkerColorsObserver;
+    private NSObject? _invertColorsObserver;
+    private IUITraitChangeRegistration? _traitChangeRegistration;
     private float _keyboardOverlapPt;
     private readonly NSSetEnumerator _touchEnumerator;
     private TouchEventKind _pendingTouchKind;
@@ -78,7 +83,63 @@ public sealed class IosMetalView : UIView
             UpdateKeyboardOverlap(overlap);
         });
         _kbWillHideObserver = UIKeyboard.Notifications.ObserveWillHide((_, _) => UpdateKeyboardOverlap(0f));
+        _reduceMotionObserver = UIApplication.Notifications.ObserveReduceMotionStatusDidChange((_, _) => SyncAccessibilityPreferences());
+        _reduceTransparencyObserver = UIApplication.Notifications.ObserveReduceTransparencyStatusDidChange((_, _) => SyncAccessibilityPreferences());
+        _darkerColorsObserver = UIApplication.Notifications.ObserveDarkerSystemColorsStatusDidChange((_, _) => SyncAccessibilityPreferences());
+        _invertColorsObserver = UIApplication.Notifications.ObserveInvertColorsStatusDidChange((_, _) => SyncAccessibilityPreferences());
+
+        if (OperatingSystem.IsIOSVersionAtLeast(17))
+        {
+            _traitChangeRegistration = RegisterForTraitChanges(
+                [typeof(UITraitUserInterfaceStyle), typeof(UITraitPreferredContentSizeCategory), typeof(UITraitAccessibilityContrast)],
+                (_, _) => SyncAccessibilityPreferences());
+        }
     }
+
+    /// <summary>Queries live iOS accessibility, Dynamic Type scale, and Light/Dark appearance preferences.</summary>
+    public AccessibilityPreferences QueryAccessibilityPreferences()
+    {
+        float rawScale = (float)UIFontMetrics.DefaultMetrics.GetScaledValue(16f) / 16f;
+        float textScale = float.IsFinite(rawScale) ? Math.Clamp(rawScale, 0.5f, 4.0f) : 1f;
+        SystemColorScheme scheme = TraitCollection.UserInterfaceStyle == UIUserInterfaceStyle.Dark
+            ? SystemColorScheme.Dark
+            : SystemColorScheme.Light;
+
+        return new AccessibilityPreferences(
+            prefersReducedMotion: UIAccessibility.IsReduceMotionEnabled,
+            prefersReducedTransparency: UIAccessibility.IsReduceTransparencyEnabled,
+            prefersHighContrast: UIAccessibility.DarkerSystemColorsEnabled,
+            invertColors: UIAccessibility.IsInvertColorsEnabled,
+            systemColorScheme: scheme,
+            osTextScale: textScale);
+    }
+
+    internal void SyncAccessibilityPreferences(bool renderIfDirty = true)
+    {
+        if (_controller is null)
+        {
+            return;
+        }
+
+        AccessibilityPreferences prefs = QueryAccessibilityPreferences();
+        _ = _controller.UpdateAccessibilityPreferences(in prefs, renderIfDirty);
+        if (renderIfDirty)
+        {
+            _displayLink?.RequestFrame();
+        }
+    }
+
+#pragma warning disable CA1422 // Pre-iOS-17 trait-change fallback; iOS 17+ uses RegisterForTraitChanges above.
+    /// <inheritdoc />
+    public override void TraitCollectionDidChange(UITraitCollection? previousTraitCollection)
+    {
+        base.TraitCollectionDidChange(previousTraitCollection);
+        if (!OperatingSystem.IsIOSVersionAtLeast(17))
+        {
+            SyncAccessibilityPreferences();
+        }
+    }
+#pragma warning restore CA1422
 
     /// <summary>Computes the current per-view logical, physical, and safe-area <see cref="ViewportMetrics"/>.</summary>
     public ViewportMetrics ComputeMetrics()
@@ -274,8 +335,26 @@ public sealed class IosMetalView : UIView
         {
             _kbWillChangeObserver?.Dispose();
             _kbWillHideObserver?.Dispose();
+            _reduceMotionObserver?.Dispose();
+            _reduceTransparencyObserver?.Dispose();
+            _darkerColorsObserver?.Dispose();
+            _invertColorsObserver?.Dispose();
+            if (_traitChangeRegistration is not null && OperatingSystem.IsIOSVersionAtLeast(17))
+            {
+                UnregisterForTraitChanges(_traitChangeRegistration);
+            }
+
             _kbWillChangeObserver = null;
             _kbWillHideObserver = null;
+            _reduceMotionObserver = null;
+            _reduceTransparencyObserver = null;
+            _darkerColorsObserver = null;
+            _invertColorsObserver = null;
+            _traitChangeRegistration = null;
+            _controller = null;
+            _touchRecognizer = null;
+            _displayLink = null;
+            _accessibility = null;
         }
 
         base.Dispose(disposing);

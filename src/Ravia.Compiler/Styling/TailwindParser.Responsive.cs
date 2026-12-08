@@ -293,12 +293,15 @@ internal static partial class TailwindParser
         CompiledStyleSpec spec,
         TailwindColor? baseShadowColor,
         bool baseHasRealShadowColor,
-        ref bool earlierVariantMutatedShadowColor)
+        ref bool earlierVariantMutatedShadowColor,
+        TailwindColor? baseRingColor,
+        bool baseHasVisibleRingColor,
+        ref bool earlierVariantClearedRing)
     {
-        if (spec.Sm is not null) FinalizeVariantShadowColor(spec.Sm.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        if (spec.Md is not null) FinalizeVariantShadowColor(spec.Md.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        if (spec.Lg is not null) FinalizeVariantShadowColor(spec.Lg.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        if (spec.Xl is not null) FinalizeVariantShadowColor(spec.Xl.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
+        if (spec.Sm is not null) FinalizeVariantShadowColor(spec.Sm.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        if (spec.Md is not null) FinalizeVariantShadowColor(spec.Md.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        if (spec.Lg is not null) FinalizeVariantShadowColor(spec.Lg.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        if (spec.Xl is not null) FinalizeVariantShadowColor(spec.Xl.Base, baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
     }
 
     private static void FinalizeStateShadowColors(
@@ -307,13 +310,16 @@ internal static partial class TailwindParser
         Func<ResponsiveBucket, StyleDelta> selectResponsive,
         TailwindColor? baseShadowColor,
         bool baseHasRealShadowColor,
-        ref bool earlierVariantMutatedShadowColor)
+        ref bool earlierVariantMutatedShadowColor,
+        TailwindColor? baseRingColor,
+        bool baseHasVisibleRingColor,
+        ref bool earlierVariantClearedRing)
     {
-        FinalizeVariantShadowColor(selectUnscoped(spec), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        if (spec.Sm is not null) FinalizeVariantShadowColor(selectResponsive(spec.Sm), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        if (spec.Md is not null) FinalizeVariantShadowColor(selectResponsive(spec.Md), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        if (spec.Lg is not null) FinalizeVariantShadowColor(selectResponsive(spec.Lg), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        if (spec.Xl is not null) FinalizeVariantShadowColor(selectResponsive(spec.Xl), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
+        FinalizeVariantShadowColor(selectUnscoped(spec), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        if (spec.Sm is not null) FinalizeVariantShadowColor(selectResponsive(spec.Sm), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        if (spec.Md is not null) FinalizeVariantShadowColor(selectResponsive(spec.Md), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        if (spec.Lg is not null) FinalizeVariantShadowColor(selectResponsive(spec.Lg), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        if (spec.Xl is not null) FinalizeVariantShadowColor(selectResponsive(spec.Xl), baseShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, baseRingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
     }
 
     private struct MultiSegmentShadowState
@@ -321,6 +327,9 @@ internal static partial class TailwindParser
         public TailwindColor? Color;
         public bool HasRealShadowColor;
         public bool Mutated;
+        public TailwindColor? RingColor;
+        public bool HasVisibleRingColor;
+        public bool RingCleared;
     }
 
     private static void FinalizeMultiSegmentShadowColors(List<ClassSegment> segments)
@@ -347,23 +356,34 @@ internal static partial class TailwindParser
 
         // 2. Responsive base deltas (sm -> md -> lg -> xl), then interactive states (Hover -> Focus -> Active).
         bool mutated = state.Mutated;
-        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Sm, state.Color, state.HasRealShadowColor, ref mutated);
-        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Md, state.Color, state.HasRealShadowColor, ref mutated);
-        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Lg, state.Color, state.HasRealShadowColor, ref mutated);
-        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Xl, state.Color, state.HasRealShadowColor, ref mutated);
+        bool ringCleared = state.RingCleared;
+        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Sm, state.Color, state.HasRealShadowColor, ref mutated, state.RingColor, state.HasVisibleRingColor, ref ringCleared);
+        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Md, state.Color, state.HasRealShadowColor, ref mutated, state.RingColor, state.HasVisibleRingColor, ref ringCleared);
+        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Lg, state.Color, state.HasRealShadowColor, ref mutated, state.RingColor, state.HasVisibleRingColor, ref ringCleared);
+        FinalizeMultiSegmentResponsiveBase(segments, TailwindBreakpoint.Xl, state.Color, state.HasRealShadowColor, ref mutated, state.RingColor, state.HasVisibleRingColor, ref ringCleared);
 
-        FinalizeMultiSegmentState(segments, static s => s.Hover, static b => b.Hover, state.Color, state.HasRealShadowColor, ref mutated);
-        FinalizeMultiSegmentState(segments, static s => s.Focus, static b => b.Focus, state.Color, state.HasRealShadowColor, ref mutated);
-        FinalizeMultiSegmentState(segments, static s => s.Active, static b => b.Active, state.Color, state.HasRealShadowColor, ref mutated);
+        FinalizeMultiSegmentState(segments, static s => s.Hover, static b => b.Hover, state.Color, state.HasRealShadowColor, ref mutated, state.RingColor, state.HasVisibleRingColor, ref ringCleared);
+        FinalizeMultiSegmentState(segments, static s => s.Focus, static b => b.Focus, state.Color, state.HasRealShadowColor, ref mutated, state.RingColor, state.HasVisibleRingColor, ref ringCleared);
+        FinalizeMultiSegmentState(segments, static s => s.Active, static b => b.Active, state.Color, state.HasRealShadowColor, ref mutated, state.RingColor, state.HasVisibleRingColor, ref ringCleared);
     }
 
     private static void FinalizeBaseSegmentDelta(StyleDelta delta, ref MultiSegmentShadowState state)
     {
-        if (delta.HasRingPreset && !delta.ShadowColorExplicit)
+        FinalizeRingColorOnDelta(delta, state.RingColor, state.HasVisibleRingColor, state.RingCleared);
+        if (delta.RingCleared)
         {
-            delta.ShadowColor = TailwindColor.FromTheme("FocusRing");
+            state.RingColor = null;
+            state.HasVisibleRingColor = false;
+            state.RingCleared = true;
         }
-        else if (delta.HasShadowPreset && !delta.ShadowColorExplicit)
+        else if (delta.RingColor.HasValue)
+        {
+            state.RingColor = delta.RingColor;
+            state.HasVisibleRingColor = IsVisibleShadowColor(delta.RingColor);
+            state.RingCleared = !state.HasVisibleRingColor;
+        }
+
+        if (delta.HasShadowPreset && !delta.ShadowColorExplicit)
         {
             if (!state.HasRealShadowColor)
             {
@@ -379,16 +399,11 @@ internal static partial class TailwindParser
             }
         }
 
-        if (delta.HasRingPreset || delta.ShadowColorFromRing)
-        {
-            state.HasRealShadowColor = false;
-            state.Mutated = true;
-        }
-        else if (delta.ShadowColor.HasValue)
+        if (delta.ShadowColor.HasValue)
         {
             state.Color = delta.ShadowColor;
             state.HasRealShadowColor = IsVisibleShadowColor(delta.ShadowColor);
-            state.Mutated = false;
+            state.Mutated = !state.HasRealShadowColor;
         }
     }
 
@@ -396,11 +411,16 @@ internal static partial class TailwindParser
     {
         bool bothReal = a.HasRealShadowColor && b.HasRealShadowColor;
         bool sameColor = Nullable.Equals(a.Color, b.Color);
+        bool bothRing = a.HasVisibleRingColor && b.HasVisibleRingColor;
+        bool sameRing = Nullable.Equals(a.RingColor, b.RingColor);
         return new MultiSegmentShadowState
         {
             Color = sameColor ? a.Color : null,
             HasRealShadowColor = bothReal,
             Mutated = a.Mutated || b.Mutated,
+            RingColor = sameRing ? a.RingColor : null,
+            HasVisibleRingColor = bothRing,
+            RingCleared = a.RingCleared || b.RingCleared,
         };
     }
 
@@ -409,15 +429,18 @@ internal static partial class TailwindParser
         TailwindBreakpoint bp,
         TailwindColor? baseShadowColor,
         bool baseHasRealShadowColor,
-        ref bool mutated)
+        ref bool mutated,
+        TailwindColor? baseRingColor,
+        bool baseHasVisibleRingColor,
+        ref bool ringCleared)
     {
         for (int i = 0; i < segments.Count; i++)
         {
             ClassSegment seg = segments[i];
             ResponsiveBucket? tb = seg.Primary.GetBreakpoint(bp);
-            if (tb is not null) FinalizeVariantShadowColor(tb.Base, baseShadowColor, baseHasRealShadowColor, ref mutated);
+            if (tb is not null) FinalizeVariantShadowColor(tb.Base, baseShadowColor, baseHasRealShadowColor, ref mutated, baseRingColor, baseHasVisibleRingColor, ref ringCleared);
             ResponsiveBucket? fb = seg.FalseBranch?.GetBreakpoint(bp);
-            if (fb is not null) FinalizeVariantShadowColor(fb.Base, baseShadowColor, baseHasRealShadowColor, ref mutated);
+            if (fb is not null) FinalizeVariantShadowColor(fb.Base, baseShadowColor, baseHasRealShadowColor, ref mutated, baseRingColor, baseHasVisibleRingColor, ref ringCleared);
         }
     }
 
@@ -427,13 +450,16 @@ internal static partial class TailwindParser
         Func<ResponsiveBucket, StyleDelta> selectResponsive,
         TailwindColor? baseShadowColor,
         bool baseHasRealShadowColor,
-        ref bool mutated)
+        ref bool mutated,
+        TailwindColor? baseRingColor,
+        bool baseHasVisibleRingColor,
+        ref bool ringCleared)
     {
         for (int i = 0; i < segments.Count; i++)
         {
             ClassSegment seg = segments[i];
-            FinalizeVariantShadowColor(selectUnscoped(seg.Primary), baseShadowColor, baseHasRealShadowColor, ref mutated);
-            if (seg.FalseBranch is not null) FinalizeVariantShadowColor(selectUnscoped(seg.FalseBranch), baseShadowColor, baseHasRealShadowColor, ref mutated);
+            FinalizeVariantShadowColor(selectUnscoped(seg.Primary), baseShadowColor, baseHasRealShadowColor, ref mutated, baseRingColor, baseHasVisibleRingColor, ref ringCleared);
+            if (seg.FalseBranch is not null) FinalizeVariantShadowColor(selectUnscoped(seg.FalseBranch), baseShadowColor, baseHasRealShadowColor, ref mutated, baseRingColor, baseHasVisibleRingColor, ref ringCleared);
         }
 
         TailwindBreakpoint[] bps = { TailwindBreakpoint.Sm, TailwindBreakpoint.Md, TailwindBreakpoint.Lg, TailwindBreakpoint.Xl };
@@ -443,9 +469,9 @@ internal static partial class TailwindParser
             {
                 ClassSegment seg = segments[i];
                 ResponsiveBucket? tb = seg.Primary.GetBreakpoint(bps[b]);
-                if (tb is not null) FinalizeVariantShadowColor(selectResponsive(tb), baseShadowColor, baseHasRealShadowColor, ref mutated);
+                if (tb is not null) FinalizeVariantShadowColor(selectResponsive(tb), baseShadowColor, baseHasRealShadowColor, ref mutated, baseRingColor, baseHasVisibleRingColor, ref ringCleared);
                 ResponsiveBucket? fb = seg.FalseBranch?.GetBreakpoint(bps[b]);
-                if (fb is not null) FinalizeVariantShadowColor(selectResponsive(fb), baseShadowColor, baseHasRealShadowColor, ref mutated);
+                if (fb is not null) FinalizeVariantShadowColor(selectResponsive(fb), baseShadowColor, baseHasRealShadowColor, ref mutated, baseRingColor, baseHasVisibleRingColor, ref ringCleared);
             }
         }
     }

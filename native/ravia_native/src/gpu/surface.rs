@@ -232,6 +232,7 @@ impl RaviaSurface {
         let next_h = physical_height.min(self.max_texture_dim);
         if self.config.width != next_w || self.config.height != next_h {
             self.capture_target = None;
+            self.renderer.release_blur_pool();
         }
         self.config.width = next_w;
         self.config.height = next_h;

@@ -840,7 +840,7 @@ public sealed class M5c2NativeEngineUnitTests
         Assert.Equal(212, sizeof(Style));
         Assert.Equal(32, sizeof(NodeExt));
         Assert.Equal(64, sizeof(CanvasCommand));
-        Assert.Equal(176, sizeof(FramePacket));
+        Assert.Equal(208, sizeof(FramePacket));
         Assert.Equal(16, sizeof(GpuViewportOptions));
         Assert.Equal(32, sizeof(GpuViewportStats));
     }

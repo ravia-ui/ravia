@@ -368,6 +368,7 @@ internal sealed partial class RazorCodeEmitter
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
         string? selectableExpr = null;
+        string? heroKeyExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -385,6 +386,9 @@ internal sealed partial class RazorCodeEmitter
                 explicitKeyExpr = attr.Value;
             }
             else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
+            {
+            }
+            else if (TryParseHeroKeyAttribute(attr, ref heroKeyExpr))
             {
             }
             else if (TryParseSelectableAttribute(attr, "RichText", ref selectableExpr))
@@ -458,7 +462,7 @@ internal sealed partial class RazorCodeEmitter
 
         AppendIndent(inner);
         bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
-        bool captureNode = ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null || needsNodeVisuals;
+        bool captureNode = ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null || needsNodeVisuals || heroKeyExpr is not null;
         string? nodeVar = null;
         if (captureNode)
         {
@@ -469,7 +473,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("b.EndRichText();");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyVar, inner, testIdExpr);
         EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, inner);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner, heroKeyExpr);
 
         AppendIndent(indent);
         _renderBody.AppendLine("}");

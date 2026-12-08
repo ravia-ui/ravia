@@ -50,6 +50,18 @@ public sealed class RaviaTestHostOptions
     public bool EnableThemeToggleKey { get; init; } = true;
 
     /// <summary>
+    /// Controls whether the test host follows <see cref="AccessibilityPreferences.SystemColorScheme"/> automatically
+    /// (<see cref="ThemeFollowMode.System"/>) or stays explicitly app-controlled (<see cref="ThemeFollowMode.Explicit"/>).
+    /// </summary>
+    public ThemeFollowMode ThemeFollowMode { get; init; } = ThemeFollowMode.Explicit;
+
+    /// <summary>
+    /// Optional initial OS <see cref="AccessibilityPreferences"/> synchronized into the scene <em>before</em> Frame 1
+    /// (verifying zero Frame-1 theme/accessibility flash).
+    /// </summary>
+    public AccessibilityPreferences? InitialAccessibilityPreferences { get; init; }
+
+    /// <summary>
     /// When <c>false</c> (default), runs fast layout-only <see cref="Ravia.Gpu.RaviaGpuContext"/> until
     /// <see cref="IRaviaDriver.CaptureScreenshotAsync"/> or <see cref="IRaviaDriver.CapturePngAsync"/> is invoked.
     /// Set <c>true</c> to initialize <see cref="Ravia.Gpu.RaviaHeadlessRenderer"/> eagerly on host creation.

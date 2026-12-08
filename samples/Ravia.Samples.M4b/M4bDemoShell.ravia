@@ -34,6 +34,7 @@
         new("maps", "Maps", RaviaIcon.MapPin),
         new("a2ui", "A2UI", RaviaIcon.Star),
         new("richtext", "Rich Text", RaviaIcon.File),
+        new("visual-polish", "Visual Polish", RaviaIcon.Star),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

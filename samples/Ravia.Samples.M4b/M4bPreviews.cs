@@ -39,4 +39,8 @@ public static class M4bPreviews
     /// <summary>Builds the M6a.2 WYSIWYG <see cref="Ravia.RichText.RichTextEditor"/> showcase across phone, tablet, and desktop viewports.</summary>
     [RaviaPreview(Name = "M6a2RichText", Group = "M6a2", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateRichTextPreview() => new M6a2RichTextPage();
+
+    /// <summary>Builds the M6c.1a Visual Polish, Accessibility, Foldables &amp; Hero showcase across phone, tablet, and desktop viewports.</summary>
+    [RaviaPreview(Name = "M6c1aVisualPolish", Group = "M6c1a", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateVisualPolishPreview() => new M6c1aVisualPolishPage();
 }

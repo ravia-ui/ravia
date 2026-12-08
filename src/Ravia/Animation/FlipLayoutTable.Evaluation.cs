@@ -66,6 +66,7 @@ public sealed partial class FlipLayoutTable
 
         try
         {
+            snapToLayout |= _reducedMotion;
             ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
             ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
             Span<WalkFrame> stack = stackalloc WalkFrame[MaxWalkDepth];

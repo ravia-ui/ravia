@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia;
 
 /// <summary>
@@ -84,6 +86,12 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
     /// <summary>Active OS safe-area and software keyboard insets.</summary>
     public readonly SafeAreaInsets SafeArea;
 
+    /// <summary>True when a primary separating foldable display feature (<see cref="DisplayFeatureKind.Fold"/> or <see cref="DisplayFeatureKind.Hinge"/>) is active.</summary>
+    public readonly bool HasDisplayFeature;
+
+    /// <summary>Primary separating foldable display feature rectangle in logical window points (valid when <see cref="HasDisplayFeature"/> is <c>true</c>).</summary>
+    public readonly DisplayFeatureRect DisplayFeature;
+
     /// <summary>Creates a <see cref="ViewportInfo"/> snapshot.</summary>
     public ViewportInfo(
         WindowSizeClass sizeClass,
@@ -91,7 +99,9 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
         InputModality inputModality,
         ResponsiveBreakpoints breakpoints,
         float dpiScale,
-        SafeAreaInsets safeArea)
+        SafeAreaInsets safeArea,
+        bool hasDisplayFeature = false,
+        DisplayFeatureRect displayFeature = default)
     {
         SizeClass = sizeClass;
         Orientation = orientation;
@@ -99,22 +109,34 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
         Breakpoints = breakpoints;
         DpiScale = dpiScale;
         SafeArea = safeArea;
+        HasDisplayFeature = hasDisplayFeature && displayFeature.IsValid;
+        DisplayFeature = HasDisplayFeature ? displayFeature : default;
     }
 
-    /// <summary>Computes a <see cref="ViewportInfo"/> from logical viewport dimensions, DPI, safe area, and input modality (0 B GC).</summary>
+    /// <summary>Computes a <see cref="ViewportInfo"/> from logical viewport dimensions, DPI, safe area, input modality, and optional foldable display feature (0 B GC).</summary>
     public static ViewportInfo Create(
         float logicalWidth,
         float logicalHeight,
         float dpiScale,
         in SafeAreaInsets safeArea,
-        InputModality inputModality = InputModality.Pointer)
+        InputModality inputModality = InputModality.Pointer,
+        bool hasDisplayFeature = false,
+        DisplayFeatureRect displayFeature = default)
     {
         WindowSizeClass sizeClass = ComputeSizeClass(logicalWidth);
         ViewportOrientation orientation = logicalHeight > logicalWidth
             ? ViewportOrientation.Portrait
             : ViewportOrientation.Landscape;
         ResponsiveBreakpoints breakpoints = ComputeBreakpoints(logicalWidth);
-        return new ViewportInfo(sizeClass, orientation, inputModality, breakpoints, dpiScale, safeArea);
+        return new ViewportInfo(
+            sizeClass,
+            orientation,
+            inputModality,
+            breakpoints,
+            dpiScale,
+            safeArea,
+            hasDisplayFeature,
+            displayFeature);
     }
 
     /// <summary>Computes <see cref="WindowSizeClass"/> from logical width (<c>&lt; 600</c> Compact, <c>600..839</c> Medium, <c>&gt;= 840</c> Expanded).</summary>
@@ -167,7 +189,9 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
         InputModality == other.InputModality &&
         Breakpoints == other.Breakpoints &&
         MathF.Round(DpiScale * 1000f).Equals(MathF.Round(other.DpiScale * 1000f)) &&
-        SafeArea.Equals(other.SafeArea);
+        SafeArea.Equals(other.SafeArea) &&
+        HasDisplayFeature == other.HasDisplayFeature &&
+        (!HasDisplayFeature || DisplayFeature.Equals(other.DisplayFeature));
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ViewportInfo other && Equals(other);
@@ -180,7 +204,9 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
             InputModality,
             Breakpoints,
             MathF.Round(DpiScale * 1000f),
-            SafeArea);
+            SafeArea,
+            HasDisplayFeature,
+            HasDisplayFeature ? DisplayFeature : default);
 
     /// <summary>Equality operator.</summary>
     public static bool operator ==(ViewportInfo left, ViewportInfo right) => left.Equals(right);

@@ -330,9 +330,11 @@ internal sealed class LayoutSettleWaiterTable
             }
 
             ref readonly LayoutBox box = ref boxes[(int)w.NodeIndex];
+            bool xChanged = w.HasActual && MathF.Abs(box.X - w.ActualBox.X) > SizeEpsilon;
             w.ActualBox = box;
             w.HasActual = true;
-            if (MathF.Abs(box.Width - w.ExpectedWidth) > SizeEpsilon ||
+            if (xChanged ||
+                MathF.Abs(box.Width - w.ExpectedWidth) > SizeEpsilon ||
                 MathF.Abs(box.Height - w.ExpectedHeight) > SizeEpsilon)
             {
                 w.ExpectedWidth = box.Width;

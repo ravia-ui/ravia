@@ -99,6 +99,7 @@ export default defineConfig({
             { label: 'Federated Native Plugins, Camera & RichText', slug: 'fundamentals/federated-native-plugins' },
             { label: 'Rust FFI & MSBuild-Cargo (Ravia.Rust)', slug: 'fundamentals/rust-ffi' },
             { label: 'On-demand accessibility', slug: 'fundamentals/accessibility' },
+            { label: 'Visual effects, OS accessibility & Hero', slug: 'fundamentals/visual-effects-and-accessibility' },
             { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },
             { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },
             { label: 'Zero-GC authoring guide', slug: 'fundamentals/zero-gc-guide' },

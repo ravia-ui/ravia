@@ -19,6 +19,7 @@ public sealed class DemoRouteModule : IRouteModule
         new ShellBranch("maps", "/maps"),
         new ShellBranch("a2ui", "/a2ui"),
         new ShellBranch("richtext", "/richtext"),
+        new ShellBranch("visual-polish", "/visual-polish"),
     ];
 
     /// <inheritdoc />
@@ -42,7 +43,8 @@ public sealed class DemoRouteModule : IRouteModule
             .Map("/grid", static _ => new M5b2DataGridFlipPage(), new RouteOptions(BranchId: "grid"))
             .Map("/maps", static _ => new M5c1MapsPage(), new RouteOptions(BranchId: "maps"))
             .Map("/a2ui", static _ => new M5dA2UiPage(), new RouteOptions(BranchId: "a2ui"))
-            .Map("/richtext", static _ => new M6a2RichTextPage(), new RouteOptions(BranchId: "richtext"));
+            .Map("/richtext", static _ => new M6a2RichTextPage(), new RouteOptions(BranchId: "richtext"))
+            .Map("/visual-polish", static _ => new M6c1aVisualPolishPage(), new RouteOptions(BranchId: "visual-polish"));
     }
 }
 

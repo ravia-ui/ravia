@@ -18,6 +18,21 @@ public interface IComponentHost
     /// <summary>Lazy-allocated zero-GC FLIP layout-motion table (<c>transition-layout</c>) owned by this host.</summary>
     FlipLayoutTable? FlipLayouts => null;
 
+    /// <summary>Lazy-allocated zero-GC cross-route <see cref="HeroKey"/> flight coordinator owned by this host.</summary>
+    HeroFlightCoordinator? HeroFlights => null;
+
+    /// <summary>Registers a cross-route <see cref="HeroKey"/> shared-element target for <paramref name="nodeIndex"/>.</summary>
+    internal void RegisterHeroTarget(ComponentId ownerId, HeroKey heroKey, uint nodeIndex, in HeroRouteContext route)
+    {
+        _ = ownerId;
+        _ = heroKey;
+        _ = nodeIndex;
+        _ = route;
+    }
+
+    /// <summary>Active OS accessibility and system appearance preferences cascaded at root slot key <c>2</c>.</summary>
+    AccessibilityPreferences AccessibilityPreferences => AccessibilityPreferences.Default;
+
     /// <summary>
     /// Enqueues a zero-GC <see cref="RaviaCallback"/> to be drained strictly after
     /// <see cref="ComponentHost.PruneUnvisitedChildren"/> finishes unmounting outgoing children.

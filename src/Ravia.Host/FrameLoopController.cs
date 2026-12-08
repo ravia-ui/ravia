@@ -164,6 +164,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
     private Action<AccessibilityNotificationKind>? _a11yNotify;
     private uint _lastA11yFocusedComp;
     private uint _lastA11yFocusedKey;
+    private AccessibilityPreferences _accessibilityPreferences = AccessibilityPreferences.Default;
+    private bool _hasSyncedInitialAccessibilityPreferences;
 
     /// <summary>Creates a demand-driven frame loop controller.</summary>
     public FrameLoopController(
@@ -180,9 +182,59 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         _renderer = renderer;
         _metrics = initialMetrics;
         _activeInputModality = initialMetrics.InitialModality;
+        _arena.SetDisplayFeature(initialMetrics.HasDisplayFeature, initialMetrics.PrimaryDisplayFeature);
         ApplyThemePalette(scene.InitialPalette);
         _layoutDirty = true;
     }
+
+    /// <summary>Current OS accessibility and appearance preferences synchronized into the scene and arena.</summary>
+    public AccessibilityPreferences AccessibilityPreferences => _accessibilityPreferences;
+
+    /// <summary>
+    /// Updates OS accessibility &amp; appearance preferences, cascading to components and syncing
+    /// <see cref="FramePacket.FrameFlags"/> and <see cref="FramePacket.OsTextScale"/>.
+    /// When only <see cref="SystemColorScheme"/> changes and no component reads <see cref="AccessibilityPreferences"/>,
+    /// takes the O(1) <see cref="FrameStepKind.CachedThemeRedraw"/> path (0 relayouts).
+    /// </summary>
+    public FrameStepResult UpdateAccessibilityPreferences(
+        in AccessibilityPreferences preferences,
+        bool renderIfDirty = true)
+    {
+        if (_hasSyncedInitialAccessibilityPreferences && preferences.Equals(_accessibilityPreferences))
+        {
+            return new FrameStepResult(FrameStepKind.Idle, default);
+        }
+
+        bool flagsOrScaleChanged =
+            !_hasRenderedInitialFrame ||
+            preferences.ToFramePacketFlags() != _accessibilityPreferences.ToFramePacketFlags() ||
+            MathF.Abs(preferences.OsTextScale - _accessibilityPreferences.OsTextScale) > 0.001f ||
+            preferences.PrefersReducedMotion != _accessibilityPreferences.PrefersReducedMotion;
+
+        _accessibilityPreferences = preferences;
+        _hasSyncedInitialAccessibilityPreferences = true;
+        _arena.SetAccessibilityPreferences(in preferences);
+
+        SceneInvalidation invalidation = default;
+        _scene.OnAccessibilityPreferencesChanged(in preferences, ref invalidation);
+        MergeInvalidation(in invalidation);
+
+        if (flagsOrScaleChanged)
+        {
+            _layoutDirty = true;
+        }
+
+        return renderIfDirty && _hasRenderedInitialFrame
+            ? StepIfDirty()
+            : new FrameStepResult(FrameStepKind.Idle, default);
+    }
+
+    /// <summary>
+    /// Updates active foldable display features (hinges/folds) at constant viewport dimensions,
+    /// triggering a layout frame whenever the primary separating feature changes.
+    /// </summary>
+    public FrameStepResult UpdateDisplayFeatures(ReadOnlySpan<Ravia.Bridge.DisplayFeatureRect> features) =>
+        HandleResize(_metrics.WithDisplayFeatures(features));
 
     /// <summary>Current per-window viewport metrics.</summary>
     public ViewportMetrics CurrentMetrics => _metrics;
@@ -458,13 +510,17 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             MathF.Abs(newMetrics.DpiScale - _metrics.DpiScale) > 0.0001f;
         SafeAreaInsets currentSafeArea = _metrics.SafeArea;
         bool safeAreaChanged = !newMetrics.SafeArea.ApproximatelyEquals(in currentSafeArea);
+        bool displayFeatureChanged =
+            newMetrics.HasDisplayFeature != _metrics.HasDisplayFeature ||
+            (newMetrics.HasDisplayFeature && !newMetrics.PrimaryDisplayFeature.Equals(_metrics.PrimaryDisplayFeature));
 
         _metrics = newMetrics;
-        if (!sizeChanged && !safeAreaChanged)
+        if (!sizeChanged && !safeAreaChanged && !displayFeatureChanged)
         {
             return new FrameStepResult(FrameStepKind.Idle, default);
         }
 
+        _arena.SetDisplayFeature(newMetrics.HasDisplayFeature, newMetrics.PrimaryDisplayFeature);
         if (sizeChanged && _surfaceAttached)
         {
             _renderer.Resize(newMetrics.PhysicalWidth, newMetrics.PhysicalHeight);
@@ -568,11 +624,34 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                 _scene.ApplyPostLayoutFlip(_arena, hasFreshLayout, snapToLayout: _viewportOrSafeAreaChanged);
             }
 
-            RaviaRenderStats stats = RenderFrameWithDiagnosticsOverlayIfActive(
-                hasFreshLayout,
-                frameStartTimestamp,
-                diagAllocBefore,
-                out long renderedFrameGen);
+            bool hasHeroTargets = _scene.HasCurrentFrameHeroTargets;
+            if (hasHeroTargets && !hasFreshLayout)
+            {
+                hasFreshLayout = _renderer.ComputeLayoutOnly(_arena);
+            }
+
+            if (hasHeroTargets)
+            {
+                _scene.ApplyPostLayoutHero(_arena);
+            }
+
+            RaviaRenderStats stats;
+            long renderedFrameGen;
+            try
+            {
+                stats = RenderFrameWithDiagnosticsOverlayIfActive(
+                    hasFreshLayout,
+                    frameStartTimestamp,
+                    diagAllocBefore,
+                    out renderedFrameGen);
+            }
+            finally
+            {
+                if (hasHeroTargets)
+                {
+                    _scene.RestorePostLayoutHero(_arena);
+                }
+            }
             _lastRenderedFrameGeneration = renderedFrameGen;
             _scene.OnAfterRender(_arena);
             _themeDirty = false;

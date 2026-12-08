@@ -23,6 +23,7 @@ internal sealed partial class RazorCodeEmitter
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
+        string? heroKeyExpr = null;
         RazorAttributeNode? nameAttr = null;
         RazorAttributeNode? pathAttr = null;
         RazorAttributeNode? srcAttr = null;
@@ -47,6 +48,9 @@ internal sealed partial class RazorCodeEmitter
                 explicitKeyExpr = attr.Value;
             }
             else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
+            {
+            }
+            else if (TryParseHeroKeyAttribute(attr, ref heroKeyExpr))
             {
             }
             else if (string.Equals(attr.Name, "Name", StringComparison.Ordinal))
@@ -182,7 +186,7 @@ internal sealed partial class RazorCodeEmitter
         bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0;
         bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) ||
-                          needsIconDynamicColor || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;
+                          needsIconDynamicColor || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals || heroKeyExpr is not null;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
@@ -212,7 +216,7 @@ internal sealed partial class RazorCodeEmitter
 
         AppendLineDirective(_renderBody, el.Span);
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals);
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr, styleId, testIdExpr, forceCapture: needsNodeVisuals || heroKeyExpr is not null);
         if (isSrcMode)
         {
             string viewBoxOverrideArg = hasExplicitViewBox ? $"(float?)({viewBoxExpr})" : "null";
@@ -253,7 +257,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         AppendLineHidden(_renderBody);
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
         EndOptionalBlock(needsBlock, indent);
     }
 

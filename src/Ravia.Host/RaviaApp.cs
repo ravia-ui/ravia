@@ -230,6 +230,8 @@ public static partial class RaviaApp
             ComponentSceneFactory.MountDeferredRootIfPending(scene);
             var renderer = new SurfaceFrameRenderer(context, surface);
             var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
+            AccessibilityPreferences initialPrefs = backend.CurrentAccessibilityPreferences;
+            _ = controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
             backend.SetImeTarget(controller);
             backend.SetAccessibilityTarget(controller);
             controller.SetDiscardImeHandler(backend.DiscardImeMarkedText);
@@ -303,6 +305,7 @@ public static partial class RaviaApp
             onPointer: pointerEvent => _ = controller.HandlePointerEvent(in pointerEvent),
             onWindowResignKey: () => controller.HandleWindowResignKey());
         controller.SetCursorChangedHandler(backend.SetCursor);
+        backend.SetAccessibilityPreferencesCallback(prefs => _ = controller.UpdateAccessibilityPreferences(in prefs));
         backend.SetExtendedInputCallbacks(
             onPinch: pinchEvent => _ = controller.HandlePinchEvent(in pinchEvent),
             onKeyUp: (key, modifiers) => _ = controller.HandleKeyUp(key, modifiers),
@@ -433,6 +436,7 @@ public static partial class RaviaApp
             controller.ReleaseDiagnosticsResources();
             scene.UnmountScene();
             scene.DetachWakeup();
+            backend.SetAccessibilityPreferencesCallback(null);
             backend.SetAccessibilityTarget(null);
             backend.SetImeTarget(null);
             scene.AttachNativeHostManager(null);

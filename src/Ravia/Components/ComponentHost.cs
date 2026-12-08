@@ -24,6 +24,8 @@ public sealed partial class ComponentHost : IComponentHost
     private readonly AnimationPool _animations;
     private readonly RipplePool _ripples = new();
     private readonly FlipLayoutTable _flipLayouts = new();
+    private readonly HeroFlightCoordinator _heroFlights = new();
+    private AccessibilityPreferences _accessibilityPreferences = AccessibilityPreferences.Default;
     private RaviaCallback[] _postPruneCallbacks = new RaviaCallback[InitialPostPruneCapacity];
     private RaviaCallback[] _postPruneDrainScratch = new RaviaCallback[InitialPostPruneCapacity];
     private int _postPruneCallbackCount;
@@ -104,6 +106,66 @@ public sealed partial class ComponentHost : IComponentHost
     /// <summary>Lazy-allocated zero-GC FLIP layout-motion table (<c>transition-layout</c>) owned by this host.</summary>
     public FlipLayoutTable FlipLayouts => _flipLayouts;
 
+    /// <summary>Lazy-allocated zero-GC cross-route <see cref="HeroKey"/> flight coordinator owned by this host.</summary>
+    public HeroFlightCoordinator HeroFlights => _heroFlights;
+
+    /// <inheritdoc />
+    void IComponentHost.RegisterHeroTarget(ComponentId ownerId, HeroKey heroKey, uint nodeIndex, in HeroRouteContext route) =>
+        _heroFlights.RegisterTarget(ownerId, heroKey, nodeIndex, in route, _currentFrame);
+
+    /// <summary>Active OS accessibility and system appearance preferences cascaded at root slot key <c>2</c>.</summary>
+    public AccessibilityPreferences AccessibilityPreferences => _accessibilityPreferences;
+
+    /// <summary>
+    /// True when the root component or any mounted descendant consumes
+    /// <c>[CascadingParameter] AccessibilityPreferences</c> (<c>O(1)</c>, 0 B GC).
+    /// </summary>
+    public bool HasAccessibilityPreferencesConsumer
+    {
+        get
+        {
+            if (!_rootId.IsValid || !TryResolveSlot(_rootId, out int rootSlot))
+            {
+                return false;
+            }
+
+            ulong bit = _cascadingContext.TryGetUnnamedSlotBit<AccessibilityPreferences>();
+            if (bit == 0UL)
+            {
+                return false;
+            }
+
+            return ((_entries[rootSlot].CascadingMask | _entries[rootSlot].DescendantCascadingMask) & bit) != 0UL;
+        }
+    }
+
+    /// <summary>
+    /// Updates <see cref="AccessibilityPreferences"/>, syncs <see cref="OsTextScale"/> and reduced-motion
+    /// policies across <see cref="Animations"/>, <see cref="FlipLayouts"/>, and <see cref="HeroFlights"/> (0 B GC).
+    /// Returns <c>true</c> when any field changed.
+    /// </summary>
+    public bool SetAccessibilityPreferences(in AccessibilityPreferences preferences)
+    {
+        if (_accessibilityPreferences.Equals(preferences))
+        {
+            return false;
+        }
+
+        bool textScaleChanged = MathF.Abs(_osTextScale - preferences.OsTextScale) > 1e-4f;
+        _accessibilityPreferences = preferences;
+        _osTextScale = preferences.OsTextScale;
+        _animations.SetReducedMotion(preferences.PrefersReducedMotion, this);
+        _flipLayouts.SetReducedMotion(preferences.PrefersReducedMotion, this);
+        _heroFlights.SetReducedMotion(preferences.PrefersReducedMotion);
+
+        if (_rootId.IsValid && (textScaleChanged || HasAccessibilityPreferencesConsumer))
+        {
+            MarkComponentDirty(_rootId);
+        }
+
+        return true;
+    }
+
     /// <summary>Zero-GC read-only <c>&lt;SelectionArea&gt;</c> state table owned by this host.</summary>
     public SelectionAreaStateTable SelectionAreas => _selectionAreas;
 
@@ -123,6 +185,7 @@ public sealed partial class ComponentHost : IComponentHost
             }
 
             _osTextScale = clamped;
+            _accessibilityPreferences = _accessibilityPreferences.WithOsTextScale(clamped);
             if (_rootId.IsValid)
             {
                 MarkComponentDirty(_rootId);

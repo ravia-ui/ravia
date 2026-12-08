@@ -166,7 +166,7 @@ fn render_nodes_rgba(
         logical_width: width as f32,
         logical_height: height as f32,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut packet =
@@ -250,7 +250,7 @@ fn aspect_video_and_square_layout_ratios() {
         logical_width: 320.0,
         logical_height: 400.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut packet =

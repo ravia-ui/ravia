@@ -190,14 +190,14 @@ public sealed partial class AnimationPool
         {
             case PresetAnimation.Spin:
                 {
-                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Spin, 1.0f, LoopMode.Repeat, out _);
+                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Spin, 1.0f, LoopMode.Repeat, isDecorative: true, out _);
                     effect.RotationRadians += phase * (MathF.PI * 2f);
                     break;
                 }
 
             case PresetAnimation.Pulse:
                 {
-                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Pulse, 1.0f, LoopMode.PingPong, out _);
+                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Pulse, 1.0f, LoopMode.PingPong, isDecorative: true, out _);
                     float eased = EasingCurve.EaseInOut.Evaluate(phase);
                     effect.Opacity = Math.Clamp(effect.Opacity * (1f - (0.5f * eased)), 0f, 1f);
                     break;
@@ -205,7 +205,7 @@ public sealed partial class AnimationPool
 
             case PresetAnimation.Bounce:
                 {
-                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Bounce, 0.5f, LoopMode.PingPong, out _);
+                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Bounce, 0.5f, LoopMode.PingPong, isDecorative: true, out _);
                     float eased = EasingCurve.EaseInOut.Evaluate(phase);
                     effect.TranslateY += -6f * eased;
                     break;
@@ -213,7 +213,7 @@ public sealed partial class AnimationPool
 
             case PresetAnimation.Ping:
                 {
-                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Ping, 1.0f, LoopMode.Repeat, out _);
+                    float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.PresetLoop, stableKey, (byte)PresetAnimation.Ping, 1.0f, LoopMode.Repeat, isDecorative: true, out _);
                     float eased = EasingCurve.EaseOut.Evaluate(phase);
                     float scale = 1f + (0.75f * eased);
                     effect.ScaleX *= scale;
@@ -384,7 +384,7 @@ public sealed partial class AnimationPool
             return target;
         }
 
-        float dur = float.IsFinite(durationSeconds) && durationSeconds > 0f ? durationSeconds : 0f;
+        float dur = _reducedMotion ? 0f : (float.IsFinite(durationSeconds) && durationSeconds > 0f ? durationSeconds : 0f);
         ulong seq = ++_accessSeq;
         int idx = FindColorSlot(ownerId, scope, key, channel);
         if (idx >= 0)

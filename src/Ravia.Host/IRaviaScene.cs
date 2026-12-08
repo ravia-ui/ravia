@@ -154,6 +154,46 @@ public interface IRaviaScene
     }
 
     /// <summary>
+    /// True when at least one cross-route <see cref="HeroKey"/> target is participating in an active
+    /// transition on the current frame and requires fresh post-layout boxes before GPU submission.
+    /// </summary>
+    bool HasCurrentFrameHeroTargets => false;
+
+    /// <summary>
+    /// Applies post-layout GPU-only Hero shared-element flight transforms (<see cref="NodeEffectFlags.HeroOverlay"/>)
+    /// onto <paramref name="arena"/> before GPU submission (0 B GC, 0 relayouts).
+    /// </summary>
+    void ApplyPostLayoutHero(FrameArena arena)
+    {
+        _ = arena;
+    }
+
+    /// <summary>
+    /// Restores every node temporarily patched by <see cref="ApplyPostLayoutHero"/> (must run inside
+    /// a <c>finally</c> block around <c>RenderFrame</c> so memoization and hit-testing stay pristine).
+    /// </summary>
+    void RestorePostLayoutHero(FrameArena arena)
+    {
+        _ = arena;
+    }
+
+    /// <summary>True when at least one mounted component reads cascaded <see cref="AccessibilityPreferences"/>.</summary>
+    bool HasAccessibilityPreferencesConsumer => false;
+
+    /// <summary>Theme synchronization policy with OS light/dark appearance.</summary>
+    ThemeFollowMode ThemeFollowMode => ThemeFollowMode.Explicit;
+
+    /// <summary>
+    /// Applies updated OS <see cref="AccessibilityPreferences"/> and <see cref="SystemColorScheme"/>
+    /// to this scene, dirtying consumers and/or requesting an O(1) theme palette swap as needed.
+    /// </summary>
+    void OnAccessibilityPreferencesChanged(in AccessibilityPreferences preferences, ref SceneInvalidation invalidation)
+    {
+        _ = preferences;
+        _ = invalidation;
+    }
+
+    /// <summary>
     /// Applies a host-configured global <see cref="FocusRingMode"/> (e.g., from <see cref="WindowOptions.FocusRingMode"/>).
     /// </summary>
     void ConfigureFocusRingMode(FocusRingMode mode)

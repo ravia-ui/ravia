@@ -162,6 +162,7 @@ internal sealed partial class RazorCodeEmitter
         string? explicitKeyExpr = null;
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
+        string? heroKeyExpr = null;
         string? gestureEagerExpr = null;
         string? onPaintMethod = null;
         SourceSpan onPaintSpan = default;
@@ -182,6 +183,9 @@ internal sealed partial class RazorCodeEmitter
                 explicitKeyExpr = attr.Value;
             }
             else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
+            {
+            }
+            else if (TryParseHeroKeyAttribute(attr, ref heroKeyExpr))
             {
             }
             else if (TryParseGestureEagerAttribute(attr, "Canvas", ref gestureEagerExpr))
@@ -312,7 +316,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("}");
 
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyVar, innerIndent, testIdExpr);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, innerIndent, heroKeyExpr);
         EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyVar, eventSlotId, innerIndent);
 
         if (!el.Children.IsEmpty)

@@ -239,6 +239,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         _controller.SetAccessibilityNotificationHandler(_accessibility.NotifyChanged);
 
         _metalView.AttachHost(_controller, _touchRecognizer, _displayLink, _accessibility);
+        _metalView.SyncAccessibilityPreferences(renderIfDirty: false);
         IRaviaDiagnosticsSession? diagSession = null;
         if (RaviaDiagnosticsRegistry.IsSupported)
         {
@@ -300,6 +301,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
     internal void HandleWillEnterForeground()
     {
+        _metalView?.SyncAccessibilityPreferences(renderIfDirty: false);
         _controller?.HandleLifecycleChanged(AppLifecycleState.Active);
         _displayLink?.RequestFrame();
     }
@@ -463,6 +465,8 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         _appleHooks.Dispose();
         _nativeHostManager?.Dispose();
         _nativeHostBackend?.Dispose();
+        _metalView?.Dispose();
+        _metalView = null;
         _videoManager?.Dispose();
         _viewportManager?.Dispose();
         _imageManager?.Dispose();

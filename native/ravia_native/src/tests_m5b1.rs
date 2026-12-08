@@ -71,7 +71,7 @@ fn base_packet(nodes: &[ElementNode], boxes: &mut [LayoutBox], w: f32, h: f32) -
         logical_width: w,
         logical_height: h,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ripples: null(),
         ripple_count: 0,
         reserved2: 0,
@@ -91,6 +91,11 @@ fn base_packet(nodes: &[ElementNode], boxes: &mut [LayoutBox], w: f32, h: f32) -
         canvas_points: null(),
         canvas_command_count: 0,
         canvas_point_count: 0,
+        node_effect_indices: null(),
+        node_effects: null(),
+        extra_shadows: null(),
+        node_effect_count: 0,
+        extra_shadow_count: 0,
     }
 }
 

@@ -101,6 +101,7 @@ public sealed class RaviaAppConfiguration
         ThemePalette? lightPalette,
         ThemePalette? darkPalette,
         bool? initialDarkTheme,
+        ThemeFollowMode themeFollowMode,
         bool enableThemeToggleKey,
         FocusRingMode? focusRingMode,
         IServiceProvider? services,
@@ -132,6 +133,7 @@ public sealed class RaviaAppConfiguration
         LightPalette = lightPalette;
         DarkPalette = darkPalette;
         InitialDarkTheme = initialDarkTheme;
+        ThemeFollowMode = themeFollowMode;
         EnableThemeToggleKey = enableThemeToggleKey;
         FocusRingMode = focusRingMode;
         Services = services;
@@ -190,6 +192,9 @@ public sealed class RaviaAppConfiguration
 
     /// <summary>Optional explicit initial dark-mode flag.</summary>
     public bool? InitialDarkTheme { get; }
+
+    /// <summary>Controls whether the host follows OS <see cref="SystemColorScheme"/> automatically.</summary>
+    public ThemeFollowMode ThemeFollowMode { get; }
 
     /// <summary>When <c>true</c>, enables the desktop <see cref="KeyCode.T"/> O(1) Light/Dark theme toggle.</summary>
     public bool EnableThemeToggleKey { get; }

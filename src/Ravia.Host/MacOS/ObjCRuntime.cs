@@ -393,6 +393,15 @@ internal static unsafe partial class ObjCRuntime
     internal static partial void MsgSend_Void_IntPtr_IntPtr(nint receiver, nint selector, nint arg0, nint arg1);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_IntPtr_IntPtr_IntPtr_IntPtr(
+        nint receiver,
+        nint selector,
+        nint arg0,
+        nint arg1,
+        nint arg2,
+        nint arg3);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial void MsgSend_Void_NSRange(nint receiver, nint selector, NSRange range);
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]

@@ -26,6 +26,7 @@ public sealed class RaviaAppBuilder
     private ThemePalette? _lightPalette;
     private ThemePalette? _darkPalette;
     private bool? _initialDarkTheme;
+    private ThemeFollowMode _themeFollowMode = ThemeFollowMode.Explicit;
     private bool _enableThemeToggleKey = true;
     private FocusRingMode? _focusRingMode;
     private IServiceProvider? _services;
@@ -107,19 +108,21 @@ public sealed class RaviaAppBuilder
         return this;
     }
 
-    /// <summary>Configures initial, Light, and Dark GPU theme palettes and optional <see cref="KeyCode.T"/> swap key.</summary>
+    /// <summary>Configures initial, Light, and Dark GPU theme palettes, optional OS <see cref="ThemeFollowMode"/>, and <see cref="KeyCode.T"/> swap key.</summary>
     public RaviaAppBuilder UseTheme(
         ThemePalette? light = null,
         ThemePalette? dark = null,
         bool? initialDark = null,
         ThemePalette? initialPalette = null,
-        bool enableThemeToggleKey = true)
+        bool enableThemeToggleKey = true,
+        ThemeFollowMode followMode = ThemeFollowMode.Explicit)
     {
         _lightPalette = light;
         _darkPalette = dark;
         _initialDarkTheme = initialDark;
         _initialPalette = initialPalette;
         _enableThemeToggleKey = enableThemeToggleKey;
+        _themeFollowMode = followMode;
         _isConfigured = true;
         return this;
     }
@@ -326,6 +329,7 @@ public sealed class RaviaAppBuilder
             lightPalette: _lightPalette,
             darkPalette: _darkPalette,
             initialDarkTheme: _initialDarkTheme,
+            themeFollowMode: _themeFollowMode,
             enableThemeToggleKey: _enableThemeToggleKey,
             focusRingMode: _focusRingMode,
             services: _services,

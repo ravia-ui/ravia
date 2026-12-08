@@ -248,8 +248,9 @@ public unsafe ref partial struct FrameBuilder
         float durationSeconds,
         in EasingCurve curve,
         LoopMode mode,
-        out bool isAnimating) =>
-        _state.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out isAnimating);
+        out bool isAnimating,
+        bool isDecorative = true) =>
+        _state.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out isAnimating, isDecorative);
 
     /// <summary>Advances a continuous keyed looping animation between <paramref name="from"/> and <paramref name="to"/> (0 B GC).</summary>
     public readonly float UseLoop(
@@ -259,8 +260,9 @@ public unsafe ref partial struct FrameBuilder
         float to,
         float durationSeconds,
         in EasingCurve curve,
-        LoopMode mode = LoopMode.Repeat) =>
-        _state.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out _);
+        LoopMode mode = LoopMode.Repeat,
+        bool isDecorative = true) =>
+        _state.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out _, isDecorative);
 
     /// <summary>Returns the normalized <c>[0, 1)</c> phase of a continuous keyed loop on the attached animation pool (0 B GC).</summary>
     public readonly float UseLoopPhase(
@@ -268,16 +270,18 @@ public unsafe ref partial struct FrameBuilder
         uint key,
         float durationSeconds,
         LoopMode mode,
-        out bool isAnimating) =>
-        _state.UseLoopPhase(ownerId, key, durationSeconds, mode, out isAnimating);
+        out bool isAnimating,
+        bool isDecorative = true) =>
+        _state.UseLoopPhase(ownerId, key, durationSeconds, mode, out isAnimating, isDecorative);
 
     /// <summary>Returns the normalized <c>[0, 1)</c> phase of a continuous keyed loop (0 B GC).</summary>
     public readonly float UseLoopPhase(
         ComponentId ownerId,
         uint key,
         float durationSeconds,
-        LoopMode mode = LoopMode.Repeat) =>
-        _state.UseLoopPhase(ownerId, key, durationSeconds, mode, out _);
+        LoopMode mode = LoopMode.Repeat,
+        bool isDecorative = true) =>
+        _state.UseLoopPhase(ownerId, key, durationSeconds, mode, out _, isDecorative);
 
     /// <summary>
     /// Interpolates a <see cref="ColorToken"/> using the active <see cref="FrameArena.ActivePalette"/>,

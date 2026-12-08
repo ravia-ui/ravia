@@ -28,7 +28,9 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(48, sizeof(GradientSpec));
         Assert.Equal(64, sizeof(CanvasCommand));
         Assert.Equal(8, sizeof(CanvasPoint));
-        Assert.Equal(176, sizeof(FramePacket));
+        Assert.Equal(32, sizeof(NodeEffectExt));
+        Assert.Equal(24, sizeof(ExtraShadow));
+        Assert.Equal(208, sizeof(FramePacket));
         Assert.Equal(24, sizeof(MultilineCaretMetrics));
         Assert.Equal(16, sizeof(SelectionRect));
         Assert.Equal(40, sizeof(RaviaSurfaceDesc));
@@ -51,8 +53,11 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(1_437_184, FrameArena.GradientsSectionOffset);
         Assert.Equal(1_461_760, FrameArena.CanvasCommandsSectionOffset);
         Assert.Equal(1_592_832, FrameArena.CanvasPointsSectionOffset);
-        Assert.Equal(1_658_368, FrameArena.Utf8SectionOffset);
-        Assert.Equal(438_784, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_658_368, FrameArena.NodeEffectIndicesSectionOffset);
+        Assert.Equal(1_666_560, FrameArena.NodeEffectsSectionOffset);
+        Assert.Equal(1_682_944, FrameArena.ExtraShadowsSectionOffset);
+        Assert.Equal(1_695_232, FrameArena.Utf8SectionOffset);
+        Assert.Equal(401_920, FrameArena.Utf8CapacityBytes);
 
         // Verify critical field offsets match Rust `offset_of!` assertions.
         Assert.Equal((nint)8, Marshal.OffsetOf<Style>(nameof(Style.Width)));
@@ -92,7 +97,7 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)48, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LogicalWidth)));
         Assert.Equal((nint)52, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.LogicalHeight)));
         Assert.Equal((nint)56, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.DpiScale)));
-        Assert.Equal((nint)60, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Reserved)));
+        Assert.Equal((nint)60, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.FrameFlags)));
         Assert.Equal((nint)64, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Ripples)));
         Assert.Equal((nint)72, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.RippleCount)));
         Assert.Equal((nint)76, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Reserved2)));
@@ -100,6 +105,26 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)136, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.Gradients)));
         Assert.Equal((nint)144, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.ImageCropCount)));
         Assert.Equal((nint)148, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.GradientCount)));
+        Assert.Equal((nint)176, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.NodeEffectIndices)));
+        Assert.Equal((nint)184, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.NodeEffects)));
+        Assert.Equal((nint)192, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.ExtraShadows)));
+        Assert.Equal((nint)200, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.NodeEffectCount)));
+        Assert.Equal((nint)204, Marshal.OffsetOf<FramePacket>(nameof(FramePacket.ExtraShadowCount)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.BackdropBlurPx)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.BackdropSaturation)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.ForegroundBlurPx)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.Flags)));
+        Assert.Equal((nint)14, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.ExtraShadowStart)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.ExtraShadowCount)));
+        Assert.Equal((nint)20, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.BackdropFallbackColor)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<NodeEffectExt>(nameof(NodeEffectExt.ReservedU32)));
+
+        Assert.Equal((nint)0, Marshal.OffsetOf<ExtraShadow>(nameof(ExtraShadow.OffsetX)));
+        Assert.Equal((nint)4, Marshal.OffsetOf<ExtraShadow>(nameof(ExtraShadow.OffsetY)));
+        Assert.Equal((nint)8, Marshal.OffsetOf<ExtraShadow>(nameof(ExtraShadow.BlurPx)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<ExtraShadow>(nameof(ExtraShadow.SpreadPx)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<ExtraShadow>(nameof(ExtraShadow.Color)));
 
         Assert.Equal((nint)0, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.FocalX)));
         Assert.Equal((nint)4, Marshal.OffsetOf<ImageCrop>(nameof(ImageCrop.FocalY)));

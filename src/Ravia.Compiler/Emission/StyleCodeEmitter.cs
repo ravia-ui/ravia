@@ -61,7 +61,9 @@ internal static partial class StyleCodeEmitter
         }
 
         bool hasNodeExtOrCustomAr = delta.HasAnyNodeExt || delta.CustomAspectRatio.HasValue || delta.CustomAspectRatioCleared;
-        if (delta.HasAnyVisualEffect || hasNodeExtOrCustomAr || delta.HasAnyGradient)
+        string effectsExpr = string.Empty;
+        bool hasEffects = delta.HasAnyNodeEffects && TryFormatStaticNodeEffectPatchExpr(delta, out effectsExpr);
+        if (delta.HasAnyVisualEffect || hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects)
         {
             sb.AppendLine(",");
             sb.Append("        new global::Ravia.VisualEffect(")
@@ -73,7 +75,7 @@ internal static partial class StyleCodeEmitter
                 .Append(FormatFloat(delta.RotationRadians ?? 0f)).Append(", ")
                 .Append(FormatFloat(delta.OriginX ?? 0.5f)).Append(", ")
                 .Append(FormatFloat(delta.OriginY ?? 0.5f)).Append(')');
-            if (hasNodeExtOrCustomAr || delta.HasAnyGradient)
+            if (hasNodeExtOrCustomAr || delta.HasAnyGradient || hasEffects)
             {
                 sb.AppendLine(",");
                 sb.Append("        ");
@@ -86,13 +88,19 @@ internal static partial class StyleCodeEmitter
                     sb.Append("default(global::Ravia.NodeExtPatch)");
                 }
 
-                if (delta.HasAnyGradient)
+                if (delta.HasAnyGradient || hasEffects)
                 {
                     sb.AppendLine(",");
                     sb.Append("        ");
-                    bool hasGrad = TryFormatGradientSpecExpr(delta, out string gradExpr);
+                    string gradExpr = string.Empty;
+                    bool hasGrad = delta.HasAnyGradient && TryFormatGradientSpecExpr(delta, out gradExpr);
                     sb.Append(hasGrad ? gradExpr : "global::Ravia.GradientSpec.None");
-                    sb.Append(", ").Append(delta.GradientCleared ? "true" : "false");
+                    sb.Append(", ").Append(delta.HasAnyGradient && delta.GradientCleared ? "true" : "false");
+                    if (hasEffects)
+                    {
+                        sb.AppendLine(",");
+                        sb.Append("        ").Append(effectsExpr);
+                    }
                 }
 
                 sb.AppendLine(");");
@@ -232,6 +240,7 @@ internal static partial class StyleCodeEmitter
         if (d.HasAnyNodeExt || d.CustomAspectRatio.HasValue || d.CustomAspectRatioCleared) mask |= 1UL << 60;
         if (d.RotationRadians.HasValue) mask |= 1UL << 61;
         if (d.HasAnyGradient) mask |= 1UL << 62;
+        if (d.HasAnyNodeEffects && TryFormatStaticNodeEffectPatchExpr(d, out _)) mask |= 1UL << 63;
         return mask;
     }
 

@@ -78,6 +78,8 @@ internal unsafe partial struct FrameBuilderState
         uint prevGradientCount = _arena.PreviousGradientCount;
         uint prevCanvasCommandCount = _arena.PreviousCanvasCommandCount;
         uint prevCanvasPointCount = _arena.PreviousCanvasPointCount;
+        uint prevNodeEffectCount = _arena.PreviousNodeEffectCount;
+        uint prevExtraShadowCount = _arena.PreviousExtraShadowCount;
         ushort* prevNodeExtIndices = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtIndicesPointer() : null;
         NodeExt* prevNodeExts = prevNodeExtCount > 0 ? _arena.GetPreviousNodeExtsPointer() : null;
         RichTextSpan* prevRichTextSpans = prevRichTextSpanCount > 0 ? _arena.GetPreviousRichTextSpansPointer() : null;
@@ -85,6 +87,9 @@ internal unsafe partial struct FrameBuilderState
         GradientSpec* prevGradients = prevGradientCount > 0 ? _arena.GetPreviousGradientsPointer() : null;
         CanvasCommand* prevCanvasCommands = prevCanvasCommandCount > 0 ? _arena.GetPreviousCanvasCommandsPointer() : null;
         CanvasPoint* prevCanvasPoints = prevCanvasPointCount > 0 ? _arena.GetPreviousCanvasPointsPointer() : null;
+        ushort* prevNodeEffectIndices = prevNodeEffectCount > 0 ? _arena.GetPreviousNodeEffectIndicesPointer() : null;
+        NodeEffectExt* prevNodeEffects = prevNodeEffectCount > 0 ? _arena.GetPreviousNodeEffectsPointer() : null;
+        ExtraShadow* prevExtraShadows = prevExtraShadowCount > 0 ? _arena.GetPreviousExtraShadowsPointer() : null;
         uint neededVisualEffects = 0;
         uint neededNodeExts = 0;
         uint neededRichSpans = 0;
@@ -92,6 +97,8 @@ internal unsafe partial struct FrameBuilderState
         uint neededGradients = 0;
         uint neededCanvasCommands = 0;
         uint neededCanvasPoints = 0;
+        uint neededNodeEffects = 0;
+        uint neededExtraShadows = 0;
         for (uint i = 0; i < prevNodeCount; i++)
         {
             uint srcIdx = prevNodeStart + i;
@@ -174,6 +181,30 @@ internal unsafe partial struct FrameBuilderState
                     }
                 }
             }
+
+            if (prevNodeEffectIndices != null)
+            {
+                ushort effIdx = prevNodeEffectIndices[srcIdx];
+                if (effIdx != 0)
+                {
+                    if (effIdx > prevNodeEffectCount)
+                    {
+                        return false;
+                    }
+
+                    neededNodeEffects++;
+                    NodeEffectExt prevEff = prevNodeEffects[effIdx - 1];
+                    if (prevEff.ExtraShadowCount > 0)
+                    {
+                        if ((ulong)prevEff.ExtraShadowStart + prevEff.ExtraShadowCount > prevExtraShadowCount)
+                        {
+                            return false;
+                        }
+
+                        neededExtraShadows += prevEff.ExtraShadowCount;
+                    }
+                }
+            }
         }
 
         if ((ulong)_visualEffectCount + neededVisualEffects > FrameArena.MaxVisualEffects ||
@@ -182,7 +213,9 @@ internal unsafe partial struct FrameBuilderState
             (ulong)_imageCropCount + neededImageCrops > FrameArena.MaxImageCrops ||
             (ulong)_gradientCount + neededGradients > FrameArena.MaxGradients ||
             (ulong)_canvasCommandCount + neededCanvasCommands > FrameArena.MaxCanvasCommands ||
-            (ulong)_canvasPointCount + neededCanvasPoints > FrameArena.MaxCanvasPoints)
+            (ulong)_canvasPointCount + neededCanvasPoints > FrameArena.MaxCanvasPoints ||
+            (ulong)_nodeEffectCount + neededNodeEffects > FrameArena.MaxNodeEffects ||
+            (ulong)_extraShadowCount + neededExtraShadows > FrameArena.MaxExtraShadows)
         {
             return false;
         }
@@ -206,6 +239,8 @@ internal unsafe partial struct FrameBuilderState
         uint nextGradientCount = _gradientCount;
         uint nextCanvasCommandCount = _canvasCommandCount;
         uint nextCanvasPointCount = _canvasPointCount;
+        uint nextNodeEffectCount = _nodeEffectCount;
+        uint nextExtraShadowCount = _extraShadowCount;
 
         bool copiedHasOverlays = false;
         for (uint i = 0; i < prevNodeCount; i++)
@@ -214,6 +249,7 @@ internal unsafe partial struct FrameBuilderState
             uint dstIdx = dstNodeStart + i;
             ElementNode* dst = _nodes + dstIdx;
             _nodeExtIndices[dstIdx] = 0;
+            _nodeEffectIndices[dstIdx] = 0;
             if (dst->FirstChildIndex != ElementNode.NoneIndex)
             {
                 if (dst->FirstChildIndex < prevNodeStart || dst->FirstChildIndex >= prevNodeEnd)
@@ -327,6 +363,36 @@ internal unsafe partial struct FrameBuilderState
                 }
             }
 
+            if (prevNodeEffectIndices != null)
+            {
+                ushort prevEffIdx = prevNodeEffectIndices[srcIdx];
+                if (prevEffIdx != 0)
+                {
+                    NodeEffectExt copiedEff = prevNodeEffects[prevEffIdx - 1];
+                    copiedEff.Flags &= ~NodeEffectFlags.HeroOverlay;
+                    if (copiedEff.ExtraShadowCount > 0)
+                    {
+                        uint dstShadowStart = nextExtraShadowCount;
+                        long shadowBytes = (long)copiedEff.ExtraShadowCount * sizeof(ExtraShadow);
+                        Buffer.MemoryCopy(
+                            prevExtraShadows + copiedEff.ExtraShadowStart,
+                            _extraShadows + dstShadowStart,
+                            shadowBytes,
+                            shadowBytes);
+                        copiedEff.ExtraShadowStart = (ushort)dstShadowStart;
+                        nextExtraShadowCount += copiedEff.ExtraShadowCount;
+                    }
+
+                    _nodeEffects[nextNodeEffectCount] = copiedEff;
+                    nextNodeEffectCount++;
+                    _nodeEffectIndices[dstIdx] = (ushort)nextNodeEffectCount;
+                    if (_arena.GetPreviousEffectHasRing(prevEffIdx))
+                    {
+                        _arena.SetActiveEffectHasRing((ushort)nextNodeEffectCount, true);
+                    }
+                }
+            }
+
             if (dst->Kind is ElementKind.Text or ElementKind.RichText ||
                 (dst->Kind == ElementKind.Icon && dst->TextUtf8Length > 0))
             {
@@ -378,6 +444,8 @@ internal unsafe partial struct FrameBuilderState
         _gradientCount = nextGradientCount;
         _canvasCommandCount = nextCanvasCommandCount;
         _canvasPointCount = nextCanvasPointCount;
+        _nodeEffectCount = nextNodeEffectCount;
+        _extraShadowCount = nextExtraShadowCount;
         if (copiedHasOverlays)
         {
             _hasOverlays = true;
@@ -388,6 +456,7 @@ internal unsafe partial struct FrameBuilderState
         _arena.SyncNodeExtCounts(_nodeExtCount, _richTextSpanCount);
         _arena.SyncM5a2Counts(_imageCropCount, _gradientCount);
         _arena.SyncM5b1Counts(_canvasCommandCount, _canvasPointCount);
+        _arena.SyncM6cCounts(_nodeEffectCount, _extraShadowCount);
 
         uint prevCompHighlights = _arena.PreviousComponentSelectionHighlightCount;
         if (prevCompHighlights > 0)

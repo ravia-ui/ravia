@@ -32,6 +32,9 @@ public sealed partial class ComponentHost
         CascadingValueScope<ILocalization> rootLocScope = rootLoc is not null
             ? PushCascadingValue(ComponentId.None, 0u, 1u, in rootLoc, name: null, isFixed: false)
             : default;
+        AccessibilityPreferences rootA11y = _accessibilityPreferences;
+        CascadingValueScope<AccessibilityPreferences> rootA11yScope =
+            PushCascadingValue(ComponentId.None, 0u, 2u, in rootA11y, name: null, isFixed: false);
 
         try
         {
@@ -65,8 +68,10 @@ public sealed partial class ComponentHost
             uint utf8Start = builder.Utf8ByteCount;
 
             instance.Render(ref builder, rootId);
+            _heroFlights.PruneUnvisitedForComponent(rootId, _currentFrame);
             if (builder.Arena is not null)
             {
+                builder.Arena.SetAccessibilityPreferences(in _accessibilityPreferences);
                 builder.Arena.OsTextScale = _osTextScale;
                 _selectionAreas.FinalizeFrameAndEmitHighlights(builder.Arena, _currentFrame);
             }
@@ -99,6 +104,7 @@ public sealed partial class ComponentHost
         }
         finally
         {
+            rootA11yScope.Dispose();
             rootLocScope.Dispose();
             rootViewportScope.Dispose();
             if (pushedScope)
@@ -170,8 +176,9 @@ public sealed partial class ComponentHost
                 entry.CachedArenaGeneration = activeGen;
                 entry.CachedNodeStart = dstNodeStart;
                 entry.CachedUtf8Start = dstUtf8Start;
-                RebaseControlSlotsForComponent(entry.Id, nodeDelta);
-                RebaseDescendantCaches(slot, prevGen, activeGen, nodeDelta, utf8Delta);
+                HeroRouteContext heroRoute = builder.ActiveHeroRoute;
+                RebaseControlSlotsForComponent(entry.Id, nodeDelta, in heroRoute);
+                RebaseDescendantCaches(slot, prevGen, activeGen, nodeDelta, utf8Delta, in heroRoute);
                 _memoizedSubtreeHitCount++;
                 return;
             }
@@ -223,6 +230,7 @@ public sealed partial class ComponentHost
             uint utf8Start = builder.Utf8ByteCount;
 
             child.Render(ref builder, childId);
+            _heroFlights.PruneUnvisitedForComponent(childId, _currentFrame);
 
             RecomputeDescendantMetadata(slot);
             if (builder.Depth == depthBefore && !builder.Truncated && builder.Arena is not null)
@@ -415,7 +423,13 @@ public sealed partial class ComponentHost
         }
     }
 
-    private void RebaseDescendantCaches(int parentSlot, uint prevGen, uint activeGen, long nodeDelta, long utf8Delta)
+    private void RebaseDescendantCaches(
+        int parentSlot,
+        uint prevGen,
+        uint activeGen,
+        long nodeDelta,
+        long utf8Delta,
+        in HeroRouteContext heroRoute)
     {
         int child = _entries[parentSlot].FirstChildSlot;
         while (child != 0)
@@ -426,8 +440,8 @@ public sealed partial class ComponentHost
                 entry.CachedArenaGeneration = activeGen;
                 entry.CachedNodeStart = (uint)((long)entry.CachedNodeStart + nodeDelta);
                 entry.CachedUtf8Start = (uint)((long)entry.CachedUtf8Start + utf8Delta);
-                RebaseControlSlotsForComponent(entry.Id, nodeDelta);
-                RebaseDescendantCaches(child, prevGen, activeGen, nodeDelta, utf8Delta);
+                RebaseControlSlotsForComponent(entry.Id, nodeDelta, in heroRoute);
+                RebaseDescendantCaches(child, prevGen, activeGen, nodeDelta, utf8Delta, in heroRoute);
             }
 
             child = entry.NextSiblingSlot;

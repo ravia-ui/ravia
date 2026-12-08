@@ -20,8 +20,11 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     private readonly ThemePalette _lightPalette;
     private readonly ThemePalette _darkPalette;
     private readonly ThemePalette _initialPalette;
+    private readonly ThemeFollowMode _themeFollowMode;
     private readonly bool _enableThemeToggleKey;
     private bool _darkTheme;
+    private bool _hasAppliedOsScheme;
+    private SystemColorScheme _lastAppliedOsScheme;
 
     /// <summary>Creates a <see cref="ComponentScene{TRoot}"/> hosting <paramref name="root"/>.</summary>
     /// <param name="root">Pre-constructed root component instance (reflection-free for NativeAOT).</param>
@@ -43,6 +46,10 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     /// Optional explicit initial theme mode (<c>true</c> = dark, <c>false</c> = light). When <c>null</c>,
     /// inferred from <paramref name="initialPalette"/> (defaulting to dark when unset).
     /// </param>
+    /// <param name="themeFollowMode">
+    /// Controls whether the active GPU theme palette follows OS <see cref="SystemColorScheme"/> automatically
+    /// (<see cref="ThemeFollowMode.System"/>) or remains explicitly app-controlled (<see cref="ThemeFollowMode.Explicit"/>).
+    /// </param>
     public ComponentScene(
         TRoot root,
         ThemePalette? initialPalette = null,
@@ -53,7 +60,8 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
         ILocalization? localization = null,
         ThemePalette? lightPalette = null,
         ThemePalette? darkPalette = null,
-        bool? initialDarkTheme = null)
+        bool? initialDarkTheme = null,
+        ThemeFollowMode themeFollowMode = ThemeFollowMode.Explicit)
     {
         ArgumentNullException.ThrowIfNull(root);
         _root = root;
@@ -72,6 +80,7 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
         _interaction = new InteractionController();
         _lightPalette = lightPalette ?? ThemePalettes.Light;
         _darkPalette = darkPalette ?? ThemePalettes.Dark;
+        _themeFollowMode = themeFollowMode;
         _darkTheme = initialDarkTheme ?? (
             !initialPalette.HasValue ||
             initialPalette.Value.GetColor(ThemeColorId.AppBackground) != _lightPalette.GetColor(ThemeColorId.AppBackground));
@@ -205,6 +214,44 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
 
     /// <inheritdoc />
     public bool HasLayoutSettleWaiters => _host.HasPendingLayoutSettleWaiters;
+
+    /// <inheritdoc />
+    public bool HasCurrentFrameHeroTargets => _host.HeroFlights.HasActiveFlightTargets(_host.CurrentFrame);
+
+    /// <inheritdoc />
+    public void ApplyPostLayoutHero(FrameArena arena) => _host.HeroFlights.ApplyPostLayout(arena, _host.CurrentFrame);
+
+    /// <inheritdoc />
+    public void RestorePostLayoutHero(FrameArena arena) => _host.HeroFlights.RestoreArenaAfterRender(arena);
+
+    /// <inheritdoc />
+    public bool HasAccessibilityPreferencesConsumer => _host.HasAccessibilityPreferencesConsumer;
+
+    /// <inheritdoc />
+    public ThemeFollowMode ThemeFollowMode => _themeFollowMode;
+
+    /// <inheritdoc />
+    public void OnAccessibilityPreferencesChanged(in AccessibilityPreferences preferences, ref SceneInvalidation invalidation)
+    {
+        _ = _host.SetAccessibilityPreferences(in preferences);
+        if (_host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        if (_themeFollowMode == ThemeFollowMode.System &&
+            (!_hasAppliedOsScheme || preferences.SystemColorScheme != _lastAppliedOsScheme))
+        {
+            _hasAppliedOsScheme = true;
+            _lastAppliedOsScheme = preferences.SystemColorScheme;
+            bool wantDark = preferences.SystemColorScheme == SystemColorScheme.Dark;
+            if (wantDark != _darkTheme)
+            {
+                _darkTheme = wantDark;
+                invalidation.SwapThemePalette(_darkTheme ? _darkPalette : _lightPalette);
+            }
+        }
+    }
 
     /// <inheritdoc />
     public void AttachPlatformServices(ITextMetricsProvider? textMetrics, IClipboard? clipboard)

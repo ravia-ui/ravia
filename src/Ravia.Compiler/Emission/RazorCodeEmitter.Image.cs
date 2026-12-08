@@ -25,6 +25,7 @@ internal sealed partial class RazorCodeEmitter
         string? altExpr = null;
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
+        string? heroKeyExpr = null;
         bool srcIsStaticLiteral = false;
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
@@ -67,6 +68,9 @@ internal sealed partial class RazorCodeEmitter
                 altExpr = ParseStringAccessibilityAttr(attr);
             }
             else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
+            {
+            }
+            else if (TryParseHeroKeyAttribute(attr, ref heroKeyExpr))
             {
             }
             else if (string.Equals(attr.Name, "Placeholder", StringComparison.Ordinal))
@@ -149,7 +153,7 @@ internal sealed partial class RazorCodeEmitter
             ariaLabelExpr: null,
             styleId,
             testIdExpr,
-            forceCapture: cropAttrs.HasAny || needsVisuals);
+            forceCapture: cropAttrs.HasAny || needsVisuals || heroKeyExpr is not null);
         if (nodeVar is null)
         {
             _renderBody.Append("_ = ");
@@ -170,7 +174,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
         EmitImageCropAttachmentIfNeeded(in cropAttrs, styleId, nodeVar, innerIndent);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
 
         EndOptionalBlock(needsBlock: true, indent);
     }

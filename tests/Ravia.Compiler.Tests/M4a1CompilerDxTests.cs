@@ -661,15 +661,17 @@ public sealed class M4a1CompilerDxTests
         Assert.Equal(2, badRes.Diagnostics.Count(d => d.Id == "RAV028"));
         Assert.Equal(2, badRes.Diagnostics.Count(d => d.Id == "RAV027"));
 
-        // 3. Verify emitted C# shadow finalization:
+        // 3. Verify emitted C# shadow & ring separation (M6c.1a D3):
         //    (a) multi-segment `shadow-danger @(_a ? "p-2" : "p-4") @(_b ? "shadow-md" : "")` does NOT overwrite Danger with ThemeColorId.Shadow;
-        //    (b) `shadow-md shadow-danger md:ring-2 hover:shadow-lg` restores Danger on Hover after md:ring-2!
+        //    (b) `shadow-md shadow-danger md:ring-2 hover:shadow-lg` keeps Danger on Style.ShadowColor untouched while md:ring-2 emits in its dedicated NodeEffectPatch ring slot!
         Assert.DoesNotContain("ThemeColorId.Shadow", gen, StringComparison.Ordinal);
+        Assert.Contains("ThemeColorId.Danger", gen, StringComparison.Ordinal);
+        Assert.Contains("NodeEffectPatchMask.RingShadow", gen, StringComparison.Ordinal);
         int hoverIdx = gen.LastIndexOf("_Hover(", StringComparison.Ordinal);
         Assert.True(hoverIdx >= 0);
         int hoverEnd = gen.IndexOf("};", hoverIdx, StringComparison.Ordinal);
         string hoverMethod = gen.Substring(hoverIdx, hoverEnd - hoverIdx);
-        Assert.Contains("ThemeColorId.Danger", hoverMethod, StringComparison.Ordinal);
+        Assert.DoesNotContain("ShadowColor", hoverMethod, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -7,7 +7,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Direction = direction;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.Direction, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.Direction, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.JustifyContent"/> (0 B GC).</summary>
@@ -15,7 +15,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.JustifyContent = justifyContent;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.JustifyContent, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.JustifyContent, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.AlignItems"/> (0 B GC).</summary>
@@ -23,7 +23,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.AlignItems = alignItems;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.AlignItems, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.AlignItems, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.FlexWrap"/> (0 B GC).</summary>
@@ -31,7 +31,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.FlexWrap = flexWrap;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexWrap, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexWrap, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.Position"/> (0 B GC).</summary>
@@ -39,7 +39,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Position = position;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.Position, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.Position, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.Overflow"/> (0 B GC).</summary>
@@ -47,7 +47,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Overflow = overflow;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.Overflow, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.Overflow, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.OverflowY"/> (0 B GC).</summary>
@@ -55,7 +55,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.OverflowY = overflowY;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.OverflowY, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.OverflowY, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.FontWeight"/> (0 B GC).</summary>
@@ -63,7 +63,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.FontWeight = fontWeight;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.FontWeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.FontWeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.Width"/> (0 B GC).</summary>
@@ -71,7 +71,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Width = width;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.Width, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.Width, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.Height"/> (0 B GC).</summary>
@@ -79,7 +79,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Height = height;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.Height, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.Height, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.MinWidth"/> (0 B GC).</summary>
@@ -87,7 +87,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.MinWidth = minWidth;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.MinWidth, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.MinWidth, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.MinHeight"/> (0 B GC).</summary>
@@ -95,7 +95,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.MinHeight = minHeight;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.MinHeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.MinHeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.MaxWidth"/> (0 B GC).</summary>
@@ -103,7 +103,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.MaxWidth = maxWidth;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.MaxWidth, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.MaxWidth, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.MaxHeight"/> (0 B GC).</summary>
@@ -111,7 +111,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.MaxHeight = maxHeight;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.MaxHeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.MaxHeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting all four <see cref="Style.Padding"/> edges (0 B GC).</summary>
@@ -119,7 +119,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Padding = padding;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.PaddingAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.PaddingAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting all four <see cref="Style.Margin"/> edges (0 B GC).</summary>
@@ -127,7 +127,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Margin = margin;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.MarginAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.MarginAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting all four <see cref="Style.Inset"/> edges (0 B GC).</summary>
@@ -135,7 +135,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Inset = inset;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.InsetAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.InsetAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.FlexGrow"/> (0 B GC).</summary>
@@ -143,7 +143,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.FlexGrow = flexGrow;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexGrow, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexGrow, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.FlexShrink"/> (0 B GC).</summary>
@@ -151,7 +151,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.FlexShrink = flexShrink;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexShrink, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexShrink, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.FlexBasis"/> (0 B GC).</summary>
@@ -159,7 +159,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.FlexBasis = flexBasis;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexBasis, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.FlexBasis, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting both <see cref="Style.GapRow"/> and <see cref="Style.GapColumn"/> (0 B GC).</summary>
@@ -168,7 +168,7 @@ public readonly partial struct StyleOverride
         Style v = Values;
         v.GapRow = gap;
         v.GapColumn = gap;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.GapRow | StyleOverrideMask.GapColumn, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.GapRow | StyleOverrideMask.GapColumn, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.GapRow"/> (0 B GC).</summary>
@@ -176,7 +176,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.GapRow = gapRow;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.GapRow, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.GapRow, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.GapColumn"/> (0 B GC).</summary>
@@ -184,7 +184,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.GapColumn = gapColumn;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.GapColumn, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.GapColumn, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting all four <see cref="Style.BorderRadius"/> corners (0 B GC).</summary>
@@ -192,7 +192,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.BorderRadius = radius;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.RadiusAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.RadiusAll, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.BorderWidth"/> (0 B GC).</summary>
@@ -200,7 +200,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.BorderWidth = borderWidth;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.BorderWidth, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.BorderWidth, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.FontSize"/> (0 B GC).</summary>
@@ -208,7 +208,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.FontSize = fontSize;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.FontSize, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.FontSize, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.LineHeight"/> (0 B GC).</summary>
@@ -216,7 +216,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.LineHeight = lineHeight;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.LineHeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.LineHeight, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.Background"/> (0 B GC).</summary>
@@ -224,7 +224,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Background = background;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.Background, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.Background, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.BorderColor"/> (0 B GC).</summary>
@@ -232,7 +232,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.BorderColor = borderColor;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.BorderColor, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.BorderColor, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.TextColor"/> (0 B GC).</summary>
@@ -240,7 +240,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.TextColor = textColor;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.TextColor, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.TextColor, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.ImageFit"/> (0 B GC).</summary>
@@ -248,7 +248,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.ImageFit = imageFit;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.ImageFit, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.ImageFit, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.AspectRatio"/> and clearing any custom float aspect ratio (0 B GC).</summary>
@@ -258,7 +258,7 @@ public readonly partial struct StyleOverride
         v.AspectRatio = aspectRatio;
         NodeExtPatch clearCustom = NodeExtPatch.ForCustomAspectRatio(null);
         NodeExtPatch mergedExt = NodeExtPatch.Merge(in NodeExt, in clearCustom);
-        return new StyleOverride(in v, Mask | StyleOverrideMask.AspectRatio, in VisualEffect, in mergedExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.AspectRatio, in VisualEffect, in mergedExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>
@@ -270,7 +270,7 @@ public readonly partial struct StyleOverride
         float? valid = float.IsFinite(aspectRatio) && aspectRatio > 0f ? aspectRatio : null;
         NodeExtPatch patch = NodeExtPatch.ForCustomAspectRatio(valid);
         NodeExtPatch mergedExt = NodeExtPatch.Merge(in NodeExt, in patch);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in mergedExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in mergedExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="StyleFlags.TextNoWrap"/> (0 B GC).</summary>
@@ -278,7 +278,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Flags = noWrap ? v.Flags | StyleFlags.TextNoWrap : v.Flags & ~StyleFlags.TextNoWrap;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.TextNoWrap, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.TextNoWrap, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="StyleFlags.TextEllipsis"/> (0 B GC).</summary>
@@ -286,7 +286,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.Flags = ellipsis ? v.Flags | StyleFlags.TextEllipsis : v.Flags & ~StyleFlags.TextEllipsis;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.TextEllipsis, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.TextEllipsis, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="StyleFlags.DisplayNone"/> (0 B GC).</summary>
@@ -294,7 +294,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.IsDisplayNone = displayNone;
-        return new StyleOverride(in v, Mask | StyleOverrideMask.DisplayNone, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, Mask | StyleOverrideMask.DisplayNone, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting post-layout GPU <see cref="VisualEffect.Opacity"/> clamped to <c>[0, 1]</c> (0 B GC).</summary>
@@ -302,7 +302,7 @@ public readonly partial struct StyleOverride
     {
         VisualEffect fx = VisualEffect;
         fx.Opacity = float.IsFinite(opacity) ? Math.Clamp(opacity, 0f, 1f) : 1f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.Opacity, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.Opacity, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting post-layout GPU horizontal and vertical translation in logical points (0 B GC).</summary>
@@ -311,7 +311,7 @@ public readonly partial struct StyleOverride
         VisualEffect fx = VisualEffect;
         fx.TranslateX = float.IsFinite(x) ? x : 0f;
         fx.TranslateY = float.IsFinite(y) ? y : 0f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.TranslateAll, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.TranslateAll, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting post-layout GPU horizontal translation in logical points (0 B GC).</summary>
@@ -319,7 +319,7 @@ public readonly partial struct StyleOverride
     {
         VisualEffect fx = VisualEffect;
         fx.TranslateX = float.IsFinite(x) ? x : 0f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.TranslateX, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.TranslateX, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting post-layout GPU vertical translation in logical points (0 B GC).</summary>
@@ -327,7 +327,7 @@ public readonly partial struct StyleOverride
     {
         VisualEffect fx = VisualEffect;
         fx.TranslateY = float.IsFinite(y) ? y : 0f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.TranslateY, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.TranslateY, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting uniform post-layout GPU scale (supports negative values for reflection flips, 0 B GC).</summary>
@@ -339,7 +339,7 @@ public readonly partial struct StyleOverride
         VisualEffect fx = VisualEffect;
         fx.ScaleX = float.IsFinite(scaleX) ? scaleX : 1f;
         fx.ScaleY = float.IsFinite(scaleY) ? scaleY : 1f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.ScaleAll, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.ScaleAll, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting post-layout GPU horizontal scale (supports negative values for horizontal flips, 0 B GC).</summary>
@@ -347,7 +347,7 @@ public readonly partial struct StyleOverride
     {
         VisualEffect fx = VisualEffect;
         fx.ScaleX = float.IsFinite(scaleX) ? scaleX : 1f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.ScaleX, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.ScaleX, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting post-layout GPU vertical scale (supports negative values for vertical flips, 0 B GC).</summary>
@@ -355,7 +355,7 @@ public readonly partial struct StyleOverride
     {
         VisualEffect fx = VisualEffect;
         fx.ScaleY = float.IsFinite(scaleY) ? scaleY : 1f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.ScaleY, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.ScaleY, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting clockwise post-layout GPU rotation in radians (0 B GC).</summary>
@@ -363,7 +363,7 @@ public readonly partial struct StyleOverride
     {
         VisualEffect fx = VisualEffect;
         fx.RotationRadians = float.IsFinite(radians) ? radians : 0f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.Rotation, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.Rotation, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting clockwise post-layout GPU rotation in degrees (0 B GC).</summary>
@@ -376,20 +376,20 @@ public readonly partial struct StyleOverride
         VisualEffect fx = VisualEffect;
         fx.OriginX = float.IsFinite(originX) ? originX : 0.5f;
         fx.OriginY = float.IsFinite(originY) ? originY : 0.5f;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.TransformOrigin, in fx, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.TransformOrigin, in fx, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting an analytical GPU linear or radial gradient (0 B GC).</summary>
     public StyleOverride WithGradient(in GradientSpec gradient) =>
         gradient.IsActive
-            ? new StyleOverride(in Values, Mask | StyleOverrideMask.Gradient, in VisualEffect, in NodeExt, in gradient, gradientCleared: false)
+            ? new StyleOverride(in Values, Mask | StyleOverrideMask.Gradient, in VisualEffect, in NodeExt, in gradient, gradientCleared: false, in Effects)
             : WithoutGradient();
 
     /// <summary>Returns a copy explicitly clearing any base analytical GPU gradient (<c>bg-none</c>, 0 B GC).</summary>
     public StyleOverride WithoutGradient()
     {
         GradientSpec none = GradientSpec.None;
-        return new StyleOverride(in Values, Mask | StyleOverrideMask.Gradient, in VisualEffect, in NodeExt, in none, gradientCleared: true);
+        return new StyleOverride(in Values, Mask | StyleOverrideMask.Gradient, in VisualEffect, in NodeExt, in none, gradientCleared: true, in Effects);
     }
 
     /// <summary>Returns a copy enabling CSS Grid with <paramref name="columns"/> equal-width (<c>1fr</c>) columns (0 B GC).</summary>
@@ -397,7 +397,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.GridColumns = columns;
-        return new StyleOverride(in v, (Mask & ~(StyleOverrideMask.Direction | StyleOverrideMask.FlexWrap)) | StyleOverrideMask.GridLayout, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, (Mask & ~(StyleOverrideMask.Direction | StyleOverrideMask.FlexWrap)) | StyleOverrideMask.GridLayout, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy enabling CSS Grid <c>repeat(auto-fit, minmax(minWidthPx, 1fr))</c> columns (0 B GC).</summary>
@@ -405,7 +405,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.GridAutoFitMinPx = minWidthPx;
-        return new StyleOverride(in v, (Mask & ~(StyleOverrideMask.Direction | StyleOverrideMask.FlexWrap)) | StyleOverrideMask.GridLayout, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, (Mask & ~(StyleOverrideMask.Direction | StyleOverrideMask.FlexWrap)) | StyleOverrideMask.GridLayout, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.GridColSpan"/> (<see cref="Style.GridColSpanFull"/> for full row) (0 B GC).</summary>
@@ -413,7 +413,7 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.GridColSpan = colSpan;
-        return new StyleOverride(in v, (Mask & ~StyleOverrideMask.FlexBasis) | StyleOverrideMask.GridColSpan, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, (Mask & ~StyleOverrideMask.FlexBasis) | StyleOverrideMask.GridColSpan, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="Style.GridRowSpan"/> (0 B GC).</summary>
@@ -421,14 +421,14 @@ public readonly partial struct StyleOverride
     {
         Style v = Values;
         v.GridRowSpan = rowSpan;
-        return new StyleOverride(in v, (Mask & ~StyleOverrideMask.FlexBasis) | StyleOverrideMask.GridRowSpan, in VisualEffect, in NodeExt, in Gradient, GradientCleared);
+        return new StyleOverride(in v, (Mask & ~StyleOverrideMask.FlexBasis) | StyleOverrideMask.GridRowSpan, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy merging <paramref name="patch"/> onto <see cref="NodeExt"/> (0 B GC).</summary>
     public StyleOverride WithNodeExt(in NodeExtPatch patch)
     {
         NodeExtPatch merged = NodeExtPatch.Merge(in NodeExt, in patch);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in merged, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in merged, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting custom registered <see cref="NodeExt.FontFamilyId"/> (0 B GC).</summary>
@@ -437,7 +437,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.FontFamilyId;
         ext.FontFamilyId = fontFamilyId;
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeExt.IsItalic"/> (0 B GC).</summary>
@@ -446,7 +446,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.Italic;
         ext.Flags = italic ? (ext.Flags | NodeExtFlags.Italic) : (ext.Flags & ~NodeExtFlags.Italic);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeExt.IsTabularNums"/> (0 B GC).</summary>
@@ -455,7 +455,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.TabularNums;
         ext.Flags = tabularNums ? (ext.Flags | NodeExtFlags.TabularNums) : (ext.Flags & ~NodeExtFlags.TabularNums);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeExt.IgnoreTextScale"/> (0 B GC).</summary>
@@ -464,7 +464,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.IgnoreTextScale;
         ext.Flags = ignoreTextScale ? (ext.Flags | NodeExtFlags.IgnoreTextScale) : (ext.Flags & ~NodeExtFlags.IgnoreTextScale);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting horizontal <see cref="NodeExt.TextAlign"/> (0 B GC).</summary>
@@ -473,7 +473,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.TextAlign;
         ext.Flags = (ext.Flags & ~NodeExtFlags.TextAlignMask) | (NodeExtFlags)(((ushort)align & 0b11) << 3);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeExt.TextOverflow"/> (0 B GC).</summary>
@@ -482,7 +482,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.TextOverflow;
         ext.Flags = (ext.Flags & ~NodeExtFlags.TextOverflowMask) | (NodeExtFlags)(((ushort)overflow & 0b11) << 5);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeExt.IsUnderline"/> (0 B GC).</summary>
@@ -491,7 +491,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.Underline;
         ext.Flags = underline ? (ext.Flags | NodeExtFlags.Underline) : (ext.Flags & ~NodeExtFlags.Underline);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeExt.IsStrikethrough"/> (0 B GC).</summary>
@@ -500,7 +500,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.Strikethrough;
         ext.Flags = strikethrough ? (ext.Flags | NodeExtFlags.Strikethrough) : (ext.Flags & ~NodeExtFlags.Strikethrough);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting <see cref="NodeExt.LetterSpacingPx"/> (0 B GC).</summary>
@@ -509,7 +509,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.LetterSpacingPx;
         ext.LetterSpacingPx = float.IsFinite(letterSpacingPx) ? Math.Clamp(letterSpacingPx, -64f, 256f) : 0f;
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy setting explicit desktop <see cref="NodeExt.CursorStyle"/> (0 B GC).</summary>
@@ -518,7 +518,7 @@ public readonly partial struct StyleOverride
         NodeExtPatch ext = NodeExt;
         ext.Mask |= NodeExtPatchMask.CursorStyle;
         ext.Flags = (ext.Flags & ~NodeExtFlags.CursorStyleMask) | (NodeExtFlags)(((ushort)cursor & 0b1111) << 12);
-        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared);
+        return new StyleOverride(in Values, Mask, in VisualEffect, in ext, in Gradient, GradientCleared, in Effects);
     }
 
     /// <summary>Returns a copy clearing explicit desktop cursor back to <see cref="CursorStyle.Auto"/> (0 B GC).</summary>

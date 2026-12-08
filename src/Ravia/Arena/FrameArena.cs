@@ -48,10 +48,10 @@ public sealed unsafe partial class FrameArena : IDisposable
     /// <summary>Reserved byte span of the <see cref="RippleEffect"/> side-table section (<c>64 × 32 B = 2,048 B</c>, 64-byte aligned).</summary>
     public const int RipplesSectionBytes = MaxRipples * 32;
 
-    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,658,368</c>, 64-byte aligned).</summary>
-    public const int Utf8SectionOffset = CanvasPointsSectionOffset + CanvasPointsSectionBytes;
+    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,695,232</c>, 64-byte aligned).</summary>
+    public const int Utf8SectionOffset = ExtraShadowsSectionOffset + ExtraShadowsSectionBytes;
 
-    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>438,784</c> bytes).</summary>
+    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>401,920</c> bytes).</summary>
     public const int Utf8CapacityBytes = HalfArenaBytes - Utf8SectionOffset;
 
     private byte* _basePtr;
@@ -428,7 +428,14 @@ public sealed unsafe partial class FrameArena : IDisposable
         _breakpointMask = nextBreakpointMask;
         _inputModality = inputModality;
         _safeArea = sanitized;
-        _viewportInfo = ViewportInfo.Create(logicalWidth, logicalHeight, dpiScale, in sanitized, inputModality);
+        _viewportInfo = ViewportInfo.Create(
+            logicalWidth,
+            logicalHeight,
+            dpiScale,
+            in sanitized,
+            inputModality,
+            _hasDisplayFeature,
+            _displayFeature);
 
         if (_generation != 0)
         {
@@ -443,11 +450,14 @@ public sealed unsafe partial class FrameArena : IDisposable
             _previousGradientCount = _gradientCount;
             _previousCanvasCommandCount = _canvasCommandCount;
             _previousCanvasPointCount = _canvasPointCount;
+            _previousNodeEffectCount = _nodeEffectCount;
+            _previousExtraShadowCount = _extraShadowCount;
             _previousRootNodeIndex = _rootNodeIndex;
             _previousGeneration = _generation;
         }
 
         _activeHalf ^= 1;
+        SwapAndResetEffectRingBits();
         _nodeCount = 0;
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
@@ -460,6 +470,8 @@ public sealed unsafe partial class FrameArena : IDisposable
         _gradientCount = 0;
         _canvasCommandCount = 0;
         _canvasPointCount = 0;
+        _nodeEffectCount = 0;
+        _extraShadowCount = 0;
         _rootNodeIndex = ElementNode.NoneIndex;
         _hasOverlays = false;
         _logicalWidth = logicalWidth;
@@ -494,7 +506,7 @@ public sealed unsafe partial class FrameArena : IDisposable
             LogicalWidth = _logicalWidth,
             LogicalHeight = _logicalHeight,
             DpiScale = _dpiScale,
-            Reserved = 0,
+            FrameFlags = _accessibilityPreferences.ToFramePacketFlags(),
             Ripples = GetActiveRipplesPointer(),
             RippleCount = _rippleCount,
             Reserved2 = 0,
@@ -514,6 +526,11 @@ public sealed unsafe partial class FrameArena : IDisposable
             CanvasPoints = GetActiveCanvasPointsPointer(),
             CanvasCommandCount = _canvasCommandCount,
             CanvasPointCount = _canvasPointCount,
+            NodeEffectIndices = GetActiveNodeEffectIndicesPointer(),
+            NodeEffects = GetActiveNodeEffectsPointer(),
+            ExtraShadows = GetActiveExtraShadowsPointer(),
+            NodeEffectCount = _nodeEffectCount,
+            ExtraShadowCount = _extraShadowCount,
         };
     }
 
@@ -609,6 +626,7 @@ public sealed unsafe partial class FrameArena : IDisposable
 
         ElementNode* nodes = GetActiveNodesPointer();
         ushort* nodeExtIndices = GetActiveNodeExtIndicesPointer();
+        ushort* nodeEffectIndices = GetActiveNodeEffectIndicesPointer();
         uint origNodeCount = _nodeCount;
         uint origUtf8 = _utf8ByteCount;
         uint origFx = _visualEffectCount;
@@ -620,6 +638,8 @@ public sealed unsafe partial class FrameArena : IDisposable
         uint origGradients = _gradientCount;
         uint origCanvasCommands = _canvasCommandCount;
         uint origCanvasPoints = _canvasPointCount;
+        uint origNodeEffects = _nodeEffectCount;
+        uint origExtraShadows = _extraShadowCount;
         uint origRoot = _rootNodeIndex;
         bool origHasOverlays = _hasOverlays;
 
@@ -638,6 +658,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         {
             uint emptyRootIdx = _nodeCount++;
             nodeExtIndices[emptyRootIdx] = 0;
+            nodeEffectIndices[emptyRootIdx] = 0;
             ElementNode* rootPtr = nodes + emptyRootIdx;
             *rootPtr = default;
             rootPtr->Kind = ElementKind.Container;
@@ -664,6 +685,7 @@ public sealed unsafe partial class FrameArena : IDisposable
 
                 uint wrapperIdx = _nodeCount++;
                 nodeExtIndices[wrapperIdx] = 0;
+                nodeEffectIndices[wrapperIdx] = 0;
                 ElementNode* wrapPtr = nodes + wrapperIdx;
                 *wrapPtr = default;
                 wrapPtr->Kind = ElementKind.Container;
@@ -722,6 +744,8 @@ public sealed unsafe partial class FrameArena : IDisposable
             origGradients,
             origCanvasCommands,
             origCanvasPoints,
+            origNodeEffects,
+            origExtraShadows,
             origRoot,
             origHasOverlays,
             mutatedParent,
@@ -777,6 +801,8 @@ public sealed unsafe partial class FrameArena : IDisposable
         _gradientCount = checkpoint.GradientCount;
         _canvasCommandCount = checkpoint.CanvasCommandCount;
         _canvasPointCount = checkpoint.CanvasPointCount;
+        _nodeEffectCount = checkpoint.NodeEffectCount;
+        _extraShadowCount = checkpoint.ExtraShadowCount;
         _rootNodeIndex = checkpoint.RootNodeIndex;
         _hasOverlays = checkpoint.HasOverlays;
     }

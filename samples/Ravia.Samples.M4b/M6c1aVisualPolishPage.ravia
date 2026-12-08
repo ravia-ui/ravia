@@ -1,0 +1,238 @@
+@using Ravia.Bridge
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<ScrollView Class="flex-1 w-full bg-app">
+    <Col Class="w-full min-w-0 p-5 gap-5">
+        <Col Class="w-full min-w-0 gap-1">
+            <Text Class="text-2xl font-bold text-primary">M6c.1a — Visual Polish, Accessibility, Foldables &amp; Hero</Text>
+            <Text Class="text-sm text-secondary">Cascaded OS AccessibilityPreferences &amp; SystemColorScheme, Dual-Kawase BackdropFilter frosted glass, Path-B foreground blur-3xl, 4-layer cutout shadows + non-clobbering ring-*, foldable SplitView, and cross-route HeroKey flights.</Text>
+        </Col>
+
+        @* 1. Cascaded AccessibilityPreferences & ViewportInfo Banner *@
+        <Row Class="w-full min-w-0 p-4 rounded-xl bg-surface border border-subtle gap-3 flex-wrap items-center justify-between">
+            <Col Class="min-w-0 flex-1 gap-1">
+                <Text Class="text-sm font-bold text-primary">Cascaded OS Accessibility &amp; Appearance</Text>
+                <Text Class="text-xs text-secondary">@($"Scheme={(Accessibility.SystemColorScheme == SystemColorScheme.Dark ? "Dark" : "Light")} · DegradeGlass={Accessibility.ShouldDegradeGlass} · ReducedMotion={Accessibility.PrefersReducedMotion} · HighContrast={Accessibility.PrefersHighContrast} · TextScale={Accessibility.OsTextScale:F2}x")</Text>
+                <Text Class="text-xs text-secondary">@(Viewport.HasDisplayFeature ? $"DisplayFeature: {(Viewport.DisplayFeature.Kind == DisplayFeatureKind.Hinge ? "Hinge" : "Fold")} ({Viewport.DisplayFeature.Width:F0}x{Viewport.DisplayFeature.Height:F0} at x={Viewport.DisplayFeature.X:F0})" : "DisplayFeature: None (flat display)")</Text>
+            </Col>
+            <Row Class="gap-2 items-center flex-wrap">
+                <Box Class="w-8 h-8 items-center justify-center">
+                    <Spinner Size="20" />
+                </Box>
+                <Text Class="text-xs text-secondary">Non-decorative Spinner</Text>
+            </Row>
+        </Row>
+
+        @* 2. Frosted Glass (BackdropFilter) + Ambient blur-3xl Glow Orbs *@
+        <Col Class="w-full min-w-0 gap-2">
+            <Text Class="text-base font-bold text-primary">BackdropFilter Frosted Glass &amp; Foreground blur-3xl</Text>
+            <Col Class="w-full min-w-0 rounded-2xl bg-surface border border-subtle overflow-hidden p-4 gap-3">
+                <Row Class="w-full min-w-0 gap-4 flex-wrap items-center justify-between">
+                    <Box Class="w-24 h-16 rounded-full bg-accent/35 blur-3xl" />
+                    <Box Class="w-24 h-16 rounded-full bg-warning/35 blur-3xl" />
+                    <Box Class="w-24 h-16 rounded-full bg-success/35 blur-3xl" />
+                </Row>
+                <Row Class="w-full min-w-0 gap-4 flex-wrap">
+                    <Col Class="flex-1 min-w-0 p-4 gap-2 rounded-2xl backdrop-blur-[24px] backdrop-saturate-150 bg-surface/65 border border-subtle shadow-lg">
+                        <Text Class="text-sm font-bold text-primary">Frosted Glass Panel</Text>
+                        <Text Class="text-xs text-secondary">backdrop-blur-[24px] backdrop-saturate-150 · auto-degrades to solid O(1) theme fill when PrefersReducedTransparency or PrefersHighContrast is active.</Text>
+                    </Col>
+                    <Col Class="flex-1 min-w-0 p-4 gap-2 rounded-2xl backdrop-blur-md backdrop-saturate-0 bg-surface/60 border border-subtle shadow-md">
+                        <Text Class="text-sm font-bold text-primary">Grayscale Glass</Text>
+                        <Text Class="text-xs text-secondary">backdrop-blur-md backdrop-saturate-0 (Rec. 709 desaturation)</Text>
+                    </Col>
+                </Row>
+            </Col>
+        </Col>
+
+        @* 3. 4-Layer Stacked Cutout Shadows & Non-Clobbering shadow-* + ring-* *@
+        <Col Class="w-full min-w-0 gap-2">
+            <Text Class="text-base font-bold text-primary">4-Layer Cutout Shadows &amp; Non-Clobbering shadow-* + ring-*</Text>
+            <Row Class="w-full min-w-0 gap-4 flex-wrap">
+                <Col Style="@_fourLayerShadowStyle" Class="flex-1 min-w-[220px] p-4 gap-1 rounded-2xl bg-surface/75 border border-subtle">
+                    <Text Class="text-sm font-bold text-primary">4-Layer Elevation Stack</Text>
+                    <Text Class="text-xs text-secondary">Inline shadow + 3 ExtraShadows via StyleOverride.WithShadows(...) with global analytic interior rounded-box cutout (zero translucent bleed).</Text>
+                </Col>
+                <Col Class="flex-1 min-w-[220px] p-4 gap-1 rounded-2xl bg-surface border border-subtle shadow-lg ring-2 ring-accent">
+                    <Text Class="text-sm font-bold text-primary">Independent Shadow + Ring</Text>
+                    <Text Class="text-xs text-secondary">Class="shadow-lg ring-2 ring-accent" renders both outer elevation and crisp 2px focus/selection ring without clobbering.</Text>
+                </Col>
+            </Row>
+        </Col>
+
+        @* 4. Cross-Route HeroKey Shared-Element Transition *@
+        <Col Class="w-full min-w-0 gap-2">
+            <Row Class="w-full min-w-0 items-center justify-between gap-2 flex-wrap">
+                <Text Class="text-base font-bold text-primary">Cross-Route HeroKey Flight</Text>
+                <Button Class="px-3 py-2 min-h-11 rounded-lg bg-[#1D4ED8] items-center justify-center" OnClick="ToggleHeroRoute">
+                    <Text Class="text-xs font-semibold text-[#FFFFFF]">@(_heroNav.CanNavigateBack ? "Back to Gallery (Hero Pop)" : "Open Detail (Hero Push)")</Text>
+                </Button>
+            </Row>
+            <Box Class="w-full min-w-0 h-[168px] rounded-xl bg-surface border border-subtle overflow-hidden">
+                <NavHost Controller="@_heroNav" PlatformStyle="@NavigationPlatformStyle.Cupertino" />
+            </Box>
+        </Col>
+
+        @* 5. Foldable-Aware SplitView (AvoidDisplayFold=true) *@
+        <Col Class="w-full min-w-0 gap-2">
+            <Row Class="w-full min-w-0 items-center justify-between gap-2 flex-wrap">
+                <Text Class="text-base font-bold text-primary">Foldable-Aware SplitView</Text>
+                <Button Class="px-3 py-2 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="ToggleAvoidFold">
+                    <Text Class="text-xs font-semibold text-primary">@(_avoidFold ? "AvoidDisplayFold: ON" : "AvoidDisplayFold: OFF")</Text>
+                </Button>
+            </Row>
+            <Box Class="w-full min-w-0 h-[140px] rounded-xl bg-surface border border-subtle overflow-hidden">
+                <SplitView AvoidDisplayFold="@_avoidFold" MasterWidth="220">
+                    <Master>
+                        <Col Class="flex-1 p-3 gap-1 bg-surface-elevated">
+                            <Text Class="text-xs font-bold text-primary">Master Pane</Text>
+                            <Text Class="text-xs text-secondary">Aligns automatically to fold left edge on book-mode hinges.</Text>
+                        </Col>
+                    </Master>
+                    <Detail>
+                        <Col Class="flex-1 p-3 gap-1 bg-surface">
+                            <Text Class="text-xs font-bold text-primary">Detail Pane</Text>
+                            <Text Class="text-xs text-secondary">Starts cleanly after the physical hinge gap with zero occluded content.</Text>
+                        </Col>
+                    </Detail>
+                </SplitView>
+            </Box>
+        </Col>
+    </Col>
+</ScrollView>
+
+@code {
+    private static readonly StyleOverride _fourLayerShadowStyle = StyleOverride.Empty.WithShadows(
+        new ShadowLayer(0f, 1f, 3f, 0f, ColorToken.FromRgba(0, 0, 0, 48)),
+        new ShadowLayer(0f, 4f, 12f, 0f, ColorToken.FromRgba(0, 0, 0, 40)),
+        new ShadowLayer(0f, 12f, 28f, -4f, ColorToken.FromRgba(0, 0, 0, 32)),
+        new ShadowLayer(0f, 24f, 48f, -8f, ColorToken.FromRgba(37, 99, 235, 36)));
+
+    private readonly NavigationController _heroNav;
+    private bool _avoidFold = true;
+
+    /// <summary>Initializes the M6c.1a showcase page and its local Hero route stack.</summary>
+    public M6c1aVisualPolishPage()
+    {
+        var routes = new RouteRegistry()
+            .Map("/", static _ => new HeroGalleryRoute())
+            .Map("/detail", static _ => new HeroDetailRoute(), new RouteOptions(ParentPath: "/"));
+        _heroNav = new NavigationController(routes, "/");
+    }
+
+    /// <summary>Cascaded OS accessibility and appearance preferences.</summary>
+    [CascadingParameter]
+    public AccessibilityPreferences Accessibility { get; set; }
+
+    /// <summary>Cascaded viewport and foldable display-feature metrics.</summary>
+    [CascadingParameter]
+    public ViewportInfo Viewport { get; set; }
+
+    private void ToggleHeroRoute()
+    {
+        if (_heroNav.CanNavigateBack)
+        {
+            _heroNav.NavigateBack();
+        }
+        else
+        {
+            _heroNav.Push("/detail");
+        }
+
+        StateHasChanged();
+    }
+
+    private void ToggleAvoidFold()
+    {
+        _avoidFold = !_avoidFold;
+        StateHasChanged();
+    }
+
+    private sealed class HeroGalleryRoute : RaviaComponent
+    {
+        private static readonly HeroKey CardKey = HeroKey.From("m6c1a-hero-card");
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            Style root = Style.Default with
+            {
+                FlexGrow = 1f,
+                Direction = FlexDirection.Row,
+                AlignItems = AlignItems.Center,
+                Padding = new Edges(16f, 16f, 16f, 16f),
+                GapColumn = 16f,
+            };
+            _ = b.OpenBox(in root);
+
+            Style badge = Style.Default with
+            {
+                Width = Dimension.Px(88f),
+                Height = Dimension.Px(88f),
+                BorderRadius = Corners.All(16f),
+                Background = ColorToken.FromRgba(29, 78, 216, 255),
+                JustifyContent = JustifyContent.Center,
+                AlignItems = AlignItems.Center,
+            };
+            uint badgeNode = b.OpenBox(in badge);
+            b.RegisterHeroTarget(selfId, CardKey, badgeNode);
+            Style badgeLabel = Style.Default with { FontSize = 13f, FontWeight = 700, TextColor = ColorToken.FromRgba(255, 255, 255, 255) };
+            _ = b.Text(in badgeLabel, "HERO"u8);
+            b.CloseBox();
+
+            Style info = Style.Default with { FlexGrow = 1f, MinWidth = Dimension.Px(0f), Direction = FlexDirection.Column, GapRow = 4f };
+            _ = b.OpenBox(in info);
+            Style title = Style.Default with { FontSize = 14f, FontWeight = 700, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+            _ = b.Text(in title, "Gallery Source Card"u8);
+            Style body = Style.Default with { FontSize = 12f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+            _ = b.Text(in body, "Click 'Open Detail (Hero Push)' to fly the badge smoothly across routes with zero relayout."u8);
+            b.CloseBox();
+
+            b.CloseBox();
+        }
+    }
+
+    private sealed class HeroDetailRoute : RaviaComponent
+    {
+        private static readonly HeroKey CardKey = HeroKey.From("m6c1a-hero-card");
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            Style root = Style.Default with
+            {
+                FlexGrow = 1f,
+                Direction = FlexDirection.Row,
+                AlignItems = AlignItems.Center,
+                JustifyContent = JustifyContent.SpaceBetween,
+                Padding = new Edges(16f, 24f, 16f, 24f),
+                GapColumn = 16f,
+            };
+            _ = b.OpenBox(in root);
+
+            Style info = Style.Default with { FlexGrow = 1f, MinWidth = Dimension.Px(0f), Direction = FlexDirection.Column, GapRow = 4f };
+            _ = b.OpenBox(in info);
+            Style title = Style.Default with { FontSize = 15f, FontWeight = 700, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+            _ = b.Text(in title, "Detail Destination Route"u8);
+            Style body = Style.Default with { FontSize = 12f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+            _ = b.Text(in body, "Matching HeroKey flies in Pass-2 GPU overlay and snaps instantaneously under PrefersReducedMotion."u8);
+            b.CloseBox();
+
+            Style badge = Style.Default with
+            {
+                Width = Dimension.Px(120f),
+                Height = Dimension.Px(120f),
+                BorderRadius = Corners.All(24f),
+                Background = ColorToken.FromRgba(29, 78, 216, 255),
+                JustifyContent = JustifyContent.Center,
+                AlignItems = AlignItems.Center,
+            };
+            uint badgeNode = b.OpenBox(in badge);
+            b.RegisterHeroTarget(selfId, CardKey, badgeNode);
+            Style badgeLabel = Style.Default with { FontSize = 15f, FontWeight = 700, TextColor = ColorToken.FromRgba(255, 255, 255, 255) };
+            _ = b.Text(in badgeLabel, "HERO"u8);
+            b.CloseBox();
+
+            b.CloseBox();
+        }
+    }
+}

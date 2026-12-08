@@ -1,6 +1,8 @@
 using Android.Content;
+using Android.Content.Res;
 using Android.Graphics;
 using Android.OS;
+using Android.Provider;
 using Android.Views;
 using Android.Window;
 using Ravia.Bridge;
@@ -50,6 +52,7 @@ public abstract partial class AndroidRaviaActivity : Activity
     private ulong _effectiveImageCacheBytes;
     private ulong _effectiveViewportBytes;
     private ulong _effectiveVideoBytes;
+    private DisplayFeatureRect[] _activeDisplayFeatures = Array.Empty<DisplayFeatureRect>();
 
     /// <summary>
     /// Creates the root <see cref="IRaviaScene"/> for this Android activity when not using
@@ -211,9 +214,15 @@ public abstract partial class AndroidRaviaActivity : Activity
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         float scale = _surfaceView.DpiScale;
-        ViewportMetrics initialMetrics = ViewportMetrics.FromLogical(1f, 1f, scale, initialModality: InputModality.Touch);
+        _activeDisplayFeatures = CopyDisplayFeatures(_androidHooks.DisplayFeatures);
+        ViewportMetrics initialMetrics = ViewportMetrics
+            .FromLogical(1f, 1f, scale, initialModality: InputModality.Touch)
+            .WithDisplayFeatures(_activeDisplayFeatures);
         _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics);
+        AccessibilityPreferences initialPrefs = QueryAndroidAccessibilityPreferences();
+        _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
         _controller.SuspendSurface();
+        _androidHooks.DisplayFeaturesChanged += OnDisplayFeaturesChanged;
 
         _choreographer = new AndroidChoreographerDriver(_controller);
         _scene.AttachWakeup(() => RunOnUiThread(_choreographer.RequestFrame));
@@ -354,6 +363,14 @@ public abstract partial class AndroidRaviaActivity : Activity
     {
         base.OnResume();
         _androidHooks?.DispatchResume();
+        SyncAndroidAccessibilityPreferences();
+    }
+
+    /// <inheritdoc />
+    public override void OnConfigurationChanged(Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        SyncAndroidAccessibilityPreferences();
     }
 
     /// <inheritdoc />
@@ -458,6 +475,11 @@ public abstract partial class AndroidRaviaActivity : Activity
         _scene?.AttachBridge(null);
         _overlayCoordinator?.Dispose();
         _choreographer?.Dispose();
+        if (_androidHooks is not null)
+        {
+            _androidHooks.DisplayFeaturesChanged -= OnDisplayFeaturesChanged;
+        }
+
         _androidHooks?.DispatchDestroy();
         DisposePluginsAndExternalTextures();
         _androidHooks?.Dispose();
@@ -509,7 +531,8 @@ public abstract partial class AndroidRaviaActivity : Activity
             physicalHeight / dpiScale,
             dpiScale,
             _surfaceView?.CurrentSafeArea ?? SafeAreaInsets.Zero,
-            InputModality.Touch);
+            InputModality.Touch)
+            .WithDisplayFeatures(_activeDisplayFeatures);
         _ = _controller.HandleResize(metrics);
         _choreographer?.RequestFrame();
     }
@@ -526,9 +549,125 @@ public abstract partial class AndroidRaviaActivity : Activity
             physicalHeight / dpiScale,
             dpiScale,
             _surfaceView?.CurrentSafeArea ?? SafeAreaInsets.Zero,
-            InputModality.Touch);
+            InputModality.Touch)
+            .WithDisplayFeatures(_activeDisplayFeatures);
         _ = _controller.HandleResize(metrics);
         _choreographer?.RequestFrame();
+    }
+
+    private void OnDisplayFeaturesChanged(IReadOnlyList<DisplayFeatureRect> features)
+    {
+        DisplayFeatureRect[] snapshot = CopyDisplayFeatures(features);
+        RunOnUiThread(() =>
+        {
+            if (IsDestroyed || _controller is null)
+            {
+                return;
+            }
+
+            _activeDisplayFeatures = snapshot;
+            _ = _controller.UpdateDisplayFeatures(_activeDisplayFeatures);
+            _choreographer?.RequestFrame();
+        });
+    }
+
+    private static DisplayFeatureRect[] CopyDisplayFeatures(IReadOnlyList<DisplayFeatureRect>? features)
+    {
+        if (features is null || features.Count == 0)
+        {
+            return Array.Empty<DisplayFeatureRect>();
+        }
+
+        var copy = new DisplayFeatureRect[features.Count];
+        for (int i = 0; i < features.Count; i++)
+        {
+            copy[i] = features[i];
+        }
+
+        return copy;
+    }
+
+    private AccessibilityPreferences QueryAndroidAccessibilityPreferences()
+    {
+        Configuration? cfg = Resources?.Configuration;
+        bool isDark = cfg is not null && (cfg.UiMode & UiMode.NightMask) == UiMode.NightYes;
+        float fontScale = cfg is not null && float.IsFinite(cfg.FontScale) && cfg.FontScale > 0f
+            ? Math.Clamp(cfg.FontScale, 0.5f, 4.0f)
+            : 1f;
+
+        bool reduceMotion = false;
+        bool reduceTransparency = false;
+        bool highContrast = false;
+        bool invertColors = false;
+
+        ContentResolver? resolver = ContentResolver;
+        if (resolver is not null)
+        {
+            try
+            {
+                float animScale = Settings.Global.GetFloat(resolver, Settings.Global.AnimatorDurationScale, 1f);
+                reduceMotion = animScale <= 0f;
+            }
+            catch
+            {
+                // Ignore restricted Settings queries.
+            }
+
+            if (OperatingSystem.IsAndroidVersionAtLeast(31))
+            {
+                try
+                {
+                    // Check explicit developer/accessibility "disable_window_blurs" setting rather than
+                    // WindowManager.IsCrossWindowBlurEnabled so Android emulators do not false-positive degrade glass.
+                    reduceTransparency = Settings.Global.GetInt(resolver, "disable_window_blurs", 0) != 0;
+                }
+                catch
+                {
+                    // Ignore restricted Settings queries.
+                }
+            }
+
+            try
+            {
+                highContrast = Settings.Secure.GetInt(resolver, "high_text_contrast_enabled", 0) != 0;
+            }
+            catch
+            {
+                // Ignore restricted Settings queries.
+            }
+
+            try
+            {
+                invertColors = Settings.Secure.GetInt(resolver, Settings.Secure.AccessibilityDisplayInversionEnabled, 0) != 0;
+            }
+            catch
+            {
+                // Ignore restricted Settings queries.
+            }
+        }
+
+        return new AccessibilityPreferences(
+            prefersReducedMotion: reduceMotion,
+            prefersReducedTransparency: reduceTransparency,
+            prefersHighContrast: highContrast,
+            invertColors: invertColors,
+            systemColorScheme: isDark ? SystemColorScheme.Dark : SystemColorScheme.Light,
+            osTextScale: fontScale);
+    }
+
+    private void SyncAndroidAccessibilityPreferences()
+    {
+        if (_controller is null)
+        {
+            return;
+        }
+
+        AccessibilityPreferences prefs = QueryAndroidAccessibilityPreferences();
+        _ = _controller.UpdateAccessibilityPreferences(in prefs);
+        if (_controller.IsDirty)
+        {
+            _choreographer?.RequestFrame();
+        }
     }
 
     private void OnSurfaceDestroyed()

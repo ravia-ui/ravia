@@ -549,7 +549,7 @@ public sealed partial class ComponentHost
         return stepped;
     }
 
-    private void RebaseControlSlotsForComponent(ComponentId ownerId, long nodeDelta)
+    private void RebaseControlSlotsForComponent(ComponentId ownerId, long nodeDelta, in HeroRouteContext heroRoute)
     {
         _scrollStates.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
         _virtualizeStates.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
@@ -568,6 +568,7 @@ public sealed partial class ComponentHost
         _dragSession.TouchForComponent(ownerId.Value, _currentFrame);
         _shortcutScopes.RebaseForComponent(ownerId.Value, nodeDelta, _currentFrame);
         _flipLayouts.RebaseForComponent(ownerId, nodeDelta, _currentFrame);
+        _heroFlights.RebaseForComponent(ownerId, nodeDelta, in heroRoute, _currentFrame);
         _animations.TouchForComponent(ownerId, _currentFrame);
     }
 
@@ -588,6 +589,7 @@ public sealed partial class ComponentHost
         _layoutSettleWaiters.ReleaseForComponent(ownerId);
         _ripples.RemoveComponent(ownerId);
         _flipLayouts.ReleaseForComponent(ownerId);
+        _heroFlights.ReleaseForComponent(ownerId);
         _backHandlers.ReleaseForComponent(ownerId);
         _edgePanHandlers.ReleaseForComponent(ownerId);
         _horizontalPanHandlers.ReleaseForComponent(ownerId);

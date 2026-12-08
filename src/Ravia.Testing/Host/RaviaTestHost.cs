@@ -164,6 +164,11 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         }
 
         _controller = new FrameLoopController(_scene, _arena, _renderer, initialMetrics);
+        if (options.InitialAccessibilityPreferences is AccessibilityPreferences initPrefs)
+        {
+            _ = _controller.UpdateAccessibilityPreferences(in initPrefs, renderIfDirty: false);
+        }
+
         if (options.PlatformPrimaryModifier.HasValue)
         {
             _interaction.PlatformPrimaryModifier = options.PlatformPrimaryModifier.Value;
@@ -203,6 +208,46 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
     /// <summary>Returns the currently selected text inside the active <c>&lt;SelectionArea&gt;</c> (or empty string).</summary>
     public string GetSelectedText() => _componentHost.GetSelectedText(_arena);
 
+    /// <summary>
+    /// Updates OS <see cref="AccessibilityPreferences"/> &amp; <see cref="SystemColorScheme"/> on the test host,
+    /// pumping the frame loop and returning the resulting <see cref="FrameStepResult"/>.
+    /// </summary>
+    public FrameStepResult SetAccessibilityPreferences(in AccessibilityPreferences preferences)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        AccessibilityPreferences copy = preferences;
+        FrameStepResult result = default;
+        RunWithUiContext(() =>
+        {
+            result = _controller.UpdateAccessibilityPreferences(in copy);
+            if (result.Kind != FrameStepKind.Idle)
+            {
+                _lastStats = result.Stats;
+            }
+        });
+        return result;
+    }
+
+    /// <summary>
+    /// Updates foldable <see cref="DisplayFeatureRect"/> entries at constant viewport dimensions,
+    /// triggering a layout frame whenever the primary separating hinge/fold changes.
+    /// </summary>
+    public FrameStepResult SetDisplayFeatures(ReadOnlySpan<DisplayFeatureRect> features)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        DisplayFeatureRect[] copy = features.IsEmpty ? Array.Empty<DisplayFeatureRect>() : features.ToArray();
+        FrameStepResult result = default;
+        RunWithUiContext(() =>
+        {
+            result = _controller.UpdateDisplayFeatures(copy);
+            if (result.Kind != FrameStepKind.Idle)
+            {
+                _lastStats = result.Stats;
+            }
+        });
+        return result;
+    }
+
     /// <summary>Creates a strongly-typed <see cref="RaviaTestHost{TRoot}"/> mounting <paramref name="root"/>.</summary>
     public static RaviaTestHost<TRoot> Create<TRoot>(
         TRoot root,
@@ -220,7 +265,8 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             serviceScopeFactory: opts.ServiceScopeFactory,
             localization: opts.Localization,
             lightPalette: opts.LightPalette,
-            darkPalette: opts.DarkPalette);
+            darkPalette: opts.DarkPalette,
+            themeFollowMode: opts.ThemeFollowMode);
         return new RaviaTestHost<TRoot>(scene, opts);
     }
 

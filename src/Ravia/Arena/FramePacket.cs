@@ -4,7 +4,7 @@ namespace Ravia;
 
 /// <summary>
 /// Zero-copy FFI descriptor pointing into the active half of a <see cref="FrameArena"/>
-/// (<c>176</c> bytes, align <c>8</c>).
+/// (<c>208</c> bytes, align <c>8</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FramePacket
@@ -24,7 +24,7 @@ public unsafe struct FramePacket
     /// <summary>Number of populated nodes (<c>&lt;= 4096</c>, offset <c>32</c>).</summary>
     public uint NodeCount;
 
-    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 438,784</c>, offset <c>36</c>).</summary>
+    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 401,920</c>, offset <c>36</c>).</summary>
     public uint Utf8ByteCount;
 
     /// <summary>Number of populated <see cref="VisualEffect"/> side-table entries (<c>&lt;= 4095</c>, offset <c>40</c>).</summary>
@@ -42,8 +42,8 @@ public unsafe struct FramePacket
     /// <summary>Per-window DPI scale factor (e.g., <c>1.0</c>, <c>1.25</c>, <c>2.0</c>, offset <c>56</c>).</summary>
     public float DpiScale;
 
-    /// <summary>Reserved alignment padding (offset <c>60</c>).</summary>
-    public uint Reserved;
+    /// <summary>Per-frame accessibility and rendering flags (<see cref="FramePacketFlags"/>, offset <c>60</c>).</summary>
+    public FramePacketFlags FrameFlags;
 
     /// <summary>Pointer to the active half-arena's <see cref="RippleEffect"/> side-table (offset <c>64</c>).</summary>
     public RippleEffect* Ripples;
@@ -101,4 +101,19 @@ public unsafe struct FramePacket
 
     /// <summary>Number of populated <see cref="CanvasPoint"/> side-table entries (<c>&lt;= 8192</c>, offset <c>172</c>).</summary>
     public uint CanvasPointCount;
+
+    /// <summary>Pointer to 1-based <c>ushort[NodeCount]</c> <see cref="NodeEffectExt"/> lookup indices (<c>0</c> = none, offset <c>176</c>).</summary>
+    public ushort* NodeEffectIndices;
+
+    /// <summary>Pointer to the active half-arena's <see cref="NodeEffectExt"/> side-table (offset <c>184</c>).</summary>
+    public NodeEffectExt* NodeEffects;
+
+    /// <summary>Pointer to the active half-arena's <see cref="ExtraShadow"/> side-table (offset <c>192</c>).</summary>
+    public ExtraShadow* ExtraShadows;
+
+    /// <summary>Number of populated <see cref="NodeEffectExt"/> side-table entries (<c>&lt;= 512</c>, offset <c>200</c>).</summary>
+    public uint NodeEffectCount;
+
+    /// <summary>Number of populated <see cref="ExtraShadow"/> side-table entries (<c>&lt;= 512</c>, offset <c>204</c>).</summary>
+    public uint ExtraShadowCount;
 }

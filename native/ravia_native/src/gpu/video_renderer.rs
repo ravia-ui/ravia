@@ -24,9 +24,11 @@ impl super::SharedRenderer {
         intersects_clip: bool,
         packed_fx: u32,
         gradient_slot: u32,
+        background_override: Option<crate::abi::ColorToken>,
     ) -> bool {
         let style = &node.style;
-        let has_bg = style.background.is_visible() || gradient_slot != 0;
+        let bg = background_override.unwrap_or(style.background);
+        let has_bg = bg.is_visible() || gradient_slot != 0;
         let has_border = border_px > 0.0 && style.border_color.is_visible();
         let defer_textured_border = (node.kind == crate::abi::ELEMENT_KIND_IMAGE
             || node.kind == crate::abi::ELEMENT_KIND_GPU_VIEWPORT
@@ -45,7 +47,7 @@ impl super::SharedRenderer {
                 border_px
             };
             let tag = KIND_QUAD
-                | (style.background.gpu_palette_tag() << 8)
+                | (bg.gpu_palette_tag() << 8)
                 | (style.border_color.gpu_palette_tag() << 16)
                 | ((gradient_slot & 0xFF) << 24);
             self.push_instance(
@@ -56,7 +58,7 @@ impl super::SharedRenderer {
                     params: [emit_border_px, 0.0, 0.0, 0.0],
                     packed_colors: [
                         tag,
-                        style.background.literal_rgba8,
+                        bg.literal_rgba8,
                         style.border_color.literal_rgba8,
                         packed_fx,
                     ],

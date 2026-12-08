@@ -35,7 +35,7 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
 
     public void SetUnderlayModeActive(bool active)
     {
-        if (_disposed)
+        if (_disposed || _metalView.Handle == NativeHandle.Zero)
         {
             return;
         }

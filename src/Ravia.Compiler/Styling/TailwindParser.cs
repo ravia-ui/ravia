@@ -30,42 +30,42 @@ internal static partial class TailwindParser
 
     private static void FinalizeShadowColors(CompiledStyleSpec spec)
     {
-        if (spec.Base.HasRingPreset && !spec.Base.ShadowColorExplicit)
-        {
-            spec.Base.ShadowColor = TailwindColor.FromTheme("FocusRing");
-        }
-        else if (spec.Base.HasShadowPreset && !spec.Base.ShadowColorExplicit)
+        if (spec.Base.HasShadowPreset && !spec.Base.ShadowColorExplicit)
         {
             spec.Base.ShadowColor = TailwindColor.FromTheme("Shadow");
         }
 
-        // Only treat base shadow color as reusable by shadow-* variants when it came from a real shadow
-        // (never inherit an implicit FocusRing tint or explicit ring-<color> into hover:shadow-* / active:shadow-*).
-        bool baseHasRealShadowColor =
-            !spec.Base.HasRingPreset &&
-            !spec.Base.ShadowColorFromRing &&
-            IsVisibleShadowColor(spec.Base.ShadowColor);
+        FinalizeRingColorOnDelta(spec.Base);
+
+        bool baseHasRealShadowColor = IsVisibleShadowColor(spec.Base.ShadowColor);
         bool earlierVariantMutatedShadowColor = false;
+        bool baseHasVisibleRingColor = IsVisibleShadowColor(spec.Base.RingColor);
+        bool earlierVariantClearedRing = false;
 
         // Match exact runtime application order in RazorCodeEmitter.Styles:
         // 1) sm..xl Base -> 2) Hover (unscoped, sm..xl) -> 3) Focus (unscoped, sm..xl) -> 4) Active (unscoped, sm..xl).
-        FinalizeResponsiveBaseShadowColors(spec, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        FinalizeStateShadowColors(spec, static s => s.Hover, static b => b.Hover, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        FinalizeStateShadowColors(spec, static s => s.Focus, static b => b.Focus, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
-        FinalizeStateShadowColors(spec, static s => s.Active, static b => b.Active, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor);
+        FinalizeResponsiveBaseShadowColors(spec, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, spec.Base.RingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        FinalizeStateShadowColors(spec, static s => s.Hover, static b => b.Hover, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, spec.Base.RingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        FinalizeStateShadowColors(spec, static s => s.Focus, static b => b.Focus, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, spec.Base.RingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
+        FinalizeStateShadowColors(spec, static s => s.Active, static b => b.Active, spec.Base.ShadowColor, baseHasRealShadowColor, ref earlierVariantMutatedShadowColor, spec.Base.RingColor, baseHasVisibleRingColor, ref earlierVariantClearedRing);
     }
 
     private static void FinalizeVariantShadowColor(
         StyleDelta variant,
         TailwindColor? baseShadowColor,
         bool baseHasRealShadowColor,
-        ref bool earlierVariantMutatedShadowColor)
+        ref bool earlierVariantMutatedShadowColor,
+        TailwindColor? baseRingColor,
+        bool baseHasVisibleRingColor,
+        ref bool earlierVariantClearedRing)
     {
-        if (variant.HasRingPreset && !variant.ShadowColorExplicit)
+        FinalizeRingColorOnDelta(variant, baseRingColor, baseHasVisibleRingColor, earlierVariantClearedRing);
+        if (variant.RingCleared || (variant.RingColor.HasValue && !IsVisibleShadowColor(variant.RingColor)))
         {
-            variant.ShadowColor = TailwindColor.FromTheme("FocusRing");
+            earlierVariantClearedRing = true;
         }
-        else if (variant.HasShadowPreset && !variant.ShadowColorExplicit)
+
+        if (variant.HasShadowPreset && !variant.ShadowColorExplicit)
         {
             if (!baseHasRealShadowColor)
             {
@@ -81,9 +81,7 @@ internal static partial class TailwindParser
             }
         }
 
-        if (variant.HasRingPreset ||
-            variant.ShadowColorFromRing ||
-            (variant.ShadowColor.HasValue && !IsVisibleShadowColor(variant.ShadowColor)))
+        if (variant.ShadowColor.HasValue && !IsVisibleShadowColor(variant.ShadowColor))
         {
             earlierVariantMutatedShadowColor = true;
         }
@@ -162,6 +160,17 @@ internal static partial class TailwindParser
         if (m5a2Malformed is not null)
         {
             diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, m5a2Malformed));
+            return;
+        }
+
+        if (TryApplyEffectsToken(token, target, customTheme, out string? fxMalformed))
+        {
+            return;
+        }
+
+        if (fxMalformed is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, fxMalformed));
             return;
         }
 
@@ -337,33 +346,8 @@ internal static partial class TailwindParser
                 d.ShadowSpread = 0f;
                 d.ShadowColor = TailwindColor.FromTheme("Transparent");
                 d.ShadowColorExplicit = false;
-                d.ShadowColorFromRing = false;
                 d.HasShadowPreset = false;
-                d.HasRingPreset = false;
-                return true;
-
-            case "ring":
-                ApplyRingSpread(d, 2f);
-                return true;
-            case "ring-0":
-                d.ShadowOffsetX = 0f;
-                d.ShadowOffsetY = 0f;
-                d.ShadowBlur = 0f;
-                d.ShadowSpread = 0f;
-                d.ShadowColor = TailwindColor.FromTheme("Transparent");
-                d.ShadowColorExplicit = false;
-                d.ShadowColorFromRing = false;
-                d.HasShadowPreset = false;
-                d.HasRingPreset = false;
-                return true;
-            case "ring-1":
-                ApplyRingSpread(d, 1f);
-                return true;
-            case "ring-2":
-                ApplyRingSpread(d, 2f);
-                return true;
-            case "ring-4":
-                ApplyRingSpread(d, 4f);
+                d.ShadowCleared = true;
                 return true;
         }
 
@@ -395,12 +379,10 @@ internal static partial class TailwindParser
             d.ShadowBlur = shadow.Blur;
             d.ShadowSpread = shadow.Spread;
             d.HasShadowPreset = true;
-            d.HasRingPreset = false;
-            if (!d.ShadowColorExplicit || d.ShadowColorFromRing)
+            d.ShadowCleared = false;
+            if (!d.ShadowColorExplicit)
             {
                 d.ShadowColor = null;
-                d.ShadowColorExplicit = false;
-                d.ShadowColorFromRing = false;
             }
 
             return true;
@@ -501,21 +483,6 @@ internal static partial class TailwindParser
             {
                 d.ShadowColor = color;
                 d.ShadowColorExplicit = true;
-                d.ShadowColorFromRing = false;
-                return true;
-            }
-
-            return false;
-        }
-
-        if (token.StartsWith("ring-", StringComparison.Ordinal))
-        {
-            string val = token.Substring(5);
-            if (TailwindColorTable.TryParseColor(val, ColorChannelKind.Border, out TailwindColor color, out malformedReason, customTheme))
-            {
-                d.ShadowColor = color;
-                d.ShadowColorExplicit = true;
-                d.ShadowColorFromRing = true;
                 return true;
             }
 
@@ -523,22 +490,6 @@ internal static partial class TailwindParser
         }
 
         return false;
-    }
-
-    private static void ApplyRingSpread(StyleDelta d, float spreadPx)
-    {
-        d.ShadowOffsetX = 0f;
-        d.ShadowOffsetY = 0f;
-        d.ShadowBlur = 0f;
-        d.ShadowSpread = spreadPx;
-        d.HasRingPreset = true;
-        d.HasShadowPreset = false;
-        if (!d.ShadowColorExplicit || !d.ShadowColorFromRing)
-        {
-            d.ShadowColor = null;
-            d.ShadowColorExplicit = false;
-            d.ShadowColorFromRing = false;
-        }
     }
 
     private static bool TryApplySpacingToken(string token, StyleDelta d, out string? malformedReason)

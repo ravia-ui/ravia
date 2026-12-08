@@ -55,12 +55,13 @@ internal unsafe partial struct FrameBuilderState
         float durationSeconds,
         in EasingCurve curve,
         LoopMode mode,
-        out bool isAnimating)
+        out bool isAnimating,
+        bool isDecorative = true)
     {
         EnsureActive();
         if (_componentHost is not null && ownerId.IsValid)
         {
-            return _componentHost.Animations.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out isAnimating);
+            return _componentHost.Animations.UseLoop(ownerId, key, from, to, durationSeconds, in curve, mode, out isAnimating, isDecorative);
         }
 
         isAnimating = false;
@@ -72,12 +73,13 @@ internal unsafe partial struct FrameBuilderState
         uint key,
         float durationSeconds,
         LoopMode mode,
-        out bool isAnimating)
+        out bool isAnimating,
+        bool isDecorative = true)
     {
         EnsureActive();
         if (_componentHost is not null && ownerId.IsValid)
         {
-            return _componentHost.Animations.UseLoopPhase(ownerId, key, durationSeconds, mode, out isAnimating);
+            return _componentHost.Animations.UseLoopPhase(ownerId, key, durationSeconds, mode, out isAnimating, isDecorative);
         }
 
         isAnimating = false;

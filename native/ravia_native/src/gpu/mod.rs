@@ -3,11 +3,14 @@
 //! Powers both live `CAMetalLayer` surfaces (`Bgra8Unorm`, `desired_maximum_frame_latency = 1`)
 //! and deterministic headless offscreen rendering (`Rgba8Unorm`).
 
+mod blur_pass;
+mod blur_pool;
 pub(crate) mod canvas_clips;
 mod emit_m4b;
 mod emit_m5a;
 mod emit_m5a2;
 mod emit_m5b1;
+mod emit_m6c;
 pub(crate) mod frame_extras;
 mod glyph_atlas_gpu;
 mod headless;
@@ -49,7 +52,10 @@ use crate::atlas::PositionedGlyph;
 use crate::atlas_rich::{DecorationQuad, PositionedGlyphExt};
 use crate::layout::{snap_hairline, PhysicalRect, RaviaContext};
 
+use self::blur_pass::{BlurPipelineSet, RenderSegment};
+use self::blur_pool::{BlurScratchPool, MAX_BLUR_PASSES_PER_FRAME};
 use self::canvas_clips::CanvasClipTable;
+use self::emit_m6c::is_node_hero_overlay;
 use self::frame_extras::FrameExtrasTable;
 use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
 use self::image_atlas::{ContextImageKey, ImageGpuCache};
@@ -136,6 +142,8 @@ pub struct SharedRenderer {
     pipeline: wgpu::RenderPipeline,
     video_pipeline: wgpu::RenderPipeline,
     hole_punch_pipeline: wgpu::RenderPipeline,
+    blur_pipelines: Option<BlurPipelineSet>,
+    blur_pool: BlurScratchPool,
     bind_group_layout: wgpu::BindGroupLayout,
     pub(super) standalone_image_layout: wgpu::BindGroupLayout,
     pub(super) video_bind_group_layout: wgpu::BindGroupLayout,
@@ -157,6 +165,11 @@ pub struct SharedRenderer {
     instance_capacity: usize,
     instances: Vec<PrimitiveInstance>,
     batches: Vec<DrawBatch>,
+    render_segments: Vec<RenderSegment>,
+    segment_batch_cursor: usize,
+    blur_pass_count: usize,
+    in_foreground_blur: bool,
+    root_clip_px: [f32; 4],
     glyph_scratch: Vec<PositionedGlyph>,
     pub(super) glyph_ext_scratch: Vec<PositionedGlyphExt>,
     pub(super) decoration_scratch: Vec<DecorationQuad>,
@@ -235,6 +248,7 @@ impl SharedRenderer {
         let videos = VideoRegistry::new(&device);
         let frame_extras = FrameExtrasTable::new(&device);
         let canvas_clips = CanvasClipTable::new(&device);
+        let blur_pool = BlurScratchPool::new(target_format);
         let glyph_atlases = GlyphAtlasGpuCache::new(
             &device,
             &PrimaryBindGroupResources {
@@ -263,6 +277,8 @@ impl SharedRenderer {
             pipeline,
             video_pipeline,
             hole_punch_pipeline,
+            blur_pipelines: None,
+            blur_pool,
             bind_group_layout,
             standalone_image_layout,
             video_bind_group_layout,
@@ -271,6 +287,7 @@ impl SharedRenderer {
             frame_extras,
             canvas_clips,
             active_rclip_slot: 0,
+            root_clip_px: [0.0; 4],
             atlas_sampler,
             image_sampler,
             image_cache,
@@ -284,6 +301,10 @@ impl SharedRenderer {
             instance_capacity: INITIAL_INSTANCE_CAPACITY,
             instances: Vec::with_capacity(INITIAL_INSTANCE_CAPACITY),
             batches: Vec::with_capacity(16),
+            render_segments: Vec::with_capacity(16),
+            segment_batch_cursor: 0,
+            blur_pass_count: 0,
+            in_foreground_blur: false,
             glyph_scratch: Vec::with_capacity(256),
             glyph_ext_scratch: Vec::with_capacity(256),
             decoration_scratch: Vec::with_capacity(32),
@@ -319,9 +340,31 @@ impl SharedRenderer {
         if atlas_recreated {
             self.rebuild_primary_bind_group();
         }
+        if aggressive {
+            self.blur_pool.release();
+        }
         if aggressive && (evicted_any || atlas_recreated) {
             self.cached_frame_invalidated = true;
         }
+    }
+
+    /// Immediately drops lazily allocated Dual-Kawase blur scratch textures (called on resize / trim).
+    pub fn release_blur_pool(&mut self) {
+        self.blur_pool.release();
+    }
+
+    /// Test telemetry: resident byte count of the Dual-Kawase blur scratch pool.
+    #[cfg(test)]
+    #[must_use]
+    pub fn blur_pool_resident_bytes(&self) -> u64 {
+        self.blur_pool.resident_bytes()
+    }
+
+    /// Test telemetry: number of GPU blur passes recorded during the most recent `prepare_frame`.
+    #[cfg(test)]
+    #[must_use]
+    pub const fn blur_pass_count(&self) -> usize {
+        self.blur_pass_count
     }
 
     /// Returns current GPU image cache telemetry.
@@ -369,6 +412,7 @@ impl SharedRenderer {
             self.cached_frame_invalidated = true;
             if self.last_prepared_context_id == context_id {
                 self.last_prepared_context_id = 0;
+                self.blur_pool.release();
             }
         }
         let _ = (removed_images, removed_glyph_atlas);
@@ -439,6 +483,10 @@ impl SharedRenderer {
 
         self.instances.clear();
         self.batches.clear();
+        self.render_segments.clear();
+        self.segment_batch_cursor = 0;
+        self.blur_pass_count = 0;
+        self.in_foreground_blur = false;
         self.frame_extras.clear();
         self.canvas_clips.clear();
         let mut glyph_count = 0_u32;
@@ -450,6 +498,7 @@ impl SharedRenderer {
                 viewport_width_px as f32,
                 viewport_height_px as f32,
             ];
+            self.root_clip_px = root_clip;
             let start_epoch = ctx.atlas().epoch();
             let start_color_epoch = ctx.atlas().color_epoch();
             self.emit_frame_passes(ctx, packet, root_clip, &mut glyph_count);
@@ -458,6 +507,10 @@ impl SharedRenderer {
             {
                 self.instances.clear();
                 self.batches.clear();
+                self.render_segments.clear();
+                self.segment_batch_cursor = 0;
+                self.blur_pass_count = 0;
+                self.in_foreground_blur = false;
                 self.frame_extras.clear();
                 self.canvas_clips.clear();
                 glyph_count = 0;
@@ -480,113 +533,6 @@ impl SharedRenderer {
         Ok(())
     }
 
-    /// Encodes and submits the single-pass instanced render pass into `target_view`.
-    #[must_use]
-    pub fn render_to_view(
-        &self,
-        target_view: &wgpu::TextureView,
-        width_px: u32,
-        height_px: u32,
-    ) -> RaviaRenderStats {
-        let (atlas_width, atlas_height) = self.glyph_atlases.active_dimensions();
-        let uniform = ViewportUniform {
-            viewport_px: [width_px.max(1) as f32, height_px.max(1) as f32],
-            atlas_size_px: [atlas_width as f32, atlas_height as f32],
-        };
-        self.queue
-            .write_buffer(&self.viewport_buffer, 0, bytemuck::bytes_of(&uniform));
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ravia_frame_encoder"),
-            });
-
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ravia_single_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-
-            if !self.instances.is_empty() && !self.batches.is_empty() {
-                let mut active_pipeline: u8 = u8::MAX;
-                pass.set_bind_group(0, self.glyph_atlases.active_bind_group(), &[]);
-                pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
-                for batch in &self.batches {
-                    match batch.kind {
-                        BatchKind::Primary => {
-                            if active_pipeline != 0 {
-                                pass.set_pipeline(&self.pipeline);
-                                active_pipeline = 0;
-                            }
-                            pass.set_bind_group(
-                                1,
-                                self.image_cache.dummy_standalone_bind_group(),
-                                &[],
-                            );
-                            pass.draw(0..6, batch.start..batch.start + batch.count);
-                        }
-                        BatchKind::StandaloneImage(handle) => {
-                            if active_pipeline != 0 {
-                                pass.set_pipeline(&self.pipeline);
-                                active_pipeline = 0;
-                            }
-                            pass.set_bind_group(
-                                1,
-                                self.image_cache.standalone_bind_group(handle),
-                                &[],
-                            );
-                            pass.draw(0..6, batch.start..batch.start + batch.count);
-                        }
-                        BatchKind::Viewport(handle) => {
-                            if active_pipeline != 0 {
-                                pass.set_pipeline(&self.pipeline);
-                                active_pipeline = 0;
-                            }
-                            let group1 = self
-                                .viewports
-                                .bind_group(handle)
-                                .unwrap_or_else(|| self.image_cache.dummy_standalone_bind_group());
-                            pass.set_bind_group(1, group1, &[]);
-                            pass.draw(0..6, batch.start..batch.start + batch.count);
-                        }
-                        BatchKind::VideoYuv(handle) => {
-                            if let Some(group1) = self.videos.bind_group(handle) {
-                                if active_pipeline != 1 {
-                                    pass.set_pipeline(&self.video_pipeline);
-                                    active_pipeline = 1;
-                                }
-                                pass.set_bind_group(1, group1, &[]);
-                                pass.draw(0..6, batch.start..batch.start + batch.count);
-                            }
-                        }
-                        BatchKind::NativeHolePunch => {
-                            if active_pipeline != 2 {
-                                pass.set_pipeline(&self.hole_punch_pipeline);
-                                active_pipeline = 2;
-                            }
-                            pass.draw(0..6, batch.start..batch.start + batch.count);
-                        }
-                    }
-                }
-            }
-        }
-
-        self.queue.submit(std::iter::once(encoder.finish()));
-        self.device.poll(wgpu::Maintain::Poll);
-        self.last_stats
-    }
-
     pub(super) fn push_instance(&mut self, mut inst: PrimitiveInstance, kind: BatchKind) {
         if self.active_rclip_slot != 0
             && matches!(
@@ -601,10 +547,12 @@ impl SharedRenderer {
         }
         let idx = self.instances.len() as u32;
         self.instances.push(inst);
-        if let Some(last) = self.batches.last_mut() {
-            if last.kind == kind {
-                last.count += 1;
-                return;
+        if self.batches.len() > self.segment_batch_cursor {
+            if let Some(last) = self.batches.last_mut() {
+                if last.kind == kind {
+                    last.count += 1;
+                    return;
+                }
             }
         }
         self.batches.push(DrawBatch {
@@ -652,6 +600,7 @@ impl SharedRenderer {
             );
         }
         self.active_rclip_slot = 0;
+        self.flush_pending_draw_segment();
     }
 
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -672,7 +621,9 @@ impl SharedRenderer {
         if (style.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
             return;
         }
-        if !allow_self_overlay && (style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
+        if !allow_self_overlay
+            && ((style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 || is_node_hero_overlay(packet, idx))
+        {
             self.overlay_scratch.push(node_index);
             return;
         }
@@ -715,6 +666,47 @@ impl SharedRenderer {
         };
         let screen_border_px = local_border_px * uniform_scale;
         let intersects_clip = aabb_intersects_clip(aabb, clip_rect_px);
+        let parent_rclip = self.active_rclip_slot;
+        let fg_blur_px = packet
+            .node_effect(idx)
+            .map_or(0.0, |fx| fx.safe_foreground_blur_px() * effect_scale);
+        let fg_blur_decal = packet
+            .node_effect(idx)
+            .is_some_and(|fx| fx.is_foreground_blur_decal());
+        let fg_aabb = if fg_blur_px > 0.0 {
+            let pad = fg_blur_px * 3.0;
+            [aabb[0] - pad, aabb[1] - pad, aabb[2] + pad, aabb[3] + pad]
+        } else {
+            aabb
+        };
+        let capture_fg_blur = fg_blur_px > 0.0
+            && !self.in_foreground_blur
+            && self.blur_pass_count < MAX_BLUR_PASSES_PER_FRAME
+            && aabb_intersects_clip(fg_aabb, clip_rect_px);
+        let fg_batch_start = if capture_fg_blur {
+            self.flush_pending_draw_segment();
+            self.in_foreground_blur = true;
+            self.blur_pass_count += 1;
+            self.batches.len()
+        } else {
+            0
+        };
+
+        // Defer ancestor clip_rect_px & parent_rclip to fs_fg_composite so glow orbs positioned
+        // partially/just outside an overflow-hidden parent blur cleanly before clipping.
+        let subtree_rclip = if capture_fg_blur { 0 } else { parent_rclip };
+        let emit_clip = if capture_fg_blur {
+            self.root_clip_px
+        } else {
+            clip_rect_px
+        };
+        let emit_intersects = if capture_fg_blur {
+            true
+        } else {
+            intersects_clip
+        };
+        self.active_rclip_slot = subtree_rclip;
+
         let defer_textured_border = self.emit_node_chrome(
             packet,
             node_index,
@@ -723,9 +715,11 @@ impl SharedRenderer {
             border_px,
             effect_scale,
             effective_opacity,
-            clip_rect_px,
-            intersects_clip,
+            emit_clip,
+            emit_intersects,
             packed_fx,
+            transform,
+            use_affine,
         );
 
         let clip_box = PhysicalRect {
@@ -734,8 +728,7 @@ impl SharedRenderer {
             width: (aabb[2] - aabb[0]).max(0.0),
             height: (aabb[3] - aabb[1]).max(0.0),
         };
-        let content_clip = compute_content_clip(style, clip_box, screen_border_px, clip_rect_px);
-        let parent_rclip = self.active_rclip_slot;
+        let content_clip = compute_content_clip(style, clip_box, screen_border_px, emit_clip);
         let child_rclip = if node.first_child_index != NONE_INDEX
             || matches!(
                 node.kind,
@@ -748,17 +741,17 @@ impl SharedRenderer {
                 border_px,
                 transform,
                 use_affine,
-                parent_rclip,
+                subtree_rclip,
             )
         } else {
-            parent_rclip
+            subtree_rclip
         };
 
         self.active_rclip_slot = if matches!(
             node.kind,
             ELEMENT_KIND_IMAGE | ELEMENT_KIND_VIDEO | ELEMENT_KIND_GPU_VIEWPORT
         ) {
-            parent_rclip
+            subtree_rclip
         } else {
             child_rclip
         };
@@ -769,23 +762,18 @@ impl SharedRenderer {
             border_px,
             radii_px,
             content_clip,
-            intersects_clip,
+            emit_intersects,
             transform,
             effective_opacity,
             packed_fx,
             use_affine,
             glyph_count,
         );
-        self.active_rclip_slot = parent_rclip;
+        self.active_rclip_slot = subtree_rclip;
 
-        if defer_textured_border && intersects_clip {
+        if defer_textured_border && emit_intersects {
             self.emit_deferred_textured_border(
-                style,
-                phys,
-                radii_px,
-                border_px,
-                clip_rect_px,
-                packed_fx,
+                style, phys, radii_px, border_px, emit_clip, packed_fx,
             );
         }
 
@@ -805,6 +793,24 @@ impl SharedRenderer {
             child = packet.nodes[child as usize].next_sibling_index;
         }
         self.active_rclip_slot = parent_rclip;
+
+        if capture_fg_blur {
+            self.in_foreground_blur = false;
+            let fg_batch_end = self.batches.len();
+            if fg_batch_end > fg_batch_start {
+                self.render_segments.push(RenderSegment::ForegroundBlur {
+                    batch_start: fg_batch_start,
+                    batch_end: fg_batch_end,
+                    blur_px: fg_blur_px,
+                    decal: fg_blur_decal,
+                    clip_rect_px,
+                    rclip_slot: parent_rclip,
+                });
+                self.segment_batch_cursor = fg_batch_end;
+            } else {
+                self.blur_pass_count = self.blur_pass_count.saturating_sub(1);
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

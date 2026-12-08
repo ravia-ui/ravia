@@ -56,6 +56,7 @@ public sealed partial class FlipLayoutTable
     private int _inUseCount;
     private int _activeCount;
     private bool _isPaused;
+    private bool _reducedMotion;
 
     /// <summary>Creates a lazy-allocated <see cref="FlipLayoutTable"/>.</summary>
     /// <param name="capacity">Maximum concurrent <c>transition-layout</c> elements (<c>&gt;= 1</c>).</param>
@@ -84,11 +85,40 @@ public sealed partial class FlipLayoutTable
     /// <summary>True when paused (e.g., <see cref="AppLifecycleState.Background"/>), freezing FLIP motion at 0% CPU.</summary>
     public bool IsPaused => _isPaused;
 
+    /// <summary>True when OS reduced motion is active (FLIP targets snap immediately to layout).</summary>
+    public bool ReducedMotion => _reducedMotion;
+
     /// <summary>True when unpaused and at least one FLIP glide is actively running.</summary>
-    public bool HasActiveAnimations => !_isPaused && _activeCount > 0;
+    public bool HasActiveAnimations => !_isPaused && !_reducedMotion && _activeCount > 0;
 
     /// <summary>Pauses or resumes FLIP animation stepping without losing active offsets or velocity (0 B GC).</summary>
     public void SetPaused(bool paused) => _isPaused = paused;
+
+    /// <summary>Enables or disables reduced-motion snapping, immediately settling any in-flight FLIP glides (0 B GC).</summary>
+    public void SetReducedMotion(bool reducedMotion, IComponentHost? host = null)
+    {
+        if (_reducedMotion == reducedMotion)
+        {
+            return;
+        }
+
+        _reducedMotion = reducedMotion;
+        if (!reducedMotion || _activeCount == 0 || _slots is null)
+        {
+            return;
+        }
+
+        FlipSlot[] slots = _slots;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (slots[i].InUse && slots[i].IsActive)
+            {
+                ComponentId owner = slots[i].OwnerId;
+                SettleSlot(ref slots[i]);
+                host?.MarkComponentDirty(owner);
+            }
+        }
+    }
 
     /// <summary>Returns <c>true</c> when at least one tracked FLIP target was emitted or rebased on <paramref name="currentFrame"/>.</summary>
     public bool HasCurrentFrameTargets(uint currentFrame)

@@ -185,7 +185,7 @@ impl FramePacket {
             logical_width: 0.0,
             logical_height: 0.0,
             dpi_scale: 1.0,
-            reserved: 0,
+            frame_flags: 0,
             ripples: std::ptr::null(),
             ripple_count: 0,
             reserved2: 0,
@@ -205,6 +205,11 @@ impl FramePacket {
             canvas_points: std::ptr::null(),
             canvas_command_count: 0,
             canvas_point_count: 0,
+            node_effect_indices: std::ptr::null(),
+            node_effects: std::ptr::null(),
+            extra_shadows: std::ptr::null(),
+            node_effect_count: 0,
+            extra_shadow_count: 0,
         }
     }
 }

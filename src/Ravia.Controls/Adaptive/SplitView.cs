@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia.Controls;
 
 /// <summary>
@@ -18,9 +20,12 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
     private static readonly SpringConfig SlideSpring = new(stiffness: 340f, damping: 34f, mass: 1f, positionEpsilon: 0.002f);
 
     private ViewportInfo _viewport = ViewportInfo.Create(1024f, 768f, 1f, SafeAreaInsets.Zero);
+    private AccessibilityPreferences _accessibility = AccessibilityPreferences.Default;
     private LayoutBox _cachedHostBox;
     private float _cachedWidth = 400f;
     private float _cachedHeight;
+    private float _lastViewportWidth = 1024f;
+    private float _lastViewportHeight = 768f;
     private bool _hasSettledBox;
     private bool _springInitialized;
     private bool _swipeActive;
@@ -61,13 +66,57 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
     [Parameter]
     public bool EnableCompactBackButton { get; set; } = true;
 
+    /// <summary>
+    /// When <c>true</c> (default), splits Master and Detail cleanly across vertical foldable hinges/folds
+    /// reported on <see cref="ViewportInfo.DisplayFeature"/> (when both halves are at least <c>200 pt</c> wide).
+    /// </summary>
+    [Parameter]
+    public bool AvoidDisplayFold { get; set; } = true;
+
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
 
     private bool IsTwoPane =>
         _viewport.SizeClass == WindowSizeClass.Expanded ||
-        (_viewport.SizeClass == WindowSizeClass.Medium && ShowMasterOnMedium);
+        (_viewport.SizeClass == WindowSizeClass.Medium && ShowMasterOnMedium) ||
+        TryGetVerticalFold(out _, out _);
+
+    private bool TryGetVerticalFold(out float foldLocalLeft, out float foldWidth)
+    {
+        foldLocalLeft = 0f;
+        foldWidth = 0f;
+        if (!AvoidDisplayFold || !_viewport.HasDisplayFeature)
+        {
+            return false;
+        }
+
+        DisplayFeatureRect df = _viewport.DisplayFeature;
+        if (df.Kind is not (DisplayFeatureKind.Fold or DisplayFeatureKind.Hinge))
+        {
+            return false;
+        }
+
+        float hostHeight = _hasSettledBox && _cachedHeight > 1f ? _cachedHeight : _lastViewportHeight;
+        if (df.Width >= df.Height || df.Height < hostHeight * 0.5f)
+        {
+            return false;
+        }
+
+        float hostOriginX = _hasSettledBox ? _cachedHostBox.X : 0f;
+        float hostWidth = _hasSettledBox && _cachedWidth > 1f ? _cachedWidth : _lastViewportWidth;
+        float localLeft = df.X - hostOriginX;
+        float width = MathF.Max(0f, df.Width);
+        float rightHalf = hostWidth - (localLeft + width);
+        if (localLeft < 200f || rightHalf < 200f)
+        {
+            return false;
+        }
+
+        foldLocalLeft = localLeft;
+        foldWidth = width;
+        return true;
+    }
 
     /// <inheritdoc />
     public bool CanHandleBack => !IsTwoPane && HasDetail && EnableCompactBackButton;
@@ -161,18 +210,44 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
+        bool changed = false;
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
-            return true;
+            changed = true;
         }
 
-        return false;
+        if (b.TryReadCascadingValue(name: null, out AccessibilityPreferences nextA11y) &&
+            nextA11y.PrefersReducedMotion != _accessibility.PrefersReducedMotion)
+        {
+            _accessibility = nextA11y;
+            changed = true;
+        }
+
+        return changed;
     }
 
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
+        if (b.ViewportWidth > 1f)
+        {
+            _lastViewportWidth = b.ViewportWidth;
+        }
+
+        if (b.ViewportHeight > 1f)
+        {
+            _lastViewportHeight = b.ViewportHeight;
+        }
+
+        if (TryGetSettledLayoutBox(out LayoutBox earlySettled, HostBoxKey) && earlySettled.Width > 1f)
+        {
+            _cachedHostBox = earlySettled;
+            _cachedWidth = earlySettled.Width;
+            _cachedHeight = earlySettled.Height;
+            _hasSettledBox = true;
+        }
+
         Style rootStyle = global::Ravia.Style.Default with
         {
             FlexGrow = 1f,
@@ -222,10 +297,26 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
 
     private void RenderTwoPane(scoped ref FrameBuilder b)
     {
-        float masterW = float.IsFinite(MasterWidth) && MasterWidth > 120f ? MasterWidth : 320f;
-        if (_viewport.SizeClass == WindowSizeClass.Medium)
+        bool hasVerticalFold = TryGetVerticalFold(out float foldLocalLeft, out float foldWidth);
+        float masterW;
+        float dividerW;
+        ColorToken dividerBg;
+        if (hasVerticalFold)
         {
-            masterW = MathF.Min(masterW, 280f);
+            masterW = foldLocalLeft;
+            dividerW = MathF.Max(1f, foldWidth);
+            dividerBg = foldWidth > 1f ? ColorToken.Transparent : ColorToken.FromTheme(ThemeColorId.BorderSubtle);
+        }
+        else
+        {
+            masterW = float.IsFinite(MasterWidth) && MasterWidth > 120f ? MasterWidth : 320f;
+            if (_viewport.SizeClass == WindowSizeClass.Medium)
+            {
+                masterW = MathF.Min(masterW, 280f);
+            }
+
+            dividerW = 1f;
+            dividerBg = ColorToken.FromTheme(ThemeColorId.BorderSubtle);
         }
 
         Style masterStyle = global::Ravia.Style.Default with
@@ -246,10 +337,10 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
 
         Style divider = global::Ravia.Style.Default with
         {
-            Width = Dimension.Px(1f),
+            Width = Dimension.Px(dividerW),
             Height = Dimension.Percent(100f),
             FlexShrink = 0f,
-            Background = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+            Background = dividerBg,
         };
         _ = b.Box(in divider);
 
@@ -283,10 +374,19 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
 
         if (_swipeActive && HasDetail)
         {
+            // Keep 1:1 finger tracking even under PrefersReducedMotion (D7).
             progress = Math.Clamp(1f - _swipeProgress, 0f, 1f);
             b.SetSpringValue(selfId, SlideAnimKey, progress, in SlideSpring);
             _springInitialized = true;
             isAnimating = true;
+        }
+        else if (_accessibility.PrefersReducedMotion)
+        {
+            _swipeJustReleased = false;
+            b.SetSpringValue(selfId, SlideAnimKey, target, in SlideSpring);
+            _springInitialized = true;
+            progress = target;
+            isAnimating = false;
         }
         else
         {

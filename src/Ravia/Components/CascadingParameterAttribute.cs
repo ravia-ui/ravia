@@ -339,6 +339,18 @@ internal sealed class CascadingContextStore
         return stack.TryRead(out value);
     }
 
+    internal ulong TryGetUnnamedSlotBit<T>()
+    {
+        int typeId = CascadingTypeSlot<T>.Id;
+        if ((uint)typeId >= (uint)_unnamedByType.Length)
+        {
+            return 0UL;
+        }
+
+        ICascadingSlotStack? stack = _unnamedByType[typeId];
+        return stack is null ? 0UL : SlotKeyToBit(stack.SlotKey);
+    }
+
     internal ulong ComputeFingerprint(ulong mask)
     {
         if (mask == 0UL)

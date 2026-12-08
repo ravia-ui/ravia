@@ -90,9 +90,12 @@ impl SharedRenderer {
         clip_rect_px: [f32; 4],
         intersects_clip: bool,
         packed_fx: u32,
+        transform: Transform2D,
+        use_affine: bool,
     ) -> bool {
         let idx = node_index as usize;
         let node = &packet.nodes[idx];
+        // 1. Cutout outer drop shadows (inline slot 0 + extra_shadows slots 1..=3).
         self.emit_node_shadow(
             &node.style,
             phys,
@@ -101,7 +104,30 @@ impl SharedRenderer {
             clip_rect_px,
             packed_fx,
         );
-        let gradient_slot = if intersects_clip {
+        self.emit_extra_shadows(
+            packet,
+            idx,
+            phys,
+            radii_px,
+            effect_scale,
+            clip_rect_px,
+            packed_fx,
+        );
+        // 2. BackdropFilter blur/saturation pass (or O(1) theme-safe reduced-transparency fallback).
+        let backdrop_fallback = self.maybe_emit_backdrop_filter(
+            packet,
+            idx,
+            phys,
+            radii_px,
+            effect_scale,
+            effective_opacity,
+            clip_rect_px,
+            intersects_clip,
+            transform,
+            use_affine,
+        );
+        // 3. Node background/gradient quad & border.
+        let gradient_slot = if intersects_clip && backdrop_fallback.is_none() {
             self.resolve_node_gradient_slot(packet, idx)
         } else {
             0
@@ -115,7 +141,9 @@ impl SharedRenderer {
             intersects_clip,
             packed_fx,
             gradient_slot,
+            backdrop_fallback,
         );
+        // 4. Ink tap-ripples.
         self.emit_node_ripples(
             packet,
             node_index,

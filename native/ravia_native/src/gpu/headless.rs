@@ -117,6 +117,7 @@ impl RaviaHeadless {
         self.render_texture = render_texture;
         self.render_view = render_view;
         self.readback_buffer = readback_buffer;
+        self.renderer.release_blur_pool();
         Ok(())
     }
 
@@ -259,7 +260,7 @@ impl RaviaHeadless {
     }
 
     fn redraw_and_readback(
-        &self,
+        &mut self,
         out_rgba: Option<&mut [u8]>,
     ) -> Result<RaviaRenderStats, RaviaStatus> {
         let stats = self

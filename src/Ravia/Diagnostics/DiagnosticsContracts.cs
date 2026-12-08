@@ -225,6 +225,8 @@ public readonly struct ArenaOverlayCheckpoint
     internal readonly uint GradientCount;
     internal readonly uint CanvasCommandCount;
     internal readonly uint CanvasPointCount;
+    internal readonly uint NodeEffectCount;
+    internal readonly uint ExtraShadowCount;
     internal readonly uint RootNodeIndex;
     internal readonly bool HasOverlays;
     internal readonly uint MutatedParentIndex;
@@ -247,6 +249,8 @@ public readonly struct ArenaOverlayCheckpoint
         uint gradientCount,
         uint canvasCommandCount,
         uint canvasPointCount,
+        uint nodeEffectCount,
+        uint extraShadowCount,
         uint rootNodeIndex,
         bool hasOverlays,
         uint mutatedParentIndex,
@@ -268,6 +272,8 @@ public readonly struct ArenaOverlayCheckpoint
         GradientCount = gradientCount;
         CanvasCommandCount = canvasCommandCount;
         CanvasPointCount = canvasPointCount;
+        NodeEffectCount = nodeEffectCount;
+        ExtraShadowCount = extraShadowCount;
         RootNodeIndex = rootNodeIndex;
         HasOverlays = hasOverlays;
         MutatedParentIndex = mutatedParentIndex;

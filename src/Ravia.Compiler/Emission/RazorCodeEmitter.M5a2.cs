@@ -145,6 +145,7 @@ internal sealed partial class RazorCodeEmitter
         string? altExpr = null;
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
+        string? heroKeyExpr = null;
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
         ImageCropAttributes cropAttrs = default;
@@ -194,6 +195,9 @@ internal sealed partial class RazorCodeEmitter
                 altExpr = ParseStringAccessibilityAttr(attr);
             }
             else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
+            {
+            }
+            else if (TryParseHeroKeyAttribute(attr, ref heroKeyExpr))
             {
             }
             else if (string.Equals(attr.Name, "Placeholder", StringComparison.Ordinal))
@@ -324,7 +328,7 @@ internal sealed partial class RazorCodeEmitter
             ariaLabelExpr: null,
             styleId,
             testIdExpr,
-            forceCapture: cropAttrs.HasAny || needsVisuals);
+            forceCapture: cropAttrs.HasAny || needsVisuals || heroKeyExpr is not null);
         if (nodeVar is null)
         {
             _renderBody.Append("_ = ");
@@ -345,7 +349,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
         EmitImageCropAttachmentIfNeeded(in cropAttrs, styleId, nodeVar, innerIndent);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
 
         EndOptionalBlock(needsBlock: true, indent);
     }
@@ -368,12 +372,16 @@ internal sealed partial class RazorCodeEmitter
         string? dynamicStyleExpr,
         string keyArg,
         string? nodeVar,
-        int indent)
+        int indent,
+        string? heroKeyExpr = null)
     {
         if (nodeVar is null)
         {
             return;
         }
+
+        EmitHeroKeyRegistrationIfNeeded(heroKeyExpr, nodeVar, indent);
+        EmitNodeEffectsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, indent);
 
         if (parsedClass.HasAnyLayoutTransition)
         {
@@ -391,7 +399,7 @@ internal sealed partial class RazorCodeEmitter
         {
             AppendIndent(indent);
             _renderBody.Append("global::Ravia.RaviaStyleMerge.ApplyNodeVisuals(ref b, ")
-                .Append(nodeVar).Append(", ").Append(dynamicStyleExpr).AppendLine(");");
+                .Append(nodeVar).Append(", ").Append(dynamicStyleExpr).AppendLine(", applyEffects: false);");
             return;
         }
 
@@ -431,7 +439,7 @@ internal sealed partial class RazorCodeEmitter
             {
                 AppendIndent(indent);
                 _renderBody.Append("global::Ravia.RaviaStyleMerge.ApplyNodeVisuals(ref b, ")
-                    .Append(nodeVar).Append(", ").Append(dynamicStyleExpr).AppendLine(");");
+                    .Append(nodeVar).Append(", ").Append(dynamicStyleExpr).AppendLine(", applyEffects: false);");
             }
 
             return;
@@ -583,7 +591,7 @@ internal sealed partial class RazorCodeEmitter
         {
             AppendIndent(indent);
             _renderBody.Append("global::Ravia.RaviaStyleMerge.ApplyNodeVisuals(ref b, ")
-                .Append(nodeVar).Append(", ").Append(dynamicStyleExpr).AppendLine(");");
+                .Append(nodeVar).Append(", ").Append(dynamicStyleExpr).AppendLine(", applyEffects: false);");
         }
     }
 

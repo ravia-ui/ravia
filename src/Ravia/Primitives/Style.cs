@@ -644,7 +644,11 @@ public static class RaviaStyleMerge
     /// onto <paramref name="nodeIndex"/> inside <paramref name="builder"/> (0 B GC).
     /// </summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public static void ApplyNodeVisuals(ref FrameBuilder builder, uint nodeIndex, in StyleOverride dynamicStyle)
+    public static void ApplyNodeVisuals(
+        ref FrameBuilder builder,
+        uint nodeIndex,
+        in StyleOverride dynamicStyle,
+        bool applyEffects = true)
     {
         if (nodeIndex == ElementNode.NoneIndex)
         {
@@ -671,11 +675,43 @@ public static class RaviaStyleMerge
                 dynamicStyle.NodeExt.CursorStyle,
                 hasCursor);
         }
+
+        if (applyEffects && dynamicStyle.HasEffects)
+        {
+            builder.ApplyStyleOverrideEffects(nodeIndex, in dynamicStyle);
+        }
     }
 
     /// <summary>No-op overload for plain <see cref="Style"/> values (0 B GC).</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public static void ApplyNodeVisuals(ref FrameBuilder builder, uint nodeIndex, in Style dynamicStyle)
+    public static void ApplyNodeVisuals(
+        ref FrameBuilder builder,
+        uint nodeIndex,
+        in Style dynamicStyle,
+        bool applyEffects = true)
+    {
+        _ = builder;
+        _ = nodeIndex;
+        _ = dynamicStyle;
+        _ = applyEffects;
+    }
+
+    /// <summary>
+    /// Applies M6c backdrop, foreground blur, multi-shadow, and ring effects from <paramref name="dynamicStyle"/>
+    /// onto <paramref name="nodeIndex"/> in CSS cascade order (after Class base/responsive, before interactive variants).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeEffects(ref FrameBuilder builder, uint nodeIndex, in StyleOverride dynamicStyle)
+    {
+        if (nodeIndex != ElementNode.NoneIndex && dynamicStyle.HasEffects)
+        {
+            builder.ApplyStyleOverrideEffects(nodeIndex, in dynamicStyle);
+        }
+    }
+
+    /// <summary>No-op overload for plain <see cref="Style"/> values (0 B GC).</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeEffects(ref FrameBuilder builder, uint nodeIndex, in Style dynamicStyle)
     {
         _ = builder;
         _ = nodeIndex;

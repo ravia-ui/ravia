@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia.Host;
 
 /// <summary>Discriminant identifying the kind of host pointer input event.</summary>
@@ -235,7 +237,9 @@ public readonly record struct ViewportMetrics(
     uint PhysicalWidth,
     uint PhysicalHeight,
     SafeAreaInsets SafeArea = default,
-    InputModality InitialModality = InputModality.Pointer)
+    InputModality InitialModality = InputModality.Pointer,
+    DisplayFeatureRect PrimaryDisplayFeature = default,
+    bool HasDisplayFeature = false)
 {
     /// <summary>Creates viewport metrics computing snapped physical pixel dimensions from logical size and DPI.</summary>
     public static ViewportMetrics FromLogical(
@@ -243,7 +247,9 @@ public readonly record struct ViewportMetrics(
         float logicalHeight,
         float dpiScale,
         SafeAreaInsets safeArea = default,
-        InputModality initialModality = InputModality.Pointer)
+        InputModality initialModality = InputModality.Pointer,
+        DisplayFeatureRect primaryDisplayFeature = default,
+        bool hasDisplayFeature = false)
     {
         float safeScale = dpiScale > 0f && float.IsFinite(dpiScale) ? dpiScale : 1f;
         float safeW = float.IsFinite(logicalWidth) ? MathF.Max(1f, logicalWidth) : 1f;
@@ -256,7 +262,17 @@ public readonly record struct ViewportMetrics(
             safeArea.Bottom,
             safeArea.Left,
             safeArea.KeyboardBottom);
-        return new ViewportMetrics(safeW, safeH, safeScale, physW, physH, sanitized, initialModality);
+        bool validFeature = hasDisplayFeature && primaryDisplayFeature.IsValid;
+        return new ViewportMetrics(
+            safeW,
+            safeH,
+            safeScale,
+            physW,
+            physH,
+            sanitized,
+            initialModality,
+            validFeature ? primaryDisplayFeature : default,
+            validFeature);
     }
 
     /// <summary>Returns a copy of these metrics with sanitized <paramref name="safeArea"/> insets.</summary>
@@ -270,6 +286,62 @@ public readonly record struct ViewportMetrics(
                 safeArea.Left,
                 safeArea.KeyboardBottom),
         };
+
+    /// <summary>
+    /// Deterministically selects the primary separating <see cref="DisplayFeatureKind.Hinge"/> (preferred)
+    /// or <see cref="DisplayFeatureKind.Fold"/> from <paramref name="features"/> (ignoring <see cref="DisplayFeatureKind.Cutout"/>
+    /// which feeds <see cref="SafeArea"/>) and returns an updated <see cref="ViewportMetrics"/> (0 B GC).
+    /// </summary>
+    public ViewportMetrics WithDisplayFeatures(ReadOnlySpan<DisplayFeatureRect> features)
+    {
+        bool found = SelectPrimarySeparatingFeature(features, out DisplayFeatureRect primary);
+        return this with
+        {
+            PrimaryDisplayFeature = found ? primary : default,
+            HasDisplayFeature = found,
+        };
+    }
+
+    /// <summary>
+    /// Selects the primary separating foldable display feature (<see cref="DisplayFeatureKind.Hinge"/> preferred over
+    /// <see cref="DisplayFeatureKind.Fold"/>; ignores <see cref="DisplayFeatureKind.Cutout"/> and invalid rects).
+    /// </summary>
+    public static bool SelectPrimarySeparatingFeature(
+        ReadOnlySpan<DisplayFeatureRect> features,
+        out DisplayFeatureRect primary)
+    {
+        primary = default;
+        bool hasFold = false;
+        DisplayFeatureRect firstFold = default;
+        for (int i = 0; i < features.Length; i++)
+        {
+            DisplayFeatureRect f = features[i];
+            if (!f.IsValid)
+            {
+                continue;
+            }
+
+            if (f.Kind == DisplayFeatureKind.Hinge)
+            {
+                primary = f;
+                return true;
+            }
+
+            if (f.Kind == DisplayFeatureKind.Fold && !hasFold)
+            {
+                hasFold = true;
+                firstFold = f;
+            }
+        }
+
+        if (hasFold)
+        {
+            primary = firstFold;
+            return true;
+        }
+
+        return false;
+    }
 }
 
 /// <summary>

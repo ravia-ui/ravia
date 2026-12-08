@@ -513,9 +513,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     if kind == 0u {
-        // Analytic Gaussian drop shadow using rounded-box SDF + erf falloff.
+        // Analytic Gaussian outer drop shadow using rounded-box SDF + erf falloff with an
+        // analytic interior host-box cutout (matching CSS box-shadow & Flutter BoxShadow so
+        // translucent BackdropFilter glass and transparent ring-* boxes never suffer interior bleed).
         let blur_px = max(0.0, in.params.z);
         let spread_px = in.params.w;
+        let host_half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
+        let host_local_px = in.local_px + in.params.xy;
+        let host_dist = sd_rounded_box(host_local_px, host_half_size, in.radii_or_uv);
+        let host_interior = clamp(0.5 - host_dist * aa, 0.0, 1.0);
+        let cutout_mask = 1.0 - host_interior;
+        if cutout_mask <= 0.001 {
+            discard;
+        }
+
         let half_size = max(in.rect_px.zw * 0.5 + vec2<f32>(spread_px), vec2<f32>(0.5));
         let radii = max(in.radii_or_uv + vec4<f32>(spread_px), vec4<f32>(0.0));
         let dist = sd_rounded_box(in.local_px, half_size, radii);
@@ -528,7 +539,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             shadow_alpha = 0.5 * (1.0 - fast_erf(dist / (sigma * 1.41421356)));
         }
 
-        let out_alpha = primary_color.a * clamp(shadow_alpha, 0.0, 1.0) * opacity;
+        let out_alpha = primary_color.a * clamp(shadow_alpha, 0.0, 1.0) * cutout_mask * opacity;
         if out_alpha <= 0.001 {
             discard;
         }

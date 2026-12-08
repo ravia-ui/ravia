@@ -21,6 +21,7 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
     private float _cachedPaneWidth = 390f;
     private LayoutBox _cachedHostBox;
     private bool _hasHostBox;
+    private AccessibilityPreferences _accessibility = AccessibilityPreferences.Default;
 
     /// <summary>Navigation controller owning the route stack.</summary>
     [Parameter]
@@ -118,6 +119,19 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
     }
 
     /// <inheritdoc />
+    protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
+    {
+        if (b.TryReadCascadingValue(name: null, out AccessibilityPreferences next) &&
+            next.PrefersReducedMotion != _accessibility.PrefersReducedMotion)
+        {
+            _accessibility = next;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
     public override void OnUnmount()
     {
         _swipeActive = false;
@@ -206,9 +220,24 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
 
         if (_swipeActive)
         {
+            // Keep 1:1 finger tracking even under PrefersReducedMotion (D7).
             animProgress = _swipeProgress;
             isAnimating = true;
             effectiveKind = NavTransitionKind.CupertinoSlide;
+        }
+        else if (dir != NavTransitionDirection.None && _accessibility.PrefersReducedMotion)
+        {
+            // Snap programmatic Push/Pop & swipe-commit transitions immediately (0 animation frames, 0.0% idle CPU).
+            _swipeCancelling = false;
+            _swipeCancelJustReleased = false;
+            _isSwipeCompletingPop = false;
+            _swipeVelocity = 0f;
+            _lastStartedTransitionGen = transGen;
+            nav.CompleteActiveTransition(transGen);
+            dir = NavTransitionDirection.None;
+            outgoing = null;
+            animProgress = 1f;
+            isAnimating = false;
         }
         else if (dir != NavTransitionDirection.None && effectiveKind != NavTransitionKind.None)
         {
@@ -246,24 +275,35 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         }
         else if (_swipeCancelling)
         {
-            if (_swipeCancelJustReleased)
-            {
-                _swipeCancelJustReleased = false;
-                b.SetSpringValue(selfId, TransitionAnimKey, _swipeProgress, in TransitionSpring);
-                if (MathF.Abs(_swipeVelocity) > 0.01f)
-                {
-                    b.SetSpringVelocity(selfId, TransitionAnimKey, _swipeVelocity);
-                }
-
-                _swipeVelocity = 0f;
-            }
-
-            animProgress = b.UseSpring(selfId, TransitionAnimKey, 0f, in TransitionSpring, out isAnimating);
-            effectiveKind = NavTransitionKind.CupertinoSlide;
-            if (!isAnimating)
+            if (_accessibility.PrefersReducedMotion)
             {
                 _swipeCancelling = false;
+                _swipeCancelJustReleased = false;
+                _swipeVelocity = 0f;
                 animProgress = 0f;
+                isAnimating = false;
+            }
+            else
+            {
+                if (_swipeCancelJustReleased)
+                {
+                    _swipeCancelJustReleased = false;
+                    b.SetSpringValue(selfId, TransitionAnimKey, _swipeProgress, in TransitionSpring);
+                    if (MathF.Abs(_swipeVelocity) > 0.01f)
+                    {
+                        b.SetSpringVelocity(selfId, TransitionAnimKey, _swipeVelocity);
+                    }
+
+                    _swipeVelocity = 0f;
+                }
+
+                animProgress = b.UseSpring(selfId, TransitionAnimKey, 0f, in TransitionSpring, out isAnimating);
+                effectiveKind = NavTransitionKind.CupertinoSlide;
+                if (!isAnimating)
+                {
+                    _swipeCancelling = false;
+                    animProgress = 0f;
+                }
             }
         }
 
@@ -304,28 +344,31 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
 
         if (_swipeActive || _swipeCancelling)
         {
-            // Interactive iOS swipe-back: lower route peeks with parallax, top route translates right by animProgress * paneW.
+            // Interactive iOS swipe-back: top route is outgoing (source), lower route is incoming (destination) at reveal.
             float reveal = Math.Clamp(animProgress, 0f, 1f);
+            uint swipeGen = transGen != 0u ? transGen : (topEntry.StableKey ^ 0x5357_4950u);
+            bool heroActive = !_accessibility.PrefersReducedMotion && reveal > 0.001f && reveal < 0.999f;
             if (visibleUnderIndex >= 0)
             {
                 var underFx = new VisualEffect(-0.30f * paneW * (1f - reveal), 0f, 1f, 1f, 1f);
-                RenderVisibleRoute(ref b, selfId, nav, entries[visibleUnderIndex], in underFx, suppressInteraction: true);
+                RenderVisibleRoute(ref b, selfId, nav, entries[visibleUnderIndex], in underFx, suppressInteraction: true, swipeGen, isOutgoing: false, heroProgress: reveal, heroTransitionActive: heroActive);
                 EmitScrim(ref b, 0.18f * (1f - reveal));
             }
 
             var topFx = new VisualEffect(paneW * reveal, 0f, 1f, 1f, 1f);
-            RenderVisibleRoute(ref b, selfId, nav, topEntry, in topFx, suppressInteraction: true);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in topFx, suppressInteraction: true, swipeGen, isOutgoing: true, heroProgress: reveal, heroTransitionActive: heroActive);
         }
         else if (dir == NavTransitionDirection.Push && effectiveKind != NavTransitionKind.None)
         {
             float p = Math.Clamp(animProgress, 0f, 1f);
+            bool heroActive = !_accessibility.PrefersReducedMotion && p > 0.001f && p < 0.999f;
             NavStackEntry? underEntry = outgoing ?? (visibleUnderIndex >= 0 ? entries[visibleUnderIndex] : null);
             if (underEntry is not null)
             {
                 VisualEffect underFx = effectiveKind == NavTransitionKind.CupertinoSlide
                     ? new VisualEffect(-0.30f * paneW * p, 0f, 1f, 1f, 1f)
                     : VisualEffect.Identity;
-                RenderVisibleRoute(ref b, selfId, nav, underEntry, in underFx, suppressInteraction: true);
+                RenderVisibleRoute(ref b, selfId, nav, underEntry, in underFx, suppressInteraction: true, transGen, isOutgoing: true, heroProgress: p, heroTransitionActive: heroActive);
                 if (effectiveKind == NavTransitionKind.CupertinoSlide)
                 {
                     EmitScrim(ref b, 0.18f * p);
@@ -333,27 +376,28 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
             }
 
             VisualEffect inFx = ComputeForwardEffect(effectiveKind, paneW, p);
-            RenderVisibleRoute(ref b, selfId, nav, topEntry, in inFx, suppressInteraction: false);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in inFx, suppressInteraction: false, transGen, isOutgoing: false, heroProgress: p, heroTransitionActive: heroActive);
         }
         else if (dir == NavTransitionDirection.Pop && outgoing is not null && effectiveKind != NavTransitionKind.None)
         {
             float p = Math.Clamp(animProgress, 0f, 1f);
+            bool heroActive = !_accessibility.PrefersReducedMotion && p > 0.001f && p < 0.999f;
             VisualEffect underFx = effectiveKind == NavTransitionKind.CupertinoSlide
                 ? new VisualEffect(-0.30f * paneW * (1f - p), 0f, 1f, 1f, 1f)
                 : VisualEffect.Identity;
-            RenderVisibleRoute(ref b, selfId, nav, topEntry, in underFx, suppressInteraction: false);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in underFx, suppressInteraction: false, transGen, isOutgoing: false, heroProgress: p, heroTransitionActive: heroActive);
             if (effectiveKind == NavTransitionKind.CupertinoSlide)
             {
                 EmitScrim(ref b, 0.18f * (1f - p));
             }
 
             VisualEffect outFx = ComputeForwardEffect(effectiveKind, paneW, 1f - p);
-            RenderVisibleRoute(ref b, selfId, nav, outgoing, in outFx, suppressInteraction: true);
+            RenderVisibleRoute(ref b, selfId, nav, outgoing, in outFx, suppressInteraction: true, transGen, isOutgoing: true, heroProgress: p, heroTransitionActive: heroActive);
         }
         else
         {
             VisualEffect identity = VisualEffect.Identity;
-            RenderVisibleRoute(ref b, selfId, nav, topEntry, in identity, suppressInteraction: false);
+            RenderVisibleRoute(ref b, selfId, nav, topEntry, in identity, suppressInteraction: false, transGen, isOutgoing: false, heroProgress: 1f, heroTransitionActive: false);
         }
 
         b.CloseBox();
@@ -422,6 +466,7 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         };
 
         using InteractionSuppressionScope suppress = b.PushSuppressInteraction();
+        using HeroRouteScope heroScope = b.PushHeroRouteLayer(0u, entry.StableKey, isOutgoing: false, progress: 1f, transitionActive: false);
         _ = b.OpenBox(in hiddenStyle);
         MountAndRenderEntry(ref b, selfId, nav, entry);
         b.CloseBox();
@@ -433,7 +478,11 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         NavigationController nav,
         NavStackEntry entry,
         in VisualEffect effect,
-        bool suppressInteraction)
+        bool suppressInteraction,
+        uint heroTransitionGen,
+        bool isOutgoing,
+        float heroProgress,
+        bool heroTransitionActive)
     {
         Style layerStyle = global::Ravia.Style.Default with
         {
@@ -451,6 +500,13 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         {
             b.AttachVisualEffect(ref layerStyle, in effect);
         }
+
+        using HeroRouteScope heroScope = b.PushHeroRouteLayer(
+            heroTransitionGen,
+            entry.StableKey,
+            isOutgoing,
+            heroProgress,
+            heroTransitionActive);
 
         if (suppressInteraction)
         {

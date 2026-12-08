@@ -161,9 +161,21 @@ internal sealed class StyleDelta
     public float? ShadowSpread;
     public TailwindColor? ShadowColor;
     public bool ShadowColorExplicit;
-    public bool ShadowColorFromRing;
     public bool HasShadowPreset;
+    public bool ShadowCleared;
+
+    // Dedicated non-clobbering ring-* slot (M6c.1a, emitted via NodeEffectExt.RingShadow).
+    public float? RingSpread;
+    public TailwindColor? RingColor;
+    public bool RingColorExplicit;
     public bool HasRingPreset;
+    public bool RingCleared;
+
+    // M6c.1a GPU blur & BackdropFilter properties (allowed in base, responsive, interactive, and conditionals).
+    public float? ForegroundBlurPx;
+    public float? BackdropBlurPx;
+    public float? BackdropSaturation;
+    public bool BackdropCleared;
 
     public bool HasAnySafePadding =>
         SafePaddingTop || SafePaddingRight || SafePaddingLeft || SafePaddingBottomMode != SafeBottomMode.None;
@@ -291,6 +303,7 @@ internal sealed class StyleDelta
         RippleMode is not null ||
         HasAnyVisualEffect ||
         HasAnyNodeVisuals ||
+        HasAnyNodeEffects ||
         HasAnyMotionDirective ||
         TextAlign is not null ||
         TextOverflow is not null ||
@@ -317,6 +330,20 @@ internal sealed class StyleDelta
         GradientViaPos.HasValue ||
         GradientToPos.HasValue ||
         GradientCleared;
+
+    public bool HasAnyRing =>
+        RingSpread.HasValue ||
+        RingColor.HasValue ||
+        RingCleared;
+
+    public bool HasAnyBlurEffects =>
+        ForegroundBlurPx.HasValue ||
+        BackdropBlurPx.HasValue ||
+        BackdropSaturation.HasValue ||
+        BackdropCleared;
+
+    public bool HasAnyNodeEffects =>
+        HasAnyRing || HasAnyBlurEffects || ShadowCleared;
 
     public bool HasAnyNodeVisuals =>
         CustomAspectRatio.HasValue ||
@@ -383,7 +410,7 @@ internal sealed class StyleDelta
         ShadowSpread.HasValue ||
         ShadowColor.HasValue;
 
-    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt || HasAnyNodeVisuals;
+    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt || HasAnyNodeVisuals || HasAnyNodeEffects;
 }
 
 internal enum TailwindBreakpoint : byte
@@ -617,8 +644,9 @@ internal sealed class ParsedClassAttribute
 
     public bool HasAnyVisualEffect => AnyDelta(static d => d.HasAnyVisualEffect);
     public bool HasAnyNodeVisuals => AnyDelta(static d => d.HasAnyNodeVisuals);
+    public bool HasAnyNodeEffects => AnyDelta(static d => d.HasAnyNodeEffects);
     public bool HasAnyLayoutTransition => AnyDelta(static d => (d.TransitionPropertyMask.GetValueOrDefault() & 0x20u) != 0);
-    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyLayoutTransition;
+    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyLayoutTransition;
     public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
     public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
 

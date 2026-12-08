@@ -157,93 +157,6 @@ public sealed partial class AnimationPool
     }
 
     /// <summary>
-    /// Injects <paramref name="velocity"/> (units/sec) onto an existing imperative spring slot without resetting its position (0 B GC).
-    /// </summary>
-    public void SetSpringVelocity(ComponentId ownerId, uint key, float velocity)
-    {
-        if (!ownerId.IsValid || !float.IsFinite(velocity))
-        {
-            return;
-        }
-
-        int idx = FindSlot(ownerId, AnimationSlotScope.Imperative, key, channel: 0);
-        if (idx < 0)
-        {
-            return;
-        }
-
-        ref AnimationSlot slot = ref _slots[idx];
-        slot.Velocity = velocity;
-        slot.LastAccessSeq = ++_accessSeq;
-        slot.VisitedFrame = _currentFrame;
-        SpringConfig cfg = slot.SpringConfig.Sanitize();
-        bool moving = Math.Abs(slot.Value - slot.Target) > cfg.PositionEpsilon ||
-                      Math.Abs(slot.Velocity) > cfg.VelocityEpsilon;
-        if (moving && !slot.IsActive)
-        {
-            slot.IsActive = true;
-            _activeCount++;
-        }
-    }
-
-    /// <summary>
-    /// Launches or interrupts an imperative spring from <paramref name="fromValue"/> toward <paramref name="target"/>
-    /// carrying <paramref name="initialVelocity"/> (gesture-release velocity handoff, 0 B GC).
-    /// </summary>
-    public void KickSpring(
-        ComponentId ownerId,
-        uint key,
-        float fromValue,
-        float target,
-        float initialVelocity,
-        in SpringConfig config)
-    {
-        if (!ownerId.IsValid || !float.IsFinite(fromValue) || !float.IsFinite(target) || !float.IsFinite(initialVelocity))
-        {
-            return;
-        }
-
-        SpringConfig cfg = config.Sanitize();
-        ulong seq = ++_accessSeq;
-        int idx = FindSlot(ownerId, AnimationSlotScope.Imperative, key, channel: 0);
-        if (idx < 0)
-        {
-            idx = AcquireSlotIndex();
-            if (idx < 0)
-            {
-                return;
-            }
-        }
-        else if (_slots[idx].IsActive)
-        {
-            _slots[idx].IsActive = false;
-            _activeCount--;
-        }
-
-        bool active = Math.Abs((double)fromValue - target) > cfg.PositionEpsilon ||
-                      Math.Abs((double)initialVelocity) > cfg.VelocityEpsilon;
-
-        ref AnimationSlot slot = ref _slots[idx];
-        slot = default;
-        slot.OwnerId = ownerId;
-        slot.Scope = AnimationSlotScope.Imperative;
-        slot.Kind = AnimationSlotKind.Spring;
-        slot.Key = key;
-        slot.Value = active ? fromValue : target;
-        slot.Target = target;
-        slot.Velocity = active ? initialVelocity : 0.0;
-        slot.SpringConfig = cfg;
-        slot.LastAccessSeq = seq;
-        slot.VisitedFrame = _currentFrame;
-        slot.IsActive = active;
-        slot.IsAllocated = true;
-        if (active)
-        {
-            _activeCount++;
-        }
-    }
-
-    /// <summary>
     /// Reads or smoothly retargets a timed cubic-Bézier tween owned by <paramref name="ownerId"/> (0 B GC).
     /// </summary>
     public float UseTween(
@@ -314,7 +227,8 @@ public sealed partial class AnimationPool
         float periodSeconds,
         in EasingCurve curve,
         LoopMode mode,
-        out bool isAnimating)
+        out bool isAnimating,
+        bool isDecorative = true)
     {
         if (!ownerId.IsValid || !float.IsFinite(from) || !float.IsFinite(to))
         {
@@ -322,7 +236,7 @@ public sealed partial class AnimationPool
             return float.IsFinite(from) ? from : 0f;
         }
 
-        float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.Imperative, key, channel: 0, periodSeconds, mode, out isAnimating);
+        float phase = UseLoopPhaseCore(ownerId, AnimationSlotScope.Imperative, key, channel: 0, periodSeconds, mode, isDecorative, out isAnimating);
         float eased = curve.Evaluate(phase);
         return from + ((to - from) * eased);
     }
@@ -335,8 +249,9 @@ public sealed partial class AnimationPool
         float to,
         float periodSeconds,
         in EasingCurve curve,
-        LoopMode mode) =>
-        UseLoop(ownerId, key, from, to, periodSeconds, in curve, mode, out _);
+        LoopMode mode,
+        bool isDecorative = true) =>
+        UseLoop(ownerId, key, from, to, periodSeconds, in curve, mode, out _, isDecorative);
 
     /// <summary>
     /// Reads a normalized <c>[0, 1]</c> loop phase for <paramref name="ownerId"/> (automatically
@@ -347,8 +262,9 @@ public sealed partial class AnimationPool
         uint key,
         float periodSeconds,
         LoopMode mode,
-        out bool isAnimating) =>
-        UseLoopPhaseCore(ownerId, AnimationSlotScope.Imperative, key, channel: 0, periodSeconds, mode, out isAnimating);
+        out bool isAnimating,
+        bool isDecorative = true) =>
+        UseLoopPhaseCore(ownerId, AnimationSlotScope.Imperative, key, channel: 0, periodSeconds, mode, isDecorative, out isAnimating);
 
     /// <summary>
     /// Reads a normalized <c>[0, 1]</c> loop phase for <paramref name="ownerId"/> (automatically
@@ -358,8 +274,9 @@ public sealed partial class AnimationPool
         ComponentId ownerId,
         uint key,
         float periodSeconds,
-        LoopMode mode) =>
-        UseLoopPhaseCore(ownerId, AnimationSlotScope.Imperative, key, channel: 0, periodSeconds, mode, out _);
+        LoopMode mode,
+        bool isDecorative = true) =>
+        UseLoopPhaseCore(ownerId, AnimationSlotScope.Imperative, key, channel: 0, periodSeconds, mode, isDecorative, out _);
 
     /// <summary>
     /// Advances all active springs, tweens, loops, and color transitions by <paramref name="deltaTimeSeconds"/>
@@ -548,6 +465,21 @@ public sealed partial class AnimationPool
             slot.SpringConfig = cfg;
             slot.PruneOnUnvisited = pruneOnUnvisited;
 
+            if (_reducedMotion)
+            {
+                slot.Value = target;
+                slot.Target = target;
+                slot.Velocity = 0.0;
+                if (slot.IsActive)
+                {
+                    slot.IsActive = false;
+                    _activeCount--;
+                }
+
+                isAnimating = false;
+                return target;
+            }
+
             if (Math.Abs((double)target - slot.Target) > cfg.PositionEpsilon)
             {
                 slot.Target = target;
@@ -605,7 +537,7 @@ public sealed partial class AnimationPool
             return float.IsFinite(target) ? target : 0f;
         }
 
-        float dur = float.IsFinite(durationSeconds) && durationSeconds > 0f ? durationSeconds : 0f;
+        float dur = _reducedMotion ? 0f : (float.IsFinite(durationSeconds) && durationSeconds > 0f ? durationSeconds : 0f);
         ulong seq = ++_accessSeq;
         int idx = FindSlot(ownerId, scope, key, channel);
         if (idx >= 0)
@@ -685,6 +617,7 @@ public sealed partial class AnimationPool
         byte channel,
         float periodSeconds,
         LoopMode mode,
+        bool isDecorative,
         out bool isAnimating)
     {
         if (!ownerId.IsValid)
@@ -705,6 +638,7 @@ public sealed partial class AnimationPool
             return 0f;
         }
 
+        bool suppressLoop = _reducedMotion && isDecorative;
         ulong seq = ++_accessSeq;
         int idx = FindSlot(ownerId, scope, key, channel);
         if (idx >= 0)
@@ -715,7 +649,20 @@ public sealed partial class AnimationPool
             slot.Kind = AnimationSlotKind.Loop;
             slot.Duration = periodSeconds;
             slot.LoopMode = mode;
+            slot.IsDecorative = isDecorative;
             slot.PruneOnUnvisited = true;
+            if (suppressLoop)
+            {
+                if (slot.IsActive)
+                {
+                    slot.IsActive = false;
+                    _activeCount--;
+                }
+
+                isAnimating = false;
+                return 0f;
+            }
+
             if (!slot.IsActive && mode != LoopMode.Once)
             {
                 slot.IsActive = true;
@@ -742,14 +689,18 @@ public sealed partial class AnimationPool
         created.Key = key;
         created.Duration = periodSeconds;
         created.LoopMode = mode;
+        created.IsDecorative = isDecorative;
         created.LastAccessSeq = seq;
         created.VisitedFrame = _currentFrame;
         created.PruneOnUnvisited = true;
-        created.IsActive = true;
+        created.IsActive = !suppressLoop;
         created.IsAllocated = true;
-        _activeCount++;
+        if (!suppressLoop)
+        {
+            _activeCount++;
+        }
 
-        isAnimating = !_isPaused;
+        isAnimating = !suppressLoop && !_isPaused;
         return 0f;
     }
 
@@ -944,6 +895,7 @@ public sealed partial class AnimationPool
         public EasingCurve Curve;
         public ulong LastAccessSeq;
         public uint VisitedFrame;
+        public bool IsDecorative;
         public bool PruneOnUnvisited;
         public bool IsActive;
         public bool IsAllocated;

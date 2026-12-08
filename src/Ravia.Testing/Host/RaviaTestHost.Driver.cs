@@ -130,14 +130,17 @@ public partial class RaviaTestHost
     {
         ct.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ViewportMetrics currentMetrics = _controller.CurrentMetrics;
         InputModality nextModality = modality ?? _currentModality;
-        SafeAreaInsets nextSafeArea = safeArea ?? _controller.CurrentMetrics.SafeArea;
+        SafeAreaInsets nextSafeArea = safeArea ?? currentMetrics.SafeArea;
         ViewportMetrics nextMetrics = ViewportMetrics.FromLogical(
             logicalWidth,
             logicalHeight,
             dpiScale,
             nextSafeArea,
-            nextModality);
+            nextModality,
+            currentMetrics.PrimaryDisplayFeature,
+            currentMetrics.HasDisplayFeature);
 
         RunWithUiContext(() =>
         {

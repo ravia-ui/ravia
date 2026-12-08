@@ -2,7 +2,7 @@ namespace Ravia.Controls;
 
 /// <summary>
 /// GPU-rotated circular loading spinner backed by a single cached 270° SVG arc path and
-/// <see cref="AnimationPool.UseLoop(ComponentId, uint, float, float, float, in EasingCurve, LoopMode)"/> (<c>0</c> <c>taffy</c> relayouts, auto-paused on unmount/background,
+/// <see cref="AnimationPool.UseLoop(ComponentId, uint, float, float, float, in EasingCurve, LoopMode, bool)"/> (<c>0</c> <c>taffy</c> relayouts, auto-paused on unmount/background,
 /// <c>0.0%</c> idle CPU when <see cref="Active"/> is <c>false</c>, 0 B steady-state GC).
 /// </summary>
 public sealed class Spinner : RaviaComponent
@@ -61,7 +61,8 @@ public sealed class Spinner : RaviaComponent
                 0.85f,
                 EasingCurve.Linear,
                 LoopMode.Repeat,
-                out _);
+                out _,
+                isDecorative: false);
             var spinFx = new VisualEffect(0f, 0f, 1f, 1f, 1f, angle, originX: 0.5f, originY: 0.5f);
             b.AttachVisualEffect(ref iconStyle, in spinFx);
         }

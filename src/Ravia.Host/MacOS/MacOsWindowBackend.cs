@@ -253,6 +253,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
 
             _metrics = QueryCurrentMetrics();
             InitM5b1Selectors();
+            InitializeAccessibilityPreferencesObserver();
             _bridgeHostContext = new MacOsBridgeHostContext(this);
             s_activeInstance = this;
         }
@@ -514,6 +515,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 ObjCRuntime.MsgSend_Void(_trackingArea, ObjCRuntime.RegisterSelector("release"));
             }
 
+            ReleaseAccessibilityPreferencesObserver();
+
             if (_window != 0)
             {
                 ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("setDelegate:"), 0);
@@ -686,6 +689,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 ObjCRuntime.RegisterSelector("windowDidResignKey:"),
                 (nint)resignKeyImp,
                 "v@:@");
+            RegisterPreferencesDelegateMethods(delegateCls);
             ObjCRuntime.RegisterClassPair(delegateCls);
         }
 
@@ -708,6 +712,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             RegisterImeProtocolAndMethods(viewCls);
             RegisterAccessibilityMethods(viewCls);
             RegisterCursorUpdateMethod(viewCls);
+            RegisterPreferencesViewMethods(viewCls);
 
             ObjCRuntime.RegisterClassPair(viewCls);
         }

@@ -161,7 +161,7 @@ fn packet_validation_rejects_null_cycles_and_bad_utf8() {
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Stack arrays stay alive for call.
@@ -187,7 +187,7 @@ fn packet_validation_rejects_null_cycles_and_bad_utf8() {
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Stack arrays stay alive for call.
@@ -350,7 +350,7 @@ fn headless_single_pass_renders_shadow_border_clip_glyphs_and_swaps_theme() {
         logical_width: 320.0,
         logical_height: 200.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
 
@@ -516,7 +516,7 @@ fn layout_compute_and_atlas_font_loading_work_deterministically() {
         logical_width: 400.0,
         logical_height: 300.0,
         dpi_scale: 2.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut ctx_ptr: *mut RaviaContext = &raw mut ctx;
@@ -540,7 +540,7 @@ fn layout_compute_and_atlas_font_loading_work_deterministically() {
         logical_width: 400.0,
         logical_height: 300.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     ctx_ptr = &raw mut ctx;
@@ -766,7 +766,7 @@ fn headless_instance_growth_oom_and_surface_validation() {
         logical_width: 160.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Valid local slices.
@@ -822,7 +822,7 @@ fn headless_error_paths_do_not_mutate_theme_palette_ubo() {
         logical_width: 32.0,
         logical_height: 32.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let mut blue_pal = ThemePalette::default();
@@ -903,7 +903,7 @@ fn packet_validation_rejects_overlapping_slices_and_unreachable_cycles() {
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Validation checks pointer disjointness before dereferencing slices.
@@ -932,7 +932,7 @@ fn packet_validation_rejects_overlapping_slices_and_unreachable_cycles() {
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Valid disjoint stack slices.
@@ -960,7 +960,7 @@ fn packet_validation_rejects_overlapping_slices_and_unreachable_cycles() {
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Valid disjoint slices.
@@ -998,7 +998,7 @@ fn text_children_child_count_mismatch_and_non_finite_floats_are_handled_safely()
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Valid stack slices.
@@ -1023,7 +1023,7 @@ fn text_children_child_count_mismatch_and_non_finite_floats_are_handled_safely()
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Valid stack slices.
@@ -1055,7 +1055,7 @@ fn text_children_child_count_mismatch_and_non_finite_floats_are_handled_safely()
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 2.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Valid stack slices.
@@ -1124,7 +1124,7 @@ fn multi_renderer_sync_and_midframe_atlas_growth_preserve_glyph_pixels() {
         logical_width: 240.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
 
@@ -1261,7 +1261,7 @@ fn macos_cametallayer_surface_ffi_lifecycle_renders_resizes_and_swaps_theme() {
             logical_width: 160.0,
             logical_height: 120.0,
             dpi_scale: 1.0,
-            reserved: 0,
+            frame_flags: 0,
             ..FramePacket::empty()
         };
         let mut palette = ThemePalette::default();
@@ -1416,7 +1416,7 @@ fn m2a_validation_rejects_bad_overlay_anchor_root_portal_and_overflow_enums() {
         logical_width: 200.0,
         logical_height: 200.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Stack pointers valid for call.
@@ -1512,7 +1512,7 @@ fn m2a_scroll_offset_translation_and_per_axis_clipping_match_layout_and_gpu() {
         logical_width: 120.0,
         logical_height: 80.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
 
@@ -1713,7 +1713,7 @@ fn m2a_overlay_portal_escapes_clip_nested_and_draws_in_one_call() {
         logical_width: 160.0,
         logical_height: 120.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
 
@@ -2045,7 +2045,7 @@ unsafe fn render_headless_nodes(
         logical_width: width as f32,
         logical_height: height as f32,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let palette = ThemePalette::default();
@@ -2350,7 +2350,7 @@ fn image_intrinsic_aspect_ratio_layout_and_ffi_safety() {
             logical_width: 400.0,
             logical_height: 300.0,
             dpi_scale: 1.0,
-            reserved: 0,
+            frame_flags: 0,
             ..FramePacket::empty()
         };
         assert_eq!(
@@ -2905,7 +2905,7 @@ unsafe fn render_headless_text_96x48(
         logical_width: 96.0,
         logical_height: 48.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     let palette = ThemePalette::default();
@@ -3463,7 +3463,7 @@ fn display_none_root_produces_zero_layout_and_zero_paint() {
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Stack buffers outlive FFI call.
@@ -3565,7 +3565,7 @@ fn display_none_child_and_nested_overlay_suppressed() {
         logical_width: 200.0,
         logical_height: 100.0,
         dpi_scale: 1.0,
-        reserved: 0,
+        frame_flags: 0,
         ..FramePacket::empty()
     };
     // SAFETY: Stack buffers outlive FFI call.
