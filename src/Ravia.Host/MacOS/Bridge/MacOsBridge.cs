@@ -17,7 +17,8 @@ public readonly record struct MacOsBridgeOptions(string? SecureStoreServiceName 
 /// <summary>
 /// Opt-in factory creating NativeAOT-safe macOS Cocoa <see cref="IRaviaBridge"/> implementations
 /// with strictly lazy optional framework loading (<c>Security</c>, <c>UserNotifications</c>,
-/// <c>UniformTypeIdentifiers</c>, <c>NSStatusItem</c>) so unused capabilities add zero RAM overhead.
+/// <c>UniformTypeIdentifiers</c>, <c>AuthenticationServices</c>, <c>PDFKit</c>, <c>NSStatusItem</c>)
+/// so unused capabilities add zero RAM overhead.
 /// </summary>
 public static class MacOsBridge
 {
@@ -30,24 +31,50 @@ public static class MacOsBridge
 
     /// <summary>
     /// Creates a lazy macOS <see cref="IRaviaBridge"/> configured with explicit <paramref name="options"/>.
-    /// Returns an empty unsupported bridge when called on non-macOS platforms.
+    /// Returns a lightweight clipboard-only bridge when called on non-macOS platforms.
     /// </summary>
     [ExcludeFromCodeCoverage]
     public static IRaviaBridge Create(IBridgeHostContext context, MacOsBridgeOptions options)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var services = new RaviaBridgeServices();
+        ConfigureDefaults(services, context, options);
+        return services;
+    }
+
+    /// <summary>
+    /// Registers strictly lazy macOS bridge defaults onto <paramref name="services"/> without
+    /// clobbering any explicit <c>ReplaceBridgeService&lt;T&gt;</c> overrides.
+    /// </summary>
+    [ExcludeFromCodeCoverage]
+    public static void ConfigureDefaults(
+        RaviaBridgeServices services,
+        IBridgeHostContext context,
+        MacOsBridgeOptions options = default)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(context);
+
         if (!OperatingSystem.IsMacOS())
         {
-            return new RaviaBridgeServices(clipboard: new InMemoryClipboard());
+            services.RegisterOrUpdateDefault<IClipboard>(static () => new InMemoryClipboard());
+            return;
         }
 
-        return new RaviaBridgeServices(
-            clipboardFactory: static () => new MacOsClipboard(),
-            fileDialogFactory: () => new MacOsFileDialog(context),
-            secureStoreFactory: () => new MacOsSecureStore(options.SecureStoreServiceName),
-            shareFactory: () => new MacOsShare(context),
-            notificationsFactory: static () => new MacOsNotifications(),
-            menuBarFactory: () => new MacOsMenuBar(context),
-            trayIconFactory: () => new MacOsTrayIcon(context));
+        services.RegisterOrUpdateDefault<IClipboard>(static () => new MacOsClipboard());
+        services.RegisterOrUpdateDefault<IFileDialog>(() => new MacOsFileDialog(context));
+        services.RegisterOrUpdateDefault<ISecureStore>(() => new MacOsSecureStore(options.SecureStoreServiceName));
+        services.RegisterOrUpdateDefault<IShare>(() => new MacOsShare(context));
+        services.RegisterOrUpdateDefault<INotifications>(static () => new MacOsNotifications());
+        services.RegisterOrUpdateDefault<IMenuBar>(() => new MacOsMenuBar(context));
+        services.RegisterOrUpdateDefault<ITrayIcon>(() => new MacOsTrayIcon(context));
+        services.RegisterOrUpdateDefault<IAppDirectories>(() => new MacOsAppDirectories(context));
+        services.RegisterOrUpdateDefault<IWebAuthenticator>(() => new MacOsWebAuthenticator(context));
+        services.RegisterOrUpdateDefault<IMediaPicker>(() => new MacOsMediaPicker(context));
+        services.RegisterOrUpdateDefault<IPrintService>(() => new MacOsPrintService(context));
+        if (context.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))
+        {
+            services.RegisterOrUpdateDefault<IDeepLinkService>(() => new HostDeepLinkService(context, deepLinkSource));
+        }
     }
 }

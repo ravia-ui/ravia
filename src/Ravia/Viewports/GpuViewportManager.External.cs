@@ -2,6 +2,148 @@ namespace Ravia;
 
 public sealed unsafe partial class GpuViewportManager
 {
+    private const int TargetedRedrawCapacity = 16;
+
+    private readonly Lock _targetedRedrawLock = new();
+    private readonly IGpuViewport?[] _pendingTargetedRedraws = new IGpuViewport?[TargetedRedrawCapacity];
+    private int _pendingTargetedRedrawCount;
+    private int _pendingTargetedRedrawOverflowFlag;
+    private int _hasPendingTargetedRedrawFlag;
+
+    internal bool HasPendingTargetedRedraws => Volatile.Read(ref _hasPendingTargetedRedrawFlag) != 0;
+
+    /// <inheritdoc />
+    public void RequestRedraw(IGpuViewport viewport)
+    {
+        ArgumentNullException.ThrowIfNull(viewport);
+
+        bool shouldWake;
+        lock (_targetedRedrawLock)
+        {
+            bool alreadyQueued = false;
+            for (int i = 0; i < _pendingTargetedRedrawCount; i++)
+            {
+                if (ReferenceEquals(_pendingTargetedRedraws[i], viewport))
+                {
+                    alreadyQueued = true;
+                    break;
+                }
+            }
+
+            if (!alreadyQueued)
+            {
+                if (_pendingTargetedRedrawCount < TargetedRedrawCapacity)
+                {
+                    _pendingTargetedRedraws[_pendingTargetedRedrawCount++] = viewport;
+                }
+                else
+                {
+                    _pendingTargetedRedrawOverflowFlag = 1;
+                }
+            }
+
+            shouldWake = Interlocked.Exchange(ref _hasPendingTargetedRedrawFlag, 1) == 0;
+        }
+
+        if (shouldWake)
+        {
+            Volatile.Read(ref _wakeup)?.Invoke();
+        }
+    }
+
+    private void RestoreTargetedRedrawNoWake(IGpuViewport viewport)
+    {
+        lock (_targetedRedrawLock)
+        {
+            for (int i = 0; i < _pendingTargetedRedrawCount; i++)
+            {
+                if (ReferenceEquals(_pendingTargetedRedraws[i], viewport))
+                {
+                    Volatile.Write(ref _hasPendingTargetedRedrawFlag, 1);
+                    return;
+                }
+            }
+
+            if (_pendingTargetedRedrawCount < TargetedRedrawCapacity)
+            {
+                _pendingTargetedRedraws[_pendingTargetedRedrawCount++] = viewport;
+            }
+            else
+            {
+                _pendingTargetedRedrawOverflowFlag = 1;
+            }
+
+            Volatile.Write(ref _hasPendingTargetedRedrawFlag, 1);
+        }
+    }
+
+    private void ClearPendingTargetedRedraws()
+    {
+        if (Volatile.Read(ref _hasPendingTargetedRedrawFlag) == 0)
+        {
+            return;
+        }
+
+        lock (_targetedRedrawLock)
+        {
+            for (int i = 0; i < _pendingTargetedRedrawCount; i++)
+            {
+                _pendingTargetedRedraws[i] = null;
+            }
+
+            _pendingTargetedRedrawCount = 0;
+            _pendingTargetedRedrawOverflowFlag = 0;
+            Volatile.Write(ref _hasPendingTargetedRedrawFlag, 0);
+        }
+    }
+
+    private void DrainTargetedRedraws(GpuViewportSlotTable slotTable)
+    {
+        if (Volatile.Read(ref _hasPendingTargetedRedrawFlag) == 0)
+        {
+            return;
+        }
+
+        Span<GpuViewportSlotTable.ViewportSlot> slots = slotTable.SlotsSpan;
+        lock (_targetedRedrawLock)
+        {
+            bool overflow = _pendingTargetedRedrawOverflowFlag != 0;
+            if (overflow)
+            {
+                slotTable.MarkAllActiveDirty();
+            }
+            else
+            {
+                for (int t = 0; t < _pendingTargetedRedrawCount; t++)
+                {
+                    IGpuViewport? target = _pendingTargetedRedraws[t];
+                    if (target is null)
+                    {
+                        continue;
+                    }
+
+                    for (int s = 0; s < slots.Length; s++)
+                    {
+                        ref GpuViewportSlotTable.ViewportSlot slot = ref slots[s];
+                        if (slot.Active && ReferenceEquals(slot.Viewport, target))
+                        {
+                            slot.NeedsRender = true;
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < _pendingTargetedRedrawCount; i++)
+            {
+                _pendingTargetedRedraws[i] = null;
+            }
+
+            _pendingTargetedRedrawCount = 0;
+            _pendingTargetedRedrawOverflowFlag = 0;
+            Volatile.Write(ref _hasPendingTargetedRedrawFlag, 0);
+        }
+    }
+
     /// <inheritdoc />
     public void PollExternalRetirements()
     {

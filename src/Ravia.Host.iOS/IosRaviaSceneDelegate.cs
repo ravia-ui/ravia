@@ -16,7 +16,25 @@ public sealed class IosRaviaSceneDelegate : UIWindowSceneDelegate
         if (scene is UIWindowScene windowScene &&
             UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
         {
-            Window = appDelegate.AttachWindowScene(windowScene, UIApplication.SharedApplication);
+            Window = appDelegate.AttachWindowScene(windowScene, UIApplication.SharedApplication, connectionOptions);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void OpenUrlContexts(UIScene scene, NSSet<UIOpenUrlContext> urlContexts)
+    {
+        if (UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
+        {
+            appDelegate.HandleOpenUrlContexts(urlContexts);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void ContinueUserActivity(UIScene scene, NSUserActivity userActivity)
+    {
+        if (UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
+        {
+            _ = appDelegate.HandleContinueUserActivity(userActivity);
         }
     }
 

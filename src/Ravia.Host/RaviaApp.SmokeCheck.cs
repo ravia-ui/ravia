@@ -10,16 +10,16 @@ namespace Ravia.Host;
 public static partial class RaviaApp
 {
     [ExcludeFromCodeCoverage]
-    private static int RunSmokeCheck(WindowOptions options, IRaviaScene scene)
+    private static int RunSmokeCheck(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig = null)
     {
         bool hasGui = IsSupportedMacOsHost() && MacOsWindowBackend.IsGuiSessionAvailable();
         return hasGui
-            ? RunGuiSmokeCheck(options, scene)
-            : RunHeadlessSmokeCheck(options, scene);
+            ? RunGuiSmokeCheck(options, scene, appConfig)
+            : RunHeadlessSmokeCheck(options, scene, appConfig);
     }
 
     [ExcludeFromCodeCoverage]
-    private static int RunGuiSmokeCheck(WindowOptions options, IRaviaScene scene)
+    private static int RunGuiSmokeCheck(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
     {
         // Stage 1: Live Retina CAMetalLayer init & first presented frame (FifoVsync, zero reconfigure).
         long appKitStartTicks = Stopwatch.GetTimestamp();
@@ -53,42 +53,69 @@ public static partial class RaviaApp
         surface.SetViewportBudget(options.MaxViewportBytes);
         surface.SetVideoBudget(options.MaxVideoBytes);
         using var viewportManager = new GpuViewportManager(surface);
-        IVideoPlayerFactory? videoFactory = options.VideoPlayerFactory?.Invoke();
-        using var videoManager = new VideoManager(surface, videoFactory);
-        using var nativeHostManager = new NativeHostManager(backend.NativeHostBackend);
-        double gpuSwapchainMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
+        ulong stagingCap = appConfig is { MaxExternalTextureStagingBytes: > 0 }
+            ? appConfig.MaxExternalTextureStagingBytes
+            : ExternalTextureHost.DefaultDesktopStagingBytes;
+        using var externalTextures = new ExternalTextureHost(backend.TryPostMainThreadAction, stagingCap);
+        backend.AttachExternalTextureHost(externalTextures);
 
-        using var imageManager = new ImageCacheManager(
-            context,
-            remoteFetcherFactory: options.ImageFetcherFactory);
-        imageManager.SetTrimGpuCacheHandler(aggressive => surface.TrimImageCache(context, aggressive));
-
-        // Invoke options.BridgeFactory in GUI smoke check only when opted in so non-bridge apps stay trim-minimal.
-        IRaviaBridge? bridge = options.BridgeFactory is not null
-            ? options.BridgeFactory(backend.BridgeHostContext)
-            : null;
-        using var bridgeDispose = bridge as IDisposable;
-
-        var renderer = new SurfaceFrameRenderer(context, surface);
-        if (bridge is not null)
-        {
-            scene.AttachBridge(bridge);
-            scene.AttachPlatformServices(context, clipboard: null, imageManager);
-        }
-        else
-        {
-            scene.AttachPlatformServices(context, new InMemoryClipboard(), imageManager);
-        }
-
-        scene.AttachViewportManager(viewportManager);
-        scene.AttachVideoManager(videoManager);
-        scene.AttachNativeHostManager(nativeHostManager);
-        scene.AttachWakeup(backend.PostWakeup);
-        var controller = new FrameLoopController(scene, arena, renderer, metrics);
-        backend.SetAccessibilityTarget(controller);
+        var pluginDisposables = new List<IDisposable>();
+        IRaviaBridge? bridge = null;
+        Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
+        Func<IVideoPlayerFactory>? videoPlayerFactory = options.VideoPlayerFactory;
+        INativeHostBackend? nativeHostBackend = backend.NativeHostBackend;
 
         try
         {
+            if (appConfig is not null)
+            {
+                var bridgeServices = new RaviaBridgeServices();
+                bridge = bridgeServices;
+                RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                    backend.BridgeHostContext,
+                    bridgeServices,
+                    externalTextures,
+                    pluginDisposables);
+                imageFetcherFactory = pluginContext.ImageFetcherFactory;
+                videoPlayerFactory = pluginContext.VideoPlayerFactory;
+                if (pluginContext.NativeHostBackend is not null)
+                {
+                    nativeHostBackend = pluginContext.NativeHostBackend;
+                }
+            }
+            else if (options.BridgeFactory is not null)
+            {
+                bridge = options.BridgeFactory(backend.BridgeHostContext);
+            }
+
+            IVideoPlayerFactory? videoFactory = videoPlayerFactory?.Invoke();
+            using var videoManager = new VideoManager(surface, videoFactory);
+            using var nativeHostManager = new NativeHostManager(nativeHostBackend);
+            double gpuSwapchainMs = Stopwatch.GetElapsedTime(engineStartTicks).TotalMilliseconds;
+
+            using var imageManager = new ImageCacheManager(
+                context,
+                remoteFetcherFactory: imageFetcherFactory);
+            imageManager.SetTrimGpuCacheHandler(aggressive => surface.TrimImageCache(context, aggressive));
+
+            var renderer = new SurfaceFrameRenderer(context, surface);
+            if (bridge is not null)
+            {
+                scene.AttachBridge(bridge);
+                scene.AttachPlatformServices(context, clipboard: null, imageManager);
+            }
+            else
+            {
+                scene.AttachPlatformServices(context, new InMemoryClipboard(), imageManager);
+            }
+
+            scene.AttachViewportManager(viewportManager);
+            scene.AttachVideoManager(videoManager);
+            scene.AttachNativeHostManager(nativeHostManager);
+            ComponentSceneFactory.MountDeferredRootIfPending(scene);
+            scene.AttachWakeup(backend.PostWakeup);
+            var controller = new FrameLoopController(scene, arena, renderer, metrics);
+            backend.SetAccessibilityTarget(controller);
             FrameStepResult firstStep;
             using (backend.EnterAutoreleasePool())
             {
@@ -164,6 +191,10 @@ public static partial class RaviaApp
             using (backend.EnterAutoreleasePool())
             {
                 surface.SetPresentMode(RaviaPresentMode.Immediate);
+                // Warm up one post-initial FullRender frame (and NativeAOT VSD interface stubs for multi-scene apps)
+                // before measuring steady-state 0 B GC across the 8-frame live drawable cycle.
+                controller.MarkDirty();
+                _ = controller.StepIfDirty();
             }
 
             int presentedBeforeCycle = controller.TotalPresentedFrames;
@@ -362,17 +393,21 @@ public static partial class RaviaApp
         }
         finally
         {
+            scene.UnmountScene();
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
             scene.AttachNativeHostManager(null);
             scene.AttachVideoManager(null);
             scene.AttachViewportManager(null);
             scene.AttachBridge(null);
+            DisposePluginsReverse(pluginDisposables);
+            (bridge as IDisposable)?.Dispose();
+            backend.AttachExternalTextureHost(null);
         }
     }
 
     [ExcludeFromCodeCoverage]
-    private static int RunHeadlessSmokeCheck(WindowOptions options, IRaviaScene scene)
+    private static int RunHeadlessSmokeCheck(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
     {
         long startTicks = Stopwatch.GetTimestamp();
         ViewportMetrics metrics = ViewportMetrics.FromLogical(options.LogicalWidth, options.LogicalHeight, 1f);
@@ -383,27 +418,55 @@ public static partial class RaviaApp
         headless.SetViewportBudget(options.MaxViewportBytes);
         headless.SetVideoBudget(options.MaxVideoBytes);
         using var viewportManager = new GpuViewportManager(headless);
-        IVideoPlayerFactory? videoFactory = options.VideoPlayerFactory?.Invoke();
-        using var videoManager = new VideoManager(headless, videoFactory);
-        using var nativeHostManager = new NativeHostManager(backend: null);
-        double initMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+        using var headlessHostContext = new HeadlessBridgeHostContext(options.Title, options.LogicalWidth, options.LogicalHeight);
+        ulong stagingCap = appConfig is { MaxExternalTextureStagingBytes: > 0 }
+            ? appConfig.MaxExternalTextureStagingBytes
+            : ExternalTextureHost.DefaultDesktopStagingBytes;
+        using var externalTextures = new ExternalTextureHost(headlessHostContext.TryPostMainThreadAction, stagingCap);
+        headlessHostContext.AttachExternalTextureHost(externalTextures);
 
-        using var imageManager = new ImageCacheManager(
-            context,
-            remoteFetcherFactory: options.ImageFetcherFactory);
-        imageManager.SetTrimGpuCacheHandler(aggressive => headless.TrimImageCache(context, aggressive));
-
-        using var bridge = RaviaBridgeServices.WithClipboard(new InMemoryClipboard());
-        var renderer = new HeadlessFrameRenderer(context, headless);
-        scene.AttachBridge(bridge);
-        scene.AttachPlatformServices(context, clipboard: null, imageManager);
-        scene.AttachViewportManager(viewportManager);
-        scene.AttachVideoManager(videoManager);
-        scene.AttachNativeHostManager(nativeHostManager);
-        var controller = new FrameLoopController(scene, arena, renderer, metrics);
+        var pluginDisposables = new List<IDisposable>();
+        var bridge = RaviaBridgeServices.WithClipboard(new InMemoryClipboard());
+        Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
+        Func<IVideoPlayerFactory>? videoPlayerFactory = options.VideoPlayerFactory;
+        INativeHostBackend? nativeHostBackend = null;
 
         try
         {
+            if (appConfig is not null)
+            {
+                RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                    headlessHostContext,
+                    bridge,
+                    externalTextures,
+                    pluginDisposables);
+                imageFetcherFactory = pluginContext.ImageFetcherFactory;
+                videoPlayerFactory = pluginContext.VideoPlayerFactory;
+                nativeHostBackend = pluginContext.NativeHostBackend;
+            }
+            else
+            {
+                bridge.RegisterOrUpdateDefault<IExternalTextureHost>(externalTextures, ownsLifetime: false);
+            }
+
+            IVideoPlayerFactory? videoFactory = videoPlayerFactory?.Invoke();
+            using var videoManager = new VideoManager(headless, videoFactory);
+            using var nativeHostManager = new NativeHostManager(nativeHostBackend);
+            double initMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+
+            using var imageManager = new ImageCacheManager(
+                context,
+                remoteFetcherFactory: imageFetcherFactory);
+            imageManager.SetTrimGpuCacheHandler(aggressive => headless.TrimImageCache(context, aggressive));
+
+            var renderer = new HeadlessFrameRenderer(context, headless);
+            scene.AttachBridge(bridge);
+            scene.AttachPlatformServices(context, clipboard: null, imageManager);
+            scene.AttachViewportManager(viewportManager);
+            scene.AttachVideoManager(videoManager);
+            scene.AttachNativeHostManager(nativeHostManager);
+            ComponentSceneFactory.MountDeferredRootIfPending(scene);
+            var controller = new FrameLoopController(scene, arena, renderer, metrics);
             FrameStepResult firstStep = controller.StepIfDirty();
             double firstFrameMs = Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
 
@@ -537,10 +600,14 @@ public static partial class RaviaApp
         }
         finally
         {
+            scene.UnmountScene();
             scene.AttachNativeHostManager(null);
             scene.AttachVideoManager(null);
             scene.AttachViewportManager(null);
             scene.AttachBridge(null);
+            DisposePluginsReverse(pluginDisposables);
+            bridge.Dispose();
+            headlessHostContext.AttachExternalTextureHost(null);
         }
     }
 }

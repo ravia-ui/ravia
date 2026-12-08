@@ -74,4 +74,20 @@ public interface IShare
     ValueTask<ShareResult> ShareAsync(
         ShareRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>True when revealing a local file in the OS file manager (e.g., macOS Finder) is supported.</summary>
+    bool CanRevealInFileManager => false;
+
+    /// <summary>
+    /// Reveals and selects <paramref name="filePath"/> in the OS file manager (e.g., macOS Finder
+    /// via <c>NSWorkspace.activateFileViewerSelectingURLs:</c>), returning <c>true</c> on success.
+    /// </summary>
+    ValueTask<bool> RevealInFileManagerAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        _ = filePath;
+        _ = cancellationToken;
+        return ValueTask.FromResult(false);
+    }
 }

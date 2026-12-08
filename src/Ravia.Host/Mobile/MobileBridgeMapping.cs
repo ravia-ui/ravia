@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Ravia.Bridge;
 
@@ -141,5 +142,115 @@ public static class MobileBridgeMapping
 
         bytesWritten = Encoding.UTF8.GetBytes(text, destination);
         return bytesWritten > 0;
+    }
+
+    /// <summary>
+    /// Extracts a single safe direct-child filename from <paramref name="defaultFileName"/> for composing
+    /// a destination file inside a user-picked writable directory (preventing absolute-path overrides,
+    /// parent traversal segments, and embedded directory separators).
+    /// </summary>
+    public static string SanitizeSaveFileName(string? defaultFileName, string fallback = "export")
+    {
+        if (string.IsNullOrWhiteSpace(defaultFileName))
+        {
+            return fallback;
+        }
+
+        ReadOnlySpan<char> trimmed = defaultFileName.AsSpan().Trim();
+        int lastSep = trimmed.LastIndexOfAny('/', '\\');
+        ReadOnlySpan<char> candidate = lastSep >= 0 ? trimmed[(lastSep + 1)..] : trimmed;
+        if (candidate.IsEmpty ||
+            candidate.SequenceEqual(".") ||
+            candidate.SequenceEqual("..") ||
+            candidate.IndexOf('\0') >= 0)
+        {
+            return fallback;
+        }
+
+        return candidate.ToString();
+    }
+
+    /// <summary>
+    /// Normalizes a filesystem path key for security-scoped URL caches by stripping redundant trailing
+    /// directory separators while preserving root paths such as <c>"/"</c>.
+    /// </summary>
+    public static string NormalizeSecurityScopedPathKey(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        string trimmed = path.TrimEnd('/', '\\');
+        return trimmed.Length == 0 ? "/" : trimmed;
+    }
+
+    /// <summary>
+    /// Looks up a cached security-scoped URL entry for <paramref name="path"/> by exact match first,
+    /// then walking parent directories so child paths inside a user-picked folder (such as iOS
+    /// <see cref="IFileDialog.SaveAsync"/> destinations) automatically resolve the folder's security scope.
+    /// </summary>
+    public static bool TryResolveSecurityScopedCacheKey<TValue>(
+        IReadOnlyDictionary<string, TValue> cache,
+        string path,
+        [MaybeNullWhen(false)] out TValue value)
+    {
+        ArgumentNullException.ThrowIfNull(cache);
+        string current = NormalizeSecurityScopedPathKey(path);
+        while (current.Length > 0)
+        {
+            if (cache.TryGetValue(current, out TValue? found))
+            {
+                value = found;
+                return true;
+            }
+
+            string? parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent))
+            {
+                break;
+            }
+
+            string normalizedParent = NormalizeSecurityScopedPathKey(parent);
+            if (string.Equals(normalizedParent, current, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = normalizedParent;
+        }
+
+        value = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Maps <see cref="MediaKind"/> to standalone <c>Microsoft.Maui.Media.MediaPicker</c>'s discrete
+    /// photo vs. video operations, explicitly rejecting <see cref="MediaKind.Any"/> (and unknown enum values)
+    /// because <c>Maui.Essentials</c> provides no combined photo+video picker or camera capture API.
+    /// </summary>
+    public static bool TryMapMauiMediaKind(
+        MediaKind kind,
+        bool isCapture,
+        out bool isVideo,
+        out string? unavailableReason)
+    {
+        switch (kind)
+        {
+            case MediaKind.Photo:
+                isVideo = false;
+                unavailableReason = null;
+                return true;
+            case MediaKind.Video:
+                isVideo = true;
+                unavailableReason = null;
+                return true;
+            default:
+                isVideo = false;
+                unavailableReason = isCapture
+                    ? "Combined photo/video camera capture (MediaKind.Any) is not supported by Maui.Essentials; specify MediaKind.Photo or MediaKind.Video."
+                    : "Combined photo/video library picking (MediaKind.Any) is not supported by Maui.Essentials; specify MediaKind.Photo or MediaKind.Video.";
+                return false;
+        }
     }
 }

@@ -19,6 +19,15 @@ public sealed partial class ComponentHost
 
         public object? GetService(Type serviceType)
         {
+            // D3 precedence:
+            // 1. Explicit bridge overrides (ReplaceBridgeService<T>) always win (E2E fakes).
+            if (_owner._bridge is Ravia.Bridge.IRaviaBridgeOverrideProvider overrideProvider &&
+                overrideProvider.TryGetOverride(serviceType, out object? overridden))
+            {
+                return overridden;
+            }
+
+            // 2. Active scoped or root user IServiceProvider.
             IServiceProvider? current = _owner.ResolveCurrentRawServiceProvider();
             object? resolved = current?.GetService(serviceType);
             if (resolved is not null)
@@ -26,9 +35,21 @@ public sealed partial class ComponentHost
                 return resolved;
             }
 
+            // 3. Host-attached ILocalization.
             if (serviceType == typeof(ILocalization))
             {
                 return _owner._localization;
+            }
+
+            // 4. IRaviaBridge itself & non-overridden bridge / plugin services.
+            if (serviceType == typeof(Ravia.Bridge.IRaviaBridge))
+            {
+                return _owner._bridge;
+            }
+
+            if (_owner._bridge is IServiceProvider bridgeServices)
+            {
+                return bridgeServices.GetService(serviceType);
             }
 
             return null;

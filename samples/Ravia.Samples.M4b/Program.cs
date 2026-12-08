@@ -63,6 +63,7 @@ int exitCode = RaviaApp.Run(options, scene);
 if (smokeCheck && exitCode == 0)
 {
     M5dFlightStatusCard.RunAotSelfCheck();
+    M6a1AppBuilderSelfCheck.RunAotSelfCheck();
 }
 
 return exitCode;

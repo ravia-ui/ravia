@@ -31,6 +31,84 @@ internal sealed class MacOsShare : IShare, IDisposable
 
     public bool IsSupported => OperatingSystem.IsMacOS() && _context.ViewHandle != 0;
 
+    public bool CanRevealInFileManager => OperatingSystem.IsMacOS() && _context.ApplicationHandle != 0;
+
+    public ValueTask<bool> RevealInFileManagerAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (!CanRevealInFileManager ||
+            cancellationToken.IsCancellationRequested ||
+            _context.ShutdownToken.IsCancellationRequested ||
+            string.IsNullOrWhiteSpace(filePath) ||
+            !File.Exists(filePath) && !Directory.Exists(filePath))
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        return new ValueTask<bool>(RevealDeferredAsync(filePath, cancellationToken));
+    }
+
+    [ExcludeFromCodeCoverage]
+    private async Task<bool> RevealDeferredAsync(string filePath, CancellationToken cancellationToken)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool posted = _context.TryPostMainThreadAction(() =>
+        {
+            if (Volatile.Read(ref _disposed) != 0 ||
+                cancellationToken.IsCancellationRequested ||
+                _context.ShutdownToken.IsCancellationRequested)
+            {
+                tcs.TrySetResult(false);
+                return;
+            }
+
+            ObjCRuntime.EnsureFrameworksLoaded();
+            nint pool = ObjCRuntime.AutoreleasePoolPush();
+            try
+            {
+                nint nsUrlCls = ObjCRuntime.GetClass("NSURL");
+                nint fileUrl = ObjCRuntime.MsgSend_IntPtr_IntPtr(
+                    nsUrlCls,
+                    ObjCRuntime.RegisterSelector("fileURLWithPath:"),
+                    ObjCRuntime.CreateNSString(filePath));
+                nint nsArrayCls = ObjCRuntime.GetClass("NSArray");
+                nint urls = ObjCRuntime.MsgSend_IntPtr_IntPtr(
+                    nsArrayCls,
+                    ObjCRuntime.RegisterSelector("arrayWithObject:"),
+                    fileUrl);
+                nint workspaceCls = ObjCRuntime.GetClass("NSWorkspace");
+                nint workspace = ObjCRuntime.MsgSend_IntPtr(workspaceCls, ObjCRuntime.RegisterSelector("sharedWorkspace"));
+                if (workspace == 0 || urls == 0)
+                {
+                    tcs.TrySetResult(false);
+                    return;
+                }
+
+                ObjCRuntime.MsgSend_Void_IntPtr(
+                    workspace,
+                    ObjCRuntime.RegisterSelector("activateFileViewerSelectingURLs:"),
+                    urls);
+                tcs.TrySetResult(true);
+            }
+            catch
+            {
+                tcs.TrySetResult(false);
+            }
+            finally
+            {
+                ObjCRuntime.AutoreleasePoolPop(pool);
+            }
+        });
+
+        if (!posted)
+        {
+            tcs.TrySetResult(false);
+        }
+
+        return await tcs.Task.ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Converts a top-left Ravia logical <see cref="ShareAnchorRect"/> into a bottom-left AppKit
     /// <see cref="ObjCRuntime.CGRect"/> (centering a 1×1 anchor when <paramref name="anchor"/> is empty).

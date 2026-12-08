@@ -130,11 +130,14 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
 
             nint nsAppClass = ObjCRuntime.GetClass("NSApplication");
             _nsApp = ObjCRuntime.MsgSend_IntPtr(nsAppClass, ObjCRuntime.RegisterSelector("sharedApplication"));
+            _appleHostHooks = new MacOsAppleHostHooks(this);
+            AttachAppDelegateBeforeFinishLaunching();
             _ = ObjCRuntime.MsgSend_Bool_Nint(
                 _nsApp,
                 ObjCRuntime.RegisterSelector("setActivationPolicy:"),
                 options.SmokeCheckMode ? 1 : NsApplicationActivationPolicyRegular);
             ObjCRuntime.MsgSend_Void(_nsApp, ObjCRuntime.RegisterSelector("finishLaunching"));
+            MarkAppFinishedLaunching();
 
             // Retain NSDefaultRunLoopMode string for zero-alloc event pumping.
             _defaultRunLoopMode = ObjCRuntime.MsgSend_IntPtr(
@@ -549,6 +552,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             ReleaseAccessibilityResources();
             ReleaseImeResources();
             ReleaseCachedCursors();
+            DetachAndReleaseAppDelegate();
         }
         finally
         {
@@ -588,6 +592,31 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             ViewportMetrics m = _owner._metrics;
             width = m.LogicalWidth;
             height = m.LogicalHeight;
+        }
+
+        public bool TryGetHostExtension<TExtension>([System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out TExtension extension)
+            where TExtension : class
+        {
+            if (_owner._appleHostHooks is TExtension appleHooks)
+            {
+                extension = appleHooks;
+                return true;
+            }
+
+            if (_owner._appleCoordinator is TExtension deepLinkSource)
+            {
+                extension = deepLinkSource;
+                return true;
+            }
+
+            if (_owner._externalTextureHost is TExtension extTex)
+            {
+                extension = extTex;
+                return true;
+            }
+
+            extension = null;
+            return false;
         }
     }
 

@@ -15,6 +15,9 @@ public sealed class InMemoryFileDialog : IFileDialog
     /// <inheritdoc />
     public bool IsSupported => true;
 
+    /// <summary>Controls whether <see cref="SaveAsync"/> is reported as supported (defaults to <c>true</c>).</summary>
+    public bool CanSave { get; set; } = true;
+
     /// <summary>Enqueues the next result returned by <see cref="OpenAsync"/>.</summary>
     public void EnqueueOpenResult(FileDialogResult result) => _openResults.Enqueue(result);
 
@@ -41,7 +44,7 @@ public sealed class InMemoryFileDialog : IFileDialog
         CancellationToken cancellationToken = default)
     {
         LastSaveOptions = options;
-        if (cancellationToken.IsCancellationRequested)
+        if (!CanSave || cancellationToken.IsCancellationRequested)
         {
             return ValueTask.FromResult(FileDialogResult.Cancelled);
         }
@@ -140,15 +143,22 @@ public sealed class InMemorySecureStore : ISecureStore
 public sealed class InMemoryShare : IShare
 {
     private readonly List<ShareRequest> _history = new();
+    private readonly List<string> _revealedFilePaths = new();
 
     /// <summary>All share requests submitted so far.</summary>
     public IReadOnlyList<ShareRequest> History => _history;
+
+    /// <summary>All file paths passed to <see cref="RevealInFileManagerAsync"/>.</summary>
+    public IReadOnlyList<string> RevealedFilePaths => _revealedFilePaths;
 
     /// <summary>Status returned for valid non-cancelled share requests (defaults to <see cref="ShareStatus.Presented"/>).</summary>
     public ShareStatus NextStatus { get; set; } = ShareStatus.Presented;
 
     /// <inheritdoc />
     public bool IsSupported => true;
+
+    /// <inheritdoc />
+    public bool CanRevealInFileManager => true;
 
     /// <inheritdoc />
     public ValueTask<ShareResult> ShareAsync(
@@ -167,6 +177,20 @@ public sealed class InMemoryShare : IShare
 
         _history.Add(request);
         return ValueTask.FromResult(new ShareResult(NextStatus));
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> RevealInFileManagerAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested || string.IsNullOrWhiteSpace(filePath))
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        _revealedFilePaths.Add(filePath);
+        return ValueTask.FromResult(true);
     }
 }
 
@@ -441,12 +465,15 @@ public sealed class InMemoryHaptics : IHaptics
 }
 
 /// <summary>
-/// Convenience aggregate exposing strongly typed in-memory implementations of all eight
-/// <see cref="IRaviaBridge"/> capabilities for deterministic unit and integration testing.
+/// Convenience aggregate exposing strongly typed in-memory implementations of all thirteen
+/// <see cref="IRaviaBridge"/> capabilities backed by an O(1) generic-slot
+/// <see cref="RaviaBridgeServices"/> registry for deterministic unit and integration testing.
 /// </summary>
-public sealed class InMemoryRaviaBridge : IRaviaBridge, IDisposable
+public sealed partial class InMemoryRaviaBridge : IRaviaBridge, IServiceProvider, IRaviaBridgeOverrideProvider, IDisposable
 {
-    /// <summary>Creates a fresh <see cref="InMemoryRaviaBridge"/> with all 8 in-memory doubles.</summary>
+    private readonly RaviaBridgeServices _services;
+
+    /// <summary>Creates a fresh <see cref="InMemoryRaviaBridge"/> with all 13 in-memory doubles.</summary>
     public InMemoryRaviaBridge()
     {
         Clipboard = new InMemoryClipboard();
@@ -457,6 +484,26 @@ public sealed class InMemoryRaviaBridge : IRaviaBridge, IDisposable
         MenuBar = new InMemoryMenuBar();
         TrayIcon = new InMemoryTrayIcon();
         Haptics = new InMemoryHaptics();
+        AppDirectories = new InMemoryAppDirectories();
+        WebAuthenticator = new InMemoryWebAuthenticator();
+        DeepLinks = new InMemoryDeepLinkService();
+        MediaPicker = new InMemoryMediaPicker();
+        Print = new InMemoryPrintService();
+
+        _services = new RaviaBridgeServices(
+            clipboard: Clipboard,
+            fileDialog: FileDialog,
+            secureStore: SecureStore,
+            share: Share,
+            notifications: Notifications,
+            menuBar: MenuBar,
+            trayIcon: TrayIcon,
+            haptics: Haptics);
+        _services.RegisterOrUpdateDefault<IAppDirectories>(AppDirectories);
+        _services.RegisterOrUpdateDefault<IWebAuthenticator>(WebAuthenticator);
+        _services.RegisterOrUpdateDefault<IDeepLinkService>(DeepLinks);
+        _services.RegisterOrUpdateDefault<IMediaPicker>(MediaPicker);
+        _services.RegisterOrUpdateDefault<IPrintService>(Print);
     }
 
     /// <summary>Strongly typed in-memory clipboard.</summary>
@@ -483,15 +530,15 @@ public sealed class InMemoryRaviaBridge : IRaviaBridge, IDisposable
     /// <summary>Strongly typed in-memory haptics feedback double.</summary>
     public InMemoryHaptics Haptics { get; }
 
-    IClipboard IRaviaBridge.Clipboard => Clipboard;
-    IFileDialog IRaviaBridge.FileDialog => FileDialog;
-    ISecureStore IRaviaBridge.SecureStore => SecureStore;
-    IShare IRaviaBridge.Share => Share;
-    INotifications IRaviaBridge.Notifications => Notifications;
-    IMenuBar IRaviaBridge.MenuBar => MenuBar;
-    ITrayIcon IRaviaBridge.TrayIcon => TrayIcon;
-    IHaptics IRaviaBridge.Haptics => Haptics;
+    IClipboard IRaviaBridge.Clipboard => _services.Clipboard;
+    IFileDialog IRaviaBridge.FileDialog => _services.FileDialog;
+    ISecureStore IRaviaBridge.SecureStore => _services.SecureStore;
+    IShare IRaviaBridge.Share => _services.Share;
+    INotifications IRaviaBridge.Notifications => _services.Notifications;
+    IMenuBar IRaviaBridge.MenuBar => _services.MenuBar;
+    ITrayIcon IRaviaBridge.TrayIcon => _services.TrayIcon;
+    IHaptics IRaviaBridge.Haptics => _services.Haptics;
 
     /// <inheritdoc />
-    public void Dispose() => TrayIcon.Dispose();
+    public void Dispose() => _services.Dispose();
 }

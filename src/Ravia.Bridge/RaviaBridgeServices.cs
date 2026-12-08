@@ -1,7 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Ravia.Bridge;
 
 /// <summary>
-/// Platform host context passed to <c>WindowOptions.BridgeFactory</c> when wiring native OS bridge adapters.
+/// Platform host context passed to bridge configurators and <c>IRaviaPlugin</c> registrations
+/// when wiring native OS adapters.
 /// </summary>
 public interface IBridgeHostContext
 {
@@ -44,24 +47,50 @@ public interface IBridgeHostContext
 
     /// <summary>Returns the current logical window content dimensions in points.</summary>
     void GetLogicalContentSize(out float width, out float height);
+
+    /// <summary>
+    /// Attempts to retrieve a typed platform host extension (such as <see cref="IAppleHostHooks"/>,
+    /// <see cref="IDeepLinkHostSource"/>, <c>IAndroidHostHooks</c>, or <c>IExternalTextureHost</c>)
+    /// without reflection or host forking.
+    /// </summary>
+    bool TryGetHostExtension<TExtension>([MaybeNullWhen(false)] out TExtension extension)
+        where TExtension : class
+    {
+        extension = null;
+        return false;
+    }
 }
 
 /// <summary>
-/// Zero-reflection, NativeAOT-safe aggregate of all platform OS capabilities exposed on
-/// <c>RaviaComponent.Bridge</c> and <c>IComponentHost.Bridge</c>.
+/// Optional lookup seam implemented by <see cref="RaviaBridgeServices"/> and <see cref="InMemoryRaviaBridge"/>
+/// allowing <c>ComponentHost</c> DI to honor explicit <c>ReplaceBridgeService&lt;T&gt;</c> E2E overrides
+/// ahead of user <see cref="IServiceProvider"/> registrations with zero reflection.
+/// </summary>
+public interface IRaviaBridgeOverrideProvider
+{
+    /// <summary>
+    /// Resolves <paramref name="serviceType"/> only if an explicit override (<c>ReplaceService</c>)
+    /// was registered on this bridge.
+    /// </summary>
+    bool TryGetOverride(Type serviceType, [MaybeNullWhen(false)] out object value);
+}
+
+/// <summary>
+/// Zero-reflection, NativeAOT-safe aggregate of platform OS capabilities and O(1) generic plugin services
+/// exposed on <c>RaviaComponent.Bridge</c> and <c>IComponentHost.Bridge</c>.
 /// </summary>
 public interface IRaviaBridge
 {
     /// <summary>Platform clipboard (zero-GC UTF-8 span + full string helpers).</summary>
     IClipboard Clipboard { get; }
 
-    /// <summary>Native open/save file picker dialogs.</summary>
+    /// <summary>Native open/save file and directory picker dialogs.</summary>
     IFileDialog FileDialog { get; }
 
     /// <summary>OS credential / keychain storage.</summary>
     ISecureStore SecureStore { get; }
 
-    /// <summary>Native OS sharing sheet / picker.</summary>
+    /// <summary>Native OS sharing sheet and optional file-manager reveal.</summary>
     IShare Share { get; }
 
     /// <summary>Local OS notifications.</summary>
@@ -75,38 +104,65 @@ public interface IRaviaBridge
 
     /// <summary>Platform tactile haptic feedback (0 B GC synchronous impulse).</summary>
     IHaptics Haptics => UnsupportedHaptics.Instance;
+
+    /// <summary>Platform application storage directories and Apple backup exclusion helpers.</summary>
+    IAppDirectories AppDirectories => UnsupportedAppDirectories.Instance;
+
+    /// <summary>Interactive OAuth2 / OIDC PKCE web authentication session capability.</summary>
+    IWebAuthenticator WebAuthenticator => UnsupportedWebAuthenticator.Instance;
+
+    /// <summary>Cold-launch and runtime deep-link / Universal Link / App Link observation.</summary>
+    IDeepLinkService DeepLinks => UnsupportedDeepLinkService.Instance;
+
+    /// <summary>Photo/video library picker and camera capture capability.</summary>
+    IMediaPicker MediaPicker => UnsupportedMediaPicker.Instance;
+
+    /// <summary>Native OS document printing capability.</summary>
+    IPrintService Print => UnsupportedPrintService.Instance;
+
+    /// <summary>
+    /// Attempts to resolve <typeparamref name="TService"/> in O(1) time with 0 B steady-state GC,
+    /// zero reflection, and zero boxing.
+    /// </summary>
+    bool TryGetService<TService>([MaybeNullWhen(false)] out TService service)
+        where TService : class
+    {
+        service = null;
+        return false;
+    }
+
+    /// <summary>Resolves <typeparamref name="TService"/> in O(1) time or returns <c>null</c> when unregistered.</summary>
+    TService? GetService<TService>()
+        where TService : class =>
+        TryGetService<TService>(out TService? service) ? service : null;
+
+    /// <summary>
+    /// Resolves required service <typeparamref name="TService"/> in O(1) time, throwing
+    /// <see cref="InvalidOperationException"/> when unregistered.
+    /// </summary>
+    TService GetRequiredService<TService>()
+        where TService : class
+    {
+        if (TryGetService<TService>(out TService? service))
+        {
+            return service;
+        }
+
+        throw new InvalidOperationException(
+            $"Required bridge service '{typeof(TService).FullName}' is not registered on this IRaviaBridge.");
+    }
 }
 
 /// <summary>
-/// Thread-safe, zero-reflection, lazy-instantiating <see cref="IRaviaBridge"/> container.
-/// Optional capability factories are invoked strictly on first property access so unused OS
-/// frameworks are never loaded or allocated, and <see cref="Dispose"/> disposes only services
-/// that were actually instantiated.
+/// Thread-safe, zero-reflection, ARM64-atomic O(1) generic-slot <see cref="IRaviaBridge"/> container.
+/// Optional capability factories are invoked strictly on first access so unused OS frameworks are never
+/// loaded or allocated, and <see cref="Dispose"/> disposes only instantiated owned services in reverse
+/// registration order without touching uninitialized factories or shared <c>Unsupported*</c> singletons.
 /// </summary>
-public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
+public sealed partial class RaviaBridgeServices : IRaviaBridge, IServiceProvider, IRaviaBridgeOverrideProvider, IDisposable
 {
     /// <summary>Shared empty bridge returning allocation-free unsupported fallbacks and <see cref="NullClipboard.Instance"/>.</summary>
     public static IRaviaBridge Empty { get; } = new RaviaBridgeServices();
-
-    private readonly Lock _initLock = new();
-    private readonly Func<IClipboard>? _clipboardFactory;
-    private readonly Func<IFileDialog>? _fileDialogFactory;
-    private readonly Func<ISecureStore>? _secureStoreFactory;
-    private readonly Func<IShare>? _shareFactory;
-    private readonly Func<INotifications>? _notificationsFactory;
-    private readonly Func<IMenuBar>? _menuBarFactory;
-    private readonly Func<ITrayIcon>? _trayIconFactory;
-    private readonly Func<IHaptics>? _hapticsFactory;
-
-    private IClipboard? _clipboard;
-    private IFileDialog? _fileDialog;
-    private ISecureStore? _secureStore;
-    private IShare? _share;
-    private INotifications? _notifications;
-    private IMenuBar? _menuBar;
-    private ITrayIcon? _trayIcon;
-    private IHaptics? _haptics;
-    private bool _disposed;
 
     /// <summary>
     /// Creates a <see cref="RaviaBridgeServices"/> container from explicit instances and/or lazy factories.
@@ -130,22 +186,14 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
         IHaptics? haptics = null,
         Func<IHaptics>? hapticsFactory = null)
     {
-        _clipboard = clipboard;
-        _clipboardFactory = clipboardFactory;
-        _fileDialog = fileDialog;
-        _fileDialogFactory = fileDialogFactory;
-        _secureStore = secureStore;
-        _secureStoreFactory = secureStoreFactory;
-        _share = share;
-        _shareFactory = shareFactory;
-        _notifications = notifications;
-        _notificationsFactory = notificationsFactory;
-        _menuBar = menuBar;
-        _menuBarFactory = menuBarFactory;
-        _trayIcon = trayIcon;
-        _trayIconFactory = trayIconFactory;
-        _haptics = haptics;
-        _hapticsFactory = hapticsFactory;
+        SeedBuiltIn(clipboard, clipboardFactory);
+        SeedBuiltIn(fileDialog, fileDialogFactory);
+        SeedBuiltIn(secureStore, secureStoreFactory);
+        SeedBuiltIn(share, shareFactory);
+        SeedBuiltIn(notifications, notificationsFactory);
+        SeedBuiltIn(menuBar, menuBarFactory);
+        SeedBuiltIn(trayIcon, trayIconFactory);
+        SeedBuiltIn(haptics, hapticsFactory);
     }
 
     /// <summary>Creates a lightweight bridge wrapping only a custom <paramref name="clipboard"/>.</summary>
@@ -156,116 +204,54 @@ public sealed class RaviaBridgeServices : IRaviaBridge, IDisposable
     }
 
     /// <inheritdoc />
-    public IClipboard Clipboard => GetOrCreate(ref _clipboard, _clipboardFactory, NullClipboard.Instance);
+    public IClipboard Clipboard => GetBuiltIn<IClipboard>(NullClipboard.Instance);
 
     /// <inheritdoc />
-    public IFileDialog FileDialog => GetOrCreate(ref _fileDialog, _fileDialogFactory, UnsupportedFileDialog.Instance);
+    public IFileDialog FileDialog => GetBuiltIn<IFileDialog>(UnsupportedFileDialog.Instance);
 
     /// <inheritdoc />
-    public ISecureStore SecureStore => GetOrCreate(ref _secureStore, _secureStoreFactory, UnsupportedSecureStore.Instance);
+    public ISecureStore SecureStore => GetBuiltIn<ISecureStore>(UnsupportedSecureStore.Instance);
 
     /// <inheritdoc />
-    public IShare Share => GetOrCreate(ref _share, _shareFactory, UnsupportedShare.Instance);
+    public IShare Share => GetBuiltIn<IShare>(UnsupportedShare.Instance);
 
     /// <inheritdoc />
-    public INotifications Notifications => GetOrCreate(ref _notifications, _notificationsFactory, UnsupportedNotifications.Instance);
+    public INotifications Notifications => GetBuiltIn<INotifications>(UnsupportedNotifications.Instance);
 
     /// <inheritdoc />
-    public IMenuBar MenuBar => GetOrCreate(ref _menuBar, _menuBarFactory, UnsupportedMenuBar.Instance);
+    public IMenuBar MenuBar => GetBuiltIn<IMenuBar>(UnsupportedMenuBar.Instance);
 
     /// <inheritdoc />
-    public ITrayIcon TrayIcon => GetOrCreate(ref _trayIcon, _trayIconFactory, UnsupportedTrayIcon.Instance);
+    public ITrayIcon TrayIcon => GetBuiltIn<ITrayIcon>(UnsupportedTrayIcon.Instance);
 
     /// <inheritdoc />
-    public IHaptics Haptics => GetOrCreate(ref _haptics, _hapticsFactory, UnsupportedHaptics.Instance);
+    public IHaptics Haptics => GetBuiltIn<IHaptics>(UnsupportedHaptics.Instance);
 
-    /// <summary>Disposes any instantiated bridge services that implement <see cref="IDisposable"/> without triggering uninitialized factories.</summary>
-    public void Dispose()
+    /// <inheritdoc />
+    public IAppDirectories AppDirectories => GetBuiltIn<IAppDirectories>(UnsupportedAppDirectories.Instance);
+
+    /// <inheritdoc />
+    public IWebAuthenticator WebAuthenticator => GetBuiltIn<IWebAuthenticator>(UnsupportedWebAuthenticator.Instance);
+
+    /// <inheritdoc />
+    public IDeepLinkService DeepLinks => GetBuiltIn<IDeepLinkService>(UnsupportedDeepLinkService.Instance);
+
+    /// <inheritdoc />
+    public IMediaPicker MediaPicker => GetBuiltIn<IMediaPicker>(UnsupportedMediaPicker.Instance);
+
+    /// <inheritdoc />
+    public IPrintService Print => GetBuiltIn<IPrintService>(UnsupportedPrintService.Instance);
+
+    private void SeedBuiltIn<TService>(TService? instance, Func<TService>? factory)
+        where TService : class
     {
-        IClipboard? clipboard;
-        IFileDialog? fileDialog;
-        ISecureStore? secureStore;
-        IShare? share;
-        INotifications? notifications;
-        IMenuBar? menuBar;
-        ITrayIcon? trayIcon;
-        IHaptics? haptics;
-
-        lock (_initLock)
+        if (instance is not null)
         {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            clipboard = _clipboard;
-            fileDialog = _fileDialog;
-            secureStore = _secureStore;
-            share = _share;
-            notifications = _notifications;
-            menuBar = _menuBar;
-            trayIcon = _trayIcon;
-            haptics = _haptics;
-            _clipboard = null;
-            _fileDialog = null;
-            _secureStore = null;
-            _share = null;
-            _notifications = null;
-            _menuBar = null;
-            _trayIcon = null;
-            _haptics = null;
+            RegisterOrUpdateDefault(instance, ownsLifetime: true);
         }
-
-        DisposeIfOwned(haptics);
-        DisposeIfOwned(trayIcon);
-        DisposeIfOwned(menuBar);
-        DisposeIfOwned(notifications);
-        DisposeIfOwned(share);
-        DisposeIfOwned(secureStore);
-        DisposeIfOwned(fileDialog);
-        DisposeIfOwned(clipboard);
-    }
-
-    private T GetOrCreate<T>(ref T? slot, Func<T>? factory, T fallback)
-        where T : class
-    {
-        T? existing = Volatile.Read(ref slot);
-        if (existing is not null)
+        else if (factory is not null)
         {
-            return existing;
-        }
-
-        if (factory is null)
-        {
-            return fallback;
-        }
-
-        lock (_initLock)
-        {
-            if (_disposed)
-            {
-                return fallback;
-            }
-
-            existing = slot;
-            if (existing is not null)
-            {
-                return existing;
-            }
-
-            T created = factory() ?? fallback;
-            Volatile.Write(ref slot, created);
-            return created;
-        }
-    }
-
-    private static void DisposeIfOwned(object? instance)
-    {
-        if (instance is IDisposable disposable &&
-            !ReferenceEquals(instance, UnsupportedTrayIcon.Instance))
-        {
-            disposable.Dispose();
+            RegisterOrUpdateDefault(factory, ownsLifetime: true);
         }
     }
 }

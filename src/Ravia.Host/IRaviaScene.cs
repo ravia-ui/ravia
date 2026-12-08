@@ -27,6 +27,14 @@ public interface IRaviaScene
     {
     }
 
+    /// <summary>
+    /// Unmounts all mounted components on host shutdown (Stage 1 of 5-stage teardown) so component
+    /// <c>OnUnmount</c>/<c>Dispose</c> hooks run cleanly before plugins, bridge services, and GPU resources dispose.
+    /// </summary>
+    void UnmountScene()
+    {
+    }
+
     /// <summary>True when at least one <c>&lt;GpuViewport&gt;</c> is currently mounted.</summary>
     bool HasGpuViewports => false;
 

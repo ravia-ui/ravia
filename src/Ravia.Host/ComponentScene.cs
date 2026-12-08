@@ -12,8 +12,10 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     where TRoot : RaviaComponent
 {
     private readonly ComponentHost _host;
-    private readonly TRoot _root;
-    private readonly ComponentId _rootId;
+    private TRoot? _root;
+    private ComponentId _rootId;
+    private Func<IServiceProvider, TRoot>? _deferredRootFactory;
+    private bool _deferredRootScoped;
     private readonly InteractionController _interaction;
     private readonly ThemePalette _lightPalette;
     private readonly ThemePalette _darkPalette;
@@ -84,10 +86,13 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     public ComponentHost Host => _host;
 
     /// <summary>Mounted root component instance.</summary>
-    public TRoot Root => _root;
+    public TRoot Root => _root ?? throw new InvalidOperationException("Deferred root component has not been mounted yet.");
 
     /// <summary>Mounted root component identifier.</summary>
     public ComponentId RootId => _rootId;
+
+    /// <inheritdoc />
+    public void UnmountScene() => _host.Clear();
 
     /// <summary>Stateful pointer capture, hover, and focus controller.</summary>
     public InteractionController InteractionController => _interaction;

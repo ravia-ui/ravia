@@ -37,6 +37,10 @@ internal sealed class MauiEssentialsFileDialog : IFileDialog
 {
     public bool IsSupported => true;
 
+    // Standalone Microsoft.Maui.Storage.FilePicker supports opening files only; layer
+    // UseIosHostBridge() / UseAndroidHostBridge() for native SaveAsync and folder picking.
+    public bool CanSave => false;
+
     public async ValueTask<FileDialogResult> OpenAsync(
         OpenFileDialogOptions options = default,
         CancellationToken cancellationToken = default)
@@ -164,14 +168,36 @@ internal sealed class MauiEssentialsShare : IShare
             return new ShareResult(ShareStatus.InvalidRequest, error);
         }
 
-        if (request.FilePaths is { Length: > 0 } files && !string.IsNullOrWhiteSpace(files[0]))
+        if (request.FilePaths is { Length: > 0 } files)
         {
-            await Share.Default.RequestAsync(new ShareFileRequest
+            var shareFiles = new List<ShareFile>(files.Length);
+            for (int i = 0; i < files.Length; i++)
             {
-                Title = request.Text,
-                File = new ShareFile(files[0]),
-            }).ConfigureAwait(false);
-            return new ShareResult(ShareStatus.Presented);
+                if (!string.IsNullOrWhiteSpace(files[i]))
+                {
+                    shareFiles.Add(new ShareFile(files[i]));
+                }
+            }
+
+            if (shareFiles.Count > 1)
+            {
+                await Share.Default.RequestAsync(new ShareMultipleFilesRequest
+                {
+                    Title = request.Text,
+                    Files = shareFiles,
+                }).ConfigureAwait(false);
+                return new ShareResult(ShareStatus.Presented);
+            }
+
+            if (shareFiles.Count == 1)
+            {
+                await Share.Default.RequestAsync(new ShareFileRequest
+                {
+                    Title = request.Text,
+                    File = shareFiles[0],
+                }).ConfigureAwait(false);
+                return new ShareResult(ShareStatus.Presented);
+            }
         }
 
         await Share.Default.RequestAsync(new ShareTextRequest

@@ -37,10 +37,10 @@ public static partial class RaviaApp
 
         if (options.SmokeCheckMode)
         {
-            return RunSmokeCheck(options, scene);
+            return RunSmokeCheck(options, scene, appConfig: null);
         }
 
-        return RunInteractive(options, scene);
+        return RunInteractive(options, scene, appConfig: null);
     }
 
     /// <summary>
@@ -130,7 +130,7 @@ public static partial class RaviaApp
         OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
 
     [ExcludeFromCodeCoverage]
-    private static int RunInteractive(WindowOptions options, IRaviaScene scene)
+    private static int RunInteractive(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig)
     {
         if (!IsSupportedMacOsHost())
         {
@@ -166,30 +166,107 @@ public static partial class RaviaApp
         surface.SetViewportBudget(options.MaxViewportBytes);
         surface.SetVideoBudget(options.MaxVideoBytes);
         using var viewportManager = new GpuViewportManager(surface);
-        IVideoPlayerFactory? videoFactory = options.VideoPlayerFactory?.Invoke();
-        using var videoManager = new VideoManager(surface, videoFactory);
-        using var nativeHostManager = new NativeHostManager(backend.NativeHostBackend);
-        using var imageManager = new ImageCacheManager(
-            context,
-            remoteFetcherFactory: options.ImageFetcherFactory);
-        imageManager.SetTrimGpuCacheHandler(aggressive => surface.TrimImageCache(context, aggressive));
 
-        IRaviaBridge bridge = options.BridgeFactory is not null
-            ? options.BridgeFactory(backend.BridgeHostContext)
-            : RaviaBridgeServices.WithClipboard(new MacOsClipboard());
-        using var bridgeDispose = bridge as IDisposable;
+        ulong stagingCap = appConfig is { MaxExternalTextureStagingBytes: > 0 }
+            ? appConfig.MaxExternalTextureStagingBytes
+            : ExternalTextureHost.DefaultDesktopStagingBytes;
+        using var externalTextures = new ExternalTextureHost(backend.TryPostMainThreadAction, stagingCap);
+        backend.AttachExternalTextureHost(externalTextures);
 
-        scene.AttachBridge(bridge);
-        scene.AttachPlatformServices(context, clipboard: null, imageManager);
-        scene.AttachViewportManager(viewportManager);
-        scene.AttachVideoManager(videoManager);
-        scene.AttachNativeHostManager(nativeHostManager);
-        var renderer = new SurfaceFrameRenderer(context, surface);
-        var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
-        backend.SetImeTarget(controller);
-        backend.SetAccessibilityTarget(controller);
-        controller.SetDiscardImeHandler(backend.DiscardImeMarkedText);
+        var pluginDisposables = new List<IDisposable>();
+        IRaviaBridge? bridge = null;
+        Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
+        Func<IVideoPlayerFactory>? videoPlayerFactory = options.VideoPlayerFactory;
+        INativeHostBackend? nativeHostBackend = backend.NativeHostBackend;
 
+        bool startupCompleted = false;
+        try
+        {
+            if (appConfig is not null)
+            {
+                var bridgeServices = new RaviaBridgeServices();
+                bridge = bridgeServices;
+                bridgeServices.RegisterOrUpdateDefault<IClipboard>(static () => new MacOsClipboard());
+                RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                    backend.BridgeHostContext,
+                    bridgeServices,
+                    externalTextures,
+                    pluginDisposables);
+                imageFetcherFactory = pluginContext.ImageFetcherFactory;
+                videoPlayerFactory = pluginContext.VideoPlayerFactory;
+                if (pluginContext.NativeHostBackend is not null)
+                {
+                    nativeHostBackend = pluginContext.NativeHostBackend;
+                }
+            }
+            else if (options.BridgeFactory is not null)
+            {
+                bridge = options.BridgeFactory(backend.BridgeHostContext);
+                if (bridge is RaviaBridgeServices rbs)
+                {
+                    rbs.RegisterOrUpdateDefault<IExternalTextureHost>(externalTextures, ownsLifetime: false);
+                }
+            }
+            else
+            {
+                RaviaBridgeServices fallbackBridge = RaviaBridgeServices.WithClipboard(new MacOsClipboard());
+                fallbackBridge.RegisterOrUpdateDefault<IExternalTextureHost>(externalTextures, ownsLifetime: false);
+                bridge = fallbackBridge;
+            }
+
+            IVideoPlayerFactory? videoFactory = videoPlayerFactory?.Invoke();
+            using var videoManager = new VideoManager(surface, videoFactory);
+            using var nativeHostManager = new NativeHostManager(nativeHostBackend);
+            using var imageManager = new ImageCacheManager(
+                context,
+                remoteFetcherFactory: imageFetcherFactory);
+            imageManager.SetTrimGpuCacheHandler(aggressive => surface.TrimImageCache(context, aggressive));
+
+            scene.AttachBridge(bridge);
+            scene.AttachPlatformServices(context, clipboard: null, imageManager);
+            scene.AttachViewportManager(viewportManager);
+            scene.AttachVideoManager(videoManager);
+            scene.AttachNativeHostManager(nativeHostManager);
+            ComponentSceneFactory.MountDeferredRootIfPending(scene);
+            var renderer = new SurfaceFrameRenderer(context, surface);
+            var controller = new FrameLoopController(scene, arena, renderer, initialMetrics);
+            backend.SetImeTarget(controller);
+            backend.SetAccessibilityTarget(controller);
+            controller.SetDiscardImeHandler(backend.DiscardImeMarkedText);
+            startupCompleted = true;
+
+            return RunInteractiveLoop(options, scene, arena, backend, surface, controller, bridge, pluginDisposables);
+        }
+        finally
+        {
+            if (!startupCompleted)
+            {
+                scene.UnmountScene();
+                scene.DetachWakeup();
+                backend.SetAccessibilityTarget(null);
+                backend.SetImeTarget(null);
+                scene.AttachNativeHostManager(null);
+                scene.AttachVideoManager(null);
+                scene.AttachViewportManager(null);
+                scene.AttachBridge(null);
+                DisposePluginsReverse(pluginDisposables);
+                (bridge as IDisposable)?.Dispose();
+                backend.AttachExternalTextureHost(null);
+            }
+        }
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static int RunInteractiveLoop(
+        WindowOptions options,
+        IRaviaScene scene,
+        FrameArena arena,
+        MacOsWindowBackend backend,
+        RaviaGpuSurface surface,
+        FrameLoopController controller,
+        IRaviaBridge? bridge,
+        List<IDisposable> pluginDisposables)
+    {
         // `MacOsWindowBackend.NotifyResizeFromAppKit` already wraps `_onResize` in an autorelease pool.
         // Advance any active non-FLIP animations during macOS modal live-resize tracking so animations
         // never stall while the user drags the window edge.
@@ -354,6 +431,7 @@ public static partial class RaviaApp
         finally
         {
             controller.ReleaseDiagnosticsResources();
+            scene.UnmountScene();
             scene.DetachWakeup();
             backend.SetAccessibilityTarget(null);
             backend.SetImeTarget(null);
@@ -362,6 +440,9 @@ public static partial class RaviaApp
             scene.AttachViewportManager(null);
             scene.AttachBridge(null);
             SynchronizationContext.SetSynchronizationContext(previousSyncContext);
+            DisposePluginsReverse(pluginDisposables);
+            (bridge as IDisposable)?.Dispose();
+            backend.AttachExternalTextureHost(null);
         }
 
         return 0;

@@ -174,7 +174,7 @@ docs: ## Build Ravia UI Learn site and API reference (DocFX metadata + Astro Sta
 	@if [ ! -d learn/node_modules ]; then pnpm --dir learn install --frozen-lockfile; fi
 	pnpm --dir learn run build
 
-docs-serve: ## Build and serve Ravia UI Learn locally at http://localhost:$(DOCS_PORT)
+docs-serve: ## Build and serve Ravia UI Learn locally at http://localhost:$(DOCS_PORT)/ravia/
 	dotnet tool restore
 	dotnet docfx metadata learn/docfx.json --warningsAsErrors
 	@if [ ! -d learn/node_modules ]; then pnpm --dir learn install --frozen-lockfile; fi

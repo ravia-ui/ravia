@@ -15,7 +15,7 @@ namespace Ravia.Host.Android;
 /// zero <c>Microsoft.Maui.Controls</c>, a <c>24 MiB</c> GPU image cache budget, and full Android Vulkan
 /// <c>SurfaceDestroyed</c> / <c>SurfaceCreated</c> teardown and recreation safety.
 /// </summary>
-public abstract class AndroidRaviaActivity : Activity
+public abstract partial class AndroidRaviaActivity : Activity
 {
     /// <summary>Default mobile GPU image cache byte budget (<c>24 MiB</c> per <c>doc/05</c>).</summary>
     public const ulong DefaultMobileImageCacheBytes = 24UL * 1024 * 1024;
@@ -47,9 +47,15 @@ public abstract class AndroidRaviaActivity : Activity
     private bool _backCallbackRegistered;
     private RaviaUiSynchronizationContext? _uiSyncContext;
     private CancellationTokenSource? _shutdownCts;
+    private ulong _effectiveImageCacheBytes;
+    private ulong _effectiveViewportBytes;
+    private ulong _effectiveVideoBytes;
 
-    /// <summary>Creates the root <see cref="IRaviaScene"/> for this Android activity.</summary>
-    protected abstract IRaviaScene CreateScene();
+    /// <summary>
+    /// Creates the root <see cref="IRaviaScene"/> for this Android activity when not using
+    /// <see cref="ConfigureApp(RaviaAppBuilder)"/>.
+    /// </summary>
+    protected virtual IRaviaScene? CreateScene() => null;
 
     /// <summary>Optional factory creating platform <see cref="IRaviaBridge"/> services (e.g., <c>MauiEssentialsBridge.CreateDefault</c>).</summary>
     protected virtual Func<IBridgeHostContext, IRaviaBridge>? BridgeFactory => null;
@@ -88,8 +94,19 @@ public abstract class AndroidRaviaActivity : Activity
 #pragma warning restore CA1422
         }
 
+        _shutdownCts = new CancellationTokenSource();
+        _androidHooks = new AndroidHostHooks(this, savedInstanceState);
+        RaviaAppConfiguration? appConfig = TryBuildAppConfiguration();
+        bool enableUnderlay = EnableNativeHostUnderlay || (appConfig?.EnableNativeHostUnderlay ?? false);
+        _effectiveImageCacheBytes = appConfig is { MaxImageCacheBytes: > 0 } ? appConfig.MaxImageCacheBytes : MaxImageCacheBytes;
+        _effectiveViewportBytes = appConfig is { MaxViewportBytes: > 0 } ? appConfig.MaxViewportBytes : MaxViewportBytes;
+        _effectiveVideoBytes = appConfig is { MaxVideoBytes: > 0 } ? appConfig.MaxVideoBytes : MaxVideoBytes;
+        ulong stagingBudget = appConfig is { MaxExternalTextureStagingBytes: > 0 }
+            ? appConfig.MaxExternalTextureStagingBytes
+            : ExternalTextureHost.DefaultMobileStagingBytes;
+
         _rootLayout = new FrameLayout(this);
-        if (EnableNativeHostUnderlay)
+        if (enableUnderlay)
         {
             _underlayContainer = new FrameLayout(this)
             {
@@ -106,7 +123,7 @@ public abstract class AndroidRaviaActivity : Activity
             OnSurfaceChanged,
             OnSurfaceDestroyed,
             OnSafeAreaChanged);
-        if (EnableNativeHostUnderlay)
+        if (enableUnderlay)
         {
             _surfaceView.SetZOrderMediaOverlay(true);
             _surfaceView.Holder?.SetFormat(Format.Translucent);
@@ -120,25 +137,78 @@ public abstract class AndroidRaviaActivity : Activity
         _arena = new FrameArena();
         _gpuContext = new RaviaGpuContext();
         _viewportManager = new GpuViewportManager();
-        _videoManager = new VideoManager(backend: null, VideoPlayerFactory?.Invoke());
+
+        var hostContext = new AndroidBridgeHostContext(this, _rootLayout, _androidHooks, _shutdownCts.Token);
+        _externalTextures = new ExternalTextureHost(hostContext.TryPostMainThreadAction, stagingBudget);
+        hostContext.AttachExternalTextureHost(_externalTextures);
+
+        Func<IImageFetcher>? imageFetcherFactory = ImageFetcherFactory;
+        Func<IVideoPlayerFactory>? videoPlayerFactory = VideoPlayerFactory;
+        INativeHostBackend? nativeHostBackend = null;
+
+        if (appConfig is not null)
+        {
+            var bridgeServices = new RaviaBridgeServices();
+            RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                hostContext,
+                bridgeServices,
+                _externalTextures,
+                _pluginDisposables);
+            _bridge = bridgeServices;
+            imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
+            videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;
+            nativeHostBackend = pluginContext.NativeHostBackend;
+        }
+        else if (BridgeFactory is not null)
+        {
+            _bridge = BridgeFactory(hostContext);
+            if (_bridge is RaviaBridgeServices rbs)
+            {
+                rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            }
+        }
+        else
+        {
+            var bridgeServices = new RaviaBridgeServices();
+            bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            _bridge = bridgeServices;
+        }
+
+        _videoManager = new VideoManager(backend: null, videoPlayerFactory?.Invoke());
         if (_underlayContainer is not null)
         {
             _nativeHostBackend = new AndroidNativeHostBackend(_underlayContainer, () => _surfaceView.DpiScale);
         }
 
-        _nativeHostManager = new NativeHostManager(_nativeHostBackend);
-        _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: ImageFetcherFactory);
+        _nativeHostManager = new NativeHostManager(nativeHostBackend ?? _nativeHostBackend);
+        _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
 
-        _scene = CreateScene();
+        if (appConfig is not null && appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
+        {
+            _scene = explicitScene;
+        }
+        else if (appConfig?.RootFactory is not null)
+        {
+            _scene = ComponentSceneFactory.CreateDeferred(appConfig);
+        }
+        else
+        {
+            _scene = CreateScene() ?? throw new InvalidOperationException(
+                "AndroidRaviaActivity requires either ConfigureApp(builder => builder.UseRoot<TRoot>()) or overriding CreateScene().");
+        }
+
+        if (appConfig?.FocusRingMode is FocusRingMode mode)
+        {
+            _scene.ConfigureFocusRingMode(mode);
+        }
+
         _scene.SetScrollPhysicsProfile(ScrollPhysicsProfile.AndroidSplineFling);
-
-        var hostContext = new AndroidBridgeHostContext(this, _rootLayout);
-        _bridge = BridgeFactory is not null ? BridgeFactory(hostContext) : RaviaBridgeServices.Empty;
         _scene.AttachBridge(_bridge);
         _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
         _scene.AttachViewportManager(_viewportManager);
         _scene.AttachVideoManager(_videoManager);
         _scene.AttachNativeHostManager(_nativeHostManager);
+        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         float scale = _surfaceView.DpiScale;
         ViewportMetrics initialMetrics = ViewportMetrics.FromLogical(1f, 1f, scale, initialModality: InputModality.Touch);
@@ -159,10 +229,9 @@ public abstract class AndroidRaviaActivity : Activity
             diagSession = RaviaDiagnosticsRegistry.TryAttach(
                 _controller,
                 new AndroidDiagnosticsDispatcher(this),
-                new RaviaDiagnosticsHostOptions(hostContext.ApplicationTitle));
+                new RaviaDiagnosticsHostOptions(hostContext.ApplicationTitle, appConfig?.DiagnosticsPort, appConfig?.DiagnosticsAuthToken));
         }
 
-        _shutdownCts = new CancellationTokenSource();
         _uiSyncContext = new RaviaUiSynchronizationContext(
             action =>
             {
@@ -275,8 +344,23 @@ public abstract class AndroidRaviaActivity : Activity
     protected override void OnStart()
     {
         base.OnStart();
+        _androidHooks?.DispatchStart();
         _controller?.HandleLifecycleChanged(AppLifecycleState.Active);
         _choreographer?.RequestFrame();
+    }
+
+    /// <inheritdoc />
+    protected override void OnResume()
+    {
+        base.OnResume();
+        _androidHooks?.DispatchResume();
+    }
+
+    /// <inheritdoc />
+    protected override void OnPause()
+    {
+        _androidHooks?.DispatchPause();
+        base.OnPause();
     }
 
     /// <inheritdoc />
@@ -285,7 +369,43 @@ public abstract class AndroidRaviaActivity : Activity
         _touchRecognizer?.Reset();
         _choreographer?.Pause();
         _controller?.HandleLifecycleChanged(AppLifecycleState.Background);
+        _androidHooks?.DispatchStop();
         base.OnStop();
+    }
+
+    /// <inheritdoc />
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        if (intent is not null)
+        {
+            Intent = intent;
+        }
+
+        _androidHooks?.DispatchNewIntent(intent);
+    }
+
+    /// <inheritdoc />
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        if (_androidHooks is not null && _androidHooks.DispatchActivityResult(requestCode, resultCode, data))
+        {
+            return;
+        }
+
+#pragma warning disable CA1422 // Bare Android.App.Activity result dispatch (zero AppCompatActivity).
+        base.OnActivityResult(requestCode, resultCode, data);
+#pragma warning restore CA1422
+    }
+
+    /// <inheritdoc />
+    public override void OnRequestPermissionsResult(
+        int requestCode,
+        string[] permissions,
+        global::Android.Content.PM.Permission[] grantResults)
+    {
+        _androidHooks?.DispatchPermissionResult(requestCode, permissions, grantResults);
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     /// <inheritdoc />
@@ -329,14 +449,20 @@ public abstract class AndroidRaviaActivity : Activity
         SyncAndroidBackInvokedRegistration(false);
         (_backInvokedCallback as IDisposable)?.Dispose();
         _backInvokedCallback = null;
-        OnSurfaceDestroyed();
+        // D4 5-stage teardown: unmount scene while plugins/GPU are live, then dispose plugins/bridge/ExternalTextureHost, then GPU surface.
+        _scene?.UnmountScene();
         _scene?.DetachWakeup();
         _scene?.AttachNativeHostManager(null);
         _scene?.AttachVideoManager(null);
         _scene?.AttachViewportManager(null);
+        _scene?.AttachBridge(null);
         _overlayCoordinator?.Dispose();
         _choreographer?.Dispose();
-        (_bridge as IDisposable)?.Dispose();
+        _androidHooks?.DispatchDestroy();
+        DisposePluginsAndExternalTextures();
+        _androidHooks?.Dispose();
+        _androidHooks = null;
+        OnSurfaceDestroyed();
         _nativeHostManager?.Dispose();
         _nativeHostBackend?.Dispose();
         _videoManager?.Dispose();
@@ -369,9 +495,9 @@ public abstract class AndroidRaviaActivity : Activity
             Reserved = 0,
         };
         _surface = new RaviaGpuSurface(in desc);
-        _surface.SetImageCacheBudget(MaxImageCacheBytes);
-        _surface.SetViewportBudget(MaxViewportBytes);
-        _surface.SetVideoBudget(MaxVideoBytes);
+        _surface.SetImageCacheBudget(_effectiveImageCacheBytes);
+        _surface.SetViewportBudget(_effectiveViewportBytes);
+        _surface.SetVideoBudget(_effectiveVideoBytes);
         _viewportManager?.RebindBackend(_surface);
         _videoManager?.RebindBackend(_surface);
         _imageManager.SetTrimGpuCacheHandler(aggressive => _surface?.TrimImageCache(_gpuContext, aggressive));
@@ -543,20 +669,74 @@ public abstract class AndroidRaviaActivity : Activity
         }
     }
 
-    private sealed class AndroidBridgeHostContext(Activity activity, View rootView) : IBridgeHostContext
+    private sealed class AndroidBridgeHostContext(
+        Activity activity,
+        View rootView,
+        AndroidHostHooks hooks,
+        CancellationToken shutdownToken) : IBridgeHostContext
     {
+        private IExternalTextureHost? _externalTextureHost;
+
+        public void AttachExternalTextureHost(IExternalTextureHost? host) => _externalTextureHost = host;
+
         public nint WindowHandle => activity.Window?.Handle ?? 0;
         public nint ViewHandle => rootView.Handle;
         public nint ApplicationHandle => activity.Application?.Handle ?? 0;
         public string ApplicationTitle => activity.PackageName ?? "RaviaApp";
         public bool IsMainThread => Looper.MyLooper() == Looper.MainLooper;
+        public CancellationToken ShutdownToken => shutdownToken;
+
         public void PostMainThreadAction(Action action) => activity.RunOnUiThread(action);
+
+        public bool TryPostMainThreadAction(Action action)
+        {
+            if (activity.IsDestroyed || shutdownToken.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            activity.RunOnUiThread(() =>
+            {
+                if (!activity.IsDestroyed && !shutdownToken.IsCancellationRequested)
+                {
+                    action();
+                }
+            });
+            return true;
+        }
+
         public void RequestClose() => activity.Finish();
+
         public void GetLogicalContentSize(out float width, out float height)
         {
             float scale = activity.Resources?.DisplayMetrics?.Density is > 0f and float d ? d : 1f;
             width = rootView.Width / scale;
             height = rootView.Height / scale;
+        }
+
+        public bool TryGetHostExtension<TExtension>([System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out TExtension extension)
+            where TExtension : class
+        {
+            if (hooks is TExtension androidHooks)
+            {
+                extension = androidHooks;
+                return true;
+            }
+
+            if (hooks.Coordinator is TExtension deepLinkSource)
+            {
+                extension = deepLinkSource;
+                return true;
+            }
+
+            if (_externalTextureHost is TExtension extTex)
+            {
+                extension = extTex;
+                return true;
+            }
+
+            extension = null;
+            return false;
         }
     }
 

@@ -31,7 +31,8 @@
       "memberLayout": "samePage",
       "allowCompilationErrors": false,
       "properties": {
-        "RaviaSkipAnalyzers": "true"
+        "RaviaSkipAnalyzers": "true",
+        "RaviaExcludeDesktopNativeLib": "true"
       }
     }
   ]

@@ -1,12 +1,16 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { remarkBaseLinks } from './plugins/remark-base-links.mjs';
 import { remarkRaviaSnippets } from './plugins/remark-ravia-snippets.mjs';
 
+const SITE_BASE = '/ravia';
+
 export default defineConfig({
-  site: 'https://ravia-ui.dev',
+  site: 'https://ravia-ui.github.io',
+  base: SITE_BASE,
   outDir: './_site',
   markdown: {
-    remarkPlugins: [remarkRaviaSnippets],
+    remarkPlugins: [remarkRaviaSnippets, [remarkBaseLinks, SITE_BASE]],
   },
   integrations: [
     starlight({
@@ -91,6 +95,7 @@ export default defineConfig({
             { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },
             { label: 'Mobile hosts (iOS & Android)', slug: 'fundamentals/mobile-hosts' },
             { label: 'Platform bridge (Ravia.Bridge)', slug: 'fundamentals/platform-bridge' },
+            { label: 'Plugins, App Builder & Host Hooks', slug: 'fundamentals/plugins-and-app-builder' },
             { label: 'On-demand accessibility', slug: 'fundamentals/accessibility' },
             { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },
             { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },

@@ -63,8 +63,8 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
     /// <summary>Active GPU viewport backend, or <c>null</c> when detached.</summary>
     public IGpuViewportBackend? Backend => _backend;
 
-    /// <summary>True when at least one mounted viewport requested a redraw via <see cref="RequestRedraw"/>.</summary>
-    public bool HasPendingRedraws => Volatile.Read(ref _pendingRedrawFlag) != 0;
+    /// <summary>True when at least one mounted viewport requested a redraw via <see cref="RequestRedraw()"/>.</summary>
+    public bool HasPendingRedraws => Volatile.Read(ref _pendingRedrawFlag) != 0 || HasPendingTargetedRedraws;
 
     internal int RecordedCommandCount => _commandCount;
 
@@ -238,6 +238,8 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
         {
             slotTable.MarkAllActiveDirty();
         }
+
+        DrainTargetedRedraws(slotTable);
 
         ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
         ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
@@ -535,6 +537,7 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
             if (!slotTable.HasAnySlots)
             {
                 _ = Interlocked.Exchange(ref _pendingRedrawFlag, 0);
+                ClearPendingTargetedRedraws();
                 _ = Interlocked.Exchange(ref _hasSlotAwaitingCapacityFlag, 0);
                 return true;
             }
@@ -545,7 +548,7 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
                 return false;
             }
 
-            if (hadCleanupRetry && !hadSharedCapacityRetry && !hadSharedPurge && Volatile.Read(ref _pendingRedrawFlag) == 0)
+            if (hadCleanupRetry && !hadSharedCapacityRetry && !hadSharedPurge && !HasPendingRedraws)
             {
                 // Cleanup retry ran once with no active redraw pending; return to idle without relayouting.
                 return true;
@@ -556,6 +559,7 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
         if (backend is null || !slotTable.HasAnySlots)
         {
             _ = Interlocked.Exchange(ref _pendingRedrawFlag, 0);
+            ClearPendingTargetedRedraws();
             _ = Interlocked.Exchange(ref _hasSlotAwaitingCapacityFlag, 0);
             return false;
         }
@@ -564,6 +568,8 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
         {
             slotTable.MarkAllActiveDirty();
         }
+
+        DrainTargetedRedraws(slotTable);
 
         bool needsFullPrepare = false;
         bool hasStats = false;
@@ -676,7 +682,6 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
     {
         ArgumentNullException.ThrowIfNull(slotTable);
         Span<GpuViewportSlotTable.ViewportSlot> slots = slotTable.SlotsSpan;
-        bool anyRestored = false;
         for (int i = 0; i < slots.Length; i++)
         {
             ref GpuViewportSlotTable.ViewportSlot slot = ref slots[i];
@@ -684,13 +689,11 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
             {
                 slot.NeedsRender = true;
                 slot.DirtyInLastCachedRedraw = false;
-                anyRestored = true;
+                if (slot.Viewport is not null)
+                {
+                    RestoreTargetedRedrawNoWake(slot.Viewport);
+                }
             }
-        }
-
-        if (anyRestored)
-        {
-            Volatile.Write(ref _pendingRedrawFlag, 1);
         }
     }
 

@@ -9,7 +9,7 @@ namespace Ravia.Host.iOS;
 /// a <c>24 MiB</c> mobile GPU image cache budget, background memory purging, and a single pooled
 /// <see cref="UITextField"/> overlay.
 /// </summary>
-public abstract class IosRaviaAppDelegate : UIApplicationDelegate
+public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 {
     /// <summary>Default mobile GPU image cache byte budget (<c>24 MiB</c> per <c>doc/05</c>).</summary>
     public const ulong DefaultMobileImageCacheBytes = 24UL * 1024 * 1024;
@@ -20,6 +20,7 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     /// <summary>Default mobile <c>&lt;Video&gt;</c> GPU YUV texture VRAM budget (<c>32 MiB</c>).</summary>
     public const ulong DefaultMobileVideoBytes = 32UL * 1024 * 1024;
 
+    private readonly IosAppleHostHooks _appleHooks = new();
     private FrameArena? _arena;
     private RaviaGpuContext? _gpuContext;
     private RaviaGpuSurface? _surface;
@@ -44,8 +45,11 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     /// <inheritdoc />
     public override UIWindow? Window { get; set; }
 
-    /// <summary>Creates the root <see cref="IRaviaScene"/> for this iOS application.</summary>
-    protected abstract IRaviaScene CreateScene();
+    /// <summary>
+    /// Creates the root <see cref="IRaviaScene"/> for this iOS application when not using
+    /// <see cref="ConfigureApp(RaviaAppBuilder)"/>.
+    /// </summary>
+    protected virtual IRaviaScene? CreateScene() => null;
 
     /// <summary>Optional factory creating platform <see cref="IRaviaBridge"/> services (e.g., <c>MauiEssentialsBridge.CreateDefault</c>).</summary>
     protected virtual Func<IBridgeHostContext, IRaviaBridge>? BridgeFactory => null;
@@ -68,22 +72,39 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
     /// <inheritdoc />
     public override bool FinishedLaunching(UIApplication application, NSDictionary? launchOptions)
     {
+        _shutdownCts ??= new CancellationTokenSource();
+        _appleHooks.AttachUiKit(application, Window);
+
+        if (launchOptions is not null &&
+            launchOptions.TryGetValue(UIApplication.LaunchOptionsUrlKey, out NSObject? rawUrl) &&
+            rawUrl is NSUrl launchUrl &&
+            Uri.TryCreate(launchUrl.AbsoluteString, UriKind.Absolute, out Uri? parsedLaunchUri))
+        {
+            _appleHooks.Coordinator.CaptureInitialOpenUrl(parsedLaunchUri);
+        }
+
         // When UIApplicationSceneManifest is declared (required on iOS 27+), UIKit invokes
         // IosRaviaSceneDelegate.WillConnect immediately after FinishedLaunching.
         if (application.ConnectedScenes.AnyObject is UIWindowScene existingScene)
         {
-            _ = AttachWindowScene(existingScene, application);
+            _ = AttachWindowScene(existingScene, application, connectionOptions: null);
         }
 
         return true;
     }
 
-    internal UIWindow AttachWindowScene(UIWindowScene windowScene, UIApplication application)
+    internal UIWindow AttachWindowScene(
+        UIWindowScene windowScene,
+        UIApplication application,
+        UISceneConnectionOptions? connectionOptions = null)
     {
         if (Window is not null)
         {
             return Window;
         }
+
+        _shutdownCts ??= new CancellationTokenSource();
+        CaptureConnectionOptions(connectionOptions);
 
         Window = new UIWindow(windowScene);
         _rootView = new UIView(Window.Bounds)
@@ -107,6 +128,15 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         var rootController = new UIViewController { View = _rootView };
         Window.RootViewController = rootController;
         Window.MakeKeyAndVisible();
+        _appleHooks.AttachUiKit(application, Window);
+
+        RaviaAppConfiguration? appConfig = TryBuildAppConfiguration();
+        ulong imageBudget = appConfig is { MaxImageCacheBytes: > 0 } ? appConfig.MaxImageCacheBytes : MaxImageCacheBytes;
+        ulong viewportBudget = appConfig is { MaxViewportBytes: > 0 } ? appConfig.MaxViewportBytes : MaxViewportBytes;
+        ulong videoBudget = appConfig is { MaxVideoBytes: > 0 } ? appConfig.MaxVideoBytes : MaxVideoBytes;
+        ulong stagingBudget = appConfig is { MaxExternalTextureStagingBytes: > 0 }
+            ? appConfig.MaxExternalTextureStagingBytes
+            : ExternalTextureHost.DefaultMobileStagingBytes;
 
         ViewportMetrics initialMetrics = _metalView.ComputeMetrics();
         _arena = new FrameArena();
@@ -123,24 +153,78 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
             Reserved = 0,
         };
         _surface = new RaviaGpuSurface(in desc);
-        _surface.SetImageCacheBudget(MaxImageCacheBytes);
-        _surface.SetViewportBudget(MaxViewportBytes);
-        _surface.SetVideoBudget(MaxVideoBytes);
+        _surface.SetImageCacheBudget(imageBudget);
+        _surface.SetViewportBudget(viewportBudget);
+        _surface.SetVideoBudget(videoBudget);
         _viewportManager = new GpuViewportManager(_surface);
-        _videoManager = new VideoManager(_surface, VideoPlayerFactory?.Invoke());
+
+        var hostContext = new IosBridgeHostContext(Window, _rootView, application, _appleHooks, _shutdownCts.Token);
+        _externalTextures = new ExternalTextureHost(hostContext.TryPostMainThreadAction, stagingBudget);
+        hostContext.AttachExternalTextureHost(_externalTextures);
+
+        Func<IImageFetcher>? imageFetcherFactory = ImageFetcherFactory;
+        Func<IVideoPlayerFactory>? videoPlayerFactory = VideoPlayerFactory;
+        INativeHostBackend? nativeHostBackend = null;
+
+        if (appConfig is not null)
+        {
+            var bridgeServices = new RaviaBridgeServices();
+            RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                hostContext,
+                bridgeServices,
+                _externalTextures,
+                _pluginDisposables);
+            _bridge = bridgeServices;
+            imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
+            videoPlayerFactory = pluginContext.VideoPlayerFactory ?? videoPlayerFactory;
+            nativeHostBackend = pluginContext.NativeHostBackend;
+        }
+        else if (BridgeFactory is not null)
+        {
+            _bridge = BridgeFactory(hostContext);
+            if (_bridge is RaviaBridgeServices rbs)
+            {
+                rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            }
+        }
+        else
+        {
+            var bridgeServices = new RaviaBridgeServices();
+            bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            _bridge = bridgeServices;
+        }
+
+        _videoManager = new VideoManager(_surface, videoPlayerFactory?.Invoke());
         _nativeHostBackend = new IosNativeHostBackend(_underlayContainer, _metalView);
-        _nativeHostManager = new NativeHostManager(_nativeHostBackend);
-        _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: ImageFetcherFactory);
+        _nativeHostManager = new NativeHostManager(nativeHostBackend ?? _nativeHostBackend);
+        _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
         _imageManager.SetTrimGpuCacheHandler(aggressive => _surface.TrimImageCache(_gpuContext, aggressive));
 
-        _scene = CreateScene();
-        var hostContext = new IosBridgeHostContext(Window, _rootView, application);
-        _bridge = BridgeFactory is not null ? BridgeFactory(hostContext) : RaviaBridgeServices.Empty;
+        if (appConfig is not null && appConfig.TryGetHostExtension<IRaviaScene>(out IRaviaScene? explicitScene))
+        {
+            _scene = explicitScene;
+        }
+        else if (appConfig?.RootFactory is not null)
+        {
+            _scene = ComponentSceneFactory.CreateDeferred(appConfig);
+        }
+        else
+        {
+            _scene = CreateScene() ?? throw new InvalidOperationException(
+                "IosRaviaAppDelegate requires either ConfigureApp(builder => builder.UseRoot<TRoot>()) or overriding CreateScene().");
+        }
+
+        if (appConfig?.FocusRingMode is FocusRingMode mode)
+        {
+            _scene.ConfigureFocusRingMode(mode);
+        }
+
         _scene.AttachBridge(_bridge);
         _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
         _scene.AttachViewportManager(_viewportManager);
         _scene.AttachVideoManager(_videoManager);
         _scene.AttachNativeHostManager(_nativeHostManager);
+        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
         _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
@@ -161,10 +245,9 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
             diagSession = RaviaDiagnosticsRegistry.TryAttach(
                 _controller,
                 new IosDiagnosticsDispatcher(this),
-                new RaviaDiagnosticsHostOptions(hostContext.ApplicationTitle));
+                new RaviaDiagnosticsHostOptions(hostContext.ApplicationTitle, appConfig?.DiagnosticsPort, appConfig?.DiagnosticsAuthToken));
         }
 
-        _shutdownCts = new CancellationTokenSource();
         _uiSyncContext = new RaviaUiSynchronizationContext(
             action =>
             {
@@ -237,19 +320,147 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         }
     }
 
+    internal void HandleOpenUrlContexts(NSSet<UIOpenUrlContext> urlContexts)
+    {
+        if (urlContexts is null)
+        {
+            return;
+        }
+
+        foreach (UIOpenUrlContext ctx in urlContexts)
+        {
+            if (Uri.TryCreate(ctx.Url?.AbsoluteString, UriKind.Absolute, out Uri? uri))
+            {
+                _ = _appleHooks.Coordinator.DispatchOpenUrl(uri, ctx.Options?.SourceApplication);
+            }
+        }
+    }
+
+    internal bool HandleContinueUserActivity(NSUserActivity userActivity)
+    {
+        if (userActivity is null)
+        {
+            return false;
+        }
+
+        Uri? webUrl = userActivity.WebPageUrl is not null &&
+                      Uri.TryCreate(userActivity.WebPageUrl.AbsoluteString, UriKind.Absolute, out Uri? parsed)
+            ? parsed
+            : null;
+        return _appleHooks.Coordinator.DispatchContinueUserActivity(
+            new AppleUserActivity(userActivity.ActivityType ?? string.Empty, webUrl, userActivity.Title));
+    }
+
+    /// <inheritdoc />
+    public override bool OpenUrl(UIApplication app, NSUrl url, NSDictionary options)
+    {
+        if (Uri.TryCreate(url?.AbsoluteString, UriKind.Absolute, out Uri? parsed))
+        {
+            return _appleHooks.Coordinator.DispatchOpenUrl(parsed);
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    public override bool ContinueUserActivity(
+        UIApplication application,
+        NSUserActivity userActivity,
+        UIApplicationRestorationHandler completionHandler) =>
+        HandleContinueUserActivity(userActivity);
+
+    /// <inheritdoc />
+    public override void RegisteredForRemoteNotifications(UIApplication application, NSData deviceToken)
+    {
+        if (deviceToken is not null && deviceToken.Length > 0)
+        {
+            _appleHooks.Coordinator.DispatchRemoteNotificationRegistration(deviceToken.ToArray());
+        }
+    }
+
+    /// <inheritdoc />
+    public override void FailedToRegisterForRemoteNotifications(UIApplication application, NSError error) =>
+        _appleHooks.Coordinator.DispatchRemoteNotificationRegistrationFailed(error?.LocalizedDescription ?? "APNs registration failed.");
+
+    /// <inheritdoc />
+    public override void DidReceiveRemoteNotification(
+        UIApplication application,
+        NSDictionary userInfo,
+        Action<UIBackgroundFetchResult> completionHandler)
+    {
+        string json = "{}";
+        if (userInfo is not null)
+        {
+            NSData? data = NSJsonSerialization.Serialize(userInfo, 0, out _);
+            if (data is not null)
+            {
+                json = NSString.FromData(data, NSStringEncoding.UTF8)?.ToString() ?? "{}";
+            }
+        }
+
+        _appleHooks.Coordinator.DispatchRemoteNotificationReceived(json);
+        completionHandler?.Invoke(UIBackgroundFetchResult.NoData);
+    }
+
+    /// <inheritdoc />
+    public override void HandleEventsForBackgroundUrl(
+        UIApplication application,
+        string sessionIdentifier,
+        Action completionHandler)
+    {
+        if (!_appleHooks.Coordinator.DispatchBackgroundUrlSession(sessionIdentifier, completionHandler))
+        {
+            completionHandler?.Invoke();
+        }
+    }
+
+    private void CaptureConnectionOptions(UISceneConnectionOptions? connectionOptions)
+    {
+        if (connectionOptions is null)
+        {
+            return;
+        }
+
+        if (connectionOptions.UrlContexts is not null)
+        {
+            foreach (UIOpenUrlContext ctx in connectionOptions.UrlContexts)
+            {
+                if (Uri.TryCreate(ctx.Url?.AbsoluteString, UriKind.Absolute, out Uri? uri))
+                {
+                    _appleHooks.Coordinator.CaptureInitialOpenUrl(uri, ctx.Options?.SourceApplication);
+                }
+            }
+        }
+
+        if (connectionOptions.UserActivities is not null)
+        {
+            foreach (NSUserActivity act in connectionOptions.UserActivities)
+            {
+                if (act.WebPageUrl is not null &&
+                    Uri.TryCreate(act.WebPageUrl.AbsoluteString, UriKind.Absolute, out Uri? uri))
+                {
+                    _appleHooks.Coordinator.CaptureInitialOpenUrl(uri, act.ActivityType);
+                }
+            }
+        }
+    }
+
     /// <inheritdoc />
     public override void WillTerminate(UIApplication application)
     {
         _shutdownCts?.Cancel();
         _controller?.ReleaseDiagnosticsResources();
+        _scene?.UnmountScene();
         _scene?.DetachWakeup();
         _scene?.AttachNativeHostManager(null);
         _scene?.AttachVideoManager(null);
         _scene?.AttachViewportManager(null);
+        _scene?.AttachBridge(null);
         _accessibility?.Dispose();
         _overlayCoordinator?.Dispose();
         _displayLink?.Dispose();
-        (_bridge as IDisposable)?.Dispose();
+        DisposePluginsAndExternalTextures();
+        _appleHooks.Dispose();
         _nativeHostManager?.Dispose();
         _nativeHostBackend?.Dispose();
         _videoManager?.Dispose();
@@ -361,19 +572,74 @@ public abstract class IosRaviaAppDelegate : UIApplicationDelegate
         }
     }
 
-    private sealed class IosBridgeHostContext(UIWindow window, UIView view, UIApplication app) : IBridgeHostContext
+    private sealed class IosBridgeHostContext(
+        UIWindow window,
+        UIView view,
+        UIApplication app,
+        IosAppleHostHooks appleHooks,
+        CancellationToken shutdownToken) : IBridgeHostContext
     {
+        private IExternalTextureHost? _externalTextureHost;
+
+        public void AttachExternalTextureHost(IExternalTextureHost? host) => _externalTextureHost = host;
+
         public nint WindowHandle => window.Handle.Handle;
         public nint ViewHandle => view.Handle.Handle;
         public nint ApplicationHandle => app.Handle.Handle;
         public string ApplicationTitle => NSBundle.MainBundle.BundleIdentifier ?? "RaviaApp";
         public bool IsMainThread => NSThread.IsMain;
+        public CancellationToken ShutdownToken => shutdownToken;
+
         public void PostMainThreadAction(Action action) => CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(action);
+
+        public bool TryPostMainThreadAction(Action action)
+        {
+            if (shutdownToken.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            CoreFoundation.DispatchQueue.MainQueue.DispatchAsync(() =>
+            {
+                if (!shutdownToken.IsCancellationRequested)
+                {
+                    action();
+                }
+            });
+            return true;
+        }
+
         public void RequestClose() { }
+
         public void GetLogicalContentSize(out float width, out float height)
         {
             width = (float)view.Bounds.Width;
             height = (float)view.Bounds.Height;
+        }
+
+        public bool TryGetHostExtension<TExtension>([System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out TExtension extension)
+            where TExtension : class
+        {
+            if (appleHooks is TExtension hooks)
+            {
+                extension = hooks;
+                return true;
+            }
+
+            if (appleHooks.Coordinator is TExtension deepLinkSource)
+            {
+                extension = deepLinkSource;
+                return true;
+            }
+
+            if (_externalTextureHost is TExtension extTex)
+            {
+                extension = extTex;
+                return true;
+            }
+
+            extension = null;
+            return false;
         }
     }
 }

@@ -45,7 +45,10 @@ public readonly record struct SaveFileDialogOptions(
 /// Result returned by <see cref="IFileDialog.OpenAsync"/> and <see cref="IFileDialog.SaveAsync"/>.
 /// </summary>
 /// <param name="IsCancelled"><c>true</c> if the user cancelled or the dialog could not be presented.</param>
-/// <param name="Paths">Selected filesystem paths (empty when cancelled).</param>
+/// <param name="Paths">
+/// Selected item locations (empty when cancelled): POSIX filesystem paths on macOS/iOS/desktop
+/// and Android Storage Access Framework (<c>content://</c>) URI strings on Android.
+/// </param>
 public readonly record struct FileDialogResult(bool IsCancelled, string[] Paths)
 {
     /// <summary>Shared cancelled result with an empty path array.</summary>
@@ -70,12 +73,27 @@ public interface IFileDialog
     /// <summary>True when native file dialogs are supported on the active host.</summary>
     bool IsSupported { get; }
 
+    /// <summary>
+    /// True when <see cref="SaveAsync"/> is supported by this implementation.
+    /// Defaults to <see cref="IsSupported"/>; open-only implementations (such as standalone
+    /// <c>MauiEssentialsFileDialog</c> without a platform host bridge) return <c>false</c>.
+    /// </summary>
+    bool CanSave => IsSupported;
+
     /// <summary>Presents a native open file/directory picker dialog.</summary>
     ValueTask<FileDialogResult> OpenAsync(
         OpenFileDialogOptions options = default,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Presents a native save-file picker dialog.</summary>
+    /// <summary>
+    /// Presents a native save-file picker dialog.
+    /// On macOS (<c>NSSavePanel</c>) and iOS (writable destination folder picker composed with a sanitized
+    /// <see cref="SaveFileDialogOptions.DefaultFileName"/>), returns the target destination file path
+    /// (which may not exist yet until the caller writes to it; on iOS, acquire folder write access via
+    /// <see cref="IAppleHostHooks.TryStartAccessingSecurityScopedResource"/>).
+    /// On Android (<c>ACTION_CREATE_DOCUMENT</c>), returns the created writable <c>content://</c> URI.
+    /// Returns <see cref="FileDialogResult.Cancelled"/> when cancelled or when <see cref="CanSave"/> is <c>false</c>.
+    /// </summary>
     ValueTask<FileDialogResult> SaveAsync(
         SaveFileDialogOptions options = default,
         CancellationToken cancellationToken = default);

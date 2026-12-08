@@ -11,6 +11,9 @@
 > **Ra**zor **via** GPU (`RAY-vee-ah`, `/ˈreɪ.vi.ə/`) — Blazor/Razor-style **`.ravia`** components and Tailwind-style Flexbox layout compiled straight to native Metal, Direct3D 12, and Vulkan frames with **zero embedded browser**.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/ravia-ui/ravia/blob/main/LICENSE)
+[![Docs](https://img.shields.io/badge/Docs-GitHub_Pages-1f6feb.svg)](https://ravia-ui.github.io/ravia/)
+
+> **Documentation Portal:** **[https://ravia-ui.github.io/ravia/](https://ravia-ui.github.io/ravia/)** *(auto-deployed from `learn/` via GitHub Pages)*
 
 **Ravia UI** is an open-source (Apache 2.0), GPU-accelerated declarative UI framework for **C# 15 / .NET 11+ NativeAOT** targeting **Windows, macOS, Linux, iOS, and Android** (with Phase-2 Web targets).
 
@@ -160,7 +163,16 @@ make build-vscode-extension
 
 ---
 
-## Design Documentation
+## Documentation & Learning Portal (`learn/`)
+
+Read the online docs and full C# API reference at **[https://ravia-ui.github.io/ravia/](https://ravia-ui.github.io/ravia/)**, or run the Astro Starlight portal locally:
+
+```bash
+make docs-serve
+# Opens at http://localhost:9099/ravia/
+```
+
+### Architecture & Design Specifications
 
 1. [**01 — Vision, Problem Statement & Motivation**](https://github.com/ravia-ui/ravia/blob/main/doc/01-vision-and-motivation.md)
 2. [**02 — Core Architecture: Razor Compiler, Frame Arena & Direct GPU**](https://github.com/ravia-ui/ravia/blob/main/doc/02-architecture-and-rendering.md)

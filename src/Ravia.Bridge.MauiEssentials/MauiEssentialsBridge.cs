@@ -7,6 +7,10 @@ namespace Ravia.Bridge.MauiEssentials;
 /// </summary>
 public static class MauiEssentialsBridge
 {
+#if ANDROID
+    private static WeakReference<global::Android.App.Activity>? s_initializedActivity;
+#endif
+
     /// <summary>
     /// Creates the default lazy mobile <see cref="IRaviaBridge"/> container for bare <c>net11.0-ios</c>
     /// and <c>net11.0-android</c> hosts.
@@ -14,24 +18,53 @@ public static class MauiEssentialsBridge
     public static IRaviaBridge CreateDefault(IBridgeHostContext hostContext)
     {
         ArgumentNullException.ThrowIfNull(hostContext);
-        return new RaviaBridgeServices(
-            clipboardFactory: static () => new MauiEssentialsClipboard(),
-            fileDialogFactory: static () => new MauiEssentialsFileDialog(),
-            secureStoreFactory: static () => new MauiEssentialsSecureStore(),
-            shareFactory: static () => new MauiEssentialsShare(),
-            notificationsFactory: static () => new MobilePlatformNotifications(),
-            hapticsFactory: () => new MauiEssentialsHaptics(hostContext));
+        var services = new RaviaBridgeServices();
+        ConfigureDefaults(services, hostContext);
+        return services;
+    }
+
+    /// <summary>
+    /// Registers strictly lazy standalone <c>Microsoft.Maui.Essentials</c> defaults onto
+    /// <paramref name="services"/> without clobbering any explicit <c>ReplaceBridgeService&lt;T&gt;</c> overrides.
+    /// </summary>
+    public static void ConfigureDefaults(RaviaBridgeServices services, IBridgeHostContext hostContext)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(hostContext);
+
+        services.RegisterOrUpdateDefault<IClipboard>(static () => new MauiEssentialsClipboard());
+        services.RegisterOrUpdateDefault<IFileDialog>(static () => new MauiEssentialsFileDialog());
+        services.RegisterOrUpdateDefault<ISecureStore>(static () => new MauiEssentialsSecureStore());
+        services.RegisterOrUpdateDefault<IShare>(static () => new MauiEssentialsShare());
+        services.RegisterOrUpdateDefault<INotifications>(static () => new MobilePlatformNotifications());
+        services.RegisterOrUpdateDefault<IHaptics>(() => new MauiEssentialsHaptics(hostContext));
+        services.RegisterOrUpdateDefault<IAppDirectories>(static () => new MauiEssentialsAppDirectories());
+        services.RegisterOrUpdateDefault<IWebAuthenticator>(static () => new MauiEssentialsWebAuthenticator());
+        services.RegisterOrUpdateDefault<IMediaPicker>(static () => new MauiEssentialsMediaPicker());
+        if (hostContext.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))
+        {
+            services.RegisterOrUpdateDefault<IDeepLinkService>(() => new HostDeepLinkService(hostContext, deepLinkSource));
+        }
     }
 #if ANDROID
 
     /// <summary>
-    /// Initializes standalone <c>Microsoft.Maui.Essentials</c> platform state for a bare Android
-    /// <see cref="global::Android.App.Activity"/> (call from <c>Activity.OnCreate</c>).
+    /// Idempotently initializes standalone <c>Microsoft.Maui.Essentials</c> platform state for a bare Android
+    /// <see cref="global::Android.App.Activity"/> (called automatically by <c>UseMauiEssentialsBridge()</c>
+    /// or manually from legacy <c>Activity.OnCreate</c> overrides).
     /// </summary>
     public static void Init(global::Android.App.Activity activity, global::Android.OS.Bundle? savedInstanceState)
     {
         ArgumentNullException.ThrowIfNull(activity);
+        if (s_initializedActivity is not null &&
+            s_initializedActivity.TryGetTarget(out global::Android.App.Activity? previous) &&
+            ReferenceEquals(previous, activity))
+        {
+            return;
+        }
+
         Microsoft.Maui.ApplicationModel.Platform.Init(activity, savedInstanceState);
+        s_initializedActivity = new WeakReference<global::Android.App.Activity>(activity);
     }
 
     /// <summary>Forwards Android runtime permission results into standalone <c>Microsoft.Maui.Essentials</c>.</summary>

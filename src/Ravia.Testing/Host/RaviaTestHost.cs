@@ -28,6 +28,9 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
     private readonly NativeHostManager _nativeHostManager;
     private readonly IRaviaBridge _bridge;
     private readonly bool _ownsBridge;
+    private readonly ExternalTextureHost _externalTextures;
+    private readonly List<IDisposable> _pluginDisposables = new();
+    private readonly TestBridgeHostContext? _testHostContext;
 
     private readonly ConcurrentQueue<Action> _uiQueue = new();
     private readonly CancellationTokenSource _shutdownCts = new();
@@ -46,7 +49,8 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         IRaviaScene scene,
         ComponentHost componentHost,
         InteractionController interaction,
-        RaviaTestHostOptions options)
+        RaviaTestHostOptions options,
+        RaviaAppConfiguration? appConfig = null)
     {
         _options = options;
         _scene = scene;
@@ -75,39 +79,74 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             options.MaxVideoBytes);
 
         _viewportManager = new GpuViewportManager(backend: null);
-        _videoManager = new VideoManager(backend: null, options.VideoPlayerFactory);
-        _nativeHostManager = new NativeHostManager(options.NativeHostBackend);
+        _syncContext = new RaviaUiSynchronizationContext(
+            tryPostToUiThread: TryEnqueueUiAction,
+            isUiThread: () => ReferenceEquals(SynchronizationContext.Current, _syncContext),
+            shutdownToken: _shutdownCts.Token);
+
+        ulong stagingCap = appConfig is { MaxExternalTextureStagingBytes: > 0 }
+            ? appConfig.MaxExternalTextureStagingBytes
+            : ExternalTextureHost.DefaultDesktopStagingBytes;
+        _externalTextures = new ExternalTextureHost(TryEnqueueUiAction, stagingCap);
+
+        Func<IImageFetcher>? imageFetcherFactory = options.ImageFetcherFactory;
+        IVideoPlayerFactory? videoPlayerFactory = options.VideoPlayerFactory;
+        INativeHostBackend? nativeHostBackend = options.NativeHostBackend;
+
+        if (appConfig is not null)
+        {
+            _testHostContext = new TestBridgeHostContext(
+                appConfig.Title,
+                options.LogicalWidth,
+                options.LogicalHeight,
+                TryEnqueueUiAction,
+                () => ReferenceEquals(SynchronizationContext.Current, _syncContext),
+                _shutdownCts.Token,
+                _externalTextures);
+
+            var bridgeServices = new RaviaBridgeServices();
+            var inMemoryDefaults = new InMemoryRaviaBridge();
+            SeedTestBridgeDefaults(bridgeServices, inMemoryDefaults, _testHostContext);
+            RaviaPluginContext pluginContext = appConfig.ApplyToHost(
+                _testHostContext,
+                bridgeServices,
+                _externalTextures,
+                _pluginDisposables);
+            _bridge = bridgeServices;
+            _ownsBridge = true;
+            imageFetcherFactory = pluginContext.ImageFetcherFactory ?? imageFetcherFactory;
+            videoPlayerFactory ??= pluginContext.VideoPlayerFactory?.Invoke();
+            nativeHostBackend = pluginContext.NativeHostBackend ?? nativeHostBackend;
+        }
+        else if (options.Bridge is not null)
+        {
+            _bridge = options.Bridge;
+            _ownsBridge = false;
+            if (_bridge is RaviaBridgeServices rbs)
+            {
+                rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            }
+            else if (_bridge is InMemoryRaviaBridge inMem)
+            {
+                inMem.Services.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            }
+        }
+        else
+        {
+            var inMem = new InMemoryRaviaBridge();
+            inMem.Services.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            _bridge = inMem;
+            _ownsBridge = true;
+        }
+
+        _videoManager = new VideoManager(backend: null, videoPlayerFactory);
+        _nativeHostManager = new NativeHostManager(nativeHostBackend);
         _renderer.AttachResourceManagers(_viewportManager, _videoManager);
 
         _imageManager = new ImageCacheManager(
             _gpuContext,
-            remoteFetcherFactory: options.ImageFetcherFactory);
+            remoteFetcherFactory: imageFetcherFactory);
         _imageManager.SetTrimGpuCacheHandler(_renderer.TrimImageCache);
-
-        if (options.Bridge is not null)
-        {
-            _bridge = options.Bridge;
-            _ownsBridge = false;
-        }
-        else
-        {
-            _bridge = new InMemoryRaviaBridge();
-            _ownsBridge = true;
-        }
-
-        _syncContext = new RaviaUiSynchronizationContext(
-            tryPostToUiThread: action =>
-            {
-                if (_shutdownCts.IsCancellationRequested)
-                {
-                    return false;
-                }
-
-                _uiQueue.Enqueue(action);
-                return true;
-            },
-            isUiThread: () => ReferenceEquals(SynchronizationContext.Current, _syncContext),
-            shutdownToken: _shutdownCts.Token);
 
         _scene.AttachBridge(_bridge);
         _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
@@ -115,6 +154,9 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _scene.AttachVideoManager(_videoManager);
         _scene.AttachNativeHostManager(_nativeHostManager);
         _scene.AttachWakeup(static () => { });
+
+        // Deferred root mount runs strictly AFTER bridge, plugins, and post-plugin E2E overrides are wired.
+        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         if (options.EnableGpuRendering)
         {
@@ -131,6 +173,17 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
 
         // Render initial Frame 1 immediately so queries work right after Create().
         _ = Pump();
+    }
+
+    private bool TryEnqueueUiAction(Action action)
+    {
+        if (_shutdownCts.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        _uiQueue.Enqueue(action);
+        return true;
     }
 
     /// <summary>
@@ -669,7 +722,31 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         }
 
         _disposed = true;
+        // Deterministic 5-stage teardown (D4):
+        // 1. Unmount components (ComponentHost.Clear) so OnUnmount runs while plugins/GPU are live.
+        _scene.UnmountScene();
+        _scene.DetachWakeup();
+        _scene.AttachNativeHostManager(null);
+        _scene.AttachVideoManager(null);
+        _scene.AttachViewportManager(null);
+        _scene.AttachBridge(null);
+
+        // 2. Dispose IRaviaPlugins in reverse registration order.
+        RaviaApp.DisposePluginsReverse(_pluginDisposables);
+
+        // 3. Dispose owned IRaviaBridge services.
+        if (_ownsBridge && _bridge is IDisposable d)
+        {
+            d.Dispose();
+        }
+
+        // 4. Dispose ExternalTextureHost (drain any queued UI-thread ClearExternalBacking before GPU teardown).
+        _externalTextures.Dispose();
+        DrainPendingUiActionsForTeardown();
         _shutdownCts.Cancel();
+        _testHostContext?.Dispose();
+
+        // 5. Dispose GPU / native host / viewport / arena resources.
         _renderer.Dispose();
         _nativeHostManager.Dispose();
         _videoManager.Dispose();
@@ -677,12 +754,22 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _imageManager.Dispose();
         _gpuContext.Dispose();
         _arena.Dispose();
-        if (_ownsBridge && _bridge is IDisposable d)
-        {
-            d.Dispose();
-        }
-
         _shutdownCts.Dispose();
+    }
+
+    private void DrainPendingUiActionsForTeardown()
+    {
+        while (_uiQueue.TryDequeue(out Action? action))
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                // Teardown drain is best-effort.
+            }
+        }
     }
 }
 

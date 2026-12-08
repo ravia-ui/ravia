@@ -13,6 +13,13 @@ public interface IGpuViewportInvalidationHost
     void RequestRedraw();
 
     /// <summary>
+    /// Marks strictly <paramref name="viewport"/> dirty for an offscreen redraw without forcing
+    /// sibling <c>&lt;GpuViewport&gt;</c> slots (such as a live map) to re-render, and wakes the
+    /// demand-driven host event loop (0 B steady-state GC).
+    /// </summary>
+    void RequestRedraw(IGpuViewport viewport) => RequestRedraw();
+
+    /// <summary>
     /// Wakes the demand-driven host event loop without marking viewport slots dirty for redraw
     /// (used by external-texture engines that pace frame acquisition in <see cref="IGpuViewport.Tick"/>).
     /// </summary>
@@ -59,7 +66,7 @@ public interface IGpuViewport
 
     /// <summary>
     /// Called when mounted or unmounted so the viewport can wake the demand-driven loop via
-    /// <see cref="IGpuViewportInvalidationHost.RequestRedraw"/>.
+    /// <see cref="IGpuViewportInvalidationHost.RequestRedraw()"/>.
     /// </summary>
     void AttachInvalidationHost(IGpuViewportInvalidationHost? host)
     {

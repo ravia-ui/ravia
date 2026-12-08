@@ -229,7 +229,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** `pt_app` runs on macOS, iOS, and Android over Rust `pt-engine` with feature parity against the Flutter shell, within Ravia's memory and `0 B` GC budgets, a reference Swift/Kotlin native plugin packages and runs cleanly through `RaviaAppBuilder`, and `Ravia.*` NuGet packages are published.
 
-*Status: ⬜ **Not started** ([`milestones/m6.md`](milestones/m6.md) drafted with `§0` open forks `R1`–`R9` grounded against `pt_app` & `pt-engine` — ready to lock forks and plan `M6a.1`).*
+*Status: 🟡 **In progress** ([`milestones/m6.md`](milestones/m6.md) — `§0` forks `R1`–`R9` locked; `M6a.1` implemented & gate-verified uncommitted; `M6a.2` next).*
 
 ---
 
