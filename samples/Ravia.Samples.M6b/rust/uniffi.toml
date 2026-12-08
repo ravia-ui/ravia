@@ -1,0 +1,3 @@
+[bindings.csharp]
+namespace = "Ravia.Samples.M6b.Native"
+cdylib_name = "ravia_m6b_fixture"

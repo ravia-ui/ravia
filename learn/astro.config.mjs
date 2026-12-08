@@ -97,6 +97,7 @@ export default defineConfig({
             { label: 'Platform bridge (Ravia.Bridge)', slug: 'fundamentals/platform-bridge' },
             { label: 'Plugins, App Builder & Host Hooks', slug: 'fundamentals/plugins-and-app-builder' },
             { label: 'Federated Native Plugins, Camera & RichText', slug: 'fundamentals/federated-native-plugins' },
+            { label: 'Rust FFI & MSBuild-Cargo (Ravia.Rust)', slug: 'fundamentals/rust-ffi' },
             { label: 'On-demand accessibility', slug: 'fundamentals/accessibility' },
             { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },
             { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },

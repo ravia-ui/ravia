@@ -15,6 +15,7 @@
     <Project Path="src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
     <Project Path="src/Ravia.Camera.Android/Ravia.Camera.Android.csproj" />
     <Project Path="src/Ravia.RichText/Ravia.RichText.csproj" />
+    <Project Path="src/Ravia.Rust/Ravia.Rust.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <Project Path="src/Ravia.LanguageServer/Ravia.LanguageServer.csproj" />
     <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />
@@ -40,6 +41,7 @@
     <Project Path="samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj" />
     <Project Path="samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj" />
     <Project Path="samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj" />
+    <Project Path="samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />

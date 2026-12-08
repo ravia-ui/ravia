@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="@RAVIA_REPO_ROOT@/src/Ravia.Rust/buildTransitive/Ravia.Rust.props" />
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PublishAot>true</PublishAot>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="@RAVIA_REPO_ROOT@/src/Ravia.Rust/Ravia.Rust.csproj" />
+    <RaviaRustCrate Include="rust/Cargo.toml"
+                    Package="pt_engine_smoke"
+                    LibName="pt_engine_smoke"
+                    FrameworkName="PtEngineSmoke"
+                    Bindgen="dual"
+                    UniffiConfig="rust/uniffi.toml"
+                    CsbindgenRawFile="NativeMethods.cs" />
+  </ItemGroup>
+
+  <Import Project="@RAVIA_REPO_ROOT@/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets" />
+</Project>

@@ -26,4 +26,6 @@
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props"
           Condition="'$(RaviaRepoRoot)' != '' and Exists('$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props')" />
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.props"
+          Condition="'$(RaviaRepoRoot)' != '' and Exists('$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.props')" />
 </Project>

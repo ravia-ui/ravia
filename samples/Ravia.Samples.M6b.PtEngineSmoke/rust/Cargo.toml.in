@@ -1,0 +1,17 @@
+[package]
+name = "pt_engine_smoke"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "pt_engine_smoke"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+pt-engine = { path = "@PT_ENGINE_PATH@" }
+uniffi = "0.32.2"
+
+[build-dependencies]
+csbindgen = "1.9"

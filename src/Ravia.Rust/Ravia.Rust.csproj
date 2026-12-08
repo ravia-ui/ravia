@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Rust</AssemblyName>
+    <RootNamespace>Ravia.Rust</RootNamespace>
+    <PackageId>Ravia.Rust</PackageId>
+    <Description>Zero-GC NativeAOT Rust FFI runtime primitives and unified MSBuild-Cargo targets for Ravia UI.</Description>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Rust.props" Pack="true" PackagePath="buildTransitive/Ravia.Rust.props" />
+    <None Include="buildTransitive/Ravia.Rust.targets" Pack="true" PackagePath="buildTransitive/Ravia.Rust.targets" />
+    <None Include="buildTransitive/Ravia.Rust.props" Pack="true" PackagePath="build/Ravia.Rust.props" />
+    <None Include="buildTransitive/Ravia.Rust.targets" Pack="true" PackagePath="build/Ravia.Rust.targets" />
+    <None Include="../../tools/ravia-cargo-build.sh" Pack="true" PackagePath="tools/ravia-cargo-build.sh" Condition="Exists('../../tools/ravia-cargo-build.sh')" />
+    <None Include="../../tools/build-rust-xcframework.sh" Pack="true" PackagePath="tools/build-rust-xcframework.sh" Condition="Exists('../../tools/build-rust-xcframework.sh')" />
+    <None Include="../../tools/ravia-rust-bindgen.sh" Pack="true" PackagePath="tools/ravia-rust-bindgen.sh" Condition="Exists('../../tools/ravia-rust-bindgen.sh')" />
+    <None Include="../../tools/postprocess_rust_bindings.py" Pack="true" PackagePath="tools/postprocess_rust_bindings.py" Condition="Exists('../../tools/postprocess_rust_bindings.py')" />
+    <None Include="../../tools/install-uniffi-bindgen-cs.sh" Pack="true" PackagePath="tools/install-uniffi-bindgen-cs.sh" Condition="Exists('../../tools/install-uniffi-bindgen-cs.sh')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

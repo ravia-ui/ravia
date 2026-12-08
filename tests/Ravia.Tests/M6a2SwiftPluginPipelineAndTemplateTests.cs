@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Ravia.Camera;
 using Ravia.Camera.Apple;
+using Ravia.Rust;
 using Ravia.Testing;
 using Xunit;
 
@@ -28,7 +29,7 @@ public sealed unsafe partial class M6a2SwiftPluginPipelineAndTemplateTests
     {
         if (Interlocked.Exchange(ref s_liveResolverRegistered, 1) == 0)
         {
-            NativeLibrary.SetDllImportResolver(
+            RustNativeLibraryResolver.RegisterFallbackResolver(
                 typeof(M6a2SwiftPluginPipelineAndTemplateTests).Assembly,
                 ResolveLiveTestLibrary);
         }

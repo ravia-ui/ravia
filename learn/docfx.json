@@ -17,6 +17,7 @@
             "src/Ravia.Video/Ravia.Video.csproj",
             "src/Ravia.Camera/Ravia.Camera.csproj",
             "src/Ravia.RichText/Ravia.RichText.csproj",
+            "src/Ravia.Rust/Ravia.Rust.csproj",
             "src/Ravia.Gpu/Ravia.Gpu.csproj",
             "src/Ravia.Host/Ravia.Host.csproj",
             "src/Ravia.Testing/Ravia.Testing.csproj",

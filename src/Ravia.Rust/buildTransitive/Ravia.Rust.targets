@@ -1,0 +1,178 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaRustTargetsImported)' != 'true'">
+    <_RaviaRustTargetsImported>true</_RaviaRustTargetsImported>
+    <_RaviaRustTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaRustTargetPlatform>
+    <_RaviaRustProfile Condition="'$(Configuration)' == 'Release'">release</_RaviaRustProfile>
+    <_RaviaRustProfile Condition="'$(_RaviaRustProfile)' == ''">debug</_RaviaRustProfile>
+    <_RaviaRustToolsDir Condition="Exists('$(MSBuildThisFileDirectory)../tools/ravia-cargo-build.sh')">$(MSBuildThisFileDirectory)../tools</_RaviaRustToolsDir>
+    <_RaviaRustToolsDir Condition="'$(_RaviaRustToolsDir)' == '' and Exists('$(MSBuildThisFileDirectory)../../../tools/ravia-cargo-build.sh')">$(MSBuildThisFileDirectory)../../../tools</_RaviaRustToolsDir>
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/target/**</DefaultItemExcludes>
+    <_RaviaRustDesktopLibPrefix Condition="!$([MSBuild]::IsOSPlatform('Windows'))">lib</_RaviaRustDesktopLibPrefix>
+    <_RaviaRustDesktopLibExt Condition="$([MSBuild]::IsOSPlatform('OSX'))">.dylib</_RaviaRustDesktopLibExt>
+    <_RaviaRustDesktopLibExt Condition="$([MSBuild]::IsOSPlatform('Linux'))">.so</_RaviaRustDesktopLibExt>
+    <_RaviaRustDesktopLibExt Condition="$([MSBuild]::IsOSPlatform('Windows'))">.dll</_RaviaRustDesktopLibExt>
+    <_RaviaRustStaticPrefix Condition="!$([MSBuild]::IsOSPlatform('Windows'))">lib</_RaviaRustStaticPrefix>
+    <_RaviaRustStaticExt Condition="!$([MSBuild]::IsOSPlatform('Windows'))">.a</_RaviaRustStaticExt>
+    <_RaviaRustStaticExt Condition="$([MSBuild]::IsOSPlatform('Windows'))">.lib</_RaviaRustStaticExt>
+  </PropertyGroup>
+
+  <!-- Defensive removal in case Ravia.Rust.props was not imported prior to SDK default globs. -->
+  <ItemGroup>
+    <Compile Remove="**/target/**/*.cs" />
+    <None Remove="**/target/**" />
+  </ItemGroup>
+
+  <!-- Normalize metadata and resolve IntermediateOutputPath at target time (after Sdk.targets). -->
+  <Target Name="_RaviaRustNormalizeCrates" Condition="'@(RaviaRustCrate)' != ''">
+    <PropertyGroup>
+      <_RaviaRustGeneratedDir>$(IntermediateOutputPath)ravia-rust/</_RaviaRustGeneratedDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_RaviaRustCrateNorm Include="@(RaviaRustCrate)">
+        <ManifestPath>$([System.IO.Path]::GetFullPath('%(RaviaRustCrate.Identity)'))</ManifestPath>
+        <CrateDir>$([System.IO.Path]::GetDirectoryName($([System.IO.Path]::GetFullPath('%(RaviaRustCrate.Identity)'))))</CrateDir>
+        <Package Condition="'%(RaviaRustCrate.Package)' != ''">%(RaviaRustCrate.Package)</Package>
+        <Package Condition="'%(RaviaRustCrate.Package)' == ''">$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName($([System.IO.Path]::GetFullPath('%(RaviaRustCrate.Identity)'))))))</Package>
+        <Bindgen Condition="'%(RaviaRustCrate.Bindgen)' != ''">%(RaviaRustCrate.Bindgen)</Bindgen>
+        <Bindgen Condition="'%(RaviaRustCrate.Bindgen)' == ''">dual</Bindgen>
+        <LinkMode Condition="'%(RaviaRustCrate.LinkMode)' != ''">%(RaviaRustCrate.LinkMode)</LinkMode>
+        <LinkMode Condition="'%(RaviaRustCrate.LinkMode)' == ''">dynamic</LinkMode>
+        <CsbindgenRawFile Condition="'%(RaviaRustCrate.CsbindgenRawFile)' != ''">%(RaviaRustCrate.CsbindgenRawFile)</CsbindgenRawFile>
+        <CsbindgenRawFile Condition="'%(RaviaRustCrate.CsbindgenRawFile)' == ''">NativeMethods.cs</CsbindgenRawFile>
+        <AndroidApiLevel Condition="'%(RaviaRustCrate.AndroidApiLevel)' != ''">%(RaviaRustCrate.AndroidApiLevel)</AndroidApiLevel>
+        <AndroidApiLevel Condition="'%(RaviaRustCrate.AndroidApiLevel)' == ''">$(RaviaRustAndroidApiLevel)</AndroidApiLevel>
+        <IosXcframeworkMode Condition="'%(RaviaRustCrate.IosXcframeworkMode)' != ''">%(RaviaRustCrate.IosXcframeworkMode)</IosXcframeworkMode>
+        <IosXcframeworkMode Condition="'%(RaviaRustCrate.IosXcframeworkMode)' == ''">$(RaviaRustIosXcframeworkMode)</IosXcframeworkMode>
+      </_RaviaRustCrateNorm>
+
+      <_RaviaRustCrateNorm Update="@(_RaviaRustCrateNorm)">
+        <LibName Condition="'%(_RaviaRustCrateNorm.LibName)' == ''">$([System.String]::Copy('%(_RaviaRustCrateNorm.Package)').Replace('-', '_'))</LibName>
+        <AndroidApiLevel Condition="'%(_RaviaRustCrateNorm.AndroidApiLevel)' == ''">28</AndroidApiLevel>
+        <IosXcframeworkMode Condition="'%(_RaviaRustCrateNorm.IosXcframeworkMode)' == ''">auto</IosXcframeworkMode>
+      </_RaviaRustCrateNorm>
+
+      <_RaviaRustCrateNorm Update="@(_RaviaRustCrateNorm)">
+        <FrameworkName Condition="'%(_RaviaRustCrateNorm.FrameworkName)' == ''">%(_RaviaRustCrateNorm.LibName)</FrameworkName>
+        <UniffiConfigFull Condition="'%(_RaviaRustCrateNorm.UniffiConfig)' != ''">$([System.IO.Path]::GetFullPath('%(_RaviaRustCrateNorm.UniffiConfig)'))</UniffiConfigFull>
+        <UniffiConfigFull Condition="'%(_RaviaRustCrateNorm.UniffiConfig)' == '' and Exists('%(_RaviaRustCrateNorm.CrateDir)/uniffi.toml')">%(_RaviaRustCrateNorm.CrateDir)/uniffi.toml</UniffiConfigFull>
+      </_RaviaRustCrateNorm>
+    </ItemGroup>
+  </Target>
+
+  <!-- Generate UniFFI and/or csbindgen bindings into $(IntermediateOutputPath)ravia-rust/ and add to @(Compile). -->
+  <Target Name="_RaviaRustGenerateBindings"
+          DependsOnTargets="_RaviaRustNormalizeCrates"
+          BeforeTargets="BeforeCompile;CoreCompile"
+          Condition="'@(RaviaRustCrate)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(_RaviaRustGeneratedDir)" />
+    <Exec Condition="'%(_RaviaRustCrateNorm.Bindgen)' != 'none'"
+          Command="bash &quot;$(_RaviaRustToolsDir)/ravia-rust-bindgen.sh&quot; --manifest &quot;%(_RaviaRustCrateNorm.ManifestPath)&quot; --package &quot;%(_RaviaRustCrateNorm.Package)&quot; --lib-name &quot;%(_RaviaRustCrateNorm.LibName)&quot; --framework-name &quot;%(_RaviaRustCrateNorm.FrameworkName)&quot; --bindgen &quot;%(_RaviaRustCrateNorm.Bindgen)&quot; --profile &quot;$(_RaviaRustProfile)&quot; --out-dir &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))&quot; --uniffi-config &quot;%(_RaviaRustCrateNorm.UniffiConfigFull)&quot; --csbindgen-raw-file &quot;%(_RaviaRustCrateNorm.CsbindgenRawFile)&quot; --extra-args &quot;%(_RaviaRustCrateNorm.ExtraCargoArgs)&quot;" />
+
+    <ItemGroup>
+      <_RaviaRustGeneratedCs Include="$(_RaviaRustGeneratedDir)*.g.cs" />
+      <Compile Remove="@(_RaviaRustGeneratedCs)" />
+      <Compile Include="@(_RaviaRustGeneratedCs)" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Include already-generated .g.cs during DesignTimeBuild (IDE / dotnet format) when present. -->
+  <Target Name="_RaviaRustIncludeGeneratedForDesignTime"
+          DependsOnTargets="_RaviaRustNormalizeCrates"
+          BeforeTargets="BeforeCompile;CoreCompile"
+          Condition="'@(RaviaRustCrate)' != '' and '$(DesignTimeBuild)' == 'true'">
+    <ItemGroup>
+      <_RaviaRustGeneratedCs Include="$(_RaviaRustGeneratedDir)*.g.cs" />
+      <Compile Remove="@(_RaviaRustGeneratedCs)" />
+      <Compile Include="@(_RaviaRustGeneratedCs)" Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Desktop: build cdylib (default) or staticlib (with JIT cdylib fallback) and wire output / publish / NativeAOT linking. -->
+  <Target Name="_RaviaRustBuildDesktop"
+          DependsOnTargets="_RaviaRustNormalizeCrates"
+          BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems;GetCopyToPublishDirectoryItems;ComputeFilesToPublish;ComputeIlcCompileInputs;WriteIlcRspFileForCompilation"
+          Condition="'@(RaviaRustCrate)' != '' and '$(TargetFramework)' != '' and '$(_RaviaRustTargetPlatform)' == '' and '$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(_RaviaRustGeneratedDir)" />
+    <Exec Condition="'%(_RaviaRustCrateNorm.LinkMode)' != 'static' or '$(PublishAot)' != 'true'"
+          Command="bash &quot;$(_RaviaRustToolsDir)/ravia-cargo-build.sh&quot; --manifest &quot;%(_RaviaRustCrateNorm.ManifestPath)&quot; --package &quot;%(_RaviaRustCrateNorm.Package)&quot; --lib-name &quot;%(_RaviaRustCrateNorm.LibName)&quot; --target-os desktop --profile &quot;$(_RaviaRustProfile)&quot; --crate-type cdylib --meta-out &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/.%(_RaviaRustCrateNorm.LibName).desktop.env&quot; --stage-cdylib &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/$(_RaviaRustDesktopLibPrefix)%(_RaviaRustCrateNorm.LibName)$(_RaviaRustDesktopLibExt)&quot; --extra-args &quot;%(_RaviaRustCrateNorm.ExtraCargoArgs)&quot;" />
+
+    <Exec Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static' and '$(PublishAot)' == 'true'"
+          Command="bash &quot;$(_RaviaRustToolsDir)/ravia-cargo-build.sh&quot; --manifest &quot;%(_RaviaRustCrateNorm.ManifestPath)&quot; --package &quot;%(_RaviaRustCrateNorm.Package)&quot; --lib-name &quot;%(_RaviaRustCrateNorm.LibName)&quot; --target-os desktop --profile &quot;$(_RaviaRustProfile)&quot; --crate-type staticlib --meta-out &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/.%(_RaviaRustCrateNorm.LibName).desktop.env&quot; --stage-staticlib &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/$(_RaviaRustStaticPrefix)%(_RaviaRustCrateNorm.LibName)$(_RaviaRustStaticExt)&quot; --extra-args &quot;%(_RaviaRustCrateNorm.ExtraCargoArgs)&quot;" />
+
+    <ItemGroup>
+      <ContentWithTargetPath Include="$(_RaviaRustGeneratedDir)$(_RaviaRustDesktopLibPrefix)%(_RaviaRustCrateNorm.LibName)$(_RaviaRustDesktopLibExt)"
+                             Condition="'%(_RaviaRustCrateNorm.LinkMode)' != 'static' or '$(PublishAot)' != 'true'">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <TargetPath>$(_RaviaRustDesktopLibPrefix)%(_RaviaRustCrateNorm.LibName)$(_RaviaRustDesktopLibExt)</TargetPath>
+      </ContentWithTargetPath>
+
+      <DirectPInvoke Include="%(_RaviaRustCrateNorm.LibName)"
+                     Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static' and '$(PublishAot)' == 'true'" />
+      <NativeLibrary Include="$(_RaviaRustGeneratedDir)$(_RaviaRustStaticPrefix)%(_RaviaRustCrateNorm.LibName)$(_RaviaRustStaticExt)"
+                     Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static' and '$(PublishAot)' == 'true'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Desktop macOS NativeAOT: add @executable_path rpath for dynamic app crates and AppleFrameworks for static crates. -->
+  <Target Name="_RaviaRustLinkDesktopNativeAot"
+          DependsOnTargets="_RaviaRustNormalizeCrates"
+          BeforeTargets="LinkNative"
+          Condition="'@(RaviaRustCrate)' != '' and '$(PublishAot)' == 'true' and '$(_RaviaRustTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">
+    <ItemGroup>
+      <_RaviaRustDynamicCrates Include="@(_RaviaRustCrateNorm)" Condition="'%(_RaviaRustCrateNorm.LinkMode)' != 'static'" />
+      <LinkerArg Include="-Wl,-rpath,@executable_path" Condition="'@(_RaviaRustDynamicCrates)' != ''" />
+      <_RaviaRustStaticAppleFw Include="%(_RaviaRustCrateNorm.AppleFrameworks)" Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static' and '%(_RaviaRustCrateNorm.AppleFrameworks)' != ''" />
+      <LinkerArg Include="-Wl,-framework,%(_RaviaRustStaticAppleFw.Identity)" Condition="'@(_RaviaRustStaticAppleFw)' != ''" />
+    </ItemGroup>
+  </Target>
+
+  <!-- iOS: build single-slice (Debug auto) or dual-slice (Release / always) .xcframework and attach NativeReference. -->
+  <Target Name="_RaviaRustBuildIos"
+          DependsOnTargets="_RaviaRustNormalizeCrates"
+          BeforeTargets="BeforeBuild;GetTargetPath;GetNativeReferences;_GetNativeReferences;ResolveNativeReferences"
+          Condition="'@(RaviaRustCrate)' != '' and '$(_RaviaRustTargetPlatform)' == 'ios' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_RaviaRustIosRid Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">ios-arm64</_RaviaRustIosRid>
+      <_RaviaRustIosRid Condition="'$(_RaviaRustIosRid)' == ''">iossimulator-arm64</_RaviaRustIosRid>
+    </PropertyGroup>
+    <MakeDir Directories="$(_RaviaRustGeneratedDir)" />
+
+    <Exec Condition="'%(_RaviaRustCrateNorm.IosXcframeworkMode)' == 'single' or ('%(_RaviaRustCrateNorm.IosXcframeworkMode)' == 'auto' and '$(Configuration)' != 'Release')"
+          Command="bash &quot;$(_RaviaRustToolsDir)/build-rust-xcframework.sh&quot; --manifest &quot;%(_RaviaRustCrateNorm.ManifestPath)&quot; --package &quot;%(_RaviaRustCrateNorm.Package)&quot; --lib-name &quot;%(_RaviaRustCrateNorm.LibName)&quot; --framework-name &quot;%(_RaviaRustCrateNorm.FrameworkName)&quot; --kind &quot;$([System.String]::Copy('%(_RaviaRustCrateNorm.LinkMode)').Replace('dynamic', 'framework'))&quot; --profile &quot;$(_RaviaRustProfile)&quot; --single-slice &quot;$(_RaviaRustIosRid)&quot; --output &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/%(_RaviaRustCrateNorm.FrameworkName).xcframework&quot; --extra-args &quot;%(_RaviaRustCrateNorm.ExtraCargoArgs)&quot;" />
+
+    <Exec Condition="'%(_RaviaRustCrateNorm.IosXcframeworkMode)' == 'always' or ('%(_RaviaRustCrateNorm.IosXcframeworkMode)' == 'auto' and '$(Configuration)' == 'Release')"
+          Command="bash &quot;$(_RaviaRustToolsDir)/build-rust-xcframework.sh&quot; --manifest &quot;%(_RaviaRustCrateNorm.ManifestPath)&quot; --package &quot;%(_RaviaRustCrateNorm.Package)&quot; --lib-name &quot;%(_RaviaRustCrateNorm.LibName)&quot; --framework-name &quot;%(_RaviaRustCrateNorm.FrameworkName)&quot; --kind &quot;$([System.String]::Copy('%(_RaviaRustCrateNorm.LinkMode)').Replace('dynamic', 'framework'))&quot; --profile &quot;$(_RaviaRustProfile)&quot; --output &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/%(_RaviaRustCrateNorm.FrameworkName).xcframework&quot; --extra-args &quot;%(_RaviaRustCrateNorm.ExtraCargoArgs)&quot;" />
+
+    <ItemGroup>
+      <NativeReference Include="$(_RaviaRustGeneratedDir)%(_RaviaRustCrateNorm.FrameworkName).xcframework"
+                       Condition="'%(_RaviaRustCrateNorm.LinkMode)' != 'static'">
+        <Kind>Framework</Kind>
+        <SmartLink>false</SmartLink>
+      </NativeReference>
+
+      <DirectPInvoke Include="%(_RaviaRustCrateNorm.LibName)"
+                     Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static'" />
+      <NativeReference Include="$(_RaviaRustGeneratedDir)%(_RaviaRustCrateNorm.FrameworkName).xcframework"
+                       Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static'">
+        <Kind>Static</Kind>
+        <ForceLoad>true</ForceLoad>
+        <Frameworks>$([System.String]::Copy('%(_RaviaRustCrateNorm.AppleFrameworks)').Replace(';', ' '))</Frameworks>
+      </NativeReference>
+    </ItemGroup>
+  </Target>
+
+  <!-- Android: build aarch64-linux-android cdylib via auto-detected NDK and embed in APK/AAR. -->
+  <Target Name="_RaviaRustBuildAndroid"
+          DependsOnTargets="_RaviaRustNormalizeCrates"
+          BeforeTargets="BeforeBuild;AssignTargetPaths;_AddNativeLibrariesToAar;_ResolveLibraryProjectImports;_CollectAndroidNativeLibraries"
+          Condition="'@(RaviaRustCrate)' != '' and '$(_RaviaRustTargetPlatform)' == 'android' and '$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(_RaviaRustGeneratedDir)android/arm64-v8a" />
+    <Exec Command="bash &quot;$(_RaviaRustToolsDir)/ravia-cargo-build.sh&quot; --manifest &quot;%(_RaviaRustCrateNorm.ManifestPath)&quot; --package &quot;%(_RaviaRustCrateNorm.Package)&quot; --lib-name &quot;%(_RaviaRustCrateNorm.LibName)&quot; --target-os android --profile &quot;$(_RaviaRustProfile)&quot; --crate-type cdylib --android-api &quot;%(_RaviaRustCrateNorm.AndroidApiLevel)&quot; --meta-out &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/.%(_RaviaRustCrateNorm.LibName).android.env&quot; --stage-cdylib &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/android/arm64-v8a/lib%(_RaviaRustCrateNorm.LibName).so&quot; --extra-args &quot;%(_RaviaRustCrateNorm.ExtraCargoArgs)&quot;" />
+
+    <ItemGroup>
+      <AndroidNativeLibrary Include="$(_RaviaRustGeneratedDir)android/arm64-v8a/lib%(_RaviaRustCrateNorm.LibName).so"
+                            Abi="arm64-v8a" />
+    </ItemGroup>
+  </Target>
+</Project>

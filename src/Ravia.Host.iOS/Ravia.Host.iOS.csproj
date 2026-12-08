@@ -7,12 +7,16 @@
     <PackageId>Ravia.Host.iOS</PackageId>
     <Description>Bare net11.0-ios CAMetalLayer host for Ravia UI (zero Microsoft.Maui.Controls).</Description>
     <IsPackable>false</IsPackable>
-    <RaviaIosRustTriple Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">aarch64-apple-ios</RaviaIosRustTriple>
+    <RaviaIosRid Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">ios-arm64</RaviaIosRid>
+    <RaviaIosRid Condition="'$(RaviaIosRid)' == ''">iossimulator-arm64</RaviaIosRid>
+    <RaviaIosRustTriple Condition="'$(RaviaIosRid)' == 'ios-arm64'">aarch64-apple-ios</RaviaIosRustTriple>
     <RaviaIosRustTriple Condition="'$(RaviaIosRustTriple)' == ''">aarch64-apple-ios-sim</RaviaIosRustTriple>
-    <RaviaIosCargoFlag Condition="'$(Configuration)' == 'Release'">--release</RaviaIosCargoFlag>
     <RaviaIosProfile Condition="'$(Configuration)' == 'Release'">release</RaviaIosProfile>
     <RaviaIosProfile Condition="'$(RaviaIosProfile)' == ''">debug</RaviaIosProfile>
+    <RaviaIosUseXcframework Condition="'$(RaviaIosUseXcframework)' == '' and '$(Configuration)' == 'Release'">true</RaviaIosUseXcframework>
+    <RaviaIosUseXcframework Condition="'$(RaviaIosUseXcframework)' == ''">false</RaviaIosUseXcframework>
     <RaviaIosStaticLib>$(MSBuildThisFileDirectory)../../native/target/$(RaviaIosRustTriple)/$(RaviaIosProfile)/libravia_native.a</RaviaIosStaticLib>
+    <RaviaIosXcframework>$(MSBuildThisFileDirectory)../../native/target/xcframework/$(RaviaIosProfile)/ravia_native.xcframework</RaviaIosXcframework>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,16 +35,30 @@
     <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
   </ItemGroup>
 
-  <Target Name="BuildRaviaNativeIos"
-          BeforeTargets="BeforeBuild;ResolveNativeReferences"
+  <Target Name="BuildRaviaNativeIosSingleSlice"
+          BeforeTargets="BeforeBuild;GetTargetPath;GetNativeReferences;_GetNativeReferences;ResolveNativeReferences"
+          Condition="'$(RaviaIosUseXcframework)' != 'true'"
           Inputs="@(RaviaIosRustInputs)"
           Outputs="$(RaviaIosStaticLib)">
-    <Exec Command="env -u CARGO_TARGET_DIR cargo build --manifest-path &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; -p ravia_native --lib $(RaviaIosCargoFlag) --target $(RaviaIosRustTriple)" />
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid &quot;$(RaviaIosRid)&quot; --profile &quot;$(RaviaIosProfile)&quot; --crate-type staticlib" />
+  </Target>
+
+  <Target Name="BuildRaviaNativeIosXcframework"
+          BeforeTargets="BeforeBuild;GetTargetPath;GetNativeReferences;_GetNativeReferences;ResolveNativeReferences"
+          Condition="'$(RaviaIosUseXcframework)' == 'true'"
+          Inputs="@(RaviaIosRustInputs)"
+          Outputs="$(RaviaIosXcframework)/Info.plist">
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/build-rust-xcframework.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --framework-name ravia_native --kind static --profile &quot;$(RaviaIosProfile)&quot; --output &quot;$(RaviaIosXcframework)&quot;" />
   </Target>
 
   <ItemGroup>
     <DirectPInvoke Include="ravia_native" />
-    <NativeReference Include="$(RaviaIosStaticLib)">
+    <NativeReference Include="$(RaviaIosStaticLib)" Condition="'$(RaviaIosUseXcframework)' != 'true'">
+      <Kind>Static</Kind>
+      <ForceLoad>true</ForceLoad>
+      <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
+    </NativeReference>
+    <NativeReference Include="$(RaviaIosXcframework)" Condition="'$(RaviaIosUseXcframework)' == 'true'">
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>

@@ -4,9 +4,10 @@ COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
 DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj
+M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj
 
-.PHONY: help build build-release check check-rust-mobile build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
+.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,17 +42,24 @@ check: ## Type-check C# and Rust targets without full packaging
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-check-rust-mobile: ## Cross-check ravia_native Rust compilation for iOS, iOS Simulator, and Android
+check-rust-mobile: ## Cross-check ravia_native & M6b Rust crates for iOS, iOS Simulator, and Android
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios-sim
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-linux-android
+	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios; \
+		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios-sim; \
+		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-linux-android; \
+	fi
+
+install-rust-tools: ## Install pinned uniffi-bindgen-cs CLI into ~/.ravia/tools/
+	tools/install-uniffi-bindgen-cs.sh
 
 build-ios: ## Build net11.0-ios host, MauiEssentials bridge, and M2c iOS sample (requires maui-mobile workload)
-	env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --release --target aarch64-apple-ios-sim
 	dotnet build samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj -c Release
 
-build-android: ## Build net11.0-android host, MauiEssentials bridge, and M2c Android sample (requires maui-mobile workload)
-	dotnet build samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj -c Release
+build-android: ## Build net11.0-android host, MauiEssentials bridge, and M2c Android sample (requires maui-mobile workload + NDK)
+	dotnet build samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj -c Release -p:RaviaBuildAndroidNativeRust=true
 
 build-mobile: build-ios build-android ## Build iOS and Android M2c mobile heads (requires maui-mobile workload)
 
@@ -86,7 +94,16 @@ fmt: ## Format C# (dotnet format) and Rust (rustfmt) source files
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo fmt --manifest-path $(RUST_MANIFEST) --all; \
 	fi
+	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		cargo fmt --manifest-path $(M6B_RUST_MANIFEST) --all; \
+	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
+		if [ ! -f samples/Ravia.Samples.M6b/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
+			dotnet build samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+		fi; \
+		if [ ! -f tests/Ravia.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
+			dotnet build tests/Ravia.Tests/Ravia.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+		fi; \
 		dotnet format $(DOTNET_SLN); \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
@@ -96,7 +113,16 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo fmt --manifest-path $(RUST_MANIFEST) --all -- --check; \
 	fi
+	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		cargo fmt --manifest-path $(M6B_RUST_MANIFEST) --all -- --check; \
+	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
+		if [ ! -f samples/Ravia.Samples.M6b/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
+			dotnet build samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+		fi; \
+		if [ ! -f tests/Ravia.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
+			dotnet build tests/Ravia.Tests/Ravia.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
+		fi; \
 		dotnet format $(DOTNET_SLN) --verify-no-changes; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
@@ -105,6 +131,9 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 lint: ## Run strict analyzers / clippy (warnings are errors)
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings; \
+	fi
+	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		env -u CARGO_TARGET_DIR cargo clippy --manifest-path $(M6B_RUST_MANIFEST) --all-targets -- -D warnings; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet build $(DOTNET_SLN) --no-incremental -p:TreatWarningsAsErrors=true; \
@@ -116,6 +145,9 @@ test: ## Run all C# and Rust unit/integration tests
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo test --manifest-path $(RUST_MANIFEST) --workspace; \
 	fi
+	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		env -u CARGO_TARGET_DIR cargo test --manifest-path $(M6B_RUST_MANIFEST); \
+	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet test $(DOTNET_SLN); \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
@@ -126,6 +158,9 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "error: cargo-llvm-cov not installed (run: cargo install cargo-llvm-cov --locked)"; exit 1; }; \
 		cargo llvm-cov --manifest-path $(RUST_MANIFEST) --workspace --summary-only --fail-under-lines $(COVERAGE_MIN); \
+	fi
+	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		env -u CARGO_TARGET_DIR cargo llvm-cov --manifest-path $(M6B_RUST_MANIFEST) --summary-only --fail-under-lines $(COVERAGE_MIN); \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		set -e; \
@@ -199,6 +234,9 @@ ci: fmt-check lint coverage ## Run full local CI quality gates (fmt, analyzers/c
 clean: ## Remove .NET, Rust, and coverage build artifacts
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo clean --manifest-path $(RUST_MANIFEST); \
+	fi
+	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
+		env -u CARGO_TARGET_DIR cargo clean --manifest-path $(M6B_RUST_MANIFEST); \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet clean $(DOTNET_SLN); \

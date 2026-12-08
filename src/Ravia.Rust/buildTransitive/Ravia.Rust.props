@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaRustPropsImported)' != 'true'">
+    <_RaviaRustPropsImported>true</_RaviaRustPropsImported>
+    <_RaviaRustTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaRustTargetPlatform>
+    <RaviaRustAndroidApiLevel Condition="'$(RaviaRustAndroidApiLevel)' == ''">28</RaviaRustAndroidApiLevel>
+    <RaviaRustIosXcframeworkMode Condition="'$(RaviaRustIosXcframeworkMode)' == ''">auto</RaviaRustIosXcframeworkMode>
+    <!-- Prevent SDK default globs from compiling raw Cargo OUT_DIR/target .cs outputs. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/target/**;ravia-rust/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <RaviaRustCrate>
+      <Package></Package>
+      <LibName></LibName>
+      <FrameworkName></FrameworkName>
+      <Bindgen>dual</Bindgen>
+      <UniffiConfig></UniffiConfig>
+      <CsbindgenRawFile>NativeMethods.cs</CsbindgenRawFile>
+      <LinkMode>dynamic</LinkMode>
+      <IosXcframeworkMode></IosXcframeworkMode>
+      <AppleFrameworks></AppleFrameworks>
+      <AndroidApiLevel></AndroidApiLevel>
+      <ExtraCargoArgs></ExtraCargoArgs>
+    </RaviaRustCrate>
+  </ItemDefinitionGroup>
+</Project>

@@ -8,6 +8,9 @@
     <Description>Bare net11.0-android SurfaceView + ANativeWindow Vulkan host for Ravia UI (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
     <IsPackable>false</IsPackable>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <RaviaAndroidProfile Condition="'$(Configuration)' == 'Release'">release</RaviaAndroidProfile>
+    <RaviaAndroidProfile Condition="'$(RaviaAndroidProfile)' == ''">debug</RaviaAndroidProfile>
+    <RaviaAndroidSharedLib>$(MSBuildThisFileDirectory)../../native/target/aarch64-linux-android/$(RaviaAndroidProfile)/libravia_native.so</RaviaAndroidSharedLib>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,8 +22,27 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AndroidNativeLibrary Condition="Exists('$(MSBuildThisFileDirectory)../../native/target/aarch64-linux-android/$(RaviaNativeTargetProfile)/libravia_native.so')"
-                          Include="$(MSBuildThisFileDirectory)../../native/target/aarch64-linux-android/$(RaviaNativeTargetProfile)/libravia_native.so"
-                          Abi="arm64-v8a" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
   </ItemGroup>
+
+  <Target Name="BuildRaviaNativeAndroid"
+          BeforeTargets="BeforeBuild;AssignTargetPaths;_AddNativeLibrariesToAar"
+          Condition="'$(RaviaBuildAndroidNativeRust)' == 'true'"
+          Inputs="@(RaviaAndroidRustInputs)"
+          Outputs="$(RaviaAndroidSharedLib)">
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os android --profile &quot;$(RaviaAndroidProfile)&quot; --crate-type cdylib --android-api 28" />
+  </Target>
+
+  <Target Name="AttachRaviaNativeAndroid"
+          AfterTargets="BuildRaviaNativeAndroid"
+          BeforeTargets="AssignTargetPaths;_AddNativeLibrariesToAar">
+    <ItemGroup Condition="Exists('$(RaviaAndroidSharedLib)')">
+      <AndroidNativeLibrary Include="$(RaviaAndroidSharedLib)" Abi="arm64-v8a" />
+    </ItemGroup>
+  </Target>
 </Project>

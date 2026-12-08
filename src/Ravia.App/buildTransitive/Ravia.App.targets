@@ -86,6 +86,8 @@
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia/Ravia.csproj" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Controls/Ravia.Controls.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Rust/Ravia.Rust.csproj"
+                      Condition="'$(EnableRaviaRust)' == 'true'" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"
@@ -118,15 +120,18 @@
                       Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
   </ItemGroup>
 
-  <!-- Explicit Ravia.Diagnostics.targets import in RaviaRepoRoot mode (ProjectReference does not auto-import buildTransitive). -->
+  <!-- Explicit Ravia.Diagnostics.targets & Ravia.Rust.targets imports in RaviaRepoRoot mode (ProjectReference does not auto-import buildTransitive). -->
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets"
           Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and ('$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true') and Exists('$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets')" />
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets"
+          Condition="'$(RaviaRepoRoot)' != '' and '$(EnableRaviaRust)' == 'true' and Exists('$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets')" />
 
   <!-- NuGet PackageReference mode when RaviaRepoRoot is unset (M6c+ NuGet consumption). -->
   <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(TargetFramework)' != ''">
     <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
     <PackageReference Include="Ravia.Navigation" Version="$(RaviaVersion)" />
     <PackageReference Include="Ravia.Controls" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Rust" Version="$(RaviaVersion)" Condition="'$(EnableRaviaRust)' == 'true'" />
     <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
   </ItemGroup>
 

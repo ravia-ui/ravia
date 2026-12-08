@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+  <Import Project="../../src/Ravia.Rust/buildTransitive/Ravia.Rust.props" />
 
   <ItemGroup>
     <RaviaAsset Include="assets/**" />
@@ -41,6 +42,7 @@
     <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
+    <ProjectReference Include="../../src/Ravia.Rust/Ravia.Rust.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
@@ -55,5 +57,16 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
+  <ItemGroup>
+    <RaviaRustCrate Include="../../samples/Ravia.Samples.M6b/rust/Cargo.toml"
+                    Package="ravia_m6b_fixture"
+                    LibName="ravia_m6b_fixture"
+                    FrameworkName="RaviaM6bFixture"
+                    Bindgen="dual"
+                    UniffiConfig="../../samples/Ravia.Samples.M6b/rust/uniffi.toml"
+                    CsbindgenRawFile="NativeMethods.cs" />
+  </ItemGroup>
+
   <Import Project="../../src/Ravia.MapLibre/buildTransitive/Ravia.MapLibre.targets" />
+  <Import Project="../../src/Ravia.Rust/buildTransitive/Ravia.Rust.targets" />
 </Project>

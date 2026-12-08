@@ -1,0 +1,3 @@
+[bindings.csharp]
+namespace = "Ravia.PtEngineSmoke.Native"
+cdylib_name = "pt_engine_smoke"
