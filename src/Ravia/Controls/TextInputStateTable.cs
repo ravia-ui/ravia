@@ -225,12 +225,13 @@ public sealed partial class TextInputStateTable
         float dpiScale,
         uint currentFrame,
         uint userKey = 0,
-        AutofillContentType autofillContentType = AutofillContentType.None)
+        AutofillContentType autofillContentType = AutofillContentType.None,
+        bool isMultiline = false)
     {
         TextInputSlot slot = FindOrAllocate(ownerId, stableKey);
         slot.UserKey = userKey;
-        slot.IsMultiline = false;
-        slot.Buffer.IsMultiline = false;
+        slot.IsMultiline = isMultiline;
+        slot.Buffer.IsMultiline = isMultiline;
         slot.IsPassword = isPassword;
         slot.IsReadOnly = isReadOnly;
         slot.AutofillContentType = autofillContentType;

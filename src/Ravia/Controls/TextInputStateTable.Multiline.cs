@@ -3,6 +3,78 @@ namespace Ravia;
 public sealed partial class TextInputStateTable
 {
     /// <summary>
+    /// Reads the current normalized UTF-8 byte selection range (<c>[selectionStartByte, selectionEndByte)</c>)
+    /// and active caret offset for (<paramref name="componentId"/>, <paramref name="stableKey"/>) with 0 B GC.
+    /// </summary>
+    public bool TryGetSelection(
+        uint componentId,
+        uint stableKey,
+        out int selectionStartByte,
+        out int selectionEndByte,
+        out int caretByte)
+    {
+        TextInputSlot? slot = FindByStableKey(componentId, stableKey);
+        if (slot is null)
+        {
+            selectionStartByte = 0;
+            selectionEndByte = 0;
+            caretByte = 0;
+            return false;
+        }
+
+        selectionStartByte = slot.Buffer.SelectionStart;
+        selectionEndByte = slot.Buffer.SelectionEnd;
+        caretByte = slot.Buffer.CaretByteIndex;
+        return true;
+    }
+
+    /// <summary>
+    /// Programmatically sets the UTF-8 byte selection anchor and caret for
+    /// (<paramref name="ownerId"/>, <paramref name="stableKey"/>), clamping <paramref name="anchorByte"/>
+    /// and <paramref name="caretByte"/> independently to valid UTF-8 scalar boundaries (preserving backward
+    /// selection direction) and marking <paramref name="ownerId"/> dirty on <paramref name="host"/> when changed (0 B GC).
+    /// </summary>
+    public bool SetSelection(
+        ComponentId ownerId,
+        uint stableKey,
+        int anchorByte,
+        int caretByte,
+        IComponentHost? host)
+    {
+        if (!ownerId.IsValid || stableKey == 0)
+        {
+            return false;
+        }
+
+        TextInputSlot? slot = FindByStableKey(ownerId.Value, stableKey);
+        if (slot is null)
+        {
+            return false;
+        }
+
+        int prevAnchor = slot.Buffer.SelectionAnchorByteIndex;
+        int prevCaret = slot.Buffer.CaretByteIndex;
+        _ = slot.Buffer.SetCaret(anchorByte, extendSelection: false);
+        if (caretByte != anchorByte)
+        {
+            _ = slot.Buffer.SetCaret(caretByte, extendSelection: true);
+        }
+
+        if (slot.Buffer.SelectionAnchorByteIndex != prevAnchor || slot.Buffer.CaretByteIndex != prevCaret)
+        {
+            slot.Buffer.PreferredCaretX = -1f;
+            if (slot.IsMultiline)
+            {
+                EnsureMultilineCaretVisible(slot, host?.TextMetrics);
+            }
+
+            host?.MarkComponentDirty(ownerId);
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Measures wrapped multi-line caret geometry for <paramref name="byteIndex"/> inside <paramref name="slot"/>
     /// (uses <see cref="ITextMetricsProvider.MeasureMultilineCaret"/> when attached, or a deterministic
     /// fallback for headless unit tests without a GPU context).

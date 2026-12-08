@@ -388,6 +388,22 @@ internal unsafe partial struct FrameBuilderState
         _arena.SyncNodeExtCounts(_nodeExtCount, _richTextSpanCount);
         _arena.SyncM5a2Counts(_imageCropCount, _gradientCount);
         _arena.SyncM5b1Counts(_canvasCommandCount, _canvasPointCount);
+
+        uint prevCompHighlights = _arena.PreviousComponentSelectionHighlightCount;
+        if (prevCompHighlights > 0)
+        {
+            SelectionHighlight* prevHls = _arena.GetPreviousSelectionHighlightsPointer();
+            for (uint i = 0; i < prevCompHighlights; i++)
+            {
+                SelectionHighlight hl = prevHls[i];
+                if (hl.TargetNodeIndex >= prevNodeStart && hl.TargetNodeIndex < prevNodeEnd)
+                {
+                    uint dstTarget = (uint)((long)hl.TargetNodeIndex + nodeDelta);
+                    _ = _arena.TryAddComponentSelectionHighlight(dstTarget, _nodeCount, hl.StartByte, hl.EndByte, hl.Color);
+                }
+            }
+        }
+
         return true;
     }
 }

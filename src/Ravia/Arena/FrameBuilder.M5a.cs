@@ -151,6 +151,13 @@ public unsafe ref partial struct FrameBuilder
     public uint EndRichText() => _state.EndRichText();
 
     /// <summary>
+    /// Attaches a behind-text multi-line selection highlight to a <c>&lt;Text&gt;</c> or <c>&lt;RichText&gt;</c>
+    /// node emitted in the current frame (0 B GC).
+    /// </summary>
+    public bool AddSelectionHighlight(uint targetNodeIndex, int startByte, int endByte, ColorToken color) =>
+        _state.AddSelectionHighlight(targetNodeIndex, startByte, endByte, color);
+
+    /// <summary>
     /// Opens a non-<c>Focusable</c> read-only <c>&lt;SelectionArea&gt;</c> container enabling multi-node
     /// text selection, drag highlights behind glyphs, and <c>Cmd/Ctrl+A</c> / <c>Cmd/Ctrl+C</c> copy (0 B GC).
     /// </summary>
@@ -174,4 +181,35 @@ public unsafe ref partial struct FrameBuilder
 
     /// <summary>Closes the active <c>&lt;SelectionOptOut&gt;</c> container.</summary>
     public void EndSelectionOptOut() => _state.EndSelectionOptOut();
+
+    /// <summary>
+    /// Emits a multi-line wrapped <c>&lt;TextArea&gt;</c> synchronized directly from UTF-8 bytes
+    /// with 0 B steady-state GC allocation.
+    /// </summary>
+    public uint TextAreaUtf8(
+        in Style style,
+        scoped ReadOnlySpan<byte> syncUtf8,
+        bool applySyncUtf8,
+        scoped ReadOnlySpan<byte> placeholderUtf8 = default,
+        int rows = 4,
+        bool isReadOnly = false,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        bool applyDefaultFocusRing = true,
+        uint userKey = 0) =>
+        _state.TextAreaUtf8(
+            in style,
+            syncUtf8,
+            applySyncUtf8,
+            placeholderUtf8,
+            rows,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
 }

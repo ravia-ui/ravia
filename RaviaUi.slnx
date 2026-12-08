@@ -11,6 +11,10 @@
     <Project Path="src/Ravia.Maps/Ravia.Maps.csproj" />
     <Project Path="src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
+    <Project Path="src/Ravia.Camera/Ravia.Camera.csproj" />
+    <Project Path="src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
+    <Project Path="src/Ravia.Camera.Android/Ravia.Camera.Android.csproj" />
+    <Project Path="src/Ravia.RichText/Ravia.RichText.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <Project Path="src/Ravia.LanguageServer/Ravia.LanguageServer.csproj" />
     <Project Path="src/Ravia.Gpu/Ravia.Gpu.csproj" />

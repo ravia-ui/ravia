@@ -297,6 +297,39 @@ internal unsafe partial struct FrameBuilderState
         InteractionFlags interaction,
         ushort eventSlotId,
         bool applyDefaultFocusRing = true,
+        uint userKey = 0) =>
+        TextAreaCore(
+            in inputStyle,
+            value,
+            hasControlledValue,
+            syncUtf8: ReadOnlySpan<byte>.Empty,
+            useUtf8Sync: false,
+            applySyncUtf8: false,
+            placeholderUtf8,
+            rows,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
+
+    internal uint TextAreaCore(
+        in Style inputStyle,
+        string? value,
+        bool hasControlledValue,
+        ReadOnlySpan<byte> syncUtf8,
+        bool useUtf8Sync,
+        bool applySyncUtf8,
+        ReadOnlySpan<byte> placeholderUtf8,
+        int rows,
+        bool isReadOnly,
+        uint componentId,
+        uint stableKey,
+        InteractionFlags interaction,
+        ushort eventSlotId,
+        bool applyDefaultFocusRing = true,
         uint userKey = 0)
     {
         EnsureActive();
@@ -319,21 +352,37 @@ internal unsafe partial struct FrameBuilderState
         TextInputStateTable.TextInputSlot? slot = null;
         if (_componentHost is not null && componentId != 0 && stableKey != 0)
         {
-            slot = _componentHost.TextInputStates.AcquireForRender(
-                new ComponentId(componentId),
-                stableKey,
-                value,
-                hasControlledValue,
-                isPassword: false,
-                isReadOnly,
-                eventSlotId,
-                fontSize,
-                lineHeight,
-                fontWeight,
-                _arena.DpiScale,
-                _componentHost.CurrentFrame,
-                userKey,
-                isMultiline: true);
+            slot = useUtf8Sync
+                ? _componentHost.TextInputStates.AcquireForRenderWithUtf8Sync(
+                    new ComponentId(componentId),
+                    stableKey,
+                    syncUtf8,
+                    applySyncUtf8,
+                    isPassword: false,
+                    isReadOnly,
+                    eventSlotId,
+                    fontSize,
+                    lineHeight,
+                    fontWeight,
+                    _arena.DpiScale,
+                    _componentHost.CurrentFrame,
+                    userKey,
+                    isMultiline: true)
+                : _componentHost.TextInputStates.AcquireForRender(
+                    new ComponentId(componentId),
+                    stableKey,
+                    value,
+                    hasControlledValue,
+                    isPassword: false,
+                    isReadOnly,
+                    eventSlotId,
+                    fontSize,
+                    lineHeight,
+                    fontWeight,
+                    _arena.DpiScale,
+                    _componentHost.CurrentFrame,
+                    userKey,
+                    isMultiline: true);
         }
 
         bool focused = componentId != 0 && stableKey != 0 && IsFocused(componentId, stableKey);
@@ -406,7 +455,10 @@ internal unsafe partial struct FrameBuilderState
             scrollOffsetY: scrollY);
 
         ITextMetricsProvider? metrics = _componentHost?.TextMetrics;
-        bool hasText = slot is not null ? slot.Buffer.LengthBytes > 0 : !string.IsNullOrEmpty(value);
+        bool hasHostlessUtf8 = slot is null && useUtf8Sync && applySyncUtf8 && !syncUtf8.IsEmpty;
+        bool hasText = slot is not null
+            ? slot.Buffer.LengthBytes > 0
+            : (hasHostlessUtf8 || !string.IsNullOrEmpty(value));
         bool suppressGpuText = focused && _componentHost is not null &&
             _componentHost.TextInputStates.ShouldSuppressGpuTextForNativeOverlay(slot);
         if (slot is not null)
@@ -462,6 +514,10 @@ internal unsafe partial struct FrameBuilderState
             if (hasText && slot is not null)
             {
                 textIdx = Text(in textStyle, slot.Buffer.Utf8Span);
+            }
+            else if (hasHostlessUtf8)
+            {
+                textIdx = Text(in textStyle, syncUtf8);
             }
             else if (slot is null && !string.IsNullOrEmpty(value))
             {

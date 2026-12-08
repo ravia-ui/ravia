@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.Camera.Android</AssemblyName>
+    <RootNamespace>Ravia.Camera.Android</RootNamespace>
+    <PackageId>Ravia.Camera.Android</PackageId>
+    <Description>Bare-Activity Android SDK Camera2 + Kotlin .aar camera adapter for Ravia.Camera (zero CameraX, zero AndroidX, zero Microsoft.Maui.Controls).</Description>
+    <IsPackable>false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Camera/Ravia.Camera.csproj" />
+    <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Android.targets" />
+    <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="build/Ravia.Camera.Android.targets" />
+  </ItemGroup>
+</Project>

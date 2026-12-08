@@ -1,0 +1,303 @@
+@using Ravia.RichText
+
+<ScrollView Class="flex-1 w-full bg-app">
+    <Col Class="w-full min-w-0 p-5 gap-4">
+        <Row Class="w-full items-center justify-between gap-3 flex-wrap">
+            <Col Class="gap-1 min-w-0 flex-1">
+                <Text Class="text-xl font-bold text-primary">M6a.2 — Ravia.RichText (WYSIWYG RichTextEditor)</Text>
+                <Text Class="text-xs text-secondary">Quill-style pure net11.0 WYSIWYG editor over live &lt;RichText&gt;: multi-line &amp; cross-block drag/Shift selection, partial-word styles, typing marks, Markdown shortcuts (# , - , 1. , &gt; ), inline Link editor, clipboard, and Safe HTML/Markdown codecs.</Text>
+            </Col>
+            <Row Class="gap-2 flex-wrap">
+                <Button Class="px-3 py-2 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover" OnClick="LoadReleaseNotes">
+                    <Text>Release Notes</Text>
+                </Button>
+                <Button Class="px-3 py-2 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover" OnClick="LoadMarkdownSample">
+                    <Text>Markdown Sample</Text>
+                </Button>
+                <Button Class="px-3 py-2 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover" OnClick="LoadUntrustedHtmlSample">
+                    <Text>XSS Sanitize Demo</Text>
+                </Button>
+                <Button Class="px-3 py-2 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover" OnClick="ClearDocument">
+                    <Text>Clear</Text>
+                </Button>
+            </Row>
+        </Row>
+
+        <Row Class="w-full items-center justify-between gap-3 flex-wrap p-3 rounded-lg bg-surface border border-subtle">
+            <Row Class="items-center gap-2 flex-wrap">
+                <Text Class="text-xs font-semibold text-secondary">Toolbar:</Text>
+                <Button Class="@(_toolbarMode == RichTextToolbarMode.Standard ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="SetToolbarStandard">
+                    <Text>Standard</Text>
+                </Button>
+                <Button Class="@(_toolbarMode == RichTextToolbarMode.Minimal ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="SetToolbarMinimal">
+                    <Text>Minimal</Text>
+                </Button>
+                <Button Class="@(_toolbarMode == RichTextToolbarMode.None ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="SetToolbarNone">
+                    <Text>None</Text>
+                </Button>
+            </Row>
+            <Row Class="items-center gap-2 flex-wrap">
+                <Button Class="@(_fixedHeight ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="ToggleFixedHeight">
+                    <Text>@(_fixedHeight ? "Height: Fixed (h-64)" : "Height: Auto")</Text>
+                </Button>
+                <Button Class="@(_readOnly ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="ToggleReadOnly">
+                    <Text>@(_readOnly ? "Read-Only: ON" : "Read-Only: OFF")</Text>
+                </Button>
+                <Button Class="@(_submitOnEnter ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="ToggleSubmitOnEnter">
+                    <Text>@(_submitOnEnter ? "Enter: Submit (Chat)" : "Enter: Split Block")</Text>
+                </Button>
+            </Row>
+        </Row>
+
+        <RichTextEditor Document="@_document"
+                        ToolbarMode="@_toolbarMode"
+                        ReadOnly="@_readOnly"
+                        SubmitOnEnter="@_submitOnEnter"
+                        Placeholder="Click any block to edit, or type rich formatted notes..."
+                        OnDocumentChanged="HandleDocumentChanged"
+                        OnSubmit="HandleSubmit"
+                        Class="@(_fixedHeight ? "w-full h-64" : "w-full min-h-64")" />
+
+        <Col Class="w-full min-w-0 p-3 rounded-lg bg-surface border border-subtle gap-2">
+            <Row Class="w-full items-center justify-between gap-2 flex-wrap">
+                <Row Class="items-center gap-2 flex-wrap">
+                    <Text Class="text-xs font-semibold text-secondary">Live Export:</Text>
+                    <Button Class="@(_exportFormat == 0 ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="SelectHtmlExport">
+                        <Text>Safe HTML</Text>
+                    </Button>
+                    <Button Class="@(_exportFormat == 1 ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="SelectMarkdownExport">
+                        <Text>Markdown</Text>
+                    </Button>
+                    <Button Class="@(_exportFormat == 2 ? "px-3 py-2 min-h-11 rounded-md bg-accent-muted border border-accent text-xs font-semibold text-primary" : "px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover")" OnClick="SelectPlainExport">
+                        <Text>Plain Text</Text>
+                    </Button>
+                    <Button Class="px-3 py-2 min-h-11 rounded-md bg-surface-elevated border border-subtle text-xs font-semibold text-primary hover:bg-surface-hover" OnClick="RoundTripReload">
+                        <Text>Round-Trip Reload</Text>
+                    </Button>
+                </Row>
+                <Text Class="text-xs text-secondary">@_statusSummary</Text>
+            </Row>
+            <Box Class="p-3 rounded bg-surface-elevated border border-subtle w-full min-w-0 overflow-hidden">
+                <Text Class="text-xs text-primary w-full">@_cachedExportText</Text>
+            </Box>
+        </Col>
+    </Col>
+</ScrollView>
+
+@code {
+    private const string ReleaseNotesHtml = """
+        <h1>Ravia UI Rich Text Editor</h1>
+        <p>Drag across words or multiple lines to select, double-click a word, or triple-click a paragraph. Apply <strong>bold</strong>, <em>italic</em>, <u>underline</u>, <s>strike</s>, <code>inline code</code>, or <a href="https://ravia-ui.github.io/ravia/">links</a> to exact selections without losing formatting while typing.</p>
+        <h2>Included Quill-Style Capabilities</h2>
+        <ul>
+            <li><strong>Live WYSIWYG &lt;RichText&gt;:</strong> formatting stays visible as you type, with native behind-text multi-line GPU selection highlights (0 B steady-state GC).</li>
+            <li><strong>Shortcuts &amp; Markdown:</strong> <code>Cmd/Ctrl+B/I/U/E/K/Z/Y/\</code>, <code>Cmd/Ctrl+A/C/X/V</code>, plus live <code># </code>, <code>- </code>, <code>1. </code>, and <code>&gt; </code> prefixes.</li>
+            <li><strong>Typing marks &amp; Clear (Tx):</strong> toggling <strong>B</strong> or <em>I</em> with a collapsed caret formats upcoming typed text instead of the whole line.</li>
+        </ul>
+        <ol>
+            <li>Drag-select across these numbered items and click <strong>B</strong>, <em>I</em>, or <strong>Tx</strong>.</li>
+            <li>Select a single word and click <strong>Link</strong> (or <code>Cmd/Ctrl+K</code>) to edit its URL inline.</li>
+            <li>Press <code>Enter</code> on an empty list item to exit the list, or <code>Backspace</code> at line start to merge blocks.</li>
+        </ol>
+        <blockquote>Tip: Try the XSS Sanitize Demo button above to see untrusted scripts and javascript: links stripped automatically.</blockquote>
+        """;
+
+    private const string SampleMarkdown = """
+        # Field Notes (Markdown Import)
+        Ravia **RichTextEditor** parses *Markdown* blocks, `inline code`, ~~strikethrough~~, and [sanitized links](https://ravia-ui.github.io/ravia/).
+        ## Checklist
+        - Zero runtime reflection (NativeAOT ready)
+        - Zero managed GC allocations on steady-state renders
+        - Portable across macOS, iOS, Android, and Phase-2 Web
+        > Everything stays in UTF-8 blocks inside RichDocument.
+        """;
+
+    private const string UntrustedHtml = """
+        <h2>Untrusted HTML Sanitization</h2>
+        <script>alert('xss-stripped')</script>
+        <p onclick="evil()">Only <strong>safe formatting</strong> survives; <a href="javascript:alert(1)">javascript: links</a> lose their unsafe href while <a href="https://ravia-ui.github.io/ravia/">https links</a> remain clickable.</p>
+        <iframe src="https://evil.example/frame"></iframe>
+        <blockquote>Unsafe tags (&lt;script&gt;, &lt;style&gt;, &lt;iframe&gt;) and event attributes are dropped by the iterative allowlist parser.</blockquote>
+        """;
+
+    private RichDocument _document = new();
+    private RichTextToolbarMode _toolbarMode = RichTextToolbarMode.Standard;
+    private bool _fixedHeight = true;
+    private bool _readOnly;
+    private bool _submitOnEnter;
+    private int _exportFormat;
+    private int _submitCount;
+    private string _cachedExportText = string.Empty;
+    private string _statusSummary = string.Empty;
+    private string _lastEvent = "Loaded Release Notes preset";
+
+    protected override void OnInitialized()
+    {
+        LoadReleaseNotes();
+    }
+
+    private void LoadReleaseNotes()
+    {
+        _document = RichDocumentHtmlCodec.Parse(ReleaseNotesHtml);
+        _lastEvent = "Loaded Release Notes HTML";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void LoadMarkdownSample()
+    {
+        _document = RichDocumentMarkdownCodec.FromMarkdown(SampleMarkdown);
+        _lastEvent = "Imported Markdown sample";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void LoadUntrustedHtmlSample()
+    {
+        _document = RichDocumentHtmlCodec.Parse(UntrustedHtml);
+        _lastEvent = "Sanitized untrusted HTML (script/iframe/javascript: stripped)";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void ClearDocument()
+    {
+        _document = new RichDocument();
+        _lastEvent = "Cleared document";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void SetToolbarStandard()
+    {
+        _toolbarMode = RichTextToolbarMode.Standard;
+        _lastEvent = "Toolbar: Standard";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void SetToolbarMinimal()
+    {
+        _toolbarMode = RichTextToolbarMode.Minimal;
+        _lastEvent = "Toolbar: Minimal";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void SetToolbarNone()
+    {
+        _toolbarMode = RichTextToolbarMode.None;
+        _lastEvent = "Toolbar: None";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void ToggleFixedHeight()
+    {
+        _fixedHeight = !_fixedHeight;
+        _lastEvent = _fixedHeight ? "Fixed height (h-64) with sticky toolbar & internal scroll" : "Auto height (grows with content)";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void ToggleReadOnly()
+    {
+        _readOnly = !_readOnly;
+        _lastEvent = _readOnly ? "Switched to Read-Only mode" : "Switched to Editable mode";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void ToggleSubmitOnEnter()
+    {
+        _submitOnEnter = !_submitOnEnter;
+        _lastEvent = _submitOnEnter ? "SubmitOnEnter enabled (chat mode)" : "SubmitOnEnter disabled (Enter splits block)";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void SelectHtmlExport()
+    {
+        _exportFormat = 0;
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void SelectMarkdownExport()
+    {
+        _exportFormat = 1;
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void SelectPlainExport()
+    {
+        _exportFormat = 2;
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void RoundTripReload()
+    {
+        if (_exportFormat == 0)
+        {
+            string html = _document.ToHtml();
+            _document = RichDocumentHtmlCodec.Parse(html);
+            _lastEvent = "Round-tripped via Safe HTML";
+        }
+        else if (_exportFormat == 1)
+        {
+            string md = _document.ToMarkdown();
+            _document = RichDocumentMarkdownCodec.FromMarkdown(md);
+            _lastEvent = "Round-tripped via Markdown";
+        }
+        else
+        {
+            string plain = _document.ToPlainText();
+            _document = RichDocumentMarkdownCodec.FromPlainText(plain);
+            _lastEvent = "Round-tripped via Plain Text";
+        }
+
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void HandleDocumentChanged()
+    {
+        _lastEvent = "Document edited";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void HandleSubmit()
+    {
+        _submitCount++;
+        _lastEvent = $"OnSubmit triggered (#{_submitCount})";
+        RefreshCachedSummary();
+        StateHasChanged();
+    }
+
+    private void RefreshCachedSummary()
+    {
+        _cachedExportText = _exportFormat switch
+        {
+            0 => FormatHtmlForPreview(_document.ToHtml()),
+            1 => _document.ToMarkdown(),
+            _ => _document.ToPlainText(),
+        };
+
+        string undoState = _document.CanUndo ? "yes" : "no";
+        string redoState = _document.CanRedo ? "yes" : "no";
+        _statusSummary = $"Blocks: {_document.BlockCount} | v{_document.Version} | Undo: {undoState} | Redo: {redoState} | {_lastEvent}";
+    }
+
+    private static string FormatHtmlForPreview(string html) =>
+        html.Replace("</p><", "</p>\n<", StringComparison.Ordinal)
+            .Replace("</h1><", "</h1>\n<", StringComparison.Ordinal)
+            .Replace("</h2><", "</h2>\n<", StringComparison.Ordinal)
+            .Replace("</h3><", "</h3>\n<", StringComparison.Ordinal)
+            .Replace("</ul><", "</ul>\n<", StringComparison.Ordinal)
+            .Replace("</ol><", "</ol>\n<", StringComparison.Ordinal)
+            .Replace("</li><", "</li>\n<", StringComparison.Ordinal)
+            .Replace("</blockquote><", "</blockquote>\n<", StringComparison.Ordinal);
+}

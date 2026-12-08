@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <_RaviaCameraAndroidAar>$(MSBuildThisFileDirectory)../native/build/outputs/aar/ravia-camera-android-release.aar</_RaviaCameraAndroidAar>
+  </PropertyGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and Exists('$(_RaviaCameraAndroidAar)')">
+    <AndroidLibrary Include="$(_RaviaCameraAndroidAar)" Bind="false" />
+  </ItemGroup>
+
+  <!-- Optional bundled MLKit barcode scanning (no CameraX / no AndroidX LifecycleOwner required). -->
+  <!-- Enable via <RaviaCameraEnableMlKitBarcode>true</RaviaCameraEnableMlKitBarcode> when packing apps. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and '$(RaviaCameraEnableMlKitBarcode)' == 'true'">
+    <AndroidMavenLibrary Include="com.google.mlkit:barcode-scanning" Version="17.3.0" Bind="false" />
+  </ItemGroup>
+</Project>

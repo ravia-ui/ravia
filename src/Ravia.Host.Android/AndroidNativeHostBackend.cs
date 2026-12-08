@@ -6,12 +6,14 @@ using Android.Views;
 namespace Ravia.Host.Android;
 
 /// <summary>
-/// Internal extension implemented by Android underlay surfaces (e.g., secure <see cref="SurfaceView"/>
-/// for Widevine L1 DRM playback) so <see cref="AndroidNativeHostBackend"/> can attach the managed
-/// <see cref="View"/> directly without raw JNI handle wrapping.
+/// Public extension implemented by Android underlay surfaces (e.g., secure <see cref="SurfaceView"/>
+/// for Widevine L1 DRM playback or <c>Ravia.Camera.Android</c> live camera underlays) so
+/// <see cref="AndroidNativeHostBackend"/> can attach the managed <see cref="View"/> directly without
+/// raw JNI handle wrapping.
 /// </summary>
-internal interface IAndroidNativeHostSurface : INativeHostSurface
+public interface IAndroidNativeHostSurface : INativeHostSurface
 {
+    /// <summary>Managed Android <see cref="View"/> to mount inside the underlay container.</summary>
     View? NativeView { get; }
 }
 

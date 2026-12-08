@@ -313,6 +313,33 @@ public ref struct GpuViewportRenderContext
             releaseContext);
 
     /// <summary>
+    /// Imports an Android <c>AHardwareBuffer*</c> into this viewport handle via GPU-only Vulkan copy (0 B GC).
+    /// Returns <c>false</c> when unsupported on the host platform or when <c>MaxViewportBytes</c>
+    /// would be exceeded (setting <paramref name="budgetExceeded"/> and never closing <paramref name="fenceFd"/>
+    /// or invoking <paramref name="releaseCallback"/>).
+    /// </summary>
+    public bool TryImportAndroidHardwareBuffer(
+        nint hardwareBufferPtr,
+        int fenceFd,
+        uint expectedWidth,
+        uint expectedHeight,
+        GpuViewportFlags flags,
+        nint releaseCallback,
+        nint releaseContext,
+        out bool budgetExceeded) =>
+        _manager.TryImportAndroidHardwareBufferLocked(
+            _backend,
+            ViewportHandle,
+            hardwareBufferPtr,
+            fenceFd,
+            expectedWidth,
+            expectedHeight,
+            flags,
+            releaseCallback,
+            releaseContext,
+            out budgetExceeded);
+
+    /// <summary>
     /// Uploads RGBA8 pixels into this viewport's external texture with 0 B managed allocations.
     /// Returns <c>false</c> when <c>MaxViewportBytes</c> would be exceeded.
     /// </summary>

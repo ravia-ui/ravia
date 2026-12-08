@@ -96,6 +96,7 @@ export default defineConfig({
             { label: 'Mobile hosts (iOS & Android)', slug: 'fundamentals/mobile-hosts' },
             { label: 'Platform bridge (Ravia.Bridge)', slug: 'fundamentals/platform-bridge' },
             { label: 'Plugins, App Builder & Host Hooks', slug: 'fundamentals/plugins-and-app-builder' },
+            { label: 'Federated Native Plugins, Camera & RichText', slug: 'fundamentals/federated-native-plugins' },
             { label: 'On-demand accessibility', slug: 'fundamentals/accessibility' },
             { label: 'Live Hot Reload', slug: 'fundamentals/hot-reload' },
             { label: 'NativeAOT & memory budget', slug: 'fundamentals/native-aot' },

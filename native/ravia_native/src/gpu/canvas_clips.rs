@@ -125,6 +125,27 @@ pub const fn pack_instance_tag(
     k | rc_lo | (p << 8) | rc_b4 | (s << 16) | rc_b5 | (a << 24)
 }
 
+/// Extracts the 6-bit `rclip_slot` (`0..=63`) from `PrimitiveInstance::packed_colors[0]`.
+#[inline]
+#[must_use]
+pub const fn extract_rclip_slot(tag: u32) -> u32 {
+    ((tag >> 4) & 0x0F) | (((tag >> 15) & 1) << 4) | (((tag >> 23) & 1) << 5)
+}
+
+/// Stamps `rclip_slot` (`1..=63`) into `tag` when `tag` does not already carry a non-zero slot.
+#[inline]
+#[must_use]
+pub const fn stamp_rclip_slot_if_empty(tag: u32, rclip_slot: u32) -> u32 {
+    if rclip_slot == 0 || extract_rclip_slot(tag) != 0 {
+        return tag;
+    }
+    let rc = rclip_slot & 0x3F;
+    let rc_lo = (rc & 0x0F) << 4;
+    let rc_b4 = ((rc >> 4) & 1) << 15;
+    let rc_b5 = ((rc >> 5) & 1) << 23;
+    tag | rc_lo | rc_b4 | rc_b5
+}
+
 /// Reusable per-frame deduplicating CPU+GPU table for `<Canvas>` rounded clips (`@binding(8)`).
 pub(super) struct CanvasClipTable {
     buffer: wgpu::Buffer,
@@ -168,6 +189,64 @@ impl CanvasClipTable {
         }
         self.clips.push(entry);
         self.clips.len() as u32
+    }
+
+    /// Pushes an inner rounded-rect clip for a DOM node with both-axis clipping
+    /// (`OverflowMode::Clip` or `Scroll`) and positive inner border radius, chaining onto
+    /// `parent_slot` (`0..=63`). Returns `parent_slot` unchanged when no rounded clip applies
+    /// or the 63-slot table is full.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_node_content_clip(
+        &mut self,
+        style: &crate::abi::Style,
+        phys: super::PhysicalRect,
+        radii_px: [f32; 4],
+        border_px: f32,
+        transform: Transform2D,
+        use_affine: bool,
+        parent_slot: u32,
+    ) -> u32 {
+        if style.effective_overflow_x() == 0 || style.effective_overflow_y() == 0 {
+            return parent_slot;
+        }
+        let b = border_px.max(0.0);
+        let inner_radii = [
+            (radii_px[0] - b).max(0.0),
+            (radii_px[1] - b).max(0.0),
+            (radii_px[2] - b).max(0.0),
+            (radii_px[3] - b).max(0.0),
+        ];
+        if inner_radii[0] <= 0.25
+            && inner_radii[1] <= 0.25
+            && inner_radii[2] <= 0.25
+            && inner_radii[3] <= 0.25
+        {
+            return parent_slot;
+        }
+        let inner_w = (phys.width - b * 2.0).max(0.0);
+        let inner_h = (phys.height - b * 2.0).max(0.0);
+        if inner_w <= 0.0 || inner_h <= 0.0 {
+            return parent_slot;
+        }
+        let clip_transform = if use_affine {
+            transform
+        } else {
+            Transform2D::IDENTITY
+        };
+        let Some(entry) = GpuRoundedClip::from_local_rect(
+            [phys.x + b, phys.y + b, inner_w, inner_h],
+            inner_radii,
+            clip_transform,
+            parent_slot,
+        ) else {
+            return parent_slot;
+        };
+        let slot = self.push_clip(entry);
+        if slot == 0 {
+            parent_slot
+        } else {
+            slot
+        }
     }
 
     /// Uploads only the active non-empty rounded-clip prefix (`0 B` when unused).

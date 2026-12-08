@@ -180,6 +180,61 @@ impl SharedRenderer {
         );
         *glyph_count = glyph_count.saturating_add(1);
     }
+
+    pub(super) fn emit_node_shadow(
+        &mut self,
+        style: &crate::abi::Style,
+        phys: super::PhysicalRect,
+        radii_px: [f32; 4],
+        effect_scale: f32,
+        clip_rect_px: [f32; 4],
+        packed_fx: u32,
+    ) {
+        let shadow_horiz = if style.shadow_offset_x.is_finite() {
+            style.shadow_offset_x
+        } else {
+            0.0
+        };
+        let shadow_vert = if style.shadow_offset_y.is_finite() {
+            style.shadow_offset_y
+        } else {
+            0.0
+        };
+        let sh_blur = finite_non_neg_val(style.shadow_blur);
+        let sh_spread = if style.shadow_spread.is_finite() {
+            style.shadow_spread
+        } else {
+            0.0
+        };
+        let has_shadow_geom = sh_blur > 0.0
+            || sh_spread.abs() > 0.0
+            || shadow_horiz.abs() > 0.0
+            || shadow_vert.abs() > 0.0;
+        if has_shadow_geom
+            && style.shadow_color.is_visible()
+            && phys.width > 0.0
+            && phys.height > 0.0
+        {
+            let tag = super::KIND_SHADOW
+                | (style.shadow_color.gpu_palette_tag() << 8)
+                | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16);
+            self.push_instance(
+                PrimitiveInstance {
+                    rect_px: [phys.x, phys.y, phys.width, phys.height],
+                    radii_or_uv: radii_px,
+                    clip_rect_px,
+                    params: [
+                        shadow_horiz * effect_scale,
+                        shadow_vert * effect_scale,
+                        sh_blur * effect_scale,
+                        sh_spread * effect_scale,
+                    ],
+                    packed_colors: [tag, style.shadow_color.literal_rgba8, 0, packed_fx],
+                },
+                BatchKind::Primary,
+            );
+        }
+    }
 }
 
 #[inline]

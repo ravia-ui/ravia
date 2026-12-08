@@ -39,6 +39,14 @@ public sealed partial class InteractionController
         TextInputStateTable.TextInputSlot? slot = TryGetFocusedTextInputSlot(host);
         if (slot is null)
         {
+            if (_snapshot.FocusedComponentId != 0 &&
+                _snapshot.FocusedStableKey != 0 &&
+                host.TryGetComponent(new ComponentId(_snapshot.FocusedComponentId), out RaviaComponent? comp) &&
+                comp.AcceptsTextInput(_snapshot.FocusedStableKey))
+            {
+                return new ImeFocusState(true, isPassword: false, isReadOnly: false, hasMarkedText: false);
+            }
+
             return default;
         }
 
@@ -213,7 +221,15 @@ public sealed partial class InteractionController
     {
         ArgumentNullException.ThrowIfNull(host);
         TextInputStateTable.TextInputSlot? slot = TryGetFocusedTextInputSlot(host);
-        if (slot is null || slot.IsReadOnly || slot.IsPassword)
+        if (slot is null)
+        {
+            // Custom AcceptsTextInput editors do not track an uncommitted marked range
+            // (GetFocusedImeState reports hasMarkedText: false), so never forward preedit
+            // updates as committed text; final text arrives via HandleImeCommitText.
+            return false;
+        }
+
+        if (slot.IsReadOnly || slot.IsPassword)
         {
             return false;
         }
@@ -260,7 +276,21 @@ public sealed partial class InteractionController
     {
         ArgumentNullException.ThrowIfNull(host);
         TextInputStateTable.TextInputSlot? slot = TryGetFocusedTextInputSlot(host);
-        if (slot is null || slot.IsReadOnly || slot.IsPassword)
+        if (slot is null)
+        {
+            if (!utf8.IsEmpty &&
+                _snapshot.FocusedComponentId != 0 &&
+                _snapshot.FocusedStableKey != 0 &&
+                host.TryGetComponent(new ComponentId(_snapshot.FocusedComponentId), out RaviaComponent? comp) &&
+                comp.AcceptsTextInput(_snapshot.FocusedStableKey))
+            {
+                return comp.HandleTextInput(_snapshot.FocusedStableKey, utf8);
+            }
+
+            return false;
+        }
+
+        if (slot.IsReadOnly || slot.IsPassword)
         {
             return false;
         }

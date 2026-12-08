@@ -21,8 +21,8 @@ public readonly record struct ExternalTextureId(uint SlotIndex, uint Generation)
 /// <summary>
 /// Host-owned external GPU texture registry backed by <c>&lt;GpuViewport&gt;</c> enabling native plugins
 /// (e.g., <c>pt/video_render</c> or <c>Ravia.Camera</c>) to publish zero-copy Apple <c>IOSurfaceRef</c>
-/// frames or cross-platform <c>RGBA8</c> pixel frames from any thread with 0 B steady-state GC and
-/// 0.0% idle CPU when inactive.
+/// frames, Android <c>AHardwareBuffer*</c> frames, or cross-platform <c>RGBA8</c> pixel frames from any
+/// thread with 0 B steady-state GC and 0.0% idle CPU when inactive.
 /// </summary>
 public interface IExternalTextureHost
 {
@@ -60,6 +60,47 @@ public interface IExternalTextureHost
         nint releaseContext = 0);
 
     /// <summary>
+    /// Publishes an Android <c>AHardwareBuffer*</c> frame (plus optional POSIX <c>SYNC_FD</c>
+    /// <paramref name="fenceFd"/>, <c>-1</c> if none) from any thread for GPU-only Vulkan import on the
+    /// next demand-driven frame. Overwritten, rejected, or failed imports deterministically close
+    /// <paramref name="fenceFd"/> (on Android) and invoke <paramref name="releaseCallback"/> once.
+    /// </summary>
+    unsafe bool PublishAndroidHardwareBuffer(
+        ExternalTextureId id,
+        nint hardwareBufferPtr,
+        uint width,
+        uint height,
+        int fenceFd = -1,
+        GpuViewportFlags flags = GpuViewportFlags.None,
+        nint releaseCallback = 0,
+        nint releaseContext = 0)
+    {
+        _ = id;
+        _ = hardwareBufferPtr;
+        _ = width;
+        _ = height;
+        _ = fenceFd;
+        _ = flags;
+        if (releaseCallback != 0)
+        {
+            ((delegate* unmanaged[Cdecl]<nint, void>)releaseCallback)(releaseContext);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> once a non-budget Android <c>AHardwareBuffer</c> import failure has latched
+    /// on <paramref name="id"/>, signaling producers such as <c>AndroidExternalTextureSurface</c> to
+    /// switch cleanly to <see cref="PublishRgba8"/>.
+    /// </summary>
+    bool IsAndroidHardwareBufferFallbackActive(ExternalTextureId id)
+    {
+        _ = id;
+        return false;
+    }
+
+    /// <summary>
     /// Publishes an <c>RGBA8</c> pixel frame from any thread into a triple-buffered unmanaged
     /// <c>NativeMemory</c> staging slab (0 B managed GC, zero LOH) and wakes only the target viewport.
     /// </summary>
@@ -75,7 +116,7 @@ public interface IExternalTextureHost
     bool ClearFrame(ExternalTextureId id);
 
     /// <summary>
-    /// Unregisters <paramref name="id"/>, deterministically retiring any unconsumed Apple <c>IOSurfaceRef</c>,
+    /// Unregisters <paramref name="id"/>, deterministically retiring any unconsumed external frames,
     /// marshaling live GPU backing cleanup onto the UI thread, and freeing unmanaged staging slabs safely.
     /// </summary>
     bool UnregisterTexture(ExternalTextureId id);
@@ -83,11 +124,12 @@ public interface IExternalTextureHost
 
 /// <summary>
 /// Thread-safe, triple-buffered <see cref="IExternalTextureHost"/> implementation over <c>&lt;GpuViewport&gt;</c>
-/// with zero Rust/C-ABI changes, strict dimension and staging memory caps, UI-thread-only
-/// <see cref="IGpuViewportInvalidationHost.ClearExternalBacking"/> marshaling, and automatic
+/// with strict dimension and staging memory caps, UI-thread-only
+/// <see cref="IGpuViewportInvalidationHost.ClearExternalBacking"/> marshaling, exception-safe
+/// Apple <c>IOSurfaceRef</c> &amp; Android <c>AHardwareBuffer</c> retirement, and automatic
 /// <c>OnGpuDeviceLost</c>/remount <c>RGBA8</c> replay.
 /// </summary>
-public sealed unsafe class ExternalTextureHost : IExternalTextureHost, IDisposable
+public sealed unsafe partial class ExternalTextureHost : IExternalTextureHost, IDisposable
 {
     /// <summary>Default desktop unmanaged RGBA8 staging cap (<c>64 MiB</c>).</summary>
     public const ulong DefaultDesktopStagingBytes = 64UL * 1024 * 1024;
@@ -100,6 +142,7 @@ public sealed unsafe class ExternalTextureHost : IExternalTextureHost, IDisposab
 
     private readonly Lock _tableLock = new();
     private readonly Func<Action, bool>? _tryPostToUiThread;
+    private readonly Action<int>? _closeFenceFd;
     private readonly ulong _maxStagingBytes;
     private SlotRecord[] _slots = new SlotRecord[8];
     private long _allocatedStagingBytes;
@@ -111,13 +154,18 @@ public sealed unsafe class ExternalTextureHost : IExternalTextureHost, IDisposab
         public TextureSlot? Slot;
     }
 
-    /// <summary>Creates an <see cref="ExternalTextureHost"/> with an optional UI-thread poster and staging cap.</summary>
+    /// <summary>
+    /// Creates an <see cref="ExternalTextureHost"/> with an optional UI-thread poster, staging cap,
+    /// and optional testable POSIX <c>fenceFd</c> closer seam.
+    /// </summary>
     public ExternalTextureHost(
         Func<Action, bool>? tryPostToUiThread = null,
-        ulong maxStagingBytes = DefaultDesktopStagingBytes)
+        ulong maxStagingBytes = DefaultDesktopStagingBytes,
+        Action<int>? closeFenceFd = null)
     {
         _tryPostToUiThread = tryPostToUiThread;
         _maxStagingBytes = maxStagingBytes > 0 ? maxStagingBytes : DefaultDesktopStagingBytes;
+        _closeFenceFd = closeFenceFd;
     }
 
     /// <inheritdoc />
@@ -210,6 +258,51 @@ public sealed unsafe class ExternalTextureHost : IExternalTextureHost, IDisposab
         }
 
         return slot.PublishAppleIoSurface(ioSurfaceRef, width, height, flags, releaseCallback, releaseContext);
+    }
+
+    /// <inheritdoc />
+    public bool PublishAndroidHardwareBuffer(
+        ExternalTextureId id,
+        nint hardwareBufferPtr,
+        uint width,
+        uint height,
+        int fenceFd = -1,
+        GpuViewportFlags flags = GpuViewportFlags.None,
+        nint releaseCallback = 0,
+        nint releaseContext = 0)
+    {
+        if (hardwareBufferPtr == 0 ||
+            width == 0 || height == 0 ||
+            width > MaxAllowedTextureDimension || height > MaxAllowedTextureDimension)
+        {
+            CloseFenceFd(fenceFd);
+            InvokeReleaseCallback(releaseCallback, releaseContext);
+            return false;
+        }
+
+        TextureSlot? slot = ResolveSlot(id);
+        if (slot is null)
+        {
+            CloseFenceFd(fenceFd);
+            InvokeReleaseCallback(releaseCallback, releaseContext);
+            return false;
+        }
+
+        return slot.PublishAndroidHardwareBuffer(
+            hardwareBufferPtr,
+            fenceFd,
+            width,
+            height,
+            flags,
+            releaseCallback,
+            releaseContext);
+    }
+
+    /// <inheritdoc />
+    public bool IsAndroidHardwareBufferFallbackActive(ExternalTextureId id)
+    {
+        TextureSlot? slot = ResolveSlot(id);
+        return slot?.IsAndroidHardwareBufferFallbackActive ?? false;
     }
 
     /// <inheritdoc />
@@ -414,522 +507,33 @@ public sealed unsafe class ExternalTextureHost : IExternalTextureHost, IDisposab
         }
     }
 
+    private void CloseFenceFd(int fd)
+    {
+        if (fd < 0)
+        {
+            return;
+        }
+
+        if (_closeFenceFd is not null)
+        {
+            _closeFenceFd(fd);
+            return;
+        }
+
+        if (OperatingSystem.IsAndroid())
+        {
+            _ = PosixClose(fd);
+        }
+    }
+
+    [LibraryImport("libc", EntryPoint = "close")]
+    private static partial int PosixClose(int fd);
+
     private static void InvokeReleaseCallback(nint releaseCallback, nint releaseContext)
     {
         if (releaseCallback != 0)
         {
             ((delegate* unmanaged[Cdecl]<nint, void>)releaseCallback)(releaseContext);
         }
-    }
-
-    private struct StagingSlab
-    {
-        public byte* Pointer;
-        public nuint CapacityBytes;
-        public uint Width;
-        public uint Height;
-        public uint StrideBytes;
-        public nuint UsedBytes;
-        public GpuViewportFlags Flags;
-    }
-
-    private sealed class TextureSlot
-    {
-        private readonly ExternalTextureHost _owner;
-        private readonly Lock _slotLock = new();
-        private readonly Lock _writeLock = new();
-        private readonly StagingSlab[] _slabs = new StagingSlab[3];
-
-        private IGpuViewportInvalidationHost? _invalidationHost;
-        private GpuViewportHandle _lastHandle;
-        private uint _lastEpoch;
-
-        private nint _pendingIoSurface;
-        private uint _pendingIoWidth;
-        private uint _pendingIoHeight;
-        private GpuViewportFlags _pendingIoFlags;
-        private nint _pendingIoReleaseCallback;
-        private nint _pendingIoReleaseContext;
-
-        private int _publishedIndex = -1;
-        private int _writingIndex = -1;
-        private int _readingIndex = -1;
-        private bool _hasUnconsumedRgba;
-        private bool _hasClearPending;
-        private bool _freePending;
-        private bool _disposed;
-        private ulong _contentGeneration;
-
-        public TextureSlot(ExternalTextureHost owner, GpuViewportOptions options)
-        {
-            _owner = owner;
-            Viewport = new ExternalTextureViewport(this, options);
-        }
-
-        public ExternalTextureViewport Viewport { get; }
-
-        public void AttachInvalidationHost(IGpuViewportInvalidationHost? host)
-        {
-            lock (_slotLock)
-            {
-                _invalidationHost = host;
-                if (host is null)
-                {
-                    // Unmounted: force replay of retained RGBA8 slab if remounted later.
-                    _lastHandle = GpuViewportHandle.None;
-                    _lastEpoch = 0;
-                }
-            }
-        }
-
-        public void OnGpuDeviceLost()
-        {
-            lock (_slotLock)
-            {
-                _lastHandle = GpuViewportHandle.None;
-                _lastEpoch = 0;
-            }
-        }
-
-        public bool PublishAppleIoSurface(
-            nint ioSurfaceRef,
-            uint width,
-            uint height,
-            GpuViewportFlags flags,
-            nint releaseCallback,
-            nint releaseContext)
-        {
-            nint supersededCallback = 0;
-            nint supersededContext = 0;
-            IGpuViewportInvalidationHost? host;
-            bool rejected = false;
-
-            lock (_slotLock)
-            {
-                if (_disposed)
-                {
-                    rejected = true;
-                    host = null;
-                }
-                else
-                {
-                    if (_pendingIoSurface != 0)
-                    {
-                        supersededCallback = _pendingIoReleaseCallback;
-                        supersededContext = _pendingIoReleaseContext;
-                    }
-
-                    _pendingIoSurface = ioSurfaceRef;
-                    _pendingIoWidth = width;
-                    _pendingIoHeight = height;
-                    _pendingIoFlags = flags;
-                    _pendingIoReleaseCallback = releaseCallback;
-                    _pendingIoReleaseContext = releaseContext;
-                    _hasUnconsumedRgba = false;
-                    _hasClearPending = false;
-                    _contentGeneration++;
-                    host = _invalidationHost;
-                }
-            }
-
-            if (rejected)
-            {
-                InvokeReleaseCallback(releaseCallback, releaseContext);
-                return false;
-            }
-
-            if (supersededCallback != 0)
-            {
-                InvokeReleaseCallback(supersededCallback, supersededContext);
-            }
-
-            host?.RequestRedraw(Viewport);
-            return true;
-        }
-
-        public bool PublishRgba8(
-            ReadOnlySpan<byte> rgba8,
-            uint width,
-            uint height,
-            uint strideBytes,
-            nuint totalBytes,
-            GpuViewportFlags flags)
-        {
-            lock (_writeLock)
-            {
-                int writeIndex;
-                byte* destPtr;
-                nuint existingCap;
-
-                lock (_slotLock)
-                {
-                    if (_disposed)
-                    {
-                        return false;
-                    }
-
-                    writeIndex = PickFreeWriteSlabLocked();
-                    existingCap = _slabs[writeIndex].CapacityBytes;
-                    destPtr = _slabs[writeIndex].Pointer;
-
-                    if (existingCap < totalBytes)
-                    {
-                        long delta = (long)(totalBytes - existingCap);
-                        if (!_owner.TryReserveStagingDelta(delta))
-                        {
-                            return false;
-                        }
-
-                        byte* resized;
-                        try
-                        {
-                            resized = destPtr == null
-                                ? (byte*)NativeMemory.Alloc(totalBytes)
-                                : (byte*)NativeMemory.Realloc(destPtr, totalBytes);
-                        }
-                        catch
-                        {
-                            _owner.ReleaseStagingBytes(delta);
-                            throw;
-                        }
-
-                        destPtr = resized;
-                        _slabs[writeIndex].Pointer = resized;
-                        _slabs[writeIndex].CapacityBytes = totalBytes;
-                    }
-
-                    _writingIndex = writeIndex;
-                }
-
-                // Lock-free unmanaged memcpy into dedicated writer slab (0 B managed GC).
-                int copyLen = (int)Math.Min((ulong)rgba8.Length, (ulong)totalBytes);
-                fixed (byte* srcPtr = rgba8)
-                {
-                    Buffer.MemoryCopy(srcPtr, destPtr, (long)totalBytes, copyLen);
-                }
-
-                if ((nuint)copyLen < totalBytes)
-                {
-                    NativeMemory.Clear(destPtr + copyLen, totalBytes - (nuint)copyLen);
-                }
-
-                nint supersededCallback = 0;
-                nint supersededContext = 0;
-                IGpuViewportInvalidationHost? host = null;
-                bool published = false;
-
-                lock (_slotLock)
-                {
-                    _writingIndex = -1;
-                    if (_disposed)
-                    {
-                        if (_freePending && _readingIndex == -1)
-                        {
-                            FreeAllSlabsLocked();
-                        }
-                    }
-                    else
-                    {
-                        ref StagingSlab slab = ref _slabs[writeIndex];
-                        slab.Width = width;
-                        slab.Height = height;
-                        slab.StrideBytes = strideBytes;
-                        slab.UsedBytes = totalBytes;
-                        slab.Flags = flags;
-                        _publishedIndex = writeIndex;
-                        _hasUnconsumedRgba = true;
-                        _hasClearPending = false;
-                        _contentGeneration++;
-
-                        if (_pendingIoSurface != 0)
-                        {
-                            supersededCallback = _pendingIoReleaseCallback;
-                            supersededContext = _pendingIoReleaseContext;
-                            _pendingIoSurface = 0;
-                            _pendingIoReleaseCallback = 0;
-                            _pendingIoReleaseContext = 0;
-                        }
-
-                        host = _invalidationHost;
-                        published = true;
-                    }
-                }
-
-                if (supersededCallback != 0)
-                {
-                    InvokeReleaseCallback(supersededCallback, supersededContext);
-                }
-
-                if (published)
-                {
-                    host?.RequestRedraw(Viewport);
-                }
-
-                return published;
-            }
-        }
-
-        public bool ShouldExecuteClearBacking(GpuViewportHandle handle, ulong expectedGeneration)
-        {
-            lock (_slotLock)
-            {
-                return _contentGeneration == expectedGeneration &&
-                    (_disposed || (_hasClearPending && _lastHandle == handle));
-            }
-        }
-
-        public void ClearFrame()
-        {
-            nint pendingCallback = 0;
-            nint pendingContext = 0;
-            IGpuViewportInvalidationHost? host;
-            GpuViewportHandle liveHandle;
-            ulong clearGen;
-
-            lock (_slotLock)
-            {
-                if (_pendingIoSurface != 0)
-                {
-                    pendingCallback = _pendingIoReleaseCallback;
-                    pendingContext = _pendingIoReleaseContext;
-                    _pendingIoSurface = 0;
-                    _pendingIoReleaseCallback = 0;
-                    _pendingIoReleaseContext = 0;
-                }
-
-                _publishedIndex = -1;
-                _hasUnconsumedRgba = false;
-                _hasClearPending = true;
-                clearGen = ++_contentGeneration;
-                host = _invalidationHost;
-                liveHandle = _lastHandle;
-            }
-
-            if (pendingCallback != 0)
-            {
-                InvokeReleaseCallback(pendingCallback, pendingContext);
-            }
-
-            if (host is not null && liveHandle.IsValid)
-            {
-                _owner.PostClearExternalBacking(this, host, liveHandle, clearGen);
-                host.RequestRedraw(Viewport);
-            }
-        }
-
-        public void Render(ref GpuViewportRenderContext context)
-        {
-            nint ioSurface = 0;
-            uint ioWidth = 0;
-            uint ioHeight = 0;
-            GpuViewportFlags ioFlags = GpuViewportFlags.None;
-            nint ioReleaseCallback = 0;
-            nint ioReleaseContext = 0;
-
-            int readIndex = -1;
-            byte* readPtr = null;
-            uint readWidth = 0;
-            uint readHeight = 0;
-            uint readStride = 0;
-            int readBytes = 0;
-            GpuViewportFlags readFlags = GpuViewportFlags.None;
-            bool clearPending;
-            IGpuViewportInvalidationHost? clearHost = null;
-
-            lock (_slotLock)
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                bool targetChanged = context.ViewportHandle != _lastHandle || context.DeviceEpoch != _lastEpoch;
-                _lastHandle = context.ViewportHandle;
-                _lastEpoch = context.DeviceEpoch;
-                clearPending = _hasClearPending;
-                _hasClearPending = false;
-                if (clearPending)
-                {
-                    clearHost = _invalidationHost;
-                }
-
-                if (_pendingIoSurface != 0)
-                {
-                    ioSurface = _pendingIoSurface;
-                    ioWidth = _pendingIoWidth;
-                    ioHeight = _pendingIoHeight;
-                    ioFlags = _pendingIoFlags;
-                    ioReleaseCallback = _pendingIoReleaseCallback;
-                    ioReleaseContext = _pendingIoReleaseContext;
-                    _pendingIoSurface = 0;
-                    _pendingIoReleaseCallback = 0;
-                    _pendingIoReleaseContext = 0;
-                }
-                else if (_publishedIndex >= 0 && (_hasUnconsumedRgba || targetChanged))
-                {
-                    readIndex = _publishedIndex;
-                    _readingIndex = readIndex;
-                    _hasUnconsumedRgba = false;
-                    ref StagingSlab slab = ref _slabs[readIndex];
-                    readPtr = slab.Pointer;
-                    readWidth = slab.Width;
-                    readHeight = slab.Height;
-                    readStride = slab.StrideBytes;
-                    readBytes = (int)slab.UsedBytes;
-                    readFlags = slab.Flags;
-                }
-            }
-
-            if (clearPending)
-            {
-                if (clearHost is not null && context.ViewportHandle.IsValid)
-                {
-                    clearHost.ClearExternalBacking(context.ViewportHandle);
-                    clearHost.PollExternalRetirements();
-                }
-
-                return;
-            }
-
-            if (ioSurface != 0)
-            {
-                bool imported = context.TryImportAppleIoSurface(
-                    ioSurface,
-                    ioWidth,
-                    ioHeight,
-                    ioFlags,
-                    ioReleaseCallback,
-                    ioReleaseContext);
-                if (!imported)
-                {
-                    InvokeReleaseCallback(ioReleaseCallback, ioReleaseContext);
-                }
-
-                return;
-            }
-
-            if (readIndex >= 0)
-            {
-                try
-                {
-                    if (readPtr != null && readBytes > 0)
-                    {
-                        var span = new ReadOnlySpan<byte>(readPtr, readBytes);
-                        _ = context.TryUploadRgba8(span, readWidth, readHeight, readStride, readFlags);
-                    }
-                }
-                finally
-                {
-                    lock (_slotLock)
-                    {
-                        _readingIndex = -1;
-                        if (_freePending && _writingIndex == -1)
-                        {
-                            FreeAllSlabsLocked();
-                        }
-                    }
-                }
-            }
-        }
-
-        public void DisposeSlot()
-        {
-            nint pendingCallback = 0;
-            nint pendingContext = 0;
-            IGpuViewportInvalidationHost? host;
-            GpuViewportHandle liveHandle;
-            ulong disposeGen;
-
-            lock (_slotLock)
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                _disposed = true;
-                disposeGen = ++_contentGeneration;
-                if (_pendingIoSurface != 0)
-                {
-                    pendingCallback = _pendingIoReleaseCallback;
-                    pendingContext = _pendingIoReleaseContext;
-                    _pendingIoSurface = 0;
-                    _pendingIoReleaseCallback = 0;
-                    _pendingIoReleaseContext = 0;
-                }
-
-                _publishedIndex = -1;
-                _hasUnconsumedRgba = false;
-                host = _invalidationHost;
-                liveHandle = _lastHandle;
-                _lastHandle = GpuViewportHandle.None;
-                _invalidationHost = null;
-
-                if (_writingIndex == -1 && _readingIndex == -1)
-                {
-                    FreeAllSlabsLocked();
-                }
-                else
-                {
-                    _freePending = true;
-                }
-            }
-
-            if (pendingCallback != 0)
-            {
-                InvokeReleaseCallback(pendingCallback, pendingContext);
-            }
-
-            if (host is not null && liveHandle.IsValid)
-            {
-                _owner.PostClearExternalBacking(this, host, liveHandle, disposeGen);
-                host.RequestRedraw(Viewport);
-            }
-        }
-
-        private int PickFreeWriteSlabLocked()
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                if (i != _publishedIndex && i != _readingIndex)
-                {
-                    return i;
-                }
-            }
-
-            return 0;
-        }
-
-        private void FreeAllSlabsLocked()
-        {
-            _freePending = false;
-            long freedTotal = 0;
-            for (int i = 0; i < 3; i++)
-            {
-                if (_slabs[i].Pointer != null)
-                {
-                    NativeMemory.Free(_slabs[i].Pointer);
-                    freedTotal += (long)_slabs[i].CapacityBytes;
-                    _slabs[i] = default;
-                }
-            }
-
-            if (freedTotal > 0)
-            {
-                _owner.ReleaseStagingBytes(freedTotal);
-            }
-        }
-    }
-
-    private sealed class ExternalTextureViewport(TextureSlot slot, GpuViewportOptions options) : IGpuViewport
-    {
-        public GpuViewportOptions Options => options;
-
-        public void AttachInvalidationHost(IGpuViewportInvalidationHost? host) =>
-            slot.AttachInvalidationHost(host);
-
-        public void OnGpuDeviceLost() => slot.OnGpuDeviceLost();
-
-        public void Render(ref GpuViewportRenderContext context) => slot.Render(ref context);
     }
 }

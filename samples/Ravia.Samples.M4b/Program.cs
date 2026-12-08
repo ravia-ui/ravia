@@ -64,6 +64,7 @@ if (smokeCheck && exitCode == 0)
 {
     M5dFlightStatusCard.RunAotSelfCheck();
     M6a1AppBuilderSelfCheck.RunAotSelfCheck();
+    M6a2NativePluginsSelfCheck.RunAotSelfCheck();
 }
 
 return exitCode;

@@ -79,6 +79,47 @@ pub unsafe extern "C" fn ravia_surface_viewport_import_apple_iosurface(
     }))
 }
 
+/// Imports an Android `AHardwareBuffer*` into a live [`RaviaSurface`] viewport via GPU-only Vulkan copy.
+///
+/// On error, `fence_fd` is never closed and `release_cb` is never invoked.
+///
+/// # Safety
+/// `surface` must be valid; `ahb_ptr` must be a live `AHardwareBuffer*`; when `release_cb` is `Some`,
+/// it must be safe to invoke once with `release_ctx` after GPU copy work finishes.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_surface_viewport_import_android_hardware_buffer(
+    surface: *mut RaviaSurface,
+    handle: RaviaViewportHandle,
+    ahb_ptr: *const c_void,
+    fence_fd: i32,
+    expected_width: u32,
+    expected_height: u32,
+    flags: u32,
+    release_cb: Option<ExternalReleaseCallback>,
+    release_ctx: *mut c_void,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(surface.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Validated non-null aligned surface pointer.
+        let surf = unsafe { &mut *surface };
+        // SAFETY: Caller upholds `ahb_ptr` and `release_cb` invariants.
+        unsafe {
+            surf.renderer_mut().import_viewport_android_hardware_buffer(
+                handle,
+                ahb_ptr,
+                fence_fd,
+                expected_width,
+                expected_height,
+                flags,
+                release_cb,
+                release_ctx,
+            )
+        }
+    }))
+}
+
 /// Uploads tight or strided `RGBA8` pixels into a live [`RaviaSurface`] viewport.
 ///
 /// # Safety
@@ -185,6 +226,47 @@ pub unsafe extern "C" fn ravia_headless_viewport_import_apple_iosurface(
             hd.renderer_mut().import_viewport_apple_iosurface(
                 handle,
                 iosurface,
+                expected_width,
+                expected_height,
+                flags,
+                release_cb,
+                release_ctx,
+            )
+        }
+    }))
+}
+
+/// Imports an Android `AHardwareBuffer*` into a [`RaviaHeadless`] viewport via GPU-only Vulkan copy.
+///
+/// On error, `fence_fd` is never closed and `release_cb` is never invoked.
+///
+/// # Safety
+/// `headless` must be valid; `ahb_ptr` must be a live `AHardwareBuffer*`; when `release_cb` is `Some`,
+/// it must be safe to invoke once with `release_ctx` after GPU copy work finishes.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_headless_viewport_import_android_hardware_buffer(
+    headless: *mut RaviaHeadless,
+    handle: RaviaViewportHandle,
+    ahb_ptr: *const c_void,
+    fence_fd: i32,
+    expected_width: u32,
+    expected_height: u32,
+    flags: u32,
+    release_cb: Option<ExternalReleaseCallback>,
+    release_ctx: *mut c_void,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(headless.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Validated non-null aligned headless pointer.
+        let hd = unsafe { &mut *headless };
+        // SAFETY: Caller upholds `ahb_ptr` and `release_cb` invariants.
+        unsafe {
+            hd.renderer_mut().import_viewport_android_hardware_buffer(
+                handle,
+                ahb_ptr,
+                fence_fd,
                 expected_width,
                 expected_height,
                 flags,

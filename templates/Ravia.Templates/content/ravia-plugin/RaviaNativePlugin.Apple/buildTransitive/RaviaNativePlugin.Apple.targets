@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <_PluginIdentAppleXcFramework>$(MSBuildThisFileDirectory)../native/build/PluginIdentApple.xcframework</_PluginIdentAppleXcFramework>
+    <_PluginIdentAppleMacOsFw>$(_PluginIdentAppleXcFramework)/macos-arm64/PluginIdentApple.framework/PluginIdentApple</_PluginIdentAppleMacOsFw>
+  </PropertyGroup>
+
+  <!-- iOS: link dynamic .xcframework via NativeReference (zero ObjC Sharpie binding project). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and Exists('$(_PluginIdentAppleXcFramework)')">
+    <NativeReference Include="$(_PluginIdentAppleXcFramework)">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+    </NativeReference>
+  </ItemGroup>
+
+  <!-- macOS: copy built framework binary alongside output; loaded via NativeLibrary.SetDllImportResolver (no link-time -framework flag). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_PluginIdentAppleMacOsFw)')">
+    <ContentWithTargetPath Include="$(_PluginIdentAppleMacOsFw)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>PluginIdentApple.framework/PluginIdentApple</TargetPath>
+    </ContentWithTargetPath>
+  </ItemGroup>
+</Project>

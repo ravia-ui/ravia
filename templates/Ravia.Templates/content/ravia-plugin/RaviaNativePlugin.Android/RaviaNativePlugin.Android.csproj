@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <PackageId>__RAVIA_PACKAGE_ID__.Android</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Android Kotlin @JvmStatic .aar adapter for RaviaNativePlugin (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
+    <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../RaviaNativePlugin.Abstractions/RaviaNativePlugin.Abstractions.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host.Android/Ravia.Host.Android.csproj" Condition="'$(RaviaRepoRoot)' != ''" />
+    <PackageReference Include="Ravia.Host.Android" Version="$(RaviaVersion)" Condition="'$(RaviaRepoRoot)' == ''" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/RaviaNativePlugin.Android.targets" Pack="true" PackagePath="buildTransitive/RaviaNativePlugin.Android.targets" />
+    <None Include="buildTransitive/RaviaNativePlugin.Android.targets" Pack="true" PackagePath="build/RaviaNativePlugin.Android.targets" />
+  </ItemGroup>
+</Project>

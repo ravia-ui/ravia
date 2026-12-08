@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>__RAVIA_PACKAGE_ID__.Abstractions</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Platform-neutral Ravia UI federated native plugin abstractions and in-memory test fake.</Description>
+    <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
+    <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != ''">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia/Ravia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+    <PackageReference Include="Ravia.Bridge" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
+  </ItemGroup>
+</Project>

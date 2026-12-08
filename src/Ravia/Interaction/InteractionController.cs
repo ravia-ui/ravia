@@ -766,9 +766,15 @@ public sealed partial class InteractionController
             return HandleTabFocus(arena, host, modifiers);
         }
 
-        bool focusedIsMultilineText = _snapshot.FocusedComponentId != 0 &&
+        bool focusedAcceptsTextInput = _snapshot.FocusedComponentId != 0 &&
             _snapshot.FocusedStableKey != 0 &&
-            host.TextInputStates.TryGetSlot(_snapshot.FocusedComponentId, _snapshot.FocusedStableKey) is { IsMultiline: true };
+            host.TryGetComponent(new ComponentId(_snapshot.FocusedComponentId), out RaviaComponent? focusedTextComp) &&
+            focusedTextComp.AcceptsTextInput(_snapshot.FocusedStableKey);
+
+        bool focusedIsMultilineText = focusedAcceptsTextInput ||
+            (_snapshot.FocusedComponentId != 0 &&
+             _snapshot.FocusedStableKey != 0 &&
+             host.TextInputStates.TryGetSlot(_snapshot.FocusedComponentId, _snapshot.FocusedStableKey) is { IsMultiline: true });
 
         if (key is KeyCode.PageUp or KeyCode.PageDown &&
             !focusedIsMultilineText &&
@@ -801,14 +807,14 @@ public sealed partial class InteractionController
         }
 
         // Window/route-scoped <ShortcutScope> runs before <SelectionArea> and focused element KeyDown.
-        if (TryDispatchShortcut(arena, host, key, modifiers, isRepeat, isTextInputFocused: false))
+        if (TryDispatchShortcut(arena, host, key, modifiers, isRepeat, isTextInputFocused: focusedAcceptsTextInput))
         {
             return true;
         }
 
         // Non-Focusable <SelectionArea> shortcuts (Cmd/Ctrl+C, Cmd/Ctrl+A, Escape) run after <TextInput>
-        // and before the FocusedComponentId == 0 early return.
-        if (TryHandleSelectionKeyDown(arena, host, key, modifiers))
+        // and custom AcceptsTextInput editors, and before the FocusedComponentId == 0 early return.
+        if (!focusedAcceptsTextInput && TryHandleSelectionKeyDown(arena, host, key, modifiers))
         {
             return true;
         }

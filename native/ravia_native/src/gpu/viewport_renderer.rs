@@ -175,6 +175,50 @@ impl super::SharedRenderer {
         res
     }
 
+    /// Imports an Android `AHardwareBuffer*` via GPU-only Vulkan copy into `handle`.
+    ///
+    /// # Safety
+    /// Caller upholds `ahb_ptr` and `release_cb` invariants from
+    /// [`super::viewport::ViewportRegistry::import_android_hardware_buffer`].
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::import_android_hardware_buffer`] errors.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn import_viewport_android_hardware_buffer(
+        &mut self,
+        handle: RaviaViewportHandle,
+        ahb_ptr: *const c_void,
+        fence_fd: i32,
+        expected_width: u32,
+        expected_height: u32,
+        flags: u32,
+        release_cb: Option<ExternalReleaseCallback>,
+        release_ctx: *mut c_void,
+    ) -> Result<(), RaviaStatus> {
+        let mut invalidated = false;
+        // SAFETY: Caller upholds `ahb_ptr` and `release_cb` invariants.
+        let res = unsafe {
+            self.viewports.import_android_hardware_buffer(
+                &self.device,
+                &self.queue,
+                &self.standalone_image_layout,
+                handle,
+                ahb_ptr,
+                fence_fd,
+                expected_width,
+                expected_height,
+                flags,
+                release_cb,
+                release_ctx,
+                &mut invalidated,
+            )
+        };
+        if invalidated {
+            self.cached_frame_invalidated = true;
+        }
+        res
+    }
+
     /// Uploads tight or strided `RGBA8` pixels into `handle`.
     ///
     /// # Errors

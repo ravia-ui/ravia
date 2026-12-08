@@ -637,3 +637,65 @@ fn headless_sharp_dashed_rect_translucent_canvas_polyline_and_canvas_image_lru_p
         "right_px={right_px:?}"
     );
 }
+
+#[test]
+fn headless_dom_rounded_overflow_clip_clips_child_sharp_corners() {
+    let Ok(mut headless) = RaviaHeadless::create(120, 120) else {
+        return;
+    };
+    let mut ctx = RaviaContext::new();
+
+    // Root background (dark blue), rounded card (80x80 at (20,20), radius 20, border 2, overflow Clip)
+    // containing a sharp square bright-red child filling the entire card (toolbar / highlighted button case).
+    let mut root = make_node(ELEMENT_KIND_CONTAINER, 120.0, 120.0);
+    root.style.background = lit(0x0000_FFFF);
+    root.style.padding = crate::abi::Edges {
+        top: 20.0,
+        right: 20.0,
+        bottom: 20.0,
+        left: 20.0,
+    };
+    root.first_child_index = 1;
+    root.child_count = 1;
+
+    let mut card = make_node(ELEMENT_KIND_CONTAINER, 80.0, 80.0);
+    card.style.background = lit(0x2020_20FF);
+    card.style.border_color = lit(0xFFFF_FFFF);
+    card.style.border_width = 2.0;
+    card.style.border_radius = crate::abi::Corners {
+        top_left: 20.0,
+        top_right: 20.0,
+        bottom_right: 20.0,
+        bottom_left: 20.0,
+    };
+    card.style.overflow = 1; // OverflowMode::Clip
+    card.first_child_index = 2;
+    card.child_count = 1;
+
+    let mut child = make_node(ELEMENT_KIND_CONTAINER, 80.0, 80.0);
+    child.style.background = lit(0xFF00_00FF); // Bright red square (radius 0)
+
+    let nodes = [root, card, child];
+    let mut boxes = [LayoutBox::default(); 3];
+    let pkt = base_packet(&nodes, &mut boxes, 120.0, 120.0);
+    let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
+    let mut out = vec![0_u8; 120 * 120 * 4];
+    let _ = headless
+        .render_rgba8(&mut ctx, &mut validated, Some(&mut out))
+        .expect("render");
+
+    // Top-left corner of the card's bounding box (21, 21) lies outside the 20px rounded corner:
+    // the red child MUST be clipped out completely (stays root blue, zero red leak!).
+    let corner_px = pixel(&out, 120, 21, 21);
+    assert!(
+        corner_px[0] < 20 && corner_px[2] > 230,
+        "corner_px={corner_px:?} leaked red outside rounded OverflowMode::Clip container"
+    );
+
+    // Interior center (60, 60) must show the bright red child cleanly.
+    let center_px = pixel(&out, 120, 60, 60);
+    assert!(
+        center_px[0] > 230 && center_px[2] < 20,
+        "center_px={center_px:?}"
+    );
+}

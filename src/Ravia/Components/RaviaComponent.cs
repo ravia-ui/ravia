@@ -845,6 +845,73 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     }
 
     /// <summary>
+    /// Reads the current normalized UTF-8 byte selection and caret offset for a <c>&lt;TextInput&gt;</c>
+    /// or <c>&lt;TextArea&gt;</c> owned by this component (0 B GC).
+    /// </summary>
+    protected bool TryGetInputSelection(
+        uint inputStableKey,
+        out int selectionStartByte,
+        out int selectionEndByte,
+        out int caretByte)
+    {
+        if (_host is not null && _id.IsValid && inputStableKey != 0)
+        {
+            return _host.TextInputStates.TryGetSelection(
+                _id.Value,
+                inputStableKey,
+                out selectionStartByte,
+                out selectionEndByte,
+                out caretByte);
+        }
+
+        selectionStartByte = 0;
+        selectionEndByte = 0;
+        caretByte = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Programmatically sets the UTF-8 byte selection anchor and caret on a <c>&lt;TextInput&gt;</c>
+    /// or <c>&lt;TextArea&gt;</c> owned by this component (0 B GC).
+    /// </summary>
+    protected bool SetInputSelection(uint inputStableKey, int anchorByte, int caretByte) =>
+        _host is not null && _id.IsValid && inputStableKey != 0 &&
+        _host.TextInputStates.SetSelection(_id, inputStableKey, anchorByte, caretByte, _host);
+
+    /// <summary>Optional proportional-font text measurement and hit-testing provider attached to the host.</summary>
+    protected ITextMetricsProvider? TextMetrics => _host?.TextMetrics;
+
+    /// <summary>Optional OS clipboard attached to the host, or <c>null</c> when unavailable.</summary>
+    protected Ravia.Bridge.IClipboard? Clipboard => _host?.Clipboard;
+
+    /// <summary>
+    /// Reads the latest post-layout viewport-space <see cref="LayoutBox"/> for <paramref name="stableKey"/>
+    /// owned by this component (<c>O(1)</c> zero-GC with <paramref name="nodeIndexHint"/>).
+    /// </summary>
+    protected bool TryGetActiveLayoutBox(uint stableKey, ref uint nodeIndexHint, out LayoutBox box)
+    {
+        if (_host is not null && _id.IsValid && stableKey != 0)
+        {
+            return _host.TryGetActiveLayoutBox(_id, stableKey, ref nodeIndexHint, out box);
+        }
+
+        box = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when a focused non-<c>&lt;TextInput&gt;</c> node owned by this component
+    /// accepts direct keyboard/IME UTF-8 text input via <see cref="HandleTextInput"/>.
+    /// </summary>
+    public virtual bool AcceptsTextInput(uint stableKey) => false;
+
+    /// <summary>
+    /// Optional zero-GC hook invoked when a focused non-<c>&lt;TextInput&gt;</c> node owned by this
+    /// component receives printable UTF-8 text from OS keyboard or IME commit.
+    /// </summary>
+    public virtual bool HandleTextInput(uint stableKey, ReadOnlySpan<byte> utf8) => false;
+
+    /// <summary>
     /// Invoked once when this component is unmounted and pruned from its <see cref="IComponentHost"/>
     /// (followed automatically by <see cref="IDisposable.Dispose"/> when implemented).
     /// </summary>

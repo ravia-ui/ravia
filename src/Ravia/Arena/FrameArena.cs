@@ -135,6 +135,9 @@ public sealed unsafe partial class FrameArena : IDisposable
     /// <summary>Root node index preserved in the previous half-arena, or <see cref="ElementNode.NoneIndex"/> if empty.</summary>
     public uint PreviousRootNodeIndex => _previousRootNodeIndex;
 
+    /// <summary>True after <see cref="Dispose"/> has released this arena's unmanaged slab.</summary>
+    internal bool IsDisposed => _disposed;
+
     /// <summary>Logical viewport width of the active frame in points.</summary>
     public float LogicalWidth => _logicalWidth;
 
@@ -435,6 +438,7 @@ public sealed unsafe partial class FrameArena : IDisposable
             _previousVisualEffectCount = _visualEffectCount;
             _previousNodeExtCount = _nodeExtCount;
             _previousRichTextSpanCount = _richTextSpanCount;
+            _previousComponentSelectionHighlightCount = _componentSelectionHighlightCount;
             _previousImageCropCount = _imageCropCount;
             _previousGradientCount = _gradientCount;
             _previousCanvasCommandCount = _canvasCommandCount;
@@ -451,6 +455,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         _nodeExtCount = 0;
         _richTextSpanCount = 0;
         _selectionHighlightCount = 0;
+        _componentSelectionHighlightCount = 0;
         _imageCropCount = 0;
         _gradientCount = 0;
         _canvasCommandCount = 0;
@@ -763,6 +768,11 @@ public sealed unsafe partial class FrameArena : IDisposable
         _nodeExtCount = checkpoint.NodeExtCount;
         _richTextSpanCount = checkpoint.RichTextSpanCount;
         _selectionHighlightCount = checkpoint.SelectionHighlightCount;
+        if (_componentSelectionHighlightCount > _selectionHighlightCount)
+        {
+            _componentSelectionHighlightCount = _selectionHighlightCount;
+        }
+
         _imageCropCount = checkpoint.ImageCropCount;
         _gradientCount = checkpoint.GradientCount;
         _canvasCommandCount = checkpoint.CanvasCommandCount;

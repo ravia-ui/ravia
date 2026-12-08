@@ -33,6 +33,7 @@
         new("grid", "Grid & FLIP", RaviaIcon.Sort),
         new("maps", "Maps", RaviaIcon.MapPin),
         new("a2ui", "A2UI", RaviaIcon.Star),
+        new("richtext", "Rich Text", RaviaIcon.File),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

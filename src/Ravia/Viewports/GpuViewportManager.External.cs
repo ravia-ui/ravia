@@ -219,6 +219,56 @@ public sealed unsafe partial class GpuViewportManager
         return imported;
     }
 
+    internal bool TryImportAndroidHardwareBufferLocked(
+        IGpuViewportBackend backend,
+        GpuViewportHandle handle,
+        nint hardwareBufferPtr,
+        int fenceFd,
+        uint expectedWidth,
+        uint expectedHeight,
+        GpuViewportFlags flags,
+        nint releaseCallback,
+        nint releaseContext,
+        out bool budgetExceeded)
+    {
+        budgetExceeded = false;
+        if (!handle.IsValid || hardwareBufferPtr == 0)
+        {
+            return false;
+        }
+
+        bool imported;
+        SharedBackendPeers? peers = GetSharedBackendPeers(backend);
+        peers?.EnterBackendLock();
+        try
+        {
+            if (Volatile.Read(ref _pendingSharedPurgeFlag) != 0)
+            {
+                // Transient background purge skip: do not permanently latch AHB fallback.
+                budgetExceeded = true;
+                return false;
+            }
+
+            imported = backend.TryImportAndroidHardwareBuffer(
+                handle,
+                hardwareBufferPtr,
+                fenceFd,
+                expectedWidth,
+                expectedHeight,
+                flags,
+                releaseCallback,
+                releaseContext,
+                out budgetExceeded);
+        }
+        finally
+        {
+            peers?.ExitBackendLock();
+        }
+
+        UpdateSlotExternalBackingState(handle, imported, budgetExceeded);
+        return imported;
+    }
+
     internal bool TryUploadViewportRgba8Locked(
         IGpuViewportBackend backend,
         GpuViewportHandle handle,

@@ -66,6 +66,52 @@ public sealed unsafe partial class RaviaHeadlessRenderer
     }
 
     /// <inheritdoc />
+    public bool TryImportAndroidHardwareBuffer(
+        GpuViewportHandle handle,
+        nint hardwareBufferPtr,
+        int fenceFd,
+        uint expectedWidth,
+        uint expectedHeight,
+        GpuViewportFlags flags,
+        nint releaseCallback,
+        nint releaseContext,
+        out bool budgetExceeded)
+    {
+        budgetExceeded = false;
+        if (!handle.IsValid || hardwareBufferPtr == 0)
+        {
+            return false;
+        }
+
+        lock (_nativeLock)
+        {
+            RaviaStatus status = NativeMethods.HeadlessViewportImportAndroidHardwareBuffer(
+                GetHandle(),
+                handle,
+                hardwareBufferPtr,
+                fenceFd,
+                expectedWidth,
+                expectedHeight,
+                (uint)flags,
+                releaseCallback,
+                releaseContext);
+            if (status == RaviaStatus.BudgetExceeded)
+            {
+                budgetExceeded = true;
+                return false;
+            }
+
+            if (status == RaviaStatus.UnsupportedFormat)
+            {
+                return false;
+            }
+
+            RaviaNativeException.ThrowIfFailed("ravia_headless_viewport_import_android_hardware_buffer", status);
+            return true;
+        }
+    }
+
+    /// <inheritdoc />
     public bool TryUploadViewportRgba8(
         GpuViewportHandle handle,
         ReadOnlySpan<byte> rgba8,

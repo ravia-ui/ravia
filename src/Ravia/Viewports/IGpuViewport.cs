@@ -273,6 +273,34 @@ public interface IGpuViewportBackend
     }
 
     /// <summary>
+    /// Imports an Android <c>AHardwareBuffer*</c> via GPU-only Vulkan copy into <paramref name="handle"/>.
+    /// On <c>false</c> or exception, <paramref name="fenceFd"/> is never closed and
+    /// <paramref name="releaseCallback"/> is never invoked.
+    /// </summary>
+    bool TryImportAndroidHardwareBuffer(
+        GpuViewportHandle handle,
+        nint hardwareBufferPtr,
+        int fenceFd,
+        uint expectedWidth,
+        uint expectedHeight,
+        GpuViewportFlags flags,
+        nint releaseCallback,
+        nint releaseContext,
+        out bool budgetExceeded)
+    {
+        _ = handle;
+        _ = hardwareBufferPtr;
+        _ = fenceFd;
+        _ = expectedWidth;
+        _ = expectedHeight;
+        _ = flags;
+        _ = releaseCallback;
+        _ = releaseContext;
+        budgetExceeded = false;
+        return false;
+    }
+
+    /// <summary>
     /// Uploads RGBA8 pixels into an external-backing viewport texture with 0 B managed allocations.
     /// Returns <c>false</c> when <c>MaxViewportBytes</c> would be exceeded.
     /// </summary>

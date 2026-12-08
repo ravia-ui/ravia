@@ -220,7 +220,7 @@ public sealed partial class SelectionAreaStateTable
         uint nodeCount = arena.NodeCount;
         if (_areaCount == 0 || nodeCount == 0 || arena.RootNodeIndex == ElementNode.NoneIndex)
         {
-            arena.ClearSelectionHighlights();
+            arena.ClearAreaSelectionHighlights();
             return;
         }
 
@@ -282,7 +282,7 @@ public sealed partial class SelectionAreaStateTable
     public void EmitHighlightsToArena(FrameArena arena)
     {
         ArgumentNullException.ThrowIfNull(arena);
-        arena.ClearSelectionHighlights();
+        arena.ClearAreaSelectionHighlights();
         if (_areaCount == 0 || _entryCount == 0)
         {
             return;

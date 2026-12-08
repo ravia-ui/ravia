@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.RichText</AssemblyName>
+    <RootNamespace>Ravia.RichText</RootNamespace>
+    <PackageId>Ravia.RichText</PackageId>
+    <Description>Pure net11.0 rich-text document model, Safe HTML and Markdown codecs, and declarative &lt;RichTextEditor&gt; component for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Controls/Ravia.Controls.csproj" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

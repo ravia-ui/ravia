@@ -1,8 +1,10 @@
 //! Offscreen `<GpuViewport>` texture registry, VRAM budget enforcement, background purge,
 //! and internal [`ViewportProducer`] trait for `M3b` (`<Video>`) and `M3c` (`MapLibre`).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+#[cfg(target_os = "android")]
+use std::sync::Mutex;
 
 use crate::abi::RaviaStatus;
 use crate::abi_viewport::{
@@ -15,6 +17,8 @@ use crate::abi_viewport::{
 #[cfg(target_vendor = "apple")]
 use super::viewport_metal::AppleViewportBacking;
 use super::viewport_pass::ViewportPassResources;
+#[cfg(target_os = "android")]
+use super::viewport_vulkan::AndroidAhbTransferContext;
 
 /// Default desktop offscreen viewport VRAM budget (`64 MiB`).
 pub const DEFAULT_VIEWPORT_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
@@ -77,6 +81,7 @@ pub(super) struct ViewportSlot {
     pub(super) depth_view: Option<wgpu::TextureView>,
     pub(super) bind_group: Option<wgpu::BindGroup>,
     pub(super) has_rendered: bool,
+    pub(super) dst_sampled_by_wgpu: AtomicBool,
     pub(super) producer: Option<Box<dyn ViewportProducer>>,
     #[cfg(target_vendor = "apple")]
     pub(super) external_metal_backing: Option<AppleViewportBacking>,
@@ -112,6 +117,7 @@ impl ViewportSlot {
             depth_view: None,
             bind_group: None,
             has_rendered: false,
+            dst_sampled_by_wgpu: AtomicBool::new(false),
             producer: None,
             #[cfg(target_vendor = "apple")]
             external_metal_backing: None,
@@ -154,6 +160,7 @@ impl ViewportSlot {
         self.height = 0;
         self.byte_size = 0;
         self.has_rendered = false;
+        self.dst_sampled_by_wgpu.store(false, Ordering::Release);
 
         #[cfg(target_vendor = "apple")]
         let retired_external = self.external_metal_backing.take().is_some_and(|backing| {
@@ -208,6 +215,8 @@ pub struct ViewportRegistry {
     active_count: u32,
     pub(super) allocated_texture_count: u32,
     pub(super) pending_external_retirements: Arc<AtomicUsize>,
+    #[cfg(target_os = "android")]
+    pub(super) android_ahb_ctx: Mutex<Option<AndroidAhbTransferContext>>,
     pass_resources: ViewportPassResources,
     #[cfg(test)]
     alloc_fault: ViewportAllocFault,
@@ -228,6 +237,8 @@ impl ViewportRegistry {
             active_count: 0,
             allocated_texture_count: 0,
             pending_external_retirements: Arc::new(AtomicUsize::new(0)),
+            #[cfg(target_os = "android")]
+            android_ahb_ctx: Mutex::new(None),
             pass_resources: ViewportPassResources::new(device),
             #[cfg(test)]
             alloc_fault: ViewportAllocFault::None,
@@ -697,6 +708,10 @@ impl ViewportRegistry {
         handle: RaviaViewportHandle,
     ) -> Result<bool, RaviaStatus> {
         let idx = self.validate_index(handle)?;
+        // Drain any in-flight raw Android Vulkan AHB copies before dropping `slot.color_texture`
+        // so `wgpu` never destroys a `VkImage` still referenced by a pending `vkCmdCopyImage`
+        // and all `release_cb` callbacks complete before `destroy_viewport` returns.
+        self.drain_android_ahb_sync(device, false);
         let slot = &mut self.slots[idx];
         let had_texture = slot.color_texture.is_some();
         let (freed, retired_external) =
@@ -750,6 +765,8 @@ impl ViewportRegistry {
         queue: &wgpu::Queue,
         aggressive: bool,
     ) -> bool {
+        // Drain in-flight raw Android Vulkan AHB copies before dropping destination `VkImage`s.
+        self.drain_android_ahb_sync(device, false);
         let mut purged_any = false;
         let mut retired_any_external = false;
         for slot in &mut self.slots {
@@ -765,6 +782,9 @@ impl ViewportRegistry {
         }
         if aggressive || retired_any_external || self.has_pending_external_retirements() {
             Self::flush_retired_external_sync(device, queue);
+        }
+        if aggressive {
+            self.drain_android_ahb_sync(device, true);
         }
         purged_any
     }
@@ -794,7 +814,9 @@ impl ViewportRegistry {
     #[must_use]
     pub fn bind_group(&self, handle: RaviaViewportHandle) -> Option<&wgpu::BindGroup> {
         let slot = self.slot_ref(handle)?;
-        slot.bind_group.as_ref()
+        let bg = slot.bind_group.as_ref()?;
+        slot.dst_sampled_by_wgpu.store(true, Ordering::Release);
+        Some(bg)
     }
 
     /// Compiles and registers a custom WGSL render pipeline under a `wgpu` validation error scope.

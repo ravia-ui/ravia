@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="RaviaNativePlugin.Abstractions/RaviaNativePlugin.Abstractions.csproj" />
+  <Project Path="RaviaNativePlugin.Apple/RaviaNativePlugin.Apple.csproj" />
+  <Project Path="RaviaNativePlugin.Android/RaviaNativePlugin.Android.csproj" />
+  <Project Path="RaviaNativePlugin.Tests/RaviaNativePlugin.Tests.csproj" />
+</Solution>

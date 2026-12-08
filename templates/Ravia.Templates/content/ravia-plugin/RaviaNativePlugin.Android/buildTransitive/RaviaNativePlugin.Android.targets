@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <_PluginIdentAndroidAar>$(MSBuildThisFileDirectory)../native/build/outputs/aar/ravia-native-plugin-release.aar</_PluginIdentAndroidAar>
+  </PropertyGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and Exists('$(_PluginIdentAndroidAar)')">
+    <AndroidLibrary Include="$(_PluginIdentAndroidAar)" Bind="false" />
+  </ItemGroup>
+
+  <!-- Add deduplicated Maven dependencies as needed via <AndroidMavenLibrary Include="group:artifact" Version="x.y.z" Bind="false" /> -->
+</Project>

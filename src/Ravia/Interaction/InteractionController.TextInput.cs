@@ -31,7 +31,14 @@ public sealed partial class InteractionController
         TextInputStateTable.TextInputSlot? slot = host.TextInputStates.TryGetSlot(
             _snapshot.FocusedComponentId,
             _snapshot.FocusedStableKey);
-        if (slot is null || slot.IsReadOnly)
+        if (slot is null)
+        {
+            return host.TryGetComponent(new ComponentId(_snapshot.FocusedComponentId), out RaviaComponent? comp) &&
+                comp.AcceptsTextInput(_snapshot.FocusedStableKey) &&
+                comp.HandleTextInput(_snapshot.FocusedStableKey, utf8);
+        }
+
+        if (slot.IsReadOnly)
         {
             return false;
         }

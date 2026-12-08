@@ -28,6 +28,9 @@ mod viewport_external;
 pub mod viewport_metal;
 mod viewport_pass;
 mod viewport_renderer;
+#[cfg(target_os = "android")]
+pub mod viewport_vulkan;
+pub mod viewport_vulkan_rules;
 
 use std::mem::{align_of, size_of};
 
@@ -140,6 +143,7 @@ pub struct SharedRenderer {
     theme_buffer: wgpu::Buffer,
     frame_extras: FrameExtrasTable,
     canvas_clips: CanvasClipTable,
+    active_rclip_slot: u32,
     atlas_sampler: wgpu::Sampler,
     image_sampler: wgpu::Sampler,
     pub(super) image_cache: ImageGpuCache,
@@ -266,6 +270,7 @@ impl SharedRenderer {
             theme_buffer,
             frame_extras,
             canvas_clips,
+            active_rclip_slot: 0,
             atlas_sampler,
             image_sampler,
             image_cache,
@@ -582,7 +587,18 @@ impl SharedRenderer {
         self.last_stats
     }
 
-    pub(super) fn push_instance(&mut self, inst: PrimitiveInstance, kind: BatchKind) {
+    pub(super) fn push_instance(&mut self, mut inst: PrimitiveInstance, kind: BatchKind) {
+        if self.active_rclip_slot != 0
+            && matches!(
+                kind,
+                BatchKind::Primary | BatchKind::StandaloneImage(_) | BatchKind::Viewport(_)
+            )
+        {
+            inst.packed_colors[0] = canvas_clips::stamp_rclip_slot_if_empty(
+                inst.packed_colors[0],
+                self.active_rclip_slot,
+            );
+        }
         let idx = self.instances.len() as u32;
         self.instances.push(inst);
         if let Some(last) = self.batches.last_mut() {
@@ -606,6 +622,7 @@ impl SharedRenderer {
         glyph_count: &mut u32,
     ) {
         self.overlay_scratch.clear();
+        self.active_rclip_slot = 0;
         self.emit_subtree(
             ctx,
             packet,
@@ -622,6 +639,7 @@ impl SharedRenderer {
         while q < self.overlay_scratch.len() {
             let overlay_idx = self.overlay_scratch[q];
             q += 1;
+            self.active_rclip_slot = 0;
             self.emit_subtree(
                 ctx,
                 packet,
@@ -633,6 +651,7 @@ impl SharedRenderer {
                 glyph_count,
             );
         }
+        self.active_rclip_slot = 0;
     }
 
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -716,7 +735,33 @@ impl SharedRenderer {
             height: (aabb[3] - aabb[1]).max(0.0),
         };
         let content_clip = compute_content_clip(style, clip_box, screen_border_px, clip_rect_px);
+        let parent_rclip = self.active_rclip_slot;
+        let child_rclip = if node.first_child_index != NONE_INDEX
+            || matches!(
+                node.kind,
+                ELEMENT_KIND_CANVAS | ELEMENT_KIND_TEXT | ELEMENT_KIND_RICH_TEXT
+            ) {
+            self.canvas_clips.push_node_content_clip(
+                style,
+                phys,
+                radii_px,
+                border_px,
+                transform,
+                use_affine,
+                parent_rclip,
+            )
+        } else {
+            parent_rclip
+        };
 
+        self.active_rclip_slot = if matches!(
+            node.kind,
+            ELEMENT_KIND_IMAGE | ELEMENT_KIND_VIDEO | ELEMENT_KIND_GPU_VIEWPORT
+        ) {
+            parent_rclip
+        } else {
+            child_rclip
+        };
         self.emit_node_content(
             ctx,
             packet,
@@ -731,6 +776,7 @@ impl SharedRenderer {
             use_affine,
             glyph_count,
         );
+        self.active_rclip_slot = parent_rclip;
 
         if defer_textured_border && intersects_clip {
             self.emit_deferred_textured_border(
@@ -743,6 +789,7 @@ impl SharedRenderer {
             );
         }
 
+        self.active_rclip_slot = child_rclip;
         let mut child = node.first_child_index;
         while child != NONE_INDEX {
             self.emit_subtree(
@@ -757,6 +804,7 @@ impl SharedRenderer {
             );
             child = packet.nodes[child as usize].next_sibling_index;
         }
+        self.active_rclip_slot = parent_rclip;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -858,49 +906,6 @@ impl SharedRenderer {
         }
     }
 
-    fn emit_node_shadow(
-        &mut self,
-        style: &crate::abi::Style,
-        phys: PhysicalRect,
-        radii_px: [f32; 4],
-        effect_scale: f32,
-        clip_rect_px: [f32; 4],
-        packed_fx: u32,
-    ) {
-        let shadow_horiz = finite_or_zero(style.shadow_offset_x);
-        let shadow_vert = finite_or_zero(style.shadow_offset_y);
-        let sh_blur = finite_non_neg(style.shadow_blur);
-        let sh_spread = finite_or_zero(style.shadow_spread);
-        let has_shadow_geom = sh_blur > 0.0
-            || sh_spread.abs() > 0.0
-            || shadow_horiz.abs() > 0.0
-            || shadow_vert.abs() > 0.0;
-        if has_shadow_geom
-            && style.shadow_color.is_visible()
-            && phys.width > 0.0
-            && phys.height > 0.0
-        {
-            let tag = KIND_SHADOW
-                | (style.shadow_color.gpu_palette_tag() << 8)
-                | (crate::abi::GPU_LITERAL_PALETTE_TAG << 16);
-            self.push_instance(
-                PrimitiveInstance {
-                    rect_px: [phys.x, phys.y, phys.width, phys.height],
-                    radii_or_uv: radii_px,
-                    clip_rect_px,
-                    params: [
-                        shadow_horiz * effect_scale,
-                        shadow_vert * effect_scale,
-                        sh_blur * effect_scale,
-                        sh_spread * effect_scale,
-                    ],
-                    packed_colors: [tag, style.shadow_color.literal_rgba8, 0, packed_fx],
-                },
-                BatchKind::Primary,
-            );
-        }
-    }
-
     fn sync_atlas(&mut self, ctx: &RaviaContext) {
         self.glyph_atlases.sync_context(
             ctx,
@@ -939,15 +944,6 @@ impl SharedRenderer {
             0,
             bytemuck::cast_slice(&self.instances),
         );
-    }
-}
-
-#[inline]
-const fn finite_or_zero(v: f32) -> f32 {
-    if v.is_finite() {
-        v
-    } else {
-        0.0
     }
 }
 

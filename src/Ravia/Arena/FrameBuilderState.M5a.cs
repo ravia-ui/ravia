@@ -5,6 +5,16 @@ internal unsafe partial struct FrameBuilderState
     internal readonly uint NodeExtCount => _nodeExtCount;
     internal readonly uint RichTextSpanCount => _richTextSpanCount;
 
+    internal bool AddSelectionHighlight(uint targetNodeIndex, int startByte, int endByte, ColorToken color)
+    {
+        if (startByte < 0 || endByte <= startByte || targetNodeIndex >= _nodeCount)
+        {
+            return false;
+        }
+
+        return _arena.TryAddComponentSelectionHighlight(targetNodeIndex, _nodeCount, (uint)startByte, (uint)endByte, color);
+    }
+
     /// <summary>
     /// Attaches a non-empty <see cref="NodeExt"/> record to <paramref name="nodeIndex"/> in the active
     /// half-arena (falling back cleanly with <c>_truncated = true</c> if <see cref="FrameArena.MaxNodeExts"/>
@@ -298,6 +308,39 @@ internal unsafe partial struct FrameBuilderState
 
     /// <summary>Closes the active <c>&lt;SelectionOptOut&gt;</c> container.</summary>
     internal void EndSelectionOptOut() => CloseContainer();
+
+    /// <summary>
+    /// Emits a multi-line wrapped <c>&lt;TextArea&gt;</c> synced directly from UTF-8 bytes with 0 B GC.
+    /// </summary>
+    internal uint TextAreaUtf8(
+        in Style inputStyle,
+        ReadOnlySpan<byte> syncUtf8,
+        bool applySyncUtf8,
+        ReadOnlySpan<byte> placeholderUtf8,
+        int rows,
+        bool isReadOnly,
+        uint componentId,
+        uint stableKey,
+        InteractionFlags interaction,
+        ushort eventSlotId,
+        bool applyDefaultFocusRing = true,
+        uint userKey = 0) =>
+        TextAreaCore(
+            in inputStyle,
+            value: null,
+            hasControlledValue: false,
+            syncUtf8,
+            useUtf8Sync: true,
+            applySyncUtf8,
+            placeholderUtf8,
+            rows,
+            isReadOnly,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            applyDefaultFocusRing,
+            userKey);
 
     internal readonly uint ActiveRichTextComponentId => _richTextComponentId;
     internal readonly uint ActiveRichTextStableKey => _richTextStableKey;

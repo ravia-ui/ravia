@@ -35,4 +35,8 @@ public static class M4bPreviews
     /// <summary>Builds the M5d A2UI v1.0 generative UI showcase with offline embedded assets and custom [A2UiCatalogComponent].</summary>
     [RaviaPreview(Name = "M5dA2Ui", Group = "M5d", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateA2UiPreview() => new M5dA2UiPage();
+
+    /// <summary>Builds the M6a.2 WYSIWYG <see cref="Ravia.RichText.RichTextEditor"/> showcase across phone, tablet, and desktop viewports.</summary>
+    [RaviaPreview(Name = "M6a2RichText", Group = "M6a2", Viewports = ["phone", "tablet", "desktop"], Themes = ["dark"])]
+    public static RaviaComponent CreateRichTextPreview() => new M6a2RichTextPage();
 }

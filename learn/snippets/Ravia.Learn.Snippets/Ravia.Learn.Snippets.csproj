@@ -22,6 +22,8 @@
     <ProjectReference Include="../../../src/Ravia.Maps/Ravia.Maps.csproj" />
     <ProjectReference Include="../../../src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
     <ProjectReference Include="../../../src/Ravia.Video/Ravia.Video.csproj" />
+    <ProjectReference Include="../../../src/Ravia.Camera/Ravia.Camera.csproj" />
+    <ProjectReference Include="../../../src/Ravia.RichText/Ravia.RichText.csproj" />
     <ProjectReference Include="../../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../../src/Ravia.Testing/Ravia.Testing.csproj" />

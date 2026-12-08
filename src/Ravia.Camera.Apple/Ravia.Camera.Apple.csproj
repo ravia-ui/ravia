@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework />
+    <TargetFrameworks>net11.0;net11.0-ios</TargetFrameworks>
+    <AssemblyName>Ravia.Camera.Apple</AssemblyName>
+    <RootNamespace>Ravia.Camera.Apple</RootNamespace>
+    <PackageId>Ravia.Camera.Apple</PackageId>
+    <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework camera &amp; Vision barcode adapter for Ravia.Camera.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Camera/Ravia.Camera.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Camera.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Apple.targets" />
+    <None Include="buildTransitive/Ravia.Camera.Apple.targets" Pack="true" PackagePath="build/Ravia.Camera.Apple.targets" />
+  </ItemGroup>
+</Project>

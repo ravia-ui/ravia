@@ -461,6 +461,40 @@ public sealed partial class ComponentHost
     public bool DrainImageCompletions(bool dispatchStatusEvents = true) =>
         _images is not null && _images.DrainCompletionsOnUiThread(this, dispatchStatusEvents);
 
+    private FrameArena? _lastLaidOutArena;
+
+    /// <inheritdoc />
+    public bool TryGetActiveLayoutBox(ComponentId ownerId, uint stableKey, ref uint nodeIndexHint, out LayoutBox box)
+    {
+        box = default;
+        if (!ownerId.IsValid || stableKey == 0 || _lastLaidOutArena is not { } arena || arena.IsDisposed)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        if (nodeIndexHint < (uint)nodes.Length && nodeIndexHint < (uint)boxes.Length)
+        {
+            ref readonly ElementNode hinted = ref nodes[(int)nodeIndexHint];
+            if (hinted.ComponentId == ownerId.Value && hinted.StableKey == stableKey)
+            {
+                box = boxes[(int)nodeIndexHint];
+                return true;
+            }
+        }
+
+        if (HitTester.TryFindNodeByKey(nodes, arena.RootNodeIndex, ownerId.Value, stableKey, out HitTestMatch match) &&
+            match.NodeIndex < (uint)boxes.Length)
+        {
+            nodeIndexHint = match.NodeIndex;
+            box = boxes[(int)match.NodeIndex];
+            return true;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Synchronizes post-layout <see cref="FrameArena.ActiveLayoutBoxes"/> back into <see cref="ScrollStates"/>,
     /// <see cref="VirtualizeStates"/>, <see cref="TextInputStates"/>, and <see cref="ImageSlots"/>,
@@ -469,6 +503,7 @@ public sealed partial class ComponentHost
     public void SyncPostLayoutMetrics(FrameArena arena)
     {
         ArgumentNullException.ThrowIfNull(arena);
+        _lastLaidOutArena = arena;
         _scrollStates.SyncFromLayout(arena, this, _currentFrame);
         _virtualizeStates.SyncFromLayout(arena, _scrollStates, this, _currentFrame);
         _textInputStates.SyncFromLayout(arena, _currentFrame, this);

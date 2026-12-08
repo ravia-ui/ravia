@@ -46,6 +46,14 @@ impl RaviaHeadless {
 
         let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
         let optional_features = adapter.features() & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
+        #[cfg(target_os = "android")]
+        let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
+            &adapter,
+            "ravia_headless_device",
+            optional_features,
+            required_limits,
+        )?;
+        #[cfg(not(target_os = "android"))]
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("ravia_headless_device"),

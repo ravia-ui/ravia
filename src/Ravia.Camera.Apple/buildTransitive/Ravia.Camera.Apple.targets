@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <_RaviaCameraAppleXcFramework>$(MSBuildThisFileDirectory)../native/build/RaviaCameraApple.xcframework</_RaviaCameraAppleXcFramework>
+    <_RaviaCameraAppleMacOsFw>$(_RaviaCameraAppleXcFramework)/macos-arm64/RaviaCameraApple.framework/RaviaCameraApple</_RaviaCameraAppleMacOsFw>
+  </PropertyGroup>
+
+  <!-- iOS: embed and link dynamic .xcframework via NativeReference (zero Sharpie binding project). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and Exists('$(_RaviaCameraAppleXcFramework)')">
+    <NativeReference Include="$(_RaviaCameraAppleXcFramework)">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+    </NativeReference>
+  </ItemGroup>
+
+  <!-- macOS: copy built framework binary alongside executable; resolved via NativeLibrary.SetDllImportResolver. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_RaviaCameraAppleMacOsFw)')">
+    <ContentWithTargetPath Include="$(_RaviaCameraAppleMacOsFw)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>RaviaCameraApple.framework/RaviaCameraApple</TargetPath>
+    </ContentWithTargetPath>
+  </ItemGroup>
+</Project>

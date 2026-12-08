@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Camera</AssemblyName>
+    <RootNamespace>Ravia.Camera</RootNamespace>
+    <PackageId>Ravia.Camera</PackageId>
+    <Description>Opt-in camera preview (&lt;CameraView&gt; over &lt;GpuViewport&gt; or &lt;NativeHost&gt;) and QR/barcode scanning abstractions for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+  </ItemGroup>
+</Project>

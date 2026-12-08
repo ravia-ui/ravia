@@ -40,8 +40,10 @@ public sealed unsafe partial class FrameArena
     private uint _nodeExtCount;
     private uint _richTextSpanCount;
     private uint _selectionHighlightCount;
+    private uint _componentSelectionHighlightCount;
     private uint _previousNodeExtCount;
     private uint _previousRichTextSpanCount;
+    private uint _previousComponentSelectionHighlightCount;
     private float _osTextScale = 1f;
 
     /// <summary>Number of populated <see cref="NodeExt"/> side-table entries in the active frame.</summary>
@@ -58,6 +60,9 @@ public sealed unsafe partial class FrameArena
 
     /// <summary>Number of <see cref="RichTextSpan"/> entries preserved in the previous half-arena for memoization.</summary>
     public uint PreviousRichTextSpanCount => _previousRichTextSpanCount;
+
+    /// <summary>Number of component-emitted <see cref="SelectionHighlight"/> entries preserved in the previous half-arena for memoization.</summary>
+    internal uint PreviousComponentSelectionHighlightCount => _previousComponentSelectionHighlightCount;
 
     /// <summary>
     /// OS accessibility text scale multiplier propagated in <see cref="FramePacket.OsTextScale"/>
@@ -153,6 +158,54 @@ public sealed unsafe partial class FrameArena
     {
         ThrowIfDisposed();
         _selectionHighlightCount = 0;
+        _componentSelectionHighlightCount = 0;
+    }
+
+    /// <summary>
+    /// Clears only post-render <c>&lt;SelectionArea&gt;</c> highlights, preserving highlights explicitly
+    /// emitted by components during <c>Render</c> (0 B GC).
+    /// </summary>
+    internal void ClearAreaSelectionHighlights()
+    {
+        ThrowIfDisposed();
+        _selectionHighlightCount = _componentSelectionHighlightCount;
+    }
+
+    /// <summary>
+    /// Appends a component-emitted behind-text <see cref="SelectionHighlight"/> during <c>Render</c>
+    /// (validated against <paramref name="validNodeCount"/> and preserved across <c>&lt;SelectionArea&gt;</c> finalization, 0 B GC).
+    /// </summary>
+    internal bool TryAddComponentSelectionHighlight(
+        uint targetNodeIndex,
+        uint validNodeCount,
+        uint startByte,
+        uint endByte,
+        ColorToken color)
+    {
+        ThrowIfDisposed();
+        if (_selectionHighlightCount >= MaxSelectionHighlights || targetNodeIndex >= validNodeCount || startByte >= endByte)
+        {
+            return false;
+        }
+
+        ElementNode* node = GetActiveNodesPointer() + targetNodeIndex;
+        if (endByte > node->TextUtf8Length)
+        {
+            endByte = node->TextUtf8Length;
+            if (startByte >= endByte)
+            {
+                return false;
+            }
+        }
+
+        GetActiveSelectionHighlightsPointer()[_selectionHighlightCount++] =
+            new SelectionHighlight(targetNodeIndex, startByte, endByte, color);
+        if (_componentSelectionHighlightCount + 1 == _selectionHighlightCount)
+        {
+            _componentSelectionHighlightCount = _selectionHighlightCount;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -195,6 +248,8 @@ public sealed unsafe partial class FrameArena
     internal RichTextSpan* GetPreviousRichTextSpansPointer() => (RichTextSpan*)(GetPreviousHalfBase() + RichTextSpansSectionOffset);
 
     internal SelectionHighlight* GetActiveSelectionHighlightsPointer() => (SelectionHighlight*)(GetActiveHalfBase() + SelectionHighlightsSectionOffset);
+
+    internal SelectionHighlight* GetPreviousSelectionHighlightsPointer() => (SelectionHighlight*)(GetPreviousHalfBase() + SelectionHighlightsSectionOffset);
 
     internal void SyncM5aCounts(uint nodeExtCount, uint richTextSpanCount, uint selectionHighlightCount)
     {

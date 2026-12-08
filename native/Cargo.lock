@@ -914,6 +914,7 @@ checksum = "f2d43a8c8c74056248124068fde0df374d1ddf9039e747d190f01c36faeaab08"
 name = "ravia_native"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "bytemuck",
  "cosmic-text",
  "etagere",

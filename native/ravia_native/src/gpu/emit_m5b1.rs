@@ -76,7 +76,7 @@ impl SharedRenderer {
 
         let mut clip_stack = [ClipFrame {
             clip_rect_px: content_clip,
-            rclip_slot: 0,
+            rclip_slot: self.active_rclip_slot,
         }; MAX_CANVAS_CLIP_DEPTH + 1];
         let mut depth: usize = 0;
 

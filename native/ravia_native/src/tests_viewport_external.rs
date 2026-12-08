@@ -908,3 +908,255 @@ fn pixel_centered_external_viewport_crops_on_shrink_and_centers_on_grow() {
         &grown[center_idx..center_idx + 4]
     );
 }
+
+#[test]
+fn android_ahb_rules_validate_formats_extensions_and_memory_bits() {
+    use crate::gpu::viewport_vulkan_rules::{
+        has_external_semaphore_fd, has_transfer_src_feature, select_memory_type_index,
+        supports_android_ahb_extensions, validate_ahb_dimensions_and_format,
+        AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM, AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM,
+        EXT_ANDROID_AHB, EXT_EXTERNAL_SEMAPHORE_FD, EXT_QUEUE_FAMILY_FOREIGN,
+        VK_API_VERSION_1_1_PACKED, VK_FORMAT_FEATURE_TRANSFER_SRC_BIT_MASK,
+    };
+
+    assert_eq!(
+        validate_ahb_dimensions_and_format(
+            128,
+            64,
+            AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+            128,
+            64,
+            8192
+        ),
+        Ok((128, 64, 128 * 64 * 4))
+    );
+    assert_eq!(
+        validate_ahb_dimensions_and_format(
+            64,
+            64,
+            AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM,
+            0,
+            0,
+            8192
+        ),
+        Ok((64, 64, 64 * 64 * 4))
+    );
+    assert_eq!(
+        validate_ahb_dimensions_and_format(64, 64, 99, 0, 0, 8192),
+        Err(RaviaStatus::UnsupportedFormat)
+    );
+    assert_eq!(
+        validate_ahb_dimensions_and_format(
+            0,
+            64,
+            AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+            0,
+            0,
+            8192
+        ),
+        Err(RaviaStatus::InvalidArgument)
+    );
+    assert_eq!(
+        validate_ahb_dimensions_and_format(
+            64,
+            64,
+            AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+            32,
+            64,
+            8192
+        ),
+        Err(RaviaStatus::InvalidArgument)
+    );
+    assert_eq!(
+        validate_ahb_dimensions_and_format(
+            9000,
+            64,
+            AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+            0,
+            0,
+            8192
+        ),
+        Err(RaviaStatus::InvalidArgument)
+    );
+
+    assert!(!supports_android_ahb_extensions(
+        VK_API_VERSION_1_1_PACKED - 1,
+        &[EXT_ANDROID_AHB, EXT_QUEUE_FAMILY_FOREIGN]
+    ));
+    assert!(!supports_android_ahb_extensions(
+        VK_API_VERSION_1_1_PACKED,
+        &[EXT_ANDROID_AHB]
+    ));
+    assert!(!supports_android_ahb_extensions(
+        VK_API_VERSION_1_1_PACKED,
+        &[EXT_QUEUE_FAMILY_FOREIGN]
+    ));
+    assert!(supports_android_ahb_extensions(
+        VK_API_VERSION_1_1_PACKED,
+        &[EXT_ANDROID_AHB, EXT_QUEUE_FAMILY_FOREIGN]
+    ));
+    assert!(has_external_semaphore_fd(&[EXT_EXTERNAL_SEMAPHORE_FD]));
+    assert!(!has_external_semaphore_fd(&[EXT_ANDROID_AHB]));
+
+    assert_eq!(select_memory_type_index(0), None);
+    assert_eq!(select_memory_type_index(0b1000), Some(3));
+    assert_eq!(select_memory_type_index(0b1010), Some(1));
+
+    assert!(has_transfer_src_feature(
+        VK_FORMAT_FEATURE_TRANSFER_SRC_BIT_MASK
+    ));
+    assert!(!has_transfer_src_feature(0));
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn android_ahb_ffi_validates_inputs_and_never_invokes_release_on_error() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use crate::ffi_viewport_external::{
+        ravia_headless_viewport_import_android_hardware_buffer,
+        ravia_surface_viewport_import_android_hardware_buffer,
+    };
+
+    unsafe extern "C" fn count_release(ctx: *mut std::ffi::c_void) {
+        if !ctx.is_null() {
+            // SAFETY: Test passes pointer to stack `AtomicUsize`.
+            let counter = unsafe { &*(ctx.cast::<AtomicUsize>()) };
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let releases = AtomicUsize::new(0);
+    let ctx_ptr = (&raw const releases).cast_mut().cast::<std::ffi::c_void>();
+    let dummy_ahb = std::ptr::dangling::<std::ffi::c_void>();
+
+    unsafe {
+        assert_eq!(
+            ravia_surface_viewport_import_android_hardware_buffer(
+                std::ptr::null_mut(),
+                RaviaViewportHandle::NONE,
+                dummy_ahb,
+                -1,
+                8,
+                8,
+                VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
+                Some(count_release),
+                ctx_ptr,
+            ),
+            RaviaStatus::NullPointer
+        );
+        assert_eq!(
+            ravia_headless_viewport_import_android_hardware_buffer(
+                std::ptr::null_mut(),
+                RaviaViewportHandle::NONE,
+                dummy_ahb,
+                -1,
+                8,
+                8,
+                VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
+                Some(count_release),
+                ctx_ptr,
+            ),
+            RaviaStatus::NullPointer
+        );
+    }
+
+    let mut hd = RaviaHeadless::create(16, 16).expect("headless");
+    let opts = RaviaViewportOptions {
+        depth_format: VIEWPORT_DEPTH_NONE,
+        sample_count: 1,
+        flags: VIEWPORT_FLAG_EXTERNAL_BACKING | VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
+        reserved: 0,
+    };
+    let mut handle = RaviaViewportHandle::NONE;
+    unsafe {
+        assert_eq!(
+            ravia_headless_viewport_create(&raw mut hd, &raw const opts, &raw mut handle),
+            RaviaStatus::Ok
+        );
+        // Invalid flags rejected first.
+        assert_eq!(
+            ravia_headless_viewport_import_android_hardware_buffer(
+                &raw mut hd,
+                handle,
+                dummy_ahb,
+                -1,
+                8,
+                8,
+                1 << 20,
+                Some(count_release),
+                ctx_ptr,
+            ),
+            RaviaStatus::InvalidArgument
+        );
+        // Stale/invalid handle rejected.
+        assert_eq!(
+            ravia_headless_viewport_import_android_hardware_buffer(
+                &raw mut hd,
+                RaviaViewportHandle {
+                    id: 99,
+                    generation: 1,
+                },
+                dummy_ahb,
+                -1,
+                8,
+                8,
+                VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
+                Some(count_release),
+                ctx_ptr,
+            ),
+            RaviaStatus::InvalidHandle
+        );
+        // Null AHB pointer rejected.
+        assert_eq!(
+            ravia_headless_viewport_import_android_hardware_buffer(
+                &raw mut hd,
+                handle,
+                std::ptr::null(),
+                -1,
+                8,
+                8,
+                VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
+                Some(count_release),
+                ctx_ptr,
+            ),
+            RaviaStatus::NullPointer
+        );
+        // Valid arguments on non-Android return UnsupportedFormat without invoking release_cb.
+        assert_eq!(
+            ravia_headless_viewport_import_android_hardware_buffer(
+                &raw mut hd,
+                handle,
+                dummy_ahb,
+                -1,
+                8,
+                8,
+                VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
+                Some(count_release),
+                ctx_ptr,
+            ),
+            RaviaStatus::UnsupportedFormat
+        );
+    }
+
+    assert_eq!(releases.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn android_ahb_foreign_queue_ownership_acquire_and_release_are_symmetric() {
+    use crate::gpu::viewport_vulkan_rules::{
+        ahb_foreign_acquire_transfer, ahb_foreign_release_transfer,
+        VK_QUEUE_FAMILY_FOREIGN_EXT_INDEX,
+    };
+
+    const GRAPHICS_FAMILY: u32 = 2;
+    let acquire = ahb_foreign_acquire_transfer(GRAPHICS_FAMILY);
+    let release = ahb_foreign_release_transfer(GRAPHICS_FAMILY);
+
+    assert_eq!(acquire.src_queue_family, VK_QUEUE_FAMILY_FOREIGN_EXT_INDEX);
+    assert_eq!(acquire.dst_queue_family, GRAPHICS_FAMILY);
+    assert_eq!(release.src_queue_family, GRAPHICS_FAMILY);
+    assert_eq!(release.dst_queue_family, VK_QUEUE_FAMILY_FOREIGN_EXT_INDEX);
+    assert_eq!(acquire.src_queue_family, release.dst_queue_family);
+    assert_eq!(acquire.dst_queue_family, release.src_queue_family);
+}

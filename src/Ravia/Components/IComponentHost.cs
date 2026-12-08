@@ -400,4 +400,17 @@ public interface IComponentHost
         _ = ownerId;
         _ = observer;
     }
+
+    /// <summary>
+    /// Reads the most recently laid-out viewport-space <see cref="LayoutBox"/> for
+    /// (<paramref name="ownerId"/>, <paramref name="stableKey"/>) using an optional <paramref name="nodeIndexHint"/>
+    /// for <c>O(1)</c> zero-GC lookup (falling back to tree scan if memoization rebased node indices).
+    /// </summary>
+    bool TryGetActiveLayoutBox(ComponentId ownerId, uint stableKey, ref uint nodeIndexHint, out LayoutBox box)
+    {
+        _ = ownerId;
+        _ = stableKey;
+        box = default;
+        return false;
+    }
 }
