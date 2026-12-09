@@ -229,7 +229,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** `pt_app` runs on macOS, iOS, and Android over Rust `pt-engine` with feature parity against the Flutter shell, within Ravia's memory and `0 B` GC budgets, a reference Swift/Kotlin native plugin packages and runs cleanly through `RaviaAppBuilder`, and `Ravia.*` NuGet packages are published.
 
-*Status: 🟡 **In progress** ([`milestones/m6.md`](milestones/m6.md) — `§0` forks `R1`–`R9` locked; `M6a.1` shipped `11a6c5a`/`c4a4cc7`; `M6a.2` shipped `9b62291`; `M6b` shipped `4a906b0`; `M6c.1a` shipped `ff4b0d0`/`1a56bd0`; `M6c.1b` shipped `3d01c8b`/`2419e08`; `M6c.2a` shipped `dbbfe54`/`b5db0ff`, `26/26` `0.1.0-alpha.1` live on NuGet.org; `M6c.2b.1` Stage 1 verified in `pt-app/dotnet/`; **`0.1.0-alpha.2` (`G1`–`G8`) implemented & gate-verified locally** in `RaviaUi`, ready for commit & NuGet.org publish before Stage 2 — [`pt-rewrite-gaps.md`](pt-rewrite-gaps.md)).*
+*Status: 🟡 **In progress** ([`milestones/m6.md`](milestones/m6.md) — `§0` forks `R1`–`R9` locked; `M6a.1` shipped `11a6c5a`/`c4a4cc7`; `M6a.2` shipped `9b62291`; `M6b` shipped `4a906b0`; `M6c.1a` shipped `ff4b0d0`/`1a56bd0`; `M6c.1b` shipped `3d01c8b`/`2419e08`; `M6c.2a` shipped `dbbfe54`/`b5db0ff`; **`0.1.0-alpha.2` (`G1`–`G8`) shipped & pushed (`7af5f44`, Actions run `48381474178` `26/26` pushed)** — [`pt-rewrite-gaps.md`](pt-rewrite-gaps.md); ready to resume `M6c.2b.1` Stage 2 in `pt-app/dotnet/`).*
 
 ---
 
