@@ -7,10 +7,21 @@ description: "Debug-only loopback WebSocket JSON-RPC 2.0 agent (ws://127.0.0.1:5
 
 ## Zero-Overhead `Debug` Attachment & `Release` Stripping
 
-- **Automatic in `Debug`:** Referencing `Ravia.Diagnostics` (including its `buildTransitive/Ravia.Diagnostics.targets`) automatically registers the loopback listener in `Debug` executables and mobile heads (`'$(IsTestProject)' != 'true'`). If default port `5921` is already bound by another debug session, `RaviaDiagnosticsAgent` automatically falls back to an OS-assigned ephemeral loopback port (`127.0.0.1:0`) and prints the bound `ws://127.0.0.1:<port>/` URL to `stderr`.
+- **Automatic in `Debug`:** Referencing `Ravia.Diagnostics` (including its `buildTransitive/Ravia.Diagnostics.targets`) automatically registers the loopback listener in `Debug` executables and mobile heads (`'$(IsTestProject)' != 'true'`). If default port `5921` is already bound by another debug session (for example, Desktop + iOS Simulator running side by side), `RaviaDiagnosticsAgent` tries sequential discovery ports `5922..5925` before falling back to an OS-assigned ephemeral loopback port (`127.0.0.1:0`) and prints the bound `ws://127.0.0.1:<port>/` URL to `stderr`.
 - **Stripped to `0 B` in `Release`:** Standard `Release` builds set the trimmable feature switch `Ravia.Diagnostics.IsSupported = false`, allowing NativeAOT ILC to constant-fold and strip all diagnostics hooks cleanly.
 - **Opt-in `Release` NativeAOT E2E builds:** Pass `-p:EnableRaviaDiagnostics=true` (`RAVIA_DIAGNOSTICS`) when publishing an E2E verification build to retain `SourceMap`, `InspectState()`, and the loopback agent under full `PublishAot=true`.
 - **Loopback & CSWSH security:** The listener binds strictly to `127.0.0.1` and rejects browser-originated HTTP Upgrade requests carrying an `Origin` header (`403 Forbidden`) unless an explicit bearer token (`RAVIA_DIAGNOSTICS_TOKEN` / `DiagnosticsAuthToken`) matches.
+
+## Opt-In Zero-GC Server-Push Events & IDE Live Inspectors
+
+To power native Live Visual Tree & Property Explorer tool windows in JetBrains Rider and VS Code ([IDE Tooling](/fundamentals/ide-tooling/)) without adding overhead to pull-based E2E drivers, `RaviaDiagnosticsAgent` supports opt-in JSON-RPC 2.0 server-push subscriptions:
+
+- **`diagnostics.subscribe` / `diagnostics.unsubscribe`:** Opt-in per client (bypassing `_rpcLock` so active gestures never block IDE subscription changes). Supports `frameThrottleMs` (`16..1000`, default `100`) and `includeHoverPick`.
+- **`diagnostics.frameUpdated`:** Coalesced post-commit frame telemetry (`frameSequence`, `totalPresentedFrames`, `fullRenderCount`, `cachedRedrawCount`, `nodeCount`, `lastFrameCpuMs`, `lastFrameAllocatedBytes`, `isDirty`, `hasActiveAnimations`, and monotonic `treeVersion` that bumps on full renders / node-count changes without falsely firing on `O(1)` cached theme redraws).
+- **`diagnostics.nodePicked`:** Pushed immediately when clicking an element in `PickMode` (`locked: true`, carrying `(nodeIndex, componentId, stableKey)` and zero-GC resolved `.ravia` `Source`), with optional throttled hover pushes (`locked: false`).
+- **`diagnostics.styleOverrideChanged` & `diagnostics.listActiveOverrides`:** Broadcasts full-replacement per-element `StyleOverridePatch` updates (including individual `PaddingTop/Right/Bottom/Left` and `MarginTop/Right/Bottom/Left` edges, `ComputedStyle` in `diagnostics.inspectElement`, and `DisplayNone` inspection/unhiding) and prunes overrides automatically when components unmount.
+- **Zero-GC & `0.0%` idle CPU guarantee:** UI-thread `OnAfterFrame` and `InterceptPointerEvent` stage primitive snapshots through wait-free `Interlocked` seqlocks and signal a lazily-started background publisher thread (`0 B` UI-thread GC even with active subscribers; `0.0%` idle CPU when idle). On the client side, `RaviaRemoteDriver` dispatches push notifications (`FrameUpdated`, `NodePicked`, `StyleOverrideChanged`) through a dedicated FIFO `Channel`, allowing handlers to invoke `InspectElementAsync` without deadlocking `ReceiveLoopAsync`.
+- **Physical iOS USB tunneling (`IosTunnelHelper` & `ravia devices tunnel-ios`):** Parallel bounded discovery (`xcrun devicectl` with `idevice_id -l` fallback) and managed `iproxy` USB TCP forwarding alongside `MobileDiagnosticsHelper.ForwardAndroidPortAsync`.
 
 ## Live-App E2E (`RaviaRemoteDriver : IRaviaDriver`) & Mobile CI Helpers
 

@@ -793,13 +793,13 @@ public sealed partial class RaviaDiagnosticsAgent
         return FindNodeByIndex(tree, hit.OwnerNodeIndex) ?? FindNodeByIndex(tree, hit.NodeIndex);
     }
 
-    private static UiTreeNode? ResolveTargetNode(UiTarget target, UiTreeSnapshot tree)
+    private static UiTreeNode? ResolveTargetNode(UiTarget target, UiTreeSnapshot tree, bool includeHiddenOrOccluded = false)
     {
         UiTreeNode? best = null;
         int bestLayer = -1;
         VisitAllNodes(tree.Roots, n =>
         {
-            if (!n.IsVisible || n.IsOccludedByModal)
+            if (!includeHiddenOrOccluded && (!n.IsVisible || n.IsOccludedByModal))
             {
                 return;
             }

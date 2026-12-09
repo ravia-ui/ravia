@@ -5,8 +5,9 @@
     <description><![CDATA[
         First-class JetBrains Rider support for Ravia UI (.ravia) declarative GPU components:
         TextMate syntax highlighting, live RAV001-RAV021 diagnostics, Tailwind CSS utility completion
-        and quick-fixes, Ravia primitive completion, and Roslyn C# Go-to-Definition, Hover,
-        Semantic Highlighting, and Completion into .ravia.cs code-behind files.
+        and quick-fixes, Roslyn C# Go-to-Definition into .ravia.cs code-behind files, and a native
+        Ravia Inspector tool window with Live Visual Tree, Chrome-style Box-Model, Tap-to-Pick sync,
+        live StyleOverride tweaking, and Android adb forward / iOS tunnel auto-attach.
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
@@ -28,5 +29,10 @@
         <iconProvider
             implementation="dev.raviaui.rider.RaviaIconProvider"
             order="first"/>
+        <toolWindow
+            id="Ravia Inspector"
+            anchor="right"
+            icon="/icons/raviaFile.svg"
+            factoryClass="dev.raviaui.rider.inspector.RaviaInspectorToolWindowFactory"/>
     </extensions>
 </idea-plugin>

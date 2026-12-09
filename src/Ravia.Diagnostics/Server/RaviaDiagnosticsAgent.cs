@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -61,7 +60,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
     private double _virtualClockSeconds;
     private int _nextTouchPointerId = 1;
     private long _lastFrameAllocBytes;
-    private bool _disposed;
+    private int _disposedInt;
 
     private RaviaDiagnosticsAgent(
         FrameLoopController controller,
@@ -79,6 +78,9 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         _applicationTitle = applicationTitle;
         _authToken = authToken;
         _currentModality = controller.CurrentMetrics.InitialModality;
+        _lastObservedFullRenderCount = controller.FullRenderCount;
+        _lastObservedNodeCount = (int)controller.Arena.NodeCount;
+        _eventWaitHandles = [_eventSignal, _shutdownSignal];
         _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_cts.Token));
     }
 
@@ -210,6 +212,27 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         catch (SocketException) when (!isExplicit && requestedPort != 0)
         {
             primary.Stop();
+            // Try sequential discovery ports 5922..5925 first so simultaneous Desktop + iOS Simulator apps
+            // are auto-discovered by IDE inspector panels before falling back to an OS-assigned ephemeral port.
+            if (requestedPort == DefaultPort)
+            {
+                for (int candidatePort = DefaultPort + 1; candidatePort <= DefaultPort + 4; candidatePort++)
+                {
+                    var candidate = new TcpListener(IPAddress.Loopback, candidatePort);
+                    try
+                    {
+                        candidate.Start();
+                        actualPort = ((IPEndPoint)candidate.LocalEndpoint).Port;
+                        fellBackToEphemeral = true;
+                        return candidate;
+                    }
+                    catch (SocketException)
+                    {
+                        candidate.Stop();
+                    }
+                }
+            }
+
             var fallback = new TcpListener(IPAddress.Loopback, 0);
             fallback.Start();
             actualPort = ((IPEndPoint)fallback.LocalEndpoint).Port;
@@ -301,6 +324,10 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
                 _inspectedOwnerCompId = nextComp;
                 _inspectedOwnerStableKey = nextKey;
                 controller.MarkDirty();
+                if (e.Kind == PointerEventKind.Move && hit.IsMatch)
+                {
+                    RecordPickForPushZeroGc(controller, nextNode, nextComp, nextKey, e.X, e.Y, locked: false);
+                }
             }
 
             // Primary click locks selection and exits active pick tracking while keeping Box-Model visible.
@@ -315,6 +342,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
                     PickMode = false,
                 };
                 controller.MarkDirty();
+                RecordPickForPushZeroGc(controller, nextNode, nextComp, nextKey, e.X, e.Y, locked: true);
             }
 
             return true;
@@ -344,9 +372,9 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
     /// <inheritdoc />
     public void OnAfterFrame(FrameLoopController controller, in RaviaRenderStats stats, long frameAllocatedBytes = 0)
     {
-        _ = controller;
-        _ = stats;
-        _lastFrameAllocBytes = Math.Max(0L, frameAllocatedBytes);
+        long cleanAlloc = Math.Max(0L, frameAllocatedBytes);
+        _lastFrameAllocBytes = cleanAlloc;
+        RecordFrameForPushZeroGc(controller, in stats, cleanAlloc);
     }
 
     /// <inheritdoc />
@@ -433,7 +461,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         var client = new ClientSession(tcp, handshake.Socket, ct);
         lock (_clientsLock)
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposedInt) != 0)
             {
                 client.Dispose();
                 return;
@@ -454,16 +482,17 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         }
         finally
         {
-            client.CancelSession();
-            await client.AwaitInFlightAsync().ConfigureAwait(false);
-
             lock (_clientsLock)
             {
                 _clients.Remove(client);
+                RecomputeEventSubscriberAggregatesLocked();
             }
 
+            client.CancelSession();
+            await client.AwaitInFlightAsync().ConfigureAwait(false);
+
             int rem = Interlocked.Decrement(ref _activeClientCount);
-            if (rem == 0 && !_disposed)
+            if (rem == 0 && Volatile.Read(ref _disposedInt) == 0)
             {
                 await TryRunOnUiNoThrowAsync(() => SyncComponentHostAttachment(_controller)).ConfigureAwait(false);
             }
@@ -527,7 +556,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
                 {
                     try
                     {
-                        byte[]? responseBytes = await ProcessJsonRpcMessageAsync(messageCopy, rpcCt).ConfigureAwait(false);
+                        byte[]? responseBytes = await ProcessJsonRpcMessageAsync(client, messageCopy, rpcCt).ConfigureAwait(false);
                         if (responseBytes is not null && !rpcCt.IsCancellationRequested)
                         {
                             await client.SendAsync(responseBytes, client.SessionToken).ConfigureAwait(false);
@@ -638,12 +667,12 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposedInt, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
+        bool pumpJoinedCleanly = StopEventPumpForDispose();
         _cts.Cancel();
         _listener.Stop();
 
@@ -652,6 +681,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         {
             snapshot = _clients.ToArray();
             _clients.Clear();
+            RecomputeEventSubscriberAggregatesLocked();
         }
 
         for (int i = 0; i < snapshot.Length; i++)
@@ -677,132 +707,13 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
             _ = _dispatcher.TryPost(() => _controller.Scene.DiagnosticsComponentHost?.SetDiagnosticsAttached(false));
         }
 
+        if (pumpJoinedCleanly)
+        {
+            _eventSignal.Dispose();
+            _shutdownSignal.Dispose();
+        }
+
         _rpcLock.Dispose();
         _cts.Dispose();
-    }
-
-    private sealed class ClientSession(TcpClient tcp, WebSocket socket, CancellationToken agentToken) : IDisposable
-    {
-        private readonly SemaphoreSlim _sendLock = new(1, 1);
-        private readonly CancellationTokenSource _sessionCts = CancellationTokenSource.CreateLinkedTokenSource(agentToken);
-        private readonly ConcurrentDictionary<long, CancellationTokenSource> _inFlightRpcs = new();
-        private readonly Lock _chainLock = new();
-        private Task _rpcChain = Task.CompletedTask;
-        private int _disposed;
-
-        public WebSocket Socket => socket;
-
-        public CancellationToken SessionToken => _sessionCts.Token;
-
-        public void CancelSession()
-        {
-            try { _sessionCts.Cancel(); } catch (ObjectDisposedException) { }
-        }
-
-        public void CancelRpc(long id)
-        {
-            if (_inFlightRpcs.TryGetValue(id, out CancellationTokenSource? rpcCts))
-            {
-                try { rpcCts.Cancel(); } catch (ObjectDisposedException) { }
-            }
-        }
-
-        public void EnqueueRpc(long? requestId, Func<CancellationToken, Task> work)
-        {
-            CancellationTokenSource rpcCts;
-            try
-            {
-                rpcCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
-            }
-            catch (ObjectDisposedException)
-            {
-                return;
-            }
-
-            if (requestId.HasValue)
-            {
-                _inFlightRpcs[requestId.Value] = rpcCts;
-            }
-
-            lock (_chainLock)
-            {
-                Task prior = _rpcChain;
-                _rpcChain = RunChainedAsync(prior, requestId, rpcCts, work);
-            }
-        }
-
-        public async Task AwaitInFlightAsync()
-        {
-            Task current;
-            lock (_chainLock)
-            {
-                current = _rpcChain;
-            }
-
-            try
-            {
-                await current.ConfigureAwait(false);
-            }
-            catch
-            {
-                // Ignore canceled/faulted tasks during teardown.
-            }
-        }
-
-        private async Task RunChainedAsync(
-            Task prior,
-            long? requestId,
-            CancellationTokenSource rpcCts,
-            Func<CancellationToken, Task> work)
-        {
-            try
-            {
-                await prior.ConfigureAwait(false);
-                if (!rpcCts.IsCancellationRequested)
-                {
-                    await work(rpcCts.Token).ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                if (requestId.HasValue)
-                {
-                    _ = ((IDictionary<long, CancellationTokenSource>)_inFlightRpcs).Remove(requestId.Value);
-                }
-
-                rpcCts.Dispose();
-            }
-        }
-
-        public async Task SendAsync(ReadOnlyMemory<byte> utf8Json, CancellationToken ct)
-        {
-            await _sendLock.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                if (socket.State == WebSocketState.Open)
-                {
-                    await socket.SendAsync(utf8Json, WebSocketMessageType.Text, endOfMessage: true, ct).ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                _sendLock.Release();
-            }
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            {
-                return;
-            }
-
-            CancelSession();
-            try { socket.Abort(); } catch { }
-            try { socket.Dispose(); } catch { }
-            try { tcp.Dispose(); } catch { }
-            _sendLock.Dispose();
-            _sessionCts.Dispose();
-        }
     }
 }

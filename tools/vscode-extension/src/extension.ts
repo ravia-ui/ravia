@@ -6,8 +6,11 @@ import {
   LanguageClientOptions,
   ServerOptions,
 } from 'vscode-languageclient/node';
+import { InspectorController } from './inspector/inspectorController';
+import { NodeIdentity } from './inspector/protocol';
 
 let client: LanguageClient | undefined;
+let inspectorController: InspectorController | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
 let activeWatchers: vscode.Disposable[] = [];
 
@@ -15,27 +18,54 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   outputChannel = vscode.window.createOutputChannel('Ravia UI Language Server');
   context.subscriptions.push(outputChannel);
 
+  // Register Live Inspector Activity Bar sidebar & commands BEFORE optional LSP startup so opening
+  // the Inspector works cleanly even in workspaces without .ravia files or a built Ravia.LanguageServer.
+  inspectorController = new InspectorController(context);
+  context.subscriptions.push(inspectorController);
   context.subscriptions.push(
+    vscode.window.registerTreeDataProvider('raviaInspectorSidebar', inspectorController.sidebarProvider),
+    vscode.commands.registerCommand('ravia.openLiveInspector', (identity?: NodeIdentity) =>
+      inspectorController?.openPanel(identity),
+    ),
+    vscode.commands.registerCommand('ravia.inspector.connect', (targetId?: string) =>
+      inspectorController?.connect(targetId),
+    ),
+    vscode.commands.registerCommand('ravia.inspector.disconnect', () => inspectorController?.disconnect()),
+    vscode.commands.registerCommand('ravia.inspector.togglePick', () => inspectorController?.togglePickMode()),
+    vscode.commands.registerCommand('ravia.inspector.refreshDevices', () => inspectorController?.refreshTargets()),
+    vscode.commands.registerCommand('ravia.inspector.clearOverrides', () => inspectorController?.clearAllOverrides()),
     vscode.commands.registerCommand('ravia.restartLanguageServer', async () => {
       await stopClient();
-      await startClient(context);
+      await startClient(context, true);
       vscode.window.showInformationMessage('Ravia UI Language Server restarted.');
     }),
   );
 
-  await startClient(context);
+  try {
+    await startClient(context, false);
+  } catch (err) {
+    outputChannel?.appendLine(`[ravia-vscode] Language Server startup failed (Live Inspector remains active): ${(err as Error).message}`);
+  }
 }
 
 export async function deactivate(): Promise<void> {
+  const controller = inspectorController;
+  inspectorController = undefined;
+  if (controller) {
+    await controller.disposeAsync();
+  }
   await stopClient();
 }
 
-async function startClient(context: vscode.ExtensionContext): Promise<void> {
+async function startClient(context: vscode.ExtensionContext, notifyIfMissing: boolean): Promise<void> {
   const lspDll = resolveLspDllPath(context);
   if (!lspDll) {
-    vscode.window.showErrorMessage(
-      'Ravia UI: Could not locate Ravia.LanguageServer.dll. Set ravia.languageServer.path or run "make build-lsp".',
-    );
+    const hasRaviaEditor = vscode.window.visibleTextEditors.some((e) => e.document.languageId === 'ravia');
+    if (notifyIfMissing || hasRaviaEditor) {
+      vscode.window.showErrorMessage(
+        'Ravia UI: Could not locate Ravia.LanguageServer.dll. Set ravia.languageServer.path or run "make build-lsp".',
+      );
+    }
     return;
   }
 

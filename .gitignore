@@ -79,6 +79,7 @@ tools/rider-plugin/.intellijPlatform/
 # VS Code extension staged / packaged build outputs
 tools/vscode-extension/node_modules/
 tools/vscode-extension/dist/
+tools/vscode-extension/out-test/
 tools/vscode-extension/lsp/
 tools/vscode-extension/syntaxes/
 tools/vscode-extension/icons/

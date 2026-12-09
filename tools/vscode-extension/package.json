@@ -20,7 +20,9 @@
   ],
   "activationEvents": [
     "onLanguage:ravia",
-    "workspaceContains:**/*.ravia"
+    "workspaceContains:**/*.ravia",
+    "onView:raviaInspectorSidebar",
+    "onCommand:ravia.openLiveInspector"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -61,10 +63,67 @@
         }
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "raviaInspector",
+          "title": "Ravia Inspector",
+          "icon": "icons/raviaInspectorActivity.svg"
+        }
+      ]
+    },
+    "views": {
+      "raviaInspector": [
+        {
+          "id": "raviaInspectorSidebar",
+          "name": "Live Inspector"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "ravia.inspector.refreshDevices",
+          "when": "view == raviaInspectorSidebar",
+          "group": "navigation"
+        },
+        {
+          "command": "ravia.openLiveInspector",
+          "when": "view == raviaInspectorSidebar",
+          "group": "navigation"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "ravia.restartLanguageServer",
         "title": "Ravia UI: Restart Language Server"
+      },
+      {
+        "command": "ravia.openLiveInspector",
+        "title": "Ravia UI: Open Live Inspector",
+        "icon": "$(inspect)"
+      },
+      {
+        "command": "ravia.inspector.connect",
+        "title": "Ravia UI: Attach Live Inspector"
+      },
+      {
+        "command": "ravia.inspector.disconnect",
+        "title": "Ravia UI: Disconnect Live Inspector"
+      },
+      {
+        "command": "ravia.inspector.togglePick",
+        "title": "Ravia UI: Toggle Tap-to-Pick"
+      },
+      {
+        "command": "ravia.inspector.refreshDevices",
+        "title": "Ravia UI: Refresh Diagnostics Targets",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ravia.inspector.clearOverrides",
+        "title": "Ravia UI: Clear All Live Style Overrides"
       }
     ],
     "configuration": {
@@ -79,22 +138,37 @@
           "type": "string",
           "default": "",
           "description": "Optional explicit path to the .NET 11+ dotnet executable."
+        },
+        "ravia.diagnostics.defaultPort": {
+          "type": "number",
+          "default": 5921,
+          "description": "Default loopback port probed for Ravia.Diagnostics live apps (5921..5925)."
+        },
+        "ravia.diagnostics.authToken": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Bearer token sent when connecting to an authenticated Ravia.Diagnostics agent (falls back to RAVIA_DIAGNOSTICS_TOKEN)."
         }
       }
     }
   },
   "scripts": {
     "stage": "node scripts/stage-assets.mjs",
-    "compile": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap",
-    "typecheck": "tsc --noEmit",
+    "compile:ext": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --external:bufferutil --external:utf-8-validate --format=cjs --platform=node --sourcemap",
+    "compile:webview": "esbuild src/webview/inspectorApp.ts --bundle --outfile=dist/webview/inspector.js --format=iife --platform=browser --sourcemap && node -e \"const fs=require('node:fs');fs.mkdirSync('dist/webview',{recursive:true});fs.copyFileSync('src/webview/inspector.css','dist/webview/inspector.css');\"",
+    "compile": "pnpm run compile:ext && pnpm run compile:webview",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.webview.json --noEmit",
+    "test": "esbuild test/inspector.test.ts --bundle --outfile=out-test/inspector.test.cjs --external:bufferutil --external:utf-8-validate --format=cjs --platform=node && node --test out-test/inspector.test.cjs",
     "package": "pnpm run stage && pnpm run typecheck && pnpm run compile && vsce package --no-dependencies --out ravia-ui-0.1.0.vsix"
   },
   "dependencies": {
-    "vscode-languageclient": "^9.0.1"
+    "vscode-languageclient": "^9.0.1",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
     "@types/vscode": "^1.90.0",
+    "@types/ws": "^8.5.14",
     "@vscode/vsce": "^3.3.2",
     "esbuild": "^0.25.1",
     "typescript": "^5.8.2"

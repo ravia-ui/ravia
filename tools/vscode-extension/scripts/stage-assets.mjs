@@ -41,6 +41,10 @@ copyFileEnsured(
   path.join(repoRoot, 'assets', 'brand', 'ravia-nuget-icon-128.png'),
   path.join(extRoot, 'icons', 'ravia-extension-icon.png'),
 );
+copyFileEnsured(
+  path.join(extRoot, 'resources', 'raviaInspectorActivity.svg'),
+  path.join(extRoot, 'icons', 'raviaInspectorActivity.svg'),
+);
 
 // 3. Bundled Release publish of Ravia.LanguageServer.
 const lspSrc = path.join(repoRoot, 'src', 'Ravia.LanguageServer', 'bin', 'Release', 'net11.0', 'publish');

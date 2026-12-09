@@ -35,6 +35,7 @@ internal static class DevicesCommand
         {
             "list" => await RunListAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
             "forward" => await RunForwardAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
+            "tunnel-ios" => await RunTunnelIosAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
             "grant-android" => await RunGrantAndroidAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
             "grant-ios" => await RunGrantIosAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
             _ => await WriteUnknownSubcommandAsync(subcommand, stderr).ConfigureAwait(false),
@@ -66,8 +67,13 @@ internal static class DevicesCommand
             }
         }
 
-        DeviceProbeResult<AndroidDeviceInfo> android = await MobileDiagnosticsHelper.ListAndroidDevicesAsync(runner, ct).ConfigureAwait(false);
-        DeviceProbeResult<IosSimulatorInfo> ios = await MobileDiagnosticsHelper.ListIosSimulatorsAsync(runner, availableOnly: true, ct).ConfigureAwait(false);
+        Task<DeviceProbeResult<AndroidDeviceInfo>> androidTask = MobileDiagnosticsHelper.ListAndroidDevicesAsync(runner, ct);
+        Task<DeviceProbeResult<IosSimulatorInfo>> iosTask = MobileDiagnosticsHelper.ListIosSimulatorsAsync(runner, availableOnly: true, ct);
+        Task<DeviceProbeResult<PhysicalIosDeviceInfo>> physicalIosTask = IosTunnelHelper.ListPhysicalIosDevicesAsync(runner, ct: ct);
+        await Task.WhenAll(androidTask, iosTask, physicalIosTask).ConfigureAwait(false);
+        DeviceProbeResult<AndroidDeviceInfo> android = androidTask.Result;
+        DeviceProbeResult<IosSimulatorInfo> ios = iosTask.Result;
+        DeviceProbeResult<PhysicalIosDeviceInfo> physicalIos = physicalIosTask.Result;
 
         var desktop = new DesktopHostInfo(
             RuntimeInformation.OSDescription.Trim(),
@@ -81,7 +87,10 @@ internal static class DevicesCommand
             IosSimulators: ios.Items,
             AndroidAvailable: android.IsToolAvailable,
             AndroidWarning: android.Warning,
-            AndroidDevices: android.Items);
+            AndroidDevices: android.Items,
+            PhysicalIosAvailable: physicalIos.IsToolAvailable,
+            PhysicalIosWarning: physicalIos.Warning,
+            PhysicalIosDevices: physicalIos.Items);
 
         if (asJson)
         {
@@ -95,6 +104,13 @@ internal static class DevicesCommand
         foreach (IosSimulatorInfo sim in ios.Items)
         {
             await stdout.WriteLineAsync($"  - {sim.Name} ({sim.Runtime}) [{sim.State}] {sim.Udid}").ConfigureAwait(false);
+        }
+
+        await stdout.WriteLineAsync($"Physical iOS Devices ({physicalIos.Items.Count}):" + (physicalIos.Warning is null ? string.Empty : $" [{physicalIos.Warning}]")).ConfigureAwait(false);
+        foreach (PhysicalIosDeviceInfo pdev in physicalIos.Items)
+        {
+            string model = pdev.Model is null ? string.Empty : $" ({pdev.Model})";
+            await stdout.WriteLineAsync($"  - {pdev.Name}{model} [{pdev.ConnectionType}] {pdev.Udid}").ConfigureAwait(false);
         }
 
         await stdout.WriteLineAsync($"Android Devices ({android.Items.Count}):" + (android.Warning is null ? string.Empty : $" [{android.Warning}]")).ConfigureAwait(false);
@@ -297,6 +313,88 @@ internal static class DevicesCommand
         }
     }
 
+    private static async Task<int> RunTunnelIosAsync(
+        IReadOnlyList<string> args,
+        TextWriter stdout,
+        TextWriter stderr,
+        IProcessCommandRunner runner,
+        CancellationToken ct)
+    {
+        int localPort = 5921;
+        int devicePort = 5921;
+        string? udid = null;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            switch (args[i])
+            {
+                case "--port":
+                    if (i + 1 >= args.Count || !int.TryParse(args[++i], out localPort))
+                    {
+                        await stderr.WriteLineAsync("Invalid --port value.").ConfigureAwait(false);
+                        return 2;
+                    }
+
+                    break;
+                case "--device-port":
+                    if (i + 1 >= args.Count || !int.TryParse(args[++i], out devicePort))
+                    {
+                        await stderr.WriteLineAsync("Invalid --device-port value.").ConfigureAwait(false);
+                        return 2;
+                    }
+
+                    break;
+                case "--udid":
+                    if (i + 1 >= args.Count)
+                    {
+                        await stderr.WriteLineAsync("Option '--udid' requires a value.").ConfigureAwait(false);
+                        return 2;
+                    }
+
+                    udid = args[++i];
+                    break;
+                default:
+                    await stderr.WriteLineAsync($"Unknown option '{args[i]}' for 'ravia devices tunnel-ios'.").ConfigureAwait(false);
+                    return 2;
+            }
+        }
+
+        try
+        {
+            IProcessCommandRunner? explicitRunner = ReferenceEquals(runner, MobileDiagnosticsHelper.DefaultRunner) ? null : runner;
+            await using IosUsbTunnelHandle handle = await IosTunnelHelper.StartIosUsbTunnelAsync(
+                localPort,
+                devicePort,
+                udid,
+                explicitRunner,
+                ct).ConfigureAwait(false);
+            await stdout.WriteLineAsync($"Tunneling iOS USB {handle.Endpoint} -> device:{handle.DevicePort}. Press Ctrl+C to stop.").ConfigureAwait(false);
+            if (explicitRunner is null)
+            {
+                try
+                {
+                    int exitCode = await handle.WaitForExitAsync(ct).ConfigureAwait(false);
+                    if (!ct.IsCancellationRequested)
+                    {
+                        await stderr.WriteLineAsync($"iproxy tunnel exited unexpectedly with code {exitCode}.").ConfigureAwait(false);
+                        return 1;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Clean shutdown via Ctrl+C.
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception or FileNotFoundException)
+        {
+            await stderr.WriteLineAsync(ex.Message).ConfigureAwait(false);
+            return 1;
+        }
+    }
+
     private static async Task<int> WriteUnknownSubcommandAsync(string subcommand, TextWriter stderr)
     {
         await stderr.WriteLineAsync($"Unknown 'ravia devices' subcommand '{subcommand}'.").ConfigureAwait(false);
@@ -306,8 +404,9 @@ internal static class DevicesCommand
     private static void WriteHelp(TextWriter stdout)
     {
         stdout.WriteLine("Usage: ravia devices <subcommand> [options]");
-        stdout.WriteLine("  list [--json]                                                      List desktop host, iOS Simulators, and Android devices");
+        stdout.WriteLine("  list [--json]                                                      List desktop host, iOS Simulators, physical iOS USB devices, and Android devices");
         stdout.WriteLine("  forward [--port 5921] [--device-port 5921] [--serial id] [--remove] Forward/remove Android diagnostics TCP port");
+        stdout.WriteLine("  tunnel-ios [--port 5921] [--device-port 5921] [--udid id]          Tunnel a physical iOS USB device diagnostics TCP port via iproxy");
         stdout.WriteLine("  grant-android --package <pkg> --permissions <p1,p2> [--serial id]  Pre-grant Android runtime permissions");
         stdout.WriteLine("  grant-ios --bundle <id> --services <s1,s2> [--udid booted]         Pre-grant iOS Simulator privacy services");
     }

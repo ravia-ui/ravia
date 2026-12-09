@@ -7,7 +7,7 @@ namespace Ravia.Diagnostics;
 
 public sealed partial class RaviaDiagnosticsAgent
 {
-    private async Task<byte[]?> ProcessJsonRpcMessageAsync(ReadOnlyMemory<byte> utf8Payload, CancellationToken ct)
+    private async Task<byte[]?> ProcessJsonRpcMessageAsync(ClientSession client, ReadOnlyMemory<byte> utf8Payload, CancellationToken ct)
     {
         JsonRpcRequestEnvelope? req;
         try
@@ -26,6 +26,34 @@ public sealed partial class RaviaDiagnosticsAgent
 
         // JSON-RPC 2.0 notifications have no 'id' member and produce no reply.
         bool isNotification = req.Id is null;
+
+        // Subscribe / unsubscribe do not touch the UI thread and bypass _rpcLock so long-running
+        // driver gestures or waitForSettled calls from another client never block IDE event subscriptions.
+        if (string.Equals(req.Method, "diagnostics.subscribe", StringComparison.Ordinal) ||
+            string.Equals(req.Method, "diagnostics.unsubscribe", StringComparison.Ordinal))
+        {
+            try
+            {
+                JsonElement subResult = string.Equals(req.Method, "diagnostics.subscribe", StringComparison.Ordinal)
+                    ? HandleSubscribeRpc(client, req.Params)
+                    : HandleUnsubscribeRpc(client, req.Params);
+                if (isNotification)
+                {
+                    return null;
+                }
+
+                var subResp = new JsonRpcResponseEnvelope { Id = req.Id, Result = subResult };
+                return JsonSerializer.SerializeToUtf8Bytes(subResp, RaviaDiagnosticsJsonContext.Default.JsonRpcResponseEnvelope);
+            }
+            catch (RaviaRpcDispatchException rpcEx)
+            {
+                return isNotification ? null : SerializeErrorResponse(req.Id, rpcEx.Code, rpcEx.Message);
+            }
+            catch (Exception ex) when (ex is JsonException or ArgumentException)
+            {
+                return isNotification ? null : SerializeErrorResponse(req.Id, DiagnosticsRpcErrorCodes.InvalidParams, ex.Message);
+            }
+        }
 
         await _rpcLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -103,7 +131,7 @@ public sealed partial class RaviaDiagnosticsAgent
                         throw new RaviaRpcDispatchException(DiagnosticsRpcErrorCodes.InvalidParams, parseError ?? "Invalid style patch.");
                     }
 
-                    await RunOnUiAsync(() => ApplyStyleOverrideOnUi(p.Target, in styleOverride), ct).ConfigureAwait(false);
+                    await RunOnUiAsync(() => ApplyStyleOverrideOnUi(p.Target, p.Patch, in styleOverride), ct).ConfigureAwait(false);
                     return ToElement(new RpcAckResult(), RaviaDiagnosticsJsonContext.Default.RpcAckResult);
                 }
 
@@ -118,6 +146,12 @@ public sealed partial class RaviaDiagnosticsAgent
                 {
                     int cleared = await RunOnUiAsync(ClearAllStyleOverridesOnUi, ct).ConfigureAwait(false);
                     return ToElement(new RpcClearStyleOverridesResult(cleared), RaviaDiagnosticsJsonContext.Default.RpcClearStyleOverridesResult);
+                }
+
+            case "diagnostics.listActiveOverrides":
+                {
+                    DiagnosticsActiveOverrideInfo[] list = await RunOnUiAsync(ListActiveOverridesOnUi, ct).ConfigureAwait(false);
+                    return ToElement(new RpcListActiveOverridesResult(list), RaviaDiagnosticsJsonContext.Default.RpcListActiveOverridesResult);
                 }
 
             case "driver.getTree":
@@ -363,6 +397,7 @@ public sealed partial class RaviaDiagnosticsAgent
 
     private DiagnosticsServerInfo BuildServerInfo()
     {
+        PruneStaleOverridePatchesOnUi();
         ViewportMetrics m = _controller.CurrentMetrics;
         return new DiagnosticsServerInfo(
             ServerVersionString,
@@ -373,16 +408,25 @@ public sealed partial class RaviaDiagnosticsAgent
             _dispatcher.CanResizeWindow,
             m.LogicalWidth,
             m.LogicalHeight,
-            m.DpiScale);
+            m.DpiScale)
+        {
+            ActiveOverrideCount = _activeOverridePatches.Count,
+        };
     }
 
     private DiagnosticsElementInspection? InspectElementOnUi(UiTarget target)
     {
         EnsureFreshFrameIfDirtyOnUi();
+        PruneStaleOverridePatchesOnUi();
         UiTreeSnapshot tree = ProjectCurrentTreeOnUi();
         UiTreeNode? node = target.Kind == UiTargetKind.Point
             ? ResolvePointNodeOnUi(target.Point, tree)
-            : ResolveTargetNode(target, tree);
+            : ResolveTargetNode(target, tree, includeHiddenOrOccluded: target.Kind == UiTargetKind.Element);
+        if (node is null && target.Kind == UiTargetKind.Element && target.ComponentId != 0 && target.StableKey != 0)
+        {
+            node = TryBuildHiddenArenaNode(target.ComponentId, target.StableKey, _controller.Arena.ActiveNodes);
+        }
+
         if (node is null)
         {
             return null;
@@ -391,10 +435,12 @@ public sealed partial class RaviaDiagnosticsAgent
         ComponentHost? host = _controller.Scene.DiagnosticsComponentHost;
         ReadOnlySpan<ElementNode> arenaNodes = _controller.Arena.ActiveNodes;
         ReadOnlySpan<LayoutBox> arenaBoxes = _controller.Arena.ActiveLayoutBoxes;
+        ThemePalette palette = _controller.ActivePalette;
 
         uint ownerComp = node.ComponentId;
         uint ownerKey = node.StableKey;
         uint cursor = node.NodeIndex;
+        DiagnosticsComputedStyle? computedStyle = BuildComputedStyle(cursor, arenaNodes, in palette);
 
         // If an anonymous child (e.g., bare inline text inside <Button> or <Row>) was matched, walk parent nodes
         // in the projected tree to resolve the owning component / element source location cleanly.
@@ -435,6 +481,9 @@ public sealed partial class RaviaDiagnosticsAgent
             }
 
             bool hasOverride = ownerComp != 0 && ownerKey != 0 && host.TryGetDiagnosticsStyleOverride(ownerComp, ownerKey, out _);
+            StyleOverridePatch? activePatch = hasOverride && _activeOverridePatches.TryGetValue((ownerComp, ownerKey), out StyleOverridePatch? trackedPatch)
+                ? trackedPatch
+                : null;
             bool isMemoized = IsComponentMemoized(host, ownerComp);
             DiagnosticsBoxModel boxModel = BuildBoxModel(node, cursor, arenaNodes, arenaBoxes);
             DiagnosticsSourceInfo? primarySource = elemSrc.HasValue
@@ -451,6 +500,8 @@ public sealed partial class RaviaDiagnosticsAgent
                 Source = primarySource,
                 CallSiteSource = callSiteInfo,
                 BoxModel = boxModel,
+                ComputedStyle = computedStyle,
+                ActiveStyleOverridePatch = activePatch,
                 ComponentState = stateSink.Entries,
                 HasStyleOverride = hasOverride,
                 IsSubtreeMemoized = isMemoized,
@@ -461,6 +512,7 @@ public sealed partial class RaviaDiagnosticsAgent
         {
             Element = node,
             BoxModel = BuildBoxModel(node, cursor, arenaNodes, arenaBoxes),
+            ComputedStyle = computedStyle,
             ComponentState = Array.Empty<DiagnosticsStateEntry>(),
         };
     }
@@ -531,7 +583,7 @@ public sealed partial class RaviaDiagnosticsAgent
             {
                 _hasInspectedPoint = false;
                 UiTreeSnapshot tree = ProjectCurrentTreeOnUi();
-                UiTreeNode? resolved = ResolveTargetNode(target, tree);
+                UiTreeNode? resolved = ResolveTargetNode(target, tree, includeHiddenOrOccluded: target.Kind == UiTargetKind.Element);
                 if (resolved is not null)
                 {
                     uint ownerComp = resolved.ComponentId;
@@ -624,22 +676,38 @@ public sealed partial class RaviaDiagnosticsAgent
         _inspectedNodeIndex = ElementNode.NoneIndex;
     }
 
-    private void ApplyStyleOverrideOnUi(UiTarget target, in StyleOverride patch)
+    private void ApplyStyleOverrideOnUi(UiTarget target, StyleOverridePatch wirePatch, in StyleOverride patch)
     {
         ComponentHost host = RequireComponentHostOnUi();
-        (uint compId, uint stableKey) = ResolveStyleTargetIdentityOnUi(target);
+        (uint compId, uint stableKey) = ResolveStyleTargetIdentityOnUi(target, host, allowUnmountedClear: false);
         host.SetDiagnosticsStyleOverride(new ComponentId(compId), stableKey, in patch);
+        bool hasOverride = patch.HasAny;
+        if (hasOverride)
+        {
+            _activeOverridePatches[(compId, stableKey)] = wirePatch;
+        }
+        else
+        {
+            _ = _activeOverridePatches.Remove((compId, stableKey));
+        }
+
         _controller.MarkDirty();
         StepIfManualClockOnUi();
+        PublishStyleOverrideChanged(compId, stableKey, clearedAll: false, hasOverride, hasOverride ? wirePatch : null);
     }
 
     private void ClearStyleOverrideOnUi(UiTarget target)
     {
         ComponentHost host = RequireComponentHostOnUi();
-        (uint compId, uint stableKey) = ResolveStyleTargetIdentityOnUi(target);
-        _ = host.ClearDiagnosticsStyleOverride(new ComponentId(compId), stableKey);
+        (uint compId, uint stableKey) = ResolveStyleTargetIdentityOnUi(target, host, allowUnmountedClear: true);
+        bool removedHost = host.ClearDiagnosticsStyleOverride(new ComponentId(compId), stableKey);
+        bool removedTracked = _activeOverridePatches.Remove((compId, stableKey));
         _controller.MarkDirty();
         StepIfManualClockOnUi();
+        if (removedHost || removedTracked)
+        {
+            PublishStyleOverrideChanged(compId, stableKey, clearedAll: false, hasOverride: false, patch: null);
+        }
     }
 
     private int ClearAllStyleOverridesOnUi()
@@ -647,28 +715,52 @@ public sealed partial class RaviaDiagnosticsAgent
         ComponentHost? host = _controller.Scene.DiagnosticsComponentHost;
         if (host is null)
         {
+            _activeOverridePatches.Clear();
             return 0;
         }
 
         int cleared = host.ClearAllDiagnosticsStyleOverrides();
+        bool hadTracked = _activeOverridePatches.Count > 0;
+        _activeOverridePatches.Clear();
         if (cleared > 0)
         {
             _controller.MarkDirty();
             StepIfManualClockOnUi();
         }
 
+        if (cleared > 0 || hadTracked)
+        {
+            PublishStyleOverrideChanged(0u, 0u, clearedAll: true, hasOverride: false, patch: null);
+        }
+
         return cleared;
     }
 
-    private (uint CompId, uint StableKey) ResolveStyleTargetIdentityOnUi(UiTarget target)
+    private (uint CompId, uint StableKey) ResolveStyleTargetIdentityOnUi(
+        UiTarget target,
+        ComponentHost host,
+        bool allowUnmountedClear)
     {
         EnsureFreshFrameIfDirtyOnUi();
         UiTreeSnapshot tree = ProjectCurrentTreeOnUi();
         UiTreeNode? node = target.Kind == UiTargetKind.Point
             ? ResolvePointNodeOnUi(target.Point, tree)
-            : ResolveTargetNode(target, tree);
+            : ResolveTargetNode(target, tree, includeHiddenOrOccluded: target.Kind == UiTargetKind.Element);
         if (node is null)
         {
+            // When DisplayNone = true hides an element from UiTreeProjector, allow direct (ComponentId, StableKey)
+            // addressing only for elements that still exist in FrameArena or already carry an active override
+            // (preventing ghost overrides for unmounted components), while keeping clear operations lenient.
+            if (target.Kind == UiTargetKind.Element &&
+                target.ComponentId != 0 &&
+                target.StableKey != 0 &&
+                (allowUnmountedClear ||
+                 host.TryGetDiagnosticsStyleOverride(target.ComponentId, target.StableKey, out _) ||
+                 TryBuildHiddenArenaNode(target.ComponentId, target.StableKey, _controller.Arena.ActiveNodes) is not null))
+            {
+                return (target.ComponentId, target.StableKey);
+            }
+
             throw new RaviaAssertionException($"Style override target {target.Describe()} was not found in the active UI tree.");
         }
 

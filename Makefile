@@ -7,7 +7,7 @@ RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj
 
-.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
+.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -89,6 +89,20 @@ build-rider-plugin: build-lsp ## Build installable JetBrains Rider plugin ZIP (b
 build-vscode-extension: build-lsp ## Build installable VS Code extension VSIX (bundles Ravia.LanguageServer)
 	@if [ ! -d tools/vscode-extension/node_modules ]; then pnpm --dir tools/vscode-extension install; fi
 	NO_UPDATE_NOTIFIER=1 pnpm --dir tools/vscode-extension run package
+
+test-ide: ## Run Rider plugin Gradle unit tests and VS Code extension typecheck/tests
+	@java_home="$${JAVA_HOME:-}"; \
+	if [ -z "$$java_home" ] && [ -d "/Applications/Rider.app/Contents/jbr/Contents/Home" ]; then \
+		java_home="/Applications/Rider.app/Contents/jbr/Contents/Home"; \
+	fi; \
+	if [ -n "$$java_home" ]; then \
+		JAVA_HOME="$$java_home" PATH="$$java_home/bin:$$PATH" tools/rider-plugin/gradlew -p tools/rider-plugin test; \
+	else \
+		tools/rider-plugin/gradlew -p tools/rider-plugin test; \
+	fi
+	@if [ ! -d tools/vscode-extension/node_modules ]; then pnpm --dir tools/vscode-extension install; fi
+	pnpm --dir tools/vscode-extension run typecheck
+	pnpm --dir tools/vscode-extension test
 
 fmt: ## Format C# (dotnet format) and Rust (rustfmt) source files
 	@if [ -n "$(RUST_MANIFEST)" ]; then \

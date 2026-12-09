@@ -1,0 +1,314 @@
+export interface UiRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface UiPoint {
+  x: number;
+  y: number;
+}
+
+export interface UiTarget {
+  kind: 'Key' | 'Text' | 'AriaLabel' | 'Role' | 'Element' | 'Point';
+  query?: string;
+  nodeIndex?: number;
+  componentId?: number;
+  stableKey?: number;
+  point?: UiPoint;
+}
+
+export interface FrameMetricsSnapshot {
+  fullRenderCount: number;
+  cachedRedrawCount: number;
+  totalPresentedFrames: number;
+  layoutSolveCount: number;
+  drawCalls: number;
+  instanceCount: number;
+  glyphCount: number;
+  atlasUsedBytes: number;
+  nodeCount: number;
+  isDirty: boolean;
+  hasActiveAnimations: boolean;
+  lastFrameAllocatedBytes: number;
+}
+
+export interface UiTreeNode {
+  nodeIndex: number;
+  parentNodeIndex?: number | null;
+  kind: string;
+  componentId: number;
+  stableKey: number;
+  testId?: string | null;
+  ariaLabel?: string | null;
+  role?: string | null;
+  text?: string | null;
+  placeholder?: string | null;
+  value?: string | null;
+  bounds: UiRect;
+  transformedBounds: UiRect;
+  clippedBounds: UiRect;
+  contentWidth: number;
+  contentHeight: number;
+  isVisible: boolean;
+  isOccludedByModal: boolean;
+  isInteractive: boolean;
+  isFocused: boolean;
+  isHovered: boolean;
+  isPressed: boolean;
+  isOverlay: boolean;
+  overlayLayer: number;
+  effectiveOpacity: number;
+  fontSize: number;
+  fontWeight: number;
+  overflow?: string;
+  textColorHex?: string | null;
+  backgroundColorHex?: string | null;
+  effectiveBackgroundHex?: string | null;
+  scrollOffsetX: number;
+  scrollOffsetY: number;
+  children: UiTreeNode[];
+}
+
+export interface UiTreeSnapshot {
+  logicalWidth: number;
+  logicalHeight: number;
+  physicalWidth: number;
+  physicalHeight: number;
+  dpiScale: number;
+  inputModality: string;
+  appBackgroundHex: string;
+  totalNodeCount: number;
+  metrics: FrameMetricsSnapshot;
+  roots: UiTreeNode[];
+}
+
+export interface DiagnosticsServerInfo {
+  serverVersion: string;
+  applicationTitle: string;
+  boundEndpoint: string;
+  activeClientCount: number;
+  isLiveClockHost: boolean;
+  canResizeWindow: boolean;
+  logicalWidth: number;
+  logicalHeight: number;
+  dpiScale: number;
+  activeOverrideCount?: number;
+}
+
+export interface DiagnosticsSourceInfo {
+  filePath: string;
+  line: number;
+  column: number;
+  tagName: string;
+  rawClass?: string | null;
+}
+
+export interface DiagnosticsStateEntry {
+  name: string;
+  kind: string;
+  typeName: string;
+  displayValue?: string | null;
+  isMasked?: boolean;
+}
+
+export interface DiagnosticsBoxModel {
+  bounds: UiRect;
+  clippedBounds: UiRect;
+  contentBounds: UiRect;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  marginTop: number;
+  marginRight: number;
+  marginBottom: number;
+  marginLeft: number;
+  borderWidth: number;
+  cornerRadiusTopLeft: number;
+  cornerRadiusTopRight: number;
+  cornerRadiusBottomRight: number;
+  cornerRadiusBottomLeft: number;
+}
+
+export interface DiagnosticsComputedStyle {
+  direction: string;
+  justifyContent: string;
+  alignItems: string;
+  flexWrap: string;
+  position: string;
+  flexGrow: number;
+  flexShrink: number;
+  isGrid: boolean;
+  gapRow: number;
+  gapColumn: number;
+  widthSpec: string;
+  heightSpec: string;
+  borderColorHex?: string | null;
+}
+
+export interface StyleOverridePatch {
+  tailwindClasses?: string | null;
+  paddingAll?: number | null;
+  paddingX?: number | null;
+  paddingY?: number | null;
+  paddingTop?: number | null;
+  paddingRight?: number | null;
+  paddingBottom?: number | null;
+  paddingLeft?: number | null;
+  marginAll?: number | null;
+  marginX?: number | null;
+  marginY?: number | null;
+  marginTop?: number | null;
+  marginRight?: number | null;
+  marginBottom?: number | null;
+  marginLeft?: number | null;
+  gap?: number | null;
+  width?: number | null;
+  height?: number | null;
+  borderRadius?: number | null;
+  borderWidth?: number | null;
+  fontSize?: number | null;
+  fontWeight?: number | null;
+  opacity?: number | null;
+  background?: string | null;
+  textColor?: string | null;
+  borderColor?: string | null;
+  displayNone?: boolean | null;
+}
+
+export interface DiagnosticsElementInspection {
+  element: UiTreeNode;
+  componentTypeName?: string | null;
+  source?: DiagnosticsSourceInfo | null;
+  callSiteSource?: DiagnosticsSourceInfo | null;
+  boxModel: DiagnosticsBoxModel;
+  computedStyle?: DiagnosticsComputedStyle | null;
+  activeStyleOverridePatch?: StyleOverridePatch | null;
+  componentState: DiagnosticsStateEntry[];
+  hasStyleOverride: boolean;
+  isSubtreeMemoized: boolean;
+}
+
+export interface DiagnosticsOverlayOptions {
+  showBoxModel: boolean;
+  showHud: boolean;
+  showSafeAreas: boolean;
+  showMemoizationFlash: boolean;
+  pickMode: boolean;
+  inspectedTarget?: UiTarget | null;
+}
+
+export interface DiagnosticsActiveOverrideInfo {
+  componentId: number;
+  stableKey: number;
+  patch: StyleOverridePatch;
+}
+
+export interface DiagnosticsSubscribeOptions {
+  events?: string[];
+  frameThrottleMs?: number;
+  includeHoverPick?: boolean;
+}
+
+export interface DiagnosticsSubscriptionResult {
+  subscribedEvents: string[];
+  frameThrottleMs: number;
+  includeHoverPick: boolean;
+}
+
+export interface DiagnosticsFrameUpdatedEvent {
+  frameSequence: number;
+  totalPresentedFrames: number;
+  fullRenderCount: number;
+  cachedRedrawCount: number;
+  nodeCount: number;
+  drawCalls: number;
+  instanceCount: number;
+  lastFrameCpuMs: number;
+  lastFrameAllocatedBytes: number;
+  isDirty: boolean;
+  hasActiveAnimations: boolean;
+  treeVersion: number;
+}
+
+export interface DiagnosticsNodePickedEvent {
+  nodeIndex: number;
+  componentId: number;
+  stableKey: number;
+  locked: boolean;
+  x: number;
+  y: number;
+  source?: DiagnosticsSourceInfo | null;
+}
+
+export interface DiagnosticsStyleOverrideChangedEvent {
+  componentId: number;
+  stableKey: number;
+  clearedAll: boolean;
+  hasOverride: boolean;
+  patch?: StyleOverridePatch | null;
+}
+
+export type TargetKind = 'local' | 'ios-simulator' | 'android' | 'ios-physical';
+
+export interface InspectorTarget {
+  id: string;
+  kind: TargetKind;
+  label: string;
+  endpointUri?: string;
+  deviceId?: string;
+  detail?: string;
+}
+
+export interface NodeIdentity {
+  componentId: number;
+  stableKey: number;
+  nodeIndex: number;
+}
+
+export interface OverlayToggleState {
+  showBoxModel: boolean;
+  showHud: boolean;
+  showSafeAreas: boolean;
+  showMemoizationFlash: boolean;
+  pickMode: boolean;
+}
+
+// Extension Host -> Webview typed messages
+export type HostToWebviewMessage =
+  | {
+      type: 'state';
+      connected: boolean;
+      statusText: string;
+      targets: InspectorTarget[];
+      selectedTargetId?: string;
+      serverInfo?: DiagnosticsServerInfo | null;
+      tree?: UiTreeSnapshot | null;
+      selectedIdentity?: NodeIdentity | null;
+      inspection?: DiagnosticsElementInspection | null;
+      activeOverrideKeys: string[];
+      overlay: OverlayToggleState;
+      themeMode: 'Dark' | 'Light';
+      hudText: string;
+      error?: string | null;
+    }
+  | { type: 'hud'; hudText: string }
+  | { type: 'error'; message: string | null };
+
+// Webview -> Extension Host typed messages
+export type WebviewToHostMessage =
+  | { type: 'ready' }
+  | { type: 'refreshTargets' }
+  | { type: 'connect'; targetId?: string; customUrl?: string }
+  | { type: 'disconnect' }
+  | { type: 'selectNode'; identity: NodeIdentity }
+  | { type: 'jumpToSource'; source: DiagnosticsSourceInfo }
+  | { type: 'jumpToNodeSource'; identity: NodeIdentity }
+  | { type: 'setOverlay'; overlay: OverlayToggleState }
+  | { type: 'toggleTheme' }
+  | { type: 'applyPatch'; identity: NodeIdentity; patch: StyleOverridePatch }
+  | { type: 'clearOverride'; identity: NodeIdentity }
+  | { type: 'clearAllOverrides' }
+  | { type: 'copyTailwind'; text: string };

@@ -26,10 +26,16 @@ namespace Ravia.Diagnostics;
         typeof(JsonStringEnumConverter<VisualLintRule>),
         typeof(JsonStringEnumConverter<KeyCode>),
         typeof(JsonStringEnumConverter<KeyModifiers>),
-        typeof(JsonStringEnumConverter<DiagnosticsMemberKind>)
+        typeof(JsonStringEnumConverter<DiagnosticsMemberKind>),
+        typeof(JsonStringEnumConverter<FlexDirection>),
+        typeof(JsonStringEnumConverter<JustifyContent>),
+        typeof(JsonStringEnumConverter<AlignItems>),
+        typeof(JsonStringEnumConverter<FlexWrap>),
+        typeof(JsonStringEnumConverter<PositionMode>)
     ])]
 [JsonSerializable(typeof(JsonRpcRequestEnvelope))]
 [JsonSerializable(typeof(JsonRpcResponseEnvelope))]
+[JsonSerializable(typeof(JsonRpcNotificationEnvelope))]
 [JsonSerializable(typeof(JsonRpcErrorDetail))]
 [JsonSerializable(typeof(DiagnosticsServerInfo))]
 [JsonSerializable(typeof(DiagnosticsSourceInfo))]
@@ -37,9 +43,21 @@ namespace Ravia.Diagnostics;
 [JsonSerializable(typeof(DiagnosticsStateEntry[]))]
 [JsonSerializable(typeof(List<DiagnosticsStateEntry>))]
 [JsonSerializable(typeof(DiagnosticsBoxModel))]
+[JsonSerializable(typeof(DiagnosticsComputedStyle))]
+[JsonSerializable(typeof(DiagnosticsActiveOverrideInfo))]
+[JsonSerializable(typeof(DiagnosticsActiveOverrideInfo[]))]
+[JsonSerializable(typeof(DiagnosticsSubscribeOptions))]
+[JsonSerializable(typeof(DiagnosticsSubscriptionResult))]
+[JsonSerializable(typeof(DiagnosticsFrameUpdatedEvent))]
+[JsonSerializable(typeof(DiagnosticsNodePickedEvent))]
+[JsonSerializable(typeof(DiagnosticsStyleOverrideChangedEvent))]
 [JsonSerializable(typeof(DiagnosticsElementInspection))]
 [JsonSerializable(typeof(DiagnosticsOverlayOptions))]
 [JsonSerializable(typeof(StyleOverridePatch))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(RpcUnsubscribeParams))]
+[JsonSerializable(typeof(RpcListActiveOverridesResult))]
 [JsonSerializable(typeof(ExportedE2eStep))]
 [JsonSerializable(typeof(ExportedE2eStep[]))]
 [JsonSerializable(typeof(UiTreeSnapshot))]

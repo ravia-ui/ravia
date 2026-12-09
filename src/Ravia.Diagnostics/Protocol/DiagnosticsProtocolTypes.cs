@@ -47,7 +47,11 @@ public sealed record DiagnosticsServerInfo(
     bool CanResizeWindow,
     float LogicalWidth,
     float LogicalHeight,
-    float DpiScale);
+    float DpiScale)
+{
+    /// <summary>Number of currently active live <see cref="StyleOverride"/> entries across mounted components.</summary>
+    public int ActiveOverrideCount { get; init; }
+}
 
 /// <summary>
 /// Compile-time <c>.ravia</c> source location resolved from generated <see cref="RaviaComponent.TryResolveSourceLocation"/>.
@@ -122,6 +126,97 @@ public sealed record DiagnosticsBoxModel(
     float CornerRadiusBottomLeft);
 
 /// <summary>
+/// Computed Flexbox/Grid layout and border style properties read directly from an inspected <see cref="ElementNode"/>.
+/// </summary>
+public sealed record DiagnosticsComputedStyle(
+    FlexDirection Direction,
+    JustifyContent JustifyContent,
+    AlignItems AlignItems,
+    FlexWrap FlexWrap,
+    PositionMode Position,
+    float FlexGrow,
+    float FlexShrink,
+    bool IsGrid,
+    float GapRow,
+    float GapColumn,
+    string WidthSpec,
+    string HeightSpec,
+    string? BorderColorHex);
+
+/// <summary>
+/// Active transient <see cref="StyleOverridePatch"/> tracked for a specific mounted <c>(ComponentId, StableKey)</c>.
+/// </summary>
+public sealed record DiagnosticsActiveOverrideInfo(
+    uint ComponentId,
+    uint StableKey,
+    StyleOverridePatch Patch);
+
+/// <summary>
+/// Subscription options passed to <c>diagnostics.subscribe</c> for opt-in, zero-GC server-push notifications.
+/// </summary>
+public sealed class DiagnosticsSubscribeOptions
+{
+    /// <summary>
+    /// Event names to subscribe to (<c>"frameUpdated"</c>, <c>"nodePicked"</c>, <c>"styleOverrideChanged"</c>,
+    /// or their <c>diagnostics.*</c> qualified equivalents). When <c>null</c> or empty, subscribes to all 3 events.
+    /// </summary>
+    public IReadOnlyList<string>? Events { get; init; }
+
+    /// <summary>Minimum interval in milliseconds between coalesced <c>diagnostics.frameUpdated</c> pushes (clamped <c>16..1000</c>, default <c>100</c>).</summary>
+    public int FrameThrottleMs { get; init; } = 100;
+
+    /// <summary>When <c>true</c>, also pushes throttled hover updates (<c>Locked == false</c>) while <c>PickMode</c> is active.</summary>
+    public bool IncludeHoverPick { get; init; }
+}
+
+/// <summary>
+/// Active server-push subscription state returned by <c>diagnostics.subscribe</c> and <c>diagnostics.unsubscribe</c>.
+/// </summary>
+public sealed record DiagnosticsSubscriptionResult(
+    IReadOnlyList<string> SubscribedEvents,
+    int FrameThrottleMs,
+    bool IncludeHoverPick);
+
+/// <summary>
+/// Coalesced frame telemetry notification pushed by <c>diagnostics.frameUpdated</c> after committed frames.
+/// </summary>
+public sealed record DiagnosticsFrameUpdatedEvent(
+    long FrameSequence,
+    int TotalPresentedFrames,
+    int FullRenderCount,
+    int CachedRedrawCount,
+    int NodeCount,
+    uint DrawCalls,
+    uint InstanceCount,
+    double LastFrameCpuMs,
+    long LastFrameAllocatedBytes,
+    bool IsDirty,
+    bool HasActiveAnimations,
+    long TreeVersion);
+
+/// <summary>
+/// Interactive Tap-to-Pick selection notification pushed by <c>diagnostics.nodePicked</c>.
+/// </summary>
+public sealed record DiagnosticsNodePickedEvent(
+    uint NodeIndex,
+    uint ComponentId,
+    uint StableKey,
+    bool Locked,
+    float X,
+    float Y,
+    DiagnosticsSourceInfo? Source);
+
+/// <summary>
+/// Broadcast notification pushed by <c>diagnostics.styleOverrideChanged</c> when live style overrides mutate or clear.
+/// </summary>
+public sealed record DiagnosticsStyleOverrideChangedEvent(
+    uint ComponentId,
+    uint StableKey,
+    bool ClearedAll,
+    bool HasOverride,
+    StyleOverridePatch? Patch);
+
+/// <summary>
 /// Rich live element inspection combining projected layout geometry, compile-time <c>SourceMap</c>,
 /// C# control parent call-site source, box-model edges, reflection-free component state, and memoization status.
 /// </summary>
@@ -146,6 +241,12 @@ public sealed class DiagnosticsElementInspection
 
     /// <summary>Computed margin, border, padding, and content box-model geometry.</summary>
     public required DiagnosticsBoxModel BoxModel { get; init; }
+
+    /// <summary>Computed Flexbox/Grid layout and border style snapshot, if available.</summary>
+    public DiagnosticsComputedStyle? ComputedStyle { get; init; }
+
+    /// <summary>Currently active transient <see cref="StyleOverridePatch"/> applied to this element, if any.</summary>
+    public StyleOverridePatch? ActiveStyleOverridePatch { get; init; }
 
     /// <summary>Reflection-free parameter, property, and field state of the owning component.</summary>
     public required IReadOnlyList<DiagnosticsStateEntry> ComponentState { get; init; }
@@ -205,8 +306,38 @@ public sealed class StyleOverridePatch
     /// <summary>Vertical (top + bottom) padding in logical points.</summary>
     public float? PaddingY { get; init; }
 
+    /// <summary>Top padding in logical points.</summary>
+    public float? PaddingTop { get; init; }
+
+    /// <summary>Right padding in logical points.</summary>
+    public float? PaddingRight { get; init; }
+
+    /// <summary>Bottom padding in logical points.</summary>
+    public float? PaddingBottom { get; init; }
+
+    /// <summary>Left padding in logical points.</summary>
+    public float? PaddingLeft { get; init; }
+
     /// <summary>Uniform margin in logical points across all 4 edges.</summary>
     public float? MarginAll { get; init; }
+
+    /// <summary>Horizontal (left + right) margin in logical points.</summary>
+    public float? MarginX { get; init; }
+
+    /// <summary>Vertical (top + bottom) margin in logical points.</summary>
+    public float? MarginY { get; init; }
+
+    /// <summary>Top margin in logical points.</summary>
+    public float? MarginTop { get; init; }
+
+    /// <summary>Right margin in logical points.</summary>
+    public float? MarginRight { get; init; }
+
+    /// <summary>Bottom margin in logical points.</summary>
+    public float? MarginBottom { get; init; }
+
+    /// <summary>Left margin in logical points.</summary>
+    public float? MarginLeft { get; init; }
 
     /// <summary>Row and column Flexbox/Grid gap in logical points.</summary>
     public float? Gap { get; init; }
@@ -307,6 +438,21 @@ internal sealed class JsonRpcResponseEnvelope
 internal sealed record JsonRpcErrorDetail(
     [property: JsonPropertyName("code")] int Code,
     [property: JsonPropertyName("message")] string Message);
+
+internal sealed class JsonRpcNotificationEnvelope
+{
+    [JsonPropertyName("jsonrpc")]
+    public string JsonRpc { get; init; } = "2.0";
+
+    [JsonPropertyName("method")]
+    public required string Method { get; init; }
+
+    [JsonPropertyName("params")]
+    public JsonElement Params { get; init; }
+}
+
+internal sealed record RpcUnsubscribeParams(IReadOnlyList<string>? Events = null);
+internal sealed record RpcListActiveOverridesResult(DiagnosticsActiveOverrideInfo[] Overrides);
 
 internal sealed record RpcFindByKeyParams(string Key);
 internal sealed record RpcFindByTextParams(string Text, TextMatchMode MatchMode = TextMatchMode.Exact);

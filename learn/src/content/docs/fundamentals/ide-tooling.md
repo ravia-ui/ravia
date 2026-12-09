@@ -81,6 +81,29 @@ code --install-extension tools/vscode-extension/ravia-ui-0.1.0.vsix
 
 You can also install `tools/vscode-extension/ravia-ui-0.1.0.vsix` via **Extensions → `...` → Install from VSIX...** (works in VS Code and VS Code-compatible editors such as Cursor).
 
+## Native Live Visual Tree & Property Explorer Panels
+
+Both the **JetBrains Rider plugin** (`tools/rider-plugin/`) and the **VS Code extension** (`tools/vscode-extension/`) include native **Live Inspector** tool windows speaking `Ravia.Diagnostics`'s loopback JSON-RPC 2.0 WebSocket protocol (`ws://127.0.0.1:5921/`):
+
+- **JetBrains Rider:** Open the **Ravia Inspector** tool window on the right dock (`ToolWindowFactory`, Kotlin/Swing).
+- **VS Code:** Click the **Ravia Inspector** icon in the Activity Bar for the quick device/tree sidebar, or run **Ravia UI: Open Live Inspector** (`ravia.openLiveInspector`) to open the full Chrome DevTools–style split Webview panel.
+
+### Key Live Inspector Capabilities
+
+1. **Auto-Discovery & Mobile Port Tunneling:**
+   - **Desktop & iOS Simulators:** Probes `127.0.0.1:5921..5925` in parallel via `diagnostics.getServerInfo` so simultaneous desktop and iOS Simulator debug sessions appear with their real application titles and ports.
+   - **Android Emulators & USB Devices:** Discovers connected devices via `adb devices -l` and atomically forwards a free local port (`adb -s <serial> forward tcp:0 tcp:5921`), removing the forward automatically on detach or IDE close.
+   - **Physical iOS USB Devices:** Discovers USB iOS devices via `xcrun devicectl` (falling back to `idevice_id -l`) and spawns a managed `iproxy <localPort>:5921 -u <udid>` tunnel (`brew install libimobiledevice`), terminating the tunnel cleanly on detach.
+2. **Searchable Live Visual Tree & `.ravia:line` Jump:** Filter by tag, `#TestId`, visible text, or accessibility role; single-click any node to highlight it in the live GPU Box-Model overlay; double-click any node (or click the source header link) to jump straight to `.ravia:line:col`.
+3. **Two-Way Tap-to-Pick Sync:** Toggle **Pick**, click any element in the running app window → `diagnostics.nodePicked` automatically exits Pick mode, selects and expands that node in the Live Visual Tree, and loads its inspection details.
+4. **Interactive Chrome-Style Box-Model & Live `StyleOverride` Editor:** Click any Margin, Border, or Padding edge in the Box-Model diagram to tweak individual edges (`PaddingTop/Right/Bottom/Left`, `MarginTop/Right/Bottom/Left`, `BorderWidth`) live without recompiling, type Tailwind utilities (`px-6 rounded-2xl bg-accent opacity-90`), toggle `Hidden (DisplayNone)` (and unhide cleanly), inspect `ComputedStyle` and secret-masked `ComponentState`, or copy tweaked Tailwind classes to the clipboard.
+
+### Running IDE Plugin Tests Locally
+
+```bash
+make test-ide
+```
+
 ### Visual Studio (Windows) & Other LSP Clients
 
 - **Visual Studio (Windows):** Visual Studio natively supports both **LSP** (`ILanguageClient` via `Microsoft.VisualStudio.LanguageServer.Client`) and **TextMate grammars** (`.tmLanguage.json`), so a Windows VSIX wrapper can reuse the exact same `Ravia.LanguageServer` and `tools/grammar/ravia.tmLanguage.json` without duplicating compiler logic.

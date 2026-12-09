@@ -181,7 +181,8 @@ public sealed partial class FrameLoopController
         bool hasFreshLayout,
         long frameStartTimestamp,
         long diagAllocBefore,
-        out long renderedFrameGen)
+        out long renderedFrameGen,
+        out long frameAllocBytes)
     {
         RaviaRenderStats stats;
         if (!RaviaDiagnosticsRegistry.IsSupported || _diagnosticsSession is not { IsOverlayActive: true } session)
@@ -189,13 +190,9 @@ public sealed partial class FrameLoopController
             stats = _renderer.RenderFrame(_arena, in _activePalette, out renderedFrameGen);
             _lastRenderStats = stats;
             _lastFrameCpuMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
-            if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null)
-            {
-                long allocBytes = diagAllocBefore >= 0L
-                    ? Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - diagAllocBefore)
-                    : 0L;
-                _diagnosticsSession.OnAfterFrame(this, in stats, allocBytes);
-            }
+            frameAllocBytes = RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null && diagAllocBefore >= 0L
+                ? Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - diagAllocBefore)
+                : 0L;
 
             return stats;
         }
@@ -224,11 +221,18 @@ public sealed partial class FrameLoopController
 
         _lastRenderStats = stats;
         _lastFrameCpuMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
-        long fullAllocBytes = diagAllocBefore >= 0L
+        frameAllocBytes = diagAllocBefore >= 0L
             ? Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - diagAllocBefore)
             : 0L;
-        session.OnAfterFrame(this, in stats, fullAllocBytes);
         return stats;
+    }
+
+    private void NotifyDiagnosticsAfterFrame(in RaviaRenderStats stats, long frameAllocBytes)
+    {
+        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null)
+        {
+            _diagnosticsSession.OnAfterFrame(this, in stats, frameAllocBytes);
+        }
     }
 
     private void RecordCachedFrameTelemetry(long frameStartTimestamp, long diagAllocBefore, in RaviaRenderStats stats)

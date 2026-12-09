@@ -637,13 +637,15 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
             RaviaRenderStats stats;
             long renderedFrameGen;
+            long diagFrameAllocBytes;
             try
             {
                 stats = RenderFrameWithDiagnosticsOverlayIfActive(
                     hasFreshLayout,
                     frameStartTimestamp,
                     diagAllocBefore,
-                    out renderedFrameGen);
+                    out renderedFrameGen,
+                    out diagFrameAllocBytes);
             }
             finally
             {
@@ -659,6 +661,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             _viewportOrSafeAreaChanged = false;
             _hasRenderedInitialFrame = true;
             FullRenderCount++;
+            NotifyDiagnosticsAfterFrame(in stats, diagFrameAllocBytes);
             BumpAccessibilityVersion();
             if (_a11yNotify is not null)
             {

@@ -131,10 +131,70 @@ public static partial class TailwindStylePatchParser
             mask |= StyleOverrideMask.PaddingTop | StyleOverrideMask.PaddingBottom;
         }
 
+        if (patch.PaddingTop is { } pt)
+        {
+            v.Padding = new Edges(pt, v.Padding.Right, v.Padding.Bottom, v.Padding.Left);
+            mask |= StyleOverrideMask.PaddingTop;
+        }
+
+        if (patch.PaddingRight is { } pr)
+        {
+            v.Padding = new Edges(v.Padding.Top, pr, v.Padding.Bottom, v.Padding.Left);
+            mask |= StyleOverrideMask.PaddingRight;
+        }
+
+        if (patch.PaddingBottom is { } pb)
+        {
+            v.Padding = new Edges(v.Padding.Top, v.Padding.Right, pb, v.Padding.Left);
+            mask |= StyleOverrideMask.PaddingBottom;
+        }
+
+        if (patch.PaddingLeft is { } pl)
+        {
+            v.Padding = new Edges(v.Padding.Top, v.Padding.Right, v.Padding.Bottom, pl);
+            mask |= StyleOverrideMask.PaddingLeft;
+        }
+
         if (patch.MarginAll is { } mAll)
         {
             v.Margin = Edges.All(mAll);
             mask |= StyleOverrideMask.MarginAll;
+        }
+
+        if (patch.MarginX is { } mx)
+        {
+            v.Margin = new Edges(v.Margin.Top, mx, v.Margin.Bottom, mx);
+            mask |= StyleOverrideMask.MarginLeft | StyleOverrideMask.MarginRight;
+        }
+
+        if (patch.MarginY is { } my)
+        {
+            v.Margin = new Edges(my, v.Margin.Right, my, v.Margin.Left);
+            mask |= StyleOverrideMask.MarginTop | StyleOverrideMask.MarginBottom;
+        }
+
+        if (patch.MarginTop is { } mt)
+        {
+            v.Margin = new Edges(mt, v.Margin.Right, v.Margin.Bottom, v.Margin.Left);
+            mask |= StyleOverrideMask.MarginTop;
+        }
+
+        if (patch.MarginRight is { } mr)
+        {
+            v.Margin = new Edges(v.Margin.Top, mr, v.Margin.Bottom, v.Margin.Left);
+            mask |= StyleOverrideMask.MarginRight;
+        }
+
+        if (patch.MarginBottom is { } mb)
+        {
+            v.Margin = new Edges(v.Margin.Top, v.Margin.Right, mb, v.Margin.Left);
+            mask |= StyleOverrideMask.MarginBottom;
+        }
+
+        if (patch.MarginLeft is { } ml)
+        {
+            v.Margin = new Edges(v.Margin.Top, v.Margin.Right, v.Margin.Bottom, ml);
+            mask |= StyleOverrideMask.MarginLeft;
         }
 
         if (patch.Gap is { } gap)

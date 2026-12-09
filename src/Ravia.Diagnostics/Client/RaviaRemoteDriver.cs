@@ -42,6 +42,7 @@ public sealed partial class RaviaRemoteDriver : IRaviaDriver
     {
         _socket = socket;
         Endpoint = endpoint;
+        StartNotificationDispatchLoop();
         _receiveLoopTask = Task.Run(() => ReceiveLoopAsync(_disposeCts.Token));
     }
 
@@ -516,14 +517,41 @@ public sealed partial class RaviaRemoteDriver : IRaviaDriver
                     continue;
                 }
 
-                JsonRpcResponseEnvelope? resp = JsonSerializer.Deserialize(
-                    ms.GetBuffer().AsSpan(0, (int)ms.Length),
-                    RaviaDiagnosticsJsonContext.Default.JsonRpcResponseEnvelope);
-                if (resp?.Id is { ValueKind: JsonValueKind.Number } idEl &&
-                    idEl.TryGetInt64(out long id) &&
-                    _pending.TryRemove(id, out var tcs))
+                ReadOnlyMemory<byte> payloadSlice = ms.GetBuffer().AsMemory(0, (int)ms.Length);
+                using (JsonDocument doc = JsonDocument.Parse(payloadSlice))
                 {
-                    tcs.TrySetResult(resp);
+                    JsonElement root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    bool hasId = root.TryGetProperty("id", out JsonElement idProp) && idProp.ValueKind != JsonValueKind.Null && idProp.ValueKind != JsonValueKind.Undefined;
+                    if (hasId)
+                    {
+                        if (idProp.ValueKind == JsonValueKind.Number &&
+                            idProp.TryGetInt64(out long id) &&
+                            _pending.TryRemove(id, out var tcs))
+                        {
+                            JsonRpcResponseEnvelope? resp = JsonSerializer.Deserialize(
+                                payloadSlice.Span,
+                                RaviaDiagnosticsJsonContext.Default.JsonRpcResponseEnvelope);
+                            if (resp is not null)
+                            {
+                                tcs.TrySetResult(resp);
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    if (root.TryGetProperty("method", out JsonElement methodProp) &&
+                        methodProp.ValueKind == JsonValueKind.String &&
+                        methodProp.GetString() is { Length: > 0 } methodName &&
+                        root.TryGetProperty("params", out JsonElement paramsProp))
+                    {
+                        EnqueueServerNotification(methodName, paramsProp.Clone());
+                    }
                 }
             }
         }
@@ -575,6 +603,8 @@ public sealed partial class RaviaRemoteDriver : IRaviaDriver
         {
             // Ignore receive loop shutdown.
         }
+
+        await StopNotificationDispatchLoopAsync().ConfigureAwait(false);
 
         _socket.Dispose();
         _sendLock.Dispose();

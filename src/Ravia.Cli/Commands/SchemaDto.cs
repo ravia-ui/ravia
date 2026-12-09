@@ -16,7 +16,10 @@ internal sealed record DevicesListReport(
     IReadOnlyList<IosSimulatorInfo> IosSimulators,
     bool AndroidAvailable,
     string? AndroidWarning,
-    IReadOnlyList<AndroidDeviceInfo> AndroidDevices);
+    IReadOnlyList<AndroidDeviceInfo> AndroidDevices,
+    bool PhysicalIosAvailable = false,
+    string? PhysicalIosWarning = null,
+    IReadOnlyList<PhysicalIosDeviceInfo>? PhysicalIosDevices = null);
 
 internal sealed record SchemaBreakpointEntry(string Prefix, float MinWidthPoints);
 
@@ -81,4 +84,6 @@ internal sealed class RaviaSchemaDocument
     WriteIndented = true)]
 [JsonSerializable(typeof(RaviaSchemaDocument))]
 [JsonSerializable(typeof(DevicesListReport))]
+[JsonSerializable(typeof(PhysicalIosDeviceInfo))]
+[JsonSerializable(typeof(IReadOnlyList<PhysicalIosDeviceInfo>))]
 internal sealed partial class RaviaCliJsonContext : JsonSerializerContext;
