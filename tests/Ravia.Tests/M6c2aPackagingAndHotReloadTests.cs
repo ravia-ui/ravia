@@ -288,9 +288,15 @@ public sealed class M6c2aPackagingAndHotReloadTests
             repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets"));
         Assert.Contains("'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx'))", appTargets, StringComparison.Ordinal);
 
-        // 7. Publish workflow independently verifies the exact 26-package manifest + .snupkg siblings and avoids blind *.nupkg push.
+        // 7. Publish workflow uses xcode-27 + Xcode 27.2 + maui-mobile workload (for Ravia.Bridge.MauiEssentials),
+        //    verifies via --skip-gpu-preview on GPU-less GitHub runners, and independently verifies the exact
+        //    26-package manifest + .snupkg siblings without blind *.nupkg push.
         string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
+        Assert.Contains("runs-on: xcode-27", publishWorkflow, StringComparison.Ordinal);
+        Assert.Contains("Xcode_27.2.app", publishWorkflow, StringComparison.Ordinal);
+        Assert.Contains("dotnet workload install maui-mobile", publishWorkflow, StringComparison.Ordinal);
+        Assert.Contains("--skip-gpu-preview", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains(".snupkg", packScript, StringComparison.Ordinal);
         Assert.Contains("EXPECTED_PACKAGES=(", publishWorkflow, StringComparison.Ordinal);
         Assert.Contains("dotnet nuget push \"./artifacts/nuget/${pid}.${PACKAGE_VERSION}.nupkg\"", publishWorkflow, StringComparison.Ordinal);

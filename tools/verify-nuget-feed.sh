@@ -21,14 +21,16 @@ print(ver.strip())
 FEED_DIR="${REPO_ROOT}/artifacts/nuget"
 VERSION="${DEFAULT_VERSION}"
 SKIP_MOBILE=0
+SKIP_GPU_PREVIEW=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --feed) FEED_DIR="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --skip-mobile) SKIP_MOBILE=1; shift ;;
+    --skip-gpu-preview) SKIP_GPU_PREVIEW=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile]"
+      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile] [--skip-gpu-preview]"
       exit 0
       ;;
     *)
@@ -84,21 +86,32 @@ cp "${STAGE_DIR}/NuGet.Config" "${SINGLE_DIR}/NuGet.Config"
 # Must-Fail #1a: dotnet test (compiles .ravia via transitive Ravia.Compiler, resolves Ravia.Native.osx-arm64, 0 B GC)
 dotnet test "${SINGLE_DIR}/SingleApp.Tests/SingleApp.Tests.csproj" -nr:false -p:NuGetAudit=false
 
-# Must-Fail #1b: standalone Ravia.Cli preview over the NuGet-mode project
-if ! "${CLI_TOOL_DIR}/ravia" preview \
-  --project "${SINGLE_DIR}/SingleApp/SingleApp.csproj" \
-  --filter NotesPage \
-  --themes light,dark \
-  --fail-on-lint \
-  --out "${STAGE_DIR}/single-preview-out"; then
-  python3 -c '
+# Must-Fail #1b: standalone Ravia.Cli check over the NuGet-mode project.
+# GitHub-hosted macOS VMs lack Metal GPU passthrough, so --skip-gpu-preview verifies
+# Ravia.Cli execution via 'ravia schema' while local runs execute full Metal 'ravia preview'.
+if [ "${SKIP_GPU_PREVIEW}" -eq 1 ]; then
+  "${CLI_TOOL_DIR}/ravia" schema \
+    --project "${SINGLE_DIR}/SingleApp/SingleApp.csproj" \
+    --format json \
+    --out "${STAGE_DIR}/single-schema.json"
+  python3 -c 'import json, sys; data = json.load(open(sys.argv[1])); assert data, "Empty schema output"' "${STAGE_DIR}/single-schema.json"
+  echo "Verified Ravia.Cli schema output (--skip-gpu-preview)"
+else
+  if ! "${CLI_TOOL_DIR}/ravia" preview \
+    --project "${SINGLE_DIR}/SingleApp/SingleApp.csproj" \
+    --filter NotesPage \
+    --themes light,dark \
+    --fail-on-lint \
+    --out "${STAGE_DIR}/single-preview-out"; then
+    python3 -c '
 import glob, json, sys
 for f in sorted(glob.glob(sys.argv[1] + "/**/*.lint.json", recursive=True)):
     data = json.load(open(f))
     if data.get("violations"):
         print(f, data["violations"])
 ' "${STAGE_DIR}/single-preview-out" || true
-  exit 1
+    exit 1
+  fi
 fi
 
 # Must-Fail #2: macOS Release NativeAOT publish (0 warnings, no managed .dll, no sidecar .dylib, Ravia.Diagnostics trimmed)

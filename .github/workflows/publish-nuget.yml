@@ -19,7 +19,7 @@ on:
 jobs:
   publish:
     name: Build Multi-RID Native + Pack 26 Packages + Publish to NuGet.org (OIDC)
-    runs-on: macos-latest
+    runs-on: xcode-27
     permissions:
       id-token: write
       contents: read
@@ -28,13 +28,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+
       - name: Setup .NET 11 SDK
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
-      - name: Install .NET iOS and Android workloads
-        run: dotnet workload install ios android
+      - name: Install .NET mobile workloads (ios, android, maui-ios, maui-android)
+        run: |
+          dotnet workload install maui-mobile
+          dotnet workload list
 
       - name: Provision Android SDK API 37 and verify Android NDK
         run: |
@@ -84,7 +91,7 @@ jobs:
       - name: Verify packed packages from isolated local NuGet feed
         env:
           PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
-        run: tools/verify-nuget-feed.sh --feed ./artifacts/nuget --version "$PACKAGE_VERSION"
+        run: tools/verify-nuget-feed.sh --feed ./artifacts/nuget --version "$PACKAGE_VERSION" --skip-gpu-preview
 
       - name: NuGet Login (OIDC Trusted Publishing)
         uses: NuGet/login@v1
