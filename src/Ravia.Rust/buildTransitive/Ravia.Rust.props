@@ -4,6 +4,7 @@
     <_RaviaRustTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaRustTargetPlatform>
     <RaviaRustAndroidApiLevel Condition="'$(RaviaRustAndroidApiLevel)' == ''">28</RaviaRustAndroidApiLevel>
     <RaviaRustIosXcframeworkMode Condition="'$(RaviaRustIosXcframeworkMode)' == ''">auto</RaviaRustIosXcframeworkMode>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
     <!-- Prevent SDK default globs from compiling raw Cargo OUT_DIR/target .cs outputs. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);**/target/**;ravia-rust/**</DefaultItemExcludes>
   </PropertyGroup>

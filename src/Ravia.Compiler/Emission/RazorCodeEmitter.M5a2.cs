@@ -149,6 +149,7 @@ internal sealed partial class RazorCodeEmitter
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
         ImageCropAttributes cropAttrs = default;
+        ImageDecodeAttributes decodeAttrs = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -205,6 +206,9 @@ internal sealed partial class RazorCodeEmitter
                 placeholderExpr = ParsePlaceholderColorAttr(attr);
             }
             else if (TryParseImageCropAttribute(attr, "SvgImage", ref cropAttrs))
+            {
+            }
+            else if (TryParseImageDecodeAttribute(attr, "SvgImage", ref decodeAttrs))
             {
             }
             else if (TryBindEventAttribute(attr, boundEvents))
@@ -321,6 +325,8 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
         }
 
+        string? decodeVar = EmitImageDecodeConstraintIfNeeded(in decodeAttrs, styleId, innerIndent);
+
         bool needsVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
@@ -335,8 +341,13 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.Append("b.Image(").Append(styleArg)
-            .Append(", in ").Append(srcRef)
-            .Append(", fitOverride: ").Append(fitExpr)
+            .Append(", in ").Append(srcRef);
+        if (decodeVar is not null)
+        {
+            _renderBody.Append(", in ").Append(decodeVar);
+        }
+
+        _renderBody.Append(", fitOverride: ").Append(fitExpr)
             .Append(", placeholderBackground: ").Append(placeholderExpr)
             .Append(", componentId: selfId.Value, stableKey: ").Append(keyArg)
             .Append(", interaction: ").Append(interactionFlagsExpr)

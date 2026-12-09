@@ -34,6 +34,17 @@ internal static unsafe partial class NativeMethods
         uint height,
         ImageHandle* outHandle);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_image_decode_fit")]
+    internal static partial RaviaStatus ImageDecodeFit(
+        byte* encodedPtr,
+        nuint encodedLen,
+        uint maxWidthPx,
+        uint maxHeightPx,
+        uint maxEdgePx,
+        RaviaImageDecoderMode decoderMode,
+        nint* outDecoded,
+        RaviaDecodedImageInfo* outInfo);
+
     [LibraryImport(LibraryName, EntryPoint = "ravia_svg_rasterize")]
     internal static partial RaviaStatus SvgRasterize(
         byte* svgPtr,

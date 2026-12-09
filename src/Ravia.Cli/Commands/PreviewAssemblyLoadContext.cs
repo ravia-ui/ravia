@@ -80,7 +80,7 @@ internal sealed class PreviewAssemblyLoadContext : AssemblyLoadContext
     /// and its referenced local non-Ravia project assemblies (enabling <c>--split</c> Exe heads to discover
     /// previews in <c>MyApp.Shared.dll</c>) without executing arbitrary <c>[ModuleInitializer]</c>s.
     /// </summary>
-    public List<RaviaPreviewDescriptor> CollectProviders(Assembly targetAssembly)
+    public List<RaviaPreviewDescriptor> CollectProviders(Assembly targetAssembly, List<Assembly>? visitedAssemblies = null)
     {
         var results = new List<RaviaPreviewDescriptor>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -95,6 +95,8 @@ internal sealed class PreviewAssemblyLoadContext : AssemblyLoadContext
             {
                 continue;
             }
+
+            visitedAssemblies?.Add(current);
 
             foreach (RaviaPreviewProviderAttribute attr in current.GetCustomAttributes<RaviaPreviewProviderAttribute>())
             {
@@ -151,5 +153,142 @@ internal sealed class PreviewAssemblyLoadContext : AssemblyLoadContext
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Resolves custom <see cref="ThemePalette"/> definitions (<c>Light</c>/<c>Dark</c>) from
+    /// <paramref name="visitedAssemblies"/> (ordered target-assembly first), honoring an explicit
+    /// <paramref name="explicitTypeName"/> override first, then <see cref="RaviaThemeTokensAttribute"/>,
+    /// then a fallback scan for a public static <c>RaviaThemeTokens</c> class.
+    /// </summary>
+    public static bool TryResolveThemeTokens(
+        IReadOnlyList<Assembly> visitedAssemblies,
+        string? explicitTypeName,
+        out ThemePalette? lightPalette,
+        out ThemePalette? darkPalette,
+        out string? resolvedTypeName,
+        out string? errorMessage)
+    {
+        lightPalette = null;
+        darkPalette = null;
+        resolvedTypeName = null;
+        errorMessage = null;
+
+        if (!string.IsNullOrWhiteSpace(explicitTypeName))
+        {
+            string requested = explicitTypeName.Trim();
+            for (int i = 0; i < visitedAssemblies.Count; i++)
+            {
+                Type? explicitType = FindTypeByName(visitedAssemblies[i], requested);
+                if (explicitType is not null)
+                {
+                    if (TryExtractPalettes(explicitType, out lightPalette, out darkPalette))
+                    {
+                        resolvedTypeName = explicitType.FullName ?? explicitType.Name;
+                        return true;
+                    }
+
+                    errorMessage =
+                        $"Theme type '{explicitType.FullName}' does not expose public static 'Light' and/or 'Dark' properties of type Ravia.ThemePalette.";
+                    return false;
+                }
+            }
+
+            errorMessage =
+                $"Theme type '{requested}' was not found in the target preview assembly or its referenced local project assemblies.";
+            return false;
+        }
+
+        // Priority 2: [assembly: RaviaThemeTokensAttribute(typeof(...))] (target assembly first).
+        for (int i = 0; i < visitedAssemblies.Count; i++)
+        {
+            foreach (RaviaThemeTokensAttribute attr in visitedAssemblies[i].GetCustomAttributes<RaviaThemeTokensAttribute>())
+            {
+                if (TryExtractPalettes(attr.TokensType, out lightPalette, out darkPalette))
+                {
+                    resolvedTypeName = attr.TokensType.FullName ?? attr.TokensType.Name;
+                    return true;
+                }
+            }
+        }
+
+        // Priority 3: Fallback scan for assemblies compiled prior to RaviaThemeTokensAttribute (e.g. 0.1.0-alpha.1).
+        for (int i = 0; i < visitedAssemblies.Count; i++)
+        {
+            foreach (Type candidate in SafeGetExportedTypes(visitedAssemblies[i]))
+            {
+                if (string.Equals(candidate.Name, "RaviaThemeTokens", StringComparison.Ordinal) &&
+                    TryExtractPalettes(candidate, out lightPalette, out darkPalette))
+                {
+                    resolvedTypeName = candidate.FullName ?? candidate.Name;
+                    return true;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static Type? FindTypeByName(Assembly assembly, string requestedName)
+    {
+        Type? direct = assembly.GetType(requestedName, throwOnError: false, ignoreCase: false);
+        if (direct is not null)
+        {
+            return direct;
+        }
+
+        foreach (Type candidate in SafeGetExportedTypes(assembly))
+        {
+            if (string.Equals(candidate.FullName, requestedName, StringComparison.Ordinal) ||
+                string.Equals(candidate.Name, requestedName, StringComparison.Ordinal))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<Type> SafeGetExportedTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetExportedTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            var loaded = new List<Type>(ex.Types.Length);
+            for (int i = 0; i < ex.Types.Length; i++)
+            {
+                if (ex.Types[i] is { IsPublic: true } t)
+                {
+                    loaded.Add(t);
+                }
+            }
+
+            return loaded;
+        }
+        catch
+        {
+            return Array.Empty<Type>();
+        }
+    }
+
+    private static bool TryExtractPalettes(Type type, out ThemePalette? lightPalette, out ThemePalette? darkPalette)
+    {
+        lightPalette = ReadStaticPaletteProperty(type, "Light");
+        darkPalette = ReadStaticPaletteProperty(type, "Dark");
+        return lightPalette.HasValue || darkPalette.HasValue;
+    }
+
+    private static ThemePalette? ReadStaticPaletteProperty(Type type, string propertyName)
+    {
+        PropertyInfo? prop = type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
+        if (prop is null || prop.PropertyType != typeof(ThemePalette) || !prop.CanRead)
+        {
+            return null;
+        }
+
+        return prop.GetValue(null) is ThemePalette palette ? palette : null;
     }
 }

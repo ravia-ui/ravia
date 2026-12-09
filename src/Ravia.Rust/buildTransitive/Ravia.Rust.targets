@@ -14,6 +14,9 @@
     <_RaviaRustStaticPrefix Condition="!$([MSBuild]::IsOSPlatform('Windows'))">lib</_RaviaRustStaticPrefix>
     <_RaviaRustStaticExt Condition="!$([MSBuild]::IsOSPlatform('Windows'))">.a</_RaviaRustStaticExt>
     <_RaviaRustStaticExt Condition="$([MSBuild]::IsOSPlatform('Windows'))">.lib</_RaviaRustStaticExt>
+    <_RaviaIosExportTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaIosExportTargetPlatform>
+    <RaviaIosExportNativeReferencesDependsOn>$(RaviaIosExportNativeReferencesDependsOn);_RaviaRustContributeIosNativeReferences</RaviaIosExportNativeReferencesDependsOn>
+    <RaviaIosExportDirectPInvokesDependsOn>$(RaviaIosExportDirectPInvokesDependsOn);_RaviaRustContributeIosDirectPInvokes</RaviaIosExportDirectPInvokesDependsOn>
   </PropertyGroup>
 
   <!-- Defensive removal in case Ravia.Rust.props was not imported prior to SDK default globs. -->
@@ -114,15 +117,15 @@
     </ItemGroup>
   </Target>
 
-  <!-- Desktop macOS NativeAOT: add @executable_path rpath for dynamic app crates and AppleFrameworks for static crates. -->
+  <!-- Desktop macOS NativeAOT: add @executable_path rpath for direct or transitive dynamic app crates and AppleFrameworks for static crates. -->
   <Target Name="_RaviaRustLinkDesktopNativeAot"
           DependsOnTargets="_RaviaRustNormalizeCrates"
           BeforeTargets="LinkNative"
-          Condition="'@(RaviaRustCrate)' != '' and '$(PublishAot)' == 'true' and '$(_RaviaRustTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">
+          Condition="'$(PublishAot)' == 'true' and '$(_RaviaRustTargetPlatform)' == '' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe') and $([MSBuild]::IsOSPlatform('OSX')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx')))">
     <ItemGroup>
-      <_RaviaRustDynamicCrates Include="@(_RaviaRustCrateNorm)" Condition="'%(_RaviaRustCrateNorm.LinkMode)' != 'static'" />
-      <LinkerArg Include="-Wl,-rpath,@executable_path" Condition="'@(_RaviaRustDynamicCrates)' != ''" />
-      <_RaviaRustStaticAppleFw Include="%(_RaviaRustCrateNorm.AppleFrameworks)" Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static' and '%(_RaviaRustCrateNorm.AppleFrameworks)' != ''" />
+      <LinkerArg Remove="-Wl,-rpath,@executable_path" />
+      <LinkerArg Include="-Wl,-rpath,@executable_path" />
+      <_RaviaRustStaticAppleFw Include="%(_RaviaRustCrateNorm.AppleFrameworks)" Condition="'@(RaviaRustCrate)' != '' and '%(_RaviaRustCrateNorm.LinkMode)' == 'static' and '%(_RaviaRustCrateNorm.AppleFrameworks)' != ''" />
       <LinkerArg Include="-Wl,-framework,%(_RaviaRustStaticAppleFw.Identity)" Condition="'@(_RaviaRustStaticAppleFw)' != ''" />
     </ItemGroup>
   </Target>
@@ -162,17 +165,120 @@
     </ItemGroup>
   </Target>
 
-  <!-- Android: build aarch64-linux-android cdylib via auto-detected NDK and embed in APK/AAR. -->
+  <!-- iOS: contribute built .xcframeworks and DirectPInvoke symbols to transitive ProjectReference collectors. -->
+  <Target Name="_RaviaRustContributeIosNativeReferences"
+          DependsOnTargets="_RaviaRustBuildIos"
+          Condition="'@(RaviaRustCrate)' != '' and '$(_RaviaRustTargetPlatform)' == 'ios' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_RaviaExportedIosNativeReference Include="$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)%(_RaviaRustCrateNorm.FrameworkName).xcframework'))"
+                                        Condition="'%(_RaviaRustCrateNorm.LinkMode)' != 'static'">
+        <Kind>Framework</Kind>
+        <SmartLink>false</SmartLink>
+      </_RaviaExportedIosNativeReference>
+
+      <_RaviaExportedIosNativeReference Include="$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)%(_RaviaRustCrateNorm.FrameworkName).xcframework'))"
+                                        Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static'">
+        <Kind>Static</Kind>
+        <ForceLoad>true</ForceLoad>
+        <Frameworks>$([System.String]::Copy('%(_RaviaRustCrateNorm.AppleFrameworks)').Replace(';', ' '))</Frameworks>
+      </_RaviaExportedIosNativeReference>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RaviaRustContributeIosDirectPInvokes"
+          DependsOnTargets="_RaviaRustBuildIos"
+          Condition="'@(RaviaRustCrate)' != '' and '$(_RaviaRustTargetPlatform)' == 'ios' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_RaviaExportedIosDirectPInvoke Include="%(_RaviaRustCrateNorm.LibName)"
+                                      Condition="'%(_RaviaRustCrateNorm.LinkMode)' == 'static'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RaviaGetExportedIosNativeReferences"
+          DependsOnTargets="PrepareProjectReferences;$(RaviaIosExportNativeReferencesDependsOn)"
+          Returns="@(_RaviaExportedIosNativeReference)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosNativeReferences"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(_RaviaIosExportTargetPlatform)' == 'ios' and '@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedIosNativeReference" />
+    </MSBuild>
+  </Target>
+
+  <Target Name="_RaviaGetExportedIosDirectPInvokes"
+          DependsOnTargets="PrepareProjectReferences;$(RaviaIosExportDirectPInvokesDependsOn)"
+          Returns="@(_RaviaExportedIosDirectPInvoke)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosDirectPInvokes"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(_RaviaIosExportTargetPlatform)' == 'ios' and '@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedIosDirectPInvoke" />
+    </MSBuild>
+  </Target>
+
+  <!-- iOS Exe collector when Ravia.Rust is referenced without Ravia.App. -->
+  <Target Name="_RaviaRustCollectReferencedIosNativeReferences"
+          DependsOnTargets="ResolveProjectReferences"
+          BeforeTargets="_SanitizeNativeReferences;_ExpandNativeReferences;ComputeIlcCompileInputs;WriteIlcRspFileForCompilation"
+          Condition="'$(_RaviaIosNativeReferencesCollected)' != 'true' and '$(_RaviaRustTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and '$(DesignTimeBuild)' != 'true' and '@(ProjectReference)' != ''">
+    <PropertyGroup>
+      <_RaviaIosNativeReferencesCollected>true</_RaviaIosNativeReferencesCollected>
+    </PropertyGroup>
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosNativeReferences"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaCollectedIosNativeReference" />
+    </MSBuild>
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosDirectPInvokes"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaCollectedIosDirectPInvoke" />
+    </MSBuild>
+    <RemoveDuplicates Inputs="@(_RaviaCollectedIosNativeReference)">
+      <Output TaskParameter="Filtered" ItemName="_RaviaCollectedIosNativeReferenceDedup" />
+    </RemoveDuplicates>
+    <RemoveDuplicates Inputs="@(_RaviaCollectedIosDirectPInvoke)">
+      <Output TaskParameter="Filtered" ItemName="_RaviaCollectedIosDirectPInvokeDedup" />
+    </RemoveDuplicates>
+    <ItemGroup Condition="'@(_RaviaCollectedIosNativeReferenceDedup)' != ''">
+      <NativeReference Remove="@(_RaviaCollectedIosNativeReferenceDedup)" />
+      <NativeReference Include="@(_RaviaCollectedIosNativeReferenceDedup)" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_RaviaCollectedIosDirectPInvokeDedup)' != ''">
+      <DirectPInvoke Remove="@(_RaviaCollectedIosDirectPInvokeDedup)" />
+      <DirectPInvoke Include="@(_RaviaCollectedIosDirectPInvokeDedup)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Android: build aarch64-linux-android cdylib via auto-detected NDK and embed in APK (App) or AAR (Class Library). -->
   <Target Name="_RaviaRustBuildAndroid"
           DependsOnTargets="_RaviaRustNormalizeCrates"
-          BeforeTargets="BeforeBuild;AssignTargetPaths;_AddNativeLibrariesToAar;_ResolveLibraryProjectImports;_CollectAndroidNativeLibraries"
+          BeforeTargets="_CategorizeAndroidLibraries;_CreateAarCache;BeforeBuild;AssignTargetPaths;_AddNativeLibrariesToAar;_ResolveLibraryProjectImports;_CollectAndroidNativeLibraries"
           Condition="'@(RaviaRustCrate)' != '' and '$(_RaviaRustTargetPlatform)' == 'android' and '$(DesignTimeBuild)' != 'true'">
     <MakeDir Directories="$(_RaviaRustGeneratedDir)android/arm64-v8a" />
     <Exec Command="bash &quot;$(_RaviaRustToolsDir)/ravia-cargo-build.sh&quot; --manifest &quot;%(_RaviaRustCrateNorm.ManifestPath)&quot; --package &quot;%(_RaviaRustCrateNorm.Package)&quot; --lib-name &quot;%(_RaviaRustCrateNorm.LibName)&quot; --target-os android --profile &quot;$(_RaviaRustProfile)&quot; --crate-type cdylib --android-api &quot;%(_RaviaRustCrateNorm.AndroidApiLevel)&quot; --meta-out &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/.%(_RaviaRustCrateNorm.LibName).android.env&quot; --stage-cdylib &quot;$([System.IO.Path]::GetFullPath('$(_RaviaRustGeneratedDir)'))/android/arm64-v8a/lib%(_RaviaRustCrateNorm.LibName).so&quot; --extra-args &quot;%(_RaviaRustCrateNorm.ExtraCargoArgs)&quot;" />
 
     <ItemGroup>
       <AndroidNativeLibrary Include="$(_RaviaRustGeneratedDir)android/arm64-v8a/lib%(_RaviaRustCrateNorm.LibName).so"
-                            Abi="arm64-v8a" />
+                            Abi="arm64-v8a"
+                            Condition="'$(AndroidApplication)' == 'true'" />
+      <EmbeddedNativeLibrary Include="$(_RaviaRustGeneratedDir)android/arm64-v8a/lib%(_RaviaRustCrateNorm.LibName).so"
+                             Abi="arm64-v8a"
+                             Condition="'$(AndroidApplication)' != 'true'" />
     </ItemGroup>
   </Target>
 </Project>

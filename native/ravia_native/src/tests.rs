@@ -3751,3 +3751,305 @@ fn m4e_color_token_theme_opacity_and_custom_slot_headless_pixels() {
         assert_eq!(ravia_context_destroy(ctx), RaviaStatus::Ok);
     }
 }
+
+#[test]
+fn image_decode_fit_asymmetric_bounds_svg_no_upscale_and_png_rgba8() {
+    use crate::ffi_m5a2::ravia_image_decode_fit;
+    use crate::image_decode::{
+        compute_subsampled_size_fit, DECODER_MODE_AUTO, DECODER_MODE_PURE_RUST,
+    };
+
+    assert_eq!(
+        compute_subsampled_size_fit(400, 200, 160, 120, 0),
+        (160, 80)
+    );
+    assert_eq!(compute_subsampled_size_fit(400, 200, 0, 50, 0), (100, 50));
+    assert_eq!(
+        compute_subsampled_size_fit(400, 200, 1000, 1000, 0),
+        (400, 200)
+    );
+    assert_eq!(
+        compute_subsampled_size_fit(400, 200, 200, 200, 100),
+        (100, 50)
+    );
+    assert_eq!(compute_subsampled_size_fit(0, 200, 100, 100, 100), (0, 200));
+
+    let mut raw_rgba = vec![0_u8; 400 * 200 * 4];
+    for px in raw_rgba.chunks_exact_mut(4) {
+        px.copy_from_slice(&[40, 180, 90, 255]);
+    }
+    let png = encode_test_png(400, 200, png::ColorType::Rgba, &raw_rgba);
+    unsafe {
+        // Null pointer safety.
+        assert_eq!(
+            ravia_image_decode_fit(
+                std::ptr::null(),
+                0,
+                160,
+                120,
+                0,
+                DECODER_MODE_PURE_RUST,
+                std::ptr::null_mut(),
+                std::ptr::null_mut()
+            ),
+            RaviaStatus::NullPointer
+        );
+
+        for mode in [DECODER_MODE_PURE_RUST, DECODER_MODE_AUTO] {
+            let mut decoded_ptr = std::ptr::null_mut();
+            let mut info = RaviaDecodedImageInfo::default();
+            assert_eq!(
+                ravia_image_decode_fit(
+                    png.as_ptr(),
+                    png.len(),
+                    160,
+                    120,
+                    0,
+                    mode,
+                    &raw mut decoded_ptr,
+                    &raw mut info
+                ),
+                RaviaStatus::Ok
+            );
+            assert!(!decoded_ptr.is_null());
+            assert_eq!((info.natural_width, info.natural_height), (400, 200));
+            assert!(info.decoded_width <= 160 && info.decoded_height <= 120);
+            assert_eq!((info.decoded_width, info.decoded_height), (160, 80));
+            assert_eq!(ravia_decoded_image_free(decoded_ptr), RaviaStatus::Ok);
+        }
+
+        // Height-only ceiling on landscape PNG.
+        let mut decoded_ptr = std::ptr::null_mut();
+        let mut info = RaviaDecodedImageInfo::default();
+        assert_eq!(
+            ravia_image_decode_fit(
+                png.as_ptr(),
+                png.len(),
+                0,
+                50,
+                0,
+                DECODER_MODE_PURE_RUST,
+                &raw mut decoded_ptr,
+                &raw mut info
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!((info.decoded_width, info.decoded_height), (100, 50));
+        assert_eq!(ravia_decoded_image_free(decoded_ptr), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn image_decode_fit_svg_asymmetric_and_high_res() {
+    use crate::ffi_m5a2::ravia_image_decode_fit;
+    use crate::image_decode::DECODER_MODE_AUTO;
+
+    unsafe {
+        // SVG fit payload through ravia_image_decode_fit.
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="200" height="100" fill="#20a0ff"/></svg>"##;
+        let mut svg_ptr = std::ptr::null_mut();
+        let mut svg_info = RaviaDecodedImageInfo::default();
+        assert_eq!(
+            ravia_image_decode_fit(
+                svg.as_ptr(),
+                svg.len(),
+                80,
+                100,
+                0,
+                DECODER_MODE_AUTO,
+                &raw mut svg_ptr,
+                &raw mut svg_info
+            ),
+            RaviaStatus::Ok
+        );
+        assert!(!svg_ptr.is_null());
+        assert!(svg_info.decoded_width <= 80 && svg_info.decoded_height <= 100);
+        assert_eq!((svg_info.decoded_width, svg_info.decoded_height), (80, 40));
+        // Explicit SVG width > 2048 when max_edge_px == 0 must not be silently truncated to 2048.
+        let mut svg_hi_ptr = std::ptr::null_mut();
+        let mut svg_hi_info = RaviaDecodedImageInfo::default();
+        assert_eq!(
+            ravia_image_decode_fit(
+                svg.as_ptr(),
+                svg.len(),
+                3000,
+                0,
+                0,
+                DECODER_MODE_AUTO,
+                &raw mut svg_hi_ptr,
+                &raw mut svg_hi_info
+            ),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            (svg_hi_info.decoded_width, svg_hi_info.decoded_height),
+            (3000, 1500)
+        );
+        assert_eq!(ravia_decoded_image_free(svg_hi_ptr), RaviaStatus::Ok);
+        assert_eq!(ravia_decoded_image_free(svg_ptr), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn headless_adaptive_bucketed_atlas_initial_4mib_growth_to_16mib_and_budget_guard() {
+    const IMAGE_ATLAS_INITIAL_BYTES: u64 = 1024 * 1024 * 4;
+    const IMAGE_ATLAS_DIM: u32 = 2048;
+
+    let mut ctx_ptr = std::ptr::null_mut();
+    let mut headless_ptr = std::ptr::null_mut();
+    unsafe {
+        assert_eq!(ravia_context_create(&raw mut ctx_ptr), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_headless_create(320, 240, &raw mut headless_ptr),
+            RaviaStatus::Ok
+        );
+
+        let mut root_style = default_style();
+        root_style.width = px_dim(320.0);
+        root_style.height = px_dim(240.0);
+
+        // 1. First small tile allocates the initial 1024x1024 (4 MiB) shelf atlas, not 16 MiB.
+        let first_handle = stage_solid_png(ctx_ptr, 240, 240, [220, 40, 40, 255], 256);
+        let mut tile_st = default_style();
+        tile_st.width = px_dim(10.0);
+        tile_st.height = px_dim(10.0);
+        let mut nodes_f1 = vec![
+            make_linked_node(0, 1, NONE_INDEX, 1, root_style),
+            make_image_node(first_handle, NONE_INDEX, tile_st),
+        ];
+        let mut pixels = vec![0_u8; 320 * 240 * 4];
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &nodes_f1, 320, 240, &mut pixels);
+
+        let mut stats = RaviaImageCacheStats::default();
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(stats.atlas_allocated, 1);
+        assert_eq!(stats.resident_bytes, IMAGE_ATLAS_INITIAL_BYTES);
+        assert_eq!(stats.atlas_image_count, 1);
+
+        // 2. Stage 19 more 240x240 tiles (20 total > 16 slots in 1024x1024) on one frame so
+        // BucketedAtlasAllocator grows in-place to 2048x2048 (16 MiB) while preserving tile #1's pixels.
+        let mut handles = vec![first_handle];
+        for i in 1..20_u8 {
+            let color = if i == 19 {
+                [30, 60, 230, 255]
+            } else {
+                [40, 180, 60, 255]
+            };
+            handles.push(stage_solid_png(ctx_ptr, 240, 240, color, 256));
+        }
+
+        nodes_f1.clear();
+        nodes_f1.push(make_linked_node(
+            0,
+            1,
+            NONE_INDEX,
+            handles.len() as u32,
+            root_style,
+        ));
+        for (idx, &handle) in handles.iter().enumerate() {
+            let next = if idx + 1 < handles.len() {
+                (idx + 2) as u32
+            } else {
+                NONE_INDEX
+            };
+            nodes_f1.push(make_image_node(handle, next, tile_st));
+        }
+        let _ = render_headless_nodes(headless_ptr, ctx_ptr, &nodes_f1, 320, 240, &mut pixels);
+
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(headless_ptr, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(stats.atlas_allocated, 1);
+        assert_eq!(
+            stats.resident_bytes,
+            u64::from(IMAGE_ATLAS_DIM) * u64::from(IMAGE_ATLAS_DIM) * 4
+        );
+        assert_eq!(stats.atlas_image_count, 20);
+
+        // Verify pre-growth tile #0 (red at x=5, y=5) and post-growth tile #19 (blue at x=195, y=5)
+        // both render accurately after GPU copy_texture_to_texture + 0.5x UV rescaling.
+        let first_px = &pixels[(5 * 320 + 5) * 4..][..4];
+        assert!(
+            first_px[0] > 200 && first_px[1] < 60 && first_px[2] < 60,
+            "pre-growth tile #0 corrupted after atlas growth: {first_px:?}"
+        );
+        let last_px = &pixels[(5 * 320 + 195) * 4..][..4];
+        assert!(
+            last_px[0] < 60 && last_px[1] < 90 && last_px[2] > 200,
+            "post-growth tile #19 unexpected color: {last_px:?}"
+        );
+
+        assert_eq!(ravia_headless_destroy(headless_ptr), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(ctx_ptr), RaviaStatus::Ok);
+    }
+}
+
+#[test]
+fn headless_adaptive_bucketed_atlas_budget_guard_preserves_standalone() {
+    const IMAGE_ATLAS_INITIAL_BYTES: u64 = 1024 * 1024 * 4;
+
+    unsafe {
+        // With an 8 MiB budget (< 16 MiB), overflowing 1024x1024 must evict stale atlas tiles
+        // inside 1024x1024 without growing to 16 MiB or evicting an unpinned standalone hero.
+        let mut root_style = default_style();
+        root_style.width = px_dim(320.0);
+        root_style.height = px_dim(240.0);
+        let mut tile_st = default_style();
+        tile_st.width = px_dim(10.0);
+        tile_st.height = px_dim(10.0);
+        let mut pixels = vec![0_u8; 320 * 240 * 4];
+        let mut stats = RaviaImageCacheStats::default();
+
+        let mut tight_ctx = std::ptr::null_mut();
+        let mut tight_headless = std::ptr::null_mut();
+        assert_eq!(ravia_context_create(&raw mut tight_ctx), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_headless_create(320, 240, &raw mut tight_headless),
+            RaviaStatus::Ok
+        );
+        assert_eq!(
+            ravia_headless_set_image_cache_budget(tight_headless, 8 * 1024 * 1024),
+            RaviaStatus::Ok
+        );
+
+        // Frame 1: 12 atlas tiles + 1 standalone 300x300 hero (360 KiB) under 8 MiB budget.
+        let hero_h = stage_solid_png(tight_ctx, 300, 300, [180, 30, 180, 255], 512);
+        let mut batch_a = vec![make_linked_node(0, 1, NONE_INDEX, 13, root_style)];
+        for i in 0..12_u32 {
+            let h = stage_solid_png(tight_ctx, 240, 240, [200, 100, 40, 255], 256);
+            batch_a.push(make_image_node(h, i + 2, tile_st));
+        }
+        batch_a.push(make_image_node(hero_h, NONE_INDEX, tile_st));
+        let _ = render_headless_nodes(tight_headless, tight_ctx, &batch_a, 320, 240, &mut pixels);
+
+        // Frame 2: 8 new tiles (> 16 total with batch_a) -> rejected growth must NOT evict the unpinned standalone hero!
+        let mut batch_b = vec![make_linked_node(0, 1, NONE_INDEX, 8, root_style)];
+        for i in 0..8_u32 {
+            let h = stage_solid_png(tight_ctx, 240, 240, [40, 120, 210, 255], 256);
+            batch_b.push(make_image_node(
+                h,
+                if i + 1 < 8 { i + 2 } else { NONE_INDEX },
+                tile_st,
+            ));
+        }
+        let _ = render_headless_nodes(tight_headless, tight_ctx, &batch_b, 320, 240, &mut pixels);
+
+        assert_eq!(
+            ravia_headless_get_image_cache_stats(tight_headless, &raw mut stats),
+            RaviaStatus::Ok
+        );
+        assert_eq!(stats.atlas_allocated, 1);
+        assert_eq!(stats.standalone_image_count, 1);
+        assert_eq!(
+            stats.resident_bytes,
+            IMAGE_ATLAS_INITIAL_BYTES + (300 * 300 * 4)
+        );
+
+        assert_eq!(ravia_headless_destroy(tight_headless), RaviaStatus::Ok);
+        assert_eq!(ravia_context_destroy(tight_ctx), RaviaStatus::Ok);
+    }
+}

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net11.0-android</TargetFramework>
     <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
     <LangVersion>15.0</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -13,7 +14,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <PackageId>__RAVIA_PACKAGE_ID__.Android</PackageId>
-    <Version>0.1.0-alpha.1</Version>
+    <Version>0.1.0-alpha.2</Version>
     <Description>Android Kotlin @JvmStatic .aar adapter for RaviaNativePlugin (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
@@ -29,4 +30,6 @@
     <None Include="buildTransitive/RaviaNativePlugin.Android.targets" Pack="true" PackagePath="buildTransitive/RaviaNativePlugin.Android.targets" />
     <None Include="buildTransitive/RaviaNativePlugin.Android.targets" Pack="true" PackagePath="build/RaviaNativePlugin.Android.targets" />
   </ItemGroup>
+
+  <Import Project="buildTransitive/RaviaNativePlugin.Android.targets" />
 </Project>

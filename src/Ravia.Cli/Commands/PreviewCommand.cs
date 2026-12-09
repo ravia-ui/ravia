@@ -24,6 +24,7 @@ internal static class PreviewCommand
         string? filter = null;
         string? viewportsArg = null;
         string? themesArg = null;
+        string? themeTypeArg = null;
         string outputDir = Path.Combine(Environment.CurrentDirectory, "artifacts", "previews");
         string configuration = "Debug";
         bool emitRedlines = true;
@@ -57,6 +58,9 @@ internal static class PreviewCommand
                     break;
                 case "--themes":
                     if (!TryReadOptionValue(args, ref i, arg, stderr, out themesArg)) return 2;
+                    break;
+                case "--theme-type":
+                    if (!TryReadOptionValue(args, ref i, arg, stderr, out themeTypeArg)) return 2;
                     break;
                 case "-o":
                 case "--out":
@@ -173,11 +177,13 @@ internal static class PreviewCommand
 
         PreviewRunManifest? manifest;
         int discoveredCount;
+        string? resolvedThemeType;
+        string? themeError;
         WeakReference alcRef;
         try
         {
-            (manifest, discoveredCount, alcRef) =
-                await ExecuteInCollectibleAlcAsync(targetAssemblyPath, runOptions, ct).ConfigureAwait(false);
+            (manifest, discoveredCount, resolvedThemeType, themeError, alcRef) =
+                await ExecuteInCollectibleAlcAsync(targetAssemblyPath, runOptions, themeTypeArg, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -192,15 +198,22 @@ internal static class PreviewCommand
             GC.WaitForPendingFinalizers();
         }
 
+        if (!string.IsNullOrEmpty(themeError))
+        {
+            await stderr.WriteLineAsync(themeError).ConfigureAwait(false);
+            return 2;
+        }
+
         if (discoveredCount == 0 || manifest is null)
         {
             await stdout.WriteLineAsync($"No [RaviaPreview] entries found in '{Path.GetFileName(targetAssemblyPath)}' (build with Debug or -p:EnableRaviaPreview=true).").ConfigureAwait(false);
             return 0;
         }
 
+        string themeLabel = string.IsNullOrEmpty(resolvedThemeType) ? "Ravia default" : resolvedThemeType;
         await stdout.WriteLineAsync(
             $"Rendered {manifest.TotalArtifacts} preview artifact(s) to '{runOptions.OutputDirectory}' " +
-            $"(lint violations: {manifest.TotalLintViolations}, errors: {manifest.TotalErrors}).").ConfigureAwait(false);
+            $"(theme: {themeLabel}, lint violations: {manifest.TotalLintViolations}, errors: {manifest.TotalErrors}).").ConfigureAwait(false);
 
         if (manifest.TotalErrors > 0)
         {
@@ -227,19 +240,62 @@ internal static class PreviewCommand
         PreviewRunOptions options,
         CancellationToken ct)
     {
+        (PreviewRunManifest? manifest, int count, _, _, WeakReference alcRef) =
+            await ExecuteInCollectibleAlcAsync(targetAssemblyPath, options, themeTypeOverride: null, ct).ConfigureAwait(false);
+        return (manifest, count, alcRef);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static async Task<(PreviewRunManifest? Manifest, int DiscoveredCount, string? ResolvedThemeType, string? ThemeError, WeakReference AlcRef)> ExecuteInCollectibleAlcAsync(
+        string targetAssemblyPath,
+        PreviewRunOptions options,
+        string? themeTypeOverride,
+        CancellationToken ct)
+    {
         var alc = new PreviewAssemblyLoadContext(targetAssemblyPath);
         var weakRef = new WeakReference(alc, trackResurrection: true);
         try
         {
             Assembly asm = alc.LoadFromAssemblyPath(targetAssemblyPath);
-            List<RaviaPreviewDescriptor> descriptors = alc.CollectProviders(asm);
-            if (descriptors.Count == 0)
+            var visitedAssemblies = new List<Assembly>();
+            List<RaviaPreviewDescriptor> descriptors = alc.CollectProviders(asm, visitedAssemblies);
+
+            if (!PreviewAssemblyLoadContext.TryResolveThemeTokens(
+                    visitedAssemblies,
+                    themeTypeOverride,
+                    out ThemePalette? lightPalette,
+                    out ThemePalette? darkPalette,
+                    out string? resolvedThemeType,
+                    out string? themeError))
             {
-                return (null, 0, weakRef);
+                return (null, descriptors.Count, null, themeError, weakRef);
             }
 
-            PreviewRunManifest manifest = await RaviaPreviewRunner.RenderAllAsync(descriptors, options, ct).ConfigureAwait(false);
-            return (manifest, descriptors.Count, weakRef);
+            if (descriptors.Count == 0)
+            {
+                return (null, 0, resolvedThemeType, null, weakRef);
+            }
+
+            PreviewRunOptions effectiveOptions = (lightPalette.HasValue || darkPalette.HasValue) &&
+                !options.LightPalette.HasValue &&
+                !options.DarkPalette.HasValue
+                ? new PreviewRunOptions
+                {
+                    OutputDirectory = options.OutputDirectory,
+                    Filter = options.Filter,
+                    ViewportsOverride = options.ViewportsOverride,
+                    ThemesOverride = options.ThemesOverride,
+                    EmitRedlines = options.EmitRedlines,
+                    RunVisualLinter = options.RunVisualLinter,
+                    LintOptions = options.LintOptions,
+                    SettleOptions = options.SettleOptions,
+                    LightPalette = lightPalette,
+                    DarkPalette = darkPalette,
+                }
+                : options;
+
+            PreviewRunManifest manifest = await RaviaPreviewRunner.RenderAllAsync(descriptors, effectiveOptions, ct).ConfigureAwait(false);
+            return (manifest, descriptors.Count, resolvedThemeType, null, weakRef);
         }
         finally
         {
@@ -392,6 +448,7 @@ internal static class PreviewCommand
         stdout.WriteLine("  -f, --filter <pattern>      Wildcard/substring filter on preview name/group");
         stdout.WriteLine("      --viewports <list>      Comma-separated presets (phone,tablet,desktop) or WxH[@scale][:touch|pointer]");
         stdout.WriteLine("      --themes <list>         Comma-separated themes (light,dark)");
+        stdout.WriteLine("      --theme-type <type>     Explicit RaviaThemeTokens type name (default: auto-discover from project)");
         stdout.WriteLine("  -o, --out <dir>             Output directory (default: ./artifacts/previews)");
         stdout.WriteLine("  -c, --configuration <cfg>   Build configuration (default: Debug)");
         stdout.WriteLine("      --no-redline            Skip annotated .redline.png output");

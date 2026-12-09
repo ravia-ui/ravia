@@ -43,7 +43,7 @@ For Rust domain crates (e.g., `pt-engine`), add the `Ravia.Rust` NuGet package d
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.1" />
+  <PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.2" />
 </ItemGroup>
 
 <ItemGroup>
@@ -55,7 +55,7 @@ For Rust domain crates (e.g., `pt-engine`), add the `Ravia.Rust` NuGet package d
 ```
 
 :::note[NuGet vs. `RaviaRepoRoot` Mode]
-Use `<PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.1" />` in NuGet-mode apps. The `<EnableRaviaRust>true</EnableRaviaRust>` MSBuild switch in `Ravia.App.targets` applies to local `RaviaRepoRoot` monorepo builds only.
+Use `<PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.2" />` in NuGet-mode apps. The `<EnableRaviaRust>true</EnableRaviaRust>` MSBuild switch in `Ravia.App.targets` applies to local `RaviaRepoRoot` monorepo builds only.
 :::
 
 ## 4. Packaging Native Assets (`buildTransitive/*.targets`)
@@ -71,6 +71,13 @@ Pack both `buildTransitive/` and `build/` `.targets` files, preserve `.xcframewo
         PackagePath="native/build/AcmeBiometricsApple.xcframework/%(RecursiveDir)%(Filename)%(Extension)" />
 </ItemGroup>
 ```
+
+## 5. Android Maven Dependencies, Central Package Management (CPM) & `XAJDV7004`
+
+When a Kotlin `.aar` depends on third-party Maven libraries (such as ML Kit or Camera2 extensions), `.NET for Android`'s Java Dependency Verification (`XAJDV7004`) validates every transitive Maven dependency in the `.aar`'s POM:
+
+1. **Avoid `<AndroidMavenLibrary>` version-range friction with CPM:** If your solution uses `Directory.Packages.props` (Central Package Management) or Maven artifacts whose POMs declare version ranges, export the resolved runtime `.jar`/`.aar` dependencies in Gradle (for example via a Gradle `exportRuntimeLibs` task copying `configurations.releaseRuntimeClasspath` into your plugin's `native/build/runtime-libs/`) and reference them via `<AndroidLibrary Include="..." Bind="false" />`, or pin exact transitive coordinates with `<AndroidMavenLibrary Include="group:artifact" Version="x.y.z" Bind="false" />`.
+2. **Transitive `<ProjectReference>` packaging:** `Ravia.Rust` (`0.1.0-alpha.2+`) automatically emits `<EmbeddedNativeLibrary>` when `<RaviaRustCrate>` lives in an Android class library (`AndroidApplication != 'true'`), and `Ravia.App` / `Ravia.Compiler` / `raviaplugin` Apple targets propagate iOS `.xcframework` `<NativeReference>` items recursively across `<ProjectReference>` chains.
 
 ## Related Guides
 

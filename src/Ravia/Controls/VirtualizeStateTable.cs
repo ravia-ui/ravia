@@ -1,7 +1,7 @@
 namespace Ravia;
 
 /// <summary>
-/// Computed visible item range and top/bottom spacer heights returned by
+/// Computed visible item range and leading/trailing spacer extents returned by
 /// <see cref="VirtualizeStateTable.BeginWindow"/> with 0 B GC allocation.
 /// </summary>
 public readonly struct VirtualizeWindow
@@ -15,20 +15,42 @@ public readonly struct VirtualizeWindow
     /// <summary>Exclusive last visible item index (<c>StartIndex..ItemCount</c>).</summary>
     public readonly int EndIndex;
 
-    /// <summary>Logical height of the top spacer emitted before <see cref="StartIndex"/>.</summary>
+    /// <summary>Logical extent of the leading spacer (height when vertical, width when horizontal) emitted before <see cref="StartIndex"/>.</summary>
     public readonly float TopSpacerPx;
 
-    /// <summary>Logical height of the bottom spacer emitted after <see cref="EndIndex"/>.</summary>
+    /// <summary>Logical extent of the trailing spacer (height when vertical, width when horizontal) emitted after <see cref="EndIndex"/>.</summary>
     public readonly float BottomSpacerPx;
 
-    /// <summary>Creates a <see cref="VirtualizeWindow"/>.</summary>
+    /// <summary>Axis along which this virtualized window lays out items and spacers.</summary>
+    public readonly Orientation Orientation;
+
+    /// <summary>Axis-neutral alias for <see cref="TopSpacerPx"/> (top height when vertical, left width when horizontal).</summary>
+    public float LeadingSpacerPx => TopSpacerPx;
+
+    /// <summary>Axis-neutral alias for <see cref="BottomSpacerPx"/> (bottom height when vertical, right width when horizontal).</summary>
+    public float TrailingSpacerPx => BottomSpacerPx;
+
+    /// <summary>Creates a vertical <see cref="VirtualizeWindow"/>.</summary>
     public VirtualizeWindow(int slotIndex, int startIndex, int endIndex, float topSpacerPx, float bottomSpacerPx)
+        : this(slotIndex, startIndex, endIndex, topSpacerPx, bottomSpacerPx, Orientation.Vertical)
+    {
+    }
+
+    /// <summary>Creates a <see cref="VirtualizeWindow"/> with an explicit <paramref name="orientation"/>.</summary>
+    public VirtualizeWindow(
+        int slotIndex,
+        int startIndex,
+        int endIndex,
+        float topSpacerPx,
+        float bottomSpacerPx,
+        Orientation orientation)
     {
         SlotIndex = slotIndex;
         StartIndex = startIndex;
         EndIndex = endIndex;
         TopSpacerPx = topSpacerPx;
         BottomSpacerPx = bottomSpacerPx;
+        Orientation = orientation;
     }
 }
 
@@ -63,8 +85,8 @@ public sealed class VirtualizeStateTable
     }
 
     /// <summary>
-    /// Computes the visible item window and spacer heights for a <c>&lt;Virtualize&gt;</c> instance in O(log N)
-    /// with 0 B steady-state GC allocation.
+    /// Computes the visible item window and leading/trailing spacer extents for a <c>&lt;Virtualize&gt;</c>
+    /// instance along <paramref name="orientation"/> in O(log N) with 0 B steady-state GC allocation.
     /// </summary>
     public VirtualizeWindow BeginWindow(
         ComponentId ownerId,
@@ -74,70 +96,72 @@ public sealed class VirtualizeStateTable
         int overscan,
         int resetKey,
         int enclosingScrollSlotIndex,
-        float scrollOffsetY,
-        float viewportHeight,
-        float gapRow,
-        uint currentFrame)
+        float scrollOffset,
+        float viewportExtent,
+        float gap,
+        uint currentFrame,
+        Orientation orientation = Orientation.Vertical)
     {
         float safeEstimated = float.IsFinite(estimatedItemSize) && estimatedItemSize > 1f ? estimatedItemSize : 40f;
         int safeCount = Math.Max(0, itemCount);
         int safeOverscan = Math.Clamp(overscan, 0, 64);
-        float safeGap = float.IsFinite(gapRow) && gapRow > 0f ? gapRow : 0f;
-        float safeScrollY = float.IsFinite(scrollOffsetY) && scrollOffsetY > 0f ? scrollOffsetY : 0f;
-        float safeViewportH = float.IsFinite(viewportHeight) && viewportHeight > 0f ? viewportHeight : safeEstimated * 10f;
+        float safeGap = float.IsFinite(gap) && gap > 0f ? gap : 0f;
+        float safeScroll = float.IsFinite(scrollOffset) && scrollOffset > 0f ? scrollOffset : 0f;
+        float safeViewport = float.IsFinite(viewportExtent) && viewportExtent > 0f ? viewportExtent : safeEstimated * 10f;
 
         int slotIdx = FindOrAllocate(ownerId, stableKey);
         VirtualizeSlot slot = _slots[slotIdx]!;
         slot.VisitedFrame = currentFrame;
         slot.ScrollSlotIndex = enclosingScrollSlotIndex;
-        slot.LastScrollOffsetY = safeScrollY;
-        slot.LastViewportHeight = safeViewportH;
-        slot.GapRow = safeGap;
+        slot.LastScrollOffset = safeScroll;
+        slot.LastViewportExtent = safeViewport;
+        slot.Gap = safeGap;
         slot.VisibleCount = 0;
 
         bool needsReset =
             slot.ItemCount != safeCount ||
             slot.ResetKey != resetKey ||
+            slot.Orientation != orientation ||
             MathF.Abs(slot.EstimatedItemSize - safeEstimated) > 0.01f;
 
         if (needsReset)
         {
-            slot.Reset(safeCount, safeEstimated, resetKey);
+            slot.Reset(safeCount, safeEstimated, resetKey, orientation);
         }
 
         if (safeCount == 0)
         {
-            return new VirtualizeWindow(slotIdx, 0, 0, 0f, 0f);
+            return new VirtualizeWindow(slotIdx, 0, 0, 0f, 0f, orientation);
         }
 
-        float rowStep = safeEstimated + safeGap;
-        int firstVisible = slot.FindIndexForOffset(safeScrollY, safeGap);
-        int lastVisible = slot.FindIndexForOffset(safeScrollY + safeViewportH, safeGap);
+        float itemStep = safeEstimated + safeGap;
+        int firstVisible = slot.FindIndexForOffset(safeScroll, safeGap);
+        int lastVisible = slot.FindIndexForOffset(safeScroll + safeViewport, safeGap);
         int start = Math.Max(0, firstVisible - safeOverscan);
         int end = Math.Min(safeCount, lastVisible + 1 + safeOverscan);
 
-        // Enforce fixed per-frame tracking cap so extremely small estimated heights never overflow the visible record table.
+        // Enforce fixed per-frame tracking cap so extremely small estimated extents never overflow the visible record table.
         if (end - start > MaxVisibleTrackedItems)
         {
             end = start + MaxVisibleTrackedItems;
         }
 
-        float totalHeight = slot.GetPrefixHeight(safeCount, safeGap);
+        float totalExtent = slot.GetPrefixExtent(safeCount, safeGap);
         if (safeCount > 0 && safeGap > 0f)
         {
-            // Prefix height includes trailing gap per row; remove final trailing gap.
-            totalHeight = MathF.Max(0f, totalHeight - safeGap);
+            // Prefix extent includes trailing gap per item; remove final trailing gap.
+            totalExtent = MathF.Max(0f, totalExtent - safeGap);
         }
 
-        float topOffset = slot.GetPrefixHeight(start, safeGap);
-        float endOffset = slot.GetPrefixHeight(end, safeGap);
-        // Compensate for Taffy inserting `gapRow` between a non-zero spacer and the adjacent item.
-        float topSpacer = start > 0 ? MathF.Max(0f, topOffset - safeGap) : 0f;
-        float bottomRaw = MathF.Max(0f, totalHeight - (end > 0 ? MathF.Max(0f, endOffset - safeGap) : 0f));
-        float bottomSpacer = end < safeCount ? MathF.Max(0f, bottomRaw - safeGap) : 0f;
-        _ = rowStep;
+        float leadingOffset = slot.GetPrefixExtent(start, safeGap);
+        float endOffset = slot.GetPrefixExtent(end, safeGap);
+        // Compensate for Taffy inserting gap between a non-zero spacer and the adjacent item.
+        float leadingSpacer = start > 0 ? MathF.Max(0f, leadingOffset - safeGap) : 0f;
+        float trailingRaw = MathF.Max(0f, totalExtent - (end > 0 ? MathF.Max(0f, endOffset - safeGap) : 0f));
+        float trailingSpacer = end < safeCount ? MathF.Max(0f, trailingRaw - safeGap) : 0f;
+        _ = itemStep;
 
-        return new VirtualizeWindow(slotIdx, start, end, topSpacer, bottomSpacer);
+        return new VirtualizeWindow(slotIdx, start, end, leadingSpacer, trailingSpacer, orientation);
     }
 
     /// <summary>Records the emitted wrapper <see cref="ElementNode"/> index for <paramref name="itemIndex"/>.</summary>
@@ -175,6 +199,7 @@ public sealed class VirtualizeStateTable
                 continue;
             }
 
+            bool isHorizontal = slot.Orientation == Orientation.Horizontal;
             bool dirty = false;
             float scrollDeltaCompensation = 0f;
             float cumulativeDelta = 0f;
@@ -187,29 +212,30 @@ public sealed class VirtualizeStateTable
                     continue;
                 }
 
-                float measuredH = boxes[(int)rec.NodeIndex].Height;
-                if (!float.IsFinite(measuredH) || measuredH <= 0f)
+                LayoutBox itemBox = boxes[(int)rec.NodeIndex];
+                float measuredExtent = isHorizontal ? itemBox.Width : itemBox.Height;
+                if (!float.IsFinite(measuredExtent) || measuredExtent <= 0f)
                 {
                     continue;
                 }
 
-                float prevH = slot.GetItemHeight(rec.ItemIndex);
-                float delta = measuredH - prevH;
+                float prevExtent = slot.GetItemExtent(rec.ItemIndex);
+                float delta = measuredExtent - prevExtent;
                 if (MathF.Abs(delta) > HeightUpdateEpsilon)
                 {
                     // Subtract cumulative deltas already applied to earlier indices in this ascending pass
-                    // so every item is classified against its pre-mutation top offset cleanly.
-                    float origTop = slot.GetPrefixHeight(rec.ItemIndex, slot.GapRow) - cumulativeDelta;
-                    slot.UpdateItemHeight(rec.ItemIndex, measuredH);
+                    // so every item is classified against its pre-mutation leading offset cleanly.
+                    float origLeading = slot.GetPrefixExtent(rec.ItemIndex, slot.Gap) - cumulativeDelta;
+                    slot.UpdateItemExtent(rec.ItemIndex, measuredExtent);
                     cumulativeDelta += delta;
-                    if (origTop + prevH <= slot.LastScrollOffsetY + 0.5f)
+                    if (origLeading + prevExtent <= slot.LastScrollOffset + 0.5f)
                     {
                         scrollDeltaCompensation += delta;
                     }
 
                     // Only force an immediate re-render on initial Frame-1 settle; during steady scrolling,
-                    // off-screen bottom overscan height updates are absorbed silently into the Fenwick tree
-                    // unless an above-viewport item shifted the scroll anchor.
+                    // off-screen trailing overscan extent updates are absorbed silently into the Fenwick tree
+                    // unless a pre-viewport item shifted the scroll anchor.
                     if (!slot.HasInitialMeasurement)
                     {
                         dirty = true;
@@ -223,15 +249,24 @@ public sealed class VirtualizeStateTable
             }
 
             if (slot.ScrollSlotIndex >= 0 &&
-                scrollStates.TryGetMetrics(slot.ScrollSlotIndex, out _, out _, out _, out float actualVpH, out _, out _))
+                scrollStates.TryGetMetrics(slot.ScrollSlotIndex, out _, out _, out float actualVpW, out float actualVpH, out _, out _))
             {
                 if (MathF.Abs(scrollDeltaCompensation) > 0.01f)
                 {
-                    scrollStates.CompensateOffsetY(slot.ScrollSlotIndex, scrollDeltaCompensation);
+                    if (isHorizontal)
+                    {
+                        scrollStates.CompensateOffsetX(slot.ScrollSlotIndex, scrollDeltaCompensation);
+                    }
+                    else
+                    {
+                        scrollStates.CompensateOffsetY(slot.ScrollSlotIndex, scrollDeltaCompensation);
+                    }
+
                     dirty = true;
                 }
 
-                if (actualVpH > 0f && MathF.Abs(actualVpH - slot.LastViewportHeight) > 1f)
+                float actualVpExtent = isHorizontal ? actualVpW : actualVpH;
+                if (actualVpExtent > 0f && MathF.Abs(actualVpExtent - slot.LastViewportExtent) > 1f)
                 {
                     dirty = true;
                 }
@@ -363,55 +398,57 @@ public sealed class VirtualizeStateTable
         public uint StableKey;
         public int ItemCount = -1;
         public int ResetKey;
+        public Orientation Orientation;
         public float EstimatedItemSize = 40f;
         public int ScrollSlotIndex = -1;
-        public float LastScrollOffsetY;
-        public float LastViewportHeight;
-        public float GapRow;
+        public float LastScrollOffset;
+        public float LastViewportExtent;
+        public float Gap;
         public uint VisitedFrame;
         public int VisibleCount;
         public bool HasInitialMeasurement;
         public readonly VisibleItemRecord[] VisibleItems = new VisibleItemRecord[MaxVisibleTrackedItems];
 
-        private float[] _measuredHeights = Array.Empty<float>();
+        private float[] _measuredExtents = Array.Empty<float>();
         private float[] _fenwick = Array.Empty<float>();
 
-        public void Reset(int itemCount, float estimatedItemSize, int resetKey)
+        public void Reset(int itemCount, float estimatedItemSize, int resetKey, Orientation orientation)
         {
             ItemCount = itemCount;
             EstimatedItemSize = estimatedItemSize;
             ResetKey = resetKey;
+            Orientation = orientation;
             HasInitialMeasurement = false;
 
-            if (itemCount > _measuredHeights.Length)
+            if (itemCount > _measuredExtents.Length)
             {
                 int cap = Math.Max(64, itemCount);
-                _measuredHeights = new float[cap];
+                _measuredExtents = new float[cap];
                 _fenwick = new float[cap + 1];
             }
             else if (itemCount > 0)
             {
-                Array.Clear(_measuredHeights, 0, itemCount);
+                Array.Clear(_measuredExtents, 0, itemCount);
                 Array.Clear(_fenwick, 0, itemCount + 1);
             }
         }
 
-        public float GetItemHeight(int index)
+        public float GetItemExtent(int index)
         {
-            float m = _measuredHeights[index];
+            float m = _measuredExtents[index];
             return m > 0f ? m : EstimatedItemSize;
         }
 
-        public void UpdateItemHeight(int index, float newHeight)
+        public void UpdateItemExtent(int index, float newExtent)
         {
-            float oldHeight = GetItemHeight(index);
-            float delta = newHeight - oldHeight;
-            _measuredHeights[index] = newHeight;
+            float oldExtent = GetItemExtent(index);
+            float delta = newExtent - oldExtent;
+            _measuredExtents[index] = newExtent;
             FenwickAdd(index + 1, delta);
         }
 
-        /// <summary>Returns cumulative height of items <c>[0 .. count)</c> including <paramref name="gapRow"/> per item.</summary>
-        public float GetPrefixHeight(int count, float gapRow)
+        /// <summary>Returns cumulative extent of items <c>[0 .. count)</c> including <paramref name="gap"/> per item.</summary>
+        public float GetPrefixExtent(int count, float gap)
         {
             if (count <= 0)
             {
@@ -419,13 +456,13 @@ public sealed class VirtualizeStateTable
             }
 
             int clamped = Math.Min(count, ItemCount);
-            return (clamped * (EstimatedItemSize + gapRow)) + FenwickQuery(clamped);
+            return (clamped * (EstimatedItemSize + gap)) + FenwickQuery(clamped);
         }
 
-        /// <summary>Binary-searches the first item index whose bottom exceeds <paramref name="offsetY"/> in O(log N).</summary>
-        public int FindIndexForOffset(float offsetY, float gapRow)
+        /// <summary>Binary-searches the first item index whose trailing edge exceeds <paramref name="offset"/> in O(log N).</summary>
+        public int FindIndexForOffset(float offset, float gap)
         {
-            if (ItemCount <= 0 || offsetY <= 0f)
+            if (ItemCount <= 0 || offset <= 0f)
             {
                 return 0;
             }
@@ -435,8 +472,8 @@ public sealed class VirtualizeStateTable
             while (lo < hi)
             {
                 int mid = lo + ((hi - lo) >> 1);
-                float midEnd = GetPrefixHeight(mid + 1, gapRow);
-                if (midEnd <= offsetY)
+                float midEnd = GetPrefixExtent(mid + 1, gap);
+                if (midEnd <= offset)
                 {
                     lo = mid + 1;
                 }
@@ -454,7 +491,7 @@ public sealed class VirtualizeStateTable
             InUse = false;
             VisibleCount = 0;
             ItemCount = -1;
-            _measuredHeights = Array.Empty<float>();
+            _measuredExtents = Array.Empty<float>();
             _fenwick = Array.Empty<float>();
         }
 

@@ -57,6 +57,9 @@ What happens automatically at build time and runtime:
 |---|---|---|---|
 | `Src` *(required)* | `ImageSource` or `string` | — | File path literal, `http(s)://` URL literal, or `@_source` expression (`ImageSource`). |
 | `Fit` | `ImageFit` (`Fill`, `Cover`, `Contain`, `None`) | `Fill` (or `Class` `object-*`) | Controls aspect-ratio fitting. Overrides `object-fill` / `object-cover` / `object-contain` / `object-none` in `Class`. |
+| `DecodeWidth` | `int` (`1..16384`) | unconstrained | Optional physical-pixel width decode ceiling (also supported on `<SvgImage>`). Clamped to `min(layoutPhysicalPx, DecodeWidth)` and never upscales raster images. |
+| `DecodeHeight` | `int` (`1..16384`) | unconstrained | Optional physical-pixel height decode ceiling (also supported on `<SvgImage>`). Clamped to `min(layoutPhysicalPx, DecodeHeight)` and never upscales raster images. |
+| `MaxDecodeEdge` | `int` (`1..16384`) | unconstrained | Optional physical-pixel longest-edge decode ceiling (also supported on `<SvgImage>`), ideal for capping large background washes (e.g., `MaxDecodeEdge="1024"`). |
 | `Placeholder` | `bg-*` token or `@ColorToken` | transparent | Background color shown **only while loading or errored**; once `Ready`, `Class="bg-*"` applies. |
 | `Alt` | `string` | `""` | Accessible description preserved for platform accessibility bridges. |
 | `@key` | `int` / `uint` / `string` | auto | Stable identity key (required inside `<Virtualize>` / loops). |
@@ -68,9 +71,9 @@ What happens automatically at build time and runtime:
 
 ## How the 2-Tier Bounded GPU Cache Works
 
-1. **Quantized target buckets:** Physical display sizes quantize to stable power-of-two buckets (`128`, `256`, `512`, `1024`, `2048 px`) so live window resizing and springs never thrash the cache. Auto-sized (`Width=Auto`, `Height=Auto`) images decode at a bounded default bucket and feed natural aspect ratios back to Taffy automatically.
-2. **Off-thread stateless decode:** `ravia_image_decode` runs concurrently on a LIFO visible-first worker pool (using Apple `CGImageSource` subsampled thumbnails on macOS with pure Rust `png`/`zune-jpeg`/`image-webp` fallback) and rejects decompression bombs (`> 16,384 px` or `> 128 MiB` RGBA8).
-3. **Tier 1 — Lazy `2048×2048` Shelf Atlas (`<= 256 px`):** Stays a `1×1` (`4 B`) placeholder until the first small image uploads. Tiles upload with `1 px` edge-replicated gutters and half-texel-inset UVs (zero bilinear fringes) and batch into the **single UI draw call**.
+1. **Quantized target buckets & decode ceilings:** Physical display sizes quantize to stable power-of-two buckets (`128`, `256`, `512`, `1024`, `2048 px`) so live window resizing and springs never thrash the cache. Explicit `DecodeWidth`, `DecodeHeight`, and `MaxDecodeEdge` ceilings clamp the decode request to `min(layoutPhysicalPx, cap)` (preserving natural aspect ratios and layout dimensions while keeping VRAM tightly bounded).
+2. **Off-thread stateless decode:** `ravia_image_decode_fit` runs concurrently on a LIFO visible-first worker pool (using Apple `CGImageSource` subsampled thumbnails on macOS/iOS with exact post-decode clamping and pure Rust `png`/`zune-jpeg`/`image-webp`/`resvg` fallback) and rejects decompression bombs (`> 16,384 px` or `> 128 MiB` RGBA8).
+3. **Tier 1 — Adaptive `1024×1024 → 2048×2048` Shelf Atlas (`<= 256 px`):** Stays a `1×1` (`4 B`) placeholder until the first small image uploads, starts at `1024×1024` (`4 MiB`), and grows in place to `2048×2048` (`16 MiB`) only when overflowing within budget. Tiles upload with `1 px` edge-replicated gutters and half-texel-inset UVs (zero bilinear fringes) and batch into the **single UI draw call**.
 4. **Tier 2 — Standalone Texture Pool (`> 256 px`):** Hero banners and large photos get dedicated `wgpu::Texture`s swapped via `@group(1)` inside the same `wgpu::RenderPass` while preserving painter's order with `<Popover>`/`<Tooltip>` overlays.
 5. **Frame-pinned LRU & `TrimImageCache`:** Every frame pre-pins all visible handles before uploading new textures, evicting stale textures (and reclaiming an idle `16 MiB` shelf atlas when needed) to stay within `WindowOptions.MaxImageCacheBytes` (default `48 MiB`). Call `TrimImageCache(aggressive: false)` from any component to evict off-screen images, or `TrimImageCache(aggressive: true)` (e.g., on memory pressure) to drop GPU image bytes to `0 B`—visible images re-stage seamlessly on the next render.
 

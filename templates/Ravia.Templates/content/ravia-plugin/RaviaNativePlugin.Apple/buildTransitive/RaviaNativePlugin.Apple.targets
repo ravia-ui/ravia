@@ -1,22 +1,69 @@
 <Project>
-  <PropertyGroup>
-    <_PluginIdentAppleXcFramework>$(MSBuildThisFileDirectory)../native/build/PluginIdentApple.xcframework</_PluginIdentAppleXcFramework>
+  <PropertyGroup Condition="'$(_PluginIdentAppleTargetsImported)' != 'true'">
+    <_PluginIdentAppleTargetsImported>true</_PluginIdentAppleTargetsImported>
+    <_RaviaIosExportTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaIosExportTargetPlatform>
+    <_PluginIdentAppleXcFramework>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../native/build/PluginIdentApple.xcframework'))</_PluginIdentAppleXcFramework>
     <_PluginIdentAppleMacOsFw>$(_PluginIdentAppleXcFramework)/macos-arm64/PluginIdentApple.framework/PluginIdentApple</_PluginIdentAppleMacOsFw>
+    <RaviaIosExportNativeReferencesDependsOn>$(RaviaIosExportNativeReferencesDependsOn);_PluginIdentAppleContributeIosNativeReferences</RaviaIosExportNativeReferencesDependsOn>
   </PropertyGroup>
 
-  <!-- iOS: link dynamic .xcframework via NativeReference (zero ObjC Sharpie binding project). -->
-  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and Exists('$(_PluginIdentAppleXcFramework)')">
+  <!-- iOS: link dynamic .xcframework via NativeReference on Exe heads (zero ObjC Sharpie binding project). -->
+  <ItemGroup Condition="'$(_PluginIdentAppleItemsAdded)' != 'true' and '$(_RaviaIosExportTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_PluginIdentAppleXcFramework)')">
     <NativeReference Include="$(_PluginIdentAppleXcFramework)">
       <Kind>Framework</Kind>
       <SmartLink>false</SmartLink>
     </NativeReference>
   </ItemGroup>
 
-  <!-- macOS: copy built framework binary alongside output; loaded via NativeLibrary.SetDllImportResolver (no link-time -framework flag). -->
-  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_PluginIdentAppleMacOsFw)')">
+  <!-- macOS: copy built framework binary alongside output and publish dir; loaded via NativeLibrary.SetDllImportResolver. -->
+  <ItemGroup Condition="'$(_PluginIdentAppleItemsAdded)' != 'true' and '$(TargetFramework)' != '' and '$(_RaviaIosExportTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_PluginIdentAppleMacOsFw)')">
     <ContentWithTargetPath Include="$(_PluginIdentAppleMacOsFw)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <TargetPath>PluginIdentApple.framework/PluginIdentApple</TargetPath>
     </ContentWithTargetPath>
   </ItemGroup>
+
+  <PropertyGroup>
+    <_PluginIdentAppleItemsAdded>true</_PluginIdentAppleItemsAdded>
+  </PropertyGroup>
+
+  <!-- iOS ProjectReference propagation: contribute .xcframework to referencing iOS Exe heads. -->
+  <Target Name="_PluginIdentAppleContributeIosNativeReferences"
+          Condition="'$(_RaviaIosExportTargetPlatform)' == 'ios' and Exists('$(_PluginIdentAppleXcFramework)')">
+    <ItemGroup>
+      <_RaviaExportedIosNativeReference Include="$(_PluginIdentAppleXcFramework)">
+        <Kind>Framework</Kind>
+        <SmartLink>false</SmartLink>
+      </_RaviaExportedIosNativeReference>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RaviaGetExportedIosNativeReferences"
+          DependsOnTargets="PrepareProjectReferences;$(RaviaIosExportNativeReferencesDependsOn)"
+          Returns="@(_RaviaExportedIosNativeReference)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosNativeReferences"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(_RaviaIosExportTargetPlatform)' == 'ios' and '@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedIosNativeReference" />
+    </MSBuild>
+  </Target>
+
+  <Target Name="_RaviaGetExportedIosDirectPInvokes"
+          DependsOnTargets="PrepareProjectReferences;$(RaviaIosExportDirectPInvokesDependsOn)"
+          Returns="@(_RaviaExportedIosDirectPInvoke)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosDirectPInvokes"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(_RaviaIosExportTargetPlatform)' == 'ios' and '@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedIosDirectPInvoke" />
+    </MSBuild>
+  </Target>
 </Project>

@@ -57,18 +57,32 @@ public sealed partial class ImageCacheManager : IDisposable
         public readonly object? ResourceOwner;
         public readonly string Location;
         public readonly ushort BucketPx;
+        public readonly ushort TargetWidthPx;
+        public readonly ushort TargetHeightPx;
 
-        public CacheKey(ImageSourceKind kind, object? resourceOwner, string location, ushort bucketPx)
+        public bool HasFitBounds => TargetWidthPx > 0 || TargetHeightPx > 0;
+
+        public CacheKey(
+            ImageSourceKind kind,
+            object? resourceOwner,
+            string location,
+            ushort bucketPx,
+            ushort targetWidthPx = 0,
+            ushort targetHeightPx = 0)
         {
             Kind = kind;
             ResourceOwner = resourceOwner;
             Location = location;
             BucketPx = bucketPx;
+            TargetWidthPx = targetWidthPx;
+            TargetHeightPx = targetHeightPx;
         }
 
         public bool Equals(CacheKey other) =>
             Kind == other.Kind &&
             BucketPx == other.BucketPx &&
+            TargetWidthPx == other.TargetWidthPx &&
+            TargetHeightPx == other.TargetHeightPx &&
             ReferenceEquals(ResourceOwner, other.ResourceOwner) &&
             string.Equals(Location, other.Location, StringComparison.Ordinal);
 
@@ -79,7 +93,9 @@ public sealed partial class ImageCacheManager : IDisposable
                 (byte)Kind,
                 RuntimeHelpers.GetHashCode(ResourceOwner),
                 StringComparer.Ordinal.GetHashCode(Location),
-                BucketPx);
+                BucketPx,
+                TargetWidthPx,
+                TargetHeightPx);
     }
 
     private sealed class CacheEntry
@@ -238,6 +254,22 @@ public sealed partial class ImageCacheManager : IDisposable
         ComponentId ownerId,
         uint stableKey,
         ushort eventSlotId,
+        uint currentFrame) =>
+        ResolveOrRequestFit(in source, 0, 0, bucketPx, ownerId, stableKey, eventSlotId, currentFrame);
+
+    /// <summary>
+    /// Resolves <paramref name="source"/> with optional physical-pixel bounds
+    /// (<paramref name="targetWidthPx"/>, <paramref name="targetHeightPx"/>, <paramref name="maxEdgePx"/>)
+    /// with 0 B GC on steady-state cache hits, or schedules an off-thread LIFO fetch+decode on cache miss.
+    /// </summary>
+    public ImageLookupResult ResolveOrRequestFit(
+        in ImageSource source,
+        ushort targetWidthPx,
+        ushort targetHeightPx,
+        ushort maxEdgePx,
+        ComponentId ownerId,
+        uint stableKey,
+        ushort eventSlotId,
         uint currentFrame)
     {
         if (_disposed || source.IsEmpty)
@@ -256,7 +288,7 @@ public sealed partial class ImageCacheManager : IDisposable
         }
 
         _latestFrame = Math.Max(_latestFrame, currentFrame);
-        var key = new CacheKey(source.Kind, source.ResourceOwner, source.Location, bucketPx);
+        var key = new CacheKey(source.Kind, source.ResourceOwner, source.Location, maxEdgePx, targetWidthPx, targetHeightPx);
 
         if (_entries.TryGetValue(key, out CacheEntry? entry))
         {
@@ -287,19 +319,23 @@ public sealed partial class ImageCacheManager : IDisposable
     }
 
     /// <summary>Zero-GC read-only status lookup without enqueuing new work.</summary>
-    internal ImageLookupResult TryLookupCurrent(in ImageSource source, ushort bucketPx)
+    internal ImageLookupResult TryLookupCurrent(
+        in ImageSource source,
+        ushort bucketPx,
+        ushort targetWidthPx = 0,
+        ushort targetHeightPx = 0)
     {
         if (source.Kind == ImageSourceKind.NativeHandle)
         {
             return new ImageLookupResult(ImageLoadStatus.Ready, source.Handle);
         }
 
-        if (string.IsNullOrEmpty(source.Location) || bucketPx == 0)
+        if (string.IsNullOrEmpty(source.Location) || (bucketPx == 0 && targetWidthPx == 0 && targetHeightPx == 0))
         {
             return new ImageLookupResult(ImageLoadStatus.Idle, ImageHandle.None);
         }
 
-        var key = new CacheKey(source.Kind, source.ResourceOwner, source.Location, bucketPx);
+        var key = new CacheKey(source.Kind, source.ResourceOwner, source.Location, bucketPx, targetWidthPx, targetHeightPx);
         if (_entries.TryGetValue(key, out CacheEntry? entry))
         {
             return new ImageLookupResult(entry.Status, entry.Handle);
@@ -601,27 +637,19 @@ public sealed partial class ImageCacheManager : IDisposable
                             .ConfigureAwait(false);
                         if (raw is not null && raw.Length > 0 && raw.Length <= _maxDownloadBytes && !ct.IsCancellationRequested)
                         {
-                            success = _decoder.TryDecodeOffThread(
-                                raw.WrittenSpan,
-                                item.Key.BucketPx,
-                                out decodedPtr,
-                                out metadata);
+                            success = DecodeEncodedSpan(raw.WrittenSpan, item.Key, out decodedPtr, out metadata);
                         }
                     }
                 }
                 else if (item.Source.Kind == ImageSourceKind.Memory)
                 {
-                    success = _decoder.TryDecodeOffThread(
-                        item.Source.Bytes.Span,
-                        item.Key.BucketPx,
-                        out decodedPtr,
-                        out metadata);
+                    success = DecodeEncodedSpan(item.Source.Bytes.Span, item.Key, out decodedPtr, out metadata);
                 }
                 else if (item.Source.Kind == ImageSourceKind.SvgMarkup)
                 {
                     success = TryRasterizeSvgMarkup(
                         item.Source.SvgMarkup,
-                        item.Key.BucketPx,
+                        item.Key,
                         out decodedPtr,
                         out metadata);
                 }
@@ -629,7 +657,7 @@ public sealed partial class ImageCacheManager : IDisposable
                 {
                     await using Stream? embeddedStream = item.Source.OpenEmbeddedStream();
                     if (embeddedStream is not null && !ct.IsCancellationRequested &&
-                        await TryDecodeStreamAsync(embeddedStream, item.Key.BucketPx, ct)
+                        await TryDecodeStreamAsync(embeddedStream, item.Key, ct)
                             .ConfigureAwait(false) is { Success: true } embeddedResult)
                     {
                         success = AssignDecoded(embeddedResult, out decodedPtr, out metadata);
@@ -647,11 +675,7 @@ public sealed partial class ImageCacheManager : IDisposable
                             .ConfigureAwait(false);
                         if (raw is not null && raw.Length > 0 && !ct.IsCancellationRequested)
                         {
-                            success = _decoder.TryDecodeOffThread(
-                                raw.WrittenSpan,
-                                item.Key.BucketPx,
-                                out decodedPtr,
-                                out metadata);
+                            success = DecodeEncodedSpan(raw.WrittenSpan, item.Key, out decodedPtr, out metadata);
                         }
                     }
                 }
@@ -702,22 +726,22 @@ public sealed partial class ImageCacheManager : IDisposable
         return outcome.Success;
     }
 
-    internal async ValueTask<EmbeddedDecodeOutcome> TryDecodeStreamAsync(
+    internal ValueTask<EmbeddedDecodeOutcome> TryDecodeStreamAsync(
         Stream stream,
         ushort bucketPx,
+        CancellationToken ct) =>
+        TryDecodeStreamAsync(stream, new CacheKey(ImageSourceKind.Embedded, null, string.Empty, bucketPx), ct);
+
+    private async ValueTask<EmbeddedDecodeOutcome> TryDecodeStreamAsync(
+        Stream stream,
+        CacheKey key,
         CancellationToken ct)
     {
         // Fast zero-copy path: .NET & NativeAOT manifest resource streams are UnmanagedMemoryStreams
         // backed directly by the read-only resource section of the mapped binary.
         if (stream is UnmanagedMemoryStream ums)
         {
-            long length = ums.Length;
-            if (length <= 0 || length > _maxDownloadBytes)
-            {
-                return default;
-            }
-
-            if (TryDecodeUnmanagedMemoryStream(ums, (int)length, bucketPx, out nint ptr, out DecodedImageMetadata meta))
+            if (TryDecodeUnmanagedMemoryStream(ums, key, out nint ptr, out DecodedImageMetadata meta))
             {
                 return new EmbeddedDecodeOutcome(true, ptr, meta);
             }
@@ -752,7 +776,7 @@ public sealed partial class ImageCacheManager : IDisposable
                 return default;
             }
 
-            if (_decoder.TryDecodeOffThread(buffer.WrittenSpan, bucketPx, out nint decodedPtr, out DecodedImageMetadata metadata))
+            if (DecodeEncodedSpan(buffer.WrittenSpan, key, out nint decodedPtr, out DecodedImageMetadata metadata))
             {
                 return new EmbeddedDecodeOutcome(true, decodedPtr, metadata);
             }
@@ -767,14 +791,37 @@ public sealed partial class ImageCacheManager : IDisposable
 
     private unsafe bool TryDecodeUnmanagedMemoryStream(
         UnmanagedMemoryStream stream,
-        int length,
-        ushort bucketPx,
+        CacheKey key,
         out nint decodedPtr,
         out DecodedImageMetadata metadata)
     {
-        var span = new ReadOnlySpan<byte>(stream.PositionPointer, length);
-        return _decoder.TryDecodeOffThread(span, bucketPx, out decodedPtr, out metadata);
+        long position = stream.Position;
+        long remaining = stream.Length - position;
+        if (position < 0 || remaining <= 0 || remaining > _maxDownloadBytes)
+        {
+            decodedPtr = 0;
+            metadata = default;
+            return false;
+        }
+
+        var span = new ReadOnlySpan<byte>(stream.PositionPointer, (int)remaining);
+        return DecodeEncodedSpan(span, key, out decodedPtr, out metadata);
     }
+
+    private bool DecodeEncodedSpan(
+        ReadOnlySpan<byte> encodedBytes,
+        CacheKey key,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata) =>
+        key.HasFitBounds
+            ? _decoder.TryDecodeOffThreadFit(
+                encodedBytes,
+                key.TargetWidthPx,
+                key.TargetHeightPx,
+                key.BucketPx,
+                out decodedPtr,
+                out metadata)
+            : _decoder.TryDecodeOffThread(encodedBytes, key.BucketPx, out decodedPtr, out metadata);
 
     private IImageFetcher? GetOrCreateRemoteFetcher()
     {

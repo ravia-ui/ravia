@@ -1,19 +1,24 @@
-//! Two-tier bounded GPU image texture cache (`2048×2048` lazy shelf atlas for `<= 256 px` tiles
-//! + standalone `wgpu::Texture` pool for `> 256 px` hero images) with frame-pinned LRU eviction.
+//! Two-tier bounded GPU image texture cache (adaptive `1024×1024` → `2048×2048` lazy shelf atlas
+//! for `<= 256 px` tiles + standalone `wgpu::Texture` pool for `> 256 px` hero images) with
+//! frame-pinned LRU eviction.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use etagere::{size2, AllocId, AtlasAllocator};
+use etagere::{size2, AllocId, BucketedAtlasAllocator};
 
 use crate::abi::{ElementNode, RaviaImageCacheStats, RaviaImageHandle, ELEMENT_KIND_IMAGE};
 use crate::image_cache::ImageStagingStore;
 
-/// Fixed dimension of the lazy small-image shelf atlas (`2048 × 2048 × 4 = 16 MiB`).
-pub const IMAGE_ATLAS_DIM: u32 = 2048;
+/// Initial dimension of the lazy small-image shelf atlas (`1024 × 1024 × 4 = 4 MiB`).
+pub const IMAGE_ATLAS_INITIAL_DIM: u32 = 1024;
 
-/// Byte footprint of the allocated shelf atlas (`16 MiB`).
-pub const IMAGE_ATLAS_BYTES: u64 = (IMAGE_ATLAS_DIM as u64) * (IMAGE_ATLAS_DIM as u64) * 4;
+/// Initial byte footprint of the lazy shelf atlas (`4 MiB`).
+pub const IMAGE_ATLAS_INITIAL_BYTES: u64 =
+    (IMAGE_ATLAS_INITIAL_DIM as u64) * (IMAGE_ATLAS_INITIAL_DIM as u64) * 4;
+
+/// Maximum dimension of the small-image shelf atlas after on-demand growth (`2048 × 2048 × 4 = 16 MiB`).
+pub const IMAGE_ATLAS_DIM: u32 = 2048;
 
 /// Maximum width/height eligible for the shared shelf atlas (`<= 256 × 256` px).
 pub const IMAGE_ATLAS_TILE_MAX_DIM: u32 = 256;
@@ -70,7 +75,8 @@ pub struct ImageGpuCache {
     max_texture_dim: u32,
     atlas_texture: wgpu::Texture,
     atlas_allocated: bool,
-    atlas_allocator: Option<AtlasAllocator>,
+    atlas_dim: u32,
+    atlas_allocator: Option<BucketedAtlasAllocator>,
     atlas_tiles: BTreeMap<ContextImageKey, AtlasTileEntry>,
     standalone_textures: BTreeMap<ContextImageKey, StandaloneEntry>,
     standalone_bytes: u64,
@@ -88,11 +94,12 @@ impl ImageGpuCache {
         queue: &wgpu::Queue,
         standalone_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let atlas_texture = create_rgba8_texture(device, 1, 1, "ravia_image_atlas_placeholder");
+        let atlas_texture =
+            create_rgba8_texture(device, 1, 1, "ravia_image_atlas_placeholder", false);
         let zero_px = [0_u8; 4];
         write_rgba8_full(queue, &atlas_texture, 1, 1, &zero_px);
 
-        let dummy_tex = create_rgba8_texture(device, 1, 1, "ravia_image_standalone_dummy");
+        let dummy_tex = create_rgba8_texture(device, 1, 1, "ravia_image_standalone_dummy", false);
         write_rgba8_full(queue, &dummy_tex, 1, 1, &zero_px);
         let dummy_view = dummy_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let dummy_standalone_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -110,6 +117,7 @@ impl ImageGpuCache {
             max_texture_dim: device.limits().max_texture_dimension_2d,
             atlas_texture,
             atlas_allocated: false,
+            atlas_dim: 0,
             atlas_allocator: None,
             atlas_tiles: BTreeMap::new(),
             standalone_textures: BTreeMap::new(),
@@ -141,11 +149,11 @@ impl ImageGpuCache {
             .map_or(&self.dummy_standalone_bind_group, |entry| &entry.bind_group)
     }
 
-    /// Total resident GPU image bytes (`16 MiB` if shelf atlas is allocated + standalone textures).
+    /// Total resident GPU image bytes (`4 MiB` / `16 MiB` if shelf atlas is allocated + standalone textures).
     #[must_use]
     pub const fn resident_bytes(&self) -> u64 {
         let atlas_bytes = if self.atlas_allocated {
-            IMAGE_ATLAS_BYTES
+            (self.atlas_dim as u64) * (self.atlas_dim as u64) * 4
         } else {
             0
         };
@@ -513,33 +521,32 @@ impl ImageGpuCache {
         rgba: &[u8],
         current_frame: u64,
     ) -> (bool, bool) {
-        let atlas_recreated = if self.atlas_allocated {
+        let mut atlas_recreated = if self.atlas_allocated {
             false
         } else {
             let _ = self.evict_for_budget(
                 device,
                 queue,
-                IMAGE_ATLAS_BYTES,
+                IMAGE_ATLAS_INITIAL_BYTES,
                 current_frame,
                 key.context_id,
                 store,
             );
-            self.atlas_texture = create_rgba8_texture(
-                device,
-                IMAGE_ATLAS_DIM,
-                IMAGE_ATLAS_DIM,
-                "ravia_image_shelf_atlas",
-            );
-            self.atlas_allocator = Some(AtlasAllocator::new(size2(
-                IMAGE_ATLAS_DIM.cast_signed(),
-                IMAGE_ATLAS_DIM.cast_signed(),
+            let init_dim = IMAGE_ATLAS_INITIAL_DIM.min(self.max_texture_dim);
+            self.atlas_texture =
+                create_rgba8_texture(device, init_dim, init_dim, "ravia_image_shelf_atlas", true);
+            self.atlas_allocator = Some(BucketedAtlasAllocator::new(size2(
+                init_dim.cast_signed(),
+                init_dim.cast_signed(),
             )));
+            self.atlas_dim = init_dim;
             self.atlas_allocated = true;
             true
         };
 
         let alloc_w = (dec_w + 2).cast_signed();
         let alloc_h = (dec_h + 2).cast_signed();
+        let mut tried_grow = false;
         let allocation = loop {
             if let Some(alloc) = self
                 .atlas_allocator
@@ -548,6 +555,15 @@ impl ImageGpuCache {
             {
                 break Some(alloc);
             }
+            if !tried_grow
+                && self.atlas_dim < IMAGE_ATLAS_DIM.min(self.max_texture_dim)
+                && self.try_grow_atlas_to_max(device, queue, current_frame, key.context_id, store)
+            {
+                tried_grow = true;
+                atlas_recreated = true;
+                continue;
+            }
+            tried_grow = true;
             if !self.evict_one_oldest_atlas_tile(current_frame, key.context_id, store) {
                 break None;
             }
@@ -585,7 +601,7 @@ impl ImageGpuCache {
             },
         );
 
-        let inv = 1.0 / (IMAGE_ATLAS_DIM as f32);
+        let inv = 1.0 / (self.atlas_dim as f32);
         let ax = alloc.rectangle.min.x as f32;
         let ay = alloc.rectangle.min.y as f32;
         // Half-texel-inset UVs inside the 1 px edge-replicated tile (zero dark or neighbor fringes).
@@ -632,7 +648,7 @@ impl ImageGpuCache {
             store,
         );
 
-        let texture = create_rgba8_texture(device, dec_w, dec_h, "ravia_image_standalone");
+        let texture = create_rgba8_texture(device, dec_w, dec_h, "ravia_image_standalone", false);
         write_rgba8_full(queue, &texture, dec_w, dec_h, rgba);
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -659,15 +675,91 @@ impl ImageGpuCache {
         (true, atlas_recreated)
     }
 
-    fn evict_for_budget(
+    fn try_grow_atlas_to_max(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        incoming_bytes: u64,
         current_frame: u64,
         active_context_id: u64,
         store: &mut ImageStagingStore,
     ) -> bool {
+        let old_dim = self.atlas_dim;
+        let new_dim = IMAGE_ATLAS_DIM.min(self.max_texture_dim);
+        if !self.atlas_allocated || old_dim == 0 || new_dim <= old_dim {
+            return false;
+        }
+
+        let old_bytes = u64::from(old_dim) * u64::from(old_dim) * 4;
+        let new_bytes = u64::from(new_dim) * u64::from(new_dim) * 4;
+        let delta_bytes = new_bytes.saturating_sub(old_bytes);
+
+        // Verify the grown atlas plus currently pinned standalone textures can actually fit before
+        // evicting any unpinned standalone textures from prior frames.
+        let pinned_standalone_bytes: u64 = self
+            .standalone_textures
+            .values()
+            .filter(|e| e.last_used_frame >= current_frame)
+            .map(|e| e.byte_size)
+            .sum();
+        if new_bytes.saturating_add(pinned_standalone_bytes) > self.budget_bytes {
+            return false;
+        }
+
+        self.evict_standalone_for_budget(delta_bytes, current_frame, active_context_id, store);
+        if self.resident_bytes().saturating_add(delta_bytes) > self.budget_bytes {
+            return false;
+        }
+
+        let Some(allocator) = self.atlas_allocator.as_mut() else {
+            return false;
+        };
+
+        let new_texture =
+            create_rgba8_texture(device, new_dim, new_dim, "ravia_image_shelf_atlas", true);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("ravia_image_atlas_grow_copy"),
+        });
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.atlas_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &new_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: old_dim,
+                height: old_dim,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(std::iter::once(encoder.finish()));
+
+        allocator.grow(size2(new_dim.cast_signed(), new_dim.cast_signed()));
+        let uv_scale = (old_dim as f32) / (new_dim as f32);
+        for tile in self.atlas_tiles.values_mut() {
+            tile.uv_rect[0] *= uv_scale;
+            tile.uv_rect[1] *= uv_scale;
+            tile.uv_rect[2] *= uv_scale;
+            tile.uv_rect[3] *= uv_scale;
+        }
+        self.atlas_texture = new_texture;
+        self.atlas_dim = new_dim;
+        true
+    }
+
+    fn evict_standalone_for_budget(
+        &mut self,
+        incoming_bytes: u64,
+        current_frame: u64,
+        active_context_id: u64,
+        store: &mut ImageStagingStore,
+    ) {
         while self.resident_bytes().saturating_add(incoming_bytes) > self.budget_bytes {
             let oldest = self
                 .standalone_textures
@@ -685,8 +777,20 @@ impl ImageGpuCache {
                 }
             }
         }
+    }
 
-        // If standalone eviction alone did not satisfy `budget_bytes`, reclaim an idle 16 MiB
+    fn evict_for_budget(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        incoming_bytes: u64,
+        current_frame: u64,
+        active_context_id: u64,
+        store: &mut ImageStagingStore,
+    ) -> bool {
+        self.evict_standalone_for_budget(incoming_bytes, current_frame, active_context_id, store);
+
+        // If standalone eviction alone did not satisfy `budget_bytes`, reclaim an idle
         // shelf atlas when zero atlas tiles are pinned by `current_frame`.
         if self.resident_bytes().saturating_add(incoming_bytes) > self.budget_bytes
             && self.atlas_allocated
@@ -748,10 +852,12 @@ impl ImageGpuCache {
     }
 
     fn reset_atlas_to_placeholder(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        self.atlas_texture = create_rgba8_texture(device, 1, 1, "ravia_image_atlas_placeholder");
+        self.atlas_texture =
+            create_rgba8_texture(device, 1, 1, "ravia_image_atlas_placeholder", false);
         let zero_px = [0_u8; 4];
         write_rgba8_full(queue, &self.atlas_texture, 1, 1, &zero_px);
         self.atlas_allocated = false;
+        self.atlas_dim = 0;
     }
 }
 
@@ -760,7 +866,12 @@ fn create_rgba8_texture(
     width: u32,
     height: u32,
     label: &str,
+    copy_src: bool,
 ) -> wgpu::Texture {
+    let mut usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    if copy_src {
+        usage |= wgpu::TextureUsages::COPY_SRC;
+    }
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
@@ -772,7 +883,7 @@ fn create_rgba8_texture(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage,
         view_formats: &[],
     })
 }

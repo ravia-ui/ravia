@@ -47,15 +47,24 @@ if [ ! -f "${FEED_ABS}/Ravia.App.${VERSION}.nupkg" ]; then
 fi
 
 STAGE_DIR="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ravia-nuget-verify-XXXXXX")" && pwd -P)"
-trap 'rm -rf "${STAGE_DIR}"' EXIT
+cleanup() {
+  local rc=$?
+  dotnet build-server shutdown >/dev/null 2>&1 || true
+  rm -rf "${STAGE_DIR}" 2>/dev/null || rm -rf "${STAGE_DIR}" 2>/dev/null || true
+  exit "${rc}"
+}
+trap cleanup EXIT
 
 export NUGET_PACKAGES="${STAGE_DIR}/nuget-packages"
+export DOTNET_CLI_HOME="${STAGE_DIR}/dotnet-home"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 export RAVIA_REPO_ROOT=""
 unset RAVIA_REPO_ROOT
 unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
 
 TEMPLATE_HIVE="${STAGE_DIR}/template-hive"
-mkdir -p "${NUGET_PACKAGES}" "${TEMPLATE_HIVE}"
+mkdir -p "${NUGET_PACKAGES}" "${TEMPLATE_HIVE}" "${DOTNET_CLI_HOME}"
 
 cat > "${STAGE_DIR}/NuGet.Config" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
@@ -77,6 +86,21 @@ dotnet new install "${FEED_ABS}/Ravia.Templates.${VERSION}.nupkg" --debug:custom
 CLI_TOOL_DIR="${STAGE_DIR}/cli-tools"
 mkdir -p "${CLI_TOOL_DIR}"
 dotnet tool install Ravia.Cli --version "${VERSION}" --tool-path "${CLI_TOOL_DIR}" --configfile "${STAGE_DIR}/NuGet.Config"
+
+echo "=== 1b. Validating Ravia.Cli cold local tool restore & invocation (G6) ==="
+LOCAL_TOOL_DIR="${STAGE_DIR}/local-tool-check"
+mkdir -p "${LOCAL_TOOL_DIR}"
+cp "${STAGE_DIR}/NuGet.Config" "${LOCAL_TOOL_DIR}/NuGet.Config"
+(
+  cd "${LOCAL_TOOL_DIR}"
+  dotnet new tool-manifest
+  dotnet tool install --local Ravia.Cli --version "${VERSION}" --configfile "${STAGE_DIR}/NuGet.Config"
+  rm -rf "${DOTNET_CLI_HOME}/.dotnet/toolResolverCache"
+  dotnet tool restore --configfile "${STAGE_DIR}/NuGet.Config"
+  LOCAL_VER="$(dotnet tool run ravia -- --version)"
+  echo "Verified cold local tool run: ${LOCAL_VER}"
+  echo "${LOCAL_VER}" | grep -q "^ravia "
+)
 
 echo "=== 2. Validating single-project 'dotnet new ravia' in pure NuGet mode ==="
 SINGLE_DIR="${STAGE_DIR}/SingleApp"
@@ -229,5 +253,188 @@ PLUGIN_DIR="${STAGE_DIR}/SamplePlugin"
 dotnet new raviaplugin -n SamplePlugin --package-id Acme.SamplePlugin --ravia-version "${VERSION}" -o "${PLUGIN_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
 cp "${STAGE_DIR}/NuGet.Config" "${PLUGIN_DIR}/NuGet.Config"
 dotnet test "${PLUGIN_DIR}/SamplePlugin.Tests/SamplePlugin.Tests.csproj" -nr:false -p:NuGetAudit=false
+
+echo "=== 7. Validating transitive class-library native packaging (G2 macOS rpath + G7 Android/iOS) ==="
+TRANS_DIR="${STAGE_DIR}/TransitiveNativeCheck"
+mkdir -p "${TRANS_DIR}/tiny_rust_lib/src" "${TRANS_DIR}/BridgeLib" "${TRANS_DIR}/DesktopApp" "${TRANS_DIR}/MiddleIosLib"
+cp "${STAGE_DIR}/NuGet.Config" "${TRANS_DIR}/NuGet.Config"
+
+cat > "${TRANS_DIR}/tiny_rust_lib/Cargo.toml" <<'EOF'
+[package]
+name = "tiny_rust_lib"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+EOF
+
+cat > "${TRANS_DIR}/tiny_rust_lib/src/lib.rs" <<'EOF'
+#[no_mangle]
+pub extern "C" fn tiny_add(a: i32, b: i32) -> i32 {
+    a + b
+}
+EOF
+
+BRIDGE_TFMS="net11.0"
+if [ "${SKIP_MOBILE}" -eq 0 ]; then
+  BRIDGE_TFMS="net11.0;net11.0-ios;net11.0-android"
+fi
+
+cat > "${TRANS_DIR}/BridgeLib/BridgeLib.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>${BRIDGE_TFMS}</TargetFrameworks>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <SupportedOSPlatformVersion Condition="'\$(TargetFramework)' == 'net11.0-ios'">16.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'\$(TargetFramework)' == 'net11.0-android'">28.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ravia.Rust" Version="${VERSION}" />
+    <RaviaRustCrate Include="../tiny_rust_lib/Cargo.toml"
+                    Package="tiny_rust_lib"
+                    LibName="tiny_rust_lib"
+                    Bindgen="none"
+                    LinkMode="dynamic" />
+  </ItemGroup>
+</Project>
+EOF
+
+cat > "${TRANS_DIR}/BridgeLib/TinyBridge.cs" <<'EOF'
+using System.Runtime.InteropServices;
+using Ravia.Rust;
+
+namespace BridgeLib;
+
+public static partial class TinyBridge
+{
+    static TinyBridge()
+    {
+        RustNativeLibraryResolver.Register(typeof(TinyBridge).Assembly, "tiny_rust_lib");
+    }
+
+    [LibraryImport("tiny_rust_lib", EntryPoint = "tiny_add")]
+    private static partial int TinyAddNative(int a, int b);
+
+    public static int Add(int a, int b) => TinyAddNative(a, b);
+}
+EOF
+
+cat > "${TRANS_DIR}/DesktopApp/DesktopApp.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <PublishAot>true</PublishAot>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ravia.App" Version="${VERSION}" />
+    <ProjectReference Include="../BridgeLib/BridgeLib.csproj" />
+  </ItemGroup>
+</Project>
+EOF
+
+cat > "${TRANS_DIR}/DesktopApp/Program.cs" <<'EOF'
+Console.WriteLine("TINY_ADD=" + BridgeLib.TinyBridge.Add(20, 22));
+EOF
+
+PUB_TRANS_MAC="${STAGE_DIR}/pub-transitive-macos"
+dotnet publish "${TRANS_DIR}/DesktopApp/DesktopApp.csproj" -f net11.0 -c Release -nr:false -p:NuGetAudit=false -o "${PUB_TRANS_MAC}"
+test -x "${PUB_TRANS_MAC}/DesktopApp"
+otool -l "${PUB_TRANS_MAC}/DesktopApp" | grep -A 2 "LC_RPATH" | grep -q "@executable_path"
+TRANS_OUT="$("${PUB_TRANS_MAC}/DesktopApp")"
+echo "Verified transitive macOS NativeAOT Rust FFI: ${TRANS_OUT}"
+echo "${TRANS_OUT}" | grep -q "TINY_ADD=42"
+
+if [ "${SKIP_MOBILE}" -eq 0 ]; then
+  cat > "${TRANS_DIR}/MiddleIosLib/MiddleIosLib.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ravia.Compiler" Version="${VERSION}" PrivateAssets="all" />
+    <ProjectReference Include="../BridgeLib/BridgeLib.csproj" />
+  </ItemGroup>
+</Project>
+EOF
+  cat > "${TRANS_DIR}/MiddleIosLib/KeepRef.cs" <<'EOF'
+namespace MiddleIosLib;
+public static class KeepRef
+{
+    public static int Call(int a, int b) => BridgeLib.TinyBridge.Add(a, b);
+}
+EOF
+
+  # Wire multi-TFM BridgeLib + SamplePlugin.Android into SplitApp.Android (verifies <EmbeddedNativeLibrary> + 0 XA4301)
+  python3 - "${SPLIT_DIR}/SplitApp.Android/SplitApp.Android.csproj" "${TRANS_DIR}/BridgeLib/BridgeLib.csproj" "${PLUGIN_DIR}/SamplePlugin.Android/SamplePlugin.Android.csproj" <<'PY'
+import sys
+from pathlib import Path
+proj = Path(sys.argv[1])
+text = proj.read_text(encoding="utf-8")
+add = (
+    f'  <ItemGroup>\n'
+    f'    <ProjectReference Include="{sys.argv[2]}" />\n'
+    f'    <ProjectReference Include="{sys.argv[3]}" />\n'
+    f'  </ItemGroup>\n'
+    f'</Project>\n'
+)
+proj.write_text(text.replace("</Project>", add, 1), encoding="utf-8")
+PY
+  dotnet build "${SPLIT_DIR}/SplitApp.Android/SplitApp.Android.csproj" -c Release -nr:false -p:NuGetAudit=false
+
+  # Wire 2-hop MiddleIosLib -> multi-TFM BridgeLib into SplitApp.iOS (verifies transitive .xcframework propagation)
+  python3 - "${SPLIT_DIR}/SplitApp.iOS/SplitApp.iOS.csproj" "${TRANS_DIR}/MiddleIosLib/MiddleIosLib.csproj" <<'PY'
+import sys
+from pathlib import Path
+proj = Path(sys.argv[1])
+text = proj.read_text(encoding="utf-8")
+add = (
+    f'  <ItemGroup>\n'
+    f'    <ProjectReference Include="{sys.argv[2]}" />\n'
+    f'  </ItemGroup>\n'
+    f'</Project>\n'
+)
+proj.write_text(text.replace("</Project>", add, 1), encoding="utf-8")
+PY
+  dotnet build "${SPLIT_DIR}/SplitApp.iOS/SplitApp.iOS.csproj" -c Release -nr:false -p:NuGetAudit=false
+
+  python3 - "${SPLIT_DIR}/SplitApp.Android" "${SPLIT_DIR}/SplitApp.iOS" <<'PY'
+import sys, zipfile
+from pathlib import Path
+
+and_bin = Path(sys.argv[1]) / "bin" / "Release" / "net11.0-android"
+archives = list(and_bin.glob("*.apk")) + list(and_bin.glob("*.aab"))
+assert archives, f"Expected .apk or .aab in {and_bin}"
+found_ravia = False
+found_tiny = False
+for arc in archives:
+    with zipfile.ZipFile(arc, "r") as zf:
+        names = zf.namelist()
+        if any(n.endswith("lib/arm64-v8a/libravia_native.so") for n in names):
+            found_ravia = True
+        if any(n.endswith("lib/arm64-v8a/libtiny_rust_lib.so") for n in names):
+            found_tiny = True
+assert found_ravia, f"Missing libravia_native.so in {and_bin}"
+assert found_tiny, f"Missing transitive Rust library libtiny_rust_lib.so in {and_bin}"
+
+ios_bin = Path(sys.argv[2]) / "bin" / "Release" / "net11.0-ios"
+fw_matches = list(ios_bin.rglob("tiny_rust_lib.framework"))
+assert fw_matches, f"Missing transitive iOS tiny_rust_lib.framework in {ios_bin}"
+print(f"Verified G7 mobile transitive native packaging: Android APK has libravia_native.so + libtiny_rust_lib.so (0 XA4301); iOS has {fw_matches[0]}")
+PY
+fi
 
 echo "VERIFY_NUGET_FEED_PASS"

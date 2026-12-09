@@ -127,6 +127,7 @@ internal sealed partial class RazorCodeEmitter
         string itemSizeExpr = "40f";
         string overscanExpr = "3";
         string resetKeyExpr = "0";
+        string orientationExpr = "global::Ravia.Orientation.Vertical";
         string contextIdent = "context";
         string? explicitKeyExpr = null;
 
@@ -157,6 +158,10 @@ internal sealed partial class RazorCodeEmitter
             else if (string.Equals(attr.Name, "Overscan", StringComparison.Ordinal))
             {
                 overscanExpr = ParseIntAttr(attr, "Overscan", "Virtualize");
+            }
+            else if (string.Equals(attr.Name, "Orientation", StringComparison.Ordinal))
+            {
+                orientationExpr = ParseOrientationAttr(attr);
             }
             else if (string.Equals(attr.Name, "ResetKey", StringComparison.Ordinal))
             {
@@ -227,7 +232,8 @@ internal sealed partial class RazorCodeEmitter
             .Append(stableKeyExpr).Append(", ").Append(countVar)
             .Append(", ").Append(itemSizeExpr)
             .Append(", ").Append(overscanExpr)
-            .Append(", ").Append(resetKeyExpr).AppendLine(");");
+            .Append(", ").Append(resetKeyExpr)
+            .Append(", ").Append(orientationExpr).AppendLine(");");
 
         AppendIndent(inner);
         _renderBody.Append("for (int ").Append(iterVar).Append(" = ").Append(winVar).Append(".StartIndex; ")
@@ -239,7 +245,7 @@ internal sealed partial class RazorCodeEmitter
         AppendIndent(inner + 4);
         _renderBody.Append("var ").Append(contextIdent).Append(" = ").Append(itemsVar).Append('[').Append(iterVar).AppendLine("];");
         AppendIndent(inner + 4);
-        _renderBody.Append("b.BeginVirtualizeItem(").Append(winVar).Append(".SlotIndex, ").Append(iterVar).AppendLine(");");
+        _renderBody.Append("b.BeginVirtualizeItem(").Append(winVar).Append(".SlotIndex, ").Append(iterVar).Append(", ").Append(winVar).AppendLine(".Orientation);");
 
         // Temporarily clear enclosing element key stack across the anonymous BeginVirtualizeItem wrapper
         // so a direct `<Tooltip>` under `<Virtualize>` diagnoses orphan RAV004 cleanly.
@@ -855,12 +861,39 @@ internal sealed partial class RazorCodeEmitter
             return attr.Value;
         }
 
-        return attr.Value switch
+        string normalized = attr.Value.Trim();
+        if (normalized.StartsWith("ScrollDirection.", StringComparison.Ordinal))
+        {
+            normalized = normalized.Substring("ScrollDirection.".Length);
+        }
+
+        return normalized switch
         {
             "Vertical" => "global::Ravia.ScrollDirection.Vertical",
             "Horizontal" => "global::Ravia.ScrollDirection.Horizontal",
             "Both" => "global::Ravia.ScrollDirection.Both",
             _ => ReportBadEnum(attr, "Direction", "ScrollView", "Vertical, Horizontal, Both", "global::Ravia.ScrollDirection.Vertical"),
+        };
+    }
+
+    private string ParseOrientationAttr(RazorAttributeNode attr)
+    {
+        if (attr.ValueKind == RazorAttributeValueKind.Expression)
+        {
+            return attr.Value;
+        }
+
+        string normalized = attr.Value.Trim();
+        if (normalized.StartsWith("Orientation.", StringComparison.Ordinal))
+        {
+            normalized = normalized.Substring("Orientation.".Length);
+        }
+
+        return normalized switch
+        {
+            "Vertical" => "global::Ravia.Orientation.Vertical",
+            "Horizontal" => "global::Ravia.Orientation.Horizontal",
+            _ => ReportBadEnum(attr, "Orientation", "Virtualize", "Vertical, Horizontal", "global::Ravia.Orientation.Vertical"),
         };
     }
 

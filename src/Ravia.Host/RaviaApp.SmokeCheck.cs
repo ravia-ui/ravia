@@ -9,6 +9,40 @@ namespace Ravia.Host;
 
 public static partial class RaviaApp
 {
+    /// <summary>
+    /// Executes Stage 3 of the smoke check (O(1) cached theme redraw).
+    /// When <paramref name="enableThemeToggleKey"/> is <c>true</c>, dispatches <see cref="KeyCode.T"/>;
+    /// when <c>false</c> (single-theme apps), performs a programmatic <see cref="FrameLoopController.SwapThemePalette"/>
+    /// with <see cref="FrameLoopController.ActivePalette"/> so the GPU UBO redraw path and double-buffered
+    /// footprint are verified without altering single-theme colors.
+    /// </summary>
+    internal static bool RunSmokeThemeSwapStage(
+        FrameLoopController controller,
+        bool enableThemeToggleKey,
+        out FrameStepResult swapStep)
+    {
+        int fullBeforeSwap = controller.FullRenderCount;
+        int cachedBeforeSwap = controller.CachedRedrawCount;
+        if (enableThemeToggleKey)
+        {
+            controller.HandleKeyDown(KeyCode.T);
+        }
+        else
+        {
+            ThemePalette activePalette = controller.ActivePalette;
+            controller.SwapThemePalette(in activePalette);
+        }
+
+        swapStep = controller.StepIfDirty();
+        return
+            swapStep.Kind == FrameStepKind.CachedThemeRedraw &&
+            controller.FullRenderCount == fullBeforeSwap &&
+            controller.CachedRedrawCount == cachedBeforeSwap + 1;
+    }
+
+    internal static bool ResolveSmokeThemeToggleEnabled(RaviaAppConfiguration? appConfig, IRaviaScene scene) =>
+        (appConfig?.EnableThemeToggleKey ?? true) && scene.EnableThemeToggleKey;
+
     [ExcludeFromCodeCoverage]
     private static int RunSmokeCheck(WindowOptions options, IRaviaScene scene, RaviaAppConfiguration? appConfig = null)
     {
@@ -169,19 +203,12 @@ public static partial class RaviaApp
             double idleFootprintMiB = idleFootprintBytes / (1024.0 * 1024.0);
 
             // Stage 3: Live window O(1) theme swap (zero relayout) & active double-buffered Retina footprint.
-            int fullBeforeSwap = controller.FullRenderCount;
-            int cachedBeforeSwap = controller.CachedRedrawCount;
-            controller.HandleKeyDown(KeyCode.T);
-            FrameStepResult swapStep;
+            bool effectiveThemeToggleKey = ResolveSmokeThemeToggleEnabled(appConfig, scene);
+            bool themeSwapOk;
             using (backend.EnterAutoreleasePool())
             {
-                swapStep = controller.StepIfDirty();
+                themeSwapOk = RunSmokeThemeSwapStage(controller, effectiveThemeToggleKey, out _);
             }
-
-            bool themeSwapOk =
-                swapStep.Kind == FrameStepKind.CachedThemeRedraw &&
-                controller.FullRenderCount == fullBeforeSwap &&
-                controller.CachedRedrawCount == cachedBeforeSwap + 1;
 
             ulong activeFootprintBytes = ProcessMetrics.GetPhysicalFootprintBytes();
             double activeFootprintMiB = activeFootprintBytes / (1024.0 * 1024.0);
@@ -306,7 +333,8 @@ public static partial class RaviaApp
             Console.WriteLine($"  Engine First Frame:    {engineFirstFrameMs:F2} ms (draw_calls={firstStep.Stats.DrawCalls}, instances={firstStep.Stats.InstanceCount}, glyphs={firstStep.Stats.GlyphCount}, gate < {MaxFirstFrameMs:F2} ms)");
             Console.WriteLine($"  Live Idle Frames:      {idleFrames} over {GuiIdleObserveMs:F0} ms (gate == 0)");
             Console.WriteLine($"  Idle phys_footprint:   {idleFootprintMiB:F2} MiB ({idleFootprintBytes} B, gate < {maxIdleMiB:F0} MiB)");
-            Console.WriteLine($"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")} (active Retina phys_footprint={activeFootprintMiB:F2} MiB, gate < {maxActiveMiB:F0} MiB)");
+            string themeSwapModeLabel = effectiveThemeToggleKey ? "KeyCode.T" : "programmatic single-theme";
+            Console.WriteLine($"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")} ({themeSwapModeLabel}, active Retina phys_footprint={activeFootprintMiB:F2} MiB, gate < {maxActiveMiB:F0} MiB)");
             if (customSmoke.HasValue)
             {
                 Console.WriteLine($"  GPU Image Cache:       {imgStatsBeforeTrim.ResidentBytes} B / {imgStatsBeforeTrim.BudgetBytes} B (atlas={imgStatsBeforeTrim.AtlasImageCount}, standalone={imgStatsBeforeTrim.StandaloneImageCount}, trim={(trimOk ? "PASS" : "FAIL")})");
@@ -503,14 +531,8 @@ public static partial class RaviaApp
 
             long gcDeltaBytes = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
 
-            int fullBeforeSwap = controller.FullRenderCount;
-            int cachedBeforeSwap = controller.CachedRedrawCount;
-            controller.HandleKeyDown(KeyCode.T);
-            FrameStepResult swapStep = controller.StepIfDirty();
-            bool themeSwapOk =
-                swapStep.Kind == FrameStepKind.CachedThemeRedraw &&
-                controller.FullRenderCount == fullBeforeSwap &&
-                controller.CachedRedrawCount == cachedBeforeSwap + 1;
+            bool effectiveThemeToggleKey = ResolveSmokeThemeToggleEnabled(appConfig, scene);
+            bool themeSwapOk = RunSmokeThemeSwapStage(controller, effectiveThemeToggleKey, out _);
 
             int framesBeforeIdle = controller.TotalPresentedFrames;
             for (int i = 0; i < 10; i++)
@@ -549,7 +571,8 @@ public static partial class RaviaApp
             Console.WriteLine($"  First Frame:           {firstFrameMs:F2} ms (draw_calls={firstStep.Stats.DrawCalls}, instances={firstStep.Stats.InstanceCount}, glyphs={firstStep.Stats.GlyphCount})");
             Console.WriteLine($"  120 Warm Frames:       mean={meanMs:F3} ms, p95={p95Ms:F3} ms (gate < {MaxWarmFrameMs:F2} ms)");
             Console.WriteLine($"  GC Bytes/120f:         {gcDeltaBytes} B (gate == 0 B)");
-            Console.WriteLine($"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")}");
+            string themeSwapModeLabel = effectiveThemeToggleKey ? "KeyCode.T" : "programmatic single-theme";
+            Console.WriteLine($"  O(1) ThemeSwap:        {(themeSwapOk ? "PASS" : "FAIL")} ({themeSwapModeLabel})");
             Console.WriteLine($"  Idle Frames:           {idleFrames} over 500 ms (gate == 0)");
             Console.WriteLine($"  phys_footprint:        {footprintMiB:F2} MiB ({footprintBytes} B, gate < {maxIdleMiB:F0} MiB)");
 

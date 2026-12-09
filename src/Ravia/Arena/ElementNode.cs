@@ -257,6 +257,12 @@ public readonly struct LayoutBox : IEquatable<LayoutBox>
     /// <summary>True once layout has measured a non-zero width or height for this box.</summary>
     public bool IsValid => Width > 0f || Height > 0f;
 
+    /// <summary>Computed adaptive width size class for this box's measured <see cref="Width"/> (0 B GC).</summary>
+    public WindowSizeClass SizeClass => ViewportInfo.ComputeSizeClass(Width);
+
+    /// <summary>Computed adaptive height size class for this box's measured <see cref="Height"/> (0 B GC).</summary>
+    public WindowHeightClass HeightClass => ViewportInfo.ComputeHeightClass(Height);
+
     /// <inheritdoc />
     public bool Equals(LayoutBox other) =>
         BitConverter.SingleToInt32Bits(X) == BitConverter.SingleToInt32Bits(other.X) &&

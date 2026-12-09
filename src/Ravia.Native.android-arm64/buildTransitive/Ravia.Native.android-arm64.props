@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaNativeAndroidPropsImported)' != 'true'">
+    <_RaviaNativeAndroidPropsImported>true</_RaviaNativeAndroidPropsImported>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
+  </PropertyGroup>
+</Project>

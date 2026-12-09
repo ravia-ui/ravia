@@ -45,6 +45,33 @@ public unsafe ref partial struct FrameBuilder
         _state.AttachNodeVisuals(nodeIndex, customAspectRatio, hasCustomAspectRatio, in gradient, hasGradient, clearGradient, cursor, hasCursor);
 
     /// <summary>
+    /// Emits an <c>&lt;Image&gt;</c> or <c>&lt;SvgImage&gt;</c> leaf node with explicit physical-pixel
+    /// <see cref="ImageDecodeConstraint"/> subsampling ceilings (0 B GC).
+    /// </summary>
+    public uint Image(
+        in Style style,
+        in ImageSource source,
+        in ImageDecodeConstraint decodeConstraint,
+        ImageFit? fitOverride = null,
+        ColorToken placeholderBackground = default,
+        uint componentId = 0,
+        uint stableKey = 0,
+        InteractionFlags interaction = InteractionFlags.None,
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        string? altText = null) =>
+        _state.Image(
+            in style,
+            in source,
+            fitOverride,
+            placeholderBackground,
+            componentId,
+            stableKey,
+            interaction,
+            eventSlotId,
+            altText,
+            in decodeConstraint);
+
+    /// <summary>
     /// Emits an <c>&lt;Image&gt;</c> or <c>&lt;SvgImage&gt;</c> leaf node with an attached
     /// <see cref="ImageCrop"/> focal-point/zoom/SourceRect descriptor (0 B GC).
     /// </summary>
@@ -58,7 +85,8 @@ public unsafe ref partial struct FrameBuilder
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
         ushort eventSlotId = ElementNode.NoEventSlot,
-        string? altText = null)
+        string? altText = null,
+        in ImageDecodeConstraint decodeConstraint = default)
     {
         uint nodeIdx = _state.Image(
             in style,
@@ -69,7 +97,8 @@ public unsafe ref partial struct FrameBuilder
             stableKey,
             interaction,
             eventSlotId,
-            altText);
+            altText,
+            in decodeConstraint);
         if (nodeIdx != ElementNode.NoneIndex && !crop.IsDefault)
         {
             _ = _state.TryAttachImageCrop(nodeIdx, in crop);

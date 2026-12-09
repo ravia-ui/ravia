@@ -16,7 +16,7 @@ dotnet new ravialib -n Acme.DesignSystem --package-id Acme.DesignSystem
 Verify three mandatory settings in your library `.csproj`:
 
 - `<TargetFramework>net11.0</TargetFramework>` — never multi-target mobile TFMs for pure UI components.
-- `<PackageReference Include="Ravia.Compiler" Version="0.1.0-alpha.1" PrivateAssets="all" />` — compiles `.ravia` files at library build time without leaking analyzer assets downstream.
+- `<PackageReference Include="Ravia.Compiler" Version="0.1.0-alpha.2" PrivateAssets="all" />` — compiles `.ravia` files at library build time without leaking analyzer assets downstream.
 - `<GenerateDocumentationFile>true</GenerateDocumentationFile>` — packs sibling `.xml` comments read by `Ravia.LanguageServer` for Rider and VS Code hover/completion tooltips.
 
 Use `_Imports.ravia` (or MSBuild `<RaviaUsing Include="..." />`) for shared `@using` and `@inject` directives across your component folders.

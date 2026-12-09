@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "SemVer 2.0 package version to publish (e.g. 0.1.0-alpha.1)"
+        description: "SemVer 2.0 package version to publish (e.g. 0.1.0-alpha.2)"
         required: true
-        default: "0.1.0-alpha.1"
+        default: "0.1.0-alpha.2"
         type: string
       nuget_user:
         description: "Your personal NuGet.org profile username (NOT email and NOT ravia-ui org)"

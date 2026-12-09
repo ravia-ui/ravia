@@ -12,7 +12,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>__RAVIA_PACKAGE_ID__.Apple</PackageId>
-    <Version>0.1.0-alpha.1</Version>
+    <Version>0.1.0-alpha.2</Version>
     <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework adapter for RaviaNativePlugin.</Description>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
@@ -31,4 +31,6 @@
     <None Include="buildTransitive/RaviaNativePlugin.Apple.targets" Pack="true" PackagePath="buildTransitive/RaviaNativePlugin.Apple.targets" />
     <None Include="buildTransitive/RaviaNativePlugin.Apple.targets" Pack="true" PackagePath="build/RaviaNativePlugin.Apple.targets" />
   </ItemGroup>
+
+  <Import Project="buildTransitive/RaviaNativePlugin.Apple.targets" />
 </Project>

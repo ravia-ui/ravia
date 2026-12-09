@@ -45,6 +45,14 @@ For crisp monochrome vector icons, use `<Icon Name="Search" Class="w-5 h-5 text-
 
 [!code-csharp[M4b1PrimitivesExample.ravia.cs](../../../../../snippets/Ravia.Learn.Snippets/M4b1PrimitivesExample.ravia.cs)]
 
+## Responsive Height Classes (`ViewportInfo.HeightClass`) & `<LayoutBox>`
+
+Every component receives an auto-cascaded [`ViewportInfo`](/api/ravia/viewportinfo/) via `[CascadingParameter]`:
+
+- **`Viewport.SizeClass`** (`WindowSizeClass`): `Compact` (`< 600 pt`), `Medium` (`600..839 pt`), `Expanded` (`>= 840 pt`).
+- **`Viewport.HeightClass`** (`WindowHeightClass`): `Compact` (`< 600 pt`, e.g., phone landscape or short split panes) vs. `Standard` (`>= 600 pt`). Crossing `600 pt` height updates `BreakpointEpoch` bit `7` without breaking subtree memoization during smooth vertical resizes within either band.
+- **Custom container thresholds (`<LayoutBox>`):** When a pane needs a custom threshold (for example, showing a beside-photo inspector only when container width `>= 900 pt`), wrap it in `<LayoutBox Context="bounds" Class="w-full h-full">` (always give `<LayoutBox>` explicit outer sizing such as `w-full h-full` or `flex-1` so Pass 0 settles before first present) and branch on `bounds.Width >= 900f`, `bounds.SizeClass`, or `bounds.HeightClass` with `0 B` steady-state GC.
+
 ## Next Steps
 
 - [Button](/components/controls/button/)

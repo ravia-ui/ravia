@@ -113,6 +113,9 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     public ThemePalette InitialPalette => _initialPalette;
 
     /// <inheritdoc />
+    public bool EnableThemeToggleKey => _enableThemeToggleKey;
+
+    /// <inheritdoc />
     public bool HasPendingUpdates => _host.HasDirtyComponents || _host.HasPendingExternalUpdates;
 
     /// <inheritdoc />

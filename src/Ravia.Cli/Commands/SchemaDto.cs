@@ -25,6 +25,8 @@ internal sealed record SchemaBreakpointEntry(string Prefix, float MinWidthPoints
 
 internal sealed record SchemaWindowSizeClassEntry(string Name, float MinWidthPoints, float? MaxWidthPoints);
 
+internal sealed record SchemaWindowHeightClassEntry(string Name, float MinHeightPoints, float? MaxHeightPoints);
+
 internal sealed record SchemaTokenEntry(string Token, string Description);
 
 internal sealed record SchemaSemanticColorEntry(string Token, string ThemeColorId);
@@ -62,6 +64,7 @@ internal sealed class RaviaSchemaDocument
     public string SchemaVersion { get; init; } = "1.0";
     public IReadOnlyList<SchemaBreakpointEntry>? ResponsiveBreakpoints { get; init; }
     public IReadOnlyList<SchemaWindowSizeClassEntry>? WindowSizeClasses { get; init; }
+    public IReadOnlyList<SchemaWindowHeightClassEntry>? WindowHeightClasses { get; init; }
     public IReadOnlyList<string>? StateVariants { get; init; }
     public IReadOnlyDictionary<string, float>? SpacingScale { get; init; }
     public IReadOnlyDictionary<string, float>? RadiusScale { get; init; }

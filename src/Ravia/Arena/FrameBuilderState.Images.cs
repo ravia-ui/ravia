@@ -11,7 +11,8 @@ internal unsafe partial struct FrameBuilderState
         uint stableKey,
         InteractionFlags interaction,
         ushort eventSlotId,
-        string? altText = null)
+        string? altText = null,
+        in ImageDecodeConstraint decodeConstraint = default)
     {
         EnsureActive();
 
@@ -49,6 +50,7 @@ internal unsafe partial struct FrameBuilderState
                 effectiveKey,
                 eventSlotId,
                 in source,
+                in decodeConstraint,
                 immediateBucket,
                 needsPostLayout,
                 _componentHost.CurrentFrame);
@@ -57,8 +59,10 @@ internal unsafe partial struct FrameBuilderState
             ushort queryBucket = slot.TargetBucketPx;
             if (queryBucket > 0 && _componentHost.Images is not null)
             {
-                ImageLookupResult lookup = _componentHost.Images.ResolveOrRequest(
+                ImageLookupResult lookup = _componentHost.Images.ResolveOrRequestFit(
                     in source,
+                    slot.TargetWidthPx,
+                    slot.TargetHeightPx,
                     queryBucket,
                     new ComponentId(componentId),
                     effectiveKey,

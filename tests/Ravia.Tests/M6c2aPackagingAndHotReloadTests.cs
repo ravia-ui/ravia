@@ -222,10 +222,10 @@ public sealed class M6c2aPackagingAndHotReloadTests
     {
         string repoRoot = LocateRepoRoot();
 
-        // 1. Directory.Build.props version is 0.1.0-alpha.1.
+        // 1. Directory.Build.props version is 0.1.0-alpha.2.
         XDocument buildProps = XDocument.Load(Path.Combine(repoRoot, "Directory.Build.props"));
         string? version = buildProps.Descendants("Version").FirstOrDefault()?.Value.Trim();
-        Assert.Equal("0.1.0-alpha.1", version);
+        Assert.Equal("0.1.0-alpha.2", version);
 
         // 2. Ravia.App.nuspec declares all 3 TFMs with Ravia.Compiler Analyzers+Build+BuildTransitive and no macOS native on mobile.
         XDocument appNuspec = XDocument.Load(Path.Combine(repoRoot, "src", "Ravia.App", "Ravia.App.nuspec"));

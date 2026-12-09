@@ -8,7 +8,7 @@ use std::panic::AssertUnwindSafe;
 
 use crate::abi::{ffi_catch, RaviaDecodedImageInfo, RaviaImageHandle, RaviaStatus};
 use crate::gpu::{RaviaHeadless, RaviaSurface};
-use crate::image_decode::RaviaDecodedImage;
+use crate::image_decode::{decode_image_fit, RaviaDecodedImage};
 use crate::image_encode::{encode_jpeg_rgba8, encode_png_rgba8, RaviaEncodedBytes};
 use crate::layout::RaviaContext;
 use crate::svg_raster::{clear_svg_custom_fonts, rasterize_svg, rasterize_svg_fit};
@@ -247,6 +247,53 @@ pub unsafe extern "C" fn ravia_encode_jpeg(
         // SAFETY: `out_bytes` verified non-null and aligned above.
         unsafe {
             *out_bytes = RaviaEncodedBytes::from_vec(encoded);
+        }
+        Ok(())
+    }))
+}
+
+/// Statelessly decodes compressed image bytes with optional physical pixel ceilings.
+///
+/// Supports `PNG`, `JPEG`, `WebP`, and `SVG` payloads, enforcing `(max_width_px, max_height_px,
+/// max_edge_px)` (`0` = unconstrained on that axis) without ever upscaling raster images.
+///
+/// # Safety
+/// `encoded_ptr` must point to `encoded_len` readable bytes, and `out_decoded` must be a valid,
+/// aligned, non-null output pointer. `out_info` may be null or a valid aligned output pointer.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_image_decode_fit(
+    encoded_ptr: *const u8,
+    encoded_len: usize,
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+    decoder_mode: u32,
+    out_decoded: *mut *mut RaviaDecodedImage,
+    out_info: *mut RaviaDecodedImageInfo,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if encoded_ptr.is_null() || !is_non_null_aligned(out_decoded.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        if !out_info.is_null() && !out_info.is_aligned() {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Non-null `encoded_ptr` with `encoded_len` readable bytes guaranteed by caller.
+        let encoded = unsafe { std::slice::from_raw_parts(encoded_ptr, encoded_len) };
+        let decoded = Box::new(decode_image_fit(
+            encoded,
+            max_width_px,
+            max_height_px,
+            max_edge_px,
+            decoder_mode,
+        )?);
+        let info = decoded.info();
+        // SAFETY: `out_decoded` (and optional `out_info`) verified non-null and aligned above.
+        unsafe {
+            *out_decoded = Box::into_raw(decoded);
+            if !out_info.is_null() {
+                *out_info = info;
+            }
         }
         Ok(())
     }))

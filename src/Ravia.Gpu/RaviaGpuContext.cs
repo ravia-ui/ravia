@@ -17,7 +17,7 @@ internal interface IRaviaContextDetachTarget
 /// <remarks>
 /// Allocate once per UI thread and reuse across all frames for 0 steady-state GC and Rust heap allocations.
 /// </remarks>
-public sealed unsafe class RaviaGpuContext : ITextMetricsProvider, IImageDecoderBackend, IDisposable
+public sealed unsafe partial class RaviaGpuContext : ITextMetricsProvider, IImageDecoderBackend, IDisposable
 {
     private static long s_clearedSvgRemovalEpoch;
 

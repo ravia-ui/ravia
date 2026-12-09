@@ -16,14 +16,33 @@ description: "Render tens of thousands of fixed-height or variable-height items 
 | Attribute | Type | Default | Description |
 |---|---|---|---|
 | `Items` *(required)* | `IReadOnlyList<T>` / `List<T>` / `T[]` / `ReadOnlySpan<T>` | — | Source collection indexed directly via `for` loop (zero enumerator boxing!). |
-| `ItemSize` | `float` | `48f` | Initial estimated height (logical px) for unmeasured items. Variable-height rows refine automatically from Taffy `LayoutBox` writeback. |
-| `Overscan` | `int` | `3` | Extra items rendered above and below the viewport to eliminate blank edges during fast flings. |
-| `ResetKey` | `int` / expression | `0` | Changing `ResetKey` (e.g., after filtering or sorting) resets cached item heights and scroll position cleanly. |
+| `Orientation` | `Orientation` (`Vertical`, `Horizontal`) | `Vertical` | Virtualization axis. Use `Orientation="Horizontal"` inside `<ScrollView Direction="Horizontal">` for horizontal filmstrips and photo ribbons (with `GapColumn` & `CompensateOffsetX` support). |
+| `ItemSize` | `float` | `40` | Initial estimated item extent (height when vertical, width when horizontal, in logical px). Variable-size items refine automatically from Taffy `LayoutBox` writeback. |
+| `Overscan` | `int` | `3` | Extra items rendered before and after the viewport to eliminate blank edges during fast flings. |
+| `ResetKey` | `int` / expression | `0` | Changing `ResetKey` (e.g., after filtering or sorting) resets cached item extents cleanly. |
 | `Context` | identifier | `context` | Loop variable name exposed inside the child template (e.g., `Context="row"`). |
-| `@key` | expression | auto | Optional key for the `<Virtualize>` slot itself. Place `@key="row.Id"` on the top-level row element inside the template! |
+| `@key` | expression | auto | Optional key for the `<Virtualize>` slot itself. Place `@key="row.Id"` on the top-level item element inside the template! |
+
+## Horizontal Filmstrip Example
+
+```razor
+<ScrollView Direction="Horizontal" Class="w-full h-32 gap-2">
+    <Virtualize Items="@_photos"
+                Orientation="Horizontal"
+                ItemSize="88"
+                Overscan="4"
+                Context="photo">
+        <Image Src="@photo.Thumb"
+               Class="w-20 h-28 rounded-md"
+               Fit="ImageFit.Cover"
+               DecodeWidth="164"
+               DecodeHeight="232" />
+    </Virtualize>
+</ScrollView>
+```
 
 :::caution[Important]
-**Place `<Virtualize>` directly inside `<ScrollView>`**—do not wrap `<Virtualize>` in an intermediate `<Col>`. Direct nesting lets `<Virtualize>` read the parent `<ScrollView>`'s exact viewport height and scroll offset so it only renders visible rows instead of the entire list.
+**Place `<Virtualize>` directly inside `<ScrollView>`** (or inside a single thin `<Row>`/`<Col>` carrying gap styling)—avoid deep non-scroll layout wrappers so `<Virtualize>` reads the enclosing `<ScrollView>`'s exact viewport extent and scroll offset cleanly.
 :::
 
 :::tip

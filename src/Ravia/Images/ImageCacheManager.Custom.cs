@@ -188,7 +188,7 @@ public sealed partial class ImageCacheManager
             using UnmanagedByteBuffer? raw = loader.TryFetchSync(key.Location);
             if (raw is not null && raw.Length > 0 && raw.Length <= _maxDownloadBytes)
             {
-                decoded = _decoder.TryDecodeOffThread(raw.WrittenSpan, key.BucketPx, out decodedPtr, out metadata);
+                decoded = DecodeEncodedSpan(raw.WrittenSpan, key, out decodedPtr, out metadata);
             }
         }
         catch

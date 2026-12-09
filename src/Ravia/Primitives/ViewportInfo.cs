@@ -17,6 +17,18 @@ public enum WindowSizeClass : byte
     Expanded = 2,
 }
 
+/// <summary>
+/// Coarse adaptive viewport height classification for compact-height phone landscape or short-window layouts.
+/// </summary>
+public enum WindowHeightClass : byte
+{
+    /// <summary>Short viewport (<c>Height &lt; 600</c> logical points, e.g. phone landscape or split pane).</summary>
+    Compact = 0,
+
+    /// <summary>Standard viewport height (<c>Height &gt;= 600</c> logical points).</summary>
+    Standard = 1,
+}
+
 /// <summary>Viewport aspect orientation.</summary>
 public enum ViewportOrientation : byte
 {
@@ -71,6 +83,9 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
     /// <summary>Material / Apple adaptive width classification (<c>600</c> / <c>840</c> pt thresholds).</summary>
     public readonly WindowSizeClass SizeClass;
 
+    /// <summary>Adaptive height classification (<c>&lt; 600</c> pt <see cref="WindowHeightClass.Compact"/>, <c>&gt;= 600</c> pt <see cref="WindowHeightClass.Standard"/>).</summary>
+    public readonly WindowHeightClass HeightClass;
+
     /// <summary>Current viewport orientation (<see cref="ViewportOrientation.Portrait"/> or <see cref="ViewportOrientation.Landscape"/>).</summary>
     public readonly ViewportOrientation Orientation;
 
@@ -101,9 +116,11 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
         float dpiScale,
         SafeAreaInsets safeArea,
         bool hasDisplayFeature = false,
-        DisplayFeatureRect displayFeature = default)
+        DisplayFeatureRect displayFeature = default,
+        WindowHeightClass heightClass = WindowHeightClass.Standard)
     {
         SizeClass = sizeClass;
+        HeightClass = heightClass;
         Orientation = orientation;
         InputModality = inputModality;
         Breakpoints = breakpoints;
@@ -124,6 +141,7 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
         DisplayFeatureRect displayFeature = default)
     {
         WindowSizeClass sizeClass = ComputeSizeClass(logicalWidth);
+        WindowHeightClass heightClass = ComputeHeightClass(logicalHeight);
         ViewportOrientation orientation = logicalHeight > logicalWidth
             ? ViewportOrientation.Portrait
             : ViewportOrientation.Landscape;
@@ -136,7 +154,8 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
             dpiScale,
             safeArea,
             hasDisplayFeature,
-            displayFeature);
+            displayFeature,
+            heightClass);
     }
 
     /// <summary>Computes <see cref="WindowSizeClass"/> from logical width (<c>&lt; 600</c> Compact, <c>600..839</c> Medium, <c>&gt;= 840</c> Expanded).</summary>
@@ -150,6 +169,10 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
         return logicalWidth >= 600f ? WindowSizeClass.Medium : WindowSizeClass.Compact;
     }
 
+    /// <summary>Computes <see cref="WindowHeightClass"/> from logical height (<c>&lt; 600</c> Compact, <c>&gt;= 600</c> Standard).</summary>
+    public static WindowHeightClass ComputeHeightClass(float logicalHeight) =>
+        logicalHeight >= 600f ? WindowHeightClass.Standard : WindowHeightClass.Compact;
+
     /// <summary>Computes active Tailwind <see cref="ResponsiveBreakpoints"/> from logical width.</summary>
     public static ResponsiveBreakpoints ComputeBreakpoints(float logicalWidth)
     {
@@ -162,8 +185,9 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
     }
 
     /// <summary>
-    /// Packs all 6 responsive width thresholds (<c>600, 640, 768, 840, 1024, 1280</c>) plus orientation
-    /// into a single deterministic bitmask for <see cref="FrameArena.BreakpointEpoch"/> invalidation (0 B GC).
+    /// Packs all 6 responsive width thresholds (<c>600, 640, 768, 840, 1024, 1280</c>), orientation,
+    /// and the <c>600 pt</c> height threshold into a single deterministic bitmask for
+    /// <see cref="FrameArena.BreakpointEpoch"/> invalidation (0 B GC).
     /// </summary>
     public static uint ComputeBreakpointEpochMask(float logicalWidth, float logicalHeight)
     {
@@ -175,6 +199,7 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
         if (logicalWidth >= 1024f) mask |= 1u << 4;
         if (logicalWidth >= 1280f) mask |= 1u << 5;
         if (logicalHeight > logicalWidth) mask |= 1u << 6;
+        if (logicalHeight >= 600f) mask |= 1u << 7;
         return mask;
     }
 
@@ -185,6 +210,7 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
     /// <inheritdoc />
     public bool Equals(ViewportInfo other) =>
         SizeClass == other.SizeClass &&
+        HeightClass == other.HeightClass &&
         Orientation == other.Orientation &&
         InputModality == other.InputModality &&
         Breakpoints == other.Breakpoints &&
@@ -197,16 +223,24 @@ public readonly struct ViewportInfo : IEquatable<ViewportInfo>
     public override bool Equals(object? obj) => obj is ViewportInfo other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() =>
-        HashCode.Combine(
-            SizeClass,
-            Orientation,
-            InputModality,
-            Breakpoints,
-            MathF.Round(DpiScale * 1000f),
-            SafeArea,
-            HasDisplayFeature,
-            HasDisplayFeature ? DisplayFeature : default);
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(SizeClass);
+        hash.Add(HeightClass);
+        hash.Add(Orientation);
+        hash.Add(InputModality);
+        hash.Add(Breakpoints);
+        hash.Add(MathF.Round(DpiScale * 1000f));
+        hash.Add(SafeArea);
+        hash.Add(HasDisplayFeature);
+        if (HasDisplayFeature)
+        {
+            hash.Add(DisplayFeature);
+        }
+
+        return hash.ToHashCode();
+    }
 
     /// <summary>Equality operator.</summary>
     public static bool operator ==(ViewportInfo left, ViewportInfo right) => left.Equals(right);

@@ -474,8 +474,8 @@ public unsafe ref partial struct FrameBuilder
     public void CloseScrollView() => _state.CloseScrollView();
 
     /// <summary>
-    /// Begins a variable-height <c>&lt;Virtualize&gt;</c> window inside an enclosing <c>&lt;ScrollView&gt;</c>,
-    /// emitting the top spacer and returning the visible item range with 0 B steady-state GC allocation.
+    /// Begins a variable-extent <c>&lt;Virtualize&gt;</c> window inside an enclosing <c>&lt;ScrollView&gt;</c>,
+    /// emitting the leading spacer and returning the visible item range with 0 B steady-state GC allocation.
     /// </summary>
     public VirtualizeWindow BeginVirtualize(
         uint componentId,
@@ -483,12 +483,13 @@ public unsafe ref partial struct FrameBuilder
         int itemCount,
         float estimatedItemSize = 40f,
         int overscan = 3,
-        int resetKey = 0) =>
-        _state.BeginVirtualize(componentId, stableKey, itemCount, estimatedItemSize, overscan, resetKey);
+        int resetKey = 0,
+        Orientation orientation = Orientation.Vertical) =>
+        _state.BeginVirtualize(componentId, stableKey, itemCount, estimatedItemSize, overscan, resetKey, orientation);
 
-    /// <summary>Opens a thin <c>FlexShrink = 0</c> item wrapper for <paramref name="itemIndex"/> and records it for variable-height measurement.</summary>
-    public uint BeginVirtualizeItem(int slotIndex, int itemIndex) =>
-        _state.BeginVirtualizeItem(slotIndex, itemIndex);
+    /// <summary>Opens a thin <c>FlexShrink = 0</c> item wrapper for <paramref name="itemIndex"/> and records it for variable-extent measurement.</summary>
+    public uint BeginVirtualizeItem(int slotIndex, int itemIndex, Orientation orientation = Orientation.Vertical) =>
+        _state.BeginVirtualizeItem(slotIndex, itemIndex, orientation);
 
     /// <summary>Closes the active <c>&lt;Virtualize&gt;</c> item wrapper.</summary>
     public void EndVirtualizeItem() => _state.EndVirtualizeItem();

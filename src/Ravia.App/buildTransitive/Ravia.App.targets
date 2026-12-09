@@ -121,7 +121,9 @@
                       Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
   </ItemGroup>
 
-  <!-- Explicit Ravia.Diagnostics.targets & Ravia.Rust.targets imports in RaviaRepoRoot mode (ProjectReference does not auto-import buildTransitive). -->
+  <!-- Explicit Ravia.Compiler.targets, Ravia.Diagnostics.targets & Ravia.Rust.targets imports in RaviaRepoRoot mode (ProjectReference does not auto-import buildTransitive). -->
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.targets"
+          Condition="'$(RaviaRepoRoot)' != '' and Exists('$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.targets')" />
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets"
           Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and ('$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true') and Exists('$(RaviaRepoRoot)/src/Ravia.Diagnostics/buildTransitive/Ravia.Diagnostics.targets')" />
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets"
@@ -152,6 +154,58 @@
     <LinkerArg Include="-lobjc" />
     <LinkerArg Include="-liconv" />
   </ItemGroup>
+
+  <!-- macOS NativeAOT: ensure @executable_path rpath is present for transitive dynamic Rust crates & federated Apple frameworks. -->
+  <Target Name="_RaviaAppLinkMacOsRpath"
+          BeforeTargets="LinkNative"
+          Condition="'$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx')))">
+    <ItemGroup>
+      <LinkerArg Remove="-Wl,-rpath,@executable_path" />
+      <LinkerArg Include="-Wl,-rpath,@executable_path" />
+    </ItemGroup>
+  </Target>
+
+  <!-- iOS Exe heads: collect transitive .xcframework NativeReferences & DirectPInvokes from referenced class libraries. -->
+  <Target Name="_RaviaAppCollectReferencedIosNativeReferences"
+          DependsOnTargets="ResolveProjectReferences"
+          BeforeTargets="_SanitizeNativeReferences;_ExpandNativeReferences;ComputeIlcCompileInputs;WriteIlcRspFileForCompilation"
+          Condition="'$(_RaviaIosNativeReferencesCollected)' != 'true' and '$(RaviaTargetPlatform)' == 'ios' and '$(RaviaAppRole)' == 'App' and '$(DesignTimeBuild)' != 'true' and '@(ProjectReference)' != ''">
+    <PropertyGroup>
+      <_RaviaIosNativeReferencesCollected>true</_RaviaIosNativeReferencesCollected>
+    </PropertyGroup>
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosNativeReferences"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaCollectedIosNativeReference" />
+    </MSBuild>
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosDirectPInvokes"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaCollectedIosDirectPInvoke" />
+    </MSBuild>
+    <RemoveDuplicates Inputs="@(_RaviaCollectedIosNativeReference)">
+      <Output TaskParameter="Filtered" ItemName="_RaviaCollectedIosNativeReferenceDedup" />
+    </RemoveDuplicates>
+    <RemoveDuplicates Inputs="@(_RaviaCollectedIosDirectPInvoke)">
+      <Output TaskParameter="Filtered" ItemName="_RaviaCollectedIosDirectPInvokeDedup" />
+    </RemoveDuplicates>
+    <ItemGroup Condition="'@(_RaviaCollectedIosNativeReferenceDedup)' != ''">
+      <NativeReference Remove="@(_RaviaCollectedIosNativeReferenceDedup)" />
+      <NativeReference Include="@(_RaviaCollectedIosNativeReferenceDedup)" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_RaviaCollectedIosDirectPInvokeDedup)' != ''">
+      <DirectPInvoke Remove="@(_RaviaCollectedIosDirectPInvokeDedup)" />
+      <DirectPInvoke Include="@(_RaviaCollectedIosDirectPInvokeDedup)" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="_RaviaAppRemoveNativeDynamicLibForAot"
           AfterTargets="ComputeResolvedFilesToPublishList"

@@ -10,6 +10,13 @@ public interface IRaviaScene
     /// <summary>Initial GPU theme palette uploaded before the first frame.</summary>
     ThemePalette InitialPalette { get; }
 
+    /// <summary>
+    /// True when runtime <see cref="KeyCode.T"/> theme toggling is enabled on this scene.
+    /// Single-theme scenes return <c>false</c> so automated smoke checks exercise <c>O(1)</c>
+    /// cached palette redraw programmatically rather than sending <see cref="KeyCode.T"/>.
+    /// </summary>
+    bool EnableThemeToggleKey => true;
+
     /// <summary>True when the scene has dirty components, pending Hot Reload edits, or cross-thread invalidations.</summary>
     bool HasPendingUpdates => false;
 

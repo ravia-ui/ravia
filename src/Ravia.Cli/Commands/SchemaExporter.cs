@@ -35,6 +35,7 @@ internal static class SchemaExporter
             SchemaVersion = "1.0",
             ResponsiveBreakpoints = includeTokens ? BuildBreakpoints() : null,
             WindowSizeClasses = includeTokens ? BuildWindowSizeClasses() : null,
+            WindowHeightClasses = includeTokens ? BuildWindowHeightClasses() : null,
             StateVariants = includeTokens ? ["hover:", "focus:", "active:"] : null,
             SpacingScale = includeTokens ? new SortedDictionary<string, float>(TailwindTokenTables.SpacingScale, StringComparer.Ordinal) : null,
             RadiusScale = includeTokens ? new SortedDictionary<string, float>(TailwindTokenTables.RadiusScale, StringComparer.Ordinal) : null,
@@ -160,6 +161,12 @@ internal static class SchemaExporter
         new("Compact", 0f, 599.99f),
         new("Medium", 600f, 839.99f),
         new("Expanded", 840f, null),
+    ];
+
+    private static List<SchemaWindowHeightClassEntry> BuildWindowHeightClasses() =>
+    [
+        new("Compact", 0f, 599.99f),
+        new("Standard", 600f, null),
     ];
 
     private static List<SchemaShadowPresetEntry> BuildShadowPresets()

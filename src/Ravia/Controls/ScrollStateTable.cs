@@ -295,20 +295,38 @@ public sealed partial class ScrollStateTable
     }
 
     /// <summary>Adjusts vertical scroll offset directly for <c>&lt;Virtualize&gt;</c> above-viewport anchor compensation.</summary>
-    internal void CompensateOffsetY(int slotIndex, float deltaY)
+    internal void CompensateOffsetY(int slotIndex, float deltaY) =>
+        CompensateOffsetCore(slotIndex, deltaY, horizontal: false);
+
+    /// <summary>Adjusts horizontal scroll offset directly for <c>&lt;Virtualize Orientation="Horizontal"&gt;</c> pre-viewport anchor compensation.</summary>
+    internal void CompensateOffsetX(int slotIndex, float deltaX) =>
+        CompensateOffsetCore(slotIndex, deltaX, horizontal: true);
+
+    private void CompensateOffsetCore(int slotIndex, float delta, bool horizontal)
     {
-        if ((uint)slotIndex >= (uint)_slots.Length || !_slots[slotIndex].InUse || !float.IsFinite(deltaY))
+        if ((uint)slotIndex >= (uint)_slots.Length || !_slots[slotIndex].InUse || !float.IsFinite(delta))
         {
             return;
         }
 
         ref ScrollSlot slot = ref _slots[slotIndex];
+        if (horizontal)
+        {
+            if (!slot.AllowsX)
+            {
+                return;
+            }
+
+            slot.OffsetX = MathF.Max(0f, slot.OffsetX + delta);
+            return;
+        }
+
         if (!slot.AllowsY)
         {
             return;
         }
 
-        slot.OffsetY = MathF.Max(0f, slot.OffsetY + deltaY);
+        slot.OffsetY = MathF.Max(0f, slot.OffsetY + delta);
         UpdatePinnedToBottom(ref slot, MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight));
     }
 

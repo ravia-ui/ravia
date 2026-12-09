@@ -63,13 +63,28 @@ public sealed partial class ImageCacheManager
         {
             CacheKey candidateKey = kv.Key;
             CacheEntry candidate = kv.Value;
-            if (candidate.Status == ImageLoadStatus.Ready &&
-                candidate.Handle.IsValid &&
-                candidateKey.Kind == key.Kind &&
-                candidateKey.BucketPx >= key.BucketPx &&
-                ReferenceEquals(candidateKey.ResourceOwner, key.ResourceOwner) &&
-                string.Equals(candidateKey.Location, key.Location, StringComparison.Ordinal) &&
-                (bestFit is null || candidateKey.BucketPx < bestFit.Key.BucketPx))
+            if (candidate.Status != ImageLoadStatus.Ready ||
+                !candidate.Handle.IsValid ||
+                candidateKey.Kind != key.Kind ||
+                !ReferenceEquals(candidateKey.ResourceOwner, key.ResourceOwner) ||
+                !string.Equals(candidateKey.Location, key.Location, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (key.HasFitBounds)
+            {
+                if (candidateKey.TargetWidthPx == key.TargetWidthPx &&
+                    candidateKey.TargetHeightPx == key.TargetHeightPx &&
+                    candidateKey.BucketPx >= key.BucketPx &&
+                    (bestFit is null || candidateKey.BucketPx < bestFit.Key.BucketPx))
+                {
+                    bestFit = candidate;
+                }
+            }
+            else if (!candidateKey.HasFitBounds &&
+                     candidateKey.BucketPx >= key.BucketPx &&
+                     (bestFit is null || candidateKey.BucketPx < bestFit.Key.BucketPx))
             {
                 bestFit = candidate;
             }
@@ -96,7 +111,7 @@ public sealed partial class ImageCacheManager
 
         PruneIfAtCapacity(currentFrame);
 
-        bool decoded = TryDecodeSourceSync(in source, key.BucketPx, out nint decodedPtr, out DecodedImageMetadata metadata);
+        bool decoded = TryDecodeSourceSync(in source, key, out nint decodedPtr, out DecodedImageMetadata metadata);
         var created = new CacheEntry
         {
             Key = key,
@@ -131,7 +146,7 @@ public sealed partial class ImageCacheManager
 
     private bool TryDecodeSourceSync(
         in ImageSource source,
-        ushort targetPx,
+        CacheKey key,
         out nint decodedPtr,
         out DecodedImageMetadata metadata)
     {
@@ -141,10 +156,10 @@ public sealed partial class ImageCacheManager
         switch (source.Kind)
         {
             case ImageSourceKind.Memory:
-                return _decoder.TryDecodeOffThread(source.Bytes.Span, targetPx, out decodedPtr, out metadata);
+                return DecodeEncodedSpan(source.Bytes.Span, key, out decodedPtr, out metadata);
 
             case ImageSourceKind.SvgMarkup:
-                return TryRasterizeSvgMarkup(source.SvgMarkup, targetPx, out decodedPtr, out metadata);
+                return TryRasterizeSvgMarkup(source.SvgMarkup, key, out decodedPtr, out metadata);
 
             case ImageSourceKind.Embedded:
                 {
@@ -154,7 +169,7 @@ public sealed partial class ImageCacheManager
                         return false;
                     }
 
-                    EmbeddedDecodeOutcome outcome = TryDecodeStreamSync(stream, targetPx);
+                    EmbeddedDecodeOutcome outcome = TryDecodeStreamSync(stream, key);
                     decodedPtr = outcome.DecodedPtr;
                     metadata = outcome.Metadata;
                     return outcome.Success;
@@ -180,7 +195,7 @@ public sealed partial class ImageCacheManager
                     }
 
                     using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    EmbeddedDecodeOutcome outcome = TryDecodeStreamSync(stream, targetPx);
+                    EmbeddedDecodeOutcome outcome = TryDecodeStreamSync(stream, key);
                     decodedPtr = outcome.DecodedPtr;
                     metadata = outcome.Metadata;
                     return outcome.Success;
@@ -191,17 +206,11 @@ public sealed partial class ImageCacheManager
         }
     }
 
-    private EmbeddedDecodeOutcome TryDecodeStreamSync(Stream stream, ushort targetPx)
+    private EmbeddedDecodeOutcome TryDecodeStreamSync(Stream stream, CacheKey key)
     {
         if (stream is UnmanagedMemoryStream ums)
         {
-            long length = ums.Length;
-            if (length <= 0 || length > _maxDownloadBytes)
-            {
-                return default;
-            }
-
-            if (TryDecodeUnmanagedMemoryStream(ums, (int)length, targetPx, out nint ptr, out DecodedImageMetadata meta))
+            if (TryDecodeUnmanagedMemoryStream(ums, key, out nint ptr, out DecodedImageMetadata meta))
             {
                 return new EmbeddedDecodeOutcome(true, ptr, meta);
             }
@@ -235,7 +244,7 @@ public sealed partial class ImageCacheManager
                 return default;
             }
 
-            if (_decoder.TryDecodeOffThread(buffer.WrittenSpan, targetPx, out nint decodedPtr, out DecodedImageMetadata metadata))
+            if (DecodeEncodedSpan(buffer.WrittenSpan, key, out nint decodedPtr, out DecodedImageMetadata metadata))
             {
                 return new EmbeddedDecodeOutcome(true, decodedPtr, metadata);
             }
@@ -250,7 +259,7 @@ public sealed partial class ImageCacheManager
 
     private bool TryRasterizeSvgMarkup(
         string? svgMarkup,
-        ushort targetPx,
+        CacheKey key,
         out nint decodedPtr,
         out DecodedImageMetadata metadata)
     {
@@ -271,11 +280,19 @@ public sealed partial class ImageCacheManager
         try
         {
             int written = Encoding.UTF8.GetBytes(svgMarkup, rented);
-            return _decoder.TryRasterizeSvgOffThread(
-                rented.AsSpan(0, written),
-                targetPx,
-                out decodedPtr,
-                out metadata);
+            return key.HasFitBounds
+                ? _decoder.TryRasterizeSvgOffThreadFit(
+                    rented.AsSpan(0, written),
+                    key.TargetWidthPx,
+                    key.TargetHeightPx,
+                    key.BucketPx,
+                    out decodedPtr,
+                    out metadata)
+                : _decoder.TryRasterizeSvgOffThread(
+                    rented.AsSpan(0, written),
+                    key.BucketPx,
+                    out decodedPtr,
+                    out metadata);
         }
         finally
         {

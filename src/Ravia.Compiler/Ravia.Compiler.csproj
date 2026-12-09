@@ -38,5 +38,6 @@
   <ItemGroup>
     <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <None Include="buildTransitive\Ravia.Compiler.props" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\Ravia.Compiler.targets" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 </Project>

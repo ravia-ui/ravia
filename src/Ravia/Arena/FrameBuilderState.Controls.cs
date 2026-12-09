@@ -168,6 +168,7 @@ internal unsafe partial struct FrameBuilderState
                 contentW,
                 contentH,
                 style.GapRow,
+                style.GapColumn,
                 pullOffsetPx,
                 pullThresholdPx,
                 effectivePullToRefresh && isRefreshing);
@@ -221,28 +222,40 @@ internal unsafe partial struct FrameBuilderState
         int itemCount,
         float estimatedItemSize,
         int overscan,
-        int resetKey)
+        int resetKey,
+        Orientation orientation = Orientation.Vertical)
     {
         EnsureActive();
 
+        bool isHorizontal = orientation == Orientation.Horizontal;
         int scrollSlotIdx = -1;
-        float scrollOffsetY = 0f;
-        float viewportHeight = _arena.LogicalHeight;
-        float gapRow = 0f;
+        float scrollOffset = 0f;
+        float viewportExtent = isHorizontal ? _arena.LogicalWidth : _arena.LogicalHeight;
+        float gap = 0f;
 
         if (_scrollOverflowDepth == 0 && _scrollDepth > 0)
         {
             ScrollScopeEntry scope = _scrollStack[_scrollDepth - 1];
             scrollSlotIdx = scope.ScrollSlotIndex;
-            scrollOffsetY = scope.OffsetY;
-            viewportHeight = scope.ViewportHeight > 0f ? scope.ViewportHeight : _arena.LogicalHeight;
-            gapRow = scope.GapRow;
+            if (isHorizontal)
+            {
+                scrollOffset = scope.OffsetX;
+                viewportExtent = scope.ViewportWidth > 0f ? scope.ViewportWidth : _arena.LogicalWidth;
+                gap = scope.GapColumn;
+            }
+            else
+            {
+                scrollOffset = scope.OffsetY;
+                viewportExtent = scope.ViewportHeight > 0f ? scope.ViewportHeight : _arena.LogicalHeight;
+                gap = scope.GapRow;
+            }
         }
 
         if (_depth > 0)
         {
-            float parentGap = (_nodes + _stack[_depth - 1].NodeIndex)->Style.GapRow;
-            gapRow = float.IsFinite(parentGap) && parentGap > 0f ? parentGap : 0f;
+            Style* parentStyle = &(_nodes + _stack[_depth - 1].NodeIndex)->Style;
+            float parentGap = isHorizontal ? parentStyle->GapColumn : parentStyle->GapRow;
+            gap = float.IsFinite(parentGap) && parentGap > 0f ? parentGap : 0f;
         }
 
         VirtualizeWindow window;
@@ -256,40 +269,55 @@ internal unsafe partial struct FrameBuilderState
                 overscan,
                 resetKey,
                 scrollSlotIdx,
-                scrollOffsetY,
-                viewportHeight,
-                gapRow,
-                _componentHost.CurrentFrame);
+                scrollOffset,
+                viewportExtent,
+                gap,
+                _componentHost.CurrentFrame,
+                orientation);
         }
         else
         {
             int clamped = Math.Max(0, itemCount);
-            window = new VirtualizeWindow(-1, 0, Math.Min(clamped, 64), 0f, 0f);
+            window = new VirtualizeWindow(-1, 0, Math.Min(clamped, 64), 0f, 0f, orientation);
         }
 
         if (window.TopSpacerPx > 0.01f)
         {
-            Style topSpacer = Style.Default with
-            {
-                Width = Dimension.Percent(100f),
-                Height = Dimension.Px(window.TopSpacerPx),
-                FlexShrink = 0f,
-            };
-            _ = Box(in topSpacer);
+            Style leadingSpacer = isHorizontal
+                ? Style.Default with
+                {
+                    Width = Dimension.Px(window.TopSpacerPx),
+                    Height = Dimension.Percent(100f),
+                    FlexShrink = 0f,
+                }
+                : Style.Default with
+                {
+                    Width = Dimension.Percent(100f),
+                    Height = Dimension.Px(window.TopSpacerPx),
+                    FlexShrink = 0f,
+                };
+            _ = Box(in leadingSpacer);
         }
 
         return window;
     }
 
-    internal uint BeginVirtualizeItem(int slotIndex, int itemIndex)
+    internal uint BeginVirtualizeItem(int slotIndex, int itemIndex, Orientation orientation = Orientation.Vertical)
     {
         EnsureActive();
-        Style wrapperStyle = Style.Default with
-        {
-            Direction = FlexDirection.Column,
-            Width = Dimension.Percent(100f),
-            FlexShrink = 0f,
-        };
+        Style wrapperStyle = orientation == Orientation.Horizontal
+            ? Style.Default with
+            {
+                Direction = FlexDirection.Row,
+                Height = Dimension.Percent(100f),
+                FlexShrink = 0f,
+            }
+            : Style.Default with
+            {
+                Direction = FlexDirection.Column,
+                Width = Dimension.Percent(100f),
+                FlexShrink = 0f,
+            };
         uint wrapperIdx = OpenContainer(in wrapperStyle, 0, 0, InteractionFlags.None, ElementNode.NoEventSlot);
         if (slotIndex >= 0 && wrapperIdx != ElementNode.NoneIndex && _componentHost is not null)
         {
@@ -306,13 +334,20 @@ internal unsafe partial struct FrameBuilderState
         EnsureActive();
         if (window.BottomSpacerPx > 0.01f)
         {
-            Style bottomSpacer = Style.Default with
-            {
-                Width = Dimension.Percent(100f),
-                Height = Dimension.Px(window.BottomSpacerPx),
-                FlexShrink = 0f,
-            };
-            _ = Box(in bottomSpacer);
+            Style trailingSpacer = window.Orientation == Orientation.Horizontal
+                ? Style.Default with
+                {
+                    Width = Dimension.Px(window.BottomSpacerPx),
+                    Height = Dimension.Percent(100f),
+                    FlexShrink = 0f,
+                }
+                : Style.Default with
+                {
+                    Width = Dimension.Percent(100f),
+                    Height = Dimension.Px(window.BottomSpacerPx),
+                    FlexShrink = 0f,
+                };
+            _ = Box(in trailingSpacer);
         }
     }
 
@@ -792,6 +827,7 @@ internal unsafe partial struct FrameBuilderState
         public readonly float ContentWidth;
         public readonly float ContentHeight;
         public readonly float GapRow;
+        public readonly float GapColumn;
         public readonly float PullOffsetPx;
         public readonly float PullThresholdPx;
         public readonly bool IsRefreshing;
@@ -809,6 +845,7 @@ internal unsafe partial struct FrameBuilderState
             float contentWidth,
             float contentHeight,
             float gapRow,
+            float gapColumn,
             float pullOffsetPx,
             float pullThresholdPx,
             bool isRefreshing)
@@ -825,6 +862,7 @@ internal unsafe partial struct FrameBuilderState
             ContentWidth = contentWidth;
             ContentHeight = contentHeight;
             GapRow = gapRow;
+            GapColumn = gapColumn;
             PullOffsetPx = pullOffsetPx;
             PullThresholdPx = pullThresholdPx;
             IsRefreshing = isRefreshing;

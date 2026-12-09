@@ -17,8 +17,13 @@ public sealed class ImageSlotTable
         public uint NodeIndex;
         public ushort EventSlotId;
         public ImageSource Source;
+        public ImageDecodeConstraint Constraint;
         public ushort TargetBucketPx;
+        public ushort TargetWidthPx;
+        public ushort TargetHeightPx;
         public ushort LastBucketPx;
+        public ushort LastWidthPx;
+        public ushort LastHeightPx;
         public bool NeedsPostLayoutBucket;
         public uint LastVisitedFrame;
         public ImageHandle LastHandle;
@@ -53,30 +58,57 @@ public sealed class ImageSlotTable
         uint stableKey,
         ushort eventSlotId,
         in ImageSource source,
+        in ImageDecodeConstraint constraint,
         ushort immediateBucketPx,
         bool needsPostLayoutBucket,
         uint currentFrame)
     {
+        ushort immW = 0;
+        ushort immH = 0;
+        ushort immEdge = 0;
+        if (!needsPostLayoutBucket && immediateBucketPx > 0)
+        {
+            constraint.ResolveEffectiveBounds(immediateBucketPx, out immW, out immH, out immEdge);
+        }
+
         int existingIdx = FindSlotIndex(ownerId.Value, stableKey);
         if (existingIdx >= 0)
         {
             ref ImageSlot existing = ref _slots[existingIdx];
-            if (existing.Source != source)
+            bool constraintChanged = existing.Constraint != constraint;
+            if (existing.Source != source || constraintChanged)
             {
                 existing.Source = source;
+                existing.Constraint = constraint;
                 existing.LastHandle = ImageHandle.None;
                 existing.LastNotifiedStatus = ImageLoadStatus.Idle;
+                if (constraintChanged)
+                {
+                    existing.TargetBucketPx = 0;
+                    existing.TargetWidthPx = 0;
+                    existing.TargetHeightPx = 0;
+                    existing.LastBucketPx = 0;
+                    existing.LastWidthPx = 0;
+                    existing.LastHeightPx = 0;
+                }
             }
 
             existing.EventSlotId = eventSlotId;
             existing.NeedsPostLayoutBucket = needsPostLayoutBucket;
-            if (!needsPostLayoutBucket && immediateBucketPx > 0)
+            if (!needsPostLayoutBucket && immEdge > 0)
             {
-                existing.TargetBucketPx = immediateBucketPx;
+                existing.TargetBucketPx = immEdge;
+                existing.TargetWidthPx = immW;
+                existing.TargetHeightPx = immH;
+                existing.LastBucketPx = immEdge;
+                existing.LastWidthPx = immW;
+                existing.LastHeightPx = immH;
             }
             else if (existing.TargetBucketPx == 0 && existing.LastBucketPx > 0)
             {
                 existing.TargetBucketPx = existing.LastBucketPx;
+                existing.TargetWidthPx = existing.LastWidthPx;
+                existing.TargetHeightPx = existing.LastHeightPx;
             }
 
             existing.LastVisitedFrame = currentFrame;
@@ -107,7 +139,13 @@ public sealed class ImageSlotTable
             NodeIndex = ElementNode.NoneIndex,
             EventSlotId = eventSlotId,
             Source = source,
-            TargetBucketPx = needsPostLayoutBucket ? (ushort)0 : immediateBucketPx,
+            Constraint = constraint,
+            TargetBucketPx = needsPostLayoutBucket ? (ushort)0 : immEdge,
+            TargetWidthPx = needsPostLayoutBucket ? (ushort)0 : immW,
+            TargetHeightPx = needsPostLayoutBucket ? (ushort)0 : immH,
+            LastBucketPx = needsPostLayoutBucket ? (ushort)0 : immEdge,
+            LastWidthPx = needsPostLayoutBucket ? (ushort)0 : immW,
+            LastHeightPx = needsPostLayoutBucket ? (ushort)0 : immH,
             NeedsPostLayoutBucket = needsPostLayoutBucket,
             LastVisitedFrame = currentFrame,
         };
@@ -179,20 +217,31 @@ public sealed class ImageSlotTable
                 laidOutBucket = manager.ComputeTargetPx(maxPhys);
             }
 
+            slot.Constraint.ResolveEffectiveBounds(laidOutBucket, out ushort effW, out ushort effH, out ushort effEdge);
+            bool boundsIncreased =
+                effEdge > slot.TargetBucketPx ||
+                effW > slot.TargetWidthPx ||
+                effH > slot.TargetHeightPx;
+
             bool shouldUpgrade = slot.TargetBucketPx == 0 ||
                 (slot.NeedsPostLayoutBucket &&
-                 (manager.SynchronousMode
-                     ? laidOutBucket > slot.TargetBucketPx
-                     : maxPhys > slot.TargetBucketPx * 1.25f && laidOutBucket > slot.TargetBucketPx));
+                 boundsIncreased &&
+                 (manager.SynchronousMode || maxPhys > slot.TargetBucketPx * 1.25f));
 
             if (shouldUpgrade)
             {
-                slot.TargetBucketPx = laidOutBucket;
-                slot.LastBucketPx = laidOutBucket;
+                slot.TargetBucketPx = effEdge;
+                slot.TargetWidthPx = effW;
+                slot.TargetHeightPx = effH;
+                slot.LastBucketPx = effEdge;
+                slot.LastWidthPx = effW;
+                slot.LastHeightPx = effH;
                 anyUpgraded = true;
-                ImageLookupResult result = manager.ResolveOrRequest(
+                ImageLookupResult result = manager.ResolveOrRequestFit(
                     in slot.Source,
-                    laidOutBucket,
+                    effW,
+                    effH,
+                    effEdge,
                     slot.OwnerId,
                     slot.StableKey,
                     slot.EventSlotId,
@@ -232,7 +281,11 @@ public sealed class ImageSlotTable
                 continue;
             }
 
-            ImageLookupResult current = manager.TryLookupCurrent(in _slots[i].Source, _slots[i].TargetBucketPx);
+            ImageLookupResult current = manager.TryLookupCurrent(
+                in _slots[i].Source,
+                _slots[i].TargetBucketPx,
+                _slots[i].TargetWidthPx,
+                _slots[i].TargetHeightPx);
             if ((current.Status == ImageLoadStatus.Ready || current.Status == ImageLoadStatus.Failed) &&
                 _slots[i].LastNotifiedStatus != current.Status)
             {

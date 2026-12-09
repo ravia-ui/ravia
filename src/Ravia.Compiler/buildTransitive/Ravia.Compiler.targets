@@ -1,0 +1,39 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaCompilerTargetsImported)' != 'true'">
+    <_RaviaCompilerTargetsImported>true</_RaviaCompilerTargetsImported>
+    <_RaviaIosExportTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaIosExportTargetPlatform>
+  </PropertyGroup>
+
+  <!--
+    Composable recursive iOS <ProjectReference> .xcframework & DirectPInvoke export protocol.
+    Enables multi-hop shared libraries (e.g. App.iOS -> App.Core -> Bridge.Apple / Bridge.Rust)
+    to propagate native frameworks cleanly to referencing iOS Exe heads.
+  -->
+  <Target Name="_RaviaGetExportedIosNativeReferences"
+          DependsOnTargets="PrepareProjectReferences;$(RaviaIosExportNativeReferencesDependsOn)"
+          Returns="@(_RaviaExportedIosNativeReference)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosNativeReferences"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(_RaviaIosExportTargetPlatform)' == 'ios' and '@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedIosNativeReference" />
+    </MSBuild>
+  </Target>
+
+  <Target Name="_RaviaGetExportedIosDirectPInvokes"
+          DependsOnTargets="PrepareProjectReferences;$(RaviaIosExportDirectPInvokesDependsOn)"
+          Returns="@(_RaviaExportedIosDirectPInvoke)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedIosDirectPInvokes"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'$(_RaviaIosExportTargetPlatform)' == 'ios' and '@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedIosDirectPInvoke" />
+    </MSBuild>
+  </Target>
+</Project>

@@ -74,23 +74,68 @@ pub fn validate_image_dimensions(width: u32, height: u32) -> Result<usize, Ravia
 /// Computes target `(width, height)` preserving aspect ratio without ever upscaling.
 #[must_use]
 pub fn compute_subsampled_size(natural_w: u32, natural_h: u32, max_target_px: u32) -> (u32, u32) {
-    let cap = if max_target_px == 0 {
-        DEFAULT_MAX_TARGET_PX
-    } else {
-        max_target_px.min(MAX_IMAGE_DIMENSION)
-    };
-    let longest = natural_w.max(natural_h);
-    if longest <= cap || longest == 0 {
+    compute_subsampled_size_fit(natural_w, natural_h, 0, 0, max_target_px)
+}
+
+/// Computes target `(width, height)` enforcing optional width, height, and longest-edge physical
+/// pixel ceilings while preserving aspect ratio and never upscaling past `(natural_w, natural_h)`.
+#[must_use]
+pub fn compute_subsampled_size_fit(
+    natural_w: u32,
+    natural_h: u32,
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+) -> (u32, u32) {
+    if natural_w == 0 || natural_h == 0 {
         return (natural_w, natural_h);
     }
-    let scale = f64::from(cap) / f64::from(longest);
-    let out_w = ((f64::from(natural_w) * scale).round() as u32)
-        .max(1)
-        .min(cap);
-    let out_h = ((f64::from(natural_h) * scale).round() as u32)
-        .max(1)
-        .min(cap);
-    (out_w, out_h)
+
+    let clamp_opt = |v: u32| -> u32 {
+        if v == 0 {
+            0
+        } else {
+            v.min(MAX_IMAGE_DIMENSION)
+        }
+    };
+    let min_nonzero = |a: u32, b: u32| -> u32 {
+        match (a, b) {
+            (0, x) | (x, 0) => x,
+            (x, y) => x.min(y),
+        }
+    };
+
+    let raw_w = clamp_opt(max_width_px);
+    let raw_h = clamp_opt(max_height_px);
+    let raw_edge = if raw_w == 0 && raw_h == 0 && max_edge_px == 0 {
+        DEFAULT_MAX_TARGET_PX
+    } else {
+        clamp_opt(max_edge_px)
+    };
+
+    let eff_w = min_nonzero(raw_w, raw_edge);
+    let eff_h = min_nonzero(raw_h, raw_edge);
+
+    let mut scale = 1.0_f64;
+    if eff_w > 0 && natural_w > eff_w {
+        scale = scale.min(f64::from(eff_w) / f64::from(natural_w));
+    }
+    if eff_h > 0 && natural_h > eff_h {
+        scale = scale.min(f64::from(eff_h) / f64::from(natural_h));
+    }
+    if scale >= 1.0 {
+        return (natural_w, natural_h);
+    }
+
+    let mut out_w = ((f64::from(natural_w) * scale).round() as u32).max(1);
+    let mut out_h = ((f64::from(natural_h) * scale).round() as u32).max(1);
+    if eff_w > 0 {
+        out_w = out_w.min(eff_w);
+    }
+    if eff_h > 0 {
+        out_h = out_h.min(eff_h);
+    }
+    (out_w.min(natural_w), out_h.min(natural_h))
 }
 
 /// Decodes compressed image bytes into straight-alpha `RGBA8`, downsampling to `max_target_px`
@@ -104,6 +149,24 @@ pub fn decode_image(
     max_target_px: u32,
     decoder_mode: u32,
 ) -> Result<RaviaDecodedImage, RaviaStatus> {
+    decode_image_fit(encoded, 0, 0, max_target_px, decoder_mode)
+}
+
+/// Decodes compressed image bytes into straight-alpha `RGBA8` with optional pixel ceilings.
+///
+/// Enforces `(max_width_px, max_height_px, max_edge_px)` without ever upscaling raster images.
+/// Safe to call concurrently from background worker threads.
+///
+/// # Errors
+/// Returns [`RaviaStatus::InvalidArgument`], [`RaviaStatus::ImageDecodeFailed`], or
+/// [`RaviaStatus::ImageTooLarge`].
+pub fn decode_image_fit(
+    encoded: &[u8],
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+    decoder_mode: u32,
+) -> Result<RaviaDecodedImage, RaviaStatus> {
     if encoded.is_empty() {
         return Err(RaviaStatus::ImageDecodeFailed);
     }
@@ -111,19 +174,43 @@ pub fn decode_image(
         return Err(RaviaStatus::InvalidArgument);
     }
 
-    let effective_target = if max_target_px == 0 {
+    let eff_edge = if max_width_px == 0 && max_height_px == 0 && max_edge_px == 0 {
         DEFAULT_MAX_TARGET_PX
+    } else if max_edge_px == 0 {
+        0
     } else {
-        max_target_px.min(MAX_IMAGE_DIMENSION)
+        max_edge_px.min(MAX_IMAGE_DIMENSION)
     };
+    let eff_w = max_width_px.min(MAX_IMAGE_DIMENSION);
+    let eff_h = max_height_px.min(MAX_IMAGE_DIMENSION);
 
     if crate::svg_raster::is_svg_payload(encoded) {
-        return crate::svg_raster::rasterize_svg(encoded, effective_target);
+        if eff_w == 0 && eff_h == 0 {
+            let target = if eff_edge == 0 {
+                DEFAULT_MAX_TARGET_PX
+            } else {
+                eff_edge
+            };
+            return crate::svg_raster::rasterize_svg(encoded, target);
+        }
+        let cap_w = match (eff_w, eff_edge) {
+            (w, e) if w > 0 && e > 0 => w.min(e),
+            (w, _) if w > 0 => w,
+            (_, e) if e > 0 => e,
+            _ => DEFAULT_MAX_TARGET_PX,
+        };
+        let cap_h = match (eff_h, eff_edge) {
+            (h, e) if h > 0 && e > 0 => h.min(e),
+            (h, _) if h > 0 => h,
+            (_, e) if e > 0 => e,
+            _ => DEFAULT_MAX_TARGET_PX,
+        };
+        return crate::svg_raster::rasterize_svg_fit(encoded, cap_w, cap_h);
     }
 
     #[cfg(target_vendor = "apple")]
     if decoder_mode == DECODER_MODE_AUTO {
-        match crate::image_decode_apple::decode_apple(encoded, effective_target) {
+        match crate::image_decode_apple::decode_apple_fit(encoded, eff_w, eff_h, eff_edge) {
             Ok(img) => return Ok(img),
             Err(RaviaStatus::ImageTooLarge) => return Err(RaviaStatus::ImageTooLarge),
             Err(_) => {
@@ -132,23 +219,33 @@ pub fn decode_image(
         }
     }
 
-    decode_pure_rust(encoded, effective_target)
+    decode_pure_rust_fit(encoded, eff_w, eff_h, eff_edge)
 }
 
-fn decode_pure_rust(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, RaviaStatus> {
+fn decode_pure_rust_fit(
+    encoded: &[u8],
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+) -> Result<RaviaDecodedImage, RaviaStatus> {
     if encoded.len() >= 8 && encoded.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return decode_png(encoded, max_target_px);
+        return decode_png(encoded, max_width_px, max_height_px, max_edge_px);
     }
     if encoded.len() >= 3 && encoded[0] == 0xFF && encoded[1] == 0xD8 && encoded[2] == 0xFF {
-        return decode_jpeg(encoded, max_target_px);
+        return decode_jpeg(encoded, max_width_px, max_height_px, max_edge_px);
     }
     if encoded.len() >= 12 && &encoded[0..4] == b"RIFF" && &encoded[8..12] == b"WEBP" {
-        return decode_webp(encoded, max_target_px);
+        return decode_webp(encoded, max_width_px, max_height_px, max_edge_px);
     }
     Err(RaviaStatus::ImageDecodeFailed)
 }
 
-fn decode_png(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, RaviaStatus> {
+fn decode_png(
+    encoded: &[u8],
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+) -> Result<RaviaDecodedImage, RaviaStatus> {
     let mut decoder = png::Decoder::new(Cursor::new(encoded));
     decoder.set_transformations(
         png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA,
@@ -169,25 +266,40 @@ fn decode_png(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, R
     let frame_info = reader
         .next_frame(&mut raw)
         .map_err(|_| RaviaStatus::ImageDecodeFailed)?;
-    let bytes = &raw[..frame_info.buffer_size()];
+    let frame_size = frame_info.buffer_size();
 
     let rgba = match frame_info.color_type {
         png::ColorType::Rgba => {
-            if bytes.len() != expected_rgba_bytes {
+            if frame_size != expected_rgba_bytes {
                 return Err(RaviaStatus::ImageDecodeFailed);
             }
-            bytes.to_vec()
+            raw.truncate(frame_size);
+            raw
         }
-        png::ColorType::Rgb => expand_rgb_to_rgba(bytes, natural_w, natural_h)?,
-        png::ColorType::GrayscaleAlpha => expand_ga_to_rgba(bytes, natural_w, natural_h)?,
-        png::ColorType::Grayscale => expand_gray_to_rgba(bytes, natural_w, natural_h)?,
+        png::ColorType::Rgb => expand_rgb_to_rgba(&raw[..frame_size], natural_w, natural_h)?,
+        png::ColorType::GrayscaleAlpha => {
+            expand_ga_to_rgba(&raw[..frame_size], natural_w, natural_h)?
+        }
+        png::ColorType::Grayscale => expand_gray_to_rgba(&raw[..frame_size], natural_w, natural_h)?,
         png::ColorType::Indexed => return Err(RaviaStatus::ImageDecodeFailed),
     };
 
-    Ok(finalize_decoded(natural_w, natural_h, rgba, max_target_px))
+    Ok(finalize_decoded(
+        natural_w,
+        natural_h,
+        rgba,
+        max_width_px,
+        max_height_px,
+        max_edge_px,
+    ))
 }
 
-fn decode_jpeg(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, RaviaStatus> {
+fn decode_jpeg(
+    encoded: &[u8],
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+) -> Result<RaviaDecodedImage, RaviaStatus> {
     let options = zune_jpeg::zune_core::options::DecoderOptions::default()
         .jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGBA)
         .set_max_width(MAX_IMAGE_DIMENSION as usize)
@@ -207,10 +319,22 @@ fn decode_jpeg(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, 
     if rgba.len() != expected_rgba_bytes {
         return Err(RaviaStatus::ImageDecodeFailed);
     }
-    Ok(finalize_decoded(natural_w, natural_h, rgba, max_target_px))
+    Ok(finalize_decoded(
+        natural_w,
+        natural_h,
+        rgba,
+        max_width_px,
+        max_height_px,
+        max_edge_px,
+    ))
 }
 
-fn decode_webp(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, RaviaStatus> {
+fn decode_webp(
+    encoded: &[u8],
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+) -> Result<RaviaDecodedImage, RaviaStatus> {
     let mut decoder = image_webp::WebPDecoder::new(Cursor::new(encoded))
         .map_err(|_| RaviaStatus::ImageDecodeFailed)?;
     let (natural_w, natural_h) = decoder.dimensions();
@@ -236,7 +360,14 @@ fn decode_webp(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, 
         expand_rgb_to_rgba(&raw, natural_w, natural_h)?
     };
 
-    Ok(finalize_decoded(natural_w, natural_h, rgba, max_target_px))
+    Ok(finalize_decoded(
+        natural_w,
+        natural_h,
+        rgba,
+        max_width_px,
+        max_height_px,
+        max_edge_px,
+    ))
 }
 
 fn expand_rgb_to_rgba(rgb: &[u8], w: u32, h: u32) -> Result<Vec<u8>, RaviaStatus> {
@@ -288,9 +419,17 @@ fn finalize_decoded(
     natural_w: u32,
     natural_h: u32,
     rgba: Vec<u8>,
-    max_target_px: u32,
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
 ) -> RaviaDecodedImage {
-    let (dst_w, dst_h) = compute_subsampled_size(natural_w, natural_h, max_target_px);
+    let (dst_w, dst_h) = compute_subsampled_size_fit(
+        natural_w,
+        natural_h,
+        max_width_px,
+        max_height_px,
+        max_edge_px,
+    );
     if dst_w == natural_w && dst_h == natural_h {
         return RaviaDecodedImage {
             natural_width: natural_w,

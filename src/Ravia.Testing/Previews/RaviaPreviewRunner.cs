@@ -34,6 +34,18 @@ public sealed class PreviewRunOptions
 
     /// <summary>Optional <see cref="SettleOptions"/> used before capturing each preview frame.</summary>
     public SettleOptions? SettleOptions { get; init; }
+
+    /// <summary>
+    /// Optional custom Light <see cref="ThemePalette"/> (e.g. project-generated <c>RaviaThemeTokens.Light</c>)
+    /// applied whenever rendering <see cref="RaviaThemeMode.Light"/> previews.
+    /// </summary>
+    public ThemePalette? LightPalette { get; init; }
+
+    /// <summary>
+    /// Optional custom Dark <see cref="ThemePalette"/> (e.g. project-generated <c>RaviaThemeTokens.Dark</c>)
+    /// applied whenever rendering <see cref="RaviaThemeMode.Dark"/> previews.
+    /// </summary>
+    public ThemePalette? DarkPalette { get; init; }
 }
 
 /// <summary>Single rendered preview artifact entry recorded in <see cref="PreviewRunManifest"/>.</summary>
@@ -156,13 +168,17 @@ public static class RaviaPreviewRunner
                 {
                     root = desc.Factory() ?? throw new InvalidOperationException($"Preview factory for '{desc.Name}' returned null.");
                     RaviaThemeMode firstTheme = themes[0];
+                    ThemePalette lightPalette = options.LightPalette ?? ThemePalettes.Light;
+                    ThemePalette darkPalette = options.DarkPalette ?? ThemePalettes.Dark;
                     var hostOptions = new RaviaTestHostOptions
                     {
                         LogicalWidth = vp.LogicalWidth,
                         LogicalHeight = vp.LogicalHeight,
                         DpiScale = vp.DpiScale,
                         InputModality = vp.InputModality,
-                        InitialPalette = firstTheme == RaviaThemeMode.Light ? ThemePalettes.Light : ThemePalettes.Dark,
+                        InitialPalette = firstTheme == RaviaThemeMode.Light ? lightPalette : darkPalette,
+                        LightPalette = options.LightPalette,
+                        DarkPalette = options.DarkPalette,
                         EnableGpuRendering = true,
                         CaptureExceptions = true,
                     };

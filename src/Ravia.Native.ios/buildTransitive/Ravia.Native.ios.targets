@@ -5,7 +5,7 @@
     <_RaviaNativeIosXcframework>$(MSBuildThisFileDirectory)../native/ios/ravia_native.xcframework</_RaviaNativeIosXcframework>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and Exists('$(_RaviaNativeIosXcframework)/Info.plist')">
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosXcframework)/Info.plist')">
     <DirectPInvoke Include="ravia_native" />
     <NativeReference Include="$(_RaviaNativeIosXcframework)">
       <Kind>Static</Kind>

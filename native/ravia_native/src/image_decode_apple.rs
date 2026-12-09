@@ -8,7 +8,9 @@
 use std::ffi::c_void;
 
 use crate::abi::RaviaStatus;
-use crate::image_decode::{compute_subsampled_size, validate_image_dimensions, RaviaDecodedImage};
+use crate::image_decode::{
+    compute_subsampled_size_fit, downsample_rgba8_box, validate_image_dimensions, RaviaDecodedImage,
+};
 
 type CFTypeRef = *const c_void;
 type CFAllocatorRef = *const c_void;
@@ -171,9 +173,25 @@ fn dict_get_i32(dict: CFDictionaryRef, key: CFStringRef) -> Option<i32> {
 /// # Errors
 /// Returns [`RaviaStatus::ImageDecodeFailed`] or [`RaviaStatus::ImageTooLarge`].
 pub fn decode_apple(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedImage, RaviaStatus> {
+    decode_apple_fit(encoded, 0, 0, max_target_px)
+}
+
+/// Decodes compressed image bytes via Apple `CGImageSource` with optional pixel ceilings.
+///
+/// Enforces `(max_width_px, max_height_px, max_edge_px)` with exact post-decode box-downsample
+/// clamping if `ImageIO` rounds 1 px above a ceiling.
+///
+/// # Errors
+/// Returns [`RaviaStatus::ImageDecodeFailed`] or [`RaviaStatus::ImageTooLarge`].
+pub fn decode_apple_fit(
+    encoded: &[u8],
+    max_width_px: u32,
+    max_height_px: u32,
+    max_edge_px: u32,
+) -> Result<RaviaDecodedImage, RaviaStatus> {
     let encoded_len = isize::try_from(encoded.len()).map_err(|_| RaviaStatus::ImageTooLarge)?;
 
-    // SAFETY: `encoded` stays borrowed for the entire duration of `decode_apple`; `_cf_data`
+    // SAFETY: `encoded` stays borrowed for the entire duration of `decode_apple_fit`; `_cf_data`
     // and every derived `CGImageSource`/`CGImage` are dropped via RAII before returning.
     let cf_data = CfGuard::new(unsafe {
         CFDataCreateWithBytesNoCopy(
@@ -215,7 +233,13 @@ pub fn decode_apple(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedIm
     };
     let _ = validate_image_dimensions(natural_w, natural_h)?;
 
-    let (target_w, target_h) = compute_subsampled_size(natural_w, natural_h, max_target_px);
+    let (target_w, target_h) = compute_subsampled_size_fit(
+        natural_w,
+        natural_h,
+        max_width_px,
+        max_height_px,
+        max_edge_px,
+    );
     let max_thumb_px =
         i32::try_from(target_w.max(target_h)).map_err(|_| RaviaStatus::ImageTooLarge)?;
 
@@ -260,7 +284,7 @@ pub fn decode_apple(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedIm
     })
     .ok_or(RaviaStatus::ImageDecodeFailed)?;
 
-    let (decoded_w, decoded_h, rgba) = render_cg_image_to_rgba(cg_image.as_ptr())?;
+    let (mut decoded_w, mut decoded_h, mut rgba) = render_cg_image_to_rgba(cg_image.as_ptr())?;
 
     // Explicitly drop all CF objects referencing `encoded` before returning.
     drop(cg_image);
@@ -269,6 +293,16 @@ pub fn decode_apple(encoded: &[u8], max_target_px: u32) -> Result<RaviaDecodedIm
     drop(props);
     drop(source);
     drop(cf_data);
+
+    // Guard against ImageIO ±1px rounding overshoot past an explicit width/height/edge ceiling
+    // without ever upscaling an axis that ImageIO rounded 1 px smaller.
+    if decoded_w > target_w || decoded_h > target_h {
+        let clamped_w = target_w.min(decoded_w);
+        let clamped_h = target_h.min(decoded_h);
+        rgba = downsample_rgba8_box(&rgba, decoded_w, decoded_h, clamped_w, clamped_h);
+        decoded_w = clamped_w;
+        decoded_h = clamped_h;
+    }
 
     Ok(RaviaDecodedImage {
         natural_width: natural_w,

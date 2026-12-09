@@ -30,6 +30,7 @@ internal sealed partial class RazorCodeEmitter
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
         ImageCropAttributes cropAttrs = default;
+        ImageDecodeAttributes decodeAttrs = default;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -78,6 +79,9 @@ internal sealed partial class RazorCodeEmitter
                 placeholderExpr = ParsePlaceholderColorAttr(attr);
             }
             else if (TryParseImageCropAttribute(attr, "Image", ref cropAttrs))
+            {
+            }
+            else if (TryParseImageDecodeAttribute(attr, "Image", ref decodeAttrs))
             {
             }
             else if (TryBindEventAttribute(attr, boundEvents))
@@ -146,6 +150,8 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
         }
 
+        string? decodeVar = EmitImageDecodeConstraintIfNeeded(in decodeAttrs, styleId, innerIndent);
+
         bool needsVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
         string? effectiveAltExpr = ariaLabelExpr ?? altExpr;
         AppendIndent(innerIndent);
@@ -160,8 +166,13 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.Append("b.Image(").Append(styleArg)
-            .Append(", in ").Append(srcRef)
-            .Append(", fitOverride: ").Append(fitExpr)
+            .Append(", in ").Append(srcRef);
+        if (decodeVar is not null)
+        {
+            _renderBody.Append(", in ").Append(decodeVar);
+        }
+
+        _renderBody.Append(", fitOverride: ").Append(fitExpr)
             .Append(", placeholderBackground: ").Append(placeholderExpr)
             .Append(", componentId: selfId.Value, stableKey: ").Append(keyArg)
             .Append(", interaction: ").Append(interactionFlagsExpr)
@@ -177,6 +188,87 @@ internal sealed partial class RazorCodeEmitter
         EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent, heroKeyExpr);
 
         EndOptionalBlock(needsBlock: true, indent);
+    }
+
+    private struct ImageDecodeAttributes
+    {
+        public string? DecodeWidthExpr;
+        public string? DecodeHeightExpr;
+        public string? MaxDecodeEdgeExpr;
+        public bool HasAny => DecodeWidthExpr is not null || DecodeHeightExpr is not null || MaxDecodeEdgeExpr is not null;
+    }
+
+    private bool TryParseImageDecodeAttribute(RazorAttributeNode attr, string tagName, ref ImageDecodeAttributes decodeAttrs)
+    {
+        if (string.Equals(attr.Name, "DecodeWidth", StringComparison.Ordinal))
+        {
+            decodeAttrs.DecodeWidthExpr = ParsePositiveDecodeDimAttr(attr, "DecodeWidth", tagName);
+            return true;
+        }
+
+        if (string.Equals(attr.Name, "DecodeHeight", StringComparison.Ordinal))
+        {
+            decodeAttrs.DecodeHeightExpr = ParsePositiveDecodeDimAttr(attr, "DecodeHeight", tagName);
+            return true;
+        }
+
+        if (string.Equals(attr.Name, "MaxDecodeEdge", StringComparison.Ordinal))
+        {
+            decodeAttrs.MaxDecodeEdgeExpr = ParsePositiveDecodeDimAttr(attr, "MaxDecodeEdge", tagName);
+            return true;
+        }
+
+        return false;
+    }
+
+    private string ParsePositiveDecodeDimAttr(RazorAttributeNode attr, string attrName, string tagName)
+    {
+        if (attr.ValueKind == RazorAttributeValueKind.Expression)
+        {
+            string expr = attr.Value.Trim();
+            if (expr.Length == 0)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV004", attr.Span, $"Attribute '{attrName}' on '<{tagName}>' cannot be empty."));
+                return "0";
+            }
+
+            if (RazorLexer.ContainsForbiddenJsInterop(expr, out string jsToken, out _, out _))
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV002", attr.Span, jsToken));
+            }
+
+            return $"(int)({expr})";
+        }
+
+        if (int.TryParse(attr.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) &&
+            value >= 1 &&
+            value <= 16384)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        _diagnostics.Add(new RazorDiagnosticInfo(
+            "RAV004",
+            attr.Span,
+            $"Invalid '{attrName}' value '{attr.Value}' on '<{tagName}>' (expected integer in range 1..16384)."));
+        return "0";
+    }
+
+    private string? EmitImageDecodeConstraintIfNeeded(in ImageDecodeAttributes decodeAttrs, int styleId, int indent)
+    {
+        if (!decodeAttrs.HasAny)
+        {
+            return null;
+        }
+
+        string varName = "__imgDec" + styleId.ToString(CultureInfo.InvariantCulture);
+        AppendIndent(indent);
+        _renderBody.Append("global::Ravia.ImageDecodeConstraint ").Append(varName)
+            .Append(" = new global::Ravia.ImageDecodeConstraint(")
+            .Append(decodeAttrs.DecodeWidthExpr ?? "0").Append(", ")
+            .Append(decodeAttrs.DecodeHeightExpr ?? "0").Append(", ")
+            .Append(decodeAttrs.MaxDecodeEdgeExpr ?? "0").AppendLine(");");
+        return varName;
     }
 
     internal static string NormalizeAssetPath(string path)

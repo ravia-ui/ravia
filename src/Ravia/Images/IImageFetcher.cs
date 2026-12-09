@@ -65,6 +65,23 @@ public interface IImageDecoderBackend
         out nint decodedPtr,
         out DecodedImageMetadata metadata);
 
+    /// <summary>
+    /// Statelessly decodes compressed image bytes off-thread into an owned opaque native buffer
+    /// (<paramref name="decodedPtr"/>), enforcing optional width, height, and longest-edge physical
+    /// pixel ceilings (<c>0</c> = unconstrained on that axis). Touches zero UI-thread context state.
+    /// </summary>
+    bool TryDecodeOffThreadFit(
+        ReadOnlySpan<byte> encodedBytes,
+        uint maxWidthPx,
+        uint maxHeightPx,
+        uint maxEdgePx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata)
+    {
+        uint fallback = ResolveSingleAxisFallback(maxWidthPx, maxHeightPx, maxEdgePx);
+        return TryDecodeOffThread(encodedBytes, fallback, out decodedPtr, out metadata);
+    }
+
     /// <summary>Frees an unstaged native buffer returned by <see cref="TryDecodeOffThread"/>.</summary>
     void FreeDecoded(nint decodedPtr);
 
@@ -79,6 +96,39 @@ public interface IImageDecoderBackend
         out nint decodedPtr,
         out DecodedImageMetadata metadata) =>
         TryDecodeOffThread(svgUtf8Bytes, maxTargetPx, out decodedPtr, out metadata);
+
+    /// <summary>
+    /// Statelessly rasterizes UTF-8 SVG markup off-thread fitted inside optional
+    /// (<paramref name="maxWidthPx"/>, <paramref name="maxHeightPx"/>, <paramref name="maxEdgePx"/>)
+    /// physical pixel bounds while preserving <c>viewBox</c> aspect ratio.
+    /// </summary>
+    bool TryRasterizeSvgOffThreadFit(
+        ReadOnlySpan<byte> svgUtf8Bytes,
+        uint maxWidthPx,
+        uint maxHeightPx,
+        uint maxEdgePx,
+        out nint decodedPtr,
+        out DecodedImageMetadata metadata)
+    {
+        uint fallback = ResolveSingleAxisFallback(maxWidthPx, maxHeightPx, maxEdgePx);
+        return TryRasterizeSvgOffThread(svgUtf8Bytes, fallback, out decodedPtr, out metadata);
+    }
+
+    private static uint ResolveSingleAxisFallback(uint maxWidthPx, uint maxHeightPx, uint maxEdgePx)
+    {
+        uint cap = maxEdgePx;
+        if (maxWidthPx > 0 && (cap == 0 || maxWidthPx < cap))
+        {
+            cap = maxWidthPx;
+        }
+
+        if (maxHeightPx > 0 && (cap == 0 || maxHeightPx < cap))
+        {
+            cap = maxHeightPx;
+        }
+
+        return cap > 0 ? cap : 2048u;
+    }
 
     /// <summary>
     /// UI-thread only: stages caller-supplied straight-alpha <c>RGBA8</c> pixels directly into the

@@ -5,7 +5,7 @@
     <_RaviaNativeAndroidSo>$(MSBuildThisFileDirectory)../native/android/arm64-v8a/libravia_native.so</_RaviaNativeAndroidSo>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeAndroidTargetPlatform)' == 'android' and Exists('$(_RaviaNativeAndroidSo)')">
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeAndroidTargetPlatform)' == 'android' and '$(AndroidApplication)' == 'true' and Exists('$(_RaviaNativeAndroidSo)')">
     <AndroidNativeLibrary Include="$(_RaviaNativeAndroidSo)" Abi="arm64-v8a" />
   </ItemGroup>
 </Project>
