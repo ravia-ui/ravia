@@ -1,12 +1,12 @@
-name: Publish NuGet Package
+name: Publish NuGet Packages
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "SemVer 2.0 package version to publish (e.g. 0.0.1-alpha.1)"
+        description: "SemVer 2.0 package version to publish (e.g. 0.1.0-alpha.1)"
         required: true
-        default: "0.0.1-alpha.1"
+        default: "0.1.0-alpha.1"
         type: string
       nuget_user:
         description: "Your personal NuGet.org profile username (NOT email and NOT ravia-ui org)"
@@ -18,8 +18,8 @@ on:
 
 jobs:
   publish:
-    name: Pack and Publish to NuGet.org (OIDC)
-    runs-on: ubuntu-latest
+    name: Build Multi-RID Native + Pack 26 Packages + Publish to NuGet.org (OIDC)
+    runs-on: macos-latest
     permissions:
       id-token: write
       contents: read
@@ -32,6 +32,28 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      - name: Install .NET iOS and Android workloads
+        run: dotnet workload install ios android
+
+      - name: Provision Android SDK API 37 and verify Android NDK
+        run: |
+          dotnet build src/Ravia.Host.Android/Ravia.Host.Android.csproj \
+            -t:InstallAndroidDependencies \
+            -f net11.0-android \
+            -p:AcceptAndroidSDKLicenses=true
+          if [ -z "${ANDROID_NDK_HOME:-}" ] && [ ! -d "${ANDROID_HOME:-}/ndk" ]; then
+            echo "::error::Android NDK not found (ANDROID_NDK_HOME unset and ANDROID_HOME/ndk missing)."
+            exit 1
+          fi
+
+      - name: Setup Rust toolchain and mobile targets
+        run: |
+          rustup target add \
+            aarch64-apple-darwin \
+            aarch64-apple-ios \
+            aarch64-apple-ios-sim \
+            aarch64-linux-android
 
       - name: Resolve version and NuGet username
         id: meta
@@ -54,11 +76,15 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "nuget_user=$NUGET_USER" >> "$GITHUB_OUTPUT"
 
-      - name: Pack Ravia NuGet package
+      - name: Build multi-RID native libs and pack 26 Ravia.* packages
         env:
           PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          dotnet pack src/Ravia/Ravia.csproj -c Release -p:Version="$PACKAGE_VERSION" -o ./artifacts/nuget
+        run: tools/pack-nuget.sh --version "$PACKAGE_VERSION" --output ./artifacts/nuget
+
+      - name: Verify packed packages from isolated local NuGet feed
+        env:
+          PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
+        run: tools/verify-nuget-feed.sh --feed ./artifacts/nuget --version "$PACKAGE_VERSION"
 
       - name: NuGet Login (OIDC Trusted Publishing)
         uses: NuGet/login@v1
@@ -66,11 +92,66 @@ jobs:
         with:
           user: ${{ steps.meta.outputs.nuget_user }}
 
-      - name: Push package and symbols to NuGet.org
+      - name: Validate exact 26-package manifest and push to NuGet.org
         env:
           NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          dotnet nuget push ./artifacts/nuget/*.nupkg \
-            --api-key "$NUGET_KEY" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+          set -euo pipefail
+          EXPECTED_PACKAGES=(
+            Ravia.Bridge
+            Ravia
+            Ravia.Navigation
+            Ravia.Controls
+            Ravia.Compiler
+            Ravia.Gpu
+            Ravia.Host
+            Ravia.Native.osx-arm64
+            Ravia.Native.ios
+            Ravia.Native.android-arm64
+            Ravia.Host.iOS
+            Ravia.Host.Android
+            Ravia.Bridge.MauiEssentials
+            Ravia.Testing
+            Ravia.Diagnostics
+            Ravia.App
+            Ravia.Video
+            Ravia.Maps
+            Ravia.MapLibre
+            Ravia.A2Ui
+            Ravia.A2Ui.Video
+            Ravia.RichText
+            Ravia.Rust
+            Ravia.Camera
+            Ravia.Templates
+            Ravia.Cli
+          )
+
+          python3 - "./artifacts/nuget" "$PACKAGE_VERSION" "${EXPECTED_PACKAGES[@]}" <<'PY'
+          import sys
+          from pathlib import Path
+
+          out_dir = Path(sys.argv[1])
+          version = sys.argv[2]
+          expected_ids = set(sys.argv[3:])
+          expected_nupkgs = {f"{pid}.{version}.nupkg" for pid in expected_ids}
+          actual_nupkgs = {p.name for p in out_dir.glob("*.nupkg")}
+          missing = sorted(expected_nupkgs - actual_nupkgs)
+          extra = sorted(actual_nupkgs - expected_nupkgs)
+          assert not missing and not extra, f"Publish manifest mismatch: missing={missing} extra={extra}"
+
+          snupkg_suffix = f".{version}.snupkg"
+          for snupkg in sorted(out_dir.glob("*.snupkg")):
+              assert snupkg.name.endswith(snupkg_suffix), f"Unexpected symbol package version: {snupkg.name}"
+              pkg_id = snupkg.name[:-len(snupkg_suffix)]
+              assert pkg_id in expected_ids, f"Unexpected symbol package ID: {snupkg.name}"
+
+          print(f"Verified exact {len(expected_nupkgs)} packages (+ valid sibling .snupkg files) for v{version}")
+          PY
+
+          for pid in "${EXPECTED_PACKAGES[@]}"; do
+            dotnet nuget push "./artifacts/nuget/${pid}.${PACKAGE_VERSION}.nupkg" \
+              --api-key "$NUGET_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done

@@ -21,4 +21,9 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.MapLibre.targets" Pack="true" PackagePath="buildTransitive/Ravia.MapLibre.targets" />
+    <None Include="buildTransitive/Ravia.MapLibre.targets" Pack="true" PackagePath="build/Ravia.MapLibre.targets" />
+  </ItemGroup>
 </Project>

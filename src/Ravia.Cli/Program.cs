@@ -159,16 +159,85 @@ internal static class RaviaCliApp
             candidates.Add(Path.Combine(repoRoot, "native", "target", "release"));
         }
 
+        string? rid = GetCurrentNativeRid();
         for (int i = 0; i < candidates.Count; i++)
         {
-            string probe = Path.Combine(candidates[i], fileName);
-            if (File.Exists(probe) && NativeLibrary.TryLoad(probe, out nint handle))
+            string dir = candidates[i];
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                continue;
+            }
+
+            string direct = Path.Combine(dir, fileName);
+            if (File.Exists(direct) && NativeLibrary.TryLoad(direct, out nint handle))
             {
                 return handle;
+            }
+
+            if (rid is not null)
+            {
+                string ridProbe = Path.Combine(dir, "runtimes", rid, "native", fileName);
+                if (File.Exists(ridProbe) && NativeLibrary.TryLoad(ridProbe, out nint ridHandle))
+                {
+                    return ridHandle;
+                }
             }
         }
 
         return nint.Zero;
+    }
+
+    internal static string? FindNativeLibraryPath(
+        IReadOnlyList<string> candidateDirs,
+        string fileName,
+        string? rid)
+    {
+        for (int i = 0; i < candidateDirs.Count; i++)
+        {
+            string dir = candidateDirs[i];
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                continue;
+            }
+
+            string direct = Path.Combine(dir, fileName);
+            if (File.Exists(direct))
+            {
+                return direct;
+            }
+
+            if (!string.IsNullOrWhiteSpace(rid))
+            {
+                string ridProbe = Path.Combine(dir, "runtimes", rid, "native", fileName);
+                if (File.Exists(ridProbe))
+                {
+                    return ridProbe;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    internal static string? GetCurrentNativeRid()
+    {
+        Architecture arch = RuntimeInformation.ProcessArchitecture;
+        if (OperatingSystem.IsMacOS())
+        {
+            return arch == Architecture.Arm64 ? "osx-arm64" : arch == Architecture.X64 ? "osx-x64" : null;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            return arch == Architecture.Arm64 ? "linux-arm64" : arch == Architecture.X64 ? "linux-x64" : null;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            return arch == Architecture.Arm64 ? "win-arm64" : arch == Architecture.X64 ? "win-x64" : null;
+        }
+
+        return null;
     }
 
     private static async Task<int> WriteUnknownCommandAsync(string command, TextWriter stderr)

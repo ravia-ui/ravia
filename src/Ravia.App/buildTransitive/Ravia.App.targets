@@ -3,7 +3,7 @@
     <_RaviaAppTargetsImported>true</_RaviaAppTargetsImported>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == '' and '$(RAVIA_REPO_ROOT)' != ''">$(RAVIA_REPO_ROOT)</RaviaRepoRoot>
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
-    <RaviaAppRole Condition="'$(RaviaAppRole)' == '' and '$(OutputType)' == 'Exe'">App</RaviaAppRole>
+    <RaviaAppRole Condition="'$(RaviaAppRole)' == '' and ('$(OutputType)' == 'Exe' or '$(AndroidApplication)' == 'true')">App</RaviaAppRole>
     <RaviaAppRole Condition="'$(RaviaAppRole)' == ''">Library</RaviaAppRole>
     <RaviaSingleProject Condition="'$(RaviaSingleProject)' == '' and '$(RaviaAppRole)' == 'App' and Exists('$(MSBuildProjectDirectory)/Platforms')">true</RaviaSingleProject>
 
@@ -19,7 +19,7 @@
     <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == '' and '$(PublishAot)' == 'true'">false</HttpActivityPropagationSupport>
     <MetricsSupport Condition="'$(MetricsSupport)' == '' and '$(PublishAot)' == 'true'">false</MetricsSupport>
 
-    <!-- Android manifest path in single-project mode. -->
+    <!-- Android manifest path in single-project mode (fallback when single-TFM evaluated after props). -->
     <AndroidManifest Condition="'$(RaviaSingleProject)' == 'true' and '$(RaviaTargetPlatform)' == 'android' and '$(AndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/Platforms/Android/AndroidManifest.xml')">Platforms/Android/AndroidManifest.xml</AndroidManifest>
 
     <!-- Diagnostics & Preview conditional compilation constants. -->
@@ -46,7 +46,7 @@
     </ItemGroup>
   </Target>
 
-  <!-- Feature switch stripping for Ravia.Diagnostics in Release builds. -->
+  <!-- Feature switch stripping for Ravia.Diagnostics in Release builds (0 B overhead under NativeAOT & mobile trimming). -->
   <ItemGroup Condition="'$(Configuration)' == 'Release' and '$(EnableRaviaDiagnostics)' != 'true'">
     <RuntimeHostConfigurationOption Include="Ravia.Diagnostics.IsSupported" Value="false" Trim="true" />
   </ItemGroup>
@@ -80,7 +80,8 @@
     <AndroidResource Include="Platforms/Android/Resources/**/*" Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Android/Resources')" />
   </ItemGroup>
 
-  <!-- Local RaviaRepoRoot ProjectReferences (pre-M6c dogfooding & CI). -->
+  <!-- Local RaviaRepoRoot ProjectReferences (dogfooding & CI; NuGet consumers get TFM-grouped deps from Ravia.App.nuspec).
+       Note: EnableRaviaRust=true wires Ravia.Rust in RaviaRepoRoot mode only; NuGet consumers add <PackageReference Include="Ravia.Rust" /> directly. -->
   <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(TargetFramework)' != ''">
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia/Ravia.csproj" />
@@ -126,44 +127,18 @@
   <Import Project="$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets"
           Condition="'$(RaviaRepoRoot)' != '' and '$(EnableRaviaRust)' == 'true' and Exists('$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets')" />
 
-  <!-- NuGet PackageReference mode when RaviaRepoRoot is unset (M6c+ NuGet consumption). -->
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(TargetFramework)' != ''">
-    <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Navigation" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Controls" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Rust" Version="$(RaviaVersion)" Condition="'$(EnableRaviaRust)' == 'true'" />
-    <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
-    <PackageReference Include="Ravia.Host" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Diagnostics" Version="$(RaviaVersion)" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
-    <PackageReference Include="Ravia.Host.iOS" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Bridge.MauiEssentials" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Diagnostics" Version="$(RaviaVersion)" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'android'">
-    <PackageReference Include="Ravia.Host.Android" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Bridge.MauiEssentials" Version="$(RaviaVersion)" />
-    <PackageReference Include="Ravia.Diagnostics" Version="$(RaviaVersion)" Condition="'$(Configuration)' == 'Debug' or '$(EnableRaviaDiagnostics)' == 'true'" />
-  </ItemGroup>
-
-  <!-- DirectPInvoke & staticlib linking for Desktop Release NativeAOT and iOS Exe targets. -->
-  <ItemGroup Condition="'$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(RaviaRepoRoot)' != ''">
+  <!-- DirectPInvoke & staticlib linking for local RaviaRepoRoot builds (NuGet mode is handled by Ravia.Native.* packages). -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
     <DirectPInvoke Include="ravia_native" />
     <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(_RaviaNativeDir)/libravia_native.a" />
     <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(_RaviaNativeDir)/ravia_native.lib" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == 'ios'">
     <DirectPInvoke Include="ravia_native" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(RaviaAppRole)' == 'App' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx')))">
     <LinkerArg Include="-Wl,-framework,Metal" />
     <LinkerArg Include="-Wl,-framework,QuartzCore" />
     <LinkerArg Include="-Wl,-framework,AppKit" />

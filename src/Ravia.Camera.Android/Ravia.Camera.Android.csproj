@@ -6,8 +6,10 @@
     <RootNamespace>Ravia.Camera.Android</RootNamespace>
     <PackageId>Ravia.Camera.Android</PackageId>
     <Description>Bare-Activity Android SDK Camera2 + Kotlin .aar camera adapter for Ravia.Camera (zero CameraX, zero AndroidX, zero Microsoft.Maui.Controls).</Description>
-    <IsPackable>false</IsPackable>
+    <IsPackable Condition="'$(RaviaPackCameraNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <_RaviaCameraAndroidAar>$(MSBuildThisFileDirectory)native/build/outputs/aar/ravia-camera-android-release.aar</_RaviaCameraAndroidAar>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,5 +22,17 @@
   <ItemGroup>
     <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Android.targets" />
     <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="build/Ravia.Camera.Android.targets" />
+    <None Include="$(_RaviaCameraAndroidAar)"
+          Condition="'$(RaviaPackCameraNative)' == 'true' and Exists('$(_RaviaCameraAndroidAar)')"
+          Pack="true"
+          PackagePath="native/build/outputs/aar/ravia-camera-android-release.aar"
+          Visible="false" />
   </ItemGroup>
+
+  <Target Name="_VerifyRaviaCameraAndroidArtifacts"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(RaviaPackCameraNative)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaCameraAndroidAar)')"
+           Text="Missing ravia-camera-android-release.aar at '$(_RaviaCameraAndroidAar)'. Run src/Ravia.Camera.Android/native/build-aar.sh release first." />
+  </Target>
 </Project>

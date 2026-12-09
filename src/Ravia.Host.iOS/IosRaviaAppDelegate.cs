@@ -229,7 +229,25 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
         _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
         _displayLink = new IosDisplayLinkDriver(_controller);
-        _scene.AttachWakeup(() => InvokeOnMainThread(_displayLink.RequestFrame));
+        CancellationToken wakeupShutdownToken = _shutdownCts.Token;
+        _scene.AttachWakeup(() =>
+        {
+            if (wakeupShutdownToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            BeginInvokeOnMainThread(() =>
+            {
+                if (wakeupShutdownToken.IsCancellationRequested ||
+                    _controller is not { IsDirty: true } and not { HasActiveAnimations: true })
+                {
+                    return;
+                }
+
+                _displayLink?.RequestFrame();
+            });
+        });
 
         var textOverlay = new IosTextInputOverlay(_rootView, _displayLink.RequestFrame);
         _overlayCoordinator = new NativeTextInputOverlayCoordinator(_controller, textOverlay);

@@ -1,9 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>RaviaStarterApp.Shared</AssemblyName>
     <RootNamespace>RaviaStarterApp</RootNamespace>
     <RaviaAppRole>Library</RaviaAppRole>
+    <DefineConstants Condition="'$(EnableRaviaPreview)' == 'true'">$(DefineConstants);RAVIA_PREVIEW</DefineConstants>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
   </PropertyGroup>
@@ -11,7 +19,10 @@
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
 
   <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
-    <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Navigation" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Controls" Version="$(RaviaVersion)" />
+    <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
   </ItemGroup>
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.targets" Condition="'$(RaviaRepoRoot)' != ''" />

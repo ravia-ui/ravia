@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Native.ios</AssemblyName>
+    <PackageId>Ravia.Native.ios</PackageId>
+    <Description>Prebuilt iOS device (ios-arm64) and iOS Simulator (iossimulator-arm64) static XCFramework native GPU/layout engine (ravia_native.xcframework) for Ravia UI.</Description>
+
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableAotAnalyzer>false</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+    <RaviaSkipAnalyzers>true</RaviaSkipAnalyzers>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+
+    <_RaviaNativeIosXcframework>$(MSBuildThisFileDirectory)../../native/target/xcframework/release/ravia_native.xcframework</_RaviaNativeIosXcframework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="**/*" />
+    <None Include="buildTransitive/Ravia.Native.ios.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.ios.targets" />
+    <None Include="buildTransitive/Ravia.Native.ios.targets" Pack="true" PackagePath="build/Ravia.Native.ios.targets" />
+    <None Include="$(_RaviaNativeIosXcframework)/**/*"
+          Condition="Exists('$(_RaviaNativeIosXcframework)/Info.plist')"
+          Pack="true"
+          PackagePath="native/ios/ravia_native.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_VerifyRaviaNativeIosArtifacts" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(_RaviaNativeIosXcframework)/Info.plist')"
+           Text="Missing Release iOS XCFramework Info.plist at '$(_RaviaNativeIosXcframework)/Info.plist'. Run tools/pack-nuget.sh first." />
+    <Error Condition="!Exists('$(_RaviaNativeIosXcframework)/ios-arm64/libravia_native.a')"
+           Text="Missing Release iOS device slice at '$(_RaviaNativeIosXcframework)/ios-arm64/libravia_native.a'. Run tools/pack-nuget.sh first." />
+    <Error Condition="!Exists('$(_RaviaNativeIosXcframework)/ios-arm64-simulator/libravia_native.a')"
+           Text="Missing Release iOS simulator slice at '$(_RaviaNativeIosXcframework)/ios-arm64-simulator/libravia_native.a'. Run tools/pack-nuget.sh first." />
+  </Target>
+</Project>

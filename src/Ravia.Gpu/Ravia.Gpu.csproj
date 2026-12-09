@@ -4,8 +4,6 @@
     <RootNamespace>Ravia.Gpu</RootNamespace>
     <PackageId>Ravia.Gpu</PackageId>
     <Description>Direct GPU rendering and Taffy Flexbox bindings for Ravia UI.</Description>
-    <!-- Enable NuGet packing once multi-RID native runtimes/ staticlibs are bundled. -->
-    <IsPackable>false</IsPackable>
     <RaviaNativeCargoFlag Condition="'$(Configuration)' == 'Release'">--release</RaviaNativeCargoFlag>
     <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == '' and '$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>
     <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
@@ -35,7 +33,7 @@
 
   <Target Name="BuildRaviaNative"
           BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems"
-          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true'"
+          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true' and '$(RaviaPackNuGet)' != 'true'"
           Inputs="@(RaviaRustInputs)"
           Outputs="$(RaviaNativeTargetDir)/$(RaviaNativeDynamicLib);$(RaviaNativeTargetDir)/$(RaviaNativeStaticLib)">
     <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows'))"

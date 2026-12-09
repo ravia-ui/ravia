@@ -1,0 +1,446 @@
+using System.Reflection.Metadata;
+using System.Xml.Linq;
+using Ravia.Cli;
+using Ravia.Gpu;
+using Ravia.Host;
+using Ravia.Testing;
+using Xunit;
+
+namespace Ravia.Tests;
+
+[Collection("GlobalRegistryAndZeroGc")]
+public sealed class M6c2aPackagingAndHotReloadTests
+{
+    [Fact]
+    public void MobileHotReload_BackgroundedAndSurfaceDetached_DefersAtZeroIdleCpu_PreservesState_AndKeepsZeroGcSteadyState()
+    {
+        using var arena = new FrameArena();
+        var renderer = new MockFrameRenderer();
+        var root = new StatefulMobileRoot();
+        var scene = new ComponentScene<StatefulMobileRoot>(root);
+        var controller = new FrameLoopController(scene, arena, renderer, ViewportMetrics.FromLogical(390f, 844f, 3f));
+
+        int guardedWakeups = 0;
+        Action mobileGuardedWakeup = () =>
+        {
+            if (controller.IsDirty || controller.HasActiveAnimations)
+            {
+                guardedWakeups++;
+            }
+        };
+
+        int observerCalls = 0;
+        Type[]? lastObservedTypes = null;
+        Action<Type[]?> throwingObserver = static _ => throw new InvalidOperationException("Simulated observer failure.");
+        Action<Type[]?> healthyObserver = types =>
+        {
+            observerCalls++;
+            lastObservedTypes = types;
+        };
+
+        RaviaHotReloadRegistry.HotReloadApplied += throwingObserver;
+        RaviaHotReloadRegistry.HotReloadApplied += healthyObserver;
+        scene.AttachWakeup(mobileGuardedWakeup);
+
+        try
+        {
+            // Initial frame renders root + child.
+            Assert.Equal(FrameStepKind.FullRender, controller.StepIfDirty().Kind);
+            Assert.Equal(1, root.RenderCount);
+            Assert.Equal(1, root.Child.RenderCount);
+            Assert.Equal(0L, scene.Host.HotReloadGeneration);
+            Assert.False(controller.IsDirty);
+
+            root.Child.LiveCounter = 42;
+
+            // Empty and all-null Type[] updates must be complete no-ops (no UpdateCount bump, no observer, no wakeup).
+            long countBeforeEmpty = RaviaHotReloadRegistry.UpdateCount;
+            RaviaHotReloadRegistry.NotifyHotReload([]);
+            RaviaHotReloadRegistry.NotifyHotReload([null!]);
+            Assert.Equal(countBeforeEmpty, RaviaHotReloadRegistry.UpdateCount);
+            Assert.Equal(0, observerCalls);
+            Assert.Equal(0, guardedWakeups);
+
+            // 1. Backgrounded Hot Reload: must keep IsDirty == false (0 wakeup spins / 0.0% idle CPU)
+            //    and defer drain until foreground resume.
+            controller.HandleLifecycleChanged(AppLifecycleState.Background);
+            long countBeforeBg = RaviaHotReloadRegistry.UpdateCount;
+            RaviaHotReloadRegistry.NotifyHotReload([typeof(StatefulMobileChild)]);
+
+            Assert.Equal(countBeforeBg + 1, RaviaHotReloadRegistry.UpdateCount);
+            Assert.Equal(1, observerCalls); // Throwing subscriber isolated; healthy subscriber still ran.
+            Assert.NotNull(lastObservedTypes);
+            Assert.Single(lastObservedTypes);
+            Assert.Equal(typeof(StatefulMobileChild), lastObservedTypes[0]);
+            Assert.False(controller.IsDirty);
+            Assert.Equal(0, guardedWakeups);
+            Assert.Equal(FrameStepKind.Idle, controller.StepIfDirty().Kind);
+            Assert.Equal(1, root.Child.RenderCount);
+
+            // Returning to foreground renders the queued Hot Reload with live state preserved.
+            controller.HandleLifecycleChanged(AppLifecycleState.Active);
+            Assert.True(controller.IsDirty);
+            Assert.Equal(FrameStepKind.FullRender, controller.StepIfDirty().Kind);
+            Assert.Equal(2, root.Child.RenderCount);
+            Assert.Equal(42, root.Child.LiveCounter);
+            Assert.Equal(1L, scene.Host.HotReloadGeneration);
+            Assert.False(controller.IsDirty);
+
+            // 2. Surface-detached Hot Reload (Android SurfaceDestroyed): 0 wakeups, renders cleanly on ResumeSurface.
+            controller.SuspendSurface();
+            int wakeupsBeforeDetach = guardedWakeups;
+            RaviaHotReloadRegistry.NotifyHotReload([typeof(StatefulMobileChild)]);
+            Assert.False(controller.IsDirty);
+            Assert.Equal(wakeupsBeforeDetach, guardedWakeups);
+            Assert.Equal(FrameStepKind.Idle, controller.StepIfDirty().Kind);
+
+            controller.ResumeSurface(renderer);
+            Assert.True(controller.IsDirty);
+            Assert.Equal(FrameStepKind.FullRender, controller.StepIfDirty().Kind);
+            Assert.Equal(3, root.Child.RenderCount);
+            Assert.Equal(42, root.Child.LiveCounter);
+            Assert.Equal(2L, scene.Host.HotReloadGeneration);
+
+            // 3. RaviaHotReloadHandler.UpdateApplication respects MetadataUpdater.IsSupported.
+            long countBeforeHandler = RaviaHotReloadRegistry.UpdateCount;
+            RaviaHotReloadHandler.UpdateApplication([typeof(StatefulMobileChild)]);
+            if (MetadataUpdater.IsSupported)
+            {
+                Assert.Equal(countBeforeHandler + 1, RaviaHotReloadRegistry.UpdateCount);
+                Assert.Equal(FrameStepKind.FullRender, controller.StepIfDirty().Kind);
+            }
+            else
+            {
+                Assert.Equal(countBeforeHandler, RaviaHotReloadRegistry.UpdateCount);
+            }
+
+            // 4. Steady-state render & idle frames after Hot Reload must allocate 0 bytes on the GC heap.
+            ZeroGcAssert.AssertZeroAllocations(
+                () =>
+                {
+                    if (controller.StepIfDirty().Kind != FrameStepKind.Idle)
+                    {
+                        throw new InvalidOperationException("Expected Idle frame.");
+                    }
+
+                    root.Child.TouchDirty();
+                    if (controller.StepIfDirty().Kind != FrameStepKind.FullRender)
+                    {
+                        throw new InvalidOperationException("Expected FullRender frame.");
+                    }
+                },
+                warmupIterations: 3,
+                measuredIterations: 15,
+                label: "Post-HotReload steady-state render loop");
+        }
+        finally
+        {
+            scene.DetachWakeup();
+            RaviaHotReloadRegistry.HotReloadApplied -= throwingObserver;
+            RaviaHotReloadRegistry.HotReloadApplied -= healthyObserver;
+        }
+    }
+
+    [Fact]
+    public void HotReload_ChildTypeOnlyUpdate_PropagatesThroughMemoizedParent_PreservingSiblingMemoization()
+    {
+        using var arena = new FrameArena();
+        var renderer = new MockFrameRenderer();
+        var root = new MemoizedParentRoot();
+        var scene = new ComponentScene<MemoizedParentRoot>(root);
+        var controller = new FrameLoopController(scene, arena, renderer, ViewportMetrics.FromLogical(640f, 480f, 2f));
+
+        scene.AttachWakeup(null);
+        try
+        {
+            Assert.Equal(FrameStepKind.FullRender, controller.StepIfDirty().Kind);
+            Assert.Equal(1, root.RenderCount);
+            Assert.Equal(1, root.Middle.RenderCount);
+            Assert.Equal(1, root.Middle.Leaf.RenderCount);
+            Assert.Equal(1, root.UntouchedSibling.RenderCount);
+
+            root.Middle.Leaf.SavedValue = 99;
+            root.UntouchedSibling.SavedValue = 77;
+
+            // Update ONLY the deeply nested leaf component type while parent + middle are memoized.
+            RaviaHotReloadRegistry.NotifyHotReload([typeof(HotReloadLeaf)]);
+            Assert.True(controller.IsDirty);
+            Assert.Equal(FrameStepKind.FullRender, controller.StepIfDirty().Kind);
+
+            Assert.Equal(2, root.Middle.Leaf.RenderCount);
+            Assert.Equal(99, root.Middle.Leaf.SavedValue);
+            Assert.Equal(1, root.UntouchedSibling.RenderCount); // Sibling stayed memoized!
+            Assert.Equal(77, root.UntouchedSibling.SavedValue);
+            Assert.Equal(1L, scene.Host.HotReloadGeneration);
+        }
+        finally
+        {
+            scene.DetachWakeup();
+        }
+    }
+
+    [Fact]
+    public void RaviaCliApp_FindNativeLibraryPath_ProbesFlatAndRuntimesRidNativeAcrossHintDirectories()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "ravia-cli-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string baseDir = Path.Combine(tempRoot, "tool-base");
+            string hintDir = Path.Combine(tempRoot, "project-bin");
+            string ridDir = Path.Combine(hintDir, "runtimes", "osx-arm64", "native");
+            Directory.CreateDirectory(baseDir);
+            Directory.CreateDirectory(ridDir);
+
+            string ridFile = Path.Combine(ridDir, "libravia_native.dylib");
+            File.WriteAllBytes(ridFile, [0x01, 0x02]);
+
+            // Finds nested runtimes/<rid>/native/ inside NativeHintDirs when baseDir has none.
+            string? resolved = RaviaCliApp.FindNativeLibraryPath([baseDir, hintDir], "libravia_native.dylib", "osx-arm64");
+            Assert.Equal(ridFile, resolved);
+
+            // Flat library in an earlier candidate directory takes precedence.
+            string flatFile = Path.Combine(baseDir, "libravia_native.dylib");
+            File.WriteAllBytes(flatFile, [0x03, 0x04]);
+            string? flatResolved = RaviaCliApp.FindNativeLibraryPath([baseDir, hintDir], "libravia_native.dylib", "osx-arm64");
+            Assert.Equal(flatFile, flatResolved);
+
+            // Missing file returns null cleanly; current RID is populated on supported desktop OSes.
+            Assert.Null(RaviaCliApp.FindNativeLibraryPath([Path.Combine(tempRoot, "missing")], "libravia_native.dylib", "osx-arm64"));
+            Assert.NotNull(RaviaCliApp.GetCurrentNativeRid());
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void PackagingContracts_NuspecsPropsAndTemplates_MatchLockedM6c2aInvariants()
+    {
+        string repoRoot = LocateRepoRoot();
+
+        // 1. Directory.Build.props version is 0.1.0-alpha.1.
+        XDocument buildProps = XDocument.Load(Path.Combine(repoRoot, "Directory.Build.props"));
+        string? version = buildProps.Descendants("Version").FirstOrDefault()?.Value.Trim();
+        Assert.Equal("0.1.0-alpha.1", version);
+
+        // 2. Ravia.App.nuspec declares all 3 TFMs with Ravia.Compiler Analyzers+Build+BuildTransitive and no macOS native on mobile.
+        XDocument appNuspec = XDocument.Load(Path.Combine(repoRoot, "src", "Ravia.App", "Ravia.App.nuspec"));
+        XNamespace ns = appNuspec.Root!.Name.Namespace;
+        Dictionary<string, Dictionary<string, XElement>> appGroups = appNuspec
+            .Descendants(ns + "group")
+            .ToDictionary(
+                g => g.Attribute("targetFramework")!.Value,
+                g => g.Elements(ns + "dependency").ToDictionary(d => d.Attribute("id")!.Value));
+
+        foreach (string tfm in new[] { "net11.0", "net11.0-ios16.0", "net11.0-android28.0" })
+        {
+            Assert.True(appGroups.ContainsKey(tfm), $"Missing {tfm} group in Ravia.App.nuspec");
+            Assert.True(appGroups[tfm].TryGetValue("Ravia.Compiler", out XElement? compilerDep));
+            Assert.Contains("Analyzers", compilerDep!.Attribute("include")!.Value);
+            Assert.Contains("BuildTransitive", compilerDep.Attribute("include")!.Value);
+        }
+
+        Assert.True(appGroups["net11.0"].ContainsKey("Ravia.Native.osx-arm64"));
+        Assert.False(appGroups["net11.0-ios16.0"].ContainsKey("Ravia.Native.osx-arm64"));
+        Assert.False(appGroups["net11.0-android28.0"].ContainsKey("Ravia.Native.osx-arm64"));
+
+        // 3. Ravia.Testing.nuspec scopes Ravia.Native.osx-arm64 strictly to net11.0 (0 B macOS on mobile).
+        XDocument testingNuspec = XDocument.Load(Path.Combine(repoRoot, "src", "Ravia.Testing", "Ravia.Testing.nuspec"));
+        XNamespace tns = testingNuspec.Root!.Name.Namespace;
+        Dictionary<string, HashSet<string>> testingGroups = testingNuspec
+            .Descendants(tns + "group")
+            .ToDictionary(
+                g => g.Attribute("targetFramework")!.Value,
+                g => g.Elements(tns + "dependency").Select(d => d.Attribute("id")!.Value).ToHashSet());
+
+        Assert.Contains("Ravia.Native.osx-arm64", testingGroups["net11.0"]);
+        Assert.DoesNotContain("Ravia.Native.osx-arm64", testingGroups["net11.0-ios16.0"]);
+        Assert.DoesNotContain("Ravia.Native.osx-arm64", testingGroups["net11.0-android28.0"]);
+
+        // 4. Split/RaviaStarterApp.Shared.csproj compiles standalone in NuGet mode without pulling Ravia.App.
+        string splitShared = File.ReadAllText(Path.Combine(
+            repoRoot, "templates", "Ravia.Templates", "content", "ravia-app", "Split", "RaviaStarterApp.Shared", "RaviaStarterApp.Shared.csproj"));
+        Assert.DoesNotContain("Include=\"Ravia.App\"", splitShared, StringComparison.Ordinal);
+        Assert.Contains("<Nullable>enable</Nullable>", splitShared, StringComparison.Ordinal);
+        Assert.Contains("<ImplicitUsings>enable</ImplicitUsings>", splitShared, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.Compiler\"", splitShared, StringComparison.Ordinal);
+
+        // 5. Ravia.Native.osx-arm64.targets links staticlib only for osx-arm64 and fails fast on other osx* RIDs (e.g. osx-x64) across apps, tests, and libraries.
+        string nativeOsxTargets = File.ReadAllText(Path.Combine(
+            repoRoot, "src", "Ravia.Native.osx-arm64", "buildTransitive", "Ravia.Native.osx-arm64.targets"));
+        Assert.Contains("_RaviaNativeOsxEffectiveRid", nativeOsxTargets, StringComparison.Ordinal);
+        Assert.Contains("'$(_RaviaNativeOsxEffectiveRid)' == 'osx-arm64'", nativeOsxTargets, StringComparison.Ordinal);
+        Assert.Contains("_VerifyRaviaNativeOsxArchitecture", nativeOsxTargets, StringComparison.Ordinal);
+        Assert.Contains("$(_RaviaNativeOsxEffectiveRid.StartsWith('osx')) and '$(_RaviaNativeOsxEffectiveRid)' != 'osx-arm64'", nativeOsxTargets, StringComparison.Ordinal);
+        XDocument nativeOsxDoc = XDocument.Parse(nativeOsxTargets);
+        string verifyCondition = nativeOsxDoc
+            .Descendants("Target")
+            .Single(t => t.Attribute("Name")?.Value == "_VerifyRaviaNativeOsxArchitecture")
+            .Attribute("Condition")!.Value;
+        Assert.DoesNotContain("OutputType", verifyCondition, StringComparison.Ordinal);
+
+        // 6. Ravia.App.targets gates local macOS Apple LinkerArgs on macOS target RID.
+        string appTargets = File.ReadAllText(Path.Combine(
+            repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets"));
+        Assert.Contains("'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx'))", appTargets, StringComparison.Ordinal);
+
+        // 7. Publish workflow independently verifies the exact 26-package manifest + .snupkg siblings and avoids blind *.nupkg push.
+        string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
+        string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
+        Assert.Contains(".snupkg", packScript, StringComparison.Ordinal);
+        Assert.Contains("EXPECTED_PACKAGES=(", publishWorkflow, StringComparison.Ordinal);
+        Assert.Contains("dotnet nuget push \"./artifacts/nuget/${pid}.${PACKAGE_VERSION}.nupkg\"", publishWorkflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet nuget push \"./artifacts/nuget/*.nupkg\"", publishWorkflow, StringComparison.Ordinal);
+
+        string[] expectedIds =
+        [
+            "Ravia.Bridge", "Ravia", "Ravia.Navigation", "Ravia.Controls", "Ravia.Compiler",
+            "Ravia.Gpu", "Ravia.Host", "Ravia.Native.osx-arm64", "Ravia.Native.ios",
+            "Ravia.Native.android-arm64", "Ravia.Host.iOS", "Ravia.Host.Android",
+            "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
+            "Ravia.Video", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
+            "Ravia.RichText", "Ravia.Rust", "Ravia.Camera", "Ravia.Templates", "Ravia.Cli",
+        ];
+        Assert.Equal(26, expectedIds.Length);
+        foreach (string id in expectedIds)
+        {
+            Assert.Contains($"\"{id}\"", packScript, StringComparison.Ordinal);
+            Assert.Contains($"\n            {id}\n", publishWorkflow, StringComparison.Ordinal);
+        }
+    }
+
+    private static string LocateRepoRoot()
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "RaviaUi.slnx")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new InvalidOperationException("Could not locate RaviaUi.slnx from test output directory.");
+    }
+
+    private sealed class StatefulMobileRoot : RaviaComponent
+    {
+        public int RenderCount { get; private set; }
+        public StatefulMobileChild Child { get; } = new();
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCount++;
+            _ = b.OpenCol(Style.Default, selfId.Value, 1u);
+            if (!b.TryGetChild(selfId, 10u, 1u, out StatefulMobileChild? child, out ComponentId childId))
+            {
+                child = Child;
+                childId = b.MountChild(selfId, 10u, 1u, child);
+            }
+
+            b.RenderChild(child, childId, paramsChanged: false);
+            b.CloseCol();
+        }
+    }
+
+    private sealed class StatefulMobileChild : RaviaComponent
+    {
+        public int RenderCount { get; private set; }
+        public int LiveCounter { get; set; }
+
+        public void TouchDirty() => StateHasChanged();
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCount++;
+            _ = b.Box(Style.Default, selfId.Value, 2u);
+        }
+    }
+
+    private sealed class MemoizedParentRoot : RaviaComponent
+    {
+        public int RenderCount { get; private set; }
+        public MemoizedMiddle Middle { get; } = new();
+        public HotReloadSibling UntouchedSibling { get; } = new();
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCount++;
+            _ = b.OpenCol(Style.Default, selfId.Value, 100u);
+            if (!b.TryGetChild(selfId, 101u, 1u, out MemoizedMiddle? mid, out ComponentId midId))
+            {
+                mid = Middle;
+                midId = b.MountChild(selfId, 101u, 1u, mid);
+            }
+
+            b.RenderChild(mid, midId, paramsChanged: false);
+
+            if (!b.TryGetChild(selfId, 102u, 2u, out HotReloadSibling? sib, out ComponentId sibId))
+            {
+                sib = UntouchedSibling;
+                sibId = b.MountChild(selfId, 102u, 2u, sib);
+            }
+
+            b.RenderChild(sib, sibId, paramsChanged: false);
+            b.CloseCol();
+        }
+    }
+
+    private sealed class MemoizedMiddle : RaviaComponent
+    {
+        public int RenderCount { get; private set; }
+        public HotReloadLeaf Leaf { get; } = new();
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCount++;
+            _ = b.OpenCol(Style.Default, selfId.Value, 200u);
+            if (!b.TryGetChild(selfId, 201u, 1u, out HotReloadLeaf? leaf, out ComponentId leafId))
+            {
+                leaf = Leaf;
+                leafId = b.MountChild(selfId, 201u, 1u, leaf);
+            }
+
+            b.RenderChild(leaf, leafId, paramsChanged: false);
+            b.CloseCol();
+        }
+    }
+
+    private sealed class HotReloadLeaf : RaviaComponent
+    {
+        public int RenderCount { get; private set; }
+        public int SavedValue { get; set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCount++;
+            _ = b.Box(Style.Default, selfId.Value, 300u);
+        }
+    }
+
+    private sealed class HotReloadSibling : RaviaComponent
+    {
+        public int RenderCount { get; private set; }
+        public int SavedValue { get; set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            RenderCount++;
+            _ = b.Box(Style.Default, selfId.Value, 400u);
+        }
+    }
+
+    private sealed class MockFrameRenderer : IFrameRenderer
+    {
+        public void Resize(uint physicalWidth, uint physicalHeight) { }
+        public void SetTheme(in ThemePalette palette) { }
+        public RaviaRenderStats RenderFrame(FrameArena arena) => new(1, arena.NodeCount, 1, 64);
+        public RaviaRenderStats RedrawCached() => new(1, 2, 1, 64);
+    }
+}

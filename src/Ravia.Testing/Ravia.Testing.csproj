@@ -4,8 +4,9 @@
     <RootNamespace>Ravia.Testing</RootNamespace>
     <PackageId>Ravia.Testing</PackageId>
     <Description>Headless UI component testing harness, shared IRaviaDriver automation contract, pure-C# PNG golden/mockup heatmap diffing, Layout Geometry JSON dumps, automated visual/layout linters, and 0 B GC assertions for Ravia UI on .NET NativeAOT.</Description>
-    <!-- Enable NuGet packing once Ravia.Gpu and Ravia.Host multi-RID native runtimes pack in M6c. -->
-    <IsPackable>false</IsPackable>
+    <IncludeSymbols>false</IncludeSymbols>
+    <NuspecFile>Ravia.Testing.nuspec</NuspecFile>
+    <NuspecBasePath>$(MSBuildThisFileDirectory)</NuspecBasePath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,4 +15,10 @@
     <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
   </ItemGroup>
+
+  <Target Name="_SetRaviaTestingNuspecProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec">
+    <PropertyGroup>
+      <NuspecProperties>version=$(PackageVersion);configuration=$(Configuration);repoRoot=$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../..'))</NuspecProperties>
+    </PropertyGroup>
+  </Target>
 </Project>

@@ -10,7 +10,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Deterministic>true</Deterministic>
 
-    <Version>0.0.1-alpha.1</Version>
+    <Version>0.1.0-alpha.1</Version>
     <Authors>Ravia UI Contributors</Authors>
     <Company>Ravia UI</Company>
     <Product>Ravia UI</Product>

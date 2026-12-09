@@ -8,7 +8,9 @@ Ravia UI supports portable, pure-`net11.0` component libraries that compile `.ra
 ## Scaffolding a Component Library (`dotnet new ravialib`)
 
 ```bash
-dotnet new install artifacts/nuget/Ravia.Templates.0.0.1-alpha.1.nupkg
+dotnet new install Ravia.Templates::0.1.0-alpha.1
+# Or install from a local pack output:
+# dotnet new install artifacts/nuget/Ravia.Templates.0.1.0-alpha.1.nupkg
 
 # Standalone library solution with MyDesignSystem + MyDesignSystem.Tests
 dotnet new ravialib -n MyDesignSystem --package-id Acme.MyDesignSystem
@@ -66,3 +68,5 @@ Because custom GPU palette slots (`24..63`) belong exclusively to the consuming 
 
 1. Style defaults using built-in semantic Tailwind tokens (`bg-surface`, `bg-accent/15`, `border-subtle`, `text-primary`).
 2. Expose an optional `[CascadingParameter]` theme record (such as `MyDesignSystemTheme`) so consuming apps can pass custom `ColorToken` overrides cleanly without slot collisions.
+
+For a complete end-to-end walkthrough (including `StyleOverride`, `RenderFragment`, `ControlMetrics`, and `Ravia.Testing` CI setup), see [Tier-1: Portable `.ravia` Component Libraries](/authoring/tier1-component-libraries/).

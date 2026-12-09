@@ -44,6 +44,21 @@ public static class RaviaHotReloadRegistry
 {
     private static readonly Lock s_lock = new();
     private static readonly List<Entry> s_entries = new();
+    private static long s_updateCount;
+
+    /// <summary>
+    /// Monotonic count of non-empty (or full-reload <c>null</c>) Hot Reload notifications dispatched
+    /// via <see cref="NotifyHotReload"/>. Reading this property is lock-free and allocates 0 bytes.
+    /// </summary>
+    public static long UpdateCount => Volatile.Read(ref s_updateCount);
+
+    /// <summary>
+    /// Opt-in notification raised outside the registry lock after each non-empty (or full-reload
+    /// <c>null</c>) Hot Reload update is dispatched to registered hosts. Per-subscriber exceptions
+    /// are isolated so a failing listener never interrupts UI wakeups; never allocates on steady-state
+    /// render frames.
+    /// </summary>
+    public static event Action<Type[]?>? HotReloadApplied;
 
     /// <summary>Registers <paramref name="host"/> and optional <paramref name="postWakeup"/> for Hot Reload notifications.</summary>
     public static void Register(ComponentHost host, Action? postWakeup = null)
@@ -83,10 +98,19 @@ public static class RaviaHotReloadRegistry
 
     /// <summary>
     /// Notifies all live registered <see cref="ComponentHost"/> instances of a Hot Reload edit
-    /// and invokes their wakeup callbacks outside the registry lock.
+    /// and invokes their wakeup callbacks and <see cref="HotReloadApplied"/> listeners outside
+    /// the registry lock. Empty or all-null <paramref name="updatedTypes"/> arrays are ignored
+    /// without incrementing <see cref="UpdateCount"/>.
     /// </summary>
     public static void NotifyHotReload(Type[]? updatedTypes)
     {
+        if (updatedTypes is not null && !HasAnyNonNullType(updatedTypes))
+        {
+            return;
+        }
+
+        Interlocked.Increment(ref s_updateCount);
+
         List<LiveTarget>? snapshot = null;
         lock (s_lock)
         {
@@ -104,19 +128,46 @@ public static class RaviaHotReloadRegistry
             }
         }
 
-        if (snapshot is null)
+        if (snapshot is not null)
         {
-            return;
-        }
-
-        for (int i = 0; i < snapshot.Count; i++)
-        {
-            LiveTarget target = snapshot[i];
-            if (!target.Host.EnqueueHotReload(updatedTypes))
+            for (int i = 0; i < snapshot.Count; i++)
             {
-                target.PostWakeup?.Invoke();
+                LiveTarget target = snapshot[i];
+                if (!target.Host.EnqueueHotReload(updatedTypes))
+                {
+                    target.PostWakeup?.Invoke();
+                }
             }
         }
+
+        Action<Type[]?>? listeners = HotReloadApplied;
+        if (listeners is not null)
+        {
+            foreach (Delegate handler in listeners.GetInvocationList())
+            {
+                try
+                {
+                    ((Action<Type[]?>)handler)(updatedTypes);
+                }
+                catch
+                {
+                    // Isolate observer faults so Hot Reload delivery stays deterministic.
+                }
+            }
+        }
+    }
+
+    private static bool HasAnyNonNullType(Type[] updatedTypes)
+    {
+        for (int i = 0; i < updatedTypes.Length; i++)
+        {
+            if (updatedTypes[i] is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void PruneDeadLocked()

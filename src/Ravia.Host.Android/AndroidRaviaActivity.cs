@@ -225,7 +225,26 @@ public abstract partial class AndroidRaviaActivity : Activity
         _androidHooks.DisplayFeaturesChanged += OnDisplayFeaturesChanged;
 
         _choreographer = new AndroidChoreographerDriver(_controller);
-        _scene.AttachWakeup(() => RunOnUiThread(_choreographer.RequestFrame));
+        CancellationToken wakeupShutdownToken = _shutdownCts.Token;
+        _scene.AttachWakeup(() =>
+        {
+            if (IsDestroyed || wakeupShutdownToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            RunOnUiThread(() =>
+            {
+                if (IsDestroyed ||
+                    wakeupShutdownToken.IsCancellationRequested ||
+                    _controller is not { IsDirty: true } and not { HasActiveAnimations: true })
+                {
+                    return;
+                }
+
+                _choreographer?.RequestFrame();
+            });
+        });
 
         var textOverlay = new AndroidTextInputOverlay(this, _rootLayout, () => _surfaceView.DpiScale, _choreographer.RequestFrame);
         _overlayCoordinator = new NativeTextInputOverlayCoordinator(_controller, textOverlay);

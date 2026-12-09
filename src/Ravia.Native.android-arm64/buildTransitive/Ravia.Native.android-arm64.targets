@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaNativeAndroidTargetsImported)' != 'true'">
+    <_RaviaNativeAndroidTargetsImported>true</_RaviaNativeAndroidTargetsImported>
+    <_RaviaNativeAndroidTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaNativeAndroidTargetPlatform>
+    <_RaviaNativeAndroidSo>$(MSBuildThisFileDirectory)../native/android/arm64-v8a/libravia_native.so</_RaviaNativeAndroidSo>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeAndroidTargetPlatform)' == 'android' and Exists('$(_RaviaNativeAndroidSo)')">
+    <AndroidNativeLibrary Include="$(_RaviaNativeAndroidSo)" Abi="arm64-v8a" />
+  </ItemGroup>
+</Project>

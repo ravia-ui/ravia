@@ -34,7 +34,7 @@
     "ravia-version": {
       "type": "parameter",
       "datatype": "string",
-      "defaultValue": "0.0.1-alpha.1",
+      "defaultValue": "0.1.0-alpha.1",
       "replaces": "__RAVIA_VERSION__",
       "description": "Ravia UI NuGet package version when RaviaRepoRoot is unset."
     },

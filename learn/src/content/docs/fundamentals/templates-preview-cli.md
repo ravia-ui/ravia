@@ -7,20 +7,22 @@ Ravia UI ships a thin MSBuild target package (`Ravia.App`), a `dotnet new` templ
 
 ## Scaffolding a Cross-Platform App (`dotnet new ravia`)
 
-Install the template pack locally (via `make pack`) or from NuGet:
+Install the template pack from NuGet (or locally after running `make pack`):
 
 ```bash
-make pack
-dotnet new install artifacts/nuget/Ravia.Templates.0.0.1-alpha.1.nupkg
+dotnet new install Ravia.Templates::0.1.0-alpha.1
+dotnet tool install -g Ravia.Cli --version 0.1.0-alpha.1
 
 # Default MAUI-style single multi-targeted project (net11.0;net11.0-ios;net11.0-android + Platforms/)
-dotnet new ravia -n FieldNotes --ravia-repo /path/to/RaviaUi
+dotnet new ravia -n FieldNotes
 
 # Split layout (FieldNotes.Shared + FieldNotes.Desktop / iOS / Android heads)
-dotnet new ravia -n FieldNotes --split --ravia-repo /path/to/RaviaUi
+dotnet new ravia -n FieldNotes --split
 
 # Desktop-only layout (omits net11.0-ios / net11.0-android when mobile workloads are not installed)
-dotnet new ravia -n FieldNotes --desktop-only --ravia-repo /path/to/RaviaUi
+dotnet new ravia -n FieldNotes --desktop-only
+
+# Optional: dogfood directly against a local RaviaUi repo checkout via --ravia-repo /path/to/RaviaUi
 ```
 
 `Ravia.App.targets` handles platform scoping automatically without `Microsoft.Maui.Controls`:

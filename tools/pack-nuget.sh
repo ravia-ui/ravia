@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
+# Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
+# packs the explicit 26-package (or 28 with --include-camera) suite, and verifies every .nupkg.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+DEFAULT_VERSION="$(python3 -c '
+import xml.etree.ElementTree as ET, sys
+root = ET.parse(sys.argv[1]).getroot()
+ver = root.findtext(".//Version")
+assert ver, "Missing <Version> in Directory.Build.props"
+print(ver.strip())
+' "${REPO_ROOT}/Directory.Build.props")"
+
+VERSION="${DEFAULT_VERSION}"
+OUTPUT_DIR="${REPO_ROOT}/artifacts/nuget"
+SKIP_RUST_BUILD=0
+INCLUDE_CAMERA=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) VERSION="$2"; shift 2 ;;
+    --output) OUTPUT_DIR="$2"; shift 2 ;;
+    --skip-rust-build) SKIP_RUST_BUILD=1; shift ;;
+    --include-camera) INCLUDE_CAMERA=1; shift ;;
+    -h|--help)
+      echo "Usage: $0 [--version <semver>] [--output <dir>] [--skip-rust-build] [--include-camera]"
+      exit 0
+      ;;
+    *)
+      echo "error: unknown option '$1'" >&2
+      exit 2
+      ;;
+  esac
+done
+
+mkdir -p "${OUTPUT_DIR}"
+OUTPUT_ABS="$(cd "${OUTPUT_DIR}" && pwd)"
+unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
+
+if [ "${SKIP_RUST_BUILD}" -eq 0 ]; then
+  echo "=== 1. Building Release ravia_native (osx-arm64 both) ==="
+  "${REPO_ROOT}/tools/ravia-cargo-build.sh" \
+    --manifest "${REPO_ROOT}/native/Cargo.toml" \
+    --package ravia_native \
+    --lib-name ravia_native \
+    --target-os desktop \
+    --profile release \
+    --crate-type both
+
+  echo "=== 2. Building Release ravia_native iOS dual-slice static XCFramework ==="
+  "${REPO_ROOT}/tools/build-rust-xcframework.sh" \
+    --manifest "${REPO_ROOT}/native/Cargo.toml" \
+    --package ravia_native \
+    --lib-name ravia_native \
+    --framework-name ravia_native \
+    --kind static \
+    --profile release \
+    --output "${REPO_ROOT}/native/target/xcframework/release/ravia_native.xcframework"
+
+  echo "=== 3. Building Release ravia_native Android arm64-v8a cdylib (API 28) ==="
+  ANDROID_META="$(mktemp "${TMPDIR:-/tmp}/ravia-android-meta-XXXXXX.env")"
+  trap 'rm -f "${ANDROID_META}"' EXIT
+  "${REPO_ROOT}/tools/ravia-cargo-build.sh" \
+    --manifest "${REPO_ROOT}/native/Cargo.toml" \
+    --package ravia_native \
+    --lib-name ravia_native \
+    --target-os android \
+    --profile release \
+    --crate-type cdylib \
+    --android-api 28 \
+    --meta-out "${ANDROID_META}"
+
+  # shellcheck disable=SC1090
+  source "${ANDROID_META}"
+  if [ -n "${NDK_LLVM_BIN:-}" ] && [ -x "${NDK_LLVM_BIN}/llvm-readelf" ]; then
+    echo "=== 4. Verifying Android SONAME & >= 16 KB ELF LOAD alignment ==="
+    "${NDK_LLVM_BIN}/llvm-readelf" -d "${CDYLIB}" | grep -q "libravia_native.so"
+    python3 -c '
+import subprocess, sys
+out = subprocess.check_output([sys.argv[1], "-l", sys.argv[2]], text=True)
+loads = [ln for ln in out.splitlines() if ln.strip().startswith("LOAD")]
+assert loads, "No ELF LOAD segments found"
+for ln in loads:
+    align = int(ln.split()[-1], 16)
+    assert align >= 0x4000, f"ELF LOAD alignment {hex(align)} < 0x4000: {ln}"
+print(f"Verified {len(loads)} Android ELF LOAD segments >= 16 KB alignment")
+' "${NDK_LLVM_BIN}/llvm-readelf" "${CDYLIB}"
+  fi
+fi
+
+if [ "${INCLUDE_CAMERA}" -eq 1 ]; then
+  echo "=== Building opt-in Ravia.Camera native adapters (Swift XCFramework + Kotlin AAR) ==="
+  if [ ! -f "${REPO_ROOT}/src/Ravia.Camera.Apple/native/build/RaviaCameraApple.xcframework/Info.plist" ]; then
+    "${REPO_ROOT}/src/Ravia.Camera.Apple/native/build-xcframework.sh"
+  fi
+  if [ ! -f "${REPO_ROOT}/src/Ravia.Camera.Android/native/build/outputs/aar/ravia-camera-android-release.aar" ]; then
+    "${REPO_ROOT}/src/Ravia.Camera.Android/native/build-aar.sh" release
+  fi
+fi
+
+echo "=== Building Release Ravia.A2Ui.Generators analyzer (embedded in Ravia.A2Ui) ==="
+dotnet build "${REPO_ROOT}/src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" -c Release -nr:false -p:Version="${VERSION}" -p:NuGetAudit=false
+
+echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
+rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
+
+# Explicit 26-package manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+PROJECTS=(
+  "src/Ravia.Bridge/Ravia.Bridge.csproj"
+  "src/Ravia/Ravia.csproj"
+  "src/Ravia.Navigation/Ravia.Navigation.csproj"
+  "src/Ravia.Controls/Ravia.Controls.csproj"
+  "src/Ravia.Compiler/Ravia.Compiler.csproj"
+  "src/Ravia.Gpu/Ravia.Gpu.csproj"
+  "src/Ravia.Host/Ravia.Host.csproj"
+  "src/Ravia.Native.osx-arm64/Ravia.Native.osx-arm64.csproj"
+  "src/Ravia.Native.ios/Ravia.Native.ios.csproj"
+  "src/Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj"
+  "src/Ravia.Host.iOS/Ravia.Host.iOS.csproj"
+  "src/Ravia.Host.Android/Ravia.Host.Android.csproj"
+  "src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj"
+  "src/Ravia.Testing/Ravia.Testing.csproj"
+  "src/Ravia.Diagnostics/Ravia.Diagnostics.csproj"
+  "src/Ravia.App/Ravia.App.csproj"
+  "src/Ravia.Video/Ravia.Video.csproj"
+  "src/Ravia.Maps/Ravia.Maps.csproj"
+  "src/Ravia.MapLibre/Ravia.MapLibre.csproj"
+  "src/Ravia.A2Ui/Ravia.A2Ui.csproj"
+  "src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj"
+  "src/Ravia.RichText/Ravia.RichText.csproj"
+  "src/Ravia.Rust/Ravia.Rust.csproj"
+  "src/Ravia.Camera/Ravia.Camera.csproj"
+  "templates/Ravia.Templates/Ravia.Templates.csproj"
+  "src/Ravia.Cli/Ravia.Cli.csproj"
+)
+
+echo "=== Packing ${#PROJECTS[@]} default Ravia UI packages (v${VERSION}) ==="
+for proj in "${PROJECTS[@]}"; do
+  echo "  -> dotnet pack ${proj}"
+  dotnet pack "${REPO_ROOT}/${proj}" \
+    -c Release \
+    -nr:false \
+    -p:Version="${VERSION}" \
+    -p:RaviaPackNuGet=true \
+    -p:NuGetAudit=false \
+    -o "${OUTPUT_ABS}"
+done
+
+if [ "${INCLUDE_CAMERA}" -eq 1 ]; then
+  CAMERA_PROJECTS=(
+    "src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj"
+    "src/Ravia.Camera.Android/Ravia.Camera.Android.csproj"
+  )
+  echo "=== Packing ${#CAMERA_PROJECTS[@]} opt-in Camera native packages (v${VERSION}) ==="
+  for proj in "${CAMERA_PROJECTS[@]}"; do
+    echo "  -> dotnet pack ${proj}"
+    dotnet pack "${REPO_ROOT}/${proj}" \
+      -c Release \
+      -nr:false \
+      -p:Version="${VERSION}" \
+      -p:RaviaPackNuGet=true \
+      -p:RaviaPackCameraNative=true \
+      -p:NuGetAudit=false \
+      -o "${OUTPUT_ABS}"
+  done
+fi
+
+echo "=== Auditing generated .nupkg manifests and native payloads ==="
+python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" <<'PY'
+import sys
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+out_dir = Path(sys.argv[1])
+version = sys.argv[2]
+include_camera = sys.argv[3] == "1"
+
+expected_ids = {
+    "Ravia.Bridge",
+    "Ravia",
+    "Ravia.Navigation",
+    "Ravia.Controls",
+    "Ravia.Compiler",
+    "Ravia.Gpu",
+    "Ravia.Host",
+    "Ravia.Host.iOS",
+    "Ravia.Host.Android",
+    "Ravia.Bridge.MauiEssentials",
+    "Ravia.Native.osx-arm64",
+    "Ravia.Native.ios",
+    "Ravia.Native.android-arm64",
+    "Ravia.App",
+    "Ravia.Testing",
+    "Ravia.Diagnostics",
+    "Ravia.Video",
+    "Ravia.Maps",
+    "Ravia.MapLibre",
+    "Ravia.A2Ui",
+    "Ravia.A2Ui.Video",
+    "Ravia.RichText",
+    "Ravia.Rust",
+    "Ravia.Camera",
+    "Ravia.Templates",
+    "Ravia.Cli",
+}
+if include_camera:
+    expected_ids.update({"Ravia.Camera.Apple", "Ravia.Camera.Android"})
+
+expected_files = {f"{pid}.{version}.nupkg" for pid in expected_ids}
+actual_files = {p.name for p in out_dir.glob("*.nupkg")}
+missing = sorted(expected_files - actual_files)
+extra = sorted(actual_files - expected_files)
+assert not missing and not extra, f"Package set mismatch! missing={missing} extra={extra}"
+
+snupkg_suffix = f".{version}.snupkg"
+for snupkg_path in sorted(out_dir.glob("*.snupkg")):
+    name = snupkg_path.name
+    assert name.endswith(snupkg_suffix), f"Unexpected symbol package version/name: {name}"
+    pkg_id = name[:-len(snupkg_suffix)]
+    assert pkg_id in expected_ids, f"Unexpected symbol package ID not in manifest: {name}"
+
+def load_pkg(pkg_id: str):
+    path = out_dir / f"{pkg_id}.{version}.nupkg"
+    with zipfile.ZipFile(path, "r") as zf:
+        names = zf.namelist()
+        nuspecs = [n for n in names if n.endswith(".nuspec") and "/" not in n]
+        assert len(nuspecs) == 1, f"{pkg_id}: expected 1 root nuspec, got {nuspecs}"
+        root = ET.fromstring(zf.read(nuspecs[0]))
+    return names, root
+
+def get_dep_groups(root):
+    ns = {"n": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
+    prefix = "n:" if ns else ""
+    groups = {}
+    for grp in root.findall(f".//{prefix}dependencies/{prefix}group", ns):
+        tfm = grp.attrib.get("targetFramework", "")
+        deps = {}
+        for dep in grp.findall(f"{prefix}dependency", ns):
+            deps[dep.attrib["id"]] = dict(dep.attrib)
+        groups[tfm] = deps
+    return groups
+
+# 1. Ravia.Native.* payloads
+osx_names, _ = load_pkg("Ravia.Native.osx-arm64")
+assert "runtimes/osx-arm64/native/libravia_native.dylib" in osx_names, osx_names
+assert "native/osx-arm64/libravia_native.a" in osx_names, osx_names
+assert "buildTransitive/Ravia.Native.osx-arm64.targets" in osx_names, osx_names
+
+ios_names, _ = load_pkg("Ravia.Native.ios")
+assert "native/ios/ravia_native.xcframework/Info.plist" in ios_names, ios_names
+assert "native/ios/ravia_native.xcframework/ios-arm64/libravia_native.a" in ios_names, ios_names
+assert "native/ios/ravia_native.xcframework/ios-arm64-simulator/libravia_native.a" in ios_names, ios_names
+assert "buildTransitive/Ravia.Native.ios.targets" in ios_names, ios_names
+
+and_names, _ = load_pkg("Ravia.Native.android-arm64")
+assert "native/android/arm64-v8a/libravia_native.so" in and_names, and_names
+assert "buildTransitive/Ravia.Native.android-arm64.targets" in and_names, and_names
+
+# 2. Ravia.Host.iOS & Ravia.Host.Android: zero embedded libravia_native + exact Ravia.Native.* deps
+ios_host_names, ios_host_spec = load_pkg("Ravia.Host.iOS")
+assert not any("libravia_native" in n for n in ios_host_names), f"Duplicate native lib in Ravia.Host.iOS: {ios_host_names}"
+ios_host_groups = get_dep_groups(ios_host_spec)
+assert any("Ravia.Native.ios" in deps for deps in ios_host_groups.values()), f"Missing Ravia.Native.ios dep: {ios_host_groups}"
+
+and_host_names, and_host_spec = load_pkg("Ravia.Host.Android")
+assert not any("libravia_native" in n for n in and_host_names), f"Duplicate native lib in Ravia.Host.Android: {and_host_names}"
+and_host_groups = get_dep_groups(and_host_spec)
+assert any("Ravia.Native.android-arm64" in deps for deps in and_host_groups.values()), f"Missing Ravia.Native.android-arm64 dep: {and_host_groups}"
+
+# 3. Ravia.Testing: TFM-scoped Ravia.Native.osx-arm64 on net11.0 ONLY
+test_names, test_spec = load_pkg("Ravia.Testing")
+assert "lib/net11.0/Ravia.Testing.dll" in test_names, test_names
+assert "lib/net11.0/Ravia.Testing.xml" in test_names, test_names
+assert "buildTransitive/Ravia.Testing.targets" in test_names, test_names
+test_groups = get_dep_groups(test_spec)
+assert "Ravia.Native.osx-arm64" in test_groups.get("net11.0", {}), f"Ravia.Testing net11.0 missing Ravia.Native.osx-arm64: {test_groups}"
+assert "Ravia.Native.osx-arm64" not in test_groups.get("net11.0-ios16.0", {}), f"Ravia.Testing ios leaked macOS native: {test_groups}"
+assert "Ravia.Native.osx-arm64" not in test_groups.get("net11.0-android28.0", {}), f"Ravia.Testing android leaked macOS native: {test_groups}"
+
+# 4. Ravia.App: 3 TFM groups, Ravia.Compiler Analyzers+Build+BuildTransitive on all 3, no macOS native on mobile
+app_names, app_spec = load_pkg("Ravia.App")
+assert "buildTransitive/Ravia.App.props" in app_names
+assert "buildTransitive/Ravia.App.targets" in app_names
+app_groups = get_dep_groups(app_spec)
+for tfm in ("net11.0", "net11.0-ios16.0", "net11.0-android28.0"):
+    assert tfm in app_groups, f"Ravia.App missing TFM group {tfm}: {app_groups.keys()}"
+    comp = app_groups[tfm].get("Ravia.Compiler")
+    assert comp is not None, f"Ravia.App {tfm} missing Ravia.Compiler"
+    inc = set(comp.get("include", "").split(","))
+    assert {"Analyzers", "Build", "BuildTransitive"}.issubset(inc), f"Ravia.App {tfm} Ravia.Compiler include={comp}"
+assert "Ravia.Native.osx-arm64" in app_groups["net11.0"]
+assert "Ravia.Native.osx-arm64" not in app_groups["net11.0-ios16.0"]
+assert "Ravia.Native.osx-arm64" not in app_groups["net11.0-android28.0"]
+
+# 5. Ravia.MapLibre, Ravia.A2Ui, Ravia.Cli single-copy dylib
+ml_names, _ = load_pkg("Ravia.MapLibre")
+assert "buildTransitive/Ravia.MapLibre.targets" in ml_names, ml_names
+
+a2ui_names, _ = load_pkg("Ravia.A2Ui")
+assert "analyzers/dotnet/cs/Ravia.A2Ui.Generators.dll" in a2ui_names, a2ui_names
+
+cli_names, _ = load_pkg("Ravia.Cli")
+cli_dylibs = [n for n in cli_names if n.endswith("libravia_native.dylib")]
+assert cli_dylibs == ["tools/net11.0/any/runtimes/osx-arm64/native/libravia_native.dylib"], f"Expected single-copy CLI dylib, got {cli_dylibs}"
+
+if include_camera:
+    cam_apple_names, _ = load_pkg("Ravia.Camera.Apple")
+    assert "buildTransitive/Ravia.Camera.Apple.targets" in cam_apple_names, cam_apple_names
+    assert "native/build/RaviaCameraApple.xcframework/Info.plist" in cam_apple_names, cam_apple_names
+    cam_android_names, _ = load_pkg("Ravia.Camera.Android")
+    assert "buildTransitive/Ravia.Camera.Android.targets" in cam_android_names, cam_android_names
+    assert "native/build/outputs/aar/ravia-camera-android-release.aar" in cam_android_names, cam_android_names
+
+print(f"PACK_NUGET_AUDIT_PASS ({len(expected_files)} packages verified at v{version})")
+PY

@@ -6,7 +6,7 @@
     <RootNamespace>Ravia.Host.iOS</RootNamespace>
     <PackageId>Ravia.Host.iOS</PackageId>
     <Description>Bare net11.0-ios CAMetalLayer host for Ravia UI (zero Microsoft.Maui.Controls).</Description>
-    <IsPackable>false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <RaviaIosRid Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">ios-arm64</RaviaIosRid>
     <RaviaIosRid Condition="'$(RaviaIosRid)' == ''">iossimulator-arm64</RaviaIosRid>
     <RaviaIosRustTriple Condition="'$(RaviaIosRid)' == 'ios-arm64'">aarch64-apple-ios</RaviaIosRustTriple>
@@ -24,6 +24,7 @@
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../Ravia.Native.ios/Ravia.Native.ios.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -37,7 +38,7 @@
 
   <Target Name="BuildRaviaNativeIosSingleSlice"
           BeforeTargets="BeforeBuild;GetTargetPath;GetNativeReferences;_GetNativeReferences;ResolveNativeReferences"
-          Condition="'$(RaviaIosUseXcframework)' != 'true'"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaIosUseXcframework)' != 'true'"
           Inputs="@(RaviaIosRustInputs)"
           Outputs="$(RaviaIosStaticLib)">
     <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid &quot;$(RaviaIosRid)&quot; --profile &quot;$(RaviaIosProfile)&quot; --crate-type staticlib" />
@@ -45,13 +46,13 @@
 
   <Target Name="BuildRaviaNativeIosXcframework"
           BeforeTargets="BeforeBuild;GetTargetPath;GetNativeReferences;_GetNativeReferences;ResolveNativeReferences"
-          Condition="'$(RaviaIosUseXcframework)' == 'true'"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaIosUseXcframework)' == 'true'"
           Inputs="@(RaviaIosRustInputs)"
           Outputs="$(RaviaIosXcframework)/Info.plist">
     <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/build-rust-xcframework.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --framework-name ravia_native --kind static --profile &quot;$(RaviaIosProfile)&quot; --output &quot;$(RaviaIosXcframework)&quot;" />
   </Target>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(RaviaPackNuGet)' != 'true'">
     <DirectPInvoke Include="ravia_native" />
     <NativeReference Include="$(RaviaIosStaticLib)" Condition="'$(RaviaIosUseXcframework)' != 'true'">
       <Kind>Static</Kind>
@@ -64,4 +65,9 @@
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
     </NativeReference>
   </ItemGroup>
+
+  <Target Name="_RequireRaviaPackNuGetIos" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(RaviaPackNuGet)' != 'true'"
+           Text="Pack Ravia.Host.iOS via tools/pack-nuget.sh (-p:RaviaPackNuGet=true) so libravia_native is referenced via Ravia.Native.ios instead of embedded." />
+  </Target>
 </Project>

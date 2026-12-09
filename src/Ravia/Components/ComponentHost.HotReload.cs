@@ -2,6 +2,12 @@ namespace Ravia;
 
 public sealed partial class ComponentHost
 {
+    /// <summary>
+    /// Monotonic counter incremented on the UI thread whenever <see cref="InvalidateForHotReload"/>
+    /// marks one or more mounted components dirty. Reading this property allocates 0 bytes.
+    /// </summary>
+    public long HotReloadGeneration { get; private set; }
+
     /// <inheritdoc />
     public void MarkComponentDirty(ComponentId id)
     {
@@ -223,6 +229,11 @@ public sealed partial class ComponentHost
                 MarkSlotDirty(slot);
                 count++;
             }
+        }
+
+        if (count > 0)
+        {
+            HotReloadGeneration++;
         }
 
         return count;

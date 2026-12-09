@@ -6,7 +6,6 @@
     <RootNamespace>Ravia.Host.Android</RootNamespace>
     <PackageId>Ravia.Host.Android</PackageId>
     <Description>Bare net11.0-android SurfaceView + ANativeWindow Vulkan host for Ravia UI (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
-    <IsPackable>false</IsPackable>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <RaviaAndroidProfile Condition="'$(Configuration)' == 'Release'">release</RaviaAndroidProfile>
     <RaviaAndroidProfile Condition="'$(RaviaAndroidProfile)' == ''">debug</RaviaAndroidProfile>
@@ -19,6 +18,7 @@
     <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,7 +32,7 @@
 
   <Target Name="BuildRaviaNativeAndroid"
           BeforeTargets="BeforeBuild;AssignTargetPaths;_AddNativeLibrariesToAar"
-          Condition="'$(RaviaBuildAndroidNativeRust)' == 'true'"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaBuildAndroidNativeRust)' == 'true'"
           Inputs="@(RaviaAndroidRustInputs)"
           Outputs="$(RaviaAndroidSharedLib)">
     <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os android --profile &quot;$(RaviaAndroidProfile)&quot; --crate-type cdylib --android-api 28" />
@@ -40,9 +40,15 @@
 
   <Target Name="AttachRaviaNativeAndroid"
           AfterTargets="BuildRaviaNativeAndroid"
-          BeforeTargets="AssignTargetPaths;_AddNativeLibrariesToAar">
+          BeforeTargets="AssignTargetPaths;_AddNativeLibrariesToAar"
+          Condition="'$(RaviaPackNuGet)' != 'true'">
     <ItemGroup Condition="Exists('$(RaviaAndroidSharedLib)')">
       <AndroidNativeLibrary Include="$(RaviaAndroidSharedLib)" Abi="arm64-v8a" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="_RequireRaviaPackNuGetAndroid" BeforeTargets="GenerateNuspec">
+    <Error Condition="'$(RaviaPackNuGet)' != 'true'"
+           Text="Pack Ravia.Host.Android via tools/pack-nuget.sh (-p:RaviaPackNuGet=true) so libravia_native is referenced via Ravia.Native.android-arm64 instead of embedded." />
   </Target>
 </Project>

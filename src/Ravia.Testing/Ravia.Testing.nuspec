@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Ravia.Testing</id>
+    <version>$version$</version>
+    <authors>Ravia UI Contributors</authors>
+    <license type="expression">Apache-2.0</license>
+    <projectUrl>https://github.com/ravia-ui/ravia</projectUrl>
+    <repository type="git" url="https://github.com/ravia-ui/ravia.git" />
+    <icon>ravia-nuget-icon-128.png</icon>
+    <readme>README.md</readme>
+    <description>Headless UI component testing harness, shared IRaviaDriver automation contract, pure-C# PNG golden/mockup heatmap diffing, Layout Geometry JSON dumps, automated visual/layout linters, and 0 B GC assertions for Ravia UI on .NET NativeAOT.</description>
+    <copyright>Copyright (c) Ravia UI Contributors</copyright>
+    <tags>ravia;ui;gpu;razor;nativeaot;flexbox;cross-platform;csharp;testing</tags>
+    <dependencies>
+      <group targetFramework="net11.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Native.osx-arm64" version="$version$" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-ios16.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-android28.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="bin/$configuration$/net11.0/Ravia.Testing.dll" target="lib/net11.0/Ravia.Testing.dll" />
+    <file src="bin/$configuration$/net11.0/Ravia.Testing.xml" target="lib/net11.0/Ravia.Testing.xml" />
+    <file src="bin/$configuration$/net11.0/Ravia.Testing.dll" target="lib/net11.0-ios16.0/Ravia.Testing.dll" />
+    <file src="bin/$configuration$/net11.0/Ravia.Testing.xml" target="lib/net11.0-ios16.0/Ravia.Testing.xml" />
+    <file src="bin/$configuration$/net11.0/Ravia.Testing.dll" target="lib/net11.0-android28.0/Ravia.Testing.dll" />
+    <file src="bin/$configuration$/net11.0/Ravia.Testing.xml" target="lib/net11.0-android28.0/Ravia.Testing.xml" />
+    <file src="buildTransitive/Ravia.Testing.targets" target="buildTransitive/Ravia.Testing.targets" />
+    <file src="buildTransitive/Ravia.Testing.targets" target="build/Ravia.Testing.targets" />
+    <file src="$repoRoot$/README.md" target="README.md" />
+    <file src="$repoRoot$/assets/brand/ravia-nuget-icon-128.png" target="ravia-nuget-icon-128.png" />
+  </files>
+</package>

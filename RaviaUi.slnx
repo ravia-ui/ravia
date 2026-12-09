@@ -26,6 +26,9 @@
     <Project Path="src/Ravia.Cli/Ravia.Cli.csproj" />
     <Project Path="src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
     <Project Path="src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
+    <Project Path="src/Ravia.Native.osx-arm64/Ravia.Native.osx-arm64.csproj" />
+    <Project Path="src/Ravia.Native.ios/Ravia.Native.ios.csproj" />
+    <Project Path="src/Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj" />

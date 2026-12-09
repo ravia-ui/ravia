@@ -4,12 +4,15 @@
     <TargetFramework>net11.0</TargetFramework>
 <!--#else-->
     <TargetFrameworks>net11.0;net11.0-ios;net11.0-android</TargetFrameworks>
+    <SupportedOSPlatformVersion Condition="'$(TargetFramework)' == 'net11.0-ios'">16.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'$(TargetFramework)' == 'net11.0-android'">28.0</SupportedOSPlatformVersion>
 <!--#endif-->
     <OutputType>Exe</OutputType>
     <AssemblyName>RaviaStarterApp</AssemblyName>
     <RootNamespace>RaviaStarterApp</RootNamespace>
     <ApplicationTitle>RaviaStarterApp</ApplicationTitle>
     <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
+    <PublishAot Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0'">true</PublishAot>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
   </PropertyGroup>

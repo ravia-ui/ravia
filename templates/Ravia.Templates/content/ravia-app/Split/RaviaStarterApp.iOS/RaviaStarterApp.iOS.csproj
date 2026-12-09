@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0-ios</TargetFramework>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
     <AssemblyName>RaviaStarterApp.iOS</AssemblyName>
     <RootNamespace>RaviaStarterApp.iOS</RootNamespace>
     <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
     <RaviaSingleProject>false</RaviaSingleProject>
+    <UseInterpreter Condition="'$(UseMonoRuntime)' == 'true' and ('$(Configuration)' == '' or '$(Configuration)' == 'Debug')">true</UseInterpreter>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
   </PropertyGroup>

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Ravia.App</AssemblyName>
     <PackageId>Ravia.App</PackageId>
-    <Description>Thin MSBuild props and targets for single-project multi-targeted (net11.0;net11.0-ios;net11.0-android) and --split Ravia UI applications with zero Microsoft.Maui.Controls.</Description>
+    <Description>TFM-grouped metapackage and thin MSBuild props/targets for single-project multi-targeted (net11.0;net11.0-ios;net11.0-android) and --split Ravia UI applications with zero Microsoft.Maui.Controls.</Description>
 
     <EnableDefaultItems>false</EnableDefaultItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
@@ -11,17 +11,20 @@
     <IsAotCompatible>false</IsAotCompatible>
     <EnableAotAnalyzer>false</EnableAotAnalyzer>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NoPackageAnalysis>true</NoPackageAnalysis>
     <RaviaSkipAnalyzers>true</RaviaSkipAnalyzers>
     <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+    <NuspecFile>Ravia.App.nuspec</NuspecFile>
+    <NuspecBasePath>$(MSBuildThisFileDirectory)</NuspecBasePath>
   </PropertyGroup>
 
   <ItemGroup>
     <Compile Remove="**/*" />
-    <None Include="buildTransitive/Ravia.App.props" Pack="true" PackagePath="buildTransitive/Ravia.App.props" />
-    <None Include="buildTransitive/Ravia.App.targets" Pack="true" PackagePath="buildTransitive/Ravia.App.targets" />
-    <None Include="buildTransitive/Ravia.App.props" Pack="true" PackagePath="build/Ravia.App.props" />
-    <None Include="buildTransitive/Ravia.App.targets" Pack="true" PackagePath="build/Ravia.App.targets" />
   </ItemGroup>
+
+  <Target Name="_SetRaviaAppNuspecProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec">
+    <PropertyGroup>
+      <NuspecProperties>version=$(PackageVersion);repoRoot=$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../..'))</NuspecProperties>
+    </PropertyGroup>
+  </Target>
 </Project>

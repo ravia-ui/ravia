@@ -7,7 +7,7 @@ RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj
 
-.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test coverage aot-check docs docs-serve pack bench ci clean
+.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test coverage aot-check docs docs-serve pack verify-nuget bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -230,8 +230,11 @@ docs-serve: ## Build and serve Ravia UI Learn locally at http://localhost:$(DOCS
 	pnpm --dir learn run api:gen
 	ASTRO_TELEMETRY_DISABLED=1 pnpm --dir learn exec astro dev --port $(DOCS_PORT) --host 127.0.0.1
 
-pack: ## Pack NuGet packages into artifacts/nuget/
-	dotnet pack $(DOTNET_SLN) -c Release -o artifacts/nuget
+pack: ## Build multi-RID native libraries and pack NuGet packages into artifacts/nuget/
+	tools/pack-nuget.sh
+
+verify-nuget: ## Verify packed NuGet packages end to end from an isolated local feed
+	tools/verify-nuget-feed.sh
 
 bench: ## Run benchmarks
 	@if [ -n "$(RUST_MANIFEST)" ]; then \

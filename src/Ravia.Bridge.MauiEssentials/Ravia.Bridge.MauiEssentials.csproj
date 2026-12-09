@@ -10,7 +10,6 @@
     <RootNamespace>Ravia.Bridge.MauiEssentials</RootNamespace>
     <PackageId>Ravia.Bridge.MauiEssentials</PackageId>
     <Description>Standalone Microsoft.Maui.Essentials mobile bridge adapter for Ravia UI (strictly zero Microsoft.Maui.Controls).</Description>
-    <IsPackable>false</IsPackable>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
   </PropertyGroup>
 

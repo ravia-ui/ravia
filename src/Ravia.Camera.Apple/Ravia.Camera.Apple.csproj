@@ -6,7 +6,9 @@
     <RootNamespace>Ravia.Camera.Apple</RootNamespace>
     <PackageId>Ravia.Camera.Apple</PackageId>
     <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework camera &amp; Vision barcode adapter for Ravia.Camera.</Description>
-    <IsPackable>false</IsPackable>
+    <IsPackable Condition="'$(RaviaPackCameraNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <_RaviaCameraAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaCameraApple.xcframework</_RaviaCameraAppleXcframework>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
@@ -23,5 +25,17 @@
   <ItemGroup>
     <None Include="buildTransitive/Ravia.Camera.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Apple.targets" />
     <None Include="buildTransitive/Ravia.Camera.Apple.targets" Pack="true" PackagePath="build/Ravia.Camera.Apple.targets" />
+    <None Include="$(_RaviaCameraAppleXcframework)/**/*"
+          Condition="'$(RaviaPackCameraNative)' == 'true' and Exists('$(_RaviaCameraAppleXcframework)/Info.plist')"
+          Pack="true"
+          PackagePath="native/build/RaviaCameraApple.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
+          Visible="false" />
   </ItemGroup>
+
+  <Target Name="_VerifyRaviaCameraAppleArtifacts"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(RaviaPackCameraNative)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaCameraAppleXcframework)/Info.plist')"
+           Text="Missing RaviaCameraApple.xcframework at '$(_RaviaCameraAppleXcframework)'. Run src/Ravia.Camera.Apple/native/build-xcframework.sh first." />
+  </Target>
 </Project>

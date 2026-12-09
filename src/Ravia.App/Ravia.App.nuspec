@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Ravia.App</id>
+    <version>$version$</version>
+    <authors>Ravia UI Contributors</authors>
+    <license type="expression">Apache-2.0</license>
+    <projectUrl>https://github.com/ravia-ui/ravia</projectUrl>
+    <repository type="git" url="https://github.com/ravia-ui/ravia.git" />
+    <icon>ravia-nuget-icon-128.png</icon>
+    <readme>README.md</readme>
+    <description>TFM-grouped metapackage and thin MSBuild props/targets for single-project multi-targeted (net11.0 [osx-arm64], net11.0-ios, net11.0-android) and --split Ravia UI applications with zero Microsoft.Maui.Controls.</description>
+    <copyright>Copyright (c) Ravia UI Contributors</copyright>
+    <tags>ravia;ui;gpu;razor;nativeaot;flexbox;cross-platform;csharp</tags>
+    <dependencies>
+      <group targetFramework="net11.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Navigation" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Controls" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Compiler" version="$version$" include="Analyzers,Build,BuildTransitive" exclude="Compile,Runtime" />
+        <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Native.osx-arm64" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Diagnostics" version="$version$" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-ios16.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Navigation" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Controls" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Compiler" version="$version$" include="Analyzers,Build,BuildTransitive" exclude="Compile,Runtime" />
+        <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host.iOS" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge.MauiEssentials" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Diagnostics" version="$version$" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-android28.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Navigation" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Controls" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Compiler" version="$version$" include="Analyzers,Build,BuildTransitive" exclude="Compile,Runtime" />
+        <dependency id="Ravia.Gpu" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Host.Android" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Bridge.MauiEssentials" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Diagnostics" version="$version$" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="buildTransitive/Ravia.App.props" target="buildTransitive/Ravia.App.props" />
+    <file src="buildTransitive/Ravia.App.targets" target="buildTransitive/Ravia.App.targets" />
+    <file src="buildTransitive/Ravia.App.props" target="build/Ravia.App.props" />
+    <file src="buildTransitive/Ravia.App.targets" target="build/Ravia.App.targets" />
+    <file src="$repoRoot$/README.md" target="README.md" />
+    <file src="$repoRoot$/assets/brand/ravia-nuget-icon-128.png" target="ravia-nuget-icon-128.png" />
+  </files>
+</package>

@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaNativeIosTargetsImported)' != 'true'">
+    <_RaviaNativeIosTargetsImported>true</_RaviaNativeIosTargetsImported>
+    <_RaviaNativeIosTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaNativeIosTargetPlatform>
+    <_RaviaNativeIosXcframework>$(MSBuildThisFileDirectory)../native/ios/ravia_native.xcframework</_RaviaNativeIosXcframework>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and Exists('$(_RaviaNativeIosXcframework)/Info.plist')">
+    <DirectPInvoke Include="ravia_native" />
+    <NativeReference Include="$(_RaviaNativeIosXcframework)">
+      <Kind>Static</Kind>
+      <ForceLoad>true</ForceLoad>
+      <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
+    </NativeReference>
+  </ItemGroup>
+</Project>

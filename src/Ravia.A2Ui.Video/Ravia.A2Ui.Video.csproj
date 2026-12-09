@@ -4,7 +4,6 @@
     <RootNamespace>Ravia.A2Ui.Video</RootNamespace>
     <PackageId>Ravia.A2Ui.Video</PackageId>
     <Description>Optional Ravia.Video adapter mounting Ravia's hardware-accelerated Video control for A2UI v1.0 Basic Catalog Video components.</Description>
-    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

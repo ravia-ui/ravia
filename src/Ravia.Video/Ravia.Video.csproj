@@ -4,7 +4,6 @@
     <RootNamespace>Ravia.Video</RootNamespace>
     <PackageId>Ravia.Video</PackageId>
     <Description>Zero-copy hardware YUV (NV12/P010) video playback and DRM NativeHost underlay players for Ravia UI.</Description>
-    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

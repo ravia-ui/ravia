@@ -15,6 +15,8 @@
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <IncludeSymbols>false</IncludeSymbols>
     <NoPackageAnalysis>true</NoPackageAnalysis>
+    <RaviaSkipNativeLib Condition="'$(RaviaPackNuGet)' == 'true'">true</RaviaSkipNativeLib>
+    <_RaviaCliNativeOsxDylib>$(MSBuildThisFileDirectory)../../native/target/release/libravia_native.dylib</_RaviaCliNativeOsxDylib>
   </PropertyGroup>
 
   <ItemGroup>
@@ -37,4 +39,24 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaPackNuGet)' == 'true' and Exists('$(_RaviaCliNativeOsxDylib)')">
+    <None Include="$(_RaviaCliNativeOsxDylib)"
+          Pack="true"
+          PackagePath="tools/net11.0/any/runtimes/osx-arm64/native/libravia_native.dylib"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_CleanStaleRaviaNativeBeforePackTool"
+          BeforeTargets="PackTool"
+          Condition="'$(RaviaPackNuGet)' == 'true'">
+    <Delete Files="$(PublishDir)libravia_native.dylib;$(PublishDir)libravia_native.so;$(PublishDir)ravia_native.dll" />
+  </Target>
+
+  <Target Name="_VerifyRaviaCliNativeArtifacts"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(RaviaPackNuGet)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaCliNativeOsxDylib)')"
+           Text="Missing Release macOS libravia_native.dylib at '$(_RaviaCliNativeOsxDylib)' for Ravia.Cli tool package." />
+  </Target>
 </Project>

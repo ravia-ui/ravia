@@ -5,6 +5,7 @@
     <AssemblyName>RaviaStarterApp.Desktop</AssemblyName>
     <RootNamespace>RaviaStarterApp.Desktop</RootNamespace>
     <RaviaSingleProject>false</RaviaSingleProject>
+    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
   </PropertyGroup>

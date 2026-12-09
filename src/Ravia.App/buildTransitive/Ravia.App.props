@@ -17,9 +17,18 @@
     <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == '' and '$(Configuration)' == 'Release'">false</HttpActivityPropagationSupport>
     <MetricsSupport Condition="'$(MetricsSupport)' == '' and '$(Configuration)' == 'Release'">false</MetricsSupport>
 
-    <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.0.1-alpha.1</RaviaVersion>
+    <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.1.0-alpha.1</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == '' and '$(RAVIA_REPO_ROOT)' != ''">$(RAVIA_REPO_ROOT)</RaviaRepoRoot>
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+
+    <!-- Early-evaluated platform defaults (needed before Sdk.targets for multi-targeted inner builds). -->
+    <SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == '' and '$(RaviaTargetPlatform)' == 'ios'">16.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == '' and '$(RaviaTargetPlatform)' == 'android'">28.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib Condition="'$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android'">true</RaviaExcludeDesktopNativeLib>
+    <AndroidManifest Condition="'$(RaviaTargetPlatform)' == 'android' and '$(AndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/Platforms/Android/AndroidManifest.xml')">Platforms/Android/AndroidManifest.xml</AndroidManifest>
+
+    <!-- Enable Mono interpreter on iOS Debug builds when running on Mono (no-op on .NET 11 CoreCLR iOS). -->
+    <UseInterpreter Condition="'$(UseInterpreter)' == '' and '$(UseMonoRuntime)' == 'true' and ('$(Configuration)' == '' or '$(Configuration)' == 'Debug') and '$(RaviaTargetPlatform)' == 'ios'">true</UseInterpreter>
 
     <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
   </PropertyGroup>

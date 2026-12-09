@@ -112,6 +112,15 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Authoring Libraries & Plugins',
+          items: [
+            { label: 'Ecosystem Overview & NuGet', slug: 'authoring' },
+            { label: 'Tier-1: Portable Component Libraries', slug: 'authoring/tier1-component-libraries' },
+            { label: 'Tier-2: GPU, Canvas & NativeHost Controls', slug: 'authoring/tier2-gpu-canvas-controls' },
+            { label: 'Tier-3: Federated Native Plugins (Swift/Kotlin/Rust)', slug: 'authoring/tier3-native-plugins' },
+          ],
+        },
+        {
           label: 'Reference',
           items: [
             { label: 'Compiler diagnostics (RAV)', slug: 'reference/compiler-diagnostics' },

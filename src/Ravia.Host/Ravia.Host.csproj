@@ -4,8 +4,6 @@
     <RootNamespace>Ravia.Host</RootNamespace>
     <PackageId>Ravia.Host</PackageId>
     <Description>Demand-driven 0% idle CPU frame loop and thin native desktop/mobile window hosts for Ravia UI.</Description>
-    <!-- Enable NuGet packing once Ravia.Gpu multi-RID native runtimes/ packages are published. -->
-    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
