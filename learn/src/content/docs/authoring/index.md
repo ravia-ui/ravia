@@ -13,14 +13,14 @@ Ravia UI separates reusable UI components, custom GPU primitives, and OS-native 
 | **Tier 2 — Custom GPU, `<Canvas>`, `<GpuViewport>` & `<NativeHost>` Controls** | `net11.0` draw-list / WGSL / external-texture controls + optional headless test doubles | `net11.0` (+ optional platform adapters) | `Ravia.Maps`, `Ravia.MapLibre`, `Ravia.Video` | `dotnet new ravialib` |
 | **Tier 3 — Federated Native Platform Plugins** | `Abstractions` (`net11.0`) + Apple Swift `.xcframework` (`net11.0;net11.0-ios`) + Android Kotlin `.aar` (`net11.0-android`) + optional Rust `<RaviaRustCrate>` | Multi-project federated packages | `Ravia.Camera`, `Ravia.Bridge.MauiEssentials`, `Ravia.Rust` | `dotnet new raviaplugin` |
 
-## Consuming `0.1.0-alpha.2` Packages via NuGet
+## Consuming `0.1.0-alpha.3` Packages via NuGet
 
 External applications and libraries consume Ravia UI directly through NuGet without checking out the `RaviaUi` repository:
 
 ```bash
 # Install templates and unified CLI
-dotnet new install Ravia.Templates::0.1.0-alpha.2
-dotnet tool install -g Ravia.Cli --version 0.1.0-alpha.2
+dotnet new install Ravia.Templates::0.1.0-alpha.3
+dotnet tool install -g Ravia.Cli --version 0.1.0-alpha.3
 
 # Scaffold a single-project multi-targeted app (Desktop + iOS + Android)
 dotnet new ravia -n MyApp

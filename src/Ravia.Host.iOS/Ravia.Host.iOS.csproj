@@ -17,6 +17,9 @@
     <RaviaIosUseXcframework Condition="'$(RaviaIosUseXcframework)' == ''">false</RaviaIosUseXcframework>
     <RaviaIosStaticLib>$(MSBuildThisFileDirectory)../../native/target/$(RaviaIosRustTriple)/$(RaviaIosProfile)/libravia_native.a</RaviaIosStaticLib>
     <RaviaIosXcframework>$(MSBuildThisFileDirectory)../../native/target/xcframework/$(RaviaIosProfile)/ravia_native.xcframework</RaviaIosXcframework>
+    <RaviaIosXcframeworkSliceDir Condition="'$(RaviaIosRid)' == 'ios-arm64'">ios-arm64</RaviaIosXcframeworkSliceDir>
+    <RaviaIosXcframeworkSliceDir Condition="'$(RaviaIosXcframeworkSliceDir)' == ''">ios-arm64-simulator</RaviaIosXcframeworkSliceDir>
+    <RaviaIosXcframeworkStaticLib>$(RaviaIosXcframework)/$(RaviaIosXcframeworkSliceDir)/libravia_native.a</RaviaIosXcframeworkStaticLib>
   </PropertyGroup>
 
   <ItemGroup>
@@ -59,12 +62,20 @@
       <ForceLoad>true</ForceLoad>
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
     </NativeReference>
-    <NativeReference Include="$(RaviaIosXcframework)" Condition="'$(RaviaIosUseXcframework)' == 'true'">
+    <NativeReference Include="$(RaviaIosXcframeworkStaticLib)" Condition="'$(RaviaIosUseXcframework)' == 'true'">
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
     </NativeReference>
   </ItemGroup>
+
+  <Target Name="_RaviaHostIosExportSymbols"
+          BeforeTargets="_ComputeLinkNativeExecutableInputs"
+          Condition="'$(RaviaPackNuGet)' != 'true' and '$(OutputType)' == 'Exe'">
+    <ItemGroup>
+      <_ProcessedReferenceNativeSymbol Condition="'$(_ExportSymbolsExplicitly)' == 'true'" Include="_ravia_%2A" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="_RequireRaviaPackNuGetIos" BeforeTargets="GenerateNuspec">
     <Error Condition="'$(RaviaPackNuGet)' != 'true'"

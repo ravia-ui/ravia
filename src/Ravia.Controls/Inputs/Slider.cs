@@ -23,6 +23,8 @@ public sealed class Slider : RaviaComponent
     private float _settledHeight;
     private float _trackLeft;
     private bool _dragging;
+    private bool _dragChanged;
+    private double _dragLastValue;
 
     /// <summary>Current slider value clamped to [<see cref="Min"/>, <see cref="Max"/>].</summary>
     [Parameter]
@@ -31,6 +33,14 @@ public sealed class Slider : RaviaComponent
     /// <summary>Zero-GC callback invoked whenever the slider value changes (supports <c>@bind-Value</c>).</summary>
     [Parameter]
     public RaviaCallback<double> ValueChanged { get; set; }
+
+    /// <summary>
+    /// Optional zero-GC callback invoked once when a user commits a changed value — on <c>PointerUp</c>
+    /// after a click-on-track or pointer drag, or immediately on <c>KeyDown</c> step changes.
+    /// Never invoked on <c>PointerMove</c> or <c>PointerCancel</c>.
+    /// </summary>
+    [Parameter]
+    public RaviaCallback<double> ValueCommitted { get; set; }
 
     /// <summary>Minimum allowed value (default <c>0</c>).</summary>
     [Parameter]
@@ -223,10 +233,23 @@ public sealed class Slider : RaviaComponent
     }
 
     /// <inheritdoc />
+    public override void OnUnmount()
+    {
+        _dragging = false;
+        _dragChanged = false;
+    }
+
+    /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
         if (Disabled || slotId != TrackSlotId)
         {
+            if (Disabled)
+            {
+                _dragging = false;
+                _dragChanged = false;
+            }
+
             return;
         }
 
@@ -234,6 +257,8 @@ public sealed class Slider : RaviaComponent
         {
             case UiEventKind.PointerDown:
                 _dragging = true;
+                _dragChanged = false;
+                _dragLastValue = Value;
                 UpdateFromPointerX(e.PointerX);
                 StateHasChanged();
                 break;
@@ -249,9 +274,16 @@ public sealed class Slider : RaviaComponent
             case UiEventKind.PointerUp:
                 if (_dragging)
                 {
-                    _dragging = false;
                     UpdateFromPointerX(e.PointerX);
+                    bool shouldCommit = _dragChanged;
+                    double committedValue = _dragLastValue;
+                    _dragging = false;
+                    _dragChanged = false;
                     StateHasChanged();
+                    if (shouldCommit)
+                    {
+                        ValueCommitted.Invoke(committedValue);
+                    }
                 }
 
                 break;
@@ -260,6 +292,7 @@ public sealed class Slider : RaviaComponent
                 if (_dragging)
                 {
                     _dragging = false;
+                    _dragChanged = false;
                     StateHasChanged();
                 }
 
@@ -294,7 +327,11 @@ public sealed class Slider : RaviaComponent
 
         double fraction = Math.Clamp((pointerX - (_trackLeft + ThumbHalfPt)) / usableWidth, 0.0, 1.0);
         double next = SanitizeValue(min + (fraction * (max - min)), min, max, Step);
-        CommitIfChanged(next);
+        if (CommitIfChanged(next, trackDrag: _dragging))
+        {
+            _dragChanged = true;
+            _dragLastValue = next;
+        }
     }
 
     private void HandleKeyDown(KeyCode key)
@@ -331,15 +368,22 @@ public sealed class Slider : RaviaComponent
                 return;
         }
 
-        CommitIfChanged(next);
+        if (CommitIfChanged(next, trackDrag: false))
+        {
+            ValueCommitted.Invoke(next);
+        }
     }
 
-    private void CommitIfChanged(double next)
+    private bool CommitIfChanged(double next, bool trackDrag)
     {
-        if (Math.Abs(next - Value) > 1e-12 || !double.IsFinite(Value))
+        double baseline = trackDrag && _dragChanged ? _dragLastValue : Value;
+        if (Math.Abs(next - baseline) > 1e-12 || !double.IsFinite(baseline))
         {
             ValueChanged.Invoke(next);
+            return true;
         }
+
+        return false;
     }
 
     private void ResolveBounds(out double min, out double max)

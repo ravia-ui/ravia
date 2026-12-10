@@ -692,7 +692,8 @@ public sealed partial class InteractionController
             anyHandled |= scrolled || scrollHooksDispatched || dispatched;
             remX = nextRemX;
             remY = nextRemY;
-            if (consumed || (MathF.Abs(remX) <= 0.01f && MathF.Abs(remY) <= 0.01f))
+            if (phase is not (ScrollPhase.Ended or ScrollPhase.Cancelled) &&
+                (consumed || (MathF.Abs(remX) <= 0.01f && MathF.Abs(remY) <= 0.01f)))
             {
                 break;
             }

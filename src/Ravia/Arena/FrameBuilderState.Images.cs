@@ -12,7 +12,8 @@ internal unsafe partial struct FrameBuilderState
         InteractionFlags interaction,
         ushort eventSlotId,
         string? altText = null,
-        in ImageDecodeConstraint decodeConstraint = default)
+        in ImageDecodeConstraint decodeConstraint = default,
+        bool gapless = false)
     {
         EnsureActive();
 
@@ -53,7 +54,8 @@ internal unsafe partial struct FrameBuilderState
                 in decodeConstraint,
                 immediateBucket,
                 needsPostLayout,
-                _componentHost.CurrentFrame);
+                _componentHost.CurrentFrame,
+                gapless);
 
             ref ImageSlotTable.ImageSlot slot = ref _componentHost.ImageSlots.GetSlotRef(slotIndex);
             ushort queryBucket = slot.TargetBucketPx;
@@ -73,7 +75,26 @@ internal unsafe partial struct FrameBuilderState
                     handle = lookup.Handle;
                     isReady = true;
                     slot.LastHandle = handle;
+                    slot.PreviousHandle = ImageHandle.None;
                 }
+                else if (lookup.Status == ImageLoadStatus.Failed)
+                {
+                    slot.PreviousHandle = ImageHandle.None;
+                }
+                else if (gapless &&
+                         slot.PreviousHandle.IsValid &&
+                         _componentHost.Images.IsHandleLive(slot.PreviousHandle))
+                {
+                    handle = slot.PreviousHandle;
+                    isReady = true;
+                }
+            }
+            else if (gapless &&
+                     slot.PreviousHandle.IsValid &&
+                     (_componentHost.Images is null || _componentHost.Images.IsHandleLive(slot.PreviousHandle)))
+            {
+                handle = slot.PreviousHandle;
+                isReady = true;
             }
         }
 

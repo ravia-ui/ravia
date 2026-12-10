@@ -213,7 +213,9 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
 
     /// <inheritdoc />
     public bool HasPendingPostLayoutSettle =>
-        _host.ScrollStates.HasPendingPostLayoutSettle || _host.HasUnsettledLayoutWaiters;
+        _host.ScrollStates.HasPendingPostLayoutSettle ||
+        _host.VirtualizeStates.HasPendingEnsureVisible ||
+        _host.HasUnsettledLayoutWaiters;
 
     /// <inheritdoc />
     public bool HasLayoutSettleWaiters => _host.HasPendingLayoutSettleWaiters;
@@ -725,6 +727,22 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
         }
 
         return handled;
+    }
+
+    /// <inheritdoc />
+    public bool OnTouchDownStopScrollMomentum(
+        float x,
+        float y,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        bool stopped = _interaction.HandleTouchDownStopScrollMomentum(arena, _host, x, y);
+        if (stopped && _host.HasDirtyComponents)
+        {
+            invalidation.MarkDirty();
+        }
+
+        return stopped;
     }
 
     /// <inheritdoc />

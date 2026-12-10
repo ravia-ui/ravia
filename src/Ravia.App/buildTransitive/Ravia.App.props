@@ -17,7 +17,7 @@
     <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == '' and '$(Configuration)' == 'Release'">false</HttpActivityPropagationSupport>
     <MetricsSupport Condition="'$(MetricsSupport)' == '' and '$(Configuration)' == 'Release'">false</MetricsSupport>
 
-    <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.1.0-alpha.2</RaviaVersion>
+    <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.1.0-alpha.3</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == '' and '$(RAVIA_REPO_ROOT)' != ''">$(RAVIA_REPO_ROOT)</RaviaRepoRoot>
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
 

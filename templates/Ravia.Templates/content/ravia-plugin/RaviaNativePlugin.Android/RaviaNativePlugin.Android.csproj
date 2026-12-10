@@ -14,7 +14,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <PackageId>__RAVIA_PACKAGE_ID__.Android</PackageId>
-    <Version>0.1.0-alpha.2</Version>
+    <Version>0.1.0-alpha.3</Version>
     <Description>Android Kotlin @JvmStatic .aar adapter for RaviaNativePlugin (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>

@@ -26,6 +26,7 @@ public sealed class TouchScrollGestureRecognizer
     private bool _hasActivePointer;
     private int _activePointerId;
     private bool _isDragging;
+    private bool _arrestedScrollMomentum;
     private float _downX;
     private float _downY;
     private float _lastX;
@@ -93,11 +94,12 @@ public sealed class TouchScrollGestureRecognizer
     /// <summary>Resets any in-flight touch gesture (e.g., on background transition).</summary>
     public void Reset()
     {
-        if (!_hasActivePointer && !_hasSecondPointer && !_isPinching)
+        if (!_hasActivePointer && !_hasSecondPointer && !_isPinching && !_arrestedScrollMomentum)
         {
             return;
         }
 
+        bool wasArrested = _arrestedScrollMomentum;
         if (_isPinching)
         {
             var cancelPinch = new PinchInputEvent(
@@ -116,6 +118,7 @@ public sealed class TouchScrollGestureRecognizer
         _hasSecondPointer = false;
         _isPinching = false;
         _isDragging = false;
+        _arrestedScrollMomentum = false;
         _velocityX = 0f;
         _velocityY = 0f;
         _pinchLastScale = 1f;
@@ -123,6 +126,18 @@ public sealed class TouchScrollGestureRecognizer
         if (_overlayCoordinator is not null)
         {
             _overlayCoordinator.SuppressActivationDuringTouch = false;
+        }
+
+        if (wasArrested)
+        {
+            var cancelScroll = new PointerInputEvent(
+                PointerEventKind.Scroll,
+                x: _lastX,
+                y: _lastY,
+                scrollPhase: ScrollPhase.Cancelled,
+                precise: true,
+                modality: InputModality.Touch);
+            _ = _controller.HandlePointerEvent(in cancelScroll);
         }
 
         _ = _controller.HandlePointerCancel();
@@ -165,9 +180,10 @@ public sealed class TouchScrollGestureRecognizer
             _secondX = e.X;
             _secondY = e.Y;
 
-            if (_isDragging)
+            if (_isDragging || _arrestedScrollMomentum)
             {
                 _isDragging = false;
+                _arrestedScrollMomentum = false;
                 var cancelScroll = new PointerInputEvent(
                     PointerEventKind.Scroll,
                     x: _lastX,
@@ -191,6 +207,7 @@ public sealed class TouchScrollGestureRecognizer
         _hasActivePointer = true;
         _activePointerId = e.PointerId;
         _isDragging = false;
+        _arrestedScrollMomentum = false;
         _downX = e.X;
         _downY = e.Y;
         _lastX = e.X;
@@ -202,6 +219,12 @@ public sealed class TouchScrollGestureRecognizer
         if (_overlayCoordinator is not null)
         {
             _overlayCoordinator.SuppressActivationDuringTouch = true;
+        }
+
+        if (_controller.HandleTouchDownStopScrollMomentum(e.X, e.Y))
+        {
+            _arrestedScrollMomentum = true;
+            return true;
         }
 
         var down = new PointerInputEvent(
@@ -291,6 +314,30 @@ public sealed class TouchScrollGestureRecognizer
 
         if (!_isDragging)
         {
+            if (_arrestedScrollMomentum)
+            {
+                float arrestDx = e.X - _downX;
+                float arrestDy = e.Y - _downY;
+                float resumeSlopSq = MathF.Min(_touchSlopSq, 16f);
+                if ((arrestDx * arrestDx) + (arrestDy * arrestDy) < resumeSlopSq)
+                {
+                    return false;
+                }
+
+                _arrestedScrollMomentum = false;
+                _isDragging = true;
+                var resumeScroll = new PointerInputEvent(
+                    PointerEventKind.Scroll,
+                    x: e.X,
+                    y: e.Y,
+                    scrollDeltaX: arrestDx,
+                    scrollDeltaY: arrestDy,
+                    scrollPhase: ScrollPhase.Began,
+                    precise: true,
+                    modality: InputModality.Touch);
+                return _controller.HandlePointerEvent(in resumeScroll) || _controller.IsDirty;
+            }
+
             if (_controller.HasActiveEdgePan ||
                 _controller.HasActiveHorizontalPan ||
                 _controller.HasActivePan ||
@@ -393,10 +440,12 @@ public sealed class TouchScrollGestureRecognizer
         }
 
         bool wasDragging = _isDragging;
+        bool wasArrested = _arrestedScrollMomentum;
         float releaseVx = _velocityX;
         float releaseVy = _velocityY;
         _hasActivePointer = false;
         _isDragging = false;
+        _arrestedScrollMomentum = false;
         _velocityX = 0f;
         _velocityY = 0f;
 
@@ -405,7 +454,7 @@ public sealed class TouchScrollGestureRecognizer
             _overlayCoordinator.SuppressActivationDuringTouch = false;
         }
 
-        if (wasDragging)
+        if (wasDragging || wasArrested)
         {
             var scrollEnd = new PointerInputEvent(
                 PointerEventKind.Scroll,
@@ -418,13 +467,16 @@ public sealed class TouchScrollGestureRecognizer
                 modality: InputModality.Touch);
             bool handled = _controller.HandlePointerEvent(in scrollEnd);
 
-            float speedSq = (releaseVx * releaseVx) + (releaseVy * releaseVy);
-            if (speedSq >= MinFlingVelocityPtPerSec * MinFlingVelocityPtPerSec)
+            if (wasDragging)
             {
-                // Finger moving upward (negative Y velocity) increases positive vertical scroll offset.
-                float scrollVx = Math.Clamp(-releaseVx, -MaxFlingVelocityPtPerSec, MaxFlingVelocityPtPerSec);
-                float scrollVy = Math.Clamp(-releaseVy, -MaxFlingVelocityPtPerSec, MaxFlingVelocityPtPerSec);
-                handled |= _controller.HandleTouchFling(e.X, e.Y, scrollVx, scrollVy);
+                float speedSq = (releaseVx * releaseVx) + (releaseVy * releaseVy);
+                if (speedSq >= MinFlingVelocityPtPerSec * MinFlingVelocityPtPerSec)
+                {
+                    // Finger moving upward (negative Y velocity) increases positive vertical scroll offset.
+                    float scrollVx = Math.Clamp(-releaseVx, -MaxFlingVelocityPtPerSec, MaxFlingVelocityPtPerSec);
+                    float scrollVy = Math.Clamp(-releaseVy, -MaxFlingVelocityPtPerSec, MaxFlingVelocityPtPerSec);
+                    handled |= _controller.HandleTouchFling(e.X, e.Y, scrollVx, scrollVy);
+                }
             }
 
             return handled || _controller.IsDirty;
@@ -482,8 +534,10 @@ public sealed class TouchScrollGestureRecognizer
         }
 
         bool wasDragging = _isDragging;
+        bool wasArrested = _arrestedScrollMomentum;
         _hasActivePointer = false;
         _isDragging = false;
+        _arrestedScrollMomentum = false;
         _velocityX = 0f;
         _velocityY = 0f;
 
@@ -492,7 +546,7 @@ public sealed class TouchScrollGestureRecognizer
             _overlayCoordinator.SuppressActivationDuringTouch = false;
         }
 
-        if (wasDragging)
+        if (wasDragging || wasArrested)
         {
             var cancelScroll = new PointerInputEvent(
                 PointerEventKind.Scroll,

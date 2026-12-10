@@ -134,6 +134,40 @@ public sealed partial class InteractionController
     }
 
     /// <summary>
+    /// Arrests any active scroll fling, deceleration, auto-scroll, or rubber-band momentum on scrollable
+    /// containers under (<paramref name="x"/>, <paramref name="y"/>) upon touch-down (0 B GC).
+    /// Returns <c>true</c> if at least one actively moving scroll container was stopped.
+    /// </summary>
+    public bool HandleTouchDownStopScrollMomentum(
+        FrameArena arena,
+        ComponentHost host,
+        float x,
+        float y)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        ArgumentNullException.ThrowIfNull(host);
+
+        if (!host.ScrollStates.HasActiveAnimations)
+        {
+            return false;
+        }
+
+        Span<HitTestMatch> chain = stackalloc HitTestMatch[MaxScrollChain];
+        int count = HitTester.HitTestChain(arena, x, y, InteractionFlags.Scrollable, chain);
+        bool stopped = false;
+        for (int i = 0; i < count; i++)
+        {
+            HitTestMatch target = chain[i];
+            if (host.ScrollStates.TryStopMomentum(target.ComponentId, target.StableKey, host))
+            {
+                stopped = true;
+            }
+        }
+
+        return stopped;
+    }
+
+    /// <summary>
     /// Queries the zero-GC <see cref="NativeTextInputOverlaySpec"/> for the currently focused
     /// <c>&lt;TextInput&gt;</c>, returning <c>false</c> when unfocused, read-only, clipped, occluded,
     /// or when native mobile overlay mode is disabled.

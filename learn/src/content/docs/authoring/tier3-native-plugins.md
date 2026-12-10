@@ -43,7 +43,7 @@ For Rust domain crates (e.g., `pt-engine`), add the `Ravia.Rust` NuGet package d
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.2" />
+  <PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.3" />
 </ItemGroup>
 
 <ItemGroup>
@@ -55,7 +55,7 @@ For Rust domain crates (e.g., `pt-engine`), add the `Ravia.Rust` NuGet package d
 ```
 
 :::note[NuGet vs. `RaviaRepoRoot` Mode]
-Use `<PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.2" />` in NuGet-mode apps. The `<EnableRaviaRust>true</EnableRaviaRust>` MSBuild switch in `Ravia.App.targets` applies to local `RaviaRepoRoot` monorepo builds only.
+Use `<PackageReference Include="Ravia.Rust" Version="0.1.0-alpha.3" />` in NuGet-mode apps. The `<EnableRaviaRust>true</EnableRaviaRust>` MSBuild switch in `Ravia.App.targets` applies to local `RaviaRepoRoot` monorepo builds only.
 :::
 
 ## 4. Packaging Native Assets (`buildTransitive/*.targets`)

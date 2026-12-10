@@ -799,7 +799,8 @@ public unsafe ref partial struct FrameBuilder
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
         ushort eventSlotId = ElementNode.NoEventSlot,
-        string? altText = null) =>
+        string? altText = null,
+        bool gapless = false) =>
         _state.Image(
             in style,
             in source,
@@ -809,7 +810,8 @@ public unsafe ref partial struct FrameBuilder
             stableKey,
             interaction,
             eventSlotId,
-            altText);
+            altText,
+            gapless: gapless);
 
     /// <summary>
     /// Opens a zero-GC <c>&lt;GpuViewport&gt;</c> container hosting an offscreen <see cref="IGpuViewport"/>

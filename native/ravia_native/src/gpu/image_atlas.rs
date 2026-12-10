@@ -290,7 +290,28 @@ impl ImageGpuCache {
                     current_frame,
                 );
                 atlas_recreated |= recreated;
-                ok
+                if ok {
+                    true
+                } else {
+                    // G24: Shelf atlas full with all tiles pinned on `current_frame` (or unable
+                    // to grow under standalone budget) — promote overflow tile to standalone
+                    // texture instead of dropping it and leaving visible thumbnails blank.
+                    let (fallback_ok, fallback_recreated) = self.upload_standalone(
+                        device,
+                        queue,
+                        standalone_layout,
+                        store,
+                        key,
+                        nat_w,
+                        nat_h,
+                        dec_w,
+                        dec_h,
+                        &rgba,
+                        current_frame,
+                    );
+                    atlas_recreated |= fallback_recreated;
+                    fallback_ok
+                }
             } else {
                 let (ok, recreated) = self.upload_standalone(
                     device,

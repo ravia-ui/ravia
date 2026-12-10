@@ -84,6 +84,41 @@ public sealed class VirtualizeStateTable
         }
     }
 
+    /// <summary>True when at least one <c>&lt;Virtualize&gt;</c> slot has a pending scroll-into-view settle pass.</summary>
+    public bool HasPendingEnsureVisible
+    {
+        get
+        {
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i] is { InUse: true, PendingEnsureVisibleIndex: >= 0, PendingEnsureVisiblePassesRemaining: > 0 })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Marks owners of any <c>&lt;Virtualize&gt;</c> slots bound to <paramref name="scrollSlotIndex"/> dirty.</summary>
+    internal void MarkScrollSlotDirty(int scrollSlotIndex, IComponentHost host)
+    {
+        if (scrollSlotIndex < 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            VirtualizeSlot? slot = _slots[i];
+            if (slot is { InUse: true } && slot.ScrollSlotIndex == scrollSlotIndex)
+            {
+                host.MarkComponentDirty(slot.OwnerId);
+            }
+        }
+    }
+
     /// <summary>
     /// Computes the visible item window and leading/trailing spacer extents for a <c>&lt;Virtualize&gt;</c>
     /// instance along <paramref name="orientation"/> in O(log N) with 0 B steady-state GC allocation.
@@ -100,21 +135,62 @@ public sealed class VirtualizeStateTable
         float viewportExtent,
         float gap,
         uint currentFrame,
-        Orientation orientation = Orientation.Vertical)
+        Orientation orientation = Orientation.Vertical) =>
+        BeginWindowCore(
+            ownerId,
+            stableKey,
+            itemCount,
+            estimatedItemSize,
+            overscan,
+            resetKey,
+            enclosingScrollSlotIndex,
+            scrollOffset,
+            viewportExtent,
+            gap,
+            currentFrame,
+            orientation,
+            ensureVisibleIndex: -1,
+            ensureVisibleMargin: 0f,
+            ensureVisibleKey: 0,
+            scrollStates: null,
+            out _,
+            out _);
+
+    internal VirtualizeWindow BeginWindowCore(
+        ComponentId ownerId,
+        uint stableKey,
+        int itemCount,
+        float estimatedItemSize,
+        int overscan,
+        int resetKey,
+        int enclosingScrollSlotIndex,
+        float scrollOffset,
+        float viewportExtent,
+        float gap,
+        uint currentFrame,
+        Orientation orientation,
+        int ensureVisibleIndex,
+        float ensureVisibleMargin,
+        int ensureVisibleKey,
+        ScrollStateTable? scrollStates,
+        out bool scrollOffsetAdjusted,
+        out float adjustedScrollOffset)
     {
+        scrollOffsetAdjusted = false;
+        adjustedScrollOffset = scrollOffset;
+
         float safeEstimated = float.IsFinite(estimatedItemSize) && estimatedItemSize > 1f ? estimatedItemSize : 40f;
         int safeCount = Math.Max(0, itemCount);
         int safeOverscan = Math.Clamp(overscan, 0, 64);
         float safeGap = float.IsFinite(gap) && gap > 0f ? gap : 0f;
         float safeScroll = float.IsFinite(scrollOffset) && scrollOffset > 0f ? scrollOffset : 0f;
         float safeViewport = float.IsFinite(viewportExtent) && viewportExtent > 0f ? viewportExtent : safeEstimated * 10f;
+        float safeMargin = float.IsFinite(ensureVisibleMargin) && ensureVisibleMargin > 0f ? ensureVisibleMargin : 0f;
 
         int slotIdx = FindOrAllocate(ownerId, stableKey);
         VirtualizeSlot slot = _slots[slotIdx]!;
         slot.VisitedFrame = currentFrame;
         slot.ScrollSlotIndex = enclosingScrollSlotIndex;
-        slot.LastScrollOffset = safeScroll;
-        slot.LastViewportExtent = safeViewport;
         slot.Gap = safeGap;
         slot.VisibleCount = 0;
 
@@ -131,10 +207,101 @@ public sealed class VirtualizeStateTable
 
         if (safeCount == 0)
         {
+            slot.LastScrollOffset = safeScroll;
+            slot.LastViewportExtent = safeViewport;
+            slot.LastEnsureVisibleIndex = ensureVisibleIndex;
+            slot.LastEnsureVisibleKey = ensureVisibleKey;
+            slot.PendingEnsureVisibleIndex = -1;
+            slot.PendingEnsureVisiblePassesRemaining = 0;
             return new VirtualizeWindow(slotIdx, 0, 0, 0f, 0f, orientation);
         }
 
-        float itemStep = safeEstimated + safeGap;
+        float totalExtent = slot.GetPrefixExtent(safeCount, safeGap);
+        if (safeCount > 0 && safeGap > 0f)
+        {
+            // Prefix extent includes trailing gap per item; remove final trailing gap.
+            totalExtent = MathF.Max(0f, totalExtent - safeGap);
+        }
+
+        bool isHorizontal = orientation == Orientation.Horizontal;
+        bool ensureRequested =
+            ensureVisibleIndex >= 0 &&
+            ensureVisibleIndex < safeCount &&
+            (ensureVisibleIndex != slot.LastEnsureVisibleIndex ||
+             ensureVisibleKey != slot.LastEnsureVisibleKey ||
+             needsReset);
+
+        slot.LastEnsureVisibleIndex = ensureVisibleIndex;
+        slot.LastEnsureVisibleKey = ensureVisibleKey;
+
+        if (ensureRequested &&
+            enclosingScrollSlotIndex >= 0 &&
+            scrollStates is not null &&
+            scrollStates.TryGetSlotLayoutInfo(
+                enclosingScrollSlotIndex,
+                out _,
+                out _,
+                out bool hasMeasuredLayout,
+                out bool allowsX,
+                out bool allowsY))
+        {
+            bool axisAllowed = isHorizontal ? allowsX : allowsY;
+            if (axisAllowed)
+            {
+                slot.PendingEnsureVisibleIndex = ensureVisibleIndex;
+                slot.PendingEnsureVisibleMargin = safeMargin;
+                slot.PendingEnsureVisiblePassesRemaining = 2;
+
+                if (hasMeasuredLayout && safeViewport > 0f)
+                {
+                    float itemStart = slot.GetPrefixExtent(ensureVisibleIndex, safeGap);
+                    float itemEnd = itemStart + slot.GetItemExtent(ensureVisibleIndex);
+                    float maxOff = MathF.Max(0f, totalExtent - safeViewport);
+                    float target = ScrollStateTable.ComputeEnsureVisibleOffset(
+                        safeScroll,
+                        safeViewport,
+                        itemStart,
+                        itemEnd,
+                        safeMargin,
+                        maxOff);
+
+                    if (MathF.Abs(target - safeScroll) > 0.5f)
+                    {
+                        float? tx = isHorizontal ? target : null;
+                        float? ty = isHorizontal ? null : target;
+                        float minW = isHorizontal ? totalExtent : 0f;
+                        float minH = isHorizontal ? 0f : totalExtent;
+                        if (scrollStates.TrySetOffsetImmediate(
+                                enclosingScrollSlotIndex,
+                                tx,
+                                ty,
+                                minW,
+                                minH,
+                                out float appliedX,
+                                out float appliedY))
+                        {
+                            safeScroll = isHorizontal ? appliedX : appliedY;
+                            scrollOffsetAdjusted = true;
+                            adjustedScrollOffset = safeScroll;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                slot.PendingEnsureVisibleIndex = -1;
+                slot.PendingEnsureVisiblePassesRemaining = 0;
+            }
+        }
+        else if (ensureVisibleIndex < 0 || ensureVisibleIndex >= safeCount)
+        {
+            slot.PendingEnsureVisibleIndex = -1;
+            slot.PendingEnsureVisiblePassesRemaining = 0;
+        }
+
+        slot.LastScrollOffset = safeScroll;
+        slot.LastViewportExtent = safeViewport;
+
         int firstVisible = slot.FindIndexForOffset(safeScroll, safeGap);
         int lastVisible = slot.FindIndexForOffset(safeScroll + safeViewport, safeGap);
         int start = Math.Max(0, firstVisible - safeOverscan);
@@ -146,20 +313,12 @@ public sealed class VirtualizeStateTable
             end = start + MaxVisibleTrackedItems;
         }
 
-        float totalExtent = slot.GetPrefixExtent(safeCount, safeGap);
-        if (safeCount > 0 && safeGap > 0f)
-        {
-            // Prefix extent includes trailing gap per item; remove final trailing gap.
-            totalExtent = MathF.Max(0f, totalExtent - safeGap);
-        }
-
         float leadingOffset = slot.GetPrefixExtent(start, safeGap);
         float endOffset = slot.GetPrefixExtent(end, safeGap);
         // Compensate for Taffy inserting gap between a non-zero spacer and the adjacent item.
         float leadingSpacer = start > 0 ? MathF.Max(0f, leadingOffset - safeGap) : 0f;
         float trailingRaw = MathF.Max(0f, totalExtent - (end > 0 ? MathF.Max(0f, endOffset - safeGap) : 0f));
         float trailingSpacer = end < safeCount ? MathF.Max(0f, trailingRaw - safeGap) : 0f;
-        _ = itemStep;
 
         return new VirtualizeWindow(slotIdx, start, end, leadingSpacer, trailingSpacer, orientation);
     }
@@ -249,17 +408,26 @@ public sealed class VirtualizeStateTable
             }
 
             if (slot.ScrollSlotIndex >= 0 &&
-                scrollStates.TryGetMetrics(slot.ScrollSlotIndex, out _, out _, out float actualVpW, out float actualVpH, out _, out _))
+                scrollStates.TryGetMetrics(
+                    slot.ScrollSlotIndex,
+                    out float actualOffX,
+                    out float actualOffY,
+                    out float actualVpW,
+                    out float actualVpH,
+                    out float actualContentW,
+                    out float actualContentH))
             {
                 if (MathF.Abs(scrollDeltaCompensation) > 0.01f)
                 {
                     if (isHorizontal)
                     {
                         scrollStates.CompensateOffsetX(slot.ScrollSlotIndex, scrollDeltaCompensation);
+                        actualOffX = MathF.Max(0f, actualOffX + scrollDeltaCompensation);
                     }
                     else
                     {
                         scrollStates.CompensateOffsetY(slot.ScrollSlotIndex, scrollDeltaCompensation);
+                        actualOffY = MathF.Max(0f, actualOffY + scrollDeltaCompensation);
                     }
 
                     dirty = true;
@@ -270,6 +438,25 @@ public sealed class VirtualizeStateTable
                 {
                     dirty = true;
                 }
+
+                if (slot.PendingEnsureVisibleIndex >= 0)
+                {
+                    dirty |= SettlePendingEnsureVisible(
+                        slot,
+                        arena,
+                        boxes,
+                        scrollStates,
+                        isHorizontal,
+                        actualOffX,
+                        actualOffY,
+                        actualVpExtent,
+                        isHorizontal ? actualContentW : actualContentH);
+                }
+            }
+            else if (slot.PendingEnsureVisibleIndex >= 0)
+            {
+                slot.PendingEnsureVisibleIndex = -1;
+                slot.PendingEnsureVisiblePassesRemaining = 0;
             }
 
             if (dirty)
@@ -347,6 +534,130 @@ public sealed class VirtualizeStateTable
         }
     }
 
+    private static bool SettlePendingEnsureVisible(
+        VirtualizeSlot slot,
+        FrameArena arena,
+        ReadOnlySpan<LayoutBox> boxes,
+        ScrollStateTable scrollStates,
+        bool isHorizontal,
+        float actualOffX,
+        float actualOffY,
+        float actualVpExtent,
+        float actualContentExtent)
+    {
+        int targetIdx = slot.PendingEnsureVisibleIndex;
+        if (targetIdx < 0 ||
+            targetIdx >= slot.ItemCount ||
+            slot.PendingEnsureVisiblePassesRemaining <= 0 ||
+            actualVpExtent <= 0f ||
+            !scrollStates.TryGetSlotLayoutInfo(
+                slot.ScrollSlotIndex,
+                out _,
+                out uint contentNodeIdx,
+                out bool hasMeasuredLayout,
+                out bool allowsX,
+                out bool allowsY))
+        {
+            slot.PendingEnsureVisibleIndex = -1;
+            slot.PendingEnsureVisiblePassesRemaining = 0;
+            return false;
+        }
+
+        bool axisAllowed = isHorizontal ? allowsX : allowsY;
+        if (!axisAllowed || !hasMeasuredLayout)
+        {
+            slot.PendingEnsureVisibleIndex = -1;
+            slot.PendingEnsureVisiblePassesRemaining = 0;
+            return false;
+        }
+
+        slot.PendingEnsureVisiblePassesRemaining--;
+        float currentOffset = isHorizontal ? actualOffX : actualOffY;
+        float margin = slot.PendingEnsureVisibleMargin;
+
+        // Stage 1 / 2: if target item is currently rendered, refine using its exact laid-out
+        // content-space bounds (accounting for prefix siblings, padding, and variable sizes).
+        uint renderedNodeIdx = ElementNode.NoneIndex;
+        for (int v = 0; v < slot.VisibleCount; v++)
+        {
+            if (slot.VisibleItems[v].ItemIndex == targetIdx)
+            {
+                renderedNodeIdx = slot.VisibleItems[v].NodeIndex;
+                break;
+            }
+        }
+
+        float itemStart;
+        float itemEnd;
+        float minContentFloor = actualContentExtent;
+        bool wasRendered = false;
+
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        if (renderedNodeIdx != ElementNode.NoneIndex &&
+            renderedNodeIdx < (uint)boxes.Length &&
+            contentNodeIdx < (uint)nodes.Length &&
+            contentNodeIdx < (uint)boxes.Length)
+        {
+            wasRendered = true;
+            ScrollStateTable.ComputeContentSpaceBounds(
+                in boxes[(int)renderedNodeIdx],
+                in boxes[(int)contentNodeIdx],
+                in nodes[(int)contentNodeIdx],
+                out float cx,
+                out float cy,
+                out float cw,
+                out float ch);
+            itemStart = isHorizontal ? cx : cy;
+            itemEnd = itemStart + (isHorizontal ? cw : ch);
+        }
+        else
+        {
+            float fenwickTotal = slot.GetPrefixExtent(slot.ItemCount, slot.Gap);
+            if (slot.ItemCount > 0 && slot.Gap > 0f)
+            {
+                fenwickTotal = MathF.Max(0f, fenwickTotal - slot.Gap);
+            }
+
+            minContentFloor = MathF.Max(actualContentExtent, fenwickTotal);
+            itemStart = slot.GetPrefixExtent(targetIdx, slot.Gap);
+            itemEnd = itemStart + slot.GetItemExtent(targetIdx);
+        }
+
+        float maxOff = MathF.Max(0f, minContentFloor - actualVpExtent);
+        float targetOffset = ScrollStateTable.ComputeEnsureVisibleOffset(
+            currentOffset,
+            actualVpExtent,
+            itemStart,
+            itemEnd,
+            margin,
+            maxOff);
+
+        bool moved = false;
+        if (MathF.Abs(targetOffset - currentOffset) > 0.5f)
+        {
+            float? tx = isHorizontal ? targetOffset : null;
+            float? ty = isHorizontal ? null : targetOffset;
+            float minW = isHorizontal ? minContentFloor : 0f;
+            float minH = isHorizontal ? 0f : minContentFloor;
+            moved = scrollStates.TrySetOffsetImmediate(
+                slot.ScrollSlotIndex,
+                tx,
+                ty,
+                minW,
+                minH,
+                out _,
+                out _);
+        }
+
+        if ((wasRendered && !moved) || slot.PendingEnsureVisiblePassesRemaining <= 0)
+        {
+            slot.PendingEnsureVisibleIndex = -1;
+            slot.PendingEnsureVisiblePassesRemaining = 0;
+        }
+
+        return moved;
+    }
+
     private int FindOrAllocate(ComponentId ownerId, uint stableKey)
     {
         int freeIdx = -1;
@@ -407,6 +718,11 @@ public sealed class VirtualizeStateTable
         public uint VisitedFrame;
         public int VisibleCount;
         public bool HasInitialMeasurement;
+        public int LastEnsureVisibleIndex = -1;
+        public int LastEnsureVisibleKey;
+        public int PendingEnsureVisibleIndex = -1;
+        public float PendingEnsureVisibleMargin;
+        public int PendingEnsureVisiblePassesRemaining;
         public readonly VisibleItemRecord[] VisibleItems = new VisibleItemRecord[MaxVisibleTrackedItems];
 
         private float[] _measuredExtents = Array.Empty<float>();
@@ -491,6 +807,11 @@ public sealed class VirtualizeStateTable
             InUse = false;
             VisibleCount = 0;
             ItemCount = -1;
+            LastEnsureVisibleIndex = -1;
+            LastEnsureVisibleKey = 0;
+            PendingEnsureVisibleIndex = -1;
+            PendingEnsureVisibleMargin = 0f;
+            PendingEnsureVisiblePassesRemaining = 0;
             _measuredExtents = Array.Empty<float>();
             _fenwick = Array.Empty<float>();
         }

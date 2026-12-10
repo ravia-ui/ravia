@@ -583,6 +583,7 @@ internal sealed partial class RazorCodeEmitter
         // Isolate emitter state stacks so the lifted method cannot reference outer Render() locals.
         StringBuilder savedBody = _renderBody;
         var savedTextScopes = new List<TextStyleScopeFrame>(_textStyleScopes);
+        var savedNodeExtScopes = new List<NodeExtScopeFrame>(_nodeExtScopes);
         var savedEnclosingKeys = new List<string>(_enclosingElementKeys);
         var savedKeyScopes = new List<KeyScopeFrame>(_keyScopes);
         var savedContextVars = new List<string>(_activeContextVars);
@@ -593,6 +594,7 @@ internal sealed partial class RazorCodeEmitter
         {
             _renderBody = fragBody;
             _textStyleScopes.Clear();
+            _nodeExtScopes.Clear();
             _enclosingElementKeys.Clear();
             _keyScopes.Clear();
             _keyScopes.Add(new KeyScopeFrame(isExplicitKey: true, "__scopeKey"));
@@ -611,6 +613,8 @@ internal sealed partial class RazorCodeEmitter
             _renderBody = savedBody;
             _textStyleScopes.Clear();
             _textStyleScopes.AddRange(savedTextScopes);
+            _nodeExtScopes.Clear();
+            _nodeExtScopes.AddRange(savedNodeExtScopes);
             _enclosingElementKeys.Clear();
             _enclosingElementKeys.AddRange(savedEnclosingKeys);
             _keyScopes.Clear();

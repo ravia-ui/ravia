@@ -129,6 +129,7 @@ public sealed partial class ImageCacheManager
             created.Metadata = metadata;
             _entries[key] = created;
             _handleToKey[handle] = key;
+            RecordNaturalSize(in source, in metadata);
             resolvedMetadata = metadata;
             return new ImageLookupResult(ImageLoadStatus.Ready, handle);
         }
@@ -298,5 +299,81 @@ public sealed partial class ImageCacheManager
         {
             ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    private readonly struct NaturalSizeKey : IEquatable<NaturalSizeKey>
+    {
+        public readonly ImageSourceKind Kind;
+        public readonly object? ResourceOwner;
+        public readonly string Location;
+
+        public NaturalSizeKey(ImageSourceKind kind, object? resourceOwner, string location)
+        {
+            Kind = kind;
+            ResourceOwner = resourceOwner;
+            Location = location;
+        }
+
+        public bool Equals(NaturalSizeKey other) =>
+            Kind == other.Kind &&
+            ReferenceEquals(ResourceOwner, other.ResourceOwner) &&
+            string.Equals(Location, other.Location, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is NaturalSizeKey other && Equals(other);
+
+        public override int GetHashCode() =>
+            HashCode.Combine(
+                (byte)Kind,
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(ResourceOwner),
+                StringComparer.Ordinal.GetHashCode(Location));
+    }
+
+    internal bool IsHandleLive(ImageHandle handle) =>
+        !_disposed && handle.IsValid && _handleToKey.ContainsKey(handle);
+
+    /// <summary>
+    /// Returns the unscaled natural pixel dimensions of <paramref name="source"/> when it has been
+    /// decoded at any resolution bucket in this cache (O(1), 0 B GC).
+    /// </summary>
+    public bool TryGetNaturalSize(in ImageSource source, out uint naturalWidth, out uint naturalHeight)
+    {
+        if (!_disposed &&
+            !source.IsEmpty &&
+            source.Kind != ImageSourceKind.NativeHandle &&
+            !string.IsNullOrEmpty(source.Location))
+        {
+            var key = new NaturalSizeKey(source.Kind, source.ResourceOwner, source.Location);
+            if (_naturalSizes.TryGetValue(key, out DecodedImageMetadata meta) &&
+                meta.NaturalWidth > 0 &&
+                meta.NaturalHeight > 0)
+            {
+                naturalWidth = meta.NaturalWidth;
+                naturalHeight = meta.NaturalHeight;
+                return true;
+            }
+        }
+
+        naturalWidth = 0;
+        naturalHeight = 0;
+        return false;
+    }
+
+    private void RecordNaturalSize(in ImageSource source, in DecodedImageMetadata metadata)
+    {
+        if (source.IsEmpty ||
+            source.Kind == ImageSourceKind.NativeHandle ||
+            string.IsNullOrEmpty(source.Location) ||
+            metadata.NaturalWidth == 0 ||
+            metadata.NaturalHeight == 0)
+        {
+            return;
+        }
+
+        if (_naturalSizes.Count >= MaxCacheEntries)
+        {
+            _naturalSizes.Clear();
+        }
+
+        _naturalSizes[new NaturalSizeKey(source.Kind, source.ResourceOwner, source.Location)] = metadata;
     }
 }

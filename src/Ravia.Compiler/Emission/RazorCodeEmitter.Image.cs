@@ -29,6 +29,7 @@ internal sealed partial class RazorCodeEmitter
         bool srcIsStaticLiteral = false;
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
+        string? gaplessExpr = null;
         ImageCropAttributes cropAttrs = default;
         ImageDecodeAttributes decodeAttrs = default;
         var boundEvents = new List<BoundEvent>();
@@ -77,6 +78,10 @@ internal sealed partial class RazorCodeEmitter
             else if (string.Equals(attr.Name, "Placeholder", StringComparison.Ordinal))
             {
                 placeholderExpr = ParsePlaceholderColorAttr(attr);
+            }
+            else if (string.Equals(attr.Name, "Gapless", StringComparison.Ordinal))
+            {
+                gaplessExpr = ParseBoolAttr(attr, "Gapless", "Image");
             }
             else if (TryParseImageCropAttribute(attr, "Image", ref cropAttrs))
             {
@@ -180,6 +185,11 @@ internal sealed partial class RazorCodeEmitter
         if (effectiveAltExpr is not null)
         {
             _renderBody.Append(", altText: ").Append(effectiveAltExpr);
+        }
+
+        if (gaplessExpr is not null)
+        {
+            _renderBody.Append(", gapless: ").Append(gaplessExpr);
         }
 
         _renderBody.AppendLine(");");

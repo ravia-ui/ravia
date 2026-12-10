@@ -637,6 +637,19 @@ public interface IRaviaScene
         return false;
     }
 
+    /// <summary>Arrests active scroll momentum on any moving scrollable container under (<paramref name="x"/>, <paramref name="y"/>) on touch-down.</summary>
+    bool OnTouchDownStopScrollMomentum(
+        float x,
+        float y,
+        FrameArena arena,
+        ref SceneInvalidation invalidation)
+    {
+        _ = x;
+        _ = y;
+        _ = arena;
+        return false;
+    }
+
     /// <summary>Broadcasts an OS application lifecycle state change to mounted components.</summary>
     void OnLifecycleChanged(AppLifecycleState state, ref SceneInvalidation invalidation)
     {

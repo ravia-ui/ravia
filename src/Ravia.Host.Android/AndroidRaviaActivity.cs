@@ -151,7 +151,7 @@ public abstract partial class AndroidRaviaActivity : Activity
 
         if (appConfig is not null)
         {
-            var bridgeServices = new RaviaBridgeServices();
+            RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
                 bridgeServices,

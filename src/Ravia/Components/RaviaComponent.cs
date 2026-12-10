@@ -912,6 +912,23 @@ public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
     public virtual bool HandleTextInput(uint stableKey, ReadOnlySpan<byte> utf8) => false;
 
     /// <summary>
+    /// Returns the unscaled natural pixel dimensions of a previously decoded <see cref="ImageSource"/>
+    /// from the host's <see cref="ImageCacheManager"/> (O(1), 0 B GC).
+    /// </summary>
+    protected bool TryGetImageNaturalSize(in ImageSource source, out uint naturalWidth, out uint naturalHeight)
+    {
+        ImageCacheManager? images = _host?.Images;
+        if (images is not null)
+        {
+            return images.TryGetNaturalSize(in source, out naturalWidth, out naturalHeight);
+        }
+
+        naturalWidth = 0;
+        naturalHeight = 0;
+        return false;
+    }
+
+    /// <summary>
     /// Invoked once when this component is unmounted and pruned from its <see cref="IComponentHost"/>
     /// (followed automatically by <see cref="IDisposable.Dispose"/> when implemented).
     /// </summary>

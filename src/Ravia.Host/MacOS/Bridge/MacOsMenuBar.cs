@@ -4,13 +4,203 @@ using Ravia.Bridge;
 namespace Ravia.Host.MacOS.Bridge;
 
 /// <summary>
+/// Pure-C# descriptor for an item inside the default macOS index-0 Application menu.
+/// </summary>
+internal readonly record struct MacOsDefaultAppMenuItemSpec(
+    string Title,
+    string SelectorName,
+    string KeyEquivalent,
+    ulong ModifierMask,
+    bool IsSeparator,
+    bool IsQuitAction);
+
+/// <summary>
 /// NativeAOT-safe macOS <c>NSApplication.mainMenu</c> implementation of <see cref="IMenuBar"/>.
 /// Automatically synthesizes the required macOS Application menu at index <c>0</c>
-/// (with <c>Quit Cmd+Q</c> wired to <see cref="IBridgeHostContext.RequestClose"/>) ahead of caller-supplied sections.
+/// (with <c>Hide</c>, <c>Hide Others</c>, <c>Show All</c>, and <c>Quit Cmd+Q</c> wired to
+/// <see cref="IBridgeHostContext.RequestClose"/>) ahead of caller-supplied sections.
 /// </summary>
 internal sealed class MacOsMenuBar : IMenuBar, IDisposable
 {
-    private const long QuitMenuItemTag = -1;
+    internal const long QuitMenuItemTag = -1;
+
+    /// <summary>
+    /// Builds the standard macOS index-0 Application menu specification for <paramref name="appTitle"/>
+    /// (falling back to <c>"Ravia App"</c> when blank).
+    /// </summary>
+    internal static MacOsDefaultAppMenuItemSpec[] BuildDefaultAppMenuSpec(string? appTitle)
+    {
+        string appName = string.IsNullOrWhiteSpace(appTitle) ? "Ravia App" : appTitle.Trim();
+        return
+        [
+            new MacOsDefaultAppMenuItemSpec(
+                $"Hide {appName}",
+                "hide:",
+                "h",
+                MacOsMenuBuilder.NsEventModifierFlagCommand,
+                IsSeparator: false,
+                IsQuitAction: false),
+            new MacOsDefaultAppMenuItemSpec(
+                "Hide Others",
+                "hideOtherApplications:",
+                "h",
+                MacOsMenuBuilder.NsEventModifierFlagCommand | MacOsMenuBuilder.NsEventModifierFlagOption,
+                IsSeparator: false,
+                IsQuitAction: false),
+            new MacOsDefaultAppMenuItemSpec(
+                "Show All",
+                "unhideAllApplications:",
+                string.Empty,
+                0UL,
+                IsSeparator: false,
+                IsQuitAction: false),
+            new MacOsDefaultAppMenuItemSpec(
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                0UL,
+                IsSeparator: true,
+                IsQuitAction: false),
+            new MacOsDefaultAppMenuItemSpec(
+                $"Quit {appName}",
+                "onMenuItem:",
+                "q",
+                MacOsMenuBuilder.NsEventModifierFlagCommand,
+                IsSeparator: false,
+                IsQuitAction: true),
+        ];
+    }
+
+    /// <summary>
+    /// Allocates a retained <c>NSMenuItem</c> hosting the standard macOS Application submenu
+    /// (<c>Hide</c>, <c>Hide Others</c>, <c>Show All</c>, separator, <c>Quit Cmd+Q</c>).
+    /// Caller owns the returned <c>+1</c> retain count.
+    /// </summary>
+    [ExcludeFromCodeCoverage]
+    internal static nint CreateRetainedApplicationMenuItem(
+        string? appTitle,
+        nint nsApp,
+        nint quitTarget,
+        long quitTag)
+    {
+        string appName = string.IsNullOrWhiteSpace(appTitle) ? "Ravia App" : appTitle.Trim();
+        nint menuCls = ObjCRuntime.GetClass("NSMenu");
+        nint itemCls = ObjCRuntime.GetClass("NSMenuItem");
+        nint selAlloc = ObjCRuntime.RegisterSelector("alloc");
+        nint selInitTitle = ObjCRuntime.RegisterSelector("initWithTitle:");
+        nint selInitItem = ObjCRuntime.RegisterSelector("initWithTitle:action:keyEquivalent:");
+        nint selAddItem = ObjCRuntime.RegisterSelector("addItem:");
+        nint selSetSubmenu = ObjCRuntime.RegisterSelector("setSubmenu:");
+        nint selSetTarget = ObjCRuntime.RegisterSelector("setTarget:");
+        nint selSetTag = ObjCRuntime.RegisterSelector("setTag:");
+        nint selSetModMask = ObjCRuntime.RegisterSelector("setKeyEquivalentModifierMask:");
+        nint selSeparatorItem = ObjCRuntime.RegisterSelector("separatorItem");
+        nint selRelease = ObjCRuntime.RegisterSelector("release");
+
+        nint appTopItem = ObjCRuntime.MsgSend_IntPtr_IntPtr_IntPtr_IntPtr(
+            ObjCRuntime.MsgSend_IntPtr(itemCls, selAlloc),
+            selInitItem,
+            ObjCRuntime.CreateNSString(appName),
+            0,
+            ObjCRuntime.CreateNSString(string.Empty));
+        if (appTopItem == 0)
+        {
+            return 0;
+        }
+
+        nint appSubMenu = ObjCRuntime.MsgSend_IntPtr_IntPtr(
+            ObjCRuntime.MsgSend_IntPtr(menuCls, selAlloc),
+            selInitTitle,
+            ObjCRuntime.CreateNSString(appName));
+        if (appSubMenu == 0)
+        {
+            ObjCRuntime.MsgSend_Void(appTopItem, selRelease);
+            return 0;
+        }
+
+        MacOsDefaultAppMenuItemSpec[] specs = BuildDefaultAppMenuSpec(appName);
+        for (int i = 0; i < specs.Length; i++)
+        {
+            MacOsDefaultAppMenuItemSpec spec = specs[i];
+            if (spec.IsSeparator)
+            {
+                // `[NSMenuItem separatorItem]` returns an autoreleased (+0) instance — never release it.
+                nint sep = ObjCRuntime.MsgSend_IntPtr(itemCls, selSeparatorItem);
+                if (sep != 0)
+                {
+                    ObjCRuntime.MsgSend_Void_IntPtr(appSubMenu, selAddItem, sep);
+                }
+
+                continue;
+            }
+
+            nint sel = ObjCRuntime.RegisterSelector(spec.SelectorName);
+            nint menuItem = ObjCRuntime.MsgSend_IntPtr_IntPtr_IntPtr_IntPtr(
+                ObjCRuntime.MsgSend_IntPtr(itemCls, selAlloc),
+                selInitItem,
+                ObjCRuntime.CreateNSString(spec.Title),
+                sel,
+                ObjCRuntime.CreateNSString(spec.KeyEquivalent));
+            if (menuItem == 0)
+            {
+                continue;
+            }
+
+            ObjCRuntime.MsgSend_Void_IntPtr(menuItem, selSetTarget, spec.IsQuitAction ? quitTarget : nsApp);
+            if (spec.IsQuitAction)
+            {
+                ObjCRuntime.MsgSend_Void_Nint(menuItem, selSetTag, (nint)quitTag);
+            }
+
+            if (spec.ModifierMask != 0UL)
+            {
+                ObjCRuntime.MsgSend_Void_Ulong(menuItem, selSetModMask, spec.ModifierMask);
+            }
+
+            ObjCRuntime.MsgSend_Void_IntPtr(appSubMenu, selAddItem, menuItem);
+            ObjCRuntime.MsgSend_Void(menuItem, selRelease);
+        }
+
+        ObjCRuntime.MsgSend_Void_IntPtr(appTopItem, selSetSubmenu, appSubMenu);
+        ObjCRuntime.MsgSend_Void(appSubMenu, selRelease);
+        return appTopItem;
+    }
+
+    /// <summary>
+    /// Allocates a retained <c>NSMenu</c> containing only the standard macOS index-0 Application menu.
+    /// Caller owns the returned <c>+1</c> retain count.
+    /// </summary>
+    [ExcludeFromCodeCoverage]
+    internal static nint CreateRetainedDefaultMainMenu(
+        string? appTitle,
+        nint nsApp,
+        nint quitTarget,
+        long quitTag)
+    {
+        nint menuCls = ObjCRuntime.GetClass("NSMenu");
+        nint selAlloc = ObjCRuntime.RegisterSelector("alloc");
+        nint selInitTitle = ObjCRuntime.RegisterSelector("initWithTitle:");
+        nint selAddItem = ObjCRuntime.RegisterSelector("addItem:");
+        nint selRelease = ObjCRuntime.RegisterSelector("release");
+
+        nint mainMenu = ObjCRuntime.MsgSend_IntPtr_IntPtr(
+            ObjCRuntime.MsgSend_IntPtr(menuCls, selAlloc),
+            selInitTitle,
+            ObjCRuntime.CreateNSString(string.Empty));
+        if (mainMenu == 0)
+        {
+            return 0;
+        }
+
+        nint appTopItem = CreateRetainedApplicationMenuItem(appTitle, nsApp, quitTarget, quitTag);
+        if (appTopItem != 0)
+        {
+            ObjCRuntime.MsgSend_Void_IntPtr(mainMenu, selAddItem, appTopItem);
+            ObjCRuntime.MsgSend_Void(appTopItem, selRelease);
+        }
+
+        return mainMenu;
+    }
 
     private readonly IBridgeHostContext _context;
     private readonly Dictionary<long, MenuItem> _tagMap = new();
@@ -94,11 +284,7 @@ internal sealed class MacOsMenuBar : IMenuBar, IDisposable
             nint selInitItem = ObjCRuntime.RegisterSelector("initWithTitle:action:keyEquivalent:");
             nint selAddItem = ObjCRuntime.RegisterSelector("addItem:");
             nint selSetSubmenu = ObjCRuntime.RegisterSelector("setSubmenu:");
-            nint selSetTarget = ObjCRuntime.RegisterSelector("setTarget:");
-            nint selSetTag = ObjCRuntime.RegisterSelector("setTag:");
-            nint selSetModMask = ObjCRuntime.RegisterSelector("setKeyEquivalentModifierMask:");
             nint selRelease = ObjCRuntime.RegisterSelector("release");
-            nint selAction = ObjCRuntime.RegisterSelector("onMenuItem:");
 
             nint mainMenu = ObjCRuntime.MsgSend_IntPtr_IntPtr(
                 ObjCRuntime.MsgSend_IntPtr(menuCls, selAlloc),
@@ -110,50 +296,14 @@ internal sealed class MacOsMenuBar : IMenuBar, IDisposable
             }
 
             // Index 0 on macOS is ALWAYS the bold Application menu.
-            string appName = string.IsNullOrWhiteSpace(_context.ApplicationTitle) ? "Ravia App" : _context.ApplicationTitle;
-            nint appTopItem = ObjCRuntime.MsgSend_IntPtr_IntPtr_IntPtr_IntPtr(
-                ObjCRuntime.MsgSend_IntPtr(itemCls, selAlloc),
-                selInitItem,
-                ObjCRuntime.CreateNSString(appName),
-                0,
-                ObjCRuntime.CreateNSString(string.Empty));
-            nint appSubMenu = ObjCRuntime.MsgSend_IntPtr_IntPtr(
-                ObjCRuntime.MsgSend_IntPtr(menuCls, selAlloc),
-                selInitTitle,
-                ObjCRuntime.CreateNSString(appName));
-
-            nint quitItem = ObjCRuntime.MsgSend_IntPtr_IntPtr_IntPtr_IntPtr(
-                ObjCRuntime.MsgSend_IntPtr(itemCls, selAlloc),
-                selInitItem,
-                ObjCRuntime.CreateNSString($"Quit {appName}"),
-                selAction,
-                ObjCRuntime.CreateNSString("q"));
-            if (quitItem != 0)
-            {
-                if (appSubMenu != 0)
-                {
-                    ObjCRuntime.MsgSend_Void_IntPtr(quitItem, selSetTarget, _actionTarget);
-                    ObjCRuntime.MsgSend_Void_Nint(quitItem, selSetTag, (nint)QuitMenuItemTag);
-                    ObjCRuntime.MsgSend_Void_Ulong(quitItem, selSetModMask, MacOsMenuBuilder.NsEventModifierFlagCommand);
-                    ObjCRuntime.MsgSend_Void_IntPtr(appSubMenu, selAddItem, quitItem);
-                }
-
-                ObjCRuntime.MsgSend_Void(quitItem, selRelease);
-            }
-
-            if (appTopItem != 0 && appSubMenu != 0)
-            {
-                ObjCRuntime.MsgSend_Void_IntPtr(appTopItem, selSetSubmenu, appSubMenu);
-                ObjCRuntime.MsgSend_Void_IntPtr(mainMenu, selAddItem, appTopItem);
-            }
-
-            if (appSubMenu != 0)
-            {
-                ObjCRuntime.MsgSend_Void(appSubMenu, selRelease);
-            }
-
+            nint appTopItem = CreateRetainedApplicationMenuItem(
+                _context.ApplicationTitle,
+                _context.ApplicationHandle,
+                _actionTarget,
+                QuitMenuItemTag);
             if (appTopItem != 0)
             {
+                ObjCRuntime.MsgSend_Void_IntPtr(mainMenu, selAddItem, appTopItem);
                 ObjCRuntime.MsgSend_Void(appTopItem, selRelease);
             }
 
@@ -239,10 +389,16 @@ internal sealed class MacOsMenuBar : IMenuBar, IDisposable
             {
                 if (_context.ApplicationHandle != 0)
                 {
-                    ObjCRuntime.MsgSend_Void_IntPtr(
+                    nint activeMainMenu = ObjCRuntime.MsgSend_IntPtr(
                         _context.ApplicationHandle,
-                        ObjCRuntime.RegisterSelector("setMainMenu:"),
-                        0);
+                        ObjCRuntime.RegisterSelector("mainMenu"));
+                    if (activeMainMenu == _currentMainMenu)
+                    {
+                        ObjCRuntime.MsgSend_Void_IntPtr(
+                            _context.ApplicationHandle,
+                            ObjCRuntime.RegisterSelector("setMainMenu:"),
+                            0);
+                    }
                 }
 
                 ObjCRuntime.MsgSend_Void(_currentMainMenu, ObjCRuntime.RegisterSelector("release"));

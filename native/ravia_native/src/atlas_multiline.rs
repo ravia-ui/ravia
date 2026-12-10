@@ -376,9 +376,15 @@ impl GlyphAtlas {
         self.scratch_buffer
             .set_size(&mut self.font_system, max_w_px, None);
 
+        let matched_weight = crate::atlas_rich::resolve_sans_weight_for(
+            self.font_system.db(),
+            cosmic_text::Style::Normal,
+            clamped_weight,
+        )
+        .unwrap_or(Weight(clamped_weight));
         let attrs = Attrs::new()
             .family(Family::SansSerif)
-            .weight(Weight(clamped_weight));
+            .weight(matched_weight);
         self.scratch_buffer
             .set_text(&mut self.font_system, text, attrs, select_shaping(text));
         self.scratch_buffer

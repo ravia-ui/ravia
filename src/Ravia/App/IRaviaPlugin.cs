@@ -264,6 +264,33 @@ public sealed class RaviaAppConfiguration
     }
 
     /// <summary>
+    /// Resolves the mutable <see cref="RaviaBridgeServices"/> container used by <see cref="ApplyToHost"/>.
+    /// When a legacy <paramref name="bridgeFactory"/> is supplied alongside <c>ConfigureApp</c>, it must
+    /// return a <see cref="RaviaBridgeServices"/> instance so builder configurators, plugins, and overrides
+    /// can layer onto it without silently discarding custom capabilities.
+    /// </summary>
+    public static RaviaBridgeServices ResolveBridgeServices(
+        Func<IBridgeHostContext, IRaviaBridge>? bridgeFactory,
+        IBridgeHostContext hostContext)
+    {
+        ArgumentNullException.ThrowIfNull(hostContext);
+        if (bridgeFactory is null)
+        {
+            return new RaviaBridgeServices();
+        }
+
+        IRaviaBridge? candidate = bridgeFactory(hostContext);
+        if (candidate is RaviaBridgeServices existingServices)
+        {
+            return existingServices;
+        }
+
+        (candidate as IDisposable)?.Dispose();
+        throw new InvalidOperationException(
+            "When ConfigureApp(RaviaAppBuilder) is used together with BridgeFactory, BridgeFactory must return a RaviaBridgeServices instance; register custom services via builder.ConfigureBridge(...) or builder.ReplaceBridgeService<T>(...).");
+    }
+
+    /// <summary>
     /// Executes the locked startup registration pipeline onto <paramref name="bridge"/>:
     /// (1) register <paramref name="externalTextures"/> default, (2) run <see cref="BridgeConfigurators"/>,
     /// (3) run <see cref="Plugins"/>, and (4) apply <see cref="PostPluginOverrides"/> so explicit E2E

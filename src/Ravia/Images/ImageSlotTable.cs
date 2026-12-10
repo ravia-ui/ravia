@@ -27,6 +27,8 @@ public sealed class ImageSlotTable
         public bool NeedsPostLayoutBucket;
         public uint LastVisitedFrame;
         public ImageHandle LastHandle;
+        public ImageHandle PreviousHandle;
+        public bool Gapless;
         public ImageLoadStatus LastNotifiedStatus;
     }
 
@@ -61,7 +63,8 @@ public sealed class ImageSlotTable
         in ImageDecodeConstraint constraint,
         ushort immediateBucketPx,
         bool needsPostLayoutBucket,
-        uint currentFrame)
+        uint currentFrame,
+        bool gapless = false)
     {
         ushort immW = 0;
         ushort immH = 0;
@@ -78,6 +81,18 @@ public sealed class ImageSlotTable
             bool constraintChanged = existing.Constraint != constraint;
             if (existing.Source != source || constraintChanged)
             {
+                if (gapless)
+                {
+                    if (existing.LastHandle.IsValid)
+                    {
+                        existing.PreviousHandle = existing.LastHandle;
+                    }
+                }
+                else
+                {
+                    existing.PreviousHandle = ImageHandle.None;
+                }
+
                 existing.Source = source;
                 existing.Constraint = constraint;
                 existing.LastHandle = ImageHandle.None;
@@ -92,6 +107,12 @@ public sealed class ImageSlotTable
                     existing.LastHeightPx = 0;
                 }
             }
+            else if (!gapless)
+            {
+                existing.PreviousHandle = ImageHandle.None;
+            }
+
+            existing.Gapless = gapless;
 
             existing.EventSlotId = eventSlotId;
             existing.NeedsPostLayoutBucket = needsPostLayoutBucket;
@@ -148,6 +169,7 @@ public sealed class ImageSlotTable
             LastHeightPx = needsPostLayoutBucket ? (ushort)0 : immH,
             NeedsPostLayoutBucket = needsPostLayoutBucket,
             LastVisitedFrame = currentFrame,
+            Gapless = gapless,
         };
         _count++;
         return freeIdx;
@@ -249,6 +271,7 @@ public sealed class ImageSlotTable
                 if (result.Status == ImageLoadStatus.Ready && result.Handle != slot.LastHandle)
                 {
                     slot.LastHandle = result.Handle;
+                    slot.PreviousHandle = ImageHandle.None;
                     host.MarkComponentDirty(slot.OwnerId);
                 }
             }
@@ -293,6 +316,11 @@ public sealed class ImageSlotTable
                 if (current.Status == ImageLoadStatus.Ready)
                 {
                     _slots[i].LastHandle = current.Handle;
+                    _slots[i].PreviousHandle = ImageHandle.None;
+                }
+                else if (current.Status == ImageLoadStatus.Failed)
+                {
+                    _slots[i].PreviousHandle = ImageHandle.None;
                 }
 
                 ComponentId ownerId = _slots[i].OwnerId;

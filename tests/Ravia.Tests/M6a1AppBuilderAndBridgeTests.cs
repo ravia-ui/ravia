@@ -680,6 +680,67 @@ public sealed class M6a1AppBuilderAndBridgeTests
         Assert.NotNull(unknownErr);
     }
 
+    [Fact]
+    public void ResolveBridgeServices_PreservesFactoryRaviaBridgeServices_AndFailsFastOnCustomNonMutableBridge()
+    {
+        var hostContext = new StubHostContext(() => true, action =>
+        {
+            action();
+            return true;
+        });
+
+        // 1. Null hostContext throws ArgumentNullException
+        Assert.Throws<ArgumentNullException>(() =>
+            RaviaAppConfiguration.ResolveBridgeServices(null, null!));
+
+        // 2. Null bridgeFactory returns a fresh RaviaBridgeServices instance
+        using RaviaBridgeServices defaultBridge = RaviaAppConfiguration.ResolveBridgeServices(null, hostContext);
+        Assert.NotNull(defaultBridge);
+
+        // 3. bridgeFactory returning RaviaBridgeServices preserves exact instance & pre-registered capabilities across ApplyToHost
+        var customClipboard = new InMemoryClipboard();
+        customClipboard.SetText("from-factory");
+        using var factoryBridge = RaviaBridgeServices.WithClipboard(customClipboard);
+
+        RaviaBridgeServices resolved = RaviaAppConfiguration.ResolveBridgeServices(_ => factoryBridge, hostContext);
+        Assert.Same(factoryBridge, resolved);
+
+        var config = RaviaAppBuilder.Create()
+            .ConfigureBridge((b, _) => b.RegisterOrUpdateDefault<IFileDialog>(new InMemoryFileDialog(), ownsLifetime: false))
+            .BuildConfiguration();
+        using var externalTextures = new ExternalTextureHost(hostContext.TryPostMainThreadAction);
+        var disposables = new List<IDisposable>();
+        _ = config.ApplyToHost(hostContext, resolved, externalTextures, disposables);
+        Assert.Same(customClipboard, resolved.Clipboard);
+        Assert.Equal("from-factory", resolved.Clipboard.GetText());
+        Assert.IsType<InMemoryFileDialog>(resolved.FileDialog);
+
+        // 4. bridgeFactory returning a custom non-RaviaBridgeServices IRaviaBridge disposes it and throws InvalidOperationException
+        var nonMutableBridge = new DisposableCustomBridgeDouble();
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() =>
+            RaviaAppConfiguration.ResolveBridgeServices(_ => nonMutableBridge, hostContext));
+        Assert.True(nonMutableBridge.Disposed);
+        Assert.Contains("RaviaBridgeServices", ex.Message, StringComparison.Ordinal);
+
+        // 5. bridgeFactory returning null throws InvalidOperationException
+        Assert.Throws<InvalidOperationException>(() =>
+            RaviaAppConfiguration.ResolveBridgeServices(_ => null!, hostContext));
+    }
+
+    private sealed class DisposableCustomBridgeDouble : IRaviaBridge, IDisposable
+    {
+        public bool Disposed { get; private set; }
+        public IClipboard Clipboard => NullClipboard.Instance;
+        public IFileDialog FileDialog => UnsupportedFileDialog.Instance;
+        public ISecureStore SecureStore => UnsupportedSecureStore.Instance;
+        public IShare Share => UnsupportedShare.Instance;
+        public INotifications Notifications => UnsupportedNotifications.Instance;
+        public IMenuBar MenuBar => UnsupportedMenuBar.Instance;
+        public ITrayIcon TrayIcon => UnsupportedTrayIcon.Instance;
+
+        public void Dispose() => Disposed = true;
+    }
+
     private sealed class OpenOnlyFileDialogDouble : IFileDialog
     {
         public bool IsSupported => true;

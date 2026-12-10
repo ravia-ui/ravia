@@ -734,6 +734,8 @@ internal sealed partial class RazorCodeEmitter
         string? isRefreshingExpr,
         string? pullThresholdExpr,
         string? endReachedThresholdExpr,
+        string? controllerExpr,
+        string? scrollbarVisibilityExpr,
         List<BoundEvent> boundEvents)
     {
         bool hasRefreshEvent = false;
@@ -754,7 +756,9 @@ internal sealed partial class RazorCodeEmitter
             hasEndReachedEvent ||
             isRefreshingExpr is not null ||
             pullThresholdExpr is not null ||
-            endReachedThresholdExpr is not null;
+            endReachedThresholdExpr is not null ||
+            controllerExpr is not null ||
+            scrollbarVisibilityExpr is not null;
 
         if (!needsExtended)
         {
@@ -772,6 +776,15 @@ internal sealed partial class RazorCodeEmitter
             .Append(", ").Append(pullThresholdExpr ?? "global::Ravia.ScrollStateTable.DefaultPullToRefreshThresholdPx")
             .Append(", ").Append(hasEndReachedEvent ? "true" : "false")
             .Append(", ").Append(endReachedThresholdExpr ?? "global::Ravia.ScrollStateTable.DefaultEndReachedThresholdPx");
+        if (controllerExpr is not null || scrollbarVisibilityExpr is not null)
+        {
+            _renderBody.Append(", ").Append(controllerExpr ?? "null");
+        }
+
+        if (scrollbarVisibilityExpr is not null)
+        {
+            _renderBody.Append(", ").Append(scrollbarVisibilityExpr);
+        }
     }
 
     private static string BuildInteractionFlagsWithRippleExpr(

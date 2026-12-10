@@ -206,7 +206,7 @@ internal sealed class IosTextInputOverlay : INativeTextInputOverlayHost
             IosTextContentTypeKind.PostalCode => UITextContentType.PostalCode,
             IosTextContentTypeKind.FullStreetAddress => UITextContentType.FullStreetAddress,
             IosTextContentTypeKind.Url => UITextContentType.Url,
-            _ => null!,
+            _ => NSString.Empty,
         };
         field.KeyboardType = cfg.KeyboardKind switch
         {

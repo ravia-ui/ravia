@@ -201,6 +201,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
                 in dst,
                 tile,
                 primaryScale,
+                source.SupportsRetina,
                 source.MinZoom,
                 source.TileSize,
                 images,
@@ -243,6 +244,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
         in TileDrawRect dst,
         CoveringTile tile,
         byte primaryScale,
+        bool supportsRetina,
         int minZoom,
         int tileSize,
         ImageCacheManager images,
@@ -253,7 +255,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
         int maxLevels = Math.Min(MaxAncestorFallbackLevels, tile.Z - minZoom);
 
         // First check alternate scale at same zoom level (smooth DPI monitor move without blur).
-        if (TryLookupReadyExistingSlot(tile.ToTileKey(alternateScale), tileSize, images, ownerId, currentFrame, out ImageHandle sameZoomAlt))
+        if (TryLookupAncestor(tile.ToTileKey(alternateScale), tileSize, allowSyncFetch: supportsRetina, images, ownerId, currentFrame, out ImageHandle sameZoomAlt))
         {
             ctx.DrawImageRect(sameZoomAlt, dst.DstX, dst.DstY, dst.DstWidth, dst.DstHeight);
             return true;
@@ -262,7 +264,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
         for (int levelsUp = 1; levelsUp <= maxLevels; levelsUp++)
         {
             MapTileKey primaryAncestor = new(tile.Z - levelsUp, tile.WrappedX >> levelsUp, tile.Y >> levelsUp, primaryScale);
-            if (TryLookupReadyExistingSlot(primaryAncestor, tileSize, images, ownerId, currentFrame, out ImageHandle ancestorHandle))
+            if (TryLookupAncestor(primaryAncestor, tileSize, allowSyncFetch: true, images, ownerId, currentFrame, out ImageHandle ancestorHandle))
             {
                 TileDrawRect sub = WebMercatorProjection.WithAncestorSubRect(in dst, tile.WrappedX, tile.Y, levelsUp);
                 ctx.DrawImageRect(
@@ -279,7 +281,7 @@ internal sealed class MapTilePipeline : ICustomImageLoader
             }
 
             MapTileKey altAncestor = primaryAncestor with { ScaleFactor = alternateScale };
-            if (TryLookupReadyExistingSlot(altAncestor, tileSize, images, ownerId, currentFrame, out ImageHandle altHandle))
+            if (TryLookupAncestor(altAncestor, tileSize, allowSyncFetch: supportsRetina, images, ownerId, currentFrame, out ImageHandle altHandle))
             {
                 TileDrawRect sub = WebMercatorProjection.WithAncestorSubRect(in dst, tile.WrappedX, tile.Y, levelsUp);
                 ctx.DrawImageRect(
@@ -296,6 +298,42 @@ internal sealed class MapTilePipeline : ICustomImageLoader
             }
         }
 
+        return false;
+    }
+
+    private bool TryLookupAncestor(
+        MapTileKey key,
+        int tileSize,
+        bool allowSyncFetch,
+        ImageCacheManager images,
+        ComponentId ownerId,
+        uint currentFrame,
+        out ImageHandle handle)
+    {
+        if (TryLookupReadyExistingSlot(key, tileSize, images, ownerId, currentFrame, out handle))
+        {
+            return true;
+        }
+
+        if (allowSyncFetch && images.IsSynchronousMode)
+        {
+            TileSlot slot = GetOrCreateSlot(key, currentFrame);
+            ushort bucketPx = (ushort)Math.Clamp(tileSize * key.ScaleFactor, 64, 2048);
+            ImageLookupResult res = images.RequestCustom(
+                slot.CacheKey,
+                _ownerToken,
+                bucketPx,
+                ownerId,
+                currentFrame,
+                this);
+            if (res.Status == ImageLoadStatus.Ready && res.Handle.IsValid)
+            {
+                handle = res.Handle;
+                return true;
+            }
+        }
+
+        handle = ImageHandle.None;
         return false;
     }
 

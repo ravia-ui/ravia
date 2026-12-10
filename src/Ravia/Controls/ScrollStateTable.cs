@@ -1,43 +1,5 @@
 namespace Ravia;
 
-/// <summary>Scroll axis configuration for <c>&lt;ScrollView&gt;</c>.</summary>
-public enum ScrollDirection : byte
-{
-    /// <summary>Vertical scrolling only (default).</summary>
-    Vertical = 0,
-
-    /// <summary>Horizontal scrolling only.</summary>
-    Horizontal = 1,
-
-    /// <summary>Both vertical and horizontal scrolling.</summary>
-    Both = 2,
-}
-
-/// <summary>Trackpad/touch gesture phase decoded from native OS scroll events.</summary>
-public enum ScrollPhase : byte
-{
-    /// <summary>Non-phased / discrete mouse-wheel scroll delta.</summary>
-    None = 0,
-
-    /// <summary>Gesture touch began (cancels any active rubber-band snap-back).</summary>
-    Began = 1,
-
-    /// <summary>Active gesture movement.</summary>
-    Changed = 2,
-
-    /// <summary>Gesture finger lifted (arms snap-back if overscrolled).</summary>
-    Ended = 3,
-
-    /// <summary>Gesture cancelled (arms snap-back if overscrolled).</summary>
-    Cancelled = 4,
-
-    /// <summary>OS-driven momentum continuation.</summary>
-    MomentumChanged = 5,
-
-    /// <summary>OS-driven momentum completed (arms snap-back if overscrolled).</summary>
-    MomentumEnded = 6,
-}
-
 /// <summary>
 /// Pre-allocated zero-GC scroll state table owned by <see cref="ComponentHost"/> managing scroll offsets,
 /// layout-synced viewport/content metrics, nested wheel chaining, macOS rubber-band snap-back, and
@@ -84,8 +46,8 @@ public sealed partial class ScrollStateTable
     internal static uint GetHorizontalThumbKey(uint scrollStableKey) =>
         scrollStableKey == 0 ? 0u : RaviaKeys.Combine(scrollStableKey, HorizontalThumbKeySalt);
 
-    /// <summary>True while at least one scroll slot has active momentum or rubber-band snap-back motion.</summary>
-    public bool HasActiveAnimations => _activeAnimationCount > 0;
+    /// <summary>True while at least one scroll slot has active momentum, rubber-band snap-back, or auto-hide scrollbar fade motion.</summary>
+    public bool HasActiveAnimations => _activeAnimationCount > 0 || _activeScrollbarFadeCount > 0;
 
     /// <summary>True when at least one <c>&lt;ScrollView&gt;</c> slot is mounted in this table.</summary>
     public bool HasAnySlots
@@ -138,6 +100,7 @@ public sealed partial class ScrollStateTable
                 }
 
                 if (slot.PendingScrollToEnd ||
+                    HasPendingControllerCommand(in slot) ||
                     (slot.AnchorBottom && !slot.IsGestureActive && !slot.IsAnimating && _draggingSlotIndex != i))
                 {
                     return true;
@@ -285,6 +248,8 @@ public sealed partial class ScrollStateTable
             }
 
             UpdatePinnedToBottom(ref slot, maxY);
+            NotifyScrollbarActivity(ref slot, host);
+            SyncControllerMetrics(in slot);
             CheckEndReached(ref slot);
             host?.MarkComponentDirty(slot.OwnerId);
             if (host is not null)
@@ -430,6 +395,8 @@ public sealed partial class ScrollStateTable
             if (moved)
             {
                 UpdatePinnedToBottom(ref slot, maxY);
+                NotifyScrollbarActivity(ref slot, host);
+                SyncControllerMetrics(in slot);
                 CheckEndReached(ref slot);
                 consumed = true;
                 host.MarkComponentDirty(slot.OwnerId);
@@ -463,6 +430,8 @@ public sealed partial class ScrollStateTable
             slot.OffsetX = nextX;
             slot.OffsetY = nextY;
             UpdatePinnedToBottom(ref slot, maxY);
+            NotifyScrollbarActivity(ref slot, host);
+            SyncControllerMetrics(in slot);
             CheckEndReached(ref slot);
             consumed = true;
             host.MarkComponentDirty(slot.OwnerId);
@@ -510,6 +479,7 @@ public sealed partial class ScrollStateTable
             slot.IsPullAnimating ||
             MathF.Abs(slot.VelocityX) > VelocityEpsilon ||
             MathF.Abs(slot.VelocityY) > VelocityEpsilon);
+        NotifyScrollbarActivity(ref slot, host);
         consumed = true;
         host.MarkComponentDirty(slot.OwnerId);
         return true;
@@ -546,6 +516,7 @@ public sealed partial class ScrollStateTable
                 slot.IsRubberBanding = false;
                 ClearAutoScroll(ref slot);
                 SetAnimating(ref slot, false);
+                NotifyScrollbarActivity(ref slot, null);
                 return true;
             }
 
@@ -561,6 +532,7 @@ public sealed partial class ScrollStateTable
                 slot.IsRubberBanding = false;
                 ClearAutoScroll(ref slot);
                 SetAnimating(ref slot, false);
+                NotifyScrollbarActivity(ref slot, null);
                 return true;
             }
         }
@@ -591,6 +563,7 @@ public sealed partial class ScrollStateTable
             {
                 slot.OffsetY = nextY;
                 UpdatePinnedToBottom(ref slot, maxScroll);
+                NotifyScrollbarActivity(ref slot, host);
                 host.MarkComponentDirty(slot.OwnerId);
             }
 
@@ -608,6 +581,7 @@ public sealed partial class ScrollStateTable
             if (MathF.Abs(nextX - slot.OffsetX) > 0.01f)
             {
                 slot.OffsetX = nextX;
+                NotifyScrollbarActivity(ref slot, host);
                 host.MarkComponentDirty(slot.OwnerId);
             }
 
@@ -618,6 +592,11 @@ public sealed partial class ScrollStateTable
     /// <summary>Ends any active scrollbar thumb drag.</summary>
     public void EndThumbDrag()
     {
+        if ((uint)_draggingSlotIndex < (uint)_slots.Length && _slots[_draggingSlotIndex].InUse)
+        {
+            NotifyScrollbarActivity(ref _slots[_draggingSlotIndex], null);
+        }
+
         _draggingSlotIndex = -1;
     }
 
@@ -650,6 +629,7 @@ public sealed partial class ScrollStateTable
         slot.IsRubberBanding = false;
         SetAnimating(ref slot, false);
         UpdatePinnedToBottom(ref slot, maxY);
+        NotifyScrollbarActivity(ref slot, host);
         host.MarkComponentDirty(slot.OwnerId);
         return true;
     }
@@ -712,6 +692,7 @@ public sealed partial class ScrollStateTable
             float maxY = MathF.Max(0f, contentH - vpH);
 
             if (!wasMeasured &&
+                slot.ScrollbarMode == ScrollbarVisibility.Always &&
                 ((slot.AllowsY && contentH > vpH + 0.5f) ||
                  (slot.AllowsX && contentW > vpW + 0.5f)))
             {
@@ -733,10 +714,14 @@ public sealed partial class ScrollStateTable
                 {
                     slot.OffsetX = targetX;
                     slot.OffsetY = targetY;
+                    NotifyScrollbarActivity(ref slot, host);
                     host.MarkComponentDirty(slot.OwnerId);
                 }
 
                 UpdatePinnedToBottom(ref slot, maxY);
+            }
+            else if (TryApplyPendingControllerCommand(i, ref slot, nodes, boxes, in nodes[(int)slot.ContentNodeIndex], in contentBox, maxX, maxY, host))
+            {
             }
             else if (!wasMeasured && slot.AnchorBottom)
             {
@@ -787,6 +772,7 @@ public sealed partial class ScrollStateTable
                 UpdatePinnedToBottom(ref slot, maxY);
             }
 
+            SyncControllerMetrics(in slot);
             CheckEndReached(ref slot);
         }
 
@@ -830,7 +816,9 @@ public sealed partial class ScrollStateTable
             ref ScrollSlot slot = ref _slots[i];
             if (slot.InUse && slot.VisitedFrame != currentFrame)
             {
+                DetachController(ref slot);
                 SetAnimating(ref slot, false);
+                SetScrollbarAnimating(ref slot, false);
                 slot = default;
             }
         }
@@ -844,7 +832,9 @@ public sealed partial class ScrollStateTable
             ref ScrollSlot slot = ref _slots[i];
             if (slot.InUse && slot.OwnerId.Value == ownerId.Value)
             {
+                DetachController(ref slot);
                 SetAnimating(ref slot, false);
+                SetScrollbarAnimating(ref slot, false);
                 slot = default;
             }
         }
@@ -853,10 +843,19 @@ public sealed partial class ScrollStateTable
     /// <summary>Clears all scroll state.</summary>
     public void Clear()
     {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].InUse)
+            {
+                DetachController(ref _slots[i]);
+            }
+        }
+
         Array.Clear(_slots);
         Array.Clear(_pendingEvents);
         _pendingEventCount = 0;
         _activeAnimationCount = 0;
+        _activeScrollbarFadeCount = 0;
         _draggingSlotIndex = -1;
     }
 
@@ -968,6 +967,13 @@ public sealed partial class ScrollStateTable
         public float EndReachedThresholdPx;
         public bool EndReachedArmed;
         public float LastEndReachedContentExtent;
+        public RaviaScrollController? Controller;
+        public uint LastAppliedControllerVersion;
+        public ScrollbarVisibility ScrollbarMode;
+        public float ScrollbarOpacity;
+        public float ScrollbarHoldRemaining;
+        public bool IsScrollbarAnimating;
+        public bool IsThumbHovered;
 
         public readonly bool AllowsX => Direction is ScrollDirection.Horizontal or ScrollDirection.Both;
         public readonly bool AllowsY => Direction is ScrollDirection.Vertical or ScrollDirection.Both;

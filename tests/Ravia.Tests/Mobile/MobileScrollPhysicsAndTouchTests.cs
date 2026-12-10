@@ -517,6 +517,72 @@ public sealed class MobileScrollPhysicsAndTouchTests
         Assert.Equal(0L, delta);
     }
 
+    [Fact]
+    public void TouchDown_DuringActiveFling_StopsScrollImmediately_SuppressesClick_AndResumesDrag()
+    {
+        using var arena = new FrameArena();
+        using var gpu = new RaviaGpuContext();
+        var root = new ScrollableListComponent();
+        var scene = new ComponentScene<ScrollableListComponent>(root);
+        var renderer = new LayoutRenderer(gpu);
+        var controller = new FrameLoopController(scene, arena, renderer, ViewportMetrics.FromLogical(360f, 300f, 2f));
+        var recognizer = new TouchScrollGestureRecognizer(controller);
+
+        Assert.Equal(FrameStepKind.FullRender, controller.StepIfDirty().Kind);
+
+        // 1. Launch an active fling and step a couple frames so it is visibly coasting.
+        Assert.True(controller.HandleTouchFling(100f, 120f, 0f, 1800f));
+        Assert.True(controller.HasActiveAnimations);
+        _ = controller.TickAnimations(1f / 60f);
+        _ = controller.StepIfDirty();
+        Assert.True(scene.Host.ScrollStates.TryGetMetrics(scene.RootId, 1u, out _, out float coastingY, out _, out _, out _, out _));
+        Assert.True(coastingY > 10f);
+
+        // Compute a logical Y guaranteed to land on the center of a clickable row button (44pt height + 8pt gap = 52pt pitch).
+        float buttonCenterY = (MathF.Floor((120f + coastingY) / 52f) * 52f) + 22f - coastingY;
+
+        // 2. Touch down on the coasting ScrollView -> momentum arrests IMMEDIATELY under the finger.
+        Assert.True(recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, pointerId: 1, x: 100f, y: buttonCenterY, timestampSeconds: 1.0)));
+        Assert.False(controller.HasActiveAnimations);
+        _ = controller.TickAnimations(1f / 60f);
+        _ = controller.StepIfDirty();
+        Assert.True(scene.Host.ScrollStates.TryGetMetrics(scene.RootId, 1u, out _, out float stoppedY, out _, out _, out _, out _));
+        Assert.Equal(coastingY, stoppedY, precision: 3);
+
+        // 3. Lifting finger without dragging stays stopped and suppresses accidental item click on the button underneath.
+        _ = recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, pointerId: 1, x: 100f, y: buttonCenterY, timestampSeconds: 1.05));
+        _ = controller.StepIfDirty();
+        Assert.False(controller.HasActiveAnimations);
+        Assert.Equal(0, root.ClickCount);
+
+        // 4. Tapping the exact same button while stationary still triggers a normal click.
+        Assert.True(recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, pointerId: 2, x: 100f, y: buttonCenterY, timestampSeconds: 1.2)));
+        Assert.True(recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, pointerId: 2, x: 100f, y: buttonCenterY, timestampSeconds: 1.25)));
+        Assert.Equal(1, root.ClickCount);
+
+        // 5. Catching an active fling and moving immediately resumes 1:1 finger drag.
+        Assert.True(controller.HandleTouchFling(100f, 120f, 0f, 1600f));
+        _ = controller.TickAnimations(1f / 60f);
+        _ = controller.StepIfDirty();
+        Assert.True(scene.Host.ScrollStates.TryGetMetrics(scene.RootId, 1u, out _, out float beforeCatchY, out _, out _, out _, out _));
+        Assert.True(recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, pointerId: 3, x: 100f, y: 120f, timestampSeconds: 2.0)));
+        Assert.False(controller.HasActiveAnimations);
+        Assert.True(recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Move, pointerId: 3, x: 100f, y: 90f, timestampSeconds: 2.02)));
+        Assert.True(recognizer.IsDragging);
+        Assert.True(scene.Host.ScrollStates.TryGetMetrics(scene.RootId, 1u, out _, out float afterDragY, out _, out _, out _, out _));
+        Assert.True(afterDragY > beforeCatchY + 20f);
+        _ = recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, pointerId: 3, x: 100f, y: 90f, timestampSeconds: 2.08));
+        Assert.Equal(1, root.ClickCount);
+
+        // 6. Zero-GC gate on touch-down momentum arrest + tap-to-stop release.
+        Assert.True(controller.HandleTouchFling(100f, 120f, 0f, 1000f));
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        _ = recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, pointerId: 4, x: 100f, y: 120f, timestampSeconds: 3.0));
+        _ = recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, pointerId: 4, x: 100f, y: 120f, timestampSeconds: 3.05));
+        long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        Assert.Equal(0L, allocDelta);
+    }
+
     private sealed class MinimalScene : IRaviaScene
     {
         public ThemePalette InitialPalette => ThemePalettes.Light;

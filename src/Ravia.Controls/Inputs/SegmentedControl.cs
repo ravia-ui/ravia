@@ -77,6 +77,18 @@ public sealed class SegmentedControl : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional sliding active pill background color override (defaults to <see cref="ThemeColorId.Surface"/>).</summary>
+    [Parameter]
+    public ColorToken? ThumbColor { get; set; }
+
+    /// <summary>Optional active segment text/icon color override (defaults to <see cref="ThemeColorId.TextPrimary"/>).</summary>
+    [Parameter]
+    public ColorToken? ActiveTextColor { get; set; }
+
+    /// <summary>Optional inactive segment text/icon color override (defaults to <see cref="ThemeColorId.TextSecondary"/>).</summary>
+    [Parameter]
+    public ColorToken? InactiveTextColor { get; set; }
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -103,23 +115,11 @@ public sealed class SegmentedControl : RaviaComponent
         int count = options?.Count ?? 0;
         int activeIndex = ResolveSelectedIndex(options);
 
-        float autoSegX = 0f;
-        float autoSegW = 0f;
-        if (!FullWidth && activeIndex >= 0 && count > 0 &&
-            TryGetSettledLayoutBox(out LayoutBox activeBox, PackSegmentKey(activeIndex)) &&
-            activeBox.Width > 1f)
-        {
-            _settledActiveSegWidth = activeBox.Width;
-            _settledActiveSegHeight = activeBox.Height;
-            autoSegW = activeBox.Width;
-            autoSegX = MathF.Max(0f, activeBox.X - _settledTrackX - TrackPadPt - 1f);
-        }
-
         float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 36f, ControlMetrics.MinTouchTargetPt);
         Style trackStyle = global::Ravia.Style.Default with
         {
             Width = FullWidth ? Dimension.Percent(100f) : Dimension.Auto,
-            MinHeight = Dimension.Px(minH),
+            MinHeight = Dimension.Auto,
             Direction = FlexDirection.Row,
             AlignItems = AlignItems.Stretch,
             Padding = new Edges(TrackPadPt, TrackPadPt, TrackPadPt, TrackPadPt),
@@ -129,6 +129,36 @@ public sealed class SegmentedControl : RaviaComponent
             BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
         };
         Style.ApplyTo(ref trackStyle);
+
+        float explicitTrackH = trackStyle.Height.Unit == DimensionUnit.Pixels && float.IsFinite(trackStyle.Height.Value) && trackStyle.Height.Value > 0f
+            ? trackStyle.Height.Value
+            : 0f;
+        if (trackStyle.MinHeight.Unit == DimensionUnit.Auto)
+        {
+            trackStyle.MinHeight = Dimension.Px(explicitTrackH > 0f ? explicitTrackH : minH);
+        }
+
+        float trackBorder = float.IsFinite(trackStyle.BorderWidth) && trackStyle.BorderWidth > 0f ? trackStyle.BorderWidth : 0f;
+        float padTop = float.IsFinite(trackStyle.Padding.Top) && trackStyle.Padding.Top >= 0f ? trackStyle.Padding.Top : TrackPadPt;
+        float padRight = float.IsFinite(trackStyle.Padding.Right) && trackStyle.Padding.Right >= 0f ? trackStyle.Padding.Right : TrackPadPt;
+        float padBottom = float.IsFinite(trackStyle.Padding.Bottom) && trackStyle.Padding.Bottom >= 0f ? trackStyle.Padding.Bottom : TrackPadPt;
+        float padLeft = float.IsFinite(trackStyle.Padding.Left) && trackStyle.Padding.Left >= 0f ? trackStyle.Padding.Left : TrackPadPt;
+        float trackRadius = float.IsFinite(trackStyle.BorderRadius.TopLeft) && trackStyle.BorderRadius.TopLeft >= 0f
+            ? trackStyle.BorderRadius.TopLeft
+            : 10f;
+        float pillRadius = trackRadius >= 999f ? 999f : MathF.Max(0f, trackRadius - MathF.Min(padLeft, padTop));
+
+        float autoSegX = 0f;
+        float autoSegW = 0f;
+        if (!FullWidth && activeIndex >= 0 && count > 0 &&
+            TryGetSettledLayoutBox(out LayoutBox activeBox, PackSegmentKey(activeIndex)) &&
+            activeBox.Width > 1f)
+        {
+            _settledActiveSegWidth = activeBox.Width;
+            _settledActiveSegHeight = activeBox.Height;
+            autoSegW = activeBox.Width;
+            autoSegX = MathF.Max(0f, activeBox.X - _settledTrackX - padLeft - trackBorder);
+        }
 
         if (Disabled)
         {
@@ -146,13 +176,18 @@ public sealed class SegmentedControl : RaviaComponent
 
         b.SetTestId(trackIdx, selfId.Value, TrackKey, TestId);
 
+        float segPadV = explicitTrackH is > 0f and < 32f ? 0f : 4f;
+
         if (count > 0 && options is not null)
         {
-            float innerW = MathF.Max(0f, _settledWidth - (TrackPadPt * 2f) - 2f);
+            float innerW = MathF.Max(0f, _settledWidth - padLeft - padRight - (trackBorder * 2f));
             float segW = FullWidth ? (innerW / count) : autoSegW;
-            float pillH = MathF.Max(24f, (_settledHeight > 1f ? _settledHeight : minH) - (TrackPadPt * 2f) - 2f);
+            float resolvedTrackH = explicitTrackH > 0f
+                ? explicitTrackH
+                : (_settledHeight > 1f ? _settledHeight : minH);
+            float pillH = MathF.Max(0f, resolvedTrackH - padTop - padBottom - (trackBorder * 2f));
 
-            if (activeIndex >= 0 && segW > 1f)
+            if (activeIndex >= 0 && segW > 1f && pillH > 1f)
             {
                 float targetSpringVal = FullWidth ? activeIndex : autoSegX;
                 if (!_springInitialized)
@@ -167,11 +202,10 @@ public sealed class SegmentedControl : RaviaComponent
                 Style pillStyle = global::Ravia.Style.Default with
                 {
                     Position = PositionMode.Absolute,
-                    Inset = new Edges(TrackPadPt, float.NaN, float.NaN, TrackPadPt),
+                    Inset = new Edges(padTop, float.NaN, padBottom, padLeft),
                     Width = Dimension.Px(segW),
-                    Height = Dimension.Px(pillH),
-                    BorderRadius = Corners.All(7f),
-                    Background = ColorToken.FromTheme(ThemeColorId.Surface),
+                    BorderRadius = Corners.All(pillRadius),
+                    Background = ThumbColor ?? ColorToken.FromTheme(ThemeColorId.Surface),
                     ShadowBlur = 6f,
                     ShadowOffsetY = 1f,
                     ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
@@ -204,8 +238,8 @@ public sealed class SegmentedControl : RaviaComponent
                     JustifyContent = JustifyContent.Center,
                     AlignItems = AlignItems.Center,
                     GapColumn = 6f,
-                    Padding = new Edges(4f, 10f, 4f, 10f),
-                    BorderRadius = Corners.All(7f),
+                    Padding = new Edges(segPadV, 10f, segPadV, 10f),
+                    BorderRadius = Corners.All(pillRadius),
                     Background = ColorToken.FromTheme(hovered ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent),
                     BorderWidth = focused ? 1.5f : 0f,
                     BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
@@ -232,11 +266,11 @@ public sealed class SegmentedControl : RaviaComponent
                 b.SetAccessibilityRole(segIdx, selfId.Value, segKey, AccessibilityRole.Tab);
                 b.SetAccessibilityValue(segIdx, selfId.Value, segKey, isSelected ? "Selected"u8 : ReadOnlySpan<byte>.Empty);
 
-                ThemeColorId fg = segDisabled
-                    ? ThemeColorId.TextMuted
+                ColorToken fg = segDisabled
+                    ? ColorToken.FromTheme(ThemeColorId.TextMuted)
                     : isSelected
-                        ? ThemeColorId.TextPrimary
-                        : ThemeColorId.TextSecondary;
+                        ? (ActiveTextColor ?? ColorToken.FromTheme(ThemeColorId.TextPrimary))
+                        : (InactiveTextColor ?? ColorToken.FromTheme(ThemeColorId.TextSecondary));
 
                 if (opt.Icon.HasValue)
                 {
@@ -244,7 +278,7 @@ public sealed class SegmentedControl : RaviaComponent
                     {
                         Width = Dimension.Px(14f),
                         Height = Dimension.Px(14f),
-                        TextColor = ColorToken.FromTheme(fg),
+                        TextColor = fg,
                         FlexShrink = 0f,
                     };
                     _ = b.Icon(in iconStyle, opt.Icon.Value);
@@ -254,7 +288,7 @@ public sealed class SegmentedControl : RaviaComponent
                 {
                     FontSize = 13f,
                     FontWeight = isSelected ? (ushort)600 : (ushort)500,
-                    TextColor = ColorToken.FromTheme(fg),
+                    TextColor = fg,
                     Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
                 };
                 _ = b.Text(in labelStyle, $"{opt.Label}");

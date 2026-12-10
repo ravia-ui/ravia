@@ -150,6 +150,7 @@ public sealed partial class ImageCacheManager : IDisposable
     private readonly Lock _completionLock = new();
     private readonly Dictionary<CacheKey, CacheEntry> _entries = new(64);
     private readonly Dictionary<ImageHandle, CacheKey> _handleToKey = new(64);
+    private readonly Dictionary<NaturalSizeKey, DecodedImageMetadata> _naturalSizes = new(64);
     private readonly List<WorkItem> _lifoWorkStack = new(32);
     private readonly List<DecodeCompletion> _completions = new(16);
     private readonly List<DecodeCompletion> _drainScratch = new(16);
@@ -410,6 +411,7 @@ public sealed partial class ImageCacheManager : IDisposable
                 entry.Handle = handle;
                 entry.Metadata = item.Metadata;
                 _handleToKey[handle] = item.Key;
+                RecordNaturalSize(in entry.Source, in item.Metadata);
                 anyChanged = true;
                 MarkSubscribersDirty(host, entry);
             }

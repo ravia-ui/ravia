@@ -58,7 +58,8 @@ public unsafe ref partial struct FrameBuilder
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
         ushort eventSlotId = ElementNode.NoEventSlot,
-        string? altText = null) =>
+        string? altText = null,
+        bool gapless = false) =>
         _state.Image(
             in style,
             in source,
@@ -69,7 +70,8 @@ public unsafe ref partial struct FrameBuilder
             interaction,
             eventSlotId,
             altText,
-            in decodeConstraint);
+            in decodeConstraint,
+            gapless);
 
     /// <summary>
     /// Emits an <c>&lt;Image&gt;</c> or <c>&lt;SvgImage&gt;</c> leaf node with an attached
@@ -86,7 +88,8 @@ public unsafe ref partial struct FrameBuilder
         InteractionFlags interaction = InteractionFlags.None,
         ushort eventSlotId = ElementNode.NoEventSlot,
         string? altText = null,
-        in ImageDecodeConstraint decodeConstraint = default)
+        in ImageDecodeConstraint decodeConstraint = default,
+        bool gapless = false)
     {
         uint nodeIdx = _state.Image(
             in style,
@@ -98,7 +101,8 @@ public unsafe ref partial struct FrameBuilder
             interaction,
             eventSlotId,
             altText,
-            in decodeConstraint);
+            in decodeConstraint,
+            gapless);
         if (nodeIdx != ElementNode.NoneIndex && !crop.IsDefault)
         {
             _ = _state.TryAttachImageCrop(nodeIdx, in crop);

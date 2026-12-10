@@ -8,6 +8,7 @@ namespace Ravia.Host.iOS;
 /// insets, animated software keyboard overlap, touch gestures, and on-demand VoiceOver queries into
 /// <see cref="FrameLoopController"/>.
 /// </summary>
+[Preserve(AllMembers = true)]
 public sealed class IosMetalView : UIView
 {
     private FrameLoopController? _controller;

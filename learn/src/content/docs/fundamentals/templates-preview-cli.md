@@ -10,8 +10,8 @@ Ravia UI ships a thin MSBuild target package (`Ravia.App`), a `dotnet new` templ
 Install the template pack from NuGet (or locally after running `make pack`):
 
 ```bash
-dotnet new install Ravia.Templates::0.1.0-alpha.2
-dotnet tool install -g Ravia.Cli --version 0.1.0-alpha.2
+dotnet new install Ravia.Templates::0.1.0-alpha.3
+dotnet tool install -g Ravia.Cli --version 0.1.0-alpha.3
 
 # Default MAUI-style single multi-targeted project (net11.0;net11.0-ios;net11.0-android + Platforms/)
 dotnet new ravia -n FieldNotes

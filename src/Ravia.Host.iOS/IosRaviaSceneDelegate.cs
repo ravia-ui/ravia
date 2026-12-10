@@ -4,6 +4,7 @@ namespace Ravia.Host.iOS;
 /// UIKit <see cref="UIWindowSceneDelegate"/> wiring the iOS 13+/27+ scene lifecycle directly into
 /// <see cref="IosRaviaAppDelegate"/> without <c>Microsoft.Maui.Controls</c>.
 /// </summary>
+[Preserve(AllMembers = true)]
 [Register("RaviaSceneDelegate")]
 public sealed class IosRaviaSceneDelegate : UIWindowSceneDelegate
 {

@@ -18,11 +18,15 @@ internal unsafe partial struct FrameBuilderState
         bool isRefreshing = false,
         float pullToRefreshThreshold = ScrollStateTable.DefaultPullToRefreshThresholdPx,
         bool hasEndReachedHandler = false,
-        float endReachedThreshold = ScrollStateTable.DefaultEndReachedThresholdPx)
+        float endReachedThreshold = ScrollStateTable.DefaultEndReachedThresholdPx,
+        RaviaScrollController? controller = null,
+        ScrollbarVisibility? scrollbarVisibility = null)
     {
         EnsureActive();
         Style style = inputStyle;
         ApplyDiagnosticsOverrideIfAny(componentId, stableKey, ref style);
+        ScrollbarVisibility effectiveScrollbarVisibility = scrollbarVisibility ??
+            (showScrollbar ? ScrollbarVisibility.Always : ScrollbarVisibility.Never);
 
         // Inner scroll-content direction is computed upfront so vertical/2D `flex-col-reverse`
         // scroll views opt into native bottom-anchored scroll physics; CSS Grid containers preserve
@@ -56,6 +60,7 @@ internal unsafe partial struct FrameBuilderState
         float vpH = _arena.LogicalHeight;
         float contentW = 0f;
         float contentH = 0f;
+        float scrollbarOpacity = effectiveScrollbarVisibility == ScrollbarVisibility.Always ? 1f : 0f;
 
         if (_componentHost is not null && componentId != 0 && stableKey != 0)
         {
@@ -71,6 +76,10 @@ internal unsafe partial struct FrameBuilderState
                 out isAnimating,
                 scrollToEndKey,
                 anchorBottom);
+            _componentHost.ScrollStates.ConfigureScrollbarVisibility(
+                scrollSlotIdx,
+                effectiveScrollbarVisibility,
+                out scrollbarOpacity);
             _componentHost.ScrollStates.ConfigureRefreshAndPaging(
                 scrollSlotIdx,
                 eventSlotId,
@@ -81,6 +90,7 @@ internal unsafe partial struct FrameBuilderState
                 endReachedThreshold,
                 out pullOffsetPx,
                 out pullThresholdPx);
+            _componentHost.ScrollStates.AttachController(scrollSlotIdx, controller, _componentHost);
             _ = _componentHost.ScrollStates.TryGetMetrics(
                 scrollSlotIdx,
                 out _,
@@ -159,8 +169,9 @@ internal unsafe partial struct FrameBuilderState
                 scrollSlotIdx,
                 componentId,
                 stableKey,
+                contentIdx,
                 direction,
-                showScrollbar,
+                scrollbarOpacity,
                 offsetX,
                 offsetY,
                 vpW,
@@ -206,7 +217,7 @@ internal unsafe partial struct FrameBuilderState
                     scope.IsRefreshing);
             }
 
-            if (scope.ShowScrollbar)
+            if (scope.ScrollbarOpacity > 0.001f)
             {
                 EmitScrollbarThumbs(in scope);
             }
@@ -223,7 +234,10 @@ internal unsafe partial struct FrameBuilderState
         float estimatedItemSize,
         int overscan,
         int resetKey,
-        Orientation orientation = Orientation.Vertical)
+        Orientation orientation = Orientation.Vertical,
+        int ensureVisibleIndex = -1,
+        float ensureVisibleMargin = 0f,
+        int ensureVisibleKey = 0)
     {
         EnsureActive();
 
@@ -232,8 +246,9 @@ internal unsafe partial struct FrameBuilderState
         float scrollOffset = 0f;
         float viewportExtent = isHorizontal ? _arena.LogicalWidth : _arena.LogicalHeight;
         float gap = 0f;
+        bool hasScope = _scrollOverflowDepth == 0 && _scrollDepth > 0;
 
-        if (_scrollOverflowDepth == 0 && _scrollDepth > 0)
+        if (hasScope)
         {
             ScrollScopeEntry scope = _scrollStack[_scrollDepth - 1];
             scrollSlotIdx = scope.ScrollSlotIndex;
@@ -261,7 +276,7 @@ internal unsafe partial struct FrameBuilderState
         VirtualizeWindow window;
         if (_componentHost is not null && componentId != 0 && stableKey != 0)
         {
-            window = _componentHost.VirtualizeStates.BeginWindow(
+            window = _componentHost.VirtualizeStates.BeginWindowCore(
                 new ComponentId(componentId),
                 stableKey,
                 itemCount,
@@ -273,7 +288,33 @@ internal unsafe partial struct FrameBuilderState
                 viewportExtent,
                 gap,
                 _componentHost.CurrentFrame,
-                orientation);
+                orientation,
+                ensureVisibleIndex,
+                ensureVisibleMargin,
+                ensureVisibleKey,
+                _componentHost.ScrollStates,
+                out bool scrollOffsetAdjusted,
+                out float adjustedScrollOffset);
+
+            if (scrollOffsetAdjusted && hasScope)
+            {
+                ScrollScopeEntry prev = _scrollStack[_scrollDepth - 1];
+                if (prev.ContentNodeIndex < _nodeCount)
+                {
+                    if (isHorizontal)
+                    {
+                        (_nodes + prev.ContentNodeIndex)->ScrollOffsetX = adjustedScrollOffset;
+                    }
+                    else
+                    {
+                        (_nodes + prev.ContentNodeIndex)->ScrollOffsetY = adjustedScrollOffset - prev.PullOffsetPx;
+                    }
+                }
+
+                _scrollStack[_scrollDepth - 1] = isHorizontal
+                    ? prev.WithOffsetX(adjustedScrollOffset)
+                    : prev.WithOffsetY(adjustedScrollOffset);
+            }
         }
         else
         {
@@ -756,6 +797,12 @@ internal unsafe partial struct FrameBuilderState
                 BorderRadius = Corners.All(ThumbThickness * 0.5f),
                 Background = ColorToken.FromTheme(ThemeColorId.ScrollbarThumb),
             };
+            if (scope.ScrollbarOpacity < 0.999f)
+            {
+                VisualEffect fadeFx = VisualEffect.Identity with { Opacity = scope.ScrollbarOpacity };
+                AttachVisualEffect(ref thumbStyle, in fadeFx);
+            }
+
             uint vThumbKey = ScrollStateTable.GetVerticalThumbKey(scope.OwnerStableKey);
             _ = Box(in thumbStyle, scope.OwnerComponentId, vThumbKey, vThumbKey != 0 ? ThumbFlags : InteractionFlags.None);
         }
@@ -779,6 +826,12 @@ internal unsafe partial struct FrameBuilderState
                 BorderRadius = Corners.All(ThumbThickness * 0.5f),
                 Background = ColorToken.FromTheme(ThemeColorId.ScrollbarThumb),
             };
+            if (scope.ScrollbarOpacity < 0.999f)
+            {
+                VisualEffect fadeFx = VisualEffect.Identity with { Opacity = scope.ScrollbarOpacity };
+                AttachVisualEffect(ref thumbStyle, in fadeFx);
+            }
+
             uint hThumbKey = ScrollStateTable.GetHorizontalThumbKey(scope.OwnerStableKey);
             _ = Box(in thumbStyle, scope.OwnerComponentId, hThumbKey, hThumbKey != 0 ? ThumbFlags : InteractionFlags.None);
         }
@@ -818,8 +871,9 @@ internal unsafe partial struct FrameBuilderState
         public readonly int ScrollSlotIndex;
         public readonly uint OwnerComponentId;
         public readonly uint OwnerStableKey;
+        public readonly uint ContentNodeIndex;
         public readonly ScrollDirection Direction;
-        public readonly bool ShowScrollbar;
+        public readonly float ScrollbarOpacity;
         public readonly float OffsetX;
         public readonly float OffsetY;
         public readonly float ViewportWidth;
@@ -836,8 +890,9 @@ internal unsafe partial struct FrameBuilderState
             int scrollSlotIndex,
             uint ownerComponentId,
             uint ownerStableKey,
+            uint contentNodeIndex,
             ScrollDirection direction,
-            bool showScrollbar,
+            float scrollbarOpacity,
             float offsetX,
             float offsetY,
             float viewportWidth,
@@ -853,8 +908,9 @@ internal unsafe partial struct FrameBuilderState
             ScrollSlotIndex = scrollSlotIndex;
             OwnerComponentId = ownerComponentId;
             OwnerStableKey = ownerStableKey;
+            ContentNodeIndex = contentNodeIndex;
             Direction = direction;
-            ShowScrollbar = showScrollbar;
+            ScrollbarOpacity = scrollbarOpacity;
             OffsetX = offsetX;
             OffsetY = offsetY;
             ViewportWidth = viewportWidth;
@@ -867,6 +923,44 @@ internal unsafe partial struct FrameBuilderState
             PullThresholdPx = pullThresholdPx;
             IsRefreshing = isRefreshing;
         }
+
+        public ScrollScopeEntry WithOffsetX(float nextOffsetX) => new(
+            ScrollSlotIndex,
+            OwnerComponentId,
+            OwnerStableKey,
+            ContentNodeIndex,
+            Direction,
+            ScrollbarOpacity,
+            nextOffsetX,
+            OffsetY,
+            ViewportWidth,
+            ViewportHeight,
+            ContentWidth,
+            ContentHeight,
+            GapRow,
+            GapColumn,
+            PullOffsetPx,
+            PullThresholdPx,
+            IsRefreshing);
+
+        public ScrollScopeEntry WithOffsetY(float nextOffsetY) => new(
+            ScrollSlotIndex,
+            OwnerComponentId,
+            OwnerStableKey,
+            ContentNodeIndex,
+            Direction,
+            ScrollbarOpacity,
+            OffsetX,
+            nextOffsetY,
+            ViewportWidth,
+            ViewportHeight,
+            ContentWidth,
+            ContentHeight,
+            GapRow,
+            GapColumn,
+            PullOffsetPx,
+            PullThresholdPx,
+            IsRefreshing);
     }
 
     [InlineArray(MaxScrollDepth)]

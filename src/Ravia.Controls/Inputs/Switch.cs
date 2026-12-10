@@ -44,6 +44,30 @@ public sealed class Switch : RaviaComponent
     [Parameter]
     public StyleOverride Style { get; set; }
 
+    /// <summary>Optional active ("on") track background color override (defaults to <see cref="ThemeColorId.Accent"/>).</summary>
+    [Parameter]
+    public ColorToken? TrackOnColor { get; set; }
+
+    /// <summary>Optional inactive ("off") track background color override (defaults to <see cref="ThemeColorId.BorderStrong"/>).</summary>
+    [Parameter]
+    public ColorToken? TrackOffColor { get; set; }
+
+    /// <summary>Optional <c>1pt</c> inactive ("off") unfocused track border color for enhanced WCAG non-text contrast.</summary>
+    [Parameter]
+    public ColorToken? TrackOffBorderColor { get; set; }
+
+    /// <summary>Optional thumb fill color override (defaults to <see cref="ThemeColorId.Surface"/>).</summary>
+    [Parameter]
+    public ColorToken? ThumbColor { get; set; }
+
+    /// <summary>Track width in logical points (clamped to <c>[TrackHeight, 120]</c>, default <c>44</c>).</summary>
+    [Parameter]
+    public float TrackWidth { get; set; } = 44f;
+
+    /// <summary>Track height in logical points (clamped to <c>[18, 64]</c>, default <c>24</c>).</summary>
+    [Parameter]
+    public float TrackHeight { get; set; } = 24f;
+
     /// <inheritdoc />
     protected override bool ApplyCascadingParameters(scoped ref FrameBuilder b)
     {
@@ -59,7 +83,16 @@ public sealed class Switch : RaviaComponent
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
-        float minH = ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt);
+        float trackH = Math.Clamp(float.IsFinite(TrackHeight) ? TrackHeight : 24f, 18f, 64f);
+        float trackW = Math.Clamp(float.IsFinite(TrackWidth) ? TrackWidth : 44f, trackH, 120f);
+        float thumbSize = MathF.Max(12f, trackH - 4f);
+        float trackRadius = trackH * 0.5f;
+        float thumbRadius = thumbSize * 0.5f;
+        float travel = MathF.Max(0f, trackW - trackH);
+
+        float minH = MathF.Max(
+            ControlMetrics.ResolveMinHeight(_viewport.InputModality, 32f, ControlMetrics.MinTouchTargetPt),
+            trackH + 8f);
         bool focused = !Disabled && b.ShouldShowFocusRing(selfId.Value, RootKey);
 
         Style rowStyle = global::Ravia.Style.Default with
@@ -99,34 +132,44 @@ public sealed class Switch : RaviaComponent
         b.SetTestId(rootIdx, selfId.Value, RootKey, TestId);
 
         float thumbProgress = b.UseSpring(selfId, ThumbSpringKey, Value ? 1f : 0f, in ThumbSpring, out _);
-        ColorToken targetTrackColor = ColorToken.FromTheme(Value ? ThemeColorId.Accent : ThemeColorId.BorderStrong);
+        ColorToken onColor = TrackOnColor ?? ColorToken.FromTheme(ThemeColorId.Accent);
+        ColorToken offColor = TrackOffColor ?? ColorToken.FromTheme(ThemeColorId.BorderStrong);
+        ColorToken targetTrackColor = Value ? onColor : offColor;
         ColorToken trackBg = b.UseColorTransition(selfId, TrackColorKey, targetTrackColor, 0.16f, EasingCurve.EaseInOut);
+
+        bool showOffBorder = !focused && !Value && TrackOffBorderColor.HasValue;
+        float borderW = focused ? 2f : (showOffBorder ? 1f : 0f);
+        ColorToken borderColor = focused
+            ? ColorToken.FromTheme(ThemeColorId.FocusRing)
+            : (showOffBorder ? TrackOffBorderColor!.Value : ColorToken.Transparent);
+        float effectivePad = MathF.Max(0f, 2f - borderW);
 
         Style trackStyle = global::Ravia.Style.Default with
         {
-            Width = Dimension.Px(44f),
-            Height = Dimension.Px(24f),
-            BorderRadius = Corners.All(12f),
+            Width = Dimension.Px(trackW),
+            Height = Dimension.Px(trackH),
+            BorderRadius = Corners.All(trackRadius),
             Background = trackBg,
-            Padding = new Edges(2f, 2f, 2f, 2f),
+            Padding = new Edges(effectivePad, effectivePad, effectivePad, effectivePad),
             AlignItems = AlignItems.Center,
             FlexShrink = 0f,
-            BorderWidth = focused ? 2f : 0f,
-            BorderColor = focused ? ColorToken.FromTheme(ThemeColorId.FocusRing) : ColorToken.Transparent,
+            BorderWidth = borderW,
+            BorderColor = borderColor,
         };
         _ = b.OpenBox(in trackStyle);
 
         Style thumbStyle = global::Ravia.Style.Default with
         {
-            Width = Dimension.Px(20f),
-            Height = Dimension.Px(20f),
-            BorderRadius = Corners.All(10f),
-            Background = ColorToken.FromTheme(ThemeColorId.Surface),
+            Width = Dimension.Px(thumbSize),
+            Height = Dimension.Px(thumbSize),
+            BorderRadius = Corners.All(thumbRadius),
+            Background = ThumbColor ?? ColorToken.FromTheme(ThemeColorId.Surface),
             ShadowBlur = 4f,
             ShadowOffsetY = 1f,
             ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
         };
-        float translateX = Math.Clamp(thumbProgress, -0.1f, 1.1f) * 20f;
+        float maxOvershoot = MathF.Min(2f, travel * 0.1f);
+        float translateX = Math.Clamp(thumbProgress * travel, -maxOvershoot, travel + maxOvershoot);
         if (MathF.Abs(translateX) > 0.01f)
         {
             var thumbFx = new VisualEffect(translateX, 0f, 1f, 1f, 1f);

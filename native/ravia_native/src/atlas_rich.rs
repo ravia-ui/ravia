@@ -2,7 +2,8 @@
 //! pre-wrap `letter_spacing` & `tnum`, `TextAlign`, `os_text_scale`/`IgnoreTextScale`, spans).
 
 use cosmic_text::{
-    fontdb, Attrs, CacheKeyFlags, Family, FontSystem, Metrics, Style as FontStyle, Weight, Wrap,
+    fontdb, Attrs, CacheKeyFlags, Family, FontSystem, Metrics, Stretch, Style as FontStyle, Weight,
+    Wrap,
 };
 use swash::NormalizedCoord;
 
@@ -735,22 +736,31 @@ fn compute_adjusted_glyph_advance(
     (natural_adv, 0.0)
 }
 
-fn db_has_face_for(db: &fontdb::Database, family: Family<'_>, style: FontStyle) -> bool {
-    let target_name = match family {
-        Family::Name(name) => Some(name),
-        Family::SansSerif => Some(db.family_name(&Family::SansSerif)),
-        _ => None,
-    };
-    db.faces().any(|face| {
-        if face.style != style {
-            return false;
+pub(crate) fn resolve_sans_weight_for(
+    db: &fontdb::Database,
+    style: FontStyle,
+    requested_weight: u16,
+) -> Option<Weight> {
+    let target_name = db.family_name(&Family::SansSerif);
+    let mut best: Option<(Weight, (u16, u8))> = None;
+    for face in db.faces() {
+        if face.style != style || face.stretch != Stretch::Normal {
+            continue;
         }
-        target_name.is_none_or(|target| {
-            face.families
-                .iter()
-                .any(|(fam, _)| fam.eq_ignore_ascii_case(target))
-        })
-    })
+        if !face.families.iter().any(|(fam, _)| fam == target_name) {
+            continue;
+        }
+        let diff = face.weight.0.abs_diff(requested_weight);
+        let tie = u8::from(
+            !((requested_weight >= 500 && face.weight.0 >= requested_weight)
+                || (requested_weight < 500 && face.weight.0 <= requested_weight)),
+        );
+        let score = (diff, tie);
+        if best.is_none_or(|(_, best_score)| score < best_score) {
+            best = Some((face.weight, score));
+        }
+    }
+    best.map(|(w, _)| w)
 }
 
 fn make_attrs_from_registry<'a>(
@@ -762,34 +772,52 @@ fn make_attrs_from_registry<'a>(
     custom_metrics: Option<Metrics>,
     metadata: usize,
 ) -> Attrs<'a> {
-    let desired_family = registry
-        .resolve_name(family_id)
-        .map_or(Family::SansSerif, Family::Name);
+    let requested_weight = weight.clamp(100, 900);
     let desired_style = if italic {
         FontStyle::Italic
     } else {
         FontStyle::Normal
     };
 
-    // Guard against `cosmic-text` panicking with `"no default font found"` inside `shape_skip`
-    // when a custom or system font lacks an italic face: fall back cleanly to `Normal` on the
-    // requested family first, then `Family::SansSerif`.
-    let (family, style) = if db_has_face_for(db, desired_family, desired_style) {
-        (desired_family, desired_style)
-    } else if desired_style == FontStyle::Italic
-        && db_has_face_for(db, desired_family, FontStyle::Normal)
-    {
-        (desired_family, FontStyle::Normal)
-    } else if db_has_face_for(db, Family::SansSerif, desired_style) {
-        (Family::SansSerif, desired_style)
-    } else {
-        (Family::SansSerif, FontStyle::Normal)
-    };
+    // Match the closest registered face's exact `(family_name, style, weight, stretch)` so
+    // `cosmic-text` selects custom variable fonts (whose `OS/2` weight is typically 400) instead
+    // of abandoning them for system sans bold/semibold faces. `ResolvedSpanAttrs.font_weight`
+    // retains `requested_weight` for `swash` `wght` variation and `faux_bold`.
+    let (family, style, matched_weight, matched_stretch) =
+        if let Some((fam_name, face_style, face_weight, face_stretch)) =
+            registry.resolve_best_face(family_id, desired_style, requested_weight)
+        {
+            (
+                Family::Name(fam_name),
+                face_style,
+                face_weight,
+                face_stretch,
+            )
+        } else if let Some(sans_w) = resolve_sans_weight_for(db, desired_style, requested_weight) {
+            (Family::SansSerif, desired_style, sans_w, Stretch::Normal)
+        } else if desired_style == FontStyle::Italic {
+            let sans_w = resolve_sans_weight_for(db, FontStyle::Normal, requested_weight)
+                .unwrap_or(Weight(requested_weight));
+            (
+                Family::SansSerif,
+                FontStyle::Normal,
+                sans_w,
+                Stretch::Normal,
+            )
+        } else {
+            (
+                Family::SansSerif,
+                FontStyle::Normal,
+                Weight(requested_weight),
+                Stretch::Normal,
+            )
+        };
 
     let mut attrs = Attrs::new()
         .family(family)
-        .weight(Weight(weight.clamp(100, 900)))
+        .weight(matched_weight)
         .style(style)
+        .stretch(matched_stretch)
         .metadata(metadata);
     if let Some(m) = custom_metrics {
         attrs = attrs.metrics(m);

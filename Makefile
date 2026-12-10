@@ -2,6 +2,9 @@
 
 COVERAGE_MIN := 90
 DOCS_PORT ?= 9099
+ifeq ($(shell uname -s),Darwin)
+export MACOSX_DEPLOYMENT_TARGET ?= 13.0
+endif
 DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
@@ -15,6 +18,9 @@ help: ## Show available targets
 build: ## Build C# solution (and Rust native workspace if present) in Debug
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace; \
+		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/debug/libravia_native.dylib ]; then \
+			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/debug/libravia_native.dylib; \
+		fi; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet build $(DOTNET_SLN); \
@@ -25,6 +31,9 @@ build: ## Build C# solution (and Rust native workspace if present) in Debug
 build-release: ## Build C# solution (and Rust native workspace if present) in Release
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
+		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/release/libravia_native.dylib ]; then \
+			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/release/libravia_native.dylib; \
+		fi; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet build $(DOTNET_SLN) -c Release; \
@@ -188,6 +197,9 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 aot-check: ## Verify Release NativeAOT publish and run --smoke-check gate
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo build --manifest-path $(RUST_MANIFEST) --workspace --release; \
+		if [ "$$(uname -s)" = "Darwin" ] && [ -f native/target/release/libravia_native.dylib ]; then \
+			tools/ravia-cargo-build.sh --fix-macos-dylib native/target/release/libravia_native.dylib; \
+		fi; \
 	fi
 	@if [ -n "$(AOT_PROJECTS)" ]; then \
 		set -eu; \

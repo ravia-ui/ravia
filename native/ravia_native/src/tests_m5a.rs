@@ -1758,3 +1758,201 @@ fn narrow_flex_wrap_row_with_bold_and_normal_text_does_not_explode_min_content_h
         boxes[5].height
     );
 }
+
+#[test]
+fn g11_custom_font_retains_family_across_weights_and_styles() {
+    const CUSTOM_ID: u16 = 77;
+    let mut ctx = RaviaContext::new();
+    let fallback_ttf = include_bytes!("../assets/RaviaFallback-Regular.ttf").to_vec();
+    assert!(ctx
+        .atlas_mut()
+        .register_font_memory(CUSTOM_ID, fallback_ttf));
+    let registered_ids: Vec<cosmic_text::fontdb::ID> =
+        ctx.atlas().font_registry.face_ids(CUSTOM_ID).to_vec();
+    assert!(
+        !registered_ids.is_empty(),
+        "expected registered fontdb::IDs for custom family"
+    );
+
+    let ext = NodeExt {
+        font_family_id: CUSTOM_ID,
+        ..NodeExt::default()
+    };
+
+    let expected_custom_name = ctx
+        .atlas()
+        .font_registry
+        .resolve_name(CUSTOM_ID)
+        .expect("custom family name")
+        .to_string();
+
+    for weight in [300_u16, 400, 500, 600, 700, 800] {
+        let req = ExtTextRequest {
+            font_size: 32.0,
+            line_height: 0.0,
+            font_weight: weight,
+            text_color: literal_rgba(24, 23, 27, 255),
+            no_wrap: true,
+            ellipsis: false,
+            ext: Some(&ext),
+            spans: &[],
+            max_width_logical: None,
+            dpi_scale: 2.0,
+            os_text_scale: 1.0,
+        };
+        let entry = ctx.atlas_mut().get_or_build_rich_layout("Preferences", req);
+        let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
+        let g_start = line.glyph_start as usize;
+        let g_end = g_start + line.glyph_len as usize;
+        assert!(g_end > g_start, "expected glyphs at weight {weight}");
+        for g in &ctx.atlas().rich_cache.glyphs[g_start..g_end] {
+            let face = ctx
+                .atlas()
+                .font_system
+                .db()
+                .face(g.font_id)
+                .expect("shaped glyph face exists");
+            assert!(
+                face.families
+                    .iter()
+                    .any(|(fam, _)| fam == &expected_custom_name),
+                "weight {weight} fell back to {:?} instead of custom family {expected_custom_name:?}",
+                face.families
+            );
+            assert_eq!(
+                g.font_weight, weight,
+                "ResolvedSpanAttrs must preserve requested weight {weight} for swash/faux_bold"
+            );
+        }
+    }
+}
+
+#[test]
+fn g11_custom_multi_face_family_matches_italic_style_distinctly() {
+    const SERIF_ID: u16 = 78;
+    let georgia_reg = std::path::Path::new("/System/Library/Fonts/Supplemental/Georgia.ttf");
+    let georgia_ita = std::path::Path::new("/System/Library/Fonts/Supplemental/Georgia Italic.ttf");
+    if !(georgia_reg.exists() && georgia_ita.exists()) {
+        return;
+    }
+
+    let mut ctx = RaviaContext::new();
+    assert!(ctx.atlas_mut().register_font_file(SERIF_ID, georgia_reg));
+    assert!(ctx.atlas_mut().register_font_file(SERIF_ID, georgia_ita));
+    let serif_ids: Vec<cosmic_text::fontdb::ID> =
+        ctx.atlas().font_registry.face_ids(SERIF_ID).to_vec();
+    assert_eq!(serif_ids.len(), 2);
+
+    let reg_face_id = serif_ids[0];
+    let ita_face_id = serif_ids[1];
+    for (italic, expected_id) in [(false, reg_face_id), (true, ita_face_id)] {
+        for weight in [400_u16, 600, 700] {
+            let serif_ext = NodeExt {
+                font_family_id: SERIF_ID,
+                flags: if italic {
+                    crate::abi_m5a::NODE_EXT_FLAG_ITALIC
+                } else {
+                    0
+                },
+                ..NodeExt::default()
+            };
+            let req = ExtTextRequest {
+                font_size: 40.0,
+                line_height: 0.0,
+                font_weight: weight,
+                text_color: literal_rgba(24, 23, 27, 255),
+                no_wrap: true,
+                ellipsis: false,
+                ext: Some(&serif_ext),
+                spans: &[],
+                max_width_logical: None,
+                dpi_scale: 2.0,
+                os_text_scale: 1.0,
+            };
+            let entry = ctx.atlas_mut().get_or_build_rich_layout("2025", req);
+            let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
+            let g_start = line.glyph_start as usize;
+            let g_end = g_start + line.glyph_len as usize;
+            assert!(g_end > g_start);
+            for g in &ctx.atlas().rich_cache.glyphs[g_start..g_end] {
+                assert_eq!(
+                    g.font_id, expected_id,
+                    "italic={italic} weight={weight} should select face {expected_id:?}, got {:?}",
+                    g.font_id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn g11_variable_ttf_retains_family_and_widens_across_weights() {
+    const VAR_ID: u16 = 79;
+    let ny_path = std::path::Path::new("/System/Library/Fonts/NewYork.ttf");
+    if !ny_path.exists() {
+        return;
+    }
+
+    let mut ctx = RaviaContext::new();
+    assert!(ctx.atlas_mut().register_font_file(VAR_ID, ny_path));
+    let expected_name = ctx
+        .atlas()
+        .font_registry
+        .resolve_name(VAR_ID)
+        .expect("NewYork family name")
+        .to_string();
+
+    let ext = NodeExt {
+        font_family_id: VAR_ID,
+        ..NodeExt::default()
+    };
+
+    let mut width_400 = 0.0_f32;
+    let mut width_700 = 0.0_f32;
+    for weight in [300_u16, 400, 500, 600, 700, 800] {
+        let req = ExtTextRequest {
+            font_size: 36.0,
+            line_height: 0.0,
+            font_weight: weight,
+            text_color: literal_rgba(24, 23, 27, 255),
+            no_wrap: true,
+            ellipsis: false,
+            ext: Some(&ext),
+            spans: &[],
+            max_width_logical: None,
+            dpi_scale: 2.0,
+            os_text_scale: 1.0,
+        };
+        let entry = ctx
+            .atlas_mut()
+            .get_or_build_rich_layout("Preferences 2025", req);
+        let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
+        let g_start = line.glyph_start as usize;
+        let g_end = g_start + line.glyph_len as usize;
+        assert!(g_end > g_start);
+        for g in &ctx.atlas().rich_cache.glyphs[g_start..g_end] {
+            let face = ctx
+                .atlas()
+                .font_system
+                .db()
+                .face(g.font_id)
+                .expect("shaped glyph face exists");
+            assert!(
+                face.families.iter().any(|(fam, _)| fam == &expected_name),
+                "weight {weight} fell back to {:?} instead of {expected_name:?}",
+                face.families
+            );
+            assert_eq!(g.font_weight, weight);
+        }
+        if weight == 400 {
+            width_400 = entry.measured_w_px;
+        } else if weight == 700 {
+            width_700 = entry.measured_w_px;
+        }
+    }
+
+    assert!(
+        width_700 > width_400,
+        "Expected variable TTF wght=700 width ({width_700}) > wght=400 width ({width_400})"
+    );
+}

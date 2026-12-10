@@ -203,6 +203,7 @@ public sealed partial class ScrollStateTable
         if (movedAny)
         {
             UpdatePinnedToBottom(ref slot, maxY);
+            NotifyScrollbarActivity(ref slot, host);
             CheckEndReached(ref slot);
             host.MarkComponentDirty(slot.OwnerId);
         }
@@ -293,14 +294,62 @@ public sealed partial class ScrollStateTable
         slot.IsTouchFling = true;
         ClearAutoScroll(ref slot);
         SetAnimating(ref slot, true);
+        NotifyScrollbarActivity(ref slot, host);
         host.MarkComponentDirty(slot.OwnerId);
         return true;
     }
 
-    /// <summary>Advances active scroll deceleration, fling, and rubber-band snap-back springs, returning <c>true</c> if any slot stepped.</summary>
+    /// <summary>
+    /// Immediately arrests active scroll fling, deceleration, auto-scroll, or rubber-band momentum on
+    /// (<paramref name="componentId"/>, <paramref name="stableKey"/>) when a user touches down on a
+    /// moving scroll container (0 B GC). Returns <c>true</c> iff active momentum was stopped.
+    /// </summary>
+    public bool TryStopMomentum(uint componentId, uint stableKey, IComponentHost host)
+    {
+        int idx = Find(componentId, stableKey);
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        ref ScrollSlot slot = ref _slots[idx];
+        if (!slot.IsAnimating || slot.IsPullAnimating)
+        {
+            return false;
+        }
+
+        bool hasMomentum =
+            slot.IsTouchFling ||
+            slot.IsRubberBanding ||
+            slot.IsAutoScrolling ||
+            MathF.Abs(slot.VelocityX) > VelocityEpsilon ||
+            MathF.Abs(slot.VelocityY) > VelocityEpsilon;
+        if (!hasMomentum)
+        {
+            return false;
+        }
+
+        float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
+        float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
+        slot.VelocityX = 0f;
+        slot.VelocityY = 0f;
+        slot.IsTouchFling = false;
+        slot.IsRubberBanding = false;
+        ClearAutoScroll(ref slot);
+        slot.IsGestureActive = IsOutOfBounds(in slot, maxX, maxY);
+        SetAnimating(ref slot, false);
+        NotifyScrollbarActivity(ref slot, host);
+        SyncControllerMetrics(in slot);
+        host.MarkComponentDirty(slot.OwnerId);
+        return true;
+    }
+
+    /// <summary>Advances active scroll deceleration, fling, rubber-band snap-back, and auto-hide scrollbar fade animations, returning <c>true</c> if any slot stepped.</summary>
     public bool Step(float deltaTimeSeconds, IComponentHost host)
     {
-        if (_activeAnimationCount == 0 || !float.IsFinite(deltaTimeSeconds) || deltaTimeSeconds <= 0f)
+        if ((_activeAnimationCount == 0 && _activeScrollbarFadeCount == 0) ||
+            !float.IsFinite(deltaTimeSeconds) ||
+            deltaTimeSeconds <= 0f)
         {
             return false;
         }
@@ -309,102 +358,105 @@ public sealed partial class ScrollStateTable
         bool anyStepped = false;
         bool appleProfile = PhysicsProfile == ScrollPhysicsProfile.AppleRubberBand;
 
-        for (int i = 0; i < _slots.Length; i++)
+        if (_activeAnimationCount > 0)
         {
-            ref ScrollSlot slot = ref _slots[i];
-            if (!slot.InUse || !slot.IsAnimating)
+            for (int i = 0; i < _slots.Length; i++)
             {
-                continue;
-            }
-
-            float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
-            float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
-            float remaining = dt;
-
-            while (remaining > 0f)
-            {
-                float subDt = MathF.Min(remaining, MaxSubStep);
-                remaining -= subDt;
-                _ = StepPullToRefreshSpring(ref slot, subDt);
-
-                if (slot.IsAutoScrolling)
+                ref ScrollSlot slot = ref _slots[i];
+                if (!slot.InUse || !slot.IsAnimating)
                 {
-                    StepAutoScrollSubStep(ref slot, maxX, maxY, subDt);
+                    continue;
                 }
-                else if (slot.IsRubberBanding)
+
+                float maxX = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
+                float maxY = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
+                float remaining = dt;
+
+                while (remaining > 0f)
                 {
-                    if (appleProfile)
+                    float subDt = MathF.Min(remaining, MaxSubStep);
+                    remaining -= subDt;
+                    _ = StepPullToRefreshSpring(ref slot, subDt);
+
+                    if (slot.IsAutoScrolling)
                     {
-                        StepRubberAxis(ref slot.OffsetX, ref slot.VelocityX, 0f, maxX, subDt);
-                        StepRubberAxis(ref slot.OffsetY, ref slot.VelocityY, 0f, maxY, subDt);
+                        StepAutoScrollSubStep(ref slot, maxX, maxY, subDt);
+                    }
+                    else if (slot.IsRubberBanding)
+                    {
+                        if (appleProfile)
+                        {
+                            StepRubberAxis(ref slot.OffsetX, ref slot.VelocityX, 0f, maxX, subDt);
+                            StepRubberAxis(ref slot.OffsetY, ref slot.VelocityY, 0f, maxY, subDt);
+                        }
+                        else
+                        {
+                            slot.OffsetX = Math.Clamp(slot.OffsetX, 0f, maxX);
+                            slot.OffsetY = Math.Clamp(slot.OffsetY, 0f, maxY);
+                            slot.VelocityX = 0f;
+                            slot.VelocityY = 0f;
+                            slot.IsRubberBanding = false;
+                        }
+                    }
+                    else if (slot.IsTouchFling && appleProfile)
+                    {
+                        StepAppleFlingAxis(ref slot.OffsetX, ref slot.VelocityX, maxX, slot.ViewportWidth, subDt, out bool hitX);
+                        StepAppleFlingAxis(ref slot.OffsetY, ref slot.VelocityY, maxY, slot.ViewportHeight, subDt, out bool hitY);
+                        if (hitX || hitY)
+                        {
+                            slot.IsRubberBanding = true;
+                            slot.IsTouchFling = false;
+                        }
+                    }
+                    else if (slot.IsTouchFling)
+                    {
+                        StepAndroidSplineAxis(ref slot.OffsetX, ref slot.VelocityX, maxX, subDt);
+                        StepAndroidSplineAxis(ref slot.OffsetY, ref slot.VelocityY, maxY, subDt);
                     }
                     else
                     {
-                        slot.OffsetX = Math.Clamp(slot.OffsetX, 0f, maxX);
-                        slot.OffsetY = Math.Clamp(slot.OffsetY, 0f, maxY);
-                        slot.VelocityX = 0f;
-                        slot.VelocityY = 0f;
-                        slot.IsRubberBanding = false;
-                    }
-                }
-                else if (slot.IsTouchFling && appleProfile)
-                {
-                    StepAppleFlingAxis(ref slot.OffsetX, ref slot.VelocityX, maxX, slot.ViewportWidth, subDt, out bool hitX);
-                    StepAppleFlingAxis(ref slot.OffsetY, ref slot.VelocityY, maxY, slot.ViewportHeight, subDt, out bool hitY);
-                    if (hitX || hitY)
-                    {
-                        slot.IsRubberBanding = true;
-                        slot.IsTouchFling = false;
-                    }
-                }
-                else if (slot.IsTouchFling)
-                {
-                    StepAndroidSplineAxis(ref slot.OffsetX, ref slot.VelocityX, maxX, subDt);
-                    StepAndroidSplineAxis(ref slot.OffsetY, ref slot.VelocityY, maxY, subDt);
-                }
-                else
-                {
-                    float decay = MathF.Exp(-DiscreteDecelRate * subDt);
-                    slot.OffsetX = Math.Clamp(slot.OffsetX + (slot.VelocityX * subDt), 0f, maxX);
-                    slot.OffsetY = Math.Clamp(slot.OffsetY + (slot.VelocityY * subDt), 0f, maxY);
-                    slot.VelocityX *= decay;
-                    slot.VelocityY *= decay;
-                    if (slot.OffsetX <= 0f || slot.OffsetX >= maxX)
-                    {
-                        slot.VelocityX = 0f;
-                    }
+                        float decay = MathF.Exp(-DiscreteDecelRate * subDt);
+                        slot.OffsetX = Math.Clamp(slot.OffsetX + (slot.VelocityX * subDt), 0f, maxX);
+                        slot.OffsetY = Math.Clamp(slot.OffsetY + (slot.VelocityY * subDt), 0f, maxY);
+                        slot.VelocityX *= decay;
+                        slot.VelocityY *= decay;
+                        if (slot.OffsetX <= 0f || slot.OffsetX >= maxX)
+                        {
+                            slot.VelocityX = 0f;
+                        }
 
-                    if (slot.OffsetY <= 0f || slot.OffsetY >= maxY)
-                    {
-                        slot.VelocityY = 0f;
+                        if (slot.OffsetY <= 0f || slot.OffsetY >= maxY)
+                        {
+                            slot.VelocityY = 0f;
+                        }
                     }
                 }
+
+                bool settledX = !slot.AllowsX || (
+                    slot.OffsetX >= -PositionEpsilon &&
+                    slot.OffsetX <= maxX + PositionEpsilon &&
+                    MathF.Abs(slot.VelocityX) <= VelocityEpsilon);
+                bool settledY = !slot.AllowsY || (
+                    slot.OffsetY >= -PositionEpsilon &&
+                    slot.OffsetY <= maxY + PositionEpsilon &&
+                    MathF.Abs(slot.VelocityY) <= VelocityEpsilon);
+
+                if (settledX && settledY && !slot.IsPullAnimating && !slot.IsAutoScrolling)
+                {
+                    slot.OffsetX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
+                    slot.OffsetY = slot.AllowsY ? Math.Clamp(slot.OffsetY, 0f, maxY) : 0f;
+                    slot.VelocityX = 0f;
+                    slot.VelocityY = 0f;
+                    slot.IsRubberBanding = false;
+                    slot.IsTouchFling = false;
+                    SetAnimating(ref slot, false);
+                }
+
+                UpdatePinnedToBottom(ref slot, maxY);
+                CheckEndReached(ref slot);
+                host.MarkComponentDirty(slot.OwnerId);
+                anyStepped = true;
             }
-
-            bool settledX = !slot.AllowsX || (
-                slot.OffsetX >= -PositionEpsilon &&
-                slot.OffsetX <= maxX + PositionEpsilon &&
-                MathF.Abs(slot.VelocityX) <= VelocityEpsilon);
-            bool settledY = !slot.AllowsY || (
-                slot.OffsetY >= -PositionEpsilon &&
-                slot.OffsetY <= maxY + PositionEpsilon &&
-                MathF.Abs(slot.VelocityY) <= VelocityEpsilon);
-
-            if (settledX && settledY && !slot.IsPullAnimating && !slot.IsAutoScrolling)
-            {
-                slot.OffsetX = slot.AllowsX ? Math.Clamp(slot.OffsetX, 0f, maxX) : 0f;
-                slot.OffsetY = slot.AllowsY ? Math.Clamp(slot.OffsetY, 0f, maxY) : 0f;
-                slot.VelocityX = 0f;
-                slot.VelocityY = 0f;
-                slot.IsRubberBanding = false;
-                slot.IsTouchFling = false;
-                SetAnimating(ref slot, false);
-            }
-
-            UpdatePinnedToBottom(ref slot, maxY);
-            CheckEndReached(ref slot);
-            host.MarkComponentDirty(slot.OwnerId);
-            anyStepped = true;
         }
 
         if (anyStepped)
@@ -412,6 +464,7 @@ public sealed partial class ScrollStateTable
             _ = DrainPendingEvents(host);
         }
 
+        anyStepped |= StepScrollbarFades(dt, host);
         return anyStepped;
     }
 

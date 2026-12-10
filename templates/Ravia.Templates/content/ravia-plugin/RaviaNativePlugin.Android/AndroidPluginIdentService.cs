@@ -28,38 +28,38 @@ public sealed class AndroidPluginIdentService : IPluginIdentService
     public ValueTask<int> PingAsync(int seed, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        nint cls = TryFindClass(FacadeClassName);
-        if (cls == 0)
+        global::Java.Interop.JniObjectReference cls = TryFindClass(FacadeClassName);
+        if (!cls.IsValid)
         {
             return ValueTask.FromResult(unchecked(seed + 1));
         }
 
         try
         {
-            nint method = JNIEnv.GetStaticMethodID(cls, "ping", "(I)I");
+            nint method = JNIEnv.GetStaticMethodID(cls.Handle, "ping", "(I)I");
             if (method == 0)
             {
                 return ValueTask.FromResult(unchecked(seed + 1));
             }
 
-            int result = JNIEnv.CallStaticIntMethod(cls, method, new JValue(seed));
+            int result = JNIEnv.CallStaticIntMethod(cls.Handle, method, new JValue(seed));
             return ValueTask.FromResult(result);
         }
         finally
         {
-            JNIEnv.DeleteLocalRef(cls);
+            global::Java.Interop.JniObjectReference.Dispose(ref cls);
         }
     }
 
-    private static nint TryFindClass(string className)
+    private static global::Java.Interop.JniObjectReference TryFindClass(string className)
     {
         try
         {
-            return JNIEnv.FindClass(className);
+            return global::Java.Interop.JniEnvironment.Types.FindClass(className);
         }
         catch (Java.Lang.Throwable)
         {
-            return 0;
+            return default;
         }
     }
 }

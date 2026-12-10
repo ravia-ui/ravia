@@ -51,6 +51,16 @@ if [ "${SKIP_RUST_BUILD}" -eq 0 ]; then
     --target-os desktop \
     --profile release \
     --crate-type both
+  if [ "$(uname -s)" = "Darwin" ] && [ -f "${REPO_ROOT}/native/target/release/libravia_native.dylib" ]; then
+    otool -l "${REPO_ROOT}/native/target/release/libravia_native.dylib" | grep -q "LC_DYLD_CHAINED_FIXUPS"
+    python3 -c '
+import subprocess, sys
+out = subprocess.check_output(["otool", "-l", sys.argv[1]], text=True)
+stroffs = [int(l.split()[1]) for l in out.splitlines() if l.strip().startswith("stroff ")]
+assert stroffs and all(s % 8 == 0 for s in stroffs), f"Mis-aligned LC_SYMTAB.stroff in {sys.argv[1]}: {stroffs}"
+print(f"Verified osx-arm64 libravia_native.dylib LC_DYLD_CHAINED_FIXUPS & 8-byte aligned stroff ({stroffs[0]})")
+' "${REPO_ROOT}/native/target/release/libravia_native.dylib"
+  fi
 
   echo "=== 2. Building Release ravia_native iOS dual-slice static XCFramework ==="
   "${REPO_ROOT}/tools/build-rust-xcframework.sh" \

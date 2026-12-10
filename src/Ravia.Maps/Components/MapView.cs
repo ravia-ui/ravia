@@ -43,9 +43,21 @@ public sealed class MapView : RaviaComponent
     [Parameter]
     public WheelZoomMode WheelZoomMode { get; set; } = WheelZoomMode.Always;
 
+    /// <summary>
+    /// When <c>true</c> (default), enables pan, pinch, wheel zoom, double-tap zoom, grab cursor,
+    /// and <see cref="OnMapClick"/>. When <c>false</c>, renders a static non-interactive map so
+    /// parent containers receive clicks and scroll events.
+    /// </summary>
+    [Parameter]
+    public bool Interactive { get; set; } = true;
+
     /// <summary>When <c>true</c> (default), displays a discrete 1-2-5 metric scale bar at the bottom-left.</summary>
     [Parameter]
     public bool ShowScaleBar { get; set; } = true;
+
+    /// <summary>When <c>true</c> (default), displays the bottom-right attribution pill when attribution text is available.</summary>
+    [Parameter]
+    public bool ShowAttribution { get; set; } = true;
 
     /// <summary>Optional attribution override; falls back to <see cref="IMapTileSource.Attribution"/> when null.</summary>
     [Parameter]
@@ -100,12 +112,12 @@ public sealed class MapView : RaviaComponent
 
     /// <inheritdoc />
     public override bool AcceptsWheel(int slotId) =>
-        slotId == CanvasEventSlot && WheelZoomMode == WheelZoomMode.Always;
+        Interactive && slotId == CanvasEventSlot && WheelZoomMode == WheelZoomMode.Always;
 
     /// <inheritdoc />
     public override bool AcceptsWheel(int slotId, KeyModifiers modifiers)
     {
-        if (slotId != CanvasEventSlot)
+        if (!Interactive || slotId != CanvasEventSlot)
         {
             return false;
         }
@@ -141,10 +153,20 @@ public sealed class MapView : RaviaComponent
         // Always enforce OverflowMode.Clip so translated markers and seam-inflated tiles clip cleanly.
         canvasStyle.Overflow = OverflowMode.Clip;
 
-        InteractionFlags interaction = InteractionFlags.Hoverable | InteractionFlags.Scrollable;
-        if (OnMapClick.HasValue)
+        bool interactive = Interactive;
+        if (!interactive)
         {
-            interaction |= InteractionFlags.Clickable;
+            _isPanning = false;
+        }
+
+        InteractionFlags interaction = InteractionFlags.None;
+        if (interactive)
+        {
+            interaction = InteractionFlags.Hoverable | InteractionFlags.Scrollable;
+            if (OnMapClick.HasValue)
+            {
+                interaction |= InteractionFlags.Clickable;
+            }
         }
 
         CanvasDrawContext ctx = b.BeginCanvas(
@@ -159,7 +181,11 @@ public sealed class MapView : RaviaComponent
 
         if (canvasNodeIdx != ElementNode.NoneIndex)
         {
-            _ = b.TryAttachCursorStyle(canvasNodeIdx, _isPanning ? CursorStyle.Grabbing : CursorStyle.Grab);
+            if (interactive)
+            {
+                _ = b.TryAttachCursorStyle(canvasNodeIdx, _isPanning ? CursorStyle.Grabbing : CursorStyle.Grab);
+            }
+
             b.SetAccessibilityRole(canvasNodeIdx, selfId.Value, CanvasStableKey, AccessibilityRole.Group);
             if (!string.IsNullOrEmpty(AriaLabel))
             {
@@ -171,12 +197,15 @@ public sealed class MapView : RaviaComponent
                 b.SetTestId(canvasNodeIdx, selfId.Value, CanvasStableKey, TestId);
             }
 
-            b.RegisterGestureTarget(
-                selfId.Value,
-                CanvasStableKey,
-                canvasNodeIdx,
-                CanvasEventSlot,
-                GestureCapabilities.Pan | GestureCapabilities.PanEager | GestureCapabilities.Pinch | GestureCapabilities.DoubleTap);
+            if (interactive)
+            {
+                b.RegisterGestureTarget(
+                    selfId.Value,
+                    CanvasStableKey,
+                    canvasNodeIdx,
+                    CanvasEventSlot,
+                    GestureCapabilities.Pan | GestureCapabilities.PanEager | GestureCapabilities.Pinch | GestureCapabilities.DoubleTap);
+            }
         }
 
         MapViewportSnapshot viewport = controller.CreateSnapshot(settledW, settledH, b.DpiScale);
@@ -209,7 +238,10 @@ public sealed class MapView : RaviaComponent
                 RenderScaleBarOverlay(ref b, in viewport);
             }
 
-            RenderAttributionOverlay(ref b, source);
+            if (ShowAttribution)
+            {
+                RenderAttributionOverlay(ref b, source);
+            }
         }
 
         b.EndCanvas();
@@ -218,7 +250,7 @@ public sealed class MapView : RaviaComponent
     /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
-        if (slotId != CanvasEventSlot)
+        if (!Interactive || slotId != CanvasEventSlot)
         {
             return;
         }

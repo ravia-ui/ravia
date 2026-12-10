@@ -672,6 +672,48 @@ internal sealed partial class VirtualCSharpProjector
             return;
         }
 
+        if (string.Equals(tagName, "ScrollView", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Controller", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Expression &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("global::Ravia.RaviaScrollController? __scv")
+                .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
+            return;
+        }
+
+        if (string.Equals(tagName, "ScrollView", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "ScrollbarVisibility", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Expression &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("global::Ravia.ScrollbarVisibility __sbv")
+                .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
+            return;
+        }
+
+        if (string.Equals(tagName, "Image", StringComparison.Ordinal) &&
+            string.Equals(attr.Name, "Gapless", StringComparison.Ordinal) &&
+            attr.ValueKind == RazorAttributeValueKind.Expression &&
+            !string.IsNullOrWhiteSpace(attr.Value))
+        {
+            AppendIndent(indent);
+            _sb.Append("bool __gapless")
+                .Append((++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Append(" = (");
+            AppendMapped(attr.Value, attr.ValueSpan);
+            _sb.AppendLine(");");
+            return;
+        }
+
         if (string.Equals(tagName, "VideoSurface", StringComparison.Ordinal) &&
             string.Equals(attr.Name, "Controller", StringComparison.Ordinal) &&
             attr.ValueKind == RazorAttributeValueKind.Expression &&

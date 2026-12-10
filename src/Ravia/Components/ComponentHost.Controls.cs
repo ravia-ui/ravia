@@ -447,7 +447,13 @@ public sealed partial class ComponentHost
     public void TrimImageCache(bool aggressive = false)
     {
         _images?.TrimGpuCache(aggressive);
-        _ = _images?.DrainEvictionsOnUiThread(this);
+        if (_images is not null && _images.DrainEvictionsOnUiThread(this) > 0)
+        {
+            // G24: Evictions discovered during GPU render/resolve_and_pin dirty subscribers
+            // after the frame was presented — wake the demand-driven host loop immediately
+            // so re-staging occurs on the next frame instead of waiting for user input.
+            _crossThreadWakeup?.Invoke();
+        }
         if (aggressive && _rootId.IsValid)
         {
             MarkComponentDirty(_rootId);
@@ -510,7 +516,13 @@ public sealed partial class ComponentHost
         _imageSlots.SyncFromLayout(arena, this, _currentFrame);
         _ = _layoutSettleWaiters.Evaluate(arena, this, _currentFrame);
         _dragSession.CancelIfSourceMissing(arena, this);
-        _ = _images?.DrainEvictionsOnUiThread(this);
+        if (_images is not null && _images.DrainEvictionsOnUiThread(this) > 0)
+        {
+            // G24: Evictions discovered during GPU render/resolve_and_pin dirty subscribers
+            // after the frame was presented — wake the demand-driven host loop immediately
+            // so re-staging occurs on the next frame instead of waiting for user input.
+            _crossThreadWakeup?.Invoke();
+        }
     }
 
     private void PruneUnvisitedControlSlots()

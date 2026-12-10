@@ -46,6 +46,7 @@ description: "Render interactive zero-GC 2D slippy maps over Canvas with Web Mer
 - **`WheelZoomMode.Always` (default):** Mouse wheel over `<MapView>` zooms smoothly around the pointer and prevents enclosing `<ScrollView>`s from scrolling.
 - **`WheelZoomMode.CtrlOrMetaOnly`:** Zooms when `Ctrl`/`Cmd` is held; bare wheel events bubble cleanly to enclosing `<ScrollView>`s.
 - **`WheelZoomMode.Disabled`:** Disables mouse-wheel zoom completely.
+- **Static / Non-Interactive Maps (`Interactive="false"`, `ShowAttribution="false"`):** Set `Interactive="false"` when embedding `<MapView>` inside selectable cards, print pages, or offscreen exports to disable pan, pinch, double-tap, wheel capture, grab cursors, and `OnMapClick` so parent containers receive pointer and scroll input. Set `ShowAttribution="false"` to hide the attribution pill (for example when raster tiles are disabled). During synchronous [`RaviaOffscreenRenderer`](/api/ravia.gpu/raviaoffscreenrenderer/) export, missing high-zoom tiles automatically fall back to disk-cached ancestor tiles (`z-1..z-4`) on Frame 1.
 - **Failed-Tile Recovery:** Transient network errors retry automatically after a 5-second cooldown or immediately via `controller.RetryFailedTiles()`.
 
 ```csharp

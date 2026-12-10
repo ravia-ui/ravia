@@ -4,16 +4,27 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use cosmic_text::{fontdb, CacheKeyFlags, FontSystem};
+use cosmic_text::{fontdb, CacheKeyFlags, FontSystem, Stretch, Style as FontStyle, Weight};
 
 use crate::abi::ColorToken;
 use crate::abi_m5a::{NodeExt, RichTextSpan, FONT_FAMILY_FORCE_SYSTEM};
+
+/// Cached OpenType face metadata recorded at custom-font registration time so shaping can select
+/// the exact `(family_name, style, weight, stretch)` without borrowing `fontdb::Database`.
+#[derive(Clone, Debug)]
+pub(crate) struct RegisteredFaceInfo {
+    pub family_name: String,
+    pub style: FontStyle,
+    pub weight: Weight,
+    pub stretch: Stretch,
+}
 
 /// Maps registered C# `FontFamilyId` (`1..=65534`) aliases to actual `fontdb` face family names
 /// and tracks every loaded `fontdb::ID` so unloaded collectible-ALC fonts can be purged cleanly.
 pub struct FontFamilyRegistry {
     families: BTreeMap<u16, String>,
     face_ids: BTreeMap<u16, Vec<fontdb::ID>>,
+    face_infos: BTreeMap<u16, Vec<RegisteredFaceInfo>>,
     font_epoch: u64,
 }
 
@@ -24,6 +35,7 @@ impl FontFamilyRegistry {
         Self {
             families: BTreeMap::new(),
             face_ids: BTreeMap::new(),
+            face_infos: BTreeMap::new(),
             font_epoch: 0,
         }
     }
@@ -55,6 +67,62 @@ impl FontFamilyRegistry {
         self.families.get(&family_id).map(String::as_str)
     }
 
+    /// Returns the registered `fontdb::ID`s associated with `family_id`.
+    #[must_use]
+    pub fn face_ids(&self, family_id: u16) -> &[fontdb::ID] {
+        if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM {
+            return &[];
+        }
+        self.face_ids.get(&family_id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Resolves the best-matching registered face metadata for `family_id`, `desired_style`, and
+    /// `requested_weight`, preserving the exact OpenType family name, style, `OS/2` weight, and
+    /// stretch so `cosmic-text` selects this custom face instead of falling back to system sans.
+    #[must_use]
+    pub(crate) fn resolve_best_face(
+        &self,
+        family_id: u16,
+        desired_style: FontStyle,
+        requested_weight: u16,
+    ) -> Option<(&str, FontStyle, Weight, Stretch)> {
+        if family_id == 0 || family_id == FONT_FAMILY_FORCE_SYSTEM {
+            return None;
+        }
+        let faces = self.face_infos.get(&family_id)?;
+        let mut best: Option<&RegisteredFaceInfo> = None;
+        let mut best_score = (u8::MAX, u8::MAX, u16::MAX, u8::MAX);
+        for info in faces {
+            let style_rank = match (desired_style, info.style) {
+                (d, s) if d == s => 0_u8,
+                (FontStyle::Italic, FontStyle::Oblique) => 1_u8,
+                (FontStyle::Italic, FontStyle::Normal) | (FontStyle::Normal, FontStyle::Italic) => {
+                    2_u8
+                }
+                _ => 3_u8,
+            };
+            let stretch_rank = u8::from(info.stretch != Stretch::Normal);
+            let weight_diff = info.weight.0.abs_diff(requested_weight);
+            let tie_rank = u8::from(
+                !((requested_weight >= 500 && info.weight.0 >= requested_weight)
+                    || (requested_weight < 500 && info.weight.0 <= requested_weight)),
+            );
+            let score = (style_rank, stretch_rank, weight_diff, tie_rank);
+            if best.is_none() || score < best_score {
+                best = Some(info);
+                best_score = score;
+            }
+        }
+        best.map(|info| {
+            (
+                info.family_name.as_str(),
+                info.style,
+                info.weight,
+                info.stretch,
+            )
+        })
+    }
+
     /// Registers immutable in-memory TTF/OTF/TTC bytes under `family_id`, storing the actual
     /// `fontdb` family name discovered from the font's OpenType `name` table.
     pub fn register_memory(
@@ -73,6 +141,7 @@ impl FontFamilyRegistry {
         let loaded = Self::record_loaded_ids(
             &mut self.families,
             &mut self.face_ids,
+            &mut self.face_infos,
             &mut self.font_epoch,
             font_system,
             family_id,
@@ -111,6 +180,7 @@ impl FontFamilyRegistry {
         let loaded = Self::record_loaded_ids(
             &mut self.families,
             &mut self.face_ids,
+            &mut self.face_infos,
             &mut self.font_epoch,
             font_system,
             family_id,
@@ -137,6 +207,7 @@ impl FontFamilyRegistry {
         }
         self.families.clear();
         self.face_ids.clear();
+        self.face_infos.clear();
         let surviving_db = std::mem::replace(font_system.db_mut(), fontdb::Database::new());
         *font_system = FontSystem::new_with_locale_and_db("en-US".to_string(), surviving_db);
         self.font_epoch = self.font_epoch.wrapping_add(1);
@@ -146,26 +217,36 @@ impl FontFamilyRegistry {
     fn record_loaded_ids(
         families: &mut BTreeMap<u16, String>,
         face_ids: &mut BTreeMap<u16, Vec<fontdb::ID>>,
+        face_infos: &mut BTreeMap<u16, Vec<RegisteredFaceInfo>>,
         epoch: &mut u64,
         font_system: &mut FontSystem,
         family_id: u16,
         ids: &[fontdb::ID],
     ) -> bool {
         let mut found_name: Option<String> = None;
+        let mut collected: Vec<RegisteredFaceInfo> = Vec::with_capacity(ids.len());
         for &id in ids {
             if let Some(face) = font_system.db().face(id) {
                 if let Some((name, _)) = face.families.first() {
-                    found_name = Some(name.clone());
-                    break;
+                    if found_name.is_none() {
+                        found_name = Some(name.clone());
+                    }
+                    collected.push(RegisteredFaceInfo {
+                        family_name: name.clone(),
+                        style: face.style,
+                        weight: face.weight,
+                        stretch: face.stretch,
+                    });
                 }
             }
         }
         if let Some(name) = found_name {
-            families.insert(family_id, name);
+            families.entry(family_id).or_insert(name);
             face_ids
                 .entry(family_id)
                 .or_default()
                 .extend_from_slice(ids);
+            face_infos.entry(family_id).or_default().extend(collected);
             *epoch = epoch.wrapping_add(1);
             return true;
         }

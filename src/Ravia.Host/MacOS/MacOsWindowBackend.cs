@@ -34,6 +34,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private readonly nint _metalLayer;
     private readonly nint _trackingArea;
     private readonly nint _defaultRunLoopMode;
+    private nint _defaultMainMenu;
+    private nint _defaultMenuActionTarget;
 
     private readonly nint _selNextEvent;
     private readonly nint _selSendEvent;
@@ -136,6 +138,46 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 _nsApp,
                 ObjCRuntime.RegisterSelector("setActivationPolicy:"),
                 options.SmokeCheckMode ? 1 : NsApplicationActivationPolicyRegular);
+
+            // Install the default macOS Application menu BEFORE finishLaunching: on modern macOS,
+            // finishLaunching synthesizes a non-null NSMenu whose index-0 submenu has 0 items, which
+            // would both hide Quit <AppName> Cmd+Q and make a post-launch null check skip installation.
+            if (!options.SmokeCheckMode)
+            {
+                nint existingMainMenu = ObjCRuntime.MsgSend_IntPtr(_nsApp, _selMainMenu);
+                if (ShouldInstallDefaultAppMenu(
+                    options.SmokeCheckMode,
+                    existingMainMenu,
+                    CountApplicationSubmenuItems(existingMainMenu)))
+                {
+                    _defaultMenuActionTarget = Bridge.MacOsMenuBuilder.CreateActionTarget(sender =>
+                    {
+                        if (sender == 0 || Volatile.Read(ref _disposedFlag) != 0)
+                        {
+                            return;
+                        }
+
+                        long tag = ObjCRuntime.MsgSend_Nint(sender, ObjCRuntime.RegisterSelector("tag"));
+                        if (tag == Bridge.MacOsMenuBar.QuitMenuItemTag)
+                        {
+                            RequestClose();
+                        }
+                    });
+                    _defaultMainMenu = Bridge.MacOsMenuBar.CreateRetainedDefaultMainMenu(
+                        _applicationTitle,
+                        _nsApp,
+                        _defaultMenuActionTarget,
+                        Bridge.MacOsMenuBar.QuitMenuItemTag);
+                    if (_defaultMainMenu != 0)
+                    {
+                        ObjCRuntime.MsgSend_Void_IntPtr(
+                            _nsApp,
+                            ObjCRuntime.RegisterSelector("setMainMenu:"),
+                            _defaultMainMenu);
+                    }
+                }
+            }
+
             ObjCRuntime.MsgSend_Void(_nsApp, ObjCRuntime.RegisterSelector("finishLaunching"));
             MarkAppFinishedLaunching();
 
@@ -547,6 +589,23 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 ObjCRuntime.MsgSend_Void(_delegate, ObjCRuntime.RegisterSelector("release"));
             }
 
+            if (_defaultMainMenu != 0)
+            {
+                if (_nsApp != 0 && ObjCRuntime.MsgSend_IntPtr(_nsApp, _selMainMenu) == _defaultMainMenu)
+                {
+                    ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, ObjCRuntime.RegisterSelector("setMainMenu:"), 0);
+                }
+
+                ObjCRuntime.MsgSend_Void(_defaultMainMenu, ObjCRuntime.RegisterSelector("release"));
+                _defaultMainMenu = 0;
+            }
+
+            if (_defaultMenuActionTarget != 0)
+            {
+                Bridge.MacOsMenuBuilder.ReleaseActionTarget(_defaultMenuActionTarget);
+                _defaultMenuActionTarget = 0;
+            }
+
             if (_defaultRunLoopMode != 0)
             {
                 ObjCRuntime.MsgSend_Void(_defaultRunLoopMode, ObjCRuntime.RegisterSelector("release"));
@@ -561,6 +620,38 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         {
             ObjCRuntime.AutoreleasePoolPop(pool);
         }
+    }
+
+    internal static bool ShouldInstallDefaultAppMenu(
+        bool smokeCheckMode,
+        nint existingMainMenu,
+        nint existingAppSubmenuItemCount) =>
+        !smokeCheckMode && (existingMainMenu == 0 || existingAppSubmenuItemCount <= 0);
+
+    private static nint CountApplicationSubmenuItems(nint mainMenu)
+    {
+        if (mainMenu == 0)
+        {
+            return 0;
+        }
+
+        nint selNumberOfItems = ObjCRuntime.RegisterSelector("numberOfItems");
+        if (ObjCRuntime.MsgSend_Nint(mainMenu, selNumberOfItems) <= 0)
+        {
+            return 0;
+        }
+
+        nint appItem = ObjCRuntime.MsgSend_IntPtr_Nint(
+            mainMenu,
+            ObjCRuntime.RegisterSelector("itemAtIndex:"),
+            0);
+        if (appItem == 0)
+        {
+            return 0;
+        }
+
+        nint subMenu = ObjCRuntime.MsgSend_IntPtr(appItem, ObjCRuntime.RegisterSelector("submenu"));
+        return subMenu == 0 ? 0 : ObjCRuntime.MsgSend_Nint(subMenu, selNumberOfItems);
     }
 
     private void TryCancelShutdownToken()

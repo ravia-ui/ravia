@@ -381,6 +381,7 @@ internal static class PreviewCommand
                 "-c", configuration,
                 "-p:EnableRaviaPreview=true",
                 "-p:PublishAot=false",
+                "-p:CopyLocalLockFileAssemblies=true",
                 "-nologo",
             ];
             ProcessCommandResult buildRes = await runner.RunAsync("dotnet", buildArgs, ct).ConfigureAwait(false);

@@ -3,14 +3,25 @@
     <_RaviaNativeIosTargetsImported>true</_RaviaNativeIosTargetsImported>
     <_RaviaNativeIosTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaNativeIosTargetPlatform>
     <_RaviaNativeIosXcframework>$(MSBuildThisFileDirectory)../native/ios/ravia_native.xcframework</_RaviaNativeIosXcframework>
+    <_RaviaNativeIosSliceDir Condition="'$(RuntimeIdentifier)' == 'ios-arm64'">ios-arm64</_RaviaNativeIosSliceDir>
+    <_RaviaNativeIosSliceDir Condition="'$(_RaviaNativeIosSliceDir)' == ''">ios-arm64-simulator</_RaviaNativeIosSliceDir>
+    <_RaviaNativeIosStaticLib>$(_RaviaNativeIosXcframework)/$(_RaviaNativeIosSliceDir)/libravia_native.a</_RaviaNativeIosStaticLib>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosXcframework)/Info.plist')">
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosStaticLib)')">
     <DirectPInvoke Include="ravia_native" />
-    <NativeReference Include="$(_RaviaNativeIosXcframework)">
+    <NativeReference Include="$(_RaviaNativeIosStaticLib)">
       <Kind>Static</Kind>
       <ForceLoad>true</ForceLoad>
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
     </NativeReference>
   </ItemGroup>
+
+  <Target Name="_RaviaNativeIosExportSymbols"
+          BeforeTargets="_ComputeLinkNativeExecutableInputs"
+          Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosStaticLib)')">
+    <ItemGroup>
+      <_ProcessedReferenceNativeSymbol Condition="'$(_ExportSymbolsExplicitly)' == 'true'" Include="_ravia_%2A" />
+    </ItemGroup>
+  </Target>
 </Project>

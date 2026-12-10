@@ -16,10 +16,13 @@ internal sealed partial class RazorCodeEmitter
         string? testIdExpr = null;
         string directionExpr = "global::Ravia.ScrollDirection.Vertical";
         string showScrollbarExpr = "true";
+        bool hasShowScrollbarAttr = false;
+        string? scrollbarVisibilityExpr = null;
         string? scrollToEndKeyExpr = null;
         string? isRefreshingExpr = null;
         string? pullThresholdExpr = null;
         string? endReachedThresholdExpr = null;
+        string? controllerExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -45,11 +48,18 @@ internal sealed partial class RazorCodeEmitter
             }
             else if (string.Equals(attr.Name, "ShowScrollbar", StringComparison.Ordinal))
             {
+                hasShowScrollbarAttr = true;
                 showScrollbarExpr = ParseBoolAttr(attr, "ShowScrollbar", "ScrollView");
+            }
+            else if (TryParseScrollbarVisibilityAttr(attr, ref scrollbarVisibilityExpr))
+            {
             }
             else if (string.Equals(attr.Name, "ScrollToEndKey", StringComparison.Ordinal))
             {
                 scrollToEndKeyExpr = ParseIntAttr(attr, "ScrollToEndKey", "ScrollView");
+            }
+            else if (TryParseScrollViewControllerAttr(attr, ref controllerExpr))
+            {
             }
             else if (TryParseScrollViewRefreshAndPagingAttr(attr, ref isRefreshingExpr, ref pullThresholdExpr, ref endReachedThresholdExpr))
             {
@@ -64,6 +74,14 @@ internal sealed partial class RazorCodeEmitter
                     attr.Span,
                     $"Unsupported attribute '{attr.Name}' on Ravia primitive '<ScrollView>'."));
             }
+        }
+
+        if (hasShowScrollbarAttr && scrollbarVisibilityExpr is not null)
+        {
+            _diagnostics.Add(new RazorDiagnosticInfo(
+                "RAV004",
+                el.Span,
+                "'<ScrollView>' cannot specify both 'ShowScrollbar' and 'ScrollbarVisibility'. Prefer 'ScrollbarVisibility' (Always, Auto, or Never)."));
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
@@ -101,6 +119,8 @@ internal sealed partial class RazorCodeEmitter
             isRefreshingExpr,
             pullThresholdExpr,
             endReachedThresholdExpr,
+            controllerExpr,
+            scrollbarVisibilityExpr,
             boundEvents);
 
         _renderBody.AppendLine(");");
@@ -128,6 +148,9 @@ internal sealed partial class RazorCodeEmitter
         string overscanExpr = "3";
         string resetKeyExpr = "0";
         string orientationExpr = "global::Ravia.Orientation.Vertical";
+        string? ensureVisibleIndexExpr = null;
+        string? ensureVisibleMarginExpr = null;
+        string? ensureVisibleKeyExpr = null;
         string contextIdent = "context";
         string? explicitKeyExpr = null;
 
@@ -192,6 +215,9 @@ internal sealed partial class RazorCodeEmitter
                     contextIdent = trimmed;
                 }
             }
+            else if (TryParseVirtualizeEnsureVisibleAttr(attr, ref ensureVisibleIndexExpr, ref ensureVisibleMarginExpr, ref ensureVisibleKeyExpr))
+            {
+            }
             else if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
             {
                 explicitKeyExpr = attr.Value;
@@ -233,7 +259,9 @@ internal sealed partial class RazorCodeEmitter
             .Append(", ").Append(itemSizeExpr)
             .Append(", ").Append(overscanExpr)
             .Append(", ").Append(resetKeyExpr)
-            .Append(", ").Append(orientationExpr).AppendLine(");");
+            .Append(", ").Append(orientationExpr);
+        AppendVirtualizeEnsureVisibleArgs(ensureVisibleIndexExpr, ensureVisibleMarginExpr, ensureVisibleKeyExpr);
+        _renderBody.AppendLine(");");
 
         AppendIndent(inner);
         _renderBody.Append("for (int ").Append(iterVar).Append(" = ").Append(winVar).Append(".StartIndex; ")

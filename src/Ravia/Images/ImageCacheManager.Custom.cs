@@ -210,6 +210,7 @@ public sealed partial class ImageCacheManager
             entry.Handle = handle;
             entry.Metadata = metadata;
             _handleToKey[handle] = key;
+            RecordNaturalSize(in entry.Source, in metadata);
             return new ImageLookupResult(ImageLoadStatus.Ready, handle);
         }
 

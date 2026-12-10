@@ -297,6 +297,32 @@ public sealed class VirtualCSharpProjectorTests
     }
 
     [Fact]
+    public void Projector_ProjectsScrollViewControllerAndScrollbarVisibilityTypedBindings()
+    {
+        const string source = """
+            @using Ravia
+
+            <ScrollView Controller="@_scroll" ScrollbarVisibility="@_vis" Class="w-full h-full">
+                <Image Src="@_img" Gapless="@_gapless" Class="w-10 h-10" />
+            </ScrollView>
+
+            @code {
+                private readonly RaviaScrollController _scroll = new();
+                private ScrollbarVisibility _vis = ScrollbarVisibility.Auto;
+                private ImageSource _img = ImageSource.None;
+                private bool _gapless = true;
+            }
+            """;
+
+        RazorDocumentModel parsed = RazorParser.Parse("/tmp/Sample/ScrollApp.ravia", source, "Sample", "/tmp/Sample");
+        ProjectedDocument projected = VirtualCSharpProjector.Project(parsed, source);
+
+        Assert.Contains("global::Ravia.RaviaScrollController?", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("global::Ravia.ScrollbarVisibility __sbv", projected.ProjectedCode, StringComparison.Ordinal);
+        Assert.Contains("bool __gapless", projected.ProjectedCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Projector_And_Handlers_SupportCustomComponentClass_NamedFragments_And_TypedContextCompletion()
     {
         const string csHelper = """

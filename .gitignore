@@ -53,11 +53,14 @@ target/
 .gradle/
 local.properties
 
-# Temporary / Local Scratch
+# Temporary / Local Scratch & Parallel Agent Worktrees
 tmp/
 temp/
 *.tmp
 *.log
+.worktrees/
+.nuget/
+.local/
 
 doc/plans
 doc/plans/**/*

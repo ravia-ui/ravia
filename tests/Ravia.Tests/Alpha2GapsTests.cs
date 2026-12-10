@@ -465,7 +465,7 @@ public sealed class Alpha2GapsTests
 
         // Verify CustomThemeModel emits [assembly: RaviaThemeTokensAttribute] above namespace.
         XDocument buildProps = XDocument.Load(Path.Combine(repoRoot, "Directory.Build.props"));
-        Assert.Equal("0.1.0-alpha.2", buildProps.Descendants("Version").First().Value.Trim());
+        Assert.Equal("0.1.0-alpha.3", buildProps.Descendants("Version").First().Value.Trim());
     }
 
     // ── Helpers & Test Components ──────────────────────────────────────────────────────────────

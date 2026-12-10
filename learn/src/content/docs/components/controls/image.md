@@ -61,6 +61,7 @@ What happens automatically at build time and runtime:
 | `DecodeHeight` | `int` (`1..16384`) | unconstrained | Optional physical-pixel height decode ceiling (also supported on `<SvgImage>`). Clamped to `min(layoutPhysicalPx, DecodeHeight)` and never upscales raster images. |
 | `MaxDecodeEdge` | `int` (`1..16384`) | unconstrained | Optional physical-pixel longest-edge decode ceiling (also supported on `<SvgImage>`), ideal for capping large background washes (e.g., `MaxDecodeEdge="1024"`). |
 | `Placeholder` | `bg-*` token or `@ColorToken` | transparent | Background color shown **only while loading or errored**; once `Ready`, `Class="bg-*"` applies. |
+| `Gapless` | `bool` | `false` | When `true`, keeps painting the previously decoded GPU texture while a newly assigned `Src` decodes asynchronously (preventing blank-frame flicker during photo scrubbing or crossfades) and clears cleanly on `Failed`. |
 | `Alt` | `string` | `""` | Accessible description preserved for platform accessibility bridges. |
 | `@key` | `int` / `uint` / `string` | auto | Stable identity key (required inside `<Virtualize>` / loops). |
 | `Class` | `string` | — | Tailwind utilities including `object-fill`, `object-cover`, `object-contain`, `object-none`, `hover:object-*`, `rounded-*`, and `border`. |

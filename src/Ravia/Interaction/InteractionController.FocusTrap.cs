@@ -219,6 +219,7 @@ public sealed partial class InteractionController
     {
         if (prev.HoveredComponentId != next.HoveredComponentId || prev.HoveredStableKey != next.HoveredStableKey)
         {
+            host.ScrollStates.UpdateHoveredThumb(next.HoveredComponentId, next.HoveredStableKey, host);
             MarkIfValid(host, prev.HoveredComponentId);
             MarkIfValid(host, next.HoveredComponentId);
         }

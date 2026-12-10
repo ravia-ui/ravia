@@ -330,6 +330,18 @@ internal sealed class LayoutSettleWaiterTable
             }
 
             ref readonly LayoutBox box = ref boxes[(int)w.NodeIndex];
+            if (box.Width <= SizeEpsilon && box.Height <= SizeEpsilon)
+            {
+                // Node is collapsed or occluded under DisplayMode.None (e.g. an inactive NavHost
+                // back-stack route). Mark settled without dirtying the owner so controls that cache
+                // their last visible (> 1pt) layout box never spin in an infinite dirty loop.
+                w.ActualBox = box;
+                w.HasActual = true;
+                w.ExpectedWidth = box.Width;
+                w.ExpectedHeight = box.Height;
+                continue;
+            }
+
             bool xChanged = w.HasActual && MathF.Abs(box.X - w.ActualBox.X) > SizeEpsilon;
             w.ActualBox = box;
             w.HasActual = true;

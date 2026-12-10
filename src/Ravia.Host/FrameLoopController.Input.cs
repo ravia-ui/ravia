@@ -16,8 +16,17 @@ public sealed partial class FrameLoopController
     {
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnTouchFling(x, y, velocityX, velocityY, _arena, ref invalidation);
-        MergeInvalidation(in invalidation);
+        MergeInvalidation(invalidation);
         return handled;
+    }
+
+    /// <summary>Arrests active scroll momentum on any moving scrollable container under (<paramref name="x"/>, <paramref name="y"/>) on touch-down.</summary>
+    public bool HandleTouchDownStopScrollMomentum(float x, float y)
+    {
+        SceneInvalidation invalidation = default;
+        bool stopped = _scene.OnTouchDownStopScrollMomentum(x, y, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        return stopped;
     }
 
     /// <summary>Enables or disables opt-in mobile pooled native <c>&lt;TextInput&gt;</c> overlay suppression on the scene.</summary>

@@ -349,6 +349,15 @@ PUB_TRANS_MAC="${STAGE_DIR}/pub-transitive-macos"
 dotnet publish "${TRANS_DIR}/DesktopApp/DesktopApp.csproj" -f net11.0 -c Release -nr:false -p:NuGetAudit=false -o "${PUB_TRANS_MAC}"
 test -x "${PUB_TRANS_MAC}/DesktopApp"
 otool -l "${PUB_TRANS_MAC}/DesktopApp" | grep -A 2 "LC_RPATH" | grep -q "@executable_path"
+if [ "$(uname -s)" = "Darwin" ]; then
+  otool -l "${PUB_TRANS_MAC}/libtiny_rust_lib.dylib" | grep -q "LC_DYLD_CHAINED_FIXUPS"
+  python3 -c '
+import subprocess, sys
+out = subprocess.check_output(["otool", "-l", sys.argv[1]], text=True)
+stroffs = [int(l.split()[1]) for l in out.splitlines() if l.strip().startswith("stroff ")]
+assert stroffs and all(s % 8 == 0 for s in stroffs), f"Mis-aligned LC_SYMTAB.stroff in {sys.argv[1]}: {stroffs}"
+' "${PUB_TRANS_MAC}/libtiny_rust_lib.dylib"
+fi
 TRANS_OUT="$("${PUB_TRANS_MAC}/DesktopApp")"
 echo "Verified transitive macOS NativeAOT Rust FFI: ${TRANS_OUT}"
 echo "${TRANS_OUT}" | grep -q "TINY_ADD=42"

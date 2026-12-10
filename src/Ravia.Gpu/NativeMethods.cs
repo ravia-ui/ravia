@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -11,6 +13,20 @@ namespace Ravia.Gpu;
 internal static unsafe partial class NativeMethods
 {
     private const string LibraryName = "ravia_native";
+
+    static NativeMethods()
+    {
+        if (OperatingSystem.IsIOS())
+        {
+            NativeLibrary.SetDllImportResolver(typeof(NativeMethods).Assembly, ResolveIosStaticLibrary);
+        }
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static nint ResolveIosStaticLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath) =>
+        string.Equals(libraryName, LibraryName, StringComparison.Ordinal)
+            ? NativeLibrary.GetMainProgramHandle()
+            : nint.Zero;
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_context_create")]
     internal static partial RaviaStatus ContextCreate(nint* outContext);

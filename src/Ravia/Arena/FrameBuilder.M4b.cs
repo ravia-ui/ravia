@@ -4,8 +4,9 @@ public ref partial struct FrameBuilder
 {
     /// <summary>
     /// Opens a scrollable container with optional pull-to-refresh (<paramref name="enablePullToRefresh"/>,
-    /// <paramref name="isRefreshing"/>, <paramref name="pullToRefreshThreshold"/>) and infinite-scroll
-    /// (<paramref name="hasEndReachedHandler"/>, <paramref name="endReachedThreshold"/>) hooks (0 B GC).
+    /// <paramref name="isRefreshing"/>, <paramref name="pullToRefreshThreshold"/>), infinite-scroll
+    /// (<paramref name="hasEndReachedHandler"/>, <paramref name="endReachedThreshold"/>), and imperative
+    /// <paramref name="controller"/> hooks (0 B GC).
     /// </summary>
     public uint OpenScrollView(
         in Style style,
@@ -20,7 +21,9 @@ public ref partial struct FrameBuilder
         bool isRefreshing,
         float pullToRefreshThreshold,
         bool hasEndReachedHandler,
-        float endReachedThreshold) =>
+        float endReachedThreshold,
+        RaviaScrollController? controller = null,
+        ScrollbarVisibility? scrollbarVisibility = null) =>
         _state.OpenScrollView(
             in style,
             direction,
@@ -34,7 +37,37 @@ public ref partial struct FrameBuilder
             isRefreshing,
             pullToRefreshThreshold,
             hasEndReachedHandler,
-            endReachedThreshold);
+            endReachedThreshold,
+            controller,
+            scrollbarVisibility);
+
+    /// <summary>
+    /// Begins a virtualized item window along <paramref name="orientation"/> with optional declarative
+    /// scroll-into-view (<paramref name="ensureVisibleIndex"/>, <paramref name="ensureVisibleMargin"/>,
+    /// <paramref name="ensureVisibleKey"/>) in O(log N) with 0 B steady-state GC allocation.
+    /// </summary>
+    public VirtualizeWindow BeginVirtualize(
+        uint componentId,
+        uint stableKey,
+        int itemCount,
+        float estimatedItemSize,
+        int overscan,
+        int resetKey,
+        Orientation orientation,
+        int ensureVisibleIndex,
+        float ensureVisibleMargin = 0f,
+        int ensureVisibleKey = 0) =>
+        _state.BeginVirtualize(
+            componentId,
+            stableKey,
+            itemCount,
+            estimatedItemSize,
+            overscan,
+            resetKey,
+            orientation,
+            ensureVisibleIndex,
+            ensureVisibleMargin,
+            ensureVisibleKey);
 
     /// <summary>Sets or resets a keyed spring's current value immediately (0 B GC).</summary>
     public readonly void SetSpringValue(ComponentId ownerId, uint key, float value, in SpringConfig config) =>

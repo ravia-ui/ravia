@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
 using Ravia.Gpu;
 
@@ -70,6 +71,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
     protected virtual Func<IVideoPlayerFactory>? VideoPlayerFactory => null;
 
     /// <inheritdoc />
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(IosRaviaSceneDelegate))]
     public override bool FinishedLaunching(UIApplication application, NSDictionary? launchOptions)
     {
         _shutdownCts ??= new CancellationTokenSource();
@@ -91,6 +93,19 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         }
 
         return true;
+    }
+
+    /// <inheritdoc />
+    public override UISceneConfiguration GetConfiguration(
+        UIApplication application,
+        UISceneSession connectingSceneSession,
+        UISceneConnectionOptions options)
+    {
+        var config = new UISceneConfiguration("Default Configuration", connectingSceneSession.Role)
+        {
+            DelegateType = typeof(IosRaviaSceneDelegate),
+        };
+        return config;
     }
 
     internal UIWindow AttachWindowScene(
@@ -168,7 +183,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
         if (appConfig is not null)
         {
-            var bridgeServices = new RaviaBridgeServices();
+            RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
                 bridgeServices,

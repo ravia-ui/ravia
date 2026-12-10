@@ -170,21 +170,21 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
             return false;
         }
 
-        nint cls = TryFindClass(FacadeClassName);
-        if (cls == 0)
+        global::Java.Interop.JniObjectReference cls = TryFindClass(FacadeClassName);
+        if (!cls.IsValid)
         {
             return false;
         }
 
         try
         {
-            nint method = JNIEnv.GetStaticMethodID(cls, "setTorch", "(JZ)Z");
+            nint method = JNIEnv.GetStaticMethodID(cls.Handle, "setTorch", "(JZ)Z");
             return method != 0 &&
-                JNIEnv.CallStaticBooleanMethod(cls, method, new JValue(_nativeSessionId), new JValue(enabled));
+                JNIEnv.CallStaticBooleanMethod(cls.Handle, method, new JValue(_nativeSessionId), new JValue(enabled));
         }
         finally
         {
-            JNIEnv.DeleteLocalRef(cls);
+            global::Java.Interop.JniObjectReference.Dispose(ref cls);
         }
     }
 
@@ -265,8 +265,8 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
 
     private void StartNativeCamera2(Activity activity, Surface targetSurface)
     {
-        nint cls = TryFindClass(FacadeClassName);
-        if (cls == 0)
+        global::Java.Interop.JniObjectReference cls = TryFindClass(FacadeClassName);
+        if (!cls.IsValid)
         {
             TransitionTo(CameraState.Unavailable);
             return;
@@ -276,7 +276,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
         try
         {
             nint method = JNIEnv.GetStaticMethodID(
-                cls,
+                cls.Handle,
                 "startSession",
                 "(Landroid/content/Context;Landroid/view/Surface;IIIILandroid/os/Handler$Callback;)J");
             if (method == 0)
@@ -295,7 +295,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
                     }
 
                     long sessionId = JNIEnv.CallStaticLongMethod(
-                        cls,
+                        cls.Handle,
                         method,
                         new JValue(activity),
                         new JValue(targetSurface),
@@ -319,7 +319,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
         }
         finally
         {
-            JNIEnv.DeleteLocalRef(cls);
+            global::Java.Interop.JniObjectReference.Dispose(ref cls);
         }
 
         if (immediateFailure is CameraState failureState)
@@ -452,35 +452,35 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
             return;
         }
 
-        nint cls = TryFindClass(FacadeClassName);
-        if (cls == 0)
+        global::Java.Interop.JniObjectReference cls = TryFindClass(FacadeClassName);
+        if (!cls.IsValid)
         {
             return;
         }
 
         try
         {
-            nint method = JNIEnv.GetStaticMethodID(cls, "stopSession", "(J)V");
+            nint method = JNIEnv.GetStaticMethodID(cls.Handle, "stopSession", "(J)V");
             if (method != 0)
             {
-                JNIEnv.CallStaticVoidMethod(cls, method, new JValue(id));
+                JNIEnv.CallStaticVoidMethod(cls.Handle, method, new JValue(id));
             }
         }
         finally
         {
-            JNIEnv.DeleteLocalRef(cls);
+            global::Java.Interop.JniObjectReference.Dispose(ref cls);
         }
     }
 
-    private static nint TryFindClass(string className)
+    private static global::Java.Interop.JniObjectReference TryFindClass(string className)
     {
         try
         {
-            return JNIEnv.FindClass(className);
+            return global::Java.Interop.JniEnvironment.Types.FindClass(className);
         }
         catch (Java.Lang.Throwable)
         {
-            return 0;
+            return default;
         }
     }
 

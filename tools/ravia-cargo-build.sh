@@ -4,6 +4,119 @@ set -euo pipefail
 # Unified multi-target Cargo builder for Ravia UI (ravia_native and <RaviaRustCrate> app crates).
 # Supports osx-arm64 (host desktop), ios-arm64, iossimulator-arm64, and android-arm64 without cargo-ndk.
 
+# Aligns 64-bit Mach-O LC_SYMTAB.stroff to an 8-byte boundary when Xcode 27 ld emits a 4-byte-aligned
+# string table after an odd nindirectsyms count (which macOS 27 dyld rejects with
+# "mis-aligned LINKEDIT string pool"). No-op when already 8-byte aligned.
+align_macos_linkedit_stroff() {
+  local dylib_path="$1"
+  if [ "$(uname -s)" != "Darwin" ] || [ ! -f "${dylib_path}" ]; then
+    return 0
+  fi
+  python3 - "${dylib_path}" <<'PY'
+import os, struct, subprocess, sys
+
+path = sys.argv[1]
+with open(path, "rb") as fh:
+    header = fh.read(32)
+if len(header) < 32:
+    sys.exit(0)
+magic, cputype, _, _, ncmds, _, _, _ = struct.unpack_from("<IIIIIIII", header, 0)
+if magic != 0xFEEDFACF:
+    sys.exit(0)
+
+def parse_cmds(buf):
+    off = 32
+    symtab_pos = None
+    symtab = None
+    linkedit_pos = None
+    linkedit = None
+    has_codesig = False
+    other_end = 0
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from("<II", buf, off)
+        if cmd == 0x2:  # LC_SYMTAB
+            symtab_pos = off
+            symtab = struct.unpack_from("<IIII", buf, off + 8)
+            symoff, nsyms, _, _ = symtab
+            other_end = max(other_end, symoff + (nsyms * 16))
+        elif cmd == 0xB:  # LC_DYSYMTAB
+            indirectsymoff, nindirectsyms = struct.unpack_from("<II", buf, off + 56)
+            if nindirectsyms > 0:
+                other_end = max(other_end, indirectsymoff + (nindirectsyms * 4))
+        elif cmd == 0x19:  # LC_SEGMENT_64
+            segname = buf[off + 8:off + 24].rstrip(b"\0")
+            if segname == b"__LINKEDIT":
+                linkedit_pos = off
+                linkedit = struct.unpack_from("<QQQQ", buf, off + 24)
+        elif cmd == 0x1D:  # LC_CODE_SIGNATURE
+            has_codesig = True
+        elif cmd in (0x26, 0x29, 0x2B, 0x2E, 0x36, 0x80000033, 0x80000034):
+            doff, dsize = struct.unpack_from("<II", buf, off + 8)
+            if dsize > 0:
+                other_end = max(other_end, doff + dsize)
+        elif cmd in (0x22, 0x80000022):  # LC_DYLD_INFO(_ONLY)
+            vals = struct.unpack_from("<IIIIIIIIII", buf, off + 8)
+            for i in range(0, 10, 2):
+                if vals[i + 1] > 0:
+                    other_end = max(other_end, vals[i] + vals[i + 1])
+        off += cmdsize
+    return symtab_pos, symtab, linkedit_pos, linkedit, has_codesig, other_end
+
+raw = open(path, "rb").read()
+symtab_pos, symtab, linkedit_pos, linkedit, has_codesig, other_end = parse_cmds(raw)
+if symtab is None or linkedit is None:
+    sys.exit(0)
+_, _, stroff, strsize = symtab
+if stroff % 8 == 0:
+    sys.exit(0)
+
+if has_codesig:
+    subprocess.run(["codesign", "--remove-signature", path], check=True)
+    raw = open(path, "rb").read()
+    magic, cputype, _, _, ncmds, _, _, _ = struct.unpack_from("<IIIIIIII", raw, 0)
+    symtab_pos, symtab, linkedit_pos, linkedit, has_codesig, other_end = parse_cmds(raw)
+    _, _, stroff, strsize = symtab
+    if stroff % 8 == 0:
+        subprocess.run(["codesign", "--force", "--sign", "-", path], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        sys.exit(0)
+
+pad = (8 - (stroff % 8)) % 8
+if other_end > stroff or stroff + strsize > len(raw):
+    sys.stderr.write(f"error: unexpected Mach-O LINKEDIT layout in {path} (other_end={other_end}, stroff={stroff}, strsize={strsize}, len={len(raw)})\n")
+    sys.exit(1)
+trailing = raw[stroff + strsize:]
+if any(b != 0 for b in trailing):
+    sys.stderr.write(f"error: non-zero trailing data after LC_SYMTAB string pool in {path}\n")
+    sys.exit(1)
+
+buf = bytearray(raw)
+buf[stroff:stroff] = b"\x00" * pad
+struct.pack_into("<I", buf, symtab_pos + 16, stroff + pad)
+vmaddr, vmsize, fileoff, filesize = linkedit
+new_filesize = filesize + pad
+page_size = 0x4000 if cputype == 0x0100000C else 0x1000
+new_vmsize = max(vmsize, ((new_filesize + page_size - 1) // page_size) * page_size)
+struct.pack_into("<QQQQ", buf, linkedit_pos + 24, vmaddr, new_vmsize, fileoff, new_filesize)
+
+orig_mode = os.stat(path).st_mode & 0o7777
+tmp_path = f"{path}.align.tmp.{os.getpid()}"
+with open(tmp_path, "wb") as fh:
+    fh.write(buf)
+os.chmod(tmp_path, orig_mode)
+os.replace(tmp_path, path)
+subprocess.run(["codesign", "--force", "--sign", "-", path], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+PY
+}
+
+if [ "${1:-}" = "--fix-macos-dylib" ]; then
+  if [ -z "${2:-}" ]; then
+    echo "Usage: $0 --fix-macos-dylib <path.dylib>" >&2
+    exit 2
+  fi
+  align_macos_linkedit_stroff "$2"
+  exit 0
+fi
+
 MANIFEST=""
 PACKAGE=""
 LIB_NAME=""
@@ -137,6 +250,9 @@ ensure_rust_target() {
 case "${TARGET_OS}" in
   desktop)
     TRIPLE=""
+    if [ "$(uname -s)" = "Darwin" ]; then
+      export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
+    fi
     ;;
   ios)
     if [ "${RID}" = "ios-arm64" ]; then
@@ -265,7 +381,7 @@ if [ -n "${STAGE_CDYLIB}" ]; then
     exit 1
   fi
   mkdir -p "$(dirname "${STAGE_CDYLIB}")"
-  src_sig="$(cksum "${CDYLIB}" | awk '{print $1 ":" $2}')"
+  src_sig="v2:$(cksum "${CDYLIB}" | awk '{print $1 ":" $2}')"
   sig_file="${STAGE_CDYLIB}.src.sig"
   prev_sig=""
   if [ -f "${sig_file}" ]; then
@@ -276,11 +392,14 @@ if [ -n "${STAGE_CDYLIB}" ]; then
     cp "${CDYLIB}" "${tmp_stage}"
     if [ "${TARGET_OS}" = "desktop" ] && [ "$(uname -s)" = "Darwin" ]; then
       install_name_tool -id "@rpath/lib${LIB_NAME}.dylib" "${tmp_stage}"
+      align_macos_linkedit_stroff "${tmp_stage}"
       codesign --force --sign - "${tmp_stage}" >/dev/null
     fi
     mv -f "${tmp_stage}" "${STAGE_CDYLIB}"
     printf '%s\n' "${src_sig}" > "${sig_file}"
   fi
+elif [ "${TARGET_OS}" = "desktop" ] && [ "$(uname -s)" = "Darwin" ] && [ -n "${CDYLIB}" ] && [ -f "${CDYLIB}" ]; then
+  align_macos_linkedit_stroff "${CDYLIB}"
 fi
 
 if [ -n "${STAGE_STATICLIB}" ]; then

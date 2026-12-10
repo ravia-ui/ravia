@@ -74,24 +74,35 @@ internal sealed class IosAppleHostHooks : IIosHostHooks, IDisposable
             return AppleBookmarkResult.Failure("Path is empty.");
         }
 
-        using var url = NSUrl.CreateFileUrl(path, null);
+        using NSUrl? url = TryCopyCachedSecurityScopedUrl(path) ?? NSUrl.CreateFileUrl(path, null);
         if (url is null)
         {
             return AppleBookmarkResult.Failure("Could not construct NSUrl.");
         }
 
-        // iOS does not define NSURLBookmarkCreationWithSecurityScope; standard options (0) create security-scoped bookmarks on iOS.
-        using NSData? data = url.CreateBookmarkData(
-            0,
-            Array.Empty<string>(),
-            null,
-            out NSError? error);
-        if (data is null || data.Length == 0)
+        bool started = url.StartAccessingSecurityScopedResource();
+        try
         {
-            return AppleBookmarkResult.Failure(error?.LocalizedDescription ?? "iOS bookmark creation failed.");
-        }
+            // iOS does not define NSURLBookmarkCreationWithSecurityScope; standard options (0) create security-scoped bookmarks on iOS.
+            using NSData? data = url.CreateBookmarkData(
+                0,
+                Array.Empty<string>(),
+                null,
+                out NSError? error);
+            if (data is null || data.Length == 0)
+            {
+                return AppleBookmarkResult.Failure(error?.LocalizedDescription ?? "iOS bookmark creation failed.");
+            }
 
-        return new AppleBookmarkResult(true, data.ToArray());
+            return new AppleBookmarkResult(true, data.ToArray());
+        }
+        finally
+        {
+            if (started)
+            {
+                url.StopAccessingSecurityScopedResource();
+            }
+        }
     }
 
     public AppleResolvedBookmarkResult TryResolveSecurityScopedBookmark(ReadOnlySpan<byte> bookmarkData, bool readOnly = true)
