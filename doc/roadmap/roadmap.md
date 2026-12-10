@@ -2,15 +2,15 @@
 
 | | |
 |---|---|
-| **Status** | v1.11 (2026-12-06) — unified roadmap combining the original `M0`–`M3` engine plan ([`../05-roadmap-and-engine-checklist.md`](../05-roadmap-and-engine-checklist.md)), three real-world rewrite benchmarks (**`pt_app`** Flutter+Rust, **`Spotgide-Blazor`** Blazor+MAUI+Web, and **`gastro-support`** Flutter+ASP.NET Core .NET 11), multi-platform project templates / `.ravia` debugging / Live Visual Tree, `[RaviaPreview]`, live-app E2E `IRaviaDriver` & MCP tooling, 5-layer zero-GC UI animations, tablet-first progressive/responsive layouts, the 4-tier external `.ravia` component library & Swift/Kotlin/Rust native plugin ecosystem, `Ravia.MapLibre` (`M5c.2` core + `M5c.3` MapLibre GL JS Parity Tiers 1–3), and `Ravia.A2Ui` (A2UI v1.0 generative UI renderer) (`M0`–`M5` detailed; `M6`–`M7` high-level, to be expanded before starting); history in [Changelog](#changelog) |
-| **Date** | 2026-12-06 |
+| **Status** | v1.12 (2026-12-10) — unified `M0`–`M9` roadmap adding the **Flutter-Parity & Single-Mac 5-Swimlane Multi-Agent Architecture** ([`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md), [`lanes/README.md`](lanes/README.md)): **`M6d`** shipped-control/mobile-multiline-IME/notification stabilization, **`M7`** (lazy `0 B` dirty-RAM OS system-font fallback, Unicode BiDi/RTL, compile-time `.arb`/`.l10n.json` CLDR plural Source Generator, `@typeparam T` generic `.ravia` components, macOS multi-window, and Phase-2 `Ravia.Web` + `Ravia.WebGpu`), **`M8`** (Sliver scroll, Controls v2, Bezier `<Canvas>`/Lottie, `Ravia.Audio`, `Camera` capture, reuse-backed commercial bridges, `IRestorationState`, `<RaviaIcon>`/Splash, and `ravia doctor`/`run --watch`/`package`), and hardware-gated **`M9`** (Windows `Win32`/`D3D12` & Linux `Wayland`/`Vulkan` hosts), with mandatory cross-model `plan-critique-loop` + dual-model `fresh-context-review-loop`; history in [Changelog](#changelog) |
+| **Date** | 2026-12-10 |
 | **Based on** | [Vision](../01-vision-and-motivation.md), [Architecture & Rendering](../02-architecture-and-rendering.md), [Cross-Platform & Mobile](../03-cross-platform-and-mobile.md), [Engine Checklist](../05-roadmap-and-engine-checklist.md), Flutter+Rust benchmark `~/work/perfecttimeline/code/rust/pt-app/pt_app` + `pt-engine`, Blazor+MAUI+Web benchmark `~/work/Spotgide/code/frontend/Spotgide-Blazor`, and Flutter+.NET 11 benchmark `~/work/gastro-support/code` |
 
 This roadmap turns Ravia UI's vision—**Flutter-level cross-platform compatibility, Blazor-style `.ravia` control ergonomics, ~35–45 MB NativeAOT footprint, `0 B` steady-state GC, and semantic-HTML Phase-2 Web**—into an ordered series of milestones (`M0`–`M7`). Milestones are sized relatively (**S** ≈ small, **M** ≈ medium, **L** ≈ large) rather than with fixed dates.
 
-Live status, session hand-over, and per-milestone slice checklists live in [`progress.md`](progress.md) and [`milestones/`](milestones/).
+Live status, session hand-over, per-milestone slice checklists, and parallel multi-agent swimlane trackers live in [`progress.md`](progress.md), [`milestones/`](milestones/), [`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md), and [`lanes/`](lanes/README.md).
 
-> **Planning horizon note:** Detailed plans and milestone progress trackers exist for **`M0`–`M6`** (`doc/plans/` + `milestones/m3.md`, `milestones/m4.md`, `milestones/m5.md`, `milestones/m6.md`). **`M7`** remains a high-level outline—before starting `M7`, create `milestones/m7.md` (with `§0` open forks and slice breakdown).
+> **Planning horizon note:** Detailed plans and milestone progress trackers exist for **`M0`–`M6`** (`doc/plans/` + `milestones/m3.md`–`m6.md`), and multi-agent wave trackers + copy-pasteable prompts for **`M6d`–`M8` (`Lanes A–E`)** live under [`lanes/`](lanes/README.md). **`M9`** (Windows & Linux desktop hosts) is hardware-gated until dedicated Windows and Linux test machines are available.
 
 ### Reference Benchmarks (`pt_app`, `Spotgide-Blazor` & `gastro-support`)
 
@@ -33,13 +33,15 @@ When planning **`M4`–`M7`**, use our three real-world production apps as concr
 
 ```mermaid
 flowchart LR
-    M0["M0<br/>Walking skeleton"] --> M1["M1<br/>Razor compiler<br/>& reactive core"]
-    M1 --> M2["M2<br/>Core controls,<br/>mobile hosts & LSP"]
-    M2 --> M3["M3<br/>GpuViewport, Video,<br/>NativeHost & Fragments"]
-    M3 --> M4["M4<br/>Blazor app DX,<br/>Ravia.Controls & Testing"]
-    M4 --> M5["M5<br/>Studio canvas, fonts,<br/>2D Canvas & Maps"]
-    M5 --> M6["M6<br/>Extensible Bridge,<br/>Rust FFI & pt_app"]
-    M6 --> M7["M7<br/>Windows/Linux hosts<br/>& Phase-2 Web"]
+    M0["M0: Walking skeleton"] --> M1["M1: Razor compiler and reactive core"]
+    M1 --> M2["M2: Core controls, mobile hosts and LSP"]
+    M2 --> M3["M3: GpuViewport, Video, NativeHost and Fragments"]
+    M3 --> M4["M4: Blazor app DX, Ravia.Controls and Testing"]
+    M4 --> M5["M5: Studio canvas, fonts, 2D Canvas and Maps"]
+    M5 --> M6["M6 + M6d: Bridge, Rust FFI, pt_app and IME fixes"]
+    M6 --> M7["M7: Global fonts, BiDi, l10n, Generics and Web"]
+    M7 --> M8["M8: Controls v2, Audio/Camera, Bridges and CLI"]
+    M8 --> M9["M9: Windows and Linux desktop hosts"]
 ```
 
 | Milestone | Outcome | Size | Key risk checks |
@@ -50,10 +52,12 @@ flowchart LR
 | **M3** `<GpuViewport>`, `<Video>`, `<NativeHost>` & Fragments | Offscreen `wgpu` slots, zero-copy hardware YUV video + DRM underlay, `RenderFragment<T>`, `StyleOverride`, composite `<Video>` | L | Zero-copy Metal/Vulkan YUV & ABI parity |
 | **M4** Blazor app DX, `Ravia.Controls`, Animations, Responsive Layouts, Libraries, `Ravia.Testing` & Dev Tooling | Dynamic `Style`, `#line` `.ravia` breakpoints, `[CascadingParameter]`, `Observe(ViewModel)`, `@bind`, responsive Tailwind (`sm:`–`xl:`, `hidden`) + `ViewportInfo`/`WindowSizeClass` + `taffy` auto-fit `<Grid>` + `<AdaptiveScaffold>`/`<SplitView>`, declarative transitions + GPU `Translate`/`Scale`/`Opacity` + press/ripple & animated Navigation/sheets, standard form kit, Tier-1 `.ravia` component libraries (`_Imports.ravia`, `asset://{PackageId}/...`, NuGet `.xml` LSP docs), `RaviaTestHost`, `dotnet new ravia` & `dotnet new ravialib`, `Ravia.Diagnostics` | L | Zero-GC cascading context, `ElementNode` ABI side-table, `BreakpointEpoch` invalidation, zero-reflection cross-package assets, zero-overhead Debug inspector |
 | **M5** Studio canvas, variable fonts, 2D `<Canvas>`, FLIP Drag-and-Drop, `Ravia.Maps` & `Ravia.A2Ui` | 2D `Rotation`/crop, bundled & NuGet-package variable fonts, app-level offscreen PNG export, 2D vector draw-list, pinch/drag-and-drop with FLIP position animations, shortcuts, slippy tile + GPX `Ravia.Maps`, and opt-in `Ravia.A2Ui` (A2UI v1.0 generative UI renderer) | L | Inverse-transform hit-testing, offscreen sync images & NativeAOT zero-reflection A2UI catalogs |
-| **M6** Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins & `pt_app` rewrite | `RaviaAppBuilder`/`IRaviaPlugin`, `O(1)` generic service registry, iOS/Android/macOS native host hooks, federated Swift (`.xcframework`) & Kotlin (`.aar`) plugin pipeline + `dotnet new raviaplugin`, automated Rust→C# NativeAOT FFI + Cargo/MSBuild, end-to-end `pt_app` rewrite + NuGet launch | L | `pt-engine` NativeAOT FFI, Swift/Kotlin plugin linking & multi-OS bundle |
-| **M7** Windows/Linux desktop hosts & Phase-2 Web | Win32/D3D12 + Linux Wayland/Vulkan hosts & bridges; target-neutral `.ravia` compiler emitting `Ravia.Web` (Blazor WASM + HTML/Tailwind) & `Ravia.WebGpu` | L | Target-neutral `.ravia` boundary (`Ravia.Gpu` vs `Ravia.Web`) |
+| **M6** (+ **M6d**) Extensible `Ravia.Bridge`, Native Swift/Kotlin/Rust Plugins, `pt_app` rewrite & control/IME stabilization | `RaviaAppBuilder`/`IRaviaPlugin`, `O(1)` generic service registry, iOS/Android/macOS native host hooks, federated Swift (`.xcframework`) & Kotlin (`.aar`) plugin pipeline + `dotnet new raviaplugin`, automated Rust→C# NativeAOT FFI + Cargo/MSBuild, end-to-end `pt_app` rewrite + NuGet launch, plus **`M6d`** mobile multiline `<TextArea>`/`<RichTextEditor>` IME fixes, `<TextInput>` Undo/Redo/>2 KB paste/UAX #29, `<ErrorBoundary>`, Android `INotifications` & `<RaviaIcon>`/Splash | L | `pt-engine` NativeAOT FFI, Swift/Kotlin plugin linking, multiline mobile IME & `FrameArena` fault rollback |
+| **M7** Global typography, BiDi/RTL, compile-time `l10n`, `.ravia` generics, macOS multi-window & Phase-2 Web | Lazy `0 B` dirty-RAM OS system-font fallback (`CoreText` + Android NDK), Unicode BiDi/RTL + logical Tailwind tokens & per-side borders, compile-time `.arb`/`.l10n.json` CLDR plural Source Generator (`0 B` GC), `@typeparam T` generic `.ravia` components + `@ref`/`@inherits`, macOS multi-window/file-drop, and target-neutral `Ravia.Web` (semantic HTML) + `Ravia.WebGpu` | L | `0 B` startup dirty RAM font fallback, zero-boxing `@typeparam`, target-neutral `.ravia` boundary |
+| **M8** Flutter parity ecosystem: Sliver scroll, Controls v2, Bezier `<Canvas>`/Lottie, Audio/Camera, commercial bridges & `ravia` CLI | Multi-section Sliver scroll, expanded `Ravia.Controls` v2, Bezier `CanvasPath`/`DrawText`/Animated GIF/Lottie, `Ravia.Audio`, `Ravia.Camera` capture, reuse-backed `Maui.Essentials`/Biometrics/StoreKit 2/Play Billing/APNs/FCM/`<WebView>` packages, mobile `IRestorationState`, Add-to-App `RaviaView`, DevTools profilers, and `ravia doctor` / `ravia run --watch` / `ravia package` (`.app`/`.dmg`) | L | Unused monorepo plugins trimmed to `0 B`, `0 B` GC Sliver virtualization & state restoration fidelity |
+| **M9** *(Hardware-Gated)* Windows & Linux desktop hosts | Win32 `HWND` + `D3D12` (TSF IME, DirectWrite fallback, UIA, MediaFoundation, `.msix`/Velopack, VS extension) and Linux Wayland/X11 + `Vulkan` (IBus/Fcitx, Fontconfig, AT-SPI, VA-API, XDG Portals, `AppImage`/Flatpak) + `android-x64`/`osx-x64` RIDs | L | Cross-OS `INativeWindowBackend` parity & `< 45 MiB` idle NativeAOT on Windows/Linux |
 
-Ravia is **ready for real-world production app rewrites (`pt_app` on macOS, iOS, and Android) after `M6`**, and achieves **full 5-OS + Web cross-platform parity after `M7`**.
+Ravia is **ready for real-world production app rewrites (`pt_app` on macOS, iOS, and Android) after `M6`**, reaches **full Flutter app-development & global ecosystem parity across macOS, iOS, Android, and Web after `M7`–`M8`**, and completes **6-platform parity with Windows and Linux in `M9`**.
 
 ---
 
@@ -67,7 +71,9 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 - **Thin hosts, zero `Microsoft.Maui.Controls`:** Bare `net11.0-ios` / `net11.0-android` and thin native desktop hosts; standalone `<UseMauiEssentials>true</UseMauiEssentials>` only behind `Ravia.Bridge`.
 - **Modular files (`≤ 1,000` LOC):** Every non-test `.cs` and `.rs` file stays at or below 1,000 lines.
 - **CI & Docs:** `make ci` (`fmt-check`, `lint`, `coverage` ≥ 90% line coverage across C# and Rust), `make aot-check`, and `make docs` (DocFX + Astro Starlight + compile-checked `learn/snippets/`) all pass.
-- **Plans & progress updated:** Plan locked in `doc/plans/`, progress ticked in `doc/roadmap/progress.md` and `doc/roadmap/milestones/m<N>.md`.
+- **Multi-model planning & review convergence:** Every slice runs `plan-critique-loop` (with a **different model** pinned for `plan-critic`) + `implementation-readiness-check` (**GO**) before coding, and `fresh-context-review-loop` (parallel dual-model `gemini-4-neon-high` + `gemini-4-carbon-high` read-only reviewers) + `spec-auditor` after coding.
+- **Single-Mac parallel worktree isolation:** When running 2–3 concurrent agents on one Mac, follow [`lanes/README.md`](lanes/README.md) (`.worktrees/lane-{a..e}`, strict directory swimlanes, lane-scoped `make test-lane` during concurrent work, and serialized `make ci` + `make aot-check` + `make docs` on `main` at merge time).
+- **Plans & progress updated:** Plan locked in `doc/plans/`, progress ticked in `doc/roadmap/progress.md`, `doc/roadmap/milestones/m<N>.md`, or `doc/roadmap/lanes/lane-*.md`.
 
 ---
 
@@ -227,29 +233,75 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
    - Visual & DX polish fed back into Ravia: `BackdropFilter` frosted glass (blur + saturation), foreground **element Gaussian blur (`blur-*` / `blur-3xl`)** & multi-shadow, cascaded **OS accessibility & theme preferences** (`PrefersReducedMotion`, `PrefersReducedTransparency` driving `BackdropFilter` solid fallback, `PrefersHighContrast`, live `SystemColorScheme`), shared-element **`HeroKey` route transitions** (e.g., photo grid → `FocusView`), and mobile Hot Reload polish.
    - **Library & Plugin Authoring Guide (`learn/`):** Publish end-to-end Learn guides + compile-checked snippets for Tier-1 `.ravia` component libraries (`Ravia.Controls` reference), Tier-2 GPU/Canvas/NativeHost controls (`Ravia.Video` / `Ravia.Maps`), and Tier-3 federated C#/Swift/Kotlin/Rust platform plugins, alongside claiming the `Ravia` and `Ravia.*` NuGet package prefix (`0.1.0-alpha` / `0.1.0`).
 
-**Done when:** `pt_app` runs on macOS, iOS, and Android over Rust `pt-engine` with feature parity against the Flutter shell, within Ravia's memory and `0 B` GC budgets, a reference Swift/Kotlin native plugin packages and runs cleanly through `RaviaAppBuilder`, and `Ravia.*` NuGet packages are published.
+4. **M6d — Shipped Control, Mobile Multiline IME & Notification Stabilization (`Wave 1` Lanes C, D, E — [`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md)):**
+   - **Mobile Multiline & Rich-Text IME (`Lane D` — `D1`):** Pooled multi-line `UITextView` (`IosTextInputOverlay`) & dynamic multiline `EditText` (`AndroidTextInputOverlay`), `RichTextEditor` mobile soft-keyboard IME session wiring, Android `NotificationManager` local `INotifications`, and macOS `NSHapticFeedbackManager` `IHaptics`.
+   - **Core Text Editing & Fault Isolation (`Lane C` — `C1`):** Bounded zero-GC Undo/Redo (`Cmd/Ctrl+Z`) on `TextInputBuffer`, >2 KB clipboard paste without `stackalloc` truncation, UAX #29 Extended Grapheme Cluster & Unicode word-boundary navigation, and `<ErrorBoundary>` subtree `FrameArena` rollback.
+   - **Icons, Launch Splash & Deterministic Golden Font (`Lane E` — `E1`):** `<RaviaIcon>` & `<RaviaSplashScreen>` single-SVG generator (`resvg` → iOS `AppIcon`/`LaunchScreen.storyboard`, Android adaptive icons + API 31+ splash, macOS `.icns`) and bundled deterministic CI golden test font in `Ravia.Testing`.
 
-*Status: 🟡 **In progress** ([`milestones/m6.md`](milestones/m6.md) — `§0` forks `R1`–`R9` locked; `M6a.1` shipped `11a6c5a`/`c4a4cc7`; `M6a.2` shipped `9b62291`; `M6b` shipped `4a906b0`; `M6c.1a` shipped `ff4b0d0`/`1a56bd0`; `M6c.1b` shipped `3d01c8b`/`2419e08`; `M6c.2a` shipped `dbbfe54`/`b5db0ff`; `0.1.0-alpha.2` (`G1`–`G8`, `26/26` live on NuGet.org) shipped `7af5f44`/`8b9126e` — [`pt-rewrite-gaps.md`](pt-rewrite-gaps.md); **`M6c.2b.1` Stages 1–2 gate-verified in `pt-app/dotnet/`** [uncommitted], ready for close-out & `M6c.2b.2`).*
+**Done when:** `pt_app` runs on macOS, iOS, and Android over Rust `pt-engine` with feature parity against the Flutter shell, within Ravia's memory and `0 B` GC budgets, a reference Swift/Kotlin native plugin packages and runs cleanly through `RaviaAppBuilder`, `Ravia.*` NuGet packages are published, and `M6d` text/IME/icon stabilization passes across macOS, iOS, and Android.
+
+*Status: 🟡 **In progress** ([`milestones/m6.md`](milestones/m6.md) & [`lanes/`](lanes/README.md) — `§0` forks `R1`–`R9` locked; `M6a.1`–`M6c.2a` & `0.1.0-alpha.2` live on NuGet.org; `0.1.0-alpha.3` (`G9`–`G27`) committed `a48fe2a`; `M6c.2b` & parallel `M6d` Wave 1 ready).*
 
 ---
 
-### M7 — Windows & Linux Desktop Hosts + Phase-2 Web (`Ravia.Web` / `Ravia.WebGpu`) · L
+### M7 — Global Typography, BiDi/RTL, Compile-Time `l10n`, `.ravia` Generics, Multi-Window & Phase-2 Web · L
 
-**Goal:** Complete full 5-OS native desktop/mobile parity (matching Flutter's platform reach) and unlock Ravia's semantic-HTML Web advantage.
+**Goal:** Unlock global scripts without font-bundling bloat, bidirectional RTL apps, zero-GC CLDR pluralized localization, generic `.ravia` component authoring (`@typeparam T`), desktop multi-windowing, and Phase-2 Web (`Ravia.Web` semantic HTML + `Ravia.WebGpu` canvas)—100% testable locally on macOS, iOS, Android, and browsers ([`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md)).
 
-**Before starting:** Create `milestones/m7.md` with detailed `§0` forks and slice breakdown (Win32/Linux host & bridge parity; target-neutral `.ravia` compiler boundary for `Ravia.Web` vs. `Ravia.WebGpu`).
+**Slices (Parallelized across Lanes A, B, D — [`lanes/README.md`](lanes/README.md)):**
+1. **M7a — Lazy OS System-Font Fallback & Unicode BiDi/RTL (`Lane A` — `A1`, `A2`):**
+   - Lazy `0 B` startup-dirty-RAM per-codepoint OS font fallback (`CoreText` `CTFontCreateForString` on macOS/iOS, NDK `ASystemFontIterator` on Android, read-only `mmap` + negative-lookup cache) for CJK, Arabic, Hebrew, Cyrillic, Devanagari, and Thai.
+   - Full UAX #9 `unicode-bidi` visual run reordering in `atlas_rich.rs`, `TextDirection` (`Ltr`/`Rtl`/`Auto`), `TextAlign.Start`/`End`, mixed LTR+RTL selection & caret geometry, RTL Flexbox mirroring, and per-side border SDF rendering (`quad.wgsl`).
+2. **M7b — Compile-Time CLDR `l10n` & Generic `.ravia` Compiler DX (`Lane B` — `B1`, `B2`):**
+   - Roslyn `.arb` / `.l10n.json` Source Generator compiling CLDR plural/select rules into strongly-typed `0 B` GC UTF-8 `ArenaInterpolatedStringHandler` methods, plus removing the forced desktop `InvariantGlobalization=true` default in `Ravia.App.targets`.
+   - `@typeparam T` generic `.ravia` components (constraints, type inference, zero-boxing `ComponentHost` diffing, Hot Reload, LSP projection), `@inherits`, `@ref`, `@bind:after`/`@bind:event`, multi-arg `KeyedEventTable`, logical RTL Tailwind tokens (`ps-*`/`pe-*`, `ms-*`/`me-*`, `text-start`/`end`), and per-side borders (`border-t/r/b/l-*`).
+3. **M7c — macOS Multi-Window, Window Chrome & OS File-Drop (`Lane D` — `D2`):**
+   - Multi-window `IWindowManager` (shared font/image caches, per-window `FrameArena` & `DpiScale`), min/max/fullscreen/maximize/minimize/position/close-guard (`ICanDeactivate`) APIs, inset custom titlebar (`fullSizeContentView`), and Finder `NSDraggingDestination` file-drop.
+4. **M7d — Phase-2 Web (`Ravia.Web` Semantic HTML + `Ravia.WebGpu`) (`Lane B` — `B3a`, `B3b`):**
+   - **`B3a` (`Ravia.Web`):** Target-neutral `.ravia` emission onto `net11.0-browser` Blazor WASM `[JSImport]` (zero `IJSRuntime` in app code, semantic HTML + Tailwind CSS, HTML5 `<video>`, `MapLibre GL JS`, CSS Anchor Positioning popovers).
+   - **`B3b` (`Ravia.WebGpu` & Browser Bridges):** `ravia_native` WASM + WebGPU `<canvas>` for studio/editor apps, plus Web Push (VAPID), `beforeunload` ↔ `ICanDeactivate`, `history.replaceState` URL scrubbing, `BroadcastChannel`, file download, and `window.print()`.
+
+**Done when:** Shared `.ravia` apps render unbundled CJK + RTL Arabic/Hebrew with compiled CLDR plurals at `0 B` GC across macOS/iOS/Android, support generic `@typeparam` `.ravia` components and multi-window desktop UX, and run in the browser on both `Ravia.Web` and `Ravia.WebGpu`.
+
+*Status: ⬜ **Ready for Wave 1 (`A1`, `B1`)** ([`lanes/README.md`](lanes/README.md)).*
+
+---
+
+### M8 — Flutter Parity Ecosystem: Sliver Scroll, Controls v2, Vector `<Canvas>`/Lottie, Media, Commercial Bridges & `ravia` CLI · L
+
+**Goal:** Deliver batteries-included Flutter ecosystem parity across macOS, iOS, Android, and Web inside the `src/Ravia.*` monorepo (wrapping official native/Rust/.NET SDKs behind thin `RaviaAppBuilder` plugins that trim to `0 B` when unused; see [`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md)).
+
+**Slices (Parallelized across Lanes A, C, D, E):**
+1. **M8a — Sliver Multi-Section Scroll & `Ravia.Controls` v2 (`Lane C` — `C2`, `C3a`, `C3b`):**
+   - `<CustomScrollView>` (collapsing headers + sticky section headers + mixed virtualized 1D list & 2D `<VirtualizeGrid>` sections over one physics state at `0 B` GC).
+   - `Tabs`/`TabView`, `RadioGroup`/`RadioButton`, `RangeSlider`, `TimePicker`/`DateTimePicker`/`DateRangePicker`, `Autocomplete<T>`/`ComboBox<T>`/`SearchBar`, multi-select virtualized `<Select>`, `Chip`/`TagInput`, `ColorPicker`, `Accordion`, virtualized `TreeView<T>`, modal `NavigationDrawer`, nested `<Menu>` submenus, draggable `<SplitView>` dividers, `ReorderableList<T>`, `SwipeableRow`, `<InteractiveViewer>`, and `<DataGrid>` column resize/reorder/sort/variable-height/inline-edit.
+2. **M8b — Vector `<Canvas>` Paths, Animated Images & Lottie (`Lane A` — `A3a`, `A3b`):**
+   - Zero-GC Bezier `CanvasPath` (`MoveTo`/`LineTo`/`QuadTo`/`CubicTo`/`ArcTo`/SVG paths), gradient brushes, blend modes & `DrawText` on `<Canvas>`; Animated GIF/WebP/APNG + `ASTC`/`BC7` GPU assets; and opt-in `Ravia.Lottie` (`thorvg`/`velato`).
+3. **M8c — Reuse-Backed Bridges, `Audio`, `Camera` Capture, `Billing`, `Push`, `<WebView>` & State Restoration (`Lane D` — `D2`, `D3a`–`D3c`):**
+   - Thin `Maui.Essentials` + macOS/Web bridges (`ILauncher`, `IPreferences`, `IConnectivity`, `IAppInfo`/`IDeviceInfo`, `IPermissions`, `IGeolocation`, `ISensors`, `IWakelock`), `IBiometrics` (`LAContext` + Android API 28+ `BiometricPrompt` + WebAuthn), `IAccessibilityAnnouncer` + 2D `FocusScope`, and Android API 34 predictive back.
+   - Opt-in packages: `Ravia.Audio` (`AVPlayer`/`ExoPlayer` + lock-screen media session + mic), `Ravia.Camera` photo/video capture + multi-lens enumeration, `Ravia.Billing` (`StoreKit 2` + Play Billing `billing-ktx` v7), `Ravia.PushNotifications` (APNs + `firebase-messaging` + Web Push), `Ravia.WebView` (`WKWebView`/Android `WebView` over `<NativeHost>`), `IBackgroundTasks`, NativeAOT `Sentry` hook, Add-to-App `RaviaView`, and mobile OS process-death **`IRestorationState`**.
+4. **M8d — `ravia` CLI (`doctor`, `run --watch`, `package`) & DevTools Profilers (`Lane E` — `E2`, `E3a`, `E3b`):**
+   - `ravia doctor`, `ravia package macos` (signed/notarized NativeAOT `.app` + `.dmg`), `ravia run --watch` (1-command mobile/desktop deploy + tunnel + Hot Reload), Rider & VS Code Frame-Phase/Memo-Miss/VRAM/HTTP profilers, `ravia analyze-size`, and `XCUITest`/`uiautomator` OS permission-dialog E2E helpers.
+
+**Done when:** Commercial multi-platform apps (`pt_app`, `Spotgide`, `gastro-support`) build, hot-reload via `ravia run --watch`, monetize/authenticate/notify via first-party `Ravia.*` packages, survive mobile background eviction with state restored, and package into signed macOS `.app`/`.dmg`, iOS `.ipa`, Android `.aab`, and Web bundles.
+
+*Status: ⬜ **Not started** (queued in Waves 2–3 under [`lanes/`](lanes/README.md)).*
+
+---
+
+### M9 — Windows & Linux Desktop Hosts *(Hardware-Gated)* · L
+
+**Goal:** Complete full 6-target native desktop/mobile/web parity once dedicated Windows and Linux test machines are available.
 
 **Slices:**
-1. **M7a — Windows & Linux Desktop Hosts:**
-   - **Windows (`Win32` + `D3D12`):** Thin `HWND` `INativeWindowBackend`, TSF/`IMM32` IME, UI Automation accessibility, Media Foundation DXGI `<Video>`, Win32 `Ravia.Bridge` (COM dialogs, Credential Manager, tray/menu bar).
-   - **Linux (`Wayland` / `X11` + `Vulkan`):** Thin `INativeWindowBackend`, IBus/Fcitx IME, AT-SPI accessibility, `VA-API`/DMA-BUF `<Video>`, XDG Desktop Portals `Ravia.Bridge`.
-2. **M7b — Phase-2 Web (`Ravia.Web` Semantic HTML + `Ravia.WebGpu`):**
-   - Target-neutral `.ravia` compiler backend: **`Ravia.Web`** (Blazor WASM `net11.0-browser`, `[JSImport]`, zero `IJSRuntime` in app code, semantic HTML + Tailwind CSS, HTML5 `<video>`, `MapLibre GL JS`) for standard/content apps, plus **`Ravia.WebGpu`** (`ravia_native` WASM + WebGPU `<canvas>`) for studio/canvas apps.
-   - **Web App Ergonomics & Browser Bridge (`gastro-support` / `Spotgide` Web parity):** Web Push (VAPID + Service Worker), browser `beforeunload` dirty-form guard wired to `ICanDeactivate`, `history.replaceState` query sync & URL token scrubbing, cross-tab `BroadcastChannel` session sync, browser file/CSV download trigger, and `IPrintService` (`window.print()`).
+1. **M9a — Windows Desktop Host (`win-x64`, `win-arm64`):**
+   - Thin Win32 `HWND` `INativeWindowBackend` + `D3D12` swapchain (multi-window, per-monitor `WM_DPICHANGED`, custom titlebar, OLE file-drop), TSF/`IMM32` IME, DirectWrite `IDWriteFontFallback` lazy font fallback, Windows UI Automation (`UIA`), Media Foundation DXGI `<Video>`, `WebView2` `<WebView>`, Windows Hello `IBiometrics`, Win32 `Ravia.Bridge` (COM dialogs, Credential Manager, tray/menu), `ravia package` `.msix`/Velopack bundler, and Visual Studio 2022/2026 `.ravia` extension.
+2. **M9b — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs:**
+   - Thin Wayland (`xdg-shell`) / X11 `INativeWindowBackend` + `Vulkan` swapchain, IBus/Fcitx IME, Fontconfig lazy font fallback, `AT-SPI` accessibility, `VA-API`/DMA-BUF `<Video>`, `WebKitGTK` `<WebView>`, XDG Desktop Portals `Ravia.Bridge`, `ravia package` `.desktop` + `AppImage`/Flatpak bundler, plus `Ravia.Native.android-x64` and `Ravia.Native.osx-x64` RIDs.
 
-**Done when:** Shared `.ravia` apps run natively on Windows, macOS, Linux, iOS, and Android, plus Web (`Ravia.Web` semantic HTML and `Ravia.WebGpu` canvas) from one component codebase.
+**Done when:** Shared `.ravia` apps run and package natively across Windows, macOS, Linux, iOS, Android, and Web (`Ravia.Web` + `Ravia.WebGpu`) from one component codebase.
 
-*Status: ⬜ **Not started**.*
+*Status: ⬜ **Deferred until Windows & Linux test hardware is available**.*
 
 ---
 
@@ -257,6 +309,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 | Version | Date | Summary |
 |---|---|---|
+| v1.12 | 2026-12-10 | Resequenced **`M6d`–`M9`** for full **Flutter Production Parity & Single-Mac 5-Swimlane Multi-Agent Execution** ([`flutter-parity-parallel-roadmap.md`](flutter-parity-parallel-roadmap.md), [`lanes/`](lanes/README.md)): added **`M6d`** (mobile multiline `<TextArea>`/`<RichTextEditor>` IME fixes, `<TextInput>` Undo/Redo/>2 KB paste/UAX #29, `<ErrorBoundary>`, Android `INotifications`, `<RaviaIcon>`/Splash + CI golden font); pulled **Global Typography** (lazy `0 B` dirty-RAM OS font fallback, Unicode BiDi/RTL, compile-time `.arb`/`.l10n.json` CLDR plural Source Generator, `InvariantGlobalization` fix), **`@typeparam T` generic `.ravia` components**, macOS multi-window, and Phase-2 **`Ravia.Web` + `Ravia.WebGpu`** into **`M7`**; added **`M8`** (Sliver scroll, Controls v2, Bezier `<Canvas>`/Lottie, `Ravia.Audio`, `Camera` capture, reuse-backed `Maui.Essentials`/Biometrics/StoreKit 2/Play Billing/APNs/FCM/`<WebView>` packages, `IRestorationState`, Add-to-App `RaviaView`, DevTools profilers, and `ravia doctor`/`run --watch`/`package`); moved hardware-gated **Windows & Linux desktop hosts** to **`M9`**; and mandated cross-model `plan-critique-loop` + dual-model `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) on every slice. |
 | v1.11 | 2026-12-06 | Added **`M5c.3` (`Ravia.MapLibre` MapLibre GL JS Events & Methods Parity — Tiers 1–3)** immediately after `M5c.2`: Tier 1 (camera/gesture/pointer events, bounds & constraints, runtime layer property/filter/visibility mutation, vector feature state, interaction toggles), Tier 2 (GeoJSON clustering + cluster queries, custom sprites/`OnStyleImageMissing`, `TransformRequest`/custom HTTP headers, `QuerySourceFeatures`, `CameraPadding`), and Tier 3 (offline region downloads & cache ops, kinetic fling inertia, keyboard nav, 3D DEM terrain/sky/light, still image snapshot, `<MapPopup>`). |
 | v1.10 | 2026-12-03 | Added **`gastro-support`** (Flutter + ASP.NET Core .NET 11) as Ravia's third real-world reference benchmark and folded its 6 gaps with zero conflict against in-flight `M4b.2a` and upcoming `M4b.2b`: dedicated **`M4b.3`** slice (`ICanDeactivate` dirty-route leave guards blocking back/swipe-back/tabs, nested shell drill-ins with deep-link parent fallback, right-click `OnContextMenu`, `<TextInput>` OS `AutofillContentType` hints); `<SelectionArea>` read-only text selection & `<SvgImage>` multi-color SVG (`M5a`); 2D virtualized sticky-header `<DataGrid>` (`M5b`); optional `IPrintService` (`M6a`); cascaded OS `AccessibilityPreferences` / `SystemColorScheme` (`M6c`); and Web Push / `beforeunload` / `history.replaceState` URL scrubbing / `BroadcastChannel` / browser file download (`M7b`). |
 | v1.9 | 2026-12-03 | Added **`Spotgide-Blazor`** (Blazor+MAUI+Web) as Ravia's second reference benchmark alongside `pt_app` and folded its 8 identified gaps without conflicting with in-flight `M4b.1`: `<DatePicker>`/`<Calendar>`, `<Carousel>`/`<PagerView>`, `<ScrollView>` pull-to-refresh & `OnEndReached`, persistent multi-detent `<BottomSheet>`, and `<Form>`/`<ValidationMessage>` (`M4b.2`); custom `@theme` / `ravia.theme.json` + `/opacity` + `bg-[#...]`, zero-reflection compile-time Constructor DI (`IServiceProvider` + primary constructors + opt-in `IServiceScope` disposal) & `@inject`/`[Inject]`, and reactive `ILocalization` (`M4e`); `RGBA8` color emoji atlas, inline attributed `<RichText>` spans, and GPU linear/radial gradients (`M5a`); first-class `Ravia.MapLibre` vector/globe maps (`M5c`); `IWebAuthenticator` (OIDC PKCE), `IDeepLinkService`, `IMediaPicker`, full APNs/background-URL `IAppleHostHooks`, plus optional `Ravia.Camera` QR scanner & `Ravia.RichText` editor (`M6a`); and foreground `blur-*` (`M6c`). |

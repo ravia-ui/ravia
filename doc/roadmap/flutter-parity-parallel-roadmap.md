@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Draft Proposal for Review** (`2026-12-10`) — standalone roadmap & multi-agent orchestration plan (leaves in-flight `0.1.0-alpha.3` files untouched until reviewed and approved) |
+| **Status** | **Approved Architecture & Multi-Agent Plan** (`2026-12-10`, synced with [`roadmap.md`](roadmap.md) `v1.12`) |
 | **Goal** | Reach **Flutter-equivalent production app-development capabilities across all platforms** using Ravia's `.ravia` Razor ergonomics, C# 15 NativeAOT, `~35–48 MiB` RAM footprint, `0 B` steady-state GC, and `0.0%` idle CPU |
 | **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web testable locally through `M8`; Windows & Linux desktop hosts isolated in hardware-gated `M9`) |
 | **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) |
@@ -112,23 +112,40 @@ To run **2–3 autonomous agents simultaneously on one Mac** without corrupting 
 
 *(Shared core ABI files `src/Ravia/Arena/ElementNode.cs`, `src/Ravia/Primitives/Style.cs`, and `RaviaUi.slnx` are updated **only** during short pre-wave sync commits on `main` or by Lane A when explicitly designated.)*
 
-### B. Wave-by-Wave Concurrency Schedule (Pick Any 2–3 Active Lanes Per Wave)
+### B. Mandatory Multi-Model Planning & Code Review Ritual (Every Slice)
+
+Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verification ritual** (preventing single-model blind spots on `0 B` GC, NativeAOT trimming, Hot Reload, and C#↔Rust ABI invariants):
+
+1. **Stage 1 — Pre-Code Planning (`plan-critique-loop` + Cross-Model `plan-critic` + `implementation-readiness-check`):**
+   - Load `.agents/skills/plan-critique-loop/SKILL.md` and draft `doc/plans/lane-<x>-<slice>-<slug>.plan.md`.
+   - Run the read-only `plan-critic` pass on a **different model** than the drafting coordinator (e.g., if the session runs on `gemini-4-carbon-high`, spawn the fresh-context read-only `plan-critic` swarm worker on `gemini-4-neon-high`, or vice versa) and save `doc/plans/lane-<x>-<slice>-<slug>.review.md` verbatim.
+   - Present path options to the user, lock `Closed decisions`, run `.agents/skills/implementation-readiness-check/SKILL.md` to confirm **GO**, and **stop until the user says implement**.
+2. **Stage 2 — Post-Code Multi-Model Convergence (`fresh-context-review-loop` + `spec-auditor`):**
+   - After implementing and passing lane-scoped tests, load `.agents/skills/fresh-context-review-loop/SKILL.md` and spawn **two parallel, fresh-context, read-only reviewers on distinct models** (`gemini-4-neon-high` for Lens A runtime/engine/`0 B` GC/`0%` idle CPU/ABI + `gemini-4-carbon-high` for Lens B compiler/Hot Reload/NativeAOT/modularity `<= 1,000` LOC, max 2 rounds, hot-file scoped in Round 2).
+   - Run `spec-auditor` (via `.agents/skills/implement-review-fix/SKILL.md`) against the locked `.plan.md` `Closed decisions`.
+   - *Single-Mac concurrency adaptation:* Inside an active parallel worktree, run lane-scoped `fmt-check` / `lint` / targeted `dotnet test` or `cargo test` during review-fix iterations, reserving full-solution `make ci` + `make aot-check` + `make docs` for the **Serial Merge Gate** on `main` so concurrent worktrees never thrash CPU/RAM.
+
+### C. Wave-by-Wave Concurrency Schedule (Pick Any 2–3 Active Lanes Per Wave)
+
+> **Pre-Wave-2 ABI Sync Checkpoint (15 min on `main` before launching Wave 2):** Lock `TextDirection` (`Ltr`/`Rtl`/`Auto`) and logical/per-side border fields (`border-t`/`r`/`b`/`l`, `ps`/`pe`, `ms`/`me`) in `Style.cs` / `NodeExt.cs` + `native/ravia_native/src/abi*.rs` once on `main` so `Lane A` (`A2` Rust BiDi/shader) and `Lane B` (`B2` C# `TailwindParser` + `@typeparam`) run 100% in parallel with zero `Style.cs` conflict.
 
 | Wave | Milestone | Lane A (Rust/Text/2D) | Lane B (Compiler/`l10n`/Web) | Lane C (Controls/Scroll) | Lane D (Hosts/Bridges/Plugins) | Lane E (CLI/Icons/DevTools) |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
 | **Wave 1** | `M6d` + `M7` Start | **`A1`** Lazy OS Font Fallback (`CoreText` + Android NDK) | **`B1`** `.arb`/`.l10n.json` CLDR Plural Generator + ICU fix | **`C1`** `<TextInput>` Undo/Redo, >2 KB Paste, UAX #29 & `<ErrorBoundary>` | **`D1`** Mobile Multiline `<TextArea>` & `<RichTextEditor>` IME + Android `INotifications` | **`E1`** `<RaviaIcon>` / `<RaviaSplashScreen>` SVG Gen + CI Golden Font |
-| **Wave 2** | `M7` Core + `M8` Prep | **`A2`** Unicode BiDi/RTL Shaping & Caret/Selection *(after `A1`)* | **`B2`** `@typeparam T` Generics, `@ref`/`@inherits`, RTL & Per-Side Border Tokens | **`C2`** Sliver Multi-Section Scroll + `Tabs`, `Radio`, `RangeSlider`, `TimePicker` | **`D2`** `Maui.Essentials` Bridges + `IBiometrics` + macOS Multi-Window/File-Drop + `a11y` v2 | **`E2`** `ravia doctor` + `ravia package` (macOS `.app`/`.dmg`/notarize) |
-| **Wave 3** | `M7d` Web + `M8` Full | **`A3`** Bezier `CanvasPath`, `DrawText`, Animated GIF/WebP & `Ravia.Lottie` | **`B3`** Phase-2 `Ravia.Web` (Semantic HTML) & `Ravia.WebGpu` *(after `B2`)* | **`C3`** Generic `.ravia` Controls v2 (`Autocomplete`, `TreeView`, `Drawer`, `SwipeableRow`, `ReorderableList`, `DataGrid` v2) *(after `B2`)* | **`D3`** `Ravia.Audio`, `Camera` Capture, `Billing`, `Push`, `<WebView>`, Add-to-App & `IRestorationState` | **`E3`** `ravia run --watch` + IDE Frame/VRAM/Network Profilers + OS Dialog E2E |
+| **Wave 2** | `M7` Core + `M8` Prep | **`A2`** Unicode BiDi/RTL Shaping & Caret/Selection *(after `A1` + ABI sync)* | **`B2`** `@typeparam T` Generics, `@ref`/`@inherits`, RTL & Per-Side Border Tokens *(after ABI sync)* | **`C2`** Sliver Multi-Section Scroll + `Tabs`, `Radio`, `RangeSlider`, `TimePicker` | **`D2`** `Maui.Essentials` Bridges + `IBiometrics` + macOS Multi-Window/File-Drop + `a11y` v2 | **`E2`** `ravia doctor` + `ravia package` (macOS `.app`/`.dmg`/notarize) |
+| **Wave 3a** | `M7d` HTML Web + `M8` Part 1 | **`A3a`** Bezier `CanvasPath`, Gradient Brushes & `DrawText` | **`B3a`** Phase-2 `Ravia.Web` (Semantic HTML + Tailwind + `MapLibre GL JS`) *(after `B2`)* | **`C3a`** Generic Pickers, Trees & Menus (`Autocomplete<T>`, multi-`Select`, `TreeView<T>`, nested `Menu`, `Chip`, `Accordion`, `Drawer`) *(after `B2`)* | **`D3a`** `Ravia.Audio`, `Ravia.Camera` Photo/Video Capture & `Ravia.WebView` (`<NativeHost>`) | **`E3a`** `ravia run --watch` Unified Mobile/Desktop Hot-Reload CLI |
+| **Wave 3b** | `M7d` WebGPU + `M8` Part 2 | **`A3b`** Animated GIF/WebP/APNG, `ASTC`/`BC7` & `Ravia.Lottie` | **`B3b`** `Ravia.WebGpu` (`wasm32` `<canvas>`) & Browser Bridges (`PushManager`, `beforeunload`, `BroadcastChannel`) | **`C3b`** Interactive Lists, Viewports & Grid v2 (`ReorderableList<T>`, `SwipeableRow`, `InteractiveViewer`, draggable `SplitView`, `ColorPicker`, `DataGrid` v2) | **`D3b`** `Ravia.Billing` (`StoreKit 2` + Play Billing v7) & `Ravia.PushNotifications` (APNs + FCM), then **`D3c`** `IRestorationState`, `IBackgroundTasks` & Add-to-App `RaviaView` | **`E3b`** IDE Frame/Memo-Miss/VRAM/HTTP Profilers, `ravia analyze-size` & OS Dialog E2E Helpers |
 | **Wave 4** | `M9` *(Hardware-Gated)* | DirectWrite & Fontconfig Fallback Hooks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 Host/Bridge + **`M9b`** Linux Wayland/Vulkan Host/Bridge | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets |
 
 ---
 
-## 4. Proposed Repo Plumbing (To Apply Only After `0.1.0-alpha.3` Commits & Review Approval)
+## 4. Repo Plumbing Helpers
 
-To keep in-flight uncommitted `0.1.0-alpha.3` files 100% untouched right now, **none of the plumbing edits below have been applied yet**. Once `0.1.0-alpha.3` is committed and you approve this plan, we will apply three tiny repo helpers on `main` before creating worktrees:
+To keep concurrent single-Mac development friction-free:
 
-1. **`.gitignore`:** Ignore `.worktrees/` (so worktrees live inside `/Users/pawelr/work/RaviaUi/.worktrees/lane-{a..e}`) plus stray sandbox `.nuget/` and `.local/` folders.
-2. **`Makefile` Worktree & Scoped-Test Targets (~18 lines):**
-   - `make worktree-add LANE=c` → creates `.worktrees/lane-c` on branch `lane/c` from `main`.
-   - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=...` → runs fast single-project tests without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
-3. **`doc/roadmap/roadmap.md` (`v1.12`) & `known-issues-later.md`:** Link this `M6d`–`M9` roadmap and [`lanes/README.md`](lanes/README.md).
+1. **`.gitignore`:** Ignores `.worktrees/`, `.nuget/`, and `.local/` (`a48fe2a`).
+2. **`Makefile` Worktree & Scoped-Test Targets:**
+   - `make worktree-add LANE=c BRANCH=lane/c-w1` → creates `.worktrees/lane-c` on branch `lane/c-w1` from `main`.
+   - `make worktree-list` / `make worktree-remove LANE=c` → lists or removes `.worktrees/lane-c`.
+   - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
+3. **`doc/roadmap/roadmap.md` (`v1.12`) & `known-issues-later.md`:** Synced with this `M6d`–`M9` sequence and [`lanes/README.md`](lanes/README.md).

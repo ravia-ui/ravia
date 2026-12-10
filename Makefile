@@ -10,7 +10,7 @@ RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj
 
-.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test coverage aot-check docs docs-serve pack verify-nuget bench ci clean
+.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -176,6 +176,36 @@ test: ## Run all C# and Rust unit/integration tests
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
+
+test-lane: ## Run fast single-project tests for a parallel lane (PROJECT=tests/... [FILTER=...])
+	@if [ -z "$(PROJECT)" ]; then \
+		echo "usage: make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj [FILTER=FullyQualifiedName~Lane]"; \
+		exit 2; \
+	fi
+	@if [ -n "$(FILTER)" ]; then \
+		dotnet test "$(PROJECT)" --filter "$(FILTER)"; \
+	else \
+		dotnet test "$(PROJECT)"; \
+	fi
+
+worktree-add: ## Create an isolated parallel agent worktree under .worktrees/lane-<LANE> (LANE=a..e [BRANCH=lane/a-w1])
+	@if [ -z "$(LANE)" ]; then \
+		echo "usage: make worktree-add LANE=a [BRANCH=lane/a-w1]"; \
+		exit 2; \
+	fi
+	@mkdir -p .worktrees
+	@branch="$${BRANCH:-lane/$(LANE)}"; \
+	git worktree add ".worktrees/lane-$(LANE)" -b "$$branch" main
+
+worktree-list: ## List active git worktrees on this machine
+	git worktree list
+
+worktree-remove: ## Remove a completed parallel agent worktree (LANE=a..e)
+	@if [ -z "$(LANE)" ]; then \
+		echo "usage: make worktree-remove LANE=a"; \
+		exit 2; \
+	fi
+	git worktree remove ".worktrees/lane-$(LANE)"
 
 coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	@if [ -n "$(RUST_MANIFEST)" ]; then \

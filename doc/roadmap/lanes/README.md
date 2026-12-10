@@ -19,10 +19,10 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 Create isolated worktrees inside `.worktrees/` (gitignored, sharing `.git` with `0 B` repo duplication and keeping all files inside this workspace):
 
 ```bash
-# Example: Spin up Wave 1 for Lanes C, D, and E
-git worktree add .worktrees/lane-c -b lane/c-w1 main
-git worktree add .worktrees/lane-d -b lane/d-w1 main
-git worktree add .worktrees/lane-e -b lane/e-w1 main
+# Example: Spin up Wave 1 Batch 1A (Lanes C, D, and E) via Makefile helper or git directly:
+make worktree-add LANE=c BRANCH=lane/c-w1
+make worktree-add LANE=d BRANCH=lane/d-w1
+make worktree-add LANE=e BRANCH=lane/e-w1
 ```
 
 Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run `/teamwork` assigning one worker per lane) and paste the corresponding **Wave Prompt** from that lane's markdown file:
@@ -39,9 +39,12 @@ Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run
 
 1. **Stay strictly inside your lane's Owned Directories.** Treat all other `src/` and `native/` folders, `RaviaUi.slnx`, `tools/pack-nuget.sh`, and `doc/roadmap/progress.md` as **read-only**.
 2. **Track progress in your own lane file** (`doc/roadmap/lanes/lane-<x>-*.md`) and put Learn compile-checked snippets in a dedicated file `learn/snippets/Ravia.Learn.Snippets/Lane<X>W<N>Snippets.cs`.
-3. **Run fast lane-scoped tests while coding—NOT full `make ci` or `make aot-check` concurrently:**
+3. **Mandatory Multi-Model Planning & Review (`plan-critique-loop` + `fresh-context-review-loop`):**
+   - **Before writing product code:** Run `.agents/skills/plan-critique-loop/SKILL.md`, spawning the fresh-context read-only `plan-critic` on a **different model** than your session (e.g. `gemini-4-neon-high` when planning on `gemini-4-carbon-high`, or vice versa), lock `Closed decisions` with the user, and pass `.agents/skills/implementation-readiness-check/SKILL.md` (**GO**).
+   - **After implementing:** Run `.agents/skills/fresh-context-review-loop/SKILL.md` spawning **parallel dual-model fresh-context reviewers** (`gemini-4-neon-high` Lens A runtime/0 B GC/0% idle CPU/ABI + `gemini-4-carbon-high` Lens B compiler/Hot Reload/NativeAOT/`<= 1,000` LOC modularity) plus `spec-auditor` conformance verification!
+4. **Run fast lane-scoped tests while coding & reviewing—NOT full `make ci` or `make aot-check` concurrently:**
    - Rust (`Lane A`): `cargo test --manifest-path native/Cargo.toml` and `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`
-   - C# (`Lanes B–E`): `dotnet test tests/<SpecificProject>.csproj` (using headless `RaviaTestHost` for UI & `0 B` GC verification)
+   - C# (`Lanes B–E`): `make test-lane PROJECT=tests/<SpecificProject>.csproj FILTER=<Filter>` (using headless `RaviaTestHost` for UI & `0 B` GC verification)
    - Never drive the shared iOS Simulator or Android Emulator concurrently from two lanes at the exact same moment.
 
 ---

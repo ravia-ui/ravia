@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Ready for Wave 1 (after `0.1.0-alpha.3` baseline commit) |
-| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `tests/Ravia.Gpu.Tests/` (or new `tests/Ravia.Tests/LaneA*.cs`), `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
+| **Status** | ⬜ Ready for Wave 1 |
+| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `tests/Ravia.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -14,15 +14,16 @@
 - [ ] **Wave 1 (`A1` — `M7a.1`): Lazy `0 B` Dirty-RAM OS System-Font Fallback (`macOS`, `iOS`, `Android`)**
   - Keep startup `system_fonts.rs` footprint unchanged (`0 B` dirty RAM—never call `fontdb::load_system_fonts()`).
   - When shaping encounters a missing glyph codepoint (`glyph_id == 0`) across registered `<RaviaFont>` faces and primary Latin/Emoji fonts, lazily query the OS font fallback table for that scalar:
-    - **macOS & iOS:** CoreText `CTFontCreateForString` -> `CTFontCopyAttribute(..., kCTFontURLAttribute)` -> read-only `mmap` (`fontdb::Source::SharedFile`) + negative-lookup cache (`HashSet<char>` / script-block cache so missing codepoints never re-query per frame).
-    - **Android (API 29+):** NDK `ASystemFontIterator` / `AMatchingFont` (`libandroid.so` `dlsym` with API 28 `/system/fonts/fonts.xml` or curated `NotoSansCJK`/`NotoNaskhArabic`/`NotoSansDevanagari` read-only `mmap` fallback).
+    - **macOS & iOS:** CoreText `CTFontCreateForString` -> `CTFontCopyAttribute(..., kCTFontURLAttribute)` -> read-only `mmap` (`fontdb::Source::SharedFile`) + negative-lookup cache so unmapped codepoints never re-query per frame.
+    - **Android (API 29+):** NDK `ASystemFontIterator` / `AMatchingFont` (`libandroid.so` `dlsym` with API 28 `/system/fonts/` read-only `mmap` fallback).
   - Verify CJK (Japanese/Chinese/Korean), Arabic, Hebrew, Cyrillic, Devanagari, and Thai render zero-tofu glyphs in `RaviaHeadlessRenderer` with `0 B` steady-state GC.
-- [ ] **Wave 2 (`A2` — `M7a.2`): Unicode BiDi (`UAX #9`) & RTL Text Shaping *(depends on `A1`)***
+- [ ] **Wave 2 (`A2` — `M7a.2`): Unicode BiDi (`UAX #9`) & RTL Text Shaping + Per-Side Border Shaders *(depends on `A1` + Pre-Wave-2 ABI Sync)***
   - Replace the LTR-only line stepper (`x_pen += step`) in `native/ravia_native/src/atlas_rich.rs` (`shape_prewrapped_rich_lines`) with `unicode-bidi` level resolution and visual run reordering across wrapped paragraphs and multi-span `<RichText>`.
-  - Support `TextDirection` (`Ltr`, `Rtl`, `Auto` first-strong heuristic), `TextAlign.Start`/`End`, RTL Flexbox row mirroring (`taffy`), and bidirectional hit-testing/selection/caret rects (`atlas_caret.rs`, `atlas_rich_query.rs`).
-- [ ] **Wave 3 (`A3` — `M8b`): General 2D `<Canvas>` Bezier Paths, `DrawText`, Animated GIF/WebP & `Ravia.Lottie`**
-  - Add zero-GC `CanvasPath` (`MoveTo`, `LineTo`, `QuadTo`, `CubicTo`, `ArcTo`, `Close`, SVG path data) with GPU tessellation, gradient fills/strokes, blend modes, and `DrawText` on `CanvasDrawContext`.
-  - Add frame-scheduled Animated GIF / Animated WebP / APNG decoding (`0.0%` idle CPU when offscreen/paused), AVIF/HEIC decode hooks, build-time `ASTC`/`BC7` texture loading, and opt-in `Ravia.Lottie` (`thorvg`/`velato`).
+  - Implement `TextDirection` (`Ltr`, `Rtl`, `Auto` first-strong heuristic), `TextAlign.Start`/`End`, RTL Flexbox row mirroring (`taffy`), bidirectional hit-testing/selection/caret rects (`atlas_caret.rs`, `atlas_rich_query.rs`), and per-side border SDF evaluation in `quad.wgsl` against the locked Pre-Wave-2 ABI fields.
+- [ ] **Wave 3a (`A3a` — `M8b.1`): General 2D `<Canvas>` Bezier Paths, Gradient Brushes & `DrawText`**
+  - Add zero-GC `CanvasPath` (`MoveTo`, `LineTo`, `QuadTo`, `CubicTo`, `ArcTo`, `Close`, SVG path data) with GPU tessellation, linear/radial gradient brushes, blend modes, and `DrawText` on `CanvasDrawContext`.
+- [ ] **Wave 3b (`A3b` — `M8b.2`): Animated GIF/WebP/APNG, `ASTC`/`BC7` Compressed Assets & `Ravia.Lottie`**
+  - Add demand-driven Animated GIF / Animated WebP / APNG decoding (`0.0%` idle CPU when paused/offscreen), AVIF/HEIC decode hooks, build-time `ASTC`/`BC7` GPU texture loading, and opt-in `Ravia.Lottie` vector animation playback (`thorvg` / `velato`).
 
 ---
 
@@ -31,45 +32,58 @@
 ### Wave 1 Prompt (`A1` — Lazy OS System-Font Fallback)
 
 ```text
-You are working as the **Lane A (Native Engine & Global Typography)** agent in an isolated git worktree of Ravia UI. Other agents are working concurrently in other worktrees on this same Mac.
+You are working as the **Lane A (Native Engine & Global Typography)** agent in an isolated git worktree of Ravia UI (`.worktrees/lane-a`). Other agents are working concurrently in sibling worktrees on this same Mac.
 
 Start by reading, in order:
-1. AGENTS.md (and load the `ravia-rust` + `ravia-csharp` skills)
+1. AGENTS.md (and load `ravia-rust`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, and `implement-review-fix`)
 2. doc/roadmap/flutter-parity-parallel-roadmap.md
 3. doc/roadmap/lanes/README.md
 4. doc/roadmap/lanes/lane-a-engine-typography-graphics.md
 5. native/ravia_native/src/system_fonts.rs, atlas_fonts.rs, atlas.rs, atlas_rich.rs
 
 Strict Multi-Agent Lane Boundaries:
-- You may ONLY edit files under `native/ravia_native/`, `src/Ravia.Gpu/` (only if an FFI diagnostic/test helper is strictly needed; prefer 0 C-ABI struct changes!), new `tests/Ravia.Tests/LaneAW1FontFallbackTests.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW1Snippets.cs`, a dedicated Learn doc page if appropriate, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
-- Do NOT edit `ElementNode`/`Style` C-ABI sizes, `src/Ravia.Compiler/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
-- While working, run fast scoped tests ONLY (`cargo fmt --manifest-path native/Cargo.toml --all -- --check`, `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`, `cargo test --manifest-path native/Cargo.toml`, `make check-rust-mobile`, and `dotnet test tests/Ravia.Tests/Ravia.Tests.csproj --filter LaneAW1`). Do NOT run full `make ci` or `make aot-check` concurrently while sibling worktrees are active.
+- Edit ONLY `native/ravia_native/`, `src/Ravia.Gpu/` (only if an FFI test/diagnostic helper is needed; `0` C-ABI struct layout changes!), `tests/Ravia.Tests/LaneAW1FontFallbackTests.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW1Snippets.cs`, a dedicated Learn doc page if needed, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
+- Do NOT edit `ElementNode`/`Style` sizes, `src/Ravia.Compiler/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
+- Run fast lane-scoped checks ONLY (`cargo fmt --manifest-path native/Cargo.toml --all -- --check`, `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`, `cargo test --manifest-path native/Cargo.toml`, `make check-rust-mobile`, and `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneAW1`). Do NOT run full `make ci` or `make aot-check` concurrently while sibling worktrees are active.
 
-Your Task (Wave 1 — Slice A1: Lazy 0-Dirty-RAM OS System-Font Fallback):
-1. Run `plan-critique-loop` first to write and lock `doc/plans/lane-a-w1-os-font-fallback.plan.md` (and `.review.md`) covering macOS/iOS CoreText (`CTFontCreateForString`) + Android NDK (`ASystemFontIterator` via `dlsym` with API 28 `/system/fonts/` read-only `mmap` fallback), negative-lookup caching so unmapped scalars never re-probe per frame, thread/FFI safety, and `0 B` startup dirty-RAM regression proof.
-2. Once decisions are locked (GO), implement `A1`, add Rust + C# headless pixel/glyph tests for CJK, Arabic, Hebrew, Cyrillic, Devanagari, and Thai (`0 B` steady-state GC, `<= 1,000` LOC per non-test file), run `implement-review-fix` (scoped to your lane tests + `check-rust-mobile`), tick `A1` in `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`, and stop for coordinator serial merge.
+Mandatory Multi-Model Workflow (Wave 1 — Slice A1: Lazy 0-Dirty-RAM OS System-Font Fallback):
+1. Run `plan-critique-loop` to draft `doc/plans/lane-a-w1-os-font-fallback.plan.md`. Spawn the fresh-context read-only `plan-critic` on a **different model** than your session (e.g. `gemini-4-neon-high` vs `gemini-4-carbon-high`) -> `doc/plans/lane-a-w1-os-font-fallback.review.md`. Present path options, lock `Closed decisions` with me, run `implementation-readiness-check` (**GO**), and STOP until I say implement.
+2. After GO: implement `A1` (`0 B` steady-state GC, `0 B` startup dirty RAM, `<= 1,000` LOC per non-test file) with headless glyph/pixel tests for CJK, Arabic, Hebrew, Cyrillic, Devanagari, and Thai.
+3. Run `fresh-context-review-loop` (`gemini-4-neon-high` Lens A + `gemini-4-carbon-high` Lens B parallel read-only reviewers, using lane-scoped Rust/C# tests during fix passes) + `spec-auditor`, tick `A1` in `lane-a-engine-typography-graphics.md`, and report ready for serial merge.
 ```
 
-### Wave 2 Prompt (`A2` — Unicode BiDi & RTL Shaping)
+### Wave 2 Prompt (`A2` — Unicode BiDi/RTL Shaping & Per-Side Border Shaders)
 
 ```text
-You are working as the **Lane A (Native Engine & Global Typography)** agent in an isolated git worktree of Ravia UI (`A1` OS font fallback is merged on `main`).
+You are working as the **Lane A (Native Engine & Global Typography)** agent in `.worktrees/lane-a` (`A1` and the Pre-Wave-2 `TextDirection`/per-side border ABI header sync are merged on `main`).
 
-Read `AGENTS.md` (`ravia-rust` + `ravia-csharp`), `doc/roadmap/flutter-parity-parallel-roadmap.md`, `doc/roadmap/lanes/README.md`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`. Respect Lane A's strict directory boundaries and scoped-test rules (coordinate any tiny C-ABI `Direction` flag check before editing `Style.cs`/`ElementNode.cs`).
+Read `AGENTS.md`, `ravia-rust`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/flutter-parity-parallel-roadmap.md`, `doc/roadmap/lanes/README.md`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`. Respect Lane A's directory boundaries and lane-scoped test rules.
 
-Your Task (Wave 2 — Slice A2: Unicode BiDi UAX #9 & RTL Text Shaping):
-1. Run `plan-critique-loop` for `doc/plans/lane-a-w2-bidi-rtl.plan.md` replacing `atlas_rich.rs`'s LTR-only `shape_prewrapped_rich_lines` pen advance with full UAX #9 bidirectional paragraph/span reordering (`unicode-bidi`), `Ltr`/`Rtl`/`Auto` first-strong directionality, `TextAlign.Start`/`End`, mixed LTR+RTL selection & caret geometry (`atlas_caret.rs`, `atlas_rich_query.rs`), and RTL Flexbox mirroring.
-2. Implement with `0 B` steady-state GC, verify Arabic/Hebrew + mixed English/number paragraphs headlessly, run scoped Rust + C# tests & `make check-rust-mobile`, update `lane-a-engine-typography-graphics.md`, and stop for coordinator serial merge.
+Mandatory Multi-Model Workflow (Wave 2 — Slice A2: Unicode BiDi UAX #9, RTL Layout & Per-Side Border Shaders):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w2-bidi-rtl-borders.plan.md`) with a contrasting model for `plan-critic`, covering `unicode-bidi` visual run reordering in `atlas_rich.rs`, `Ltr`/`Rtl`/`Auto` first-strong directionality, `TextAlign.Start`/`End`, mixed LTR+RTL selection & caret rects (`atlas_caret.rs`, `atlas_rich_query.rs`), RTL Taffy mirroring, and per-side border SDF rendering in `quad.wgsl`. Pass `implementation-readiness-check` (**GO**) and STOP until I say implement.
+2. After GO: implement with `0 B` steady-state GC and `<= 1,000` LOC per non-test file, run `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor` + lane-scoped tests & `make check-rust-mobile`, tick `A2`, and stop for serial merge.
 ```
 
-### Wave 3 Prompt (`A3` — Vector `<Canvas>` Bezier Paths, `DrawText`, Animated Images & Lottie)
+### Wave 3a Prompt (`A3a` — 2D `<Canvas>` Bezier Paths, Gradient Brushes & `DrawText`)
 
 ```text
-You are working as the **Lane A (Native Engine & 2D Graphics)** agent in an isolated git worktree of Ravia UI.
+You are working as the **Lane A (Native Engine & 2D Graphics)** agent in `.worktrees/lane-a`.
 
-Read `AGENTS.md` (`ravia-rust` + `ravia-csharp`), `doc/roadmap/flutter-parity-parallel-roadmap.md`, `doc/roadmap/lanes/README.md`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`. Respect Lane A's directory boundaries and scoped-test rules.
+Read `AGENTS.md`, `ravia-rust`, `ravia-csharp`, `plan-critique-loop`, `fresh-context-review-loop`, `doc/roadmap/flutter-parity-parallel-roadmap.md`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
 
-Your Task (Wave 3 — Slice A3: Bezier `CanvasPath`, `DrawText`, Animated GIF/WebP & Lottie):
-1. Run `plan-critique-loop` for `doc/plans/lane-a-w3-canvas-paths-animated-media.plan.md` covering zero-GC `CanvasPath` (`MoveTo`/`LineTo`/`QuadTo`/`CubicTo`/`ArcTo`/SVG path tessellation), gradient brushes & `DrawText` in `CanvasDrawContext`, demand-driven Animated GIF/WebP decoding (`0.0%` idle CPU when paused/offscreen), and opt-in Lottie vector animation rendering.
-2. Implement, verify with headless pixel + `0 B` GC tests, update `lane-a-engine-typography-graphics.md`, and stop for coordinator serial merge.
+Mandatory Multi-Model Workflow (Wave 3a — Slice A3a: Bezier `CanvasPath`, Gradient Brushes & `DrawText`):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w3a-canvas-paths-text.plan.md`) with a contrasting model for `plan-critic`, covering zero-GC `CanvasPath` (`MoveTo`/`LineTo`/`QuadTo`/`CubicTo`/`ArcTo`/SVG path GPU tessellation), gradient brushes, blend modes, and `DrawText` on `CanvasDrawContext`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` GC, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A3a`, and stop for serial merge.
+```
+
+### Wave 3b Prompt (`A3b` — Animated GIF/WebP/APNG, `ASTC`/`BC7` & `Ravia.Lottie`)
+
+```text
+You are working as the **Lane A (Native Engine & Animated Media)** agent in `.worktrees/lane-a` (`A3a` is merged on `main`).
+
+Read `AGENTS.md`, `ravia-rust`, `ravia-csharp`, `plan-critique-loop`, `fresh-context-review-loop`, `doc/roadmap/flutter-parity-parallel-roadmap.md`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
+
+Mandatory Multi-Model Workflow (Wave 3b — Slice A3b: Animated Images, Compressed GPU Assets & `Ravia.Lottie`):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w3b-animated-images-lottie.plan.md`) with a contrasting model for `plan-critic`, covering demand-driven Animated GIF/WebP/APNG frame scheduling (`0.0%` idle CPU when paused/offscreen), `ASTC`/`BC7` GPU texture upload, and opt-in `Ravia.Lottie` (`thorvg`/`velato`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` GC, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A3b`, and stop for serial merge.
 ```
