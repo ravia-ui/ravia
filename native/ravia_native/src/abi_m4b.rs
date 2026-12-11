@@ -210,6 +210,7 @@ impl FramePacket {
             extra_shadows: std::ptr::null(),
             node_effect_count: 0,
             extra_shadow_count: 0,
+            node_layout_exts: std::ptr::null(),
         }
     }
 }

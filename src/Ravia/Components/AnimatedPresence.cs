@@ -483,7 +483,17 @@ public sealed class AnimatedPresence : RaviaComponent
         InteractionSuppressionScope suppressScope = suppress ? b.PushSuppressInteraction() : default;
         try
         {
-            _ = b.OpenBox(in wrapperStyle, selfId.Value, WrapperNodeKey);
+            uint wrapperNodeIdx = b.OpenBox(in wrapperStyle, selfId.Value, WrapperNodeKey);
+            if (Style.HasAny)
+            {
+                StyleOverride styleOverride = Style;
+                if (styleOverride.HasEffects)
+                {
+                    b.ApplyStyleOverrideEffects(wrapperNodeIdx, in styleOverride);
+                }
+
+                b.ApplyStyleOverrideLayout(wrapperNodeIdx, in styleOverride);
+            }
             ChildContent.Invoke(ref b);
             b.CloseBox();
         }

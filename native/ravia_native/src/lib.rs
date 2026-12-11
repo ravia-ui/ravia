@@ -7,6 +7,7 @@ pub mod abi_m5a;
 pub mod abi_m5a2;
 pub mod abi_m5b1;
 pub mod abi_m6c;
+pub mod abi_m7a;
 mod abi_validate;
 pub mod abi_video;
 pub mod abi_viewport;

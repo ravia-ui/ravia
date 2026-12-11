@@ -134,6 +134,14 @@ public interface IComponentHost
     /// <summary>True when at least one transient live <see cref="StyleOverride"/> is active (0 B GC fast path).</summary>
     bool HasDiagnosticsOverrides => false;
 
+    /// <summary>Resolves the host's effective root RTL state for <see cref="FrameArena"/> frame seeding (0 B GC).</summary>
+    bool ResolveEffectiveRootRtl(bool arenaDefaultRtl) => arenaDefaultRtl;
+
+    /// <summary>Marks the currently rendering component as dependent on <see cref="FrameBuilder.IsRtl"/> for fine-grained RTL memoization (0 B GC).</summary>
+    void NotifyDirectionRead()
+    {
+    }
+
     /// <summary>Records the compile-time <paramref name="baseKey"/> corresponding to a loop-mixed <paramref name="stableKey"/> when attached.</summary>
     void RecordDiagnosticsBaseKey(ComponentId ownerId, uint stableKey, uint baseKey)
     {

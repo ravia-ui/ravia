@@ -120,7 +120,7 @@ public readonly partial struct StyleOverride
             : new NodeEffectPatch(NodeEffectPatchMask.ClearExtraShadows);
 
         NodeEffectPatch mergedFx = NodeEffectPatch.Merge(in Effects, in delta);
-        return new StyleOverride(in nextValues, nextMask, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in mergedFx);
+        return new StyleOverride(in nextValues, nextMask, in VisualEffect, in NodeExt, in Gradient, GradientCleared, in mergedFx, in LayoutPatch);
     }
 
     /// <summary>Returns a copy appending one additional outer shadow layer (up to 4 total layers).</summary>
@@ -181,6 +181,7 @@ public readonly partial struct StyleOverride
             in NodeExt,
             in Gradient,
             GradientCleared,
-            in mergedFx);
+            in mergedFx,
+            in LayoutPatch);
     }
 }

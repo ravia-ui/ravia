@@ -48,10 +48,10 @@ public sealed unsafe partial class FrameArena : IDisposable
     /// <summary>Reserved byte span of the <see cref="RippleEffect"/> side-table section (<c>64 × 32 B = 2,048 B</c>, 64-byte aligned).</summary>
     public const int RipplesSectionBytes = MaxRipples * 32;
 
-    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,695,232</c>, 64-byte aligned).</summary>
-    public const int Utf8SectionOffset = ExtraShadowsSectionOffset + ExtraShadowsSectionBytes;
+    /// <summary>Byte offset of UTF-8 text slab storage within a half-arena (<c>1,744,384</c>, 64-byte aligned).</summary>
+    public const int Utf8SectionOffset = NodeLayoutExtsSectionOffset + NodeLayoutExtsSectionBytes;
 
-    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>401,920</c> bytes).</summary>
+    /// <summary>Total byte capacity of the contiguous UTF-8 text slab per half-arena (<c>352,768</c> bytes).</summary>
     public const int Utf8CapacityBytes = HalfArenaBytes - Utf8SectionOffset;
 
     private byte* _basePtr;
@@ -458,6 +458,7 @@ public sealed unsafe partial class FrameArena : IDisposable
 
         _activeHalf ^= 1;
         SwapAndResetEffectRingBits();
+        BeginFrameDirection(componentHost?.ResolveEffectiveRootRtl(_defaultRtl) ?? _defaultRtl);
         _nodeCount = 0;
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
@@ -506,7 +507,7 @@ public sealed unsafe partial class FrameArena : IDisposable
             LogicalWidth = _logicalWidth,
             LogicalHeight = _logicalHeight,
             DpiScale = _dpiScale,
-            FrameFlags = _accessibilityPreferences.ToFramePacketFlags(),
+            FrameFlags = _accessibilityPreferences.ToFramePacketFlags() | (_effectiveFrameRtl ? FramePacketFlags.DefaultRtl : FramePacketFlags.None),
             Ripples = GetActiveRipplesPointer(),
             RippleCount = _rippleCount,
             Reserved2 = 0,
@@ -531,6 +532,7 @@ public sealed unsafe partial class FrameArena : IDisposable
             ExtraShadows = GetActiveExtraShadowsPointer(),
             NodeEffectCount = _nodeEffectCount,
             ExtraShadowCount = _extraShadowCount,
+            NodeLayoutExts = GetActiveNodeLayoutExtsPointer(),
         };
     }
 
@@ -627,6 +629,7 @@ public sealed unsafe partial class FrameArena : IDisposable
         ElementNode* nodes = GetActiveNodesPointer();
         ushort* nodeExtIndices = GetActiveNodeExtIndicesPointer();
         ushort* nodeEffectIndices = GetActiveNodeEffectIndicesPointer();
+        NodeLayoutExt* nodeLayoutExts = GetActiveNodeLayoutExtsPointer();
         uint origNodeCount = _nodeCount;
         uint origUtf8 = _utf8ByteCount;
         uint origFx = _visualEffectCount;
@@ -659,6 +662,7 @@ public sealed unsafe partial class FrameArena : IDisposable
             uint emptyRootIdx = _nodeCount++;
             nodeExtIndices[emptyRootIdx] = 0;
             nodeEffectIndices[emptyRootIdx] = 0;
+            nodeLayoutExts[emptyRootIdx] = NodeLayoutExt.Default;
             ElementNode* rootPtr = nodes + emptyRootIdx;
             *rootPtr = default;
             rootPtr->Kind = ElementKind.Container;
@@ -686,6 +690,7 @@ public sealed unsafe partial class FrameArena : IDisposable
                 uint wrapperIdx = _nodeCount++;
                 nodeExtIndices[wrapperIdx] = 0;
                 nodeEffectIndices[wrapperIdx] = 0;
+                nodeLayoutExts[wrapperIdx] = NodeLayoutExt.Default;
                 ElementNode* wrapPtr = nodes + wrapperIdx;
                 *wrapPtr = default;
                 wrapPtr->Kind = ElementKind.Container;

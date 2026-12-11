@@ -28,6 +28,7 @@ use crate::abi_m6c::{
     validate_extra_shadows, validate_m6c_buffers_disjoint, validate_node_effect_entries,
     validate_node_effect_indices, validate_node_effects, ExtraShadow, NodeEffectExt,
 };
+use crate::abi_m7a::{validate_m7a_buffers_disjoint, validate_node_layout_exts, NodeLayoutExt};
 use crate::abi_visual::validate_visual_effects;
 
 struct ValidatedSideTables<'a> {
@@ -44,6 +45,7 @@ struct ValidatedSideTables<'a> {
     node_effect_indices: &'a [u16],
     node_effects: &'a [NodeEffectExt],
     extra_shadows: &'a [ExtraShadow],
+    node_layout_exts: &'a [NodeLayoutExt],
 }
 
 /// Validates a raw FFI [`FramePacket`] pointer in linear `O(N)` time with zero heap allocations.
@@ -94,6 +96,7 @@ pub unsafe fn validate_frame_packet<'a>(
             node_effect_indices: tables.node_effect_indices,
             node_effects: tables.node_effects,
             extra_shadows: tables.extra_shadows,
+            node_layout_exts: tables.node_layout_exts,
             root_node_index: NONE_INDEX,
             logical_width: raw.logical_width,
             logical_height: raw.logical_height,
@@ -144,6 +147,7 @@ pub unsafe fn validate_frame_packet<'a>(
         node_effect_indices: tables.node_effect_indices,
         node_effects: tables.node_effects,
         extra_shadows: tables.extra_shadows,
+        node_layout_exts: tables.node_layout_exts,
         root_node_index: raw.root_node_index,
         logical_width: raw.logical_width,
         logical_height: raw.logical_height,
@@ -264,6 +268,12 @@ fn validate_packet_buffers_disjoint(
         tables.node_effect_indices.len(),
         tables.node_effects.len(),
         tables.extra_shadows.len(),
+    )?;
+    validate_m7a_buffers_disjoint(
+        raw,
+        layout_addr,
+        layout_bytes,
+        tables.node_layout_exts.len(),
     )
 }
 
@@ -449,6 +459,7 @@ unsafe fn validate_side_tables<'a>(
     let node_effect_indices = unsafe {
         validate_node_effect_indices(raw.node_effect_indices, node_count, node_effects.len())?
     };
+    let node_layout_exts = unsafe { validate_node_layout_exts(raw.node_layout_exts, node_count)? };
     Ok(ValidatedSideTables {
         visual_effects,
         ripples,
@@ -463,5 +474,6 @@ unsafe fn validate_side_tables<'a>(
         node_effect_indices,
         node_effects,
         extra_shadows,
+        node_layout_exts,
     })
 }

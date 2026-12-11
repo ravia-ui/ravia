@@ -413,6 +413,14 @@ internal unsafe partial struct FrameBuilderState
             }
         }
 
+        long layoutExtBytes = (long)prevNodeCount * sizeof(NodeLayoutExt);
+        NodeLayoutExt* prevNodeLayoutExts = _arena.GetPreviousNodeLayoutExtsPointer();
+        Buffer.MemoryCopy(
+            prevNodeLayoutExts + prevNodeStart,
+            _nodeLayoutExts + dstNodeStart,
+            layoutExtBytes,
+            layoutExtBytes);
+
         uint lastDstRoot = (uint)((long)lastPrevRoot + nodeDelta);
         if (_depth == 0)
         {

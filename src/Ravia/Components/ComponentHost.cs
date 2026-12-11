@@ -738,7 +738,11 @@ public sealed partial class ComponentHost : IComponentHost
         entry.DescendantReadsBreakpoint = false;
         entry.ReadsLocalization = false;
         entry.DescendantReadsLocalization = false;
+        entry.ReadsDirection = false;
+        entry.DescendantReadsDirection = false;
         entry.CachedInteractionSuppressed = false;
+        entry.CachedEffectiveRtl = false;
+        entry.CachedScopedDirection = TextDirection.Inherit;
         entry.Generation = gen;
         entry.NextFreeSlot = _freeListHead;
         _freeListHead = slot;
@@ -830,6 +834,10 @@ public sealed partial class ComponentHost : IComponentHost
         public bool DescendantReadsBreakpoint;
         public bool ReadsLocalization;
         public bool DescendantReadsLocalization;
+        public bool ReadsDirection;
+        public bool DescendantReadsDirection;
         public bool CachedInteractionSuppressed;
+        public bool CachedEffectiveRtl;
+        public TextDirection CachedScopedDirection;
     }
 }

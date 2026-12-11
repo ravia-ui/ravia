@@ -96,6 +96,7 @@ fn base_packet(nodes: &[ElementNode], boxes: &mut [LayoutBox], w: f32, h: f32) -
         extra_shadows: null(),
         node_effect_count: 0,
         extra_shadow_count: 0,
+        node_layout_exts: null(),
     }
 }
 

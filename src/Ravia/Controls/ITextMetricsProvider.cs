@@ -189,6 +189,186 @@ public interface ITextMetricsProvider
             dpiScale,
             outRects);
     }
+
+    /// <summary>
+    /// Direction-aware single-line caret X measurement for BiDi <c>&lt;TextInput&gt;</c> (default forwards to
+    /// <see cref="MeasureCaretX(ReadOnlySpan{byte}, int, float, float, ushort, float)"/>).
+    /// </summary>
+    float MeasureCaretX(
+        ReadOnlySpan<byte> utf8Text,
+        int byteIndex,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction)
+    {
+        _ = direction;
+        return MeasureCaretX(utf8Text, byteIndex, fontSize, lineHeight, fontWeight, dpiScale);
+    }
+
+    /// <summary>
+    /// Direction-aware single-line hit-test for BiDi <c>&lt;TextInput&gt;</c> (default forwards to
+    /// <see cref="HitTestX(ReadOnlySpan{byte}, float, float, float, ushort, float)"/>).
+    /// </summary>
+    int HitTestX(
+        ReadOnlySpan<byte> utf8Text,
+        float logicalX,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction)
+    {
+        _ = direction;
+        return HitTestX(utf8Text, logicalX, fontSize, lineHeight, fontWeight, dpiScale);
+    }
+
+    /// <summary>
+    /// Direction-aware multi-line caret measurement for BiDi <c>&lt;TextArea&gt;</c> (default forwards to
+    /// <see cref="MeasureMultilineCaret(ReadOnlySpan{byte}, int, float, float, float, ushort, float)"/>).
+    /// </summary>
+    MultilineCaretMetrics MeasureMultilineCaret(
+        ReadOnlySpan<byte> utf8Text,
+        int byteIndex,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction)
+    {
+        _ = direction;
+        return MeasureMultilineCaret(utf8Text, byteIndex, maxWidthLogical, fontSize, lineHeight, fontWeight, dpiScale);
+    }
+
+    /// <summary>
+    /// Direction-aware multi-line hit-test for BiDi <c>&lt;TextArea&gt;</c> (default forwards to
+    /// <see cref="HitTestMultiline(ReadOnlySpan{byte}, float, float, float, float, float, ushort, float)"/>).
+    /// </summary>
+    int HitTestMultiline(
+        ReadOnlySpan<byte> utf8Text,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction)
+    {
+        _ = direction;
+        return HitTestMultiline(utf8Text, logicalX, logicalY, maxWidthLogical, fontSize, lineHeight, fontWeight, dpiScale);
+    }
+
+    /// <summary>
+    /// Direction-aware multi-line selection rectangle measurement for BiDi <c>&lt;TextArea&gt;</c> (default forwards to
+    /// <see cref="MeasureMultilineSelectionRects(ReadOnlySpan{byte}, int, int, float, float, float, ushort, float, Span{SelectionRect})"/>).
+    /// </summary>
+    int MeasureMultilineSelectionRects(
+        ReadOnlySpan<byte> utf8Text,
+        int startByte,
+        int endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction,
+        Span<SelectionRect> outRects)
+    {
+        _ = direction;
+        return MeasureMultilineSelectionRects(
+            utf8Text,
+            startByte,
+            endByte,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            dpiScale,
+            outRects);
+    }
+
+    /// <summary>
+    /// Direction-aware extended <c>&lt;Text&gt;</c> / <c>&lt;RichText&gt;</c> hit-test forwarding
+    /// <see cref="NodeLayoutExt"/> and resolved <paramref name="ambientRtl"/> (<c>0 B</c> GC).
+    /// </summary>
+    TextHitTestExtResult HitTestTextExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale,
+        in NodeLayoutExt layoutExt,
+        bool ambientRtl)
+    {
+        _ = layoutExt;
+        _ = ambientRtl;
+        return HitTestTextExt(
+            utf8Text,
+            in ext,
+            hasExt,
+            spans,
+            logicalX,
+            logicalY,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            noWrap,
+            dpiScale,
+            osTextScale);
+    }
+
+    /// <summary>
+    /// Direction-aware extended <c>&lt;Text&gt;</c> / <c>&lt;RichText&gt;</c> selection rectangle measurement
+    /// forwarding <see cref="NodeLayoutExt"/> and resolved <paramref name="ambientRtl"/> (<c>0 B</c> GC).
+    /// </summary>
+    int MeasureSelectionExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        int startByte,
+        int endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale,
+        in NodeLayoutExt layoutExt,
+        bool ambientRtl,
+        Span<SelectionRect> outRects)
+    {
+        _ = layoutExt;
+        _ = ambientRtl;
+        return MeasureSelectionExt(
+            utf8Text,
+            in ext,
+            hasExt,
+            spans,
+            startByte,
+            endByte,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            noWrap,
+            dpiScale,
+            osTextScale,
+            outRects);
+    }
 }
 
 /// <summary>

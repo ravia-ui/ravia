@@ -49,6 +49,8 @@ public sealed class Hero : RaviaComponent
             b.ApplyStyleOverrideEffects(nodeIdx, in styleOverride);
         }
 
+        b.ApplyStyleOverrideLayout(nodeIdx, in styleOverride);
+
         if (Key.IsValid)
         {
             b.RegisterHeroTarget(selfId, Key, nodeIdx);

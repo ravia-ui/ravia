@@ -17,6 +17,9 @@ public enum FramePacketFlags : uint
 
     /// <summary>OS reduced-motion mode active.</summary>
     ReducedMotion = 1u << 2,
+
+    /// <summary>Root default reading and layout direction is Right-to-Left (RTL).</summary>
+    DefaultRtl = 1u << 3,
 }
 
 /// <summary>Bitflags packed into <see cref="NodeEffectExt.Flags"/>.</summary>

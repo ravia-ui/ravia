@@ -28,6 +28,7 @@ internal unsafe partial struct FrameBuilderState
     private readonly ushort* _nodeEffectIndices;
     private readonly NodeEffectExt* _nodeEffects;
     private readonly ExtraShadow* _extraShadows;
+    private readonly NodeLayoutExt* _nodeLayoutExts;
     private readonly uint _generation;
     private InteractionSnapshot _interaction;
     private IComponentHost? _componentHost;
@@ -38,6 +39,11 @@ internal unsafe partial struct FrameBuilderState
     private int _scrollOverflowDepth;
     private int _skippedDepth;
     private int _suppressInteractionDepth;
+    private ulong _rtlStackMask;
+    private ulong _explicitDirMask;
+    private ulong _autoDirMask;
+    private int _dirDepth;
+    private int _dirOverflowDepth;
     private uint _nodeCount;
     private uint _utf8ByteCount;
     private uint _visualEffectCount;
@@ -92,6 +98,7 @@ internal unsafe partial struct FrameBuilderState
         _nodeEffectIndices = arena.GetActiveNodeEffectIndicesPointer();
         _nodeEffects = arena.GetActiveNodeEffectsPointer();
         _extraShadows = arena.GetActiveExtraShadowsPointer();
+        _nodeLayoutExts = arena.GetActiveNodeLayoutExtsPointer();
         _generation = generation;
         _interaction = interaction;
         _componentHost = componentHost;
@@ -102,6 +109,11 @@ internal unsafe partial struct FrameBuilderState
         _scrollOverflowDepth = 0;
         _skippedDepth = 0;
         _suppressInteractionDepth = 0;
+        _rtlStackMask = arena.EffectiveFrameRtl ? 1UL : 0UL;
+        _explicitDirMask = 0UL;
+        _autoDirMask = 0UL;
+        _dirDepth = 0;
+        _dirOverflowDepth = 0;
         _nodeCount = 0;
         _utf8ByteCount = 0;
         _visualEffectCount = 0;
@@ -637,6 +649,9 @@ internal unsafe partial struct FrameBuilderState
         bool hasDiagNodeExt = false;
         NodeEffectPatch diagEffects = default;
         bool hasDiagEffects = false;
+        NodeLayoutPatch diagLayoutPatch = default;
+        bool hasDiagLayoutPatch = false;
+        bool clearDiagPerSideBorders = false;
         if (!skipDiagnosticsPatch)
         {
             ApplyDiagnosticsOverrideIfAny(
@@ -646,16 +661,32 @@ internal unsafe partial struct FrameBuilderState
                 ref diagNodeExt,
                 out hasDiagNodeExt,
                 out diagEffects,
-                out hasDiagEffects);
+                out hasDiagEffects,
+                out diagLayoutPatch,
+                out hasDiagLayoutPatch,
+                out clearDiagPerSideBorders);
         }
         else if (_componentHost is { HasDiagnosticsOverrides: true } &&
                  componentId != 0 &&
                  stableKey != 0 &&
-                 _componentHost.TryGetDiagnosticsStyleOverride(componentId, stableKey, out StyleOverride diagFxOverride) &&
-                 diagFxOverride.HasEffects)
+                 _componentHost.TryGetDiagnosticsStyleOverride(componentId, stableKey, out StyleOverride diagFxOverride))
         {
-            diagEffects = diagFxOverride.Effects;
-            hasDiagEffects = true;
+            if (diagFxOverride.HasEffects)
+            {
+                diagEffects = diagFxOverride.Effects;
+                hasDiagEffects = true;
+            }
+
+            if ((diagFxOverride.Mask & StyleOverrideMask.BorderWidth) != 0 && !diagFxOverride.LayoutPatch.HasBorderSides)
+            {
+                clearDiagPerSideBorders = true;
+            }
+
+            if (diagFxOverride.HasLayoutPatch)
+            {
+                diagLayoutPatch = diagFxOverride.LayoutPatch;
+                hasDiagLayoutPatch = true;
+            }
         }
 
         InteractionFlags effectiveInteraction = _suppressInteractionDepth > 0
@@ -668,6 +699,7 @@ internal unsafe partial struct FrameBuilderState
         uint index = _nodeCount++;
         _nodeExtIndices[index] = 0;
         _nodeEffectIndices[index] = 0;
+        _nodeLayoutExts[index] = CreateInitialNodeLayoutExt();
         ElementNode* node = _nodes + index;
         node->Kind = kind;
         node->InteractionFlags = effectiveInteraction;
@@ -692,6 +724,16 @@ internal unsafe partial struct FrameBuilderState
         if (hasDiagEffects)
         {
             ApplyNodeEffectPatch(index, in diagEffects, preserveDiagnosticsOverride: false);
+        }
+
+        if (clearDiagPerSideBorders)
+        {
+            ClearNodePerSideBorders(index, preserveDiagnosticsOverride: false);
+        }
+
+        if (hasDiagLayoutPatch)
+        {
+            ApplyNodeLayoutPatch(index, in diagLayoutPatch, preserveDiagnosticsOverride: false);
         }
 
         if ((effectiveStyle.Flags & StyleFlags.OverlayPortal) != 0)

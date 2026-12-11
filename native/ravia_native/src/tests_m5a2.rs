@@ -209,8 +209,8 @@ fn m5a2_abi_sizes_and_packet_validation() {
     assert_eq!(align_of::<ImageCrop>(), 4);
     assert_eq!(size_of::<GradientSpec>(), 48);
     assert_eq!(align_of::<GradientSpec>(), 4);
-    assert_eq!(size_of::<FramePacket>(), 208);
-    assert_eq!(UTF8_CAPACITY_BYTES, 401_920);
+    assert_eq!(size_of::<FramePacket>(), 216);
+    assert_eq!(UTF8_CAPACITY_BYTES, 352_768);
     assert!(size_of::<FrameExtrasUniform>() <= 16_384);
     assert_eq!(MAX_IMAGE_CROPS, 512);
     assert_eq!(MAX_GRADIENTS, 512);

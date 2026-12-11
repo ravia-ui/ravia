@@ -30,7 +30,9 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(8, sizeof(CanvasPoint));
         Assert.Equal(32, sizeof(NodeEffectExt));
         Assert.Equal(24, sizeof(ExtraShadow));
-        Assert.Equal(208, sizeof(FramePacket));
+        Assert.Equal(12, sizeof(NodeLayoutExt));
+        Assert.Equal(16, sizeof(NodeLayoutPatch));
+        Assert.Equal(216, sizeof(FramePacket));
         Assert.Equal(24, sizeof(MultilineCaretMetrics));
         Assert.Equal(16, sizeof(SelectionRect));
         Assert.Equal(40, sizeof(RaviaSurfaceDesc));
@@ -56,8 +58,10 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal(1_658_368, FrameArena.NodeEffectIndicesSectionOffset);
         Assert.Equal(1_666_560, FrameArena.NodeEffectsSectionOffset);
         Assert.Equal(1_682_944, FrameArena.ExtraShadowsSectionOffset);
-        Assert.Equal(1_695_232, FrameArena.Utf8SectionOffset);
-        Assert.Equal(401_920, FrameArena.Utf8CapacityBytes);
+        Assert.Equal(1_695_232, FrameArena.NodeLayoutExtsSectionOffset);
+        Assert.Equal(49_152, FrameArena.NodeLayoutExtsSectionBytes);
+        Assert.Equal(1_744_384, FrameArena.Utf8SectionOffset);
+        Assert.Equal(352_768, FrameArena.Utf8CapacityBytes);
 
         // Verify critical field offsets match Rust `offset_of!` assertions.
         Assert.Equal((nint)8, Marshal.OffsetOf<Style>(nameof(Style.Width)));

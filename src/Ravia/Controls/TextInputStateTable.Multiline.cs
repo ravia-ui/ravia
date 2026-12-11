@@ -76,7 +76,7 @@ public sealed partial class TextInputStateTable
 
     /// <summary>
     /// Measures wrapped multi-line caret geometry for <paramref name="byteIndex"/> inside <paramref name="slot"/>
-    /// (uses <see cref="ITextMetricsProvider.MeasureMultilineCaret"/> when attached, or a deterministic
+    /// (uses <see cref="ITextMetricsProvider.MeasureMultilineCaret(ReadOnlySpan{byte}, int, float, float, float, ushort, float)"/> when attached, or a deterministic
     /// fallback for headless unit tests without a GPU context).
     /// </summary>
     internal static MultilineCaretMetrics MeasureMultilineCaret(

@@ -27,6 +27,7 @@ public abstract class RaviaCompiledLocalizationBase : ILocalization
     private readonly string _defaultCulture;
     private string _currentCulture;
     private uint _cultureEpoch;
+    private bool _isRtl;
     private int _activeLocaleIndex;
     private ulong _linkedLocaleCache;
 
@@ -59,6 +60,7 @@ public abstract class RaviaCompiledLocalizationBase : ILocalization
         _defaultCulture = normalized;
         _currentCulture = normalized;
         _cultureEpoch = 1u;
+        _isRtl = LocalizationCultureHelper.IsRtlCulture(normalized);
         int initialIndex = MatchLocaleIndex(normalized.AsSpan(), supportedLocales);
         _activeLocaleIndex = initialIndex;
         _ = GetOrWarmCulture(cultureCache, supportedLocales, initialIndex);
@@ -111,6 +113,10 @@ public abstract class RaviaCompiledLocalizationBase : ILocalization
     /// <inheritdoc />
     public uint CultureEpoch =>
         _shared is not null ? _shared.CultureEpoch : Volatile.Read(ref _cultureEpoch);
+
+    /// <inheritdoc />
+    public bool IsRtl =>
+        _shared is not null ? _shared.IsRtl : Volatile.Read(ref _isRtl);
 
     /// <summary>Number of currently subscribed live observers (standalone mode, or forwarded when backed by <see cref="RaviaObservable"/>).</summary>
     public int ObserverCount =>
@@ -171,6 +177,7 @@ public abstract class RaviaCompiledLocalizationBase : ILocalization
             int nextIndex = MatchLocaleIndex(normalized.AsSpan(), _supportedLocales);
             _ = GetOrWarmCulture(_cultureCache, _supportedLocales, nextIndex);
             Volatile.Write(ref _currentCulture, normalized);
+            Volatile.Write(ref _isRtl, LocalizationCultureHelper.IsRtlCulture(normalized));
             Volatile.Write(ref _activeLocaleIndex, nextIndex);
             unchecked
             {

@@ -262,6 +262,9 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
     /// <summary>Underlying backdrop/blur/multi-shadow/ring patch (meaningful when <see cref="StyleOverrideMask.Effects"/> is set).</summary>
     public readonly NodeEffectPatch Effects;
 
+    /// <summary>Underlying directionality, physical alignment, and per-side border patch (meaningful when <see cref="HasLayoutPatch"/> is true).</summary>
+    public readonly NodeLayoutPatch LayoutPatch;
+
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/> with <paramref name="mask"/>.</summary>
     public StyleOverride(in Style values, StyleOverrideMask mask)
     {
@@ -272,6 +275,7 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Gradient = default;
         GradientCleared = false;
         Effects = default;
+        LayoutPatch = default;
     }
 
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/>, <paramref name="mask"/>, and <paramref name="visualEffect"/>.</summary>
@@ -284,6 +288,7 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Gradient = default;
         GradientCleared = false;
         Effects = default;
+        LayoutPatch = default;
     }
 
     /// <summary>Creates a <see cref="StyleOverride"/> pairing <paramref name="values"/>, <paramref name="mask"/>, <paramref name="visualEffect"/>, and <paramref name="nodeExt"/>.</summary>
@@ -296,9 +301,10 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Gradient = default;
         GradientCleared = false;
         Effects = default;
+        LayoutPatch = default;
     }
 
-    /// <summary>Creates a <see cref="StyleOverride"/> pairing style, visual effect, node-ext, gradient, and optional M6c effect overrides.</summary>
+    /// <summary>Creates a <see cref="StyleOverride"/> pairing style, visual effect, node-ext, gradient, M6c effects, and optional M7a layout patch.</summary>
     public StyleOverride(
         in Style values,
         StyleOverrideMask mask,
@@ -306,7 +312,8 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         in NodeExtPatch nodeExt,
         in GradientSpec gradient,
         bool gradientCleared = false,
-        in NodeEffectPatch effects = default)
+        in NodeEffectPatch effects = default,
+        in NodeLayoutPatch layoutPatch = default)
     {
         Values = values;
         StyleOverrideMask effectiveMask = nodeExt.HasAny ? (mask | StyleOverrideMask.NodeExt) : (mask & ~StyleOverrideMask.NodeExt);
@@ -334,10 +341,23 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         Gradient = gradientCleared ? GradientSpec.None : gradient;
         GradientCleared = gradientCleared;
         Effects = effects;
+        if ((effectiveMask & StyleOverrideMask.BorderWidth) != 0 &&
+            (layoutPatch.Mask & NodeLayoutPatchMask.BorderSidesAll) != 0 &&
+            (layoutPatch.Mask & NodeLayoutPatchMask.BorderSidesAll) != NodeLayoutPatchMask.BorderSidesAll)
+        {
+            NodeLayoutPatch seeded = NodeLayoutPatch.ForUniformSeededSides(NodeLayoutExt.EncodePx16(values.BorderWidth));
+            NodeLayoutPatch cleaned = layoutPatch;
+            cleaned.Mask &= ~NodeLayoutPatchMask.ClearPerSideBorders;
+            LayoutPatch = NodeLayoutPatch.Merge(in seeded, in cleaned);
+        }
+        else
+        {
+            LayoutPatch = layoutPatch;
+        }
     }
 
-    /// <summary>True when at least one style field, edge bit, visual-effect channel, gradient, or <see cref="NodeExtPatch"/> field is set.</summary>
-    public bool HasAny => Mask != StyleOverrideMask.None;
+    /// <summary>True when at least one style field, edge bit, visual-effect channel, gradient, <see cref="NodeExtPatch"/>, effect, or <see cref="NodeLayoutPatch"/> field is set.</summary>
+    public bool HasAny => Mask != StyleOverrideMask.None || LayoutPatch.HasAny;
 
     /// <summary>True when at least one post-layout <see cref="VisualEffect"/> channel (<c>bits 51..56, 61</c>) is set.</summary>
     public bool HasVisualEffect => (Mask & StyleOverrideMask.VisualEffectAll) != 0;
@@ -714,13 +734,33 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
         GradientSpec mergedGradient = topOverride.HasGradient ? topOverride.Gradient : baseOverride.Gradient;
         bool mergedGradientCleared = topOverride.HasGradient ? topOverride.GradientCleared : baseOverride.GradientCleared;
         NodeEffectPatch mergedEffects = NodeEffectPatch.Merge(in baseOverride.Effects, in topOverride.Effects);
-        return new StyleOverride(in merged, mergedMask, in mergedEffect, in mergedExt, in mergedGradient, mergedGradientCleared, in mergedEffects);
+        NodeLayoutPatch baseLayout = baseOverride.LayoutPatch;
+        NodeLayoutPatch topLayout = topOverride.LayoutPatch;
+        if ((baseOverride.Mask & StyleOverrideMask.BorderWidth) != 0 &&
+            (baseLayout.Mask & NodeLayoutPatchMask.BorderSidesAll) == 0 &&
+            (topLayout.Mask & NodeLayoutPatchMask.BorderSidesAll) != 0 &&
+            (topLayout.Mask & NodeLayoutPatchMask.ClearPerSideBorders) == 0)
+        {
+            NodeLayoutPatch seeded = NodeLayoutPatch.ForUniformSeededSides(NodeLayoutExt.EncodePx16(baseOverride.Values.BorderWidth));
+            baseLayout.Mask &= ~NodeLayoutPatchMask.ClearPerSideBorders;
+            baseLayout = NodeLayoutPatch.Merge(in baseLayout, in seeded);
+        }
+
+        if ((topOverride.Mask & StyleOverrideMask.BorderWidth) != 0 &&
+            (topLayout.Mask & NodeLayoutPatchMask.BorderSidesAll) == 0)
+        {
+            NodeLayoutPatch clearBorders = NodeLayoutPatch.ForClearPerSideBorders();
+            topLayout = NodeLayoutPatch.Merge(in topLayout, in clearBorders);
+        }
+
+        NodeLayoutPatch mergedLayout = NodeLayoutPatch.Merge(in baseLayout, in topLayout);
+        return new StyleOverride(in merged, mergedMask, in mergedEffect, in mergedExt, in mergedGradient, mergedGradientCleared, in mergedEffects, in mergedLayout);
     }
 
     /// <inheritdoc />
     public bool Equals(StyleOverride other)
     {
-        if (Mask != other.Mask)
+        if (Mask != other.Mask || !LayoutPatch.Equals(other.LayoutPatch))
         {
             return false;
         }
@@ -810,13 +850,22 @@ public readonly partial struct StyleOverride : IEquatable<StyleOverride>
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        if (Mask == StyleOverrideMask.None)
+        if (Mask == StyleOverrideMask.None && !LayoutPatch.HasAny)
         {
             return 0;
         }
 
         HashCode hash = default;
         hash.Add(Mask);
+        if (LayoutPatch.HasAny)
+        {
+            hash.Add(LayoutPatch);
+        }
+
+        if (Mask == StyleOverrideMask.None)
+        {
+            return hash.ToHashCode();
+        }
         if ((Mask & ~(StyleOverrideMask.VisualEffectAll | StyleOverrideMask.NodeExt | StyleOverrideMask.Gradient | StyleOverrideMask.Effects)) != StyleOverrideMask.None)
         {
             hash.Add(Values);

@@ -10,6 +10,7 @@ use crate::abi_m5a::{NodeExt, RichTextSpan, SelectionHighlight};
 use crate::abi_m5a2::{GradientSpec, ImageCrop};
 use crate::abi_m5b1::{CanvasCommand, CanvasPoint};
 use crate::abi_m6c::{ExtraShadow, NodeEffectExt};
+use crate::abi_m7a::{NodeLayoutExt, FRAME_FLAG_DEFAULT_RTL};
 pub use crate::abi_validate::validate_frame_packet;
 use crate::abi_visual::VisualEffect;
 
@@ -18,11 +19,11 @@ pub const MAX_NODES: usize = 4096;
 
 /// Maximum UTF-8 byte capacity in a single half of `FrameArena`.
 ///
-/// Equals `2,097,152 - 1,695,232 = 401,920` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
+/// Equals `2,097,152 - 1,744,384 = 352,768` bytes after `Nodes`, `LayoutBoxes`, `VisualEffects`,
 /// `Ripples`, `NodeExtIndices`, `NodeExts`, `RichTextSpans`, `SelectionHighlights`, `ImageCrops`,
-/// `Gradients`, `CanvasCommands`, `CanvasPoints`, `NodeEffectIndices`, `NodeEffects`, and
-/// `ExtraShadows`.
-pub const UTF8_CAPACITY_BYTES: usize = 401_920;
+/// `Gradients`, `CanvasCommands`, `CanvasPoints`, `NodeEffectIndices`, `NodeEffects`,
+/// `ExtraShadows`, and `NodeLayoutExts`.
+pub const UTF8_CAPACITY_BYTES: usize = 352_768;
 
 /// Sentinel index denoting no child, no sibling, or no root node.
 pub const NONE_INDEX: u32 = u32::MAX;
@@ -550,7 +551,7 @@ pub struct LayoutBox {
     pub content_height: f32,
 }
 
-/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`208` bytes, align `8`).
+/// Zero-copy FFI descriptor pointing into the active half of `FrameArena` (`216` bytes, align `8`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct FramePacket {
@@ -564,7 +565,7 @@ pub struct FramePacket {
     pub visual_effects: *const VisualEffect,
     /// Active node count (`<= 4096`, offset `32`).
     pub node_count: u32,
-    /// Active UTF-8 byte count (`<= 401,920`, offset `36`).
+    /// Active UTF-8 byte count (`<= 352,768`, offset `36`).
     pub utf8_byte_count: u32,
     /// Active [`VisualEffect`] side-table entry count (`<= 4095`, offset `40`).
     pub visual_effect_count: u32,
@@ -626,6 +627,14 @@ pub struct FramePacket {
     pub node_effect_count: u32,
     /// Active [`ExtraShadow`] side-table entry count (`<= 512`, offset `204`).
     pub extra_shadow_count: u32,
+    /// Optional pointer to flat `NodeLayoutExt[node_count]` slab (`null` = defaults, offset `208`).
+    pub node_layout_exts: *const NodeLayoutExt,
+}
+
+impl Default for FramePacket {
+    fn default() -> Self {
+        Self::empty()
+    }
 }
 
 /// Native window surface descriptor (`40` bytes, align `8`).
@@ -700,7 +709,7 @@ const _: () = {
     assert!(offset_of!(ElementNode, style) == 44);
     assert!(size_of::<LayoutBox>() == 24);
     assert!(align_of::<LayoutBox>() == 4);
-    assert!(size_of::<FramePacket>() == 208);
+    assert!(size_of::<FramePacket>() == 216);
     assert!(align_of::<FramePacket>() == 8);
     assert!(offset_of!(FramePacket, visual_effects) == 24);
     assert!(offset_of!(FramePacket, node_count) == 32);
@@ -730,6 +739,7 @@ const _: () = {
     assert!(offset_of!(FramePacket, extra_shadows) == 192);
     assert!(offset_of!(FramePacket, node_effect_count) == 200);
     assert!(offset_of!(FramePacket, extra_shadow_count) == 204);
+    assert!(offset_of!(FramePacket, node_layout_exts) == 208);
     assert!(size_of::<RaviaSurfaceDesc>() == 40);
     assert!(align_of::<RaviaSurfaceDesc>() == 8);
     assert!(offset_of!(RaviaSurfaceDesc, kind) == 16);
@@ -778,6 +788,8 @@ pub struct ValidatedFramePacket<'a> {
     pub node_effects: &'a [NodeEffectExt],
     /// Validated [`ExtraShadow`] side-table entries.
     pub extra_shadows: &'a [ExtraShadow],
+    /// Validated flat [`NodeLayoutExt`] slice parallel to `nodes` (empty when unused).
+    pub node_layout_exts: &'a [NodeLayoutExt],
     /// Validated root node index (or [`NONE_INDEX`] when `nodes` is empty).
     pub root_node_index: u32,
     /// Viewport logical width.
@@ -892,6 +904,18 @@ impl<'a> ValidatedFramePacket<'a> {
             return &[];
         };
         self.extra_shadows.get(start..end).unwrap_or(&[])
+    }
+
+    /// Returns the optional [`NodeLayoutExt`] attached to `node_index` (`O(1)` lookup).
+    #[must_use]
+    pub fn node_layout_ext(&self, node_index: usize) -> Option<&'a NodeLayoutExt> {
+        self.node_layout_exts.get(node_index)
+    }
+
+    /// Returns `true` when [`FRAME_FLAG_DEFAULT_RTL`] is active on this frame.
+    #[must_use]
+    pub const fn is_default_rtl(&self) -> bool {
+        (self.frame_flags & FRAME_FLAG_DEFAULT_RTL) != 0
     }
 }
 

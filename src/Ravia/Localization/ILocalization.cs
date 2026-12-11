@@ -16,6 +16,9 @@ public interface ILocalization : IRaviaObservable
     /// <summary>Monotonic counter incremented on every successful <see cref="SetCulture"/> transition.</summary>
     uint CultureEpoch { get; }
 
+    /// <summary>True when <see cref="CurrentCulture"/> uses a Right-to-Left (RTL) writing system (0 B GC).</summary>
+    bool IsRtl => LocalizationCultureHelper.IsRtlCulture(CurrentCulture);
+
     /// <summary>
     /// Switches the active culture to <paramref name="cultureTag"/>. Returns <c>true</c> if the active
     /// culture changed (incrementing <see cref="CultureEpoch"/> and notifying observers); <c>false</c>
@@ -64,6 +67,7 @@ public sealed class RaviaLocalization : RaviaObservable, ILocalization
     private string _defaultCulture;
     private string _currentCulture;
     private uint _cultureEpoch = 1u;
+    private bool _isRtl;
 
     // Pre-resolved immutable lookup chain for lock-free 0 B GC reads on steady-state frames.
     private volatile Dictionary<string, LocalizedEntry>[] _activeFallbackChain = Array.Empty<Dictionary<string, LocalizedEntry>>();
@@ -74,6 +78,7 @@ public sealed class RaviaLocalization : RaviaObservable, ILocalization
         string normalized = NormalizeCultureTag(defaultCulture);
         _defaultCulture = normalized;
         _currentCulture = normalized;
+        _isRtl = LocalizationCultureHelper.IsRtlCulture(normalized);
     }
 
     /// <summary>Fallback culture tag used when neither the active culture nor its parent language defines a key.</summary>
@@ -84,6 +89,9 @@ public sealed class RaviaLocalization : RaviaObservable, ILocalization
 
     /// <inheritdoc />
     public uint CultureEpoch => Volatile.Read(ref _cultureEpoch);
+
+    /// <inheritdoc />
+    public bool IsRtl => Volatile.Read(ref _isRtl);
 
     /// <summary>Registers or replaces a batch of key/value entries for <paramref name="cultureTag"/> (fluent).</summary>
     public RaviaLocalization AddCulture(string cultureTag, Dictionary<string, string> entries) =>
@@ -174,6 +182,7 @@ public sealed class RaviaLocalization : RaviaObservable, ILocalization
             }
 
             Volatile.Write(ref _currentCulture, normalized);
+            Volatile.Write(ref _isRtl, LocalizationCultureHelper.IsRtlCulture(normalized));
             RebuildActiveChainLocked();
             BumpEpochLocked();
         }

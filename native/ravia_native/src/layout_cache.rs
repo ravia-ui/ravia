@@ -16,6 +16,7 @@ use crate::abi_m5a::{
     NodeExt, RichTextSpan, ELEMENT_KIND_RICH_TEXT, NODE_EXT_LAYOUT_FLAGS_MASK,
     RICH_SPAN_LAYOUT_FLAGS_MASK,
 };
+use crate::abi_m7a::NodeLayoutExt;
 use crate::image_cache::ImageStagingStore;
 
 /// Bitmask of [`crate::abi::Style::flags`] bits that affect `taffy` layout output.
@@ -151,6 +152,8 @@ struct LayoutNodeKey {
     ext_letter_spacing_bits: u32,
     ext_custom_aspect_bits: u32,
     ext_rich_span_count: u32,
+    layout_ext_flags: u32,
+    layout_border_px16: [u16; 4],
 }
 
 impl LayoutNodeKey {
@@ -158,6 +161,7 @@ impl LayoutNodeKey {
     fn from_node(
         node: &ElementNode,
         ext: Option<&NodeExt>,
+        layout_ext: Option<&NodeLayoutExt>,
         image_store: &ImageStagingStore,
     ) -> Self {
         let s = &node.style;
@@ -193,6 +197,25 @@ impl LayoutNodeKey {
                 },
             )
         });
+        let (layout_ext_flags, layout_border_px16, border_width_bits) = layout_ext.map_or_else(
+            || (0, [0; 4], canonical_f32_bits(s.border_width)),
+            |le| {
+                if le.has_per_side_borders() {
+                    (
+                        le.flags,
+                        [
+                            le.border_top_px16,
+                            le.border_right_px16,
+                            le.border_bottom_px16,
+                            le.border_left_px16,
+                        ],
+                        0,
+                    )
+                } else {
+                    (le.flags, [0; 4], canonical_f32_bits(s.border_width))
+                }
+            },
+        );
         Self {
             kind: node.kind,
             direction: s.direction,
@@ -226,7 +249,7 @@ impl LayoutNodeKey {
             flex_basis: CanonicalDimension::from_dim(s.flex_basis),
             gap_row_bits: canonical_f32_bits(s.gap_row),
             gap_column_bits: canonical_f32_bits(s.gap_column),
-            border_width_bits: canonical_f32_bits(s.border_width),
+            border_width_bits,
             font_size_bits: canonical_f32_bits(s.font_size),
             line_height_bits: canonical_f32_bits(s.line_height),
             text_utf8_length,
@@ -237,6 +260,8 @@ impl LayoutNodeKey {
             ext_letter_spacing_bits,
             ext_custom_aspect_bits,
             ext_rich_span_count,
+            layout_ext_flags,
+            layout_border_px16,
         }
     }
 }
@@ -249,6 +274,7 @@ struct FrameHeaderKey {
     logical_height_bits: u32,
     dpi_scale_bits: u32,
     os_text_scale_bits: u32,
+    default_rtl: bool,
 }
 
 impl FrameHeaderKey {
@@ -261,6 +287,7 @@ impl FrameHeaderKey {
             logical_height_bits: canonical_f32_bits(packet.logical_height),
             dpi_scale_bits: canonical_f32_bits(packet.dpi_scale),
             os_text_scale_bits: canonical_f32_bits(packet.os_text_scale),
+            default_rtl: packet.is_default_rtl(),
         }
     }
 }
@@ -287,6 +314,7 @@ impl LayoutCache {
                 logical_height_bits: 0,
                 dpi_scale_bits: 0,
                 os_text_scale_bits: 0,
+                default_rtl: false,
             },
             keys: Vec::new(),
             span_keys: Vec::new(),
@@ -321,7 +349,8 @@ impl LayoutCache {
         let mut span_cursor = 0_usize;
         for (idx, node) in packet.nodes.iter().enumerate() {
             let ext = packet.node_ext(idx);
-            let key = LayoutNodeKey::from_node(node, ext, image_store);
+            let layout_ext = packet.node_layout_ext(idx);
+            let key = LayoutNodeKey::from_node(node, ext, layout_ext, image_store);
             if key != self.keys[idx] {
                 return false;
             }
@@ -377,8 +406,9 @@ impl LayoutCache {
         self.keys.reserve(packet.nodes.len());
         for (idx, node) in packet.nodes.iter().enumerate() {
             let ext = packet.node_ext(idx);
+            let layout_ext = packet.node_layout_ext(idx);
             self.keys
-                .push(LayoutNodeKey::from_node(node, ext, image_store));
+                .push(LayoutNodeKey::from_node(node, ext, layout_ext, image_store));
             if (node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT)
                 && node.text_utf8_length > 0
             {

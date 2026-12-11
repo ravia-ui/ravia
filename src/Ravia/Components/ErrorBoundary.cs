@@ -175,7 +175,17 @@ public sealed class ErrorBoundary : RaviaComponent
             name: null,
             isFixed: true);
 
-        _ = b.OpenBox(in wrapperStyle, selfId.Value, WrapperNodeKey);
+        uint wrapperNodeIdx = b.OpenBox(in wrapperStyle, selfId.Value, WrapperNodeKey);
+        if (Style.HasAny)
+        {
+            StyleOverride styleOverride = Style;
+            if (styleOverride.HasEffects)
+            {
+                b.ApplyStyleOverrideEffects(wrapperNodeIdx, in styleOverride);
+            }
+
+            b.ApplyStyleOverrideLayout(wrapperNodeIdx, in styleOverride);
+        }
 
         int maxErrors = Math.Max(0, MaximumErrorCount);
         while (true)

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Ravia;
 
 /// <summary>
-/// Blittable multi-line caret measurement result returned by <see cref="ITextMetricsProvider.MeasureMultilineCaret"/>
+/// Blittable multi-line caret measurement result returned by <see cref="ITextMetricsProvider.MeasureMultilineCaret(ReadOnlySpan{byte}, int, float, float, float, ushort, float)"/>
 /// (<c>24</c> bytes, align <c>4</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -74,7 +74,7 @@ public readonly struct MultilineCaretMetrics : IEquatable<MultilineCaretMetrics>
 
 /// <summary>
 /// Blittable per-visual-line selection highlight rectangle returned by
-/// <see cref="ITextMetricsProvider.MeasureMultilineSelectionRects"/> (<c>16</c> bytes, align <c>4</c>).
+/// <see cref="ITextMetricsProvider.MeasureMultilineSelectionRects(ReadOnlySpan{byte}, int, int, float, float, float, ushort, float, Span{SelectionRect})"/> (<c>16</c> bytes, align <c>4</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public readonly struct SelectionRect : IEquatable<SelectionRect>

@@ -717,4 +717,31 @@ public static class RaviaStyleMerge
         _ = nodeIndex;
         _ = dynamicStyle;
     }
+
+    /// <summary>
+    /// Applies M7a directionality, physical text alignment, and per-side border overrides from
+    /// <paramref name="dynamicStyle"/> onto <paramref name="nodeIndex"/> in CSS cascade order (0 B GC).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeLayout(ref FrameBuilder builder, uint nodeIndex, in StyleOverride dynamicStyle)
+    {
+        if (nodeIndex != ElementNode.NoneIndex)
+        {
+            builder.ApplyStyleOverrideLayout(nodeIndex, in dynamicStyle);
+        }
+    }
+
+    /// <summary>
+    /// Clears any base per-side border override when a full <see cref="Style"/> replacement sets uniform
+    /// <see cref="Style.BorderWidth"/>, preserving directionality and alignment metadata (0 B GC).
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void ApplyNodeLayout(ref FrameBuilder builder, uint nodeIndex, in Style dynamicStyle)
+    {
+        _ = dynamicStyle;
+        if (nodeIndex != ElementNode.NoneIndex)
+        {
+            builder.ClearNodePerSideBorders(nodeIndex);
+        }
+    }
 }

@@ -30,6 +30,12 @@ internal unsafe partial struct FrameBuilderState
         state._hasOverlays = arena.HasOverlays;
         state._stack[0] = new ContainerStackEntry(attachContainerIdx, attachLastChildIdx);
         state._depth = 1;
+        // Seed builder-local explicit LTR stack for the English Diagnostics HUD without mutating arena.EffectiveFrameRtl.
+        state._rtlStackMask = 0UL;
+        state._explicitDirMask = 1UL;
+        state._autoDirMask = 0UL;
+        state._dirDepth = 0;
+        state._dirOverflowDepth = 0;
         return state;
     }
 
@@ -92,9 +98,38 @@ internal unsafe partial struct FrameBuilderState
         out NodeEffectPatch effectPatch,
         out bool hasEffectPatch)
     {
+        ApplyDiagnosticsOverrideIfAny(
+            componentId,
+            stableKey,
+            ref style,
+            ref nodeExt,
+            out modifiedNodeExt,
+            out effectPatch,
+            out hasEffectPatch,
+            out _,
+            out _,
+            out _);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ApplyDiagnosticsOverrideIfAny(
+        uint componentId,
+        uint stableKey,
+        ref Style style,
+        ref NodeExt nodeExt,
+        out bool modifiedNodeExt,
+        out NodeEffectPatch effectPatch,
+        out bool hasEffectPatch,
+        out NodeLayoutPatch layoutPatch,
+        out bool hasLayoutPatch,
+        out bool clearPerSideBorders)
+    {
         modifiedNodeExt = false;
         effectPatch = default;
         hasEffectPatch = false;
+        layoutPatch = default;
+        hasLayoutPatch = false;
+        clearPerSideBorders = false;
         if (_componentHost is not { HasDiagnosticsOverrides: true } || componentId == 0 || stableKey == 0)
         {
             return;
@@ -116,6 +151,17 @@ internal unsafe partial struct FrameBuilderState
         {
             effectPatch = patch.Effects;
             hasEffectPatch = true;
+        }
+
+        if ((patch.Mask & StyleOverrideMask.BorderWidth) != 0 && !patch.LayoutPatch.HasBorderSides)
+        {
+            clearPerSideBorders = true;
+        }
+
+        if (patch.HasLayoutPatch)
+        {
+            layoutPatch = patch.LayoutPatch;
+            hasLayoutPatch = true;
         }
 
         if (patch.HasGradient)

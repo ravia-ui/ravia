@@ -398,12 +398,17 @@ public sealed partial class InteractionController
             return new TextHitTestExtResult(0, -1, 0);
         }
 
-        float border = float.IsFinite(node.Style.BorderWidth) && node.Style.BorderWidth > 0f
-            ? node.Style.BorderWidth
-            : 0f;
-        float padLeft = node.Style.Padding.Left + border;
-        float padTop = node.Style.Padding.Top + border;
-        float padRight = node.Style.Padding.Right + border;
+        arena.ResolveNodeDirectionAndBorders(
+            nodeIndex,
+            out NodeLayoutExt layoutExt,
+            out bool ambientRtl,
+            out float borderTop,
+            out float borderRight,
+            out _,
+            out float borderLeft);
+        float padLeft = node.Style.Padding.Left + borderLeft;
+        float padTop = node.Style.Padding.Top + borderTop;
+        float padRight = node.Style.Padding.Right + borderRight;
         float localX = x - (box.X + padLeft);
         float localY = y - (box.Y + padTop);
         float contentW = MathF.Max(0f, box.Width - padLeft - padRight);
@@ -429,7 +434,9 @@ public sealed partial class InteractionController
                 node.Style.FontWeight,
                 noWrap,
                 arena.DpiScale,
-                arena.OsTextScale);
+                arena.OsTextScale,
+                in layoutExt,
+                ambientRtl);
         }
 
         // Pure managed monospace fallback when no GPU text-metrics provider is attached (headless unit tests).

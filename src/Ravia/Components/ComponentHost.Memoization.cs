@@ -13,6 +13,11 @@ public sealed partial class ComponentHost
             throw new InvalidOperationException("Root ComponentId is not mounted on this ComponentHost.");
         }
 
+        if (builder.Arena is not null)
+        {
+            builder.SetRootDirection(ResolveEffectiveRootRtl(builder.Arena));
+        }
+
         RaviaComponent instance = _entries[slot].Instance!;
         _entries[slot].IsRendering = true;
         _entries[slot].VisitedFrame = _currentFrame;
@@ -20,6 +25,7 @@ public sealed partial class ComponentHost
         _entries[slot].ReadsViewportSize = false;
         _entries[slot].ReadsBreakpoint = false;
         _entries[slot].ReadsLocalization = false;
+        _entries[slot].ReadsDirection = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -91,6 +97,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedUtf8Start = utf8Start;
                 _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
                 _entries[slot].CachedInteractionSuppressed = builder.IsInteractionSuppressed;
+                _entries[slot].CachedEffectiveRtl = builder.IsRtlRaw;
+                _entries[slot].CachedScopedDirection = builder.ScopedDirection;
             }
             else
             {
@@ -100,6 +108,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedBreakpointEpoch = 0;
                 _entries[slot].CachedCultureEpoch = 0;
                 _entries[slot].CachedCascadingFingerprint = 0;
+                _entries[slot].CachedEffectiveRtl = false;
+                _entries[slot].CachedScopedDirection = TextDirection.Inherit;
             }
         }
         finally
@@ -156,6 +166,8 @@ public sealed partial class ComponentHost
             entry.CachedArenaGeneration == builder.Arena.PreviousGeneration &&
             entry.CachedSafeAreaEpoch == builder.Arena.SafeAreaEpoch &&
             entry.CachedInteractionSuppressed == builder.IsInteractionSuppressed &&
+            entry.CachedScopedDirection == builder.ScopedDirection &&
+            (!(entry.ReadsDirection || entry.DescendantReadsDirection) || entry.CachedEffectiveRtl == builder.IsRtlRaw) &&
             IsMemoizationResponsiveAndCascadingValid(in entry, builder.Arena))
         {
             uint prevGen = entry.CachedArenaGeneration;
@@ -196,6 +208,7 @@ public sealed partial class ComponentHost
         _entries[slot].ReadsViewportSize = false;
         _entries[slot].ReadsBreakpoint = false;
         _entries[slot].ReadsLocalization = false;
+        _entries[slot].ReadsDirection = false;
         _entries[slot].CascadingMask = 0UL;
 
         int prevRenderingSlot = _currentRenderingSlot;
@@ -252,6 +265,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedUtf8Start = utf8Start;
                 _entries[slot].CachedUtf8Length = builder.Utf8ByteCount - utf8Start;
                 _entries[slot].CachedInteractionSuppressed = builder.IsInteractionSuppressed;
+                _entries[slot].CachedEffectiveRtl = builder.IsRtlRaw;
+                _entries[slot].CachedScopedDirection = builder.ScopedDirection;
             }
             else
             {
@@ -261,6 +276,8 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedBreakpointEpoch = 0;
                 _entries[slot].CachedCultureEpoch = 0;
                 _entries[slot].CachedCascadingFingerprint = 0;
+                _entries[slot].CachedEffectiveRtl = false;
+                _entries[slot].CachedScopedDirection = TextDirection.Inherit;
             }
         }
         finally
@@ -314,6 +331,7 @@ public sealed partial class ComponentHost
         bool readsViewport = false;
         bool readsBreakpoint = false;
         bool readsLocalization = false;
+        bool readsDirection = false;
         ulong cascadingMask = 0UL;
 
         int child = _entries[parentSlot].FirstChildSlot;
@@ -344,6 +362,11 @@ public sealed partial class ComponentHost
                         readsLocalization = true;
                     }
 
+                    if (c.ReadsDirection || c.DescendantReadsDirection)
+                    {
+                        readsDirection = true;
+                    }
+
                     cascadingMask |= c.CascadingMask | c.DescendantCascadingMask;
                 }
             }
@@ -355,6 +378,7 @@ public sealed partial class ComponentHost
         _entries[parentSlot].DescendantReadsViewportSize = readsViewport;
         _entries[parentSlot].DescendantReadsBreakpoint = readsBreakpoint;
         _entries[parentSlot].DescendantReadsLocalization = readsLocalization;
+        _entries[parentSlot].DescendantReadsDirection = readsDirection;
         _entries[parentSlot].DescendantCascadingMask = cascadingMask;
     }
 

@@ -4,7 +4,7 @@ namespace Ravia;
 
 /// <summary>
 /// Zero-copy FFI descriptor pointing into the active half of a <see cref="FrameArena"/>
-/// (<c>208</c> bytes, align <c>8</c>).
+/// (<c>216</c> bytes, align <c>8</c>).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FramePacket
@@ -24,7 +24,7 @@ public unsafe struct FramePacket
     /// <summary>Number of populated nodes (<c>&lt;= 4096</c>, offset <c>32</c>).</summary>
     public uint NodeCount;
 
-    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 401,920</c>, offset <c>36</c>).</summary>
+    /// <summary>Number of populated UTF-8 bytes (<c>&lt;= 352,768</c>, offset <c>36</c>).</summary>
     public uint Utf8ByteCount;
 
     /// <summary>Number of populated <see cref="VisualEffect"/> side-table entries (<c>&lt;= 4095</c>, offset <c>40</c>).</summary>
@@ -116,4 +116,7 @@ public unsafe struct FramePacket
 
     /// <summary>Number of populated <see cref="ExtraShadow"/> side-table entries (<c>&lt;= 512</c>, offset <c>204</c>).</summary>
     public uint ExtraShadowCount;
+
+    /// <summary>Optional pointer to the active half-arena's flat <see cref="NodeLayoutExt"/> slab (<c>NodeCount</c> entries, offset <c>208</c>).</summary>
+    public NodeLayoutExt* NodeLayoutExts;
 }

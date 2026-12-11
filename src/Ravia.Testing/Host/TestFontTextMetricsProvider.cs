@@ -582,6 +582,222 @@ internal sealed class TestFontTextMetricsProvider(
             outRects);
     }
 
+    public float MeasureCaretX(
+        ReadOnlySpan<byte> utf8Text,
+        int byteIndex,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction) =>
+        direction is TextDirection.Inherit or TextDirection.Ltr
+            ? MeasureCaretX(utf8Text, byteIndex, fontSize, lineHeight, fontWeight, dpiScale)
+            : ((ITextMetricsProvider)_gpu).MeasureCaretX(utf8Text, byteIndex, fontSize, lineHeight, fontWeight, dpiScale, direction);
+
+    public int HitTestX(
+        ReadOnlySpan<byte> utf8Text,
+        float logicalX,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction)
+    {
+        if (utf8Text.IsEmpty || !float.IsFinite(logicalX))
+        {
+            return 0;
+        }
+
+        if (direction is TextDirection.Inherit or TextDirection.Ltr && logicalX <= 0f)
+        {
+            return 0;
+        }
+
+        NodeLayoutExt layoutExt = new() { TextDirection = direction };
+        TextHitTestExtResult hit = HitTestTextExt(
+            utf8Text,
+            in _goldenExt,
+            hasExt: true,
+            ReadOnlySpan<RichTextSpan>.Empty,
+            logicalX,
+            logicalY: 0f,
+            maxWidthLogical: 0f,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            noWrap: true,
+            SanitizeDpi(dpiScale),
+            osTextScale: 1f,
+            in layoutExt,
+            ambientRtl: direction == TextDirection.Rtl);
+        return hit.ByteIndex;
+    }
+
+    public MultilineCaretMetrics MeasureMultilineCaret(
+        ReadOnlySpan<byte> utf8Text,
+        int byteIndex,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction) =>
+        direction is TextDirection.Inherit or TextDirection.Ltr
+            ? MeasureMultilineCaret(utf8Text, byteIndex, maxWidthLogical, fontSize, lineHeight, fontWeight, dpiScale)
+            : ((ITextMetricsProvider)_gpu).MeasureMultilineCaret(
+                utf8Text,
+                byteIndex,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                dpiScale,
+                direction);
+
+    public int HitTestMultiline(
+        ReadOnlySpan<byte> utf8Text,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction)
+    {
+        if (utf8Text.IsEmpty)
+        {
+            return 0;
+        }
+
+        NodeLayoutExt layoutExt = new() { TextDirection = direction };
+        TextHitTestExtResult hit = HitTestTextExt(
+            utf8Text,
+            in _goldenExt,
+            hasExt: true,
+            ReadOnlySpan<RichTextSpan>.Empty,
+            logicalX,
+            logicalY,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            noWrap: false,
+            SanitizeDpi(dpiScale),
+            osTextScale: 1f,
+            in layoutExt,
+            ambientRtl: direction == TextDirection.Rtl);
+        return hit.ByteIndex;
+    }
+
+    public int MeasureMultilineSelectionRects(
+        ReadOnlySpan<byte> utf8Text,
+        int startByte,
+        int endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        float dpiScale,
+        TextDirection direction,
+        Span<SelectionRect> outRects) =>
+        direction is TextDirection.Inherit or TextDirection.Ltr
+            ? MeasureMultilineSelectionRects(
+                utf8Text,
+                startByte,
+                endByte,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                dpiScale,
+                outRects)
+            : ((ITextMetricsProvider)_gpu).MeasureMultilineSelectionRects(
+                utf8Text,
+                startByte,
+                endByte,
+                maxWidthLogical,
+                fontSize,
+                lineHeight,
+                fontWeight,
+                dpiScale,
+                direction,
+                outRects);
+
+    public TextHitTestExtResult HitTestTextExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        float logicalX,
+        float logicalY,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale,
+        in NodeLayoutExt layoutExt,
+        bool ambientRtl)
+    {
+        NodeExt resolved = ResolveExt(in ext, hasExt);
+        return ((ITextMetricsProvider)_gpu).HitTestTextExt(
+            utf8Text,
+            in resolved,
+            hasExt: true,
+            spans,
+            logicalX,
+            logicalY,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            noWrap,
+            dpiScale,
+            osTextScale,
+            in layoutExt,
+            ambientRtl);
+    }
+
+    public int MeasureSelectionExt(
+        ReadOnlySpan<byte> utf8Text,
+        in NodeExt ext,
+        bool hasExt,
+        ReadOnlySpan<RichTextSpan> spans,
+        int startByte,
+        int endByte,
+        float maxWidthLogical,
+        float fontSize,
+        float lineHeight,
+        ushort fontWeight,
+        bool noWrap,
+        float dpiScale,
+        float osTextScale,
+        in NodeLayoutExt layoutExt,
+        bool ambientRtl,
+        Span<SelectionRect> outRects)
+    {
+        NodeExt resolved = ResolveExt(in ext, hasExt);
+        return ((ITextMetricsProvider)_gpu).MeasureSelectionExt(
+            utf8Text,
+            in resolved,
+            hasExt: true,
+            spans,
+            startByte,
+            endByte,
+            maxWidthLogical,
+            fontSize,
+            lineHeight,
+            fontWeight,
+            noWrap,
+            dpiScale,
+            osTextScale,
+            in layoutExt,
+            ambientRtl,
+            outRects);
+    }
+
     private NodeExt ResolveExt(in NodeExt ext, bool hasExt)
     {
         if (!hasExt)
