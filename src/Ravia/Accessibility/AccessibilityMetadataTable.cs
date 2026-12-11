@@ -488,6 +488,26 @@ public sealed class AccessibilityMetadataTable
         }
     }
 
+    internal void RollbackNodesFrom(uint minNodeIndex, uint currentFrame)
+    {
+        if (_count == 0 || currentFrame == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Active &&
+                _slots[i].VisitedFrame == currentFrame &&
+                _slots[i].NodeIndex != ElementNode.NoneIndex &&
+                _slots[i].NodeIndex >= minNodeIndex)
+            {
+                _slots[i] = default;
+                _count--;
+            }
+        }
+    }
+
     /// <summary>Clears all entries.</summary>
     public void Clear()
     {

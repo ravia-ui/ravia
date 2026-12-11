@@ -236,6 +236,24 @@ public sealed class HeroFlightCoordinator
         }
     }
 
+    internal void RollbackNodesFrom(uint minNodeIndex, uint currentFrame)
+    {
+        if (_inUseCount == 0 || _slots is null || currentFrame == 0)
+        {
+            return;
+        }
+
+        HeroSlot[] slots = _slots;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            if (slots[i].InUse && slots[i].VisitedFrame == currentFrame && slots[i].NodeIndex >= minNodeIndex)
+            {
+                slots[i] = default;
+                _inUseCount--;
+            }
+        }
+    }
+
     /// <summary>Clears all Hero slots and pending backups (0 B GC).</summary>
     public void Clear()
     {

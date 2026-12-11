@@ -1,3 +1,7 @@
+using System.Runtime.InteropServices;
+using System.Text.Unicode;
+using Ravia.Bridge;
+
 namespace Ravia;
 
 public sealed partial class InteractionController
@@ -43,6 +47,11 @@ public sealed partial class InteractionController
             return false;
         }
 
+        if (slot.Buffer.HasMarkedText)
+        {
+            CommitActiveImeForSlot(host, slot);
+        }
+
         if (!slot.Buffer.InsertUtf8(utf8))
         {
             return false;
@@ -63,16 +72,66 @@ public sealed partial class InteractionController
     {
         bool shift = (modifiers & KeyModifiers.Shift) != 0;
         bool alt = (modifiers & KeyModifiers.Alt) != 0;
-        bool primaryShortcut = (modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0;
+        bool meta = (modifiers & KeyModifiers.Meta) != 0;
+        bool control = (modifiers & KeyModifiers.Control) != 0;
+        bool primaryShortcut = meta || control;
+        bool wordModifier = !meta && (alt ^ control);
 
         bool edited = false;
         bool caretMoved = false;
         bool consumed = false;
 
-        if (primaryShortcut)
+        if (wordModifier && key is KeyCode.Left or KeyCode.Right or KeyCode.Backspace or KeyCode.Delete)
+        {
+            if (slot.Buffer.HasMarkedText)
+            {
+                CommitActiveImeForSlot(host, slot);
+            }
+
+            switch (key)
+            {
+                case KeyCode.Left:
+                    caretMoved = slot.Buffer.MoveLeft(shift, word: true);
+                    slot.Buffer.ResetPreferredCaretX();
+                    consumed = true;
+                    break;
+
+                case KeyCode.Right:
+                    caretMoved = slot.Buffer.MoveRight(shift, word: true);
+                    slot.Buffer.ResetPreferredCaretX();
+                    consumed = true;
+                    break;
+
+                case KeyCode.Backspace:
+                    if (!slot.IsReadOnly)
+                    {
+                        edited = slot.Buffer.DeleteBackward(word: true);
+                        slot.Buffer.ResetPreferredCaretX();
+                    }
+
+                    consumed = true;
+                    break;
+
+                case KeyCode.Delete:
+                    if (!slot.IsReadOnly)
+                    {
+                        edited = slot.Buffer.DeleteForward(word: true);
+                        slot.Buffer.ResetPreferredCaretX();
+                    }
+
+                    consumed = true;
+                    break;
+            }
+        }
+        else if (primaryShortcut)
         {
             if (slot.Buffer.HasMarkedText &&
-                (key == KeyCode.Backspace || (!shift && !alt && key is KeyCode.A or KeyCode.V or KeyCode.X)))
+                (key == KeyCode.Backspace ||
+                 (meta && !alt && !control && key is KeyCode.Left or KeyCode.Right) ||
+                 (!alt && slot.IsMultiline && key is KeyCode.Up or KeyCode.Down or KeyCode.Home or KeyCode.End or KeyCode.Enter) ||
+                 (!alt && key == KeyCode.Z && !slot.IsReadOnly) ||
+                 (!alt && !shift && control && !meta && key == KeyCode.Y && !slot.IsReadOnly) ||
+                 (!shift && !alt && key is KeyCode.A or KeyCode.V or KeyCode.X)))
             {
                 CommitActiveImeForSlot(host, slot);
             }
@@ -109,17 +168,33 @@ public sealed partial class InteractionController
                 case KeyCode.V when !shift && !alt:
                     if (!slot.IsReadOnly && host.Clipboard is not null)
                     {
-                        Span<byte> pasteBuf = stackalloc byte[2048];
-                        if (host.Clipboard.TryReadUtf8(pasteBuf, out int written) && written > 0)
-                        {
-                            edited = slot.Buffer.InsertUtf8(pasteBuf[..written]);
-                        }
+                        edited = TryPasteFromClipboard(host.Clipboard, slot.Buffer);
                     }
 
                     consumed = true;
                     break;
 
-                case KeyCode.Left:
+                case KeyCode.Z when !alt:
+                    if (!slot.IsReadOnly)
+                    {
+                        edited = shift ? slot.Buffer.Redo() : slot.Buffer.Undo();
+                        slot.Buffer.ResetPreferredCaretX();
+                        consumed = true;
+                    }
+
+                    break;
+
+                case KeyCode.Y when control && !meta && !shift && !alt:
+                    if (!slot.IsReadOnly)
+                    {
+                        edited = slot.Buffer.Redo();
+                        slot.Buffer.ResetPreferredCaretX();
+                        consumed = true;
+                    }
+
+                    break;
+
+                case KeyCode.Left when meta && !alt && !control:
                     caretMoved = slot.IsMultiline
                         ? slot.Buffer.MoveLineStart(shift)
                         : slot.Buffer.MoveHome(shift);
@@ -127,7 +202,7 @@ public sealed partial class InteractionController
                     consumed = true;
                     break;
 
-                case KeyCode.Right:
+                case KeyCode.Right when meta && !alt && !control:
                     caretMoved = slot.IsMultiline
                         ? slot.Buffer.MoveLineEnd(shift)
                         : slot.Buffer.MoveEnd(shift);
@@ -135,21 +210,21 @@ public sealed partial class InteractionController
                     consumed = true;
                     break;
 
-                case KeyCode.Up when slot.IsMultiline:
-                case KeyCode.Home when slot.IsMultiline:
+                case KeyCode.Up when !alt && slot.IsMultiline:
+                case KeyCode.Home when !alt && slot.IsMultiline:
                     caretMoved = slot.Buffer.MoveHome(shift);
                     slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
-                case KeyCode.Down when slot.IsMultiline:
-                case KeyCode.End when slot.IsMultiline:
+                case KeyCode.Down when !alt && slot.IsMultiline:
+                case KeyCode.End when !alt && slot.IsMultiline:
                     caretMoved = slot.Buffer.MoveEnd(shift);
                     slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
-                case KeyCode.Enter when slot.IsMultiline:
+                case KeyCode.Enter when !alt && slot.IsMultiline:
                     if (slot.Buffer.IsDirtySinceFocus)
                     {
                         slot.Buffer.IsDirtySinceFocus = false;
@@ -160,12 +235,19 @@ public sealed partial class InteractionController
                     consumed = true;
                     break;
 
-                case KeyCode.Backspace:
+                case KeyCode.Backspace when meta && !alt && !control:
                     if (!slot.IsReadOnly)
                     {
                         if (!slot.Buffer.HasSelection && slot.Buffer.CaretByteIndex > 0)
                         {
-                            _ = slot.Buffer.SetCaret(0, extendSelection: true);
+                            if (slot.IsMultiline)
+                            {
+                                _ = slot.Buffer.MoveLineStart(extendSelection: true);
+                            }
+                            else
+                            {
+                                _ = slot.Buffer.SetCaret(0, extendSelection: true);
+                            }
                         }
 
                         edited = slot.Buffer.DeleteSelection();
@@ -176,14 +258,22 @@ public sealed partial class InteractionController
                     break;
             }
         }
-        else
+        else if (!alt)
         {
+            if (slot.Buffer.HasMarkedText &&
+                key is KeyCode.Backspace or KeyCode.Delete or KeyCode.Left or KeyCode.Right or
+                    KeyCode.Home or KeyCode.End or KeyCode.Enter or KeyCode.Up or KeyCode.Down or
+                    KeyCode.PageUp or KeyCode.PageDown)
+            {
+                CommitActiveImeForSlot(host, slot);
+            }
+
             switch (key)
             {
                 case KeyCode.Backspace:
                     if (!slot.IsReadOnly)
                     {
-                        edited = slot.Buffer.DeleteBackward(word: alt);
+                        edited = slot.Buffer.DeleteBackward(word: false);
                         slot.Buffer.ResetPreferredCaretX();
                     }
 
@@ -193,7 +283,7 @@ public sealed partial class InteractionController
                 case KeyCode.Delete:
                     if (!slot.IsReadOnly)
                     {
-                        edited = slot.Buffer.DeleteForward(word: alt);
+                        edited = slot.Buffer.DeleteForward(word: false);
                         slot.Buffer.ResetPreferredCaretX();
                     }
 
@@ -201,13 +291,13 @@ public sealed partial class InteractionController
                     break;
 
                 case KeyCode.Left:
-                    caretMoved = slot.Buffer.MoveLeft(shift, word: alt);
+                    caretMoved = slot.Buffer.MoveLeft(shift, word: false);
                     slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
 
                 case KeyCode.Right:
-                    caretMoved = slot.Buffer.MoveRight(shift, word: alt);
+                    caretMoved = slot.Buffer.MoveRight(shift, word: false);
                     slot.Buffer.ResetPreferredCaretX();
                     consumed = true;
                     break;
@@ -296,6 +386,93 @@ public sealed partial class InteractionController
 
         // Return false for non-Meta/Ctrl printable keys (T/A/C/V/X/Z/Space) so they flow to HandleTextInput.
         return consumed;
+    }
+
+    private static unsafe bool TryPasteFromClipboard(IClipboard clipboard, TextInputBuffer buffer)
+    {
+        int selLen = buffer.SelectionEnd - buffer.SelectionStart;
+        int remainingNonReplaced = Math.Max(0, buffer.LengthBytes - selLen);
+        int availableBytes = Math.Max(0, buffer.MaxLengthBytes - remainingNonReplaced);
+        if (availableBytes <= 0)
+        {
+            return false;
+        }
+
+        const int StackCap = 2048;
+        const int Utf8TailSlack = 4;
+        Span<byte> stackBuf = stackalloc byte[StackCap];
+        bool ok = clipboard.TryReadUtf8(stackBuf, out int written);
+        if (ok)
+        {
+            if (written <= 0)
+            {
+                return false;
+            }
+
+            if (written <= StackCap - Utf8TailSlack)
+            {
+                return buffer.InsertPasteUtf8(stackBuf[..written]);
+            }
+
+            // Clipboard filled near/at StackCap (InMemoryClipboard / MacOsClipboard truncate-and-return-true).
+            // Allow 2x slack + 64 bytes so CRLF (\r\n -> \n) payloads aren't prematurely clipped before normalization.
+            long maxRawReadCapLong = Math.Min(32L * 1024L * 1024L, (2L * availableBytes) + 64L);
+            int maxRawReadCap = (int)Math.Max(StackCap * 2L, maxRawReadCapLong);
+            int cap = Math.Min(16 * 1024, maxRawReadCap);
+
+            while (true)
+            {
+                byte* ptr = (byte*)NativeMemory.Alloc((nuint)cap);
+                try
+                {
+                    Span<byte> unmanagedSpan = new(ptr, cap);
+                    if (!clipboard.TryReadUtf8(unmanagedSpan, out int largeWritten) || largeWritten <= 0)
+                    {
+                        return buffer.InsertPasteUtf8(stackBuf[..written]);
+                    }
+
+                    if (largeWritten <= cap - Utf8TailSlack || cap >= maxRawReadCap)
+                    {
+                        return buffer.InsertPasteUtf8(unmanagedSpan[..largeWritten]);
+                    }
+                }
+                finally
+                {
+                    NativeMemory.Free(ptr);
+                }
+
+                cap = (int)Math.Min((long)maxRawReadCap, (long)cap * 2L);
+            }
+        }
+
+        // TryReadUtf8 returned false: empty clipboard OR MauiEssentialsClipboard oversized payload (> 2048 B).
+        string? text = clipboard.GetText();
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        long transcodeCapLong = Math.Min(
+            32L * 1024L * 1024L,
+            Math.Min(((long)text.Length * 3L) + 16L, (2L * availableBytes) + 64L));
+        int transcodeCap = (int)Math.Max(64L, transcodeCapLong);
+        byte* utf8Ptr = (byte*)NativeMemory.Alloc((nuint)transcodeCap);
+        try
+        {
+            Span<byte> utf8Span = new(utf8Ptr, transcodeCap);
+            _ = Utf8.FromUtf16(
+                text.AsSpan(),
+                utf8Span,
+                out _,
+                out int bytesWritten,
+                replaceInvalidSequences: true,
+                isFinalBlock: false);
+            return bytesWritten > 0 && buffer.InsertPasteUtf8(utf8Span[..bytesWritten]);
+        }
+        finally
+        {
+            NativeMemory.Free(utf8Ptr);
+        }
     }
 
     private static bool MoveMultilineVertical(

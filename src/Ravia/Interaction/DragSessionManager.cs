@@ -628,6 +628,14 @@ public sealed class DragSessionManager
         }
     }
 
+    internal void ClearStaged(uint componentId, uint stableKey)
+    {
+        for (int i = 0; i < _channelCount; i++)
+        {
+            _channels[i]?.ClearStaged(componentId, stableKey);
+        }
+    }
+
     internal void Clear()
     {
         for (int i = 0; i < _channelCount; i++)

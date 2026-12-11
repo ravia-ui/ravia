@@ -139,7 +139,7 @@ public sealed partial class TextInputStateTable
 
         if (metrics is not null)
         {
-            return metrics.HitTestMultiline(
+            int nativeOffset = metrics.HitTestMultiline(
                 utf8,
                 safeX,
                 safeY,
@@ -148,6 +148,7 @@ public sealed partial class TextInputStateTable
                 slot.LineHeight,
                 slot.FontWeight,
                 slot.DpiScale);
+            return Utf8TextSegmentation.ClampToGraphemeBoundary(utf8, nativeOffset);
         }
 
         return FallbackHitTestMultiline(utf8, safeX, safeY, maxWidth, slot.FontSize, ResolveLineHeight(slot));
@@ -306,45 +307,32 @@ public sealed partial class TextInputStateTable
         int caretCol = 0;
         bool foundCaret = byteIndex == 0;
 
-        int i = 0;
-        while (i < utf8.Length)
+        Utf8TextSegmentation.Utf8GraphemeEnumerator e = Utf8TextSegmentation.EnumerateGraphemes(utf8);
+        while (e.MoveNext())
         {
-            if (i == byteIndex && !foundCaret)
+            int i = e.CurrentByteStart;
+            bool isNewline = utf8[i] == (byte)'\n';
+            if (!isNewline && col >= maxCols)
+            {
+                line++;
+                col = 0;
+            }
+
+            if (i >= byteIndex && !foundCaret)
             {
                 caretLine = line;
                 caretCol = col;
                 foundCaret = true;
             }
 
-            byte b = utf8[i];
-            if (b == (byte)'\n')
+            if (isNewline)
             {
                 line++;
                 col = 0;
-                i++;
                 continue;
             }
 
-            int next = i + 1;
-            while (next < utf8.Length && (utf8[next] & 0xC0) == 0x80)
-            {
-                next++;
-            }
-
-            if (col >= maxCols)
-            {
-                line++;
-                col = 0;
-                if (i == byteIndex && !foundCaret)
-                {
-                    caretLine = line;
-                    caretCol = col;
-                    foundCaret = true;
-                }
-            }
-
             col++;
-            i = next;
         }
 
         if (!foundCaret)
@@ -381,9 +369,10 @@ public sealed partial class TextInputStateTable
         float bestDist = float.PositiveInfinity;
         bool matchedLine = false;
 
-        int i = 0;
-        while (i <= utf8.Length)
+        Utf8TextSegmentation.Utf8GraphemeEnumerator e = Utf8TextSegmentation.EnumerateGraphemes(utf8);
+        while (e.MoveNext())
         {
+            int i = e.CurrentByteStart;
             if (line == targetLine)
             {
                 matchedLine = true;
@@ -396,26 +385,14 @@ public sealed partial class TextInputStateTable
             }
             else if (matchedLine)
             {
-                break;
-            }
-
-            if (i == utf8.Length)
-            {
-                break;
+                return bestByte;
             }
 
             if (utf8[i] == (byte)'\n')
             {
                 line++;
                 col = 0;
-                i++;
                 continue;
-            }
-
-            int next = i + 1;
-            while (next < utf8.Length && (utf8[next] & 0xC0) == 0x80)
-            {
-                next++;
             }
 
             if (col >= maxCols)
@@ -435,7 +412,15 @@ public sealed partial class TextInputStateTable
             }
 
             col++;
-            i = next;
+        }
+
+        if (line == targetLine)
+        {
+            float dist = MathF.Abs((col * charW) - MathF.Max(0f, logicalX));
+            if (dist < bestDist)
+            {
+                bestByte = utf8.Length;
+            }
         }
 
         return bestByte;
@@ -460,23 +445,20 @@ public sealed partial class TextInputStateTable
         float curMinX = 0f;
         float curMaxX = 0f;
 
-        int i = 0;
-        while (i < utf8.Length && i < endByte)
+        Utf8TextSegmentation.Utf8GraphemeEnumerator e = Utf8TextSegmentation.EnumerateGraphemes(utf8);
+        while (e.MoveNext())
         {
-            byte b = utf8[i];
-            int next = i + 1;
-            if (b != (byte)'\n')
+            int i = e.CurrentByteStart;
+            if (i >= endByte)
             {
-                while (next < utf8.Length && (utf8[next] & 0xC0) == 0x80)
-                {
-                    next++;
-                }
+                break;
+            }
 
-                if (col >= maxCols)
-                {
-                    line++;
-                    col = 0;
-                }
+            byte b = utf8[i];
+            if (b != (byte)'\n' && col >= maxCols)
+            {
+                line++;
+                col = 0;
             }
 
             if (i >= startByte)
@@ -509,8 +491,6 @@ public sealed partial class TextInputStateTable
             {
                 col++;
             }
-
-            i = next;
         }
 
         if (curLine >= 0 && written < outRects.Length)

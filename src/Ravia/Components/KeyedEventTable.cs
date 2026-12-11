@@ -158,11 +158,15 @@ public sealed class KeyedEventTable
         public int TypeSlotId;
         public int ValueIndex;
         public uint LastVisitedFrame;
+        public ulong LastBindSeq;
     }
 
     private BindingEntry[] _bindings = Array.Empty<BindingEntry>();
     private int _bindingCount;
+    private ulong _bindSeq;
     private IKeyedEventSlot?[] _typeSlots = Array.Empty<IKeyedEventSlot?>();
+
+    internal ulong CurrentBindSeq => _bindSeq;
 
     /// <summary>Number of currently active bound keyed event entries.</summary>
     public int ActiveCount
@@ -238,6 +242,7 @@ public sealed class KeyedEventTable
                 }
 
                 b.LastVisitedFrame = currentFrame;
+                b.LastBindSeq = ++_bindSeq;
                 return;
             }
         }
@@ -254,6 +259,7 @@ public sealed class KeyedEventTable
             TypeSlotId = typeId,
             ValueIndex = valueIndex,
             LastVisitedFrame = currentFrame,
+            LastBindSeq = ++_bindSeq,
         };
     }
 
@@ -317,6 +323,19 @@ public sealed class KeyedEventTable
         {
             ref BindingEntry b = ref _bindings[i];
             if (b.Active && b.LastVisitedFrame != currentFrame)
+            {
+                ReleaseTypeValue(b.TypeSlotId, b.ValueIndex);
+                b = default;
+            }
+        }
+    }
+
+    internal void RollbackFromBindSeq(ulong bindSeqBefore)
+    {
+        for (int i = 0; i < _bindingCount; i++)
+        {
+            ref BindingEntry b = ref _bindings[i];
+            if (b.Active && b.LastBindSeq > bindSeqBefore)
             {
                 ReleaseTypeValue(b.TypeSlotId, b.ValueIndex);
                 b = default;

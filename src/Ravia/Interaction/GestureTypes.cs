@@ -299,6 +299,32 @@ public sealed class GestureTargetTable
         }
     }
 
+    internal void RollbackNodesFrom(uint minNodeIndex, uint currentFrame, DragSessionManager? dragSession = null)
+    {
+        if (_activeCount == 0 || currentFrame == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            ref Entry e = ref _entries[i];
+            if (e.InUse &&
+                e.LastVisitedFrame == currentFrame &&
+                e.NodeIndex != ElementNode.NoneIndex &&
+                e.NodeIndex >= minNodeIndex)
+            {
+                if ((e.Capabilities & GestureCapabilities.Draggable) != 0)
+                {
+                    dragSession?.ClearStaged(e.ComponentId, e.StableKey);
+                }
+
+                e = default;
+                _activeCount--;
+            }
+        }
+    }
+
     /// <summary>Clears all entries.</summary>
     public void Clear()
     {

@@ -53,7 +53,7 @@ public interface IRaviaComponent
 /// Base class for stateful Ravia UI components generated from <c>.razor</c> files (inline <c>@code</c>
 /// or <c>.razor.cs</c> code-behind) or authored directly in C#.
 /// </summary>
-public abstract class RaviaComponent : IRaviaComponent, IRaviaObserver
+public abstract partial class RaviaComponent : IRaviaComponent, IRaviaObserver
 {
     private struct ObservedEntry
     {

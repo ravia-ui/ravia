@@ -101,6 +101,27 @@ public sealed partial class AnimationPool
     /// <summary>Pauses or resumes animation stepping without losing elapsed phase or velocity (0 B GC).</summary>
     public void SetPaused(bool paused) => _isPaused = paused;
 
+    /// <summary>Monotonic sequence stamp incremented on every animation/transition slot touch.</summary>
+    internal ulong CurrentAccessSeq => _accessSeq;
+
+    internal void RollbackFromAccessSeq(ulong accessSeqBefore, uint currentFrame)
+    {
+        if (_allocatedCount > 0)
+        {
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i].IsAllocated &&
+                    _slots[i].VisitedFrame == currentFrame &&
+                    _slots[i].LastAccessSeq > accessSeqBefore)
+                {
+                    ReleaseSlotAt(i);
+                }
+            }
+        }
+
+        RollbackColorAndSnapshotFromAccessSeq(accessSeqBefore, currentFrame);
+    }
+
     /// <summary>Records the active render frame counter for unvisited loop/transition pruning (0 B GC).</summary>
     public void BeginFrame(uint frameId) => _currentFrame = frameId;
 

@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
 
@@ -30,8 +32,20 @@ public sealed partial class TextInputBuffer
     public int MarkedSelectedLengthByte => _markedLengthByte > 0 ? _markedSelectedLengthByte : 0;
 
     /// <summary>Active marked UTF-8 byte span (empty when not composing).</summary>
-    public ReadOnlySpan<byte> MarkedUtf8Span =>
-        _markedLengthByte > 0 ? _bytes.AsSpan(_markedStartByte, _markedLengthByte) : ReadOnlySpan<byte>.Empty;
+    public ReadOnlySpan<byte> MarkedUtf8Span
+    {
+        get
+        {
+            if (_markedLengthByte <= 0)
+            {
+                return ReadOnlySpan<byte>.Empty;
+            }
+
+            int start = Math.Clamp(_markedStartByte, 0, _length);
+            int len = Math.Clamp(_markedLengthByte, 0, _length - start);
+            return _bytes.AsSpan(start, len);
+        }
+    }
 
     /// <summary>
     /// Updates or starts IME preedit composition with <paramref name="utf8"/> (0 B GC in steady state).
@@ -53,8 +67,14 @@ public sealed partial class TextInputBuffer
         {
             if (replaceStartByte >= 0 && replaceLengthByte > 0)
             {
-                ApplyExplicitReplacementRange(replaceStartByte, replaceLengthByte);
+                FlushMismatchedExplicitImeBaseline(replaceStartByte, replaceLengthByte);
+                CapturePreImeBaselineIfNeeded(replaceStartByte, replaceLengthByte);
+                int replacedAt = ApplyExplicitReplacementRange(replaceStartByte, replaceLengthByte);
                 ClearMarkedStateCore();
+                CommitImeUndoDelta(replacedAt, ReadOnlySpan<byte>.Empty);
+                _hasExternalValue = false;
+                _lastExternalValue = null;
+                IsDirtySinceFocus = true;
                 BumpTextRevision();
                 return true;
             }
@@ -62,21 +82,47 @@ public sealed partial class TextInputBuffer
             return CancelMarkedText();
         }
 
-        int sanitizedLen = CountNormalizedUtf8Length(utf8);
-        if (sanitizedLen == 0)
+        if (CountNormalizedUtf8Length(utf8) == 0)
         {
             return CancelMarkedText();
         }
 
+        FlushMismatchedExplicitImeBaseline(replaceStartByte, replaceLengthByte);
+        CapturePreImeBaselineIfNeeded(replaceStartByte, replaceLengthByte);
+        bool wasMarked = _markedLengthByte > 0;
         int insertAt = PrepareReplacementForIme(replaceStartByte, replaceLengthByte);
-        InsertSanitizedAt(insertAt, utf8, sanitizedLen);
+        int availableBytes = Math.Max(0, _maxLengthBytes - _length);
+        int clampedRawLen = ClampRawToNormalizedMaxBytes(utf8, availableBytes, out int sanitizedLen);
+        if (sanitizedLen == 0)
+        {
+            bool hadRemoved = _hasImeUndoBaseline && _preImeRemovedLen > 0;
+            ClearMarkedStateCore();
+            CommitImeUndoDelta(insertAt, ReadOnlySpan<byte>.Empty);
+            if (hadRemoved)
+            {
+                _hasExternalValue = false;
+                _lastExternalValue = null;
+                IsDirtySinceFocus = true;
+                BumpTextRevision();
+            }
+            else if (wasMarked)
+            {
+                BumpTextRevision();
+            }
+
+            return hadRemoved || wasMarked;
+        }
+
+        InsertSanitizedAt(insertAt, utf8[..clampedRawLen], sanitizedLen);
 
         _markedStartByte = insertAt;
         _markedLengthByte = sanitizedLen;
 
         ReadOnlySpan<byte> markedSpan = _bytes.AsSpan(_markedStartByte, _markedLengthByte);
-        int selStart = ClampToScalarBoundary(markedSpan, Math.Clamp(selectedOffsetBytes, 0, _markedLengthByte));
-        int selEnd = ClampToScalarBoundary(markedSpan, Math.Clamp(selectedOffsetBytes + Math.Max(0, selectedLengthBytes), selStart, _markedLengthByte));
+        int selStart = Utf8TextSegmentation.ClampToGraphemeBoundary(markedSpan, Math.Clamp(selectedOffsetBytes, 0, _markedLengthByte));
+        int selEnd = Utf8TextSegmentation.ClampToGraphemeBoundary(
+            markedSpan,
+            Math.Clamp(selectedOffsetBytes + Math.Max(0, selectedLengthBytes), selStart, _markedLengthByte));
         _markedSelectedOffsetByte = selStart;
         _markedSelectedLengthByte = selEnd - selStart;
 
@@ -100,20 +146,25 @@ public sealed partial class TextInputBuffer
             return false;
         }
 
-        int sanitizedLen = CountNormalizedUtf8Length(utf8);
+        FlushMismatchedExplicitImeBaseline(replaceStartByte, replaceLengthByte);
+        CapturePreImeBaselineIfNeeded(replaceStartByte, replaceLengthByte);
         int insertAt = PrepareReplacementForIme(replaceStartByte, replaceLengthByte);
         ClearMarkedStateCore();
 
+        int availableBytes = Math.Max(0, _maxLengthBytes - _length);
+        int clampedRawLen = ClampRawToNormalizedMaxBytes(utf8, availableBytes, out int sanitizedLen);
         if (sanitizedLen > 0)
         {
-            InsertSanitizedAt(insertAt, utf8, sanitizedLen);
+            InsertSanitizedAt(insertAt, utf8[..clampedRawLen], sanitizedLen);
         }
 
         _caret = insertAt + sanitizedLen;
         _selectionAnchor = _caret;
+        CommitImeUndoDelta(insertAt, _bytes.AsSpan(insertAt, sanitizedLen));
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
+        PreferredCaretX = -1f;
         BumpTextRevision();
         return true;
     }
@@ -126,10 +177,13 @@ public sealed partial class TextInputBuffer
             return false;
         }
 
-        int end = _markedStartByte + _markedLengthByte;
+        int start = _markedStartByte;
+        int end = Math.Min(_length, _markedStartByte + _markedLengthByte);
+        int committedLen = Math.Max(0, end - start);
         ClearMarkedStateCore();
-        _caret = Math.Min(end, _length);
+        _caret = end;
         _selectionAnchor = _caret;
+        CommitImeUndoDelta(start, _bytes.AsSpan(start, committedLen));
         _hasExternalValue = false;
         _lastExternalValue = null;
         IsDirtySinceFocus = true;
@@ -144,8 +198,8 @@ public sealed partial class TextInputBuffer
             return false;
         }
 
-        int start = _markedStartByte;
-        int end = Math.Min(_length, _markedStartByte + _markedLengthByte);
+        int start = Math.Clamp(_markedStartByte, 0, _length);
+        int end = Math.Clamp(_markedStartByte + _markedLengthByte, start, _length);
         int tail = _length - end;
         if (tail > 0)
         {
@@ -153,9 +207,25 @@ public sealed partial class TextInputBuffer
         }
 
         _length -= (end - start);
-        _caret = start;
-        _selectionAnchor = start;
         ClearMarkedStateCore();
+
+        if (_hasImeUndoBaseline && _preImeRemovedLen == 0)
+        {
+            ReadOnlySpan<byte> cur = Utf8Span;
+            _caret = Utf8TextSegmentation.ClampToGraphemeBoundary(cur, Math.Clamp(_preImeCaret, 0, _length));
+            _selectionAnchor = Utf8TextSegmentation.ClampToGraphemeBoundary(cur, Math.Clamp(_preImeAnchor, 0, _length));
+            DiscardPreImeBaseline();
+        }
+        else
+        {
+            _caret = start;
+            _selectionAnchor = start;
+            CommitImeUndoDelta(start, ReadOnlySpan<byte>.Empty);
+            _hasExternalValue = false;
+            _lastExternalValue = null;
+            IsDirtySinceFocus = true;
+        }
+
         BumpTextRevision();
         return true;
     }
@@ -163,13 +233,15 @@ public sealed partial class TextInputBuffer
     /// <summary>Returns the UTF-16 code-unit length of the current UTF-8 buffer (0 B GC).</summary>
     public int GetUtf16Length() => Utf8ByteToUtf16Index(Utf8Span, _length);
 
-    /// <summary>Sets selection anchor and caret to valid UTF-8 scalar boundaries (0 B GC).</summary>
+    /// <summary>Sets selection anchor and caret to valid UAX #29 extended grapheme cluster boundaries (0 B GC).</summary>
     public void SetSelectionBytes(int startByte, int endByte)
     {
         ClearMarkedStateCore();
+        DiscardPreImeBaseline();
+        BreakUndoCoalescing();
         ReadOnlySpan<byte> span = Utf8Span;
-        int clampedStart = ClampToScalarBoundary(span, Math.Clamp(startByte, 0, _length));
-        int clampedEnd = ClampToScalarBoundary(span, Math.Clamp(endByte, clampedStart, _length));
+        int clampedStart = Utf8TextSegmentation.ClampToGraphemeBoundary(span, Math.Clamp(startByte, 0, _length));
+        int clampedEnd = Utf8TextSegmentation.ClampToGraphemeBoundary(span, Math.Clamp(endByte, clampedStart, _length));
         _selectionAnchor = clampedStart;
         _caret = clampedEnd;
     }
@@ -253,9 +325,53 @@ public sealed partial class TextInputBuffer
         Span<byte> encoded = stackalloc byte[4];
         int offset = 0;
         int totalLen = prefix.Length + suffix.Length;
-        foreach (Rune rune in value.EnumerateRunes())
+        for (int idx = 0; idx < value.Length;)
         {
-            int len = rune.EncodeToUtf8(encoded);
+            char ch = value[idx];
+            if (!IsMultiline)
+            {
+                if (ch is '\r' or '\n')
+                {
+                    idx++;
+                    continue;
+                }
+            }
+            else if (ch == '\r')
+            {
+                if (idx + 1 < value.Length && value[idx + 1] == '\n')
+                {
+                    idx++;
+                    continue;
+                }
+
+                if (offset >= totalLen)
+                {
+                    return false;
+                }
+
+                byte expLf = offset < prefix.Length ? prefix[offset] : suffix[offset - prefix.Length];
+                if (expLf != (byte)'\n')
+                {
+                    return false;
+                }
+
+                offset++;
+                idx++;
+                continue;
+            }
+
+            int len;
+            if (Rune.TryGetRuneAt(value, idx, out Rune rune))
+            {
+                idx += rune.Utf16SequenceLength;
+                len = rune.EncodeToUtf8(encoded);
+            }
+            else
+            {
+                idx++;
+                len = Rune.ReplacementChar.EncodeToUtf8(encoded);
+            }
+
             if (offset + len > totalLen)
             {
                 return false;
@@ -307,8 +423,10 @@ public sealed partial class TextInputBuffer
     private int ApplyExplicitReplacementRange(int replaceStartByte, int replaceLengthByte)
     {
         ReadOnlySpan<byte> cur = _bytes.AsSpan(0, _length);
-        int start = ClampToScalarBoundary(cur, Math.Clamp(replaceStartByte, 0, _length));
-        int end = ClampToScalarBoundary(cur, Math.Clamp(replaceStartByte + Math.Max(0, replaceLengthByte), start, _length));
+        int start = Utf8TextSegmentation.ClampToGraphemeBoundary(cur, Math.Clamp(replaceStartByte, 0, _length));
+        int end = Utf8TextSegmentation.ClampToGraphemeBoundary(
+            cur,
+            Math.Clamp(replaceStartByte + Math.Max(0, replaceLengthByte), start, _length));
         int removed = end - start;
         if (removed > 0)
         {
@@ -352,5 +470,261 @@ public sealed partial class TextInputBuffer
         }
 
         return len;
+    }
+
+    private void FlushMismatchedExplicitImeBaseline(int replaceStartByte, int replaceLengthByte)
+    {
+        if (replaceStartByte < 0 || !_hasImeUndoBaseline)
+        {
+            return;
+        }
+
+        ReadOnlySpan<byte> cur = _bytes.AsSpan(0, _length);
+        int clampedStart = Utf8TextSegmentation.ClampToGraphemeBoundary(cur, Math.Clamp(replaceStartByte, 0, _length));
+        int clampedEnd = Utf8TextSegmentation.ClampToGraphemeBoundary(
+            cur,
+            Math.Clamp(replaceStartByte + Math.Max(0, replaceLengthByte), clampedStart, _length));
+
+        if (_markedLengthByte > 0)
+        {
+            int markedEnd = Math.Min(_length, _markedStartByte + _markedLengthByte);
+            if (clampedStart == _markedStartByte && clampedEnd == markedEnd)
+            {
+                return;
+            }
+
+            _ = UnmarkText();
+        }
+        else
+        {
+            DiscardPreImeBaseline();
+        }
+    }
+
+    private void CapturePreImeBaselineIfNeeded(int replaceStartByte, int replaceLengthByte)
+    {
+        if (_hasImeUndoBaseline || _suppressUndoRecording)
+        {
+            return;
+        }
+
+        _preImeCaret = _caret;
+        _preImeAnchor = _selectionAnchor;
+
+        int removeStart;
+        int removeEnd;
+        if (replaceStartByte >= 0)
+        {
+            ReadOnlySpan<byte> cur = Utf8Span;
+            removeStart = Utf8TextSegmentation.ClampToGraphemeBoundary(cur, Math.Clamp(replaceStartByte, 0, _length));
+            removeEnd = Utf8TextSegmentation.ClampToGraphemeBoundary(
+                cur,
+                Math.Clamp(replaceStartByte + Math.Max(0, replaceLengthByte), removeStart, _length));
+        }
+        else if (_markedLengthByte > 0)
+        {
+            removeStart = _markedStartByte;
+            removeEnd = Math.Min(_length, _markedStartByte + _markedLengthByte);
+        }
+        else if (HasSelection)
+        {
+            removeStart = SelectionStart;
+            removeEnd = SelectionEnd;
+        }
+        else
+        {
+            removeStart = _caret;
+            removeEnd = _caret;
+        }
+
+        _preImeOffset = removeStart;
+        _preImeRemovedLen = removeEnd - removeStart;
+        _preImeExceedsUndoBudget = false;
+        if (_preImeRemovedLen > DefaultMaxUndoBytes)
+        {
+            _preImeExceedsUndoBudget = true;
+        }
+        else if (_preImeRemovedLen > 0)
+        {
+            WritePreImeRemoved(_bytes.AsSpan(removeStart, _preImeRemovedLen));
+        }
+
+        _hasImeUndoBaseline = true;
+    }
+
+    private void WritePreImeRemoved(ReadOnlySpan<byte> src)
+    {
+        if (src.Length <= SlabPageSizeBytes)
+        {
+            if (_preImeSmallScratch is null || _preImeSmallScratch.Length < src.Length)
+            {
+                int nextCap = Math.Min(SlabPageSizeBytes, Math.Max(64, (int)BitOperations.RoundUpToPowerOf2((uint)src.Length)));
+                _preImeSmallScratch = new byte[nextCap];
+            }
+
+            src.CopyTo(_preImeSmallScratch);
+            return;
+        }
+
+        _preImeLargePages ??= new byte[]?[SlabPageCount];
+        int remaining = src.Length;
+        int srcPos = 0;
+        int pageIdx = 0;
+        while (remaining > 0)
+        {
+            byte[] page = _preImeLargePages[pageIdx] ??= new byte[SlabPageSizeBytes];
+            int chunk = Math.Min(SlabPageSizeBytes, remaining);
+            src.Slice(srcPos, chunk).CopyTo(page);
+            srcPos += chunk;
+            remaining -= chunk;
+            pageIdx++;
+        }
+    }
+
+    private void CopyPreImeRemovedTo(Span<byte> dst)
+    {
+        int len = dst.Length;
+        if (len <= 0)
+        {
+            return;
+        }
+
+        if (len <= SlabPageSizeBytes)
+        {
+            _preImeSmallScratch.AsSpan(0, len).CopyTo(dst);
+            return;
+        }
+
+        int remaining = len;
+        int dstPos = 0;
+        int pageIdx = 0;
+        while (remaining > 0)
+        {
+            int chunk = Math.Min(SlabPageSizeBytes, remaining);
+            _preImeLargePages![pageIdx].AsSpan(0, chunk).CopyTo(dst.Slice(dstPos, chunk));
+            dstPos += chunk;
+            remaining -= chunk;
+            pageIdx++;
+        }
+    }
+
+    private void DiscardPreImeBaseline()
+    {
+        _hasImeUndoBaseline = false;
+        _preImeExceedsUndoBudget = false;
+        _preImeRemovedLen = 0;
+    }
+
+    private unsafe void CommitImeUndoDelta(int commitOffset, ReadOnlySpan<byte> committedBytes)
+    {
+        if (_suppressUndoRecording)
+        {
+            DiscardPreImeBaseline();
+            return;
+        }
+
+        if (_hasImeUndoBaseline && _preImeExceedsUndoBudget)
+        {
+            ClearHistory();
+            return;
+        }
+
+        int offset = _hasImeUndoBaseline ? _preImeOffset : commitOffset;
+        int beforeCaret = _hasImeUndoBaseline ? _preImeCaret : commitOffset;
+        int beforeAnchor = _hasImeUndoBaseline ? _preImeAnchor : commitOffset;
+        int removedLen = _hasImeUndoBaseline ? _preImeRemovedLen : 0;
+
+        if (removedLen <= 0)
+        {
+            CommitImeUndoDeltaCore(offset, ReadOnlySpan<byte>.Empty, committedBytes, beforeCaret, beforeAnchor);
+            return;
+        }
+
+        if (removedLen <= SlabPageSizeBytes)
+        {
+            CommitImeUndoDeltaCore(offset, _preImeSmallScratch.AsSpan(0, removedLen), committedBytes, beforeCaret, beforeAnchor);
+            return;
+        }
+
+        byte* tmp = null;
+        try
+        {
+            tmp = (byte*)NativeMemory.Alloc((nuint)removedLen);
+            var removedSpan = new Span<byte>(tmp, removedLen);
+            CopyPreImeRemovedTo(removedSpan);
+            CommitImeUndoDeltaCore(offset, removedSpan, committedBytes, beforeCaret, beforeAnchor);
+        }
+        finally
+        {
+            if (tmp != null)
+            {
+                NativeMemory.Free(tmp);
+            }
+        }
+    }
+
+    private void CommitImeUndoDeltaCore(
+        int offset,
+        ReadOnlySpan<byte> removed,
+        ReadOnlySpan<byte> committedBytes,
+        int beforeCaret,
+        int beforeAnchor)
+    {
+        DiscardPreImeBaseline();
+        BreakUndoCoalescing();
+
+        if (removed.Length == 0 && committedBytes.Length == 0)
+        {
+            return;
+        }
+
+        if (removed.SequenceEqual(committedBytes) && beforeCaret == _caret && beforeAnchor == _selectionAnchor)
+        {
+            return;
+        }
+
+        _ = RecordUndoDelta(
+            offset,
+            removed,
+            committedBytes,
+            beforeCaret,
+            beforeAnchor,
+            _caret,
+            _selectionAnchor,
+            UndoEditKind.Other,
+            allowCoalescing: false);
+        BreakUndoCoalescing();
+    }
+
+    private void RestorePreImeBufferInPlace(out int beforeCaret, out int beforeAnchor)
+    {
+        beforeCaret = _hasImeUndoBaseline ? _preImeCaret : _caret;
+        beforeAnchor = _hasImeUndoBaseline ? _preImeAnchor : _selectionAnchor;
+
+        int markStart = _markedLengthByte > 0
+            ? Math.Clamp(_markedStartByte, 0, _length)
+            : (_hasImeUndoBaseline ? Math.Clamp(_preImeOffset, 0, _length) : _caret);
+        int markEnd = _markedLengthByte > 0
+            ? Math.Clamp(_markedStartByte + _markedLengthByte, markStart, _length)
+            : markStart;
+        int markLen = markEnd - markStart;
+        int restoreLen = _hasImeUndoBaseline ? _preImeRemovedLen : 0;
+
+        int tailLen = _length - markEnd;
+        int newTotal = _length - markLen + restoreLen;
+        EnsureCapacity(newTotal);
+        if (tailLen > 0 && restoreLen != markLen)
+        {
+            _bytes.AsSpan(markEnd, tailLen).CopyTo(_bytes.AsSpan(markStart + restoreLen, tailLen));
+        }
+
+        if (restoreLen > 0)
+        {
+            CopyPreImeRemovedTo(_bytes.AsSpan(markStart, restoreLen));
+        }
+
+        _length = newTotal;
+        ClearMarkedStateCore();
+        DiscardPreImeBaseline();
     }
 }

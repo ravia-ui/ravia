@@ -358,9 +358,9 @@ public sealed partial class TextInputStateTable
 
         if (slot.IsPassword)
         {
-            int scalars = slot.Buffer.CountScalarsUpTo(byteIndex);
+            int graphemes = slot.Buffer.CountGraphemesUpTo(byteIndex);
             float glyphAdvance = MeasureSingleMaskAdvance(slot, metrics);
-            return scalars * glyphAdvance;
+            return graphemes * glyphAdvance;
         }
 
         if (metrics is not null)
@@ -375,12 +375,12 @@ public sealed partial class TextInputStateTable
         }
 
         // Deterministic fallback when no native metrics provider is attached (pure unit tests).
-        return slot.Buffer.CountScalarsUpTo(byteIndex) * (slot.FontSize * 0.6f);
+        return slot.Buffer.CountGraphemesUpTo(byteIndex) * (slot.FontSize * 0.6f);
     }
 
     /// <summary>
     /// Hit-tests a logical X coordinate (relative to the text origin, already adjusted for horizontal scroll)
-    /// returning a valid UTF-8 scalar boundary byte offset.
+    /// returning a valid UAX #29 extended grapheme cluster boundary byte offset.
     /// </summary>
     internal static int HitTestX(TextInputSlot slot, float textLocalX, ITextMetricsProvider? metrics)
     {
@@ -392,24 +392,25 @@ public sealed partial class TextInputStateTable
         if (slot.IsPassword)
         {
             float glyphAdvance = MathF.Max(1f, MeasureSingleMaskAdvance(slot, metrics));
-            int scalarIdx = (int)MathF.Round(textLocalX / glyphAdvance, MidpointRounding.AwayFromZero);
-            return slot.Buffer.ScalarIndexToByteOffset(scalarIdx);
+            int graphemeIdx = (int)MathF.Round(textLocalX / glyphAdvance, MidpointRounding.AwayFromZero);
+            return slot.Buffer.GraphemeIndexToByteOffset(graphemeIdx);
         }
 
         if (metrics is not null)
         {
-            return metrics.HitTestX(
+            int nativeOffset = metrics.HitTestX(
                 slot.Buffer.Utf8Span,
                 textLocalX,
                 slot.FontSize,
                 slot.LineHeight,
                 slot.FontWeight,
                 slot.DpiScale);
+            return Utf8TextSegmentation.ClampToGraphemeBoundary(slot.Buffer.Utf8Span, nativeOffset);
         }
 
         float approxAdvance = MathF.Max(1f, slot.FontSize * 0.6f);
-        int approxScalar = (int)MathF.Round(textLocalX / approxAdvance, MidpointRounding.AwayFromZero);
-        return slot.Buffer.ScalarIndexToByteOffset(approxScalar);
+        int approxGrapheme = (int)MathF.Round(textLocalX / approxAdvance, MidpointRounding.AwayFromZero);
+        return slot.Buffer.GraphemeIndexToByteOffset(approxGrapheme);
     }
 
     /// <summary>Adjusts scroll offset so the active caret stays visible inside the inner box.</summary>
