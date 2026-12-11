@@ -529,6 +529,36 @@ public sealed partial class AnimationPool
         return anyStepped;
     }
 
+    private void RollbackColorAndSnapshotFromAccessSeq(ulong accessSeqBefore, uint currentFrame)
+    {
+        if (_allocatedColorCount > 0)
+        {
+            for (int i = 0; i < _colorSlots.Length; i++)
+            {
+                if (_colorSlots[i].IsAllocated &&
+                    _colorSlots[i].VisitedFrame == currentFrame &&
+                    _colorSlots[i].LastAccessSeq > accessSeqBefore)
+                {
+                    ReleaseColorSlotAt(i);
+                }
+            }
+        }
+
+        if (_allocatedSnapshotCount > 0)
+        {
+            for (int i = 0; i < _snapshotSlots.Length; i++)
+            {
+                if (_snapshotSlots[i].IsAllocated &&
+                    _snapshotSlots[i].VisitedFrame == currentFrame &&
+                    _snapshotSlots[i].LastAccessSeq > accessSeqBefore)
+                {
+                    _snapshotSlots[i] = default;
+                    _allocatedSnapshotCount--;
+                }
+            }
+        }
+    }
+
     private void TouchColorAndSnapshotSlots(ComponentId ownerId, uint currentFrame)
     {
         if (_allocatedColorCount > 0)

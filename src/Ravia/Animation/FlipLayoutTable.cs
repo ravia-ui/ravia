@@ -226,6 +226,30 @@ public sealed partial class FlipLayoutTable
         return anyStepped;
     }
 
+    internal void RollbackNodesFrom(uint minNodeIndex, uint currentFrame)
+    {
+        if (_inUseCount == 0 || _slots is null || currentFrame == 0)
+        {
+            return;
+        }
+
+        FlipSlot[] slots = _slots;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            ref FlipSlot slot = ref slots[i];
+            if (slot.InUse && slot.VisitedFrame == currentFrame && slot.NodeIndex >= minNodeIndex)
+            {
+                if (slot.IsActive)
+                {
+                    _activeCount--;
+                }
+
+                slot = default;
+                _inUseCount--;
+            }
+        }
+    }
+
     /// <summary>Prunes FLIP slots not visited on <paramref name="currentFrame"/> (called once per committed frame, 0 B GC).</summary>
     public void PruneUnvisited(uint currentFrame)
     {

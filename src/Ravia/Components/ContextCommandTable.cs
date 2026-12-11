@@ -18,10 +18,14 @@ public sealed class ContextCommandTable
         public UiEventKind EventKind;
         public UiCommand Command;
         public uint LastVisitedFrame;
+        public ulong LastBindSeq;
     }
 
     private Entry[] _entries = new Entry[InitialCapacity];
     private int _count;
+    private ulong _bindSeq;
+
+    internal ulong CurrentBindSeq => _bindSeq;
 
     /// <summary>Number of currently active bound context commands.</summary>
     public int ActiveCount
@@ -76,6 +80,7 @@ public sealed class ContextCommandTable
             {
                 e.Command = command;
                 e.LastVisitedFrame = currentFrame;
+                e.LastBindSeq = ++_bindSeq;
                 return;
             }
         }
@@ -90,6 +95,7 @@ public sealed class ContextCommandTable
             EventKind = kind,
             Command = command,
             LastVisitedFrame = currentFrame,
+            LastBindSeq = ++_bindSeq,
         };
     }
 
@@ -151,6 +157,17 @@ public sealed class ContextCommandTable
         for (int i = 0; i < _count; i++)
         {
             if (_entries[i].Active && _entries[i].LastVisitedFrame != currentFrame)
+            {
+                _entries[i] = default;
+            }
+        }
+    }
+
+    internal void RollbackFromBindSeq(ulong bindSeqBefore)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            if (_entries[i].Active && _entries[i].LastBindSeq > bindSeqBefore)
             {
                 _entries[i] = default;
             }
@@ -388,6 +405,25 @@ internal sealed class LayoutSettleWaiterTable
         for (int i = 0; i < _count; i++)
         {
             if (_waiters[i].Active && _waiters[i].LastVisitedFrame != currentFrame)
+            {
+                _waiters[i] = default;
+            }
+        }
+    }
+
+    public void RollbackNodesFrom(uint minNodeIndex, uint currentFrame)
+    {
+        if (_count == 0 || currentFrame == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _count; i++)
+        {
+            if (_waiters[i].Active &&
+                _waiters[i].LastVisitedFrame == currentFrame &&
+                _waiters[i].NodeIndex != ElementNode.NoneIndex &&
+                _waiters[i].NodeIndex >= minNodeIndex)
             {
                 _waiters[i] = default;
             }

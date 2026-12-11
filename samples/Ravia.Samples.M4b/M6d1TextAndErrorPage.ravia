@@ -1,0 +1,264 @@
+@using System.Text
+@using Ravia.Controls
+
+<ScrollView Class="flex-1 w-full bg-app">
+    <Col Class="w-full min-w-0 p-5 gap-5">
+        <Col Class="w-full min-w-0 gap-1">
+            <Text Class="text-2xl font-bold text-primary">M6d.1 — Text Editing Polish &amp; ErrorBoundary</Text>
+            <Text Class="text-sm text-secondary">Bounded zero-GC 64-step Undo/Redo ring, &gt;2 KB unmanaged clipboard paste, UAX #29 extended grapheme cluster &amp; Unicode word navigation, and in-frame ErrorBoundary fault isolation.</Text>
+        </Col>
+
+        @* 1. Single-Line <TextInput>: UAX #29 Grapheme & Word Stepping + Undo/Redo *@
+        <Col Class="w-full min-w-0 p-4 rounded-xl bg-surface border border-subtle gap-3">
+            <Row Class="w-full min-w-0 items-center justify-between gap-2 flex-wrap">
+                <Text Class="text-base font-bold text-primary">UAX #29 Grapheme Clusters &amp; Word Navigation</Text>
+                <Text Class="text-xs text-secondary">@($"Caret: grapheme {HeadlineCaretGrapheme}/{HeadlineGraphemeCount} (byte {HeadlineCaretByte}/{HeadlineByteLength}) · Undo={CanUndoInput(SingleLineKey)} · Redo={CanRedoInput(SingleLineKey)}")</Text>
+            </Row>
+            <TextInput @key="SingleLineKey"
+                       @bind-Value="_headline"
+                       TestId="m6d1-headline-input"
+                       Placeholder="Edit ZWJ emoji 👨‍👩‍👧‍👦 🏳️‍🌈 🇵🇱🇺🇸 and combining marks..."
+                       Class="w-full min-w-0 px-3 py-2 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-sm text-primary" />
+            <Row Class="w-full min-w-0 gap-2 flex-wrap">
+                <Button TestId="m6d1-headline-undo" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="UndoHeadline">
+                    <Text Class="text-xs font-semibold text-primary">Undo</Text>
+                </Button>
+                <Button TestId="m6d1-headline-redo" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="RedoHeadline">
+                    <Text Class="text-xs font-semibold text-primary">Redo</Text>
+                </Button>
+                <Button TestId="m6d1-step-grapheme-left" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="StepHeadlineGraphemeLeft">
+                    <Text Class="text-xs font-semibold text-primary">Prev Grapheme</Text>
+                </Button>
+                <Button TestId="m6d1-step-grapheme-right" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="StepHeadlineGraphemeRight">
+                    <Text Class="text-xs font-semibold text-primary">Next Grapheme</Text>
+                </Button>
+                <Button TestId="m6d1-step-word-right" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="StepHeadlineWordRight">
+                    <Text Class="text-xs font-semibold text-primary">Next Word</Text>
+                </Button>
+                <Button TestId="m6d1-append-zwj" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-[#1D4ED8] items-center justify-center" OnClick="InsertZwjPreset">
+                    <Text Class="text-xs font-semibold text-[#FFFFFF]">Insert 👨‍👩‍👧‍👦 🏳️‍🌈 é</Text>
+                </Button>
+            </Row>
+        </Col>
+
+        @* 2. Multi-Line <TextArea>: >2 KB Large UTF-8 Document Paste & Undo/Redo *@
+        <Col Class="w-full min-w-0 p-4 rounded-xl bg-surface border border-subtle gap-3">
+            <Row Class="w-full min-w-0 items-center justify-between gap-2 flex-wrap">
+                <Text Class="text-base font-bold text-primary">Large UTF-8 Document Paste (&gt; 2 KB) &amp; TextArea Undo/Redo</Text>
+                <Text Class="text-xs text-secondary">@($"{DocumentByteLength:N0} UTF-8 bytes · {DocumentGraphemeCount:N0} graphemes · Undo={CanUndoInput(DocumentAreaKey)} · Redo={CanRedoInput(DocumentAreaKey)}")</Text>
+            </Row>
+            <TextArea @key="DocumentAreaKey"
+                      @bind-Value="_document"
+                      Rows="5"
+                      TestId="m6d1-doc-textarea"
+                      Placeholder="Click 'Paste 12 KB Sample Document' or press Cmd/Ctrl+V..."
+                      Class="w-full min-w-0 p-3 min-h-[120px] rounded-lg bg-surface-elevated border border-subtle text-sm text-primary" />
+            <Row Class="w-full min-w-0 gap-2 flex-wrap">
+                <Button TestId="m6d1-paste-12kb" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-[#1D4ED8] items-center justify-center" OnClick="Paste12KbSampleDocument">
+                    <Text Class="text-xs font-semibold text-[#FFFFFF]">Paste 12 KB Sample Document</Text>
+                </Button>
+                <Button TestId="m6d1-doc-undo" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="UndoDocument">
+                    <Text Class="text-xs font-semibold text-primary">Undo</Text>
+                </Button>
+                <Button TestId="m6d1-doc-redo" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="RedoDocument">
+                    <Text Class="text-xs font-semibold text-primary">Redo</Text>
+                </Button>
+            </Row>
+        </Col>
+
+        @* 3. Password <TextInput IsPassword="true">: 1 Bullet per UAX #29 Grapheme + Undo/Redo *@
+        <Col Class="w-full min-w-0 p-4 rounded-xl bg-surface border border-subtle gap-3">
+            <Row Class="w-full min-w-0 items-center justify-between gap-2 flex-wrap">
+                <Text Class="text-base font-bold text-primary">Password Grapheme Masking (1 Bullet per Cluster)</Text>
+                <Text Class="text-xs text-secondary">@($"{PasswordGraphemeCount} mask bullets ({PasswordByteLength} UTF-8 bytes) · Undo={CanUndoInput(PasswordKey)} · Redo={CanRedoInput(PasswordKey)}")</Text>
+            </Row>
+            <TextInput @key="PasswordKey"
+                       IsPassword="true"
+                       @bind-Value="_secret"
+                       TestId="m6d1-password-input"
+                       Placeholder="Password masks ZWJ emoji as 1 bullet..."
+                       Class="w-full min-w-0 px-3 py-2 min-h-11 rounded-lg bg-surface-elevated border border-subtle text-sm text-primary" />
+            <Row Class="w-full min-w-0 gap-2 flex-wrap">
+                <Button TestId="m6d1-pwd-append-emoji" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="AppendEmojiToPassword">
+                    <Text Class="text-xs font-semibold text-primary">Append 👨‍👩‍👧‍👦</Text>
+                </Button>
+                <Button TestId="m6d1-pwd-undo" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="UndoPassword">
+                    <Text Class="text-xs font-semibold text-primary">Undo</Text>
+                </Button>
+                <Button TestId="m6d1-pwd-redo" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="RedoPassword">
+                    <Text Class="text-xs font-semibold text-primary">Redo</Text>
+                </Button>
+            </Row>
+        </Col>
+
+        @* 4. <ErrorBoundary> Subtree Fault Isolation & Live Recovery *@
+        <Col Class="w-full min-w-0 p-4 rounded-xl bg-surface border border-subtle gap-3">
+            <Row Class="w-full min-w-0 items-center justify-between gap-2 flex-wrap">
+                <Col Class="min-w-0 flex-1 gap-1">
+                    <Text Class="text-base font-bold text-primary">ErrorBoundary Fault Isolation &amp; Arena Rollback</Text>
+                    <Text Class="text-xs text-secondary">@($"Healthy sibling ticks: {_healthyTicks} · Caught subtree faults: {_caughtFaultCount}")</Text>
+                </Col>
+                <Row Class="gap-2 flex-wrap">
+                    <Button TestId="m6d1-healthy-tick" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-surface-elevated border border-subtle items-center justify-center" OnClick="IncrementHealthyTick">
+                        <Text Class="text-xs font-semibold text-primary">+1 Healthy Tick</Text>
+                    </Button>
+                    <Button TestId="m6d1-trigger-crash" Class="px-3 py-2 min-w-11 min-h-11 rounded-lg bg-[#B91C1C] items-center justify-center" OnClick="TriggerSubtreeCrash">
+                        <Text Class="text-xs font-semibold text-[#FFFFFF]">Trigger Subtree Crash</Text>
+                    </Button>
+                </Row>
+            </Row>
+
+            <ErrorBoundary RecoverKey="@_recoverKey" OnError="OnBoundaryError">
+                <ChildContent>
+                    <FaultyTelemetryWidget SimulateCrash="@_simulateCrash" HealthyTicks="@_healthyTicks" />
+                </ChildContent>
+                <ErrorContent Context="ex">
+                    <Row TestId="m6d1-error-fallback" Class="w-full min-w-0 p-4 rounded-xl bg-surface-elevated border border-danger gap-3 items-center justify-between flex-wrap">
+                        <Col Class="min-w-0 flex-1 gap-1">
+                            <Text Class="text-sm font-bold text-primary">Telemetry Subtree Isolated</Text>
+                            <Text Class="text-xs text-secondary">@($"Caught {ex.GetType().Name}: {ex.Message}")</Text>
+                        </Col>
+                        <Button TestId="m6d1-recover-btn" Class="px-4 py-2 min-w-11 min-h-11 rounded-lg bg-[#1D4ED8] items-center justify-center" OnClick="RecoverSubtree">
+                            <Text Class="text-xs font-semibold text-[#FFFFFF]">Recover / Retry</Text>
+                        </Button>
+                    </Row>
+                </ErrorContent>
+            </ErrorBoundary>
+        </Col>
+    </Col>
+</ScrollView>
+
+@code {
+    private const uint SingleLineKey = 0x6D10_0001u;
+    private const uint DocumentAreaKey = 0x6D10_0002u;
+    private const uint PasswordKey = 0x6D10_0003u;
+
+    private static readonly byte[] Sample12KbDocumentUtf8 = BuildSample12KbDocumentUtf8();
+
+    private string _headline = "Cześć, świat! 👨‍👩‍👧‍👦 🏳️‍🌈 🇵🇱🇺🇸 don't split e\u0301";
+    private string _document = "Line 1: Cmd/Ctrl+Z undoes coalesced typing bursts.\nLine 2: Click 'Paste 12 KB Sample Document' to test >2 KB zero-LOH UTF-8 paste.";
+    private string _secret = "pass👨‍👩‍👧‍👦!";
+    private bool _simulateCrash;
+    private int _recoverKey;
+    private int _healthyTicks = 1;
+    private int _caughtFaultCount;
+
+    private int HeadlineByteLength => TryGetInputCaretInfo(SingleLineKey, out int b, out _, out _, out _) ? b : Encoding.UTF8.GetByteCount(_headline);
+    private int HeadlineCaretByte => TryGetInputCaretInfo(SingleLineKey, out _, out int cb, out _, out _) ? cb : 0;
+    private int HeadlineGraphemeCount => TryGetInputCaretInfo(SingleLineKey, out _, out _, out int g, out _) ? g : 34;
+    private int HeadlineCaretGrapheme => TryGetInputCaretInfo(SingleLineKey, out _, out _, out _, out int cg) ? cg : 0;
+
+    private int DocumentByteLength => TryGetInputCaretInfo(DocumentAreaKey, out int b, out _, out _, out _) ? b : Encoding.UTF8.GetByteCount(_document);
+    private int DocumentGraphemeCount => TryGetInputCaretInfo(DocumentAreaKey, out _, out _, out int g, out _) ? g : _document.Length;
+
+    private int PasswordByteLength => TryGetInputCaretInfo(PasswordKey, out int b, out _, out _, out _) ? b : Encoding.UTF8.GetByteCount(_secret);
+    private int PasswordGraphemeCount => TryGetInputCaretInfo(PasswordKey, out _, out _, out int g, out _) ? g : 6;
+
+    private void UndoHeadline() => _ = TryUndoInput(SingleLineKey);
+    private void RedoHeadline() => _ = TryRedoInput(SingleLineKey);
+    private void StepHeadlineGraphemeLeft() => _ = TryMoveInputCaret(SingleLineKey, direction: -1);
+    private void StepHeadlineGraphemeRight() => _ = TryMoveInputCaret(SingleLineKey, direction: 1);
+    private void StepHeadlineWordRight() => _ = TryMoveInputCaret(SingleLineKey, direction: 1, word: true);
+    private void InsertZwjPreset() => _ = TryPasteInputUtf8(SingleLineKey, " 👨‍👩‍👧‍👦 🏳️‍🌈 e\u0301"u8);
+
+    private void Paste12KbSampleDocument()
+    {
+        Clipboard?.WriteUtf8(Sample12KbDocumentUtf8);
+        _ = TryPasteInputUtf8(DocumentAreaKey, Sample12KbDocumentUtf8);
+    }
+
+    private void UndoDocument() => _ = TryUndoInput(DocumentAreaKey);
+    private void RedoDocument() => _ = TryRedoInput(DocumentAreaKey);
+
+    private void AppendEmojiToPassword() => _ = TryPasteInputUtf8(PasswordKey, "👨‍👩‍👧‍👦"u8);
+    private void UndoPassword() => _ = TryUndoInput(PasswordKey);
+    private void RedoPassword() => _ = TryRedoInput(PasswordKey);
+
+    private void IncrementHealthyTick()
+    {
+        _healthyTicks++;
+        StateHasChanged();
+    }
+
+    private void TriggerSubtreeCrash()
+    {
+        _simulateCrash = true;
+        StateHasChanged();
+    }
+
+    private void RecoverSubtree()
+    {
+        _simulateCrash = false;
+        _recoverKey++;
+        StateHasChanged();
+    }
+
+    private void OnBoundaryError(Exception ex)
+    {
+        _ = ex;
+        _caughtFaultCount++;
+        StateHasChanged();
+    }
+
+    private static byte[] BuildSample12KbDocumentUtf8()
+    {
+        var sb = new StringBuilder(13_500);
+        sb.AppendLine("=== Ravia UI M6d.1 — 12 KB UTF-8 Paste Benchmark Document ===");
+        for (int i = 1; i <= 96; i++)
+        {
+            sb.Append("[Entry #").Append(i.ToString("D3", System.Globalization.CultureInfo.InvariantCulture))
+              .Append("] ZWJ=👨‍👩‍👧‍👦 🏳️‍🌈 · Flags=🇵🇱🇺🇸 · Polish=Cześć świat · CJK=你好世界 · Combining=cafe\u0301 — ")
+              .AppendLine("0 B steady-state GC & 0 LOH clipboard staging.");
+        }
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    private sealed class FaultyTelemetryWidget : RaviaComponent
+    {
+        private const uint CardKey = 0x6D1F_0001u;
+        private const uint PartialLeakedNodeKey = 0x6D1F_0002u;
+
+        [Parameter]
+        public bool SimulateCrash { get; set; }
+
+        [Parameter]
+        public int HealthyTicks { get; set; }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            Style card = Style.Default with
+            {
+                Direction = FlexDirection.Row,
+                FlexWrap = FlexWrap.Wrap,
+                AlignItems = AlignItems.Center,
+                JustifyContent = JustifyContent.SpaceBetween,
+                Padding = new Edges(14f, 16f, 14f, 16f),
+                GapRow = 6f,
+                GapColumn = 12f,
+                BorderWidth = 1f,
+                BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
+                BorderRadius = Corners.All(12f),
+                Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
+            };
+            uint cardIdx = b.OpenBox(in card, selfId.Value, CardKey);
+            b.SetAccessibilityLabel(cardIdx, selfId.Value, CardKey, "Healthy telemetry widget");
+
+            if (SimulateCrash)
+            {
+                // Emit partial child node before throwing to prove in-frame FrameArena + metadata rollback!
+                Style partial = Style.Default with { FontSize = 12f, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+                _ = b.Text(in partial, "PARTIAL_NODE_MUST_ROLL_BACK"u8, selfId.Value, PartialLeakedNodeKey);
+                throw new InvalidOperationException("Simulated telemetry packet checksum fault (0xE6D1).");
+            }
+
+            Style title = Style.Default with { FontSize = 13f, FontWeight = 700, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+            _ = b.Text(in title, "Live GPU Telemetry Stream: HEALTHY"u8);
+
+            Style detail = Style.Default with { FontSize = 12f, TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary) };
+            _ = b.Text(in detail, $"120 Hz single-pass · 0 B GC · heartbeat #{HealthyTicks}");
+
+            b.CloseBox();
+        }
+    }
+}

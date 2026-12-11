@@ -139,6 +139,11 @@ public sealed partial class ComponentHost
             throw new InvalidOperationException("Child instance does not match the component mounted at childId.");
         }
 
+        if (_errorBoundaryDepth > 0)
+        {
+            RecordErrorBoundaryChildTouch(childId);
+        }
+
         // Memoized fast path: reuse contiguous previous half-arena slice with 0 Render / lifecycle calls.
         ref ComponentEntry entry = ref _entries[slot];
         if (entry.IsInitialized &&

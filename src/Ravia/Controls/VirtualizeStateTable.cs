@@ -66,6 +66,9 @@ public sealed class VirtualizeStateTable
     private const float HeightUpdateEpsilon = 0.25f;
 
     private VirtualizeSlot?[] _slots = new VirtualizeSlot?[InitialSlots];
+    private ulong _touchSeq;
+
+    internal ulong CurrentTouchSeq => _touchSeq;
 
     /// <summary>True when at least one <c>&lt;Virtualize&gt;</c> slot is mounted in this table.</summary>
     public bool HasAnySlots
@@ -190,6 +193,7 @@ public sealed class VirtualizeStateTable
         int slotIdx = FindOrAllocate(ownerId, stableKey);
         VirtualizeSlot slot = _slots[slotIdx]!;
         slot.VisitedFrame = currentFrame;
+        slot.LastTouchSeq = ++_touchSeq;
         slot.ScrollSlotIndex = enclosingScrollSlotIndex;
         slot.Gap = safeGap;
         slot.VisibleCount = 0;
@@ -524,6 +528,20 @@ public sealed class VirtualizeStateTable
         }
     }
 
+    /// <summary>Rolls back virtualization slots touched after <paramref name="touchSeqBefore"/> inside a failed <see cref="ErrorBoundary"/> try.</summary>
+    internal void RollbackFromTouchSeq(ulong touchSeqBefore)
+    {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            VirtualizeSlot? slot = _slots[i];
+            if (slot is not null && slot.InUse && slot.LastTouchSeq > touchSeqBefore)
+            {
+                slot.Release();
+                _slots[i] = null;
+            }
+        }
+    }
+
     /// <summary>Clears all virtualization state.</summary>
     public void Clear()
     {
@@ -716,6 +734,7 @@ public sealed class VirtualizeStateTable
         public float LastViewportExtent;
         public float Gap;
         public uint VisitedFrame;
+        public ulong LastTouchSeq;
         public int VisibleCount;
         public bool HasInitialMeasurement;
         public int LastEnsureVisibleIndex = -1;

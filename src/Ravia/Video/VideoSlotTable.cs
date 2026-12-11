@@ -399,6 +399,25 @@ public sealed class VideoSlotTable
         }
     }
 
+    internal void RollbackNodesFrom(uint minNodeIndex, uint currentFrame)
+    {
+        if (_activeCount == 0 || currentFrame == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slotCount; i++)
+        {
+            if (_slots[i].Active &&
+                _slots[i].LastVisitedFrame == currentFrame &&
+                _slots[i].NodeIndex != ElementNode.NoneIndex &&
+                _slots[i].NodeIndex >= minNodeIndex)
+            {
+                DeactivateSlot(ref _slots[i]);
+            }
+        }
+    }
+
     internal void Clear()
     {
         for (int i = 0; i < _slotCount; i++)

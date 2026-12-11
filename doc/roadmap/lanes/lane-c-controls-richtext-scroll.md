@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Ready for Wave 1 |
+| **Status** | ✅ Wave 1 (`C1`) Complete — Ready for Wave 2 |
 | **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs` (new), `tests/Ravia.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -11,7 +11,7 @@
 
 ## 1. Wave Queue & Checklist
 
-- [ ] **Wave 1 (`C1` — `M6d.1`): `<TextInput>` / `<TextArea>` Undo/Redo, Large Clipboard Paste, UAX #29 Grapheme Clusters & `<ErrorBoundary>`**
+- [x] **Wave 1 (`C1` — `M6d.1`): `<TextInput>` / `<TextArea>` Undo/Redo, Large Clipboard Paste, UAX #29 Grapheme Clusters & `<ErrorBoundary>`**
   - Add a bounded, zero-steady-state-GC **Undo/Redo history ring** (`Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`, `Ctrl+Y`, coalesced typing bursts) to `TextInputBuffer` for both `<TextInput>` and `<TextArea>`.
   - Remove the hardcoded `stackalloc byte[2048]` paste limit in `InteractionController.TextInput.cs` so pasting large UTF-8 documents (> 2 KB up to configurable buffer cap) works without truncation or LOH thrashing.
   - Upgrade cursor left/right movement, `Backspace`/`Delete`, and `Alt/Ctrl+Left/Right` word jumps from single `Rune` / ASCII whitespace checks to **UAX #29 Extended Grapheme Clusters** (preserving ZWJ emoji like `👨‍👩‍👧‍👦` and combining marks) and Unicode word boundaries.

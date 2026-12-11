@@ -520,6 +520,27 @@ public sealed class ShortcutScopeTable
         }
     }
 
+    internal void RollbackNodesFrom(uint minNodeIndex, uint currentFrame)
+    {
+        if (_activeCount == 0 || currentFrame == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            ref Entry e = ref _entries[i];
+            if (e.InUse &&
+                e.LastVisitedFrame == currentFrame &&
+                e.NodeIndex != ElementNode.NoneIndex &&
+                e.NodeIndex >= minNodeIndex)
+            {
+                e = default;
+                _activeCount--;
+            }
+        }
+    }
+
     /// <summary>Clears all scopes.</summary>
     public void Clear()
     {

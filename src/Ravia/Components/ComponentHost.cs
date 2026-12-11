@@ -386,6 +386,11 @@ public sealed partial class ComponentHost : IComponentHost
                 entry.Instance is TChild typed)
             {
                 entry.VisitedFrame = _currentFrame;
+                if (_errorBoundaryDepth > 0)
+                {
+                    RecordErrorBoundaryChildTouch(entry.Id);
+                }
+
                 child = typed;
                 childId = entry.Id;
                 return true;
@@ -425,7 +430,13 @@ public sealed partial class ComponentHost : IComponentHost
             parent.LastChildSlot = childSlot;
         }
 
-        return _entries[childSlot].Id;
+        ComponentId mountedId = _entries[childSlot].Id;
+        if (_errorBoundaryDepth > 0)
+        {
+            RecordErrorBoundaryChildTouch(mountedId);
+        }
+
+        return mountedId;
     }
 
     /// <summary>Returns <c>true</c> if <paramref name="id"/> is mounted and currently marked dirty.</summary>
@@ -578,6 +589,7 @@ public sealed partial class ComponentHost : IComponentHost
         Array.Clear(_activeServiceStack, 0, _activeServiceStackDepth);
         _activeServiceStackDepth = 0;
         Volatile.Write(ref _hasPendingLocalizationDirty, false);
+        ResetErrorBoundaryTracking();
         ClearControlStates();
         ClearDiagnosticsTables();
         if (_activeCount == 0)

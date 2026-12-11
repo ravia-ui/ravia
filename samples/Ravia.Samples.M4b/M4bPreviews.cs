@@ -43,4 +43,8 @@ public static class M4bPreviews
     /// <summary>Builds the M6c.1a Visual Polish, Accessibility, Foldables &amp; Hero showcase across phone, tablet, and desktop viewports.</summary>
     [RaviaPreview(Name = "M6c1aVisualPolish", Group = "M6c1a", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreateVisualPolishPreview() => new M6c1aVisualPolishPage();
+
+    /// <summary>Builds the M6d.1 Text Editing Polish (Undo/Redo, &gt;2 KB Paste, UAX #29 Graphemes) &amp; <see cref="ErrorBoundary"/> showcase across phone, tablet, and desktop viewports.</summary>
+    [RaviaPreview(Name = "M6d1TextAndError", Group = "M6d1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateTextAndErrorPreview() => new M6d1TextAndErrorPage();
 }
