@@ -38,10 +38,17 @@ pub mod layout;
 mod layout_cache;
 pub mod overlay;
 pub mod svg_raster;
+pub mod system_font_fallback;
+#[cfg(target_os = "android")]
+mod system_font_fallback_android;
+#[cfg(target_vendor = "apple")]
+mod system_font_fallback_apple;
 mod system_fonts;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_font_fallback;
 #[cfg(test)]
 mod tests_motion;
 

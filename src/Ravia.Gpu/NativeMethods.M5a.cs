@@ -21,6 +21,16 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "ravia_font_clear_custom")]
     internal static partial RaviaStatus FontClearCustom(nint context);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_font_get_fallback_stats")]
+    internal static partial RaviaStatus FontGetFallbackStats(
+        nint context,
+        RaviaFontFallbackStats* outStats);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_font_set_os_fallback_enabled")]
+    internal static partial RaviaStatus FontSetOsFallbackEnabled(
+        nint context,
+        byte enabled);
+
     [LibraryImport(LibraryName, EntryPoint = "ravia_text_hit_test_ext")]
     internal static partial RaviaStatus TextHitTestExt(
         nint context,

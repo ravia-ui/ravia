@@ -2,8 +2,8 @@
 //! pre-wrap `letter_spacing` & `tnum`, `TextAlign`, `os_text_scale`/`IgnoreTextScale`, spans).
 
 use cosmic_text::{
-    fontdb, Attrs, CacheKeyFlags, Family, FontSystem, Metrics, Stretch, Style as FontStyle, Weight,
-    Wrap,
+    fontdb, Attrs, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Stretch,
+    Style as FontStyle, Weight, Wrap,
 };
 use swash::NormalizedCoord;
 
@@ -55,7 +55,10 @@ impl GlyphAtlas {
     pub fn ensure_emoji_font_loaded_if_needed(&mut self, text: &str) {
         if !self.emoji_font_attempted && text_has_potential_emoji(text) {
             self.emoji_font_attempted = true;
-            if crate::system_fonts::load_system_emoji_font(self.font_system.db_mut()).is_some() {
+            if let Some(loaded) =
+                crate::system_fonts::load_system_emoji_font(self.font_system.db_mut())
+            {
+                self.os_fallback.register_preloaded_emoji(loaded);
                 self.invalidate_shaping_caches();
             }
         }
@@ -143,7 +146,7 @@ impl GlyphAtlas {
             spans_hash: hash_rich_spans_layout(req.spans),
             text_len: text.len() as u32,
             span_count: req.spans.len() as u32,
-            font_epoch: self.font_registry.epoch(),
+            font_epoch: self.combined_font_epoch(),
             font_size_px_bits: size_px.to_bits(),
             line_height_px_bits: line_h_px.to_bits(),
             max_w_px_bits: max_w_px.map(f32::to_bits),
@@ -182,7 +185,7 @@ impl GlyphAtlas {
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn build_and_cache_rich_layout(
         &mut self,
-        cache_key: RichLayoutCacheKey,
+        mut cache_key: RichLayoutCacheKey,
         text: &str,
         req: ExtTextRequest<'_>,
         size_px: f32,
@@ -286,54 +289,39 @@ impl GlyphAtlas {
         self.scratch_buffer
             .set_size(&mut self.font_system, None, None);
 
-        let default_attrs = make_attrs_from_registry(
-            self.font_system.db(),
-            &self.font_registry,
+        let initial_shaping = select_shaping(text);
+        let default_shaped_style = self.shape_rich_scratch_buffer(
+            text,
+            req.spans.is_empty(),
             base_family_id,
             base_weight,
             base_italic,
-            None,
-            0,
+            size_px,
+            line_h_px,
+            initial_shaping,
+            true,
         );
-        if self.rich_cache.span_iter_scratch.len() == 1 && req.spans.is_empty() {
-            self.scratch_buffer.set_text(
-                &mut self.font_system,
+        let span_styles = std::mem::take(&mut self.rich_cache.span_styles_scratch);
+        let fb = self.resolve_os_fallback_after_rich_shape(
+            initial_shaping,
+            &span_styles,
+            default_shaped_style,
+        );
+        self.rich_cache.span_styles_scratch = span_styles;
+        if fb.loaded_new_face || fb.needs_advanced_reshape {
+            let _ = self.shape_rich_scratch_buffer(
                 text,
-                default_attrs,
-                select_shaping(text),
+                req.spans.is_empty(),
+                base_family_id,
+                base_weight,
+                base_italic,
+                size_px,
+                line_h_px,
+                Shaping::Advanced,
+                false,
             );
-        } else {
-            let mut rich_runs: Vec<(&str, Attrs<'_>)> =
-                Vec::with_capacity(self.rich_cache.span_iter_scratch.len());
-            for (idx, &(s, e, ra)) in self.rich_cache.span_iter_scratch.iter().enumerate() {
-                if let Some(slice) = text.get(s..e) {
-                    let custom_metrics = if (ra.font_size_px - size_px).abs() > 0.01 {
-                        Some(Metrics::new(ra.font_size_px, line_h_px))
-                    } else {
-                        None
-                    };
-                    let attrs = make_attrs_from_registry(
-                        self.font_system.db(),
-                        &self.font_registry,
-                        ra.font_family_id,
-                        ra.font_weight,
-                        ra.italic,
-                        custom_metrics,
-                        idx,
-                    );
-                    rich_runs.push((slice, attrs));
-                }
-            }
-            self.scratch_buffer.set_rich_text(
-                &mut self.font_system,
-                rich_runs,
-                default_attrs,
-                select_shaping(text),
-                None,
-            );
+            cache_key.font_epoch = self.combined_font_epoch();
         }
-        self.scratch_buffer
-            .shape_until_scroll(&mut self.font_system, false);
 
         self.rich_cache.raw_scratch.clear();
         let mut hard_line_count = 0_u32;
@@ -379,12 +367,17 @@ impl GlyphAtlas {
                     slice,
                 );
 
+                let mut flags = glyph.cache_key_flags;
+                if ra.italic && self.os_fallback.is_native_normal_face(glyph.font_id) {
+                    flags |= CacheKeyFlags::FAKE_ITALIC;
+                }
+
                 self.rich_cache.raw_scratch.push(UnwrappedGlyph {
                     font_id: glyph.font_id,
                     glyph_id: glyph.glyph_id,
                     font_size_px: glyph.font_size,
                     font_weight: ra.font_weight,
-                    flags: glyph.cache_key_flags,
+                    flags,
                     x_offset_px: glyph.x_offset.mul_add(glyph.font_size, tnum_shift),
                     y_offset_px: (-glyph.y_offset) * glyph.font_size,
                     advance_px: adv,
@@ -626,10 +619,82 @@ impl GlyphAtlas {
             measured_h_px,
             overflowed_x,
         };
-        if text.len() <= MAX_RICH_CACHE_TEXT_BYTES {
+        if !fb.hit_query_cap && text.len() <= MAX_RICH_CACHE_TEXT_BYTES {
             self.rich_cache.entries.insert(cache_key, entry);
         }
         entry
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn shape_rich_scratch_buffer(
+        &mut self,
+        text: &str,
+        no_spans: bool,
+        base_family_id: u16,
+        base_weight: u16,
+        base_italic: bool,
+        size_px: f32,
+        line_h_px: f32,
+        shaping: Shaping,
+        record_styles: bool,
+    ) -> FontStyle {
+        let default_attrs = make_attrs_from_registry(
+            self.font_system.db(),
+            &self.font_registry,
+            base_family_id,
+            base_weight,
+            base_italic,
+            None,
+            0,
+        );
+        let default_style = default_attrs.style;
+        if record_styles {
+            self.rich_cache.span_styles_scratch.clear();
+        }
+        if self.rich_cache.span_iter_scratch.len() == 1 && no_spans {
+            if record_styles {
+                self.rich_cache.span_styles_scratch.push(default_style);
+            }
+            self.scratch_buffer
+                .set_text(&mut self.font_system, text, default_attrs, shaping);
+        } else {
+            let mut rich_runs: Vec<(&str, Attrs<'_>)> =
+                Vec::with_capacity(self.rich_cache.span_iter_scratch.len());
+            for (idx, &(s, e, ra)) in self.rich_cache.span_iter_scratch.iter().enumerate() {
+                if let Some(slice) = text.get(s..e) {
+                    let custom_metrics = if (ra.font_size_px - size_px).abs() > 0.01 {
+                        Some(Metrics::new(ra.font_size_px, line_h_px))
+                    } else {
+                        None
+                    };
+                    let attrs = make_attrs_from_registry(
+                        self.font_system.db(),
+                        &self.font_registry,
+                        ra.font_family_id,
+                        ra.font_weight,
+                        ra.italic,
+                        custom_metrics,
+                        idx,
+                    );
+                    if record_styles {
+                        self.rich_cache.span_styles_scratch.push(attrs.style);
+                    }
+                    rich_runs.push((slice, attrs));
+                } else if record_styles {
+                    self.rich_cache.span_styles_scratch.push(default_style);
+                }
+            }
+            self.scratch_buffer.set_rich_text(
+                &mut self.font_system,
+                rich_runs,
+                default_attrs,
+                shaping,
+                None,
+            );
+        }
+        self.scratch_buffer
+            .shape_until_scroll(&mut self.font_system, false);
+        default_style
     }
 
     fn lookup_ellipsis_glyph(

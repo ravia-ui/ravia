@@ -1,7 +1,7 @@
 //! Single-line caret measurement/hit-test cache extracted from [`crate::atlas`] plus shared
 //! physical wrap-width and typography sanitization helpers reused by multi-line `<TextArea>`.
 
-use cosmic_text::{Attrs, Family, Metrics, Weight, Wrap};
+use cosmic_text::{Attrs, Family, Metrics, Shaping, Style as FontStyle, Weight, Wrap};
 
 use crate::atlas::{clamp_char_boundary, fnv1a_64, select_shaping, GlyphAtlas};
 
@@ -41,6 +41,11 @@ impl SingleLineCaretCache {
             clusters: Vec::with_capacity(128),
             total_width_px: 0.0,
         }
+    }
+
+    /// Invalidates the cached single-line shaping state after font-database updates.
+    pub(crate) const fn invalidate(&mut self) {
+        self.key = None;
     }
 }
 
@@ -194,6 +199,7 @@ impl GlyphAtlas {
             safe_dpi,
         ) = sanitize_physical_text_params(font_size, line_height, font_weight, dpi_scale);
 
+        self.ensure_emoji_font_loaded_if_needed(text);
         let key = CaretCacheKey {
             text_hash: fnv1a_64(text.as_bytes()),
             text_len: text.len() as u32,
@@ -216,17 +222,25 @@ impl GlyphAtlas {
 
         let matched_weight = crate::atlas_rich::resolve_sans_weight_for(
             self.font_system.db(),
-            cosmic_text::Style::Normal,
+            FontStyle::Normal,
             clamped_weight,
         )
         .unwrap_or(Weight(clamped_weight));
         let attrs = Attrs::new()
             .family(Family::SansSerif)
             .weight(matched_weight);
+        let initial_shaping = select_shaping(text);
         self.scratch_buffer
-            .set_text(&mut self.font_system, text, attrs, select_shaping(text));
+            .set_text(&mut self.font_system, text, attrs, initial_shaping);
         self.scratch_buffer
             .shape_until_scroll(&mut self.font_system, false);
+        let fb = self.resolve_os_fallback_after_shape(initial_shaping, FontStyle::Normal);
+        if fb.loaded_new_face || fb.needs_advanced_reshape {
+            self.scratch_buffer
+                .set_text(&mut self.font_system, text, attrs, Shaping::Advanced);
+            self.scratch_buffer
+                .shape_until_scroll(&mut self.font_system, false);
+        }
 
         self.caret_cache.clusters.clear();
         let mut total_w = 0.0_f32;
@@ -256,6 +270,6 @@ impl GlyphAtlas {
         self.caret_cache.text.clear();
         self.caret_cache.text.push_str(text);
         self.caret_cache.total_width_px = total_w;
-        self.caret_cache.key = Some(key);
+        self.caret_cache.key = if fb.hit_query_cap { None } else { Some(key) };
     }
 }

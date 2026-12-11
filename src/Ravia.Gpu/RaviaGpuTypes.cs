@@ -199,3 +199,77 @@ public readonly struct RaviaImageCacheStats : IEquatable<RaviaImageCacheStats>
     /// <summary>Inequality operator.</summary>
     public static bool operator !=(RaviaImageCacheStats left, RaviaImageCacheStats right) => !left.Equals(right);
 }
+
+/// <summary>
+/// Telemetry snapshot for lazy <c>0 B</c> dirty-RAM OS system-font fallback on a
+/// <see cref="RaviaGpuContext"/> (<c>20</c> bytes, align <c>4</c>).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct RaviaFontFallbackStats : IEquatable<RaviaFontFallbackStats>
+{
+    /// <summary>Cumulative OS fallback queries issued on this context (<c>0</c> on ASCII-only startup).</summary>
+    public readonly uint OsQueryCount;
+
+    /// <summary>Number of lazily loaded OS fallback faces currently registered in native <c>fontdb</c>.</summary>
+    public readonly uint LoadedFaceCount;
+
+    /// <summary>Number of unmapped scalars currently stored in the bounded negative-lookup cache.</summary>
+    public readonly uint NegativeCacheEntries;
+
+    /// <summary>Number of distinct OS fallback font files currently mapped or buffered.</summary>
+    public readonly uint MappedFileCount;
+
+    /// <summary>Raw native enable flag (<c>1</c> when enabled, <c>0</c> when disabled).</summary>
+    public readonly byte Enabled;
+
+    private readonly byte _reserved0;
+    private readonly byte _reserved1;
+    private readonly byte _reserved2;
+
+    /// <summary>Creates a <see cref="RaviaFontFallbackStats"/> snapshot.</summary>
+    /// <param name="osQueryCount">Cumulative OS fallback queries issued.</param>
+    /// <param name="loadedFaceCount">Loaded OS fallback faces currently active.</param>
+    /// <param name="negativeCacheEntries">Entries in the bounded negative-lookup cache.</param>
+    /// <param name="mappedFileCount">Distinct OS fallback font files mapped/buffered.</param>
+    /// <param name="enabled"><c>true</c> when lazy OS fallback is enabled.</param>
+    public RaviaFontFallbackStats(
+        uint osQueryCount,
+        uint loadedFaceCount,
+        uint negativeCacheEntries,
+        uint mappedFileCount,
+        bool enabled)
+    {
+        OsQueryCount = osQueryCount;
+        LoadedFaceCount = loadedFaceCount;
+        NegativeCacheEntries = negativeCacheEntries;
+        MappedFileCount = mappedFileCount;
+        Enabled = enabled ? (byte)1 : (byte)0;
+        _reserved0 = 0;
+        _reserved1 = 0;
+        _reserved2 = 0;
+    }
+
+    /// <summary>Returns <c>true</c> when lazy OS system-font fallback is enabled on this context.</summary>
+    public bool IsEnabled => Enabled != 0;
+
+    /// <inheritdoc />
+    public bool Equals(RaviaFontFallbackStats other) =>
+        OsQueryCount == other.OsQueryCount &&
+        LoadedFaceCount == other.LoadedFaceCount &&
+        NegativeCacheEntries == other.NegativeCacheEntries &&
+        MappedFileCount == other.MappedFileCount &&
+        Enabled == other.Enabled;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is RaviaFontFallbackStats other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() =>
+        HashCode.Combine(OsQueryCount, LoadedFaceCount, NegativeCacheEntries, MappedFileCount, Enabled);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(RaviaFontFallbackStats left, RaviaFontFallbackStats right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(RaviaFontFallbackStats left, RaviaFontFallbackStats right) => !left.Equals(right);
+}

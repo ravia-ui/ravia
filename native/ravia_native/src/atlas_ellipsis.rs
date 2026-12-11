@@ -11,24 +11,34 @@ impl GlyphAtlas {
     /// Shapes single-line `text` into `self.scratch_buffer`, truncating with a trailing ellipsis
     /// (`…` when supported by the resolved font face, falling back to `...`) whenever the line
     /// exceeds `limit_px` or contains explicit line breaks.
+    ///
+    /// Returns `true` when lazy OS font fallback hit `MAX_OS_QUERIES_PER_PASS` so the caller can
+    /// skip caching a partially resolved run.
     pub(crate) fn shape_single_line_with_ellipsis(
         &mut self,
         text: &str,
         attrs: Attrs<'_>,
         limit_px: f32,
-    ) {
+    ) -> bool {
         self.scratch_buffer
             .set_wrap(&mut self.font_system, Wrap::None);
         self.scratch_buffer
             .set_size(&mut self.font_system, None, None);
-        self.scratch_buffer.set_text(
-            &mut self.font_system,
-            text,
-            attrs,
-            select_shaping_ellipsis(text),
-        );
+        let initial_shaping = select_shaping_ellipsis(text);
+        self.scratch_buffer
+            .set_text(&mut self.font_system, text, attrs, initial_shaping);
         self.scratch_buffer
             .shape_until_scroll(&mut self.font_system, false);
+        let fb = self.resolve_os_fallback_after_shape(initial_shaping, attrs.style);
+        let effective_shaping = if fb.loaded_new_face || fb.needs_advanced_reshape {
+            self.scratch_buffer
+                .set_text(&mut self.font_system, text, attrs, Shaping::Advanced);
+            self.scratch_buffer
+                .shape_until_scroll(&mut self.font_system, false);
+            Shaping::Advanced
+        } else {
+            initial_shaping
+        };
 
         let mut run_count = 0_usize;
         let mut first_line_w = 0.0_f32;
@@ -41,7 +51,7 @@ impl GlyphAtlas {
         // Tolerate 1.0px of HiDPI hinting variance so text measured to fit its own box never
         // spuriously ellipsizes.
         if run_count <= 1 && first_line_w <= limit_px + 1.0 {
-            return;
+            return fb.hit_query_cap;
         }
 
         let first_line = text
@@ -62,18 +72,19 @@ impl GlyphAtlas {
             );
             self.scratch_buffer
                 .shape_until_scroll(&mut self.font_system, false);
-            return;
+            return fb.hit_query_cap;
         }
 
         let budget_px = (limit_px - ellipsis_w_px).max(0.0);
 
         // Shape `first_line` cleanly to locate the exact UTF-8 byte boundary fitting `budget_px`.
-        self.scratch_buffer.set_text(
-            &mut self.font_system,
-            first_line,
-            attrs,
-            select_shaping_ellipsis(first_line),
-        );
+        let first_line_shaping = if effective_shaping == Shaping::Advanced {
+            Shaping::Advanced
+        } else {
+            select_shaping_ellipsis(first_line)
+        };
+        self.scratch_buffer
+            .set_text(&mut self.font_system, first_line, attrs, first_line_shaping);
         self.scratch_buffer
             .shape_until_scroll(&mut self.font_system, false);
 
@@ -92,17 +103,42 @@ impl GlyphAtlas {
         }
 
         // Trim trailing whitespace before the ellipsis and verify kerning fits `limit_px`.
+        self.trim_ellipsis_prefix_to_fit(
+            first_line,
+            cut_byte,
+            ellipsis_str,
+            attrs,
+            effective_shaping,
+            limit_px,
+        );
+        fb.hit_query_cap
+    }
+
+    fn trim_ellipsis_prefix_to_fit(
+        &mut self,
+        first_line: &str,
+        cut_byte: usize,
+        ellipsis_str: &str,
+        attrs: Attrs<'_>,
+        effective_shaping: Shaping,
+        limit_px: f32,
+    ) {
         let mut prefix_len = first_line[..cut_byte].trim_end().len();
         loop {
             self.ellipsis_scratch.clear();
             self.ellipsis_scratch.push_str(&first_line[..prefix_len]);
             self.ellipsis_scratch.push_str(ellipsis_str);
 
+            let candidate_shaping = if effective_shaping == Shaping::Advanced {
+                Shaping::Advanced
+            } else {
+                select_shaping_ellipsis(&self.ellipsis_scratch)
+            };
             self.scratch_buffer.set_text(
                 &mut self.font_system,
                 &self.ellipsis_scratch,
                 attrs,
-                select_shaping_ellipsis(&self.ellipsis_scratch),
+                candidate_shaping,
             );
             self.scratch_buffer
                 .shape_until_scroll(&mut self.font_system, false);

@@ -2,7 +2,7 @@
 //! selection highlight rectangles backed by `cosmic-text` (`Wrap::WordOrGlyph`) sharing exact
 //! wrap-width parity with [`crate::atlas::GlyphAtlas`].
 
-use cosmic_text::{Attrs, Family, Metrics, Weight, Wrap};
+use cosmic_text::{Attrs, Family, Metrics, Shaping, Style as FontStyle, Weight, Wrap};
 
 use crate::abi_m4b::{MultilineCaretMetrics, SelectionRect};
 use crate::atlas::{clamp_char_boundary, fnv1a_64, select_shaping, GlyphAtlas};
@@ -61,6 +61,11 @@ impl MultilineTextCache {
             line_height_px: 20.0,
             content_height_px: 20.0,
         }
+    }
+
+    /// Invalidates the cached multi-line shaping state after font-database updates.
+    pub(crate) const fn invalidate(&mut self) {
+        self.key = None;
     }
 }
 
@@ -354,6 +359,7 @@ impl GlyphAtlas {
         let (safe_logical_size, safe_logical_lh, safe_size_px, safe_lh_px, clamped_weight, _) =
             sanitize_physical_text_params(font_size, line_height, font_weight, safe_dpi);
 
+        self.ensure_emoji_font_loaded_if_needed(text);
         let max_w_px = wrap_width_px(max_width_logical, safe_dpi);
         let key = MultilineCacheKey {
             text_hash: fnv1a_64(text.as_bytes()),
@@ -378,17 +384,25 @@ impl GlyphAtlas {
 
         let matched_weight = crate::atlas_rich::resolve_sans_weight_for(
             self.font_system.db(),
-            cosmic_text::Style::Normal,
+            FontStyle::Normal,
             clamped_weight,
         )
         .unwrap_or(Weight(clamped_weight));
         let attrs = Attrs::new()
             .family(Family::SansSerif)
             .weight(matched_weight);
+        let initial_shaping = select_shaping(text);
         self.scratch_buffer
-            .set_text(&mut self.font_system, text, attrs, select_shaping(text));
+            .set_text(&mut self.font_system, text, attrs, initial_shaping);
         self.scratch_buffer
             .shape_until_scroll(&mut self.font_system, false);
+        let fb = self.resolve_os_fallback_after_shape(initial_shaping, FontStyle::Normal);
+        if fb.loaded_new_face || fb.needs_advanced_reshape {
+            self.scratch_buffer
+                .set_text(&mut self.font_system, text, attrs, Shaping::Advanced);
+            self.scratch_buffer
+                .shape_until_scroll(&mut self.font_system, false);
+        }
 
         self.multiline_cache.para_starts.clear();
         self.multiline_cache.para_starts.push(0);
@@ -404,7 +418,7 @@ impl GlyphAtlas {
         self.multiline_cache.content_height_px = (line_count as f32) * safe_lh_px;
         self.multiline_cache.text.clear();
         self.multiline_cache.text.push_str(text);
-        self.multiline_cache.key = Some(key);
+        self.multiline_cache.key = if fb.hit_query_cap { None } else { Some(key) };
     }
 
     fn populate_multiline_lines(&mut self, text: &str, safe_lh_px: f32) {
