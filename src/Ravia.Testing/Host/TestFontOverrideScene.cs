@@ -277,6 +277,15 @@ internal sealed class TestFontOverrideScene(
     public bool TryGetNativeTextInputOverlaySpec(in ThemePalette palette, out NativeTextInputOverlaySpec spec) =>
         _inner.TryGetNativeTextInputOverlaySpec(in palette, out spec);
 
+    public bool TryGetNativeTextInputOverlaySpec(
+        in ThemePalette palette,
+        out NativeTextInputOverlaySpec spec,
+        out bool isImeProxy) =>
+        _inner.TryGetNativeTextInputOverlaySpec(in palette, out spec, out isImeProxy);
+
+    public bool IsCustomMobileTextInputTarget(uint componentId, uint stableKey) =>
+        _inner.IsCustomMobileTextInputTarget(componentId, stableKey);
+
     public bool TryGetFocusedTextInputTextAndPlaceholder(out string text, out string? placeholder) =>
         _inner.TryGetFocusedTextInputTextAndPlaceholder(out text, out placeholder);
 
@@ -295,6 +304,19 @@ internal sealed class TestFontOverrideScene(
             selectionStartUtf16,
             selectionLengthUtf16,
             out newRevision,
+            ref invalidation);
+
+    public bool OnNativeOverlaySelectionChanged(
+        uint componentId,
+        uint stableKey,
+        int selectionStartUtf16,
+        int selectionLengthUtf16,
+        ref SceneInvalidation invalidation) =>
+        _inner.OnNativeOverlaySelectionChanged(
+            componentId,
+            stableKey,
+            selectionStartUtf16,
+            selectionLengthUtf16,
             ref invalidation);
 
     public bool OnNativeOverlayBlur(uint componentId, uint stableKey, ref SceneInvalidation invalidation) =>

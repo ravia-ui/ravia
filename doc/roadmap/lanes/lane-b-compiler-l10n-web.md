@@ -47,7 +47,7 @@ Strict Multi-Agent Lane Boundaries:
 
 Mandatory Multi-Model Workflow (Wave 1 — Slice B1: Compile-Time CLDR Plural `l10n` Source Generator & ICU Fix):
 1. Run `plan-critique-loop` to draft `doc/plans/lane-b-w1-cldr-l10n-codegen.plan.md`. Spawn the fresh-context read-only `plan-critic` on a **different model** than your session (e.g. `gemini-4-neon-high` vs `gemini-4-carbon-high`) -> `.review.md`, covering `.arb`/`.l10n.json` schema, missing-key/placeholder diagnostics, compiled CLDR plural/select switches (`en`, `pl`/Slavic, `ar`, `de`/`fr`/`es`, CJK), zero-GC UTF-8 `ArenaInterpolatedStringHandler` emission, LSP hover/completion, and `InvariantGlobalization`. Pass `implementation-readiness-check` (**GO**) and STOP until I say implement.
-2. After GO: implement `B1` (`0 B` steady-state GC, `IsAotCompatible=true`, zero warnings, `<= 1,000` LOC per non-test file) and verify `0 B` GC pluralized rendering in `RaviaTestHost`.
+2. After GO: implement `B1` (`0 B` steady-state GC, `IsAotCompatible=true`, zero warnings, `<= 1,000` LOC per non-test file), verify `0 B` GC pluralized rendering in `RaviaTestHost`, and include an interactive `l10n` plural showcase route/preview in `samples/Ravia.Samples.M4b/` as part of Definition of Done.
 3. Converge `fresh-context-review-loop` (`gemini-4-neon-high` Lens A + `gemini-4-carbon-high` Lens B parallel read-only reviewers) + `spec-auditor`, tick `B1` in `lane-b-compiler-l10n-web.md`, and stop for serial merge.
 ```
 

@@ -55,6 +55,7 @@ export default defineConfig({
             { label: 'Components (.ravia / .razor)', slug: 'components' },
             { label: 'Lifecycle, state & @key', slug: 'components/lifecycle-and-state' },
             { label: 'Events, focus & keyboard', slug: 'components/events-and-focus' },
+            { label: 'ErrorBoundary & Text Editing (Undo/UAX #29)', slug: 'components/error-boundary-and-text-editing' },
             { label: 'Fluent FrameBuilder API', slug: 'components/fluent-builder' },
             {
               label: 'Built-in Controls',
@@ -106,6 +107,7 @@ export default defineConfig({
             { label: 'UI Testing (Ravia.Testing)', slug: 'fundamentals/testing' },
             { label: 'Live Diagnostics, Remote E2E & MCP', slug: 'fundamentals/diagnostics-and-live-e2e' },
             { label: 'Templates, [RaviaPreview] & ravia CLI', slug: 'fundamentals/templates-preview-cli' },
+            { label: 'App Icons, Launch Splash & Golden Font', slug: 'fundamentals/app-icons-splash-and-golden-font' },
             { label: 'Portable Component Libraries (ravialib)', slug: 'fundamentals/component-libraries' },
             { label: 'Custom @theme, Constructor DI & ILocalization', slug: 'fundamentals/theming-di-localization' },
             { label: 'IDE Tooling (.ravia, Rider & VS Code)', slug: 'fundamentals/ide-tooling' },

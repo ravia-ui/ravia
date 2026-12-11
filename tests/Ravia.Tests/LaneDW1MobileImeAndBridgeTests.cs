@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneDW1MobileImeAndBridgeTests
 {
     [Fact]
@@ -1429,5 +1430,99 @@ public sealed class LaneDW1MobileImeAndBridgeTests
         }
 
         public RaviaRenderStats RedrawCached() => new(1, 1, 1, 64);
+    }
+
+    [Fact]
+    public void MobileImeRegistry_SlotReuse_TestHostForwarding_AndRichTextEditorImeGuards()
+    {
+        // 1. Verify RaviaTestHost (with TestFontOverrideScene active by default!) forwards all mobile IME overlay methods end-to-end.
+        RichDocument doc = RichDocument.FromMarkdown("First paragraph\nSecond paragraph");
+        var root = new MobileRichEditorRoot(doc);
+        using RaviaTestHost<MobileRichEditorRoot> testHost = RaviaTestHost.Create(
+            root,
+            new RaviaTestHostOptions
+            {
+                LogicalWidth = 420f,
+                LogicalHeight = 640f,
+                DpiScale = 2f,
+                InputModality = InputModality.Touch,
+            });
+
+        using var overlayHost = new InMemoryTextInputOverlayHost();
+        using var coordinator = new NativeTextInputOverlayCoordinator(testHost.Controller, overlayHost);
+        var recognizer = new TouchScrollGestureRecognizer(testHost.Controller, coordinator);
+
+        LayoutBox editorBody = FindNodeBox(testHost.Arena, root.EditorId.Value, RichTextEditor.EditorBodyKey);
+        _ = recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Down, 1, editorBody.X + 30f, editorBody.Y + 12f, 1.0));
+        _ = recognizer.ProcessTouch(new TouchInputEvent(TouchEventKind.Up, 1, editorBody.X + 30f, editorBody.Y + 12f, 1.02));
+        _ = testHost.Pump();
+
+        Assert.True(overlayHost.IsVisible);
+        Assert.True(coordinator.IsImeProxy);
+        Assert.True(testHost.Controller.HandleNativeOverlaySelectionChanged(root.EditorId.Value, RichTextEditor.EditorSurfaceKey, 3, 2));
+        _ = testHost.Pump();
+        Assert.True(coordinator.HandleNativeTextChanged("\u200BFirst edited paragraph"u8, 13, 0));
+        _ = testHost.Pump();
+        Assert.Equal("First edited paragraph", doc.GetBlock(0).GetPlainText());
+
+        // Exercise >512 B pre-sentinel ArrayPool splice and >512 B multi-block proxy ArrayPool replacement + SubmitOnEnter newline
+        string big600 = new('A', 600);
+        byte[] preSentinelBig = Encoding.UTF8.GetBytes(big600 + "\u200BFirst edited paragraph");
+        Assert.True(coordinator.HandleNativeTextChanged(preSentinelBig, 600, 0));
+        _ = testHost.Pump();
+
+        doc.Selection = new RichDocumentSelection(new RichDocumentPosition(0, 0), new RichDocumentPosition(1, 6));
+        root.ForceDirty();
+        _ = testHost.Pump();
+        IMobileTextInputTarget activeTarget = root.Editor!;
+        Assert.False(activeTarget.HandleMobileTextInputEdit(RichTextEditor.EditorSurfaceKey, "\u200B\uFFFC"u8, 1, 1, out _));
+        Assert.False(activeTarget.HandleMobileTextInputSelectionChanged(RichTextEditor.EditorSurfaceKey, 1, 1));
+        byte[] multiBig = Encoding.UTF8.GetBytes("\u200B" + new string('B', 600));
+        Assert.True(coordinator.HandleNativeTextChanged(multiBig, 601, 0));
+        _ = testHost.Pump();
+
+        Assert.True(coordinator.HandleNativeBlur());
+        _ = testHost.Pump();
+        Assert.False(overlayHost.IsVisible);
+
+        // 2. Exercise IMobileTextInputRegistry guard paths, re-registration, free-slot reuse, and >4 growth on ComponentScene.
+        IMobileTextInputRegistry registry = testHost.Scene;
+        var dummyA = new RichTextEditor();
+        var dummyB = new RichTextEditor();
+        var dummyC = new RichTextEditor();
+        var dummyD = new RichTextEditor();
+        var dummyE = new RichTextEditor();
+
+        registry.RegisterMobileTextInputTarget(0u, dummyA); // ignored (id == 0)
+        registry.RegisterMobileTextInputTarget(9001u, null!); // ignored (null target)
+        registry.RegisterMobileTextInputTarget(9001u, dummyA);
+        registry.RegisterMobileTextInputTarget(9001u, dummyA); // in-place update
+        registry.RegisterMobileTextInputTarget(9002u, dummyB);
+        registry.RegisterMobileTextInputTarget(9003u, dummyC);
+        registry.RegisterMobileTextInputTarget(9004u, dummyD);
+        registry.RegisterMobileTextInputTarget(9005u, dummyE); // grows array past 4
+        registry.UnregisterMobileTextInputTarget(9002u, dummyB); // leaves interior free slot
+        registry.RegisterMobileTextInputTarget(9006u, dummyB); // reuses free slot
+        Assert.False(testHost.Scene.IsCustomMobileTextInputTarget(0u, 1u));
+        Assert.False(testHost.Scene.IsCustomMobileTextInputTarget(9001u, 0u));
+        Assert.False(testHost.Scene.IsCustomMobileTextInputTarget(9001u, 1u)); // 9001 is not mounted in ComponentHost -> lazy prune!
+        registry.UnregisterMobileTextInputTarget(9006u, dummyB);
+        registry.UnregisterMobileTextInputTarget(9005u, dummyE);
+        registry.UnregisterMobileTextInputTarget(9004u, dummyD);
+        registry.UnregisterMobileTextInputTarget(9003u, dummyC);
+
+        // 3. Exercise IMobileTextInputTarget edge guards directly on RichTextEditor (ReadOnly, bad stableKey, empty document).
+        IMobileTextInputTarget target = root.Editor!;
+        Assert.False(target.TryGetMobileTextInputSession(999999u, out _));
+        Assert.False(target.TryGetMobileTextInputBuffer(999999u, out _, out _));
+        Assert.False(target.HandleMobileTextInputEdit(999999u, "x"u8, 1, 0, out _));
+        Assert.False(target.HandleMobileTextInputSelectionChanged(999999u, 1, 0));
+        Assert.False(target.HandleMobileTextInputSubmit(999999u));
+        target.OnMobileTextInputBlur(999999u);
+
+        root.Editor!.ReadOnly = true;
+        Assert.False(target.TryGetMobileTextInputSession(RichTextEditor.EditorSurfaceKey, out _));
+        Assert.False(target.HandleMobileTextInputEdit(RichTextEditor.EditorSurfaceKey, "x"u8, 1, 0, out _));
+        Assert.False(target.HandleMobileTextInputSubmit(RichTextEditor.EditorSurfaceKey));
     }
 }

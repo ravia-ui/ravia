@@ -522,31 +522,34 @@ public sealed class M5c2MapLibreComponentTests
         }
 
         // Steady-state 120-frame loop of pan + 3D pitch/bearing + Tick(dt) + Render + PrepareViewports == 0 B GC!
-        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
-        for (int f = 0; f < 120; f++)
-        {
-            var delta = new MapLibreCameraDelta(
-                PanX: 0.5,
-                PanY: -0.25,
-                ZoomDelta: (f & 1) == 0 ? 0.01 : -0.01,
-                BearingDelta: 0.25,
-                PitchDelta: 0.05,
-                AnchorX: 320f,
-                AnchorY: 240f,
-                HasAnchor: true);
-            ctrl.ApplyCameraDelta(in delta);
-            _ = host.ViewportSlots.TickAll(1f / 60f);
-            host.BeginRenderFrame();
-            FrameBuilder fb = arena.BeginFrame(640f, 480f, 1f, in interaction, host);
-            host.RenderRoot(ref fb, rootId);
-            host.PruneUnvisitedChildren();
-            gpuCtx.ComputeLayout(arena);
-            viewports.PrepareViewports(arena, host.ViewportSlots);
-        }
+        int frameIdx = 0;
+        ZeroGcAssert.AssertZeroAllocations(
+            () =>
+            {
+                int f = frameIdx++;
+                var delta = new MapLibreCameraDelta(
+                    PanX: 0.5,
+                    PanY: -0.25,
+                    ZoomDelta: (f & 1) == 0 ? 0.01 : -0.01,
+                    BearingDelta: 0.25,
+                    PitchDelta: 0.05,
+                    AnchorX: 320f,
+                    AnchorY: 240f,
+                    HasAnchor: true);
+                ctrl.ApplyCameraDelta(in delta);
+                _ = host.ViewportSlots.TickAll(1f / 60f);
+                host.BeginRenderFrame();
+                FrameBuilder fb = arena.BeginFrame(640f, 480f, 1f, in interaction, host);
+                host.RenderRoot(ref fb, rootId);
+                host.PruneUnvisitedChildren();
+                gpuCtx.ComputeLayout(arena);
+                viewports.PrepareViewports(arena, host.ViewportSlots);
+            },
+            warmupIterations: 3,
+            measuredIterations: 120,
+            label: "M5c2MapLibreRenderTickPanZoomLoop");
 
-        long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
         host.Clear();
-        Assert.Equal(0L, allocDelta);
     }
 
     [Fact]

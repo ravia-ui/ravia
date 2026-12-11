@@ -123,7 +123,9 @@ Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verif
 2. **Stage 2 — Post-Code Multi-Model Convergence (`fresh-context-review-loop` + `spec-auditor`):**
    - After implementing and passing lane-scoped tests, load `.agents/skills/fresh-context-review-loop/SKILL.md` and spawn **two parallel, fresh-context, read-only reviewers on distinct models** (`gemini-4-neon-high` for Lens A runtime/engine/`0 B` GC/`0%` idle CPU/ABI + `gemini-4-carbon-high` for Lens B compiler/Hot Reload/NativeAOT/modularity `<= 1,000` LOC, max 2 rounds, hot-file scoped in Round 2).
    - Run `spec-auditor` (via `.agents/skills/implement-review-fix/SKILL.md`) against the locked `.plan.md` `Closed decisions`.
-   - *Single-Mac concurrency adaptation:* Inside an active parallel worktree, run lane-scoped `fmt-check` / `lint` / targeted `dotnet test` or `cargo test` during review-fix iterations, reserving full-solution `make ci` + `make aot-check` + `make docs` for the **Serial Merge Gate** on `main` so concurrent worktrees never thrash CPU/RAM.
+   - *Single-Mac concurrency adaptation:* Inside an active parallel worktree, run lane-scoped `fmt-check` / `lint` / targeted `make test-lane` (`-nr:false`) or `cargo test` during review-fix iterations, reserving full-solution `make ci` + `make aot-check` + `make docs` (followed by `dotnet build-server shutdown`) for the **Serial Merge Gate** on `main` so concurrent worktrees never thrash CPU/RAM or leave orphaned MSBuild daemons.
+3. **Stage 3 — Runnable `samples/` Interactive Showcase (Mandatory Definition of Done):**
+   - Every slice must ship a live interactive showcase page/route (and `[RaviaPreview]` where applicable) inside a designated `samples/` project (`Ravia.Samples.M4b`, `Ravia.Samples.M2c*`, `Ravia.Samples.M3a`, etc.) so all newly implemented features can be launched and reviewed directly after merge.
 
 ### C. Wave-by-Wave Concurrency Schedule (Pick Any 2–3 Active Lanes Per Wave)
 
@@ -147,5 +149,5 @@ To keep concurrent single-Mac development friction-free:
 2. **`Makefile` Worktree & Scoped-Test Targets:**
    - `make worktree-add LANE=c BRANCH=lane/c-w1` → creates `.worktrees/lane-c` on branch `lane/c-w1` from `main`.
    - `make worktree-list` / `make worktree-remove LANE=c` → lists or removes `.worktrees/lane-c`.
-   - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
+   - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests (`-nr:false` so parallel worktrees do not leave idle `PPID=1` MSBuild worker nodes) without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
 3. **`doc/roadmap/roadmap.md` (`v1.12`) & `known-issues-later.md`:** Synced with this `M6d`–`M9` sequence and [`lanes/README.md`](lanes/README.md).

@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class LaneCW1TextAndErrorBoundaryTests
 {
     [Fact]
@@ -1293,6 +1294,212 @@ public sealed class LaneCW1TextAndErrorBoundaryTests
             });
 
             b.RenderChild(eb, ebId, paramsChanged: true);
+        }
+    }
+
+    [Fact]
+    public void ErrorBoundary_RollsBackScroll_TextInputWithMarkedIme_AndSelectionAreaTablesCleanly()
+    {
+        var harness = new SideTableRollbackHarness { ShouldFault = false };
+        using var host = RaviaTestHost.Create(harness);
+
+        int imeResetCalls = 0;
+        host.ComponentHost.TextInputStates.SetExternalImeResetHandler(() => imeResetCalls++);
+
+        // Frame 1 healthy: outer + inner + trailing controls all mounted. Verify inner input can hold marked IME preedit.
+        UiTreeNode? innerInput = FindNodeByTestId(host.GetTree(), "rb-inner-input");
+        Assert.NotNull(innerInput);
+        TextInputStateTable.TextInputSlot? innerSlot = host.ComponentHost.TextInputStates.TryGetSlot(innerInput.ComponentId, innerInput.StableKey);
+        Assert.NotNull(innerSlot);
+        _ = innerSlot.Buffer.SetMarkedTextUtf8("かん"u8, 2, 0);
+        Assert.True(innerSlot.Buffer.HasMarkedText);
+
+        // Select text in trailing SelectionArea (areaIndex 2: after outer=0 and inner=1) so _activeAreaIndex > faulted inner area index!
+        UiTreeNode? trailText = FindNodeByTestId(host.GetTree(), "rb-trail-sel-text");
+        Assert.NotNull(trailText);
+        Assert.True(host.ComponentHost.SelectionAreas.SelectAll(areaIndex: 2));
+
+        // Frame 2 fault: inner subtree emits ScrollView, TextInput (already holding marked IME!), SelectionArea + OptOut, then throws!
+        harness.ShouldFault = true;
+        host.ComponentHost.MarkComponentDirty(host.RootId);
+        _ = host.Pump();
+
+        Assert.Equal(1, imeResetCalls);
+        Assert.Null(host.ComponentHost.TextInputStates.TryGetSlot(innerInput.ComponentId, innerInput.StableKey));
+        Assert.NotNull(FindNodeByTestId(host.GetTree(), "rb-outer-input"));
+        Assert.NotNull(FindNodeByTestId(host.GetTree(), "rb-trail-sel-text"));
+        Assert.Equal("Trailing selectable copy", host.GetSelectedText());
+
+        // Also exercise TextInputStateTable.Editing programmatic APIs (TryPasteUtf8, TryMoveCaret, TryUndo, TryRedo, TryGetCaretInfo, read-only & unknown-key guards).
+        TextInputStateTable table = host.ComponentHost.TextInputStates;
+        UiTreeNode outerInput = FindNodeByTestId(host.GetTree(), "rb-outer-input")!;
+        var ownerId = new ComponentId(outerInput.ComponentId);
+        uint outerKey = outerInput.StableKey;
+
+        Assert.False(table.TryGetCaretInfo(99999u, 99999u, out _, out _, out _, out _));
+        Assert.False(table.TryUndo(new ComponentId(99999u), 99999u, host.ComponentHost));
+        Assert.False(table.TryRedo(new ComponentId(99999u), 99999u, host.ComponentHost));
+        Assert.False(table.TryPasteUtf8(new ComponentId(99999u), 99999u, "x"u8, host.ComponentHost));
+        Assert.False(table.TryMoveCaret(ownerId, outerKey, direction: 0, word: false, extendSelection: false, host.ComponentHost));
+        Assert.False(table.TryMoveCaret(new ComponentId(99999u), 99999u, direction: -1, word: false, extendSelection: false, host.ComponentHost));
+
+        // Read-only input rejects programmatic mutations
+        UiTreeNode roInput = FindNodeByTestId(host.GetTree(), "rb-ro-input")!;
+        Assert.False(table.CanUndo(roInput.ComponentId, roInput.StableKey));
+        Assert.False(table.CanRedo(roInput.ComponentId, roInput.StableKey));
+        Assert.False(table.TryPasteUtf8(new ComponentId(roInput.ComponentId), roInput.StableKey, "nope"u8, host.ComponentHost));
+        Assert.False(table.TryUndo(new ComponentId(roInput.ComponentId), roInput.StableKey, host.ComponentHost));
+        Assert.False(table.TryRedo(new ComponentId(roInput.ComponentId), roInput.StableKey, host.ComponentHost));
+
+        // Editable outer input with EventSlotId: paste ZWJ emoji, move caret left/right (including active marked IME unmark), Undo, Redo, CaretInfo
+        TextInputStateTable.TextInputSlot outerSlot = table.TryGetSlot(outerInput.ComponentId, outerKey)!;
+        _ = outerSlot.Buffer.SetMarkedTextUtf8("あ"u8, 1, 0);
+        Assert.True(table.CanUndo(outerInput.ComponentId, outerKey));
+        Assert.True(table.TryPasteUtf8(ownerId, outerKey, " 🇵🇱👨‍👩‍👧‍👦"u8, host.ComponentHost));
+        Assert.True(harness.OuterInputEvents >= 1);
+        Assert.True(table.TryGetCaretInfo(outerInput.ComponentId, outerKey, out int lenB, out int caretB, out int graphCnt, out int caretGraph));
+        Assert.True(lenB > 5 && caretB == lenB && graphCnt >= 3 && caretGraph == graphCnt);
+
+        _ = outerSlot.Buffer.SetMarkedTextUtf8("い"u8, 1, 0);
+        Assert.True(table.TryMoveCaret(ownerId, outerKey, direction: -1, word: false, extendSelection: false, host.ComponentHost));
+        Assert.True(table.TryMoveCaret(ownerId, outerKey, direction: 1, word: false, extendSelection: false, host.ComponentHost));
+
+        _ = outerSlot.Buffer.SetMarkedTextUtf8("う"u8, 1, 0);
+        Assert.True(table.TryUndo(ownerId, outerKey, host.ComponentHost));
+        Assert.True(table.CanRedo(outerInput.ComponentId, outerKey));
+        Assert.True(table.TryRedo(ownerId, outerKey, host.ComponentHost));
+
+        _ = outerSlot.Buffer.SetMarkedTextUtf8("え"u8, 1, 0);
+        Assert.False(table.TryRedo(ownerId, outerKey, host.ComponentHost));
+    }
+
+    private static UiTreeNode? FindNodeByTestId(UiTreeSnapshot tree, string testId)
+    {
+        for (int r = 0; r < tree.Roots.Count; r++)
+        {
+            UiTreeNode? hit = Search(tree.Roots[r], testId);
+            if (hit is not null)
+            {
+                return hit;
+            }
+        }
+
+        return null;
+
+        static UiTreeNode? Search(UiTreeNode? node, string id)
+        {
+            if (node is null)
+            {
+                return null;
+            }
+
+            if (string.Equals(node.TestId, id, StringComparison.Ordinal))
+            {
+                return node;
+            }
+
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                UiTreeNode? hit = Search(node.Children[i], id);
+                if (hit is not null)
+                {
+                    return hit;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private sealed class SideTableRollbackHarness : RaviaComponent
+    {
+        public bool ShouldFault { get; set; }
+        public int OuterInputEvents { get; private set; }
+
+        public override void DispatchEvent(int slotId, in UiEvent e)
+        {
+            if (slotId == 1 && e.Kind == UiEventKind.Input)
+            {
+                OuterInputEvents++;
+            }
+        }
+
+        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
+        {
+            Style root = Style.Default with
+            {
+                Direction = FlexDirection.Column,
+                Width = Dimension.Percent(100f),
+                Height = Dimension.Percent(100f),
+                GapRow = 6f,
+            };
+            Style box = Style.Default with { Width = Dimension.Px(220f), Height = Dimension.Px(44f) };
+            Style txt = Style.Default with { FontSize = 13f };
+
+            _ = b.OpenCol(in root, selfId.Value, 1u);
+
+            // Outer healthy controls BEFORE ErrorBoundary
+            _ = b.OpenScrollView(in box, ScrollDirection.Vertical, showScrollbar: true, componentId: selfId.Value, stableKey: 10u);
+            _ = b.Text(in txt, "Outer scroll"u8, selfId.Value, 11u);
+            b.CloseScrollView();
+
+            uint outerIn = b.TextInput(in box, "outer", hasControlledValue: false, "Outer..."u8, componentId: selfId.Value, stableKey: 12u, eventSlotId: 1);
+            b.SetTestId(outerIn, selfId.Value, 12u, "rb-outer-input");
+
+            uint roIn = b.TextInput(in box, "ro", hasControlledValue: true, "ReadOnly"u8, isReadOnly: true, componentId: selfId.Value, stableKey: 19u);
+            b.SetTestId(roIn, selfId.Value, 19u, "rb-ro-input");
+
+            _ = b.BeginSelectionArea(in box, selfId.Value, 13u);
+            _ = b.Text(in txt, "Outer selectable"u8, selfId.Value, 14u);
+            _ = b.BeginSelectionOptOut(in box, selfId.Value, 15u);
+            _ = b.Text(in txt, "Outer opt-out"u8, selfId.Value, 16u);
+            b.EndSelectionOptOut();
+            b.EndSelectionArea();
+
+            // ErrorBoundary whose ChildContent touches ScrollStateTable, TextInputStateTable, and SelectionAreaStateTable before throwing
+            if (!b.TryGetChild(selfId, 2u, 2u, out ErrorBoundary? eb, out ComponentId ebId))
+            {
+                eb = new ErrorBoundary();
+                ebId = b.MountChild(selfId, 2u, 2u, eb);
+            }
+
+            eb.ChildContent = new RenderFragment(this, selfId, static (object owner, scoped ref FrameBuilder fb, ComponentId ownerId, uint _) =>
+            {
+                var self = (SideTableRollbackHarness)owner;
+                Style ibox = Style.Default with { Width = Dimension.Px(200f), Height = Dimension.Px(44f) };
+                Style itxt = Style.Default with { FontSize = 13f };
+
+                _ = fb.OpenScrollView(in ibox, ScrollDirection.Vertical, showScrollbar: true, componentId: ownerId.Value, stableKey: 50u);
+                _ = fb.Text(in itxt, "Faulting scroll"u8, ownerId.Value, 51u);
+                fb.CloseScrollView();
+
+                uint nIn = fb.TextInput(in ibox, "inner", hasControlledValue: false, "Inner..."u8, componentId: ownerId.Value, stableKey: 52u);
+                fb.SetTestId(nIn, ownerId.Value, 52u, "rb-inner-input");
+
+                _ = fb.BeginSelectionArea(in ibox, ownerId.Value, 53u);
+                _ = fb.Text(in itxt, "Faulting selection"u8, ownerId.Value, 54u);
+                _ = fb.BeginSelectionOptOut(in ibox, ownerId.Value, 55u);
+                _ = fb.Text(in itxt, "Faulting opt-out"u8, ownerId.Value, 56u);
+                fb.EndSelectionOptOut();
+                fb.EndSelectionArea();
+
+                if (self.ShouldFault)
+                {
+                    throw new InvalidOperationException("Mid-render side-table rollback fault");
+                }
+            });
+            b.RenderChild(eb, ebId, paramsChanged: true);
+
+            // Trailing healthy SelectionArea + OptOut AFTER ErrorBoundary (exercises compaction of surviving higher indices)
+            _ = b.BeginSelectionArea(in box, selfId.Value, 90u);
+            uint nTrail = b.Text(in txt, "Trailing selectable copy"u8, selfId.Value, 91u);
+            b.SetTestId(nTrail, selfId.Value, 91u, "rb-trail-sel-text");
+            _ = b.BeginSelectionOptOut(in box, selfId.Value, 92u);
+            _ = b.Text(in txt, "Trailing opt-out"u8, selfId.Value, 93u);
+            b.EndSelectionOptOut();
+            b.EndSelectionArea();
+
+            b.CloseCol();
         }
     }
 }

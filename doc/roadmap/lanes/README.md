@@ -38,13 +38,15 @@ Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run
 ## 3. Rules Every Lane Agent Must Obey While Parallel Peers Are Active
 
 1. **Stay strictly inside your lane's Owned Directories.** Treat all other `src/` and `native/` folders, `RaviaUi.slnx`, `tools/pack-nuget.sh`, and `doc/roadmap/progress.md` as **read-only**.
-2. **Track progress in your own lane file** (`doc/roadmap/lanes/lane-<x>-*.md`) and put Learn compile-checked snippets in a dedicated file `learn/snippets/Ravia.Learn.Snippets/Lane<X>W<N>Snippets.cs`.
-3. **Mandatory Multi-Model Planning & Review (`plan-critique-loop` + `fresh-context-review-loop`):**
+2. **Track progress in your own lane file** (`doc/roadmap/lanes/lane-<x>-*.md`), stage your locked `.plan.md` + `.review.md` under `doc/plans/`, and put Learn compile-checked snippets in a dedicated file `learn/snippets/Ravia.Learn.Snippets/Lane<X>W<N>Snippets.cs`.
+3. **Mandatory Runnable `samples/` Showcase (Definition of Done):**
+   - Every feature slice across Lanes A–E MUST include an interactive, runnable showcase page/route (plus `[RaviaPreview]` where applicable) in an isolated `samples/` project assigned to that slice (e.g., `Ravia.Samples.M4b`, `Ravia.Samples.M2c*`, `Ravia.Samples.M3a`) so the user can launch and visually review every implemented feature immediately after merge.
+4. **Mandatory Multi-Model Planning & Review (`plan-critique-loop` + `fresh-context-review-loop`):**
    - **Before writing product code:** Run `.agents/skills/plan-critique-loop/SKILL.md`, spawning the fresh-context read-only `plan-critic` on a **different model** than your session (e.g. `gemini-4-neon-high` when planning on `gemini-4-carbon-high`, or vice versa), lock `Closed decisions` with the user, and pass `.agents/skills/implementation-readiness-check/SKILL.md` (**GO**).
-   - **After implementing:** Run `.agents/skills/fresh-context-review-loop/SKILL.md` spawning **parallel dual-model fresh-context reviewers** (`gemini-4-neon-high` Lens A runtime/0 B GC/0% idle CPU/ABI + `gemini-4-carbon-high` Lens B compiler/Hot Reload/NativeAOT/`<= 1,000` LOC modularity) plus `spec-auditor` conformance verification!
-4. **Run fast lane-scoped tests while coding & reviewing—NOT full `make ci` or `make aot-check` concurrently:**
+   - **After implementing:** Run `.agents/skills/fresh-context-review-loop/SKILL.md` spawning **parallel dual-model fresh-context reviewers** (`gemini-4-neon-high` Lens A runtime/0 B GC/0% idle CPU/ABI + `gemini-4-carbon-high` Lens B compiler/Hot Reload/NativeAOT/`<= 1,000` LOC modularity) plus `spec-auditor` conformance verification! *(Note: in Coordinator-led single-window sessions, the top-level Coordinator owns `swarm` reviewers pinned to `gemini-4-neon-high` and `gemini-4-carbon-high` against `.worktrees/lane-<x>`.)*
+5. **Run fast lane-scoped tests (`-nr:false`) while coding & reviewing—NOT full `make ci` or `make aot-check` concurrently:**
    - Rust (`Lane A`): `cargo test --manifest-path native/Cargo.toml` and `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`
-   - C# (`Lanes B–E`): `make test-lane PROJECT=tests/<SpecificProject>.csproj FILTER=<Filter>` (using headless `RaviaTestHost` for UI & `0 B` GC verification)
+   - C# (`Lanes B–E`): `make test-lane PROJECT=tests/<SpecificProject>.csproj FILTER=<Filter>` (passes `-nr:false` to avoid lingering `PPID=1` MSBuild worker nodes; uses headless `RaviaTestHost` for UI & `0 B` GC verification)
    - Never drive the shared iOS Simulator or Android Emulator concurrently from two lanes at the exact same moment.
 
 ---
@@ -57,10 +59,11 @@ When a lane finishes its slice and commits on its `lane/<x>-w<N>` branch:
 # 1. From root /Users/pawelr/work/RaviaUi (main branch, with no other heavy builds running):
 git merge --no-ff lane/c-w1
 
-# 2. Run the full uncontended Ravia quality gates serially:
+# 2. Run the full uncontended Ravia quality gates serially and shut down build servers:
 make ci
 make aot-check
 make docs
+dotnet build-server shutdown
 
 # 3. Update doc/roadmap/progress.md snapshot if desired, push to GitHub, and remove/advance worktrees:
 git push origin main

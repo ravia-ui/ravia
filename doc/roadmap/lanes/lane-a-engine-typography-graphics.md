@@ -48,7 +48,7 @@ Strict Multi-Agent Lane Boundaries:
 
 Mandatory Multi-Model Workflow (Wave 1 — Slice A1: Lazy 0-Dirty-RAM OS System-Font Fallback):
 1. Run `plan-critique-loop` to draft `doc/plans/lane-a-w1-os-font-fallback.plan.md`. Spawn the fresh-context read-only `plan-critic` on a **different model** than your session (e.g. `gemini-4-neon-high` vs `gemini-4-carbon-high`) -> `doc/plans/lane-a-w1-os-font-fallback.review.md`. Present path options, lock `Closed decisions` with me, run `implementation-readiness-check` (**GO**), and STOP until I say implement.
-2. After GO: implement `A1` (`0 B` steady-state GC, `0 B` startup dirty RAM, `<= 1,000` LOC per non-test file) with headless glyph/pixel tests for CJK, Arabic, Hebrew, Cyrillic, Devanagari, and Thai.
+2. After GO: implement `A1` (`0 B` steady-state GC, `0 B` startup dirty RAM, `<= 1,000` LOC per non-test file) with headless glyph/pixel tests for CJK, Arabic, Hebrew, Cyrillic, Devanagari, and Thai, plus an interactive showcase in `samples/` (e.g. `samples/Ravia.Samples.M1/` or assigned non-overlapping sample) as part of Definition of Done.
 3. Run `fresh-context-review-loop` (`gemini-4-neon-high` Lens A + `gemini-4-carbon-high` Lens B parallel read-only reviewers, using lane-scoped Rust/C# tests during fix passes) + `spec-auditor`, tick `A1` in `lane-a-engine-typography-graphics.md`, and report ready for serial merge.
 ```
 

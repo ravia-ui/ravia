@@ -1453,4 +1453,309 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
             b.CloseCol();
         }
     }
+
+    [Fact]
+    public async Task AssetsCommand_IcnsWriter_Verify_And_TestFontOverrideScene_CoverCliErrorModesAndCorruptPayloads()
+    {
+        string tempDir = CreateTempDir("cli-edges");
+        try
+        {
+            // 1. CLI --help, unknown options, missing values, invalid flags, and --json error envelopes
+            var helpOut = new StringWriter();
+            var helpErr = new StringWriter();
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["assets", "--help"], helpOut, helpErr));
+            Assert.Contains("Usage: ravia assets", helpOut.ToString(), StringComparison.Ordinal);
+
+            string[][] invalidCliCases =
+            [
+                ["assets", "--unknown-flag"],
+                ["assets", "--unknown-flag", "--json"],
+                ["assets", "--splash"],
+                ["assets", "--icon-padding"],
+                ["assets", "--splash-scale"],
+                ["assets", "--project", "--json"],
+                ["assets", "--out", Path.Combine(tempDir, "no-icon")],
+                ["assets", "--icon", Path.Combine(tempDir, "a.svg"), "--out", Path.Combine(tempDir, "o"), "--layout", "invalid"],
+                ["assets", "--icon", Path.Combine(tempDir, "a.svg"), "--out", Path.Combine(tempDir, "o"), "--targets", "beos"],
+                ["assets", "--icon", Path.Combine(tempDir, "a.svg"), "--out", Path.Combine(tempDir, "o"), "--icon-padding", "0.95"],
+                ["assets", "--icon", Path.Combine(tempDir, "a.svg"), "--out", Path.Combine(tempDir, "o"), "--splash-scale", "0.05"],
+                ["assets", "--icon", "$(Unresolved)/a.svg", "--out", Path.Combine(tempDir, "o")],
+                ["assets", "--project", Path.Combine(tempDir, "nonexistent.csproj")],
+            ];
+            foreach (string[] cliArgs in invalidCliCases)
+            {
+                Assert.Equal(2, await RaviaCliApp.RunAsync(cliArgs, new StringWriter(), new StringWriter()));
+            }
+
+            // Missing source icon/splash SVG on generate + rasterizer exception handling (human & --json)
+            string svgPath = Path.Combine(tempDir, "brand.svg");
+            string outDir = Path.Combine(tempDir, "gen-out");
+            Assert.Equal(1, await RaviaCliApp.RunAsync(["assets", "generate", "--icon", svgPath, "--out", outDir], new StringWriter(), new StringWriter()));
+            File.WriteAllText(svgPath, SampleSquareSvg);
+            Assert.Equal(1, await RaviaCliApp.RunAsync(["assets", "generate", "--icon", svgPath, "--splash", Path.Combine(tempDir, "missing-splash.svg"), "--out", outDir, "--json"], new StringWriter(), new StringWriter()));
+
+            Assert.Equal(
+                1,
+                await AssetsCommand.RunAsync(
+                    ["generate", "--icon", svgPath, "--out", outDir, "--json"],
+                    new StringWriter(),
+                    new StringWriter(),
+                    CancellationToken.None,
+                    rasterizerFactory: static () => throw new InvalidOperationException("Simulated GPU error")));
+
+            // 2. Workspace directory/.slnx/.csproj discovery edge cases
+            string emptyDir = Path.Combine(tempDir, "empty-ws");
+            Directory.CreateDirectory(emptyDir);
+            Assert.Equal(2, await RaviaCliApp.RunAsync(["assets", "--project", emptyDir], new StringWriter(), new StringWriter()));
+
+            string txtFile = Path.Combine(tempDir, "notes.txt");
+            File.WriteAllText(txtFile, "not a csproj");
+            Assert.Equal(2, await RaviaCliApp.RunAsync(["assets", "--project", txtFile], new StringWriter(), new StringWriter()));
+
+            string badSlnxDir = Path.Combine(tempDir, "bad-slnx");
+            Directory.CreateDirectory(badSlnxDir);
+            string badSlnx = Path.Combine(badSlnxDir, "Bad.slnx");
+            File.WriteAllText(badSlnx, "<Solution><unclosed>");
+            Assert.Equal(2, await RaviaCliApp.RunAsync(["assets", "--project", badSlnxDir], new StringWriter(), new StringWriter()));
+
+            File.WriteAllText(badSlnx, "<Solution><Project Path=\"MyApp.Tests.csproj\" /></Solution>");
+            File.WriteAllText(Path.Combine(badSlnxDir, "MyApp.Tests.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+            Assert.Equal(2, await RaviaCliApp.RunAsync(["assets", "--project", badSlnx], new StringWriter(), new StringWriter()));
+
+            string noIconProjDir = Path.Combine(tempDir, "no-icon-proj");
+            Directory.CreateDirectory(noIconProjDir);
+            File.WriteAllText(Path.Combine(noIconProjDir, "App.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>");
+            Assert.Equal(2, await RaviaCliApp.RunAsync(["assets", "--project", noIconProjDir], new StringWriter(), new StringWriter()));
+
+            // Split-layout sibling discovery from MyApp.Shared.csproj, missing head target errors, and explicit --out override
+            string splitRoot = Path.Combine(tempDir, "split-partial");
+            string splitSharedDir = Path.Combine(splitRoot, "Demo.Shared");
+            string splitIosDir = Path.Combine(splitRoot, "Demo.iOS");
+            Directory.CreateDirectory(Path.Combine(splitSharedDir, "Assets"));
+            Directory.CreateDirectory(splitIosDir);
+            File.WriteAllText(Path.Combine(splitSharedDir, "Assets", "icon.svg"), SampleSquareSvg);
+            string splitSharedProj = Path.Combine(splitSharedDir, "Demo.Shared.csproj");
+            File.WriteAllText(splitSharedProj, """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net11.0</TargetFramework>
+                    <RaviaAppRole>Library</RaviaAppRole>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <RaviaIcon Include="Assets/icon.svg" Background="#0A0D12" />
+                  </ItemGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(splitIosDir, "Demo.iOS.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net11.0-ios</TargetFramework>
+                    <RaviaSingleProject>false</RaviaSingleProject>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <ProjectReference Include="../Demo.Shared/Demo.Shared.csproj" />
+                  </ItemGroup>
+                </Project>
+                """);
+            Assert.Equal(2, await RaviaCliApp.RunAsync(["assets", "--project", splitSharedProj, "--targets", "android"], new StringWriter(), new StringWriter()));
+            Assert.Equal(2, await RaviaCliApp.RunAsync(["assets", "--project", splitSharedProj, "--targets", "macos"], new StringWriter(), new StringWriter()));
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["assets", "--project", splitSharedProj, "--targets", "macos", "--out", Path.Combine(tempDir, "split-out-override")], new StringWriter(), new StringWriter()));
+
+            // 3. IcnsWriter & EncodeOpaqueRgb24Png (translucent alpha blending + corrupt ICNS/PNG detection)
+            var semiImg = new RgbaImage(2, 2, [200, 100, 50, 128, 255, 255, 255, 255, 0, 0, 0, 0, 40, 80, 120, 64]);
+            byte[] rgb24Png = IcnsWriter.EncodeOpaqueRgb24Png(semiImg, 10, 20, 30);
+            Assert.True(IcnsWriter.TryInspectPngHeader(rgb24Png, out int rw, out int rh, out _, out byte rct, out bool rTrns, out _));
+            Assert.Equal(2, rw);
+            Assert.Equal(2, rh);
+            Assert.Equal(2, rct);
+            Assert.False(rTrns);
+
+            Assert.Throws<ArgumentException>(() => IcnsWriter.WriteIcns([]));
+            Assert.Throws<ArgumentException>(() => IcnsWriter.WriteIcns([("bad", rgb24Png)]));
+            Assert.Throws<ArgumentException>(() => IcnsWriter.WriteIcns([("icp4", [1, 2, 3])]));
+
+            Assert.False(IcnsWriter.TryInspectIcns([1, 2, 3], out _, out _));
+            Assert.False(IcnsWriter.TryInspectIcns("bad!000011112222"u8, out _, out _));
+            byte[] validSingleIcns = IcnsWriter.WriteIcns([("icp4", rgb24Png)]);
+            Assert.False(IcnsWriter.ValidateStandardMacOsIcns(validSingleIcns, out string? dimMismatchErr));
+            Assert.Contains("has dimensions 2x2, expected 16x16", dimMismatchErr, StringComparison.Ordinal);
+
+            byte[] customChunkIcns = IcnsWriter.WriteIcns([("ic99", rgb24Png)]);
+            Assert.False(IcnsWriter.ValidateStandardMacOsIcns(customChunkIcns, out string? missingChunkErr));
+            Assert.Contains("Missing required macOS ICNS chunk", missingChunkErr, StringComparison.Ordinal);
+
+            byte[] wrongLenIcns = (byte[])validSingleIcns.Clone();
+            wrongLenIcns[7] ^= 0xFF;
+            Assert.False(IcnsWriter.TryInspectIcns(wrongLenIcns, out _, out _));
+
+            byte[] nonAsciiTypeIcns = (byte[])validSingleIcns.Clone();
+            nonAsciiTypeIcns[8] = 0x01;
+            Assert.False(IcnsWriter.TryInspectIcns(nonAsciiTypeIcns, out _, out _));
+
+            byte[] dupIcns = new byte[validSingleIcns.Length + (validSingleIcns.Length - 8)];
+            validSingleIcns.CopyTo(dupIcns, 0);
+            validSingleIcns.AsSpan(8).CopyTo(dupIcns.AsSpan(validSingleIcns.Length));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(dupIcns.AsSpan(4, 4), (uint)dupIcns.Length);
+            Assert.False(IcnsWriter.TryInspectIcns(dupIcns, out _, out string? dupErr));
+            Assert.Contains("Duplicate ICNS chunk", dupErr, StringComparison.Ordinal);
+
+            Assert.False(IcnsWriter.TryInspectPngHeader([1, 2, 3], out _, out _, out _, out _, out _, out _));
+            byte[] badCrcPng = (byte[])rgb24Png.Clone();
+            badCrcPng[29] ^= 0xFF;
+            Assert.False(IcnsWriter.TryInspectPngHeader(badCrcPng, out _, out _, out _, out _, out _, out string? crcErr));
+            Assert.Contains("CRC32", crcErr, StringComparison.Ordinal);
+
+            // 4. AssetsGenerator.VerifyAssets corrupt / missing / --emit-iconset branches (zero GPU required)
+            string verifyDir = Path.Combine(tempDir, "verify-corrupt");
+            string vIos = Path.Combine(verifyDir, "Platforms", "iOS");
+            string vAnd = Path.Combine(verifyDir, "Platforms", "Android");
+            string vMacIcns = Path.Combine(verifyDir, "Platforms", "Desktop", "AppIcon.icns");
+            Directory.CreateDirectory(Path.Combine(vIos, "Resources"));
+            Directory.CreateDirectory(Path.Combine(vIos, "Assets.xcassets", "AppIcon.appiconset"));
+            Directory.CreateDirectory(Path.Combine(vAnd, "Resources", "values"));
+
+            File.WriteAllText(Path.Combine(vIos, "Assets.xcassets", "Contents.json"), "{ invalid json");
+            File.WriteAllText(Path.Combine(vIos, "Assets.xcassets", "AppIcon.appiconset", "Contents.json"), "{\"info\":{}}");
+            // Write RGBA (non-RGB24) 2x2 PNG as AppIcon-1024.png -> triggers size mismatch, then 1024 header check
+            File.WriteAllBytes(Path.Combine(vIos, "Assets.xcassets", "AppIcon.appiconset", "AppIcon-1024.png"), rgb24Png);
+            File.WriteAllText(Path.Combine(vIos, "Resources", "LaunchScreen.storyboard"), "<document><view><color key=\"backgroundColor\" red=\"0.9\" green=\"0.9\" blue=\"0.9\" /></view></document>");
+            File.WriteAllText(Path.Combine(vIos, "Info.plist"), "<plist version=\"1.0\"><dict><key>XSAppIconAssets</key><integer>1</integer></dict></plist>");
+            File.WriteAllText(Path.Combine(vAnd, "Resources", "values", "styles.xml"), "<resources><style name=\"Theme.Ravia.Splash\" parent=\"Theme.AppCompat\" /></resources>");
+            File.WriteAllText(Path.Combine(vAnd, "AndroidManifest.xml"), "<manifest><unclosed>");
+            Directory.CreateDirectory(Path.GetDirectoryName(vMacIcns)!);
+            File.WriteAllBytes(vMacIcns, [1, 2, 3, 4]);
+
+            var corruptPlan = new AssetsGenerationPlan(
+                DisplayRootPath: verifyDir,
+                LayoutName: "single",
+                IconSvgPath: Path.Combine(verifyDir, "missing-icon.svg"),
+                SplashSvgPath: Path.Combine(verifyDir, "missing-splash.svg"),
+                IconBackgroundHex: "#0A0D12",
+                IconBgR: 0x0A,
+                IconBgG: 0x0D,
+                IconBgB: 0x12,
+                SplashBackgroundHex: "#0A0D12",
+                SplashBgR: 0x0A,
+                SplashBgG: 0x0D,
+                SplashBgB: 0x12,
+                IconPaddingRatio: 0.08f,
+                SplashScaleRatio: 0.66f,
+                IosRootDir: vIos,
+                AndroidRootDir: vAnd,
+                MacOsIcnsPath: vMacIcns,
+                EmitIconset: true);
+            (List<string> checkedFiles, List<AssetCheckFailure> failures) = AssetsGenerator.VerifyAssets(corruptPlan);
+            Assert.NotEmpty(checkedFiles);
+            Assert.True(failures.Count >= 12);
+
+            // 4b. AssetsGenerator hex parsing (#RGB, #RRGGBBFF, invalid alpha/digits), bare AndroidManifest patch, pure-insert Info.plist, and empty/non-SVG guards
+            Assert.True(AssetsGenerator.TryParseOpaqueHexColor("#0aF", out byte hr, out byte hg, out byte hb, out string hNorm, out _));
+            Assert.Equal((byte)0x00, hr);
+            Assert.Equal((byte)0xAA, hg);
+            Assert.Equal((byte)0xFF, hb);
+            Assert.Equal("#00AAFF", hNorm);
+            Assert.True(AssetsGenerator.TryParseOpaqueHexColor("#112233FF", out _, out _, out _, out string hNorm8, out _));
+            Assert.Equal("#112233", hNorm8);
+            Assert.False(AssetsGenerator.TryParseOpaqueHexColor("#z12", out _, out _, out _, out _, out _));
+            Assert.False(AssetsGenerator.TryParseOpaqueHexColor("#GGGGGG", out _, out _, out _, out _, out _));
+            Assert.False(AssetsGenerator.TryParseOpaqueHexColor("#11223380", out _, out _, out _, out _, out _));
+            Assert.False(AssetsGenerator.TryParseOpaqueHexColor("#112233GG", out _, out _, out _, out _, out _));
+            Assert.False(AssetsGenerator.TryParseOpaqueHexColor("#1234", out _, out _, out _, out _, out _));
+
+            string bareManifest = Path.Combine(tempDir, "BareManifest.xml");
+            File.WriteAllText(bareManifest, "<manifest package=\"dev.ravia.bare\" />");
+            AssetsGenerator.PatchAndroidManifestIdempotent(bareManifest);
+            string patchedBare = File.ReadAllText(bareManifest);
+            Assert.Contains("<application", patchedBare, StringComparison.Ordinal);
+            Assert.Contains("@style/Theme.Ravia.Splash", patchedBare, StringComparison.Ordinal);
+
+            string emptySvg = Path.Combine(tempDir, "empty.svg");
+            File.WriteAllBytes(emptySvg, []);
+            Assert.Equal(1, await RaviaCliApp.RunAsync(["assets", "generate", "--icon", emptySvg, "--targets", "macos", "--out", Path.Combine(tempDir, "e1")], new StringWriter(), new StringWriter()));
+            File.WriteAllText(emptySvg, "<html>not svg</html>");
+            Assert.Equal(1, await RaviaCliApp.RunAsync(["assets", "generate", "--icon", emptySvg, "--targets", "macos", "--out", Path.Combine(tempDir, "e2")], new StringWriter(), new StringWriter()));
+
+            string pureInsertDir = Path.Combine(tempDir, "pure-plist");
+            Directory.CreateDirectory(Path.Combine(pureInsertDir, "Platforms", "iOS"));
+            string purePlist = Path.Combine(pureInsertDir, "Platforms", "iOS", "Info.plist");
+            File.WriteAllText(purePlist, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleName</key>\n  <string>Pure</string>\n</dict>\n</plist>\n");
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["assets", "generate", "--icon", svgPath, "--targets", "ios", "--out", pureInsertDir], new StringWriter(), new StringWriter()));
+            Assert.Equal(0, await RaviaCliApp.RunAsync(["assets", "generate", "--icon", svgPath, "--targets", "ios", "--out", pureInsertDir], new StringWriter(), new StringWriter()));
+            Assert.Contains("XSAppIconAssets", File.ReadAllText(purePlist), StringComparison.Ordinal);
+
+            // 5. TestFontTextMetricsProvider edge guards & TestFontOverrideScene forwarding methods
+            using var host = RaviaTestHost.Create(new ZeroGcGoldenSceneComponent());
+            ITextMetricsProvider metrics = host.ComponentHost.TextMetrics!;
+            Assert.Equal(0f, metrics.MeasureCaretX(ReadOnlySpan<byte>.Empty, 0, 14f, 20f, 400, 2f));
+            Assert.Equal(0f, metrics.MeasureCaretX("Hello"u8, -3, 14f, 20f, 400, 2f));
+            Assert.Equal(0f, metrics.MeasureCaretX("Line1\n\r"u8, 7, 14f, 20f, 400, 2f));
+            Assert.True(metrics.MeasureCaretX("Line1\nSecond"u8, 10, 14f, 20f, 400, 2f) > 0f);
+            Assert.Equal(0, metrics.HitTestX(ReadOnlySpan<byte>.Empty, 10f, 14f, 20f, 400, 2f));
+            Assert.Equal(0, metrics.HitTestX("Hello"u8, -5f, 14f, 20f, 400, 2f));
+            MultilineCaretMetrics allEmptyCaret = metrics.MeasureMultilineCaret("\n\n"u8, 1, 300f, 14f, 20f, 400, 2f);
+            Assert.Equal(3u, allEmptyCaret.LineCount);
+            Assert.Equal(1u, allEmptyCaret.VisualLineIndex);
+
+            _ = host.SetTheme(ThemePalettes.Light);
+            _ = host.SetAccessibilityPreferences(new AccessibilityPreferences(
+                prefersReducedMotion: true,
+                prefersReducedTransparency: false,
+                prefersHighContrast: false,
+                invertColors: false,
+                systemColorScheme: SystemColorScheme.Light,
+                osTextScale: 1f));
+            _ = host.Controller.BuildAccessibilityTree();
+            await host.SendKeyUpAsync(KeyCode.Left);
+            await host.SetHeldModifiersAsync(KeyModifiers.Shift);
+            await host.MovePointerAsync(12f, 12f);
+            _ = host.Controller.HandlePointerCancel();
+            host.Controller.HandleWindowResignKey();
+            host.Controller.HandleLifecycleChanged(AppLifecycleState.Background);
+            host.Controller.HandleMemoryPressure(MemoryPressureLevel.Critical);
+            _ = host.Controller.GetImeFocusState();
+            _ = host.Controller.TryGetImeCaretRect(out _, out _, out _, out _);
+            _ = host.Controller.TryGetImeSelectionUtf16(out _, out _);
+            _ = host.Controller.TryGetImeMarkedRangeUtf16(out _, out _);
+            Span<byte> imeSub = stackalloc byte[32];
+            _ = host.Controller.TryCopyImeSubstringUtf8(0, 2, imeSub, out _, out _, out _);
+
+            // Mid-UTF8 continuation-byte clamping in TestFontTextMetricsProvider + TestFontOverrideScene pass-through surface
+            _ = metrics.MeasureCaretX("🌍Hello"u8, 2, 14f, 20f, 400, 2f);
+            _ = metrics.MeasureMultilineCaret("🌍\nWorld"u8, 2, 300f, 14f, 20f, 400, 2f);
+
+            var passthrough = new TestFontOverrideScene(host.Scene, host.Arena, RaviaGoldenFont.EnsureRegistered());
+            _ = passthrough.EnableThemeToggleKey;
+            _ = passthrough.HasVideosNeedingPrepare;
+            _ = passthrough.HasVisibleNativeHosts;
+            _ = passthrough.HasAccessibilityPreferencesConsumer;
+            _ = passthrough.ThemeFollowMode;
+            passthrough.OnThemePaletteSwapped();
+            passthrough.ApplyPostLayoutHero(host.Arena);
+            passthrough.RestorePostLayoutHero(host.Arena);
+            passthrough.ConfigureFocusRingMode(FocusRingMode.KeyboardOnly);
+            SceneInvalidation inv = default;
+            _ = passthrough.OnKeyDown(KeyCode.Escape, ref inv);
+            _ = passthrough.OnKeyDown(KeyCode.Escape, KeyModifiers.None, ref inv, host.Arena);
+            _ = passthrough.OnImeUnmarkText(ref inv);
+            passthrough.SetDiscardImeHandler(null);
+            passthrough.PurgeGpuViewports(aggressive: false);
+            passthrough.NotifyGpuDeviceLost();
+            passthrough.PrepareVideos(host.Arena);
+            _ = passthrough.SubmitDirtyVideosOnly();
+            passthrough.RestoreVideoDirtyAfterFailedRedraw();
+            passthrough.NotifyVideoDeviceLost();
+            passthrough.TrimImageCache(aggressive: false);
+            passthrough.SetScrollPhysicsProfile(ScrollPhysicsProfile.AppleRubberBand);
+            _ = passthrough.TryGetNativeTextInputOverlaySpec(ThemePalettes.Dark, out _);
+            _ = passthrough.OnAccessibilityPress(0u, 0u, 0, host.Arena, ref inv);
+            _ = passthrough.OnAccessibilityAdjust(0u, 0u, 0, increment: true, host.Arena, ref inv);
+            _ = passthrough.OnAccessibilityFocus(0u, 0u, host.Arena, ref inv);
+            _ = passthrough.OnAccessibilitySetValue(0u, 0u, "v", host.Arena, ref inv);
+            _ = passthrough.OnAccessibilitySetSelectedTextRange(0u, 0u, 0, 0, host.Arena, ref inv);
+        }
+        finally
+        {
+            TryDeleteDir(tempDir);
+        }
+    }
 }

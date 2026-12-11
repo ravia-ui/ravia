@@ -20,7 +20,9 @@ internal sealed class MacOsAppDirectories : IAppDirectories
     {
         ArgumentNullException.ThrowIfNull(context);
         string appFolder = ResolveAppFolderSegment(context.ApplicationTitle);
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string home = Environment.GetFolderPath(
+            Environment.SpecialFolder.UserProfile,
+            Environment.SpecialFolderOption.DoNotVerify);
         if (string.IsNullOrWhiteSpace(home))
         {
             home = Path.GetTempPath();
@@ -29,7 +31,11 @@ internal sealed class MacOsAppDirectories : IAppDirectories
         _appDataDirectory = Path.Combine(home, "Library", "Application Support", appFolder);
         _cacheDirectory = Path.Combine(home, "Library", "Caches", appFolder);
         _tempDirectory = Path.GetTempPath();
-        string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        // Use DoNotVerify so resolving IAppDirectories never calls access("~/Documents", R_OK),
+        // avoiding unsolicited macOS TCC "access your Documents folder" prompts or headless test hangs.
+        string docs = Environment.GetFolderPath(
+            Environment.SpecialFolder.MyDocuments,
+            Environment.SpecialFolderOption.DoNotVerify);
         _documentsDirectory = string.IsNullOrWhiteSpace(docs) ? null : docs;
     }
 

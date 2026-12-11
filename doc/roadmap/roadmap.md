@@ -72,7 +72,8 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 - **Modular files (`≤ 1,000` LOC):** Every non-test `.cs` and `.rs` file stays at or below 1,000 lines.
 - **CI & Docs:** `make ci` (`fmt-check`, `lint`, `coverage` ≥ 90% line coverage across C# and Rust), `make aot-check`, and `make docs` (DocFX + Astro Starlight + compile-checked `learn/snippets/`) all pass.
 - **Multi-model planning & review convergence:** Every slice runs `plan-critique-loop` (with a **different model** pinned for `plan-critic`) + `implementation-readiness-check` (**GO**) before coding, and `fresh-context-review-loop` (parallel dual-model `gemini-4-neon-high` + `gemini-4-carbon-high` read-only reviewers) + `spec-auditor` after coding.
-- **Single-Mac parallel worktree isolation:** When running 2–3 concurrent agents on one Mac, follow [`lanes/README.md`](lanes/README.md) (`.worktrees/lane-{a..e}`, strict directory swimlanes, lane-scoped `make test-lane` during concurrent work, and serialized `make ci` + `make aot-check` + `make docs` on `main` at merge time).
+- **Runnable `samples/` showcase:** Every feature slice ships an interactive, runnable example in `samples/` (plus `[RaviaPreview]` where applicable) so newly delivered capabilities can be visually and interactively reviewed post-merge.
+- **Single-Mac parallel worktree isolation:** When running 2–3 concurrent agents on one Mac, follow [`lanes/README.md`](lanes/README.md) (`.worktrees/lane-{a..e}`, strict directory swimlanes, lane-scoped `make test-lane` with `-nr:false` during concurrent work, and serialized `make ci` + `make aot-check` + `make docs` + `dotnet build-server shutdown` on `main` at merge time).
 - **Plans & progress updated:** Plan locked in `doc/plans/`, progress ticked in `doc/roadmap/progress.md`, `doc/roadmap/milestones/m<N>.md`, or `doc/roadmap/lanes/lane-*.md`.
 
 ---
@@ -240,7 +241,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** `pt_app` runs on macOS, iOS, and Android over Rust `pt-engine` with feature parity against the Flutter shell, within Ravia's memory and `0 B` GC budgets, a reference Swift/Kotlin native plugin packages and runs cleanly through `RaviaAppBuilder`, `Ravia.*` NuGet packages are published, and `M6d` text/IME/icon stabilization passes across macOS, iOS, and Android.
 
-*Status: 🟡 **In progress** ([`milestones/m6.md`](milestones/m6.md) & [`lanes/`](lanes/README.md) — `§0` forks `R1`–`R9` locked; `M6a.1`–`M6c.2a` & `0.1.0-alpha.2` live on NuGet.org; `0.1.0-alpha.3` (`G9`–`G27`) committed `a48fe2a`; `M6c.2b` & parallel `M6d` Wave 1 ready).*
+*Status: 🟡 **In progress** ([`milestones/m6.md`](milestones/m6.md) & [`lanes/`](lanes/README.md) — `§0` forks `R1`–`R9` locked; `M6a.1`–`M6c.2a` & `0.1.0-alpha.2` live on NuGet.org; `0.1.0-alpha.3` (`G9`–`G27`) committed `a48fe2a`; **`M6d` (`C1`, `D1`, `E1`) shipped & gate-verified**; `M6c.2b` close-out & `M7` Wave 1B `A1`+`B1` next).*
 
 ---
 

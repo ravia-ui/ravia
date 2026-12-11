@@ -96,29 +96,29 @@ internal sealed class GpuOffscreenSvgAssetRasterizer : ISvgAssetRasterizer
                         break;
 
                     case AssetCompositionKind.AndroidLegacySquare:
-                    {
-                        float plate = MathF.Max(2f, MathF.Round(canvasF * (44f / 48f)));
-                        float radius = MathF.Max(1f, plate * 0.18f);
-                        BuildPlateFrame(ref b, canvasF, plate, radius, backdrop, fillRoot: false, MathF.Min(artF, plate), svgHandle);
-                        break;
-                    }
+                        {
+                            float plate = MathF.Max(2f, MathF.Round(canvasF * (44f / 48f)));
+                            float radius = MathF.Max(1f, plate * 0.18f);
+                            BuildPlateFrame(ref b, canvasF, plate, radius, backdrop, fillRoot: false, MathF.Min(artF, plate), svgHandle);
+                            break;
+                        }
 
                     case AssetCompositionKind.AndroidLegacyCircle:
-                    {
-                        float diameter = MathF.Max(2f, MathF.Round(canvasF * (44f / 48f)));
-                        BuildPlateFrame(ref b, canvasF, diameter, diameter * 0.5f, backdrop, fillRoot: false, MathF.Min(artF, diameter), svgHandle);
-                        break;
-                    }
+                        {
+                            float diameter = MathF.Max(2f, MathF.Round(canvasF * (44f / 48f)));
+                            BuildPlateFrame(ref b, canvasF, diameter, diameter * 0.5f, backdrop, fillRoot: false, MathF.Min(artF, diameter), svgHandle);
+                            break;
+                        }
 
                     case AssetCompositionKind.MacOsSquircle:
-                    {
-                        float plate = canvasSizePx <= 32
-                            ? MathF.Max(2f, canvasF - 4f)
-                            : MathF.Max(2f, MathF.Round(canvasF * (824f / 1024f)));
-                        float radius = MathF.Max(1.5f, plate * 0.225f);
-                        BuildPlateFrame(ref b, canvasF, plate, radius, backdrop, fillRoot: false, MathF.Min(artF, plate), svgHandle);
-                        break;
-                    }
+                        {
+                            float plate = canvasSizePx <= 32
+                                ? MathF.Max(2f, canvasF - 4f)
+                                : MathF.Max(2f, MathF.Round(canvasF * (824f / 1024f)));
+                            float radius = MathF.Max(1.5f, plate * 0.225f);
+                            BuildPlateFrame(ref b, canvasF, plate, radius, backdrop, fillRoot: false, MathF.Min(artF, plate), svgHandle);
+                            break;
+                        }
                 }
             });
 

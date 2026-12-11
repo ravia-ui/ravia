@@ -177,15 +177,15 @@ test: ## Run all C# and Rust unit/integration tests
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
 
-test-lane: ## Run fast single-project tests for a parallel lane (PROJECT=tests/... [FILTER=...])
+test-lane: ## Run fast single-project tests for a parallel lane without lingering MSBuild nodes (PROJECT=tests/... [FILTER=...])
 	@if [ -z "$(PROJECT)" ]; then \
 		echo "usage: make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj [FILTER=FullyQualifiedName~Lane]"; \
 		exit 2; \
 	fi
 	@if [ -n "$(FILTER)" ]; then \
-		dotnet test "$(PROJECT)" --filter "$(FILTER)"; \
+		dotnet test -nr:false "$(PROJECT)" --filter "$(FILTER)"; \
 	else \
-		dotnet test "$(PROJECT)"; \
+		dotnet test -nr:false "$(PROJECT)"; \
 	fi
 
 worktree-add: ## Create an isolated parallel agent worktree under .worktrees/lane-<LANE> (LANE=a..e [BRANCH=lane/a-w1])
