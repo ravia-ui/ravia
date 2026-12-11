@@ -384,7 +384,7 @@ internal sealed class MauiEssentialsHaptics : IHaptics, IDisposable
     }
 }
 
-internal sealed class MobilePlatformNotifications : INotifications
+internal sealed class MobilePlatformNotifications(IBridgeHostContext hostContext) : INotifications
 {
     public bool IsSupported
     {
@@ -392,6 +392,8 @@ internal sealed class MobilePlatformNotifications : INotifications
         {
 #if IOS
             return true;
+#elif ANDROID
+            return AndroidNotificationDelivery.IsSupported(ResolveAndroidContext());
 #else
             return false;
 #endif
@@ -400,13 +402,25 @@ internal sealed class MobilePlatformNotifications : INotifications
 
     public ValueTask<NotificationPermissionStatus> RequestPermissionAsync(CancellationToken cancellationToken = default)
     {
-        if (cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested || hostContext.ShutdownToken.IsCancellationRequested)
         {
             return ValueTask.FromResult(NotificationPermissionStatus.Denied);
         }
 
 #if IOS
         return RequestPermissionIosAsync();
+#elif ANDROID
+        Func<string[], CancellationToken, Task<AndroidRawPermissionResult>>? requester = null;
+        if (hostContext.TryGetHostExtension<IAndroidPlatformLifecycleSource>(out IAndroidPlatformLifecycleSource? lifecycle))
+        {
+            requester = lifecycle.RequestPermissionsAsync;
+        }
+
+        return AndroidNotificationDelivery.RequestPermissionAsync(
+            ResolveAndroidContext(),
+            requester,
+            cancellationToken,
+            hostContext.ShutdownToken);
 #else
         return ValueTask.FromResult(NotificationPermissionStatus.Unavailable);
 #endif
@@ -416,7 +430,7 @@ internal sealed class MobilePlatformNotifications : INotifications
         NotificationRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested || hostContext.ShutdownToken.IsCancellationRequested)
         {
             return ValueTask.FromResult(new NotificationResult(NotificationStatus.Error, "Cancelled."));
         }
@@ -428,10 +442,16 @@ internal sealed class MobilePlatformNotifications : INotifications
 
 #if IOS
         return ShowIosAsync(request);
+#elif ANDROID
+        return AndroidNotificationDelivery.ShowAsync(
+            ResolveAndroidContext(),
+            request,
+            cancellationToken,
+            hostContext.ShutdownToken);
 #else
         return ValueTask.FromResult(new NotificationResult(
             NotificationStatus.Unavailable,
-            "Android notification channel setup requires app-specific channel configuration."));
+            "Notifications are unavailable on this platform."));
 #endif
     }
 
@@ -448,20 +468,49 @@ internal sealed class MobilePlatformNotifications : INotifications
 
     private static async ValueTask<NotificationResult> ShowIosAsync(NotificationRequest request)
     {
-        var content = new UserNotifications.UNMutableNotificationContent
+        try
         {
-            Title = request.Title,
-            Body = request.Body ?? string.Empty,
-        };
-        var unReq = UserNotifications.UNNotificationRequest.FromIdentifier(request.Id, content, trigger: null);
-        await UserNotifications.UNUserNotificationCenter.Current.AddNotificationRequestAsync(unReq).ConfigureAwait(false);
-        return new NotificationResult(NotificationStatus.Delivered);
+            using var content = new UserNotifications.UNMutableNotificationContent
+            {
+                Title = request.Title,
+                Body = request.Body ?? string.Empty,
+            };
+            if (!string.IsNullOrWhiteSpace(request.Subtitle))
+            {
+                content.Subtitle = request.Subtitle;
+            }
+
+            if (request.PlaySound)
+            {
+                content.Sound = UserNotifications.UNNotificationSound.Default;
+            }
+
+            using var unReq = UserNotifications.UNNotificationRequest.FromIdentifier(request.Id, content, trigger: null);
+            await UserNotifications.UNUserNotificationCenter.Current.AddNotificationRequestAsync(unReq).ConfigureAwait(false);
+            return new NotificationResult(NotificationStatus.Delivered);
+        }
+        catch (Exception ex)
+        {
+            return new NotificationResult(NotificationStatus.Error, ex.Message);
+        }
+    }
+#elif ANDROID
+    private global::Android.Content.Context? ResolveAndroidContext()
+    {
+        if (hostContext.TryGetHostExtension<IAndroidPlatformLifecycleSource>(out IAndroidPlatformLifecycleSource? lifecycle) &&
+            lifecycle.CurrentActivityObject is global::Android.Content.Context activityCtx)
+        {
+            return activityCtx;
+        }
+
+        return Microsoft.Maui.ApplicationModel.Platform.CurrentActivity
+            ?? global::Android.App.Application.Context;
     }
 #endif
 
     public ValueTask<bool> CancelAsync(string id, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(id) || cancellationToken.IsCancellationRequested)
+        if (string.IsNullOrWhiteSpace(id) || cancellationToken.IsCancellationRequested || hostContext.ShutdownToken.IsCancellationRequested)
         {
             return ValueTask.FromResult(false);
         }
@@ -470,6 +519,12 @@ internal sealed class MobilePlatformNotifications : INotifications
         UserNotifications.UNUserNotificationCenter.Current.RemovePendingNotificationRequests([id]);
         UserNotifications.UNUserNotificationCenter.Current.RemoveDeliveredNotifications([id]);
         return ValueTask.FromResult(true);
+#elif ANDROID
+        return AndroidNotificationDelivery.CancelAsync(
+            ResolveAndroidContext(),
+            id,
+            cancellationToken,
+            hostContext.ShutdownToken);
 #else
         return ValueTask.FromResult(false);
 #endif

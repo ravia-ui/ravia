@@ -285,6 +285,20 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
         return AddHandler(_permissionResultObservers, onPermissionResult);
     }
 
+    async Task<AndroidRawPermissionResult> IAndroidPlatformLifecycleSource.RequestPermissionsAsync(
+        string[] permissions,
+        CancellationToken cancellationToken)
+    {
+        AndroidPermissionResult typed = await RequestPermissionsAsync(permissions, cancellationToken).ConfigureAwait(false);
+        var rawGrants = new int[typed.GrantResults.Length];
+        for (int i = 0; i < typed.GrantResults.Length; i++)
+        {
+            rawGrants[i] = (int)typed.GrantResults[i];
+        }
+
+        return new AndroidRawPermissionResult(typed.Permissions, rawGrants, typed.IsCancelled);
+    }
+
     internal void DispatchNewIntent(Intent? intent)
     {
         if (intent is null)

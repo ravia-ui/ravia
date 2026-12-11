@@ -1,14 +1,19 @@
 using Ravia.Bridge;
+using Ravia.RichText;
 
 namespace Ravia.Samples.M2c.Shared;
 
-/// <summary>Shared cross-platform M2c mobile &amp; safe-area showcase component.</summary>
+/// <summary>Shared cross-platform M2c mobile, multiline IME, notifications, and haptics showcase component.</summary>
 public partial class App
 {
     private readonly List<ChatMessage> _messages = CreateInitialFeed();
     private string _draftMessage = string.Empty;
+    private string _multilineNotes = string.Empty;
     private string _statusLine = "Active — 0 native overlays allocated while unfocused.";
+    private RichDocument? _richNotes;
+    private bool _showRichComposer;
     private int _sentCount;
+    private int _notificationCount;
     private int _nextMessageId = 21;
 
     private static List<ChatMessage> CreateInitialFeed()
@@ -26,17 +31,79 @@ public partial class App
         return items;
     }
 
+    private RichDocument EnsureRichDocument() =>
+        _richNotes ??= RichDocument.FromMarkdown(
+            "**Mobile Rich Notes** — tap on iOS or Android to open the soft-keyboard IME.\n" +
+            "- Inline **bold**, *italic*, and `code` spans stay live at 120 Hz");
+
     private void TriggerSelectionHaptic()
     {
         bool fired = Bridge.Haptics.Trigger(HapticFeedbackKind.Selection);
-        _statusLine = fired ? "Haptic triggered: Selection" : "Haptics unavailable on this host (desktop fallback).";
+        _statusLine = fired ? "Haptic triggered: Selection" : "Haptics unavailable on this host.";
+        StateHasChanged();
+    }
+
+    private void TriggerLightHaptic()
+    {
+        bool fired = Bridge.Haptics.Trigger(HapticFeedbackKind.ImpactLight);
+        _statusLine = fired ? "Haptic triggered: ImpactLight" : "Haptics unavailable on this host.";
         StateHasChanged();
     }
 
     private void TriggerSuccessHaptic()
     {
         bool fired = Bridge.Haptics.Trigger(HapticFeedbackKind.Success);
-        _statusLine = fired ? "Haptic triggered: Success" : "Haptics unavailable on this host (desktop fallback).";
+        _statusLine = fired ? "Haptic triggered: Success" : "Haptics unavailable on this host.";
+        StateHasChanged();
+    }
+
+    private void SendLocalNotification() => RunAsync(SendLocalNotificationAsync);
+
+    private async Task SendLocalNotificationAsync()
+    {
+        NotificationPermissionStatus permission = await Bridge.Notifications.RequestPermissionAsync();
+        if (permission != NotificationPermissionStatus.Granted)
+        {
+            _statusLine = $"Notification permission: {permission}";
+            StateHasChanged();
+            return;
+        }
+
+        int seq = ++_notificationCount;
+        string body = string.IsNullOrWhiteSpace(_multilineNotes)
+            ? $"Local notification #{seq} from Ravia UI M2c showcase."
+            : _multilineNotes.Trim();
+        NotificationResult result = await Bridge.Notifications.ShowAsync(new NotificationRequest(
+            Id: $"ravia-m2c-{seq}",
+            Title: "Ravia UI Showcase",
+            Body: body,
+            Subtitle: "Mobile & Desktop Bridge"));
+        _statusLine = string.IsNullOrEmpty(result.ErrorMessage)
+            ? $"Notification #{seq}: {result.Status}"
+            : $"Notification #{seq}: {result.Status} ({result.ErrorMessage})";
+        StateHasChanged();
+    }
+
+    private void ToggleRichComposer()
+    {
+        _showRichComposer = !_showRichComposer;
+        _ = Bridge.Haptics.Trigger(HapticFeedbackKind.Selection);
+        _statusLine = _showRichComposer
+            ? "RichTextEditor mounted — tap any block to activate mobile soft-keyboard IME."
+            : "RichTextEditor hidden.";
+        StateHasChanged();
+    }
+
+    private void HandleMultilineNotesInput(in UiEvent e)
+    {
+        _multilineNotes = GetInputText(in e);
+        StateHasChanged();
+    }
+
+    private void HandleRichNotesChanged()
+    {
+        RichDocument doc = EnsureRichDocument();
+        _statusLine = $"Rich notes updated ({doc.BlockCount} blocks).";
         StateHasChanged();
     }
 

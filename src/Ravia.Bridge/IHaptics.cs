@@ -1,6 +1,6 @@
 namespace Ravia.Bridge;
 
-/// <summary>Tactile haptic feedback impulse categories supported across mobile hosts.</summary>
+/// <summary>Tactile haptic feedback impulse categories supported across mobile and Force Touch desktop hosts.</summary>
 public enum HapticFeedbackKind : byte
 {
     /// <summary>Subtle selection-tick impulse (picker wheel, segmented tab, list reorder).</summary>
@@ -27,7 +27,8 @@ public enum HapticFeedbackKind : byte
 
 /// <summary>
 /// Zero-GC, NativeAOT-safe platform haptics service (UIKit feedback generators on iOS,
-/// Android <c>HapticFeedbackConstants</c> / <c>Maui.Essentials</c> on Android).
+/// Android <c>HapticFeedbackConstants</c> / <c>Maui.Essentials</c> on Android, and
+/// AppKit <c>NSHapticFeedbackManager</c> Force Touch trackpad impulses on macOS).
 /// </summary>
 public interface IHaptics
 {

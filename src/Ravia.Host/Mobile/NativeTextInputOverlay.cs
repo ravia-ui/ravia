@@ -3,23 +3,31 @@ using System.Text;
 namespace Ravia.Host;
 
 /// <summary>
-/// Platform seam implemented by bare mobile hosts (<c>Ravia.Host.iOS</c> <c>UITextField</c>,
+/// Platform seam implemented by bare mobile hosts (<c>Ravia.Host.iOS</c> <c>UITextField</c>/<c>UITextView</c>,
 /// <c>Ravia.Host.Android</c> <c>EditText</c>) to manage the single lazily pooled native text-input overlay.
 /// </summary>
 public interface INativeTextInputOverlayHost : IDisposable
 {
     /// <summary>
-    /// True once the single pooled native text-input control has been allocated (must remain <c>false</c>
-    /// until the user focuses an editable <c>&lt;TextInput&gt;</c> for the first time).
+    /// True once at least one pooled native text-input control has been allocated (must remain <c>false</c>
+    /// until the user focuses an editable text input or editor for the first time).
     /// </summary>
     bool IsOverlayAllocated { get; }
 
     /// <summary>
     /// Lazily allocates (at most once) and positions the pooled native text-input overlay over
     /// <paramref name="spec"/>. When <paramref name="updatedText"/> is <c>null</c>, the host updates
-    /// geometry/styling without overwriting the native control's text buffer or cursor.
+    /// geometry/styling/selection without overwriting the native control's text buffer.
     /// </summary>
     void ShowOrUpdate(in NativeTextInputOverlaySpec spec, string? updatedText, string? placeholder);
+
+    /// <summary>
+    /// Lazily allocates and positions the pooled native text-input overlay over <paramref name="spec"/>,
+    /// optionally configuring transparent touch-pass-through IME proxy mode when <paramref name="isImeProxy"/>
+    /// is <c>true</c> (for GPU-rendered WYSIWYG editors such as <c>&lt;RichTextEditor&gt;</c>).
+    /// </summary>
+    void ShowOrUpdate(in NativeTextInputOverlaySpec spec, string? updatedText, string? placeholder, bool isImeProxy) =>
+        ShowOrUpdate(in spec, updatedText, placeholder);
 
     /// <summary>Hides the pooled native text-input overlay and dismisses the software keyboard.</summary>
     void Hide();
@@ -35,9 +43,13 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     private readonly INativeTextInputOverlayHost _host;
     private NativeTextInputOverlaySpec _lastSpec;
     private uint _lastSyncedRevision;
+    private bool _lastIsImeProxy;
     private bool _isVisible;
     private bool _isSuppressingNativeCallbacks;
     private bool _suppressActivationDuringTouch;
+    private bool _hasTouchDownFocusSnapshot;
+    private uint _preTouchFocusedComponentId;
+    private uint _preTouchFocusedStableKey;
     private bool _disposed;
 
     /// <summary>
@@ -56,14 +68,17 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
         _controller.SetAfterRenderSyncHandler(Sync);
     }
 
-    /// <summary>True when the single pooled native overlay is currently shown over a focused <c>&lt;TextInput&gt;</c>.</summary>
+    /// <summary>True when the single pooled native overlay is currently shown over a focused input or editor.</summary>
     public bool IsVisible => _isVisible;
+
+    /// <summary>True when the currently active overlay session is running in touch-pass-through IME proxy mode.</summary>
+    public bool IsImeProxy => _isVisible && _lastIsImeProxy;
 
     /// <summary>Most recently synchronized overlay specification (<c>default</c> when hidden).</summary>
     public NativeTextInputOverlaySpec ActiveSpec => _lastSpec;
 
     /// <summary>
-    /// Temporarily defers activating a newly focused <c>&lt;TextInput&gt;</c> while a mobile touch gesture
+    /// Temporarily defers activating a newly focused input or editor while a mobile touch gesture
     /// is still within slop disambiguation, preventing accidental keyboard popups when scrolling over inputs.
     /// </summary>
     public bool SuppressActivationDuringTouch
@@ -80,7 +95,55 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     }
 
     /// <summary>
-    /// Synchronizes the pooled native overlay with the currently focused <c>&lt;TextInput&gt;</c>.
+    /// Records the pre-touch focused target and suppresses new keyboard activation when a primary touch
+    /// finger contacts the screen (0 B GC).
+    /// </summary>
+    public void NotifyTouchDownBegin()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _controller.GetFocusedTarget(out _preTouchFocusedComponentId, out _preTouchFocusedStableKey);
+        _hasTouchDownFocusSnapshot = true;
+        SuppressActivationDuringTouch = true;
+    }
+
+    /// <summary>
+    /// Invoked when an active touch crosses touch slop into a scroll drag or cancels: blurs any
+    /// newly focused custom <see cref="Ravia.Bridge.IMobileTextInputTarget"/> (such as an unfocused
+    /// <c>&lt;RichTextEditor&gt;</c> touched at the start of a page scroll) so lifting the finger never
+    /// raises the software keyboard after scrolling (0 B GC).
+    /// </summary>
+    public void NotifyTouchPromotedToDragOrCancel()
+    {
+        if (_disposed || !_hasTouchDownFocusSnapshot)
+        {
+            return;
+        }
+
+        _hasTouchDownFocusSnapshot = false;
+        _controller.GetFocusedTarget(out uint curComp, out uint curKey);
+        if (curComp != 0 &&
+            curKey != 0 &&
+            (curComp != _preTouchFocusedComponentId || curKey != _preTouchFocusedStableKey) &&
+            _controller.IsCustomMobileTextInputTarget(curComp, curKey))
+        {
+            _ = _controller.HandleNativeOverlayBlur(curComp, curKey);
+        }
+    }
+
+    /// <summary>Clears the touch-down focus snapshot upon non-drag tap release (0 B GC).</summary>
+    public void NotifyTouchTapCompleted()
+    {
+        _hasTouchDownFocusSnapshot = false;
+        SuppressActivationDuringTouch = false;
+    }
+
+    /// <summary>
+    /// Synchronizes the pooled native overlay with the currently focused <c>&lt;TextInput&gt;</c>,
+    /// <c>&lt;TextArea&gt;</c>, or <see cref="Ravia.Bridge.IMobileTextInputTarget"/>.
     /// Performs 0 host calls and 0 B GC allocation on steady-state frames with unchanged layout and revision.
     /// </summary>
     public void Sync()
@@ -96,7 +159,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
             return;
         }
 
-        if (!_controller.TryGetNativeTextInputOverlaySpec(out NativeTextInputOverlaySpec spec) || !spec.IsActive)
+        if (!_controller.TryGetNativeTextInputOverlaySpec(out NativeTextInputOverlaySpec spec, out bool isImeProxy) || !spec.IsActive)
         {
             HideIfVisible();
             return;
@@ -104,7 +167,8 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
 
         bool targetChanged = !_isVisible ||
             spec.ComponentId != _lastSpec.ComponentId ||
-            spec.StableKey != _lastSpec.StableKey;
+            spec.StableKey != _lastSpec.StableKey ||
+            isImeProxy != _lastIsImeProxy;
 
         // Defer bringing up a brand-new native keyboard while a finger is still down before tap confirmation.
         if (_suppressActivationDuringTouch && targetChanged)
@@ -112,7 +176,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
             return;
         }
 
-        if (_isVisible && spec.MatchesTargetAndLayout(in _lastSpec))
+        if (_isVisible && !targetChanged && spec.MatchesTargetAndLayout(in _lastSpec))
         {
             return;
         }
@@ -129,11 +193,14 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
         _isSuppressingNativeCallbacks = true;
         try
         {
-            _host.ShowOrUpdate(in spec, updatedText, placeholder);
+            _host.ShowOrUpdate(in spec, updatedText, placeholder, isImeProxy);
             _isVisible = true;
             _lastSpec = spec;
+            _lastIsImeProxy = isImeProxy;
             _lastSyncedRevision = spec.TextRevision;
-            _controller.SetActiveNativeOverlayTarget(spec.ComponentId, spec.StableKey);
+            _controller.SetActiveNativeOverlayTarget(
+                isImeProxy ? 0u : spec.ComponentId,
+                isImeProxy ? 0u : spec.StableKey);
         }
         finally
         {
@@ -142,8 +209,8 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     }
 
     /// <summary>
-    /// Delivers a UTF-8 text and UTF-16 selection change from the native <c>UITextField</c>/<c>EditText</c>
-    /// without bouncing the text back to the native control (0 B GC).
+    /// Delivers a UTF-8 text and UTF-16 selection change from the native <c>UITextField</c>/<c>UITextView</c>/<c>EditText</c>
+    /// without bouncing the text back to the native control unless the target bumped its revision for a structural resync (0 B GC for <c>TextInputBuffer</c>).
     /// </summary>
     public bool HandleNativeTextChanged(
         ReadOnlySpan<byte> utf8,
@@ -216,7 +283,58 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
     }
 
     /// <summary>
-    /// Forwards a native blur (<c>textFieldDidEndEditing</c> / Android focus loss) scoped strictly to the
+    /// Delivers a selection-only cursor move (such as iOS spacebar trackpad or Android Gboard cursor glide)
+    /// from the active native control to the focused target (0 B GC).
+    /// </summary>
+    public bool HandleNativeSelectionChanged(int selectionStartUtf16, int selectionLengthUtf16)
+    {
+        if (_disposed || _isSuppressingNativeCallbacks || !_isVisible)
+        {
+            return false;
+        }
+
+        if (_lastSpec.SelectionStartUtf16 == selectionStartUtf16 &&
+            _lastSpec.SelectionLengthUtf16 == selectionLengthUtf16)
+        {
+            return false;
+        }
+
+        bool handled = _controller.HandleNativeOverlaySelectionChanged(
+            _lastSpec.ComponentId,
+            _lastSpec.StableKey,
+            selectionStartUtf16,
+            selectionLengthUtf16);
+        if (handled)
+        {
+            // Always record the native control's actual selection so that if a custom IME proxy clamped a
+            // pre-sentinel 0 index back to >= 1 (even when _lastSpec was already 1), the next Sync() sees
+            // spec.SelectionStartUtf16 (1) != _lastSpec.SelectionStartUtf16 (0) and pushes the clamp back.
+            _lastSpec = new NativeTextInputOverlaySpec(
+                _lastSpec.IsActive,
+                _lastSpec.ComponentId,
+                _lastSpec.StableKey,
+                _lastSpec.X,
+                _lastSpec.Y,
+                _lastSpec.Width,
+                _lastSpec.Height,
+                _lastSpec.FontSize,
+                _lastSpec.FontWeight,
+                _lastSpec.IsPassword,
+                _lastSpec.IsReadOnly,
+                selectionStartUtf16,
+                selectionLengthUtf16,
+                _lastSpec.TextRevision,
+                _lastSpec.TextColor,
+                _lastSpec.PlaceholderColor,
+                _lastSpec.IsMultiline,
+                _lastSpec.AutofillContentType);
+        }
+
+        return handled;
+    }
+
+    /// <summary>
+    /// Forwards a native blur (<c>DidEndEditing</c> / Android focus loss) scoped strictly to the
     /// currently synchronized target so tapping another control never clears the new focus.
     /// </summary>
     public bool HandleNativeBlur()
@@ -232,7 +350,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
         return _controller.HandleNativeOverlayBlur(targetComp, targetKey);
     }
 
-    /// <summary>Forwards a native soft-keyboard return/submit action to the focused <c>&lt;TextInput&gt;</c>.</summary>
+    /// <summary>Forwards a native soft-keyboard return/submit action to the focused input or editor.</summary>
     public bool HandleNativeSubmit()
     {
         if (_disposed || _isSuppressingNativeCallbacks || !_isVisible)
@@ -268,6 +386,7 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
 
         _isVisible = false;
         _lastSpec = default;
+        _lastIsImeProxy = false;
         _lastSyncedRevision = 0;
         _controller.SetActiveNativeOverlayTarget(0u, 0u);
         _isSuppressingNativeCallbacks = true;
@@ -284,7 +403,8 @@ public sealed class NativeTextInputOverlayCoordinator : IDisposable
 
 /// <summary>
 /// Deterministic in-memory <see cref="INativeTextInputOverlayHost"/> verifying lazy single-pool allocation
-/// (<see cref="AllocationCount"/> <c>&lt;= 1</c>), layout updates, and zero-echo text synchronization.
+/// (<see cref="AllocationCount"/> <c>&lt;= 1</c>), layout/selection updates, multiline/proxy mode transitions,
+/// and zero-echo text synchronization.
 /// </summary>
 public sealed class InMemoryTextInputOverlayHost : INativeTextInputOverlayHost
 {
@@ -299,11 +419,20 @@ public sealed class InMemoryTextInputOverlayHost : INativeTextInputOverlayHost
     /// <summary>True while the pooled overlay is currently shown.</summary>
     public bool IsVisible { get; private set; }
 
-    /// <summary>Total number of <see cref="ShowOrUpdate"/> invocations.</summary>
+    /// <summary>True when the most recent <see cref="ShowOrUpdate(in NativeTextInputOverlaySpec, string?, string?, bool)"/> call enabled IME proxy mode.</summary>
+    public bool CurrentIsImeProxy { get; private set; }
+
+    /// <summary>Total number of <c>ShowOrUpdate</c> invocations.</summary>
     public int ShowOrUpdateCount { get; private set; }
 
-    /// <summary>Total number of <see cref="ShowOrUpdate"/> invocations that pushed a non-null text string.</summary>
+    /// <summary>Total number of <c>ShowOrUpdate</c> invocations with <see cref="NativeTextInputOverlaySpec.IsMultiline"/> enabled.</summary>
+    public int MultilineShowCount { get; private set; }
+
+    /// <summary>Total number of <c>ShowOrUpdate</c> invocations that pushed a non-null text string.</summary>
     public int TextPushCount { get; private set; }
+
+    /// <summary>Total number of <c>ShowOrUpdate</c> invocations that updated UTF-16 selection while <c>updatedText</c> was <c>null</c>.</summary>
+    public int SelectionOnlySyncCount { get; private set; }
 
     /// <summary>Total number of <see cref="Hide"/> invocations.</summary>
     public int HideCount { get; private set; }
@@ -311,11 +440,17 @@ public sealed class InMemoryTextInputOverlayHost : INativeTextInputOverlayHost
     /// <summary>True once <see cref="Dispose"/> has been called.</summary>
     public bool IsDisposed { get; private set; }
 
-    /// <summary>Most recent specification passed to <see cref="ShowOrUpdate"/>.</summary>
+    /// <summary>Most recent specification passed to <c>ShowOrUpdate</c>.</summary>
     public NativeTextInputOverlaySpec CurrentSpec { get; private set; }
 
     /// <summary>Current text held by the simulated native control.</summary>
     public string CurrentText { get; private set; } = string.Empty;
+
+    /// <summary>Current UTF-16 selection start held by the simulated native control.</summary>
+    public int CurrentSelectionStartUtf16 { get; private set; }
+
+    /// <summary>Current UTF-16 selection length held by the simulated native control.</summary>
+    public int CurrentSelectionLengthUtf16 { get; private set; }
 
     /// <summary>Current placeholder held by the simulated native control.</summary>
     public string? CurrentPlaceholder { get; private set; }
@@ -324,7 +459,11 @@ public sealed class InMemoryTextInputOverlayHost : INativeTextInputOverlayHost
     public void SetOnHideCallback(Action? callback) => _onHideSimulatedCallback = callback;
 
     /// <inheritdoc />
-    public void ShowOrUpdate(in NativeTextInputOverlaySpec spec, string? updatedText, string? placeholder)
+    public void ShowOrUpdate(in NativeTextInputOverlaySpec spec, string? updatedText, string? placeholder) =>
+        ShowOrUpdate(in spec, updatedText, placeholder, isImeProxy: false);
+
+    /// <inheritdoc />
+    public void ShowOrUpdate(in NativeTextInputOverlaySpec spec, string? updatedText, string? placeholder, bool isImeProxy)
     {
         if (!IsOverlayAllocated)
         {
@@ -333,13 +472,28 @@ public sealed class InMemoryTextInputOverlayHost : INativeTextInputOverlayHost
         }
 
         IsVisible = true;
+        CurrentIsImeProxy = isImeProxy;
         ShowOrUpdateCount++;
+        if (spec.IsMultiline)
+        {
+            MultilineShowCount++;
+        }
+
         CurrentSpec = spec;
         if (updatedText is not null)
         {
             CurrentText = updatedText;
             CurrentPlaceholder = placeholder;
+            CurrentSelectionStartUtf16 = Math.Clamp(spec.SelectionStartUtf16, 0, updatedText.Length);
+            CurrentSelectionLengthUtf16 = Math.Clamp(spec.SelectionLengthUtf16, 0, updatedText.Length - CurrentSelectionStartUtf16);
             TextPushCount++;
+        }
+        else if (CurrentSelectionStartUtf16 != spec.SelectionStartUtf16 ||
+                 CurrentSelectionLengthUtf16 != spec.SelectionLengthUtf16)
+        {
+            CurrentSelectionStartUtf16 = Math.Max(0, spec.SelectionStartUtf16);
+            CurrentSelectionLengthUtf16 = Math.Max(0, spec.SelectionLengthUtf16);
+            SelectionOnlySyncCount++;
         }
     }
 
@@ -347,6 +501,7 @@ public sealed class InMemoryTextInputOverlayHost : INativeTextInputOverlayHost
     public void Hide()
     {
         IsVisible = false;
+        CurrentIsImeProxy = false;
         HideCount++;
         _onHideSimulatedCallback?.Invoke();
     }
@@ -356,5 +511,6 @@ public sealed class InMemoryTextInputOverlayHost : INativeTextInputOverlayHost
     {
         IsDisposed = true;
         IsVisible = false;
+        CurrentIsImeProxy = false;
     }
 }

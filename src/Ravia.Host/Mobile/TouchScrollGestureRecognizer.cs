@@ -123,11 +123,6 @@ public sealed class TouchScrollGestureRecognizer
         _velocityY = 0f;
         _pinchLastScale = 1f;
         _pinchLastRotation = 0f;
-        if (_overlayCoordinator is not null)
-        {
-            _overlayCoordinator.SuppressActivationDuringTouch = false;
-        }
-
         if (wasArrested)
         {
             var cancelScroll = new PointerInputEvent(
@@ -141,6 +136,12 @@ public sealed class TouchScrollGestureRecognizer
         }
 
         _ = _controller.HandlePointerCancel();
+
+        if (_overlayCoordinator is not null)
+        {
+            _overlayCoordinator.NotifyTouchPromotedToDragOrCancel();
+            _overlayCoordinator.SuppressActivationDuringTouch = false;
+        }
     }
 
     private bool HandleDown(in TouchInputEvent e)
@@ -218,7 +219,7 @@ public sealed class TouchScrollGestureRecognizer
 
         if (_overlayCoordinator is not null)
         {
-            _overlayCoordinator.SuppressActivationDuringTouch = true;
+            _overlayCoordinator.NotifyTouchDownBegin();
         }
 
         if (_controller.HandleTouchDownStopScrollMomentum(e.X, e.Y))
@@ -373,9 +374,10 @@ public sealed class TouchScrollGestureRecognizer
                 }
             }
 
-            // Crossed touch slop: cancel press/capture without click or focus loss, then start scroll drag.
+            // Crossed touch slop: cancel press/capture without click, revert tentative custom IME focus, then start scroll drag.
             _isDragging = true;
             _ = _controller.HandlePointerCancel();
+            _overlayCoordinator?.NotifyTouchPromotedToDragOrCancel();
             var scrollStart = new PointerInputEvent(
                 PointerEventKind.Scroll,
                 x: e.X,
@@ -417,6 +419,7 @@ public sealed class TouchScrollGestureRecognizer
             _velocityY = 0f;
             if (_overlayCoordinator is not null)
             {
+                _overlayCoordinator.NotifyTouchPromotedToDragOrCancel();
                 _overlayCoordinator.SuppressActivationDuringTouch = false;
             }
 
@@ -451,7 +454,15 @@ public sealed class TouchScrollGestureRecognizer
 
         if (_overlayCoordinator is not null)
         {
-            _overlayCoordinator.SuppressActivationDuringTouch = false;
+            if (wasDragging || wasArrested)
+            {
+                _overlayCoordinator.NotifyTouchPromotedToDragOrCancel();
+                _overlayCoordinator.SuppressActivationDuringTouch = false;
+            }
+            else
+            {
+                _overlayCoordinator.NotifyTouchTapCompleted();
+            }
         }
 
         if (wasDragging || wasArrested)
@@ -511,6 +522,7 @@ public sealed class TouchScrollGestureRecognizer
             _velocityY = 0f;
             if (_overlayCoordinator is not null)
             {
+                _overlayCoordinator.NotifyTouchPromotedToDragOrCancel();
                 _overlayCoordinator.SuppressActivationDuringTouch = false;
             }
 
@@ -541,11 +553,7 @@ public sealed class TouchScrollGestureRecognizer
         _velocityX = 0f;
         _velocityY = 0f;
 
-        if (_overlayCoordinator is not null)
-        {
-            _overlayCoordinator.SuppressActivationDuringTouch = false;
-        }
-
+        bool handled;
         if (wasDragging || wasArrested)
         {
             var cancelScroll = new PointerInputEvent(
@@ -555,10 +563,20 @@ public sealed class TouchScrollGestureRecognizer
                 scrollPhase: ScrollPhase.Cancelled,
                 precise: true,
                 modality: InputModality.Touch);
-            return _controller.HandlePointerEvent(in cancelScroll) || _controller.IsDirty;
+            handled = _controller.HandlePointerEvent(in cancelScroll);
+        }
+        else
+        {
+            handled = _controller.HandlePointerCancel();
         }
 
-        return _controller.HandlePointerCancel() || _controller.IsDirty;
+        if (_overlayCoordinator is not null)
+        {
+            _overlayCoordinator.NotifyTouchPromotedToDragOrCancel();
+            _overlayCoordinator.SuppressActivationDuringTouch = false;
+        }
+
+        return handled || _controller.IsDirty;
     }
 
     private static float WrapAngleRadians(float radians)

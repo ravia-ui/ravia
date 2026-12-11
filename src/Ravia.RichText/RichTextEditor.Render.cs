@@ -1,3 +1,5 @@
+using Ravia.Bridge;
+
 namespace Ravia.RichText;
 
 public sealed partial class RichTextEditor
@@ -147,6 +149,11 @@ public sealed partial class RichTextEditor
         FlexShrink = 0f,
     };
 
+    private static readonly Style AutoHeightScrollableBodyStyle = ScrollableBodyStyle with
+    {
+        MinHeight = Dimension.Auto,
+    };
+
     private static readonly Style BlockRowStyle = Ravia.Style.Default with
     {
         Direction = FlexDirection.Row,
@@ -185,6 +192,21 @@ public sealed partial class RichTextEditor
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId id)
     {
+        if (_registeredMobileRegistry is null &&
+            b.TryReadCascadingValue(null, out IMobileTextInputRegistry? imeRegistry) &&
+            imeRegistry is not null)
+        {
+            _registeredMobileRegistry = imeRegistry;
+            _registeredComponentId = id.Value;
+            imeRegistry.RegisterMobileTextInputTarget(id.Value, this);
+        }
+        else if (_registeredMobileRegistry is not null && _registeredComponentId != id.Value)
+        {
+            _registeredMobileRegistry.UnregisterMobileTextInputTarget(_registeredComponentId, this);
+            _registeredComponentId = id.Value;
+            _registeredMobileRegistry.RegisterMobileTextInputTarget(id.Value, this);
+        }
+
         EnsureObservedDocument();
         UpdatePlaceholderCache();
 
@@ -216,18 +238,78 @@ public sealed partial class RichTextEditor
             rootStyle.Height.Unit != DimensionUnit.Auto ||
             rootStyle.MaxHeight.Unit != DimensionUnit.Auto ||
             rootStyle.FlexGrow > 0f;
+        bool isAutoHeightWithMax = usesInternalScroll &&
+            rootStyle.Height.Unit == DimensionUnit.Auto &&
+            rootStyle.FlexGrow <= 0f;
         _usesInternalScroll = usesInternalScroll;
-        if (usesInternalScroll && _pendingScrollCaretFrames > 0)
+        bool docVersionChanged = doc.Version != _lastRenderedDocVersion;
+        _lastRenderedDocVersion = doc.Version;
+        if (usesInternalScroll)
         {
-            EnsureCaretVisibleInScrollView(doc, in b);
-            _pendingScrollCaretFrames--;
+            float kbBottom = isEditorFocused ? b.SafeAreaInsets.KeyboardBottom : 0f;
+            float computedOcclusion = 0f;
+            if (kbBottom > 0.5f &&
+                _scrollNodeHint != ElementNode.NoneIndex &&
+                b.TryGetPreviousLayoutBox(_scrollNodeHint, out LayoutBox prevScrollBox) &&
+                prevScrollBox.Height > 1f &&
+                b.ViewportHeight > 1f)
+            {
+                float visibleBottomLimit = b.ViewportHeight - kbBottom;
+                if (visibleBottomLimit > 0f)
+                {
+                    if (isAutoHeightWithMax)
+                    {
+                        if (_bodyNodeHint != ElementNode.NoneIndex &&
+                            b.TryGetPreviousLayoutBox(_bodyNodeHint, out LayoutBox prevBodyBox) &&
+                            prevBodyBox.Height > 1f)
+                        {
+                            float spacerExtra = _lastEmittedKeyboardSpacer > 0.5f
+                                ? (_lastEmittedKeyboardSpacer + (doc.BlockCount > 0 ? AutoHeightScrollableBodyStyle.GapRow : 0f))
+                                : 0f;
+                            float unspacedBodyH = MathF.Max(0f, prevBodyBox.Height - spacerExtra);
+                            // Only emit an internal keyboard spacer once unspaced content has reached MaxHeight and
+                            // overflows ScrollView (where prevScrollBox.Y and prevScrollBox.Height are invariant);
+                            // otherwise an internal spacer only inflates empty box height and can oscillate Y in justify-end layouts.
+                            if (unspacedBodyH > prevScrollBox.Height + 0.5f)
+                            {
+                                float unexpandedBottom = prevScrollBox.Y + prevScrollBox.Height;
+                                computedOcclusion = MathF.Min(kbBottom, MathF.Max(0f, unexpandedBottom - visibleBottomLimit));
+                            }
+                        }
+                    }
+                    else
+                    {
+                        float unexpandedBottom = prevScrollBox.Y + prevScrollBox.Height;
+                        computedOcclusion = MathF.Min(kbBottom, MathF.Max(0f, unexpandedBottom - visibleBottomLimit));
+                    }
+                }
+            }
+
+            bool kbChanged = MathF.Abs(kbBottom - _lastObservedKeyboardBottom) > 0.5f ||
+                MathF.Abs(computedOcclusion - _keyboardOccludedBottom) > 0.5f;
+            _lastObservedKeyboardBottom = kbBottom;
+            _keyboardOccludedBottom = computedOcclusion;
+            if ((kbChanged && isEditorFocused && kbBottom > 0.5f) ||
+                (docVersionChanged && isAutoHeightWithMax && _lastEmittedKeyboardSpacer > 0.5f))
+            {
+                _pendingScrollCaretFrames = Math.Max(_pendingScrollCaretFrames, (byte)2);
+            }
+
             if (_pendingScrollCaretFrames > 0)
             {
-                StateHasChanged();
+                EnsureCaretVisibleInScrollView(doc, in b);
+                _pendingScrollCaretFrames--;
+                if (_pendingScrollCaretFrames > 0)
+                {
+                    StateHasChanged();
+                }
             }
         }
-        else if (!usesInternalScroll)
+        else
         {
+            _keyboardOccludedBottom = 0f;
+            _lastObservedKeyboardBottom = 0f;
+            _lastEmittedKeyboardSpacer = 0f;
             _pendingScrollCaretFrames = 0;
         }
 
@@ -244,16 +326,19 @@ public sealed partial class RichTextEditor
             rootFlags,
             rootEventSlot);
 
+        bool isTouchModality = b.TryReadCascadingValue(null, out ViewportInfo viewport) &&
+            viewport.InputModality == InputModality.Touch;
+
         if (!ReadOnly && ToolbarMode != RichTextToolbarMode.None)
         {
-            RenderToolbar(ref b, id, doc);
+            RenderToolbar(ref b, id, doc, isTouchModality);
             _ = b.OpenBox(in ToolbarDividerStyle);
             b.CloseBox();
         }
 
         if (!ReadOnly && _isLinkEditorOpen)
         {
-            RenderLinkEditorBar(ref b, id);
+            RenderLinkEditorBar(ref b, id, isTouchModality);
             _ = b.OpenBox(in ToolbarDividerStyle);
             b.CloseBox();
         }
@@ -272,12 +357,20 @@ public sealed partial class RichTextEditor
             _scrollNodeHint = ElementNode.NoneIndex;
         }
 
+        // Omit PointerMove under Touch modality so HasRawPointerMoveCapture stays false (preserving
+        // TouchScrollGestureRecognizer scroll-slop takeover), while keeping PointerCapture so touch taps
+        // dispatch PointerDown (caret placement) and scroll takeover dispatches PointerCancel (selection restore).
         InteractionFlags bodyFlags = ReadOnly
             ? InteractionFlags.None
-            : InteractionFlags.PointerCapture | InteractionFlags.PointerMove;
+            : (isTouchModality
+                ? InteractionFlags.PointerCapture
+                : (InteractionFlags.PointerCapture | InteractionFlags.PointerMove));
         ushort bodySlot = ReadOnly ? ElementNode.NoEventSlot : EventSlotEditorSurface;
-        ref readonly Style activeBodyStyle = ref usesInternalScroll ? ref ScrollableBodyStyle : ref BodyStyle;
+        ref readonly Style activeBodyStyle = ref usesInternalScroll
+            ? ref (isAutoHeightWithMax ? ref AutoHeightScrollableBodyStyle : ref ScrollableBodyStyle)
+            : ref BodyStyle;
         uint bodyNode = b.OpenCol(in activeBodyStyle, id.Value, EditorBodyKey, bodyFlags, bodySlot);
+        _bodyNodeHint = bodyNode;
         if (!ReadOnly && bodyNode != ElementNode.NoneIndex)
         {
             NodeExt bodyExt = NodeExt.Default;
@@ -319,6 +412,23 @@ public sealed partial class RichTextEditor
                 selection.Focus);
         }
 
+        if (usesInternalScroll && _keyboardOccludedBottom > 0.5f)
+        {
+            Style kbSpacerStyle = Ravia.Style.Default with
+            {
+                Width = Dimension.Percent(100f),
+                Height = Dimension.Px(_keyboardOccludedBottom),
+                FlexShrink = 0f,
+            };
+            _ = b.OpenBox(in kbSpacerStyle);
+            b.CloseBox();
+            _lastEmittedKeyboardSpacer = _keyboardOccludedBottom;
+        }
+        else
+        {
+            _lastEmittedKeyboardSpacer = 0f;
+        }
+
         b.CloseCol(); // Body
         if (usesInternalScroll)
         {
@@ -328,7 +438,7 @@ public sealed partial class RichTextEditor
         b.EndShortcutScope();
     }
 
-    private void RenderToolbar(scoped ref FrameBuilder b, ComponentId id, RichDocument doc)
+    private void RenderToolbar(scoped ref FrameBuilder b, ComponentId id, RichDocument doc, bool isTouch)
     {
         _ = b.OpenRow(in ToolbarStyle);
 
@@ -359,42 +469,42 @@ public sealed partial class RichTextEditor
         bool hasLink = _isLinkEditorOpen || doc.GetCommonLinkUrl(sel) is not null;
         RichBlockKind activeKind = doc.GetBlock(_activeBlockIndex).Kind;
 
-        RenderToolbarButton(ref b, id, EventSlotToolbarBold, "B"u8, hasBold);
-        RenderToolbarButton(ref b, id, EventSlotToolbarItalic, "I"u8, hasItalic);
-        RenderToolbarButton(ref b, id, EventSlotToolbarUnderline, "U"u8, hasUnderline);
+        RenderToolbarButton(ref b, id, EventSlotToolbarBold, "B"u8, hasBold, isTouch: isTouch);
+        RenderToolbarButton(ref b, id, EventSlotToolbarItalic, "I"u8, hasItalic, isTouch: isTouch);
+        RenderToolbarButton(ref b, id, EventSlotToolbarUnderline, "U"u8, hasUnderline, isTouch: isTouch);
         if (ToolbarMode == RichTextToolbarMode.Standard)
         {
-            RenderToolbarButton(ref b, id, EventSlotToolbarStrike, "S"u8, hasStrike);
+            RenderToolbarButton(ref b, id, EventSlotToolbarStrike, "S"u8, hasStrike, isTouch: isTouch);
         }
 
-        RenderToolbarButton(ref b, id, EventSlotToolbarCode, "<>"u8, hasCode);
+        RenderToolbarButton(ref b, id, EventSlotToolbarCode, "<>"u8, hasCode, isTouch: isTouch);
 
         if (ToolbarMode == RichTextToolbarMode.Standard)
         {
             _ = b.OpenBox(in ToolbarSeparatorStyle);
             b.CloseBox();
-            RenderToolbarButton(ref b, id, EventSlotToolbarH1, "H1"u8, activeKind == RichBlockKind.Heading1);
-            RenderToolbarButton(ref b, id, EventSlotToolbarH2, "H2"u8, activeKind == RichBlockKind.Heading2);
-            RenderToolbarButton(ref b, id, EventSlotToolbarH3, "H3"u8, activeKind == RichBlockKind.Heading3);
-            RenderToolbarButton(ref b, id, EventSlotToolbarBullet, "UL"u8, activeKind == RichBlockKind.BulletListItem);
-            RenderToolbarButton(ref b, id, EventSlotToolbarNumbered, "OL"u8, activeKind == RichBlockKind.NumberedListItem);
-            RenderToolbarButton(ref b, id, EventSlotToolbarQuote, "Q"u8, activeKind == RichBlockKind.BlockQuote);
+            RenderToolbarButton(ref b, id, EventSlotToolbarH1, "H1"u8, activeKind == RichBlockKind.Heading1, isTouch: isTouch);
+            RenderToolbarButton(ref b, id, EventSlotToolbarH2, "H2"u8, activeKind == RichBlockKind.Heading2, isTouch: isTouch);
+            RenderToolbarButton(ref b, id, EventSlotToolbarH3, "H3"u8, activeKind == RichBlockKind.Heading3, isTouch: isTouch);
+            RenderToolbarButton(ref b, id, EventSlotToolbarBullet, "UL"u8, activeKind == RichBlockKind.BulletListItem, isTouch: isTouch);
+            RenderToolbarButton(ref b, id, EventSlotToolbarNumbered, "OL"u8, activeKind == RichBlockKind.NumberedListItem, isTouch: isTouch);
+            RenderToolbarButton(ref b, id, EventSlotToolbarQuote, "Q"u8, activeKind == RichBlockKind.BlockQuote, isTouch: isTouch);
 
             _ = b.OpenBox(in ToolbarSeparatorStyle);
             b.CloseBox();
-            RenderToolbarButton(ref b, id, EventSlotToolbarLink, "Link"u8, hasLink);
-            RenderToolbarButton(ref b, id, EventSlotToolbarClear, "Tx"u8, active: false);
+            RenderToolbarButton(ref b, id, EventSlotToolbarLink, "Link"u8, hasLink, isTouch: isTouch);
+            RenderToolbarButton(ref b, id, EventSlotToolbarClear, "Tx"u8, active: false, isTouch: isTouch);
         }
 
         _ = b.OpenBox(in ToolbarSeparatorStyle);
         b.CloseBox();
-        RenderToolbarButton(ref b, id, EventSlotToolbarUndo, "Undo"u8, active: false, disabled: !doc.CanUndo);
-        RenderToolbarButton(ref b, id, EventSlotToolbarRedo, "Redo"u8, active: false, disabled: !doc.CanRedo);
+        RenderToolbarButton(ref b, id, EventSlotToolbarUndo, "Undo"u8, active: false, disabled: !doc.CanUndo, isTouch: isTouch);
+        RenderToolbarButton(ref b, id, EventSlotToolbarRedo, "Redo"u8, active: false, disabled: !doc.CanRedo, isTouch: isTouch);
 
         b.CloseRow();
     }
 
-    private void RenderLinkEditorBar(scoped ref FrameBuilder b, ComponentId id)
+    private void RenderLinkEditorBar(scoped ref FrameBuilder b, ComponentId id, bool isTouch)
     {
         _ = b.OpenRow(in LinkBarStyle);
 
@@ -408,8 +518,11 @@ public sealed partial class RichTextEditor
 
         bool syncDraft = _syncLinkInputOnNextRender;
         _syncLinkInputOnNextRender = false;
+        Style linkInputStyle = isTouch
+            ? (LinkInputStyle with { MinHeight = Dimension.Px(44f) })
+            : LinkInputStyle;
         _ = b.TextInput(
-            in LinkInputStyle,
+            in linkInputStyle,
             value: syncDraft ? _linkUrlDraft : null,
             hasControlledValue: syncDraft,
             placeholderUtf8: "https://example.com"u8,
@@ -417,9 +530,9 @@ public sealed partial class RichTextEditor
             stableKey: LinkInputKey,
             eventSlotId: EventSlotLinkInput);
 
-        RenderLinkBarButton(ref b, id, EventSlotLinkApply, "Apply"u8, primary: true);
-        RenderLinkBarButton(ref b, id, EventSlotLinkRemove, "Unlink"u8, primary: false);
-        RenderLinkBarButton(ref b, id, EventSlotLinkCancel, "Cancel"u8, primary: false);
+        RenderLinkBarButton(ref b, id, EventSlotLinkApply, "Apply"u8, primary: true, isTouch);
+        RenderLinkBarButton(ref b, id, EventSlotLinkRemove, "Unlink"u8, primary: false, isTouch);
+        RenderLinkBarButton(ref b, id, EventSlotLinkCancel, "Cancel"u8, primary: false, isTouch);
 
         b.CloseRow();
     }
@@ -429,9 +542,19 @@ public sealed partial class RichTextEditor
         ComponentId id,
         ushort slotId,
         ReadOnlySpan<byte> labelUtf8,
-        bool primary)
+        bool primary,
+        bool isTouch)
     {
         Style btnStyle = primary ? LinkApplyButtonStyle : LinkActionButtonStyle;
+        if (isTouch)
+        {
+            btnStyle = btnStyle with
+            {
+                MinWidth = Dimension.Px(44f),
+                MinHeight = Dimension.Px(44f),
+            };
+        }
+
         _ = b.OpenBox(
             in btnStyle,
             id.Value,
@@ -454,13 +577,22 @@ public sealed partial class RichTextEditor
         ushort slotId,
         ReadOnlySpan<byte> labelUtf8,
         bool active,
-        bool disabled = false)
+        bool disabled = false,
+        bool isTouch = false)
     {
         // Deliberately omit InteractionFlags.Focusable so pointer down hits the ancestor
         // EditorSurfaceKey and preserves focus & text selection cleanly.
         Style btnStyle = disabled
             ? ToolbarButtonDisabledStyle
             : (active ? ToolbarButtonActiveStyle : ToolbarButtonStyle);
+        if (isTouch)
+        {
+            btnStyle = btnStyle with
+            {
+                MinWidth = Dimension.Px(44f),
+                MinHeight = Dimension.Px(44f),
+            };
+        }
         uint key = GetToolbarStableKey(slotId);
         InteractionFlags flags = disabled
             ? InteractionFlags.None

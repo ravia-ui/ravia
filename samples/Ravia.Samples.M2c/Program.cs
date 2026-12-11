@@ -12,7 +12,8 @@ var options = new WindowOptions(
     Title: "Ravia UI — M2c Mobile & Safe Area Showcase",
     LogicalWidth: 430f,
     LogicalHeight: 844f,
-    SmokeCheckMode: smokeCheck);
+    SmokeCheckMode: smokeCheck,
+    BridgeFactory: smokeCheck ? null : MacOsBridge.CreateDefault);
 
 var scene = new ComponentScene<App>(new App());
 return RaviaApp.Run(options, scene);

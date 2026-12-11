@@ -102,6 +102,32 @@ public readonly record struct AndroidAutofillConfig(
     string? AutofillHint,
     AndroidAutofillInputVariation InputVariation);
 
+/// <summary>Portable iOS <c>UIKeyboardAppearance</c> resolved from active theme foreground luminance.</summary>
+public enum IosKeyboardAppearanceKind : byte
+{
+    /// <summary>Light keyboard appearance (<c>UIKeyboardAppearance.Light</c>) for dark-on-light themes.</summary>
+    Light = 0,
+
+    /// <summary>Dark keyboard appearance (<c>UIKeyboardAppearance.Dark</c>) for light-on-dark themes.</summary>
+    Dark = 1,
+}
+
+/// <summary>
+/// Pure-C# Android <c>EditText</c> single-line vs. multi-line and IME configuration computed from
+/// <see cref="AutofillContentType"/>, <c>isPassword</c>, <c>isMultiline</c>, and <c>isImeProxy</c>
+/// (unit-testable on desktop CI without Android workloads).
+/// </summary>
+public readonly record struct AndroidOverlayInputConfig(
+    string? AutofillHint,
+    AndroidAutofillInputVariation InputVariation,
+    bool IsSingleLine,
+    bool UseMultilineFlag,
+    bool CapSentences,
+    bool TopStartGravity,
+    bool AllowEnterNewline,
+    bool SuppressExtractUi,
+    bool SuppressAutofill);
+
 /// <summary>
 /// Shared, reflection-free mapping from portable <see cref="AutofillContentType"/> hints to native iOS
 /// (<c>UITextContentType</c> / <c>UIKeyboardType</c>) and Android API 26+ (<c>AutofillHints</c> / <c>InputTypes</c>) configurations.
@@ -110,6 +136,46 @@ public static class MobileAutofillMapping
 {
     /// <summary>AndroidX / platform SMS OTP autofill hint constant (<c>"smsOTPCode"</c>).</summary>
     public const string AndroidSmsOtpHint = "smsOTPCode";
+
+    /// <summary>
+    /// Resolves the matching iOS <see cref="IosKeyboardAppearanceKind"/> from the focused input's
+    /// resolved <paramref name="textColor"/> relative luminance (bright foreground text implies a dark surface).
+    /// </summary>
+    public static IosKeyboardAppearanceKind ResolveKeyboardAppearance(ThemeColorRgba textColor)
+    {
+        float luminance = (0.2126f * textColor.R) + (0.7152f * textColor.G) + (0.0722f * textColor.B);
+        return luminance > 0.5f ? IosKeyboardAppearanceKind.Dark : IosKeyboardAppearanceKind.Light;
+    }
+
+    /// <summary>
+    /// Computes the complete Android <c>EditText</c> single-line/multi-line, gravity, <c>ImeAction</c>,
+    /// landscape <c>NoExtractUi</c>, and autofill configuration for an active overlay specification.
+    /// </summary>
+    public static AndroidOverlayInputConfig ResolveAndroidOverlayConfig(
+        AutofillContentType contentType,
+        bool isPassword,
+        bool isMultiline,
+        bool isImeProxy = false)
+    {
+        bool effectiveMultiline = isMultiline && !isPassword;
+        AndroidAutofillConfig baseCfg = isImeProxy
+            ? new AndroidAutofillConfig(null, AndroidAutofillInputVariation.Normal)
+            : MapToAndroid(contentType, isPassword);
+        bool allowMultilineOnVariation = effectiveMultiline && baseCfg.InputVariation != AndroidAutofillInputVariation.Phone;
+        bool capSentences = allowMultilineOnVariation &&
+            (isImeProxy || contentType is AutofillContentType.None or AutofillContentType.StreetAddress);
+
+        return new AndroidOverlayInputConfig(
+            AutofillHint: isImeProxy ? null : baseCfg.AutofillHint,
+            InputVariation: baseCfg.InputVariation,
+            IsSingleLine: !allowMultilineOnVariation,
+            UseMultilineFlag: allowMultilineOnVariation,
+            CapSentences: capSentences,
+            TopStartGravity: allowMultilineOnVariation,
+            AllowEnterNewline: allowMultilineOnVariation,
+            SuppressExtractUi: true,
+            SuppressAutofill: isImeProxy);
+    }
 
     /// <summary>Maps <paramref name="contentType"/> and <paramref name="isPassword"/> to iOS <c>UITextField</c> traits.</summary>
     public static IosAutofillConfig MapToIos(AutofillContentType contentType, bool isPassword = false) =>

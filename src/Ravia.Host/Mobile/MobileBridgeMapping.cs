@@ -253,4 +253,63 @@ public static class MobileBridgeMapping
                 return false;
         }
     }
+
+    /// <summary>Android 13+ (API 33 / Tiramisu) runtime notification permission name.</summary>
+    public const string AndroidPostNotificationsPermission = "android.permission.POST_NOTIFICATIONS";
+
+    /// <summary>Default audible Android <c>NotificationChannel</c> identifier (<c>"ravia_default"</c>).</summary>
+    public const string AndroidDefaultNotificationChannelId = "ravia_default";
+
+    /// <summary>Silent Android <c>NotificationChannel</c> identifier (<c>"ravia_silent"</c>) used when <see cref="NotificationRequest.PlaySound"/> is <c>false</c>.</summary>
+    public const string AndroidSilentNotificationChannelId = "ravia_silent";
+
+    /// <summary>Selects the appropriate Android <c>NotificationChannel</c> identifier for <paramref name="playSound"/>.</summary>
+    public static string SelectAndroidNotificationChannelId(bool playSound) =>
+        playSound ? AndroidDefaultNotificationChannelId : AndroidSilentNotificationChannelId;
+
+    /// <summary>
+    /// Computes a deterministic non-negative 32-bit FNV-1a numeric notification ID paired with the exact
+    /// string <c>tag</c> passed to <c>NotificationManager.Notify(tag, id, notification)</c>.
+    /// </summary>
+    public static int ComputeAndroidNotificationNumericId(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        uint hash = 2166136261u;
+        for (int i = 0; i < id.Length; i++)
+        {
+            hash ^= id[i];
+            hash *= 16777619u;
+        }
+
+        return (int)(hash & 0x7FFF_FFFFu);
+    }
+
+    /// <summary>
+    /// Evaluates Android <see cref="NotificationPermissionStatus"/> across pre-API-33 (install-time / system toggle)
+    /// and API 33+ (<c>POST_NOTIFICATIONS</c> runtime grant + system toggle) devices.
+    /// </summary>
+    public static NotificationPermissionStatus EvaluateAndroidNotificationPermission(
+        int sdkInt,
+        bool notificationsEnabledInSettings,
+        bool postNotificationsRuntimeGranted,
+        bool hasActivityForPrompt = true)
+    {
+        if (sdkInt < 33)
+        {
+            return notificationsEnabledInSettings
+                ? NotificationPermissionStatus.Granted
+                : NotificationPermissionStatus.Denied;
+        }
+
+        if (postNotificationsRuntimeGranted)
+        {
+            return notificationsEnabledInSettings
+                ? NotificationPermissionStatus.Granted
+                : NotificationPermissionStatus.Denied;
+        }
+
+        return hasActivityForPrompt
+            ? NotificationPermissionStatus.Denied
+            : NotificationPermissionStatus.NotDetermined;
+    }
 }

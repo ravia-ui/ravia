@@ -66,6 +66,7 @@ public static class MacOsBridge
         services.RegisterOrUpdateDefault<ISecureStore>(() => new MacOsSecureStore(options.SecureStoreServiceName));
         services.RegisterOrUpdateDefault<IShare>(() => new MacOsShare(context));
         services.RegisterOrUpdateDefault<INotifications>(static () => new MacOsNotifications());
+        services.RegisterOrUpdateDefault<IHaptics>(() => new MacOsHaptics(context));
         services.RegisterOrUpdateDefault<IMenuBar>(() => new MacOsMenuBar(context));
         services.RegisterOrUpdateDefault<ITrayIcon>(() => new MacOsTrayIcon(context));
         services.RegisterOrUpdateDefault<IAppDirectories>(() => new MacOsAppDirectories(context));

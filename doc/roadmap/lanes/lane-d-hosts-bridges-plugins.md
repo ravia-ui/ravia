@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Ready for Wave 1 |
+| **Status** | ✅ Wave 1 (`D1`) Complete — Ready for Wave 2 (`D2`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.RichText/RichTextEditor*.cs` (strictly for the mobile IME overlay attachment seam in `D1`), new `src/Ravia.{Audio,Billing,PushNotifications,WebView}/` (Wave 3), `tests/Ravia.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -11,7 +11,7 @@
 
 ## 1. Wave Queue & Checklist
 
-- [ ] **Wave 1 (`D1` — `M6d.2`): Mobile Multiline `<TextArea>` & `<RichTextEditor>` Soft-Keyboard Fixes + Android `INotifications` & macOS `IHaptics`**
+- [x] **Wave 1 (`D1` — `M6d.2`): Mobile Multiline `<TextArea>` & `<RichTextEditor>` Soft-Keyboard Fixes + Android `INotifications` & macOS `IHaptics`**
   - **iOS Multiline Overlay (`IosTextInputOverlay.cs`):** Pool a multi-line `UITextView` alongside the single-line `UITextField`; when `spec.IsMultiline == true`, activate `UITextView` (zero inset padding, matching font/color, newline insertion on `Return`, scroll-sync) while keeping `UITextField` for single-line inputs & autofill.
   - **Android Multiline Overlay (`AndroidTextInputOverlay.cs`):** Reconfigure `_editText` dynamically based on `spec.IsMultiline` (`SetSingleLine(!spec.IsMultiline)`, `InputType.ClassText | InputType.TextFlagMultiLine`, `GravityFlags.Top | GravityFlags.Start`, `ImeAction.None` so `Enter` inserts `\n`).
   - **`RichTextEditor` Mobile Soft Keyboard:** Bridge `RichTextEditor` (`Ravia.RichText`) into `NativeTextInputOverlayCoordinator` so tapping `RichTextEditor` on iOS and Android opens the virtual keyboard, commits dictated/typed/IME text & backspaces into `RichDocument`, and respects `SafeAreaInsets.KeyboardBottom`.

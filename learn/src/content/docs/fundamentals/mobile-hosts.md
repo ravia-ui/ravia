@@ -19,22 +19,25 @@ Safe-area tokens compose **additively** with fixed padding (`p-4 pt-safe` resolv
 
 ## How Ravia Solves the 3 Mobile UX Pillars
 
-1. **Single Pooled Native `<TextInput>` Overlay (`NativeTextInputOverlayCoordinator`):**
-   - Unfocused `<TextInput>` controls render 100% on the GPU with **0 native views allocated**.
-   - When a user taps an editable `<TextInput>`, mobile hosts position **one** lazily pooled native `UITextField` (iOS) or `EditText` (Android) directly over the clipped Flexbox `LayoutBox` while suppressing GPU text/caret painting inside that single focused box (zero double-text ghosting, full OS autocorrect, swipe-typing, CJK IME, autofill, and selection handles).
+1. **Pooled Native `<TextInput>`, Multiline `<TextArea>`, and `<RichTextEditor>` IME (`NativeTextInputOverlayCoordinator`):**
+   - Unfocused `<TextInput>`, `<TextArea>`, and `<RichTextEditor>` controls render 100% on the GPU with **0 native views allocated**.
+   - Single-line `<TextInput>` (and all `IsPassword` fields) activate one lazily pooled `UITextField` (iOS) or single-line `EditText` (Android), while multi-line `<TextArea>` switches cleanly to a zero-inset pooled `UITextView` (iOS) or multiline `EditText` (`GravityFlags.Top | GravityFlags.Start`, newline `Enter`, `ImeFlags.NoExtractUi` on Android).
+   - `<RichTextEditor>` implements [`IMobileTextInputTarget`](/api/ravia-bridge/imobiletextinputtarget/), attaching a transparent touch-pass-through IME proxy over the active block so tapping any block on iOS or Android raises the software keyboard, streams typed/dictated/CJK IME text, `Return` block splits, and `Backspace` block merges into `RichDocument`, keeps 120 Hz GPU WYSIWYG formatting spans live, and automatically scrolls the active caret above `SafeAreaInsets.KeyboardBottom`.
    - Scrolling an input off-screen or opening an occluding `<Popover>` automatically hides the floating native control.
 2. **Platform-Matched Scroll Physics & Touch Disambiguation (`TouchScrollGestureRecognizer`):**
    - `ScrollPhysicsProfile.AppleRubberBand` (iOS/macOS) applies overscroll resistance and harmonic snap-back springs settling cleanly to `0.0%` idle CPU.
    - `ScrollPhysicsProfile.AndroidSplineFling` (Android) strictly clamps `[0, max]` during both finger drags and spline fling deceleration.
-   - Touch sequences fire immediate press feedback and invoke `InteractionController.HandlePointerCancel` cleanly once movement crosses `8 pt` touch slop into scroll-drag mode.
+   - Touch sequences fire immediate press feedback and invoke `InteractionController.HandlePointerCancel` cleanly once movement crosses `8 pt` touch slop into scroll-drag mode, cancelling tentative focus on unfocused inputs and editors so scrolling never pops up the keyboard.
 3. **Background Memory Purge & On-Demand Screen Readers:**
    - Mobile hosts configure a **`24 MiB`** GPU image cache budget and wire `DidEnterBackground` / `OnStop` / `OnTrimMemory` into [`FrameLoopController.HandleLifecycleChanged`](/api/ravia-host/frameloopcontroller/) and `HandleMemoryPressure`, calling `TrimImageCache(aggressive: true)` and pausing animation ticks while backgrounded.
    - On Android, `AndroidVulkanSurfaceView` tears down `RaviaGpuSurface` and calls `FrameLoopController.SuspendSurface()` before `ANativeWindow_release` in `SurfaceDestroyed`, then rebinds via `ResumeSurface(...)` in `SurfaceCreated`.
    - VoiceOver (`IosAccessibilityProjection`) and TalkBack (`AndroidAccessibilityProvider`) materialize accessibility nodes strictly on demand.
 
-## Standalone `Ravia.Bridge.MauiEssentials` (Zero `Maui.Controls`)
+## Standalone `Ravia.Bridge.MauiEssentials` & Bare Host Notifications (Zero `Maui.Controls`)
 
-`src/Ravia.Bridge.MauiEssentials` sets `<UseMauiEssentials>true</UseMauiEssentials>` **without** referencing `Microsoft.Maui.Controls`. It implements `IClipboard`, `IFileDialog`, `ISecureStore`, `IShare`, native UIKit/Android `IHaptics` (for all 7 [`HapticFeedbackKind`](/api/ravia-bridge/hapticfeedbackkind/) values), and thin OS `INotifications` behind `MauiEssentialsBridge.CreateDefault`.
+`src/Ravia.Bridge.MauiEssentials` sets `<UseMauiEssentials>true</UseMauiEssentials>` **without** referencing `Microsoft.Maui.Controls`. `MauiEssentialsBridge.CreateDefault` (`UseMauiEssentialsBridge()`) implements `IClipboard`, `IFileDialog`, `ISecureStore`, `IShare`, native UIKit/Android `IHaptics` (for all 7 [`HapticFeedbackKind`](/api/ravia-bridge/hapticfeedbackkind/) values), and local `INotifications`—while `UseAndroidHostBridge()` also registers Android local `INotifications` directly for bare Android hosts, backed by zero-`AndroidX` `NotificationManager` (`ravia_default` / `ravia_silent` channels + Android 13 API 33 `android.permission.POST_NOTIFICATIONS` runtime prompt):
+
+[!code-csharp[LaneDW1Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneDW1Snippets.cs#MobileImeAndLocalNotifications)]
 
 ## Building Mobile Targets (`RaviaUi.slnx`)
 

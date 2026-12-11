@@ -55,6 +55,24 @@ public sealed partial class FrameLoopController
     public bool TryGetNativeTextInputOverlaySpec(out NativeTextInputOverlaySpec spec) =>
         _scene.TryGetNativeTextInputOverlaySpec(in _activePalette, out spec);
 
+    /// <summary>
+    /// Queries the zero-GC <see cref="NativeTextInputOverlaySpec"/> and <paramref name="isImeProxy"/> mode
+    /// for the focused <c>&lt;TextInput&gt;</c>, <c>&lt;TextArea&gt;</c>, or <see cref="Ravia.Bridge.IMobileTextInputTarget"/>.
+    /// </summary>
+    public bool TryGetNativeTextInputOverlaySpec(out NativeTextInputOverlaySpec spec, out bool isImeProxy) =>
+        _scene.TryGetNativeTextInputOverlaySpec(in _activePalette, out spec, out isImeProxy);
+
+    /// <summary>Reads the currently focused (<paramref name="componentId"/>, <paramref name="stableKey"/>) interaction target (0 B GC).</summary>
+    public void GetFocusedTarget(out uint componentId, out uint stableKey) =>
+        _scene.GetFocusedAccessibilityTarget(out componentId, out stableKey);
+
+    /// <summary>
+    /// Returns <c>true</c> when (<paramref name="componentId"/>, <paramref name="stableKey"/>) belongs to a mounted
+    /// <see cref="Ravia.Bridge.IMobileTextInputTarget"/> rather than a <c>TextInputStateTable</c> slot (0 B GC).
+    /// </summary>
+    public bool IsCustomMobileTextInputTarget(uint componentId, uint stableKey) =>
+        _scene.IsCustomMobileTextInputTarget(componentId, stableKey);
+
     /// <summary>Decodes focused <c>&lt;TextInput&gt;</c> text and optional placeholder strictly on target switch or revision mismatch.</summary>
     public bool TryGetFocusedTextInputTextAndPlaceholder(out string text, out string? placeholder) =>
         _scene.TryGetFocusedTextInputTextAndPlaceholder(out text, out placeholder);
@@ -76,6 +94,24 @@ public sealed partial class FrameLoopController
             selectionStartUtf16,
             selectionLengthUtf16,
             out newRevision,
+            ref invalidation);
+        MergeInvalidation(in invalidation);
+        return handled;
+    }
+
+    /// <summary>Applies a selection-only cursor move from the pooled native mobile text-input overlay (0 B GC).</summary>
+    public bool HandleNativeOverlaySelectionChanged(
+        uint componentId,
+        uint stableKey,
+        int selectionStartUtf16,
+        int selectionLengthUtf16)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnNativeOverlaySelectionChanged(
+            componentId,
+            stableKey,
+            selectionStartUtf16,
+            selectionLengthUtf16,
             ref invalidation);
         MergeInvalidation(in invalidation);
         return handled;

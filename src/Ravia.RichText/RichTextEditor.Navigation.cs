@@ -499,10 +499,11 @@ public sealed partial class RichTextEditor
         MeasureCaretInRichBlock(block, blockIndex, doc.Selection.Focus.ByteOffset, out _, out float caretY, out float caretH);
 
         const float Margin = 12f;
+        float effectiveViewportH = MathF.Max(Margin * 2f, viewportH - _keyboardOccludedBottom);
         float caretTop = blockBox.Y + caretY - scrollBox.Y;
         float caretBottom = caretTop + caretH;
         bool isAtDocumentBottom = blockIndex == doc.BlockCount - 1 && caretY + caretH >= blockBox.Height - 6f;
-        if (isAtDocumentBottom)
+        if (isAtDocumentBottom && _keyboardOccludedBottom <= 0.5f)
         {
             caretBottom = MathF.Max(caretBottom, blockBox.Y + blockBox.Height - scrollBox.Y);
         }
@@ -514,11 +515,11 @@ public sealed partial class RichTextEditor
         {
             nextScrollY = Math.Clamp(scrollY + caretTop - Margin, 0f, maxScroll);
         }
-        else if (caretBottom > viewportH - Margin)
+        else if (caretBottom > effectiveViewportH - Margin)
         {
-            nextScrollY = isAtDocumentBottom
+            nextScrollY = isAtDocumentBottom && _keyboardOccludedBottom <= 0.5f
                 ? maxScroll
-                : Math.Clamp(scrollY + (caretBottom - (viewportH - Margin)), 0f, maxScroll);
+                : Math.Clamp(scrollY + (caretBottom - (effectiveViewportH - Margin)), 0f, maxScroll);
         }
 
         if (MathF.Abs(nextScrollY - scrollY) > 0.5f)
