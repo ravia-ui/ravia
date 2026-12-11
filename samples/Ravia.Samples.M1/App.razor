@@ -5,8 +5,17 @@
     <Row Class="w-full px-4 py-3.5 items-center gap-x-3 rounded-lg border border-subtle bg-surface-elevated">
         <Text Class="text-xl font-bold text-primary">Ravia UI · M1 Reactive Razor</Text>
         <Box Class="grow" />
+        <Button Class='px-3 py-1.5 rounded-md text-xs font-semibold @(_showGlobalScripts ? "bg-accent text-primary" : "bg-surface border border-subtle text-secondary")'
+                OnClick="ToggleGlobalScripts">
+            Global Scripts
+        </Button>
         <Text Class="px-3 py-1.5 rounded-full border border-badge bg-badge text-badge text-sm font-semibold">@($"Rendered #{++_frames} · 0 B GC")</Text>
     </Row>
+
+    @if (_showGlobalScripts)
+    {
+        <GlobalScriptsPanel />
+    }
 
     <Row Class="w-full flex-1 gap-x-4 items-stretch">
         @foreach (MetricItem metric in _metrics)
@@ -35,4 +44,11 @@
     ];
 
     private int _frames;
+    private bool _showGlobalScripts;
+
+    private void ToggleGlobalScripts()
+    {
+        _showGlobalScripts = !_showGlobalScripts;
+        StateHasChanged();
+    }
 }

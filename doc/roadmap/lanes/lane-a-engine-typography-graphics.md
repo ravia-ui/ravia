@@ -11,7 +11,7 @@
 
 ## 1. Wave Queue & Checklist
 
-- [ ] **Wave 1 (`A1` — `M7a.1`): Lazy `0 B` Dirty-RAM OS System-Font Fallback (`macOS`, `iOS`, `Android`)**
+- [x] **Wave 1 (`A1` — `M7a.1`): Lazy `0 B` Dirty-RAM OS System-Font Fallback (`macOS`, `iOS`, `Android`)**
   - Keep startup `system_fonts.rs` footprint unchanged (`0 B` dirty RAM—never call `fontdb::load_system_fonts()`).
   - When shaping encounters a missing glyph codepoint (`glyph_id == 0`) across registered `<RaviaFont>` faces and primary Latin/Emoji fonts, lazily query the OS font fallback table for that scalar:
     - **macOS & iOS:** CoreText `CTFontCreateForString` -> `CTFontCopyAttribute(..., kCTFontURLAttribute)` -> read-only `mmap` (`fontdb::Source::SharedFile`) + negative-lookup cache so unmapped codepoints never re-query per frame.

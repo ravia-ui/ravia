@@ -4,10 +4,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use cosmic_text::{fontdb, CacheKeyFlags, FontSystem, Stretch, Style as FontStyle, Weight};
+use cosmic_text::{
+    fontdb, CacheKey, CacheKeyFlags, Family, FontSystem, Shaping, Stretch, Style as FontStyle,
+    SubpixelBin, Weight,
+};
 
 use crate::abi::ColorToken;
 use crate::abi_m5a::{NodeExt, RichTextSpan, FONT_FAMILY_FORCE_SYSTEM};
+use crate::atlas::GlyphAtlasKey;
 
 /// Cached OpenType face metadata recorded at custom-font registration time so shaping can select
 /// the exact `(family_name, style, weight, stretch)` without borrowing `fontdb::Database`.
@@ -431,6 +435,7 @@ pub struct RichLayoutCache {
     pub(crate) lines: Vec<CachedRichLine>,
     pub(crate) raw_scratch: Vec<UnwrappedGlyph>,
     pub(crate) span_iter_scratch: Vec<(usize, usize, ResolvedSpanAttrs)>,
+    pub(crate) span_styles_scratch: Vec<FontStyle>,
 }
 
 impl RichLayoutCache {
@@ -444,6 +449,7 @@ impl RichLayoutCache {
             lines: Vec::with_capacity(128),
             raw_scratch: Vec::with_capacity(256),
             span_iter_scratch: Vec::with_capacity(32),
+            span_styles_scratch: Vec::with_capacity(32),
         }
     }
 
@@ -459,5 +465,68 @@ impl RichLayoutCache {
 impl Default for RichLayoutCache {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+pub(crate) const fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+        i += 1;
+    }
+    hash
+}
+
+pub(crate) fn select_shaping(text: &str) -> Shaping {
+    if text.chars().all(|c| (c as u32) < 0x0250) {
+        Shaping::Basic
+    } else {
+        Shaping::Advanced
+    }
+}
+
+pub(crate) fn clamp_char_boundary(text: &str, index: usize) -> usize {
+    let mut idx = index.min(text.len());
+    while idx > 0 && !text.is_char_boundary(idx) {
+        idx -= 1;
+    }
+    idx
+}
+
+const fn subpixel_bin_to_u8(bin: SubpixelBin) -> u8 {
+    match bin {
+        SubpixelBin::Zero => 0,
+        SubpixelBin::One => 1,
+        SubpixelBin::Two => 2,
+        SubpixelBin::Three => 3,
+    }
+}
+
+pub(crate) fn build_atlas_key(
+    cache_key: CacheKey,
+    clamped_weight: u16,
+    font_size: f32,
+) -> GlyphAtlasKey {
+    GlyphAtlasKey {
+        font_id: cache_key.font_id,
+        glyph_id: cache_key.glyph_id,
+        font_weight: clamped_weight,
+        font_size_quarter_px: (font_size * 4.0).round() as u32,
+        flags_bits: cache_key.flags.bits(),
+        subpixel_bin_x: subpixel_bin_to_u8(cache_key.x_bin),
+        subpixel_bin_y: subpixel_bin_to_u8(cache_key.y_bin),
+    }
+}
+
+pub(crate) const fn family_cache_hash(family: Family<'_>) -> u64 {
+    match family {
+        Family::SansSerif => 1,
+        Family::Serif => 2,
+        Family::Cursive => 3,
+        Family::Fantasy => 4,
+        Family::Monospace => 5,
+        Family::Name(name) => fnv1a_64(name.as_bytes()) ^ 0x9e37_79b9_7f4a_7c15,
     }
 }

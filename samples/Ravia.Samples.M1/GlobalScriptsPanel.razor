@@ -1,0 +1,73 @@
+@namespace Ravia.Samples.M1
+@using Ravia
+
+<Col Class="w-full p-4 gap-y-3 rounded-xl border border-subtle bg-surface">
+    <Row Class="w-full items-center gap-x-2">
+        <Text Class="text-sm font-bold text-primary">Global Scripts · Lazy 0 B Dirty-RAM OS Fallback</Text>
+        <Box Class="grow" />
+        <Button Class='px-2.5 py-1 rounded-md text-xs font-semibold @(_variant == ScriptVariant.Regular ? "bg-accent text-primary" : "bg-surface-elevated border border-subtle text-secondary")'
+                OnClick="SelectRegular">
+            Regular
+        </Button>
+        <Button Class='px-2.5 py-1 rounded-md text-xs font-semibold @(_variant == ScriptVariant.Bold ? "bg-accent text-primary" : "bg-surface-elevated border border-subtle text-secondary")'
+                OnClick="SelectBold">
+            Bold
+        </Button>
+        <Button Class='px-2.5 py-1 rounded-md text-xs font-semibold @(_variant == ScriptVariant.Italic ? "bg-accent text-primary" : "bg-surface-elevated border border-subtle text-secondary")'
+                OnClick="SelectItalic">
+            Italic
+        </Button>
+    </Row>
+
+    @if (_variant == ScriptVariant.Bold)
+    {
+        <Row Class="w-full gap-x-4">
+            <Col Class="flex-1 gap-y-1.5">
+                <Text Class="text-sm font-bold text-primary">日本語 · こんにちは世界</Text>
+                <Text Class="text-sm font-bold text-primary">中文 (简体) · 你好世界</Text>
+                <Text Class="text-sm font-bold text-primary">中文 (繁體) · 繁體中文</Text>
+                <Text Class="text-sm font-bold text-primary">한국어 · 안녕하세요 세계</Text>
+            </Col>
+            <Col Class="flex-1 gap-y-1.5">
+                <Text Class="text-sm font-bold text-primary">العربية · مرحبا بالعالم</Text>
+                <Text Class="text-sm font-bold text-primary">עברית · שלום עולם</Text>
+                <Text Class="text-sm font-bold text-primary">Кириллица · Привет, мир</Text>
+                <Text Class="text-sm font-bold text-primary">हिन्दी · नमस्ते दुनिया · ไทย · สวัสดีชาวโลก</Text>
+            </Col>
+        </Row>
+    }
+    else if (_variant == ScriptVariant.Italic)
+    {
+        <Row Class="w-full gap-x-4">
+            <Col Class="flex-1 gap-y-1.5">
+                <Text Class="text-sm italic text-primary">日本語 · こんにちは世界</Text>
+                <Text Class="text-sm italic text-primary">中文 (简体) · 你好世界</Text>
+                <Text Class="text-sm italic text-primary">中文 (繁體) · 繁體中文</Text>
+                <Text Class="text-sm italic text-primary">한국어 · 안녕하세요 세계</Text>
+            </Col>
+            <Col Class="flex-1 gap-y-1.5">
+                <Text Class="text-sm italic text-primary">العربية · مرحبا بالعالم</Text>
+                <Text Class="text-sm italic text-primary">עברית · שלום עולם</Text>
+                <Text Class="text-sm italic text-primary">Кириллица · Привет, мир</Text>
+                <Text Class="text-sm italic text-primary">हिन्दी · नमस्ते दुनिया · ไทย · สวัสดีชาวโลก</Text>
+            </Col>
+        </Row>
+    }
+    else
+    {
+        <Row Class="w-full gap-x-4">
+            <Col Class="flex-1 gap-y-1.5">
+                <Text Class="text-sm text-primary">日本語 · こんにちは世界</Text>
+                <Text Class="text-sm text-primary">中文 (简体) · 你好世界</Text>
+                <Text Class="text-sm text-primary">中文 (繁體) · 繁體中文</Text>
+                <Text Class="text-sm text-primary">한국어 · 안녕하세요 세계</Text>
+            </Col>
+            <Col Class="flex-1 gap-y-1.5">
+                <Text Class="text-sm text-primary">العربية · مرحبا بالعالم</Text>
+                <Text Class="text-sm text-primary">עברית · שלום עולם</Text>
+                <Text Class="text-sm text-primary">Кириллица · Привет, мир</Text>
+                <Text Class="text-sm text-primary">हिन्दी · नमस्ते दुनिया · ไทย · สวัสดีชาวโลก</Text>
+            </Col>
+        </Row>
+    }
+</Col>

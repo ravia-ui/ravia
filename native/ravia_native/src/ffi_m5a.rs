@@ -11,6 +11,7 @@ use crate::abi_m5a::{
 };
 use crate::atlas_rich::ExtTextRequest;
 use crate::layout::RaviaContext;
+use crate::system_font_fallback::RaviaFontFallbackStats;
 
 #[inline]
 fn is_non_null_aligned<T>(ptr: *const T) -> bool {
@@ -101,6 +102,56 @@ pub unsafe extern "C" fn ravia_font_clear_custom(ctx: *mut RaviaContext) -> Ravi
         // SAFETY: `ctx` verified non-null and aligned above.
         let ctx_ref = unsafe { &mut *ctx };
         if ctx_ref.atlas_mut().clear_custom_fonts() {
+            ctx_ref.invalidate_layout_cache();
+        }
+        Ok(())
+    }))
+}
+
+/// Queries lazy OS system-font fallback telemetry (`os_query_count`, `loaded_face_count`,
+/// `negative_cache_entries`, `mapped_file_count`, and `enabled`) for `ctx`.
+///
+/// # Safety
+/// `ctx` and `out_stats` must be valid, aligned, non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_font_get_fallback_stats(
+    ctx: *const RaviaContext,
+    out_stats: *mut RaviaFontFallbackStats,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(ctx) || !is_non_null_aligned(out_stats.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `ctx` verified non-null and aligned above.
+        let stats = unsafe { (*ctx).atlas().font_fallback_stats() };
+        // SAFETY: `out_stats` verified non-null and aligned above.
+        unsafe {
+            *out_stats = stats;
+        }
+        Ok(())
+    }))
+}
+
+/// Enables (`enabled != 0`) or disables (`enabled == 0`) lazy OS system-font fallback on `ctx`.
+///
+/// Disabling removes all previously loaded OS fallback faces from `fontdb::Database`, rebuilds
+/// `FontSystem` over the surviving database so cached `Arc<Font>` handles drop immediately, and
+/// invalidates shaping and layout caches.
+///
+/// # Safety
+/// `ctx` must be a valid, aligned, non-null handle from [`crate::ravia_context_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_font_set_os_fallback_enabled(
+    ctx: *mut RaviaContext,
+    enabled: u8,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if !is_non_null_aligned(ctx.cast_const()) {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: `ctx` verified non-null and aligned above.
+        let ctx_ref = unsafe { &mut *ctx };
+        if ctx_ref.atlas_mut().set_os_fallback_enabled(enabled != 0) {
             ctx_ref.invalidate_layout_cache();
         }
         Ok(())
