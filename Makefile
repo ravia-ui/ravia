@@ -146,6 +146,7 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 		if [ ! -f tests/Ravia.Tests/obj/Debug/net11.0/ravia-rust/ravia_m6b_fixture.Uniffi.g.cs ]; then \
 			dotnet build tests/Ravia.Tests/Ravia.Tests.csproj -t:_RaviaRustGenerateBindings --no-dependencies; \
 		fi; \
+		dotnet build src/Ravia.Compiler/Ravia.Compiler.csproj -nr:false; \
 		dotnet format $(DOTNET_SLN) --verify-no-changes; \
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \

@@ -152,4 +152,87 @@ public sealed class LaneBW1LocalizationLspTests
             }
         }
     }
+
+    [Fact]
+    public async Task Coverage_LocalizationProjectHelper_CustomMetadataGlobsAndDisabledDefaults()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"ravia_lsp_l10n_cov_{Guid.NewGuid():N}");
+        string customDir = Path.Combine(tempDir, "custom");
+        string nestedDir = Path.Combine(tempDir, "extra", "sub");
+        string ignoredDir = Path.Combine(tempDir, "ignored");
+        Directory.CreateDirectory(customDir);
+        Directory.CreateDirectory(nestedDir);
+        Directory.CreateDirectory(ignoredDir);
+
+        try
+        {
+            string csprojPath = Path.Combine(tempDir, "CustomL10nApp.csproj");
+            File.WriteAllText(
+                csprojPath,
+                """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net11.0</TargetFramework>
+                    <RootNamespace>CustomL10nApp</RootNamespace>
+                    <RaviaLocalizationDefaultLocale>en</RaviaLocalizationDefaultLocale>
+                    <RaviaLocalizationClassName>DefaultStrings</RaviaLocalizationClassName>
+                    <RaviaLocalizationNamespace>CustomL10nApp.I18n</RaviaLocalizationNamespace>
+                    <EnableDefaultRaviaLocalizationItems>false</EnableDefaultRaviaLocalizationItems>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <RaviaLocalization Include="custom/*.arb" ClassName="CheckoutStrings" Namespace="CustomL10nApp.Checkout" IsTemplate="true" />
+                    <RaviaLocalization Include="extra/**/*.ravia.l10n.json">
+                      <ClassName>ExtraStrings</ClassName>
+                      <Namespace>CustomL10nApp.Extra</Namespace>
+                      <Locale>en</Locale>
+                    </RaviaLocalization>
+                    <RaviaLocalization Include="missing_dir/*.arb" />
+                  </ItemGroup>
+                </Project>
+                """);
+
+            File.WriteAllText(Path.Combine(customDir, "checkout_en.arb"), """{ "@@locale": "en", "payNow": "Pay now" }""");
+            File.WriteAllText(Path.Combine(nestedDir, "extra_en.ravia.l10n.json"), """{ "locale": "en", "messages": { "banner": "Promo" } }""");
+            File.WriteAllText(Path.Combine(ignoredDir, "ignored_en.arb"), """{ "@@locale": "en", "hidden": "Hidden" }""");
+
+            string pagePath = Path.Combine(tempDir, "Home.ravia");
+            const string pageText = """
+                @using CustomL10nApp.Checkout
+                @using CustomL10nApp.Extra
+                @inject CheckoutStrings Checkout
+                @inject ExtraStrings Extra
+
+                <Col>
+                  <Text>@Checkout.PayNow</Text>
+                  <Text>@Extra.Banner</Text>
+                </Col>
+                """;
+            File.WriteAllText(pagePath, pageText);
+
+            var store = new DocumentStore();
+            string pageUri = PositionMapper.FilePathToUri(pagePath);
+            OpenDocument doc = store.Upsert(pageUri, 1, pageText);
+            using var workspace = new DirectCompilationWorkspace();
+
+            List<LspDiagnostic> diags = await DiagnosticsHandler.CollectAllDiagnosticsAsync(doc, workspace, CancellationToken.None);
+            Assert.DoesNotContain(diags, d => d.Severity == 1);
+
+            int payOffset = pageText.IndexOf("PayNow", StringComparison.Ordinal) + 2;
+            LspLocation? defPay = await NavigationAndHoverHandler.HandleDefinitionAsync(
+                doc,
+                doc.Positions.GetPosition(payOffset),
+                workspace,
+                CancellationToken.None);
+            Assert.NotNull(defPay);
+            Assert.Equal(PositionMapper.FilePathToUri(Path.Combine(customDir, "checkout_en.arb")), defPay!.Value.Uri);
+        }
+        finally
+        {
+            ProjectDiscovery.Invalidate();
+            if (Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+    }
 }

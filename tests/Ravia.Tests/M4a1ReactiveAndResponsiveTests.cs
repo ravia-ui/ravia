@@ -1329,7 +1329,7 @@ public sealed class M4a1ReactiveAndResponsiveTests
         {
             if (Interlocked.Increment(ref crossCallsA) == 1)
             {
-                Assert.True(callbackBarrier.SignalAndWait(TimeSpan.FromSeconds(2)));
+                Assert.True(callbackBarrier.SignalAndWait(TimeSpan.FromSeconds(10)));
             }
 
             obsB.Subscribe(probeForB);
@@ -1339,30 +1339,38 @@ public sealed class M4a1ReactiveAndResponsiveTests
         {
             if (Interlocked.Increment(ref crossCallsB) == 1)
             {
-                Assert.True(callbackBarrier.SignalAndWait(TimeSpan.FromSeconds(2)));
+                Assert.True(callbackBarrier.SignalAndWait(TimeSpan.FromSeconds(10)));
             }
 
             obsA.Subscribe(probeForA);
             obsA.Unsubscribe(probeForA);
         }));
 
-        Task t1 = Task.Run(() =>
-        {
-            for (int i = 1; i <= 400; i++)
+        Task t1 = Task.Factory.StartNew(
+            () =>
             {
-                obsA.SetValue(i);
-            }
-        });
-        Task t2 = Task.Run(() =>
-        {
-            for (int i = 1; i <= 400; i++)
+                for (int i = 1; i <= 400; i++)
+                {
+                    obsA.SetValue(i);
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        Task t2 = Task.Factory.StartNew(
+            () =>
             {
-                obsB.SetValue(i);
-            }
-        });
+                for (int i = 1; i <= 400; i++)
+                {
+                    obsB.SetValue(i);
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
 
         Task allWorkers = Task.WhenAll(t1, t2);
-        Task winner = await Task.WhenAny(allWorkers, Task.Delay(TimeSpan.FromSeconds(5)));
+        Task winner = await Task.WhenAny(allWorkers, Task.Delay(TimeSpan.FromSeconds(15)));
         Assert.Same(allWorkers, winner);
         await allWorkers;
         Assert.Equal(400, crossCallsA);

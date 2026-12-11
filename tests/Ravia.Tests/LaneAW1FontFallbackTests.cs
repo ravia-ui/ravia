@@ -404,5 +404,18 @@ public sealed class LaneAW1FontFallbackTests
         Assert.True(end.VisualLineIndex >= 1u);
         Assert.True(end.Y > start.Y);
         Assert.True(end.X > 0f);
+
+        RaviaFontFallbackStats statsA = ctx.GetFontFallbackStats();
+        RaviaFontFallbackStats statsB = statsA;
+        Assert.True(statsA == statsB && !(statsA != statsB) && statsA.Equals((object)statsB));
+        Assert.Equal(statsA.GetHashCode(), statsB.GetHashCode());
+
+        RaviaDecodedImageInfo imgA = default;
+        RaviaDecodedImageInfo imgB = default;
+        Assert.True(imgA == imgB && !(imgA != imgB) && imgA.Equals((object)imgB) && imgA.GetHashCode() == imgB.GetHashCode());
+
+        RaviaImageCacheStats cacheA = default;
+        RaviaImageCacheStats cacheB = cacheA;
+        Assert.True(cacheA == cacheB && !(cacheA != cacheB) && cacheA.Equals((object)cacheB) && cacheA.GetHashCode() == cacheB.GetHashCode());
     }
 }

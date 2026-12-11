@@ -110,6 +110,8 @@ export default defineConfig({
             { label: 'App Icons, Launch Splash & Golden Font', slug: 'fundamentals/app-icons-splash-and-golden-font' },
             { label: 'Portable Component Libraries (ravialib)', slug: 'fundamentals/component-libraries' },
             { label: 'Custom @theme, Constructor DI & ILocalization', slug: 'fundamentals/theming-di-localization' },
+            { label: 'Compile-Time Localization (CLDR l10n)', slug: 'fundamentals/compile-time-localization' },
+            { label: 'OS System-Font Fallback', slug: 'fundamentals/os-font-fallback' },
             { label: 'IDE Tooling (.ravia, Rider & VS Code)', slug: 'fundamentals/ide-tooling' },
           ],
         },

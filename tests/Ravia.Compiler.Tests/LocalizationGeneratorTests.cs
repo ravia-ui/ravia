@@ -586,4 +586,179 @@ public sealed class LocalizationGeneratorTests
         ]);
         Assert.Contains(sepFreeDiags, d => d.Id == "RAV040" && d.Severity == DiagnosticSeverity.Error);
     }
+
+    [Fact]
+    public void Coverage_JsonReaderEscapesErrors_IcuParserErrors_AndPlaceholderValidationMatrix()
+    {
+        // 1. Valid JSON exercising all escape sequences, surrogate pairs, numbers, booleans, nulls, arrays, and all 12 placeholder types + ICU styles.
+        const string richEn = """
+            {
+              "@@locale": "en",
+              "@@context": "coverage",
+              "@@meta": { "arr": [1, -2, 3.14, 1e2, true, false, null, "nested\/\"\\\/\b\f\n\r\t\u0041\uD83D\uDE00"] },
+              "escapes": "Quotes \" slash \\ solidus \/ ctrl \b\f\n\r\t ascii \u0041 emoji \uD83D\uDE00",
+              "allTypes": "{s} {i} {l} {d:N2} {f:R} {m:C} {b} {dt:g} {dto:O} {donly:d} {tonly:t} {g}",
+              "@allTypes": {
+                "description": "Tests <all> & \"12\" types\nacross lines",
+                "placeholders": {
+                  "s": { "type": "string" },
+                  "i": { "type": "int" },
+                  "l": { "type": "long" },
+                  "d": { "type": "double" },
+                  "f": { "type": "float" },
+                  "m": { "type": "decimal" },
+                  "b": { "type": "bool" },
+                  "dt": { "type": "DateTime" },
+                  "dto": { "type": "DateTimeOffset" },
+                  "donly": { "type": "DateOnly" },
+                  "tonly": { "type": "TimeOnly" },
+                  "g": { "type": "Guid" }
+                }
+              },
+              "icuStyles": "{n1, number, integer} {n2, number, decimal} {n3, number, percent} {n4, number, currency} {dt1, date, short} {dt2, date, medium} {dt3, date, long} {dt4, date, full} {tm1, time, short} {tm2, time, long}",
+              "arbAliases": "{a} {b} {c} {d}",
+              "@arbAliases": {
+                "placeholders": {
+                  "a": { "type": "double", "format": "decimalPattern" },
+                  "b": { "type": "double", "format": "percentPattern" },
+                  "c": { "type": "decimal", "format": "currency" },
+                  "d": { "type": "DateTime", "format": "yMd" }
+                }
+              },
+              "nestedPluralSelect": "{count, plural, offset:1 =0{none} one{{role, select, admin{Admin #} other{User #}}} other{# total}}",
+              "ordMsg": "{rank, selectordinal, one{#st} two{#nd} few{#rd} other{#th}}"
+            }
+            """;
+
+        var (_, richDiags, _, richUpdated, _) = RunGenerator([("/app/l10n/rich_en.arb", richEn)], allowUnsafe: false, enableXmlDoc: true);
+        Assert.Empty(richDiags);
+        Assert.Empty(richUpdated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+        // 2. Malformed JSON inputs covering L10nJsonReader error branches.
+        string[] brokenJsons =
+        [
+            "",
+            "[1, 2, 3]",
+            """{ "a": "unterminated""",
+            """{ "a": "bad \q escape" }""",
+            """{ "a": "bad \u12G4 hex" }""",
+            """{ "a": "bad \uD83D lone high" }""",
+            """{ "a": "bad \uDC00 lone low" }""",
+            """{ "a" "missing colon" }""",
+            """{ "a": "ok", }""",
+            """{ "a": tru }""",
+            """{ "a": fals }""",
+            """{ "a": nul }""",
+            """{ "a": 1. }""",
+            """{ "a": 1e }""",
+            """{ "a": [1, 2 }""",
+            """{ "a": "ok" } trailing""",
+            "{ \"a\": \"ctrl\u0001raw\" }",
+            "{ \"@@locale\": \"en\", \"a\": 123 }",
+            "{ \"@@locale\": \"en\", \"@orphan\": {} }",
+            "{ \"@@locale\": \"en\", \"1badKey\": \"v\" }",
+        ];
+
+        foreach (string badJson in brokenJsons)
+        {
+            var (_, badDiags, _, _, _) = RunGenerator([("/app/l10n/bad_en.arb", badJson)]);
+            Assert.Contains(badDiags, d => d.Id == "RAV040" && d.Severity == DiagnosticSeverity.Error);
+        }
+
+        // 3. Invalid ICU syntax & RAV045 type/format/range/keyword/namespace diagnostics.
+        const string icuAndFormatErrors = """
+            {
+              "@@locale": "en",
+              "unclosedBrace": "Hi {name",
+              "strayClose": "Hi } there",
+              "emptyPlaceholder": "Hi {}",
+              "unclosedQuote": "Hi '{unclosed",
+              "missingOtherPlural": "{n, plural, one{# item}}",
+              "missingOtherSelect": "{r, select, admin{Admin}}",
+              "badOffset": "{n, plural, offset:abc other{#}}",
+              "negOffset": "{n, plural, offset:-1 other{#}}",
+              "hugeExact": "{n, plural, =9999999999999{huge} other{#}}",
+              "badPluralKey": "{n, plural, bogus{#} other{#}}",
+              "badKind": "{n, unknownkind, other{#}}",
+              "badNumStyle": "{n, number, bogusStyle}",
+              "badDateStyle": "{d, date, bogusStyle}",
+              "badStringFmt": "{s:N2}",
+              "badBoolFmt": "{b:N0}",
+              "badGuidFmt": "{g:Z}",
+              "badDtoU": "{dto:U}",
+              "badDecR": "{dec:R}",
+              "badIntR": "{cnt:r}",
+              "badType": "{x}",
+              "badIntl": "{d}",
+              "@badStringFmt": { "placeholders": { "s": { "type": "string" } } },
+              "@badBoolFmt": { "placeholders": { "b": { "type": "bool" } } },
+              "@badGuidFmt": { "placeholders": { "g": { "type": "Guid" } } },
+              "@badDtoU": { "placeholders": { "dto": { "type": "DateTimeOffset" } } },
+              "@badDecR": { "placeholders": { "dec": { "type": "decimal" } } },
+              "@badIntR": { "placeholders": { "cnt": { "type": "int" } } },
+              "@badType": { "placeholders": { "x": { "type": "Widget" } } },
+              "@badIntl": { "placeholders": { "d": { "type": "DateTime", "format": "yMMMMEEEEd" } } }
+            }
+            """;
+
+        var (_, errDiags, _, _, _) = RunGenerator([("/app/l10n/err_en.arb", icuAndFormatErrors)]);
+        Assert.Contains(errDiags, d => d.Id == "RAV043" && d.Severity == DiagnosticSeverity.Error);
+        Assert.Contains(errDiags, d => d.Id == "RAV045" && d.Severity == DiagnosticSeverity.Error);
+
+        // 4. Keyword ClassName and malformed Namespace -> RAV040.
+        var (_, kwDiags, _, _, _) = RunGenerator(
+            [("/app/l10n/app_en.arb", """{ "@@locale": "en", "hi": "Hi" }""")],
+            perFileMetadata: new Dictionary<string, Dictionary<string, string>>
+            {
+                ["/app/l10n/app_en.arb"] = new()
+                {
+                    ["build_metadata.AdditionalFiles.RaviaLocalizationClassName"] = "class",
+                    ["build_metadata.AdditionalFiles.RaviaLocalizationNamespace"] = "Bad..Ns",
+                },
+            });
+        Assert.Contains(kwDiags, d => d.Id == "RAV040" && d.Severity == DiagnosticSeverity.Error);
+
+        // 5. Incompatible plural vs select across locales -> RAV042.
+        var (_, mismatchDiags, _, _, _) = RunGenerator([
+            ("/app/l10n/m_en.arb", """{ "@@locale": "en", "k": "{x, plural, one{#} other{#}}" }"""),
+            ("/app/l10n/m_pl.arb", """{ "@@locale": "pl", "k": "{x, select, a{A} other{B}}" }"""),
+        ]);
+        Assert.Contains(mismatchDiags, d => d.Id == "RAV042" && d.Severity == DiagnosticSeverity.Error);
+
+        // 6. .ravia.l10n.json metadata/structured entries, @@x-class/@@x-namespace, dot/script/numeric-region filenames, and ICU quoting/syntax edge branches.
+        const string structuredJson = """
+            {
+              "@@locale": "en",
+              "className": "StructuredStrings",
+              "namespace": "MyApp.Structured",
+              "isTemplate": "true",
+              "messages": {
+                "hello_world": { "text": "It''s '{a''b}' ok", "description": "Quoted apostrophes" },
+                "cta-btn": "Click",
+                "nav.home": "Home",
+                "badPluralType": { "text": "{p, plural, other{#}}", "placeholders": { "p": { "type": "string" } } },
+                "badSelectType": { "text": "{s, select, a{A} other{B}}", "placeholders": { "s": { "type": "int" } } },
+                "missingTextObj": { "description": "No text field" },
+                "untermFmt": "{n:N2",
+                "emptyFmt": "{n:}",
+                "badSep": "{n!}",
+                "missingKeyword": "{n,}",
+                "untermClause": "{n, number",
+                "untermBranch": "{n, plural, other{open",
+                "deepNest": "{a, select, other{{b, select, other{{c, select, other{{d, select, other{{e, select, other{{f, select, other{{g, select, other{{h, select, other{{i, select, other{too deep}}}}}}}}}}}}}}}}}}"
+              }
+            }
+            """;
+        var (_, structDiags, _, _, _) = RunGenerator([
+            ("/app/l10n/structured.en-US.ravia.l10n.json", structuredJson),
+            ("/app/l10n/bad_messages_en.ravia.l10n.json", """{ "locale": "en", "messages": 123 }"""),
+            ("/app/l10n/arb_x_en.arb", """{ "@@locale": "en", "@@x-class": "XStrings", "@@x-namespace": "MyApp.X", "k": "{s} {n, plural, one{#} other{#}}" }"""),
+            ("/app/l10n/arb_x_zh_Hans_CN.arb", """{ "k": "{s, plural, other{#}} {n, select, a{A} other{B}} {extra}" }"""),
+            ("/app/l10n/arb_x_es_419.arb", """{ "k": "{s} {n, plural, one{#} other{#}}" }"""),
+            ("/app/l10n/arb_x-fr-CA.arb", """{ "k": "{s} {n, plural, one{#} other{#}}" }"""),
+        ]);
+        Assert.Contains(structDiags, d => d.Id == "RAV040");
+        Assert.Contains(structDiags, d => d.Id == "RAV042");
+        Assert.Contains(structDiags, d => d.Id == "RAV043");
+    }
 }

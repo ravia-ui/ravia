@@ -264,7 +264,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** Shared `.ravia` apps render unbundled CJK + RTL Arabic/Hebrew with compiled CLDR plurals at `0 B` GC across macOS/iOS/Android, support generic `@typeparam` `.ravia` components and multi-window desktop UX, and run in the browser on both `Ravia.Web` and `Ravia.WebGpu`.
 
-*Status: ⬜ **Ready for Wave 1 (`A1`, `B1`)** ([`lanes/README.md`](lanes/README.md)).*
+*Status: 🟡 **In progress** ([`lanes/README.md`](lanes/README.md) — **`A1` (`M7a.1`) + `B1` (`M7b.1`) shipped & gate-verified**; Wave 2 `A2`/`B2`/`D2` next).*
 
 ---
 
