@@ -1,0 +1,15 @@
+{
+  "locale": "ja",
+  "messages": {
+    "pageTitle": "コンパイル時 CLDR ローカライゼーション",
+    "pageSubtitle": "FrameArena への 0 B GC UTF-8 フォーマット、CLDR v46 複数形・選択分岐、ICU 日付・数値書式。",
+    "itemsCount": {
+      "text": "{count, plural, =0{選択中のアイテムはありません} other{# 件のアイテムを選択中}}"
+    },
+    "placeRank": "ランキング {rank, selectordinal, other{第 # 位}}",
+    "roleGreeting": "{role, select, admin{管理者 {name} は全権限を持ちます} editor{編集者 {name} はリリースを公開できます} other{閲覧者 {name} は読み取り専用です}}",
+    "teamFiles": "{role, select, admin{{count, plural, =0{管理者の保留ファイルはありません} other{管理者が # 件のファイルをレビュー中}}} other{{count, plural, =0{チームの保留ファイルはありません} other{チームに # 件の共有ファイルがあります}}}}",
+    "orderSummary": "{date:d} 付の請求書 — 合計 {total:N2} USD",
+    "escapedNote": "リテラル '{波括弧}' も 0 B GC UTF-8 にコンパイルされます。"
+  }
+}

@@ -13,6 +13,20 @@
     <CompilerVisibleProperty Include="_RaviaFontManifest" />
     <CompilerVisibleProperty Include="_RaviaGlobalUsings" />
     <CompilerVisibleProperty Include="_RaviaPackageId" />
+    <CompilerVisibleProperty Include="RaviaLocalizationDefaultLocale" />
+    <CompilerVisibleProperty Include="RaviaLocalizationClassName" />
+    <CompilerVisibleProperty Include="RaviaLocalizationNamespace" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationClassName" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationNamespace" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationLocale" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationIsTemplate" />
+    <!-- Default compile-time localization catalog globs (tagged so EnableDefaultRaviaLocalizationItems=false works in NuGet Sdk.props order). -->
+    <RaviaLocalization Include="**\*.arb" Exclude="$(_RaviaRazorExcludes)">
+      <_IsDefaultRaviaL10n>true</_IsDefaultRaviaL10n>
+    </RaviaLocalization>
+    <RaviaLocalization Include="**\*.ravia.l10n.json" Exclude="$(_RaviaRazorExcludes)">
+      <_IsDefaultRaviaL10n>true</_IsDefaultRaviaL10n>
+    </RaviaLocalization>
     <!-- Deduplicate .ravia / .razor entries before registering them as AdditionalFiles for Ravia.Compiler. -->
     <AdditionalFiles Remove="**\*.ravia" />
     <AdditionalFiles Include="**\*.ravia" Exclude="$(_RaviaRazorExcludes)" />
@@ -83,6 +97,50 @@
     <PropertyGroup>
       <_RaviaFontManifest>@(_RaviaFontResolved->'%(_RaviaFontFamily)=%(_RaviaLogicalName)', '|')</_RaviaFontManifest>
     </PropertyGroup>
+  </Target>
+
+  <!--
+    Projects <RaviaLocalization Include="..." /> items (.arb and .ravia.l10n.json) into Roslyn AdditionalFiles
+    at target time so EnableDefaultRaviaLocalizationItems=false and per-item ClassName/Namespace/Locale/IsTemplate
+    metadata work reliably in NuGet Sdk.props evaluation order and MSBuildWorkspace design-time builds.
+  -->
+  <Target Name="_RaviaPrepareLocalization"
+          BeforeTargets="AssignTargetPaths;PrepareResourceNames;GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore;CompileDesignTime;CoreCompile"
+          Condition="'@(RaviaLocalization)' != ''">
+    <ItemGroup Condition="'$(EnableDefaultRaviaLocalizationItems)' == 'false'">
+      <RaviaLocalization Remove="@(RaviaLocalization)" Condition="'%(RaviaLocalization._IsDefaultRaviaL10n)' == 'true'" />
+    </ItemGroup>
+    <ItemGroup>
+      <_RaviaL10nExplicit Remove="@(_RaviaL10nExplicit)" />
+      <_RaviaL10nDefault Remove="@(_RaviaL10nDefault)" />
+      <_RaviaL10nMerged Remove="@(_RaviaL10nMerged)" />
+      <_RaviaL10nFinal Remove="@(_RaviaL10nFinal)" />
+      <_RaviaL10nExplicit Include="@(RaviaLocalization->'%(FullPath)')" Condition="'%(RaviaLocalization._IsDefaultRaviaL10n)' != 'true'">
+        <ClassName>%(RaviaLocalization.ClassName)</ClassName>
+        <Namespace>%(RaviaLocalization.Namespace)</Namespace>
+        <Locale>%(RaviaLocalization.Locale)</Locale>
+        <IsTemplate>%(RaviaLocalization.IsTemplate)</IsTemplate>
+      </_RaviaL10nExplicit>
+      <_RaviaL10nDefault Include="@(RaviaLocalization->'%(FullPath)')" Condition="'%(RaviaLocalization._IsDefaultRaviaL10n)' == 'true'">
+        <ClassName>%(RaviaLocalization.ClassName)</ClassName>
+        <Namespace>%(RaviaLocalization.Namespace)</Namespace>
+        <Locale>%(RaviaLocalization.Locale)</Locale>
+        <IsTemplate>%(RaviaLocalization.IsTemplate)</IsTemplate>
+      </_RaviaL10nDefault>
+      <_RaviaL10nDefault Remove="@(_RaviaL10nExplicit)" />
+      <_RaviaL10nMerged Include="@(_RaviaL10nExplicit);@(_RaviaL10nDefault)" />
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_RaviaL10nMerged)">
+      <Output TaskParameter="Filtered" ItemName="_RaviaL10nFinal" />
+    </RemoveDuplicates>
+    <ItemGroup Condition="'@(_RaviaL10nFinal)' != ''">
+      <AdditionalFiles Remove="@(RaviaLocalization);@(_RaviaL10nFinal)" />
+      <AdditionalFiles Include="@(_RaviaL10nFinal)"
+                       RaviaLocalizationClassName="%(_RaviaL10nFinal.ClassName)"
+                       RaviaLocalizationNamespace="%(_RaviaL10nFinal.Namespace)"
+                       RaviaLocalizationLocale="%(_RaviaL10nFinal.Locale)"
+                       RaviaLocalizationIsTemplate="%(_RaviaL10nFinal.IsTemplate)" />
+    </ItemGroup>
   </Target>
 
   <!--

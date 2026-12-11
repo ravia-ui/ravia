@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Xml.Linq;
 using Ravia.Compiler;
 using Ravia.Compiler.Emission;
+using Ravia.Compiler.Localization;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Styling;
 
@@ -24,6 +25,8 @@ internal sealed class DiscoveredProjectInfo
     public EquatableArray<string> LocalFonts { get; init; }
     public string? PackageId { get; init; }
     public CustomThemeModel CustomTheme { get; init; }
+    public IReadOnlyList<string> LocalizationFiles { get; init; } = Array.Empty<string>();
+    public LocalizationIdeData LocalizationData { get; init; } = LocalizationIdeData.Empty;
 }
 
 internal static class ProjectDiscovery
@@ -61,7 +64,9 @@ internal static class ProjectDiscovery
 
     public static bool IsImportsOrThemeFile(string? path) =>
         !string.IsNullOrWhiteSpace(path) &&
-        (RazorParser.IsImportsFilePath(path) || RaviaRazorGenerator.IsThemeCandidateFile(path!));
+        (RazorParser.IsImportsFilePath(path) ||
+         RaviaRazorGenerator.IsThemeCandidateFile(path!) ||
+         LocalizationCatalogParser.IsLocalizationFile(path!));
 
     public static CustomThemeModel GetCustomThemeForFile(string filePath) =>
         DiscoverForFile(filePath).CustomTheme;
@@ -171,10 +176,11 @@ internal static class ProjectDiscovery
 
         (string? rootNs, string? tfm, bool isMultiTargeted) = FallbackMsBuildEvaluator.EvaluateProjectProperties(projectFile, resolvedProjectDir);
         (HashSet<string> referencedDirs, bool hasUnresolvedGraph) = CollectTransitiveReferencedProjectDirs(projectFile);
-        (List<string> csFiles, List<string> markupFiles) = CollectProjectFilesSinglePass(resolvedProjectDir);
+        (List<string> csFiles, List<string> markupFiles, List<string> l10nFiles) = CollectProjectFilesSinglePass(resolvedProjectDir);
         (EquatableArray<string> globalUsings, EquatableArray<string> localAssets, EquatableArray<string> localFonts, string? packageId) =
             ReadRaviaProjectMetadata(projectFile, resolvedProjectDir);
         CustomThemeModel customTheme = LoadRootCustomTheme(resolvedProjectDir);
+        LocalizationIdeData l10nData = LocalizationProjectHelper.BuildFromDisk(projectFile, resolvedProjectDir, rootNs, l10nFiles);
 
         var peerMap = new Dictionary<string, string>(StringComparer.Ordinal);
         var importsFiles = new List<string>(4);
@@ -211,6 +217,8 @@ internal static class ProjectDiscovery
             LocalFonts = localFonts,
             PackageId = packageId,
             CustomTheme = customTheme,
+            LocalizationFiles = l10nFiles,
+            LocalizationData = l10nData,
         };
     }
 
@@ -628,13 +636,14 @@ internal static class ProjectDiscovery
         return tfms.Length > 0 ? tfms[0] : null;
     }
 
-    private static (List<string> CSharpFiles, List<string> MarkupFiles) CollectProjectFilesSinglePass(string projectDir)
+    private static (List<string> CSharpFiles, List<string> MarkupFiles, List<string> LocalizationFiles) CollectProjectFilesSinglePass(string projectDir)
     {
         var csFiles = new List<string>();
         var markupFiles = new List<string>();
+        var l10nFiles = new List<string>();
         if (!Directory.Exists(projectDir))
         {
-            return (csFiles, markupFiles);
+            return (csFiles, markupFiles, l10nFiles);
         }
 
         var stack = new Stack<string>();
@@ -653,6 +662,10 @@ internal static class ProjectDiscovery
                     else if (RaviaRazorGenerator.IsRaviaMarkupFile(file))
                     {
                         markupFiles.Add(file);
+                    }
+                    else if (LocalizationCatalogParser.IsLocalizationFile(file))
+                    {
+                        l10nFiles.Add(file);
                     }
                 }
 
@@ -680,6 +693,7 @@ internal static class ProjectDiscovery
 
         csFiles.Sort(StringComparer.Ordinal);
         markupFiles.Sort(StringComparer.Ordinal);
-        return (csFiles, markupFiles);
+        l10nFiles.Sort(StringComparer.Ordinal);
+        return (csFiles, markupFiles, l10nFiles);
     }
 }

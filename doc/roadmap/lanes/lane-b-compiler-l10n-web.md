@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Ready for Wave 1 |
+| **Status** | 🔄 Wave 1 (`B1` implemented — pending dual-model review) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.App/buildTransitive/Ravia.App.targets` (for `InvariantGlobalization` default), new `src/Ravia.Web*/` (Wave 3), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -11,7 +11,7 @@
 
 ## 1. Wave Queue & Checklist
 
-- [ ] **Wave 1 (`B1` — `M7b.1`): Compile-Time `.arb` / `.l10n.json` CLDR Plural Source Generator & ICU Globalization Fix**
+- [x] **Wave 1 (`B1` — `M7b.1`): Compile-Time `.arb` / `.l10n.json` CLDR Plural Source Generator & ICU Globalization Fix**
   - Build a zero-reflection Roslyn Incremental Source Generator compiling `.arb` / `.ravia.l10n.json` catalogs (`AdditionalFiles` / `<RaviaLocalization>`) into strongly-typed C# lookup & formatting methods.
   - Support typed placeholders (`{count}`, `{name}`, `{date:d}`), **CLDR cardinal/ordinal plural rules** (`zero`/`one`/`two`/`few`/`many`/`other` across major language families including English, Polish/Slavic, Arabic, Romance, CJK), and `select`/gender branches—emitting UTF-8 directly into `FrameArena` via `ArenaInterpolatedStringHandler` (`0 B` steady-state GC) while hooking `RaviaComponent.Localization` epoch invalidation.
   - Update `src/Ravia.App/buildTransitive/Ravia.App.targets` so desktop Release no longer silently forces `<InvariantGlobalization>true</InvariantGlobalization>` behind app authors' backs.

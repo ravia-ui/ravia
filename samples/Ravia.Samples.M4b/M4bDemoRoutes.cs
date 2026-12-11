@@ -21,6 +21,7 @@ public sealed class DemoRouteModule : IRouteModule
         new ShellBranch("richtext", "/richtext"),
         new ShellBranch("visual-polish", "/visual-polish"),
         new ShellBranch("text-error", "/text-error"),
+        new ShellBranch("l10n", "/l10n"),
     ];
 
     /// <inheritdoc />
@@ -46,7 +47,8 @@ public sealed class DemoRouteModule : IRouteModule
             .Map("/a2ui", static _ => new M5dA2UiPage(), new RouteOptions(BranchId: "a2ui"))
             .Map("/richtext", static _ => new M6a2RichTextPage(), new RouteOptions(BranchId: "richtext"))
             .Map("/visual-polish", static _ => new M6c1aVisualPolishPage(), new RouteOptions(BranchId: "visual-polish"))
-            .Map("/text-error", static _ => new M6d1TextAndErrorPage(), new RouteOptions(BranchId: "text-error"));
+            .Map("/text-error", static _ => new M6d1TextAndErrorPage(), new RouteOptions(BranchId: "text-error"))
+            .Map("/l10n", static _ => new M7b1LocalizationPage(), new RouteOptions(BranchId: "l10n"));
     }
 }
 

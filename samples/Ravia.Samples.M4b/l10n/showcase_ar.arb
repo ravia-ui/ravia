@@ -1,0 +1,11 @@
+{
+  "@@locale": "ar",
+  "pageTitle": "التوطين في وقت الترجمة (CLDR)",
+  "pageSubtitle": "تنسيق UTF-8 بدون تخصيصات GC وقواعد الجمع العربية الستة CLDR v46 وتنسيق التواريخ والأرقام عبر ICU.",
+  "itemsCount": "{count, plural, zero{لا توجد عناصر محددة (0)} one{عنصر واحد محدد (#)} two{عنصران محددان (#)} few{# عناصر محددة (قلة)} many{# عنصراً محدداً (كثرة)} other{# عنصر محدد (أخرى)}}",
+  "placeRank": "المركز رقم {rank, selectordinal, other{#}} في القائمة",
+  "roleGreeting": "{role, select, admin{المدير {name} لديه صلاحية كاملة} editor{المحرر {name} يمكنه النشر} other{المشاهد {name} لديه صلاحية القراءة فقط}}",
+  "teamFiles": "{role, select, admin{{count, plural, zero{لا توجد ملفات للمدير} one{ملف واحد قيد المراجعة (#)} two{ملفان قيد المراجعة (#)} few{# ملفات قيد المراجعة} many{# ملفاً قيد المراجعة} other{# ملف قيد المراجعة}}} other{{count, plural, zero{لا توجد ملفات للفريق} one{ملف مشترك واحد (#)} two{ملفان مشتركان (#)} few{# ملفات مشتركة} many{# ملفاً مشتركاً} other{# ملف مشترك}}}}",
+  "orderSummary": "فاتورة بتاريخ {date:d} — الإجمالي {total:N2} USD",
+  "escapedNote": "تذكر: '{الأقواس}' الحرفية تترجم إلى UTF-8 بدون GC."
+}

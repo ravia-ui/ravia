@@ -1,0 +1,178 @@
+@using Ravia.Localization
+@inject ShowcaseStrings? InjectedStrings
+
+<ScrollView Class="flex-1 p-5">
+    <Col Class="gap-5 w-full">
+        <Row Class="items-center justify-between gap-3 flex-wrap">
+            <Row Class="items-center gap-3 flex-1 min-w-[220px]">
+                <Box Class="w-10 h-10 shrink-0 rounded-xl bg-brand-teal/20 border border-brand-teal/40 items-center justify-center">
+                    <Icon Name="RaviaIcon.Info" Class="w-5 h-5 text-brand-teal" />
+                </Box>
+                <Col Class="gap-0.5 flex-1 min-w-0">
+                    <Text Class="text-xl font-bold text-primary">@L.PageTitle</Text>
+                    <Text Class="text-xs text-secondary">@L.PageSubtitle</Text>
+                </Col>
+            </Row>
+            <Box Class="shrink-0 px-3 py-1 rounded-full bg-brand-teal/20 border border-brand-teal/40">
+                <Text Class="text-xs font-semibold text-brand-teal">M7b.1 · @L.CurrentCulture · Epoch #@L.CultureEpoch</Text>
+            </Box>
+        </Row>
+
+        <Col Class="gap-3 p-4 rounded-xl bg-surface border border-subtle">
+            <Text Class="text-sm font-semibold text-primary">Active Locale (Compile-Time .arb + .ravia.l10n.json)</Text>
+            <Row Class="gap-2 flex-wrap">
+                <Button OnClick="SelectEn" Class="@(IsLocale("en") ? "px-3 py-1.5 rounded-lg bg-brand-teal text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs font-medium")">English (en)</Button>
+                <Button OnClick="SelectPl" Class="@(IsLocale("pl") ? "px-3 py-1.5 rounded-lg bg-brand-teal text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs font-medium")">Polski (pl)</Button>
+                <Button OnClick="SelectAr" Class="@(IsLocale("ar") ? "px-3 py-1.5 rounded-lg bg-brand-teal text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs font-medium")">Arabic · العربية (ar)</Button>
+                <Button OnClick="SelectJa" Class="@(IsLocale("ja") ? "px-3 py-1.5 rounded-lg bg-brand-teal text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs font-medium")">Japanese · 日本語 (ja)</Button>
+            </Row>
+        </Col>
+
+        <Col Class="gap-3 p-4 rounded-xl bg-surface border border-subtle">
+            <Row Class="items-center justify-between gap-2 flex-wrap">
+                <Text Class="text-sm font-semibold text-primary">CLDR v46 Cardinal Plural Stepper</Text>
+                <Box Class="px-2.5 py-0.5 rounded-full bg-accent/20 border border-accent/40">
+                    <Text Class="text-xs font-semibold text-accent">CLDR Category: @ActiveCardinalCategory</Text>
+                </Box>
+            </Row>
+
+            <Row Class="gap-2 flex-wrap items-center">
+                <Button OnClick="DecrementCount" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-primary text-xs font-semibold">-1</Button>
+                <Button OnClick="IncrementCount" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-primary text-xs font-semibold">+1</Button>
+                @foreach (int preset in CountPresets)
+                {
+                    <Button @key="preset" OnClick="() => SetCount(preset)" Class="@(_count == preset ? "px-2.5 py-1 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-2.5 py-1 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">@preset</Button>
+                }
+            </Row>
+
+            <Col Class="gap-1.5 p-3 rounded-lg bg-surface-elevated">
+                <Text Class="text-base font-bold text-primary">@L.ItemsCount(_count)</Text>
+                <Text Class="text-xs text-secondary">@L.TeamFiles(_role, _count)</Text>
+            </Col>
+        </Col>
+
+        <Col Class="gap-3 p-4 rounded-xl bg-surface border border-subtle">
+            <Row Class="items-center justify-between gap-2 flex-wrap">
+                <Text Class="text-sm font-semibold text-primary">CLDR v46 Ordinal (selectordinal) &amp; Role Select</Text>
+                <Text Class="text-xs text-secondary">Ordinal Category: @ActiveOrdinalCategory</Text>
+            </Row>
+
+            <Row Class="gap-2 flex-wrap">
+                @foreach (int r in RankPresets)
+                {
+                    <Button @key="r" OnClick="() => SetRank(r)" Class="@(_rank == r ? "px-2.5 py-1 rounded-lg bg-brand-teal text-primary text-xs font-semibold" : "px-2.5 py-1 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">#@r</Button>
+                }
+            </Row>
+
+            <Row Class="gap-2 flex-wrap">
+                <Button OnClick="SelectAdmin" Class="@(IsRole("admin") ? "px-3 py-1.5 rounded-lg bg-brand-coral text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">admin</Button>
+                <Button OnClick="SelectEditor" Class="@(IsRole("editor") ? "px-3 py-1.5 rounded-lg bg-brand-coral text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">editor</Button>
+                <Button OnClick="SelectViewer" Class="@(IsRole("viewer") ? "px-3 py-1.5 rounded-lg bg-brand-coral text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">viewer</Button>
+            </Row>
+
+            <Col Class="gap-1.5 p-3 rounded-lg bg-surface-elevated">
+                <Text Class="text-sm font-semibold text-primary">@L.PlaceRank(_rank)</Text>
+                <Text Class="text-sm text-secondary">@L.RoleGreeting(_role, _userName)</Text>
+            </Col>
+        </Col>
+
+        <Col Class="gap-2 p-4 rounded-xl bg-surface border border-subtle">
+            <Text Class="text-sm font-semibold text-primary">Live ICU Date &amp; Number Formatting (0 B Steady-State GC)</Text>
+            <Text Class="text-base font-semibold text-brand-teal">@L.OrderSummary(_orderDate, _total)</Text>
+            <Text Class="text-xs text-secondary">@L.EscapedNote</Text>
+        </Col>
+    </Col>
+</ScrollView>
+
+@code {
+    private static readonly int[] CountPresets = [0, 1, 2, 3, 5, 11, 22, 100];
+    private static readonly int[] RankPresets = [1, 2, 3, 4, 11, 21];
+
+    private ShowcaseStrings? _fallbackStrings;
+    private int _count = 22;
+    private int _rank = 3;
+    private string _role = "editor";
+    private string _userName = "Anna";
+    private DateOnly _orderDate = new(2026, 12, 11);
+    private decimal _total = 1234.50m;
+
+    private ShowcaseStrings L => InjectedStrings ?? (_fallbackStrings ??= new ShowcaseStrings());
+
+    private string ActiveCardinalCategory => FormatCategory(CldrPluralRules.SelectCardinal(L.CurrentCulture, _count));
+    private string ActiveOrdinalCategory => FormatCategory(CldrPluralRules.SelectOrdinal(L.CurrentCulture, _rank));
+
+    private static string FormatCategory(CldrPluralCategory category) => category switch
+    {
+        CldrPluralCategory.Zero => "zero",
+        CldrPluralCategory.One => "one",
+        CldrPluralCategory.Two => "two",
+        CldrPluralCategory.Few => "few",
+        CldrPluralCategory.Many => "many",
+        _ => "other",
+    };
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        if (InjectedStrings is null)
+        {
+            Observe(L);
+        }
+    }
+
+    private bool IsLocale(string tag) =>
+        string.Equals(L.CurrentCulture, tag, StringComparison.OrdinalIgnoreCase);
+
+    private bool IsRole(string role) =>
+        string.Equals(_role, role, StringComparison.Ordinal);
+
+    private void SelectEn() => _ = L.SetCulture("en");
+    private void SelectPl() => _ = L.SetCulture("pl");
+    private void SelectAr() => _ = L.SetCulture("ar");
+    private void SelectJa() => _ = L.SetCulture("ja");
+
+    private void SelectAdmin()
+    {
+        _role = "admin";
+        StateHasChanged();
+    }
+
+    private void SelectEditor()
+    {
+        _role = "editor";
+        StateHasChanged();
+    }
+
+    private void SelectViewer()
+    {
+        _role = "viewer";
+        StateHasChanged();
+    }
+
+    private void DecrementCount()
+    {
+        if (_count > 0)
+        {
+            _count--;
+            StateHasChanged();
+        }
+    }
+
+    private void IncrementCount()
+    {
+        _count++;
+        StateHasChanged();
+    }
+
+    private void SetCount(int value)
+    {
+        _count = value;
+        StateHasChanged();
+    }
+
+    private void SetRank(int value)
+    {
+        _rank = value;
+        StateHasChanged();
+    }
+}

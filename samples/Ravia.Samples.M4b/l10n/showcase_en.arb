@@ -1,0 +1,54 @@
+{
+  "@@locale": "en",
+  "@@last_modified": "2026-12-11T12:00:00Z",
+  "pageTitle": "Compile-Time CLDR Localization",
+  "@pageTitle": {
+    "description": "Header title for the M7b.1 compile-time CLDR localization showcase"
+  },
+  "pageSubtitle": "Zero-GC UTF-8 FrameArena formatting, compiled CLDR v46 cardinal/ordinal plurals, select branches, and live ICU dates & numbers.",
+  "@pageSubtitle": {
+    "description": "Subtitle describing compile-time l10n capabilities"
+  },
+  "itemsCount": "{count, plural, =0{No items selected} one{# item selected} other{# items selected}}",
+  "@itemsCount": {
+    "description": "Cardinal pluralized item summary",
+    "placeholders": {
+      "count": { "type": "int", "format": "N0" }
+    }
+  },
+  "placeRank": "Finished {rank, selectordinal, one{#st} two{#nd} few{#rd} other{#th}} in leaderboard",
+  "@placeRank": {
+    "description": "Ordinal ranking message",
+    "placeholders": {
+      "rank": { "type": "int" }
+    }
+  },
+  "roleGreeting": "{role, select, admin{Admin {name} has full workspace access} editor{Editor {name} can publish releases} other{Viewer {name} has read-only access}}",
+  "@roleGreeting": {
+    "description": "Role-based select message",
+    "placeholders": {
+      "role": { "type": "String" },
+      "name": { "type": "String" }
+    }
+  },
+  "teamFiles": "{role, select, admin{{count, plural, =0{Admin has no pending files} one{Admin is reviewing # file} other{Admin is reviewing # files}}} other{{count, plural, =0{Team has no pending files} one{Team has # shared file} other{Team has # shared files}}}}",
+  "@teamFiles": {
+    "description": "Nested select and plural message",
+    "placeholders": {
+      "role": { "type": "String" },
+      "count": { "type": "int", "format": "N0" }
+    }
+  },
+  "orderSummary": "Invoice dated {date:d} — Total {total:N2} USD",
+  "@orderSummary": {
+    "description": "Locale-formatted date and decimal currency total",
+    "placeholders": {
+      "date": { "type": "DateOnly" },
+      "total": { "type": "decimal" }
+    }
+  },
+  "escapedNote": "Don't forget: literal '{braces}' compile to 0 B GC UTF-8.",
+  "@escapedNote": {
+    "description": "Demonstrates ICU apostrophe and brace escaping"
+  }
+}

@@ -29,3 +29,9 @@ RAV034 | Ravia.Tailwind | Error | Invalid custom theme definition in ravia.theme
 RAV035 | Ravia.Assets | Error | Invalid, duplicate, or missing-Family RaviaFont declaration
 RAV036 | Ravia.Razor | Error | Invalid RichText or Span placement, child element, or layout utility token
 RAV037 | Ravia.Motion | Warning | transition-layout inside an unkeyed loop requires an explicit @key attribute
+RAV040 | Ravia.Localization | Error | Malformed .arb/.ravia.l10n.json catalog, orphan @key metadata, or invalid locale/key
+RAV041 | Ravia.Localization | Warning | Missing localization key in non-template locale (falls back to parent/template)
+RAV042 | Ravia.Localization | Error | Localization placeholder name or type mismatch between template and translation
+RAV043 | Ravia.Localization | Error | Invalid ICU MessageFormat syntax in localization catalog
+RAV044 | Ravia.Localization | Error | Duplicate localization key, locale, catalog, or C# member collision
+RAV045 | Ravia.Localization | Error | Unsupported localization placeholder type or format specifier

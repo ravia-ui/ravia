@@ -10,6 +10,7 @@ internal static class RaviaDiagnostics
     private const string AssetsCategory = "Ravia.Assets";
     private const string MotionCategory = "Ravia.Motion";
     private const string DiCategory = "Ravia.DI";
+    private const string LocalizationCategory = "Ravia.Localization";
 
     public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
         id: "RAV001",
@@ -203,6 +204,54 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor MalformedLocalizationCatalog = new(
+        id: "RAV040",
+        title: "Malformed localization catalog or invalid locale/key",
+        messageFormat: "Invalid localization entry '{0}': {1}",
+        category: LocalizationCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MissingLocalizationKey = new(
+        id: "RAV041",
+        title: "Missing localization key in non-template locale",
+        messageFormat: "Localization key '{0}' is missing in locale '{1}'; falling back to parent/template locale",
+        category: LocalizationCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor LocalizationPlaceholderMismatch = new(
+        id: "RAV042",
+        title: "Localization placeholder mismatch between template and translated locale",
+        messageFormat: "Localization placeholder mismatch in '{0}': {1}",
+        category: LocalizationCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidIcuMessageSyntax = new(
+        id: "RAV043",
+        title: "Invalid ICU MessageFormat syntax",
+        messageFormat: "Invalid ICU MessageFormat in localization key '{0}': {1}",
+        category: LocalizationCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor DuplicateLocalizationEntry = new(
+        id: "RAV044",
+        title: "Duplicate localization key, locale, catalog, or C# member collision",
+        messageFormat: "Duplicate or colliding localization symbol '{0}': {1}",
+        category: LocalizationCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidLocalizationPlaceholderFormat = new(
+        id: "RAV045",
+        title: "Unsupported localization placeholder type or format specifier",
+        messageFormat: "Invalid localization placeholder '{0}': {1}",
+        category: LocalizationCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -229,6 +278,12 @@ internal static class RaviaDiagnostics
         "RAV035" => InvalidRaviaFont,
         "RAV036" => InvalidRichTextUsage,
         "RAV037" => MissingKeyForLayoutTransition,
+        "RAV040" => MalformedLocalizationCatalog,
+        "RAV041" => MissingLocalizationKey,
+        "RAV042" => LocalizationPlaceholderMismatch,
+        "RAV043" => InvalidIcuMessageSyntax,
+        "RAV044" => DuplicateLocalizationEntry,
+        "RAV045" => InvalidLocalizationPlaceholderFormat,
         _ => SyntaxError,
     };
 }
