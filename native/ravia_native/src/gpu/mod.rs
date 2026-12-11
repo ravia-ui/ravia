@@ -6,6 +6,7 @@
 mod blur_pass;
 mod blur_pool;
 pub(crate) mod canvas_clips;
+mod emit_borders;
 mod emit_m4b;
 mod emit_m5a;
 mod emit_m5a2;
@@ -39,22 +40,23 @@ use std::mem::{align_of, size_of};
 
 use crate::abi::{
     RaviaImageCacheStats, RaviaRenderStats, RaviaStatus, ThemePalette, ValidatedFramePacket,
-    ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_NATIVE_HOST, ELEMENT_KIND_TEXT,
-    ELEMENT_KIND_VIDEO, NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_DISPLAY_NONE,
+    ELEMENT_KIND_GPU_VIEWPORT, ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, ELEMENT_KIND_VIDEO,
+    NONE_INDEX, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP, STYLE_FLAG_DISPLAY_NONE,
     STYLE_FLAG_OVERLAY_PORTAL,
 };
-use crate::abi_m4b::ELEMENT_KIND_ICON;
 use crate::abi_m5a::ELEMENT_KIND_RICH_TEXT;
 use crate::abi_m5b1::ELEMENT_KIND_CANVAS;
 use crate::abi_video::RaviaVideoHandle;
 use crate::abi_viewport::RaviaViewportHandle;
 use crate::atlas::PositionedGlyph;
 use crate::atlas_rich::{DecorationQuad, PositionedGlyphExt};
-use crate::layout::{snap_hairline, PhysicalRect, RaviaContext};
+use crate::layout::{PhysicalRect, RaviaContext};
+use crate::layout_direction::resolve_node_rtl;
 
 use self::blur_pass::{BlurPipelineSet, RenderSegment};
 use self::blur_pool::{BlurScratchPool, MAX_BLUR_PASSES_PER_FRAME};
 use self::canvas_clips::CanvasClipTable;
+use self::emit_borders::{has_asymmetric_borders, resolve_node_borders_px};
 use self::emit_m6c::is_node_hero_overlay;
 use self::frame_extras::FrameExtrasTable;
 use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
@@ -173,7 +175,7 @@ pub struct SharedRenderer {
     glyph_scratch: Vec<PositionedGlyph>,
     pub(super) glyph_ext_scratch: Vec<PositionedGlyphExt>,
     pub(super) decoration_scratch: Vec<DecorationQuad>,
-    overlay_scratch: Vec<u32>,
+    overlay_scratch: Vec<(u32, bool)>,
     current_theme: ThemePalette,
     last_stats: RaviaRenderStats,
 }
@@ -571,6 +573,7 @@ impl SharedRenderer {
     ) {
         self.overlay_scratch.clear();
         self.active_rclip_slot = 0;
+        let root_rtl = packet.is_default_rtl();
         self.emit_subtree(
             ctx,
             packet,
@@ -579,13 +582,14 @@ impl SharedRenderer {
             Transform2D::IDENTITY,
             1.0,
             false,
+            root_rtl,
             glyph_count,
         );
         // Pass 2: Drain collected `OverlayPortal` roots (including nested overlays) with full viewport clip
         // into the same instance buffer -> 1 single-pass GPU draw call.
         let mut q = 0_usize;
         while q < self.overlay_scratch.len() {
-            let overlay_idx = self.overlay_scratch[q];
+            let (overlay_idx, overlay_parent_rtl) = self.overlay_scratch[q];
             q += 1;
             self.active_rclip_slot = 0;
             self.emit_subtree(
@@ -596,6 +600,7 @@ impl SharedRenderer {
                 Transform2D::IDENTITY,
                 1.0,
                 true,
+                overlay_parent_rtl,
                 glyph_count,
             );
         }
@@ -613,6 +618,7 @@ impl SharedRenderer {
         parent_transform: Transform2D,
         parent_opacity: f32,
         allow_self_overlay: bool,
+        parent_rtl: bool,
         glyph_count: &mut u32,
     ) {
         let idx = node_index as usize;
@@ -624,9 +630,13 @@ impl SharedRenderer {
         if !allow_self_overlay
             && ((style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 || is_node_hero_overlay(packet, idx))
         {
-            self.overlay_scratch.push(node_index);
+            // Push incoming `parent_rtl` before resolving the overlay root's own `TextDirection`
+            // in Pass 2 so `LayoutCache` hits never read stale RTL state.
+            self.overlay_scratch.push((node_index, parent_rtl));
             return;
         }
+        let layout_ext = packet.node_layout_ext(idx);
+        let effective_rtl = resolve_node_rtl(layout_ext, parent_rtl);
         let layout_box = &packet.layout_boxes_out[idx];
         let scale = packet.dpi_scale;
         let (transform, effective_opacity) =
@@ -658,13 +668,8 @@ impl SharedRenderer {
             finite_non_neg(style.border_radius.bottom_left) * effect_scale,
         ];
 
-        let local_border_px = snap_hairline(style.border_width, scale, no_snap);
-        let border_px = if use_affine {
-            local_border_px
-        } else {
-            local_border_px * uniform_scale
-        };
-        let screen_border_px = local_border_px * uniform_scale;
+        let (borders_px, screen_borders_px) =
+            resolve_node_borders_px(style, layout_ext, scale, uniform_scale, no_snap, use_affine);
         let intersects_clip = aabb_intersects_clip(aabb, clip_rect_px);
         let parent_rclip = self.active_rclip_slot;
         let fg_blur_px = packet
@@ -712,7 +717,7 @@ impl SharedRenderer {
             node_index,
             phys,
             radii_px,
-            border_px,
+            borders_px,
             effect_scale,
             effective_opacity,
             emit_clip,
@@ -728,8 +733,19 @@ impl SharedRenderer {
             width: (aabb[2] - aabb[0]).max(0.0),
             height: (aabb[3] - aabb[1]).max(0.0),
         };
-        let content_clip = compute_content_clip(style, clip_box, screen_border_px, emit_clip);
+        let content_clip = compute_content_clip(style, clip_box, screen_borders_px, emit_clip);
+        let asymmetric_rounded = has_asymmetric_borders(borders_px)
+            && (radii_px[0] > 0.25
+                || radii_px[1] > 0.25
+                || radii_px[2] > 0.25
+                || radii_px[3] > 0.25);
+        let is_media_kind = matches!(
+            node.kind,
+            ELEMENT_KIND_IMAGE | ELEMENT_KIND_VIDEO | ELEMENT_KIND_GPU_VIEWPORT
+        );
+        let force_media_rclip = is_media_kind && asymmetric_rounded;
         let child_rclip = if node.first_child_index != NONE_INDEX
+            || force_media_rclip
             || matches!(
                 node.kind,
                 ELEMENT_KIND_CANVAS | ELEMENT_KIND_TEXT | ELEMENT_KIND_RICH_TEXT
@@ -738,19 +754,17 @@ impl SharedRenderer {
                 style,
                 phys,
                 radii_px,
-                border_px,
+                borders_px,
                 transform,
                 use_affine,
+                force_media_rclip,
                 subtree_rclip,
             )
         } else {
             subtree_rclip
         };
 
-        self.active_rclip_slot = if matches!(
-            node.kind,
-            ELEMENT_KIND_IMAGE | ELEMENT_KIND_VIDEO | ELEMENT_KIND_GPU_VIEWPORT
-        ) {
+        self.active_rclip_slot = if is_media_kind && !asymmetric_rounded {
             subtree_rclip
         } else {
             child_rclip
@@ -759,7 +773,7 @@ impl SharedRenderer {
             ctx,
             packet,
             idx,
-            border_px,
+            borders_px,
             radii_px,
             content_clip,
             emit_intersects,
@@ -767,13 +781,14 @@ impl SharedRenderer {
             effective_opacity,
             packed_fx,
             use_affine,
+            effective_rtl,
             glyph_count,
         );
         self.active_rclip_slot = subtree_rclip;
 
         if defer_textured_border && emit_intersects {
             self.emit_deferred_textured_border(
-                style, phys, radii_px, border_px, emit_clip, packed_fx,
+                style, phys, radii_px, borders_px, emit_clip, packed_fx,
             );
         }
 
@@ -788,6 +803,7 @@ impl SharedRenderer {
                 transform,
                 effective_opacity,
                 false,
+                effective_rtl,
                 glyph_count,
             );
             child = packet.nodes[child as usize].next_sibling_index;
@@ -810,105 +826,6 @@ impl SharedRenderer {
             } else {
                 self.blur_pass_count = self.blur_pass_count.saturating_sub(1);
             }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn emit_node_content(
-        &mut self,
-        ctx: &mut RaviaContext,
-        packet: &ValidatedFramePacket<'_>,
-        idx: usize,
-        border_px: f32,
-        radii_px: [f32; 4],
-        content_clip: [f32; 4],
-        intersects_clip: bool,
-        transform: Transform2D,
-        effective_opacity: f32,
-        packed_fx: u32,
-        use_affine: bool,
-        glyph_count: &mut u32,
-    ) {
-        let node = &packet.nodes[idx];
-        if (node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT)
-            && node.text_utf8_length > 0
-        {
-            self.emit_node_text(
-                ctx,
-                packet,
-                idx,
-                content_clip,
-                transform,
-                packed_fx,
-                use_affine,
-                glyph_count,
-            );
-        } else if node.kind == ELEMENT_KIND_ICON && intersects_clip {
-            self.emit_node_icon(
-                ctx,
-                packet,
-                idx,
-                content_clip,
-                transform,
-                packed_fx,
-                use_affine,
-                glyph_count,
-            );
-        } else if node.kind == ELEMENT_KIND_IMAGE && intersects_clip {
-            self.emit_node_image(
-                ctx,
-                packet,
-                idx,
-                border_px,
-                radii_px,
-                content_clip,
-                transform,
-                packed_fx,
-                use_affine,
-            );
-        } else if node.kind == ELEMENT_KIND_GPU_VIEWPORT && intersects_clip {
-            self.emit_node_viewport(
-                packet,
-                idx,
-                border_px,
-                radii_px,
-                content_clip,
-                transform,
-                packed_fx,
-                use_affine,
-            );
-        } else if node.kind == ELEMENT_KIND_VIDEO && intersects_clip {
-            self.emit_node_video(
-                packet,
-                idx,
-                border_px,
-                radii_px,
-                content_clip,
-                transform,
-                packed_fx,
-                use_affine,
-            );
-        } else if node.kind == ELEMENT_KIND_NATIVE_HOST {
-            self.emit_node_native_host(
-                packet,
-                idx,
-                border_px,
-                radii_px,
-                content_clip,
-                transform,
-                packed_fx,
-            );
-        } else if node.kind == ELEMENT_KIND_CANVAS && intersects_clip {
-            self.emit_node_canvas(
-                ctx,
-                packet,
-                idx,
-                content_clip,
-                transform,
-                effective_opacity,
-                packed_fx,
-                use_affine,
-            );
         }
     }
 

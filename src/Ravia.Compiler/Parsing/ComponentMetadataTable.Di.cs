@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -248,6 +247,9 @@ internal readonly partial struct ComponentMetadataTable
             builder.AddInjectProperty(
                 new InjectPropertyDescriptor(inj.PropertyName, resolvedType, explicitNullable, isLoc, isNullableValueType: isNullableValueType),
                 preferExisting: false);
+            builder.AddSelfMemberType(
+                new MemberTypeDescriptor(inj.PropertyName, resolvedType, SynthesizeInterfacesForTypeText(resolvedType)),
+                preferExisting: true);
         }
 
         // 3. Inspect @code blocks for [Inject] properties and explicit constructors.
@@ -259,7 +261,7 @@ internal readonly partial struct ComponentMetadataTable
                 continue;
             }
 
-            string wrapped = "class " + doc.ComponentName + " {\n" + code + "\n}";
+            string wrapped = FormatProbeClassHeader(doc.ComponentName, doc.TypeParams) + " {\n" + code + "\n}";
             SyntaxTree tree = CSharpSyntaxTree.ParseText(wrapped, cancellationToken: ct);
             SyntaxNode root = tree.GetRoot(ct);
 
@@ -340,9 +342,10 @@ internal readonly partial struct ComponentMetadataTable
         INamedTypeSymbol type,
         Compilation compilation,
         in KnownMetadataSymbols symbols,
-        HashSet<(string Namespace, string Name)> knownRaviaPartials,
-        HashSet<(string Namespace, string Name)> peerRaviaInjectOwners,
-        ComponentBuilder builder)
+        HashSet<(string Namespace, string Name, int Arity)> knownRaviaPartials,
+        HashSet<(string Namespace, string Name, int Arity)> peerRaviaInjectOwners,
+        ComponentBuilder builder,
+        bool isInheritedBaseWalk = false)
     {
         // 1. [RaviaScoped] check on type and base classes.
         if (symbols.RaviaScopedAttr is not null)
@@ -358,39 +361,42 @@ internal readonly partial struct ComponentMetadataTable
         }
 
         // 2. Constructors on target type (including C# primary constructors).
-        var symbolCtors = new List<DiCandidateCtor>();
-        foreach (IMethodSymbol ctor in type.InstanceConstructors)
+        if (!isInheritedBaseWalk)
         {
-            if (ctor.IsStatic || !compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
+            var symbolCtors = new List<DiCandidateCtor>();
+            foreach (IMethodSymbol ctor in type.InstanceConstructors)
             {
-                continue;
-            }
-
-            bool hasActivator = symbols.RaviaActivatorAttr is not null && HasAttribute(ctor, symbols.RaviaActivatorAttr);
-            string? unsupportedParam = null;
-            var ctorParams = new List<DiConstructorParamDescriptor>(ctor.Parameters.Length);
-            for (int p = 0; p < ctor.Parameters.Length; p++)
-            {
-                IParameterSymbol ps = ctor.Parameters[p];
-                if (ps.RefKind != RefKind.None || ps.IsParams)
+                if (ctor.IsStatic || !compilation.IsSymbolAccessibleWithin(ctor, compilation.Assembly))
                 {
-                    unsupportedParam ??= ps.Name;
                     continue;
                 }
 
-                string typeName = Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.ResolveSymbolTypeName(
-                    ps.Type, ps.NullableAnnotation == NullableAnnotation.Annotated, symbols.GeneratedLocalizationTypes, FullyQualifiedWithNullability, out _);
-                bool isNullableValueType = ps.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
-                bool isNullable = ps.NullableAnnotation == NullableAnnotation.Annotated || isNullableValueType;
-                bool hasDefault = ps.HasExplicitDefaultValue;
-                string? defaultExpr = hasDefault ? FormatDefaultValueLiteral(ps) : null;
-                ctorParams.Add(new DiConstructorParamDescriptor(ps.Name, typeName, isNullable, hasDefault, defaultExpr, isNullableValueType));
+                bool hasActivator = symbols.RaviaActivatorAttr is not null && HasAttribute(ctor, symbols.RaviaActivatorAttr);
+                string? unsupportedParam = null;
+                var ctorParams = new List<DiConstructorParamDescriptor>(ctor.Parameters.Length);
+                for (int p = 0; p < ctor.Parameters.Length; p++)
+                {
+                    IParameterSymbol ps = ctor.Parameters[p];
+                    if (ps.RefKind != RefKind.None || ps.IsParams)
+                    {
+                        unsupportedParam ??= ps.Name;
+                        continue;
+                    }
+
+                    string typeName = Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.ResolveSymbolTypeName(
+                        ps.Type, ps.NullableAnnotation == NullableAnnotation.Annotated, symbols.GeneratedLocalizationTypes, FullyQualifiedWithNullability, out _);
+                    bool isNullableValueType = ps.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+                    bool isNullable = ps.NullableAnnotation == NullableAnnotation.Annotated || isNullableValueType;
+                    bool hasDefault = ps.HasExplicitDefaultValue;
+                    string? defaultExpr = hasDefault ? FormatDefaultValueLiteral(ps) : null;
+                    ctorParams.Add(new DiConstructorParamDescriptor(ps.Name, typeName, isNullable, hasDefault, defaultExpr, isNullableValueType));
+                }
+
+                symbolCtors.Add(new DiCandidateCtor(hasActivator, ctor.IsImplicitlyDeclared, unsupportedParam, ctorParams));
             }
 
-            symbolCtors.Add(new DiCandidateCtor(hasActivator, ctor.IsImplicitlyDeclared, unsupportedParam, ctorParams));
+            builder.ResolveConstructors(symbolCtors);
         }
-
-        builder.ResolveConstructors(symbolCtors);
 
         // 3. [Inject] properties on self & intermediate C# base classes (stopping at explicit InjectServices override or peer .ravia base with @inject/[Inject]).
         if (symbols.InjectAttr is null)
@@ -404,7 +410,7 @@ internal readonly partial struct ComponentMetadataTable
             : string.Empty;
         for (INamedTypeSymbol? cur = type; cur is not null && !SymbolEqualityComparer.Default.Equals(cur, symbols.RaviaComponent); cur = cur.BaseType)
         {
-            bool isSelfType = SymbolEqualityComparer.Default.Equals(cur, type);
+            bool isSelfType = !isInheritedBaseWalk && SymbolEqualityComparer.Default.Equals(cur, type);
             if (!isSelfType)
             {
                 if (DeclaresInjectServicesOverride(cur))
@@ -416,10 +422,10 @@ internal readonly partial struct ComponentMetadataTable
                 string baseNs = cur.ContainingNamespace is { IsGlobalNamespace: false } bns
                     ? bns.ToDisplayString()
                     : string.Empty;
-                if (peerRaviaInjectOwners.Contains((baseNs, cur.Name)) ||
-                    (knownRaviaPartials.Contains((baseNs, cur.Name)) && DeclaresAnyInjectProperty(cur, symbols.InjectAttr)) ||
+                if (peerRaviaInjectOwners.Contains((baseNs, cur.Name, cur.Arity)) ||
+                    (knownRaviaPartials.Contains((baseNs, cur.Name, cur.Arity)) && DeclaresAnyInjectProperty(cur, symbols.InjectAttr)) ||
                     (cur.TypeKind == TypeKind.Error &&
-                     (peerRaviaInjectOwners.Contains((selfNs, cur.Name)) ||
+                     (peerRaviaInjectOwners.Contains((selfNs, cur.Name, cur.Arity)) ||
                       HasPeerInjectOwnerByName(peerRaviaInjectOwners, cur.Name))))
                 {
                     builder.HasBaseInjectServicesOverride = true;
@@ -712,10 +718,10 @@ internal readonly partial struct ComponentMetadataTable
     }
 
     private static bool HasPeerInjectOwnerByName(
-        HashSet<(string Namespace, string Name)> peerOwners,
+        HashSet<(string Namespace, string Name, int Arity)> peerOwners,
         string name)
     {
-        foreach ((string _, string ownerName) in peerOwners)
+        foreach ((string _, string ownerName, int _) in peerOwners)
         {
             if (string.Equals(ownerName, name, StringComparison.Ordinal))
             {
@@ -785,49 +791,6 @@ internal readonly partial struct ComponentMetadataTable
         }
 
         return false;
-    }
-
-    private static string FormatDefaultValueLiteral(IParameterSymbol param)
-    {
-        string typeName = param.Type.ToDisplayString(FullyQualifiedWithNullability);
-        object? val = param.ExplicitDefaultValue;
-        if (val is null)
-        {
-            return $"default({typeName})";
-        }
-
-        ITypeSymbol underlying = UnwrapNullable(param.Type);
-        if (underlying.TypeKind == TypeKind.Enum)
-        {
-            string enumType = underlying.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            string rawNum = Convert.ToString(val, CultureInfo.InvariantCulture) ?? "0";
-            return $"({enumType})({rawNum})";
-        }
-
-        return val switch
-        {
-            bool b => b ? "true" : "false",
-            string s => SymbolDisplay.FormatLiteral(s, quote: true),
-            char c => SymbolDisplay.FormatLiteral(c, quote: true),
-            float f => float.IsNaN(f) ? "float.NaN"
-                : float.IsPositiveInfinity(f) ? "float.PositiveInfinity"
-                : float.IsNegativeInfinity(f) ? "float.NegativeInfinity"
-                : f.ToString("R", CultureInfo.InvariantCulture) + "f",
-            double d => double.IsNaN(d) ? "double.NaN"
-                : double.IsPositiveInfinity(d) ? "double.PositiveInfinity"
-                : double.IsNegativeInfinity(d) ? "double.NegativeInfinity"
-                : d.ToString("R", CultureInfo.InvariantCulture) + "d",
-            decimal m => m.ToString(CultureInfo.InvariantCulture) + "m",
-            long l => l.ToString(CultureInfo.InvariantCulture) + "L",
-            ulong ul => ul.ToString(CultureInfo.InvariantCulture) + "UL",
-            uint ui => ui.ToString(CultureInfo.InvariantCulture) + "u",
-            byte by => "(byte)" + by.ToString(CultureInfo.InvariantCulture),
-            sbyte sb => "(sbyte)" + sb.ToString(CultureInfo.InvariantCulture),
-            short sh => "(short)" + sh.ToString(CultureInfo.InvariantCulture),
-            ushort us => "(ushort)" + us.ToString(CultureInfo.InvariantCulture),
-            int i => i.ToString(CultureInfo.InvariantCulture),
-            _ => $"default({typeName})",
-        };
     }
 
     private sealed partial class ComponentBuilder

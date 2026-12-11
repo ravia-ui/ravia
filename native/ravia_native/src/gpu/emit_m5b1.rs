@@ -442,7 +442,7 @@ impl SharedRenderer {
                 rect_px: [mapped.x, mapped.y, mapped.width, mapped.height],
                 radii_or_uv: radii,
                 clip_rect_px: clip.clip_rect_px,
-                params: [border_px, 0.0, 0.0, 0.0],
+                params: [border_px, border_px, border_px, border_px],
                 packed_colors: [
                     tag,
                     fill_tok.literal_rgba8,

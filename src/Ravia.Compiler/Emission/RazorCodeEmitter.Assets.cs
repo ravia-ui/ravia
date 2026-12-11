@@ -60,7 +60,7 @@ internal sealed partial class RazorCodeEmitter
         {
             return _assetPackages.TryResolveAssetUri(
                 normalized,
-                _doc.ComponentName,
+                SelfTypeName,
                 out assemblyExpr,
                 out logicalName,
                 out suggestion);
@@ -68,7 +68,7 @@ internal sealed partial class RazorCodeEmitter
 
         if (HasDeclaredAsset(normalized))
         {
-            assemblyExpr = $"typeof({_doc.ComponentName}).Assembly";
+            assemblyExpr = $"typeof({SelfTypeName}).Assembly";
             logicalName = normalized;
             suggestion = string.Empty;
             return true;

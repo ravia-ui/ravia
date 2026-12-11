@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🔄 Wave 1 (`B1` implemented — pending dual-model review) |
+| **Status** | 🔄 Wave 2 (`B2` implemented — pending dual-model review) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.App/buildTransitive/Ravia.App.targets` (for `InvariantGlobalization` default), new `src/Ravia.Web*/` (Wave 3), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -15,7 +15,7 @@
   - Build a zero-reflection Roslyn Incremental Source Generator compiling `.arb` / `.ravia.l10n.json` catalogs (`AdditionalFiles` / `<RaviaLocalization>`) into strongly-typed C# lookup & formatting methods.
   - Support typed placeholders (`{count}`, `{name}`, `{date:d}`), **CLDR cardinal/ordinal plural rules** (`zero`/`one`/`two`/`few`/`many`/`other` across major language families including English, Polish/Slavic, Arabic, Romance, CJK), and `select`/gender branches—emitting UTF-8 directly into `FrameArena` via `ArenaInterpolatedStringHandler` (`0 B` steady-state GC) while hooking `RaviaComponent.Localization` epoch invalidation.
   - Update `src/Ravia.App/buildTransitive/Ravia.App.targets` so desktop Release no longer silently forces `<InvariantGlobalization>true</InvariantGlobalization>` behind app authors' backs.
-- [ ] **Wave 2 (`B2` — `M7b.2`): `@typeparam T` Generic `.ravia` Components, `@ref`/`@inherits` & Logical RTL / Per-Side Border Tokens *(after Pre-Wave-2 ABI Sync)***
+- [x] **Wave 2 (`B2` — `M7b.2`): `@typeparam T` Generic `.ravia` Components, `@ref`/`@inherits` & Logical RTL / Per-Side Border Tokens *(after Pre-Wave-2 ABI Sync)***
   - Add `@typeparam T` (multiple type parameters, `where` constraints, and C# generic type inference from `[Parameter]` expressions) in `RazorParser`, `RazorCodeEmitter`, and `Ravia.LanguageServer` (`VirtualCSharpProjector`).
   - Add `@inherits BaseClass`, `@ref="_field"` component capture, `@bind:after` / `@bind:event`, and 2–3 value tuple overloads in `KeyedEventTable` (lifting the single-arg `RAV028` limit).
   - Add logical RTL Tailwind token parsing (`ps-*`/`pe-*`, `ms-*`/`me-*`, `start-*`/`end-*`, `text-start`/`text-end`, `rounded-s-*`/`e-*`) and per-side border token parsing (`border-t-*`, `border-r-*`, `border-b-*`, `border-l-*`) targeting the locked Pre-Wave-2 ABI fields.

@@ -5,6 +5,7 @@ use cosmic_text::CacheKey;
 use crate::abi::ColorToken;
 use crate::abi_m4b::SelectionRect;
 use crate::atlas::{build_atlas_key, clamp_char_boundary, GlyphAtlas};
+use crate::atlas_bidi_query::{collect_bidi_selection_rects_on_line, hit_test_bidi_line};
 use crate::atlas_fonts::{
     DecorationQuad, ExtTextHitResult, ExtTextPaintOutcome, ExtTextRequest, PositionedGlyphExt,
 };
@@ -40,6 +41,8 @@ impl GlyphAtlas {
         };
         let outcome = ExtTextPaintOutcome {
             overflowed_x: entry.overflowed_x,
+            overflowed_left: entry.overflowed_left,
+            overflowed_right: entry.overflowed_right,
             overflowed_y: entry.measured_h_px > box_h_px + 0.5,
         };
 
@@ -78,28 +81,34 @@ impl GlyphAtlas {
                 self.rich_emit_scratch
                     .push((cache_key, atlas_key, phys_x, phys_y, color));
 
-                let seg_x1 = gx + g.w_px.max(0.0);
+                let seg_x0 = line_x0 + g.pen_x_px;
+                let seg_x1 = seg_x0 + g.w_px.max(0.0);
                 let thickness = (g.font_size_px * 0.075).max(1.0).round();
-                flush_or_extend_decoration(
-                    &mut active_ul,
-                    underline && color.is_visible() && seg_x1 > gx,
-                    gx,
-                    seg_x1,
-                    color,
-                    thickness,
-                    baseline_y + (thickness * 1.5).max(2.0),
-                    out_decorations,
-                );
-                flush_or_extend_decoration(
-                    &mut active_st,
-                    strike && color.is_visible() && seg_x1 > gx,
-                    gx,
-                    seg_x1,
-                    color,
-                    thickness,
-                    g.font_size_px.mul_add(-0.30, baseline_y),
-                    out_decorations,
-                );
+                let is_zero_adv = seg_x1 <= seg_x0;
+                if !(is_zero_adv && underline && color.is_visible()) {
+                    flush_or_extend_decoration(
+                        &mut active_ul,
+                        underline && color.is_visible() && !is_zero_adv,
+                        seg_x0,
+                        seg_x1,
+                        color,
+                        thickness,
+                        baseline_y + (thickness * 1.5).max(2.0),
+                        out_decorations,
+                    );
+                }
+                if !(is_zero_adv && strike && color.is_visible()) {
+                    flush_or_extend_decoration(
+                        &mut active_st,
+                        strike && color.is_visible() && !is_zero_adv,
+                        seg_x0,
+                        seg_x1,
+                        color,
+                        thickness,
+                        g.font_size_px.mul_add(-0.30, baseline_y),
+                        out_decorations,
+                    );
+                }
             }
 
             finish_line_decorations(active_ul, active_st, out_decorations);
@@ -194,46 +203,34 @@ impl GlyphAtlas {
         let g_start = chosen_line.glyph_start as usize;
         let g_end = g_start + chosen_line.glyph_len as usize;
         let rel_x = px_x - chosen_line.align_x_px;
+        let line_glyphs = &self.rich_cache.glyphs[g_start..g_end];
+        let (byte_pos, hit_cell_idx) = hit_test_bidi_line(
+            text,
+            line_glyphs,
+            chosen_line.byte_start as usize,
+            chosen_line.byte_end as usize,
+            chosen_line.line_w_px,
+            chosen_line.para_is_rtl,
+            rel_x,
+        );
 
-        if g_start >= g_end || rel_x <= 0.0 {
-            return ExtTextHitResult {
-                byte_index: clamp_char_boundary(text, chosen_line.byte_start as usize) as u32,
-                span_index: u32::MAX,
-                link_id: 0,
-            };
-        }
-
-        for g_idx in g_start..g_end {
-            let g = self.rich_cache.glyphs[g_idx];
-            let g_right = g.x_px + g.w_px;
-            if rel_x < g_right {
-                let midpoint = g.w_px.mul_add(0.5, g.x_px);
-                let byte_pos = if rel_x < midpoint {
-                    g.byte_start
-                } else {
-                    g.byte_end
-                };
-                let (span_index, link_id) = if exact_y_hit && rel_x >= g.x_px {
-                    let link = req
-                        .spans
-                        .get(g.span_index as usize)
-                        .map_or(0, |s| s.link_id);
-                    (g.span_index, link)
-                } else {
-                    (u32::MAX, 0)
-                };
-                return ExtTextHitResult {
-                    byte_index: clamp_char_boundary(text, byte_pos as usize) as u32,
-                    span_index,
-                    link_id,
-                };
-            }
-        }
+        let (span_index, link_id) = if exact_y_hit {
+            hit_cell_idx.map_or((u32::MAX, 0), |rel_idx| {
+                let g = line_glyphs[rel_idx];
+                let link = req
+                    .spans
+                    .get(g.span_index as usize)
+                    .map_or(0, |s| s.link_id);
+                (g.span_index, link)
+            })
+        } else {
+            (u32::MAX, 0)
+        };
 
         ExtTextHitResult {
-            byte_index: clamp_char_boundary(text, chosen_line.byte_end as usize) as u32,
-            span_index: u32::MAX,
-            link_id: 0,
+            byte_index: clamp_char_boundary(text, byte_pos) as u32,
+            span_index,
+            link_id,
         }
     }
 
@@ -279,30 +276,37 @@ impl GlyphAtlas {
                 continue;
             }
 
-            let mut min_x = f32::INFINITY;
-            let mut max_x = f32::NEG_INFINITY;
             let g_start = line.glyph_start as usize;
             let g_end = g_start + line.glyph_len as usize;
-            for g_idx in g_start..g_end {
-                let g = self.rich_cache.glyphs[g_idx];
-                let gs = g.byte_start as usize;
-                let ge = g.byte_end as usize;
-                if ge > s_byte && gs < e_byte {
-                    min_x = min_x.min(line.align_x_px + g.x_px);
-                    max_x = max_x.max(line.align_x_px + g.x_px + g.w_px);
-                }
+            let line_glyphs = &self.rich_cache.glyphs[g_start..g_end];
+            let line_written = collect_bidi_selection_rects_on_line(
+                text,
+                line_glyphs,
+                s_byte,
+                e_byte,
+                line.align_x_px,
+                line.line_top_px,
+                line.line_h_px,
+                inv_scale,
+                &mut out_rects[written..],
+            );
+            if line_written > 0 {
+                written += line_written;
+            } else if line.glyph_len == 0 && written < out_rects.len() {
+                let width_px = 4.0 * scale;
+                let min_x = if line.para_is_rtl {
+                    (line.align_x_px - width_px).max(0.0)
+                } else {
+                    line.align_x_px
+                };
+                out_rects[written] = SelectionRect {
+                    x: min_x * inv_scale,
+                    y: line.line_top_px * inv_scale,
+                    width: width_px.max(1.0) * inv_scale,
+                    height: line.line_h_px * inv_scale,
+                };
+                written += 1;
             }
-            if !min_x.is_finite() || !max_x.is_finite() || max_x <= min_x {
-                min_x = line.align_x_px;
-                max_x = line.align_x_px + line.line_w_px.max(4.0 * scale);
-            }
-            out_rects[written] = SelectionRect {
-                x: min_x * inv_scale,
-                y: line.line_top_px * inv_scale,
-                width: (max_x - min_x).max(1.0) * inv_scale,
-                height: line.line_h_px * inv_scale,
-            };
-            written += 1;
         }
 
         written

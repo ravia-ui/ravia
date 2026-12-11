@@ -7,6 +7,7 @@ use crate::abi::{RaviaStatus, ValidatedFramePacket, STYLE_FLAG_ACTIVE_MOTION_NO_
 use crate::abi_video::{RaviaVideoFrameMeta, RaviaVideoHandle, RaviaVideoStats};
 use crate::layout::{snap_rect, PhysicalRect, RaviaContext};
 
+use super::emit_borders::{compute_inner_radii_per_side, has_any_border, resolve_logical_borders};
 use super::image_atlas::ContextImageKey;
 use super::image_fit::compute_fitted_image_rect_and_uv;
 use super::transform::Transform2D;
@@ -19,7 +20,7 @@ impl super::SharedRenderer {
         node: &crate::abi::ElementNode,
         phys: PhysicalRect,
         radii_px: [f32; 4],
-        border_px: f32,
+        borders_px: [f32; 4],
         clip_rect_px: [f32; 4],
         intersects_clip: bool,
         packed_fx: u32,
@@ -29,7 +30,7 @@ impl super::SharedRenderer {
         let style = &node.style;
         let bg = background_override.unwrap_or(style.background);
         let has_bg = bg.is_visible() || gradient_slot != 0;
-        let has_border = border_px > 0.0 && style.border_color.is_visible();
+        let has_border = has_any_border(borders_px) && style.border_color.is_visible();
         let defer_textured_border = (node.kind == crate::abi::ELEMENT_KIND_IMAGE
             || node.kind == crate::abi::ELEMENT_KIND_GPU_VIEWPORT
             || node.kind == crate::abi::ELEMENT_KIND_VIDEO
@@ -41,10 +42,10 @@ impl super::SharedRenderer {
             && phys.height > 0.0
             && intersects_clip
         {
-            let emit_border_px = if defer_textured_border {
-                0.0
+            let emit_borders_px = if defer_textured_border {
+                [0.0; 4]
             } else {
-                border_px
+                borders_px
             };
             let tag = KIND_QUAD
                 | (bg.gpu_palette_tag() << 8)
@@ -55,7 +56,7 @@ impl super::SharedRenderer {
                     rect_px: [phys.x, phys.y, phys.width, phys.height],
                     radii_or_uv: radii_px,
                     clip_rect_px,
-                    params: [emit_border_px, 0.0, 0.0, 0.0],
+                    params: emit_borders_px,
                     packed_colors: [
                         tag,
                         bg.literal_rgba8,
@@ -196,7 +197,7 @@ impl super::SharedRenderer {
         ctx: &mut RaviaContext,
         packet: &ValidatedFramePacket<'_>,
         node_index: usize,
-        border_px: f32,
+        borders_px: [f32; 4],
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
         transform: Transform2D,
@@ -221,7 +222,7 @@ impl super::SharedRenderer {
         let Some((local_content_phys, _, inner_radii, img_clip)) = compute_media_box(
             packet,
             node_index,
-            border_px,
+            borders_px,
             outer_radii_px,
             clip_rect_px,
             transform,
@@ -279,7 +280,7 @@ impl super::SharedRenderer {
         &mut self,
         packet: &ValidatedFramePacket<'_>,
         node_index: usize,
-        border_px: f32,
+        borders_px: [f32; 4],
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
         transform: Transform2D,
@@ -303,7 +304,7 @@ impl super::SharedRenderer {
         let Some((_, content_phys, inner_radii, vp_clip)) = compute_media_box(
             packet,
             node_index,
-            border_px,
+            borders_px,
             outer_radii_px,
             clip_rect_px,
             transform,
@@ -390,7 +391,7 @@ impl super::SharedRenderer {
         &mut self,
         packet: &ValidatedFramePacket<'_>,
         node_index: usize,
-        border_px: f32,
+        borders_px: [f32; 4],
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
         transform: Transform2D,
@@ -412,7 +413,7 @@ impl super::SharedRenderer {
         let Some((local_content_phys, _, inner_radii, vid_clip)) = compute_media_box(
             packet,
             node_index,
-            border_px,
+            borders_px,
             outer_radii_px,
             clip_rect_px,
             transform,
@@ -461,7 +462,7 @@ impl super::SharedRenderer {
         &mut self,
         packet: &ValidatedFramePacket<'_>,
         node_index: usize,
-        border_px: f32,
+        borders_px: [f32; 4],
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
         transform: Transform2D,
@@ -474,7 +475,7 @@ impl super::SharedRenderer {
         let Some((_, content_phys, inner_radii, host_clip)) = compute_media_box(
             packet,
             node_index,
-            border_px,
+            borders_px,
             outer_radii_px,
             clip_rect_px,
             transform,
@@ -506,7 +507,7 @@ impl super::SharedRenderer {
 fn compute_media_box(
     packet: &ValidatedFramePacket<'_>,
     node_index: usize,
-    border_px: f32,
+    borders_px: [f32; 4],
     outer_radii_px: [f32; 4],
     clip_rect_px: [f32; 4],
     transform: Transform2D,
@@ -523,11 +524,11 @@ fn compute_media_box(
     let style = &node.style;
     let scale = packet.dpi_scale;
     let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
-    let border_logical = finite_non_neg(style.border_width);
-    let pad_left = finite_non_neg(style.padding.left) + border_logical;
-    let pad_right = finite_non_neg(style.padding.right) + border_logical;
-    let pad_top = finite_non_neg(style.padding.top) + border_logical;
-    let pad_bottom = finite_non_neg(style.padding.bottom) + border_logical;
+    let borders_logical = resolve_logical_borders(style, packet.node_layout_ext(node_index));
+    let pad_left = finite_non_neg(style.padding.left) + borders_logical[3];
+    let pad_right = finite_non_neg(style.padding.right) + borders_logical[1];
+    let pad_top = finite_non_neg(style.padding.top) + borders_logical[0];
+    let pad_bottom = finite_non_neg(style.padding.bottom) + borders_logical[2];
     let content_box = crate::abi::LayoutBox {
         x: layout_box.x + pad_left,
         y: layout_box.y + pad_top,
@@ -566,11 +567,6 @@ fn compute_media_box(
     if media_clip[2] <= media_clip[0] || media_clip[3] <= media_clip[1] {
         return None;
     }
-    let inner_radii = [
-        (outer_radii_px[0] - border_px).max(0.0),
-        (outer_radii_px[1] - border_px).max(0.0),
-        (outer_radii_px[2] - border_px).max(0.0),
-        (outer_radii_px[3] - border_px).max(0.0),
-    ];
+    let inner_radii = compute_inner_radii_per_side(outer_radii_px, borders_px);
     Some((local_content_phys, content_phys, inner_radii, media_clip))
 }

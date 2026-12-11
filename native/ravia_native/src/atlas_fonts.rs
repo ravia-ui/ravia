@@ -269,6 +269,7 @@ impl Default for FontFamilyRegistry {
 }
 
 /// Complete extended/rich text layout request shared across measure, paint, hit-test, and selection.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Copy, Clone, Debug)]
 pub struct ExtTextRequest<'a> {
     /// Base logical font size in points.
@@ -293,6 +294,12 @@ pub struct ExtTextRequest<'a> {
     pub dpi_scale: f32,
     /// Sanitized OS accessibility text scale multiplier (`[0.5, 4.0]`).
     pub os_text_scale: f32,
+    /// Explicit node `TextDirection` (`0` Inherit, `1` Ltr, `2` Rtl, `3` Auto).
+    pub text_direction: u8,
+    /// Resolved ambient RTL direction inherited from ancestor containers / root frame.
+    pub ambient_rtl: bool,
+    /// `true` when `TextAlign::Start`/`End` represent physical Left/Right (`text-left`/`text-right`).
+    pub is_text_align_physical: bool,
 }
 
 /// Positioned monochrome or full-color glyph emitted by extended/rich text shaping.
@@ -318,10 +325,15 @@ pub struct DecorationQuad {
 }
 
 /// Overflow flags returned alongside shaped glyphs so `TextOverflow.Fade` activates only on overflow.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExtTextPaintOutcome {
     /// `true` when at least one visual line exceeded `max_width_logical`.
     pub overflowed_x: bool,
+    /// `true` when at least one visual line geometrically overflowed past the left content edge.
+    pub overflowed_left: bool,
+    /// `true` when at least one visual line geometrically overflowed past the right content edge.
+    pub overflowed_right: bool,
     /// `true` when total shaped content height exceeded `box_height_logical`.
     pub overflowed_y: bool,
 }
@@ -337,6 +349,7 @@ pub struct ExtTextHitResult {
     pub link_id: u16,
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct RichLayoutCacheKey {
     pub text_hash: u64,
@@ -356,6 +369,9 @@ pub(crate) struct RichLayoutCacheKey {
     pub min_content: bool,
     pub dpi_scale_bits: u32,
     pub os_text_scale_bits: u32,
+    pub text_direction: u8,
+    pub ambient_rtl: bool,
+    pub is_text_align_physical: bool,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -366,11 +382,13 @@ pub(crate) struct CachedRichGlyph {
     pub font_weight: u16,
     pub flags: CacheKeyFlags,
     pub x_px: f32,
+    pub pen_x_px: f32,
     pub y_px: f32,
     pub w_px: f32,
     pub byte_start: u32,
     pub byte_end: u32,
     pub span_index: u32,
+    pub bidi_level: u8,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -384,6 +402,7 @@ pub(crate) struct CachedRichLine {
     pub byte_end: u32,
     pub glyph_start: u32,
     pub glyph_len: u32,
+    pub para_is_rtl: bool,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -395,6 +414,8 @@ pub(crate) struct CachedRichEntry {
     pub measured_w_px: f32,
     pub measured_h_px: f32,
     pub overflowed_x: bool,
+    pub overflowed_left: bool,
+    pub overflowed_right: bool,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -423,8 +444,32 @@ pub(crate) struct UnwrappedGlyph {
     pub byte_end: u32,
     pub span_index: u32,
     pub is_whitespace: bool,
-    pub hard_line_idx: u32,
     pub baseline_rel_px: f32,
+    pub bidi_level: u8,
+}
+
+/// Logical grapheme/shaping cluster referencing a contiguous slice in `RichLayoutCache::raw_scratch`.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct LogicalCluster {
+    pub glyph_start: u32,
+    pub glyph_len: u32,
+    pub byte_start: u32,
+    pub byte_end: u32,
+    pub advance_px: f32,
+    pub letter_spacing_px: f32,
+    pub bidi_level: u8,
+    pub is_whitespace: bool,
+    pub is_ellipsis: bool,
+}
+
+/// Per-paragraph metadata recorded during UAX #9 run shaping before logical wrapping.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct ParagraphMeta {
+    pub byte_start: u32,
+    pub cluster_start: u32,
+    pub cluster_end: u32,
+    pub default_baseline: f32,
+    pub para_level: u8,
 }
 
 /// Bounded zero-steady-state-allocation cache for extended & rich text layouts.
@@ -435,7 +480,13 @@ pub struct RichLayoutCache {
     pub(crate) lines: Vec<CachedRichLine>,
     pub(crate) raw_scratch: Vec<UnwrappedGlyph>,
     pub(crate) span_iter_scratch: Vec<(usize, usize, ResolvedSpanAttrs)>,
-    pub(crate) span_styles_scratch: Vec<FontStyle>,
+    pub(crate) bidi_levels_scratch: Vec<unicode_bidi::Level>,
+    pub(crate) logical_clusters_scratch: Vec<LogicalCluster>,
+    pub(crate) visual_order_scratch: Vec<usize>,
+    pub(crate) line_l2_levels_scratch: Vec<u8>,
+    pub(crate) framed_run_scratch: String,
+    pub(crate) framed_byte_to_orig_byte: Vec<u32>,
+    pub(crate) para_meta_scratch: Vec<ParagraphMeta>,
 }
 
 impl RichLayoutCache {
@@ -449,7 +500,13 @@ impl RichLayoutCache {
             lines: Vec::with_capacity(128),
             raw_scratch: Vec::with_capacity(256),
             span_iter_scratch: Vec::with_capacity(32),
-            span_styles_scratch: Vec::with_capacity(32),
+            bidi_levels_scratch: Vec::new(),
+            logical_clusters_scratch: Vec::new(),
+            visual_order_scratch: Vec::new(),
+            line_l2_levels_scratch: Vec::new(),
+            framed_run_scratch: String::new(),
+            framed_byte_to_orig_byte: Vec::new(),
+            para_meta_scratch: Vec::new(),
         }
     }
 

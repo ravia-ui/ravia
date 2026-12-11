@@ -43,37 +43,8 @@ internal sealed partial class RazorCodeEmitter
         AppendLineHidden(sb);
     }
 
-    private void EmitClassDeclarationHeader(StringBuilder sb)
-    {
-        bool hasCustomBase = _hasSelfDescriptor && _selfDescriptor.HasCustomBaseClass;
-        sb.Append("public partial class ").Append(_doc.ComponentName);
-
-        bool emittedColon = false;
-        if (!hasCustomBase)
-        {
-            sb.Append(" : global::Ravia.RaviaComponent");
-            emittedColon = true;
-        }
-
-        if (!_doc.Implements.IsEmpty)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < _doc.Implements.Length; i++)
-            {
-                string iface = _doc.Implements[i].InterfaceName;
-                if (string.IsNullOrWhiteSpace(iface) || !seen.Add(iface))
-                {
-                    continue;
-                }
-
-                sb.Append(emittedColon ? ", " : " : ");
-                sb.Append(iface);
-                emittedColon = true;
-            }
-        }
-
-        sb.AppendLine();
-    }
+    private void EmitClassDeclarationHeader(StringBuilder sb) =>
+        EmitGenericClassHeaderCore(sb);
 
     private void EmitAcceptsContextMenuIfNeeded(StringBuilder sb)
     {

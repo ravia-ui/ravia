@@ -929,6 +929,7 @@ dependencies = [
  "resvg",
  "swash",
  "taffy",
+ "unicode-bidi",
  "wgpu",
  "wgpu-hal",
  "zune-jpeg 0.4.21",

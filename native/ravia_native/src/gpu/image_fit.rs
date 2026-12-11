@@ -135,12 +135,13 @@ pub(super) fn compute_fitted_image_rect_and_uv(
     }
 }
 
-/// Computes the hierarchical physical content-clip rect inset by `border_px` along clipped axes.
+/// Computes the hierarchical physical content-clip rect inset independently by per-side
+/// `borders_px` (`[top, right, bottom, left]`) along clipped axes.
 #[must_use]
 pub(super) fn compute_content_clip(
     style: &crate::abi::Style,
     phys: PhysicalRect,
-    border_px: f32,
+    borders_px: [f32; 4],
     clip_rect_px: [f32; 4],
 ) -> [f32; 4] {
     let clip_x = style.effective_overflow_x() != 0;
@@ -150,14 +151,14 @@ pub(super) fn compute_content_clip(
     }
     let mut next = clip_rect_px;
     if clip_x {
-        let clip_left = phys.x + border_px;
-        let clip_right = (phys.x + phys.width - border_px).max(clip_left);
+        let clip_left = phys.x + borders_px[3].max(0.0);
+        let clip_right = (phys.x + phys.width - borders_px[1].max(0.0)).max(clip_left);
         next[0] = next[0].max(clip_left);
         next[2] = next[2].min(clip_right).max(next[0]);
     }
     if clip_y {
-        let clip_top = phys.y + border_px;
-        let clip_bottom = (phys.y + phys.height - border_px).max(clip_top);
+        let clip_top = phys.y + borders_px[0].max(0.0);
+        let clip_bottom = (phys.y + phys.height - borders_px[2].max(0.0)).max(clip_top);
         next[1] = next[1].max(clip_top);
         next[3] = next[3].min(clip_bottom).max(next[1]);
     }

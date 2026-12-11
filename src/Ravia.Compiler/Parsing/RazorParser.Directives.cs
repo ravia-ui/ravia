@@ -1,9 +1,13 @@
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace Ravia.Compiler.Parsing;
 
 internal sealed partial class RazorParser
 {
     private readonly List<RazorAttributeDirective> _attributes = new();
     private readonly List<RazorInjectDirective> _injects = new();
+    private readonly List<RazorTypeParamDirective> _typeParams = new();
+    private RazorInheritsDirective? _inherits;
 
     internal static bool IsImportsFilePath(string? filePath)
     {
@@ -127,6 +131,274 @@ internal sealed partial class RazorParser
         _injects.Add(new RazorInjectDirective(typeName, propName, isNullable, fullSpan, typeSpan, nameSpan));
     }
 
+    private void ParseTypeParamDirective(int start, int line, int col)
+    {
+        _lexer.SkipHorizontalWhitespace();
+        int contentStart = _lexer.Position;
+        int contentLine = _lexer.Line;
+        int contentCol = _lexer.Column;
+        string rawLine = _lexer.ReadToEndOfLine();
+        SourceSpan fullSpan = _lexer.CreateSpan(start, line, col);
+        string stripped = StripDirectiveComments(rawLine).TrimEnd();
+        if (stripped.EndsWith(";", StringComparison.Ordinal))
+        {
+            stripped = stripped.Substring(0, stripped.Length - 1).TrimEnd();
+        }
+
+        if (RazorLexer.ContainsForbiddenJsInterop(stripped, out string jsToken, out _, out _))
+        {
+            AddDiag("RAV002", fullSpan, jsToken);
+            return;
+        }
+
+        int pos = 0;
+        while (pos < stripped.Length && char.IsWhiteSpace(stripped[pos]))
+        {
+            pos++;
+        }
+
+        if (pos >= stripped.Length)
+        {
+            AddDiag("RAV046", fullSpan, "@typeparam", "expected '@typeparam <TypeParameterName> [where <TypeParameterName> : <constraints>]'");
+            return;
+        }
+
+        int nameStart = pos;
+        while (pos < stripped.Length && (char.IsLetterOrDigit(stripped[pos]) || stripped[pos] == '_'))
+        {
+            pos++;
+        }
+
+        string paramName = stripped.Substring(nameStart, pos - nameStart);
+        if (!IsValidTypeParameterIdentifier(paramName))
+        {
+            AddDiag("RAV046", fullSpan, stripped, $"'{(paramName.Length == 0 ? stripped : paramName)}' is not a valid C# type parameter identifier");
+            return;
+        }
+
+        for (int i = 0; i < _typeParams.Count; i++)
+        {
+            if (string.Equals(_typeParams[i].Name, paramName, StringComparison.Ordinal))
+            {
+                AddDiag("RAV046", fullSpan, paramName, "duplicate '@typeparam' name in the same component");
+                return;
+            }
+        }
+
+        var nameSpan = new SourceSpan(contentStart + nameStart, paramName.Length, contentLine, contentCol + nameStart);
+
+        while (pos < stripped.Length && char.IsWhiteSpace(stripped[pos]))
+        {
+            pos++;
+        }
+
+        string? constraintClause = null;
+        SourceSpan constraintSpan = default;
+        if (pos < stripped.Length)
+        {
+            int whereOffset = pos;
+            int wordStart = pos;
+            while (pos < stripped.Length && (char.IsLetterOrDigit(stripped[pos]) || stripped[pos] == '_'))
+            {
+                pos++;
+            }
+
+            string keyword = stripped.Substring(wordStart, pos - wordStart);
+            if (!string.Equals(keyword, "where", StringComparison.Ordinal) || pos >= stripped.Length || !char.IsWhiteSpace(stripped[pos]))
+            {
+                AddDiag("RAV046", fullSpan, stripped, "expected optional 'where <T> : <constraints>' clause after '@typeparam' name");
+                return;
+            }
+
+            while (pos < stripped.Length && char.IsWhiteSpace(stripped[pos]))
+            {
+                pos++;
+            }
+
+            int targetStart = pos;
+            while (pos < stripped.Length && (char.IsLetterOrDigit(stripped[pos]) || stripped[pos] == '_'))
+            {
+                pos++;
+            }
+
+            string targetName = stripped.Substring(targetStart, pos - targetStart);
+            if (!string.Equals(targetName, paramName, StringComparison.Ordinal))
+            {
+                AddDiag("RAV046", fullSpan, stripped, $"constraint target '{targetName}' must match '@typeparam' identifier '{paramName}'");
+                return;
+            }
+
+            while (pos < stripped.Length && char.IsWhiteSpace(stripped[pos]))
+            {
+                pos++;
+            }
+
+            if (pos >= stripped.Length || stripped[pos] != ':')
+            {
+                AddDiag("RAV046", fullSpan, stripped, $"expected ':' after 'where {paramName}'");
+                return;
+            }
+
+            pos++; // ':'
+            while (pos < stripped.Length && char.IsWhiteSpace(stripped[pos]))
+            {
+                pos++;
+            }
+
+            string constraintList = pos < stripped.Length ? stripped.Substring(pos).Trim() : string.Empty;
+            if (constraintList.Length == 0 || !IsBalancedTypeExpression(constraintList))
+            {
+                AddDiag("RAV046", fullSpan, stripped, "generic constraint list is empty or has unbalanced brackets/parentheses");
+                return;
+            }
+
+            if (ContainsAllowsRefStructConstraint(constraintList))
+            {
+                AddDiag("RAV046", fullSpan, stripped, "'allows ref struct' anti-constraints are not supported on Ravia '@typeparam' components");
+                return;
+            }
+
+            constraintClause = stripped.Substring(whereOffset).TrimEnd();
+            constraintSpan = new SourceSpan(contentStart + whereOffset, constraintClause.Length, contentLine, contentCol + whereOffset);
+        }
+
+        _typeParams.Add(new RazorTypeParamDirective(paramName, constraintClause, fullSpan, nameSpan, constraintSpan));
+    }
+
+    private void ParseInheritsDirective(int start, int line, int col)
+    {
+        _lexer.SkipHorizontalWhitespace();
+        int typeStart = _lexer.Position;
+        int typeLine = _lexer.Line;
+        int typeCol = _lexer.Column;
+        string rawLine = _lexer.ReadToEndOfLine();
+        SourceSpan fullSpan = _lexer.CreateSpan(start, line, col);
+        string stripped = StripDirectiveComments(rawLine).TrimEnd();
+        if (stripped.EndsWith(";", StringComparison.Ordinal))
+        {
+            stripped = stripped.Substring(0, stripped.Length - 1).TrimEnd();
+        }
+
+        if (RazorLexer.ContainsForbiddenJsInterop(stripped, out string jsToken, out _, out _))
+        {
+            AddDiag("RAV002", fullSpan, jsToken);
+            return;
+        }
+
+        if (_inherits is not null)
+        {
+            AddDiag("RAV048", fullSpan, stripped.Length == 0 ? "@inherits" : stripped, "duplicate '@inherits' directive; a component may declare at most one base class");
+            return;
+        }
+
+        int leadTrim = 0;
+        while (leadTrim < stripped.Length && char.IsWhiteSpace(stripped[leadTrim]))
+        {
+            leadTrim++;
+        }
+
+        string baseType = stripped.Substring(leadTrim).TrimEnd();
+        if (baseType.Length == 0 || !IsBalancedTypeExpression(baseType) || !IsValidInheritsTypeSyntax(baseType))
+        {
+            AddDiag("RAV048", fullSpan, baseType.Length == 0 ? "@inherits" : baseType, "expected a valid base component class name after '@inherits'");
+            return;
+        }
+
+        var typeSpan = new SourceSpan(typeStart + leadTrim, baseType.Length, typeLine, typeCol + leadTrim);
+        _inherits = new RazorInheritsDirective(baseType, fullSpan, typeSpan);
+    }
+
+    private static bool IsValidTypeParameterIdentifier(string ident) =>
+        IsValidIdentifierToken(ident) && SyntaxFacts.GetKeywordKind(ident) == SyntaxKind.None;
+
+    private static bool IsValidInheritsTypeSyntax(string typeText)
+    {
+        if (typeText.Length == 0 || !(char.IsLetter(typeText[0]) || typeText[0] == '_'))
+        {
+            return false;
+        }
+
+        int angleDepth = 0;
+        bool sawSpaceAtTop = false;
+        for (int i = 0; i < typeText.Length; i++)
+        {
+            char c = typeText[i];
+            if (c == '<')
+            {
+                angleDepth++;
+            }
+            else if (c == '>')
+            {
+                angleDepth--;
+                if (angleDepth < 0)
+                {
+                    return false;
+                }
+            }
+            else if (angleDepth == 0 && c == ',')
+            {
+                return false;
+            }
+            else if (angleDepth == 0 && char.IsWhiteSpace(c))
+            {
+                sawSpaceAtTop = true;
+            }
+            else if (angleDepth == 0 && sawSpaceAtTop)
+            {
+                return false;
+            }
+        }
+
+        return angleDepth == 0;
+    }
+
+    private static bool ContainsAllowsRefStructConstraint(string constraintList)
+    {
+        int state = 0; // 0 = start, 1 = saw "allows", 2 = saw "ref"
+        int i = 0;
+        while (i < constraintList.Length)
+        {
+            char c = constraintList[i];
+            if (char.IsLetter(c) || c == '_')
+            {
+                int start = i;
+                while (i < constraintList.Length && (char.IsLetterOrDigit(constraintList[i]) || constraintList[i] == '_'))
+                {
+                    i++;
+                }
+
+                string token = constraintList.Substring(start, i - start);
+                if (state == 0 && string.Equals(token, "allows", StringComparison.Ordinal))
+                {
+                    state = 1;
+                }
+                else if (state == 1 && string.Equals(token, "ref", StringComparison.Ordinal))
+                {
+                    state = 2;
+                }
+                else if (state == 2 && string.Equals(token, "struct", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+                else
+                {
+                    state = string.Equals(token, "allows", StringComparison.Ordinal) ? 1 : 0;
+                }
+            }
+            else
+            {
+                if (!char.IsWhiteSpace(c))
+                {
+                    state = 0;
+                }
+
+                i++;
+            }
+        }
+
+        return false;
+    }
+
     private void ValidateImportsFileOnly(List<RazorNode> rootNodes)
     {
         if (!string.IsNullOrEmpty(_explicitNamespace))
@@ -142,6 +414,16 @@ internal sealed partial class RazorParser
         for (int i = 0; i < _attributes.Count; i++)
         {
             AddDiag("RAV003", _attributes[i].Span, "Only '@using' and '@inject' directives are allowed in '_Imports.ravia' ('@attribute' is not allowed).");
+        }
+
+        for (int i = 0; i < _typeParams.Count; i++)
+        {
+            AddDiag("RAV003", _typeParams[i].Span, "Only '@using' and '@inject' directives are allowed in '_Imports.ravia' ('@typeparam' is not allowed).");
+        }
+
+        if (_inherits is not null)
+        {
+            AddDiag("RAV003", _inherits.Span, "Only '@using' and '@inject' directives are allowed in '_Imports.ravia' ('@inherits' is not allowed).");
         }
 
         for (int i = 0; i < _codeBlocks.Count; i++)

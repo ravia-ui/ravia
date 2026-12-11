@@ -53,7 +53,8 @@ internal sealed partial class RazorCodeEmitter
                 _doc.ComponentName,
                 _partialMethods,
                 _localMethods,
-                out bool usesArgs);
+                out bool usesArgs,
+                _doc.TypeParams.Length);
             if (usesArgs)
             {
                 sb.AppendLine("                    var __da = CurrentDropArgs;");

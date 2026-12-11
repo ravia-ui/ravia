@@ -307,7 +307,8 @@ internal sealed partial class RazorCodeEmitter
             _partialMethods,
             ctxVar,
             wVar,
-            hVar);
+            hVar,
+            _doc.TypeParams.Length);
         _renderBody.Append(onPaintMethod).Append(paintCallArgs).AppendLine(";");
         AppendLineHidden(_renderBody);
         AppendIndent(innerIndent + 4);

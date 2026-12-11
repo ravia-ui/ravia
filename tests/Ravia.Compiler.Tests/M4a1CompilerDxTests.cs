@@ -364,7 +364,7 @@ public sealed class M4a1CompilerDxTests
             <Col>
                 <Button OnClick="() => _x++">Mutate</Button>
                 <Button OnClick="() => { Select(1); }">Block</Button>
-                <Button OnClick="() => TwoArgs(1, 2)">TwoArgs</Button>
+                <Button OnClick="() => FourArgs(1, 2, 3, 4)">FourArgs</Button>
                 <Button OnClick="() => Ambiguous(1)">Ambiguous</Button>
                 <Button OnClick="() => AsyncTaskMethod(1)">AsyncTask</Button>
                 <Button OnClick="() => _a.B.C(1)">DeepChain</Button>
@@ -373,7 +373,7 @@ public sealed class M4a1CompilerDxTests
             @code {
                 private int _x;
                 private void Select(int id) { }
-                private void TwoArgs(int a, int b) { }
+                private void FourArgs(int a, int b, int c, int d) { }
                 private void Ambiguous(int a) { }
                 private void Ambiguous(string a) { }
                 private System.Threading.Tasks.Task AsyncTaskMethod(int a) => System.Threading.Tasks.Task.CompletedTask;

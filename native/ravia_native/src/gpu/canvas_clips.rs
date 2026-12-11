@@ -192,30 +192,29 @@ impl CanvasClipTable {
     }
 
     /// Pushes an inner rounded-rect clip for a DOM node with both-axis clipping
-    /// (`OverflowMode::Clip` or `Scroll`) and positive inner border radius, chaining onto
-    /// `parent_slot` (`0..=63`). Returns `parent_slot` unchanged when no rounded clip applies
-    /// or the 63-slot table is full.
+    /// (`OverflowMode::Clip` or `Scroll`) or forced asymmetric-border clipping and positive inner
+    /// border radius, chaining onto `parent_slot` (`0..=63`). Returns `parent_slot` unchanged when
+    /// no rounded clip applies or the 63-slot table is full.
     #[allow(clippy::too_many_arguments)]
     pub fn push_node_content_clip(
         &mut self,
         style: &crate::abi::Style,
         phys: super::PhysicalRect,
         radii_px: [f32; 4],
-        border_px: f32,
+        borders_px: [f32; 4],
         transform: Transform2D,
         use_affine: bool,
+        force_clip: bool,
         parent_slot: u32,
     ) -> u32 {
-        if style.effective_overflow_x() == 0 || style.effective_overflow_y() == 0 {
+        if !force_clip && (style.effective_overflow_x() == 0 || style.effective_overflow_y() == 0) {
             return parent_slot;
         }
-        let b = border_px.max(0.0);
-        let inner_radii = [
-            (radii_px[0] - b).max(0.0),
-            (radii_px[1] - b).max(0.0),
-            (radii_px[2] - b).max(0.0),
-            (radii_px[3] - b).max(0.0),
-        ];
+        let bt = borders_px[0].max(0.0);
+        let br = borders_px[1].max(0.0);
+        let bb = borders_px[2].max(0.0);
+        let bl = borders_px[3].max(0.0);
+        let inner_radii = super::emit_borders::compute_inner_radii_per_side(radii_px, borders_px);
         if inner_radii[0] <= 0.25
             && inner_radii[1] <= 0.25
             && inner_radii[2] <= 0.25
@@ -223,8 +222,8 @@ impl CanvasClipTable {
         {
             return parent_slot;
         }
-        let inner_w = (phys.width - b * 2.0).max(0.0);
-        let inner_h = (phys.height - b * 2.0).max(0.0);
+        let inner_w = (phys.width - bl - br).max(0.0);
+        let inner_h = (phys.height - bt - bb).max(0.0);
         if inner_w <= 0.0 || inner_h <= 0.0 {
             return parent_slot;
         }
@@ -234,7 +233,7 @@ impl CanvasClipTable {
             Transform2D::IDENTITY
         };
         let Some(entry) = GpuRoundedClip::from_local_rect(
-            [phys.x + b, phys.y + b, inner_w, inner_h],
+            [phys.x + bl, phys.y + bt, inner_w, inner_h],
             inner_radii,
             clip_transform,
             parent_slot,

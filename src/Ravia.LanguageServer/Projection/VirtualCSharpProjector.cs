@@ -117,34 +117,7 @@ internal sealed partial class VirtualCSharpProjector
             }
         }
 
-        bool omitDefaultBase = _components.TryResolveSelf(_doc.Namespace, _doc.ComponentName, out ComponentDescriptor selfDesc) &&
-            selfDesc.HasCustomBaseClass;
-        _sb.Append("public partial class ").Append(_doc.ComponentName);
-        bool emittedColon = false;
-        if (!omitDefaultBase)
-        {
-            _sb.Append(" : global::Ravia.RaviaComponent");
-            emittedColon = true;
-        }
-
-        if (!_doc.Implements.IsEmpty)
-        {
-            var seenImpl = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < _doc.Implements.Length; i++)
-            {
-                RazorImplementsDirective impl = _doc.Implements[i];
-                if (string.IsNullOrWhiteSpace(impl.InterfaceName) || !seenImpl.Add(impl.InterfaceName))
-                {
-                    continue;
-                }
-
-                _sb.Append(emittedColon ? ", " : " : ");
-                AppendMapped(impl.InterfaceName, impl.TypeSpan);
-                emittedColon = true;
-            }
-        }
-
-        _sb.AppendLine();
+        EmitProjectedClassHeader();
         _sb.AppendLine("{");
         _sb.AppendLine("    private delegate void __RaviaInHandler(in global::Ravia.UiEvent e);");
         _sb.AppendLine("    private delegate void __RaviaPaint1Handler(ref global::Ravia.CanvasDrawContext ctx);");
@@ -153,6 +126,7 @@ internal sealed partial class VirtualCSharpProjector
         _sb.AppendLine("    private static void __RaviaPaint(__RaviaPaint3Handler _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action _) { }");
         _sb.AppendLine("    private static void __RaviaBind<__T>(global::System.Action<__T> _) { }");
+        _sb.AppendLine("    private static void __RaviaBind<__T>(global::Ravia.RaviaCallback<__T> _, global::System.Action<__T> __h) { }");
         _sb.AppendLine("    private static void __RaviaBind(__RaviaInHandler _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::System.Action<global::Ravia.UiEvent> _) { }");
         _sb.AppendLine("    private static void __RaviaBind(global::Ravia.UiCommand _) { }");
@@ -351,17 +325,12 @@ internal sealed partial class VirtualCSharpProjector
         string? compVar = null;
         bool hasMetadata = false;
         ComponentDescriptor compDesc = default;
+        HashSet<string>? explicitTypeParamNames = null;
+        Dictionary<string, string>? typeArgMap = null;
+        HashSet<string>? consumedByHelperAttrs = null;
         if (isCustomComponent)
         {
-            hasMetadata = _components.TryResolveComponent(el.TagName, _doc.Namespace, _doc.Usings, out compDesc);
-            compVar = "__comp" + (++_tempCounter).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            AppendIndent(indent);
-            _sb.Append("global::System.Type ").Append(compVar).Append("_t = typeof(");
-            SourceSpan tagNameSpan = FindTagNameSpan(el);
-            AppendMapped(el.TagName, tagNameSpan);
-            _sb.AppendLine(");");
-            AppendIndent(indent);
-            _sb.Append(el.TagName).Append(' ').Append(compVar).AppendLine(" = default!;");
+            ProjectCustomComponentHeader(el, out compVar, out hasMetadata, out compDesc, out explicitTypeParamNames, out typeArgMap, out consumedByHelperAttrs, indent);
         }
 
         string? implicitContextVar = null;
@@ -371,6 +340,16 @@ internal sealed partial class VirtualCSharpProjector
         for (int i = 0; i < el.Attributes.Length; i++)
         {
             RazorAttributeNode attr = el.Attributes[i];
+            if (consumedByHelperAttrs is not null && consumedByHelperAttrs.Contains(attr.Name))
+            {
+                continue;
+            }
+
+            if (TryProjectM7b2Attribute(attr, el, compVar, explicitTypeParamNames, indent))
+            {
+                continue;
+            }
+
             if (isCustomComponent &&
                 supportsTypedChildContent &&
                 string.Equals(attr.Name, "Context", StringComparison.Ordinal) &&
@@ -382,7 +361,7 @@ internal sealed partial class VirtualCSharpProjector
                 continue;
             }
 
-            ProjectAttribute(attr, el.TagName, compVar, hasMetadata, compDesc, indent);
+            ProjectAttribute(attr, el.TagName, compVar, hasMetadata, compDesc, indent, el, typeArgMap);
         }
 
         if (isCustomComponent && compVar is not null && !el.Children.IsEmpty)
@@ -595,7 +574,9 @@ internal sealed partial class VirtualCSharpProjector
         string? compVar,
         bool hasCompMetadata,
         ComponentDescriptor compDesc,
-        int indent)
+        int indent,
+        RazorElementNode? ownerElement = null,
+        Dictionary<string, string>? typeArgMap = null)
     {
         if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
         {
@@ -603,7 +584,7 @@ internal sealed partial class VirtualCSharpProjector
             return;
         }
 
-        if (TryProjectM4Attribute(attr, tagName, compVar, hasCompMetadata, compDesc, indent))
+        if (TryProjectM4Attribute(attr, tagName, compVar, hasCompMetadata, compDesc, indent, ownerElement, typeArgMap))
         {
             return;
         }

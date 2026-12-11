@@ -35,3 +35,7 @@ RAV042 | Ravia.Localization | Error | Localization placeholder name or type mism
 RAV043 | Ravia.Localization | Error | Invalid ICU MessageFormat syntax in localization catalog
 RAV044 | Ravia.Localization | Error | Duplicate localization key, locale, catalog, or C# member collision
 RAV045 | Ravia.Localization | Error | Unsupported localization placeholder type or format specifier
+RAV046 | Ravia.Razor | Error | Invalid, duplicate, or unsupported @typeparam directive or constraint
+RAV047 | Ravia.Razor | Error | Unable to infer or disambiguate generic type argument(s) for component
+RAV048 | Ravia.Razor | Error | Invalid, duplicate, circular, or non-RaviaComponent @inherits base class
+RAV049 | Ravia.Razor | Error | Invalid @ref attribute target or usage on a built-in primitive element

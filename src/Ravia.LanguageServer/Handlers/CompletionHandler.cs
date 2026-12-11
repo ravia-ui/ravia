@@ -17,6 +17,8 @@ internal static class CompletionHandler
         ("using", "Import a C# namespace into this .ravia component"),
         ("inject", "Inject a service from IServiceProvider as a component property"),
         ("namespace", "Override the generated C# namespace for this .ravia component"),
+        ("inherits", "Specify a custom RaviaComponent base class for this .ravia component"),
+        ("typeparam", "Declare a generic type parameter (with optional 'where' constraints) for this .ravia component"),
         ("implements", "Implement an interface (e.g. ICanDeactivate) on this .ravia component"),
         ("attribute", "Apply a C# attribute (e.g. [RaviaPreview]) to this .ravia component class"),
         ("code", "Declare C# fields, properties, parameters, and methods for this component"),
@@ -112,11 +114,17 @@ internal static class CompletionHandler
             }
         }
 
+        bool hasInteractiveVariantPrefix = HasInteractiveVariantPrefix(variantPrefix);
         string[] vocab = TailwindTokenTables.KnownSuggestionVocabulary;
         for (int i = 0; i < vocab.Length; i++)
         {
             string tok = vocab[i];
             if (variantPrefix.Length > 0 && IsBaseOnlyMotionDirective(tok))
+            {
+                continue;
+            }
+
+            if (hasInteractiveVariantPrefix && IsNonInteractiveOnlyToken(tok))
             {
                 continue;
             }
@@ -127,9 +135,7 @@ internal static class CompletionHandler
             }
 
             string fullLabel = variantPrefix + tok;
-            bool isColor = tok.StartsWith("bg-", StringComparison.Ordinal) ||
-                tok.StartsWith("text-", StringComparison.Ordinal) ||
-                tok.StartsWith("border-", StringComparison.Ordinal);
+            bool isColor = IsTailwindColorCompletion(tok);
             items.Add(new LspCompletionItem
             {
                 Label = fullLabel,
@@ -211,6 +217,47 @@ internal static class CompletionHandler
         string.Equals(tok, "ripple", StringComparison.Ordinal) ||
         tok.StartsWith("ripple-", StringComparison.Ordinal);
 
+    private static bool HasInteractiveVariantPrefix(string variantPrefix) =>
+        variantPrefix.IndexOf("hover:", StringComparison.Ordinal) >= 0 ||
+        variantPrefix.IndexOf("focus:", StringComparison.Ordinal) >= 0 ||
+        variantPrefix.IndexOf("active:", StringComparison.Ordinal) >= 0;
+
+    private static bool IsNonInteractiveOnlyToken(string tok) =>
+        tok is "dir-ltr" or "dir-rtl" or "dir-auto" or
+               "pt-safe" or "pr-safe" or "pb-safe" or "pl-safe" or
+               "ps-safe" or "pe-safe" or "p-safe" or "px-safe" or "py-safe" or "pb-keyboard";
+
+    private static bool IsTailwindColorCompletion(string tok)
+    {
+        if (tok.StartsWith("bg-", StringComparison.Ordinal) || tok.StartsWith("text-", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!tok.StartsWith("border-", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // Border width tokens (`border-0/2/4/8`, `border-t/r/b/l/x/y/s/e[-0/2/4/8]`) are Value, not Color.
+        string rest = tok.Substring("border-".Length);
+        if (rest is "0" or "2" or "4" or "8")
+        {
+            return false;
+        }
+
+        int dash = rest.IndexOf('-');
+        string head = dash >= 0 ? rest.Substring(0, dash) : rest;
+        string tail = dash >= 0 ? rest.Substring(dash + 1) : string.Empty;
+        if (head is "t" or "r" or "b" or "l" or "x" or "y" or "s" or "e" &&
+            tail is "" or "0" or "2" or "4" or "8")
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     private static async Task<LspCompletionList> CompleteTagNamesAsync(
         OpenDocument document,
         string prefix,
@@ -268,7 +315,9 @@ internal static class CompletionHandler
                 {
                     seen.Add(comp.Name);
                     string fullMeta = string.IsNullOrEmpty(comp.Namespace) ? comp.Name : comp.Namespace + "." + comp.Name;
-                    INamedTypeSymbol? compSym = snapshot.SemanticModel.Compilation.GetTypeByMetadataName(fullMeta);
+                    string arityMeta = comp.Arity > 0 ? fullMeta + "`" + comp.Arity : fullMeta;
+                    INamedTypeSymbol? compSym = snapshot.SemanticModel.Compilation.GetTypeByMetadataName(arityMeta) ??
+                        snapshot.SemanticModel.Compilation.GetTypeByMetadataName(fullMeta);
                     items.Add(new LspCompletionItem
                     {
                         Label = comp.Name,
@@ -341,48 +390,80 @@ internal static class CompletionHandler
             if (snapshot is not null)
             {
                 string effectiveNs = snapshot.EffectiveNamespace ?? document.Parsed.Namespace;
-                INamedTypeSymbol? compType = ResolveComponentType(
+                List<INamedTypeSymbol> compTypes = ResolveComponentTypes(
                     snapshot.SemanticModel.Compilation,
                     effectiveNs,
                     document.Parsed.Usings,
                     tagName!);
-                if (compType is not null)
+                if (compTypes.Count > 0)
                 {
+                    var seenAttrs = new HashSet<string>(StringComparer.Ordinal);
                     bool hasStyleOverride = false;
                     var bindableProps = new HashSet<string>(StringComparer.Ordinal);
                     var changedProps = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (ISymbol member in compType.GetMembers())
+
+                    for (int ctIdx = 0; ctIdx < compTypes.Count; ctIdx++)
                     {
-                        if (member is IPropertySymbol prop &&
-                            prop.DeclaredAccessibility == Accessibility.Public &&
-                            prop.GetAttributes().Any(a => a.AttributeClass?.Name is "ParameterAttribute" or "Parameter"))
+                        INamedTypeSymbol compType = compTypes[ctIdx];
+
+                        // Offer generic type parameter attributes (e.g. TItem).
+                        for (int tpIdx = 0; tpIdx < compType.TypeParameters.Length; tpIdx++)
                         {
-                            if (string.Equals(prop.Name, "Style", StringComparison.Ordinal) &&
-                                string.Equals(prop.Type.Name, "StyleOverride", StringComparison.Ordinal))
-                            {
-                                hasStyleOverride = true;
-                            }
-
-                            if (prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
-                                prop.Name.Length > "Changed".Length &&
-                                prop.Type is INamedTypeSymbol { Name: "RaviaCallback", TypeArguments.Length: 1 })
-                            {
-                                changedProps.Add(prop.Name.Substring(0, prop.Name.Length - "Changed".Length));
-                            }
-                            else
-                            {
-                                bindableProps.Add(prop.Name);
-                            }
-
-                            if (prefix.Length == 0 || prop.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            string tpName = compType.TypeParameters[tpIdx].Name;
+                            if (seenAttrs.Add(tpName) &&
+                                (prefix.Length == 0 || tpName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
                             {
                                 items.Add(new LspCompletionItem
                                 {
-                                    Label = prop.Name,
-                                    Kind = LspCompletionItemKind.Property,
-                                    Detail = prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
-                                    Documentation = XmlDocFormatter.ToLspMarkup(prop, ct),
+                                    Label = tpName,
+                                    Kind = LspCompletionItemKind.TypeParameter,
+                                    Detail = $"Generic type argument for <{compType.Name}>",
                                 });
+                            }
+                        }
+
+                        // Walk compType + base component hierarchy up to RaviaComponent.
+                        for (INamedTypeSymbol? cur = compType;
+                             cur is not null &&
+                             cur.SpecialType != SpecialType.System_Object &&
+                             !string.Equals(cur.Name, "RaviaComponent", StringComparison.Ordinal);
+                             cur = cur.BaseType)
+                        {
+                            foreach (ISymbol member in cur.GetMembers())
+                            {
+                                if (member is IPropertySymbol prop &&
+                                    prop.DeclaredAccessibility == Accessibility.Public &&
+                                    prop.GetAttributes().Any(a => a.AttributeClass?.Name is "ParameterAttribute" or "Parameter"))
+                                {
+                                    if (string.Equals(prop.Name, "Style", StringComparison.Ordinal) &&
+                                        string.Equals(prop.Type.Name, "StyleOverride", StringComparison.Ordinal))
+                                    {
+                                        hasStyleOverride = true;
+                                    }
+
+                                    if (prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
+                                        prop.Name.Length > "Changed".Length &&
+                                        prop.Type is INamedTypeSymbol { Name: "RaviaCallback", TypeArguments.Length: 1 })
+                                    {
+                                        changedProps.Add(prop.Name.Substring(0, prop.Name.Length - "Changed".Length));
+                                    }
+                                    else
+                                    {
+                                        bindableProps.Add(prop.Name);
+                                    }
+
+                                    if (seenAttrs.Add(prop.Name) &&
+                                        (prefix.Length == 0 || prop.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                                    {
+                                        items.Add(new LspCompletionItem
+                                        {
+                                            Label = prop.Name,
+                                            Kind = LspCompletionItemKind.Property,
+                                            Detail = prop.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                                            Documentation = XmlDocFormatter.ToLspMarkup(prop, ct),
+                                        });
+                                    }
+                                }
                             }
                         }
                     }
@@ -404,6 +485,38 @@ internal static class CompletionHandler
                                 Detail = $"Two-way binding to {bindProp} / {bindProp}Changed",
                             });
                         }
+
+                        string afterAttr = bindAttr + ":after";
+                        if (prefix.Length == 0 || afterAttr.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            items.Add(new LspCompletionItem
+                            {
+                                Label = afterAttr,
+                                Kind = LspCompletionItemKind.Event,
+                                Detail = $"Synchronous callback invoked after {bindProp} changes",
+                            });
+                        }
+
+                        string eventAttr = bindAttr + ":event";
+                        if (prefix.Length == 0 || eventAttr.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            items.Add(new LspCompletionItem
+                            {
+                                Label = eventAttr,
+                                Kind = LspCompletionItemKind.Property,
+                                Detail = $"Custom RaviaCallback<T> property name for @bind-{bindProp}",
+                            });
+                        }
+                    }
+
+                    if (prefix.Length == 0 || "@ref".StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        items.Add(new LspCompletionItem
+                        {
+                            Label = "@ref",
+                            Kind = LspCompletionItemKind.Property,
+                            Detail = $"Capture component instance reference to <{compTypes[0].Name}>",
+                        });
                     }
 
                     if (hasStyleOverride &&
@@ -639,23 +752,25 @@ internal static class CompletionHandler
         return new LspCompletionList { IsIncomplete = false, Items = items };
     }
 
-    private static INamedTypeSymbol? ResolveComponentType(
+    private static List<INamedTypeSymbol> ResolveComponentTypes(
         Compilation compilation,
         string currentNs,
         Ravia.Compiler.Parsing.EquatableArray<string> usings,
         string tagName)
     {
+        var results = new List<INamedTypeSymbol>(2);
         if (tagName.IndexOf('.') >= 0)
         {
-            return compilation.GetTypeByMetadataName(tagName);
+            CollectByMetadataNameAllArities(compilation, tagName, results);
+            return results;
         }
 
         if (!string.IsNullOrEmpty(currentNs))
         {
-            INamedTypeSymbol? inCurrent = compilation.GetTypeByMetadataName(currentNs + "." + tagName);
-            if (inCurrent is not null)
+            CollectByMetadataNameAllArities(compilation, currentNs + "." + tagName, results);
+            if (results.Count > 0)
             {
-                return inCurrent;
+                return results;
             }
         }
 
@@ -664,14 +779,36 @@ internal static class CompletionHandler
             string u = usings[i];
             if (!string.IsNullOrWhiteSpace(u))
             {
-                INamedTypeSymbol? inUsing = compilation.GetTypeByMetadataName(u + "." + tagName);
-                if (inUsing is not null)
+                CollectByMetadataNameAllArities(compilation, u + "." + tagName, results);
+                if (results.Count > 0)
                 {
-                    return inUsing;
+                    return results;
                 }
             }
         }
 
-        return compilation.GetTypeByMetadataName(tagName);
+        CollectByMetadataNameAllArities(compilation, tagName, results);
+        return results;
+    }
+
+    private static void CollectByMetadataNameAllArities(
+        Compilation compilation,
+        string baseMetadataName,
+        List<INamedTypeSymbol> results)
+    {
+        INamedTypeSymbol? direct = compilation.GetTypeByMetadataName(baseMetadataName);
+        if (direct is not null)
+        {
+            results.Add(direct);
+        }
+
+        for (int arity = 1; arity <= 8; arity++)
+        {
+            INamedTypeSymbol? genericSym = compilation.GetTypeByMetadataName(baseMetadataName + "`" + arity);
+            if (genericSym is not null)
+            {
+                results.Add(genericSym);
+            }
+        }
     }
 }

@@ -77,8 +77,10 @@ fn place_viewport_point(
 
 /// Computes the top-left logical `(x, y)` viewport origin for an anchored overlay.
 ///
-/// Applies primary-axis auto-flip when overflowing `(viewport_w, viewport_h)` and clamps the
-/// final rectangle inside viewport bounds.
+/// Applies RTL logical Start/End mirroring (`BottomStart ↔ BottomEnd`, `TopStart ↔ TopEnd`,
+/// keeping physical `LeftCenter`/`RightCenter` unchanged), primary-axis auto-flip when overflowing
+/// `(viewport_w, viewport_h)`, and clamps the final rectangle inside viewport bounds.
+#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn place_overlay_box(
     anchor: LayoutBox,
@@ -88,6 +90,7 @@ pub fn place_overlay_box(
     viewport_h: f32,
     placement: u8,
     offset_px: i16,
+    is_rtl: bool,
 ) -> (f32, f32) {
     let vp_w = finite_non_neg(viewport_w);
     let vp_h = finite_non_neg(viewport_h);
@@ -95,10 +98,21 @@ pub fn place_overlay_box(
     let oh = finite_non_neg(overlay_h);
     let offset = f32::from(offset_px.clamp(-4096, 4096));
 
-    let effective_placement = if placement == PLACEMENT_NONE {
+    let base_placement = if placement == PLACEMENT_NONE {
         PLACEMENT_BOTTOM_START
     } else {
         placement
+    };
+    let effective_placement = if is_rtl {
+        match base_placement {
+            PLACEMENT_BOTTOM_START => PLACEMENT_BOTTOM_END,
+            PLACEMENT_BOTTOM_END => PLACEMENT_BOTTOM_START,
+            PLACEMENT_TOP_START => PLACEMENT_TOP_END,
+            PLACEMENT_TOP_END => PLACEMENT_TOP_START,
+            other => other,
+        }
+    } else {
+        base_placement
     };
 
     if effective_placement == PLACEMENT_VIEWPORT_CENTER {

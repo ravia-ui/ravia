@@ -284,11 +284,25 @@ internal sealed partial class RazorCodeEmitter
             _enclosingElementKeys.Clear();
         }
 
+        int savedTypeCount = _localVarTypes.Count;
+        _loopDepth++;
         _keyScopes.Add(new KeyScopeFrame(isExplicitKey: false, iterVar));
         _scopedLocalVars.Add(contextIdent);
-        EmitNodeList(el.Children, inner + 4);
-        _scopedLocalVars.RemoveAt(_scopedLocalVars.Count - 1);
-        _keyScopes.RemoveAt(_keyScopes.Count - 1);
+        PushVirtualizeLocalVarType(contextIdent, itemsExpr);
+        try
+        {
+            EmitNodeList(el.Children, inner + 4);
+        }
+        finally
+        {
+            _scopedLocalVars.RemoveAt(_scopedLocalVars.Count - 1);
+            _keyScopes.RemoveAt(_keyScopes.Count - 1);
+            _loopDepth--;
+            if (_localVarTypes.Count > savedTypeCount)
+            {
+                _localVarTypes.RemoveRange(savedTypeCount, _localVarTypes.Count - savedTypeCount);
+            }
+        }
 
         if (savedKeys is not null)
         {
@@ -331,6 +345,11 @@ internal sealed partial class RazorCodeEmitter
         string? bindValueExpr = null;
         SourceSpan bindValueSpan = default;
         string bindEventKind = "Input";
+        bool hasBindEventAttr = false;
+        SourceSpan bindEventSpan = default;
+        string? bindAfterExpr = null;
+        SourceSpan bindAfterSpan = default;
+        bool hasBindAfterAttr = false;
         RazorAttributeNode? placeholderAttr = null;
         string isPasswordExpr = "false";
         string isReadOnlyExpr = "false";
@@ -408,6 +427,8 @@ internal sealed partial class RazorCodeEmitter
             }
             else if (string.Equals(attr.Name, "@bind-Value:event", StringComparison.Ordinal))
             {
+                hasBindEventAttr = true;
+                bindEventSpan = attr.Span;
                 string evVal = attr.Value.Trim();
                 if (string.Equals(evVal, "OnInput", StringComparison.Ordinal))
                 {
@@ -423,6 +444,15 @@ internal sealed partial class RazorCodeEmitter
                         "RAV004",
                         attr.Span,
                         $"Invalid '@bind-Value:event' value '{attr.Value}' on '<TextInput>' (expected 'OnInput' or 'OnChange')."));
+                }
+            }
+            else if (string.Equals(attr.Name, "@bind-Value:after", StringComparison.Ordinal))
+            {
+                hasBindAfterAttr = true;
+                bindAfterSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
+                if (ValidateBindAfterHandler(attr.Value, attr.Name, "TextInput", attr.Span, out string afterPath))
+                {
+                    bindAfterExpr = afterPath;
                 }
             }
             else if (string.Equals(attr.Name, "Placeholder", StringComparison.Ordinal))
@@ -460,7 +490,21 @@ internal sealed partial class RazorCodeEmitter
                 handlerName: string.Empty,
                 passEvent: false,
                 span: bindValueSpan,
-                bindAssignExpr: bindValueExpr));
+                bindAssignExpr: bindValueExpr,
+                bindAfterExpr: bindAfterExpr,
+                bindAfterSpan: bindAfterSpan));
+        }
+        else
+        {
+            if (hasBindEventAttr)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV027", bindEventSpan, "@bind-Value:event", "TextInput"));
+            }
+
+            if (hasBindAfterAttr)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV027", bindAfterSpan, "@bind-Value:after", "TextInput"));
+            }
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
@@ -651,7 +695,16 @@ internal sealed partial class RazorCodeEmitter
         KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushExplicitKeyScope(keyArg) : null;
         bool pushedText = PushTextStyleScope(stylePrefix, styleVar, parsedClass, hasDynamicStyle: dynamicStyleExpr is not null);
         _enclosingElementKeys.Add(keyArg);
-        EmitNodeList(el.Children, innerIndent);
+        _conditionalDepth++;
+        try
+        {
+            EmitNodeList(el.Children, innerIndent);
+        }
+        finally
+        {
+            _conditionalDepth--;
+        }
+
         _enclosingElementKeys.RemoveAt(_enclosingElementKeys.Count - 1);
         if (pushedText) _textStyleScopes.RemoveAt(_textStyleScopes.Count - 1);
         if (explicitKeyExpr is not null) PopExplicitKeyScope(shadowed);
@@ -712,82 +765,6 @@ internal sealed partial class RazorCodeEmitter
         }
 
         return true;
-    }
-
-    private ushort RegisterBoundEvents(List<BoundEvent> boundEvents, SourceSpan span)
-    {
-        if (boundEvents.Count == 0)
-        {
-            return 0;
-        }
-
-        if (_eventSlotCounter >= ushort.MaxValue)
-        {
-            _diagnostics.Add(new RazorDiagnosticInfo("RAV003", span, "Component exceeded maximum of 65,535 event handler slots."));
-            return 0;
-        }
-
-        ushort eventSlotId = (ushort)(++_eventSlotCounter);
-
-        // Merge any synthetic @bind assignment with an explicit handler of the same EventKind into one switch case.
-        BoundEvent? bindEvent = null;
-        for (int i = 0; i < boundEvents.Count; i++)
-        {
-            if (boundEvents[i].BindAssignExpr is not null)
-            {
-                bindEvent = boundEvents[i];
-                break;
-            }
-        }
-
-        bool bindMerged = false;
-        for (int i = 0; i < boundEvents.Count; i++)
-        {
-            BoundEvent ev = boundEvents[i];
-            if (ev.BindAssignExpr is not null)
-            {
-                continue;
-            }
-
-            bool isContextCmd = !ev.IsKeyedLambda && IsContextCommandHandler(ev.HandlerName);
-            string? mergedBindExpr = null;
-            SourceSpan mergedBindSpan = default;
-            if (bindEvent.HasValue &&
-                !bindMerged &&
-                string.Equals(bindEvent.Value.EventKind, ev.EventKind, StringComparison.Ordinal))
-            {
-                mergedBindExpr = bindEvent.Value.BindAssignExpr;
-                mergedBindSpan = bindEvent.Value.Span;
-                bindMerged = true;
-            }
-
-            _eventCases.Add(new EventDispatchCase(
-                eventSlotId,
-                ev.EventKind,
-                ev.HandlerName,
-                ev.PassEvent,
-                isContextCmd,
-                ev.IsKeyedLambda,
-                mergedBindExpr,
-                ev.Span,
-                mergedBindSpan));
-        }
-
-        if (bindEvent.HasValue && !bindMerged)
-        {
-            _eventCases.Add(new EventDispatchCase(
-                eventSlotId,
-                bindEvent.Value.EventKind,
-                handlerName: string.Empty,
-                passEvent: false,
-                isContextCommand: false,
-                isKeyedLambda: false,
-                bindAssignExpr: bindEvent.Value.BindAssignExpr,
-                span: default,
-                bindSpan: bindEvent.Value.Span));
-        }
-
-        return eventSlotId;
     }
 
     private int BeginOptionalBlock(bool needsBlock, int indent)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler.Emission;
 
@@ -17,7 +18,28 @@ internal sealed partial class RazorCodeEmitter
             return;
         }
 
-        bool hasMetadata = _components.TryResolveComponent(el.TagName, _doc.Namespace, _doc.Usings, out ComponentDescriptor desc);
+        var passedAttrNames = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < el.Attributes.Length; i++)
+        {
+            passedAttrNames.Add(el.Attributes[i].Name);
+        }
+
+        bool hasMetadata = _components.TryResolveComponent(
+            el.TagName,
+            _doc.Namespace,
+            _doc.Usings,
+            passedAttrNames,
+            out ComponentDescriptor desc,
+            out bool isAmbiguousGeneric);
+        if (isAmbiguousGeneric)
+        {
+            _diagnostics.Add(new RazorDiagnosticInfo(
+                "RAV047",
+                el.Span,
+                el.TagName,
+                "multiple generic component overloads match; specify explicit type argument attributes (e.g. TItem=\"...\")"));
+            return;
+        }
 
         uint callSiteId = ++_callSiteCounter;
         RecordChildComponentDiagnostics(callSiteId, el);
@@ -25,8 +47,12 @@ internal sealed partial class RazorCodeEmitter
         string? componentContextIdent = null;
         RazorAttributeNode? classAttr = null;
         RazorAttributeNode? styleAttr = null;
+        RazorAttributeNode? refAttr = null;
         var paramAttrs = new List<RazorAttributeNode>();
-        var bindParams = new List<(string PropName, BindableCallbackDescriptor Callback, string Expr, SourceSpan Span)>();
+        var bindParams = new List<BoundComponentBind>();
+        var boundBindProps = new HashSet<string>(StringComparer.Ordinal);
+
+        PreScanCustomBindModifiers(el, out Dictionary<string, RazorAttributeNode> bindEventsByProp, out Dictionary<string, RazorAttributeNode> bindAftersByProp);
 
         for (int i = 0; i < el.Attributes.Length; i++)
         {
@@ -34,6 +60,10 @@ internal sealed partial class RazorCodeEmitter
             if (string.Equals(attr.Name, "@key", StringComparison.Ordinal))
             {
                 explicitKeyExpr = attr.Value;
+            }
+            else if (string.Equals(attr.Name, "@ref", StringComparison.Ordinal))
+            {
+                refAttr = attr;
             }
             else if (string.Equals(attr.Name, "Class", StringComparison.Ordinal))
             {
@@ -44,34 +74,22 @@ internal sealed partial class RazorCodeEmitter
                 styleAttr = attr;
                 paramAttrs.Add(attr);
             }
+            else if (RazorParser.IsBindModifierAttribute(attr.Name, out _))
+            {
+                // Pre-scanned above; orphan check runs after loop.
+            }
             else if (attr.Name.StartsWith("@bind-", StringComparison.Ordinal))
             {
                 string propName = attr.Name.Substring(6);
-                if (propName.IndexOf(':') >= 0 || !IsValidCSharpIdentifier(propName))
+                if (IsValidCSharpIdentifier(propName))
                 {
-                    _diagnostics.Add(new RazorDiagnosticInfo("RAV027", attr.Span, attr.Name, el.TagName));
-                    continue;
+                    boundBindProps.Add(propName);
                 }
 
-                if (RazorLexer.ContainsForbiddenJsInterop(attr.Value, out string jsToken, out _, out _))
+                if (TryResolveCustomBindAttribute(el, attr, hasMetadata, desc, bindEventsByProp, bindAftersByProp, out BoundComponentBind boundBind))
                 {
-                    _diagnostics.Add(new RazorDiagnosticInfo("RAV002", attr.Span, jsToken));
-                    continue;
+                    bindParams.Add(boundBind);
                 }
-
-                if (!ValidateBindExpression(attr.Value, attr.Name, el.TagName, attr.Span))
-                {
-                    continue;
-                }
-
-                if (!hasMetadata || !desc.TryGetBindableCallback(propName, out BindableCallbackDescriptor bindDesc))
-                {
-                    _diagnostics.Add(new RazorDiagnosticInfo("RAV027", attr.Span, attr.Name, el.TagName));
-                    continue;
-                }
-
-                SourceSpan bindSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
-                bindParams.Add((propName, bindDesc, attr.Value.Trim(), bindSpan));
             }
             else if (string.Equals(attr.Name, "Context", StringComparison.Ordinal) &&
                      !el.Children.IsEmpty &&
@@ -112,11 +130,13 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
-        // Check for conflicts between @bind-<Prop> and explicit <Prop> or <Prop>Changed attributes.
+        ValidateOrphanCustomBindModifiers(el, boundBindProps, bindEventsByProp, bindAftersByProp);
+
+        // Check for conflicts between @bind-<Prop> and explicit <Prop> or bound callback attributes.
         for (int i = 0; i < bindParams.Count; i++)
         {
             string propName = bindParams[i].PropName;
-            string changedName = propName + "Changed";
+            string changedName = bindParams[i].Callback.CallbackPropertyName;
             for (int j = 0; j < paramAttrs.Count; j++)
             {
                 if (string.Equals(paramAttrs[j].Name, propName, StringComparison.Ordinal) ||
@@ -187,6 +207,31 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
+        string resolvedTagType = el.TagName;
+        Dictionary<string, string>? typeArgMap = null;
+        bool usePureDataHelper = false;
+        if (hasMetadata && desc.IsGeneric)
+        {
+            if (!TryResolveGenericChildType(
+                el,
+                desc,
+                paramAttrs,
+                bindParams,
+                boundFragments,
+                refAttr,
+                out resolvedTagType,
+                out typeArgMap,
+                out usePureDataHelper))
+            {
+                return;
+            }
+
+            if (!usePureDataHelper && typeArgMap.Count > 0)
+            {
+                SubstituteGenericBindings(boundFragments, bindParams, typeArgMap);
+            }
+        }
+
         string childKeyExpr = explicitKeyExpr is not null || _keyScopes.Count > 0
             ? BuildStableKeyExpression(callSiteId, explicitKeyExpr)
             : "0u";
@@ -203,14 +248,44 @@ internal sealed partial class RazorCodeEmitter
 
         AppendIndent(inner);
         _renderBody.Append("uint ").Append(keyVar).Append(" = ").Append(childKeyExpr).AppendLine(";");
+
+        if (usePureDataHelper)
+        {
+            string? helperStyleExpr = null;
+            if (classAttr is not null)
+            {
+                EmitCustomComponentClassAndStyle(
+                    el.TagName,
+                    classAttr,
+                    composeClassWithStyle ? composedDynamicStyleExpr : null,
+                    inner,
+                    out helperStyleExpr);
+            }
+
+            EmitPureDataGenericChildHelper(
+                el,
+                desc,
+                idSuffix,
+                keyVar,
+                paramAttrs,
+                bindParams,
+                boundFragments,
+                helperStyleExpr,
+                typeArgMap ?? new Dictionary<string, string>(StringComparer.Ordinal),
+                inner);
+            AppendIndent(indent);
+            _renderBody.AppendLine("}");
+            return;
+        }
+
         AppendIndent(inner);
-        _renderBody.Append("if (!b.TryGetChild<").Append(el.TagName).Append(">(selfId, ")
+        _renderBody.Append("if (!b.TryGetChild<").Append(resolvedTagType).Append(">(selfId, ")
             .Append(idSuffix).Append("u, ").Append(keyVar).Append(", out ")
-            .Append(el.TagName).Append("? ").Append(childVar)
+            .Append(resolvedTagType).Append("? ").Append(childVar)
             .Append(", out global::Ravia.ComponentId ").Append(childIdVar).AppendLine("))");
         AppendIndent(inner);
         _renderBody.AppendLine("{");
-        if (!EmitChildConstruction(el, hasMetadata, in desc, idSuffix, childVar, childIdVar, keyVar, inner + 4))
+        if (!EmitChildConstruction(el, hasMetadata, in desc, idSuffix, childVar, childIdVar, keyVar, inner + 4, resolvedTagType, typeArgMap))
         {
             AppendIndent(inner);
             _renderBody.AppendLine("}");
@@ -221,6 +296,8 @@ internal sealed partial class RazorCodeEmitter
 
         AppendIndent(inner);
         _renderBody.AppendLine("}");
+
+        EmitChildRefCapture(refAttr, el.TagName, childVar, inner);
 
         AppendIndent(inner);
         _renderBody.Append("bool ").Append(changedVar).AppendLine(" = false;");
@@ -257,64 +334,10 @@ internal sealed partial class RazorCodeEmitter
         {
             RazorAttributeNode attr = paramAttrs[i];
             string valVar = "__p" + idSuffix + "_" + i.ToString(CultureInfo.InvariantCulture);
-            string valueExpr;
-            bool emitExprDirective = attr.ValueKind == RazorAttributeValueKind.Expression;
-
-            if (attr.ValueKind == RazorAttributeValueKind.Literal &&
-                hasMetadata &&
-                desc.HasCallbackProperty(attr.Name))
+            string? valueExpr = BuildChildParamValueExpr(el.TagName, hasMetadata, desc, attr, typeArgMap, out bool emitExprDirective);
+            if (valueExpr is null)
             {
-                string rawCb = attr.Value.Trim();
-                if (rawCb.IndexOf("=>", StringComparison.Ordinal) >= 0)
-                {
-                    _diagnostics.Add(new RazorDiagnosticInfo(
-                        "RAV020",
-                        attr.Span,
-                        rawCb,
-                        attr.Name));
-                    continue;
-                }
-
-                if (!IsValidMethodPath(rawCb))
-                {
-                    _diagnostics.Add(new RazorDiagnosticInfo(
-                        "RAV004",
-                        attr.Span,
-                        $"Invalid callback method path '{attr.Value}' for '{attr.Name}' on '<{el.TagName}>'; specify a named method (e.g., {attr.Name}=\"HandleDone\") or '@expr'."));
-                    continue;
-                }
-
-                SourceSpan cbSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
-                string thunkName = EmitZeroArgCallbackThunk(rawCb, cbSpan);
-                valueExpr = $"new global::Ravia.RaviaCallback(this, {thunkName})";
-            }
-            else if (attr.ValueKind == RazorAttributeValueKind.Literal &&
-                     hasMetadata &&
-                     desc.TryGetTypedCallback(attr.Name, out TypedCallbackDescriptor typedCb))
-            {
-                if (!TryEmitTypedCallbackExpr(el.TagName, attr, typedCb, out string? typedExpr))
-                {
-                    continue;
-                }
-
-                valueExpr = typedExpr!;
-            }
-            else if (attr.ValueKind == RazorAttributeValueKind.Literal &&
-                     hasMetadata &&
-                     desc.TryGetLiteralParameter(attr.Name, out LiteralParameterDescriptor litParam))
-            {
-                if (!TryEmitTypedLiteralParameterExpr(el.TagName, attr, litParam, out string litExpr))
-                {
-                    continue;
-                }
-
-                valueExpr = litExpr;
-            }
-            else
-            {
-                valueExpr = attr.ValueKind == RazorAttributeValueKind.Expression
-                    ? attr.Value
-                    : "\"" + EscapeCSharpString(attr.Value) + "\"";
+                continue;
             }
 
             if (emitExprDirective)
@@ -343,11 +366,11 @@ internal sealed partial class RazorCodeEmitter
 
         for (int i = 0; i < bindParams.Count; i++)
         {
-            var bp = bindParams[i];
+            BoundComponentBind bp = bindParams[i];
             string bIdx = i.ToString(CultureInfo.InvariantCulture);
             string valVar = "__p" + idSuffix + "_bv" + bIdx;
             string cbVar = "__p" + idSuffix + "_bc" + bIdx;
-            string thunkName = EmitCustomComponentBindThunk(bp.Expr, bp.Callback.ValueTypeName, bp.Span);
+            string thunkName = EmitCustomComponentBindThunk(bp.Expr, bp.Callback.ValueTypeName, bp.Span, bp.AfterMethodPath, bp.AfterSpan);
             string cbCtor = $"new global::Ravia.RaviaCallback<{bp.Callback.ValueTypeName}>(this, {thunkName})";
 
             AppendLineDirective(_renderBody, bp.Span);
@@ -367,12 +390,12 @@ internal sealed partial class RazorCodeEmitter
 
             AppendIndent(inner);
             _renderBody.Append("if (global::Ravia.RaviaParameterComparer.For(")
-                .Append(childVar).Append('.').Append(bp.PropName).Append("Changed).HasChanged(").Append(cbCtor)
+                .Append(childVar).Append('.').Append(bp.Callback.CallbackPropertyName).Append(").HasChanged(").Append(cbCtor)
                 .Append(", out var ").Append(cbVar).AppendLine("))");
             AppendIndent(inner);
             _renderBody.AppendLine("{");
             AppendIndent(inner + 4);
-            _renderBody.Append(childVar).Append('.').Append(bp.PropName).Append("Changed = ").Append(cbVar).AppendLine(";");
+            _renderBody.Append(childVar).Append('.').Append(bp.Callback.CallbackPropertyName).Append(" = ").Append(cbVar).AppendLine(";");
             AppendIndent(inner + 4);
             _renderBody.Append(changedVar).AppendLine(" = true;");
             AppendIndent(inner);
@@ -588,11 +611,21 @@ internal sealed partial class RazorCodeEmitter
         var savedKeyScopes = new List<KeyScopeFrame>(_keyScopes);
         var savedContextVars = new List<string>(_activeContextVars);
         var savedScopedLocals = new List<string>(_scopedLocalVars);
+        var savedLocalVarTypes = new List<(string Name, MemberTypeDescriptor Type)>(_localVarTypes);
+        int savedConditionalDepth = _conditionalDepth;
+        int savedLoopDepth = _loopDepth;
+        var savedRefTrackers = new List<(string TargetExpr, string FlagVar, SourceSpan Span)>(_conditionalRefTrackers);
+        var savedRefFlagByTarget = new Dictionary<string, string>(_conditionalRefFlagByTarget, StringComparer.Ordinal);
+        List<(string TargetExpr, string FlagVar, SourceSpan Span)> fragRefTrackers;
 
         var fragBody = new StringBuilder(512);
         try
         {
             _renderBody = fragBody;
+            _conditionalDepth = 0;
+            _loopDepth = bound.Slot.IsTyped ? 1 : 0;
+            _conditionalRefTrackers.Clear();
+            _conditionalRefFlagByTarget.Clear();
             _textStyleScopes.Clear();
             _nodeExtScopes.Clear();
             _enclosingElementKeys.Clear();
@@ -600,17 +633,35 @@ internal sealed partial class RazorCodeEmitter
             _keyScopes.Add(new KeyScopeFrame(isExplicitKey: true, "__scopeKey"));
             _activeContextVars.Clear();
             _scopedLocalVars.Clear();
+            _localVarTypes.Clear();
             if (bound.Slot.IsTyped)
             {
                 _activeContextVars.Add(bound.ContextIdentifier);
                 _scopedLocalVars.Add(bound.ContextIdentifier);
+                if (bound.Slot.ContextTypeName is not null)
+                {
+                    _localVarTypes.Add((bound.ContextIdentifier, new MemberTypeDescriptor(
+                        bound.ContextIdentifier,
+                        bound.Slot.ContextTypeName,
+                        ComponentMetadataTable.SynthesizeInterfacesForTypeText(bound.Slot.ContextTypeName))));
+                }
             }
 
             EmitNodeList(bound.Children, indent: 8);
+            fragRefTrackers = new List<(string TargetExpr, string FlagVar, SourceSpan Span)>(_conditionalRefTrackers);
         }
         finally
         {
             _renderBody = savedBody;
+            _conditionalDepth = savedConditionalDepth;
+            _loopDepth = savedLoopDepth;
+            _conditionalRefTrackers.Clear();
+            _conditionalRefTrackers.AddRange(savedRefTrackers);
+            _conditionalRefFlagByTarget.Clear();
+            foreach (KeyValuePair<string, string> kv in savedRefFlagByTarget)
+            {
+                _conditionalRefFlagByTarget[kv.Key] = kv.Value;
+            }
             _textStyleScopes.Clear();
             _textStyleScopes.AddRange(savedTextScopes);
             _nodeExtScopes.Clear();
@@ -623,6 +674,8 @@ internal sealed partial class RazorCodeEmitter
             _activeContextVars.AddRange(savedContextVars);
             _scopedLocalVars.Clear();
             _scopedLocalVars.AddRange(savedScopedLocals);
+            _localVarTypes.Clear();
+            _localVarTypes.AddRange(savedLocalVarTypes);
         }
 
         AppendLineHidden(_fragmentMethods);
@@ -633,7 +686,7 @@ internal sealed partial class RazorCodeEmitter
             _fragmentMethods.Append("    private static void ").Append(thunkName)
                 .Append("(object __owner, scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId, uint __scopeKey, in ")
                 .Append(ctxType).Append(' ').Append(ctxIdent).AppendLine(")");
-            _fragmentMethods.Append("        => ((").Append(_doc.ComponentName).Append(")__owner).")
+            _fragmentMethods.Append("        => ((").Append(SelfTypeName).Append(")__owner).")
                 .Append(bodyName).Append("(ref b, selfId, __scopeKey, in ").Append(ctxIdent).AppendLine(");");
             _fragmentMethods.AppendLine();
             _fragmentMethods.Append("    private void ").Append(bodyName)
@@ -644,7 +697,7 @@ internal sealed partial class RazorCodeEmitter
         {
             _fragmentMethods.Append("    private static void ").Append(thunkName)
                 .AppendLine("(object __owner, scoped ref global::Ravia.FrameBuilder b, global::Ravia.ComponentId selfId, uint __scopeKey)");
-            _fragmentMethods.Append("        => ((").Append(_doc.ComponentName).Append(")__owner).")
+            _fragmentMethods.Append("        => ((").Append(SelfTypeName).Append(")__owner).")
                 .Append(bodyName).AppendLine("(ref b, selfId, __scopeKey);");
             _fragmentMethods.AppendLine();
             _fragmentMethods.Append("    private void ").Append(bodyName)
@@ -652,7 +705,9 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _fragmentMethods.AppendLine("    {");
+        EmitConditionalRefDecls(_fragmentMethods, fragRefTrackers);
         _fragmentMethods.Append(fragBody);
+        EmitConditionalRefClearTail(_fragmentMethods, fragRefTrackers);
         AppendLineHidden(_fragmentMethods);
         _fragmentMethods.AppendLine("    }");
         _fragmentMethods.AppendLine();
@@ -749,7 +804,34 @@ internal sealed partial class RazorCodeEmitter
         string styleArg = ResolveInheritedTextStyleArg();
         uint textKey = ++_keyCounter;
         string textKeyExpr = BuildStableKeyExpression(textKey, explicitKeyExpr: null);
-        EmitTextCall(styleArg, EquatableArray<RazorNode>.FromList(segment), textKeyExpr, "global::Ravia.InteractionFlags.None", 0, indent);
+        int segId = HasInheritedNodeExt || HasInheritedTextAlignPhysical ? _styleCounter++ : 0;
+        string? extVar = null;
+        if (HasInheritedNodeExt)
+        {
+            extVar = EmitResolvedNodeExtLocal(
+                segId,
+                new ParsedClassAttribute(new CompiledStyleSpec()),
+                dynamicStyleExpr: null,
+                keyArg: textKeyExpr,
+                indent,
+                varSuffix: "_SegExt");
+        }
+
+        string? segNodeVar = EmitTextCall(
+            styleArg,
+            EquatableArray<RazorNode>.FromList(segment),
+            textKeyExpr,
+            "global::Ravia.InteractionFlags.None",
+            0,
+            indent,
+            styleId: segId,
+            extVar: extVar,
+            forceCaptureNode: HasInheritedTextAlignPhysical);
+        if (HasInheritedTextAlignPhysical)
+        {
+            EmitInheritedTextAlignPhysicalAttachment(segNodeVar, indent);
+        }
+
         segment.Clear();
     }
 
@@ -862,84 +944,5 @@ internal sealed partial class RazorCodeEmitter
         }
 
         return false;
-    }
-
-    private void EmitSelfFragmentInvocation(FragmentSlotDescriptor slot, string? argExpr, int indent)
-    {
-        string? itemKeyExpr = _keyScopes.Count > 0
-            ? BuildStableKeyExpression(++_keyCounter, explicitKeyExpr: null)
-            : null;
-
-        if (!slot.IsTyped)
-        {
-            AppendIndent(indent);
-            _renderBody.Append(slot.Name).Append(".Invoke(ref b");
-            if (itemKeyExpr is not null)
-            {
-                _renderBody.Append(", ").Append(itemKeyExpr);
-            }
-
-            _renderBody.AppendLine(");");
-            return;
-        }
-
-        int tempId = _styleCounter++;
-        string ctxVar = "__fctx" + tempId.ToString(CultureInfo.InvariantCulture);
-        AppendIndent(indent);
-        _renderBody.AppendLine("{");
-        AppendIndent(indent + 4);
-        _renderBody.Append("var ").Append(ctxVar).Append(" = ").Append(argExpr).AppendLine(";");
-        AppendIndent(indent + 4);
-        _renderBody.Append(slot.Name).Append(".Invoke(ref b, in ").Append(ctxVar);
-        if (itemKeyExpr is not null)
-        {
-            _renderBody.Append(", ").Append(itemKeyExpr);
-        }
-
-        _renderBody.AppendLine(");");
-        AppendIndent(indent);
-        _renderBody.AppendLine("}");
-    }
-
-    private bool IsContextCommandHandler(string handlerName)
-    {
-        if (_activeContextVars.Count == 0)
-        {
-            return false;
-        }
-
-        int dot = handlerName.IndexOf('.');
-        if (dot <= 0)
-        {
-            return false;
-        }
-
-        string rootIdent = handlerName.Substring(0, dot);
-        for (int i = 0; i < _activeContextVars.Count; i++)
-        {
-            if (string.Equals(_activeContextVars[i], rootIdent, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private readonly struct BoundFragmentSlot
-    {
-        public readonly FragmentSlotDescriptor Slot;
-        public readonly EquatableArray<RazorNode> Children;
-        public readonly string ContextIdentifier;
-
-        public BoundFragmentSlot(
-            FragmentSlotDescriptor slot,
-            EquatableArray<RazorNode> children,
-            string contextIdentifier)
-        {
-            Slot = slot;
-            Children = children;
-            ContextIdentifier = contextIdentifier;
-        }
     }
 }

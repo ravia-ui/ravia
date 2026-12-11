@@ -40,9 +40,9 @@ internal static class TailwindTokenDescriptions
         new("Virtualize", "Variable-extent windowed list (`O(visible)` nodes, `Orientation=\"Vertical\"` or `\"Horizontal\"`) inside `<ScrollView>` with optional `EnsureVisibleIndex` scroll-into-view.",
             new[] { "Items", "Context", "Orientation", "ItemSize", "Overscan", "ResetKey", "EnsureVisibleIndex", "EnsureVisibleMargin", "EnsureVisibleKey", "@key" }),
         new("TextInput", "Single-line UTF-8 text input (desktop IME + pooled mobile `UITextField`/`EditText` overlay).",
-            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "IsPassword", "ReadOnly", "Autofill", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnContextMenu" }),
+            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "@bind-Value:after", "Placeholder", "IsPassword", "ReadOnly", "Autofill", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnContextMenu" }),
         new("TextArea", "Multi-line wrapped UTF-8 text area with vertical scrolling, multi-line selection, wrapped IME preedit, and `Cmd/Ctrl+Enter` submit.",
-            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "Placeholder", "Rows", "ReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnContextMenu" }),
+            new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Value", "@bind-Value", "@bind-Value:event", "@bind-Value:after", "Placeholder", "Rows", "ReadOnly", "OnInput", "OnChange", "OnSubmit", "OnFocus", "OnBlur", "OnKeyDown", "OnScroll", "OnContextMenu" }),
         new("Icon", "Monochrome vector icon (`Name=\"RaviaIcon\"`, custom SVG `Path`, or embedded `Src=\"asset://{PackageId}/...\"`) rasterized into the GPU glyph atlas with `O(1)` theme color tinting.",
             new[] { "Name", "Path", "Src", "ViewBox", "StrokeWidth", "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("Popover", "Single-pass anchored overlay escaping `<ScrollView>` clips with auto-flip and optional focus trap.",
@@ -128,11 +128,17 @@ internal static class TailwindTokenDescriptions
         ["truncate"] = "Shorthand for `overflow-hidden whitespace-nowrap text-ellipsis` (clips and appends `…`).",
         ["text-fade"] = "Smooth right/bottom local-space alpha fade-out when text overflows its bounds (`TextOverflow.Fade`).",
         ["text-scale-none"] = "Opts this text node out of `OsTextScale` accessibility scaling (`NodeExtFlags.IgnoreTextScale`).",
-        ["text-left"] = "Aligns each visual text line to the start/left edge (`TextAlign.Start`).",
-        ["text-start"] = "Aligns each visual text line to the start edge (`TextAlign.Start`).",
+        ["text-left"] = "Aligns each visual text line to the physical left edge regardless of RTL (`TextAlign.Start` + `NodeLayoutFlags.TextAlignPhysical`).",
+        ["text-start"] = "Aligns each visual text line logically to the inline-start edge (`TextAlign.Start`, flips in RTL).",
         ["text-center"] = "Centers each visual text line horizontally (`TextAlign.Center`).",
-        ["text-right"] = "Aligns each visual text line to the end/right edge (`TextAlign.End`).",
-        ["text-end"] = "Aligns each visual text line to the end edge (`TextAlign.End`).",
+        ["text-right"] = "Aligns each visual text line to the physical right edge regardless of RTL (`TextAlign.End` + `NodeLayoutFlags.TextAlignPhysical`).",
+        ["text-end"] = "Aligns each visual text line logically to the inline-end edge (`TextAlign.End`, flips in RTL).",
+        ["dir-ltr"] = "Forces Left-to-Right reading and Flexbox layout direction (`TextDirection.Ltr`) for this element and its subtree (`b.PushDirection`).",
+        ["dir-rtl"] = "Forces Right-to-Left reading and Flexbox layout direction (`TextDirection.Rtl`) for this element and its subtree (`b.PushDirection`).",
+        ["dir-auto"] = "Applies UAX #9 first-strong BiDi paragraph direction heuristic (`TextDirection.Auto`) for `<Text>`/`<RichText>`.",
+        ["ps-safe"] = "Additive inline-start OS safe-area padding (`Left` in LTR, `Right` in RTL).",
+        ["pe-safe"] = "Additive inline-end OS safe-area padding (`Right` in LTR, `Left` in RTL).",
+        ["border-8"] = "Uniform `8px` SDF border stroke width (`Style.BorderWidth = 8f`).",
         ["italic"] = "Applies italic font styling (`NodeExtFlags.Italic`).",
         ["not-italic"] = "Clears italic font styling.",
         ["underline"] = "Renders a snapped underline decoration bar beneath text (`NodeExtFlags.Underline`).",
@@ -273,9 +279,46 @@ internal static class TailwindTokenDescriptions
             return $"{prefix}Text color token `{token}`.";
         }
 
+        if (IsPerSideBorderWidthToken(token))
+        {
+            return $"{prefix}Per-side Q12.4 GPU border width utility `{token}` (`NodeLayoutExt` per-side borders; `s`/`e` flip in RTL).";
+        }
+
         if (token.StartsWith("border-", StringComparison.Ordinal))
         {
             return $"{prefix}Border color/width token `{token}`.";
+        }
+
+        if (token.StartsWith("ps-", StringComparison.Ordinal) || token.StartsWith("pe-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Logical inline padding utility `{token}` (`ps-*` = Left in LTR / Right in RTL; `pe-*` = Right in LTR / Left in RTL).";
+        }
+
+        if (token.StartsWith("ms-", StringComparison.Ordinal) || token.StartsWith("me-", StringComparison.Ordinal) ||
+            token.StartsWith("-ms-", StringComparison.Ordinal) || token.StartsWith("-me-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Logical inline margin utility `{token}` (flips automatically in RTL; supports `-auto`).";
+        }
+
+        if (token.StartsWith("start-", StringComparison.Ordinal) || token.StartsWith("end-", StringComparison.Ordinal) ||
+            token.StartsWith("-start-", StringComparison.Ordinal) || token.StartsWith("-end-", StringComparison.Ordinal))
+        {
+            return $"{prefix}Logical inline inset utility `{token}` (flips automatically in RTL; supports `-auto`).";
+        }
+
+        if (token is "m-auto" or "mx-auto" or "my-auto" or "mt-auto" or "mr-auto" or "mb-auto" or "ml-auto")
+        {
+            return $"{prefix}Flexbox auto margin utility `{token}` (expands available free space along the specified edge).";
+        }
+
+        if (token is "inset-auto" or "inset-x-auto" or "inset-y-auto" or "top-auto" or "right-auto" or "bottom-auto" or "left-auto")
+        {
+            return $"{prefix}CSS `auto` inset utility `{token}` (clears fixed offset along the specified edge).";
+        }
+
+        if (token.StartsWith("rounded-s", StringComparison.Ordinal) || token.StartsWith("rounded-e", StringComparison.Ordinal))
+        {
+            return $"{prefix}Logical RTL-aware SDF border radius utility `{token}` (flips inline start/end corners in RTL).";
         }
 
         if (token.StartsWith("rounded", StringComparison.Ordinal))
@@ -340,6 +383,31 @@ internal static class TailwindTokenDescriptions
         }
 
         return $"{prefix}Ravia compile-time Tailwind utility `{token}`.";
+    }
+
+    private static bool IsPerSideBorderWidthToken(string token)
+    {
+        if (!token.StartsWith("border-", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string rest = token.Substring("border-".Length);
+        int dash = rest.IndexOf('-');
+        string head = dash >= 0 ? rest.Substring(0, dash) : rest;
+        if (head is not ("t" or "r" or "b" or "l" or "x" or "y" or "s" or "e"))
+        {
+            return false;
+        }
+
+        if (dash < 0)
+        {
+            return true;
+        }
+
+        string tail = rest.Substring(dash + 1);
+        return tail is "0" or "2" or "4" or "8" ||
+            (tail.StartsWith("[", StringComparison.Ordinal) && tail.EndsWith("px]", StringComparison.Ordinal));
     }
 
     public static string DescribeToken(string fullToken, CustomThemeModel customTheme)

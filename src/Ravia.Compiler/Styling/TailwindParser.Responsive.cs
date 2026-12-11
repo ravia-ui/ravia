@@ -145,6 +145,48 @@ internal static partial class TailwindParser
 
             FinalizeShadowColors(trueSpec);
             FinalizeShadowColors(falseSpec);
+
+            // Replay exact chunk order in RTL mode for whichever branch contains logical tokens.
+            if (trueSpec.AnyDeltaHasLogicalTokens())
+            {
+                var rtlTrue = new CompiledStyleSpec();
+                for (int i = 0; i < rawChunks.Count; i++)
+                {
+                    RawClassChunk ch = rawChunks[i];
+                    if (!ch.IsConditional)
+                    {
+                        ApplyTokenListWithSpans(ch.StaticTokens!, rtlTrue, attrSpan, ch.StaticOffset, rawValue, diagnostics: null, customTheme, resolveLogicalAsRtl: true);
+                    }
+                    else
+                    {
+                        ApplyTokenListWithSpans(ch.TrueTokens!, rtlTrue, attrSpan, ch.TrueOffset, rawValue, diagnostics: null, customTheme, resolveLogicalAsRtl: true);
+                    }
+                }
+
+                FinalizeShadowColors(rtlTrue);
+                trueSpec.RtlPeer = rtlTrue;
+            }
+
+            if (falseSpec.AnyDeltaHasLogicalTokens())
+            {
+                var rtlFalse = new CompiledStyleSpec();
+                for (int i = 0; i < rawChunks.Count; i++)
+                {
+                    RawClassChunk ch = rawChunks[i];
+                    if (!ch.IsConditional)
+                    {
+                        ApplyTokenListWithSpans(ch.StaticTokens!, rtlFalse, attrSpan, ch.StaticOffset, rawValue, diagnostics: null, customTheme, resolveLogicalAsRtl: true);
+                    }
+                    else
+                    {
+                        ApplyTokenListWithSpans(ch.FalseTokens!, rtlFalse, attrSpan, ch.FalseOffset, rawValue, diagnostics: null, customTheme, resolveLogicalAsRtl: true);
+                    }
+                }
+
+                FinalizeShadowColors(rtlFalse);
+                falseSpec.RtlPeer = rtlFalse;
+            }
+
             return new ParsedClassAttribute(condExpr, trueSpec, falseSpec, condSpan);
         }
 
@@ -157,6 +199,7 @@ internal static partial class TailwindParser
             {
                 var staticSpec = new CompiledStyleSpec();
                 ApplyTokenListWithSpans(ch.StaticTokens!, staticSpec, attrSpan, ch.StaticOffset, rawValue, diagnostics, customTheme);
+                ReplayRtlPeerIfLogical(staticSpec, ch.StaticTokens!, attrSpan, ch.StaticOffset, rawValue, customTheme);
                 segments.Add(new ClassSegment(staticSpec));
             }
             else
@@ -165,6 +208,8 @@ internal static partial class TailwindParser
                 var fSpec = new CompiledStyleSpec();
                 ApplyTokenListWithSpans(ch.TrueTokens!, tSpec, attrSpan, ch.TrueOffset, rawValue, diagnostics, customTheme);
                 ApplyTokenListWithSpans(ch.FalseTokens!, fSpec, attrSpan, ch.FalseOffset, rawValue, diagnostics, customTheme);
+                ReplayRtlPeerIfLogical(tSpec, ch.TrueTokens!, attrSpan, ch.TrueOffset, rawValue, customTheme);
+                ReplayRtlPeerIfLogical(fSpec, ch.FalseTokens!, attrSpan, ch.FalseOffset, rawValue, customTheme);
                 segments.Add(new ClassSegment(ch.ConditionExpr!, tSpec, fSpec, ch.ConditionSpan));
             }
         }

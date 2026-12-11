@@ -82,7 +82,7 @@ internal static class RaviaPreviewDiscovery
         ImmutableArray<RazorDocumentModel> razorDocs,
         CancellationToken ct)
     {
-        var razorByFullName = new Dictionary<string, RazorDocumentModel>(StringComparer.Ordinal);
+        var razorByFullName = new Dictionary<(string FullName, int Arity), RazorDocumentModel>();
         for (int i = 0; i < razorDocs.Length; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -90,7 +90,7 @@ internal static class RaviaPreviewDiscovery
             string fullName = string.IsNullOrEmpty(doc.Namespace)
                 ? doc.ComponentName
                 : doc.Namespace + "." + doc.ComponentName;
-            razorByFullName[fullName] = doc;
+            razorByFullName[(fullName, doc.TypeParams.Length)] = doc;
         }
 
         var specs = new List<PreviewSpecModel>();
@@ -104,7 +104,9 @@ internal static class RaviaPreviewDiscovery
             ct.ThrowIfCancellationRequested();
             CSharpPreviewCandidate candidate = csharpCandidates[i];
             RazorDocumentModel? pairedRazor = null;
-            bool hasPairedRazor = !candidate.IsMethod && razorByFullName.TryGetValue(candidate.SourceTypeName, out pairedRazor);
+            bool hasPairedRazor = !candidate.IsMethod &&
+                !candidate.IsGeneric &&
+                razorByFullName.TryGetValue((candidate.SourceTypeName, 0), out pairedRazor);
 
             string? validationError = ValidateCSharpCandidate(candidate, hasPairedRazor, pairedRazor);
             for (int a = 0; a < candidate.Attributes.Length; a++)
@@ -164,7 +166,7 @@ internal static class RaviaPreviewDiscovery
                 ? doc.ComponentName
                 : doc.Namespace + "." + doc.ComponentName;
             string globalTypeName = "global::" + sourceTypeName;
-            INamedTypeSymbol? codeBehindSymbol = compilation.GetTypeByMetadataName(sourceTypeName);
+            INamedTypeSymbol? codeBehindSymbol = ResolveCodeBehindSymbol(compilation, sourceTypeName, doc.TypeParams.Length);
 
             CollectRazorClassPreviews(doc, sourceTypeName, globalTypeName, codeBehindSymbol, specs, diagnostics, seenNames);
             CollectRazorCodeBlockMethodPreviews(doc, sourceTypeName, globalTypeName, codeBehindSymbol, specs, diagnostics, seenNames);
@@ -327,8 +329,23 @@ internal static class RaviaPreviewDiscovery
         }
     }
 
+    private static INamedTypeSymbol? ResolveCodeBehindSymbol(Compilation compilation, string sourceTypeName, int arity)
+    {
+        if (arity > 0)
+        {
+            return compilation.GetTypeByMetadataName(sourceTypeName + "`" + arity);
+        }
+
+        return compilation.GetTypeByMetadataName(sourceTypeName);
+    }
+
     private static string? ValidateRazorClassPreview(RazorDocumentModel doc, INamedTypeSymbol? codeBehind)
     {
+        if (!doc.TypeParams.IsEmpty)
+        {
+            return "Preview component type must not be generic.";
+        }
+
         bool cbHasExplicitCtor = false;
         bool cbHasParamlessCtor = false;
         if (codeBehind is not null)
@@ -377,7 +394,8 @@ internal static class RaviaPreviewDiscovery
             return;
         }
 
-        bool ownerGeneric = codeBehindSymbol is not null && (codeBehindSymbol.IsGenericType || HasGenericEnclosingType(codeBehindSymbol));
+        bool ownerGeneric = !doc.TypeParams.IsEmpty ||
+            (codeBehindSymbol is not null && (codeBehindSymbol.IsGenericType || HasGenericEnclosingType(codeBehindSymbol)));
         bool ownerAccessible = codeBehindSymbol is null || IsAccessibleFromGeneratedCode(codeBehindSymbol);
 
         for (int b = 0; b < doc.CodeBlocks.Length; b++)

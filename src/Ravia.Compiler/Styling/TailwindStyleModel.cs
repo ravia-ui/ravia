@@ -96,7 +96,7 @@ internal enum SafeBottomMode : byte
     Keyboard = 2,
 }
 
-internal sealed class StyleDelta
+internal sealed partial class StyleDelta
 {
     public string? Direction;
     public string? JustifyContent;
@@ -309,7 +309,9 @@ internal sealed class StyleDelta
         TextOverflow is not null ||
         TextNoWrap.HasValue ||
         TextEllipsis.HasValue ||
-        IgnoreTextScale.HasValue;
+        IgnoreTextScale.HasValue ||
+        HasAnyPerSideBorder ||
+        TextDirection is not null;
 
     public bool HasAnyVisualEffect =>
         Opacity.HasValue ||
@@ -410,7 +412,7 @@ internal sealed class StyleDelta
         ShadowSpread.HasValue ||
         ShadowColor.HasValue;
 
-    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt || HasAnyNodeVisuals || HasAnyNodeEffects;
+    public bool HasAnyChanges => HasAnyStyleChanges || HasAnyVisualEffect || HasAnyNodeExt || HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyNodeLayout;
 }
 
 internal enum TailwindBreakpoint : byte
@@ -445,7 +447,7 @@ internal sealed class ResponsiveBucket
     }
 }
 
-internal sealed class CompiledStyleSpec
+internal sealed partial class CompiledStyleSpec
 {
     public StyleDelta Base { get; } = new();
     public StyleDelta Hover { get; } = new();
@@ -564,7 +566,7 @@ internal sealed class ClassSegment
     }
 }
 
-internal sealed class ParsedClassAttribute
+internal sealed partial class ParsedClassAttribute
 {
     public IReadOnlyList<ClassSegment> Segments { get; }
     public bool IsConditional { get; }
@@ -646,7 +648,7 @@ internal sealed class ParsedClassAttribute
     public bool HasAnyNodeVisuals => AnyDelta(static d => d.HasAnyNodeVisuals);
     public bool HasAnyNodeEffects => AnyDelta(static d => d.HasAnyNodeEffects);
     public bool HasAnyLayoutTransition => AnyDelta(static d => (d.TransitionPropertyMask.GetValueOrDefault() & 0x20u) != 0);
-    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyLayoutTransition;
+    public bool NeedsNodeAttachment => HasAnyNodeVisuals || HasAnyNodeEffects || HasAnyLayoutTransition || HasAnyNodeLayout;
     public bool HasAnyMotionDirective => AnyDelta(static d => d.HasAnyMotionDirective);
     public bool HasAnyMotion => HasAnyVisualEffect || HasAnyMotionDirective;
 

@@ -42,9 +42,36 @@ public partial class App
     private string _filter = string.Empty;
     private int _filterVersion;
     private bool _filtersOpen;
+    private bool _showBidiShowcase;
+
+    private string HeaderHint => _showBidiShowcase
+        ? "M7a.2 Live Showcase: UAX #9 BiDi, RTL Layout & Per-Side Borders"
+        : "M2a Interactive Controls (Press T outside input to swap Light/Dark)";
 
     /// <inheritdoc />
     protected override void OnInitialized() => RebuildVisibleRows();
+
+    private void ShowVirtualList()
+    {
+        if (!_showBidiShowcase)
+        {
+            return;
+        }
+
+        _showBidiShowcase = false;
+        StateHasChanged();
+    }
+
+    private void ShowBidiShowcase()
+    {
+        if (_showBidiShowcase)
+        {
+            return;
+        }
+
+        _showBidiShowcase = true;
+        StateHasChanged();
+    }
 
     private void HandleFilterInput(in UiEvent e)
     {

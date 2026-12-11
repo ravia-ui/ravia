@@ -2,25 +2,22 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use taffy::prelude::{
-    auto, fr, length, line, minmax, repeat, span, AlignItems, AvailableSpace,
-    Dimension as TaffyDimension, Display, FlexDirection, FlexWrap, GridAutoFlow, GridPlacement,
-    GridTrackRepetition, JustifyContent, LengthPercentage, LengthPercentageAuto, Line, NodeId,
-    Position, Rect, Size, Style as TaffyStyle, TaffyTree, TrackSizingFunction,
-};
-use taffy::{Overflow, Point};
+use taffy::prelude::{AvailableSpace, NodeId, Size, TaffyTree};
 
 use crate::abi::{
-    Dimension, DimensionUnit, Edges, LayoutBox, RaviaStatus, Style, ValidatedFramePacket,
-    ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT, NONE_INDEX, STYLE_FLAG_DISPLAY_NONE,
-    STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS, STYLE_FLAG_TEXT_NO_WRAP,
+    LayoutBox, RaviaStatus, ValidatedFramePacket, ELEMENT_KIND_IMAGE, ELEMENT_KIND_TEXT,
+    NONE_INDEX, STYLE_FLAG_DISPLAY_NONE, STYLE_FLAG_OVERLAY_PORTAL, STYLE_FLAG_TEXT_ELLIPSIS,
+    STYLE_FLAG_TEXT_NO_WRAP,
 };
-use crate::abi_m4b::GRID_COL_SPAN_FULL;
-use crate::abi_m5a::{NodeExt, ELEMENT_KIND_RICH_TEXT, TEXT_OVERFLOW_ELLIPSIS, TEXT_OVERFLOW_FADE};
+use crate::abi_m5a::{ELEMENT_KIND_RICH_TEXT, TEXT_OVERFLOW_ELLIPSIS, TEXT_OVERFLOW_FADE};
+use crate::abi_m7a::TEXT_DIRECTION_INHERIT;
 use crate::atlas::GlyphAtlas;
 use crate::atlas_rich::ExtTextRequest;
 use crate::image_cache::ImageStagingStore;
 use crate::layout_cache::LayoutCache;
+use crate::layout_direction::{
+    compute_node_effective_rtl, reflect_rtl_grid_child_x, to_taffy_overlay_style, to_taffy_style,
+};
 use crate::overlay::{place_overlay_box, PLACEMENT_VIEWPORT_POINT};
 
 /// Per-node text measurement context attached to `taffy` leaf nodes.
@@ -69,6 +66,9 @@ pub struct RaviaContext {
     node_ids: Vec<NodeId>,
     child_scratch: Vec<NodeId>,
     overlay_roots: Vec<u32>,
+    node_effective_rtl: Vec<bool>,
+    node_parent_is_rtl_grid: Vec<bool>,
+    rtl_dfs_scratch: Vec<(u32, bool)>,
     atlas: GlyphAtlas,
     image_store: ImageStagingStore,
     layout_cache: LayoutCache,
@@ -90,6 +90,9 @@ impl RaviaContext {
             node_ids: Vec::with_capacity(256),
             child_scratch: Vec::with_capacity(64),
             overlay_roots: Vec::with_capacity(16),
+            node_effective_rtl: Vec::new(),
+            node_parent_is_rtl_grid: Vec::new(),
+            rtl_dfs_scratch: Vec::new(),
             atlas: GlyphAtlas::new(),
             image_store: ImageStagingStore::new(),
             layout_cache: LayoutCache::new(),
@@ -136,6 +139,7 @@ impl RaviaContext {
     ///
     /// # Errors
     /// Returns [`RaviaStatus::InvalidPacket`] if the scene graph cannot be solved by `taffy`.
+    #[allow(clippy::too_many_lines)]
     pub fn compute_layout(
         &mut self,
         packet: &mut ValidatedFramePacket<'_>,
@@ -157,18 +161,44 @@ impl RaviaContext {
         self.node_ids.clear();
         self.overlay_roots.clear();
 
+        compute_node_effective_rtl(
+            packet,
+            &mut self.node_effective_rtl,
+            &mut self.node_parent_is_rtl_grid,
+            &mut self.rtl_dfs_scratch,
+        );
+
         for (node_idx, node) in packet.nodes.iter().enumerate() {
             let ext = packet.node_ext(node_idx);
+            let layout_ext = packet.node_layout_ext(node_idx);
+            let effective_rtl = self
+                .node_effective_rtl
+                .get(node_idx)
+                .copied()
+                .unwrap_or(false);
+            let parent_is_rtl_grid = self
+                .node_parent_is_rtl_grid
+                .get(node_idx)
+                .copied()
+                .unwrap_or(false);
             let is_overlay = (node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0;
             let taffy_style = if is_overlay {
                 to_taffy_overlay_style(
                     &node.style,
                     ext,
+                    layout_ext,
+                    effective_rtl,
                     packet.logical_width,
                     packet.logical_height,
                 )
             } else {
-                to_taffy_style(&node.style, ext)
+                to_taffy_style(
+                    &node.style,
+                    ext,
+                    layout_ext,
+                    effective_rtl,
+                    parent_is_rtl_grid,
+                )
             };
             let id = if node.kind == ELEMENT_KIND_TEXT || node.kind == ELEMENT_KIND_RICH_TEXT {
                 let ctx = NodeMeasureContext::Text(NodeTextContext {
@@ -237,15 +267,21 @@ impl RaviaContext {
             height: AvailableSpace::Definite(packet.logical_height),
         };
 
-        let atlas = &mut self.atlas;
+        Self::compute_subtree_layout(
+            &mut self.taffy,
+            &mut self.atlas,
+            &self.node_effective_rtl,
+            packet,
+            root_id,
+            available,
+        )?;
 
-        Self::compute_subtree_layout(&mut self.taffy, atlas, packet, root_id, available)?;
-
-        // Pass 1: Write global logical coordinates (applying scroll translation) and collect
-        // `OverlayPortal` roots in exact DFS order.
+        // Pass 1: Write global logical coordinates (applying scroll translation & RTL Grid
+        // inline mirroring) and collect `OverlayPortal` roots in exact DFS order.
         packet.layout_boxes_out.fill(LayoutBox::default());
         self.write_global_boxes(
             packet.nodes,
+            packet.node_layout_exts,
             packet.layout_boxes_out,
             packet.root_node_index,
             0.0,
@@ -273,6 +309,7 @@ impl RaviaContext {
             Self::compute_subtree_layout(
                 &mut self.taffy,
                 &mut self.atlas,
+                &self.node_effective_rtl,
                 packet,
                 overlay_id,
                 available,
@@ -317,6 +354,11 @@ impl RaviaContext {
                 }
             };
 
+            let overlay_rtl = self
+                .node_effective_rtl
+                .get(overlay_idx as usize)
+                .copied()
+                .unwrap_or(false);
             let (ox, oy) = place_overlay_box(
                 anchor_box,
                 overlay_layout.size.width,
@@ -325,10 +367,12 @@ impl RaviaContext {
                 packet.logical_height,
                 overlay_node.style.overlay_placement,
                 overlay_node.style.overlay_offset_px,
+                overlay_rtl,
             );
 
             self.write_global_boxes(
                 packet.nodes,
+                packet.node_layout_exts,
                 packet.layout_boxes_out,
                 overlay_idx,
                 ox - overlay_layout.location.x,
@@ -346,6 +390,7 @@ impl RaviaContext {
     fn compute_subtree_layout(
         taffy: &mut TaffyTree<NodeMeasureContext>,
         atlas: &mut GlyphAtlas,
+        node_effective_rtl: &[bool],
         packet: &ValidatedFramePacket<'_>,
         root_id: NodeId,
         available: Size<AvailableSpace>,
@@ -362,6 +407,7 @@ impl RaviaContext {
                     match *measure_ctx {
                         NodeMeasureContext::Text(ctx) => measure_text_leaf(
                             atlas,
+                            node_effective_rtl,
                             packet,
                             utf8_bytes,
                             ctx,
@@ -383,9 +429,11 @@ impl RaviaContext {
             .map_err(|_| RaviaStatus::InvalidPacket)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn write_global_boxes(
         &mut self,
         nodes: &[crate::abi::ElementNode],
+        node_layout_exts: &[crate::abi_m7a::NodeLayoutExt],
         out_boxes: &mut [LayoutBox],
         node_index: u32,
         parent_x: f32,
@@ -396,7 +444,7 @@ impl RaviaContext {
         if (node.style.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
             return Ok(());
         }
-        let layout = self
+        let layout = *self
             .taffy
             .layout(self.node_ids[idx])
             .map_err(|_| RaviaStatus::InvalidPacket)?;
@@ -424,16 +472,43 @@ impl RaviaContext {
         };
         let child_origin_x = global_x - scroll_x;
         let child_origin_y = global_y - scroll_y;
+        let is_rtl_grid =
+            node.style.is_grid() && self.node_effective_rtl.get(idx).copied().unwrap_or(false);
+        let container_layout_ext = node_layout_exts.get(idx);
 
         let mut child = node.first_child_index;
         while child != NONE_INDEX {
-            let child_node = &nodes[child as usize];
+            let c_idx = child as usize;
+            let child_node = &nodes[c_idx];
             if (child_node.style.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
                 // Skip hidden subtrees and any overlays nested inside them.
             } else if (child_node.style.flags & STYLE_FLAG_OVERLAY_PORTAL) != 0 {
                 self.overlay_roots.push(child);
             } else {
-                self.write_global_boxes(nodes, out_boxes, child, child_origin_x, child_origin_y)?;
+                let effective_child_parent_x = if is_rtl_grid && child_node.style.position != 1 {
+                    let child_layout = self
+                        .taffy
+                        .layout(self.node_ids[c_idx])
+                        .map_err(|_| RaviaStatus::InvalidPacket)?;
+                    let reflected_x = reflect_rtl_grid_child_x(
+                        &node.style,
+                        container_layout_ext,
+                        layout.size.width,
+                        child_layout.location.x,
+                        child_layout.size.width,
+                    );
+                    child_origin_x + (reflected_x - child_layout.location.x)
+                } else {
+                    child_origin_x
+                };
+                self.write_global_boxes(
+                    nodes,
+                    node_layout_exts,
+                    out_boxes,
+                    child,
+                    effective_child_parent_x,
+                    child_origin_y,
+                )?;
             }
             child = child_node.next_sibling_index;
         }
@@ -449,6 +524,7 @@ impl Default for RaviaContext {
 
 fn measure_text_leaf(
     atlas: &mut GlyphAtlas,
+    node_effective_rtl: &[bool],
     packet: &ValidatedFramePacket<'_>,
     utf8_bytes: &[u8],
     ctx: NodeTextContext,
@@ -474,7 +550,12 @@ fn measure_text_leaf(
         })
     };
 
-    let ext = packet.node_ext(ctx.node_index as usize);
+    let node_idx = ctx.node_index as usize;
+    let ext = packet.node_ext(node_idx);
+    let layout_ext = packet.node_layout_ext(node_idx);
+    let text_direction = layout_ext.map_or(TEXT_DIRECTION_INHERIT, |le| le.text_direction());
+    let ambient_rtl = node_effective_rtl.get(node_idx).copied().unwrap_or(false);
+    let is_text_align_physical = layout_ext.is_some_and(|le| le.is_text_align_physical());
     let spans = if ctx.is_rich_text {
         ext.map_or(&[][..], |e| packet.rich_spans_for(e))
     } else {
@@ -487,13 +568,20 @@ fn measure_text_leaf(
         });
 
     let (w, h) = if ctx.is_rich_text
-        || GlyphAtlas::needs_ext_pipeline(ext, spans, packet.os_text_scale, ctx.font_weight)
-    {
+        || GlyphAtlas::needs_ext_pipeline(
+            text,
+            ext,
+            spans,
+            packet.os_text_scale,
+            ctx.font_weight,
+            text_direction,
+            ambient_rtl,
+        ) {
         let req = ExtTextRequest {
             font_size: ctx.font_size,
             line_height: ctx.line_height,
             font_weight: ctx.font_weight,
-            text_color: packet.nodes[ctx.node_index as usize].style.text_color,
+            text_color: packet.nodes[node_idx].style.text_color,
             no_wrap: ctx.no_wrap,
             ellipsis: ctx.ellipsis,
             ext,
@@ -501,6 +589,9 @@ fn measure_text_leaf(
             max_width_logical: constraint_w,
             dpi_scale: packet.dpi_scale,
             os_text_scale: packet.os_text_scale,
+            text_direction,
+            ambient_rtl,
+            is_text_align_physical,
         };
         if is_min_content {
             atlas.measure_text_ext_min_content(text, req)
@@ -580,275 +671,6 @@ pub fn snap_hairline(logical_border: f32, dpi_scale: f32, active_motion_no_snap:
         return logical_border * dpi_scale;
     }
     snap_edge(logical_border, dpi_scale).max(1.0)
-}
-
-fn to_taffy_dimension(dim: Dimension) -> TaffyDimension {
-    if !dim.value.is_finite() || dim.value < 0.0 {
-        return TaffyDimension::Auto;
-    }
-    match dim.unit {
-        x if x == DimensionUnit::Pixels as u32 => TaffyDimension::Length(dim.value),
-        x if x == DimensionUnit::Percent as u32 => TaffyDimension::Percent(dim.value / 100.0),
-        _ => TaffyDimension::Auto,
-    }
-}
-
-const fn to_taffy_edges_lp(edges: Edges) -> Rect<LengthPercentage> {
-    const fn clamp_non_neg(v: f32) -> f32 {
-        if v.is_finite() && v > 0.0 {
-            v
-        } else {
-            0.0
-        }
-    }
-    Rect {
-        top: LengthPercentage::Length(clamp_non_neg(edges.top)),
-        right: LengthPercentage::Length(clamp_non_neg(edges.right)),
-        bottom: LengthPercentage::Length(clamp_non_neg(edges.bottom)),
-        left: LengthPercentage::Length(clamp_non_neg(edges.left)),
-    }
-}
-
-fn to_taffy_edges_lpa(edges: Edges) -> Rect<LengthPercentageAuto> {
-    let conv = |v: f32| {
-        if v.is_finite() {
-            LengthPercentageAuto::Length(v)
-        } else {
-            LengthPercentageAuto::Auto
-        }
-    };
-    Rect {
-        top: conv(edges.top),
-        right: conv(edges.right),
-        bottom: conv(edges.bottom),
-        left: conv(edges.left),
-    }
-}
-
-fn to_taffy_style(s: &Style, ext: Option<&NodeExt>) -> TaffyStyle {
-    let flex_direction = match s.direction {
-        1 => FlexDirection::Column,
-        2 => FlexDirection::RowReverse,
-        3 => FlexDirection::ColumnReverse,
-        _ => FlexDirection::Row,
-    };
-
-    let justify_content = match s.justify_content {
-        1 => Some(JustifyContent::FlexEnd),
-        2 => Some(JustifyContent::Center),
-        3 => Some(JustifyContent::SpaceBetween),
-        4 => Some(JustifyContent::SpaceAround),
-        5 => Some(JustifyContent::SpaceEvenly),
-        _ => Some(JustifyContent::FlexStart),
-    };
-
-    let align_items = match s.align_items {
-        1 => Some(AlignItems::FlexStart),
-        2 => Some(AlignItems::FlexEnd),
-        3 => Some(AlignItems::Center),
-        _ => Some(AlignItems::Stretch),
-    };
-
-    let flex_wrap = match s.flex_wrap {
-        1 => FlexWrap::Wrap,
-        2 => FlexWrap::WrapReverse,
-        _ => FlexWrap::NoWrap,
-    };
-
-    let position = match s.position {
-        1 => Position::Absolute,
-        _ => Position::Relative,
-    };
-
-    let overflow_x = to_taffy_overflow(s.effective_overflow_x());
-    let overflow_y = to_taffy_overflow(s.effective_overflow_y());
-
-    let border_px = if s.border_width.is_finite() && s.border_width > 0.0 {
-        s.border_width
-    } else {
-        0.0
-    };
-
-    let (display, grid_template_columns, grid_column, grid_row, flex_basis) =
-        build_grid_style_fields(s);
-
-    TaffyStyle {
-        display,
-        overflow: Point {
-            x: overflow_x,
-            y: overflow_y,
-        },
-        position,
-        inset: to_taffy_edges_lpa(s.inset),
-        size: Size {
-            width: to_taffy_dimension(s.width),
-            height: to_taffy_dimension(s.height),
-        },
-        min_size: Size {
-            width: to_taffy_dimension(s.min_width),
-            height: to_taffy_dimension(s.min_height),
-        },
-        max_size: Size {
-            width: to_taffy_dimension(s.max_width),
-            height: to_taffy_dimension(s.max_height),
-        },
-        aspect_ratio: ext
-            .and_then(|e| e.custom_aspect_ratio())
-            .or_else(|| s.aspect_ratio()),
-        padding: to_taffy_edges_lp(s.padding),
-        margin: to_taffy_edges_lpa(s.margin),
-        border: Rect::length(border_px),
-        flex_direction,
-        flex_wrap,
-        flex_grow: if s.flex_grow.is_finite() && s.flex_grow > 0.0 {
-            s.flex_grow
-        } else {
-            0.0
-        },
-        flex_shrink: if s.flex_shrink.is_finite() && s.flex_shrink >= 0.0 {
-            s.flex_shrink
-        } else {
-            1.0
-        },
-        flex_basis,
-        grid_template_columns,
-        grid_auto_flow: GridAutoFlow::Row,
-        grid_column,
-        grid_row,
-        justify_content,
-        align_items,
-        gap: Size {
-            width: LengthPercentage::Length(if s.gap_column.is_finite() && s.gap_column > 0.0 {
-                s.gap_column
-            } else {
-                0.0
-            }),
-            height: LengthPercentage::Length(if s.gap_row.is_finite() && s.gap_row > 0.0 {
-                s.gap_row
-            } else {
-                0.0
-            }),
-        },
-        ..TaffyStyle::DEFAULT
-    }
-}
-
-const fn to_taffy_overflow(mode: u8) -> Overflow {
-    match mode {
-        1 => Overflow::Hidden,
-        2 => Overflow::Scroll,
-        _ => Overflow::Visible,
-    }
-}
-
-fn build_grid_style_fields(
-    s: &Style,
-) -> (
-    Display,
-    Vec<TrackSizingFunction>,
-    Line<GridPlacement>,
-    Line<GridPlacement>,
-    TaffyDimension,
-) {
-    let is_grid = s.is_grid();
-    let display = if (s.flags & STYLE_FLAG_DISPLAY_NONE) != 0 {
-        Display::None
-    } else if is_grid {
-        Display::Grid
-    } else {
-        Display::Flex
-    };
-
-    let grid_template_columns: Vec<TrackSizingFunction> = if is_grid {
-        if s.is_grid_auto_fit() {
-            let min_px = f32::from(s.grid_auto_fit_min_px());
-            vec![repeat(
-                GridTrackRepetition::AutoFit,
-                vec![minmax(length(min_px), fr(1.0))],
-            )]
-        } else {
-            let cols = s.grid_columns();
-            vec![repeat(
-                GridTrackRepetition::Count(cols),
-                vec![minmax(length(0.0), fr(1.0))],
-            )]
-        }
-    } else {
-        Vec::new()
-    };
-
-    let (grid_column, grid_row, flex_basis) = if s.has_grid_item_span() {
-        let col_span = s.grid_col_span();
-        let row_span = s.grid_row_span();
-        let col_line: Line<GridPlacement> = if col_span == GRID_COL_SPAN_FULL {
-            Line {
-                start: line(1),
-                end: line(-1),
-            }
-        } else if col_span > 0 {
-            Line {
-                start: auto(),
-                end: span(u16::from(col_span.min(24))),
-            }
-        } else {
-            Line::auto()
-        };
-        let row_line: Line<GridPlacement> = if row_span > 0 {
-            Line {
-                start: auto(),
-                end: span(u16::from(row_span.min(24))),
-            }
-        } else {
-            Line::auto()
-        };
-        (col_line, row_line, TaffyDimension::Auto)
-    } else {
-        (Line::auto(), Line::auto(), to_taffy_dimension(s.flex_basis))
-    };
-
-    (
-        display,
-        grid_template_columns,
-        grid_column,
-        grid_row,
-        flex_basis,
-    )
-}
-
-fn clamp_overlay_max_dim(dim: Dimension, viewport_limit: f32) -> TaffyDimension {
-    let vp = if viewport_limit.is_finite() && viewport_limit > 0.0 {
-        viewport_limit
-    } else {
-        0.0
-    };
-    if !dim.value.is_finite() || dim.value < 0.0 {
-        return TaffyDimension::Length(vp);
-    }
-    match dim.unit {
-        x if x == DimensionUnit::Pixels as u32 => TaffyDimension::Length(dim.value.min(vp)),
-        x if x == DimensionUnit::Percent as u32 => {
-            TaffyDimension::Length((vp * (dim.value / 100.0)).min(vp))
-        }
-        _ => TaffyDimension::Length(vp),
-    }
-}
-
-fn to_taffy_overlay_style(
-    s: &Style,
-    ext: Option<&NodeExt>,
-    viewport_w: f32,
-    viewport_h: f32,
-) -> TaffyStyle {
-    let mut style = to_taffy_style(s, ext);
-    // Overlay roots are positioned explicitly by `place_overlay_box`; keep them relative at (0,0)
-    // and cap `max_size` to the viewport so long tooltips wrap cleanly inside viewport bounds.
-    style.position = Position::Relative;
-    style.inset = Rect::auto();
-    style.max_size = Size {
-        width: clamp_overlay_max_dim(s.max_width, viewport_w),
-        height: clamp_overlay_max_dim(s.max_height, viewport_h),
-    };
-    style
 }
 
 fn measure_intrinsic_image(

@@ -7,10 +7,12 @@ use crate::abi::{
 };
 use crate::abi_m4b::SelectionRect;
 use crate::abi_m5a::{NodeExt, RichTextSpan, ELEMENT_KIND_RICH_TEXT, TEXT_OVERFLOW_FADE};
+use crate::abi_m7a::TEXT_DIRECTION_INHERIT;
 use crate::atlas::{GlyphAtlas, TextShapeRequest};
 use crate::atlas_rich::ExtTextRequest;
 use crate::layout::{snap_rect, RaviaContext};
 
+use super::emit_borders::resolve_logical_borders;
 use super::transform::{aabb_intersects_clip, Transform2D};
 use super::{finite_non_neg, BatchKind, PrimitiveInstance, SharedRenderer, KIND_GLYPH, KIND_QUAD};
 
@@ -19,16 +21,16 @@ const MAX_HIGHLIGHT_RECTS_PER_NODE: usize = 64;
 fn compute_visible_text_content_box(
     layout_box: &crate::abi::LayoutBox,
     style: &crate::abi::Style,
+    borders_logical: [f32; 4],
     scale: f32,
     clip_rect_px: [f32; 4],
     transform: Transform2D,
 ) -> Option<(crate::abi::LayoutBox, crate::layout::PhysicalRect)> {
     let no_snap = (style.flags & STYLE_FLAG_ACTIVE_MOTION_NO_SNAP) != 0 || !transform.is_identity();
-    let border_logical = finite_non_neg(style.border_width);
-    let pad_left = finite_non_neg(style.padding.left) + border_logical;
-    let pad_right = finite_non_neg(style.padding.right) + border_logical;
-    let pad_top = finite_non_neg(style.padding.top) + border_logical;
-    let pad_bottom = finite_non_neg(style.padding.bottom) + border_logical;
+    let pad_left = finite_non_neg(style.padding.left) + borders_logical[3];
+    let pad_right = finite_non_neg(style.padding.right) + borders_logical[1];
+    let pad_top = finite_non_neg(style.padding.top) + borders_logical[0];
+    let pad_bottom = finite_non_neg(style.padding.bottom) + borders_logical[2];
     let content_box = crate::abi::LayoutBox {
         x: layout_box.x + pad_left,
         y: layout_box.y + pad_top,
@@ -51,7 +53,7 @@ fn compute_visible_text_content_box(
 }
 
 impl SharedRenderer {
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub(super) fn emit_node_text(
         &mut self,
         ctx: &mut RaviaContext,
@@ -61,15 +63,19 @@ impl SharedRenderer {
         transform: Transform2D,
         packed_fx: u32,
         use_affine: bool,
+        ambient_rtl: bool,
         glyph_count: &mut u32,
     ) {
         let node = &packet.nodes[node_index];
         let is_rich = node.kind == ELEMENT_KIND_RICH_TEXT;
         let style = &node.style;
         let scale = packet.dpi_scale;
+        let layout_ext = packet.node_layout_ext(node_index);
+        let borders_logical = resolve_logical_borders(style, layout_ext);
         let Some((content_box, local_content_phys)) = compute_visible_text_content_box(
             &packet.layout_boxes_out[node_index],
             style,
+            borders_logical,
             scale,
             clip_rect_px,
             transform,
@@ -79,6 +85,8 @@ impl SharedRenderer {
 
         let text = packet.node_text(node);
         let ext = packet.node_ext(node_index);
+        let text_direction = layout_ext.map_or(TEXT_DIRECTION_INHERIT, |le| le.text_direction());
+        let is_text_align_physical = layout_ext.is_some_and(|le| le.is_text_align_physical());
         let spans: &[RichTextSpan] = if is_rich {
             ext.map_or(&[], |e| packet.rich_spans_for(e))
         } else {
@@ -97,6 +105,9 @@ impl SharedRenderer {
             max_width_logical: Some(content_box.width),
             dpi_scale: scale,
             os_text_scale: packet.os_text_scale,
+            text_direction,
+            ambient_rtl,
+            is_text_align_physical,
         };
 
         // 1) Paint native `<SelectionArea>` behind-text highlights BEFORE glyphs so selection never
@@ -122,7 +133,15 @@ impl SharedRenderer {
             .any(|hl| hl.target_node_index == node_index as u32 && hl.end_byte > hl.start_byte);
         let use_ext = is_rich
             || has_selection
-            || GlyphAtlas::needs_ext_pipeline(ext, spans, packet.os_text_scale, style.font_weight);
+            || GlyphAtlas::needs_ext_pipeline(
+                text,
+                ext,
+                spans,
+                packet.os_text_scale,
+                style.font_weight,
+                text_direction,
+                ambient_rtl,
+            );
         if use_ext {
             self.emit_text_glyphs_ext(
                 ctx,
@@ -276,7 +295,13 @@ impl SharedRenderer {
                     use_affine,
                 )
             };
-            if outcome.overflowed_x {
+            if outcome.overflowed_left && !outcome.overflowed_right {
+                // Encode left-edge fade via `params.x > params.y` (`[left + fade_w, left]`).
+                let fade_w = (24.0 * dpi_scale).min(fade_box[2] * 0.35);
+                let left = fade_box[0];
+                fade_params[0] = (left + fade_w).min(left + fade_box[2]);
+                fade_params[1] = left;
+            } else if outcome.overflowed_right || outcome.overflowed_x {
                 let fade_w = (24.0 * dpi_scale).min(fade_box[2] * 0.35);
                 let right = fade_box[0] + fade_box[2];
                 fade_params[0] = (right - fade_w).max(fade_box[0]);

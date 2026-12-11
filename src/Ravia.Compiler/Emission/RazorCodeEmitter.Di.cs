@@ -23,7 +23,7 @@ internal sealed partial class RazorCodeEmitter
                     "RAV033",
                     new SourceSpan(0, 1, 1, 1),
                     p.PropertyName,
-                    _doc.ComponentName));
+                    SelfTypeName));
             }
         }
     }
@@ -112,7 +112,7 @@ internal sealed partial class RazorCodeEmitter
                 sb.Append("        this.").Append(prop.PropertyName)
                     .Append(" = global::Ravia.RaviaServiceLookup.GetRequired<")
                     .Append(serviceType).Append(">(services, typeof(")
-                    .Append(_doc.ComponentName).AppendLine("));");
+                    .Append(SelfTypeName).AppendLine("));");
             }
 
             if (prop.IsLocalization)
@@ -137,8 +137,11 @@ internal sealed partial class RazorCodeEmitter
         string childVar,
         string childIdVar,
         string keyVar,
-        int indent)
+        int indent,
+        string? resolvedTagType = null,
+        Dictionary<string, string>? typeArgMap = null)
     {
+        string targetTag = resolvedTagType ?? el.TagName;
         ConstructorDiDescriptor ctor = hasMetadata ? desc.Di.Constructor : default;
         bool isScoped = hasMetadata && desc.Di.IsScoped;
 
@@ -165,7 +168,7 @@ internal sealed partial class RazorCodeEmitter
 
         if (!isScoped)
         {
-            EmitChildNewExpression(el.TagName, ctor, idSuffix, childVar, indent);
+            EmitChildNewExpression(targetTag, ctor, idSuffix, childVar, indent, typeArgMap);
             AppendIndent(indent);
             _renderBody.Append(childIdVar).Append(" = b.MountChild(selfId, ").Append(idSuffix)
                 .Append("u, ").Append(keyVar).Append(", ").Append(childVar).AppendLine(");");
@@ -189,7 +192,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("try");
         AppendIndent(indent + 4);
         _renderBody.AppendLine("{");
-        EmitChildNewExpression(el.TagName, ctor, idSuffix, childVar, indent + 8);
+        EmitChildNewExpression(targetTag, ctor, idSuffix, childVar, indent + 8, typeArgMap);
         AppendIndent(indent + 4);
         _renderBody.AppendLine("}");
         AppendIndent(indent + 4);
@@ -229,7 +232,8 @@ internal sealed partial class RazorCodeEmitter
         in ConstructorDiDescriptor ctor,
         string idSuffix,
         string childVar,
-        int indent)
+        int indent,
+        Dictionary<string, string>? typeArgMap = null)
     {
         if (ctor.Status != DiConstructorStatus.Valid || ctor.Parameters.IsEmpty)
         {
@@ -248,16 +252,35 @@ internal sealed partial class RazorCodeEmitter
             }
 
             DiConstructorParamDescriptor p = ctor.Parameters[i];
-            string serviceType = StripTrailingNullableForDi(p.TypeName);
+            string pTypeName = typeArgMap is { Count: > 0 }
+                ? ComponentMetadataTable.SubstituteTypeParameters(p.TypeName, typeArgMap)
+                : p.TypeName;
+            if (!p.IsNullableValueType &&
+                pTypeName.EndsWith("?", StringComparison.Ordinal) &&
+                typeArgMap is { Count: > 0 } &&
+                p.TypeName.EndsWith("?", StringComparison.Ordinal) &&
+                typeArgMap.ContainsKey(p.TypeName.Substring(0, p.TypeName.Length - 1).Trim()) &&
+                IsKnownValueTypeName(pTypeName.Substring(0, pTypeName.Length - 1).Trim()))
+            {
+                pTypeName = pTypeName.Substring(0, pTypeName.Length - 1).Trim();
+            }
+
+            string serviceType = StripTrailingNullableForDi(pTypeName);
             if (p.HasDefaultValue)
             {
                 string tmpVar = "__di_" + idSuffix + "_" + i.ToString(CultureInfo.InvariantCulture);
                 string defaultExpr = string.IsNullOrEmpty(p.DefaultValueExpr)
-                    ? $"default({p.TypeName})"
-                    : p.DefaultValueExpr!;
+                    ? $"default({pTypeName})"
+                    : (typeArgMap is { Count: > 0 }
+                        ? ComponentMetadataTable.SubstituteTypeParameters(p.DefaultValueExpr!, typeArgMap)
+                        : p.DefaultValueExpr!);
+                if (string.Equals(defaultExpr, $"default({pTypeName}?)", StringComparison.Ordinal))
+                {
+                    defaultExpr = $"default({pTypeName})";
+                }
                 _renderBody.Append("(b.TryGetService<").Append(serviceType).Append(">(out var ")
-                    .Append(tmpVar).Append(") ? (").Append(p.TypeName).Append(")").Append(tmpVar)
-                    .Append(" : (").Append(p.TypeName).Append(")(").Append(defaultExpr).Append("))");
+                    .Append(tmpVar).Append(") ? (").Append(pTypeName).Append(")").Append(tmpVar)
+                    .Append(" : (").Append(pTypeName).Append(")(").Append(defaultExpr).Append("))");
             }
             else if (p.IsNullable && p.IsNullableValueType)
             {
@@ -304,4 +327,13 @@ internal sealed partial class RazorCodeEmitter
 
         return trimmed;
     }
+
+    private static bool IsKnownValueTypeName(string typeName) =>
+        typeName is "bool" or "byte" or "sbyte" or "short" or "ushort" or "int" or "uint" or "long" or "ulong" or
+            "nint" or "nuint" or "char" or "float" or "double" or "decimal" or
+            "global::System.Boolean" or "global::System.Byte" or "global::System.SByte" or
+            "global::System.Int16" or "global::System.UInt16" or "global::System.Int32" or "global::System.UInt32" or
+            "global::System.Int64" or "global::System.UInt64" or "global::System.Char" or
+            "global::System.Single" or "global::System.Double" or "global::System.Decimal" or
+            "global::System.Guid" or "global::System.DateTime" or "global::System.DateOnly" or "global::System.TimeSpan";
 }

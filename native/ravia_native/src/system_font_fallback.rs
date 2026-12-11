@@ -565,18 +565,23 @@ impl GlyphAtlas {
         used_shaping: Shaping,
         shaped_attrs_style: FontStyle,
     ) -> FallbackResolution {
-        self.resolve_os_fallback_with_style_resolver(used_shaping, |_| shaped_attrs_style)
+        let mut budget = MAX_OS_QUERIES_PER_PASS;
+        self.resolve_os_fallback_with_style_resolver(used_shaping, &mut budget, |_| {
+            shaped_attrs_style
+        })
     }
 
     /// Inspects `self.scratch_buffer` for missing (`glyph_id == 0`) glyphs after rich-text shaping
-    /// (resolving each glyph's owning span's shaped `FontStyle`) and lazily loads OS fallback fonts.
-    pub(crate) fn resolve_os_fallback_after_rich_shape(
+    /// (resolving each glyph's owning span's shaped `FontStyle`) and lazily loads OS fallback fonts,
+    /// sharing `remaining_queries` across multiple directional runs of a single text layout pass.
+    pub(crate) fn resolve_os_fallback_after_rich_shape_budgeted(
         &mut self,
         used_shaping: Shaping,
         span_styles: &[FontStyle],
         default_style: FontStyle,
+        remaining_queries: &mut usize,
     ) -> FallbackResolution {
-        self.resolve_os_fallback_with_style_resolver(used_shaping, |metadata| {
+        self.resolve_os_fallback_with_style_resolver(used_shaping, remaining_queries, |metadata| {
             span_styles.get(metadata).copied().unwrap_or(default_style)
         })
     }
@@ -639,6 +644,7 @@ impl GlyphAtlas {
     fn resolve_os_fallback_with_style_resolver<F>(
         &mut self,
         used_shaping: Shaping,
+        remaining_queries: &mut usize,
         resolve_style: F,
     ) -> FallbackResolution
     where
@@ -665,7 +671,6 @@ impl GlyphAtlas {
             needs_advanced_reshape: false,
             hit_query_cap: overflowed_collect,
         };
-        let mut queries_this_pass = 0_usize;
 
         for idx in 0..self.os_fallback.missing_scratch.len() {
             let req = self.os_fallback.missing_scratch[idx];
@@ -690,12 +695,12 @@ impl GlyphAtlas {
                 outcome.needs_advanced_reshape = true;
                 continue;
             }
-            if queries_this_pass >= MAX_OS_QUERIES_PER_PASS {
+            if *remaining_queries == 0 {
                 outcome.hit_query_cap = true;
                 break;
             }
 
-            queries_this_pass += 1;
+            *remaining_queries -= 1;
             self.os_fallback.os_query_count = self.os_fallback.os_query_count.saturating_add(1);
             let query = OsFallbackQuery {
                 ch: req.ch,

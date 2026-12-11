@@ -54,6 +54,7 @@ export default defineConfig({
           items: [
             { label: 'Components (.ravia / .razor)', slug: 'components' },
             { label: 'Lifecycle, state & @key', slug: 'components/lifecycle-and-state' },
+            { label: 'Generics, Directives & Logical RTL', slug: 'guides/generics-directives-and-rtl-tokens' },
             { label: 'Events, focus & keyboard', slug: 'components/events-and-focus' },
             { label: 'ErrorBoundary & Text Editing (Undo/UAX #29)', slug: 'components/error-boundary-and-text-editing' },
             { label: 'Fluent FrameBuilder API', slug: 'components/fluent-builder' },
@@ -85,6 +86,7 @@ export default defineConfig({
           items: [
             { label: 'Tailwind utility reference', slug: 'styling/tailwind-tokens' },
             { label: 'Typography, RichText & SelectionArea', slug: 'styling/typography-richtext-selection' },
+            { label: 'BiDi, RTL Layout & Per-Side Borders', slug: 'guides/bidi-rtl-and-borders' },
             { label: 'Gradients, Crop, Rotation, SvgImage & Offscreen', slug: 'styling/visuals-svg-and-offscreen-export' },
             { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
             { label: 'Animations & transitions', slug: 'styling/animations' },

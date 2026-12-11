@@ -60,6 +60,14 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
     public readonly EquatableArray<LiteralParameterDescriptor> LiteralParameters;
     public readonly EquatableArray<InspectableMemberDescriptor> InspectableMembers;
     public readonly ComponentDiDescriptor Di;
+    public readonly EquatableArray<ComponentTypeParamDescriptor> TypeParameters;
+    public readonly EquatableArray<ComponentGenericParamDescriptor> GenericParameters;
+    public readonly EquatableArray<MemberTypeDescriptor> SelfMemberTypes;
+    public readonly EquatableArray<string> AsyncZeroArgMethods;
+    public readonly string? InheritsError;
+
+    public int Arity => TypeParameters.Length;
+    public bool IsGeneric => !TypeParameters.IsEmpty;
 
     public ComponentDescriptor(
         string @namespace,
@@ -75,7 +83,12 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         EquatableArray<TypedCallbackDescriptor> typedCallbacks = default,
         EquatableArray<LiteralParameterDescriptor> literalParameters = default,
         EquatableArray<InspectableMemberDescriptor> inspectableMembers = default,
-        ComponentDiDescriptor di = default)
+        ComponentDiDescriptor di = default,
+        EquatableArray<ComponentTypeParamDescriptor> typeParameters = default,
+        EquatableArray<ComponentGenericParamDescriptor> genericParameters = default,
+        EquatableArray<MemberTypeDescriptor> selfMemberTypes = default,
+        EquatableArray<string> asyncZeroArgMethods = default,
+        string? inheritsError = null)
     {
         Namespace = @namespace;
         Name = name;
@@ -91,6 +104,54 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         LiteralParameters = literalParameters;
         InspectableMembers = inspectableMembers;
         Di = di;
+        TypeParameters = typeParameters;
+        GenericParameters = genericParameters;
+        SelfMemberTypes = selfMemberTypes;
+        AsyncZeroArgMethods = asyncZeroArgMethods;
+        InheritsError = inheritsError;
+    }
+
+    public bool TryGetGenericParameter(string propertyName, out ComponentGenericParamDescriptor parameter)
+    {
+        for (int i = 0; i < GenericParameters.Length; i++)
+        {
+            if (string.Equals(GenericParameters[i].PropertyName, propertyName, StringComparison.Ordinal))
+            {
+                parameter = GenericParameters[i];
+                return true;
+            }
+        }
+
+        parameter = default;
+        return false;
+    }
+
+    public bool TryGetSelfMemberType(string memberName, out MemberTypeDescriptor member)
+    {
+        for (int i = 0; i < SelfMemberTypes.Length; i++)
+        {
+            if (string.Equals(SelfMemberTypes[i].MemberName, memberName, StringComparison.Ordinal))
+            {
+                member = SelfMemberTypes[i];
+                return true;
+            }
+        }
+
+        member = default;
+        return false;
+    }
+
+    public bool IsAsyncOrNonVoidZeroArgMethod(string targetPath)
+    {
+        for (int i = 0; i < AsyncZeroArgMethods.Length; i++)
+        {
+            if (string.Equals(AsyncZeroArgMethods[i], targetPath, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public bool TryGetLiteralParameter(string propertyName, out LiteralParameterDescriptor parameter)
@@ -166,11 +227,15 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         return false;
     }
 
-    public bool TryGetKeyedMethod(string targetPath, bool takesEvent, out KeyedMethodDescriptor method)
+    public bool TryGetKeyedMethod(string targetPath, bool takesEvent, out KeyedMethodDescriptor method) =>
+        TryGetKeyedMethod(targetPath, 1, takesEvent, out method);
+
+    public bool TryGetKeyedMethod(string targetPath, int argCount, bool takesEvent, out KeyedMethodDescriptor method)
     {
         for (int i = 0; i < KeyedMethods.Length; i++)
         {
-            if (KeyedMethods[i].TakesEvent == takesEvent &&
+            if (KeyedMethods[i].ArgCount == argCount &&
+                KeyedMethods[i].TakesEvent == takesEvent &&
                 string.Equals(KeyedMethods[i].TargetPath, targetPath, StringComparison.Ordinal))
             {
                 method = KeyedMethods[i];
@@ -196,7 +261,12 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
         TypedCallbacks.Equals(other.TypedCallbacks) &&
         LiteralParameters.Equals(other.LiteralParameters) &&
         InspectableMembers.Equals(other.InspectableMembers) &&
-        Di.Equals(other.Di);
+        Di.Equals(other.Di) &&
+        TypeParameters.Equals(other.TypeParameters) &&
+        GenericParameters.Equals(other.GenericParameters) &&
+        SelfMemberTypes.Equals(other.SelfMemberTypes) &&
+        AsyncZeroArgMethods.Equals(other.AsyncZeroArgMethods) &&
+        string.Equals(InheritsError, other.InheritsError, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => obj is ComponentDescriptor other && Equals(other);
 
@@ -218,6 +288,11 @@ internal readonly struct ComponentDescriptor : IEquatable<ComponentDescriptor>
             h = (h * 397) ^ LiteralParameters.GetHashCode();
             h = (h * 397) ^ InspectableMembers.GetHashCode();
             h = (h * 397) ^ Di.GetHashCode();
+            h = (h * 397) ^ TypeParameters.GetHashCode();
+            h = (h * 397) ^ GenericParameters.GetHashCode();
+            h = (h * 397) ^ SelfMemberTypes.GetHashCode();
+            h = (h * 397) ^ AsyncZeroArgMethods.GetHashCode();
+            h = (h * 397) ^ (InheritsError is null ? 0 : StringComparer.Ordinal.GetHashCode(InheritsError));
             return h;
         }
     }
@@ -250,8 +325,19 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         string tagName,
         string currentNamespace,
         EquatableArray<string> usings,
-        out ComponentDescriptor descriptor)
+        out ComponentDescriptor descriptor) =>
+        TryResolveComponent(tagName, currentNamespace, usings, passedAttributeNames: null, out descriptor, out _);
+
+    /// <summary>Resolves a component tag name with arity overload precedence (explicit <c>T*</c> attrs, non-generic preference, or generic-only parameter matching).</summary>
+    public bool TryResolveComponent(
+        string tagName,
+        string currentNamespace,
+        EquatableArray<string> usings,
+        IReadOnlyCollection<string>? passedAttributeNames,
+        out ComponentDescriptor descriptor,
+        out bool isAmbiguousGeneric)
     {
+        isAmbiguousGeneric = false;
         if (Components.IsEmpty || string.IsNullOrEmpty(tagName))
         {
             descriptor = default;
@@ -268,28 +354,16 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             }
 
             string targetName = tagName.Substring(lastDot + 1);
-            for (int i = 0; i < Components.Length; i++)
-            {
-                ComponentDescriptor c = Components[i];
-                if (string.Equals(c.Name, targetName, StringComparison.Ordinal) &&
-                    string.Equals(c.Namespace, targetNs, StringComparison.Ordinal))
-                {
-                    descriptor = c;
-                    return true;
-                }
-            }
-
-            descriptor = default;
-            return false;
+            return TryFindBestOverload(targetNs, targetName, passedAttributeNames, out descriptor, out isAmbiguousGeneric);
         }
 
         // 1. Exact match in current namespace (or enclosing parent namespaces).
         string nsProbe = currentNamespace;
         while (!string.IsNullOrEmpty(nsProbe))
         {
-            if (TryFindExact(nsProbe, tagName, out descriptor))
+            if (TryFindBestOverload(nsProbe, tagName, passedAttributeNames, out descriptor, out isAmbiguousGeneric) || isAmbiguousGeneric)
             {
-                return true;
+                return !isAmbiguousGeneric;
             }
 
             int dot = nsProbe.LastIndexOf('.');
@@ -305,22 +379,22 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 usingNs = usingNs.Substring("global::".Length);
             }
 
-            if (TryFindExact(usingNs, tagName, out descriptor))
+            if (TryFindBestOverload(usingNs, tagName, passedAttributeNames, out descriptor, out isAmbiguousGeneric) || isAmbiguousGeneric)
             {
-                return true;
+                return !isAmbiguousGeneric;
             }
         }
 
         // 3. Implicit Ravia namespace.
-        if (TryFindExact("Ravia", tagName, out descriptor))
+        if (TryFindBestOverload("Ravia", tagName, passedAttributeNames, out descriptor, out isAmbiguousGeneric) || isAmbiguousGeneric)
         {
-            return true;
+            return !isAmbiguousGeneric;
         }
 
         // 4. Global namespace.
-        if (TryFindExact(string.Empty, tagName, out descriptor))
+        if (TryFindBestOverload(string.Empty, tagName, passedAttributeNames, out descriptor, out isAmbiguousGeneric) || isAmbiguousGeneric)
         {
-            return true;
+            return !isAmbiguousGeneric;
         }
 
         descriptor = default;
@@ -329,26 +403,17 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
 
     /// <summary>Resolves metadata for the component currently being emitted.</summary>
     public bool TryResolveSelf(string currentNamespace, string componentName, out ComponentDescriptor descriptor) =>
-        TryFindExact(currentNamespace, componentName, out descriptor);
+        TryResolveSelf(currentNamespace, componentName, arity: 0, out descriptor);
 
-    /// <summary>Extracts fragment and style metadata directly from a single document's <c>@code</c> blocks (used as a fallback when no compilation table was supplied).</summary>
-    public static ComponentDescriptor ExtractSelfDescriptor(
-        RazorDocumentModel doc,
-        EquatableArray<string> generatedLocalizationTypes = default)
-    {
-        var builder = new ComponentBuilder();
-        ExtractFromCodeBlocks(doc, compilation: null, builder, CancellationToken.None);
-        ExtractDiFromDocument(doc, compilation: null, builder, CancellationToken.None, generatedLocalizationTypes);
-        return builder.Build(doc.Namespace, doc.ComponentName);
-    }
-
-    private bool TryFindExact(string ns, string name, out ComponentDescriptor descriptor)
+    /// <summary>Resolves metadata for the component currently being emitted with explicit generic arity.</summary>
+    public bool TryResolveSelf(string currentNamespace, string componentName, int arity, out ComponentDescriptor descriptor)
     {
         for (int i = 0; i < Components.Length; i++)
         {
             ComponentDescriptor c = Components[i];
-            if (string.Equals(c.Name, name, StringComparison.Ordinal) &&
-                string.Equals(c.Namespace, ns, StringComparison.Ordinal))
+            if (c.Arity == arity &&
+                string.Equals(c.Name, componentName, StringComparison.Ordinal) &&
+                string.Equals(c.Namespace, currentNamespace, StringComparison.Ordinal))
             {
                 descriptor = c;
                 return true;
@@ -359,6 +424,18 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         return false;
     }
 
+    /// <summary>Extracts fragment and style metadata directly from a single document's <c>@code</c> blocks (used as a fallback when no compilation table was supplied).</summary>
+    public static ComponentDescriptor ExtractSelfDescriptor(
+        RazorDocumentModel doc,
+        EquatableArray<string> generatedLocalizationTypes = default)
+    {
+        var builder = new ComponentBuilder();
+        PopulateDocTypeParams(doc, compilation: null, builder);
+        ExtractFromCodeBlocks(doc, compilation: null, builder, CancellationToken.None);
+        ExtractDiFromDocument(doc, compilation: null, builder, CancellationToken.None, generatedLocalizationTypes);
+        return builder.Build(doc.Namespace, doc.ComponentName);
+    }
+
     /// <summary>Builds a value-equatable <see cref="ComponentMetadataTable"/> from a Roslyn <see cref="Compilation"/> and parsed peer <c>.ravia</c> documents.</summary>
     public static ComponentMetadataTable Build(
         Compilation? compilation,
@@ -366,11 +443,12 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         CancellationToken cancellationToken = default,
         EquatableArray<string> generatedLocalizationTypes = default)
     {
-        var builders = new Dictionary<(string Namespace, string Name), ComponentBuilder>(16);
+        var builders = new Dictionary<(string Namespace, string Name, int Arity), ComponentBuilder>(16);
 
-        // 1. Collect all peer .ravia component names (so .ravia.cs partial classes without explicit `: RaviaComponent` are recognized!).
-        var knownRaviaPartials = new HashSet<(string Namespace, string Name)>();
-        var peerRaviaInjectOwners = new HashSet<(string Namespace, string Name)>();
+        // 1. Collect all peer .ravia component names (keyed by Namespace, Name, Arity).
+        var knownRaviaPartials = new HashSet<(string Namespace, string Name, int Arity)>();
+        var peerRaviaInjectOwners = new HashSet<(string Namespace, string Name, int Arity)>();
+        var peerDocMap = new Dictionary<(string Namespace, string Name, int Arity), RazorDocumentModel>(peerDocuments.Count);
         for (int i = 0; i < peerDocuments.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -380,9 +458,11 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 continue;
             }
 
-            var key = (doc.Namespace, doc.ComponentName);
+            var key = (doc.Namespace, doc.ComponentName, doc.TypeParams.Length);
             knownRaviaPartials.Add(key);
+            peerDocMap[key] = doc;
             ComponentBuilder builder = GetOrCreate(builders, key);
+            PopulateDocTypeParams(doc, compilation, builder);
             ExtractFromCodeBlocks(doc, compilation, builder, cancellationToken);
             ExtractDiFromDocument(doc, compilation, builder, cancellationToken, generatedLocalizationTypes);
             if (builder.HasInjectProperties)
@@ -392,6 +472,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         }
 
         // 2. Scan Roslyn Compilation symbols (current assembly + all referenced assemblies).
+        KnownMetadataSymbols symbols = default;
         if (compilation is not null)
         {
             INamedTypeSymbol? raviaComponentSymbol = compilation.GetTypeByMetadataName("Ravia.RaviaComponent");
@@ -410,7 +491,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
 
             if (raviaComponentSymbol is not null && paramAttrSymbol is not null)
             {
-                var symbols = new KnownMetadataSymbols(
+                symbols = new KnownMetadataSymbols(
                     raviaComponentSymbol,
                     paramAttrSymbol,
                     cascadingAttrSymbol,
@@ -436,13 +517,36 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             }
         }
 
+        // 3. Walk @inherits base classes (peer .ravia or C# symbols) with cycle & validity checks.
+        for (int i = 0; i < peerDocuments.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RazorDocumentModel doc = peerDocuments[i];
+            if (doc.IsImportsFile || doc.Inherits is null)
+            {
+                continue;
+            }
+
+            var key = (doc.Namespace, doc.ComponentName, doc.TypeParams.Length);
+            ComponentBuilder builder = GetOrCreate(builders, key);
+            ResolveAndWalkInheritsBase(
+                doc,
+                compilation,
+                in symbols,
+                peerDocMap,
+                knownRaviaPartials,
+                peerRaviaInjectOwners,
+                builder,
+                cancellationToken);
+        }
+
         if (builders.Count == 0)
         {
             return Empty;
         }
 
         var list = new List<ComponentDescriptor>(builders.Count);
-        foreach (KeyValuePair<(string Namespace, string Name), ComponentBuilder> kvp in builders)
+        foreach (KeyValuePair<(string Namespace, string Name, int Arity), ComponentBuilder> kvp in builders)
         {
             list.Add(kvp.Value.Build(kvp.Key.Namespace, kvp.Key.Name));
         }
@@ -450,19 +554,38 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         list.Sort(static (a, b) =>
         {
             int cmp = StringComparer.Ordinal.Compare(a.Namespace, b.Namespace);
-            return cmp != 0 ? cmp : StringComparer.Ordinal.Compare(a.Name, b.Name);
+            if (cmp != 0) return cmp;
+            cmp = StringComparer.Ordinal.Compare(a.Name, b.Name);
+            return cmp != 0 ? cmp : a.Arity.CompareTo(b.Arity);
         });
 
         return new ComponentMetadataTable(EquatableArray<ComponentDescriptor>.FromList(list));
+    }
+
+    private static void PopulateDocTypeParams(RazorDocumentModel doc, Compilation? compilation, ComponentBuilder builder)
+    {
+        if (doc.TypeParams.IsEmpty)
+        {
+            return;
+        }
+
+        var list = new List<ComponentTypeParamDescriptor>(doc.TypeParams.Length);
+        for (int i = 0; i < doc.TypeParams.Length; i++)
+        {
+            string? resolvedClause = ResolveConstraintClauseTypes(doc.TypeParams[i].ConstraintClause, doc, compilation);
+            list.Add(new ComponentTypeParamDescriptor(doc.TypeParams[i].Name, resolvedClause));
+        }
+
+        builder.SetTypeParameters(list);
     }
 
     private static void ScanNamespace(
         INamespaceSymbol ns,
         Compilation compilation,
         in KnownMetadataSymbols symbols,
-        HashSet<(string Namespace, string Name)> knownRaviaPartials,
-        HashSet<(string Namespace, string Name)> peerRaviaInjectOwners,
-        Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
+        HashSet<(string Namespace, string Name, int Arity)> knownRaviaPartials,
+        HashSet<(string Namespace, string Name, int Arity)> peerRaviaInjectOwners,
+        Dictionary<(string Namespace, string Name, int Arity), ComponentBuilder> builders,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -492,13 +615,13 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         INamedTypeSymbol type,
         Compilation compilation,
         in KnownMetadataSymbols symbols,
-        HashSet<(string Namespace, string Name)> knownRaviaPartials,
-        HashSet<(string Namespace, string Name)> peerRaviaInjectOwners,
-        Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
+        HashSet<(string Namespace, string Name, int Arity)> knownRaviaPartials,
+        HashSet<(string Namespace, string Name, int Arity)> peerRaviaInjectOwners,
+        Dictionary<(string Namespace, string Name, int Arity), ComponentBuilder> builders,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (type.TypeKind != TypeKind.Class || type.Arity != 0)
+        if (type.TypeKind != TypeKind.Class)
         {
             return;
         }
@@ -506,7 +629,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         string nsName = type.ContainingNamespace is { IsGlobalNamespace: false } cns
             ? cns.ToDisplayString()
             : string.Empty;
-        var key = (nsName, type.Name);
+        var key = (nsName, type.Name, type.Arity);
         bool isComponent = InheritsFrom(type, symbols.RaviaComponent) || knownRaviaPartials.Contains(key);
         if (!isComponent)
         {
@@ -514,6 +637,18 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         }
 
         ComponentBuilder builder = GetOrCreate(builders, key);
+        if (type.Arity > 0)
+        {
+            var tps = new List<ComponentTypeParamDescriptor>(type.Arity);
+            for (int i = 0; i < type.TypeParameters.Length; i++)
+            {
+                ITypeParameterSymbol tp = type.TypeParameters[i];
+                tps.Add(new ComponentTypeParamDescriptor(tp.Name, FormatTypeParameterConstraintClause(tp)));
+            }
+
+            builder.SetTypeParameters(tps);
+        }
+
         if (type.BaseType is not null &&
             type.BaseType.SpecialType != SpecialType.System_Object &&
             !SymbolEqualityComparer.Default.Equals(type.BaseType, symbols.RaviaComponent))
@@ -528,72 +663,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             bool isSelfType = SymbolEqualityComparer.Default.Equals(cur, type);
             ExtractM4TypeMembers(cur, isSelfType, in symbols, builder);
             ExtractDiagnosticsTypeMembers(cur, isSelfType, type.ContainingAssembly, in symbols, builder);
-
-            foreach (ISymbol member in cur.GetMembers())
-            {
-                if (member is not IPropertySymbol prop || prop.IsStatic || prop.SetMethod is null)
-                {
-                    continue;
-                }
-
-                if (!HasParameterAttribute(prop, symbols.ParameterAttr))
-                {
-                    continue;
-                }
-
-                ITypeSymbol propType = prop.Type;
-                if (propType is INamedTypeSymbol nullable &&
-                    nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
-                    nullable.TypeArguments.Length == 1)
-                {
-                    propType = nullable.TypeArguments[0];
-                }
-
-                if (string.Equals(prop.Name, "Style", StringComparison.Ordinal) &&
-                    symbols.StyleOverride is not null &&
-                    SymbolEqualityComparer.Default.Equals(propType, symbols.StyleOverride))
-                {
-                    builder.HasStyleOverrideParameter = true;
-                }
-                else if (symbols.RenderFragment is not null &&
-                         SymbolEqualityComparer.Default.Equals(propType, symbols.RenderFragment))
-                {
-                    builder.AddFragment(new FragmentSlotDescriptor(prop.Name, isTyped: false, contextTypeName: null), preferExisting: false);
-                }
-                else if (symbols.RenderFragmentGeneric is not null &&
-                         propType is INamedTypeSymbol genericFrag &&
-                         genericFrag.IsGenericType &&
-                         SymbolEqualityComparer.Default.Equals(genericFrag.OriginalDefinition, symbols.RenderFragmentGeneric) &&
-                         genericFrag.TypeArguments.Length == 1)
-                {
-                    string ctxType = genericFrag.TypeArguments[0].ToDisplayString(FullyQualifiedWithNullability);
-                    builder.AddFragment(new FragmentSlotDescriptor(prop.Name, isTyped: true, contextTypeName: ctxType), preferExisting: false);
-                }
-                else if (symbols.RaviaCallback is not null &&
-                         SymbolEqualityComparer.Default.Equals(propType, symbols.RaviaCallback))
-                {
-                    builder.AddCallbackProperty(prop.Name);
-                }
-                else if (symbols.RaviaCallbackGeneric is not null &&
-                         propType is INamedTypeSymbol genericCb &&
-                         genericCb.IsGenericType &&
-                         SymbolEqualityComparer.Default.Equals(genericCb.OriginalDefinition, symbols.RaviaCallbackGeneric) &&
-                         genericCb.TypeArguments.Length == 1)
-                {
-                    string valType = genericCb.TypeArguments[0].ToDisplayString(FullyQualifiedWithNullability);
-                    builder.AddTypedCallback(new TypedCallbackDescriptor(prop.Name, valType), preferExisting: false);
-                    if (prop.Name.EndsWith("Changed", StringComparison.Ordinal) &&
-                        prop.Name.Length > "Changed".Length)
-                    {
-                        string boundProp = prop.Name.Substring(0, prop.Name.Length - "Changed".Length);
-                        builder.AddBindableCallback(new BindableCallbackDescriptor(boundProp, valType, prop.Name), preferExisting: false);
-                    }
-                }
-                else if (TryCreateLiteralParameterDescriptor(prop.Name, propType, out LiteralParameterDescriptor litDesc))
-                {
-                    builder.AddLiteralParameter(litDesc, preferExisting: false);
-                }
-            }
+            ExtractParametersFromTypeSymbol(cur, in symbols, builder);
         }
     }
 
@@ -638,7 +708,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 continue;
             }
 
-            string wrapped = "class __RaviaProbe {\n" + code + "\n}";
+            string wrapped = FormatProbeClassHeader("__RaviaProbe", doc.TypeParams) + " {\n" + code + "\n}";
             SyntaxTree tree = CSharpSyntaxTree.ParseText(wrapped, cancellationToken: ct);
             SyntaxNode root = tree.GetRoot(ct);
             ExtractM4FromCodeBlockSyntax(root, doc, compilation, builder);
@@ -651,6 +721,9 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 }
 
                 string propName = prop.Identifier.ValueText;
+                string paramTemplate = ResolveTypeSyntaxWithTypeParams(prop.Type, doc, compilation);
+                builder.AddGenericParameter(new ComponentGenericParamDescriptor(propName, paramTemplate), preferExisting: true);
+
                 TypeSyntax propType = prop.Type;
                 if (propType is NullableTypeSyntax nullableType)
                 {
@@ -671,9 +744,9 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                 {
                     builder.AddCallbackProperty(propName);
                 }
-                else if (TryExtractGenericRenderFragmentArg(propType, out string? ctxTypeName) && ctxTypeName is not null)
+                else if (TryExtractGenericRenderFragmentArg(propType, out TypeSyntax? ctxTypeSyntax) && ctxTypeSyntax is not null)
                 {
-                    string resolvedType = ResolveContextTypeName(ctxTypeName, doc, compilation);
+                    string resolvedType = ResolveTypeSyntaxWithTypeParams(ctxTypeSyntax, doc, compilation);
                     builder.AddFragment(new FragmentSlotDescriptor(propName, isTyped: true, contextTypeName: resolvedType), preferExisting: true);
                 }
                 else if (TryCreateLiteralParameterDescriptorFromSyntax(propName, propType, doc, compilation, out LiteralParameterDescriptor litDesc))
@@ -690,6 +763,11 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         Compilation? compilation,
         EquatableArray<string> generatedLocalizationTypes = default)
     {
+        if (IsDeclaredTypeParameter(rawTypeName, doc))
+        {
+            return rawTypeName.Trim();
+        }
+
         if (Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.TryResolveTypeName(
             rawTypeName, doc, generatedLocalizationTypes, out string generatedFqn))
         {
@@ -768,7 +846,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         string.Equals(typeText, "Ravia." + targetName, StringComparison.Ordinal) ||
         string.Equals(typeText, "global::Ravia." + targetName, StringComparison.Ordinal);
 
-    private static bool TryExtractGenericRenderFragmentArg(TypeSyntax typeSyntax, out string? argType)
+    private static bool TryExtractGenericRenderFragmentArg(TypeSyntax typeSyntax, out TypeSyntax? argType)
     {
         GenericNameSyntax? generic = typeSyntax switch
         {
@@ -782,7 +860,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             string.Equals(generic.Identifier.ValueText, "RenderFragment", StringComparison.Ordinal) &&
             generic.TypeArgumentList.Arguments.Count == 1)
         {
-            argType = generic.TypeArgumentList.Arguments[0].ToString().Trim();
+            argType = generic.TypeArgumentList.Arguments[0];
             return true;
         }
 
@@ -791,8 +869,8 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
     }
 
     private static ComponentBuilder GetOrCreate(
-        Dictionary<(string Namespace, string Name), ComponentBuilder> builders,
-        (string Namespace, string Name) key)
+        Dictionary<(string Namespace, string Name, int Arity), ComponentBuilder> builders,
+        (string Namespace, string Name, int Arity) key)
     {
         if (!builders.TryGetValue(key, out ComponentBuilder? builder))
         {

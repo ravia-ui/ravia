@@ -356,6 +356,48 @@ fn sd_ellipse_norm(p: vec2<f32>, r: vec2<f32>) -> f32 {
     return k0 * (k0 - 1.0) / max(k1, 1e-6);
 }
 
+// Exact CSS Backgrounds & Borders Level 3 elliptical inner-corner SDF for per-side borders
+// `b = [top, right, bottom, left]` with outward `pad` on zero-width sides (0.0 phantom bleed).
+fn sd_asymmetric_border_inner_dist(
+    p: vec2<f32>,
+    half_size: vec2<f32>,
+    radii: vec4<f32>,
+    b: vec4<f32>,
+    aa: f32,
+) -> f32 {
+    let pad = 4.0 / max(aa, 1e-3) + 2.0;
+    let in_top = select(-half_size.y - pad, -half_size.y + b.x, b.x > 0.0);
+    let in_right = select(half_size.x + pad, half_size.x - b.y, b.y > 0.0);
+    let in_bot = select(half_size.y + pad, half_size.y - b.z, b.z > 0.0);
+    let in_left = select(-half_size.x - pad, -half_size.x + b.w, b.w > 0.0);
+
+    if in_left >= in_right || in_top >= in_bot {
+        return 1e4;
+    }
+
+    let in_center = vec2<f32>((in_left + in_right) * 0.5, (in_top + in_bot) * 0.5);
+    let in_half = vec2<f32>((in_right - in_left) * 0.5, (in_bot - in_top) * 0.5);
+    let rq = abs(p - in_center) - in_half;
+    let rect_inner_dist = min(max(rq.x, rq.y), 0.0) + length(max(rq, vec2<f32>(0.0)));
+
+    let is_left = p.x < 0.0;
+    let is_top = p.y < 0.0;
+    let r_top = select(radii.y, radii.x, is_left);
+    let r_bot = select(radii.z, radii.w, is_left);
+    let raw_r = select(r_bot, r_top, is_top);
+    let r = clamp(raw_r, 0.0, min(half_size.x, half_size.y));
+    let b_h = select(b.y, b.w, is_left);
+    let b_v = select(b.z, b.x, is_top);
+
+    let q = abs(p) - (half_size - vec2<f32>(r));
+    if q.x > 0.0 && q.y > 0.0 && (b_h > 0.0 || b_v > 0.0) && (r - b_h) >= 0.5 && (r - b_v) >= 0.5 {
+        let ell_dist = sd_ellipse_norm(q, vec2<f32>(r - b_h, r - b_v));
+        return max(ell_dist, rect_inner_dist);
+    }
+
+    return rect_inner_dist;
+}
+
 // Perimeter arc-length coordinate `s` around a rounded rectangle for crisp corner-wrapping dashes.
 fn rrect_perimeter_pos(p: vec2<f32>, half_size: vec2<f32>, raw_r: f32) -> f32 {
     let r = clamp(raw_r, 0.0, min(half_size.x, half_size.y));
@@ -450,6 +492,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         var fade = 1.0;
         if in.params.y > in.params.x {
             fade = fade * clamp((in.params.y - unrotated_px.x) / (in.params.y - in.params.x), 0.0, 1.0);
+        } else if in.params.x > in.params.y {
+            fade = fade * clamp((unrotated_px.x - in.params.y) / (in.params.x - in.params.y), 0.0, 1.0);
         }
         if in.params.w > in.params.z {
             fade = fade * clamp((in.params.w - unrotated_px.y) / (in.params.w - in.params.z), 0.0, 1.0);
@@ -695,11 +739,27 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
-    let border_width = max(0.0, in.params.x);
-    if border_width > 0.0 {
+    let b = max(in.params, vec4<f32>(0.0));
+    let max_b = max(max(b.x, b.y), max(b.z, b.w));
+    if max_b > 0.0 {
         let border_color = resolve_color(secondary_palette, in.packed_colors.z);
-        let inner_dist = dist + border_width;
-        let border_mix = clamp(0.5 + inner_dist * aa, 0.0, 1.0);
+        var border_mix = 0.0;
+        if b.x == b.y && b.y == b.z && b.z == b.w {
+            let inner_dist = dist + b.x;
+            border_mix = clamp(0.5 + inner_dist * aa, 0.0, 1.0);
+        } else {
+            let inner_dist = sd_asymmetric_border_inner_dist(
+                in.local_px,
+                half_size,
+                in.radii_or_uv,
+                b,
+                aa,
+            );
+            border_mix = min(
+                clamp(0.5 + inner_dist * aa, 0.0, 1.0),
+                clamp((inner_dist - dist) * aa, 0.0, 1.0),
+            );
+        }
         // Porter-Duff source-over: composite border over quad fill so translucent or zero-alpha
         // borders never punch transparent holes through opaque card/badge backgrounds.
         let border_a = border_color.a * border_mix;

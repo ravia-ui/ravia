@@ -1,0 +1,68 @@
+@using System
+@typeparam TItem where TItem : IEquatable<TItem>
+@inherits SelectableListBase<TItem>
+
+<Col Class="gap-1.5">
+    @if (Items.Length == 0)
+    {
+        <Text Class="text-xs text-secondary">No items</Text>
+    }
+    else
+    {
+        @for (int rowIdx = 0; rowIdx < Items.Length; rowIdx++)
+        {
+            <Button @key="rowIdx"
+                    OnClick="() => PickRow(Items[rowIdx], rowIdx)"
+                    Class="@(IsItemSelected(Items[rowIdx]) ? "ps-4 pe-3 py-2 rounded-s-lg rounded-ee-md bg-brand-teal/20 border-s-4 border-brand-teal items-center" : "ps-4 pe-3 py-2 rounded-s-lg bg-surface-elevated border-s-2 border-subtle items-center")">
+                <Row Class="w-full items-center gap-2">
+                    @if (ItemTemplate.HasValue)
+                    {
+                        @ItemTemplate(Items[rowIdx])
+                    }
+                    else if (Items[rowIdx] is string s)
+                    {
+                        <Text Class="text-xs font-semibold text-primary">@s</Text>
+                    }
+                    else if (Items[rowIdx] is int iv)
+                    {
+                        <Text Class="text-xs font-semibold text-primary">@iv</Text>
+                    }
+                    <Box Class="ms-auto">
+                        <Text Class="text-xs text-secondary">#@rowIdx</Text>
+                    </Box>
+                </Row>
+            </Button>
+        }
+    }
+</Col>
+
+@code {
+    [Parameter] public TItem[] Items { get; set; } = Array.Empty<TItem>();
+    [Parameter] public RenderFragment<TItem> ItemTemplate { get; set; }
+    [Parameter] public RaviaCallback<TItem> OnPicked { get; set; }
+
+    public int PickCount { get; private set; }
+    public int LastPickedRow { get; private set; } = -1;
+
+    public void SelectFirst()
+    {
+        if (Items.Length > 0)
+        {
+            PickRow(Items[0], 0);
+        }
+    }
+
+    private void PickRow(TItem item, int rowIndex)
+    {
+        PickCount++;
+        LastPickedRow = rowIndex;
+        if (OnPicked.HasValue)
+        {
+            OnPicked.Invoke(item);
+        }
+        else
+        {
+            SelectedChanged.Invoke(item);
+        }
+    }
+}

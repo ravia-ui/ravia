@@ -23,8 +23,9 @@ internal static partial class TailwindParser
         CustomThemeModel customTheme = default)
     {
         var spec = new CompiledStyleSpec();
-        ApplyTokenListWithSpans(tokenList, spec, attrSpan, 0, tokenList, diagnostics, customTheme);
+        ApplyTokenListWithSpans(tokenList, spec, attrSpan, 0, tokenList, diagnostics, customTheme, resolveLogicalAsRtl: false);
         FinalizeShadowColors(spec);
+        ReplayRtlPeerIfLogical(spec, tokenList, attrSpan, 0, tokenList, customTheme);
         return spec;
     }
 
@@ -95,10 +96,22 @@ internal static partial class TailwindParser
         CompiledStyleSpec spec,
         SourceSpan attrSpan,
         List<RazorDiagnosticInfo>? diagnostics,
-        CustomThemeModel customTheme = default)
+        CustomThemeModel customTheme = default,
+        bool resolveLogicalAsRtl = false)
     {
         if (!TryResolveTokenTarget(fullToken, spec, attrSpan, diagnostics, out StyleDelta target, out string token, out bool isVariant))
         {
+            return;
+        }
+
+        if (TryApplyRtlAndBorderToken(token, target, isVariant, resolveLogicalAsRtl, out string? rtlBorderMalformed))
+        {
+            return;
+        }
+
+        if (rtlBorderMalformed is not null)
+        {
+            diagnostics?.Add(new RazorDiagnosticInfo("RAV012", attrSpan, fullToken, rtlBorderMalformed));
             return;
         }
 
@@ -334,10 +347,11 @@ internal static partial class TailwindParser
                 d.TextOverflow = "Ellipsis";
                 return true;
 
-            case "border": d.BorderWidth = 1f; return true;
-            case "border-0": d.BorderWidth = 0f; return true;
-            case "border-2": d.BorderWidth = 2f; return true;
-            case "border-4": d.BorderWidth = 4f; return true;
+            case "border": d.BorderWidth = 1f; d.ClearPerSideBorders(); return true;
+            case "border-0": d.BorderWidth = 0f; d.ClearPerSideBorders(); return true;
+            case "border-2": d.BorderWidth = 2f; d.ClearPerSideBorders(); return true;
+            case "border-4": d.BorderWidth = 4f; d.ClearPerSideBorders(); return true;
+            case "border-8": d.BorderWidth = 8f; d.ClearPerSideBorders(); return true;
 
             case "shadow-none":
                 d.ShadowOffsetX = 0f;
@@ -461,6 +475,7 @@ internal static partial class TailwindParser
                 if (TailwindTokenTables.TryParseArbitraryPixels(val, out float arbBw, out malformedReason))
                 {
                     d.BorderWidth = arbBw;
+                    d.ClearPerSideBorders();
                     return true;
                 }
 
@@ -536,7 +551,7 @@ internal static partial class TailwindParser
 
         if (TryMatchPrefix(token, "m-", out val))
         {
-            if (TailwindTokenTables.TryParseSpacingValue(val, out float px, out malformedReason, allowNegative: true))
+            if (TailwindTokenTables.TryParseSpacingValue(val, out float px, out malformedReason, allowNegative: true, allowAuto: true))
             {
                 d.MarginTop = d.MarginRight = d.MarginBottom = d.MarginLeft = px;
                 return true;
@@ -547,7 +562,7 @@ internal static partial class TailwindParser
 
         if (TryMatchPrefix(token, "mx-", out val))
         {
-            if (TailwindTokenTables.TryParseSpacingValue(val, out float px, out malformedReason, allowNegative: true))
+            if (TailwindTokenTables.TryParseSpacingValue(val, out float px, out malformedReason, allowNegative: true, allowAuto: true))
             {
                 d.MarginLeft = d.MarginRight = px;
                 return true;
@@ -558,7 +573,7 @@ internal static partial class TailwindParser
 
         if (TryMatchPrefix(token, "my-", out val))
         {
-            if (TailwindTokenTables.TryParseSpacingValue(val, out float px, out malformedReason, allowNegative: true))
+            if (TailwindTokenTables.TryParseSpacingValue(val, out float px, out malformedReason, allowNegative: true, allowAuto: true))
             {
                 d.MarginTop = d.MarginBottom = px;
                 return true;
@@ -567,22 +582,22 @@ internal static partial class TailwindParser
             return false;
         }
 
-        if (TryMatchPrefix(token, "mt-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float mt, out malformedReason, allowNegative: true)) { d.MarginTop = mt; return true; } return false; }
-        if (TryMatchPrefix(token, "mr-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float mr, out malformedReason, allowNegative: true)) { d.MarginRight = mr; return true; } return false; }
-        if (TryMatchPrefix(token, "mb-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float mb, out malformedReason, allowNegative: true)) { d.MarginBottom = mb; return true; } return false; }
-        if (TryMatchPrefix(token, "ml-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ml, out malformedReason, allowNegative: true)) { d.MarginLeft = ml; return true; } return false; }
+        if (TryMatchPrefix(token, "mt-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float mt, out malformedReason, allowNegative: true, allowAuto: true)) { d.MarginTop = mt; return true; } return false; }
+        if (TryMatchPrefix(token, "mr-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float mr, out malformedReason, allowNegative: true, allowAuto: true)) { d.MarginRight = mr; return true; } return false; }
+        if (TryMatchPrefix(token, "mb-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float mb, out malformedReason, allowNegative: true, allowAuto: true)) { d.MarginBottom = mb; return true; } return false; }
+        if (TryMatchPrefix(token, "ml-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ml, out malformedReason, allowNegative: true, allowAuto: true)) { d.MarginLeft = ml; return true; } return false; }
 
         if (TryMatchPrefix(token, "gap-x-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float gx, out malformedReason)) { d.GapColumn = gx; return true; } return false; }
         if (TryMatchPrefix(token, "gap-y-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float gy, out malformedReason)) { d.GapRow = gy; return true; } return false; }
         if (TryMatchPrefix(token, "gap-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float g, out malformedReason)) { d.GapRow = d.GapColumn = g; return true; } return false; }
 
-        if (TryMatchPrefix(token, "inset-x-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ix, out malformedReason, allowNegative: true)) { d.InsetLeft = d.InsetRight = ix; return true; } return false; }
-        if (TryMatchPrefix(token, "inset-y-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float iy, out malformedReason, allowNegative: true)) { d.InsetTop = d.InsetBottom = iy; return true; } return false; }
-        if (TryMatchPrefix(token, "inset-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ia, out malformedReason, allowNegative: true)) { d.InsetTop = d.InsetRight = d.InsetBottom = d.InsetLeft = ia; return true; } return false; }
-        if (TryMatchPrefix(token, "top-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float it, out malformedReason, allowNegative: true)) { d.InsetTop = it; return true; } return false; }
-        if (TryMatchPrefix(token, "right-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ir, out malformedReason, allowNegative: true)) { d.InsetRight = ir; return true; } return false; }
-        if (TryMatchPrefix(token, "bottom-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ib, out malformedReason, allowNegative: true)) { d.InsetBottom = ib; return true; } return false; }
-        if (TryMatchPrefix(token, "left-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float il, out malformedReason, allowNegative: true)) { d.InsetLeft = il; return true; } return false; }
+        if (TryMatchPrefix(token, "inset-x-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ix, out malformedReason, allowNegative: true, allowAuto: true)) { d.InsetLeft = d.InsetRight = ix; return true; } return false; }
+        if (TryMatchPrefix(token, "inset-y-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float iy, out malformedReason, allowNegative: true, allowAuto: true)) { d.InsetTop = d.InsetBottom = iy; return true; } return false; }
+        if (TryMatchPrefix(token, "inset-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ia, out malformedReason, allowNegative: true, allowAuto: true)) { d.InsetTop = d.InsetRight = d.InsetBottom = d.InsetLeft = ia; return true; } return false; }
+        if (TryMatchPrefix(token, "top-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float it, out malformedReason, allowNegative: true, allowAuto: true)) { d.InsetTop = it; return true; } return false; }
+        if (TryMatchPrefix(token, "right-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ir, out malformedReason, allowNegative: true, allowAuto: true)) { d.InsetRight = ir; return true; } return false; }
+        if (TryMatchPrefix(token, "bottom-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float ib, out malformedReason, allowNegative: true, allowAuto: true)) { d.InsetBottom = ib; return true; } return false; }
+        if (TryMatchPrefix(token, "left-", out val)) { if (TailwindTokenTables.TryParseSpacingValue(val, out float il, out malformedReason, allowNegative: true, allowAuto: true)) { d.InsetLeft = il; return true; } return false; }
 
         return false;
     }

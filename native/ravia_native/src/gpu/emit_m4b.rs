@@ -115,12 +115,13 @@ impl SharedRenderer {
         let pad_r = finite_non_neg_val(style.padding.right);
         let pad_t = finite_non_neg_val(style.padding.top);
         let pad_b = finite_non_neg_val(style.padding.bottom);
-        let border = finite_non_neg_val(style.border_width);
+        let borders =
+            super::emit_borders::resolve_logical_borders(style, packet.node_layout_ext(idx));
 
-        let inner_x = box_ref.x + border + pad_l;
-        let inner_y = box_ref.y + border + pad_t;
-        let inner_w = (2.0_f32.mul_add(-border, box_ref.width) - pad_l - pad_r).max(0.0);
-        let inner_h = (2.0_f32.mul_add(-border, box_ref.height) - pad_t - pad_b).max(0.0);
+        let inner_x = box_ref.x + borders[3] + pad_l;
+        let inner_y = box_ref.y + borders[0] + pad_t;
+        let inner_w = (box_ref.width - borders[3] - borders[1] - pad_l - pad_r).max(0.0);
+        let inner_h = (box_ref.height - borders[0] - borders[2] - pad_t - pad_b).max(0.0);
         if inner_w <= 0.0 || inner_h <= 0.0 {
             return;
         }

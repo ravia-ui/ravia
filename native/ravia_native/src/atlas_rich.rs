@@ -2,21 +2,19 @@
 //! pre-wrap `letter_spacing` & `tnum`, `TextAlign`, `os_text_scale`/`IgnoreTextScale`, spans).
 
 use cosmic_text::{
-    fontdb, Attrs, CacheKeyFlags, Family, FontSystem, Metrics, Shaping, Stretch,
-    Style as FontStyle, Weight, Wrap,
+    fontdb, Attrs, Family, FontSystem, Metrics, Stretch, Style as FontStyle, Weight, Wrap,
 };
 use swash::NormalizedCoord;
 
 use crate::abi_m5a::{
     NodeExt, RichTextSpan, FONT_FAMILY_FORCE_SYSTEM, NODE_EXT_LAYOUT_FLAGS_MASK,
-    RICH_SPAN_LAYOUT_FLAGS_MASK, TEXT_ALIGN_CENTER, TEXT_ALIGN_END, TEXT_OVERFLOW_ELLIPSIS,
+    RICH_SPAN_LAYOUT_FLAGS_MASK, TEXT_OVERFLOW_ELLIPSIS,
 };
-use crate::atlas::{fnv1a_64, select_shaping, GlyphAtlas};
+use crate::abi_m7a::{TEXT_DIRECTION_AUTO, TEXT_DIRECTION_INHERIT};
+use crate::atlas::{clamp_char_boundary, fnv1a_64, GlyphAtlas};
+use crate::atlas_bidi::{has_rtl_or_bidi_chars, is_bidi_control_char};
 use crate::atlas_color::text_has_potential_emoji;
-use crate::atlas_fonts::{
-    CachedRichEntry, CachedRichGlyph, CachedRichLine, ResolvedSpanAttrs, RichLayoutCacheKey,
-    UnwrappedGlyph,
-};
+use crate::atlas_fonts::{CachedRichEntry, ResolvedSpanAttrs, RichLayoutCacheKey};
 pub use crate::atlas_fonts::{
     DecorationQuad, ExtTextHitResult, ExtTextPaintOutcome, ExtTextRequest, FontFamilyRegistry,
     PositionedGlyphExt, RichLayoutCache,
@@ -29,18 +27,26 @@ const MAX_RICH_CACHE_TEXT_BYTES: usize = 65_536;
 const MAX_VARIATION_AXES: usize = 16;
 
 impl GlyphAtlas {
-    /// Returns `true` if the request uses any `M5a.1` extended feature (custom font, italic,
-    /// letter spacing, `tnum`, alignment, fade/decoration, `os_text_scale != 1`, or `<RichText>` spans).
+    /// Returns `true` if the request uses any `M5a.1` extended feature or `M7a.2` BiDi/RTL
+    /// directionality (custom font, italic, letter spacing, `tnum`, alignment, fade/decoration,
+    /// `os_text_scale != 1`, `<RichText>` spans, `ambient_rtl`, non-Inherit `TextDirection`, or
+    /// any non-ASCII RTL/BiDi scalar).
     #[must_use]
     pub fn needs_ext_pipeline(
+        text: &str,
         ext: Option<&NodeExt>,
         spans: &[RichTextSpan],
         os_text_scale: f32,
         font_weight: u16,
+        text_direction: u8,
+        ambient_rtl: bool,
     ) -> bool {
-        if !spans.is_empty()
+        if ambient_rtl
+            || text_direction != TEXT_DIRECTION_INHERIT
+            || !spans.is_empty()
             || (os_text_scale - 1.0).abs() > 1e-4
             || (font_weight > 0 && font_weight != 400)
+            || has_rtl_or_bidi_chars(text)
         {
             return true;
         }
@@ -159,6 +165,12 @@ impl GlyphAtlas {
             min_content: effective_min_content,
             dpi_scale_bits: scale.to_bits(),
             os_text_scale_bits: req.os_text_scale.to_bits(),
+            text_direction: req.text_direction,
+            ambient_rtl: matches!(
+                req.text_direction,
+                TEXT_DIRECTION_INHERIT | TEXT_DIRECTION_AUTO
+            ) && req.ambient_rtl,
+            is_text_align_physical: req.is_text_align_physical,
         };
 
         if let Some(cached) = self.rich_cache.entries.get(&cache_key).copied() {
@@ -230,8 +242,12 @@ impl GlyphAtlas {
         } else {
             let mut cursor = 0_usize;
             for (s_idx, span) in req.spans.iter().enumerate() {
-                let s = (span.byte_start as usize).max(cursor).min(text.len());
-                let e = s.saturating_add(span.byte_length as usize).min(text.len());
+                let raw_s = (span.byte_start as usize).min(text.len());
+                let raw_e = raw_s
+                    .saturating_add(span.byte_length as usize)
+                    .min(text.len());
+                let s = clamp_char_boundary(text, raw_s.max(cursor));
+                let e = clamp_char_boundary(text, raw_e.max(s));
                 if s > cursor {
                     self.rich_cache.span_iter_scratch.push((cursor, s, base_ra));
                 }
@@ -281,330 +297,41 @@ impl GlyphAtlas {
             }
         }
 
-        let metrics = Metrics::new(size_px, line_h_px);
-        self.scratch_buffer
-            .set_metrics(&mut self.font_system, metrics);
-        self.scratch_buffer
-            .set_wrap(&mut self.font_system, Wrap::None);
-        self.scratch_buffer
-            .set_size(&mut self.font_system, None, None);
-
-        let initial_shaping = select_shaping(text);
-        let default_shaped_style = self.shape_rich_scratch_buffer(
+        let hit_query_cap = self.shape_paragraphs_bidi_into_scratch(
             text,
-            req.spans.is_empty(),
+            base_ra,
+            size_px,
+            line_h_px,
+            scale,
+            req.text_direction,
+            req.ambient_rtl,
+        );
+
+        // Capture `line_arena_start` and refresh `font_epoch` AFTER all directional runs finish
+        // shaping so any mid-pass `invalidate_shaping_caches()` from OS fallback cannot wipe lines.
+        cache_key.font_epoch = self.combined_font_epoch();
+        if self.rich_cache.entries.len() >= MAX_RICH_CACHE_ENTRIES
+            || self.rich_cache.glyphs.len() >= MAX_RICH_CACHE_GLYPHS / 2
+            || self.rich_cache.lines.len() >= MAX_RICH_CACHE_LINES / 2
+            || self.rich_cache.text_arena.len() + text.len() > MAX_RICH_CACHE_TEXT_BYTES
+        {
+            self.rich_cache.clear();
+        }
+
+        let line_arena_start = self.rich_cache.lines.len() as u32;
+        let metrics = self.wrap_and_reorder_rich_paragraphs(
+            req,
+            size_px,
+            line_h_px,
+            max_w_px,
+            effective_ellipsis,
+            min_content,
             base_family_id,
             base_weight,
             base_italic,
-            size_px,
-            line_h_px,
-            initial_shaping,
-            true,
+            text_align,
         );
-        let span_styles = std::mem::take(&mut self.rich_cache.span_styles_scratch);
-        let fb = self.resolve_os_fallback_after_rich_shape(
-            initial_shaping,
-            &span_styles,
-            default_shaped_style,
-        );
-        self.rich_cache.span_styles_scratch = span_styles;
-        if fb.loaded_new_face || fb.needs_advanced_reshape {
-            let _ = self.shape_rich_scratch_buffer(
-                text,
-                req.spans.is_empty(),
-                base_family_id,
-                base_weight,
-                base_italic,
-                size_px,
-                line_h_px,
-                Shaping::Advanced,
-                false,
-            );
-            cache_key.font_epoch = self.combined_font_epoch();
-        }
 
-        self.rich_cache.raw_scratch.clear();
-        let mut hard_line_count = 0_u32;
-        let mut line_byte_bases: Vec<(u32, f32)> = Vec::new();
-        {
-            let mut cursor_byte = 0_usize;
-            for line_text in text.split('\n') {
-                line_byte_bases.push((cursor_byte as u32, line_h_px * 0.78));
-                cursor_byte = (cursor_byte + line_text.len() + 1).min(text.len());
-            }
-            if line_byte_bases.is_empty() {
-                line_byte_bases.push((0, line_h_px * 0.78));
-            }
-        }
-
-        for run in self.scratch_buffer.layout_runs() {
-            let line_i = run.line_i;
-            hard_line_count = hard_line_count.max((line_i as u32) + 1);
-            let line_base_byte = line_byte_bases.get(line_i).map_or(0, |&(b, _)| b);
-            let baseline_rel = (run.line_y - run.line_top).max(size_px * 0.75);
-            if let Some(entry_base) = line_byte_bases.get_mut(line_i) {
-                entry_base.1 = baseline_rel;
-            }
-            for glyph in run.glyphs {
-                let ra = self
-                    .rich_cache
-                    .span_iter_scratch
-                    .get(glyph.metadata)
-                    .map_or(base_ra, |&(_, _, a)| a);
-                let g_start = line_base_byte.saturating_add(glyph.start as u32);
-                let g_end = line_base_byte.saturating_add(glyph.end as u32);
-                let slice = text.get((g_start as usize)..(g_end as usize)).unwrap_or("");
-                let is_ws = !slice.is_empty() && slice.chars().all(char::is_whitespace);
-
-                let (adv, tnum_shift) = compute_adjusted_glyph_advance(
-                    &mut self.font_system,
-                    glyph.font_id,
-                    glyph.glyph_id,
-                    glyph.font_size,
-                    glyph.w,
-                    ra.font_weight,
-                    ra.tabular_nums,
-                    slice,
-                );
-
-                let mut flags = glyph.cache_key_flags;
-                if ra.italic && self.os_fallback.is_native_normal_face(glyph.font_id) {
-                    flags |= CacheKeyFlags::FAKE_ITALIC;
-                }
-
-                self.rich_cache.raw_scratch.push(UnwrappedGlyph {
-                    font_id: glyph.font_id,
-                    glyph_id: glyph.glyph_id,
-                    font_size_px: glyph.font_size,
-                    font_weight: ra.font_weight,
-                    flags,
-                    x_offset_px: glyph.x_offset.mul_add(glyph.font_size, tnum_shift),
-                    y_offset_px: (-glyph.y_offset) * glyph.font_size,
-                    advance_px: adv,
-                    letter_spacing_px: ra.letter_spacing_px * scale,
-                    byte_start: g_start,
-                    byte_end: g_end,
-                    span_index: ra.span_index,
-                    is_whitespace: is_ws,
-                    hard_line_idx: line_i as u32,
-                    baseline_rel_px: baseline_rel,
-                });
-            }
-        }
-        hard_line_count = hard_line_count.max(line_byte_bases.len() as u32);
-
-        let line_arena_start = self.rich_cache.lines.len() as u32;
-        let mut max_line_w_px = 0.0_f32;
-        let mut overflowed_x = false;
-        let wrap_limit_px = if req.no_wrap { None } else { max_w_px };
-
-        let mut raw_cursor = 0_usize;
-        let total_raw = self.rich_cache.raw_scratch.len();
-        let mut y_cursor_px = 0.0_f32;
-
-        for hard_i in 0..hard_line_count {
-            let seg_start = raw_cursor;
-            while raw_cursor < total_raw
-                && self.rich_cache.raw_scratch[raw_cursor].hard_line_idx == hard_i
-            {
-                raw_cursor += 1;
-            }
-            let seg_end = raw_cursor;
-            let (hard_byte_start, default_baseline) = line_byte_bases
-                .get(hard_i as usize)
-                .copied()
-                .unwrap_or((0, line_h_px * 0.78));
-
-            if seg_start == seg_end {
-                self.rich_cache.lines.push(CachedRichLine {
-                    align_x_px: 0.0,
-                    line_top_px: y_cursor_px,
-                    baseline_y_px: y_cursor_px + default_baseline,
-                    line_w_px: 0.0,
-                    line_h_px,
-                    byte_start: hard_byte_start,
-                    byte_end: hard_byte_start,
-                    glyph_start: self.rich_cache.glyphs.len() as u32,
-                    glyph_len: 0,
-                });
-                y_cursor_px += line_h_px;
-                continue;
-            }
-
-            let mut idx = seg_start;
-            while idx < seg_end {
-                let line_g_start = self.rich_cache.glyphs.len() as u32;
-                let mut cur_x = 0.0_f32;
-                let mut last_ws_break: Option<usize> = None;
-                let line_start_raw = idx;
-                let mut line_end_raw = seg_end;
-
-                if min_content {
-                    let mut scan = idx;
-                    let mut saw_non_ws = false;
-                    while scan < seg_end {
-                        if self.rich_cache.raw_scratch[scan].is_whitespace {
-                            if saw_non_ws {
-                                line_end_raw = scan + 1;
-                                break;
-                            }
-                        } else {
-                            saw_non_ws = true;
-                        }
-                        scan += 1;
-                    }
-                } else if let Some(limit) = wrap_limit_px {
-                    let mut scan = idx;
-                    while scan < seg_end {
-                        let g = self.rich_cache.raw_scratch[scan];
-                        let ls = if scan + 1 < seg_end {
-                            g.letter_spacing_px
-                        } else {
-                            0.0
-                        };
-                        let step = (g.advance_px + ls).max(0.0);
-                        if scan > line_start_raw && cur_x + g.advance_px > limit + 0.01 {
-                            line_end_raw = last_ws_break.unwrap_or(scan);
-                            break;
-                        }
-                        cur_x += step;
-                        if g.is_whitespace {
-                            last_ws_break = Some(scan + 1);
-                        }
-                        scan += 1;
-                    }
-                }
-
-                let mut emit_end = line_end_raw;
-                if min_content {
-                    while emit_end > line_start_raw
-                        && self.rich_cache.raw_scratch[emit_end - 1].is_whitespace
-                    {
-                        emit_end -= 1;
-                    }
-                }
-                if req.no_wrap && effective_ellipsis {
-                    if let Some(limit) = max_w_px {
-                        let full_w = measure_raw_slice_width(
-                            &self.rich_cache.raw_scratch[line_start_raw..line_end_raw],
-                        );
-                        if full_w > limit + 0.01 {
-                            overflowed_x = true;
-                            let ell_w = (size_px * 0.85).min(limit);
-                            let keep_limit = (limit - ell_w).max(0.0);
-                            let mut acc = 0.0_f32;
-                            emit_end = line_start_raw;
-                            while emit_end < line_end_raw {
-                                let g = self.rich_cache.raw_scratch[emit_end];
-                                if acc + g.advance_px > keep_limit && emit_end > line_start_raw {
-                                    break;
-                                }
-                                acc += (g.advance_px + g.letter_spacing_px).max(0.0);
-                                emit_end += 1;
-                            }
-                        }
-                    }
-                }
-
-                let mut x_pen = 0.0_f32;
-                let mut byte_min = self.rich_cache.raw_scratch[line_start_raw].byte_start;
-                let mut byte_max = byte_min;
-                let mut baseline_rel = default_baseline;
-                let mut max_line_font_size = size_px;
-
-                for r_i in line_start_raw..emit_end {
-                    let g = self.rich_cache.raw_scratch[r_i];
-                    baseline_rel = baseline_rel.max(g.baseline_rel_px);
-                    max_line_font_size = max_line_font_size.max(g.font_size_px);
-                    let apply_ls = if r_i + 1 < emit_end {
-                        g.letter_spacing_px
-                    } else {
-                        0.0
-                    };
-                    let step = (g.advance_px + apply_ls).max(0.0);
-                    self.rich_cache.glyphs.push(CachedRichGlyph {
-                        font_id: g.font_id,
-                        glyph_id: g.glyph_id,
-                        font_size_px: g.font_size_px,
-                        font_weight: g.font_weight,
-                        flags: g.flags,
-                        x_px: x_pen + g.x_offset_px,
-                        y_px: g.y_offset_px,
-                        w_px: step,
-                        byte_start: g.byte_start,
-                        byte_end: g.byte_end,
-                        span_index: g.span_index,
-                    });
-                    x_pen += step;
-                    byte_min = byte_min.min(g.byte_start);
-                    byte_max = byte_max.max(g.byte_end);
-                }
-
-                if req.no_wrap && effective_ellipsis && emit_end < line_end_raw {
-                    if let Some((ell_font, ell_gid, ell_adv)) = self.lookup_ellipsis_glyph(
-                        base_family_id,
-                        base_weight,
-                        base_italic,
-                        size_px,
-                    ) {
-                        self.rich_cache.glyphs.push(CachedRichGlyph {
-                            font_id: ell_font,
-                            glyph_id: ell_gid,
-                            font_size_px: size_px,
-                            font_weight: base_weight,
-                            flags: CacheKeyFlags::empty(),
-                            x_px: x_pen,
-                            y_px: 0.0,
-                            w_px: ell_adv,
-                            byte_start: byte_max,
-                            byte_end: byte_max,
-                            span_index: u32::MAX,
-                        });
-                        x_pen += ell_adv;
-                    }
-                }
-
-                if let Some(limit) = max_w_px {
-                    if x_pen > limit + 0.5 {
-                        overflowed_x = true;
-                    }
-                }
-                max_line_w_px = max_line_w_px.max(x_pen);
-
-                let align_box_w = max_w_px.unwrap_or(x_pen);
-                let align_x_px = match text_align {
-                    TEXT_ALIGN_CENTER => ((align_box_w - x_pen) * 0.5).max(0.0),
-                    TEXT_ALIGN_END => (align_box_w - x_pen).max(0.0),
-                    _ => 0.0,
-                };
-
-                let eff_line_h = line_h_px.max((max_line_font_size * 1.35).ceil());
-                let eff_baseline_rel = baseline_rel.max(max_line_font_size * 0.80);
-                let line_top = y_cursor_px;
-                let line_g_len = (self.rich_cache.glyphs.len() as u32) - line_g_start;
-                self.rich_cache.lines.push(CachedRichLine {
-                    align_x_px,
-                    line_top_px: line_top,
-                    baseline_y_px: line_top + eff_baseline_rel,
-                    line_w_px: x_pen,
-                    line_h_px: eff_line_h,
-                    byte_start: byte_min,
-                    byte_end: byte_max,
-                    glyph_start: line_g_start,
-                    glyph_len: line_g_len,
-                });
-                y_cursor_px += eff_line_h;
-
-                idx = line_end_raw;
-                if wrap_limit_px.is_some() && idx < seg_end {
-                    while idx < seg_end && self.rich_cache.raw_scratch[idx].is_whitespace {
-                        idx += 1;
-                    }
-                }
-            }
-        }
-
-        let measured_h_px = y_cursor_px.max(line_h_px);
         let text_start = self.rich_cache.text_arena.len() as u32;
         if text.len() <= MAX_RICH_CACHE_TEXT_BYTES {
             self.rich_cache.text_arena.push_str(text);
@@ -615,89 +342,19 @@ impl GlyphAtlas {
             text_len: text.len() as u32,
             line_start: line_arena_start,
             line_len: (self.rich_cache.lines.len() as u32) - line_arena_start,
-            measured_w_px: max_line_w_px,
-            measured_h_px,
-            overflowed_x,
+            measured_w_px: metrics.max_line_w_px,
+            measured_h_px: metrics.total_h_px,
+            overflowed_x: metrics.overflowed_x,
+            overflowed_left: metrics.overflowed_left,
+            overflowed_right: metrics.overflowed_right,
         };
-        if !fb.hit_query_cap && text.len() <= MAX_RICH_CACHE_TEXT_BYTES {
+        if !hit_query_cap && text.len() <= MAX_RICH_CACHE_TEXT_BYTES {
             self.rich_cache.entries.insert(cache_key, entry);
         }
         entry
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn shape_rich_scratch_buffer(
-        &mut self,
-        text: &str,
-        no_spans: bool,
-        base_family_id: u16,
-        base_weight: u16,
-        base_italic: bool,
-        size_px: f32,
-        line_h_px: f32,
-        shaping: Shaping,
-        record_styles: bool,
-    ) -> FontStyle {
-        let default_attrs = make_attrs_from_registry(
-            self.font_system.db(),
-            &self.font_registry,
-            base_family_id,
-            base_weight,
-            base_italic,
-            None,
-            0,
-        );
-        let default_style = default_attrs.style;
-        if record_styles {
-            self.rich_cache.span_styles_scratch.clear();
-        }
-        if self.rich_cache.span_iter_scratch.len() == 1 && no_spans {
-            if record_styles {
-                self.rich_cache.span_styles_scratch.push(default_style);
-            }
-            self.scratch_buffer
-                .set_text(&mut self.font_system, text, default_attrs, shaping);
-        } else {
-            let mut rich_runs: Vec<(&str, Attrs<'_>)> =
-                Vec::with_capacity(self.rich_cache.span_iter_scratch.len());
-            for (idx, &(s, e, ra)) in self.rich_cache.span_iter_scratch.iter().enumerate() {
-                if let Some(slice) = text.get(s..e) {
-                    let custom_metrics = if (ra.font_size_px - size_px).abs() > 0.01 {
-                        Some(Metrics::new(ra.font_size_px, line_h_px))
-                    } else {
-                        None
-                    };
-                    let attrs = make_attrs_from_registry(
-                        self.font_system.db(),
-                        &self.font_registry,
-                        ra.font_family_id,
-                        ra.font_weight,
-                        ra.italic,
-                        custom_metrics,
-                        idx,
-                    );
-                    if record_styles {
-                        self.rich_cache.span_styles_scratch.push(attrs.style);
-                    }
-                    rich_runs.push((slice, attrs));
-                } else if record_styles {
-                    self.rich_cache.span_styles_scratch.push(default_style);
-                }
-            }
-            self.scratch_buffer.set_rich_text(
-                &mut self.font_system,
-                rich_runs,
-                default_attrs,
-                shaping,
-                None,
-            );
-        }
-        self.scratch_buffer
-            .shape_until_scroll(&mut self.font_system, false);
-        default_style
-    }
-
-    fn lookup_ellipsis_glyph(
+    pub(crate) fn lookup_ellipsis_glyph(
         &mut self,
         family_id: u16,
         weight: u16,
@@ -737,7 +394,7 @@ impl GlyphAtlas {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn compute_adjusted_glyph_advance(
+pub(crate) fn compute_adjusted_glyph_advance(
     font_system: &mut FontSystem,
     font_id: fontdb::ID,
     glyph_id: u16,
@@ -782,7 +439,23 @@ fn compute_adjusted_glyph_advance(
         shaped_w_px
     };
 
-    if tabular_nums && cluster_str.len() == 1 && cluster_str.as_bytes()[0].is_ascii_digit() {
+    let is_single_ascii_digit = {
+        let mut digit_count = 0_u8;
+        let mut non_digit = false;
+        for ch in cluster_str.chars() {
+            if is_bidi_control_char(ch) {
+                continue;
+            }
+            if ch.is_ascii_digit() {
+                digit_count = digit_count.saturating_add(1);
+            } else {
+                non_digit = true;
+                break;
+            }
+        }
+        !non_digit && digit_count == 1
+    };
+    if tabular_nums && is_single_ascii_digit {
         let charmap = swash_font.charmap();
         let mut max_digit_adv = natural_adv;
         for digit in b'0'..=b'9' {
@@ -828,7 +501,7 @@ pub(crate) fn resolve_sans_weight_for(
     best.map(|(w, _)| w)
 }
 
-fn make_attrs_from_registry<'a>(
+pub(crate) fn make_attrs_from_registry<'a>(
     db: &fontdb::Database,
     registry: &'a FontFamilyRegistry,
     family_id: u16,
@@ -911,19 +584,6 @@ fn resolve_effective_metrics(req: ExtTextRequest<'_>) -> (f32, f32) {
         (eff_size * 1.35).ceil()
     };
     (eff_size, eff_line_h)
-}
-
-fn measure_raw_slice_width(slice: &[UnwrappedGlyph]) -> f32 {
-    let mut w = 0.0_f32;
-    for (i, g) in slice.iter().enumerate() {
-        let ls = if i + 1 < slice.len() {
-            g.letter_spacing_px
-        } else {
-            0.0
-        };
-        w += (g.advance_px + ls).max(0.0);
-    }
-    w
 }
 
 fn hash_rich_spans_layout(spans: &[RichTextSpan]) -> u64 {

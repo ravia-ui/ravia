@@ -334,4 +334,5 @@ internal static class LspCompletionItemKind
     public const int Color = 16;
     public const int Struct = 22;
     public const int Event = 23;
+    public const int TypeParameter = 25;
 }

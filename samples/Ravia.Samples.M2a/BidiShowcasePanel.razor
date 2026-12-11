@@ -1,0 +1,104 @@
+@namespace Ravia.Samples.M2a
+@using Ravia
+
+<Column Class="w-full h-full flex-1 gap-y-4">
+    <Row Class="w-full items-center justify-between gap-x-2">
+        <Row Class="items-center gap-x-2">
+            <Text Class="text-xs font-semibold text-secondary">Direction:</Text>
+            <Button Class="px-2.5 py-1 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-sm text-xs font-semibold"
+                    OnClick="SetLtr">
+                LTR
+            </Button>
+            <Button Class="px-2.5 py-1 bg-accent hover:bg-accent-hover rounded-sm text-xs font-semibold"
+                    OnClick="SetRtl">
+                RTL
+            </Button>
+            <Button Class="px-2.5 py-1 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-sm text-xs font-semibold"
+                    OnClick="SetAuto">
+                Auto
+            </Button>
+        </Row>
+        <Text Class="text-xs text-secondary">Toggle direction to mirror layout, BiDi runs, and overlays</Text>
+    </Row>
+
+    <Directionality Direction="@_selectedDirection">
+        <ScrollView Class="w-full flex-1 p-3 gap-y-3 bg-surface border border-subtle rounded-xl"
+                    Direction="Vertical"
+                    ShowScrollbar="true">
+            <LayoutStyledBox Class="w-full flex-col gap-y-3 p-4 bg-surface-elevated rounded-xl"
+                             LayoutStyle="@AccentCardBorder">
+                <Row Class="w-full items-center justify-between gap-x-2">
+                    <Text Class="text-xs font-semibold text-secondary">@DirectionSummary</Text>
+                    <Button Class="px-2.5 py-1 bg-surface hover:bg-surface-hover border border-subtle rounded-sm text-xs"
+                            OnClick="ToggleAnchorPopover">
+                        Logical Popover
+                        <Popover Open="@_popoverOpen"
+                                 Placement="BottomStart"
+                                 Offset="6"
+                                 CloseOnOutsideClick="true"
+                                 OnClose="CloseAnchorPopover"
+                                 Class="w-56 p-3 bg-surface border border-subtle rounded-lg shadow-lg">
+                            <Column Class="w-full gap-y-1">
+                                <Text Class="text-xs font-semibold text-primary">BottomStart Popover</Text>
+                                <Text Class="text-xs text-secondary">Mirrors to BottomEnd in RTL.</Text>
+                            </Column>
+                        </Popover>
+                    </Button>
+                </Row>
+
+                @* RTL mirrors Row order: badge [1] renders on the right, [3] on the left *@
+                <Row Class="w-full items-center justify-between gap-x-2">
+                    <LayoutStyledBox Class="px-2.5 py-1 bg-accent rounded-md"
+                                     LayoutStyle="@PrimaryBottomBorder">
+                        <Text Class="text-xs font-semibold">1 · البداية</Text>
+                    </LayoutStyledBox>
+                    <Box Class="px-2.5 py-1 bg-surface rounded-md">
+                        <Text Class="text-xs text-primary">2 · Middle</Text>
+                    </Box>
+                    <Box Class="px-2.5 py-1 bg-surface rounded-md">
+                        <Text Class="text-xs text-primary">3 · النهاية</Text>
+                    </Box>
+                </Row>
+
+                @* Mixed BiDi SelectionArea + RichText clickable Span link *@
+                <SelectionArea>
+                    <RichText Class="text-sm text-primary">مرحباً Ravia UI 2026 — اضغط على الرابط (<Span Class="text-accent underline" OnClick="HandleRichLinkClick">docs</Span>) للتفاصيل</RichText>
+                </SelectionArea>
+
+                <Text Class="text-sm text-primary">שלום עולם 2026 · Hello Mixed BiDi (RTL + LTR + 12345)</Text>
+
+                @if (_linkClicks > 0)
+                {
+                    <Text Class="text-xs text-secondary">@($"RichText BiDi link clicks: {_linkClicks}")</Text>
+                }
+
+                @* RTL single-line ellipsis places '…' on visual LEFT *@
+                <LayoutStyledBox Class="w-56 px-2 py-1 bg-surface rounded-sm overflow-hidden"
+                                 LayoutStyle="@SubtleTopBottomBorder">
+                    <Text Class="text-sm whitespace-nowrap truncate">هذه جملة عربية طويلة جداً يجب قصها من الجهة اليسرى</Text>
+                </LayoutStyledBox>
+            </LayoutStyledBox>
+
+            @* Per-Side Border SDF Gallery *@
+            <Row Class="w-full items-center gap-x-3">
+                <LayoutStyledBox Class="flex-1 flex-col gap-y-1 p-3 bg-surface-elevated"
+                                 LayoutStyle="@BottomOnlyBorder">
+                    <Text Class="text-xs font-semibold text-primary">border-b-4</Text>
+                    <Text Class="text-xs text-secondary">Zero bleed on top/left/right</Text>
+                </LayoutStyledBox>
+
+                <LayoutStyledBox Class="flex-1 flex-col gap-y-1 p-3 bg-surface-elevated rounded-lg"
+                                 LayoutStyle="@LeftRoundedCrescentBorder">
+                    <Text Class="text-xs font-semibold text-primary">border-l-4 rounded-lg</Text>
+                    <Text Class="text-xs text-secondary">CSS L3 curved crescent</Text>
+                </LayoutStyledBox>
+
+                <LayoutStyledBox Class="flex-1 flex-col gap-y-1 p-3 bg-surface-elevated rounded-xl"
+                                 LayoutStyle="@AsymmetricEllipticalBorder">
+                    <Text Class="text-xs font-semibold text-primary">border-t-2 border-l-6</Text>
+                    <Text Class="text-xs text-secondary">Elliptical inner corner</Text>
+                </LayoutStyledBox>
+            </Row>
+        </ScrollView>
+    </Directionality>
+</Column>

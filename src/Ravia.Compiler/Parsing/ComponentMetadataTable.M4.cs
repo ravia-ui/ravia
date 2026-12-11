@@ -105,9 +105,11 @@ internal enum KeyedMethodStatus : byte
 internal readonly struct KeyedMethodDescriptor : IEquatable<KeyedMethodDescriptor>
 {
     public readonly string TargetPath;
+    public readonly byte ArgCount;
     public readonly bool TakesEvent;
     public readonly bool IsInEvent;
     public readonly string ArgTypeName;
+    public readonly EquatableArray<string> ArgTypeNames;
     public readonly KeyedMethodStatus Status;
 
     public KeyedMethodDescriptor(
@@ -115,21 +117,29 @@ internal readonly struct KeyedMethodDescriptor : IEquatable<KeyedMethodDescripto
         bool takesEvent,
         bool isInEvent,
         string argTypeName,
-        KeyedMethodStatus status)
+        KeyedMethodStatus status,
+        byte argCount = 1,
+        EquatableArray<string> argTypeNames = default)
     {
         TargetPath = targetPath;
+        ArgCount = argCount;
         TakesEvent = takesEvent;
         IsInEvent = isInEvent;
         ArgTypeName = argTypeName;
+        ArgTypeNames = argTypeNames.IsEmpty && !string.IsNullOrEmpty(argTypeName)
+            ? EquatableArray<string>.FromList(new List<string>(1) { argTypeName })
+            : argTypeNames;
         Status = status;
     }
 
     public bool Equals(KeyedMethodDescriptor other) =>
+        ArgCount == other.ArgCount &&
         TakesEvent == other.TakesEvent &&
         IsInEvent == other.IsInEvent &&
         Status == other.Status &&
         string.Equals(TargetPath, other.TargetPath, StringComparison.Ordinal) &&
-        string.Equals(ArgTypeName, other.ArgTypeName, StringComparison.Ordinal);
+        string.Equals(ArgTypeName, other.ArgTypeName, StringComparison.Ordinal) &&
+        ArgTypeNames.Equals(other.ArgTypeNames);
 
     public override bool Equals(object? obj) => obj is KeyedMethodDescriptor other && Equals(other);
 
@@ -138,10 +148,12 @@ internal readonly struct KeyedMethodDescriptor : IEquatable<KeyedMethodDescripto
         unchecked
         {
             int h = StringComparer.Ordinal.GetHashCode(TargetPath);
+            h = (h * 397) ^ ArgCount;
             h = (h * 397) ^ (TakesEvent ? 1 : 0);
             h = (h * 397) ^ (IsInEvent ? 1 : 0);
             h = (h * 397) ^ (int)Status;
             h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(ArgTypeName);
+            h = (h * 397) ^ ArgTypeNames.GetHashCode();
             return h;
         }
     }
@@ -216,11 +228,16 @@ internal readonly partial struct ComponentMetadataTable
                 continue;
             }
 
-            if (member is IPropertySymbol prop && !prop.IsStatic && prop.SetMethod is not null)
+            if (member is IPropertySymbol prop && !prop.IsStatic)
             {
-                if (symbols.CascadingAttr is not null && TryGetCascadingAttribute(prop, symbols.CascadingAttr, out string? cascadingName))
+                RecordSelfMemberFromSymbol(prop.Name, prop.Type, builder);
+                if (prop.SetMethod is not null &&
+                    symbols.CascadingAttr is not null &&
+                    TryGetCascadingAttribute(prop, symbols.CascadingAttr, out string? cascadingName))
                 {
-                    if (isSelfType)
+                    if (isSelfType ||
+                        (!cur.GetMembers("ApplyCascadingParameters").Any(static m => m is IMethodSymbol) &&
+                         prop.SetMethod.DeclaredAccessibility != Accessibility.Private))
                     {
                         string propTypeName = prop.Type.ToDisplayString(FullyQualifiedWithNullability);
                         builder.AddCascadingParameter(new CascadingParameterDescriptor(prop.Name, propTypeName, cascadingName), preferExisting: false);
@@ -236,16 +253,27 @@ internal readonly partial struct ComponentMetadataTable
             }
             else if (member is IFieldSymbol field && !field.IsStatic && !field.IsImplicitlyDeclared)
             {
+                RecordSelfMemberFromSymbol(field.Name, field.Type, builder);
                 ScanMemberTypeKeyedMethods(field.Name, field.Type, in symbols, builder);
             }
-            else if (member is IMethodSymbol method && !method.IsStatic && method.MethodKind == MethodKind.Ordinary)
+            else if (member is IMethodSymbol method && method.MethodKind == MethodKind.Ordinary)
             {
-                if (!isSelfType && string.Equals(method.Name, "ApplyCascadingParameters", StringComparison.Ordinal))
+                if (method.IsStatic)
                 {
-                    builder.HasInheritedCascadingParameters = true;
+                    if (method.Parameters.Length == 0 && !method.ReturnsVoid)
+                    {
+                        builder.AddAsyncZeroArgMethod(method.Name);
+                    }
                 }
+                else
+                {
+                    if (!isSelfType && string.Equals(method.Name, "ApplyCascadingParameters", StringComparison.Ordinal))
+                    {
+                        builder.HasInheritedCascadingParameters = true;
+                    }
 
-                RecordKeyedMethodSymbol(method.Name, method, in symbols, builder);
+                    RecordKeyedMethodSymbol(method.Name, method, in symbols, builder);
+                }
             }
         }
     }
@@ -323,45 +351,8 @@ internal readonly partial struct ComponentMetadataTable
         string targetPath,
         IMethodSymbol method,
         in KnownMetadataSymbols symbols,
-        ComponentBuilder builder)
-    {
-        if (method.Arity > 0)
-        {
-            return;
-        }
-
-        int paramCount = method.Parameters.Length;
-        if (paramCount is not (1 or 2))
-        {
-            return;
-        }
-
-        bool takesEvent = false;
-        bool isInEvent = false;
-        if (paramCount == 2)
-        {
-            IParameterSymbol p1 = method.Parameters[1];
-            if (!IsUiEventSymbol(p1.Type, symbols.UiEvent))
-            {
-                return;
-            }
-
-            takesEvent = true;
-            isInEvent = p1.RefKind == RefKind.In;
-        }
-
-        IParameterSymbol p0 = method.Parameters[0];
-        if (p0.RefKind is RefKind.Out or RefKind.Ref)
-        {
-            return;
-        }
-
-        KeyedMethodStatus status = IsTaskLikeReturnType(method.ReturnType)
-            ? KeyedMethodStatus.ReturnsTask
-            : KeyedMethodStatus.Valid;
-        string argType = p0.Type.ToDisplayString(FullyQualifiedWithNullability);
-        builder.AddKeyedMethod(new KeyedMethodDescriptor(targetPath, takesEvent, isInEvent, argType, status));
-    }
+        ComponentBuilder builder) =>
+        RecordKeyedMethodSymbolMulti(targetPath, method, in symbols, builder);
 
     private static void ExtractM4FromCodeBlockSyntax(
         SyntaxNode root,
@@ -386,9 +377,14 @@ internal readonly partial struct ComponentMetadataTable
             if (member is PropertyDeclarationSyntax prop)
             {
                 string propName = prop.Identifier.ValueText;
+                if (!prop.Modifiers.Any(SyntaxKind.StaticKeyword))
+                {
+                    RecordSelfMemberFromSyntax(propName, prop.Type, doc, compilation, builder);
+                }
+
                 if (TryGetCascadingAttributeSyntax(prop, out string? cascadingName))
                 {
-                    string resolvedType = ResolveTypeSyntax(prop.Type, doc, compilation);
+                    string resolvedType = ResolveTypeSyntaxWithTypeParams(prop.Type, doc, compilation);
                     builder.AddCascadingParameter(new CascadingParameterDescriptor(propName, resolvedType, cascadingName), preferExisting: true);
                 }
 
@@ -396,7 +392,7 @@ internal readonly partial struct ComponentMetadataTable
                     TryExtractGenericTypeArg(prop.Type, "RaviaCallback", out TypeSyntax? cbArgSyntax) &&
                     cbArgSyntax is not null)
                 {
-                    string resolvedValType = ResolveTypeSyntax(cbArgSyntax, doc, compilation);
+                    string resolvedValType = ResolveTypeSyntaxWithTypeParams(cbArgSyntax, doc, compilation);
                     builder.AddTypedCallback(new TypedCallbackDescriptor(propName, resolvedValType), preferExisting: true);
                     if (propName.EndsWith("Changed", StringComparison.Ordinal) &&
                         propName.Length > "Changed".Length)
@@ -415,22 +411,42 @@ internal readonly partial struct ComponentMetadataTable
                     }
                 }
             }
-            else if (member is FieldDeclarationSyntax field && compilation is not null && knownSymbols.RaviaComponent is not null)
+            else if (member is FieldDeclarationSyntax field)
             {
-                ITypeSymbol? memberType = ResolveTypeSymbol(field.Declaration.Type, doc, compilation);
-                if (memberType is not null)
+                if (!field.Modifiers.Any(SyntaxKind.StaticKeyword))
                 {
                     foreach (VariableDeclaratorSyntax v in field.Declaration.Variables)
                     {
-                        ScanMemberTypeKeyedMethods(v.Identifier.ValueText, memberType, in knownSymbols, builder);
+                        RecordSelfMemberFromSyntax(v.Identifier.ValueText, field.Declaration.Type, doc, compilation, builder);
+                    }
+                }
+
+                if (compilation is not null && knownSymbols.RaviaComponent is not null)
+                {
+                    ITypeSymbol? memberType = ResolveTypeSymbol(field.Declaration.Type, doc, compilation);
+                    if (memberType is not null)
+                    {
+                        foreach (VariableDeclaratorSyntax v in field.Declaration.Variables)
+                        {
+                            ScanMemberTypeKeyedMethods(v.Identifier.ValueText, memberType, in knownSymbols, builder);
+                        }
                     }
                 }
             }
-            else if (member is MethodDeclarationSyntax method &&
-                     !method.Modifiers.Any(SyntaxKind.StaticKeyword) &&
-                     method.TypeParameterList is null)
+            else if (member is MethodDeclarationSyntax method && method.TypeParameterList is null)
             {
-                RecordKeyedMethodSyntax(method, doc, compilation, builder);
+                if (method.Modifiers.Any(SyntaxKind.StaticKeyword))
+                {
+                    if (method.ParameterList.Parameters.Count == 0 &&
+                        method.ReturnType is not PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.VoidKeyword })
+                    {
+                        builder.AddAsyncZeroArgMethod(method.Identifier.ValueText);
+                    }
+                }
+                else
+                {
+                    RecordKeyedMethodSyntax(method, doc, compilation, builder);
+                }
             }
         }
     }
@@ -439,42 +455,8 @@ internal readonly partial struct ComponentMetadataTable
         MethodDeclarationSyntax method,
         RazorDocumentModel doc,
         Compilation? compilation,
-        ComponentBuilder builder)
-    {
-        SeparatedSyntaxList<ParameterSyntax> parameters = method.ParameterList.Parameters;
-        if (parameters.Count is not (1 or 2))
-        {
-            return;
-        }
-
-        bool takesEvent = false;
-        bool isInEvent = false;
-        if (parameters.Count == 2)
-        {
-            ParameterSyntax p1 = parameters[1];
-            string p1Type = p1.Type?.ToString().Trim() ?? string.Empty;
-            if (!IsSimpleOrQualifiedType(p1Type, "UiEvent"))
-            {
-                return;
-            }
-
-            takesEvent = true;
-            isInEvent = p1.Modifiers.Any(SyntaxKind.InKeyword);
-        }
-
-        ParameterSyntax p0 = parameters[0];
-        if (p0.Type is null || p0.Modifiers.Any(SyntaxKind.OutKeyword) || p0.Modifiers.Any(SyntaxKind.RefKeyword))
-        {
-            return;
-        }
-
-        string retText = method.ReturnType.ToString().Trim();
-        KeyedMethodStatus status = IsTaskLikeReturnSyntax(retText)
-            ? KeyedMethodStatus.ReturnsTask
-            : KeyedMethodStatus.Valid;
-        string argType = ResolveTypeSyntax(p0.Type, doc, compilation);
-        builder.AddKeyedMethod(new KeyedMethodDescriptor(method.Identifier.ValueText, takesEvent, isInEvent, argType, status));
-    }
+        ComponentBuilder builder) =>
+        RecordKeyedMethodSyntaxMulti(method, doc, compilation, builder);
 
     private static bool TryGetCascadingAttribute(
         IPropertySymbol prop,
@@ -766,6 +748,12 @@ internal readonly partial struct ComponentMetadataTable
             return sym;
         }
 
+        sym = compilation.GetTypeByMetadataName("System.Collections.Generic." + metadataName);
+        if (sym is not null)
+        {
+            return sym;
+        }
+
         return compilation.GetTypeByMetadataName("System." + metadataName);
     }
 
@@ -813,7 +801,7 @@ internal readonly partial struct ComponentMetadataTable
         private readonly Dictionary<string, CascadingParameterDescriptor> _cascading = new(StringComparer.Ordinal);
         private readonly Dictionary<string, BindableCallbackDescriptor> _bindables = new(StringComparer.Ordinal);
         private readonly Dictionary<string, TypedCallbackDescriptor> _typedCallbacks = new(StringComparer.Ordinal);
-        private readonly Dictionary<(string Path, bool TakesEvent), KeyedMethodDescriptor> _keyedMethods = new();
+        private readonly Dictionary<(string Path, byte ArgCount, bool TakesEvent), KeyedMethodDescriptor> _keyedMethods = new();
         private readonly HashSet<string> _callbackProperties = new(StringComparer.Ordinal);
 
         public void AddCallbackProperty(string propertyName) => _callbackProperties.Add(propertyName);
@@ -844,10 +832,10 @@ internal readonly partial struct ComponentMetadataTable
 
         public void AddKeyedMethod(KeyedMethodDescriptor desc)
         {
-            var key = (desc.TargetPath, desc.TakesEvent);
+            var key = (desc.TargetPath, desc.ArgCount, desc.TakesEvent);
             if (_keyedMethods.TryGetValue(key, out KeyedMethodDescriptor existing))
             {
-                if (string.Equals(existing.ArgTypeName, desc.ArgTypeName, StringComparison.Ordinal) &&
+                if (existing.ArgTypeNames.Equals(desc.ArgTypeNames) &&
                     existing.IsInEvent == desc.IsInEvent)
                 {
                     // Same overload discovered in both @code and Compilation: keep highest-fidelity status.
@@ -859,13 +847,15 @@ internal readonly partial struct ComponentMetadataTable
                     return;
                 }
 
-                // Distinct overloads on the same (TargetPath, TakesEvent) -> ambiguous (RAV028).
+                // Distinct overloads on the same (TargetPath, ArgCount, TakesEvent) -> ambiguous (RAV028).
                 _keyedMethods[key] = new KeyedMethodDescriptor(
                     desc.TargetPath,
                     desc.TakesEvent,
                     desc.IsInEvent,
                     existing.ArgTypeName,
-                    KeyedMethodStatus.AmbiguousOverload);
+                    KeyedMethodStatus.AmbiguousOverload,
+                    desc.ArgCount,
+                    existing.ArgTypeNames);
                 return;
             }
 
@@ -887,6 +877,8 @@ internal readonly partial struct ComponentMetadataTable
             keyed.Sort(static (a, b) =>
             {
                 int cmp = StringComparer.Ordinal.Compare(a.TargetPath, b.TargetPath);
+                if (cmp != 0) return cmp;
+                cmp = a.ArgCount.CompareTo(b.ArgCount);
                 return cmp != 0 ? cmp : a.TakesEvent.CompareTo(b.TakesEvent);
             });
 
@@ -912,7 +904,12 @@ internal readonly partial struct ComponentMetadataTable
                 EquatableArray<TypedCallbackDescriptor>.FromList(typedCallbacks),
                 BuildLiteralParameters(),
                 BuildInspectableMembers(),
-                BuildDiDescriptor());
+                BuildDiDescriptor(),
+                BuildTypeParameters(),
+                BuildGenericParameters(),
+                BuildSelfMemberTypes(),
+                BuildAsyncZeroArgMethods(),
+                InheritsError);
         }
     }
 }

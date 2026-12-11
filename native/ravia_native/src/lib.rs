@@ -13,6 +13,8 @@ pub mod abi_video;
 pub mod abi_viewport;
 pub mod abi_visual;
 pub mod atlas;
+pub mod atlas_bidi;
+mod atlas_bidi_query;
 mod atlas_caret;
 pub mod atlas_color;
 mod atlas_ellipsis;
@@ -23,6 +25,7 @@ mod atlas_rich_query;
 pub mod ffi_capture;
 mod ffi_m5a;
 pub mod ffi_m5a2;
+mod ffi_m7a;
 mod ffi_text;
 mod ffi_video;
 mod ffi_viewport;
@@ -37,6 +40,7 @@ pub mod image_decode_apple;
 pub mod image_encode;
 pub mod layout;
 mod layout_cache;
+pub mod layout_direction;
 pub mod overlay;
 pub mod svg_raster;
 pub mod system_font_fallback;
@@ -63,6 +67,8 @@ mod tests_m5a2;
 mod tests_m5b1;
 #[cfg(test)]
 mod tests_m6c;
+#[cfg(test)]
+mod tests_m7a2;
 #[cfg(test)]
 mod tests_video;
 #[cfg(test)]

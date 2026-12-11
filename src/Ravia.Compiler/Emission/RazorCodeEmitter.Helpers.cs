@@ -292,12 +292,12 @@ internal sealed partial class RazorCodeEmitter
         string styleArg = ResolveInheritedTextStyleArg();
         uint textKey = ++_keyCounter;
         string textKeyExpr = BuildStableKeyExpression(textKey, explicitKeyExpr: null);
+        int bareId = HasInheritedNodeExt || HasInheritedTextAlignPhysical ? _styleCounter++ : 0;
         string? extVar = null;
         if (HasInheritedNodeExt)
         {
-            int extStyleId = _styleCounter++;
             extVar = EmitResolvedNodeExtLocal(
-                extStyleId,
+                bareId,
                 new ParsedClassAttribute(new CompiledStyleSpec()),
                 dynamicStyleExpr: null,
                 keyArg: textKeyExpr,
@@ -305,7 +305,20 @@ internal sealed partial class RazorCodeEmitter
                 varSuffix: "_BareExt");
         }
 
-        EmitTextCall(styleArg, EquatableArray<RazorNode>.FromList(run), textKeyExpr, "global::Ravia.InteractionFlags.None", 0, indent, extVar: extVar);
+        string? bareNodeVar = EmitTextCall(
+            styleArg,
+            EquatableArray<RazorNode>.FromList(run),
+            textKeyExpr,
+            "global::Ravia.InteractionFlags.None",
+            0,
+            indent,
+            styleId: bareId,
+            extVar: extVar,
+            forceCaptureNode: HasInheritedTextAlignPhysical);
+        if (HasInheritedTextAlignPhysical)
+        {
+            EmitInheritedTextAlignPhysicalAttachment(bareNodeVar, indent);
+        }
     }
 
     private void SeedInheritedStaticTextDefaults(ParsedClassAttribute parsedClass, bool seedAllUnsetBase)
@@ -914,73 +927,6 @@ internal sealed partial class RazorCodeEmitter
         {
             IsExplicitKey = isExplicitKey;
             Expr = expr;
-        }
-    }
-
-    private readonly struct BoundEvent
-    {
-        public readonly string EventKind;
-        public readonly string HandlerName;
-        public readonly bool PassEvent;
-        public readonly SourceSpan Span;
-        public readonly bool IsKeyedLambda;
-        public readonly string? KeyedArgExpr;
-        public readonly string? KeyedThunkName;
-        public readonly string? BindAssignExpr;
-
-        public BoundEvent(
-            string eventKind,
-            string handlerName,
-            bool passEvent,
-            SourceSpan span = default,
-            bool isKeyedLambda = false,
-            string? keyedArgExpr = null,
-            string? keyedThunkName = null,
-            string? bindAssignExpr = null)
-        {
-            EventKind = eventKind;
-            HandlerName = handlerName;
-            PassEvent = passEvent;
-            Span = span;
-            IsKeyedLambda = isKeyedLambda;
-            KeyedArgExpr = keyedArgExpr;
-            KeyedThunkName = keyedThunkName;
-            BindAssignExpr = bindAssignExpr;
-        }
-    }
-
-    private readonly struct EventDispatchCase
-    {
-        public readonly ushort SlotId;
-        public readonly string EventKind;
-        public readonly string HandlerName;
-        public readonly bool PassEvent;
-        public readonly bool IsContextCommand;
-        public readonly bool IsKeyedLambda;
-        public readonly string? BindAssignExpr;
-        public readonly SourceSpan Span;
-        public readonly SourceSpan BindSpan;
-
-        public EventDispatchCase(
-            ushort slotId,
-            string eventKind,
-            string handlerName,
-            bool passEvent,
-            bool isContextCommand = false,
-            bool isKeyedLambda = false,
-            string? bindAssignExpr = null,
-            SourceSpan span = default,
-            SourceSpan bindSpan = default)
-        {
-            SlotId = slotId;
-            EventKind = eventKind;
-            HandlerName = handlerName;
-            PassEvent = passEvent;
-            IsContextCommand = isContextCommand;
-            IsKeyedLambda = isKeyedLambda;
-            BindAssignExpr = bindAssignExpr;
-            Span = span;
-            BindSpan = bindSpan;
         }
     }
 }

@@ -94,6 +94,18 @@ internal sealed record RazorInjectDirective(
     SourceSpan NameSpan,
     string? SourceFilePath = null);
 
+internal sealed record RazorTypeParamDirective(
+    string Name,
+    string? ConstraintClause,
+    SourceSpan Span,
+    SourceSpan NameSpan,
+    SourceSpan ConstraintSpan);
+
+internal sealed record RazorInheritsDirective(
+    string BaseTypeName,
+    SourceSpan Span,
+    SourceSpan TypeSpan);
+
 internal sealed record RazorDocumentModel(
     string FilePath,
     string HintName,
@@ -106,4 +118,6 @@ internal sealed record RazorDocumentModel(
     EquatableArray<RazorImplementsDirective> Implements = default,
     EquatableArray<RazorAttributeDirective> Attributes = default,
     EquatableArray<RazorInjectDirective> Injects = default,
-    bool IsImportsFile = false);
+    bool IsImportsFile = false,
+    EquatableArray<RazorTypeParamDirective> TypeParams = default,
+    RazorInheritsDirective? Inherits = null);

@@ -314,9 +314,22 @@ internal sealed partial class RazorCodeEmitter
         string srcRef;
         if (srcIsStaticLiteral)
         {
-            srcRef = "SvgSrc_N" + styleId.ToString(CultureInfo.InvariantCulture);
-            _staticFields.Append("    private static readonly global::Ravia.ImageSource ")
-                .Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
+            string svgMemberName = "SvgSrc_N" + styleId.ToString(CultureInfo.InvariantCulture);
+            if (IsGenericComponent)
+            {
+                _styleMethods.Append("    private static global::Ravia.ImageSource ")
+                    .Append(svgMemberName).Append("() => ").Append(srcExpr).AppendLine(";");
+                srcRef = "__svgSrc" + styleId.ToString(CultureInfo.InvariantCulture);
+                AppendIndent(innerIndent);
+                _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef)
+                    .Append(" = ").Append(svgMemberName).AppendLine("();");
+            }
+            else
+            {
+                srcRef = svgMemberName;
+                _staticFields.Append("    private static readonly global::Ravia.ImageSource ")
+                    .Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
+            }
         }
         else
         {
@@ -384,7 +397,8 @@ internal sealed partial class RazorCodeEmitter
         string keyArg,
         string? nodeVar,
         int indent,
-        string? heroKeyExpr = null)
+        string? heroKeyExpr = null,
+        bool isTextNode = false)
     {
         if (nodeVar is null)
         {
@@ -393,6 +407,7 @@ internal sealed partial class RazorCodeEmitter
 
         EmitHeroKeyRegistrationIfNeeded(heroKeyExpr, nodeVar, indent);
         EmitNodeEffectsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, indent);
+        EmitNodeLayoutAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, indent, isTextNode);
 
         if (parsedClass.HasAnyLayoutTransition)
         {

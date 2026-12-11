@@ -74,10 +74,14 @@ internal sealed partial class RazorParser
             int quoteLine = _lexer.Line;
             int quoteCol = _lexer.Column;
             bool isKeyAttr = string.Equals(attrName, "@key", StringComparison.Ordinal);
+            bool isRefAttr = string.Equals(attrName, "@ref", StringComparison.Ordinal);
             bool isClassAttr = string.Equals(attrName, "Class", StringComparison.Ordinal);
             bool isBindValueAttr = IsBindTargetAttribute(attrName);
+            bool isBindModifierAttr = IsBindModifierAttribute(attrName, out string bindModifierKind);
+            bool isBindAfterAttr = isBindModifierAttr && string.Equals(bindModifierKind, "after", StringComparison.Ordinal);
+            bool isBindEventAttr = isBindModifierAttr && string.Equals(bindModifierKind, "event", StringComparison.Ordinal);
             bool isEventAttr = IsBuiltInElementTag(tagName) && IsEventAttributeName(attrName);
-            bool isExprAttr = isBindValueAttr || isEventAttr;
+            bool isExprAttr = isBindValueAttr || isEventAttr || isRefAttr || isBindAfterAttr;
 
             if (!_lexer.TryReadQuotedAttributeValue(
                 out string rawValue,
@@ -120,6 +124,20 @@ internal sealed partial class RazorParser
                     attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, keyExpr, attrSpan, valSpan));
                 }
             }
+            else if (isRefAttr)
+            {
+                string refExpr = StripLeadingAtExpression(rawValue);
+                if (refExpr.Length == 0)
+                {
+                    AddDiag("RAV049", attrSpan, tagName, "'@ref' requires a non-empty assignable field or property expression.");
+                }
+                else
+                {
+                    CheckForbiddenJsInterop(refExpr, attrSpan);
+                    SourceSpan valSpan = ComputeAttributeValueSpan(quotePos, quoteLine, quoteCol, rawValue, refExpr, stripAt: true);
+                    attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, refExpr, attrSpan, valSpan));
+                }
+            }
             else if (isBindValueAttr)
             {
                 string bindExpr = StripLeadingAtExpression(rawValue);
@@ -133,6 +151,38 @@ internal sealed partial class RazorParser
                     SourceSpan valSpan = ComputeAttributeValueSpan(quotePos, quoteLine, quoteCol, rawValue, bindExpr, stripAt: true);
                     attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, bindExpr, attrSpan, valSpan));
                 }
+            }
+            else if (isBindAfterAttr)
+            {
+                string afterExpr = StripLeadingAtExpression(rawValue);
+                if (afterExpr.Length == 0)
+                {
+                    AddDiag("RAV027", attrSpan, attrName, tagName);
+                }
+                else
+                {
+                    CheckForbiddenJsInterop(afterExpr, attrSpan);
+                    SourceSpan valSpan = ComputeAttributeValueSpan(quotePos, quoteLine, quoteCol, rawValue, afterExpr, stripAt: true);
+                    attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Expression, afterExpr, attrSpan, valSpan));
+                }
+            }
+            else if (isBindEventAttr)
+            {
+                string eventName = rawValue.Trim();
+                if (eventName.Length == 0)
+                {
+                    AddDiag("RAV027", attrSpan, attrName, tagName);
+                }
+                else
+                {
+                    CheckForbiddenJsInterop(eventName, attrSpan);
+                    SourceSpan valSpan = new SourceSpan(quotePos + 1, rawValue.Length, quoteLine, quoteCol + 1);
+                    attributes.Add(new RazorAttributeNode(attrName, RazorAttributeValueKind.Literal, eventName, attrSpan, valSpan));
+                }
+            }
+            else if (isBindModifierAttr)
+            {
+                AddDiag("RAV027", attrSpan, attrName, tagName);
             }
             else if (rawValue.StartsWith("@", StringComparison.Ordinal) && !rawValue.StartsWith("@@", StringComparison.Ordinal))
             {
@@ -166,6 +216,31 @@ internal sealed partial class RazorParser
     internal static bool IsBindTargetAttribute(string attrName) =>
         attrName.StartsWith("@bind-", StringComparison.Ordinal) &&
         attrName.IndexOf(':') < 0;
+
+    internal static bool IsBindModifierAttribute(string attrName, out string modifierKind)
+    {
+        modifierKind = string.Empty;
+        if (!attrName.StartsWith("@bind-", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int colonIdx = attrName.IndexOf(':');
+        if (colonIdx < 0)
+        {
+            return false;
+        }
+
+        if (colonIdx <= "@bind-".Length)
+        {
+            // Missing property name before ':' (e.g. @bind-:after) -> rejected as unknown modifier (RAV027).
+            modifierKind = string.Empty;
+            return true;
+        }
+
+        modifierKind = attrName.Substring(colonIdx + 1);
+        return true;
+    }
 
     private static readonly HashSet<string> BuiltInEventAttributes = new(StringComparer.Ordinal)
     {

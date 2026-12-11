@@ -20,6 +20,8 @@ internal sealed partial class RazorCodeEmitter
         public readonly bool? IgnoreTextScale;
         public readonly string? TextAlign;
         public readonly float? LetterSpacingPx;
+        public readonly bool? StaticTextAlignPhysical;
+        public readonly string? DynamicTextAlignPhysicalVar;
 
         public NodeExtScopeFrame(
             string? dynamicVar,
@@ -30,7 +32,9 @@ internal sealed partial class RazorCodeEmitter
             bool? tabularNums,
             bool? ignoreTextScale,
             string? textAlign,
-            float? letterSpacingPx)
+            float? letterSpacingPx,
+            bool? staticTextAlignPhysical = null,
+            string? dynamicTextAlignPhysicalVar = null)
         {
             DynamicVar = dynamicVar;
             FontFamily = fontFamily;
@@ -41,6 +45,8 @@ internal sealed partial class RazorCodeEmitter
             IgnoreTextScale = ignoreTextScale;
             TextAlign = textAlign;
             LetterSpacingPx = letterSpacingPx;
+            StaticTextAlignPhysical = staticTextAlignPhysical;
+            DynamicTextAlignPhysicalVar = dynamicTextAlignPhysicalVar;
         }
 
         public bool HasAny =>
@@ -53,9 +59,13 @@ internal sealed partial class RazorCodeEmitter
             IgnoreTextScale.HasValue ||
             TextAlign is not null ||
             LetterSpacingPx.HasValue;
+
+        public bool HasTextAlignPhysical =>
+            StaticTextAlignPhysical.HasValue || DynamicTextAlignPhysicalVar is not null;
     }
 
     private bool HasInheritedNodeExt => _nodeExtScopes.Count > 0 && _nodeExtScopes[_nodeExtScopes.Count - 1].HasAny;
+    private bool HasInheritedTextAlignPhysical => _nodeExtScopes.Count > 0 && _nodeExtScopes[_nodeExtScopes.Count - 1].HasTextAlignPhysical;
 
     private bool PushNodeExtScope(
         int styleId,
@@ -63,7 +73,7 @@ internal sealed partial class RazorCodeEmitter
         string? dynamicStyleExpr,
         int indent)
     {
-        bool hasSelf = parsedClass.HasAnyNodeExt || dynamicStyleExpr is not null;
+        bool hasSelf = parsedClass.HasAnyNodeExt || parsedClass.HasAnyTextAlignPhysical || dynamicStyleExpr is not null;
         if (!hasSelf)
         {
             return false;
@@ -73,6 +83,7 @@ internal sealed partial class RazorCodeEmitter
 
         // Pure static container typography inheritance (0 runtime locals emitted on container!).
         if (parent.DynamicVar is null &&
+            parent.DynamicTextAlignPhysicalVar is null &&
             dynamicStyleExpr is null &&
             !parsedClass.HasConditionals &&
             !parsedClass.IsMultiSegment &&
@@ -89,11 +100,12 @@ internal sealed partial class RazorCodeEmitter
                 tabularNums: d.TabularNums ?? parent.TabularNums,
                 ignoreTextScale: d.IgnoreTextScale ?? parent.IgnoreTextScale,
                 textAlign: d.TextAlign ?? parent.TextAlign,
-                letterSpacingPx: d.LetterSpacingPx ?? parent.LetterSpacingPx));
+                letterSpacingPx: d.LetterSpacingPx ?? parent.LetterSpacingPx,
+                staticTextAlignPhysical: d.TextAlignPhysical ?? parent.StaticTextAlignPhysical));
             return true;
         }
 
-        // Dynamic/conditional container typography scope: materialize a local NodeExt var.
+        // Dynamic/conditional container typography scope: materialize local NodeExt & TextAlignPhysical vars.
         // Strip CustomAspectRatio so container aspect-[w/h] never leaks into descendant <Text>/<RichText>.
         string extVar = EmitResolvedNodeExtLocal(
             styleId,
@@ -104,7 +116,8 @@ internal sealed partial class RazorCodeEmitter
             varSuffix: "_ScopeExt");
         AppendIndent(indent);
         _renderBody.Append(extVar).AppendLine(".SetCustomAspectRatio(null);");
-        _nodeExtScopes.Add(new NodeExtScopeFrame(extVar, null, null, null, null, null, null, null, null));
+        string? physVar = EmitDynamicTextAlignPhysicalScopeLocal(styleId, parsedClass, dynamicStyleExpr, indent);
+        _nodeExtScopes.Add(new NodeExtScopeFrame(extVar, null, null, null, null, null, null, null, null, null, physVar));
         return true;
     }
 
@@ -461,7 +474,7 @@ internal sealed partial class RazorCodeEmitter
         EmitRichTextChildren(el.Children, inner);
 
         AppendIndent(inner);
-        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
+        bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null || HasInheritedTextAlignPhysical;
         bool captureNode = ariaLabelExpr is not null || testIdExpr is not null || selectableExpr is not null || needsNodeVisuals || heroKeyExpr is not null;
         string? nodeVar = null;
         if (captureNode)
@@ -473,7 +486,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine("b.EndRichText();");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyVar, inner, testIdExpr);
         EmitSelectableOptOutIfNeeded(selectableExpr, nodeVar, inner);
-        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner, heroKeyExpr);
+        EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyVar, nodeVar, inner, heroKeyExpr, isTextNode: true);
 
         AppendIndent(indent);
         _renderBody.AppendLine("}");

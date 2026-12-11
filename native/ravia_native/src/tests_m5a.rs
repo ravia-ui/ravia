@@ -395,6 +395,9 @@ fn m5a1_color_emoji_predicate_premultiply_and_lazy_atlas() {
             max_width_logical: Some(300.0),
             dpi_scale: 1.0,
             os_text_scale: 1.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         },
         [0.0, 0.0],
         100.0,
@@ -486,6 +489,9 @@ fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
             max_width_logical: Some(max_w),
             dpi_scale: 1.0,
             os_text_scale: 1.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         },
     );
     assert!(
@@ -512,6 +518,9 @@ fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
             max_width_logical: None,
             dpi_scale: 1.0,
             os_text_scale: 1.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         },
     );
     let (w_scale2, h_scale2) = ctx.atlas_mut().measure_text_ext(
@@ -528,6 +537,9 @@ fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
             max_width_logical: None,
             dpi_scale: 1.0,
             os_text_scale: 2.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         },
     );
     assert!(w_scale2 > w_scale1 * 1.5 && h_scale2 > h_scale1 * 1.5);
@@ -550,6 +562,9 @@ fn m5a1_custom_font_ffi_typography_prewrap_and_layout_cache() {
             max_width_logical: None,
             dpi_scale: 1.0,
             os_text_scale: 2.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         },
     );
     assert!((w_ignored - w_scale1).abs() < 0.5 && (h_ignored - h_scale1).abs() < 0.5);
@@ -1222,6 +1237,9 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
                 max_width_logical: None,
                 dpi_scale: 1.0,
                 os_text_scale: 1.0,
+                text_direction: 0,
+                ambient_rtl: false,
+                is_text_align_physical: false,
             },
         );
         let (w800, _) = ctx.atlas_mut().measure_text_ext(
@@ -1238,6 +1256,9 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
                 max_width_logical: None,
                 dpi_scale: 1.0,
                 os_text_scale: 1.0,
+                text_direction: 0,
+                ambient_rtl: false,
+                is_text_align_physical: false,
             },
         );
         assert!(
@@ -1280,6 +1301,9 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
             max_width_logical: Some(300.0),
             dpi_scale: 1.0,
             os_text_scale: 1.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         },
         [0.0, 0.0],
         36.0,
@@ -1317,6 +1341,9 @@ fn m5a1_review_regressions_overlap_spans_variable_wght_fade_transform_strikethro
             max_width_logical: None,
             dpi_scale: 1.0,
             os_text_scale: 1.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         },
     );
     assert!(
@@ -1629,6 +1656,9 @@ fn narrow_flex_wrap_row_with_bold_and_normal_text_does_not_explode_min_content_h
         max_width_logical: None,
         dpi_scale: 1.0,
         os_text_scale: 1.0,
+        text_direction: 0,
+        ambient_rtl: false,
+        is_text_align_physical: false,
     };
     let (bold_max_w, _) = ctx.atlas_mut().measure_text_ext(title, bold_req);
     let (bold_min_w, bold_min_h) = ctx
@@ -1799,6 +1829,9 @@ fn g11_custom_font_retains_family_across_weights_and_styles() {
             max_width_logical: None,
             dpi_scale: 2.0,
             os_text_scale: 1.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         };
         let entry = ctx.atlas_mut().get_or_build_rich_layout("Preferences", req);
         let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
@@ -1868,6 +1901,9 @@ fn g11_custom_multi_face_family_matches_italic_style_distinctly() {
                 max_width_logical: None,
                 dpi_scale: 2.0,
                 os_text_scale: 1.0,
+                text_direction: 0,
+                ambient_rtl: false,
+                is_text_align_physical: false,
             };
             let entry = ctx.atlas_mut().get_or_build_rich_layout("2025", req);
             let line = ctx.atlas().rich_cache.lines[entry.line_start as usize];
@@ -1922,6 +1958,9 @@ fn g11_variable_ttf_retains_family_and_widens_across_weights() {
             max_width_logical: None,
             dpi_scale: 2.0,
             os_text_scale: 1.0,
+            text_direction: 0,
+            ambient_rtl: false,
+            is_text_align_physical: false,
         };
         let entry = ctx
             .atlas_mut()

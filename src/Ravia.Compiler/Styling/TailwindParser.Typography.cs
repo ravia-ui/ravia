@@ -38,15 +38,24 @@ internal static partial class TailwindParser
                 d.TabularNums = false;
                 return true;
             case "text-left":
+                d.TextAlign = "Start";
+                d.TextAlignPhysical = true;
+                return true;
             case "text-start":
                 d.TextAlign = "Start";
+                d.TextAlignPhysical = false;
                 return true;
             case "text-center":
                 d.TextAlign = "Center";
+                d.TextAlignPhysical = false;
                 return true;
             case "text-right":
+                d.TextAlign = "End";
+                d.TextAlignPhysical = true;
+                return true;
             case "text-end":
                 d.TextAlign = "End";
+                d.TextAlignPhysical = false;
                 return true;
             case "text-fade":
                 d.TextOverflow = "Fade";

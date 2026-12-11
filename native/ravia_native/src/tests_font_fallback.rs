@@ -49,6 +49,9 @@ fn default_ext_req(weight: u16, ext: Option<&NodeExt>) -> ExtTextRequest<'_> {
         max_width_logical: Some(400.0),
         dpi_scale: 1.0,
         os_text_scale: 1.0,
+        text_direction: 0,
+        ambient_rtl: false,
+        is_text_align_physical: false,
     }
 }
 

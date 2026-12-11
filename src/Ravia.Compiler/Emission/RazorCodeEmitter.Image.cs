@@ -142,11 +142,24 @@ internal sealed partial class RazorCodeEmitter
         string srcRef;
         if (srcIsStaticLiteral)
         {
-            // Cache literal ImageSource once per component type so typeof(T).Assembly is never
-            // re-evaluated in Render() (guarantees 0 B GC per frame under NativeAOT).
-            srcRef = "ImageSrc_N" + styleId.ToString(CultureInfo.InvariantCulture);
-            _staticFields.Append("    private static readonly global::Ravia.ImageSource ")
-                .Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
+            string imgMemberName = "ImageSrc_N" + styleId.ToString(CultureInfo.InvariantCulture);
+            if (IsGenericComponent)
+            {
+                _styleMethods.Append("    private static global::Ravia.ImageSource ")
+                    .Append(imgMemberName).Append("() => ").Append(srcExpr).AppendLine(";");
+                srcRef = "__imgSrc" + styleId.ToString(CultureInfo.InvariantCulture);
+                AppendIndent(innerIndent);
+                _renderBody.Append("global::Ravia.ImageSource ").Append(srcRef)
+                    .Append(" = ").Append(imgMemberName).AppendLine("();");
+            }
+            else
+            {
+                // Cache literal ImageSource once per component type so typeof(T).Assembly is never
+                // re-evaluated in Render() (guarantees 0 B GC per frame under NativeAOT).
+                srcRef = imgMemberName;
+                _staticFields.Append("    private static readonly global::Ravia.ImageSource ")
+                    .Append(srcRef).Append(" = ").Append(srcExpr).AppendLine(";");
+            }
         }
         else
         {
@@ -331,7 +344,7 @@ internal sealed partial class RazorCodeEmitter
         string candidate = NormalizeAssetPath(raw);
         if (HasDeclaredAsset(candidate))
         {
-            return $"global::Ravia.ImageSource.FromEmbedded(typeof({_doc.ComponentName}).Assembly, \"{EscapeCSharpString(candidate)}\")";
+            return $"global::Ravia.ImageSource.FromEmbedded(typeof({SelfTypeName}).Assembly, \"{EscapeCSharpString(candidate)}\")";
         }
 
         if (!_assets.IsEmpty || !_assetPackages.IsEmpty)

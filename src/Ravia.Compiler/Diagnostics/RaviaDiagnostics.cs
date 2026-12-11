@@ -127,7 +127,7 @@ internal static class RaviaDiagnostics
     public static readonly DiagnosticDescriptor UnsupportedKeyedEventLambda = new(
         id: "RAV028",
         title: "Unsupported captured-key event lambda shape",
-        messageFormat: "Unsupported event lambda '{0}' on '{1}': use a single-argument call '() => Method(arg)', '(e) => Method(arg, e)', '() => Member.Method(arg)', or '(e) => Member.Method(arg, e)' targeting an unambiguous synchronous method",
+        messageFormat: "Unsupported event lambda '{0}' on '{1}': use a 1-to-3 argument call '() => Method(arg1[, arg2[, arg3]])', '(e) => Method(arg1[, arg2[, arg3]], e)', '() => Member.Method(...)', or '(e) => Member.Method(..., e)' targeting an unambiguous synchronous method",
         category: EventsCategory,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -252,6 +252,38 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidTypeParamDirective = new(
+        id: "RAV046",
+        title: "Invalid or unsupported @typeparam directive",
+        messageFormat: "Invalid '@typeparam' directive '{0}': {1}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor GenericComponentTypeInferenceFailed = new(
+        id: "RAV047",
+        title: "Unable to infer generic type argument(s) for component",
+        messageFormat: "Cannot infer generic type argument(s) for '<{0}>': {1}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidInheritsDirective = new(
+        id: "RAV048",
+        title: "Invalid @inherits base component directive",
+        messageFormat: "Invalid '@inherits' directive '{0}': {1}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidRefAttribute = new(
+        id: "RAV049",
+        title: "Invalid @ref component reference attribute",
+        messageFormat: "Invalid '@ref' attribute on '<{0}>': {1}",
+        category: RazorCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -284,6 +316,10 @@ internal static class RaviaDiagnostics
         "RAV043" => InvalidIcuMessageSyntax,
         "RAV044" => DuplicateLocalizationEntry,
         "RAV045" => InvalidLocalizationPlaceholderFormat,
+        "RAV046" => InvalidTypeParamDirective,
+        "RAV047" => GenericComponentTypeInferenceFailed,
+        "RAV048" => InvalidInheritsDirective,
+        "RAV049" => InvalidRefAttribute,
         _ => SyntaxError,
     };
 }

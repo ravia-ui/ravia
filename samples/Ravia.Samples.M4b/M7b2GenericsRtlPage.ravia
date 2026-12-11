@@ -1,0 +1,194 @@
+<Directionality Direction="@_direction">
+    <ScrollView Class="flex-1 p-5">
+        <Col Class="gap-5 w-full">
+            <Row Class="items-center justify-between gap-3 flex-wrap">
+                <Row Class="items-center gap-3 flex-1 min-w-[220px]">
+                    <Box Class="w-10 h-10 shrink-0 rounded-xl bg-brand-teal/20 border border-brand-teal/40 items-center justify-center">
+                        <Icon Name="RaviaIcon.Grid" Class="w-5 h-5 text-brand-teal" />
+                    </Box>
+                    <Col Class="gap-0.5 flex-1 min-w-0">
+                        <Text Class="text-xl font-bold text-primary">M7b.2 · Generics, Directives &amp; Logical RTL</Text>
+                        <Text Class="text-xs text-secondary">Live @@typeparam T, @@inherits, @@ref, @@bind:after/:event, 3-arg KeyedEventTable &amp; per-side borders</Text>
+                    </Col>
+                </Row>
+                <Row Class="gap-2 shrink-0">
+                    <Button OnClick="SetLtr" Class="@(_direction == TextDirection.Ltr ? "px-3 py-1.5 rounded-lg bg-brand-teal text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">LTR</Button>
+                    <Button OnClick="SetRtl" Class="@(_direction == TextDirection.Rtl ? "px-3 py-1.5 rounded-lg bg-brand-teal text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">RTL</Button>
+                </Row>
+            </Row>
+
+            <Row Class="gap-4 flex-wrap">
+                <Col Class="flex-1 min-w-[260px] gap-3 p-4 rounded-xl bg-surface border border-subtle">
+                    <Row Class="items-center justify-between gap-2">
+                        <Text Class="text-sm font-semibold text-primary">Explicit Value-Type Picker&lt;int&gt; + @@ref</Text>
+                        <Row Class="gap-1.5">
+                            <Button OnClick="ResetIntViaRef" Class="px-2.5 py-1 rounded-md bg-surface-elevated border border-subtle text-xs text-primary">Select #0 (@@ref)</Button>
+                            <Button OnClick="ToggleIntPicker" Class="px-2.5 py-1 rounded-md bg-surface-elevated border border-subtle text-xs text-secondary">@(_showIntPicker ? "Unmount" : "Mount")</Button>
+                        </Row>
+                    </Row>
+
+                    @if (_showIntPicker)
+                    {
+                        <M7b2GenericPicker TItem="int"
+                                           @ref="_intPicker"
+                                           Items="@_presetCounts"
+                                           HasSelection="@_hasIntSelection"
+                                           @bind-Selected="_selectedCount"
+                                           @bind-Selected:after="OnAfterSelection">
+                            <ItemTemplate Context="n">
+                                <Text Class="text-xs font-semibold text-primary">@n</Text>
+                            </ItemTemplate>
+                        </M7b2GenericPicker>
+                    }
+                    else
+                    {
+                        <Text Class="text-xs text-secondary">Picker unmounted — @@ref cleared: @(_intPicker is null ? "null" : "alive")</Text>
+                    }
+
+                    <Text Class="text-xs text-secondary">Selected int: @_selectedCount · @@bind:after count: @_afterCount</Text>
+                </Col>
+
+                <Col Class="flex-1 min-w-[260px] gap-3 p-4 rounded-xl bg-surface border border-subtle">
+                    <Text Class="text-sm font-semibold text-primary">Inferred Picker&lt;M7b2ShowcaseItem&gt; + @@bind:event="OnPicked"</Text>
+                    <M7b2GenericPicker Items="@_items"
+                                       @bind-Selected="_selectedItem"
+                                       @bind-Selected:event="OnPicked"
+                                       @bind-Selected:after="OnAfterSelection">
+                        <ItemTemplate Context="item">
+                            <Row Class="items-center gap-2">
+                                <Text Class="text-xs font-semibold text-primary">@item.Title</Text>
+                                <Text Class="text-xs text-secondary">(@item.Tag)</Text>
+                            </Row>
+                        </ItemTemplate>
+                    </M7b2GenericPicker>
+                    <Text Class="text-xs text-secondary">Active item: @(_selectedItem?.Title ?? "none")</Text>
+                </Col>
+            </Row>
+
+            <Col Class="gap-3 p-4 rounded-xl bg-surface border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">@@bind-Value:event="OnChange" + @@bind-Value:after &amp; 3-Arg KeyedEventTable Matrix</Text>
+                <Row Class="gap-3 items-center flex-wrap">
+                    <TextInput @bind-Value="_note"
+                               @bind-Value:event="OnChange"
+                               @bind-Value:after="OnNoteCommitted"
+                               Placeholder="Type and commit (OnChange)..."
+                               Class="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-primary text-xs" />
+                    <Text Class="text-xs text-secondary">Committed: @_note (@_noteCommitCount)</Text>
+                </Row>
+
+                <Row Class="gap-2 flex-wrap">
+                    @for (int s = 0; s < 2; s++)
+                    {
+                        @for (int r = 0; r < 2; r++)
+                        {
+                            @for (int c = 0; c < 2; c++)
+                            {
+                                <Button @key="s * 4 + r * 2 + c"
+                                        OnClick="e => OnMatrixClick(s, r, c, e)"
+                                        Class="px-2.5 py-1.5 rounded-lg bg-surface-elevated border-t-2 border-s-4 border-subtle text-xs text-primary">
+                                    Cell @s:@r:@c
+                                </Button>
+                            }
+                        }
+                    }
+                </Row>
+                @if (_hasMatrixClick)
+                {
+                    <Text Class="text-xs text-secondary">Last 3-arg matrix click: @_matrixS:@_matrixR:@_matrixC (k=@_matrixKey)</Text>
+                }
+                else
+                {
+                    <Text Class="text-xs text-secondary">Last 3-arg matrix click: none</Text>
+                }
+            </Col>
+
+            <Row Class="gap-4 flex-wrap">
+                <Col Class="flex-1 min-w-[240px] gap-2 p-4 rounded-xl bg-surface border-t-2 border-b-4 border-s-4 border-brand-teal">
+                    <Text Class="text-sm font-semibold text-primary text-start">Logical text-start + border-s-4</Text>
+                    <Text Class="text-xs text-secondary text-left">Physical text-left stays pinned left even in RTL.</Text>
+                    <Text Class="text-xs text-secondary text-right">Physical text-right stays pinned right even in LTR.</Text>
+                </Col>
+
+                <Col Class="flex-1 min-w-[240px] gap-2 p-4 rounded-xl bg-surface border border-subtle dir-rtl ps-4">
+                    <Text Class="text-sm font-semibold text-primary text-start">Scoped dir-rtl Subtree</Text>
+                    <Box Class="ps-4 pe-2 py-2 rounded-s-lg bg-surface-elevated border-s-4 border-accent">
+                        <Text Class="text-xs text-primary text-start">Always RTL via Class="dir-rtl ps-4"</Text>
+                    </Box>
+                </Col>
+            </Row>
+        </Col>
+    </ScrollView>
+</Directionality>
+
+@code {
+    private static readonly int[] _presetCounts = [10, 20, 42];
+    private static readonly M7b2ShowcaseItem[] _items =
+    [
+        new(1, "Shader Pipeline", "GPU"),
+        new(2, "Flexbox Engine", "Layout"),
+        new(3, "Glyph Atlas", "Text"),
+    ];
+
+    private TextDirection _direction = TextDirection.Ltr;
+    private bool _showIntPicker = true;
+    private bool _hasIntSelection = true;
+    private int _selectedCount = 20;
+    private M7b2ShowcaseItem? _selectedItem = _items[0];
+    private M7b2GenericPicker<int>? _intPicker;
+    private string _note = "ready";
+    private int _afterCount;
+    private int _noteCommitCount;
+    private bool _hasMatrixClick;
+    private int _matrixS;
+    private int _matrixR;
+    private int _matrixC;
+    private uint _matrixKey;
+
+    internal M7b2GenericPicker<int>? IntPickerRef => _intPicker;
+    internal int SelectedCount => _selectedCount;
+    internal int AfterCount => _afterCount;
+    internal bool HasMatrixClick => _hasMatrixClick;
+    internal (int S, int R, int C, uint Key) LastMatrixValues => (_matrixS, _matrixR, _matrixC, _matrixKey);
+
+    internal void SetDirectionForCheck(TextDirection dir)
+    {
+        _direction = dir;
+        StateHasChanged();
+    }
+
+    internal void ToggleIntPickerForCheck() => ToggleIntPicker();
+
+    private void SetLtr()
+    {
+        _direction = TextDirection.Ltr;
+        StateHasChanged();
+    }
+
+    private void SetRtl()
+    {
+        _direction = TextDirection.Rtl;
+        StateHasChanged();
+    }
+
+    private void ToggleIntPicker()
+    {
+        _showIntPicker = !_showIntPicker;
+        StateHasChanged();
+    }
+
+    private void ResetIntViaRef() => _intPicker?.SelectFirst();
+
+    private void OnAfterSelection() => _afterCount++;
+
+    private void OnNoteCommitted() => _noteCommitCount++;
+
+    private void OnMatrixClick(int s, int r, int c, in UiEvent e)
+    {
+        _hasMatrixClick = true;
+        _matrixS = s;
+        _matrixR = r;
+        _matrixC = c;
+        _matrixKey = e.StableKey;
+        StateHasChanged();
+    }
+}

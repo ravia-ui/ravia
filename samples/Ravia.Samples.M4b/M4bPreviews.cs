@@ -51,4 +51,8 @@ public static class M4bPreviews
     /// <summary>Builds the M7b.1 Compile-Time CLDR Plural/Select Localization &amp; ICU Formatting showcase across phone, tablet, and desktop viewports.</summary>
     [RaviaPreview(Name = "M7b1Localization", Group = "M7b1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreateLocalizationPreview() => new M7b1LocalizationPage();
+
+    /// <summary>Builds the M7b.2 Generics (@typeparam), Directives (@inherits, @ref, @bind:after/:event), 3-Arg KeyedEventTable &amp; Logical RTL showcase.</summary>
+    [RaviaPreview(Name = "M7b2GenericsRtl", Group = "M7b2", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateGenericsRtlPreview() => new M7b2GenericsRtlPage();
 }

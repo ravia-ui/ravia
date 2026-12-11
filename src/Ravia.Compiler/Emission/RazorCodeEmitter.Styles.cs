@@ -101,6 +101,7 @@ internal sealed partial class RazorCodeEmitter
         parsedClass.HasAnyResponsive ||
         parsedClass.HasAnyInteractiveVariant ||
         parsedClass.HasAnyMotion ||
+        parsedClass.HasAnyTextDirection ||
         dynamicStyleExpr is not null;
 
     private string EmitStyleResolution(
@@ -122,30 +123,64 @@ internal sealed partial class RazorCodeEmitter
         bool hasDynamicStyle = dynamicStyleExpr is not null;
         bool needsMotion = parsedClass.HasAnyMotion || hasDynamicStyle;
 
-        // Fast path: pure static, single segment, no responsive, no interactive, no motion, no dynamic Style="@expr".
+        // Fast path: pure static, single segment, no responsive, no interactive, no motion, no dir-*, no dynamic Style="@expr".
         if (!parsedClass.HasConditionals &&
             !parsedClass.IsMultiSegment &&
             !parsedClass.HasAnyResponsive &&
             !parsedClass.HasAnyInteractiveVariant &&
             !needsMotion &&
+            !parsedClass.HasAnyTextDirection &&
             !forceLocalStyleVar)
         {
-            StyleCodeEmitter.EmitBaseStyleMethod(_styleMethods, prefix, parsedClass.Primary.Base, isButton);
-            string baseCallArgs = parsedClass.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-            return prefix + "(" + baseCallArgs + ")";
+            StyleDelta ltrBase = parsedClass.Primary.Base;
+            StyleDelta? rtlBase = parsedClass.Primary.RtlPeer?.Base;
+            StyleCodeEmitter.EmitBaseStyleMethodPair(_styleMethods, prefix, ltrBase, rtlBase, isButton);
+            string ltrArgs = ltrBase.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            string rtlArgs = rtlBase?.HasAnySafePadding == true ? "in b.SafeAreaInsets" : string.Empty;
+            return FormatDualCallExpr(prefix, rtlBase is not null, ltrArgs, rtlArgs);
         }
 
-        // 1. Seed base style (including all 6 inherited text properties before dynamic/responsive/Style overrides).
+        // 0. Hoist conditional boolean locals BEFORE dir-* PushDirection scope so all 19 styled primitives
+        //    resolve conditional dir-* cleanly with zero __cN ordering bugs.
         var condVars = new string?[parsedClass.Segments.Count];
+        if (!parsedClass.IsMultiSegment && parsedClass.IsConditional)
+        {
+            string condVar = "__c" + styleId.ToString(CultureInfo.InvariantCulture);
+            condVars[0] = condVar;
+            AppendLineDirective(_renderBody, parsedClass.ConditionSpan);
+            AppendIndent(indent);
+            _renderBody.Append("bool ").Append(condVar).Append(" = (").Append(parsedClass.ConditionExpression).AppendLine(");");
+            AppendLineHidden(_renderBody);
+        }
+        else if (parsedClass.IsMultiSegment)
+        {
+            for (int i = 0; i < parsedClass.Segments.Count; i++)
+            {
+                ClassSegment seg = parsedClass.Segments[i];
+                if (!seg.IsConditional) continue;
+                string cVar = $"__c{styleId.ToString(CultureInfo.InvariantCulture)}_{i.ToString(CultureInfo.InvariantCulture)}";
+                condVars[i] = cVar;
+                AppendLineDirective(_renderBody, seg.ConditionSpan);
+                AppendIndent(indent);
+                _renderBody.Append("bool ").Append(cVar).Append(" = (").Append(seg.ConditionExpression).AppendLine(");");
+                AppendLineHidden(_renderBody);
+            }
+        }
 
+        EmitElementDirectionScopeIfNeeded(styleId, parsedClass, condVars, indent);
+
+        // 1. Seed base style (including all 6 inherited text properties before dynamic/responsive/Style overrides).
         if (!parsedClass.IsMultiSegment && !parsedClass.IsConditional)
         {
-            // Single static segment with responsive, interactive, dynamic Style, or text fallback.
-            StyleCodeEmitter.EmitBaseStyleMethod(_styleMethods, prefix, parsedClass.Primary.Base, isButton);
-            string baseCallArgs = parsedClass.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            // Single static segment with responsive, interactive, dir-*, dynamic Style, or text fallback.
+            StyleDelta ltrBase = parsedClass.Primary.Base;
+            StyleDelta? rtlBase = parsedClass.Primary.RtlPeer?.Base;
+            StyleCodeEmitter.EmitBaseStyleMethodPair(_styleMethods, prefix, ltrBase, rtlBase, isButton);
+            string ltrArgs = ltrBase.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            string rtlArgs = rtlBase?.HasAnySafePadding == true ? "in b.SafeAreaInsets" : string.Empty;
             AppendIndent(indent);
             _renderBody.Append("global::Ravia.Style ").Append(styleVar).Append(" = ")
-                .Append(prefix).Append('(').Append(baseCallArgs).AppendLine(");");
+                .Append(FormatDualCallExpr(prefix, rtlBase is not null, ltrArgs, rtlArgs)).AppendLine(";");
             if (isContainer || isText)
             {
                 EmitInheritedDynamicTextFallbacks(parsedClass, condVar: null, styleVar, indent, applyToAllUnsetBase: isText || hasDynamicStyle || parsedClass.HasAnyResponsive);
@@ -157,28 +192,27 @@ internal sealed partial class RazorCodeEmitter
         }
         else if (!parsedClass.IsMultiSegment && parsedClass.IsConditional)
         {
-            // Single conditional segment (classic 2-method fast path).
+            // Single conditional segment (classic 2-method fast path, dual LTR/RTL when logical tokens exist).
             CompiledStyleSpec trueSpec = parsedClass.Primary;
             CompiledStyleSpec falseSpec = parsedClass.FalseBranch!;
-            string condVar = "__c" + styleId.ToString(CultureInfo.InvariantCulture);
-            condVars[0] = condVar;
+            string condVar = condVars[0]!;
             string trueMethod = prefix + "_T";
             string falseMethod = prefix + "_F";
 
-            StyleCodeEmitter.EmitBaseStyleMethod(_styleMethods, trueMethod, trueSpec.Base, isButton);
-            StyleCodeEmitter.EmitBaseStyleMethod(_styleMethods, falseMethod, falseSpec.Base, isButton);
-            string trueArgs = trueSpec.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-            string falseArgs = falseSpec.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-
-            AppendLineDirective(_renderBody, parsedClass.ConditionSpan);
-            AppendIndent(indent);
-            _renderBody.Append("bool ").Append(condVar).Append(" = (").Append(parsedClass.ConditionExpression).AppendLine(");");
-            AppendLineHidden(_renderBody);
+            StyleCodeEmitter.EmitBaseStyleMethodPair(_styleMethods, trueMethod, trueSpec.Base, trueSpec.RtlPeer?.Base, isButton);
+            StyleCodeEmitter.EmitBaseStyleMethodPair(_styleMethods, falseMethod, falseSpec.Base, falseSpec.RtlPeer?.Base, isButton);
+            string trueLtrArgs = trueSpec.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            string trueRtlArgs = trueSpec.RtlPeer?.Base.HasAnySafePadding == true ? "in b.SafeAreaInsets" : string.Empty;
+            string falseLtrArgs = falseSpec.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            string falseRtlArgs = falseSpec.RtlPeer?.Base.HasAnySafePadding == true ? "in b.SafeAreaInsets" : string.Empty;
 
             AppendIndent(indent);
             _renderBody.Append("global::Ravia.Style ").Append(styleVar).Append(" = ")
-                .Append(condVar).Append(" ? ").Append(trueMethod).Append('(').Append(trueArgs).Append(") : ")
-                .Append(falseMethod).Append('(').Append(falseArgs).AppendLine(");");
+                .Append(condVar).Append(" ? ")
+                .Append(FormatDualCallExpr(trueMethod, trueSpec.RtlPeer is not null, trueLtrArgs, trueRtlArgs))
+                .Append(" : ")
+                .Append(FormatDualCallExpr(falseMethod, falseSpec.RtlPeer is not null, falseLtrArgs, falseRtlArgs))
+                .AppendLine(";");
             if (isContainer || isText)
             {
                 EmitInheritedDynamicTextFallbacks(parsedClass, condVar, styleVar, indent, applyToAllUnsetBase: isText || hasDynamicStyle || parsedClass.HasAnyResponsive);
@@ -228,17 +262,11 @@ internal sealed partial class RazorCodeEmitter
                 string segPrefix = prefix + "_S" + i.ToString(CultureInfo.InvariantCulture);
                 if (!seg.IsConditional)
                 {
-                    EmitStyleDeltaApplication(segPrefix, seg.Primary.Base, styleVar, guardExpr: null, indent);
+                    EmitStyleDeltaApplication(segPrefix, seg.Primary.Base, styleVar, guardExpr: null, indent, seg.Primary.RtlPeer?.Base);
                 }
                 else
                 {
-                    string cVar = $"__c{styleId.ToString(CultureInfo.InvariantCulture)}_{i.ToString(CultureInfo.InvariantCulture)}";
-                    condVars[i] = cVar;
-                    AppendLineDirective(_renderBody, seg.ConditionSpan);
-                    AppendIndent(indent);
-                    _renderBody.Append("bool ").Append(cVar).Append(" = (").Append(seg.ConditionExpression).AppendLine(");");
-                    AppendLineHidden(_renderBody);
-                    EmitConditionalDeltaApplication(segPrefix, seg.Primary.Base, seg.FalseBranch!.Base, cVar, styleVar, indent);
+                    EmitConditionalDeltaApplication(segPrefix, seg.Primary.Base, seg.FalseBranch!.Base, condVars[i]!, styleVar, indent, string.Empty, seg.Primary.RtlPeer?.Base, seg.FalseBranch.RtlPeer?.Base);
                 }
             }
         }
@@ -330,14 +358,16 @@ internal sealed partial class RazorCodeEmitter
         {
             ClassSegment seg = parsedClass.Segments[i];
             StyleDelta? tDelta = seg.Primary.GetBreakpoint(bp)?.Base;
+            StyleDelta? tRtl = seg.Primary.RtlPeer?.GetBreakpoint(bp)?.Base;
             StyleDelta? fDelta = seg.FalseBranch?.GetBreakpoint(bp)?.Base;
+            StyleDelta? fRtl = seg.FalseBranch?.RtlPeer?.GetBreakpoint(bp)?.Base;
             string segPrefix = prefix + "_" + bpEnum + (parsedClass.IsMultiSegment ? "_S" + i.ToString(CultureInfo.InvariantCulture) : string.Empty);
 
             if (!seg.IsConditional)
             {
                 if (tDelta is { HasAnyStyleChanges: true })
                 {
-                    EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, inner);
+                    EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, inner, tRtl);
                 }
 
                 if (fxVar is not null && tDelta is { HasAnyVisualEffect: true })
@@ -347,7 +377,7 @@ internal sealed partial class RazorCodeEmitter
             }
             else if ((tDelta?.HasAnyChanges ?? false) || (fDelta?.HasAnyChanges ?? false))
             {
-                EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, inner);
+                EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, inner, string.Empty, tRtl, fRtl);
                 if (fxVar is not null)
                 {
                     EmitConditionalVisualEffectDelta(segPrefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, inner);
@@ -398,14 +428,16 @@ internal sealed partial class RazorCodeEmitter
         {
             ClassSegment seg = parsedClass.Segments[i];
             StyleDelta tDelta = SelectStateDelta(seg.Primary, stateSuffix);
+            StyleDelta? tRtl = seg.Primary.RtlPeer is not null ? SelectStateDelta(seg.Primary.RtlPeer, stateSuffix) : null;
             StyleDelta? fDelta = seg.FalseBranch is not null ? SelectStateDelta(seg.FalseBranch, stateSuffix) : null;
+            StyleDelta? fRtl = seg.FalseBranch?.RtlPeer is not null ? SelectStateDelta(seg.FalseBranch.RtlPeer, stateSuffix) : null;
             string segPrefix = prefix + (parsedClass.IsMultiSegment ? "_S" + i.ToString(CultureInfo.InvariantCulture) : string.Empty) + "_" + stateSuffix;
 
             if (!seg.IsConditional)
             {
                 if (tDelta.HasAnyStyleChanges)
                 {
-                    EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, inner);
+                    EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, inner, tRtl);
                 }
 
                 if (fxVar is not null && tDelta.HasAnyVisualEffect)
@@ -417,7 +449,7 @@ internal sealed partial class RazorCodeEmitter
             {
                 if (!parsedClass.IsMultiSegment)
                 {
-                    EmitConditionalDeltaApplication(prefix, tDelta, fDelta, condVars[i]!, styleVar, inner, "_" + stateSuffix);
+                    EmitConditionalDeltaApplication(prefix, tDelta, fDelta, condVars[i]!, styleVar, inner, "_" + stateSuffix, tRtl, fRtl);
                     if (fxVar is not null)
                     {
                         EmitConditionalVisualEffectDelta(prefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, inner, "_" + stateSuffix);
@@ -425,7 +457,7 @@ internal sealed partial class RazorCodeEmitter
                 }
                 else
                 {
-                    EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, inner);
+                    EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, inner, string.Empty, tRtl, fRtl);
                     if (fxVar is not null)
                     {
                         EmitConditionalVisualEffectDelta(segPrefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, inner);
@@ -465,14 +497,16 @@ internal sealed partial class RazorCodeEmitter
             {
                 ClassSegment seg = parsedClass.Segments[i];
                 StyleDelta? tDelta = SelectBucketStateDelta(seg.Primary.GetBreakpoint(bp), stateSuffix);
+                StyleDelta? tRtl = SelectBucketStateDelta(seg.Primary.RtlPeer?.GetBreakpoint(bp), stateSuffix);
                 StyleDelta? fDelta = SelectBucketStateDelta(seg.FalseBranch?.GetBreakpoint(bp), stateSuffix);
+                StyleDelta? fRtl = SelectBucketStateDelta(seg.FalseBranch?.RtlPeer?.GetBreakpoint(bp), stateSuffix);
                 string segPrefix = prefix + "_" + bpEnum + (parsedClass.IsMultiSegment ? "_S" + i.ToString(CultureInfo.InvariantCulture) : string.Empty) + "_" + stateSuffix;
 
                 if (!seg.IsConditional)
                 {
                     if (tDelta is { HasAnyStyleChanges: true })
                     {
-                        EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, bpInner);
+                        EmitStyleDeltaApplication(segPrefix, tDelta, styleVar, guardExpr: null, bpInner, tRtl);
                     }
 
                     if (fxVar is not null && tDelta is { HasAnyVisualEffect: true })
@@ -482,7 +516,7 @@ internal sealed partial class RazorCodeEmitter
                 }
                 else if ((tDelta?.HasAnyChanges ?? false) || (fDelta?.HasAnyChanges ?? false))
                 {
-                    EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, bpInner);
+                    EmitConditionalDeltaApplication(segPrefix, tDelta, fDelta, condVars[i]!, styleVar, bpInner, string.Empty, tRtl, fRtl);
                     if (fxVar is not null)
                     {
                         EmitConditionalVisualEffectDelta(segPrefix + "_Fx", tDelta, fDelta, condVars[i]!, fxVar, hasFxVar!, bpInner);
@@ -503,22 +537,25 @@ internal sealed partial class RazorCodeEmitter
         StyleDelta delta,
         string styleVar,
         string? guardExpr,
-        int indent)
+        int indent,
+        StyleDelta? rtlDelta = null)
     {
         if (!delta.HasAnyStyleChanges)
         {
             return;
         }
 
-        StyleCodeEmitter.EmitVariantStyleMethod(_styleMethods, methodName, delta);
-        string callArgs = delta.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
+        bool emitDual = rtlDelta is not null && delta.HasLogicalDirectionTokens;
+        StyleCodeEmitter.EmitVariantStyleMethodPair(_styleMethods, methodName, delta, emitDual ? rtlDelta : null);
+        string ltrArgs = delta.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
+        string rtlArgs = emitDual && rtlDelta!.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
         AppendIndent(indent);
         if (guardExpr is not null)
         {
             _renderBody.Append("if (").Append(guardExpr).Append(") { ");
         }
 
-        _renderBody.Append(styleVar).Append(" = ").Append(methodName).Append('(').Append(callArgs).Append(");");
+        _renderBody.Append(styleVar).Append(" = ").Append(FormatDualCallExpr(methodName, emitDual, ltrArgs, rtlArgs)).Append(';');
         if (guardExpr is not null)
         {
             _renderBody.Append(" }");
@@ -534,7 +571,9 @@ internal sealed partial class RazorCodeEmitter
         string condVar,
         string styleVar,
         int indent,
-        string methodSuffix = "")
+        string methodSuffix = "",
+        StyleDelta? trueRtlDelta = null,
+        StyleDelta? falseRtlDelta = null)
     {
         bool hasTrue = trueDelta is { HasAnyStyleChanges: true };
         bool hasFalse = falseDelta is { HasAnyStyleChanges: true };
@@ -547,22 +586,26 @@ internal sealed partial class RazorCodeEmitter
         string fName = methodPrefix + "_F" + methodSuffix;
         if (hasTrue && hasFalse)
         {
-            StyleCodeEmitter.EmitVariantStyleMethod(_styleMethods, tName, trueDelta!);
-            StyleCodeEmitter.EmitVariantStyleMethod(_styleMethods, fName, falseDelta!);
-            string tArgs = trueDelta!.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
-            string fArgs = falseDelta!.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
+            bool tDual = trueRtlDelta is not null && trueDelta!.HasLogicalDirectionTokens;
+            bool fDual = falseRtlDelta is not null && falseDelta!.HasLogicalDirectionTokens;
+            StyleCodeEmitter.EmitVariantStyleMethodPair(_styleMethods, tName, trueDelta!, tDual ? trueRtlDelta : null);
+            StyleCodeEmitter.EmitVariantStyleMethodPair(_styleMethods, fName, falseDelta!, fDual ? falseRtlDelta : null);
+            string tLtrArgs = trueDelta!.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
+            string tRtlArgs = tDual && trueRtlDelta!.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
+            string fLtrArgs = falseDelta!.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
+            string fRtlArgs = fDual && falseRtlDelta!.HasAnySafePadding ? $"in {styleVar}, in b.SafeAreaInsets" : $"in {styleVar}";
             AppendIndent(indent);
             _renderBody.Append(styleVar).Append(" = ").Append(condVar).Append(" ? ")
-                .Append(tName).Append('(').Append(tArgs).Append(") : ")
-                .Append(fName).Append('(').Append(fArgs).AppendLine(");");
+                .Append(FormatDualCallExpr(tName, tDual, tLtrArgs, tRtlArgs)).Append(" : ")
+                .Append(FormatDualCallExpr(fName, fDual, fLtrArgs, fRtlArgs)).AppendLine(";");
         }
         else if (hasTrue)
         {
-            EmitStyleDeltaApplication(tName, trueDelta!, styleVar, condVar, indent);
+            EmitStyleDeltaApplication(tName, trueDelta!, styleVar, condVar, indent, trueRtlDelta);
         }
         else
         {
-            EmitStyleDeltaApplication(fName, falseDelta!, styleVar, "!" + condVar, indent);
+            EmitStyleDeltaApplication(fName, falseDelta!, styleVar, "!" + condVar, indent, falseRtlDelta);
         }
     }
 
@@ -656,9 +699,12 @@ internal sealed partial class RazorCodeEmitter
         // Simple static non-responsive single-call fast path.
         if (!parsed.HasConditionals && !parsed.IsMultiSegment && !parsed.HasAnyResponsive)
         {
-            StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, prefix, parsed.Primary.Base);
-            string args = parsed.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-            return $"{prefix}({args})";
+            StyleDelta ltr = parsed.Primary.Base;
+            StyleDelta? rtl = parsed.Primary.RtlPeer?.Base;
+            StyleCodeEmitter.EmitStyleOverrideMethodPair(_styleMethods, prefix, ltr, rtl);
+            string ltrArgs = ltr.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            string rtlArgs = rtl?.HasAnySafePadding == true ? "in b.SafeAreaInsets" : string.Empty;
+            return FormatDualCallExpr(prefix, rtl is not null, ltrArgs, rtlArgs);
         }
 
         // Single-conditional non-responsive fast path.
@@ -666,11 +712,17 @@ internal sealed partial class RazorCodeEmitter
         {
             string trueMethod = prefix + "_T";
             string falseMethod = prefix + "_F";
-            StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, trueMethod, parsed.Primary.Base);
-            StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, falseMethod, parsed.FalseBranch!.Base);
-            string trueArgs = parsed.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-            string falseArgs = parsed.FalseBranch.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-            return $"(({parsed.ConditionExpression}) ? {trueMethod}({trueArgs}) : {falseMethod}({falseArgs}))";
+            StyleDelta tLtr = parsed.Primary.Base;
+            StyleDelta? tRtl = parsed.Primary.RtlPeer?.Base;
+            StyleDelta fLtr = parsed.FalseBranch!.Base;
+            StyleDelta? fRtl = parsed.FalseBranch.RtlPeer?.Base;
+            StyleCodeEmitter.EmitStyleOverrideMethodPair(_styleMethods, trueMethod, tLtr, tRtl);
+            StyleCodeEmitter.EmitStyleOverrideMethodPair(_styleMethods, falseMethod, fLtr, fRtl);
+            string tLtrArgs = tLtr.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            string tRtlArgs = tRtl?.HasAnySafePadding == true ? "in b.SafeAreaInsets" : string.Empty;
+            string fLtrArgs = fLtr.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+            string fRtlArgs = fRtl?.HasAnySafePadding == true ? "in b.SafeAreaInsets" : string.Empty;
+            return $"(({parsed.ConditionExpression}) ? {FormatDualCallExpr(trueMethod, tRtl is not null, tLtrArgs, tRtlArgs)} : {FormatDualCallExpr(falseMethod, fRtl is not null, fLtrArgs, fRtlArgs)})";
         }
 
         // General multi-segment and/or responsive custom-component StyleOverride composition.
@@ -687,11 +739,14 @@ internal sealed partial class RazorCodeEmitter
             {
                 if (seg.Primary.Base.HasAnyChanges)
                 {
-                    StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, segPrefix, seg.Primary.Base);
-                    string args = seg.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+                    StyleDelta? rtl = seg.Primary.RtlPeer?.Base;
+                    bool dual = rtl is not null && seg.Primary.Base.HasLogicalDirectionTokens;
+                    StyleCodeEmitter.EmitStyleOverrideMethodPair(_styleMethods, segPrefix, seg.Primary.Base, dual ? rtl : null);
+                    string ltrArgs = seg.Primary.Base.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+                    string rtlArgs = dual && rtl!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
                     AppendIndent(indent);
                     _renderBody.Append(ovVar).Append(" = global::Ravia.StyleOverride.Merge(").Append(ovVar)
-                        .Append(", ").Append(segPrefix).Append('(').Append(args).AppendLine("));");
+                        .Append(", ").Append(FormatDualCallExpr(segPrefix, dual, ltrArgs, rtlArgs)).AppendLine(");");
                 }
             }
             else
@@ -700,7 +755,7 @@ internal sealed partial class RazorCodeEmitter
                 condVars[i] = cVar;
                 AppendIndent(indent);
                 _renderBody.Append("bool ").Append(cVar).Append(" = (").Append(seg.ConditionExpression).AppendLine(");");
-                EmitConditionalOverrideDelta(ovVar, cVar, segPrefix, seg.Primary.Base, seg.FalseBranch!.Base, indent);
+                EmitConditionalOverrideDelta(ovVar, cVar, segPrefix, seg.Primary.Base, seg.FalseBranch!.Base, indent, seg.Primary.RtlPeer?.Base, seg.FalseBranch.RtlPeer?.Base);
             }
         }
 
@@ -749,22 +804,26 @@ internal sealed partial class RazorCodeEmitter
             ClassSegment seg = parsed.Segments[i];
             string segPrefix = prefix + "_" + bpEnumMember + "_S" + i.ToString(CultureInfo.InvariantCulture);
             StyleDelta? tDelta = seg.Primary.GetBreakpoint(bp)?.Base;
+            StyleDelta? tRtl = seg.Primary.RtlPeer?.GetBreakpoint(bp)?.Base;
             StyleDelta? fDelta = seg.FalseBranch?.GetBreakpoint(bp)?.Base;
+            StyleDelta? fRtl = seg.FalseBranch?.RtlPeer?.GetBreakpoint(bp)?.Base;
 
             if (!seg.IsConditional)
             {
                 if (tDelta is { HasAnyChanges: true })
                 {
-                    StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, segPrefix, tDelta);
-                    string args = tDelta.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+                    bool dual = tRtl is not null && tDelta.HasLogicalDirectionTokens;
+                    StyleCodeEmitter.EmitStyleOverrideMethodPair(_styleMethods, segPrefix, tDelta, dual ? tRtl : null);
+                    string ltrArgs = tDelta.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+                    string rtlArgs = dual && tRtl!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
                     AppendIndent(inner);
                     _renderBody.Append(ovVar).Append(" = global::Ravia.StyleOverride.Merge(").Append(ovVar)
-                        .Append(", ").Append(segPrefix).Append('(').Append(args).AppendLine("));");
+                        .Append(", ").Append(FormatDualCallExpr(segPrefix, dual, ltrArgs, rtlArgs)).AppendLine(");");
                 }
             }
             else if ((tDelta?.HasAnyChanges ?? false) || (fDelta?.HasAnyChanges ?? false))
             {
-                EmitConditionalOverrideDelta(ovVar, condVars[i]!, segPrefix, tDelta, fDelta, inner);
+                EmitConditionalOverrideDelta(ovVar, condVars[i]!, segPrefix, tDelta, fDelta, inner, tRtl, fRtl);
             }
         }
 
@@ -778,7 +837,9 @@ internal sealed partial class RazorCodeEmitter
         string methodPrefix,
         StyleDelta? trueDelta,
         StyleDelta? falseDelta,
-        int indent)
+        int indent,
+        StyleDelta? trueRtlDelta = null,
+        StyleDelta? falseRtlDelta = null)
     {
         bool hasTrue = trueDelta is { HasAnyChanges: true };
         bool hasFalse = falseDelta is { HasAnyChanges: true };
@@ -787,29 +848,35 @@ internal sealed partial class RazorCodeEmitter
             return;
         }
 
-        if (hasTrue) StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, methodPrefix + "_T", trueDelta!);
-        if (hasFalse) StyleCodeEmitter.EmitStyleOverrideMethod(_styleMethods, methodPrefix + "_F", falseDelta!);
-        string tArgs = hasTrue && trueDelta!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
-        string fArgs = hasFalse && falseDelta!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+        bool tDual = hasTrue && trueRtlDelta is not null && trueDelta!.HasLogicalDirectionTokens;
+        bool fDual = hasFalse && falseRtlDelta is not null && falseDelta!.HasLogicalDirectionTokens;
+        if (hasTrue) StyleCodeEmitter.EmitStyleOverrideMethodPair(_styleMethods, methodPrefix + "_T", trueDelta!, tDual ? trueRtlDelta : null);
+        if (hasFalse) StyleCodeEmitter.EmitStyleOverrideMethodPair(_styleMethods, methodPrefix + "_F", falseDelta!, fDual ? falseRtlDelta : null);
+        string tLtrArgs = hasTrue && trueDelta!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+        string tRtlArgs = tDual && trueRtlDelta!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+        string fLtrArgs = hasFalse && falseDelta!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+        string fRtlArgs = fDual && falseRtlDelta!.HasAnySafePadding ? "in b.SafeAreaInsets" : string.Empty;
+        string tCall = hasTrue ? FormatDualCallExpr(methodPrefix + "_T", tDual, tLtrArgs, tRtlArgs) : string.Empty;
+        string fCall = hasFalse ? FormatDualCallExpr(methodPrefix + "_F", fDual, fLtrArgs, fRtlArgs) : string.Empty;
 
         AppendIndent(indent);
         if (hasTrue && hasFalse)
         {
             _renderBody.Append(ovVar).Append(" = global::Ravia.StyleOverride.Merge(").Append(ovVar)
-                .Append(", ").Append(condVar).Append(" ? ").Append(methodPrefix).Append("_T(").Append(tArgs)
-                .Append(") : ").Append(methodPrefix).Append("_F(").Append(fArgs).AppendLine("));");
+                .Append(", ").Append(condVar).Append(" ? ").Append(tCall)
+                .Append(" : ").Append(fCall).AppendLine(");");
         }
         else if (hasTrue)
         {
             _renderBody.Append("if (").Append(condVar).Append(") { ").Append(ovVar)
                 .Append(" = global::Ravia.StyleOverride.Merge(").Append(ovVar)
-                .Append(", ").Append(methodPrefix).Append("_T(").Append(tArgs).AppendLine(")); }");
+                .Append(", ").Append(tCall).AppendLine("); }");
         }
         else
         {
             _renderBody.Append("if (!").Append(condVar).Append(") { ").Append(ovVar)
                 .Append(" = global::Ravia.StyleOverride.Merge(").Append(ovVar)
-                .Append(", ").Append(methodPrefix).Append("_F(").Append(fArgs).AppendLine(")); }");
+                .Append(", ").Append(fCall).AppendLine("); }");
         }
     }
 }

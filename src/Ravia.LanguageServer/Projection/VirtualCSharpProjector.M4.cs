@@ -165,7 +165,9 @@ internal sealed partial class VirtualCSharpProjector
         string? compVar,
         bool hasCompMetadata,
         ComponentDescriptor compDesc,
-        int indent)
+        int indent,
+        RazorElementNode? ownerElement = null,
+        Dictionary<string, string>? typeArgMap = null)
     {
         // Built-in <Icon Name="Search" /> or <Icon Name="RaviaIcon.Search" /> literal enum projection.
         if (compVar is null &&
@@ -271,9 +273,22 @@ internal sealed partial class VirtualCSharpProjector
             AppendMapped(attr.Name, attr.Span);
             _sb.AppendLine(";");
             AppendIndent(indent);
-            _sb.Append("__RaviaBind((global::System.Action<").Append(typedCb.ValueTypeName).Append(">)");
-            AppendMapped(attr.Value.Trim(), attr.ValueSpan);
-            _sb.AppendLine(");");
+            if (compDesc.IsGeneric && (typeArgMap is null || typeArgMap.Count < compDesc.TypeParameters.Length))
+            {
+                _sb.Append("__RaviaBind(").Append(compVar).Append('.').Append(attr.Name).Append(", ");
+                AppendMapped(attr.Value.Trim(), attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+            else
+            {
+                string valType = typeArgMap is { Count: > 0 }
+                    ? ComponentMetadataTable.SubstituteTypeParameters(typedCb.ValueTypeName, typeArgMap)
+                    : typedCb.ValueTypeName;
+                _sb.Append("__RaviaBind((global::System.Action<").Append(valType).Append(">)");
+                AppendMapped(attr.Value.Trim(), attr.ValueSpan);
+                _sb.AppendLine(");");
+            }
+
             return true;
         }
 
@@ -410,8 +425,12 @@ internal sealed partial class VirtualCSharpProjector
                 _sb.AppendLine(");");
                 AppendIndent(indent);
                 _sb.Append(expr).Append(" = ").Append(compVar).Append('.').Append(propName).AppendLine(";");
-                AppendIndent(indent);
-                _sb.Append("_ = ").Append(compVar).Append('.').Append(propName).AppendLine("Changed;");
+                if (ownerElement is null || !ElementHasCustomBindEvent(ownerElement, propName))
+                {
+                    AppendIndent(indent);
+                    _sb.Append("_ = ").Append(compVar).Append('.').Append(propName).AppendLine("Changed;");
+                }
+
                 return true;
             }
 

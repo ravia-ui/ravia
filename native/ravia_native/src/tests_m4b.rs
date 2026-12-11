@@ -949,6 +949,7 @@ fn overlay_placement_viewport_bottom_positions_and_clamps() {
         800.0,
         crate::overlay::PLACEMENT_VIEWPORT_BOTTOM,
         0,
+        false,
     );
     assert!((x - 0.0).abs() < 0.01);
     assert!((y - 500.0).abs() < 0.01);
@@ -962,6 +963,7 @@ fn overlay_placement_viewport_bottom_positions_and_clamps() {
         800.0,
         crate::overlay::PLACEMENT_VIEWPORT_BOTTOM,
         24,
+        false,
     );
     assert!((sx - 80.0).abs() < 0.01);
     assert!((sy - 728.0).abs() < 0.01);
@@ -975,6 +977,7 @@ fn overlay_placement_viewport_bottom_positions_and_clamps() {
         200.0,
         crate::overlay::PLACEMENT_VIEWPORT_BOTTOM,
         500,
+        false,
     );
     assert!((cy - 0.0).abs() < 0.01);
 }
@@ -998,6 +1001,7 @@ fn overlay_placement_viewport_point_flips_both_axes_and_clamps() {
         600.0,
         crate::overlay::PLACEMENT_VIEWPORT_POINT,
         2,
+        false,
     );
     assert!((x - 102.0).abs() < 0.01);
     assert!((y - 82.0).abs() < 0.01);
@@ -1011,6 +1015,7 @@ fn overlay_placement_viewport_point_flips_both_axes_and_clamps() {
         600.0,
         crate::overlay::PLACEMENT_VIEWPORT_POINT,
         2,
+        false,
     );
     assert!((rx - 568.0).abs() < 0.01);
     assert!((ry - 102.0).abs() < 0.01);
@@ -1024,6 +1029,7 @@ fn overlay_placement_viewport_point_flips_both_axes_and_clamps() {
         600.0,
         crate::overlay::PLACEMENT_VIEWPORT_POINT,
         2,
+        false,
     );
     assert!((brx - 578.0).abs() < 0.01);
     assert!((bry - 438.0).abs() < 0.01);
@@ -1037,6 +1043,7 @@ fn overlay_placement_viewport_point_flips_both_axes_and_clamps() {
         600.0,
         crate::overlay::PLACEMENT_VIEWPORT_POINT,
         2,
+        false,
     );
     assert!((cx - 0.0).abs() < 0.01);
     assert!((cy - 0.0).abs() < 0.01);

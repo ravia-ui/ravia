@@ -209,9 +209,19 @@ internal sealed partial class RazorCodeEmitter
         string? iconAssetFieldRef = null;
         if (isSrcMode && srcIsStaticLiteral)
         {
-            iconAssetFieldRef = "IconSrc_N" + styleId.ToString(CultureInfo.InvariantCulture);
-            _staticFields.Append("    private static readonly global::Ravia.RaviaIconAsset ")
-                .Append(iconAssetFieldRef).Append(" = ").Append(iconArgExpr).AppendLine(";");
+            string iconMemberName = "IconSrc_N" + styleId.ToString(CultureInfo.InvariantCulture);
+            if (IsGenericComponent)
+            {
+                _styleMethods.Append("    private static global::Ravia.RaviaIconAsset ")
+                    .Append(iconMemberName).Append("() => ").Append(iconArgExpr).AppendLine(";");
+                iconAssetFieldRef = iconMemberName + "()";
+            }
+            else
+            {
+                iconAssetFieldRef = iconMemberName;
+                _staticFields.Append("    private static readonly global::Ravia.RaviaIconAsset ")
+                    .Append(iconMemberName).Append(" = ").Append(iconArgExpr).AppendLine(";");
+            }
         }
 
         AppendLineDirective(_renderBody, el.Span);
@@ -284,6 +294,11 @@ internal sealed partial class RazorCodeEmitter
         string? bindValueExpr = null;
         SourceSpan bindValueSpan = default;
         string bindEventKind = "Input";
+        bool hasBindEventAttr = false;
+        SourceSpan bindEventSpan = default;
+        string? bindAfterExpr = null;
+        SourceSpan bindAfterSpan = default;
+        bool hasBindAfterAttr = false;
         RazorAttributeNode? placeholderAttr = null;
         string rowsExpr = "4";
         string isReadOnlyExpr = "false";
@@ -360,6 +375,8 @@ internal sealed partial class RazorCodeEmitter
             }
             else if (string.Equals(attr.Name, "@bind-Value:event", StringComparison.Ordinal))
             {
+                hasBindEventAttr = true;
+                bindEventSpan = attr.Span;
                 string evVal = attr.Value.Trim();
                 if (string.Equals(evVal, "OnInput", StringComparison.Ordinal))
                 {
@@ -375,6 +392,15 @@ internal sealed partial class RazorCodeEmitter
                         "RAV004",
                         attr.Span,
                         $"Invalid '@bind-Value:event' value '{attr.Value}' on '<TextArea>' (expected 'OnInput' or 'OnChange')."));
+                }
+            }
+            else if (string.Equals(attr.Name, "@bind-Value:after", StringComparison.Ordinal))
+            {
+                hasBindAfterAttr = true;
+                bindAfterSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
+                if (ValidateBindAfterHandler(attr.Value, attr.Name, "TextArea", attr.Span, out string afterPath))
+                {
+                    bindAfterExpr = afterPath;
                 }
             }
             else if (string.Equals(attr.Name, "Placeholder", StringComparison.Ordinal))
@@ -408,7 +434,21 @@ internal sealed partial class RazorCodeEmitter
                 handlerName: string.Empty,
                 passEvent: false,
                 span: bindValueSpan,
-                bindAssignExpr: bindValueExpr));
+                bindAssignExpr: bindValueExpr,
+                bindAfterExpr: bindAfterExpr,
+                bindAfterSpan: bindAfterSpan));
+        }
+        else
+        {
+            if (hasBindEventAttr)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV027", bindEventSpan, "@bind-Value:event", "TextArea"));
+            }
+
+            if (hasBindAfterAttr)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV027", bindAfterSpan, "@bind-Value:after", "TextArea"));
+            }
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
@@ -490,61 +530,6 @@ internal sealed partial class RazorCodeEmitter
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr, nodeVar, keyArg, innerIndent, testIdExpr);
         EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
         EndOptionalBlock(needsBlock, indent);
-    }
-
-    private string EmitZeroArgCallbackThunk(string methodPath, SourceSpan span)
-    {
-        int cbId = ++_fragmentCounter;
-        string thunkName = "__Callback_" + cbId.ToString(CultureInfo.InvariantCulture);
-        _fragmentMethods.Append("    private static void ").Append(thunkName).AppendLine("(object __owner)");
-        _fragmentMethods.AppendLine("    {");
-        AppendLineDirective(_fragmentMethods, span);
-        _fragmentMethods.Append("        ((").Append(_doc.ComponentName).Append(")__owner).").Append(methodPath).AppendLine("();");
-        AppendLineHidden(_fragmentMethods);
-        _fragmentMethods.AppendLine("    }");
-        _fragmentMethods.AppendLine();
-        return thunkName;
-    }
-
-    private bool TryEmitTypedCallbackExpr(
-        string tagName,
-        RazorAttributeNode attr,
-        TypedCallbackDescriptor typedCb,
-        out string? valueExpr)
-    {
-        string rawCb = attr.Value.Trim();
-        if (rawCb.IndexOf("=>", StringComparison.Ordinal) >= 0)
-        {
-            _diagnostics.Add(new RazorDiagnosticInfo("RAV020", attr.Span, rawCb, attr.Name));
-            valueExpr = null;
-            return false;
-        }
-
-        if (!IsValidMethodPath(rawCb))
-        {
-            _diagnostics.Add(new RazorDiagnosticInfo(
-                "RAV004",
-                attr.Span,
-                $"Invalid callback method path '{attr.Value}' for '{attr.Name}' on '<{tagName}>'; specify a named method (e.g., {attr.Name}=\"HandleValue\") or '@expr'."));
-            valueExpr = null;
-            return false;
-        }
-
-        SourceSpan cbSpan = attr.ValueSpan.Length > 0 ? attr.ValueSpan : attr.Span;
-        int cbId = ++_fragmentCounter;
-        string thunkName = "__TypedCallback_" + cbId.ToString(CultureInfo.InvariantCulture);
-        _fragmentMethods.Append("    private static void ").Append(thunkName)
-            .Append("(object __owner, ").Append(typedCb.ValueTypeName).AppendLine(" __value)");
-        _fragmentMethods.AppendLine("    {");
-        AppendLineDirective(_fragmentMethods, cbSpan);
-        _fragmentMethods.Append("        ((").Append(_doc.ComponentName).Append(")__owner).")
-            .Append(rawCb).AppendLine("(__value);");
-        AppendLineHidden(_fragmentMethods);
-        _fragmentMethods.AppendLine("    }");
-        _fragmentMethods.AppendLine();
-
-        valueExpr = $"new global::Ravia.RaviaCallback<{typedCb.ValueTypeName}>(this, {thunkName})";
-        return true;
     }
 
     private bool TryEmitTypedLiteralParameterExpr(

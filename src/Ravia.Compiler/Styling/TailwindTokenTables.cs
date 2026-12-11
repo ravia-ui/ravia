@@ -116,13 +116,34 @@ internal static class TailwindTokenTables
         "overflow-x-hidden", "overflow-x-visible", "overflow-x-scroll",
         "overflow-y-hidden", "overflow-y-visible", "overflow-y-scroll",
         "p-0", "p-1", "p-2", "p-3", "p-4", "p-5", "p-6", "px-2", "px-3", "px-4", "py-1", "py-1.5", "py-2", "py-3",
-        "m-0", "m-2", "m-4", "mx-2", "my-2", "gap-1", "gap-2", "gap-3", "gap-4", "gap-x-2", "gap-y-2",
+        "ps-0", "ps-1", "ps-2", "ps-3", "ps-4", "ps-6", "pe-0", "pe-1", "pe-2", "pe-3", "pe-4", "pe-6", "ps-safe", "pe-safe",
+        "m-0", "m-2", "m-4", "m-auto", "mx-2", "mx-auto", "my-2", "my-auto", "mt-auto", "mr-auto", "mb-auto", "ml-auto",
+        "ms-0", "ms-1", "ms-2", "ms-3", "ms-4", "ms-auto", "me-0", "me-1", "me-2", "me-3", "me-4", "me-auto",
+        "-ms-1", "-ms-2", "-ms-4", "-me-1", "-me-2", "-me-4",
+        "gap-1", "gap-2", "gap-3", "gap-4", "gap-x-2", "gap-y-2",
         "w-full", "w-auto", "h-full", "h-auto", "min-w-0", "min-h-0", "basis-0", "basis-auto", "basis-full", "basis-1/2",
-        "inset-0", "top-0", "right-0", "bottom-0", "left-0",
-        "border", "border-0", "border-2", "border-4",
+        "inset-0", "inset-auto", "inset-x-auto", "inset-y-auto", "top-0", "top-auto", "right-0", "right-auto", "bottom-0", "bottom-auto", "left-0", "left-auto",
+        "start-0", "start-1", "start-2", "start-4", "start-auto", "end-0", "end-1", "end-2", "end-4", "end-auto",
+        "-start-1", "-start-2", "-start-4", "-end-1", "-end-2", "-end-4",
+        "border", "border-0", "border-2", "border-4", "border-8",
+        "border-t", "border-t-0", "border-t-2", "border-t-4", "border-t-8",
+        "border-r", "border-r-0", "border-r-2", "border-r-4", "border-r-8",
+        "border-b", "border-b-0", "border-b-2", "border-b-4", "border-b-8",
+        "border-l", "border-l-0", "border-l-2", "border-l-4", "border-l-8",
+        "border-x", "border-x-0", "border-x-2", "border-x-4", "border-x-8",
+        "border-y", "border-y-0", "border-y-2", "border-y-4", "border-y-8",
+        "border-s", "border-s-0", "border-s-2", "border-s-4", "border-s-8",
+        "border-e", "border-e-0", "border-e-2", "border-e-4", "border-e-8",
+        "dir-ltr", "dir-rtl", "dir-auto",
         "rounded", "rounded-none", "rounded-sm", "rounded-md", "rounded-lg", "rounded-xl", "rounded-2xl", "rounded-full",
         "rounded-t", "rounded-t-lg", "rounded-r-lg", "rounded-b-lg", "rounded-l-lg",
         "rounded-tl-md", "rounded-tr-md", "rounded-br-md", "rounded-bl-md",
+        "rounded-s", "rounded-s-none", "rounded-s-sm", "rounded-s-md", "rounded-s-lg", "rounded-s-xl", "rounded-s-full",
+        "rounded-e", "rounded-e-none", "rounded-e-sm", "rounded-e-md", "rounded-e-lg", "rounded-e-xl", "rounded-e-full",
+        "rounded-ss", "rounded-ss-sm", "rounded-ss-md", "rounded-ss-lg",
+        "rounded-se", "rounded-se-sm", "rounded-se-md", "rounded-se-lg",
+        "rounded-es", "rounded-es-sm", "rounded-es-md", "rounded-es-lg",
+        "rounded-ee", "rounded-ee-sm", "rounded-ee-md", "rounded-ee-lg",
         "shadow-none", "shadow-sm", "shadow", "shadow-md", "shadow-lg", "shadow-xl",
         "ring", "ring-0", "ring-1", "ring-2", "ring-4", "ring-focus-ring", "ring-accent",
         "blur-none", "blur-xs", "blur-sm", "blur", "blur-md", "blur-lg", "blur-xl", "blur-2xl", "blur-3xl",
@@ -165,10 +186,17 @@ internal static class TailwindTokenTables
         string raw,
         out float pixels,
         out string? malformedReason,
-        bool allowNegative = false)
+        bool allowNegative = false,
+        bool allowAuto = false)
     {
         pixels = 0f;
         malformedReason = null;
+
+        if (allowAuto && string.Equals(raw, "auto", StringComparison.Ordinal))
+        {
+            pixels = float.NaN;
+            return true;
+        }
 
         if (SpacingScale.TryGetValue(raw, out pixels))
         {

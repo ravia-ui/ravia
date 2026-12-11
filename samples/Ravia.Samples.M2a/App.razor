@@ -3,6 +3,26 @@
 
 <Column Class="w-full h-full p-6 gap-y-4 bg-app text-primary">
     <Row Class="w-full items-center justify-between gap-x-3">
+        <Row Class="items-center gap-x-2">
+            <Button Class="px-3 py-1.5 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-md text-xs font-semibold"
+                    OnClick="ShowVirtualList">
+                Virtual List (5k)
+            </Button>
+            <Button Class="px-3 py-1.5 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-md text-xs font-semibold"
+                    OnClick="ShowBidiShowcase">
+                BiDi, RTL &amp; Borders
+            </Button>
+        </Row>
+        <Text Class="text-xs text-secondary">@HeaderHint</Text>
+    </Row>
+
+    @if (_showBidiShowcase)
+    {
+        <BidiShowcasePanel />
+    }
+    else
+    {
+    <Row Class="w-full items-center justify-between gap-x-3">
         <TextInput @key="_searchKey"
                    Class="flex-1 px-3 py-2 bg-surface-elevated border border-subtle focus:ring-2 rounded-md text-primary"
                    Value="@_filter"
@@ -65,4 +85,5 @@
             </Row>
         </Virtualize>
     </ScrollView>
+    }
 </Column>

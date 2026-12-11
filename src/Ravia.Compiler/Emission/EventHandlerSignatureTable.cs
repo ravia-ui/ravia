@@ -22,6 +22,7 @@ internal readonly struct PartialMethodSignature : IEquatable<PartialMethodSignat
 {
     public readonly string Namespace;
     public readonly string ClassName;
+    public readonly int Arity;
     public readonly string MethodName;
     public readonly EventHandlerParamKind ParamKind;
 
@@ -29,15 +30,18 @@ internal readonly struct PartialMethodSignature : IEquatable<PartialMethodSignat
         string @namespace,
         string className,
         string methodName,
-        EventHandlerParamKind paramKind)
+        EventHandlerParamKind paramKind,
+        int arity = 0)
     {
         Namespace = @namespace;
         ClassName = className;
+        Arity = arity;
         MethodName = methodName;
         ParamKind = paramKind;
     }
 
     public bool Equals(PartialMethodSignature other) =>
+        Arity == other.Arity &&
         ParamKind == other.ParamKind &&
         string.Equals(Namespace, other.Namespace, StringComparison.Ordinal) &&
         string.Equals(ClassName, other.ClassName, StringComparison.Ordinal) &&
@@ -51,6 +55,7 @@ internal readonly struct PartialMethodSignature : IEquatable<PartialMethodSignat
         {
             int h = StringComparer.Ordinal.GetHashCode(Namespace);
             h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(ClassName);
+            h = (h * 397) ^ Arity;
             h = (h * 397) ^ StringComparer.Ordinal.GetHashCode(MethodName);
             h = (h * 397) ^ (int)ParamKind;
             return h;
@@ -62,6 +67,8 @@ internal readonly struct PartialMethodSignature : IEquatable<PartialMethodSignat
         int c = StringComparer.Ordinal.Compare(Namespace, other.Namespace);
         if (c != 0) return c;
         c = StringComparer.Ordinal.Compare(ClassName, other.ClassName);
+        if (c != 0) return c;
+        c = Arity.CompareTo(other.Arity);
         if (c != 0) return c;
         c = StringComparer.Ordinal.Compare(MethodName, other.MethodName);
         if (c != 0) return c;
@@ -84,7 +91,8 @@ internal static class EventHandlerSignatureTable
         }
 
         string ns = ExtractEnclosingNamespace(cls);
-        return new PartialMethodSignature(ns, cls.Identifier.ValueText, method.Identifier.ValueText, kind);
+        int arity = cls.TypeParameterList?.Parameters.Count ?? 0;
+        return new PartialMethodSignature(ns, cls.Identifier.ValueText, method.Identifier.ValueText, kind, arity);
     }
 
     public static EquatableArray<PartialMethodSignature> Normalize(ImmutableArray<PartialMethodSignature> raw)
@@ -111,7 +119,8 @@ internal static class EventHandlerSignatureTable
     public static List<PartialMethodSignature> ExtractFromCodeBlocks(
         EquatableArray<RazorCodeBlock> codeBlocks,
         string ns,
-        string componentName)
+        string componentName,
+        int arity = 0)
     {
         var results = new List<PartialMethodSignature>();
         if (codeBlocks.IsEmpty)
@@ -145,7 +154,7 @@ internal static class EventHandlerSignatureTable
                     if (clsMember is MethodDeclarationSyntax m &&
                         TryClassifyParameters(m.ParameterList.Parameters, out EventHandlerParamKind kind))
                     {
-                        results.Add(new PartialMethodSignature(ns, componentName, m.Identifier.ValueText, kind));
+                        results.Add(new PartialMethodSignature(ns, componentName, m.Identifier.ValueText, kind, arity));
                     }
                 }
             }
@@ -160,7 +169,8 @@ internal static class EventHandlerSignatureTable
         string ns,
         string componentName,
         EquatableArray<PartialMethodSignature> externalMethods,
-        List<PartialMethodSignature> localMethods)
+        List<PartialMethodSignature> localMethods,
+        int arity = 0)
     {
         if (explicitPassEvent)
         {
@@ -179,11 +189,12 @@ internal static class EventHandlerSignatureTable
         bool hasInUiEvent = false;
         bool hasByValueUiEvent = false;
 
-        ScanList(localMethods, ns, componentName, lookup, ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent);
+        ScanList(localMethods, ns, componentName, arity, lookup, ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent);
         for (int i = 0; i < externalMethods.Length; i++)
         {
             PartialMethodSignature sig = externalMethods[i];
-            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+            if (sig.Arity == arity &&
+                string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
                 string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
                 string.Equals(sig.MethodName, lookup, StringComparison.Ordinal))
             {
@@ -217,7 +228,8 @@ internal static class EventHandlerSignatureTable
         string componentName,
         EquatableArray<PartialMethodSignature> externalMethods,
         List<PartialMethodSignature> localMethods,
-        out bool usesArgs)
+        out bool usesArgs,
+        int arity = 0)
     {
         usesArgs = false;
         string lookup = handlerName.StartsWith("this.", StringComparison.Ordinal)
@@ -235,13 +247,14 @@ internal static class EventHandlerSignatureTable
         bool hasPayloadAndInArgs = false;
         bool hasPayloadAndByValArgs = false;
 
-        ScanDropList(localMethods, ns, componentName, lookup,
+        ScanDropList(localMethods, ns, componentName, arity, lookup,
             ref hasZeroParam, ref hasInUiEvent, ref hasByValueUiEvent,
             ref hasPayloadOnly, ref hasPayloadAndInArgs, ref hasPayloadAndByValArgs);
         for (int i = 0; i < externalMethods.Length; i++)
         {
             PartialMethodSignature sig = externalMethods[i];
-            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+            if (sig.Arity == arity &&
+                string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
                 string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
                 string.Equals(sig.MethodName, lookup, StringComparison.Ordinal))
             {
@@ -294,17 +307,19 @@ internal static class EventHandlerSignatureTable
         EquatableArray<PartialMethodSignature> partialSignatures,
         string ctxVar,
         string widthVar,
-        string heightVar)
+        string heightVar,
+        int arity = 0)
     {
         bool hasContextOnly = false;
         bool hasContextAndSize = false;
-        ScanCanvasPaintList(codeBlockSignatures, ns, componentName, methodName, ref hasContextOnly, ref hasContextAndSize);
+        ScanCanvasPaintList(codeBlockSignatures, ns, componentName, arity, methodName, ref hasContextOnly, ref hasContextAndSize);
         if (!partialSignatures.IsEmpty)
         {
             for (int i = 0; i < partialSignatures.Length; i++)
             {
                 PartialMethodSignature sig = partialSignatures[i];
-                if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+                if (sig.Arity == arity &&
+                    string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
                     string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
                     string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
                 {
@@ -326,6 +341,7 @@ internal static class EventHandlerSignatureTable
         List<PartialMethodSignature> list,
         string ns,
         string componentName,
+        int arity,
         string methodName,
         ref bool hasContextOnly,
         ref bool hasContextAndSize)
@@ -333,7 +349,8 @@ internal static class EventHandlerSignatureTable
         for (int i = 0; i < list.Count; i++)
         {
             PartialMethodSignature sig = list[i];
-            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+            if (sig.Arity == arity &&
+                string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
                 string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
                 string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
             {
@@ -347,6 +364,7 @@ internal static class EventHandlerSignatureTable
         List<PartialMethodSignature> list,
         string ns,
         string componentName,
+        int arity,
         string methodName,
         ref bool hasZeroParam,
         ref bool hasInUiEvent,
@@ -358,7 +376,8 @@ internal static class EventHandlerSignatureTable
         for (int i = 0; i < list.Count; i++)
         {
             PartialMethodSignature sig = list[i];
-            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+            if (sig.Arity == arity &&
+                string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
                 string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
                 string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
             {
@@ -393,6 +412,7 @@ internal static class EventHandlerSignatureTable
         List<PartialMethodSignature> list,
         string ns,
         string componentName,
+        int arity,
         string methodName,
         ref bool hasZeroParam,
         ref bool hasInUiEvent,
@@ -401,7 +421,8 @@ internal static class EventHandlerSignatureTable
         for (int i = 0; i < list.Count; i++)
         {
             PartialMethodSignature sig = list[i];
-            if (string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
+            if (sig.Arity == arity &&
+                string.Equals(sig.Namespace, ns, StringComparison.Ordinal) &&
                 string.Equals(sig.ClassName, componentName, StringComparison.Ordinal) &&
                 string.Equals(sig.MethodName, methodName, StringComparison.Ordinal))
             {

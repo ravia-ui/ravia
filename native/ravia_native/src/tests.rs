@@ -1549,6 +1549,7 @@ fn m2a_overlay_place_box_auto_flips_and_clamps() {
         200.0,
         PLACEMENT_BOTTOM_START,
         6,
+        false,
     );
     assert!((fx - 20.0).abs() < 0.01);
     assert!(
@@ -1571,6 +1572,7 @@ fn m2a_overlay_place_box_auto_flips_and_clamps() {
         200.0,
         PLACEMENT_TOP_START,
         4,
+        false,
     );
     assert!((ty - 29.0).abs() < 0.01, "expected flip below anchor: {ty}");
 
@@ -1589,6 +1591,7 @@ fn m2a_overlay_place_box_auto_flips_and_clamps() {
         200.0,
         PLACEMENT_LEFT_CENTER,
         4,
+        false,
     );
     assert!((lx - 54.0).abs() < 0.01, "expected flip right: {lx}");
 
@@ -1607,6 +1610,7 @@ fn m2a_overlay_place_box_auto_flips_and_clamps() {
         200.0,
         PLACEMENT_RIGHT_CENTER,
         4,
+        false,
     );
     assert!((rx - 86.0).abs() < 0.01, "expected flip left: {rx}");
 
@@ -1618,6 +1622,7 @@ fn m2a_overlay_place_box_auto_flips_and_clamps() {
         100.0,
         PLACEMENT_VIEWPORT_CENTER,
         0,
+        false,
     );
     assert!((cx - 70.0).abs() < 0.01 && (cy - 30.0).abs() < 0.01);
 }
