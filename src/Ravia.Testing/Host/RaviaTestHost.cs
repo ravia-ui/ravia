@@ -16,6 +16,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
     private readonly RaviaTestHostOptions _options;
     private readonly FrameArena _arena;
     private readonly RaviaGpuContext _gpuContext;
+    private readonly ITextMetricsProvider _textMetrics;
     private readonly IRaviaScene _scene;
     private readonly ComponentHost _componentHost;
     private readonly InteractionController _interaction;
@@ -61,6 +62,12 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
 
         _arena = new FrameArena();
         _gpuContext = new RaviaGpuContext();
+        ushort goldenFontId = options.UseDeterministicTestFont
+            ? RaviaGoldenFont.EnsureRegistered()
+            : RaviaFontRegistry.InheritFamilyId;
+        _textMetrics = goldenFontId != RaviaFontRegistry.InheritFamilyId
+            ? new TestFontTextMetricsProvider(_gpuContext, goldenFontId)
+            : _gpuContext;
         ViewportMetrics initialMetrics = ViewportMetrics.FromLogical(
             options.LogicalWidth,
             options.LogicalHeight,
@@ -149,13 +156,14 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         _imageManager.SetTrimGpuCacheHandler(_renderer.TrimImageCache);
 
         _scene.AttachBridge(_bridge);
-        _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
+        _scene.AttachPlatformServices(_textMetrics, clipboard: null, _imageManager);
         _scene.AttachViewportManager(_viewportManager);
         _scene.AttachVideoManager(_videoManager);
         _scene.AttachNativeHostManager(_nativeHostManager);
         _scene.AttachWakeup(static () => { });
 
         // Deferred root mount runs strictly AFTER bridge, plugins, and post-plugin E2E overrides are wired.
+        // Keep _scene unwrapped here so ComponentSceneFactory.MountDeferredRootIfPending recognizes ComponentScene<RaviaComponent>.
         ComponentSceneFactory.MountDeferredRootIfPending(_scene);
 
         if (options.EnableGpuRendering)
@@ -163,7 +171,10 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
             _renderer.EnsureGpuRenderer(out _);
         }
 
-        _controller = new FrameLoopController(_scene, _arena, _renderer, initialMetrics);
+        IRaviaScene controllerScene = goldenFontId != RaviaFontRegistry.InheritFamilyId
+            ? new TestFontOverrideScene(_scene, _arena, goldenFontId)
+            : _scene;
+        _controller = new FrameLoopController(controllerScene, _arena, _renderer, initialMetrics);
         if (options.InitialAccessibilityPreferences is AccessibilityPreferences initPrefs)
         {
             _ = _controller.UpdateAccessibilityPreferences(in initPrefs, renderIfDirty: false);
@@ -635,7 +646,7 @@ public partial class RaviaTestHost : IRaviaDriver, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         UiTreeSnapshot tree = GetTree();
         ThemePalette palette = _controller.ActivePalette;
-        return VisualLinter.Analyze(tree, _arena, _componentHost, _gpuContext, in palette, options);
+        return VisualLinter.Analyze(tree, _arena, _componentHost, _textMetrics, in palette, options);
     }
 
     /// <summary>Runs <see cref="VisualLinter"/> and throws <see cref="RaviaAssertionException"/> if any violation is found.</summary>

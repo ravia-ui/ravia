@@ -10,6 +10,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/RaviaGoldenSans-Regular.ttf" LogicalName="Ravia.Testing.Assets.RaviaGoldenSans-Regular.ttf" />
+    <EmbeddedResource Include="Assets/RaviaGoldenSans-Bold.ttf" LogicalName="Ravia.Testing.Assets.RaviaGoldenSans-Bold.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />

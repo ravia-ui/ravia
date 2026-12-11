@@ -31,6 +31,7 @@ internal static class PreviewCommand
         bool runLint = true;
         bool failOnLint = false;
         bool noBuild = false;
+        bool useDeterministicTestFont = true;
 
         for (int i = 0; i < args.Count; i++)
         {
@@ -83,6 +84,9 @@ internal static class PreviewCommand
                     break;
                 case "--no-build":
                     noBuild = true;
+                    break;
+                case "--system-font":
+                    useDeterministicTestFont = false;
                     break;
                 default:
                     if (arg.StartsWith("-", StringComparison.Ordinal))
@@ -173,6 +177,7 @@ internal static class PreviewCommand
             ThemesOverride = themesOverride,
             EmitRedlines = emitRedlines,
             RunVisualLinter = runLint,
+            UseDeterministicTestFont = useDeterministicTestFont,
         };
 
         PreviewRunManifest? manifest;
@@ -291,6 +296,7 @@ internal static class PreviewCommand
                     SettleOptions = options.SettleOptions,
                     LightPalette = lightPalette,
                     DarkPalette = darkPalette,
+                    UseDeterministicTestFont = options.UseDeterministicTestFont,
                 }
                 : options;
 
@@ -456,5 +462,6 @@ internal static class PreviewCommand
         stdout.WriteLine("      --no-lint               Skip VisualLinter .lint.json output");
         stdout.WriteLine("      --fail-on-lint          Return exit code 1 when any visual lint violation occurs");
         stdout.WriteLine("      --no-build              Skip dotnet build before loading the assembly");
+        stdout.WriteLine("      --system-font           Opt out of bundled deterministic RaviaGoldenSans and use OS system sans-serif");
     }
 }

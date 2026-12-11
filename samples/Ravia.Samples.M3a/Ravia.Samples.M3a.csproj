@@ -9,6 +9,7 @@
     <EventSourceSupport>false</EventSourceSupport>
     <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
     <MetricsSupport>false</MetricsSupport>
+    <DefineConstants Condition="'$(EnableRaviaPreview)' == 'true'">$(DefineConstants);RAVIA_PREVIEW</DefineConstants>
   </PropertyGroup>
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
@@ -20,6 +21,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Shaders/procedural.wgsl" LogicalName="Ravia.Samples.M3a.Shaders.procedural.wgsl" />
+    <RaviaAsset Include="Assets/app-icon.svg" />
+    <RaviaIcon Include="Assets/app-icon.svg" Background="#0A0D12" />
+    <RaviaSplashScreen Include="Assets/app-icon.svg" Background="#0A0D12" />
   </ItemGroup>
 
   <ItemGroup>

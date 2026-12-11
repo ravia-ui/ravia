@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Ready for Wave 1 |
+| **Status** | ✅ Wave 1 (`E1` / `M6d.3`) Implemented — Ready for Wave 2 (`E2`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -11,7 +11,7 @@
 
 ## 1. Wave Queue & Checklist
 
-- [ ] **Wave 1 (`E1` — `M6d.3`): `<RaviaIcon>` & `<RaviaSplashScreen>` Single-SVG Asset Generator + Deterministic CI Golden Font**
+- [x] **Wave 1 (`E1` — `M6d.3`): `<RaviaIcon>` & `<RaviaSplashScreen>` Single-SVG Asset Generator + Deterministic CI Golden Font**
   - Add `ravia assets generate` (in `Ravia.Cli`) + optional MSBuild `<RaviaIcon Include="Assets/app-icon.svg" Background="#..." />` & `<RaviaSplashScreen Include="Assets/splash.svg" Background="#..." />` integration using Ravia's existing `SvgImage` / `resvg` headless rasterizer:
     - **iOS:** `Assets.xcassets/AppIcon.appiconset` + `Splash.imageset` + valid `LaunchScreen.storyboard` (fixing the dangling `UILaunchStoryboardName = LaunchScreen` in `templates/Ravia.Templates`).
     - **Android:** `mipmap-*` adaptive foreground/background PNGs + `mipmap-anydpi-v26/ic_launcher.xml` + Android 12+ `values-v31/styles.xml` `android:windowSplashScreenAnimatedIcon`.

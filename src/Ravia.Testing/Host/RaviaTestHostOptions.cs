@@ -104,4 +104,13 @@ public sealed class RaviaTestHostOptions
     /// <see cref="KeyModifiers.Control"/> on Windows/Linux/Android) for deterministic cross-platform shortcut tests.
     /// </summary>
     public KeyModifiers? PlatformPrimaryModifier { get; init; }
+
+    /// <summary>
+    /// When <c>true</c> (default), <see cref="RaviaTestHost"/> registers and applies the bundled first-party
+    /// Apache-2.0 <see cref="RaviaGoldenFont"/> (<c>"RaviaGoldenSans"</c> Regular <c>400</c> &amp; Bold <c>700</c>)
+    /// to text nodes that do not specify an explicit custom font family or <c>sans-serif</c> system override,
+    /// guaranteeing identical glyph metrics and golden PNGs across macOS, Linux, and Windows CI runners.
+    /// Set <c>false</c> to test against native OS system sans-serif fonts.
+    /// </summary>
+    public bool UseDeterministicTestFont { get; init; } = true;
 }

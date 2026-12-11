@@ -46,6 +46,13 @@ public sealed class PreviewRunOptions
     /// applied whenever rendering <see cref="RaviaThemeMode.Dark"/> previews.
     /// </summary>
     public ThemePalette? DarkPalette { get; init; }
+
+    /// <summary>
+    /// When <c>true</c> (default), renders previews using the bundled cross-platform deterministic
+    /// <see cref="RaviaGoldenFont"/> (<c>"RaviaGoldenSans"</c>). Set <c>false</c> (or pass <c>--system-font</c>
+    /// to <c>ravia preview</c>) to render with the host OS system sans-serif font.
+    /// </summary>
+    public bool UseDeterministicTestFont { get; init; } = true;
 }
 
 /// <summary>Single rendered preview artifact entry recorded in <see cref="PreviewRunManifest"/>.</summary>
@@ -181,6 +188,7 @@ public static class RaviaPreviewRunner
                         DarkPalette = options.DarkPalette,
                         EnableGpuRendering = true,
                         CaptureExceptions = true,
+                        UseDeterministicTestFont = options.UseDeterministicTestFont,
                     };
 
                     host = RaviaTestHost.Create<RaviaComponent>(root, hostOptions);

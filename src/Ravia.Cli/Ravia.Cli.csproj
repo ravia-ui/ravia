@@ -7,7 +7,7 @@
     <PackageId>Ravia.Cli</PackageId>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>ravia</ToolCommandName>
-    <Description>Unified developer and AI-agent CLI tool for Ravia UI: headless multi-viewport/theme [RaviaPreview] runner (ravia preview), machine-readable Tailwind/component schema dump (ravia schema), live diagnostics MCP stdio bridge (ravia mcp), and mobile device/emulator helper (ravia devices).</Description>
+    <Description>Unified developer and AI-agent CLI tool for Ravia UI: headless multi-viewport/theme [RaviaPreview] runner (ravia preview), single-SVG multi-platform app icon &amp; native launch splash generator (ravia assets), machine-readable Tailwind/component schema dump (ravia schema), live diagnostics MCP stdio bridge (ravia mcp), and mobile device/emulator helper (ravia devices).</Description>
 
     <!-- CoreCLR dev tool (loads user assemblies via collectible ALC and inspects Roslyn syntax); never AOT-published. -->
     <IsAotCompatible>false</IsAotCompatible>
