@@ -91,6 +91,19 @@ public interface IAndroidPlatformLifecycleSource
 
     /// <summary>Registers a callback invoked on <c>Activity.OnRequestPermissionsResult</c>.</summary>
     IDisposable RegisterPermissionResultObserver(Action<int, string[], int[]> onPermissionResult);
+
+    /// <summary>
+    /// Requests runtime Android <paramref name="permissions"/> via Ravia's monotonic request-code coordinator
+    /// (<c>0x4000..0x7FFE</c>) without requiring a compile-time reference to <c>Ravia.Host.Android</c>.
+    /// </summary>
+    Task<AndroidRawPermissionResult> RequestPermissionsAsync(
+        string[] permissions,
+        CancellationToken cancellationToken = default)
+    {
+        _ = permissions;
+        _ = cancellationToken;
+        return Task.FromResult(AndroidRawPermissionResult.Cancelled);
+    }
 }
 
 /// <summary>

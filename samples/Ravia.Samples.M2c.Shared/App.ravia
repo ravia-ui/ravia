@@ -1,10 +1,11 @@
 @namespace Ravia.Samples.M2c.Shared
 @using Ravia
 @using Ravia.Bridge
+@using Ravia.RichText
 
-<Col Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-4"
+<Col Class="w-full h-full bg-app p-4 pt-safe pl-safe pr-safe pb-keyboard gap-3"
      AriaLabel="Ravia M2c Mobile Showcase">
-    <Row Class="flex-wrap items-center justify-between gap-3">
+    <Row Class="flex-wrap items-center justify-between gap-2">
         <Col Class="min-w-0 gap-1">
             <Text Class="text-xl font-bold text-primary truncate">Ravia Mobile &amp; Safe Area (M2c)</Text>
             <Text Class="text-xs text-secondary truncate">@_statusLine</Text>
@@ -13,23 +14,54 @@
         <Row Class="flex-wrap gap-2">
             <Button OnClick="@TriggerSelectionHaptic"
                     AriaLabel="Trigger Selection Haptic"
-                    Class="shrink-0 px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary whitespace-nowrap overflow-hidden">
+                    Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
                 Tick
+            </Button>
+            <Button OnClick="@TriggerLightHaptic"
+                    AriaLabel="Trigger Light Haptic"
+                    Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
+                Light
             </Button>
             <Button OnClick="@TriggerSuccessHaptic"
                     AriaLabel="Trigger Success Haptic"
-                    Class="shrink-0 px-3 h-9 bg-accent rounded-lg text-sm font-semibold text-white whitespace-nowrap overflow-hidden">
-                Pulse Success
+                    Class="shrink-0 px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white whitespace-nowrap overflow-hidden">
+                Success
+            </Button>
+            <Button OnClick="@SendLocalNotification"
+                    AriaLabel="Send Local Notification"
+                    Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
+                Send Local Notification
+            </Button>
+            <Button OnClick="@ToggleRichComposer"
+                    AriaLabel="Toggle Rich Notes Editor"
+                    Class="@(_showRichComposer ? "shrink-0 px-3 h-11 bg-accent-muted border border-accent rounded-lg text-xs font-semibold text-primary whitespace-nowrap overflow-hidden" : "shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden")">
+                Rich Notes
             </Button>
             <Button OnClick="@SimulateMemoryTrim"
                     AriaLabel="Trim GPU Image Cache"
-                    Class="shrink-0 px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary whitespace-nowrap overflow-hidden">
+                    Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
                 Trim RAM
             </Button>
         </Row>
     </Row>
 
-    <ScrollView Class="flex-1 flex-col-reverse bg-surface border border-subtle rounded-xl p-3 gap-2">
+    <TextArea Value="@_multilineNotes"
+              Rows="2"
+              Placeholder="Multi-line notes (Return inserts newline via pooled UITextView on iOS / multiline EditText on Android)..."
+              AriaLabel="Multi-line notes input"
+              OnInput="@HandleMultilineNotesInput"
+              Class="w-full p-2 bg-surface border border-subtle rounded-lg text-sm text-primary" />
+
+    @if (_showRichComposer)
+    {
+        <RichTextEditor Document="@EnsureRichDocument()"
+                        ToolbarMode="RichTextToolbarMode.Minimal"
+                        Placeholder="Tap on iOS or Android to compose formatted rich notes..."
+                        OnDocumentChanged="HandleRichNotesChanged"
+                        Class="w-full h-56" />
+    }
+
+    <ScrollView Class="flex-1 min-h-0 flex-col-reverse bg-surface border border-subtle rounded-xl p-3 gap-2">
         @foreach (ChatMessage msg in _messages)
         {
             @if (msg.IsUser)

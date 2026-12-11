@@ -36,7 +36,7 @@ public static class MauiEssentialsBridge
         services.RegisterOrUpdateDefault<IFileDialog>(static () => new MauiEssentialsFileDialog());
         services.RegisterOrUpdateDefault<ISecureStore>(static () => new MauiEssentialsSecureStore());
         services.RegisterOrUpdateDefault<IShare>(static () => new MauiEssentialsShare());
-        services.RegisterOrUpdateDefault<INotifications>(static () => new MobilePlatformNotifications());
+        services.RegisterOrUpdateDefault<INotifications>(() => new MobilePlatformNotifications(hostContext));
         services.RegisterOrUpdateDefault<IHaptics>(() => new MauiEssentialsHaptics(hostContext));
         services.RegisterOrUpdateDefault<IAppDirectories>(static () => new MauiEssentialsAppDirectories());
         services.RegisterOrUpdateDefault<IWebAuthenticator>(static () => new MauiEssentialsWebAuthenticator());

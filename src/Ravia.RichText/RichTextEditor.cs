@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Ravia.Bridge;
 
 namespace Ravia.RichText;
 
@@ -7,9 +8,10 @@ namespace Ravia.RichText;
 /// Quill-grade declarative WYSIWYG rich-text editor component rendering every block continuously as
 /// formatted <c>&lt;RichText&gt;</c> with native behind-text multi-line GPU selection highlights,
 /// overlaid caret, cross-block mouse/keyboard selection and editing, active typing marks,
-/// Markdown block shortcuts, inline link editing, clipboard copy/cut/paste, and <c>0 B</c> steady-state render GC.
+/// Markdown block shortcuts, inline link editing, clipboard copy/cut/paste, mobile soft-keyboard IME,
+/// and <c>0 B</c> steady-state render GC.
 /// </summary>
-public sealed partial class RichTextEditor : RaviaComponent
+public sealed partial class RichTextEditor : RaviaComponent, IMobileTextInputTarget
 {
     internal const uint ShortcutScopeKey = 0x6100u;
     internal const uint EditorSurfaceKey = 0x6100u;
@@ -57,6 +59,7 @@ public sealed partial class RichTextEditor : RaviaComponent
     private RichTextSpan[] _spanScratch = new RichTextSpan[16];
     private bool _usesInternalScroll;
     private uint _scrollNodeHint = ElementNode.NoneIndex;
+    private uint _bodyNodeHint = ElementNode.NoneIndex;
     private byte _pendingScrollCaretFrames;
 
     // Pointer drag & multi-click selection state (0 B GC).
@@ -79,6 +82,22 @@ public sealed partial class RichTextEditor : RaviaComponent
     private string _linkUrlDraft = string.Empty;
     private RichDocumentSelection _linkTargetSelection;
     private bool _syncLinkInputOnNextRender;
+
+    // Mobile soft-keyboard IME proxy & keyboard overlap scroll state (0 B steady-state GC).
+    private uint _mobileOverlayRevision = 1;
+    private int _syncedMobileBlockIndex = -1;
+    private bool _syncedMobileIsMultiBlock;
+    private int _syncedMobileBlockLengthBytes = -1;
+    private ulong _syncedMobileBlockHash;
+    private bool _forceMobileProxyResync;
+    private bool _hasPrePointerDownSelection;
+    private RichDocumentSelection _prePointerDownSelection;
+    private float _keyboardOccludedBottom;
+    private float _lastObservedKeyboardBottom;
+    private float _lastEmittedKeyboardSpacer;
+    private uint _lastRenderedDocVersion;
+    private IMobileTextInputRegistry? _registeredMobileRegistry;
+    private uint _registeredComponentId;
 
     /// <summary>Creates a <see cref="RichTextEditor"/>.</summary>
     public RichTextEditor()
@@ -194,7 +213,20 @@ public sealed partial class RichTextEditor : RaviaComponent
         _observedDocument = null;
         _editorFocused = false;
         _isPointerDragging = false;
+        _hasPrePointerDownSelection = false;
         _isLinkEditorOpen = false;
+        _keyboardOccludedBottom = 0f;
+        _lastObservedKeyboardBottom = 0f;
+        _lastEmittedKeyboardSpacer = 0f;
+        _bodyNodeHint = ElementNode.NoneIndex;
+        if (_registeredMobileRegistry is not null)
+        {
+            _registeredMobileRegistry.UnregisterMobileTextInputTarget(_registeredComponentId, this);
+            _registeredMobileRegistry = null;
+            _registeredComponentId = 0;
+        }
+
+        ResetMobileImeSyncState();
         base.OnUnmount();
     }
 
@@ -210,8 +242,10 @@ public sealed partial class RichTextEditor : RaviaComponent
             _hasPendingTypingMarks = false;
             _pendingTypingMarks = RichInlineMarks.None;
             _isPointerDragging = false;
+            _hasPrePointerDownSelection = false;
             _isLinkEditorOpen = false;
             _preferredCaretX = -1f;
+            ResetMobileImeSyncState();
         }
     }
 

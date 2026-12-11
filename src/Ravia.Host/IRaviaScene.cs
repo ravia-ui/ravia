@@ -701,6 +701,31 @@ public interface IRaviaScene
         return false;
     }
 
+    /// <summary>
+    /// Queries the zero-GC <see cref="NativeTextInputOverlaySpec"/> for either a focused <c>&lt;TextInput&gt;</c>/<c>&lt;TextArea&gt;</c>
+    /// (<paramref name="isImeProxy"/> = <c>false</c>) or a focused <see cref="IMobileTextInputTarget"/>
+    /// (<paramref name="isImeProxy"/> = <c>true</c> when GPU continues rendering formatted text and caret).
+    /// </summary>
+    bool TryGetNativeTextInputOverlaySpec(
+        in ThemePalette palette,
+        out NativeTextInputOverlaySpec spec,
+        out bool isImeProxy)
+    {
+        isImeProxy = false;
+        return TryGetNativeTextInputOverlaySpec(in palette, out spec);
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when (<paramref name="componentId"/>, <paramref name="stableKey"/>) belongs to a mounted
+    /// <see cref="IMobileTextInputTarget"/> rather than a <c>TextInputStateTable</c> slot (0 B GC).
+    /// </summary>
+    bool IsCustomMobileTextInputTarget(uint componentId, uint stableKey)
+    {
+        _ = componentId;
+        _ = stableKey;
+        return false;
+    }
+
     /// <summary>Decodes focused <c>&lt;TextInput&gt;</c> text and optional placeholder strictly on overlay target switch or revision mismatch.</summary>
     bool TryGetFocusedTextInputTextAndPlaceholder(out string text, out string? placeholder)
     {
@@ -725,6 +750,22 @@ public interface IRaviaScene
         _ = selectionStartUtf16;
         _ = selectionLengthUtf16;
         newRevision = 0;
+        return false;
+    }
+
+    /// <summary>Applies a selection-only cursor move originating from the pooled native mobile overlay (0 B GC).</summary>
+    bool OnNativeOverlaySelectionChanged(
+        uint componentId,
+        uint stableKey,
+        int selectionStartUtf16,
+        int selectionLengthUtf16,
+        ref SceneInvalidation invalidation)
+    {
+        _ = componentId;
+        _ = stableKey;
+        _ = selectionStartUtf16;
+        _ = selectionLengthUtf16;
+        _ = invalidation;
         return false;
     }
 

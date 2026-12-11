@@ -67,7 +67,8 @@ public enum NotificationStatus : byte
 public readonly record struct NotificationResult(NotificationStatus Status, string? ErrorMessage = null);
 
 /// <summary>
-/// NativeAOT-safe local OS notification capability (e.g., macOS <c>UNUserNotificationCenter</c>).
+/// NativeAOT-safe local OS notification capability (macOS and iOS <c>UNUserNotificationCenter</c>,
+/// and Android <c>NotificationManager</c> with API 26+ channels and API 33+ <c>POST_NOTIFICATIONS</c> permission prompts).
 /// </summary>
 public interface INotifications
 {

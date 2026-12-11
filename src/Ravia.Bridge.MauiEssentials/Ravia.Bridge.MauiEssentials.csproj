@@ -19,4 +19,8 @@
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
   </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <Compile Include="../Ravia.Host.Android/AndroidNotificationDelivery.cs" Link="AndroidNotificationDelivery.cs" />
+  </ItemGroup>
 </Project>

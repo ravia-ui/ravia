@@ -204,6 +204,23 @@ public sealed partial class RichTextEditor
 
             case UiEventKind.PointerUp:
                 _isPointerDragging = false;
+                _hasPrePointerDownSelection = false;
+                break;
+
+            case UiEventKind.PointerCancel:
+                _isPointerDragging = false;
+                _clickStreak = 0;
+                if (_hasPrePointerDownSelection)
+                {
+                    _hasPrePointerDownSelection = false;
+                    doc.Selection = _prePointerDownSelection;
+                    _activeBlockIndex = Math.Clamp(
+                        doc.Selection.Focus.BlockIndex,
+                        0,
+                        Math.Max(0, doc.BlockCount - 1));
+                    StateHasChanged();
+                }
+
                 break;
 
             case UiEventKind.KeyDown:
@@ -253,6 +270,8 @@ public sealed partial class RichTextEditor
             _isLinkEditorOpen = false;
         }
 
+        _prePointerDownSelection = doc.Selection;
+        _hasPrePointerDownSelection = true;
         _editorFocused = true;
         _preferredCaretX = -1f;
         ClearPendingTypingMarks();

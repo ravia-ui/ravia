@@ -8,7 +8,7 @@ namespace Ravia.Host;
 /// spring animations, and live Hot Reload support.
 /// </summary>
 /// <typeparam name="TRoot">Root component type (compiled from <c>.razor</c> or authored in C#).</typeparam>
-public sealed partial class ComponentScene<TRoot> : IRaviaScene
+public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInputRegistry
     where TRoot : RaviaComponent
 {
     private readonly ComponentHost _host;
@@ -101,7 +101,12 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     public ComponentId RootId => _rootId;
 
     /// <inheritdoc />
-    public void UnmountScene() => _host.Clear();
+    public void UnmountScene()
+    {
+        _lastLaidOutArena = null;
+        ClearMobileTextInputTargets();
+        _host.Clear();
+    }
 
     /// <summary>Stateful pointer capture, hover, and focus controller.</summary>
     public InteractionController InteractionController => _interaction;
@@ -801,64 +806,6 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     }
 
     /// <inheritdoc />
-    public bool TryGetNativeTextInputOverlaySpec(in ThemePalette palette, out NativeTextInputOverlaySpec spec) =>
-        _interaction.TryGetNativeTextInputOverlaySpec(_host, in palette, out spec);
-
-    /// <inheritdoc />
-    public bool TryGetFocusedTextInputTextAndPlaceholder(out string text, out string? placeholder) =>
-        _interaction.TryGetFocusedTextInputTextAndPlaceholder(_host, out text, out placeholder);
-
-    /// <inheritdoc />
-    public bool OnNativeOverlayEdit(
-        uint componentId,
-        uint stableKey,
-        ReadOnlySpan<byte> utf8,
-        int selectionStartUtf16,
-        int selectionLengthUtf16,
-        out uint newRevision,
-        ref SceneInvalidation invalidation)
-    {
-        bool handled = _interaction.HandleNativeOverlayEdit(
-            _host,
-            componentId,
-            stableKey,
-            utf8,
-            selectionStartUtf16,
-            selectionLengthUtf16,
-            out newRevision);
-        if (handled && _host.HasDirtyComponents)
-        {
-            invalidation.MarkDirty();
-        }
-
-        return handled;
-    }
-
-    /// <inheritdoc />
-    public bool OnNativeOverlayBlur(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
-    {
-        bool handled = _interaction.HandleNativeOverlayBlur(_host, componentId, stableKey);
-        if (handled && _host.HasDirtyComponents)
-        {
-            invalidation.MarkDirty();
-        }
-
-        return handled;
-    }
-
-    /// <inheritdoc />
-    public bool OnNativeOverlaySubmit(uint componentId, uint stableKey, ref SceneInvalidation invalidation)
-    {
-        bool handled = _interaction.HandleNativeOverlaySubmit(_host, componentId, stableKey);
-        if (handled && _host.HasDirtyComponents)
-        {
-            invalidation.MarkDirty();
-        }
-
-        return handled;
-    }
-
-    /// <inheritdoc />
     public bool TickAnimations(float deltaTimeSeconds, ref SceneInvalidation invalidation)
     {
         bool stepped = _host.StepControlAnimations(deltaTimeSeconds);
@@ -873,6 +820,7 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
     /// <inheritdoc />
     public void OnAfterRender(FrameArena arena)
     {
+        _lastLaidOutArena = arena;
         _host.SyncPostLayoutMetrics(arena);
         _ = _interaction.ReconcileAfterRender(arena, _host);
     }
@@ -900,6 +848,9 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene
         _host.BeginRenderFrame();
         InteractionSnapshot snapshot = _interaction.Snapshot;
         b.AttachContext(in snapshot, _host);
+        IMobileTextInputRegistry mobileImeRegistry = this;
+        using CascadingValueScope<IMobileTextInputRegistry> imeScope =
+            _host.PushCascadingValue(ComponentId.None, 0u, 99u, in mobileImeRegistry, name: null, isFixed: true);
         _host.RenderRoot(ref b, _rootId);
         _host.PruneUnvisitedChildren();
     }

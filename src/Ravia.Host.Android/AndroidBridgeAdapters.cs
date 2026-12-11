@@ -366,7 +366,7 @@ public static class AndroidAppBuilderExtensions
 {
     /// <summary>
     /// Layers native Android SAF <see cref="IFileDialog"/> (folder + save-as + multi-file),
-    /// <see cref="IPrintService"/>, and <see cref="IDeepLinkService"/> defaults onto <paramref name="builder"/>.
+    /// <see cref="IPrintService"/>, <see cref="INotifications"/>, and <see cref="IDeepLinkService"/> defaults onto <paramref name="builder"/>.
     /// </summary>
     public static RaviaAppBuilder UseAndroidHostBridge(this RaviaAppBuilder builder)
     {
@@ -377,6 +377,7 @@ public static class AndroidAppBuilderExtensions
             {
                 services.RegisterOrUpdateDefault<IFileDialog>(() => new AndroidFileDialog(androidHooks));
                 services.RegisterOrUpdateDefault<IPrintService>(() => new AndroidPrintService(hostContext, androidHooks));
+                services.RegisterOrUpdateDefault<INotifications>(() => new AndroidNotifications(hostContext, androidHooks));
             }
 
             if (hostContext.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))
