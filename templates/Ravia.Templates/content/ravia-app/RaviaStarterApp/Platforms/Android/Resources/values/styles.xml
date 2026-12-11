@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Theme.Ravia.Splash" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <item name="android:windowBackground">@drawable/ravia_splash_legacy</item>
+    <item name="android:statusBarColor">@color/ravia_splash_background</item>
+    <item name="android:navigationBarColor">@color/ravia_splash_background</item>
+  </style>
+</resources>

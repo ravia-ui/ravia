@@ -70,6 +70,7 @@ public partial class RaviaTestHost
                 NativeHostBackend = overrides.NativeHostBackend ?? config.NativeHostBackend,
                 CaptureExceptions = overrides.CaptureExceptions,
                 PlatformPrimaryModifier = overrides.PlatformPrimaryModifier,
+                UseDeterministicTestFont = overrides.UseDeterministicTestFont,
             };
         }
 

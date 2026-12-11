@@ -1,0 +1,24 @@
+@namespace Ravia.Samples.M3a
+@using Ravia
+@attribute [RaviaPreview("M3aIconAndGoldenFont", Group = "BrandAssets", Viewports = new[] { "480x300@2" }, Themes = new[] { "dark", "light" })]
+
+<Col Class="w-full h-full bg-app p-5 justify-between" AriaLabel="Ravia M3a Icon and Golden Font Preview">
+    <Row Class="items-center gap-4 p-4 bg-surface border border-subtle rounded-xl">
+        <Box Class="w-16 h-16 rounded-xl bg-[#0A0D12] border border-subtle items-center justify-center">
+            <SvgImage Src="Assets/app-icon.svg"
+                      Alt="Ravia UI Brand Icon"
+                      Class="w-12 h-12" />
+        </Box>
+
+        <Col Class="flex-1 gap-1">
+            <Text Class="text-lg font-bold text-primary">Ravia Brand SVG &amp; Golden Font</Text>
+            <Text Class="text-xs text-secondary">Single-SVG resvg asset pipeline + RaviaGoldenSans 400/700</Text>
+        </Col>
+    </Row>
+
+    <Col Class="p-4 bg-surface border border-subtle rounded-xl gap-1.5">
+        <Text Class="text-sm font-bold text-primary">Deterministic Cross-OS Typography</Text>
+        <Text Class="text-xs text-secondary">Regular 400: 0123456789 · iOS RGB24 · Android v31 · macOS ICNS</Text>
+        <Text Class="text-xs font-bold text-primary">Bold 700: Identical metrics across macOS, Linux &amp; Windows CI</Text>
+    </Col>
+</Col>

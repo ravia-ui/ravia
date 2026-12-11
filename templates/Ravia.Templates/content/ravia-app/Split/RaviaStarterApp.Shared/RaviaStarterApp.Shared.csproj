@@ -18,6 +18,12 @@
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
 
+  <ItemGroup>
+    <RaviaAsset Include="Assets/app-icon.svg" />
+    <RaviaIcon Include="Assets/app-icon.svg" Background="#0A0D12" />
+    <RaviaSplashScreen Include="Assets/app-icon.svg" Background="#0A0D12" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
     <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
     <PackageReference Include="Ravia.Navigation" Version="$(RaviaVersion)" />

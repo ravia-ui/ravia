@@ -4,8 +4,10 @@
     <TargetFramework>net11.0</TargetFramework>
 <!--#else-->
     <TargetFrameworks>net11.0;net11.0-ios;net11.0-android</TargetFrameworks>
-    <SupportedOSPlatformVersion Condition="'$(TargetFramework)' == 'net11.0-ios'">16.0</SupportedOSPlatformVersion>
-    <SupportedOSPlatformVersion Condition="'$(TargetFramework)' == 'net11.0-android'">28.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">16.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">28.0</SupportedOSPlatformVersion>
+    <MonoAndroidResourcePrefix Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">Platforms/Android/Resources</MonoAndroidResourcePrefix>
+    <EnableDefaultAndroidItems Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">false</EnableDefaultAndroidItems>
 <!--#endif-->
     <OutputType>Exe</OutputType>
     <AssemblyName>RaviaStarterApp</AssemblyName>
@@ -18,6 +20,25 @@
   </PropertyGroup>
 
   <Import Project="$(RaviaRepoRoot)/src/Ravia.App/buildTransitive/Ravia.App.props" Condition="'$(RaviaRepoRoot)' != ''" />
+
+  <ItemGroup>
+    <RaviaAsset Include="Assets/app-icon.svg" />
+    <RaviaIcon Include="Assets/app-icon.svg" Background="#0A0D12" />
+    <RaviaSplashScreen Include="Assets/app-icon.svg" Background="#0A0D12" />
+  </ItemGroup>
+
+<!--#if (!desktop-only)-->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <ImageAsset Remove="Platforms/iOS/Assets.xcassets/**/*" />
+    <ImageAsset Include="Platforms/iOS/Assets.xcassets/**/*"
+                Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);Platforms/iOS/Assets.xcassets/**/.DS_Store"
+                Link="Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)"
+                LogicalName="Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <InterfaceDefinition Update="Platforms/iOS/Resources/LaunchScreen.storyboard"
+                         Link="Resources/LaunchScreen.storyboard"
+                         LogicalName="Resources/LaunchScreen.storyboard" />
+  </ItemGroup>
+<!--#endif-->
 
   <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
     <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />

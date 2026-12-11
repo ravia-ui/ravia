@@ -80,6 +80,25 @@ internal sealed class RaviaSchemaDocument
     public IReadOnlyList<SchemaCustomThemeColorEntry>? CustomThemeColors { get; init; }
 }
 
+internal sealed record AssetCheckFailure(
+    string Target,
+    string RelativePath,
+    string Reason);
+
+internal sealed record AssetsGenerateReport(
+    string Mode,
+    bool Success,
+    string ProjectOrRootPath,
+    string Layout,
+    IReadOnlyList<string> Targets,
+    string? IconSvgPath,
+    string? SplashSvgPath,
+    string IconBackgroundHex,
+    string SplashBackgroundHex,
+    IReadOnlyList<string> GeneratedFiles,
+    IReadOnlyList<string> CheckedFiles,
+    IReadOnlyList<AssetCheckFailure> Failures);
+
 [ExcludeFromCodeCoverage]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -89,4 +108,6 @@ internal sealed class RaviaSchemaDocument
 [JsonSerializable(typeof(DevicesListReport))]
 [JsonSerializable(typeof(PhysicalIosDeviceInfo))]
 [JsonSerializable(typeof(IReadOnlyList<PhysicalIosDeviceInfo>))]
+[JsonSerializable(typeof(AssetsGenerateReport))]
+[JsonSerializable(typeof(AssetCheckFailure))]
 internal sealed partial class RaviaCliJsonContext : JsonSerializerContext;

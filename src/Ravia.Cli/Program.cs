@@ -32,8 +32,8 @@ internal static class Program
 }
 
 /// <summary>
-/// Testable entrypoint router for the unified <c>ravia</c> CLI tool (<c>preview</c>, <c>schema</c>,
-/// <c>mcp</c>, and <c>devices</c>).
+/// Testable entrypoint router for the unified <c>ravia</c> CLI tool (<c>preview</c>, <c>assets</c>,
+/// <c>schema</c>, <c>mcp</c>, and <c>devices</c>).
 /// </summary>
 internal static class RaviaCliApp
 {
@@ -95,6 +95,8 @@ internal static class RaviaCliApp
         ArgumentNullException.ThrowIfNull(stdout);
         ArgumentNullException.ThrowIfNull(stderr);
 
+        EnsureNativeResolverInstalled();
+
         if (args.Count == 0 || args[0] is "-h" or "--help" or "help")
         {
             WriteRootHelp(stdout);
@@ -115,6 +117,7 @@ internal static class RaviaCliApp
         return command switch
         {
             "preview" => await PreviewCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
+            "assets" => await AssetsCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
             "schema" => await SchemaCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
             "mcp" => await McpCommand.RunAsync(rest, mcpInput ?? Stream.Null, mcpOutput ?? Stream.Null, stdout, stderr, ct).ConfigureAwait(false),
             "devices" => await DevicesCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
@@ -254,6 +257,7 @@ internal static class RaviaCliApp
         stdout.WriteLine();
         stdout.WriteLine("Commands:");
         stdout.WriteLine("  preview   Render [RaviaPreview] components across viewports & themes (PNG, redline, Layout JSON, Lint JSON)");
+        stdout.WriteLine("  assets    Generate or verify iOS, Android, and macOS app icons & launch splash screens from a single SVG");
         stdout.WriteLine("  schema    Dump machine-readable Tailwind tokens, primitives, built-in controls, and project components");
         stdout.WriteLine("  mcp       Start the BOM-free stdio MCP server bridged to a live Ravia.Diagnostics endpoint");
         stdout.WriteLine("  devices   List desktop/iOS/Android targets and manage adb/simctl port forwarding & permissions");

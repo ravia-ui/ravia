@@ -107,6 +107,10 @@
       "exclude": [
         ".template.config/**"
       ],
+      "copyOnly": [
+        "**/*.png",
+        "**/*.icns"
+      ],
       "modifiers": [
         {
           "condition": "(desktop-only)",
@@ -127,6 +131,10 @@
       "exclude": [
         "RaviaStarterApp.csproj",
         "Platforms/**"
+      ],
+      "copyOnly": [
+        "**/*.png",
+        "**/*.icns"
       ]
     },
     {
@@ -139,6 +147,10 @@
         "Split/RaviaStarterApp.Android/**",
         "Split/RaviaStarterApp.Tests.csproj",
         "RaviaStarterApp.Tests/AppWidgetTests.cs"
+      ],
+      "copyOnly": [
+        "**/*.png",
+        "**/*.icns"
       ],
       "rename": {
         "Split/RaviaStarterApp.Split.slnx": "RaviaStarterApp.slnx",
@@ -156,6 +168,43 @@
             "Split/RaviaStarterApp.Android/**"
           ]
         }
+      ]
+    },
+    {
+      "condition": "(split && !desktop-only)",
+      "source": "./RaviaStarterApp/Platforms/iOS",
+      "target": "./RaviaStarterApp.iOS",
+      "include": [
+        "Assets.xcassets/**",
+        "Resources/**"
+      ],
+      "copyOnly": [
+        "**/*.png",
+        "**/*.icns"
+      ]
+    },
+    {
+      "condition": "(split && !desktop-only)",
+      "source": "./RaviaStarterApp/Platforms/Android",
+      "target": "./RaviaStarterApp.Android",
+      "include": [
+        "Resources/**"
+      ],
+      "copyOnly": [
+        "**/*.png",
+        "**/*.icns"
+      ]
+    },
+    {
+      "condition": "(split)",
+      "source": "./RaviaStarterApp/Platforms/Desktop",
+      "target": "./RaviaStarterApp.Desktop",
+      "include": [
+        "AppIcon.icns"
+      ],
+      "copyOnly": [
+        "**/*.png",
+        "**/*.icns"
       ]
     }
   ]
