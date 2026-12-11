@@ -23,6 +23,23 @@ internal static class NavigationAndHoverHandler
             ISymbol? symbol = await ResolveSymbolAtProjectedOffsetAsync(snapshot, projOffset, ct).ConfigureAwait(false);
             if (symbol is not null)
             {
+                // Navigate generated localization catalog members (including AppStrings.For(loc).Key via nested View struct) directly to the template .arb/.ravia.l10n.json key!
+                if (snapshot.LocalizationKeyLocations is not null &&
+                    symbol is IPropertySymbol or IMethodSymbol &&
+                    symbol.ContainingType is { } containingType)
+                {
+                    INamedTypeSymbol catalogType = containingType is { TypeKind: TypeKind.Struct, Name: "View", ContainingType: { } outer }
+                        ? outer
+                        : containingType;
+                    string catalogFullName = catalogType.ContainingNamespace is { IsGlobalNamespace: false } ns
+                        ? ns.ToDisplayString() + "." + catalogType.Name
+                        : catalogType.Name;
+                    if (snapshot.LocalizationKeyLocations.TryGetValue((catalogFullName, symbol.Name), out LspLocation l10nLoc))
+                    {
+                        return l10nLoc;
+                    }
+                }
+
                 // If navigating to a Ravia component type (e.g. `<CounterCard>`), jump directly to `CounterCard.ravia`!
                 if (symbol is INamedTypeSymbol namedType &&
                     snapshot.PeerRaviaFilesByComponent.TryGetValue(namedType.Name, out string? peerRaviaPath))

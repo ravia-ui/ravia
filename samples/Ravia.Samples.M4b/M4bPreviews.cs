@@ -47,4 +47,8 @@ public static class M4bPreviews
     /// <summary>Builds the M6d.1 Text Editing Polish (Undo/Redo, &gt;2 KB Paste, UAX #29 Graphemes) &amp; <see cref="ErrorBoundary"/> showcase across phone, tablet, and desktop viewports.</summary>
     [RaviaPreview(Name = "M6d1TextAndError", Group = "M6d1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreateTextAndErrorPreview() => new M6d1TextAndErrorPage();
+
+    /// <summary>Builds the M7b.1 Compile-Time CLDR Plural/Select Localization &amp; ICU Formatting showcase across phone, tablet, and desktop viewports.</summary>
+    [RaviaPreview(Name = "M7b1Localization", Group = "M7b1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateLocalizationPreview() => new M7b1LocalizationPage();
 }

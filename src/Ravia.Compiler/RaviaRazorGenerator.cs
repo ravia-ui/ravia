@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Ravia.Compiler.Assets;
 using Ravia.Compiler.Diagnostics;
 using Ravia.Compiler.Emission;
+using Ravia.Compiler.Localization;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Previews;
 using Ravia.Compiler.Styling;
@@ -229,9 +230,69 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 pair.Right.Right.GlobalUsings,
                 pair.Right.Right.ProjectDir));
 
+        // Parse .arb / .ravia.l10n.json localization catalogs with narrow insulated options.
+        IncrementalValueProvider<LocalizationGlobalOptions> localizationGlobalOptions = context.AnalyzerConfigOptionsProvider
+            .Select(static (provider, _) =>
+            {
+                provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
+                provider.GlobalOptions.TryGetValue("build_property.RaviaLocalizationDefaultLocale", out string? defaultLocale);
+                provider.GlobalOptions.TryGetValue("build_property.RaviaLocalizationClassName", out string? className);
+                provider.GlobalOptions.TryGetValue("build_property.RaviaLocalizationNamespace", out string? l10nNs);
+                return new LocalizationGlobalOptions(rootNs, defaultLocale, className, l10nNs);
+            });
+
+        IncrementalValuesProvider<LocalizationSourceFile> localizationFiles = context.AdditionalTextsProvider
+            .Where(static text => LocalizationCatalogParser.IsLocalizationFile(text.Path))
+            .Combine(context.AnalyzerConfigOptionsProvider)
+            .Select(static (pair, ct) =>
+            {
+                AdditionalText text = pair.Left;
+                Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions fileOpts = pair.Right.GetOptions(text);
+                fileOpts.TryGetValue("build_metadata.AdditionalFiles.RaviaLocalizationClassName", out string? className);
+                fileOpts.TryGetValue("build_metadata.AdditionalFiles.RaviaLocalizationNamespace", out string? l10nNs);
+                fileOpts.TryGetValue("build_metadata.AdditionalFiles.RaviaLocalizationLocale", out string? locale);
+                fileOpts.TryGetValue("build_metadata.AdditionalFiles.RaviaLocalizationIsTemplate", out string? isTemplateRaw);
+                bool isTemplate = string.Equals(isTemplateRaw?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+                return new LocalizationSourceFile(
+                    text.Path,
+                    text.GetText(ct)?.ToString() ?? string.Empty,
+                    new LocalizationFileOptions(className, l10nNs, locale, isTemplate));
+            });
+
+        IncrementalValueProvider<LocalizationParseResult> localizationResult = localizationFiles
+            .Collect()
+            .Combine(localizationGlobalOptions)
+            .Select(static (pair, _) => LocalizationCatalogParser.Parse(ToEquatableArray(pair.Left), pair.Right))
+            .WithTrackingName("RaviaLocalization");
+
+        context.RegisterSourceOutput(localizationResult, static (spc, result) =>
+        {
+            for (int i = 0; i < result.Diagnostics.Length; i++)
+            {
+                LocalizationDiagnosticInfo info = result.Diagnostics[i];
+                DiagnosticDescriptor descriptor = RaviaDiagnostics.Resolve(info.Id);
+                Location location = string.IsNullOrEmpty(info.FilePath)
+                    ? Location.None
+                    : info.Span.ToLocation(info.FilePath);
+                Diagnostic diag = info.Arg1 is null
+                    ? Diagnostic.Create(descriptor, location, info.Arg0)
+                    : Diagnostic.Create(descriptor, location, info.Arg0, info.Arg1);
+                spc.ReportDiagnostic(diag);
+            }
+
+            for (int i = 0; i < result.Catalogs.Length; i++)
+            {
+                ResolvedLocalizationCatalog catalog = result.Catalogs[i];
+                spc.AddSource(catalog.HintName, LocalizationCodeEmitter.Emit(catalog));
+            }
+        });
+
+        IncrementalValueProvider<EquatableArray<string>> generatedLocalizationTypes = localizationResult
+            .Select(static (res, _) => res.GetCatalogFullTypeNames());
+
         IncrementalValueProvider<ComponentMetadataTable> componentMetadata = context.CompilationProvider
-            .Combine(mergedComponentFiles.Collect())
-            .Select(static (pair, ct) => ComponentMetadataTable.Build(pair.Left, pair.Right, ct));
+            .Combine(mergedComponentFiles.Collect().Combine(generatedLocalizationTypes))
+            .Select(static (pair, ct) => ComponentMetadataTable.Build(pair.Left, pair.Right.Left, ct, pair.Right.Right));
 
         IncrementalValuesProvider<GeneratedRazorResult> generated = mergedComponentFiles
             .Combine(projectOptions
@@ -247,7 +308,8 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 AssetPackageTable pkgs = pair.Right.Right.Left;
                 CustomThemeModel theme = pair.Right.Right.Right;
                 return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme);
-            });
+            })
+            .WithTrackingName("RaviaRazorEmit");
 
         context.RegisterSourceOutput(generated, static (spc, result) =>
         {

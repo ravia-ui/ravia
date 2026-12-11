@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Ravia.Compiler.Assets;
+using Ravia.Compiler.Localization;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Styling;
 using Ravia.LanguageServer.Projection;
@@ -18,16 +19,22 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
     private readonly IReadOnlyList<MetadataReference> _extraReferences;
     private readonly IReadOnlyDictionary<string, string>? _inMemoryCsFiles;
     private readonly IReadOnlyDictionary<string, string>? _inMemoryPeerRaviaFiles;
+    private readonly IReadOnlyDictionary<string, string>? _inMemoryLocalizationFiles;
+    private readonly LocalizationGlobalOptions? _inMemoryLocalizationOptions;
     private readonly ConcurrentDictionary<string, SyntaxTree> _csTreeCache = new(StringComparer.OrdinalIgnoreCase);
 
     public DirectCompilationWorkspace(
         IReadOnlyList<MetadataReference>? extraReferences = null,
         IReadOnlyDictionary<string, string>? inMemoryCsFiles = null,
-        IReadOnlyDictionary<string, string>? inMemoryPeerRaviaFiles = null)
+        IReadOnlyDictionary<string, string>? inMemoryPeerRaviaFiles = null,
+        IReadOnlyDictionary<string, string>? inMemoryLocalizationFiles = null,
+        LocalizationGlobalOptions? inMemoryLocalizationOptions = null)
     {
         _extraReferences = extraReferences ?? Array.Empty<MetadataReference>();
         _inMemoryCsFiles = inMemoryCsFiles;
         _inMemoryPeerRaviaFiles = inMemoryPeerRaviaFiles;
+        _inMemoryLocalizationFiles = inMemoryLocalizationFiles;
+        _inMemoryLocalizationOptions = inMemoryLocalizationOptions;
     }
 
     public Task<SemanticSnapshot?> GetSemanticSnapshotAsync(
@@ -120,6 +127,18 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             }
         }
 
+        LocalizationIdeData l10nData = _inMemoryLocalizationFiles is not null
+            ? LocalizationProjectHelper.BuildFromInMemory(
+                _inMemoryLocalizationFiles,
+                _inMemoryLocalizationOptions ?? new LocalizationGlobalOptions(document.Parsed.Namespace, null, null, null))
+            : (projectInfo?.LocalizationData ?? LocalizationIdeData.Empty);
+
+        for (int i = 0; i < l10nData.EmittedSources.Count; i++)
+        {
+            (string hintName, string sourceCode) = l10nData.EmittedSources[i];
+            trees.Add(CSharpSyntaxTree.ParseText(sourceCode, parseOpts, path: hintName, cancellationToken: ct));
+        }
+
         List<MetadataReference> refs = BuildReferences(document.FilePath, projectInfo);
         CSharpCompilation compilation = CSharpCompilation.Create(
             "RaviaIdeVirtual_" + document.Parsed.ComponentName,
@@ -127,7 +146,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-        ComponentMetadataTable metadata = ComponentMetadataTable.Build(compilation, peerDocs, ct);
+        ComponentMetadataTable metadata = ComponentMetadataTable.Build(compilation, peerDocs, ct, l10nData.GeneratedCatalogFqns);
         AssetPackageTable assetPackages = AssetPackageTable.Build(
             compilation,
             projectInfo?.PackageId,
@@ -165,6 +184,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             ComponentMetadata = metadata,
             AssetPackages = assetPackages,
             CustomTheme = customTheme,
+            LocalizationKeyLocations = l10nData.KeyLocations.Count > 0 ? l10nData.KeyLocations : null,
         });
     }
 

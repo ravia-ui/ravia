@@ -26,6 +26,7 @@ serviceCollection.AddSingleton<IAppInfoService, AppInfoService>();
 serviceCollection.AddSingleton<ScopedAuditTracker>();
 serviceCollection.AddSingleton<IScopedAuditTracker>(static sp => sp.GetRequiredService<ScopedAuditTracker>());
 serviceCollection.AddSingleton<ILocalization>(localization);
+serviceCollection.AddSingleton<ShowcaseStrings>(static sp => new ShowcaseStrings(sp.GetRequiredService<ILocalization>()));
 serviceCollection.AddScoped<IScopedSessionService, ScopedSessionService>();
 using ServiceProvider serviceProvider = serviceCollection.BuildServiceProvider();
 IServiceScopeFactory scopeFactory = serviceProvider.GetRequiredService<IServiceScopeFactory>();
@@ -65,6 +66,7 @@ if (smokeCheck && exitCode == 0)
     M5dFlightStatusCard.RunAotSelfCheck();
     M6a1AppBuilderSelfCheck.RunAotSelfCheck();
     M6a2NativePluginsSelfCheck.RunAotSelfCheck();
+    M7b1LocalizationSelfCheck.RunAotSelfCheck();
 }
 
 return exitCode;

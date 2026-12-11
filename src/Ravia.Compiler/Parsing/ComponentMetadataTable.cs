@@ -332,11 +332,13 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         TryFindExact(currentNamespace, componentName, out descriptor);
 
     /// <summary>Extracts fragment and style metadata directly from a single document's <c>@code</c> blocks (used as a fallback when no compilation table was supplied).</summary>
-    public static ComponentDescriptor ExtractSelfDescriptor(RazorDocumentModel doc)
+    public static ComponentDescriptor ExtractSelfDescriptor(
+        RazorDocumentModel doc,
+        EquatableArray<string> generatedLocalizationTypes = default)
     {
         var builder = new ComponentBuilder();
         ExtractFromCodeBlocks(doc, compilation: null, builder, CancellationToken.None);
-        ExtractDiFromDocument(doc, compilation: null, builder, CancellationToken.None);
+        ExtractDiFromDocument(doc, compilation: null, builder, CancellationToken.None, generatedLocalizationTypes);
         return builder.Build(doc.Namespace, doc.ComponentName);
     }
 
@@ -361,7 +363,8 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
     public static ComponentMetadataTable Build(
         Compilation? compilation,
         IReadOnlyList<RazorDocumentModel> peerDocuments,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        EquatableArray<string> generatedLocalizationTypes = default)
     {
         var builders = new Dictionary<(string Namespace, string Name), ComponentBuilder>(16);
 
@@ -381,7 +384,7 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
             knownRaviaPartials.Add(key);
             ComponentBuilder builder = GetOrCreate(builders, key);
             ExtractFromCodeBlocks(doc, compilation, builder, cancellationToken);
-            ExtractDiFromDocument(doc, compilation, builder, cancellationToken);
+            ExtractDiFromDocument(doc, compilation, builder, cancellationToken, generatedLocalizationTypes);
             if (builder.HasInjectProperties)
             {
                 peerRaviaInjectOwners.Add(key);
@@ -420,7 +423,8 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
                     injectAttrSymbol,
                     activatorAttrSymbol,
                     scopedAttrSymbol,
-                    iLocalizationSymbol);
+                    iLocalizationSymbol,
+                    generatedLocalizationTypes);
                 ScanNamespace(
                     compilation.GlobalNamespace,
                     compilation,
@@ -680,8 +684,18 @@ internal readonly partial struct ComponentMetadataTable : IEquatable<ComponentMe
         }
     }
 
-    private static string ResolveContextTypeName(string rawTypeName, RazorDocumentModel doc, Compilation? compilation)
+    private static string ResolveContextTypeName(
+        string rawTypeName,
+        RazorDocumentModel doc,
+        Compilation? compilation,
+        EquatableArray<string> generatedLocalizationTypes = default)
     {
+        if (Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.TryResolveTypeName(
+            rawTypeName, doc, generatedLocalizationTypes, out string generatedFqn))
+        {
+            return generatedFqn;
+        }
+
         if (compilation is null || rawTypeName.StartsWith("global::", StringComparison.Ordinal))
         {
             return rawTypeName;

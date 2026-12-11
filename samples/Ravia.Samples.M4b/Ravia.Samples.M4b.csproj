@@ -4,7 +4,8 @@
     <AssemblyName>Ravia.Samples.M4b</AssemblyName>
     <RootNamespace>Ravia.Samples.M4b</RootNamespace>
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <RaviaLocalizationClassName>ShowcaseStrings</RaviaLocalizationClassName>
     <OptimizationPreference>Size</OptimizationPreference>
     <EventSourceSupport>false</EventSourceSupport>
     <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>

@@ -36,6 +36,7 @@
         new("richtext", "Rich Text", RaviaIcon.File),
         new("visual-polish", "Visual Polish", RaviaIcon.Star),
         new("text-error", "Text & Errors", RaviaIcon.Edit),
+        new("l10n", "L10n CLDR", RaviaIcon.Info),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

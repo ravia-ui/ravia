@@ -236,6 +236,7 @@ internal sealed class MsBuildRoslynWorkspace : IRoslynWorkspace
                 ComponentMetadata = metadata,
                 AssetPackages = assetPackages,
                 CustomTheme = info.CustomTheme,
+                LocalizationKeyLocations = info.LocalizationData.KeyLocations.Count > 0 ? info.LocalizationData.KeyLocations : null,
             };
         }
         catch (Exception ex)

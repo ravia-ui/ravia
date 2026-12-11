@@ -1,5 +1,5 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV037)"
+title: "Compiler Diagnostics (RAV001–RAV045)"
 description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
 ---
 
@@ -31,6 +31,12 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 | **`RAV035`** | `Ravia.Assets` | Invalid, duplicate, unsupported-extension, or missing-`Family` `<RaviaFont>` MSBuild item | Provide `Family="FontName"` and a `.ttf`/`.otf`/`.ttc` file path on every `<RaviaFont>` item with no duplicate `(Family, Path)` pairs. |
 | **`RAV036`** | `Ravia.Razor` | `<Span>` used outside `<RichText>`, non-`<Span>` child inside `<RichText>`, unsupported attribute on `<Span>`, or box-layout/variant utility on `<Span>` | Place `<Span>` only inside `<RichText>` and restrict `<Span Class="...">` to inline typography utilities (`font-*`, `text-*`, `tracking-*`, `italic`, `underline`, `line-through`, `tabular-nums`). |
 | **`RAV037`** | `Ravia.Motion` | *(Warning)* `transition-layout` placed inside an unkeyed `@foreach`/`@for` loop with no explicit `@key` on the element or an enclosing loop-scoped ancestor | Add `@key="item.Id"` on the `transition-layout` element (or its enclosing loop item wrapper) so FLIP tracks each item's identity across reorders. |
+| **`RAV040`** | `Ravia.Localization` | Malformed `.arb` / `.ravia.l10n.json` JSON syntax, orphan `@key` metadata, missing/invalid BCP-47 locale tag, or message key that cannot normalize to a valid C# identifier | Fix JSON syntax, remove orphan `@key` entries, declare a valid BCP-47 locale (`@@locale`, `locale`, or filename suffix), and ensure message keys normalize to valid C# identifiers. |
+| **`RAV041`** | `Ravia.Localization` | *(Warning)* Localization key declared in the template locale is missing from a non-template locale (falls back to parent/template locale at compile time) | Add the missing translation key in the target locale file, or configure `dotnet_diagnostic.RAV041.severity` in `.editorconfig` during incremental translation. |
+| **`RAV042`** | `Ravia.Localization` | Placeholder name in a translated locale is not declared in the template locale, or placeholder kind (`plural`/`select`/`number`/`date`/`time`) disagrees with the template type | Match placeholder names (`translatedPlaceholders ⊆ templatePlaceholders`) and compatible selector/format kinds with the template locale. |
+| **`RAV043`** | `Ravia.Localization` | Invalid ICU MessageFormat syntax (unclosed `{` or quoted `'...`, missing mandatory `other{...}` branch, `#` outside `plural`/`selectordinal`, negative/invalid `offset`, or nesting depth > 16) | Balance braces and quoted literals, include an `other{...}` branch in every `plural`/`selectordinal`/`select`, quote literal `#` as `'#'`, and use non-negative integer offsets. |
+| **`RAV044`** | `Ravia.Localization` | Duplicate JSON key, duplicate locale in the same catalog, duplicate `(Namespace, ClassName)` catalog, or normalized C# member collision with another key, `ClassName`, or `RaviaCompiledLocalizationBase` member | Deduplicate keys/locales/catalogs and rename keys that collide after PascalCase normalization (e.g., `item_count` vs `itemCount` or `set_culture` vs `SetCulture`). |
+| **`RAV045`** | `Ravia.Localization` | Unsupported placeholder `type` in `@key.placeholders` or invalid/incompatible `format` / ICU style specifier (including `:fmt` on `string`/`bool`/`Guid`, `R` on non-floating types, or unsupported Flutter `intl`-only skeletons) | Use a supported placeholder type (`String`, `int`, `long`, `double`/`num`, `float`, `decimal`, `bool`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `Guid`) and a compatible .NET format or supported ICU style. |
 
 ## Examples
 

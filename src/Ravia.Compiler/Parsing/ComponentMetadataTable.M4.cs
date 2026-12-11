@@ -168,6 +168,7 @@ internal readonly partial struct ComponentMetadataTable
         public readonly INamedTypeSymbol? RaviaActivatorAttr;
         public readonly INamedTypeSymbol? RaviaScopedAttr;
         public readonly INamedTypeSymbol? ILocalization;
+        public readonly EquatableArray<string> GeneratedLocalizationTypes;
 
         public KnownMetadataSymbols(
             INamedTypeSymbol raviaComponent,
@@ -182,7 +183,8 @@ internal readonly partial struct ComponentMetadataTable
             INamedTypeSymbol? injectAttr = null,
             INamedTypeSymbol? raviaActivatorAttr = null,
             INamedTypeSymbol? raviaScopedAttr = null,
-            INamedTypeSymbol? iLocalization = null)
+            INamedTypeSymbol? iLocalization = null,
+            EquatableArray<string> generatedLocalizationTypes = default)
         {
             RaviaComponent = raviaComponent;
             ParameterAttr = parameterAttr;
@@ -197,6 +199,7 @@ internal readonly partial struct ComponentMetadataTable
             RaviaActivatorAttr = raviaActivatorAttr;
             RaviaScopedAttr = raviaScopedAttr;
             ILocalization = iLocalization;
+            GeneratedLocalizationTypes = generatedLocalizationTypes;
         }
     }
 

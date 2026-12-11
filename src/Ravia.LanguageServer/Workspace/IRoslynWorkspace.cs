@@ -3,6 +3,7 @@ using Ravia.Compiler.Assets;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Styling;
 using Ravia.LanguageServer.Projection;
+using Ravia.LanguageServer.Protocol;
 
 namespace Ravia.LanguageServer.Workspace;
 
@@ -16,6 +17,7 @@ internal sealed class SemanticSnapshot
     public ComponentMetadataTable ComponentMetadata { get; init; }
     public AssetPackageTable AssetPackages { get; init; }
     public CustomThemeModel CustomTheme { get; init; }
+    public IReadOnlyDictionary<(string TypeFullName, string MemberName), LspLocation>? LocalizationKeyLocations { get; init; }
 }
 
 /// <summary>

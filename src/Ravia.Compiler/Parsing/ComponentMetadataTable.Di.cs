@@ -219,7 +219,8 @@ internal readonly partial struct ComponentMetadataTable
         RazorDocumentModel doc,
         Compilation? compilation,
         ComponentBuilder builder,
-        CancellationToken ct)
+        CancellationToken ct,
+        EquatableArray<string> generatedLocalizationTypes = default)
     {
         // 1. Check @attribute [RaviaScoped] on the .ravia file.
         for (int i = 0; i < doc.Attributes.Length; i++)
@@ -236,14 +237,14 @@ internal readonly partial struct ComponentMetadataTable
         {
             RazorInjectDirective inj = doc.Injects[i];
             bool explicitNullable = TryUnwrapNullableSyntaxName(inj.TypeName, out string nonNullType) || inj.IsNullable;
-            string resolvedType = ResolveContextTypeName(nonNullType, doc, compilation);
+            string resolvedType = ResolveContextTypeName(nonNullType, doc, compilation, generatedLocalizationTypes);
             bool isNullableValueType = explicitNullable && IsValueTypeName(resolvedType, nonNullType, compilation);
             if (explicitNullable && !resolvedType.EndsWith("?", StringComparison.Ordinal))
             {
                 resolvedType += "?";
             }
 
-            bool isLoc = IsLocalizationTypeName(nonNullType, compilation, doc);
+            bool isLoc = IsLocalizationTypeName(nonNullType, compilation, doc, generatedLocalizationTypes);
             builder.AddInjectProperty(
                 new InjectPropertyDescriptor(inj.PropertyName, resolvedType, explicitNullable, isLoc, isNullableValueType: isNullableValueType),
                 preferExisting: false);
@@ -276,14 +277,14 @@ internal readonly partial struct ComponentMetadataTable
                 {
                     string rawType = prop.Type.ToString().Trim();
                     bool isNullable = TryUnwrapNullableSyntaxName(rawType, out string nonNullType);
-                    string resolvedType = ResolveContextTypeName(nonNullType, doc, compilation);
+                    string resolvedType = ResolveContextTypeName(nonNullType, doc, compilation, generatedLocalizationTypes);
                     bool isNullableValueType = isNullable && IsValueTypeName(resolvedType, nonNullType, compilation);
                     if (isNullable && !resolvedType.EndsWith("?", StringComparison.Ordinal))
                     {
                         resolvedType += "?";
                     }
 
-                    bool isLoc = IsLocalizationTypeName(nonNullType, compilation, doc);
+                    bool isLoc = IsLocalizationTypeName(nonNullType, compilation, doc, generatedLocalizationTypes);
                     builder.AddInjectProperty(
                         new InjectPropertyDescriptor(
                             prop.Identifier.ValueText,
@@ -311,7 +312,7 @@ internal readonly partial struct ComponentMetadataTable
 
                         string pRawType = ps.Type?.ToString().Trim() ?? "object";
                         bool pNullable = TryUnwrapNullableSyntaxName(pRawType, out string pNonNull);
-                        string pResolved = ResolveContextTypeName(pNonNull, doc, compilation);
+                        string pResolved = ResolveContextTypeName(pNonNull, doc, compilation, generatedLocalizationTypes);
                         bool pNullableValue = pNullable && IsValueTypeName(pResolved, pNonNull, compilation);
                         if (pNullable && !pResolved.EndsWith("?", StringComparison.Ordinal))
                         {
@@ -377,7 +378,8 @@ internal readonly partial struct ComponentMetadataTable
                     continue;
                 }
 
-                string typeName = ps.Type.ToDisplayString(FullyQualifiedWithNullability);
+                string typeName = Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.ResolveSymbolTypeName(
+                    ps.Type, ps.NullableAnnotation == NullableAnnotation.Annotated, symbols.GeneratedLocalizationTypes, FullyQualifiedWithNullability, out _);
                 bool isNullableValueType = ps.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
                 bool isNullable = ps.NullableAnnotation == NullableAnnotation.Annotated || isNullableValueType;
                 bool hasDefault = ps.HasExplicitDefaultValue;
@@ -440,8 +442,9 @@ internal readonly partial struct ComponentMetadataTable
 
                 bool isNullableValueType = prop.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
                 bool isNullable = prop.NullableAnnotation == NullableAnnotation.Annotated || isNullableValueType;
-                string typeName = prop.Type.ToDisplayString(FullyQualifiedWithNullability);
-                bool isLoc = IsLocalizationTypeSymbol(prop.Type, symbols.ILocalization);
+                string typeName = Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.ResolveSymbolTypeName(
+                    prop.Type, isNullable, symbols.GeneratedLocalizationTypes, FullyQualifiedWithNullability, out bool isResolvedGenLoc);
+                bool isLoc = isResolvedGenLoc || IsLocalizationTypeSymbol(prop.Type, symbols.ILocalization);
 
                 bool setterAccessible;
                 if (prop.SetMethod is null)
@@ -750,8 +753,10 @@ internal readonly partial struct ComponentMetadataTable
         return false;
     }
 
-    private static bool IsLocalizationTypeName(string nonNullType, Compilation? compilation, RazorDocumentModel doc)
+    private static bool IsLocalizationTypeName(string nonNullType, Compilation? compilation, RazorDocumentModel doc, EquatableArray<string> generatedLocalizationTypes = default)
     {
+        if (Ravia.Compiler.Localization.GeneratedLocalizationTypeResolver.IsGeneratedLocalizationTypeName(nonNullType, doc, generatedLocalizationTypes)) return true;
+
         if (string.Equals(nonNullType, "ILocalization", StringComparison.Ordinal) ||
             string.Equals(nonNullType, "Ravia.ILocalization", StringComparison.Ordinal) ||
             string.Equals(nonNullType, "global::Ravia.ILocalization", StringComparison.Ordinal) ||

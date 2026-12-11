@@ -11,9 +11,11 @@
     <SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == '' and '$(RaviaTargetPlatform)' == 'android'">28.0</SupportedOSPlatformVersion>
     <RaviaExcludeDesktopNativeLib Condition="'$(RaviaTargetPlatform)' == 'ios' or '$(RaviaTargetPlatform)' == 'android'">true</RaviaExcludeDesktopNativeLib>
 
-    <!-- Release NativeAOT defaults for desktop App targets (overridable via -p:PublishAot=false). -->
+    <!-- Release NativeAOT defaults for desktop App targets (overridable via -p:PublishAot=false).
+         Preserve ICU globalization by default so CultureInfo date/number formatting works out of the box;
+         size-constrained apps or minimal Linux containers without libicu may opt in via <InvariantGlobalization>true</InvariantGlobalization>. -->
     <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaAppRole)' == 'App' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">true</PublishAot>
-    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == ''">true</InvariantGlobalization>
+    <InvariantGlobalization Condition="'$(InvariantGlobalization)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaTargetPlatform)' == ''">false</InvariantGlobalization>
     <OptimizationPreference Condition="'$(OptimizationPreference)' == '' and '$(PublishAot)' == 'true'">Size</OptimizationPreference>
     <EventSourceSupport Condition="'$(EventSourceSupport)' == '' and '$(PublishAot)' == 'true'">false</EventSourceSupport>
     <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == '' and '$(PublishAot)' == 'true'">false</HttpActivityPropagationSupport>

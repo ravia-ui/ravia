@@ -1,0 +1,11 @@
+{
+  "@@locale": "pl",
+  "pageTitle": "Lokalizacja CLDR w Czasie Kompilacji",
+  "pageSubtitle": "Formatowanie UTF-8 bez alokacji GC do FrameArena, reguły liczby mnogiej CLDR v46, gałęzie select oraz formatowanie dat i liczb ICU.",
+  "itemsCount": "{count, plural, =0{Brak zaznaczonych elementów} one{# zaznaczony element} few{# zaznaczone elementy} many{# zaznaczonych elementów} other{# zaznaczonego elementu}}",
+  "placeRank": "Zakończono na {rank, selectordinal, other{#.}} miejscu w rankingu",
+  "roleGreeting": "{role, select, admin{Administrator {name} ma pełny dostęp} editor{Redaktor {name} może publikować wydania} other{Obserwator {name} ma dostęp tylko do odczytu}}",
+  "teamFiles": "{role, select, admin{{count, plural, =0{Administrator nie ma plików oczekujących} one{Administrator sprawdza # plik} few{Administrator sprawdza # pliki} many{Administrator sprawdza # plików} other{Administrator sprawdza # pliku}}} other{{count, plural, =0{Zespół nie ma plików oczekujących} one{Zespół ma # udostępniony plik} few{Zespół ma # udostępnione pliki} many{Zespół ma # udostępnionych plików} other{Zespół ma # udostępnionego pliku}}}}",
+  "orderSummary": "Faktura z dnia {date:d} — Razem {total:N2} USD",
+  "escapedNote": "Pamiętaj: dosłowne '{nawiasy}' kompilują się do 0 B GC UTF-8."
+}
