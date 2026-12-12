@@ -377,6 +377,68 @@ public sealed class StyleOverridePatch
 }
 
 /// <summary>
+/// Hot Reload capability and live status snapshot returned by <c>diagnostics.getHotReloadStatus</c>.
+/// </summary>
+/// <param name="UpdateCount">Monotonic <see cref="RaviaHotReloadRegistry.UpdateCount"/> across the process.</param>
+/// <param name="HotReloadGeneration">Monotonic <see cref="ComponentHost.HotReloadGeneration"/> on the hosted scene (or <c>0</c> if unavailable).</param>
+/// <param name="MetadataUpdaterSupported"><c>true</c> when <see cref="System.Reflection.Metadata.MetadataUpdater.IsSupported"/> is enabled in this runtime.</param>
+/// <param name="ActiveComponentCount">Number of currently mounted <see cref="RaviaComponent"/> instances in the hosted <see cref="ComponentHost"/>.</param>
+public sealed record DiagnosticsHotReloadStatus(
+    long UpdateCount,
+    long HotReloadGeneration,
+    bool MetadataUpdaterSupported,
+    int ActiveComponentCount);
+
+/// <summary>
+/// Result returned by <c>diagnostics.triggerHotReload</c> and <c>diagnostics.applyMetadataDelta</c>.
+/// </summary>
+/// <param name="UpdateCount">Updated <see cref="RaviaHotReloadRegistry.UpdateCount"/> after dispatching the reload.</param>
+/// <param name="HotReloadGeneration">Updated <see cref="ComponentHost.HotReloadGeneration"/> after UI-thread drain.</param>
+/// <param name="InvalidatedComponentCount">Number of mounted components marked dirty on the UI thread.</param>
+public sealed record RpcHotReloadTriggerResult(
+    long UpdateCount,
+    long HotReloadGeneration,
+    int InvalidatedComponentCount);
+
+/// <summary>
+/// Parameters for <c>diagnostics.applyMetadataDelta</c> pushing compiled metadata/IL/PDB deltas to a live Debug runtime.
+/// </summary>
+/// <param name="Mvid">Expected <see cref="System.Reflection.Module.ModuleVersionId"/> of the loaded target assembly.</param>
+/// <param name="MetadataDeltaBase64">Base64-encoded metadata delta bytes (max 4 MiB decoded).</param>
+/// <param name="IlDeltaBase64">Base64-encoded IL delta bytes (max 4 MiB decoded).</param>
+/// <param name="PdbDeltaBase64">Optional Base64-encoded PDB delta bytes (max 4 MiB decoded).</param>
+public sealed record RpcApplyMetadataDeltaParams(
+    Guid Mvid,
+    string MetadataDeltaBase64,
+    string IlDeltaBase64,
+    string? PdbDeltaBase64 = null);
+
+/// <summary>
+/// Parameters for single-RPC batch <c>diagnostics.applySourceStylePatch</c> updating every mounted element
+/// originating from a specific <c>.ravia</c> source file and 1-based line number.
+/// </summary>
+/// <param name="FilePath">Path to the edited <c>.ravia</c> source file (canonicalized/suffix-matched against compile-time <c>SourceMap</c>).</param>
+/// <param name="Line">1-based line number of the edited element's <c>Class="..."</c> attribute.</param>
+/// <param name="NewClasses">Updated whitespace-separated Tailwind utility classes.</param>
+/// <param name="BaselineClasses">Optional original compiled Tailwind utility classes used to reset removed scalar properties.</param>
+public sealed record RpcApplySourceStylePatchParams(
+    string FilePath,
+    int Line,
+    string NewClasses,
+    string? BaselineClasses = null);
+
+/// <summary>
+/// Result returned by <c>diagnostics.applySourceStylePatch</c>.
+/// </summary>
+/// <param name="PatchedCount">Number of distinct mounted <c>(ComponentId, StableKey)</c> instances patched in place.</param>
+/// <param name="RequiresRebuild"><c>true</c> when the edit adds or removes tokens outside the resettable scalar subset and requires an incremental rebuild.</param>
+/// <param name="Reason">Optional diagnostic reason explaining why <see cref="RequiresRebuild"/> is <c>true</c> or why zero nodes matched.</param>
+public sealed record RpcApplySourceStylePatchResult(
+    int PatchedCount,
+    bool RequiresRebuild,
+    string? Reason = null);
+
+/// <summary>
 /// Single recorded UI interaction step accepted by MCP <c>export_e2e_test</c> to emit C# <see cref="IRaviaDriver"/> code.
 /// </summary>
 public sealed class ExportedE2eStep

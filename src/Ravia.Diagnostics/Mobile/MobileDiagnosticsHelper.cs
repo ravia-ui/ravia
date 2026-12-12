@@ -360,7 +360,16 @@ public static class MobileDiagnosticsHelper
         }
     }
 
-    internal static void ValidateSafeIdentifier(string value, string paramName, bool allowColon = false)
+    /// <summary>
+    /// Validates that <paramref name="value"/> is a safe CLI identifier containing only ASCII letters,
+    /// digits, <c>_</c>, <c>.</c>, <c>-</c> (and optionally <c>:</c> when <paramref name="allowColon"/> is <c>true</c>),
+    /// never starting with <c>'-'</c> (preventing option injection into subprocess <c>ArgumentList</c> calls).
+    /// </summary>
+    /// <param name="value">Identifier to validate (e.g., UDID, serial, bundle ID, application ID, or TFM).</param>
+    /// <param name="paramName">Parameter name reported in thrown <see cref="ArgumentException"/> instances.</param>
+    /// <param name="allowColon">When <c>true</c>, permits <c>':'</c> (e.g., TCP <c>adb</c> device serials like <c>127.0.0.1:5555</c>).</param>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="value"/> is null, whitespace, exceeds 256 characters, starts with <c>'-'</c>, or contains disallowed characters.</exception>
+    public static void ValidateSafeIdentifier(string value, string paramName, bool allowColon = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, paramName);
         if (value.Length > MaxIdentifierLength)

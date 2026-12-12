@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 2 (`C2`) Complete — Ready for Wave 3a |
+| **Status** | ✅ Wave 3a (`C3a`) Complete — Ready for Wave 3b |
 | **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs` (new), `tests/Ravia.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -19,7 +19,7 @@
 - [x] **Wave 2 (`C2` — `M8a.1`): Sliver-Style Multi-Section Virtualized Scroll & Core Form/Navigation Controls**
   - Build a unified multi-section virtualized scroll composition model (`<CustomScrollView>` + collapsing/stretching header + sticky section headers + mixed 1D list & 2D `<VirtualizeGrid>` sections sharing one `ScrollStateTable` physics instance at `0 B` steady-state GC).
   - Ship `Tabs` / `TabBar` + swipeable `TabView`, `RadioGroup` / `RadioButton`, `RangeSlider` (dual-thumb GPU-translated fill/thumbs), and `TimePicker` / `DateTimePicker` / `DateRangePicker` in `Ravia.Controls`.
-- [ ] **Wave 3a (`C3a` — `M8a.2a`): Generic Pickers, Trees, Chips & Cascading Menus *(depends on Lane B `B2` `@typeparam`)***
+- [x] **Wave 3a (`C3a` — `M8a.2a`): Generic Pickers, Trees, Chips & Cascading Menus *(depends on Lane B `B2` `@typeparam`)***
   - Ship generic `.ravia` controls: `Autocomplete<T>` / `ComboBox<T>` / `SearchBar` (async typeahead + virtualized popup), multi-select `<Virtualize>`-backed `<Select>`, `Chip` / `FilterChip` / `TagInput`, `Accordion` / `Expander`, virtualized `TreeView<T>`, modal `NavigationDrawer`, and cascading nested `<Menu>` submenus.
 - [ ] **Wave 3b (`C3b` — `M8a.2b`): Interactive Lists, 2D Viewports & `<DataGrid>` v2 *(depends on `C3a`)***
   - Ship `ReorderableList<T>`, `SwipeableRow` (`Dismissible` swipe-to-action), `<InteractiveViewer>` (clamped 2D pan + pinch-zoom + double-tap-zoom), user-draggable `<SplitView>` dividers, `ColorPicker`, and `<DataGrid>` interactive column resize/reorder, sorting, variable row heights, and inline cell editing.

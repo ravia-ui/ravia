@@ -1,0 +1,358 @@
+@using Ravia
+@using Ravia.Controls
+
+<Directionality Direction="@_direction">
+    <ScrollView Class="flex-1 bg-app" Direction="ScrollDirection.Vertical">
+        <Col Class="w-full p-4 gap-4">
+            <Row Class="w-full items-center justify-between flex-wrap gap-3">
+                <Col Class="gap-1">
+                    <Text Class="text-xl font-bold text-primary">Pickers, Trees &amp; Menus (M8a.2a)</Text>
+                    <Text Class="text-xs text-secondary">Virtualized 10k Select, Generic Autocomplete &amp; ComboBox, Chips/TagInput, Accordion, 5k TreeView, Modal Drawer &amp; 3-Level Menu</Text>
+                </Col>
+                <Row Class="items-center gap-2 flex-wrap">
+                    <Button OnClick="ToggleDirection"
+                            TestId="m8a2a-dir-btn"
+                            Class="min-h-11 min-w-11 px-3 py-2 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                        @(_direction == TextDirection.Ltr ? "RTL" : "LTR")
+                    </Button>
+                    <Button OnClick="OpenDrawer"
+                            TestId="m8a2a-drawer-btn"
+                            Class="min-h-11 px-3 py-2 rounded-lg bg-surface border border-subtle text-primary text-xs font-semibold">
+                        Open Drawer
+                    </Button>
+                    <Menu @bind-IsOpen="_menuOpen"
+                          Items="@M8a2aPickersTreesMenusDemoData.NestedMenuItems"
+                          OnSelect="HandleMenuSelect"
+                          TestId="m8a2a-nested-menu">
+                        <Button OnClick="ToggleMenu"
+                                TestId="m8a2a-menu-btn"
+                                Class="min-h-11 px-3 py-2 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                            Actions Menu
+                        </Button>
+                    </Menu>
+                </Row>
+            </Row>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">1. SearchBar, Generic Autocomplete &amp; ComboBox, Multi-Select 10k Select</Text>
+                <SearchBar @bind-Value="_searchQuery"
+                           Placeholder="Search commands or cities..."
+                           DebounceMs="150"
+                           OnSearch="HandleSearch"
+                           TestId="m8a2a-searchbar" />
+                <Autocomplete TItem="M8a2aCity"
+                              @bind-Value="_selectedCity"
+                              @bind-Value:after="HandleCitySelected"
+                              HasValue="@_hasCity"
+                              Items="@M8a2aPickersTreesMenusDemoData.FiveThousandCities"
+                              ItemTextSelector="@SelectCityName"
+                              ItemDescriptionSelector="@SelectCityCountry"
+                              Clearable="true"
+                              OnClear="HandleClearCity"
+                              Placeholder="Typeahead over 5,000 cities..."
+                              TestId="m8a2a-autocomplete" />
+                <ComboBox TItem="M8a2aCity"
+                          @bind-Value="_comboCity"
+                          @bind-Value:after="HandleComboSelected"
+                          HasValue="@_hasComboCity"
+                          Items="@M8a2aPickersTreesMenusDemoData.FiveThousandCities"
+                          ItemTextSelector="@SelectCityName"
+                          ItemDescriptionSelector="@SelectCityCountry"
+                          Searchable="true"
+                          Clearable="true"
+                          OnClear="HandleClearCombo"
+                          Placeholder="Pick home city..."
+                          TestId="m8a2a-combobox" />
+                <Select Options="@M8a2aPickersTreesMenusDemoData.TenThousandOptions"
+                        MultiSelect="true"
+                        Searchable="true"
+                        Clearable="true"
+                        MaxVisibleChips="3"
+                        @bind-SelectedValues="_selectedOptions"
+                        Placeholder="Multi-select 10,000 options..."
+                        TestId="m8a2a-multiselect" />
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">2. Chips, FilterChips &amp; TagInput</Text>
+                <Row Class="flex-wrap items-center gap-2">
+                    <FilterChip Label="Open" @bind-Selected="_filterOpen" TestId="m8a2a-filter-open" />
+                    <FilterChip Label="Verified" @bind-Selected="_filterVerified" TestId="m8a2a-filter-verified" />
+                    <Chip Label="NativeAOT" Variant="ChipVariant.Filled" TestId="m8a2a-chip-filled" />
+                    <Chip Label="Zero-GC" Variant="ChipVariant.Outlined" Removable="true" OnRemove="HandleChipRemove" TestId="m8a2a-chip-removable" />
+                </Row>
+                <TagInput @bind-Tags="_tags"
+                          Suggestions="@M8a2aPickersTreesMenusDemoData.TagSuggestions"
+                          Placeholder="Add tag (Enter or comma)..."
+                          MaxTags="8"
+                          TestId="m8a2a-taginput" />
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">3. Standalone Expander</Text>
+                <Text Class="text-xs text-secondary">Independent disclosure container with KeepContentAlive=true (preserves body state while collapsed).</Text>
+                <Expander Header="Quick Diagnostics" @bind-IsExpanded="_expanderOpen" KeepContentAlive="true" TestId="m8a2a-expander">
+                    <Text Class="text-xs text-secondary">Last menu action: @_lastMenuAction · Last search: @_lastSearch · Drawer section: @_drawerIndex</Text>
+                </Expander>
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Row Class="w-full items-center justify-between flex-wrap gap-2">
+                    <Col Class="gap-0.5">
+                        <Text Class="text-sm font-semibold text-primary">4. Accordion (Single-Open, Multi-Open &amp; Custom Headers)</Text>
+                        <Text Class="text-xs text-secondary">Single-open: @(_accordionKey ?? "none") · Multi-open: @_multiAccordionKeys.Count · Custom: @(_customHeaderAccordionKey ?? "none") · Header clicks: @_customHeaderClicks</Text>
+                    </Col>
+                    <Button OnClick="CycleAccordionSpeed"
+                            TestId="m8a2a-acc-speed-btn"
+                            Class="min-h-11 px-3 py-1.5 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                        Speed: @AccordionSpeedLabel
+                    </Button>
+                </Row>
+
+                <Col Class="w-full gap-2">
+                    <Text Class="text-xs font-semibold text-secondary">Single-Open Accordion (AllowMultiple=false — opening one closes the others)</Text>
+                    <Accordion AllowMultiple="false"
+                               @bind-ExpandedKey="_accordionKey"
+                               TransitionDurationMs="@_accordionDurationMs"
+                               AriaLabel="Single-open settings accordion"
+                               TestId="m8a2a-accordion">
+                        <AccordionItem Key="general" Header="General Options" TestId="m8a2a-acc-general">
+                            <Text Class="text-xs text-secondary">Single-open accordion with FocusScopeMode.Directional2D arrow navigation and Home/End jump.</Text>
+                        </AccordionItem>
+                        <AccordionItem Key="perf" Header="Performance Budget" TestId="m8a2a-acc-perf">
+                            <Text Class="text-xs text-secondary">0 B steady-state GC and O(visible) virtualized nodes for 10k pickers and 5k trees.</Text>
+                        </AccordionItem>
+                        <AccordionItem Key="a11y" Header="Accessibility &amp; Keyboard" TestId="m8a2a-acc-a11y">
+                            <Text Class="text-xs text-secondary">Exposes AccessibilityRole.Button + Expanded/Collapsed state and wraps Up/Down focus across headers.</Text>
+                        </AccordionItem>
+                    </Accordion>
+                </Col>
+
+                <Col Class="w-full gap-2">
+                    <Text Class="text-xs font-semibold text-secondary">Multi-Open Accordion (AllowMultiple=true — multiple sections stay open concurrently)</Text>
+                    <Accordion AllowMultiple="true"
+                               @bind-ExpandedKeys="_multiAccordionKeys"
+                               TransitionDurationMs="@_accordionDurationMs"
+                               AriaLabel="Multi-open targets accordion"
+                               TestId="m8a2a-accordion-multi">
+                        <AccordionItem Key="desktop" Header="Desktop Targets (macOS / Windows / Linux)" TestId="m8a2a-acc-desktop">
+                            <Text Class="text-xs text-secondary">Direct wgpu Metal, DX12, and Vulkan swapchains with 0% idle CPU.</Text>
+                        </AccordionItem>
+                        <AccordionItem Key="mobile" Header="Mobile Targets (iOS / Android)" TestId="m8a2a-acc-mobile">
+                            <Text Class="text-xs text-secondary">Bare net11.0-ios CAMetalLayer and net11.0-android SurfaceView with Ravia.Bridge.</Text>
+                        </AccordionItem>
+                        <AccordionItem Key="disabled-sec" Header="Locked Section (Disabled)" Disabled="true" TestId="m8a2a-acc-disabled">
+                            <Text Class="text-xs text-secondary">Disabled sections cannot be expanded and are skipped by Home/End navigation.</Text>
+                        </AccordionItem>
+                    </Accordion>
+                </Col>
+
+                <Col Class="w-full gap-2">
+                    <Text Class="text-xs font-semibold text-secondary">Custom Header Markup, Border/Header Style &amp; OnHeaderClick Accordion</Text>
+                    <Accordion AllowMultiple="false"
+                               @bind-ExpandedKey="_customHeaderAccordionKey"
+                               TransitionDurationMs="@_accordionDurationMs"
+                               ItemStyle="@CustomAccordionItemStyle"
+                               HeaderStyle="@CustomAccordionHeaderStyle"
+                               BodyStyle="@CustomAccordionBodyStyle"
+                               AriaLabel="Custom header architecture accordion"
+                               TestId="m8a2a-accordion-custom">
+                        <AccordionItem Key="gpu" AriaLabel="GPU Pipeline" OnHeaderClick="HandleCustomAccordionHeaderClick" TestId="m8a2a-acc-custom-gpu">
+                            <HeaderContent>
+                                <Row Class="w-full items-center justify-between gap-2">
+                                    <Row Class="items-center gap-2.5 flex-1 min-w-0">
+                                        <Icon Name="RaviaIcon.Sliders" Class="w-4 h-4 text-accent shrink-0" />
+                                        <Col Class="gap-0.5 flex-1 min-w-0">
+                                            <Text Class="text-sm font-semibold text-primary">GPU Pipeline</Text>
+                                            <Text Class="text-xs text-secondary">wgpu Metal / DX12 / Vulkan · Single-Pass Shaders</Text>
+                                        </Col>
+                                    </Row>
+                                    <Box Class="px-2 py-0.5 rounded-full bg-badge border border-badge shrink-0">
+                                        <Text Class="text-xs font-semibold text-badge">120 Hz</Text>
+                                    </Box>
+                                </Row>
+                            </HeaderContent>
+                            <ChildContent>
+                                <Text Class="text-xs text-secondary">All primitives, shadows, borders, and MSDF/bitmap glyph runs batch into minimal GPU draw calls with spring-animated transitions.</Text>
+                            </ChildContent>
+                        </AccordionItem>
+                        <AccordionItem Key="memory" AriaLabel="Memory and GC Budget" OnHeaderClick="HandleCustomAccordionHeaderClick" TestId="m8a2a-acc-custom-memory">
+                            <HeaderContent>
+                                <Row Class="w-full items-center justify-between gap-2">
+                                    <Row Class="items-center gap-2.5 flex-1 min-w-0">
+                                        <Icon Name="RaviaIcon.Info" Class="w-4 h-4 text-accent shrink-0" />
+                                        <Col Class="gap-0.5 flex-1 min-w-0">
+                                            <Text Class="text-sm font-semibold text-primary">Memory &amp; GC Budget</Text>
+                                            <Text Class="text-xs text-secondary">4 MB Ping-Pong FrameArena · NativeAOT</Text>
+                                        </Col>
+                                    </Row>
+                                    <Box Class="px-2 py-0.5 rounded-full bg-badge border border-badge shrink-0">
+                                        <Text Class="text-xs font-semibold text-badge">0 B GC</Text>
+                                    </Box>
+                                </Row>
+                            </HeaderContent>
+                            <ChildContent>
+                                <Text Class="text-xs text-secondary">Steady-state render, layout, hit-testing, and spring ticks allocate 0 bytes on the managed GC heap and 0% CPU when idle.</Text>
+                            </ChildContent>
+                        </AccordionItem>
+                        <AccordionItem Key="hotreload" AriaLabel="Stateful Hot Reload" OnHeaderClick="HandleCustomAccordionHeaderClick" TestId="m8a2a-acc-custom-hotreload">
+                            <HeaderContent>
+                                <Row Class="w-full items-center justify-between gap-2">
+                                    <Row Class="items-center gap-2.5 flex-1 min-w-0">
+                                        <Icon Name="RaviaIcon.Star" Class="w-4 h-4 text-accent shrink-0" />
+                                        <Col Class="gap-0.5 flex-1 min-w-0">
+                                            <Text Class="text-sm font-semibold text-primary">Stateful Hot Reload</Text>
+                                            <Text Class="text-xs text-secondary">ravia run --watch · Desktop, Android &amp; iOS</Text>
+                                        </Col>
+                                    </Row>
+                                    <Box Class="px-2 py-0.5 rounded-full bg-badge border border-badge shrink-0">
+                                        <Text Class="text-xs font-semibold text-badge">Live</Text>
+                                    </Box>
+                                </Row>
+                            </HeaderContent>
+                            <ChildContent>
+                                <Text Class="text-xs text-secondary">Streams Roslyn IL deltas over localhost, adb forward, or iproxy without losing mounted component state.</Text>
+                            </ChildContent>
+                        </AccordionItem>
+                    </Accordion>
+                </Col>
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">5. Virtualized 5,000-Node TreeView</Text>
+                <TreeView TItem="M8a2aTreeNode"
+                          Items="@M8a2aPickersTreesMenusDemoData.FiveThousandTreeRoots"
+                          ChildrenSelector="@SelectTreeChildren"
+                          KeySelector="@SelectTreeKey"
+                          ItemTextSelector="@SelectTreeText"
+                          ItemIconSelector="@SelectTreeIcon"
+                          SelectionMode="TreeSelectionMode.Multi"
+                          @bind-ExpandedKeys="_expandedTreeKeys"
+                          @bind-SelectedKeys="_selectedTreeKeys"
+                          TestId="m8a2a-treeview"
+                          Class="h-64" />
+            </Col>
+        </Col>
+    </ScrollView>
+
+    <NavigationDrawer @bind-IsOpen="_drawerOpen"
+                      Side="DrawerEdge.Start"
+                      Destinations="@M8a2aPickersTreesMenusDemoData.DrawerDestinations"
+                      @bind-SelectedIndex="_drawerIndex"
+                      TestId="m8a2a-drawer">
+        <Header>
+            <Text Class="text-base font-bold text-primary px-2 py-2">M8a.2a Drawer</Text>
+        </Header>
+    </NavigationDrawer>
+</Directionality>
+
+@code {
+    private static readonly Func<M8a2aCity, string> SelectCityName = static c => c.Name;
+    private static readonly Func<M8a2aCity, string?> SelectCityCountry = static c => c.Country;
+    private static readonly Func<M8a2aTreeNode, IReadOnlyList<M8a2aTreeNode>?> SelectTreeChildren = static n => n.Children;
+    private static readonly Func<M8a2aTreeNode, string> SelectTreeKey = static n => n.Key;
+    private static readonly Func<M8a2aTreeNode, string> SelectTreeText = static n => n.Name;
+    private static readonly Func<M8a2aTreeNode, RaviaIcon?> SelectTreeIcon = static n => n.IsFolder ? RaviaIcon.Folder : RaviaIcon.File;
+
+    private static readonly StyleOverride CustomAccordionItemStyle = StyleOverride.Empty
+        .WithBorderWidth(1.5f)
+        .WithBorderColor(ColorToken.FromTheme(ThemeColorId.BorderStrong))
+        .WithBorderRadius(Corners.All(12f));
+
+    private static readonly StyleOverride CustomAccordionHeaderStyle = StyleOverride.Empty
+        .WithPadding(new Edges(12f, 14f, 12f, 14f))
+        .WithBackground(ColorToken.FromTheme(ThemeColorId.SurfaceElevated));
+
+    private static readonly StyleOverride CustomAccordionBodyStyle = StyleOverride.Empty
+        .WithPadding(new Edges(12f, 14f, 14f, 14f));
+
+    private TextDirection _direction = TextDirection.Ltr;
+    private string _searchQuery = string.Empty;
+    private string _lastSearch = "(none)";
+    private M8a2aCity _selectedCity = M8a2aPickersTreesMenusDemoData.FiveThousandCities[0];
+    private bool _hasCity = true;
+    private M8a2aCity _comboCity = M8a2aPickersTreesMenusDemoData.FiveThousandCities[1];
+    private bool _hasComboCity = true;
+    private IReadOnlyList<string> _selectedOptions = ["opt-00000", "opt-00001"];
+    private bool _filterOpen = true;
+    private bool _filterVerified;
+    private IReadOnlyList<string> _tags = M8a2aPickersTreesMenusDemoData.InitialTags;
+    private bool _expanderOpen = true;
+    private string? _accordionKey = "general";
+    private IReadOnlyList<string> _multiAccordionKeys = ["desktop", "mobile"];
+    private string? _customHeaderAccordionKey = "gpu";
+    private int _accordionSpeedMode;
+    private float? _accordionDurationMs;
+    private int _customHeaderClicks;
+    private IReadOnlyList<string> _expandedTreeKeys = ["folder-0"];
+    private IReadOnlyList<string> _selectedTreeKeys = ["folder-0/file-0"];
+    private bool _drawerOpen;
+    private int _drawerIndex;
+    private bool _menuOpen;
+    private string _lastMenuAction = "(none)";
+
+    private void ToggleDirection()
+    {
+        _direction = _direction == TextDirection.Ltr ? TextDirection.Rtl : TextDirection.Ltr;
+    }
+
+    private void OpenDrawer() => _drawerOpen = true;
+
+    private void ToggleMenu() => _menuOpen = !_menuOpen;
+
+    private void HandleMenuSelect(string id) => _lastMenuAction = id;
+
+    private void HandleSearch(string q) => _lastSearch = q;
+
+    private void HandleClearCity() => _hasCity = false;
+
+    private void HandleCitySelected() => _hasCity = true;
+
+    private void HandleClearCombo() => _hasComboCity = false;
+
+    private void HandleComboSelected() => _hasComboCity = true;
+
+    private void HandleChipRemove() => _lastMenuAction = "removed-chip";
+
+    private string AccordionSpeedLabel => _accordionSpeedMode switch
+    {
+        1 => "Fast (120 ms)",
+        2 => "Slow (500 ms)",
+        3 => "Instant (0 ms)",
+        _ => "Spring (~280 ms)",
+    };
+
+    private void CycleAccordionSpeed()
+    {
+        _accordionSpeedMode = (_accordionSpeedMode + 1) & 3;
+        _accordionDurationMs = _accordionSpeedMode switch
+        {
+            1 => 120f,
+            2 => 500f,
+            3 => 0f,
+            _ => null,
+        };
+    }
+
+    private void HandleCustomAccordionHeaderClick() => _customHeaderClicks++;
+
+    /// <summary>Deterministic helper invoked by <see cref="M8a2aPickersTreesMenusSelfCheck"/>.</summary>
+    internal void SetDirectionForCheck(TextDirection direction)
+    {
+        if (_direction != direction)
+        {
+            _direction = direction;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Deterministic helper invoked by <see cref="M8a2aPickersTreesMenusSelfCheck"/>.</summary>
+    internal void SetAccordionKeyForCheck(string? key)
+    {
+        if (!string.Equals(_accordionKey, key, StringComparison.Ordinal))
+        {
+            _accordionKey = key;
+            StateHasChanged();
+        }
+    }
+}

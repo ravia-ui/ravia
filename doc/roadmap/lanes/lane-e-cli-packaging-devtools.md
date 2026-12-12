@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 2 (`E2` / `M8d.1`) Implemented — Ready for Wave 3a (`E3a`) |
+| **Status** | ✅ Wave 3a (`E3a` / `M8d.2a`) Implemented — Ready for Wave 3b (`E3b`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -20,7 +20,7 @@
 - [x] **Wave 2 (`E2` — `M8d.1`): `ravia doctor` Environment Checker & `ravia package` macOS `.app` / `.dmg` / Notarization Bundler**
   - **`ravia doctor` (`--json` + human report):** Validate `.NET 11` SDK & `ios`/`android` workloads, Xcode & Simulator runtimes, Android SDK/NDK/JDK & hardware-accelerated Vulkan AVD (`Ravia_Fast_API35`), `adb` / `iproxy`, and optional `cargo` / `uniffi-bindgen-cs` versions with actionable fix commands.
   - **`ravia package macos`:** Wrap `dotnet publish -c Release` NativeAOT output into a complete macOS **`<AppName>.app`** bundle (`Contents/MacOS`, `Contents/Resources/*.icns`, `Contents/Frameworks` for `<RaviaRustCrate>` / Swift `.xcframework`s, generated `Info.plist` with `NSHighResolutionCapable`, entitlements, ad-hoc or Developer ID `codesign`, optional `xcrun notarytool` + `stapler`, and `.dmg` / `.pkg` archive creation—fixing unbundled `UNUserNotificationCenter` `RequiresAppBundle` out of the box!).
-- [ ] **Wave 3a (`E3a` — `M8d.2a`): `ravia run --watch` Unified Mobile/Desktop Dev & Hot-Reload CLI**
+- [x] **Wave 3a (`E3a` — `M8d.2a`): `ravia run --watch` Unified Mobile/Desktop Dev & Hot-Reload CLI**
   - Ship `ravia run [-t macos|ios|android|web] [--device <id>] [--watch]` orchestrating 1-command build, simulator/device launch, automatic `adb forward` / `iproxy` diagnostics tunnel, log streaming, and stateful Hot Reload delta push from Terminal or VS Code.
 - [ ] **Wave 3b (`E3b` — `M8d.2b`): IDE Frame/VRAM/HTTP Profilers, `ravia analyze-size` & OS Dialog E2E Helpers**
   - Extend `Ravia.Diagnostics` + Rider & VS Code panels with Frame-Phase timing & Memoization-Miss attribution ("Why did this component re-render?"), live GPU VRAM breakdown, Debug-only `HttpClient` `DelegatingHandler` network inspector, `ravia analyze-size` NativeAOT binary attribution, and `XCUITest`/`uiautomator` native OS permission-dialog helpers in `ravia devices`.

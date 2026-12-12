@@ -69,6 +69,7 @@ if (smokeCheck && exitCode == 0)
     M7b1LocalizationSelfCheck.RunAotSelfCheck();
     M7b2GenericsRtlSelfCheck.RunAotSelfCheck();
     M8a1SliversAndControlsSelfCheck.RunAotSelfCheck();
+    M8a2aPickersTreesMenusSelfCheck.RunAotSelfCheck();
 }
 
 return exitCode;

@@ -154,6 +154,18 @@ public sealed partial class RaviaDiagnosticsAgent
                     return ToElement(new RpcListActiveOverridesResult(list), RaviaDiagnosticsJsonContext.Default.RpcListActiveOverridesResult);
                 }
 
+            case "diagnostics.getHotReloadStatus":
+                return await HandleGetHotReloadStatusRpcAsync(ct).ConfigureAwait(false);
+
+            case "diagnostics.triggerHotReload":
+                return await HandleTriggerHotReloadRpcAsync(ct).ConfigureAwait(false);
+
+            case "diagnostics.applyMetadataDelta":
+                return await HandleApplyMetadataDeltaRpcAsync(rawParams, ct).ConfigureAwait(false);
+
+            case "diagnostics.applySourceStylePatch":
+                return await HandleApplySourceStylePatchRpcAsync(rawParams, ct).ConfigureAwait(false);
+
             case "driver.getTree":
                 {
                     UiTreeSnapshot tree = await RunOnUiAsync(ProjectCurrentTreeOnUi, ct).ConfigureAwait(false);

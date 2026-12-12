@@ -55,7 +55,7 @@ public readonly record struct DateRange(DateOnly Start, DateOnly End)
     }
 }
 
-internal readonly record struct SelectSheetResult(bool Cleared, string? Value);
+internal readonly record struct SelectSheetResult(bool Cleared, string? Value, IReadOnlyList<string>? Values = null);
 
 internal readonly record struct DatePickerSheetResult(bool Cleared, DateOnly? Value);
 
@@ -140,6 +140,48 @@ internal static class PickerSearchMatcher
                ContainsLongUtf8(option.Description, query, trimmedUtf8) ||
                ContainsLongUtf8(option.Value, query, trimmedUtf8);
     }
+
+    /// <summary>
+    /// Exact case-insensitive ordinal substring match against one or two text fields with 0 B GC for any length.
+    /// </summary>
+    internal static bool MatchesText(
+        string? primary,
+        string? secondary,
+        ReadOnlySpan<char> query,
+        ReadOnlySpan<byte> rawFilterUtf8 = default,
+        bool wasTruncated = false)
+    {
+        if (query.IsEmpty && !wasTruncated)
+        {
+            return true;
+        }
+
+        if (!wasTruncated)
+        {
+            if (!string.IsNullOrEmpty(primary) &&
+                primary.AsSpan().Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return !string.IsNullOrEmpty(secondary) &&
+                secondary.AsSpan().Contains(query, StringComparison.OrdinalIgnoreCase);
+        }
+
+        ReadOnlySpan<byte> trimmedUtf8 = TrimAsciiWhitespace(rawFilterUtf8);
+        return ContainsLongUtf8(primary, query, trimmedUtf8) ||
+               ContainsLongUtf8(secondary, query, trimmedUtf8);
+    }
+
+    /// <summary>
+    /// Exact case-insensitive ordinal substring match against a single text value with 0 B GC for any length.
+    /// </summary>
+    internal static bool MatchesSingleText(
+        string? text,
+        ReadOnlySpan<char> query,
+        ReadOnlySpan<byte> rawFilterUtf8 = default,
+        bool wasTruncated = false) =>
+        MatchesText(text, secondary: null, query, rawFilterUtf8, wasTruncated);
 
     /// <summary>
     /// Exact case-insensitive ordinal substring match against UTF-8 filter bytes with 0 B GC for any input length.

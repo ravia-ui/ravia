@@ -39,6 +39,7 @@
         new("l10n", "L10n CLDR", RaviaIcon.Info),
         new("generics-rtl", "Generics & RTL", RaviaIcon.Grid),
         new("slivers-controls", "Slivers & Controls", RaviaIcon.Sliders),
+        new("pickers-trees-menus", "Pickers & Trees", RaviaIcon.Filter),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

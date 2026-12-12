@@ -162,4 +162,7 @@ internal sealed record PackageMacOsReport(
 [JsonSerializable(typeof(DoctorCheckResult))]
 [JsonSerializable(typeof(DoctorCheckStatus))]
 [JsonSerializable(typeof(PackageMacOsReport))]
+[JsonSerializable(typeof(RunPlannedCommand))]
+[JsonSerializable(typeof(IReadOnlyList<RunPlannedCommand>))]
+[JsonSerializable(typeof(RunExecutionPlanReport))]
 internal sealed partial class RaviaCliJsonContext : JsonSerializerContext;

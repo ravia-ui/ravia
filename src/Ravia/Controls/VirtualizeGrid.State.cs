@@ -271,6 +271,19 @@ public sealed partial class VirtualizeStateTable
             return false;
         }
 
+        if (slot.ContainerNodeIndex == contentIdx)
+        {
+            // The scroll content node itself is the unshifted content-space origin (0f);
+            // passing it into ComputeContentSpaceBounds would add +ScrollOffset and pin localScroll to 0.
+            if (MathF.Abs(slot.SectionStartOffset) > 0.5f)
+            {
+                slot.SectionStartOffset = 0f;
+                return true;
+            }
+
+            return false;
+        }
+
         ref readonly LayoutBox containerBox = ref boxes[(int)slot.ContainerNodeIndex];
         ref readonly LayoutBox contentBox = ref boxes[(int)contentIdx];
         if ((nodes[(int)slot.ContainerNodeIndex].Style.Flags & StyleFlags.DisplayNone) != 0 ||

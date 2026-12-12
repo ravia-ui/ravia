@@ -9,7 +9,7 @@ namespace Ravia.Controls;
 /// Sidebar on <see cref="WindowSizeClass.Expanded"/> (<c>&gt;= 840 pt</c>), with
 /// <see cref="InputModality"/>-aware touch target sizing and zero steady-state GC allocations.
 /// </summary>
-public sealed class AdaptiveScaffold : RaviaComponent
+public sealed partial class AdaptiveScaffold : RaviaComponent
 {
     private const uint DestKeySalt = 0x4144_5343u; // 'ADSC'
     private const uint CompactBarScrollKey = 0x4144_5342u; // 'ADSB'
@@ -94,6 +94,7 @@ public sealed class AdaptiveScaffold : RaviaComponent
     protected override void OnParametersSet()
     {
         Observe(ref _observedShell, ShellController);
+        SyncDrawerParameter();
     }
 
     /// <inheritdoc />
@@ -102,6 +103,7 @@ public sealed class AdaptiveScaffold : RaviaComponent
         if (b.TryReadCascadingValue(name: null, out ViewportInfo next) && !_viewport.Equals(next))
         {
             _viewport = next;
+            SyncDrawerCloseOnLeaveCompact(next.SizeClass);
             return true;
         }
 
@@ -133,13 +135,20 @@ public sealed class AdaptiveScaffold : RaviaComponent
 
         if (sizeClass == WindowSizeClass.Expanded)
         {
+            SyncDrawerCloseOnLeaveCompact(sizeClass);
             RenderExpandedSidebar(ref b, selfId, modality, in safe);
             RenderContentColumn(ref b, in safe, padTop: true, padBottom: true);
         }
         else if (sizeClass == WindowSizeClass.Medium)
         {
+            SyncDrawerCloseOnLeaveCompact(sizeClass);
             RenderMediumRail(ref b, selfId, modality, in safe);
             RenderContentColumn(ref b, in safe, padTop: true, padBottom: true);
+        }
+        else if (CompactNavigationMode == CompactNavigationMode.Drawer)
+        {
+            RenderCompactDrawerChrome(ref b, selfId, modality, in safe);
+            RenderContentColumn(ref b, in safe, padTop: TopBar.HasValue, padBottom: true);
         }
         else
         {
@@ -155,6 +164,12 @@ public sealed class AdaptiveScaffold : RaviaComponent
     {
         if (e.Kind != UiEventKind.Click)
         {
+            return;
+        }
+
+        if (slotId == HamburgerSlotId)
+        {
+            SetDrawerOpen(!EffectiveDrawerOpen);
             return;
         }
 
@@ -208,7 +223,7 @@ public sealed class AdaptiveScaffold : RaviaComponent
     {
         RunAsync(async () =>
         {
-            if (await shell.TrySelectBranchAsync(index, popToRoot).ConfigureAwait(true) && !popToRoot)
+            if (await shell.TrySelectBranchAsync(index, popToRoot).ConfigureAwait(true) && !popToRoot && !IsUnmounted)
             {
                 SelectedIndexChanged.Invoke(index);
             }
@@ -222,7 +237,7 @@ public sealed class AdaptiveScaffold : RaviaComponent
             _selectionGuardPending = true;
             try
             {
-                if (await guard(index).ConfigureAwait(true))
+                if (await guard(index).ConfigureAwait(true) && !IsUnmounted)
                 {
                     SelectedIndexChanged.Invoke(index);
                 }

@@ -59,4 +59,8 @@ public static class M4bPreviews
     /// <summary>Builds the M8a.1 Sliver Multi-Section Virtualized Scroll &amp; Core Form/Tab Controls showcase.</summary>
     [RaviaPreview(Name = "M8a1SliversControls", Group = "M8a1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreateSliversControlsPreview() => new M8a1SliversAndControlsPage();
+
+    /// <summary>Builds the M8a.2a Generic Pickers, Multi-Select Select, Chips/TagInput, Accordion, Virtualized TreeView, Drawer &amp; Nested Menu showcase.</summary>
+    [RaviaPreview(Name = "M8a2aPickersTreesMenus", Group = "M8a2a", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreatePickersTreesMenusPreview() => new M8a2aPickersTreesMenusPage();
 }

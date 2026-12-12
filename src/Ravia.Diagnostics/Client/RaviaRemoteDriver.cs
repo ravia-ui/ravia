@@ -183,6 +183,83 @@ public sealed partial class RaviaRemoteDriver : IRaviaDriver
             ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Queries Hot Reload capability, <see cref="RaviaHotReloadRegistry.UpdateCount"/>,
+    /// <see cref="ComponentHost.HotReloadGeneration"/>, and mounted component count on the remote app.
+    /// </summary>
+    public Task<DiagnosticsHotReloadStatus> GetHotReloadStatusAsync(CancellationToken ct = default) =>
+        CallRequiredAsync(
+            "diagnostics.getHotReloadStatus",
+            RaviaDiagnosticsJsonContext.Default.DiagnosticsHotReloadStatus,
+            ct);
+
+    /// <summary>
+    /// Triggers a stateful Hot Reload invalidation on the remote UI thread without losing component state
+    /// or restarting the GPU swapchain.
+    /// </summary>
+    public Task<RpcHotReloadTriggerResult> TriggerHotReloadAsync(CancellationToken ct = default) =>
+        CallRequiredAsync(
+            "diagnostics.triggerHotReload",
+            RaviaDiagnosticsJsonContext.Default.RpcHotReloadTriggerResult,
+            ct);
+
+    /// <summary>
+    /// Pushes compiled metadata/IL/PDB deltas to a Debug/CoreCLR remote app after validating <paramref name="mvid"/>.
+    /// </summary>
+    public Task<RpcHotReloadTriggerResult> ApplyMetadataDeltaAsync(
+        Guid mvid,
+        ReadOnlyMemory<byte> metadataDelta,
+        ReadOnlyMemory<byte> ilDelta,
+        ReadOnlyMemory<byte> pdbDelta = default,
+        CancellationToken ct = default)
+    {
+        var request = new RpcApplyMetadataDeltaParams(
+            mvid,
+            Convert.ToBase64String(metadataDelta.Span),
+            Convert.ToBase64String(ilDelta.Span),
+            pdbDelta.IsEmpty ? null : Convert.ToBase64String(pdbDelta.Span));
+        return ApplyMetadataDeltaAsync(request, ct);
+    }
+
+    /// <summary>
+    /// Pushes a raw <see cref="RpcApplyMetadataDeltaParams"/> payload to <c>diagnostics.applyMetadataDelta</c>.
+    /// </summary>
+    public Task<RpcHotReloadTriggerResult> ApplyMetadataDeltaAsync(
+        RpcApplyMetadataDeltaParams request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallRequiredAsync(
+            "diagnostics.applyMetadataDelta",
+            request,
+            RaviaDiagnosticsJsonContext.Default.RpcApplyMetadataDeltaParams,
+            RaviaDiagnosticsJsonContext.Default.RpcHotReloadTriggerResult,
+            ct);
+    }
+
+    /// <summary>
+    /// Patches every mounted element originating from <paramref name="filePath"/> at 1-based <paramref name="line"/>
+    /// in a single round-trip RPC, resetting removed scalar properties and returning <c>RequiresRebuild = true</c>
+    /// whenever non-resettable layout/variant tokens changed.
+    /// </summary>
+    public Task<RpcApplySourceStylePatchResult> ApplySourceStylePatchAsync(
+        string filePath,
+        int line,
+        string newClasses,
+        string? baselineClasses = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(line);
+        ArgumentNullException.ThrowIfNull(newClasses);
+        return CallRequiredAsync(
+            "diagnostics.applySourceStylePatch",
+            new RpcApplySourceStylePatchParams(filePath, line, newClasses, baselineClasses),
+            RaviaDiagnosticsJsonContext.Default.RpcApplySourceStylePatchParams,
+            RaviaDiagnosticsJsonContext.Default.RpcApplySourceStylePatchResult,
+            ct);
+    }
+
     // -----------------------------------------------------------------------
     // IRaviaDriver — Queries, Viewport, Theme, Settle, Telemetry & Screenshots
     // -----------------------------------------------------------------------
