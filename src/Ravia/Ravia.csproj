@@ -12,5 +12,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Tests" />
+    <InternalsVisibleTo Include="Ravia.Web" />
   </ItemGroup>
 </Project>

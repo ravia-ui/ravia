@@ -7,10 +7,14 @@
 
 use std::collections::BTreeMap;
 
-use crate::abi::{RaviaImageHandle, RaviaStatus};
+use crate::abi::{RaviaCompressedTextureFormat, RaviaImageHandle, RaviaStatus};
+use crate::image_compressed::DecodedCompressedImage;
 use crate::image_decode::{validate_image_dimensions, RaviaDecodedImage};
 
-/// Per-image metadata and optional pending CPU RGBA8 staging buffer.
+/// Pixel / GPU block format for a [`StagedImageEntry`].
+pub type ImagePixelFormat = RaviaCompressedTextureFormat;
+
+/// Per-image metadata and optional pending CPU RGBA8 or compressed-block staging buffer.
 #[derive(Debug)]
 pub struct StagedImageEntry {
     /// Generation-tagged handle uniquely identifying this image entry.
@@ -23,8 +27,19 @@ pub struct StagedImageEntry {
     pub decoded_width: u32,
     /// Decoded pixel height ready for GPU upload.
     pub decoded_height: u32,
-    /// Pending CPU RGBA8 pixels (`Some` until uploaded to the GPU, then dropped immediately).
+    /// Physical block-aligned GPU texture width (`== decoded_width` for RGBA8).
+    pub physical_width: u32,
+    /// Physical block-aligned GPU texture height (`== decoded_height` for RGBA8).
+    pub physical_height: u32,
+    /// Pixel format (`Rgba8`, `Bc7`, `Astc4x4`, `Astc6x6`, `Astc8x8`).
+    pub pixel_format: ImagePixelFormat,
+    /// Forces Tier-2 standalone texture allocation even when `<= 256×256` (animated/compressed handles).
+    pub force_standalone: bool,
+    /// Pending CPU pixel/block bytes (`Some` until uploaded to the GPU; retained for animated
+    /// standalone handles so steady-state frame ticks reuse capacity with zero heap allocations).
     pub pending_rgba8: Option<Vec<u8>>,
+    /// True when `pending_rgba8` contains fresh bytes awaiting GPU upload.
+    pub has_pending_upload: bool,
     /// Renderer ID that has already uploaded this image (`0` = not uploaded yet).
     pub uploaded_renderer_id: u64,
 }
@@ -37,6 +52,7 @@ pub struct ImageStagingStore {
     entries: BTreeMap<u32, StagedImageEntry>,
     pending_upload_ids: Vec<u32>,
     evicted_handles: Vec<RaviaImageHandle>,
+    failed_handles: Vec<RaviaImageHandle>,
     released_handles: Vec<RaviaImageHandle>,
 }
 
@@ -50,12 +66,27 @@ impl ImageStagingStore {
             entries: BTreeMap::new(),
             pending_upload_ids: Vec::new(),
             evicted_handles: Vec::new(),
+            failed_handles: Vec::new(),
             released_handles: Vec::new(),
         }
     }
 
     /// Stages a decoded unmanaged image on the UI thread and returns its unique handle.
     pub fn stage(&mut self, decoded: RaviaDecodedImage) -> RaviaImageHandle {
+        self.stage_with_options(decoded, false)
+    }
+
+    /// Stages a decoded unmanaged image forced into a Tier-2 standalone GPU texture (used for
+    /// animated images so in-place frame updates never disturb the shared shelf atlas).
+    pub fn stage_standalone(&mut self, decoded: RaviaDecodedImage) -> RaviaImageHandle {
+        self.stage_with_options(decoded, true)
+    }
+
+    fn stage_with_options(
+        &mut self,
+        decoded: RaviaDecodedImage,
+        force_standalone: bool,
+    ) -> RaviaImageHandle {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let generation = self.next_generation;
@@ -68,12 +99,95 @@ impl ImageStagingStore {
             natural_height: decoded.natural_height,
             decoded_width: decoded.decoded_width,
             decoded_height: decoded.decoded_height,
+            physical_width: decoded.decoded_width,
+            physical_height: decoded.decoded_height,
+            pixel_format: ImagePixelFormat::Rgba8,
+            force_standalone,
             pending_rgba8: Some(decoded.rgba8),
+            has_pending_upload: true,
             uploaded_renderer_id: 0,
         };
         self.entries.insert(id, entry);
-        self.pending_upload_ids.push(id);
+        self.push_pending_upload_dedup(id);
         handle
+    }
+
+    /// Stages a block-compressed (`BC7` / `ASTC`) texture payload as a Tier-2 standalone texture.
+    pub fn stage_compressed(&mut self, compressed: DecodedCompressedImage) -> RaviaImageHandle {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        let generation = self.next_generation;
+        self.next_generation = self.next_generation.wrapping_add(1).max(1);
+
+        let handle = RaviaImageHandle { id, generation };
+        let entry = StagedImageEntry {
+            handle,
+            natural_width: compressed.natural_width,
+            natural_height: compressed.natural_height,
+            decoded_width: compressed.natural_width,
+            decoded_height: compressed.natural_height,
+            physical_width: compressed.physical_width,
+            physical_height: compressed.physical_height,
+            pixel_format: compressed.format,
+            force_standalone: true,
+            pending_rgba8: Some(compressed.block_bytes),
+            has_pending_upload: true,
+            uploaded_renderer_id: 0,
+        };
+        self.entries.insert(id, entry);
+        self.push_pending_upload_dedup(id);
+        handle
+    }
+
+    /// Queues an in-place straight-alpha `RGBA8` frame update for an existing standalone handle
+    /// (deduplicating `pending_upload_ids` so rapid ticks before vsync never queue redundant uploads).
+    ///
+    /// # Errors
+    /// Returns [`RaviaStatus::InvalidHandle`], [`RaviaStatus::InvalidArgument`], or
+    /// [`RaviaStatus::ImageTooLarge`].
+    pub fn update_rgba8(
+        &mut self,
+        handle: RaviaImageHandle,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<(), RaviaStatus> {
+        if !handle.is_valid() {
+            return Err(RaviaStatus::InvalidHandle);
+        }
+        let expected = validate_image_dimensions(width, height)?;
+        if rgba.len() != expected {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        let entry = self
+            .entries
+            .get_mut(&handle.id)
+            .ok_or(RaviaStatus::InvalidHandle)?;
+        if entry.handle.generation != handle.generation {
+            return Err(RaviaStatus::InvalidHandle);
+        }
+        if entry.pixel_format != ImagePixelFormat::Rgba8 || !entry.force_standalone {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        entry.decoded_width = width;
+        entry.decoded_height = height;
+        entry.physical_width = width;
+        entry.physical_height = height;
+        if let Some(buf) = entry.pending_rgba8.as_mut() {
+            buf.clear();
+            buf.extend_from_slice(rgba);
+        } else {
+            entry.pending_rgba8 = Some(rgba.to_vec());
+        }
+        entry.has_pending_upload = true;
+        self.push_pending_upload_dedup(handle.id);
+        Ok(())
+    }
+
+    fn push_pending_upload_dedup(&mut self, id: u32) {
+        if !self.pending_upload_ids.contains(&id) {
+            self.pending_upload_ids.push(id);
+        }
     }
 
     /// Stages caller-supplied straight-alpha `RGBA8` pixels directly on the UI thread (used by
@@ -169,6 +283,41 @@ impl ImageStagingStore {
         }
         dst[..count].copy_from_slice(&self.evicted_handles[..count]);
         self.evicted_handles.drain(..count);
+        count
+    }
+
+    /// Records a handle whose GPU upload failed permanently (e.g., unsupported compressed GPU
+    /// format, dimension `> max_texture_dim`, or single texture exceeding cache budget), so C#
+    /// transitions it to `ImageLoadStatus.Failed` once without re-decoding in a loop.
+    pub fn record_failed(&mut self, handle: RaviaImageHandle) {
+        if !handle.is_valid() {
+            return;
+        }
+        if let Some(entry) = self.entries.get(&handle.id) {
+            if entry.handle.generation == handle.generation {
+                self.entries.remove(&handle.id);
+            }
+        }
+        self.evicted_handles.retain(|h| *h != handle);
+        if !self.failed_handles.contains(&handle) {
+            self.failed_handles.push(handle);
+        }
+    }
+
+    /// Returns `true` when `handle` is queued as a permanent GPU upload failure.
+    #[must_use]
+    pub fn is_failed(&self, handle: RaviaImageHandle) -> bool {
+        self.failed_handles.contains(&handle)
+    }
+
+    /// Drains up to `dst.len()` permanently failed handles for C# `OnAfterRender` synchronization.
+    pub fn drain_failed(&mut self, dst: &mut [RaviaImageHandle]) -> usize {
+        let count = self.failed_handles.len().min(dst.len());
+        if count == 0 {
+            return 0;
+        }
+        dst[..count].copy_from_slice(&self.failed_handles[..count]);
+        self.failed_handles.drain(..count);
         count
     }
 

@@ -13,6 +13,9 @@ public sealed unsafe partial class FrameArena
     /// <summary>Maximum nested clip depth permitted inside a single <c>&lt;Canvas&gt;</c> command slice.</summary>
     public const int MaxCanvasClipDepth = 16;
 
+    /// <summary>Maximum nested affine transform depth permitted inside a single <c>&lt;Canvas&gt;</c> command slice.</summary>
+    public const int MaxCanvasTransformDepth = 16;
+
     /// <summary>Byte offset of <see cref="CanvasCommand"/> storage within a half-arena (<c>1,461,760</c>, 64-byte aligned).</summary>
     public const int CanvasCommandsSectionOffset = GradientsSectionOffset + GradientsSectionBytes;
 

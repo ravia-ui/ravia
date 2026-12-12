@@ -3,6 +3,9 @@
     <Project Path="src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <Project Path="src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
     <Project Path="src/Ravia/Ravia.csproj" />
+    <Project Path="src/Ravia.Lottie/Ravia.Lottie.csproj" />
+    <Project Path="src/Ravia.Web/Ravia.Web.csproj" />
+    <Project Path="src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
     <Project Path="src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <Project Path="src/Ravia.Controls/Ravia.Controls.csproj" />
     <Project Path="src/Ravia.A2Ui/Ravia.A2Ui.csproj" />
@@ -45,6 +48,8 @@
     <Project Path="samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj" />
     <Project Path="samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj" />
     <Project Path="samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj" />
+    <Project Path="samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj" />
+    <Project Path="samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj" />
   </Folder>
   <Folder Name="/learn/">
     <Project Path="learn/snippets/Ravia.Learn.Snippets/Ravia.Learn.Snippets.csproj" />
@@ -59,5 +64,6 @@
     <Project Path="tests/Ravia.Tests/Ravia.Tests.csproj" />
     <Project Path="tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj" />
     <Project Path="tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj" />
+    <Project Path="tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj" />
   </Folder>
 </Solution>

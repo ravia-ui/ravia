@@ -65,16 +65,36 @@ internal unsafe partial struct FrameBuilderState
             _componentHost.RegisterLayoutSettleWaiter(owner, nodeIndex, settledWidth, settledHeight, stableKey);
         }
 
-        return new CanvasDrawContext(_canvasCommands, _canvasPoints, _canvasCommandCount, _canvasPointCount);
+        return new CanvasDrawContext(
+            _canvasCommands,
+            _canvasPoints,
+            _gradients,
+            _utf8Base,
+            _arena,
+            _generation,
+            _canvasCommandCount,
+            _canvasPointCount,
+            _gradientCount,
+            _utf8ByteCount);
     }
 
     /// <summary>
     /// Commits a <see cref="CanvasDrawContext"/>'s commands onto <paramref name="canvasNodeIndex"/>
-    /// (auto-balancing any unclosed clips) while keeping the canvas container open for optional
+    /// (auto-balancing any unclosed clips and transforms) while keeping the canvas container open for optional
     /// <c>.ravia</c> overlay children.
     /// </summary>
     internal void CommitCanvasCommands(uint canvasNodeIndex, scoped CanvasDrawContext ctx)
     {
+        if (!ctx.IsActive)
+        {
+            if (ctx.Truncated)
+            {
+                _truncated = true;
+            }
+
+            return;
+        }
+
         ctx.AutoBalanceClips();
         if (ctx.Truncated)
         {
@@ -83,6 +103,10 @@ internal unsafe partial struct FrameBuilderState
 
         _canvasCommandCount = ctx.FinalCommandCount;
         _canvasPointCount = ctx.FinalPointCount;
+        _gradientCount = ctx.FinalGradientCount;
+        _utf8ByteCount = ctx.FinalUtf8ByteCount;
+        _arena.SyncCounts(_nodeCount, _utf8ByteCount, _rootNodeIndex, _hasOverlays);
+        _arena.SyncM5a2Counts(_imageCropCount, _gradientCount);
         _arena.SyncM5b1Counts(_canvasCommandCount, _canvasPointCount);
 
         uint emitted = ctx.EmittedCommandCount;

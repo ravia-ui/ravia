@@ -73,7 +73,7 @@ pub unsafe fn validate_frame_packet<'a>(
 
     // Validate all side-tables before the `node_count == 0` early return.
     // SAFETY: Caller upholds lifetime `'a` for all side-table slices.
-    let tables = unsafe { validate_side_tables(raw, node_count)? };
+    let tables = unsafe { validate_side_tables(raw, node_count, utf8_bytes)? };
 
     if node_count == 0 {
         if !tables.ripples.is_empty() || !tables.selection_highlights.is_empty() {
@@ -428,6 +428,7 @@ fn validate_scene_tree(
 unsafe fn validate_side_tables<'a>(
     raw: &FramePacket,
     node_count: usize,
+    utf8_bytes: &[u8],
 ) -> Result<ValidatedSideTables<'a>, RaviaStatus> {
     // SAFETY: Caller guarantees every non-null side-table pointer remains valid for `'a`.
     let visual_effects =
@@ -449,7 +450,9 @@ unsafe fn validate_side_tables<'a>(
         validate_canvas_commands(
             raw.canvas_commands,
             raw.canvas_command_count,
-            canvas_points.len(),
+            canvas_points,
+            utf8_bytes,
+            gradients.len(),
         )?
     };
     let node_effects = unsafe { validate_node_effects(raw.node_effects, raw.node_effect_count)? };

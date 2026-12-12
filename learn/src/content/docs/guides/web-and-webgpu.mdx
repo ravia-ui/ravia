@@ -1,0 +1,72 @@
+---
+title: Phase-2 Web (Ravia.Web & Ravia.WebGpu)
+description: Run the same portable .ravia components on Semantic HTML + Tailwind CSS (Ravia.Web) or WebGPU <canvas> (Ravia.WebGpu) with zero IJSRuntime and zero steady-state GC.
+---
+
+Ravia UI supports **two complementary Web targets** from the exact same portable `.ravia` components — with **zero `IJSRuntime`**, **zero runtime reflection**, and **0 B steady-state GC** on hot render loops:
+
+1. **`Ravia.Web` (Semantic HTML + Tailwind CSS + CSS Anchor Positioning):** Best for content-rich web apps, SEO, native `Ctrl+F`, form autofill, accessibility, HTML5 `<video>`, and declarative `MapLibre GL JS`.
+2. **`Ravia.WebGpu` (`<canvas>` + `navigator.gpu` + 80-byte WGSL shader):** Best for dense workspaces, vector `<Canvas>` editors, CAD/map studios, and live playgrounds requiring pixel-identical GPU rendering with desktop/mobile.
+
+## 1. Automatic Target-Neutral Codegen (`RaviaEmitWeb`)
+
+When a project references `Ravia.Web` (via `<ProjectReference>` or NuGet `<PackageReference>`), `Ravia.Compiler` automatically detects `Ravia.Web.IRaviaWebRenderable` and emits both `Render(ref FrameBuilder)` and `RenderWeb(ref WebTreeBuilder)` from a single AST walk with zero duplicate `DispatchEvent` cases or diagnostics.
+
+- Native-only desktop/mobile projects never emit web code (byte-identical output).
+- Set `<RaviaEmitWeb>false</RaviaEmitWeb>` to opt out explicitly even when `Ravia.Web` is referenced.
+- Compile-time guardrails `RAV001` (no raw HTML tags like `<div>`) and `RAV002` (no `IJSRuntime`) stay enforced everywhere.
+
+## 2. Mounting on `Ravia.Web` (Semantic HTML + `[JSImport]` `MemoryView`)
+
+```csharp
+var interop = new InMemoryBrowserInteropBridge();
+using var bridgeServices = new RaviaBridgeServices();
+bridgeServices.RegisterBrowserBridges(interop);
+
+using var domBackend = new InMemoryWebDomBackend();
+using var host = new RaviaWebHost(domBackend, bridgeServices);
+RaviaWebMediaAdapters.Register(host);
+host.MountRoot<WebShowcaseApp>(rootElementId: "app");
+```
+
+Key architectural properties:
+
+- **Zero-GC Text & Binary Patching:** `WebInterpolatedStringHandler` formats UTF-8 straight into a pre-allocated byte slab, and `WebTreeDiffer` encodes minimal binary DOM patches into a reusable `Span<byte>` `[JSImport]` `MemoryView` buffer (zero JSON).
+- **Pure-CSS Anchor Positioning:** `<Tooltip>` and `<Popover>` retroactively stamp `anchor-name` onto their open parent node and render with `position-anchor` / `position-area` (plus `@supports` fallback) — zero JS layout measurements and zero `pointermove` JS↔C# churn.
+- **3-Tier Reflection-Free Child Rendering:** (1) fast-path `IRaviaWebRenderable`, (2) typed `host.RegisterAdapter<TComponent>(...)` (e.g., `Video` → `<video controls>`, `MapView`/`MapMarker` → declarative `SyncMap` emitted only when camera/markers change), and (3) automatic `FrameArena` fallback translation for non-web-compiled libraries.
+- **`O(1)` Light/Dark Theming:** All 24 `ThemeColorId` tokens map to CSS custom properties toggled via `data-ravia-theme="light"|"dark"`.
+
+## 3. Browser Bridges & `bfcache`-Safe `BeforeUnloadGuardBridge`
+
+Call `bridgeServices.RegisterBrowserBridges(interop)` to wire browser implementations for:
+
+- **Core `Ravia.Bridge` interfaces:** `IPrintService` (`window.print()`), `IClipboard`, `IPreferences` (`localStorage`), `IConnectivity` (`navigator.onLine`), `ILauncher`, `IShare`, `IFileDialog`, and `IBiometrics` (WebAuthn).
+- **Web-specific bridges:** `IWebPushService` (`PushManager` VAPID), `IBrowserHistory` (`pushState`/`replaceState` URL scrubbing + loop-safe guarded `popstate`), `IBroadcastChannel` (cross-tab sync), `IBrowserFileDownload` (`Blob` + `createObjectURL`), and `BeforeUnloadGuardBridge`.
+
+`BeforeUnloadGuardBridge` checks both `NavigationController.CanDeactivateNow` and standalone `ICanDeactivate` root components, attaching `window.addEventListener('beforeunload', ...)` **strictly while dirty** so the browser back/forward cache (`bfcache`) stays intact when clean.
+
+## 4. Mounting on `Ravia.WebGpu` (`<canvas>` + `navigator.gpu`)
+
+```csharp
+using var gpuBackend = new MockWebGpuBackend();
+using var webGpuHost = new RaviaWebGpuHost(gpuBackend, bridgeServices);
+await webGpuHost.InitializeAsync(canvasElementId: "ravia-canvas", width: 960f, height: 640f, dpiScale: 2f);
+webGpuHost.MountRoot<WebShowcaseApp>();
+```
+
+- **Exact `80 B` Instance & 10-Binding WGSL Parity:** Mirrors `native/ravia_native/src/shaders/primitives.wgsl` (9 `@group(0)` bindings + 1 `@group(1) @binding(0)` with `1×1` fallback textures), non-`-srgb` preferred canvas format, straight-alpha blend, and HiDPI `ResizeObserver` global-edge snapping (`physRight - physLeft`).
+- **`O(1)` Theme Swap & 0% Idle CPU:** `SetThemePalette(...)` uploads only the 1,024-byte `ThemePaletteUniform` with 0 relayouts, and idle frames submit 0 GPU work.
+
+## 5. Running the Interactive Dual Showcase
+
+```bash
+# Desktop headless self-check verifying both Ravia.Web and Ravia.WebGpu at 0 B steady-state GC
+dotnet run --project samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj -- --self-check
+
+# Serve the side-by-side HTML + WebGPU browser showcase
+node samples/Ravia.Samples.M7d.Web/serve.mjs
+```
+
+## 6. Compile-Checked Snippets
+
+[!code-csharp[LaneBW3Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneBW3Snippets.cs)]

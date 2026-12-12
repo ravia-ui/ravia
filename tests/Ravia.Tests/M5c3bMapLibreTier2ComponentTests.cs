@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class M5c3bMapLibreTier2ComponentTests
 {
     private sealed class CountingObserver : IRaviaObserver

@@ -1,0 +1,203 @@
+/* Ravia UI Phase-2 Semantic HTML Stylesheet
+ * Defines all 24 ThemeColorId CSS custom properties (O(1) Light/Dark theme swap),
+ * Tailwind-compatible Flexbox/spacing utilities, and pure-CSS Anchor Positioning
+ * for <Popover> and <Tooltip> (0 JS layout measurements, 0 pointermove C# churn).
+ */
+
+:root,
+[data-ravia-theme="dark"] {
+    --ravia-transparent: #00000000;
+    --ravia-app-background: #0f1117;
+    --ravia-surface: #181c26;
+    --ravia-surface-elevated: #1e2433;
+    --ravia-border-subtle: #2d3548;
+    --ravia-border-strong: #475569;
+    --ravia-text-primary: #f8fafc;
+    --ravia-text-secondary: #94a3b8;
+    --ravia-text-muted: #64748b;
+    --ravia-accent: #38bdf8;
+    --ravia-accent-muted: #0ea5e928;
+    --ravia-status-success: #34d399;
+    --ravia-shadow: #00000088;
+    --ravia-badge-background: #132a3a;
+    --ravia-badge-border: #38bdf866;
+    --ravia-badge-text: #7dd3fc;
+    --ravia-accent-hover: #7dd3fc;
+    --ravia-accent-pressed: #0284c7;
+    --ravia-surface-hover: #262e40;
+    --ravia-focus-ring: #38bdf8cc;
+    --ravia-danger: #f87171;
+    --ravia-warning: #fbbf24;
+    --ravia-selection: #38bdf855;
+    --ravia-scrollbar-thumb: #94a3b866;
+}
+
+[data-ravia-theme="light"] {
+    --ravia-transparent: #00000000;
+    --ravia-app-background: #f1f5f9;
+    --ravia-surface: #ffffff;
+    --ravia-surface-elevated: #e2e8f0;
+    --ravia-border-subtle: #cbd5e1;
+    --ravia-border-strong: #94a3b8;
+    --ravia-text-primary: #0f172a;
+    --ravia-text-secondary: #475569;
+    --ravia-text-muted: #64748b;
+    --ravia-accent: #0284c7;
+    --ravia-accent-muted: #0284c71f;
+    --ravia-status-success: #059669;
+    --ravia-shadow: #0f172a2b;
+    --ravia-badge-background: #e0f2fe;
+    --ravia-badge-border: #0284c766;
+    --ravia-badge-text: #0369a1;
+    --ravia-accent-hover: #0369a1;
+    --ravia-accent-pressed: #075985;
+    --ravia-surface-hover: #cbd5e1;
+    --ravia-focus-ring: #0284c7cc;
+    --ravia-danger: #dc2626;
+    --ravia-warning: #d97706;
+    --ravia-selection: #0284c744;
+    --ravia-scrollbar-thumb: #64748b66;
+}
+
+/* Semantic theme color utility classes */
+.bg-app-background { background-color: var(--ravia-app-background); }
+.bg-surface { background-color: var(--ravia-surface); }
+.bg-surface-elevated { background-color: var(--ravia-surface-elevated); }
+.bg-surface-hover { background-color: var(--ravia-surface-hover); }
+.bg-accent { background-color: var(--ravia-accent); }
+.bg-accent-muted { background-color: var(--ravia-accent-muted); }
+.bg-badge-background { background-color: var(--ravia-badge-background); }
+.bg-status-success { background-color: var(--ravia-status-success); }
+.bg-danger { background-color: var(--ravia-danger); }
+.bg-warning { background-color: var(--ravia-warning); }
+
+.text-primary { color: var(--ravia-text-primary); }
+.text-secondary { color: var(--ravia-text-secondary); }
+.text-muted { color: var(--ravia-text-muted); }
+.text-accent { color: var(--ravia-accent); }
+.text-badge-text { color: var(--ravia-badge-text); }
+.text-white { color: #ffffff; }
+.text-danger { color: var(--ravia-danger); }
+
+.border { border: 1px solid var(--ravia-border-subtle); }
+.border-subtle { border-color: var(--ravia-border-subtle); }
+.border-strong { border-color: var(--ravia-border-strong); }
+
+/* Core Flexbox, spacing, typography & radii utilities */
+.flex { display: flex; }
+.inline-flex { display: inline-flex; }
+.flex-row { flex-direction: row; }
+.flex-col { flex-direction: column; }
+.items-center { align-items: center; }
+.justify-center { justify-content: center; }
+.justify-between { justify-content: space-between; }
+.relative { position: relative; }
+.overflow-auto { overflow: auto; }
+.overflow-y-auto { overflow-y: auto; }
+.w-full { width: 100%; }
+.gap-2 { gap: 0.5rem; }
+.gap-3 { gap: 0.75rem; }
+.gap-4 { gap: 1rem; }
+.p-2 { padding: 0.5rem; }
+.p-3 { padding: 0.75rem; }
+.p-4 { padding: 1rem; }
+.p-6 { padding: 1.5rem; }
+.px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
+.px-4 { padding-left: 1rem; padding-right: 1rem; }
+.py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.rounded { border-radius: 0.25rem; }
+.rounded-lg { border-radius: 0.5rem; }
+.rounded-xl { border-radius: 0.75rem; }
+.text-sm { font-size: 0.875rem; }
+.text-lg { font-size: 1.125rem; }
+.text-2xl { font-size: 1.5rem; line-height: 2rem; }
+.font-semibold { font-weight: 600; }
+.font-bold { font-weight: 700; }
+.shadow-md { box-shadow: 0 4px 16px var(--ravia-shadow); }
+.select-none { user-select: none; }
+.select-text { user-select: text; }
+
+button {
+    cursor: pointer;
+    border: none;
+    font: inherit;
+}
+
+.ravia-input,
+.ravia-textarea {
+    background-color: var(--ravia-surface-elevated);
+    color: var(--ravia-text-primary);
+    border: 1px solid var(--ravia-border-subtle);
+    font: inherit;
+}
+
+.ravia-input:focus-visible,
+.ravia-textarea:focus-visible,
+button:focus-visible {
+    outline: 2px solid var(--ravia-focus-ring);
+    outline-offset: 2px;
+}
+
+/* CSS Anchor Positioning for <Popover> and pure-CSS hover/focus <Tooltip> */
+.ravia-popover,
+.ravia-tooltip {
+    position: fixed;
+    z-index: 1000;
+    inset: auto;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background-color: var(--ravia-surface-elevated);
+    color: var(--ravia-text-primary);
+    border: 1px solid var(--ravia-border-subtle);
+    box-shadow: 0 8px 24px var(--ravia-shadow);
+    position-try-fallbacks: flip-block, flip-inline;
+}
+
+.ravia-tooltip {
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 120ms ease;
+}
+
+/* Pure CSS visibility: zero JS pointermove interop when hovering or keyboard-focusing anchor! */
+:is(:hover, :focus-within) > .ravia-tooltip,
+:is(:hover, :focus-visible) > .ravia-tooltip {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* Graceful @supports fallback for older browsers without CSS Anchor Positioning */
+@supports not (anchor-name: --ravia-fallback) {
+    .ravia-popover,
+    .ravia-tooltip {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+    }
+}
+
+.ravia-video {
+    background-color: #000000;
+    object-fit: contain;
+}
+
+[data-ravia-map="1"] {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--ravia-surface-elevated), var(--ravia-badge-background));
+    border: 1px solid var(--ravia-border-subtle);
+}
+
+.ravia-map-marker {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--ravia-accent);
+    color: #0f172a;
+    font-weight: 600;
+    font-size: 0.75rem;
+    margin: 0.25rem;
+}

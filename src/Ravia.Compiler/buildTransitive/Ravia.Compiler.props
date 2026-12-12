@@ -16,6 +16,7 @@
     <CompilerVisibleProperty Include="RaviaLocalizationDefaultLocale" />
     <CompilerVisibleProperty Include="RaviaLocalizationClassName" />
     <CompilerVisibleProperty Include="RaviaLocalizationNamespace" />
+    <CompilerVisibleProperty Include="RaviaEmitWeb" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationClassName" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationNamespace" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationLocale" />

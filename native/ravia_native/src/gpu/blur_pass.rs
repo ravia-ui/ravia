@@ -793,12 +793,43 @@ impl SharedRenderer {
                     pass.set_bind_group(1, self.image_cache.dummy_standalone_bind_group(), &[]);
                     pass.draw(0..6, batch.start..batch.start + batch.count);
                 }
+                BatchKind::PrimaryBlended(blend) => {
+                    let slot = blend.pipeline_slot();
+                    if active_pipeline != slot {
+                        pass.set_pipeline(self.blend_pipelines.get(blend));
+                        active_pipeline = slot;
+                    }
+                    pass.set_bind_group(1, self.image_cache.dummy_standalone_bind_group(), &[]);
+                    pass.draw(0..6, batch.start..batch.start + batch.count);
+                }
                 BatchKind::StandaloneImage(handle) => {
                     if active_pipeline != 0 {
                         pass.set_pipeline(&self.pipeline);
                         active_pipeline = 0;
                     }
                     pass.set_bind_group(1, self.image_cache.standalone_bind_group(handle), &[]);
+                    pass.draw(0..6, batch.start..batch.start + batch.count);
+                }
+                BatchKind::StandaloneImageBlended(handle, blend) => {
+                    let slot = blend.pipeline_slot();
+                    if active_pipeline != slot {
+                        pass.set_pipeline(self.blend_pipelines.get(blend));
+                        active_pipeline = slot;
+                    }
+                    pass.set_bind_group(1, self.image_cache.standalone_bind_group(handle), &[]);
+                    pass.draw(0..6, batch.start..batch.start + batch.count);
+                }
+                BatchKind::VectorCanvas(key, blend) => {
+                    let slot = blend.pipeline_slot();
+                    if active_pipeline != slot {
+                        pass.set_pipeline(self.blend_pipelines.get(blend));
+                        active_pipeline = slot;
+                    }
+                    let group1 = self
+                        .vector_cache
+                        .bind_group(key)
+                        .unwrap_or_else(|| self.image_cache.dummy_standalone_bind_group());
+                    pass.set_bind_group(1, group1, &[]);
                     pass.draw(0..6, batch.start..batch.start + batch.count);
                 }
                 BatchKind::Viewport(handle) => {

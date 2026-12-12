@@ -198,6 +198,11 @@ internal sealed partial class RazorCodeEmitter
                 bindAfterSpan: bindEvent.Value.BindAfterSpan));
         }
 
+        if (_emitWeb && _currentPrimaryElement is not null)
+        {
+            RecordWebEventBinding(_currentPrimaryElement, eventSlotId, boundEvents);
+        }
+
         return eventSlotId;
     }
 
@@ -267,16 +272,16 @@ internal sealed partial class RazorCodeEmitter
         return true;
     }
 
-    private void EmitChildRefCapture(RazorAttributeNode? refAttr, string tagName, string childVar, int innerIndent)
+    private bool EmitChildRefCapture(RazorAttributeNode? refAttr, string tagName, string childVar, int innerIndent)
     {
         if (refAttr is null)
         {
-            return;
+            return false;
         }
 
         if (!ValidateRefExpression(refAttr.Value, tagName, refAttr.Span))
         {
-            return;
+            return false;
         }
 
         string target = refAttr.Value.Trim();
@@ -299,6 +304,8 @@ internal sealed partial class RazorCodeEmitter
             AppendIndent(innerIndent);
             _renderBody.Append(flagVar).AppendLine(" = true;");
         }
+
+        return true;
     }
 
     private void EmitConditionalRefDecls(System.Text.StringBuilder sb) =>

@@ -152,6 +152,38 @@ pub fn decode_image(
     decode_image_fit(encoded, 0, 0, max_target_px, decoder_mode)
 }
 
+/// Detects ISO-BMFF `ftyp` containers carrying HEIC/HEIF or AVIF brands (`heic`, `heix`, `hevc`,
+/// `hevx`, `mif1`, `msf1`, `avif`, `avis`).
+#[must_use]
+pub fn is_heic_or_avif_payload(encoded: &[u8]) -> bool {
+    if encoded.len() < 12 || &encoded[4..8] != b"ftyp" {
+        return false;
+    }
+    let is_brand = |b: &[u8]| {
+        matches!(
+            b,
+            b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" | b"avif" | b"avis"
+        )
+    };
+    if is_brand(&encoded[8..12]) {
+        return true;
+    }
+    let box_size = u32::from_be_bytes([encoded[0], encoded[1], encoded[2], encoded[3]]) as usize;
+    let limit = if box_size >= 16 {
+        box_size.min(encoded.len()).min(256)
+    } else {
+        encoded.len().min(64)
+    };
+    let mut pos = 16_usize;
+    while pos + 4 <= limit {
+        if is_brand(&encoded[pos..pos + 4]) {
+            return true;
+        }
+        pos += 4;
+    }
+    false
+}
+
 /// Decodes compressed image bytes into straight-alpha `RGBA8` with optional pixel ceilings.
 ///
 /// Enforces `(max_width_px, max_height_px, max_edge_px)` without ever upscaling raster images.
@@ -208,6 +240,20 @@ pub fn decode_image_fit(
         return crate::svg_raster::rasterize_svg_fit(encoded, cap_w, cap_h);
     }
 
+    if is_heic_or_avif_payload(encoded) {
+        #[cfg(target_vendor = "apple")]
+        if decoder_mode == DECODER_MODE_AUTO {
+            return match crate::image_decode_apple::decode_apple_fit(
+                encoded, eff_w, eff_h, eff_edge,
+            ) {
+                Ok(img) => Ok(img),
+                Err(RaviaStatus::ImageTooLarge) => Err(RaviaStatus::ImageTooLarge),
+                Err(_) => Err(RaviaStatus::UnsupportedFormat),
+            };
+        }
+        return Err(RaviaStatus::UnsupportedFormat);
+    }
+
     #[cfg(target_vendor = "apple")]
     if decoder_mode == DECODER_MODE_AUTO {
         match crate::image_decode_apple::decode_apple_fit(encoded, eff_w, eff_h, eff_edge) {
@@ -258,7 +304,9 @@ fn decode_png(
     let natural_h = info.height;
     let expected_rgba_bytes = validate_image_dimensions(natural_w, natural_h)?;
 
-    let out_buf_size = reader.output_buffer_size();
+    let out_buf_size = reader
+        .output_buffer_size()
+        .ok_or(RaviaStatus::ImageTooLarge)?;
     if out_buf_size > MAX_DECODED_BYTES {
         return Err(RaviaStatus::ImageTooLarge);
     }

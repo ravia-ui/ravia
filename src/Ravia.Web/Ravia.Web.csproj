@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Web</AssemblyName>
+    <RootNamespace>Ravia.Web</RootNamespace>
+    <PackageId>Ravia.Web</PackageId>
+    <Description>Phase-2 Semantic HTML + Tailwind CSS + CSS Anchor Positioning + [JSImport] browser runtime and web bridges for Ravia UI (zero IJSRuntime, zero-GC steady state, NativeAOT/WASM compatible).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia.Navigation/Ravia.Navigation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive\Ravia.Web.props" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+  </ItemGroup>
+</Project>

@@ -6,16 +6,19 @@
 mod blur_pass;
 mod blur_pool;
 pub(crate) mod canvas_clips;
+mod canvas_vector;
 mod emit_borders;
 mod emit_m4b;
 mod emit_m5a;
 mod emit_m5a2;
 mod emit_m5b1;
 mod emit_m6c;
+mod emit_m8b;
 pub(crate) mod frame_extras;
 mod glyph_atlas_gpu;
 mod headless;
 mod image_atlas;
+mod image_atlas_compressed;
 mod image_fit;
 mod pipeline;
 mod surface;
@@ -56,6 +59,7 @@ use crate::layout_direction::resolve_node_rtl;
 use self::blur_pass::{BlurPipelineSet, RenderSegment};
 use self::blur_pool::{BlurScratchPool, MAX_BLUR_PASSES_PER_FRAME};
 use self::canvas_clips::CanvasClipTable;
+use self::canvas_vector::VectorCanvasCache;
 use self::emit_borders::{has_asymmetric_borders, resolve_node_borders_px};
 use self::emit_m6c::is_node_hero_overlay;
 use self::frame_extras::FrameExtrasTable;
@@ -63,9 +67,9 @@ use self::glyph_atlas_gpu::{GlyphAtlasGpuCache, PrimaryBindGroupResources};
 use self::image_atlas::{ContextImageKey, ImageGpuCache};
 use self::image_fit::compute_content_clip;
 use self::pipeline::{
-    create_bind_group_layout, create_hole_punch_render_pipeline, create_render_pipeline,
+    create_bind_group_layout, create_hole_punch_render_pipeline, create_render_pipelines,
     create_standalone_image_bind_group_layout, create_video_bind_group_layout,
-    create_video_render_pipeline,
+    create_video_render_pipeline, BlendPipelineKind, BlendPipelineSet,
 };
 use self::transform::{
     aabb_intersects_clip, map_layout_box_for_gpu, node_visual_effect, Transform2D,
@@ -95,7 +99,10 @@ pub(super) const KIND_DASHED_RRECT: u32 = 7;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum BatchKind {
     Primary,
+    PrimaryBlended(BlendPipelineKind),
     StandaloneImage(ContextImageKey),
+    StandaloneImageBlended(ContextImageKey, BlendPipelineKind),
+    VectorCanvas(u64, BlendPipelineKind),
     Viewport(RaviaViewportHandle),
     VideoYuv(RaviaVideoHandle),
     NativeHolePunch,
@@ -142,6 +149,7 @@ pub struct SharedRenderer {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
+    blend_pipelines: BlendPipelineSet,
     video_pipeline: wgpu::RenderPipeline,
     hole_punch_pipeline: wgpu::RenderPipeline,
     blur_pipelines: Option<BlurPipelineSet>,
@@ -157,6 +165,7 @@ pub struct SharedRenderer {
     atlas_sampler: wgpu::Sampler,
     image_sampler: wgpu::Sampler,
     pub(super) image_cache: ImageGpuCache,
+    vector_cache: VectorCanvasCache,
     glyph_atlases: GlyphAtlasGpuCache,
     pub(super) viewports: ViewportRegistry,
     pub(super) videos: VideoRegistry,
@@ -200,7 +209,7 @@ impl SharedRenderer {
         let bind_group_layout = create_bind_group_layout(&device);
         let standalone_image_layout = create_standalone_image_bind_group_layout(&device);
         let video_bind_group_layout = create_video_bind_group_layout(&device);
-        let pipeline = create_render_pipeline(
+        let (pipeline, blend_pipelines) = create_render_pipelines(
             &device,
             &bind_group_layout,
             &standalone_image_layout,
@@ -277,6 +286,7 @@ impl SharedRenderer {
             device,
             queue,
             pipeline,
+            blend_pipelines,
             video_pipeline,
             hole_punch_pipeline,
             blur_pipelines: None,
@@ -293,6 +303,7 @@ impl SharedRenderer {
             atlas_sampler,
             image_sampler,
             image_cache,
+            vector_cache: VectorCanvasCache::new(),
             glyph_atlases,
             viewports,
             videos,
@@ -316,11 +327,21 @@ impl SharedRenderer {
         }
     }
 
+    /// Returns a bitmask of GPU-supported compressed texture families (`bit 0 = BC7`, `bit 1 = ASTC`).
+    #[must_use]
+    pub fn supported_compressed_format_mask(&self) -> u32 {
+        image_atlas_compressed::compressed_format_mask_from_features(self.device.features())
+    }
+
     /// Updates the GPU `ThemePalette` UBO in O(1) without touching layout or cached instances.
+    /// Marks cached frames invalidated when rasterized `VectorCanvasCache` layers depend on theme slots.
     pub fn set_theme(&mut self, palette: &ThemePalette) {
         self.current_theme = *palette;
         self.queue
             .write_buffer(&self.theme_buffer, 0, bytemuck::bytes_of(palette));
+        if self.vector_cache.has_theme_dependent_layer() {
+            self.cached_frame_invalidated = true;
+        }
     }
 
     /// Updates the configured GPU image cache byte budget (`MaxImageCacheBytes`).
@@ -339,13 +360,14 @@ impl SharedRenderer {
             self.current_frame_id,
             aggressive,
         );
+        let vector_evicted = self.vector_cache.trim(aggressive);
         if atlas_recreated {
             self.rebuild_primary_bind_group();
         }
         if aggressive {
             self.blur_pool.release();
         }
-        if aggressive && (evicted_any || atlas_recreated) {
+        if aggressive && (evicted_any || atlas_recreated || vector_evicted) {
             self.cached_frame_invalidated = true;
         }
     }
@@ -369,10 +391,14 @@ impl SharedRenderer {
         self.blur_pass_count
     }
 
-    /// Returns current GPU image cache telemetry.
+    /// Returns current GPU image cache telemetry (including resident `VectorCanvasCache` bytes).
     #[must_use]
     pub fn image_cache_stats(&self) -> RaviaImageCacheStats {
-        self.image_cache.stats()
+        let mut stats = self.image_cache.stats();
+        stats.resident_bytes = stats
+            .resident_bytes
+            .saturating_add(self.vector_cache.resident_bytes());
+        stats
     }
 
     /// True after an aggressive image trim or viewport state transition invalidated cached GPU batches.
@@ -415,6 +441,7 @@ impl SharedRenderer {
             if self.last_prepared_context_id == context_id {
                 self.last_prepared_context_id = 0;
                 self.blur_pool.release();
+                self.vector_cache.clear();
             }
         }
         let _ = (removed_images, removed_glyph_atlas);
@@ -458,6 +485,7 @@ impl SharedRenderer {
     ) -> Result<(), RaviaStatus> {
         self.current_frame_id = self.current_frame_id.wrapping_add(1).max(1);
         self.cached_frame_invalidated = false;
+        self.vector_cache.begin_frame(self.current_frame_id);
 
         ctx.compute_layout(packet)?;
 
@@ -539,7 +567,12 @@ impl SharedRenderer {
         if self.active_rclip_slot != 0
             && matches!(
                 kind,
-                BatchKind::Primary | BatchKind::StandaloneImage(_) | BatchKind::Viewport(_)
+                BatchKind::Primary
+                    | BatchKind::PrimaryBlended(_)
+                    | BatchKind::StandaloneImage(_)
+                    | BatchKind::StandaloneImageBlended(_, _)
+                    | BatchKind::VectorCanvas(_, _)
+                    | BatchKind::Viewport(_)
             )
         {
             inst.packed_colors[0] = canvas_clips::stamp_rclip_slot_if_empty(

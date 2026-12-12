@@ -823,19 +823,6 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "png"
-version = "0.17.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82151a2fc869e011c153adc57cf2789ccb8d9906ce52c0b39a6b5697749d7526"
-dependencies = [
- "bitflags 1.3.2",
- "crc32fast",
- "fdeflate",
- "flate2",
- "miniz_oxide 0.8.9",
-]
-
-[[package]]
-name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
@@ -919,16 +906,18 @@ dependencies = [
  "cosmic-text",
  "etagere",
  "foreign-types",
+ "gif",
  "image-webp",
  "jpeg-encoder",
  "memmap2",
  "metal",
- "png 0.17.16",
+ "png",
  "pollster",
  "raw-window-handle",
  "resvg",
  "swash",
  "taffy",
+ "tiny-skia",
  "unicode-bidi",
  "wgpu",
  "wgpu-hal",
@@ -1331,7 +1320,7 @@ dependencies = [
  "bytemuck",
  "cfg-if",
  "log",
- "png 0.18.1",
+ "png",
  "tiny-skia-path",
 ]
 

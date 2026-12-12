@@ -130,13 +130,26 @@ public sealed partial class ImageCacheManager : IDisposable
         public readonly CacheKey Key;
         public readonly nint DecodedPtr;
         public readonly DecodedImageMetadata Metadata;
+        public readonly AnimatedImageMetadata AnimatedMetadata;
+        public readonly int PayloadByteLength;
+        public readonly DecodePayloadKind PayloadKind;
         public readonly bool Success;
 
-        public DecodeCompletion(CacheKey key, nint decodedPtr, DecodedImageMetadata metadata, bool success)
+        public DecodeCompletion(
+            CacheKey key,
+            nint decodedPtr,
+            DecodedImageMetadata metadata,
+            bool success,
+            DecodePayloadKind payloadKind = DecodePayloadKind.StaticRgba8,
+            AnimatedImageMetadata animatedMetadata = default,
+            int payloadByteLength = 0)
         {
             Key = key;
             DecodedPtr = decodedPtr;
             Metadata = metadata;
+            AnimatedMetadata = animatedMetadata;
+            PayloadByteLength = payloadByteLength;
+            PayloadKind = payloadKind;
             Success = success;
         }
     }
@@ -389,17 +402,11 @@ public sealed partial class ImageCacheManager : IDisposable
             DecodeCompletion item = _drainScratch[i];
             if (_disposed || !_entries.TryGetValue(item.Key, out CacheEntry? entry))
             {
-                if (item.DecodedPtr != 0)
-                {
-                    _decoder.FreeDecoded(item.DecodedPtr);
-                }
-
+                FreeUnstagedPayload(in item);
                 continue;
             }
 
-            if (item.Success && item.DecodedPtr != 0 &&
-                _decoder.TryStageOnUiThread(item.DecodedPtr, out ImageHandle handle) &&
-                handle.IsValid)
+            if (TryStageCompletionPayloadOnUiThread(in item, in entry.Source, out ImageHandle handle))
             {
                 if (entry.Handle.IsValid && entry.Handle != handle)
                 {
@@ -417,9 +424,9 @@ public sealed partial class ImageCacheManager : IDisposable
             }
             else
             {
-                if (item.DecodedPtr != 0 && !item.Success)
+                if (!item.Success)
                 {
-                    _decoder.FreeDecoded(item.DecodedPtr);
+                    FreeUnstagedPayload(in item);
                 }
 
                 if (entry.Handle.IsValid)
@@ -428,6 +435,7 @@ public sealed partial class ImageCacheManager : IDisposable
                     _decoder.ReleaseImage(entry.Handle);
                 }
 
+                RemoveAnimatedStateForKey(item.Key);
                 entry.Status = ImageLoadStatus.Failed;
                 entry.Handle = ImageHandle.None;
                 anyChanged = true;
@@ -474,6 +482,7 @@ public sealed partial class ImageCacheManager : IDisposable
                     entry.Handle == handle)
                 {
                     _entries.Remove(key);
+                    RemoveAnimatedStateForKey(key);
                     for (int s = 0; s < entry.SubscriberComponents.Count; s++)
                     {
                         host.MarkComponentDirty(entry.SubscriberComponents[s]);
@@ -489,7 +498,7 @@ public sealed partial class ImageCacheManager : IDisposable
             }
         }
 
-        return totalEvicted;
+        return totalEvicted + DrainFailedImagesOnUiThread(host);
     }
 
     private void MarkSubscribersDirty(ComponentHost host, CacheEntry entry)
@@ -551,6 +560,7 @@ public sealed partial class ImageCacheManager : IDisposable
         if (oldest is not null)
         {
             _entries.Remove(oldestKey);
+            RemoveAnimatedStateForKey(oldestKey);
             if (oldest.Handle.IsValid)
             {
                 _handleToKey.Remove(oldest.Handle);
@@ -624,6 +634,9 @@ public sealed partial class ImageCacheManager : IDisposable
     {
         nint decodedPtr = 0;
         DecodedImageMetadata metadata = default;
+        AnimatedImageMetadata animMeta = default;
+        DecodePayloadKind payloadKind = DecodePayloadKind.StaticRgba8;
+        int payloadByteLength = 0;
         bool success = false;
         try
         {
@@ -639,13 +652,27 @@ public sealed partial class ImageCacheManager : IDisposable
                             .ConfigureAwait(false);
                         if (raw is not null && raw.Length > 0 && raw.Length <= _maxDownloadBytes && !ct.IsCancellationRequested)
                         {
-                            success = DecodeEncodedSpan(raw.WrittenSpan, item.Key, out decodedPtr, out metadata);
+                            success = TryDecodeEncodedExtended(
+                                raw.WrittenSpan,
+                                item.Key,
+                                out payloadKind,
+                                out decodedPtr,
+                                out payloadByteLength,
+                                out metadata,
+                                out animMeta);
                         }
                     }
                 }
                 else if (item.Source.Kind == ImageSourceKind.Memory)
                 {
-                    success = DecodeEncodedSpan(item.Source.Bytes.Span, item.Key, out decodedPtr, out metadata);
+                    success = TryDecodeEncodedExtended(
+                        item.Source.Bytes.Span,
+                        item.Key,
+                        out payloadKind,
+                        out decodedPtr,
+                        out payloadByteLength,
+                        out metadata,
+                        out animMeta);
                 }
                 else if (item.Source.Kind == ImageSourceKind.SvgMarkup)
                 {
@@ -663,6 +690,9 @@ public sealed partial class ImageCacheManager : IDisposable
                             .ConfigureAwait(false) is { Success: true } embeddedResult)
                     {
                         success = AssignDecoded(embeddedResult, out decodedPtr, out metadata);
+                        payloadKind = embeddedResult.PayloadKind;
+                        animMeta = embeddedResult.AnimatedMetadata;
+                        payloadByteLength = embeddedResult.PayloadByteLength;
                     }
                 }
                 else
@@ -677,7 +707,14 @@ public sealed partial class ImageCacheManager : IDisposable
                             .ConfigureAwait(false);
                         if (raw is not null && raw.Length > 0 && !ct.IsCancellationRequested)
                         {
-                            success = DecodeEncodedSpan(raw.WrittenSpan, item.Key, out decodedPtr, out metadata);
+                            success = TryDecodeEncodedExtended(
+                                raw.WrittenSpan,
+                                item.Key,
+                                out payloadKind,
+                                out decodedPtr,
+                                out payloadByteLength,
+                                out metadata,
+                                out animMeta);
                         }
                     }
                 }
@@ -687,7 +724,7 @@ public sealed partial class ImageCacheManager : IDisposable
         {
             if (decodedPtr != 0)
             {
-                _decoder.FreeDecoded(decodedPtr);
+                FreeUnstagedPayload(new DecodeCompletion(item.Key, decodedPtr, metadata, false, payloadKind, animMeta, payloadByteLength));
                 decodedPtr = 0;
             }
 
@@ -695,18 +732,16 @@ public sealed partial class ImageCacheManager : IDisposable
         }
         finally
         {
+            var completion = new DecodeCompletion(item.Key, decodedPtr, metadata, success, payloadKind, animMeta, payloadByteLength);
             lock (_completionLock)
             {
                 if (_disposed)
                 {
-                    if (decodedPtr != 0)
-                    {
-                        _decoder.FreeDecoded(decodedPtr);
-                    }
+                    FreeUnstagedPayload(in completion);
                 }
                 else
                 {
-                    _completions.Add(new DecodeCompletion(item.Key, decodedPtr, metadata, success));
+                    _completions.Add(completion);
                     Volatile.Write(ref _hasCompletions, true);
                 }
             }
@@ -716,7 +751,16 @@ public sealed partial class ImageCacheManager : IDisposable
         }
     }
 
-    internal readonly record struct EmbeddedDecodeOutcome(bool Success, nint DecodedPtr, DecodedImageMetadata Metadata);
+    internal readonly record struct EmbeddedDecodeOutcome(
+        bool Success,
+        nint DecodedPtr,
+        DecodedImageMetadata Metadata,
+        byte PayloadKindRaw = 0,
+        AnimatedImageMetadata AnimatedMetadata = default,
+        int PayloadByteLength = 0)
+    {
+        internal DecodePayloadKind PayloadKind => (DecodePayloadKind)PayloadKindRaw;
+    }
 
     private static bool AssignDecoded(
         EmbeddedDecodeOutcome outcome,
@@ -743,12 +787,7 @@ public sealed partial class ImageCacheManager : IDisposable
         // backed directly by the read-only resource section of the mapped binary.
         if (stream is UnmanagedMemoryStream ums)
         {
-            if (TryDecodeUnmanagedMemoryStream(ums, key, out nint ptr, out DecodedImageMetadata meta))
-            {
-                return new EmbeddedDecodeOutcome(true, ptr, meta);
-            }
-
-            return default;
+            return TryDecodeUnmanagedMemoryStreamExtended(ums, key);
         }
 
         // Fallback zero-LOH path for any non-UnmanagedMemoryStream implementation.
@@ -778,9 +817,16 @@ public sealed partial class ImageCacheManager : IDisposable
                 return default;
             }
 
-            if (DecodeEncodedSpan(buffer.WrittenSpan, key, out nint decodedPtr, out DecodedImageMetadata metadata))
+            if (TryDecodeEncodedExtended(
+                    buffer.WrittenSpan,
+                    key,
+                    out DecodePayloadKind pKind,
+                    out nint decodedPtr,
+                    out int byteLen,
+                    out DecodedImageMetadata metadata,
+                    out AnimatedImageMetadata animMeta))
             {
-                return new EmbeddedDecodeOutcome(true, decodedPtr, metadata);
+                return new EmbeddedDecodeOutcome(true, decodedPtr, metadata, (byte)pKind, animMeta, byteLen);
             }
 
             return default;
@@ -791,23 +837,31 @@ public sealed partial class ImageCacheManager : IDisposable
         }
     }
 
-    private unsafe bool TryDecodeUnmanagedMemoryStream(
+    private unsafe EmbeddedDecodeOutcome TryDecodeUnmanagedMemoryStreamExtended(
         UnmanagedMemoryStream stream,
-        CacheKey key,
-        out nint decodedPtr,
-        out DecodedImageMetadata metadata)
+        CacheKey key)
     {
         long position = stream.Position;
         long remaining = stream.Length - position;
         if (position < 0 || remaining <= 0 || remaining > _maxDownloadBytes)
         {
-            decodedPtr = 0;
-            metadata = default;
-            return false;
+            return default;
         }
 
         var span = new ReadOnlySpan<byte>(stream.PositionPointer, (int)remaining);
-        return DecodeEncodedSpan(span, key, out decodedPtr, out metadata);
+        if (TryDecodeEncodedExtended(
+                span,
+                key,
+                out DecodePayloadKind pKind,
+                out nint ptr,
+                out int byteLen,
+                out DecodedImageMetadata meta,
+                out AnimatedImageMetadata animMeta))
+        {
+            return new EmbeddedDecodeOutcome(true, ptr, meta, (byte)pKind, animMeta, byteLen);
+        }
+
+        return default;
     }
 
     private bool DecodeEncodedSpan(
@@ -877,15 +931,14 @@ public sealed partial class ImageCacheManager : IDisposable
         {
             for (int i = 0; i < _completions.Count; i++)
             {
-                if (_completions[i].DecodedPtr != 0)
-                {
-                    _decoder.FreeDecoded(_completions[i].DecodedPtr);
-                }
+                FreeUnstagedPayload(_completions[i]);
             }
 
             _completions.Clear();
             Volatile.Write(ref _hasCompletions, false);
         }
+
+        DisposeAnimatedStates();
 
         if (fetcherToDispose is IDisposable disposableFetcher)
         {

@@ -12,6 +12,7 @@ public sealed partial class InteractionController
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
+        _attachedHost = host;
 
         ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
         uint root = arena.RootNodeIndex;

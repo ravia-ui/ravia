@@ -111,7 +111,7 @@ public sealed partial class ImageCacheManager
 
         PruneIfAtCapacity(currentFrame);
 
-        bool decoded = TryDecodeSourceSync(in source, key, out nint decodedPtr, out DecodedImageMetadata metadata);
+        EmbeddedDecodeOutcome decodedOutcome = TryDecodeSourceSync(in source, key);
         var created = new CacheEntry
         {
             Key = key,
@@ -120,23 +120,31 @@ public sealed partial class ImageCacheManager
         };
         AddSubscriberComponentIfMissing(created, ownerId);
 
-        if (decoded && decodedPtr != 0 &&
-            _decoder.TryStageOnUiThread(decodedPtr, out ImageHandle handle) &&
-            handle.IsValid)
+        var syncCompletion = new DecodeCompletion(
+            key,
+            decodedOutcome.DecodedPtr,
+            decodedOutcome.Metadata,
+            decodedOutcome.Success,
+            decodedOutcome.PayloadKind,
+            decodedOutcome.AnimatedMetadata,
+            decodedOutcome.PayloadByteLength);
+
+        if (TryStageCompletionPayloadOnUiThread(in syncCompletion, in source, out ImageHandle handle))
         {
+            DecodedImageMetadata resolvedMetaLocal = decodedOutcome.Metadata;
             created.Status = ImageLoadStatus.Ready;
             created.Handle = handle;
-            created.Metadata = metadata;
+            created.Metadata = resolvedMetaLocal;
             _entries[key] = created;
             _handleToKey[handle] = key;
-            RecordNaturalSize(in source, in metadata);
-            resolvedMetadata = metadata;
+            RecordNaturalSize(in source, in resolvedMetaLocal);
+            resolvedMetadata = resolvedMetaLocal;
             return new ImageLookupResult(ImageLoadStatus.Ready, handle);
         }
 
-        if (decodedPtr != 0 && !decoded)
+        if (!decodedOutcome.Success)
         {
-            _decoder.FreeDecoded(decodedPtr);
+            FreeUnstagedPayload(in syncCompletion);
         }
 
         created.Status = ImageLoadStatus.Failed;
@@ -145,65 +153,58 @@ public sealed partial class ImageCacheManager
         return new ImageLookupResult(ImageLoadStatus.Failed, ImageHandle.None);
     }
 
-    private bool TryDecodeSourceSync(
-        in ImageSource source,
-        CacheKey key,
-        out nint decodedPtr,
-        out DecodedImageMetadata metadata)
+    private EmbeddedDecodeOutcome TryDecodeSourceSync(in ImageSource source, CacheKey key)
     {
-        decodedPtr = 0;
-        metadata = default;
-
         switch (source.Kind)
         {
             case ImageSourceKind.Memory:
-                return DecodeEncodedSpan(source.Bytes.Span, key, out decodedPtr, out metadata);
+                return TryDecodeEncodedExtended(
+                    source.Bytes.Span,
+                    key,
+                    out DecodePayloadKind memKind,
+                    out nint memPtr,
+                    out int memLen,
+                    out DecodedImageMetadata memMeta,
+                    out AnimatedImageMetadata memAnim)
+                    ? new EmbeddedDecodeOutcome(true, memPtr, memMeta, (byte)memKind, memAnim, memLen)
+                    : default;
 
             case ImageSourceKind.SvgMarkup:
-                return TryRasterizeSvgMarkup(source.SvgMarkup, key, out decodedPtr, out metadata);
+                return TryRasterizeSvgMarkup(source.SvgMarkup, key, out nint svgPtr, out DecodedImageMetadata svgMeta)
+                    ? new EmbeddedDecodeOutcome(true, svgPtr, svgMeta)
+                    : default;
 
             case ImageSourceKind.Embedded:
                 {
                     using Stream? stream = source.OpenEmbeddedStream();
-                    if (stream is null)
-                    {
-                        return false;
-                    }
-
-                    EmbeddedDecodeOutcome outcome = TryDecodeStreamSync(stream, key);
-                    decodedPtr = outcome.DecodedPtr;
-                    metadata = outcome.Metadata;
-                    return outcome.Success;
+                    return stream is not null ? TryDecodeStreamSync(stream, key) : default;
                 }
 
             case ImageSourceKind.File:
                 {
                     if (string.IsNullOrWhiteSpace(source.Location))
                     {
-                        return false;
+                        return default;
                     }
 
                     string? path = LocalFileImageFetcher.ResolveLocalPath(source.Location);
                     if (path is null)
                     {
-                        return false;
+                        return default;
                     }
 
                     var info = new FileInfo(path);
                     if (info.Length <= 0 || info.Length > _maxDownloadBytes)
                     {
-                        return false;
+                        return default;
                     }
 
                     using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    EmbeddedDecodeOutcome outcome = TryDecodeStreamSync(stream, key);
-                    decodedPtr = outcome.DecodedPtr;
-                    metadata = outcome.Metadata;
-                    return outcome.Success;
+                    return TryDecodeStreamSync(stream, key);
                 }
 
             default:
-                return false;
+                return default;
         }
     }
 
@@ -211,12 +212,7 @@ public sealed partial class ImageCacheManager
     {
         if (stream is UnmanagedMemoryStream ums)
         {
-            if (TryDecodeUnmanagedMemoryStream(ums, key, out nint ptr, out DecodedImageMetadata meta))
-            {
-                return new EmbeddedDecodeOutcome(true, ptr, meta);
-            }
-
-            return default;
+            return TryDecodeUnmanagedMemoryStreamExtended(ums, key);
         }
 
         int initialCap = stream.CanSeek && stream.Length > 0 && stream.Length <= _maxDownloadBytes
@@ -245,9 +241,16 @@ public sealed partial class ImageCacheManager
                 return default;
             }
 
-            if (DecodeEncodedSpan(buffer.WrittenSpan, key, out nint decodedPtr, out DecodedImageMetadata metadata))
+            if (TryDecodeEncodedExtended(
+                    buffer.WrittenSpan,
+                    key,
+                    out DecodePayloadKind pKind,
+                    out nint decodedPtr,
+                    out int byteLen,
+                    out DecodedImageMetadata metadata,
+                    out AnimatedImageMetadata animMeta))
             {
-                return new EmbeddedDecodeOutcome(true, decodedPtr, metadata);
+                return new EmbeddedDecodeOutcome(true, decodedPtr, metadata, (byte)pKind, animMeta, byteLen);
             }
 
             return default;
@@ -301,7 +304,7 @@ public sealed partial class ImageCacheManager
         }
     }
 
-    private readonly struct NaturalSizeKey : IEquatable<NaturalSizeKey>
+    internal readonly struct NaturalSizeKey : IEquatable<NaturalSizeKey>
     {
         public readonly ImageSourceKind Kind;
         public readonly object? ResourceOwner;

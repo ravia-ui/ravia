@@ -7,16 +7,18 @@
 
 use crate::abi::{ColorToken, RaviaImageHandle, ValidatedFramePacket, GPU_LITERAL_PALETTE_TAG};
 use crate::abi_m5b1::{
-    CanvasCommand, CanvasPoint, CANVAS_FLAG_CLOSED_POLYLINE, CANVAS_FLAG_FILL_ACTIVE,
-    CANVAS_FLAG_HAS_STROKE_HALO, CANVAS_FLAG_ROUND_CAPS_JOINS, CANVAS_FLAG_STROKE_ACTIVE,
-    CANVAS_OP_DASHED_LINE, CANVAS_OP_DASHED_RECT, CANVAS_OP_IMAGE_RECT, CANVAS_OP_LINE,
-    CANVAS_OP_OVAL, CANVAS_OP_POLYLINE, CANVAS_OP_POP_CLIP, CANVAS_OP_PUSH_CLIP_RECT,
-    CANVAS_OP_PUSH_CLIP_ROUNDED_RECT, CANVAS_OP_RECT, MAX_CANVAS_CLIP_DEPTH,
+    CanvasCommand, CanvasPoint, CANVAS_FLAG_CLOSED_POLYLINE, CANVAS_FLAG_HAS_STROKE_HALO,
+    CANVAS_FLAG_ROUND_CAPS_JOINS, CANVAS_OP_DASHED_LINE, CANVAS_OP_DASHED_RECT,
+    CANVAS_OP_IMAGE_RECT, CANVAS_OP_LINE, CANVAS_OP_OVAL, CANVAS_OP_PATH, CANVAS_OP_POLYLINE,
+    CANVAS_OP_POP_CLIP, CANVAS_OP_POP_TRANSFORM, CANVAS_OP_PUSH_CLIP_RECT,
+    CANVAS_OP_PUSH_CLIP_ROUNDED_RECT, CANVAS_OP_PUSH_TRANSFORM, CANVAS_OP_RECT, CANVAS_OP_TEXT,
+    MAX_CANVAS_CLIP_DEPTH, MAX_CANVAS_TRANSFORM_DEPTH,
 };
 use crate::layout::PhysicalRect;
 
 use super::canvas_clips::{pack_instance_tag, GpuRoundedClip};
 use super::image_atlas::ContextImageKey;
+use super::pipeline::BlendPipelineKind;
 use super::transform::{
     aabb_intersects_clip, pack_opacity_and_affine_slot, pack_opacity_and_rotation, Transform2D,
 };
@@ -31,8 +33,7 @@ const fn intersect_clip(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 use super::{
-    BatchKind, PrimitiveInstance, SharedRenderer, KIND_DASHED_RRECT, KIND_IMAGE, KIND_OVAL,
-    KIND_QUAD, KIND_SEGMENT,
+    BatchKind, PrimitiveInstance, SharedRenderer, KIND_DASHED_RRECT, KIND_IMAGE, KIND_SEGMENT,
 };
 
 /// `KIND_SEGMENT` aux flag bit 0: round caps (default butt when 0).
@@ -41,9 +42,17 @@ const SEG_FLAG_ROUND_CAPS: u32 = 1 << 0;
 const SEG_FLAG_TRIM_START_JOIN: u32 = 1 << 1;
 
 #[derive(Copy, Clone)]
-struct ClipFrame {
-    clip_rect_px: [f32; 4],
-    rclip_slot: u32,
+pub(super) struct ClipFrame {
+    pub clip_rect_px: [f32; 4],
+    pub rclip_slot: u32,
+}
+
+#[derive(Copy, Clone)]
+struct TransformFrame {
+    transform: Transform2D,
+    packed_fx: u32,
+    use_affine: bool,
+    stroke_scale: f32,
 }
 
 impl SharedRenderer {
@@ -59,6 +68,7 @@ impl SharedRenderer {
         effective_opacity: f32,
         packed_fx: u32,
         use_affine: bool,
+        glyph_count: &mut u32,
     ) {
         let commands = packet.node_canvas_commands(node_index);
         if commands.is_empty() {
@@ -68,7 +78,7 @@ impl SharedRenderer {
         let dpi = packet.dpi_scale;
         let origin_x = lb.x * dpi;
         let origin_y = lb.y * dpi;
-        let stroke_scale = if use_affine {
+        let base_stroke_scale = if use_affine {
             dpi
         } else {
             dpi * transform.uniform_scale()
@@ -80,8 +90,17 @@ impl SharedRenderer {
         }; MAX_CANVAS_CLIP_DEPTH + 1];
         let mut depth: usize = 0;
 
+        let mut xform_stack = [TransformFrame {
+            transform,
+            packed_fx,
+            use_affine,
+            stroke_scale: base_stroke_scale,
+        }; MAX_CANVAS_TRANSFORM_DEPTH + 1];
+        let mut xform_depth: usize = 0;
+
         for cmd in commands {
             let active_clip = clip_stack[depth];
+            let xf = xform_stack[xform_depth];
             match cmd.op {
                 CANVAS_OP_PUSH_CLIP_RECT if depth < MAX_CANVAS_CLIP_DEPTH => {
                     depth += 1;
@@ -91,8 +110,8 @@ impl SharedRenderer {
                         origin_y,
                         dpi,
                         active_clip,
-                        transform,
-                        use_affine,
+                        xf.transform,
+                        xf.use_affine,
                     );
                 }
                 CANVAS_OP_PUSH_CLIP_ROUNDED_RECT if depth < MAX_CANVAS_CLIP_DEPTH => {
@@ -103,37 +122,64 @@ impl SharedRenderer {
                         origin_y,
                         dpi,
                         active_clip,
-                        transform,
-                        use_affine,
+                        xf.transform,
+                        xf.use_affine,
                     );
                 }
                 CANVAS_OP_POP_CLIP => {
                     depth = depth.saturating_sub(1);
                 }
-                CANVAS_OP_RECT => {
-                    self.emit_canvas_rect(
+                CANVAS_OP_PUSH_TRANSFORM if xform_depth < MAX_CANVAS_TRANSFORM_DEPTH => {
+                    let (next_t, next_fx, next_affine) = self.push_canvas_transform(
                         cmd,
                         origin_x,
                         origin_y,
                         dpi,
-                        stroke_scale,
+                        xf.transform,
+                        effective_opacity,
+                    );
+                    let next_stroke = if next_affine {
+                        dpi
+                    } else {
+                        dpi * next_t.uniform_scale()
+                    };
+                    xform_depth += 1;
+                    xform_stack[xform_depth] = TransformFrame {
+                        transform: next_t,
+                        packed_fx: next_fx,
+                        use_affine: next_affine,
+                        stroke_scale: next_stroke,
+                    };
+                }
+                CANVAS_OP_POP_TRANSFORM => {
+                    xform_depth = xform_depth.saturating_sub(1);
+                }
+                CANVAS_OP_RECT => {
+                    self.emit_canvas_rect_m8b(
+                        packet,
+                        cmd,
+                        origin_x,
+                        origin_y,
+                        dpi,
+                        xf.stroke_scale,
                         active_clip,
-                        transform,
-                        packed_fx,
-                        use_affine,
+                        xf.transform,
+                        xf.packed_fx,
+                        xf.use_affine,
                     );
                 }
                 CANVAS_OP_OVAL => {
-                    self.emit_canvas_oval(
+                    self.emit_canvas_oval_m8b(
+                        packet,
                         cmd,
                         origin_x,
                         origin_y,
                         dpi,
-                        stroke_scale,
+                        xf.stroke_scale,
                         active_clip,
-                        transform,
-                        packed_fx,
-                        use_affine,
+                        xf.transform,
+                        xf.packed_fx,
+                        xf.use_affine,
                     );
                 }
                 CANVAS_OP_LINE | CANVAS_OP_DASHED_LINE => {
@@ -142,11 +188,11 @@ impl SharedRenderer {
                         origin_x,
                         origin_y,
                         dpi,
-                        stroke_scale,
+                        xf.stroke_scale,
                         active_clip,
-                        transform,
-                        packed_fx,
-                        use_affine,
+                        xf.transform,
+                        xf.packed_fx,
+                        xf.use_affine,
                     );
                 }
                 CANVAS_OP_DASHED_RECT => {
@@ -155,11 +201,11 @@ impl SharedRenderer {
                         origin_x,
                         origin_y,
                         dpi,
-                        stroke_scale,
+                        xf.stroke_scale,
                         active_clip,
-                        transform,
-                        packed_fx,
-                        use_affine,
+                        xf.transform,
+                        xf.packed_fx,
+                        xf.use_affine,
                     );
                 }
                 CANVAS_OP_POLYLINE => {
@@ -169,12 +215,12 @@ impl SharedRenderer {
                         origin_x,
                         origin_y,
                         dpi,
-                        stroke_scale,
+                        xf.stroke_scale,
                         active_clip,
-                        transform,
+                        xf.transform,
                         effective_opacity,
-                        packed_fx,
-                        use_affine,
+                        xf.packed_fx,
+                        xf.use_affine,
                     );
                 }
                 CANVAS_OP_IMAGE_RECT => {
@@ -184,12 +230,40 @@ impl SharedRenderer {
                         origin_x,
                         origin_y,
                         dpi,
-                        stroke_scale,
+                        xf.stroke_scale,
                         active_clip,
-                        transform,
+                        xf.transform,
                         effective_opacity,
-                        packed_fx,
-                        use_affine,
+                        xf.packed_fx,
+                        xf.use_affine,
+                    );
+                }
+                CANVAS_OP_PATH => {
+                    self.emit_canvas_path(
+                        packet,
+                        cmd,
+                        origin_x,
+                        origin_y,
+                        dpi,
+                        active_clip,
+                        xf.transform,
+                        effective_opacity,
+                    );
+                }
+                CANVAS_OP_TEXT => {
+                    self.emit_canvas_text(
+                        ctx,
+                        packet,
+                        cmd,
+                        origin_x,
+                        origin_y,
+                        dpi,
+                        active_clip,
+                        xf.transform,
+                        effective_opacity,
+                        xf.packed_fx,
+                        xf.use_affine,
+                        glyph_count,
                     );
                 }
                 _ => {}
@@ -364,174 +438,6 @@ impl SharedRenderer {
             transform,
             packed_fx,
             use_affine,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn emit_canvas_rect(
-        &mut self,
-        cmd: &CanvasCommand,
-        origin_x: f32,
-        origin_y: f32,
-        dpi: f32,
-        stroke_scale: f32,
-        clip: ClipFrame,
-        transform: Transform2D,
-        packed_fx: u32,
-        use_affine: bool,
-    ) {
-        let local = PhysicalRect {
-            x: cmd.params[0].mul_add(dpi, origin_x),
-            y: cmd.params[1].mul_add(dpi, origin_y),
-            width: cmd.params[2].max(0.0) * dpi,
-            height: cmd.params[3].max(0.0) * dpi,
-        };
-        if local.width <= 0.0 || local.height <= 0.0 {
-            return;
-        }
-        let (mapped, aabb) = transform.map_physical_rect_for_gpu(local, use_affine);
-        if !aabb_intersects_clip(aabb, clip.clip_rect_px) {
-            return;
-        }
-        let fill_active = (cmd.flags & CANVAS_FLAG_FILL_ACTIVE) != 0 && cmd.color.is_visible();
-        let stroke_active = (cmd.flags & CANVAS_FLAG_STROKE_ACTIVE) != 0
-            && cmd.stroke_color.is_visible()
-            && cmd.params[8] > 0.0;
-        if !fill_active && !stroke_active {
-            return;
-        }
-
-        let fill_tok = if fill_active {
-            cmd.color
-        } else {
-            ColorToken {
-                palette_index: 0,
-                reserved: 0,
-                literal_rgba8: 0,
-            }
-        };
-        let stroke_tok = if stroke_active {
-            cmd.stroke_color
-        } else {
-            ColorToken {
-                palette_index: 0,
-                reserved: 0,
-                literal_rgba8: 0,
-            }
-        };
-        let border_px = if stroke_active {
-            (cmd.params[8] * stroke_scale).max(1.0)
-        } else {
-            0.0
-        };
-        let radii = [
-            cmd.params[4].max(0.0) * stroke_scale,
-            cmd.params[5].max(0.0) * stroke_scale,
-            cmd.params[6].max(0.0) * stroke_scale,
-            cmd.params[7].max(0.0) * stroke_scale,
-        ];
-        let tag = pack_instance_tag(
-            KIND_QUAD,
-            fill_tok.gpu_palette_tag(),
-            stroke_tok.gpu_palette_tag(),
-            0,
-            clip.rclip_slot,
-        );
-        self.push_instance(
-            PrimitiveInstance {
-                rect_px: [mapped.x, mapped.y, mapped.width, mapped.height],
-                radii_or_uv: radii,
-                clip_rect_px: clip.clip_rect_px,
-                params: [border_px, border_px, border_px, border_px],
-                packed_colors: [
-                    tag,
-                    fill_tok.literal_rgba8,
-                    stroke_tok.literal_rgba8,
-                    packed_fx,
-                ],
-            },
-            BatchKind::Primary,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn emit_canvas_oval(
-        &mut self,
-        cmd: &CanvasCommand,
-        origin_x: f32,
-        origin_y: f32,
-        dpi: f32,
-        stroke_scale: f32,
-        clip: ClipFrame,
-        transform: Transform2D,
-        packed_fx: u32,
-        use_affine: bool,
-    ) {
-        let local = PhysicalRect {
-            x: cmd.params[0].mul_add(dpi, origin_x),
-            y: cmd.params[1].mul_add(dpi, origin_y),
-            width: cmd.params[2].max(0.0) * dpi,
-            height: cmd.params[3].max(0.0) * dpi,
-        };
-        if local.width <= 0.0 || local.height <= 0.0 {
-            return;
-        }
-        let (mapped, aabb) = transform.map_physical_rect_for_gpu(local, use_affine);
-        if !aabb_intersects_clip(aabb, clip.clip_rect_px) {
-            return;
-        }
-        let fill_active = (cmd.flags & CANVAS_FLAG_FILL_ACTIVE) != 0 && cmd.color.is_visible();
-        let stroke_active = (cmd.flags & CANVAS_FLAG_STROKE_ACTIVE) != 0
-            && cmd.stroke_color.is_visible()
-            && cmd.params[4] > 0.0;
-        if !fill_active && !stroke_active {
-            return;
-        }
-
-        let fill_tok = if fill_active {
-            cmd.color
-        } else {
-            ColorToken {
-                palette_index: 0,
-                reserved: 0,
-                literal_rgba8: 0,
-            }
-        };
-        let stroke_tok = if stroke_active {
-            cmd.stroke_color
-        } else {
-            ColorToken {
-                palette_index: 0,
-                reserved: 0,
-                literal_rgba8: 0,
-            }
-        };
-        let stroke_px = if stroke_active {
-            (cmd.params[4] * stroke_scale).max(1.0)
-        } else {
-            0.0
-        };
-        let tag = pack_instance_tag(
-            KIND_OVAL,
-            fill_tok.gpu_palette_tag(),
-            stroke_tok.gpu_palette_tag(),
-            0,
-            clip.rclip_slot,
-        );
-        self.push_instance(
-            PrimitiveInstance {
-                rect_px: [mapped.x, mapped.y, mapped.width, mapped.height],
-                radii_or_uv: [0.0; 4],
-                clip_rect_px: clip.clip_rect_px,
-                params: [stroke_px, 0.0, 0.0, 0.0],
-                packed_colors: [
-                    tag,
-                    fill_tok.literal_rgba8,
-                    stroke_tok.literal_rgba8,
-                    packed_fx,
-                ],
-            },
-            BatchKind::Primary,
         );
     }
 
@@ -831,10 +737,18 @@ impl SharedRenderer {
             tier_flag,
             clip.rclip_slot,
         );
+        let blend = BlendPipelineKind::from_u8(cmd.flags_blend_mode());
         let batch_kind = if resolved.is_standalone {
-            BatchKind::StandaloneImage(ContextImageKey { context_id, handle })
-        } else {
+            let key = ContextImageKey { context_id, handle };
+            if blend == BlendPipelineKind::SrcOver {
+                BatchKind::StandaloneImage(key)
+            } else {
+                BatchKind::StandaloneImageBlended(key, blend)
+            }
+        } else if blend == BlendPipelineKind::SrcOver {
             BatchKind::Primary
+        } else {
+            BatchKind::PrimaryBlended(blend)
         };
         self.push_instance(
             PrimitiveInstance {

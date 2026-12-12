@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class MotionEngineTests
 {
     private sealed class RecordingRenderer : IFrameRenderer
@@ -532,7 +533,11 @@ public sealed class MotionEngineTests
         var nativeHosts = new NativeHostManager();
         scene.AttachNativeHostManager(nativeHosts);
 
-        // Warm up initial frames, toggle highlight to trigger all transition channels, and warm up HitTester.
+        // Warm up initial frames, toggle highlight both ways to warm all transition channels, and warm up HitTester.
+        _ = loop.StepIfDirty();
+        root.TriggerHighlight(true);
+        _ = loop.StepIfDirty();
+        root.TriggerHighlight(false);
         _ = loop.StepIfDirty();
         root.TriggerHighlight(true);
         _ = loop.StepIfDirty();
@@ -541,6 +546,7 @@ public sealed class MotionEngineTests
             _ = loop.TickAnimations(0.016f);
             _ = loop.StepIfDirty();
             _ = HitTester.HitTest(arena, 50f, 20f, InteractionFlags.Clickable);
+            _ = scene.SyncNativeHosts(arena, hostVisible: true);
             _ = arena.BuildPacket();
         }
 

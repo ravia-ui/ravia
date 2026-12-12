@@ -135,7 +135,10 @@ impl RaviaSurface {
         .ok_or(RaviaStatus::GpuInitFailed)?;
 
         let required_limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let optional_features = adapter.features() & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
+        let optional_features = adapter.features()
+            & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                | wgpu::Features::TEXTURE_COMPRESSION_BC
+                | wgpu::Features::TEXTURE_COMPRESSION_ASTC);
         #[cfg(target_os = "android")]
         let (device, queue) = super::viewport_vulkan::open_android_vulkan_device(
             &adapter,
@@ -276,6 +279,12 @@ impl RaviaSurface {
     #[must_use]
     pub fn image_cache_stats(&self) -> RaviaImageCacheStats {
         self.renderer.image_cache_stats()
+    }
+
+    /// Returns a bitmask of GPU-supported compressed texture families (`bit 0 = BC7`, `bit 1 = ASTC`).
+    #[must_use]
+    pub fn supported_compressed_format_mask(&self) -> u32 {
+        self.renderer.supported_compressed_format_mask()
     }
 
     /// Immutable access to the underlying [`SharedRenderer`] (used by viewport FFI).

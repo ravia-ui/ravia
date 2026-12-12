@@ -1,0 +1,43 @@
+@using Ravia.Maps
+@using Ravia.Navigation
+@using Ravia.Video
+@using Ravia.Web
+@using Ravia.Web.Bridges
+@implements ICanDeactivate
+@inject IBrowserHistory? History
+@inject IBroadcastChannel? SyncChannel
+
+<Col Class="p-6 gap-4 bg-surface text-primary">
+    <Row Class="items-center justify-between gap-3">
+        <Text Class="text-2xl font-bold">Ravia Web Showcase</Text>
+        <Row Class="items-center gap-2">
+            <Box Class="relative">
+                <Button Class="px-4 py-2 rounded-lg bg-accent text-white" OnClick="@Increment">
+                    Clicks: @_count
+                </Button>
+                <Tooltip Placement="@OverlayPlacement.BottomStart">
+                    <Text>Anchored with CSS Anchor Positioning (0 JS layout measurements)</Text>
+                </Tooltip>
+            </Box>
+            <Button Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary" OnClick="@TogglePopover">
+                Toggle Popover
+            </Button>
+        </Row>
+    </Row>
+
+    <Box Class="relative">
+        <TextInput @bind-Value="_note" Placeholder="Type to dirty form (guards beforeunload)..." Class="p-2 rounded border" />
+        <Popover Open="@_popoverOpen" Placement="@OverlayPlacement.BottomStart">
+            <Box Class="p-3 rounded-xl bg-surface-elevated shadow-md">
+                <Text>Anchored popover — zero 1-frame flicker!</Text>
+            </Box>
+        </Popover>
+    </Box>
+
+    <Video Source="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" ShowControls="true" Class="w-full h-[220px] rounded-xl" />
+    <MapView Controller="@_mapController" Class="w-full h-[220px] rounded-xl">
+        <MapMarker Latitude="52.2297" Longitude="21.0122" AriaLabel="Warsaw HQ">
+            <Text>Warsaw HQ</Text>
+        </MapMarker>
+    </MapView>
+</Col>

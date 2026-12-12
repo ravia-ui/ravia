@@ -453,6 +453,21 @@ fn rrect_perimeter_pos(p: vec2<f32>, half_size: vec2<f32>, raw_r: f32) -> f32 {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    return eval_fragment(in, false);
+}
+
+@fragment
+fn fs_main_premul(in: VertexOutput) -> @location(0) vec4<f32> {
+    let kind = in.packed_colors.x & 0x0Fu;
+    let tex_tier = (in.packed_colors.x >> 24u) & 0xFFu;
+    let c = eval_fragment(in, true);
+    if (kind == 3u && tex_tier == 2u) || (kind == 2u && tex_tier == 1u) {
+        return c;
+    }
+    return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+fn eval_fragment(in: VertexOutput, premul_out: bool) -> vec4<f32> {
     // Hierarchical clip rect enforcement (`OverflowMode::Clip`), including zero-area collapsed rects.
     if in.clip_rect_px.z <= in.clip_rect_px.x ||
        in.clip_rect_px.w <= in.clip_rect_px.y ||
@@ -504,12 +519,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
         let tex_tier = (in.packed_colors.x >> 24u) & 0xFFu;
         if tex_tier == 1u {
-            // Premultiplied `Rgba8Unorm` color emoji atlas: unpremultiply before straight-alpha blend,
-            // scaling alpha by both hierarchical `VisualEffect.Opacity` and `primary_color.a`.
+            // Premultiplied `Rgba8Unorm` color emoji atlas: keep premultiplied in `fs_main_premul`
+            // or unpremultiply before straight-alpha blend in `fs_main`.
             let texel = textureSampleLevel(color_glyph_atlas, glyph_sampler, in.uv, 0.0);
-            let out_alpha = texel.a * primary_color.a * opacity * fade;
+            let scale_a = primary_color.a * opacity * fade;
+            let out_alpha = texel.a * scale_a;
             if out_alpha <= 0.001 {
                 discard;
+            }
+            if premul_out {
+                return vec4<f32>(texel.rgb * scale_a, out_alpha);
             }
             let rgb = texel.rgb / max(texel.a, 1e-5);
             return vec4<f32>(rgb, out_alpha);
@@ -544,12 +563,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             texel = textureSampleLevel(image_atlas, image_sampler, uv_clamped, 0.0);
         }
 
-        let final_a = texel.a * outer_alpha * opacity;
+        let mask_a = outer_alpha * opacity;
+        let final_a = texel.a * mask_a;
         if final_a <= 0.001 {
             discard;
         }
         var rgb = texel.rgb;
         if tex_tier == 2u {
+            if premul_out {
+                // Keep exact premultiplied alpha for `tiny-skia` vector layers & blended compositing.
+                return vec4<f32>(texel.rgb * mask_a, final_a);
+            }
             // Unpremultiply premultiplied-alpha offscreen viewport textures before straight-alpha blend.
             rgb = texel.rgb / max(texel.a, 1e-5);
         }
@@ -609,12 +633,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     if kind == 5u {
-        // kind == 5u: Analytic oval / ellipse / circle with optional fill + constant-width AA stroke.
+        // kind == 5u: Analytic oval / ellipse / circle with optional gradient fill + constant-width AA stroke.
         let half_size = max(in.rect_px.zw * 0.5, vec2<f32>(0.5));
         let dist = sd_ellipse_norm(in.local_px, half_size);
         let outer_alpha = clamp(0.5 - dist * aa, 0.0, 1.0);
         if outer_alpha <= 0.001 {
             discard;
+        }
+        var oval_fill = primary_color;
+        let grad_slot = (in.packed_colors.x >> 24u) & 0xFFu;
+        if grad_slot != 0u {
+            let grad_color = eval_gradient(grad_slot - 1u, in.local_px, half_size);
+            if primary_color.a > 0.001 {
+                let under_a = primary_color.a * (1.0 - grad_color.a);
+                let combined_a = grad_color.a + under_a;
+                let combined_rgb = (grad_color.rgb * grad_color.a + primary_color.rgb * under_a) / max(combined_a, 1e-5);
+                oval_fill = vec4<f32>(combined_rgb, combined_a);
+            } else {
+                oval_fill = grad_color;
+            }
         }
         let stroke_w = max(0.0, in.params.x);
         if stroke_w > 0.0 {
@@ -622,20 +659,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             let inner_dist = dist + stroke_w;
             let stroke_mix = clamp(0.5 + inner_dist * aa, 0.0, 1.0);
             let stroke_a = stroke_color.a * stroke_mix;
-            let fill_under_a = primary_color.a * (1.0 - stroke_a);
+            let fill_under_a = oval_fill.a * (1.0 - stroke_a);
             let combined_a = stroke_a + fill_under_a;
             let final_a = combined_a * outer_alpha * opacity;
             if final_a <= 0.001 {
                 discard;
             }
-            let rgb = (stroke_color.rgb * stroke_a + primary_color.rgb * fill_under_a) / max(combined_a, 1e-5);
+            let rgb = (stroke_color.rgb * stroke_a + oval_fill.rgb * fill_under_a) / max(combined_a, 1e-5);
             return vec4<f32>(rgb, final_a);
         }
-        let final_a = primary_color.a * outer_alpha * opacity;
+        let final_a = oval_fill.a * outer_alpha * opacity;
         if final_a <= 0.001 {
             discard;
         }
-        return vec4<f32>(primary_color.rgb, final_a);
+        return vec4<f32>(oval_fill.rgb, final_a);
     }
 
     if kind == 6u {

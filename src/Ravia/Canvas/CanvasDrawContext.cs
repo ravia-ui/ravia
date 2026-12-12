@@ -4,48 +4,83 @@ namespace Ravia;
 /// Stack-only, zero-GC 2D vector drawing surface writing blittable <see cref="CanvasCommand"/> and
 /// <see cref="CanvasPoint"/> entries straight into the active <see cref="FrameArena"/> half-arena.
 /// </summary>
-public unsafe ref struct CanvasDrawContext
+public unsafe ref partial struct CanvasDrawContext
 {
     private readonly CanvasCommand* _commands;
     private readonly CanvasPoint* _points;
+    private readonly GradientSpec* _gradients;
+    private readonly byte* _utf8Base;
+    private readonly FrameArena? _arena;
+    private readonly uint _generation;
     private readonly uint _cmdStart;
     private uint _cmdCount;
     private uint _pointCount;
+    private uint _gradientCount;
+    private uint _utf8ByteCount;
     private int _clipDepth;
+    private int _transformDepth;
+    private int _overflowClipDepth;
+    private int _overflowTransformDepth;
     private bool _truncated;
 
     internal CanvasDrawContext(
         CanvasCommand* commands,
         CanvasPoint* points,
+        GradientSpec* gradients,
+        byte* utf8Base,
+        FrameArena? arena,
+        uint generation,
         uint currentCommandCount,
-        uint currentPointCount)
+        uint currentPointCount,
+        uint currentGradientCount,
+        uint currentUtf8ByteCount)
     {
         _commands = commands;
         _points = points;
+        _gradients = gradients;
+        _utf8Base = utf8Base;
+        _arena = arena;
+        _generation = generation;
         _cmdStart = currentCommandCount;
         _cmdCount = currentCommandCount;
         _pointCount = currentPointCount;
+        _gradientCount = currentGradientCount;
+        _utf8ByteCount = currentUtf8ByteCount;
         _clipDepth = 0;
+        _transformDepth = 0;
+        _overflowClipDepth = 0;
+        _overflowTransformDepth = 0;
         _truncated = false;
     }
+
+    internal readonly bool IsActive => _commands != null;
 
     /// <summary>Number of commands emitted into the owning <c>&lt;Canvas&gt;</c> node.</summary>
     public readonly uint EmittedCommandCount => _cmdCount - _cmdStart;
 
-    /// <summary>True when one or more draw commands or polyline points exceeded <see cref="FrameArena"/> capacity.</summary>
+    /// <summary>True when one or more draw commands, path points, gradients, or UTF-8 text exceeded <see cref="FrameArena"/> capacity.</summary>
     public readonly bool Truncated => _truncated;
 
     internal readonly uint FinalCommandCount => _cmdCount;
     internal readonly uint FinalPointCount => _pointCount;
+    internal readonly uint FinalGradientCount => _gradientCount;
+    internal readonly uint FinalUtf8ByteCount => _utf8ByteCount;
     internal readonly uint CommandStart => _cmdStart;
+    internal readonly byte* Utf8BasePointer => _utf8Base;
+    internal readonly FrameArena? Arena => _arena;
+    internal readonly uint Generation => _generation;
+    internal readonly uint CurrentUtf8ByteCount => _utf8ByteCount;
+    internal readonly bool CanAcceptText =>
+        _utf8Base != null &&
+        (_arena is null || _arena.IsBuilderActive(_generation));
 
     /// <summary>Fills an axis-aligned rectangle (optionally rounded with uniform <paramref name="radius"/>).</summary>
-    public void FillRect(float x, float y, float width, float height, ColorToken fill, float radius = 0f) =>
-        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill, stroke: default, strokeWidth: 0f);
+    public void FillRect(float x, float y, float width, float height, ColorToken fill, float radius = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver) =>
+        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill, stroke: default, strokeWidth: 0f, blendMode);
 
     /// <summary>Strokes an axis-aligned rectangle outline (optionally rounded with uniform <paramref name="radius"/>).</summary>
-    public void StrokeRect(float x, float y, float width, float height, ColorToken stroke, float strokeWidth, float radius = 0f) =>
-        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill: default, stroke, strokeWidth);
+    public void StrokeRect(float x, float y, float width, float height, ColorToken stroke, float strokeWidth, float radius = 0f, CanvasBlendMode blendMode = CanvasBlendMode.SrcOver) =>
+        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill: default, stroke, strokeWidth, blendMode);
 
     /// <summary>Draws a sharp rectangle with optional <paramref name="fill"/> and/or <paramref name="stroke"/>.</summary>
     public void DrawRect(
@@ -55,8 +90,9 @@ public unsafe ref struct CanvasDrawContext
         float height,
         ColorToken fill = default,
         ColorToken stroke = default,
-        float strokeWidth = 0f) =>
-        DrawRoundedRect(x, y, width, height, Corners.Zero, fill, stroke, strokeWidth);
+        float strokeWidth = 0f,
+        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver) =>
+        DrawRoundedRect(x, y, width, height, Corners.Zero, fill, stroke, strokeWidth, blendMode);
 
     /// <summary>Draws a rounded rectangle with uniform <paramref name="radius"/> and optional fill and/or stroke.</summary>
     public void DrawRoundedRect(
@@ -67,8 +103,9 @@ public unsafe ref struct CanvasDrawContext
         float radius,
         ColorToken fill = default,
         ColorToken stroke = default,
-        float strokeWidth = 0f) =>
-        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill, stroke, strokeWidth);
+        float strokeWidth = 0f,
+        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver) =>
+        DrawRoundedRect(x, y, width, height, Corners.All(radius), fill, stroke, strokeWidth, blendMode);
 
     /// <summary>Draws an asymmetric rounded rectangle with optional fill and/or stroke in a single GPU command.</summary>
     public void DrawRoundedRect(
@@ -79,7 +116,8 @@ public unsafe ref struct CanvasDrawContext
         Corners radii,
         ColorToken fill = default,
         ColorToken stroke = default,
-        float strokeWidth = 0f)
+        float strokeWidth = 0f,
+        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
         if (!AreFinite(x, y, width, height) || width <= 0f || height <= 0f)
         {
@@ -107,6 +145,7 @@ public unsafe ref struct CanvasDrawContext
         {
             Op = CanvasOp.Rect,
             Flags = flags,
+            Aux = CanvasCommand.PackShapeAux(0, blendMode),
             Color = fill,
             StrokeColor = stroke,
             P0 = x,
@@ -129,7 +168,8 @@ public unsafe ref struct CanvasDrawContext
         float height,
         ColorToken fill = default,
         ColorToken stroke = default,
-        float strokeWidth = 0f)
+        float strokeWidth = 0f,
+        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
         if (!AreFinite(x, y, width, height) || width <= 0f || height <= 0f)
         {
@@ -157,6 +197,7 @@ public unsafe ref struct CanvasDrawContext
         {
             Op = CanvasOp.Oval,
             Flags = flags,
+            Aux = CanvasCommand.PackShapeAux(0, blendMode),
             Color = fill,
             StrokeColor = stroke,
             P0 = x,
@@ -174,7 +215,8 @@ public unsafe ref struct CanvasDrawContext
         float radius,
         ColorToken fill = default,
         ColorToken stroke = default,
-        float strokeWidth = 0f)
+        float strokeWidth = 0f,
+        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
         if (!float.IsFinite(radius) || radius <= 0f)
         {
@@ -182,7 +224,7 @@ public unsafe ref struct CanvasDrawContext
         }
 
         float d = radius * 2f;
-        DrawOval(cx - radius, cy - radius, d, d, fill, stroke, strokeWidth);
+        DrawOval(cx - radius, cy - radius, d, d, fill, stroke, strokeWidth, blendMode);
     }
 
     /// <summary>Draws a solid line segment from (<paramref name="x0"/>, <paramref name="y0"/>) to (<paramref name="x1"/>, <paramref name="y1"/>).</summary>
@@ -316,7 +358,7 @@ public unsafe ref struct CanvasDrawContext
             return;
         }
 
-        if (!HasCommandSlotForDraw())
+        if (!HasCommandSlotForDraw() || _points == null)
         {
             _truncated = true;
             return;
@@ -396,7 +438,8 @@ public unsafe ref struct CanvasDrawContext
         float srcWidth = 1f,
         float srcHeight = 1f,
         float cornerRadius = 0f,
-        float opacity = 1f)
+        float opacity = 1f,
+        CanvasBlendMode blendMode = CanvasBlendMode.SrcOver)
     {
         if (!handle.IsValid || !AreFinite(dstX, dstY, dstWidth, dstHeight) || dstWidth <= 0f || dstHeight <= 0f)
         {
@@ -420,6 +463,7 @@ public unsafe ref struct CanvasDrawContext
         Emit(new CanvasCommand
         {
             Op = CanvasOp.ImageRect,
+            Flags = CanvasCommand.PackBlendModeFlags(blendMode),
             Aux = CanvasCommand.EncodeInvertedOpacity(opacity),
             U0 = handle.Id,
             U1 = handle.Generation,
@@ -438,16 +482,18 @@ public unsafe ref struct CanvasDrawContext
     /// <summary>Pushes a local axis-aligned clip rectangle onto the canvas clip stack.</summary>
     public void PushClipRect(float x, float y, float width, float height)
     {
-        if (!AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
+        if (_commands == null || !AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
         {
             _truncated = true;
+            _overflowClipDepth++;
             return;
         }
 
-        // Reserve command slots for this push AND its matching PopClip so truncation can never unbalance clips.
-        if ((ulong)_cmdCount + (uint)_clipDepth + 2 > FrameArena.MaxCanvasCommands)
+        // Reserve command slots for this push AND all pending PopClip + PopTransform slots so truncation can never unbalance stacks.
+        if ((ulong)_cmdCount + (uint)_clipDepth + (uint)_transformDepth + 2 > FrameArena.MaxCanvasCommands)
         {
             _truncated = true;
+            _overflowClipDepth++;
             return;
         }
 
@@ -469,15 +515,17 @@ public unsafe ref struct CanvasDrawContext
     /// <summary>Pushes a local asymmetric rounded clip rectangle onto the canvas clip stack.</summary>
     public void PushClipRoundedRect(float x, float y, float width, float height, Corners radii)
     {
-        if (!AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
+        if (_commands == null || !AreFinite(x, y, width, height) || _clipDepth >= FrameArena.MaxCanvasClipDepth)
         {
             _truncated = true;
+            _overflowClipDepth++;
             return;
         }
 
-        if ((ulong)_cmdCount + (uint)_clipDepth + 2 > FrameArena.MaxCanvasCommands)
+        if ((ulong)_cmdCount + (uint)_clipDepth + (uint)_transformDepth + 2 > FrameArena.MaxCanvasCommands)
         {
             _truncated = true;
+            _overflowClipDepth++;
             return;
         }
 
@@ -499,12 +547,18 @@ public unsafe ref struct CanvasDrawContext
     /// <summary>Pops the innermost clip rectangle or rounded clip from the canvas clip stack.</summary>
     public void PopClip()
     {
+        if (_overflowClipDepth > 0)
+        {
+            _overflowClipDepth--;
+            return;
+        }
+
         if (_clipDepth <= 0)
         {
             return;
         }
 
-        if (_cmdCount < FrameArena.MaxCanvasCommands)
+        if (_commands != null && _cmdCount < FrameArena.MaxCanvasCommands)
         {
             _commands[_cmdCount++] = new CanvasCommand { Op = CanvasOp.PopClip };
         }
@@ -512,9 +566,16 @@ public unsafe ref struct CanvasDrawContext
         _clipDepth--;
     }
 
-    /// <summary>Automatically balances any unclosed <see cref="PushClipRect"/>/<see cref="PushClipRoundedRect(float, float, float, float, float)"/> calls at canvas end.</summary>
+    /// <summary>Automatically balances any unclosed clip and transform pushes at canvas end.</summary>
     internal void AutoBalanceClips()
     {
+        _overflowTransformDepth = 0;
+        _overflowClipDepth = 0;
+        while (_transformDepth > 0)
+        {
+            PopTransform();
+        }
+
         while (_clipDepth > 0)
         {
             PopClip();
@@ -522,11 +583,12 @@ public unsafe ref struct CanvasDrawContext
     }
 
     private readonly bool HasCommandSlotForDraw() =>
-        (ulong)_cmdCount + (uint)_clipDepth + 1 <= FrameArena.MaxCanvasCommands;
+        _commands != null &&
+        (ulong)_cmdCount + (uint)_clipDepth + (uint)_transformDepth + 1 <= FrameArena.MaxCanvasCommands;
 
     private void Emit(in CanvasCommand cmd)
     {
-        if (!HasCommandSlotForDraw())
+        if (!HasCommandSlotForDraw() || _points == null)
         {
             _truncated = true;
             return;

@@ -10,6 +10,8 @@ use etagere::{size2, AllocId, BucketedAtlasAllocator};
 use crate::abi::{ElementNode, RaviaImageCacheStats, RaviaImageHandle, ELEMENT_KIND_IMAGE};
 use crate::image_cache::ImageStagingStore;
 
+use super::image_atlas_compressed::{create_rgba8_texture, write_rgba8_full};
+
 /// Initial dimension of the lazy small-image shelf atlas (`1024 × 1024 × 4 = 4 MiB`).
 pub const IMAGE_ATLAS_INITIAL_DIM: u32 = 1024;
 
@@ -59,27 +61,31 @@ struct AtlasTileEntry {
     last_used_frame: u64,
 }
 
-struct StandaloneEntry {
-    _texture: wgpu::Texture,
-    bind_group: wgpu::BindGroup,
-    natural_width: u32,
-    natural_height: u32,
-    byte_size: u64,
-    last_used_frame: u64,
+pub(super) struct StandaloneEntry {
+    pub(super) texture: wgpu::Texture,
+    pub(super) bind_group: wgpu::BindGroup,
+    pub(super) natural_width: u32,
+    pub(super) natural_height: u32,
+    pub(super) phys_width: u32,
+    pub(super) phys_height: u32,
+    pub(super) pixel_format: crate::image_cache::ImagePixelFormat,
+    pub(super) uv_rect: [f32; 4],
+    pub(super) byte_size: u64,
+    pub(super) last_used_frame: u64,
 }
 
 /// Bounded, frame-pinned 2-tier GPU image texture cache owned by `SharedRenderer`.
 pub struct ImageGpuCache {
     renderer_id: u64,
-    budget_bytes: u64,
-    max_texture_dim: u32,
+    pub(super) budget_bytes: u64,
+    pub(super) max_texture_dim: u32,
     atlas_texture: wgpu::Texture,
     atlas_allocated: bool,
     atlas_dim: u32,
     atlas_allocator: Option<BucketedAtlasAllocator>,
     atlas_tiles: BTreeMap<ContextImageKey, AtlasTileEntry>,
-    standalone_textures: BTreeMap<ContextImageKey, StandaloneEntry>,
-    standalone_bytes: u64,
+    pub(super) standalone_textures: BTreeMap<ContextImageKey, StandaloneEntry>,
+    pub(super) standalone_bytes: u64,
     dummy_standalone_bind_group: wgpu::BindGroup,
     gutter_scratch: Vec<u8>,
     pending_ids_scratch: Vec<u32>,
@@ -228,6 +234,7 @@ impl ImageGpuCache {
 
     /// Drains explicitly released handles and pending staged uploads from `store` onto the GPU.
     /// Returns `true` if `atlas_texture` was newly allocated or reset (requiring `@group(0)` rebuild).
+    #[allow(clippy::too_many_lines)]
     pub fn sync_from_store(
         &mut self,
         device: &wgpu::Device,
@@ -249,13 +256,18 @@ impl ImageGpuCache {
             self.remove_entry_without_eviction_record(key);
         }
 
-        // 2. Upload newly staged images and drop CPU staging bytes immediately upon GPU transfer.
+        // 2. Upload newly staged images and drop CPU staging bytes immediately upon GPU transfer
+        //    (recycling the Vec capacity for animated standalone handles to keep ticks allocation-free).
         store.take_pending_uploads(&mut self.pending_ids_scratch);
         for i in 0..self.pending_ids_scratch.len() {
             let id = self.pending_ids_scratch[i];
             let Some(entry) = store.get_mut(id) else {
                 continue;
             };
+            if !entry.has_pending_upload {
+                continue;
+            }
+            entry.has_pending_upload = false;
             let Some(rgba) = entry.pending_rgba8.take() else {
                 continue;
             };
@@ -265,17 +277,24 @@ impl ImageGpuCache {
             let dec_h = entry.decoded_height;
             let nat_w = entry.natural_width;
             let nat_h = entry.natural_height;
+            let phys_w = entry.physical_width;
+            let phys_h = entry.physical_height;
+            let pixel_format = entry.pixel_format;
+            let force_standalone = entry.force_standalone;
 
             if dec_w == 0
                 || dec_h == 0
-                || dec_w > self.max_texture_dim
-                || dec_h > self.max_texture_dim
+                || phys_w > self.max_texture_dim
+                || phys_h > self.max_texture_dim
             {
-                store.record_evicted(handle);
+                store.record_failed(handle);
                 continue;
             }
 
-            let uploaded = if dec_w <= IMAGE_ATLAS_TILE_MAX_DIM && dec_h <= IMAGE_ATLAS_TILE_MAX_DIM
+            let outcome = if !force_standalone
+                && pixel_format == crate::image_cache::ImagePixelFormat::Rgba8
+                && dec_w <= IMAGE_ATLAS_TILE_MAX_DIM
+                && dec_h <= IMAGE_ATLAS_TILE_MAX_DIM
             {
                 let (ok, recreated) = self.upload_atlas_tile(
                     device,
@@ -291,11 +310,8 @@ impl ImageGpuCache {
                 );
                 atlas_recreated |= recreated;
                 if ok {
-                    true
+                    super::image_atlas_compressed::UploadOutcome::Uploaded
                 } else {
-                    // G24: Shelf atlas full with all tiles pinned on `current_frame` (or unable
-                    // to grow under standalone budget) — promote overflow tile to standalone
-                    // texture instead of dropping it and leaving visible thumbnails blank.
                     let (fallback_ok, fallback_recreated) = self.upload_standalone(
                         device,
                         queue,
@@ -310,10 +326,14 @@ impl ImageGpuCache {
                         current_frame,
                     );
                     atlas_recreated |= fallback_recreated;
-                    fallback_ok
+                    if fallback_ok {
+                        super::image_atlas_compressed::UploadOutcome::Uploaded
+                    } else {
+                        super::image_atlas_compressed::UploadOutcome::TransientEvicted
+                    }
                 }
             } else {
-                let (ok, recreated) = self.upload_standalone(
+                let (res, recreated) = self.upload_or_update_standalone_entry(
                     device,
                     queue,
                     standalone_layout,
@@ -323,19 +343,34 @@ impl ImageGpuCache {
                     nat_h,
                     dec_w,
                     dec_h,
+                    phys_w,
+                    phys_h,
+                    pixel_format,
                     &rgba,
                     current_frame,
                 );
                 atlas_recreated |= recreated;
-                ok
+                res
             };
 
-            if uploaded {
-                if let Some(entry_mut) = store.get_mut(id) {
-                    entry_mut.uploaded_renderer_id = self.renderer_id;
+            match outcome {
+                super::image_atlas_compressed::UploadOutcome::Uploaded => {
+                    if let Some(entry_mut) = store.get_mut(id) {
+                        entry_mut.uploaded_renderer_id = self.renderer_id;
+                        if force_standalone
+                            && pixel_format == crate::image_cache::ImagePixelFormat::Rgba8
+                        {
+                            // Keep capacity warm so animated `update_rgba8` ticks allocate 0 bytes.
+                            entry_mut.pending_rgba8 = Some(rgba);
+                        }
+                    }
                 }
-            } else {
-                store.record_evicted(handle);
+                super::image_atlas_compressed::UploadOutcome::TransientEvicted => {
+                    store.record_evicted(handle);
+                }
+                super::image_atlas_compressed::UploadOutcome::PermanentFailed => {
+                    store.record_failed(handle);
+                }
             }
         }
 
@@ -369,13 +404,16 @@ impl ImageGpuCache {
             return Some(ResolvedImage {
                 natural_width: standalone.natural_width,
                 natural_height: standalone.natural_height,
-                uv_rect: [0.0, 0.0, 1.0, 1.0],
+                uv_rect: standalone.uv_rect,
                 is_standalone: true,
             });
         }
 
-        // Handle is either evicted or belonged to a different renderer; notify C# to re-stage.
-        store.record_evicted(handle);
+        // Handle is either evicted or belonged to a different renderer; notify C# to re-stage
+        // unless it was already recorded as a permanent GPU upload failure in this frame.
+        if !store.is_failed(handle) {
+            store.record_evicted(handle);
+        }
         None
     }
 
@@ -645,7 +683,7 @@ impl ImageGpuCache {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn upload_standalone(
+    pub(super) fn upload_standalone(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -685,10 +723,14 @@ impl ImageGpuCache {
         self.standalone_textures.insert(
             key,
             StandaloneEntry {
-                _texture: texture,
+                texture,
                 bind_group,
                 natural_width: nat_w,
                 natural_height: nat_h,
+                phys_width: dec_w,
+                phys_height: dec_h,
+                pixel_format: crate::image_cache::ImagePixelFormat::Rgba8,
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
                 byte_size,
                 last_used_frame: current_frame,
             },
@@ -800,7 +842,7 @@ impl ImageGpuCache {
         }
     }
 
-    fn evict_for_budget(
+    pub(super) fn evict_for_budget(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -861,7 +903,7 @@ impl ImageGpuCache {
         false
     }
 
-    fn remove_entry_without_eviction_record(&mut self, key: ContextImageKey) {
+    pub(super) fn remove_entry_without_eviction_record(&mut self, key: ContextImageKey) {
         if let Some(tile) = self.atlas_tiles.remove(&key) {
             if let Some(alloc) = self.atlas_allocator.as_mut() {
                 alloc.deallocate(tile.alloc_id);
@@ -880,61 +922,6 @@ impl ImageGpuCache {
         self.atlas_allocated = false;
         self.atlas_dim = 0;
     }
-}
-
-fn create_rgba8_texture(
-    device: &wgpu::Device,
-    width: u32,
-    height: u32,
-    label: &str,
-    copy_src: bool,
-) -> wgpu::Texture {
-    let mut usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
-    if copy_src {
-        usage |= wgpu::TextureUsages::COPY_SRC;
-    }
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage,
-        view_formats: &[],
-    })
-}
-
-fn write_rgba8_full(
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-) {
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-    );
 }
 
 /// Copies `w × h` `RGBA8` pixels into a `(w + 2) × (h + 2)` buffer replicating edge texels into

@@ -196,6 +196,7 @@ impl SharedRenderer {
                 effective_opacity,
                 packed_fx,
                 use_affine,
+                glyph_count,
             );
         }
     }

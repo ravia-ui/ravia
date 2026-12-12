@@ -52,6 +52,8 @@ internal sealed partial class RazorCodeEmitter
     private readonly EquatableArray<string> _assets;
     private readonly AssetPackageTable _assetPackages;
     private readonly CustomThemeModel _customTheme;
+    private readonly bool _emitWeb;
+    private RazorElementNode? _currentPrimaryElement;
     private readonly EquatableArray<PartialMethodSignature> _partialMethods;
     private readonly ComponentMetadataTable _components;
     private readonly ComponentDescriptor _selfDescriptor;
@@ -81,12 +83,14 @@ internal sealed partial class RazorCodeEmitter
         EquatableArray<PartialMethodSignature> partialMethods,
         ComponentMetadataTable components,
         AssetPackageTable assetPackages,
-        CustomThemeModel customTheme)
+        CustomThemeModel customTheme,
+        bool emitWeb)
     {
         _doc = doc;
         _assets = assets;
         _assetPackages = assetPackages;
         _customTheme = customTheme;
+        _emitWeb = emitWeb;
         _partialMethods = partialMethods;
         _components = components;
         if (components.TryResolveSelf(doc.Namespace, doc.ComponentName, doc.TypeParams.Length, out ComponentDescriptor selfDesc))
@@ -128,9 +132,10 @@ internal sealed partial class RazorCodeEmitter
         EquatableArray<PartialMethodSignature> partialMethods = default,
         ComponentMetadataTable components = default,
         AssetPackageTable assetPackages = default,
-        CustomThemeModel customTheme = default)
+        CustomThemeModel customTheme = default,
+        bool emitWeb = false)
     {
-        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme);
+        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme, emitWeb);
         string? source = emitter.BuildSource();
         return new GeneratedRazorResult(
             doc.FilePath,
@@ -202,6 +207,8 @@ internal sealed partial class RazorCodeEmitter
         EmitConditionalRefClearTail(sb);
         AppendLineHidden(sb);
         sb.AppendLine("    }");
+
+        EmitWebRenderIfEnabled(sb);
 
         EmitInjectServicesIfNeeded(sb);
         EmitApplyCascadingParametersIfNeeded(sb);
@@ -502,88 +509,104 @@ internal sealed partial class RazorCodeEmitter
             return;
         }
 
-        switch (el.TagName)
+        RazorElementNode? prevPrimary = _currentPrimaryElement;
+        uint keyBefore = _keyCounter;
+        uint callSiteBefore = _callSiteCounter;
+        _currentPrimaryElement = el;
+        try
         {
-            case "Row":
-            case "Col":
-            case "Column":
-            case "Box":
-            case "Text":
-            case "Button":
-                EmitPrimitive(el, indent);
-                break;
-            case "RichText":
-                EmitRichText(el, indent);
-                break;
-            case "Span":
-                EmitStandaloneSpanDiagnostic(el);
-                break;
-            case "SelectionArea":
-                EmitSelectionContainer(el, isOptOut: false, indent);
-                break;
-            case "SelectionOptOut":
-                EmitSelectionContainer(el, isOptOut: true, indent);
-                break;
-            case "ScrollView":
-                EmitScrollView(el, indent);
-                break;
-            case "Virtualize":
-                EmitVirtualize(el, indent);
-                break;
-            case "TextInput":
-                EmitTextInput(el, indent);
-                break;
-            case "TextArea":
-                EmitTextArea(el, indent);
-                break;
-            case "Icon":
-                EmitIcon(el, indent);
-                break;
-            case "Popover":
-                EmitPopover(el, indent);
-                break;
-            case "Tooltip":
-                EmitTooltip(el, indent);
-                break;
-            case "Image":
-                EmitImage(el, indent);
-                break;
-            case "SvgImage":
-                EmitSvgImage(el, indent);
-                break;
-            case "GpuViewport":
-                EmitGpuViewport(el, indent);
-                break;
-            case "VideoSurface":
-                EmitVideoSurface(el, indent);
-                break;
-            case "NativeHost":
-                EmitNativeHost(el, indent);
-                break;
-            case "CascadingValue":
-                EmitCascadingValue(el, indent);
-                break;
-            case "LayoutBox":
-                EmitLayoutBox(el, indent);
-                break;
-            case "Canvas":
-                EmitCanvas(el, indent);
-                break;
-            case "Draggable":
-                EmitDraggable(el, indent);
-                break;
-            case "DropTarget":
-                EmitDropTarget(el, indent);
-                break;
-            case "ShortcutScope":
-                EmitShortcutScope(el, indent);
-                break;
-            case "Feedback":
-                EmitStandaloneFeedbackDiagnostic(el);
-                break;
-            default:
-                EmitChildComponent(el, indent);
-                break;
+            switch (el.TagName)
+            {
+                case "Row":
+                case "Col":
+                case "Column":
+                case "Box":
+                case "Text":
+                case "Button":
+                    EmitPrimitive(el, indent);
+                    break;
+                case "RichText":
+                    EmitRichText(el, indent);
+                    break;
+                case "Span":
+                    EmitStandaloneSpanDiagnostic(el);
+                    break;
+                case "SelectionArea":
+                    EmitSelectionContainer(el, isOptOut: false, indent);
+                    break;
+                case "SelectionOptOut":
+                    EmitSelectionContainer(el, isOptOut: true, indent);
+                    break;
+                case "ScrollView":
+                    EmitScrollView(el, indent);
+                    break;
+                case "Virtualize":
+                    EmitVirtualize(el, indent);
+                    break;
+                case "TextInput":
+                    EmitTextInput(el, indent);
+                    break;
+                case "TextArea":
+                    EmitTextArea(el, indent);
+                    break;
+                case "Icon":
+                    EmitIcon(el, indent);
+                    break;
+                case "Popover":
+                    EmitPopover(el, indent);
+                    break;
+                case "Tooltip":
+                    EmitTooltip(el, indent);
+                    break;
+                case "Image":
+                    EmitImage(el, indent);
+                    break;
+                case "SvgImage":
+                    EmitSvgImage(el, indent);
+                    break;
+                case "GpuViewport":
+                    EmitGpuViewport(el, indent);
+                    break;
+                case "VideoSurface":
+                    EmitVideoSurface(el, indent);
+                    break;
+                case "NativeHost":
+                    EmitNativeHost(el, indent);
+                    break;
+                case "CascadingValue":
+                    EmitCascadingValue(el, indent);
+                    break;
+                case "LayoutBox":
+                    EmitLayoutBox(el, indent);
+                    break;
+                case "Canvas":
+                    EmitCanvas(el, indent);
+                    break;
+                case "Draggable":
+                    EmitDraggable(el, indent);
+                    break;
+                case "DropTarget":
+                    EmitDropTarget(el, indent);
+                    break;
+                case "ShortcutScope":
+                    EmitShortcutScope(el, indent);
+                    break;
+                case "Feedback":
+                    EmitStandaloneFeedbackDiagnostic(el);
+                    break;
+                default:
+                    EmitChildComponent(el, indent);
+                    break;
+            }
+        }
+        finally
+        {
+            if (_emitWeb)
+            {
+                RecordWebElementKeySnapshot(el, keyBefore, callSiteBefore);
+            }
+
+            _currentPrimaryElement = prevPrimary;
         }
     }
 

@@ -13,6 +13,7 @@ public sealed partial class InteractionController
     private double _gestureClockSeconds;
     private long _lastMonotonicTicks = Stopwatch.GetTimestamp();
     private bool _useManualGestureClock;
+    private ComponentHost? _attachedHost;
 
     // Active Pinch state (highest precedence).
     private bool _pinchActive;
@@ -98,20 +99,41 @@ public sealed partial class InteractionController
     }
 
     /// <summary>
+    /// Attaches <paramref name="host"/> so <see cref="NextGestureTimerDelaySeconds"/> automatically
+    /// includes visible animated image frame deadlines (<c>0.0%</c> idle CPU when none are playing).
+    /// </summary>
+    public void AttachHost(ComponentHost? host) => _attachedHost = host;
+
+    /// <summary>
     /// Remaining seconds until the next demand-driven gesture timer (<c>OnLongPress</c> / long-press drag)
-    /// fires, or <c>-1</c> when no gesture timer is armed (<c>0.0%</c> idle CPU).
+    /// or visible animated image frame deadline fires, or <c>-1</c> when idle (<c>0.0%</c> idle CPU).
     /// </summary>
     public float NextGestureTimerDelaySeconds
     {
         get
         {
-            if (!_longPressArmed)
+            ImageCacheManager? images = _attachedHost?.Images;
+            bool hasAnimated = images is { HasAnyAnimatedImages: true };
+            if (!_longPressArmed && !hasAnimated)
             {
                 return -1f;
             }
 
             SyncLiveGestureClock();
-            return MathF.Max(0f, (float)(_longPressFireAtSeconds - _gestureClockSeconds));
+            float delay = _longPressArmed
+                ? MathF.Max(0f, (float)(_longPressFireAtSeconds - _gestureClockSeconds))
+                : -1f;
+
+            if (hasAnimated && images is not null)
+            {
+                float animDelay = images.GetNextAnimatedDelaySeconds(_gestureClockSeconds);
+                if (animDelay >= 0f && (delay < 0f || animDelay < delay))
+                {
+                    delay = animDelay;
+                }
+            }
+
+            return delay;
         }
     }
 
@@ -273,6 +295,7 @@ public sealed partial class InteractionController
     {
         ArgumentNullException.ThrowIfNull(arena);
         ArgumentNullException.ThrowIfNull(host);
+        _attachedHost = host;
 
         if (_useManualGestureClock)
         {
@@ -288,14 +311,17 @@ public sealed partial class InteractionController
             SyncLiveGestureClock();
         }
 
+        bool animAdvanced = host.Images is { HasAnyAnimatedImages: true } imgs &&
+                            imgs.TickAnimatedImages(host, _gestureClockSeconds);
+
         if (!_longPressArmed)
         {
-            return false;
+            return animAdvanced;
         }
 
         if (_gestureClockSeconds + 1e-6 < _longPressFireAtSeconds)
         {
-            return false;
+            return animAdvanced;
         }
 
         _longPressArmed = false;
@@ -341,7 +367,7 @@ public sealed partial class InteractionController
             firedLongPress = true;
         }
 
-        return startedDrag || firedLongPress;
+        return startedDrag || firedLongPress || animAdvanced;
     }
 
     private void ArmM5b1GesturesOnPointerDown(

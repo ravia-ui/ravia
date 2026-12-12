@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.WebGpu</AssemblyName>
+    <RootNamespace>Ravia.WebGpu</RootNamespace>
+    <PackageId>Ravia.WebGpu</PackageId>
+    <Description>Phase-2 WebGPU &lt;canvas&gt; backend for Ravia UI using exact 80-byte GPU primitive instances, 10-binding WGSL parity, HiDPI ResizeObserver, zero-GC Flexbox layout, and O(1) theme swaps.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia.Web/Ravia.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+  </ItemGroup>
+</Project>

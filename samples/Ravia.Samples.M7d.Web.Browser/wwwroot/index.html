@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en" data-ravia-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ravia UI — Live .NET 11 WebAssembly Showcase (Ravia.Web + Ravia.WebGpu)</title>
+    <link rel="stylesheet" href="./_content/Ravia.Web/ravia-web.css" />
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.2.0/dist/maplibre-gl.css" crossorigin="anonymous" />
+    <script src="https://unpkg.com/maplibre-gl@5.2.0/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: var(--ravia-app-background);
+            color: var(--ravia-text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 20px;
+            background: var(--ravia-surface-elevated);
+            border-bottom: 1px solid var(--ravia-border-subtle);
+        }
+        .hdr-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        #wasm-status {
+            font-size: 0.8rem;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: var(--ravia-surface);
+            border: 1px solid var(--ravia-border-subtle);
+            color: var(--ravia-text-secondary);
+        }
+        main {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            padding: 16px;
+            flex: 1;
+        }
+        @media (max-width: 960px) {
+            main { grid-template-columns: 1fr; }
+        }
+        .pane {
+            background: var(--ravia-surface);
+            border: 1px solid var(--ravia-border-subtle);
+            border-radius: 12px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .pane-hdr {
+            padding: 10px 14px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            border-bottom: 1px solid var(--ravia-border-subtle);
+            background: var(--ravia-surface-elevated);
+        }
+        #ravia-webgpu-canvas {
+            width: 100%;
+            height: 520px;
+            display: block;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="hdr-left">
+            <strong>Ravia UI M7d — Live .NET 11 WebAssembly</strong>
+            <span id="wasm-status">Booting .NET 11 WASM…</span>
+        </div>
+        <button id="theme-toggle" class="px-3 py-2 rounded-lg bg-accent text-white" disabled>
+            Toggle Light/Dark Theme (O(1))
+        </button>
+    </header>
+    <main>
+        <section class="pane">
+            <div class="pane-hdr">Pane A — Ravia.Web (Compiled C# WebShowcaseApp.ravia → Semantic HTML)</div>
+            <div id="ravia-html-root"></div>
+        </section>
+        <section class="pane">
+            <div class="pane-hdr">Pane B — Ravia.WebGpu (Compiled C# WebShowcaseApp.ravia → WebGPU Canvas)</div>
+            <canvas id="ravia-webgpu-canvas"></canvas>
+        </section>
+    </main>
+    <script type="module" src="./main.js"></script>
+</body>
+</html>

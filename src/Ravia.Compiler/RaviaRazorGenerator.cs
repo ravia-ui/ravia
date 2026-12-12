@@ -294,20 +294,43 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             .Combine(mergedComponentFiles.Collect().Combine(generatedLocalizationTypes))
             .Select(static (pair, ct) => ComponentMetadataTable.Build(pair.Left, pair.Right.Left, ct, pair.Right.Right));
 
+        IncrementalValueProvider<bool> emitWeb = context.AnalyzerConfigOptionsProvider
+            .Combine(context.CompilationProvider)
+            .Select(static (pair, _) =>
+            {
+                pair.Left.GlobalOptions.TryGetValue("build_property.RaviaEmitWeb", out string? rawEmitWeb);
+                if (!string.IsNullOrWhiteSpace(rawEmitWeb))
+                {
+                    if (string.Equals(rawEmitWeb!.Trim(), "false", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    if (string.Equals(rawEmitWeb.Trim(), "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+
+                return pair.Right.GetTypeByMetadataName("Ravia.Web.IRaviaWebRenderable") is not null;
+            });
+
         IncrementalValuesProvider<GeneratedRazorResult> generated = mergedComponentFiles
             .Combine(projectOptions
                 .Combine(partialMethods)
                 .Combine(componentMetadata)
-                .Combine(assetPackages.Combine(customTheme)))
+                .Combine(assetPackages.Combine(customTheme))
+                .Combine(emitWeb))
             .Select(static (pair, _) =>
             {
                 RazorDocumentModel parsed = pair.Left;
-                ProjectOptionsModel opts = pair.Right.Left.Left.Left;
-                EquatableArray<PartialMethodSignature> methods = pair.Right.Left.Left.Right;
-                ComponentMetadataTable metadata = pair.Right.Left.Right;
-                AssetPackageTable pkgs = pair.Right.Right.Left;
-                CustomThemeModel theme = pair.Right.Right.Right;
-                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme);
+                ProjectOptionsModel opts = pair.Right.Left.Left.Left.Left;
+                EquatableArray<PartialMethodSignature> methods = pair.Right.Left.Left.Left.Right;
+                ComponentMetadataTable metadata = pair.Right.Left.Left.Right;
+                AssetPackageTable pkgs = pair.Right.Left.Right.Left;
+                CustomThemeModel theme = pair.Right.Left.Right.Right;
+                bool shouldEmitWeb = pair.Right.Right;
+                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme, shouldEmitWeb);
             })
             .WithTrackingName("RaviaRazorEmit");
 

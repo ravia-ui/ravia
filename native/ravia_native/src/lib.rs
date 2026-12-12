@@ -26,6 +26,7 @@ pub mod ffi_capture;
 mod ffi_m5a;
 pub mod ffi_m5a2;
 mod ffi_m7a;
+pub mod ffi_m8b;
 mod ffi_text;
 mod ffi_video;
 mod ffi_viewport;
@@ -33,7 +34,9 @@ mod ffi_viewport_external;
 pub mod gpu;
 pub mod icon_atlas;
 pub mod icon_paths;
+pub mod image_animated;
 pub mod image_cache;
+pub mod image_compressed;
 pub mod image_decode;
 #[cfg(target_vendor = "apple")]
 pub mod image_decode_apple;
@@ -69,6 +72,8 @@ mod tests_m5b1;
 mod tests_m6c;
 #[cfg(test)]
 mod tests_m7a2;
+#[cfg(test)]
+mod tests_m8b;
 #[cfg(test)]
 mod tests_video;
 #[cfg(test)]

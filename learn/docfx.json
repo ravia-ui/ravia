@@ -8,6 +8,9 @@
           "files": [
             "src/Ravia.Bridge/Ravia.Bridge.csproj",
             "src/Ravia/Ravia.csproj",
+            "src/Ravia.Lottie/Ravia.Lottie.csproj",
+            "src/Ravia.Web/Ravia.Web.csproj",
+            "src/Ravia.WebGpu/Ravia.WebGpu.csproj",
             "src/Ravia.Navigation/Ravia.Navigation.csproj",
             "src/Ravia.Controls/Ravia.Controls.csproj",
             "src/Ravia.A2Ui/Ravia.A2Ui.csproj",

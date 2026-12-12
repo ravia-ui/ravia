@@ -74,6 +74,7 @@ public sealed class ZeroGcBadgeWidget : RaviaComponent
     }
 }
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class A2UiCustomCatalogAndZeroGcTests
 {
     private sealed class SurfaceHostRoot : RaviaComponent

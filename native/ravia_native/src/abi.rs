@@ -432,6 +432,11 @@ impl RaviaImageHandle {
     }
 }
 
+pub use crate::abi_m5b1::{
+    RaviaAnimatedFrameInfo, RaviaAnimatedImageInfo, RaviaCompressedImageInfo,
+    RaviaCompressedTextureFormat,
+};
+
 /// Metadata returned by stateless [`crate::ravia_image_decode`] (`16` bytes, align `4`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

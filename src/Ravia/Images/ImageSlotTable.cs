@@ -30,6 +30,7 @@ public sealed class ImageSlotTable
         public ImageHandle PreviousHandle;
         public bool Gapless;
         public ImageLoadStatus LastNotifiedStatus;
+        public bool IsVisibleInViewport;
     }
 
     private ImageSlot[] _slots = new ImageSlot[InitialCapacity];
@@ -170,6 +171,7 @@ public sealed class ImageSlotTable
             NeedsPostLayoutBucket = needsPostLayoutBucket,
             LastVisitedFrame = currentFrame,
             Gapless = gapless,
+            IsVisibleInViewport = true,
         };
         _count++;
         return freeIdx;
@@ -192,6 +194,7 @@ public sealed class ImageSlotTable
     {
         if (_count == 0)
         {
+            host.Images?.SyncAnimatedSlotVisibility(this, currentFrame);
             return false;
         }
 
@@ -278,7 +281,183 @@ public sealed class ImageSlotTable
         }
 
         DispatchPendingStatusEvents(host, manager);
+        UpdateSlotClipVisibility(arena, manager, currentFrame);
         return anyUpgraded;
+    }
+
+    internal bool IsHandleOrSourceVisible(
+        ImageHandle handle,
+        in ImageCacheManager.NaturalSizeKey sourceKey,
+        uint currentFrame)
+    {
+        if (_count == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref readonly ImageSlot slot = ref _slots[i];
+            if (!slot.Active || slot.LastVisitedFrame != currentFrame || !slot.IsVisibleInViewport)
+            {
+                continue;
+            }
+
+            if (handle.IsValid && slot.LastHandle == handle)
+            {
+                return true;
+            }
+
+            if (slot.Source.Kind == sourceKey.Kind &&
+                ReferenceEquals(slot.Source.ResourceOwner, sourceKey.ResourceOwner) &&
+                string.Equals(slot.Source.Location, sourceKey.Location, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private struct ClipWalkFrame
+    {
+        public uint NodeIndex;
+        public float MinX;
+        public float MinY;
+        public float MaxX;
+        public float MaxY;
+    }
+
+    private void UpdateSlotClipVisibility(FrameArena arena, ImageCacheManager manager, uint currentFrame)
+    {
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;
+        uint root = arena.RootNodeIndex;
+        if (nodes.IsEmpty || boxes.Length < nodes.Length || root >= (uint)nodes.Length)
+        {
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                if (_slots[i].Active)
+                {
+                    _slots[i].IsVisibleInViewport = false;
+                }
+            }
+
+            manager.SyncAnimatedSlotVisibility(this, currentFrame);
+            return;
+        }
+
+        float vpW = float.IsFinite(arena.LogicalWidth) && arena.LogicalWidth > 0f ? arena.LogicalWidth : float.MaxValue;
+        float vpH = float.IsFinite(arena.LogicalHeight) && arena.LogicalHeight > 0f ? arena.LogicalHeight : float.MaxValue;
+
+        // 512-byte stackalloc bitset (4096 bits == FrameArena.MaxNodes) + 128-entry tree-depth stack: 0 B GC.
+        Span<ulong> visibleBits = stackalloc ulong[64];
+        visibleBits.Clear();
+        Span<ClipWalkFrame> stack = stackalloc ClipWalkFrame[128];
+        int sp = 0;
+
+        uint cur = root;
+        float cMinX = 0f;
+        float cMinY = 0f;
+        float cMaxX = vpW;
+        float cMaxY = vpH;
+
+        while (cur != ElementNode.NoneIndex && cur < (uint)nodes.Length)
+        {
+            ref readonly ElementNode node = ref nodes[(int)cur];
+            uint nextSib = node.NextSiblingIndex;
+
+            if ((node.Style.Flags & StyleFlags.DisplayNone) == 0)
+            {
+                LayoutBox box = boxes[(int)cur];
+                float bMinX = box.X;
+                float bMinY = box.Y;
+                float bMaxX = box.X + box.Width;
+                float bMaxY = box.Y + box.Height;
+                bool visible = box.Width > 0f &&
+                               box.Height > 0f &&
+                               bMaxX > cMinX &&
+                               bMinX < cMaxX &&
+                               bMaxY > cMinY &&
+                               bMinY < cMaxY;
+                if (visible)
+                {
+                    visibleBits[(int)(cur >> 6)] |= 1UL << (int)(cur & 63);
+                }
+
+                if (node.FirstChildIndex != ElementNode.NoneIndex && node.FirstChildIndex < (uint)nodes.Length)
+                {
+                    float childMinX = cMinX;
+                    float childMinY = cMinY;
+                    float childMaxX = cMaxX;
+                    float childMaxY = cMaxY;
+                    bool clipsX = node.Style.Overflow is OverflowMode.Clip or OverflowMode.Scroll;
+                    bool clipsY = node.Style.OverflowY is OverflowAxis.Clip or OverflowAxis.Scroll ||
+                                  (node.Style.OverflowY == OverflowAxis.Inherit && clipsX);
+                    if (clipsX)
+                    {
+                        childMinX = MathF.Max(childMinX, bMinX);
+                        childMaxX = MathF.Min(childMaxX, bMaxX);
+                    }
+
+                    if (clipsY)
+                    {
+                        childMinY = MathF.Max(childMinY, bMinY);
+                        childMaxY = MathF.Min(childMaxY, bMaxY);
+                    }
+
+                    if (sp < stack.Length && nextSib != ElementNode.NoneIndex)
+                    {
+                        stack[sp++] = new ClipWalkFrame
+                        {
+                            NodeIndex = nextSib,
+                            MinX = cMinX,
+                            MinY = cMinY,
+                            MaxX = cMaxX,
+                            MaxY = cMaxY,
+                        };
+                    }
+
+                    cur = node.FirstChildIndex;
+                    cMinX = childMinX;
+                    cMinY = childMinY;
+                    cMaxX = childMaxX;
+                    cMaxY = childMaxY;
+                    continue;
+                }
+            }
+
+            cur = nextSib;
+            while (cur == ElementNode.NoneIndex && sp > 0)
+            {
+                ClipWalkFrame popped = stack[--sp];
+                cur = popped.NodeIndex;
+                cMinX = popped.MinX;
+                cMinY = popped.MinY;
+                cMaxX = popped.MaxX;
+                cMaxY = popped.MaxY;
+            }
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref ImageSlot slot = ref _slots[i];
+            if (!slot.Active)
+            {
+                continue;
+            }
+
+            if (slot.LastVisitedFrame != currentFrame || slot.NodeIndex >= (uint)nodes.Length)
+            {
+                slot.IsVisibleInViewport = false;
+                continue;
+            }
+
+            slot.IsVisibleInViewport =
+                ((visibleBits[(int)(slot.NodeIndex >> 6)] >> (int)(slot.NodeIndex & 63)) & 1UL) != 0;
+        }
+
+        manager.SyncAnimatedSlotVisibility(this, currentFrame);
     }
 
     /// <summary>

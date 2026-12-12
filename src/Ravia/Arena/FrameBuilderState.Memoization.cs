@@ -168,7 +168,7 @@ internal unsafe partial struct FrameBuilderState
                         for (uint c = 0; c < prevExt.CanvasCmdCount; c++)
                         {
                             ref readonly CanvasCommand cmd = ref prevCanvasCommands[prevExt.CanvasCmdStart + c];
-                            if (cmd.Op == CanvasOp.Polyline && cmd.U1 > 0)
+                            if ((cmd.Op is CanvasOp.Polyline or CanvasOp.Path) && cmd.U1 > 0)
                             {
                                 if ((ulong)cmd.U0 + cmd.U1 > prevCanvasPointCount)
                                 {
@@ -176,6 +176,41 @@ internal unsafe partial struct FrameBuilderState
                                 }
 
                                 neededCanvasPoints += cmd.U1;
+                            }
+
+                            if (cmd.Op is CanvasOp.Rect or CanvasOp.Oval or CanvasOp.Path)
+                            {
+                                ushort cmdFillGrad = CanvasCommand.DecodeFillGradientIndex(cmd.Aux);
+                                if (cmdFillGrad != 0)
+                                {
+                                    if (cmdFillGrad > prevGradientCount)
+                                    {
+                                        return false;
+                                    }
+
+                                    neededGradients++;
+                                }
+
+                                if (cmd.Op == CanvasOp.Path)
+                                {
+                                    ushort cmdStrokeGrad = CanvasCommand.DecodePathStrokeGradientIndex(cmd.P7);
+                                    if (cmdStrokeGrad != 0)
+                                    {
+                                        if (cmdStrokeGrad > prevGradientCount)
+                                        {
+                                            return false;
+                                        }
+
+                                        neededGradients++;
+                                    }
+                                }
+                            }
+                            else if (cmd.Op == CanvasOp.Text && cmd.U1 > 0)
+                            {
+                                if (cmd.U0 < prevUtf8Start || (ulong)cmd.U0 + cmd.U1 > prevUtf8End)
+                                {
+                                    return false;
+                                }
                             }
                         }
                     }
@@ -338,7 +373,7 @@ internal unsafe partial struct FrameBuilderState
                         for (uint c = 0; c < copiedExt.CanvasCmdCount; c++)
                         {
                             CanvasCommand cmd = prevCanvasCommands[copiedExt.CanvasCmdStart + c];
-                            if (cmd.Op == CanvasOp.Polyline && cmd.U1 > 0)
+                            if ((cmd.Op is CanvasOp.Polyline or CanvasOp.Path) && cmd.U1 > 0)
                             {
                                 uint dstPtStart = nextCanvasPointCount;
                                 long ptBytes = (long)cmd.U1 * sizeof(CanvasPoint);
@@ -349,6 +384,34 @@ internal unsafe partial struct FrameBuilderState
                                     ptBytes);
                                 cmd.U0 = dstPtStart;
                                 nextCanvasPointCount += cmd.U1;
+                            }
+
+                            if (cmd.Op is CanvasOp.Rect or CanvasOp.Oval or CanvasOp.Path)
+                            {
+                                ushort prevFillGrad = CanvasCommand.DecodeFillGradientIndex(cmd.Aux);
+                                if (prevFillGrad != 0)
+                                {
+                                    _gradients[nextGradientCount] = prevGradients[prevFillGrad - 1];
+                                    nextGradientCount++;
+                                    cmd.Aux = CanvasCommand.WithFillGradientIndex(cmd.Aux, (ushort)nextGradientCount);
+                                }
+
+                                if (cmd.Op == CanvasOp.Path)
+                                {
+                                    ushort prevStrokeGrad = CanvasCommand.DecodePathStrokeGradientIndex(cmd.P7);
+                                    if (prevStrokeGrad != 0)
+                                    {
+                                        _gradients[nextGradientCount] = prevGradients[prevStrokeGrad - 1];
+                                        nextGradientCount++;
+                                        cmd.P7 = nextGradientCount;
+                                    }
+                                }
+                            }
+                            else if (cmd.Op == CanvasOp.Text)
+                            {
+                                cmd.U0 = cmd.U1 == 0
+                                    ? dstUtf8Start
+                                    : (uint)((long)cmd.U0 + utf8Delta);
                             }
 
                             _canvasCommands[nextCanvasCommandCount++] = cmd;

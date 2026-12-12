@@ -1,0 +1,34 @@
+---
+title: "Vector Canvas, Animated Images, Compressed Textures & Lottie"
+description: "Build zero-GC Bezier paths, linear/radial gradient brushes, premultiplied GPU blend modes, DrawText, animated GIF/APNG/WebP playback, KTX2/DDS BC7 & ASTC textures, and pure-C# NativeAOT Lottie animations."
+---
+
+Ravia UI (`M8b`) extends `<Canvas>` with full 2D vector graphics, adds demand-driven animated image playback and hardware-compressed `ASTC`/`BC7` GPU texture loading, and ships an opt-in pure-C# NativeAOT **`Ravia.Lottie`** package — all preserving **`0 B` steady-state managed GC allocations** and **`0.0%` idle CPU** when paused, completed, or scrolled offscreen.
+
+## Vector `<Canvas>`: `CanvasPath`, Gradients, Blend Modes & `DrawText`
+
+Store a reusable [`CanvasPath`](/api/ravia/canvaspath/) on your component and call `Clear()` before appending Bezier curves (`MoveTo`, `LineTo`, `QuadTo`, `CubicTo`, `ArcTo`, `Close`) or parsing SVG `d` strings (`CanvasPath.ParseSvg` / `CanvasPath.TryParseSvg`):
+
+- **Analytical GPU gradients (`O(1)` theme swaps):** `FillRectGradient`, `FillRoundedRectGradient`, and `FillOvalGradient` pack `GradientSpec` stops directly into the per-frame GPU `FrameExtrasTable` uniform buffer, updating instantaneously on Light/Dark switches without relayout.
+- **Frame-pinned `16 MiB` `VectorCanvasCache`:** `FillPath`, `StrokePath`, and `DrawPath` rasterize crisp HiDPI vector layers via `tiny-skia` into a bounded `16 MiB` FNV-1a LRU cache (allocating `0 B` when unused), automatically invalidated on theme changes and purged on `TrimImageCache(aggressive: true)`.
+- **Four hardware premultiplied blend modes:** `CanvasBlendMode.SrcOver`, `Multiply`, `Screen`, and `Plus` work uniformly across rectangles, ovals, vector paths, images, and `DrawText` via `fs_main_premul` with zero dark AA halos.
+- **Origin-conjugated transform stack:** `PushTransform(in CanvasTransform)` / `PopTransform()` composes arbitrary 2D affine matrices around the canvas origin (up to depth `16`).
+- **Zero-GC interpolated `DrawText`:** Writes UTF-8 directly into `FrameArena` via `CanvasUtf8InterpolatedStringHandler` and shapes through Ravia's BiDi / OS-font-fallback glyph atlas with 4-bin subpixel positioning.
+
+## Animated Images (`GIF` / `APNG` / `WebP`), `AVIF`/`HEIC` & `ASTC`/`BC7`
+
+Use [`<AnimatedImage>`](/api/ravia/animatedimage/) (or plain `<Image>`) for multi-frame GIF, APNG, and animated WebP assets:
+
+- **Tier-2 in-place frame updates:** Animated handles are always staged as Tier-2 standalone textures (`force_standalone`) and updated in place via `ravia_image_update_rgba8` with zero texture reallocation.
+- **Viewport clip-visibility gating & `0.0%` idle CPU:** `ImageSlotTable` tracks viewport and ancestor scroll-clip visibility every frame (including memoized subtrees). Whenever an animation is paused (`IsPlaying="false"`), finishes a finite loop, scrolls outside clip bounds, or unmounts, `InteractionController.NextGestureTimerDelaySeconds` returns `-1` (`0.0%` idle CPU).
+- **`AVIF` / `HEIC` & `KTX2`/`DDS` (`BC7` / `ASTC 4×4, 6×6, 8×8`):** ISO-BMFF `ftyp` HEIC/AVIF payloads route to Apple `CGImageSource` on macOS/iOS (or an optional `IPlatformImageDecoderHook` on Android), returning `RaviaStatus.UnsupportedFormat` where unavailable. KTX2 and DDS (`DX10`) payloads upload directly as block-aligned `Bc7RgbaUnorm` or `Astc` textures with cropped `uv_rect` coordinates so non-block-multiple dimensions render cleanly without padding bleed.
+
+## Pure-C# NativeAOT `Ravia.Lottie`
+
+Reference the opt-in `Ravia.Lottie` package to parse Bodymovin v5.x JSON with zero reflection (`Utf8JsonReader`, `<= 16` precomp/parenting depth cap) and render with `<LottieView>`:
+
+- Set `Progress` (`float?`) to `null` for demand-driven automatic playback while `IsPlaying="true"`, or to a value in `[0, 1]` for explicit scrubbing.
+- Honors `AccessibilityPreferences.PrefersReducedMotion` when `RespectReducedMotion="true"`, holding the static poster frame at `0.0%` idle CPU.
+- Dispatches `OnCompleted` post-prune via `FrameBuilder.EnqueuePostPruneCallback` so handlers may safely call `StateHasChanged()`.
+
+[!code-csharp[LaneAW3Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneAW3Snippets.cs)]

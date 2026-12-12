@@ -20,9 +20,9 @@
 - [x] **Wave 2 (`A2` — `M7a.2`): Unicode BiDi (`UAX #9`) & RTL Text Shaping + Per-Side Border Shaders *(depends on `A1` + Pre-Wave-2 ABI Sync)***
   - Replace the LTR-only line stepper (`x_pen += step`) in `native/ravia_native/src/atlas_rich.rs` (`shape_prewrapped_rich_lines`) with `unicode-bidi` level resolution and visual run reordering across wrapped paragraphs and multi-span `<RichText>`.
   - Implement `TextDirection` (`Ltr`, `Rtl`, `Auto` first-strong heuristic), `TextAlign.Start`/`End`, RTL Flexbox row mirroring (`taffy`), bidirectional hit-testing/selection/caret rects (`atlas_caret.rs`, `atlas_rich_query.rs`), and per-side border SDF evaluation in `quad.wgsl` against the locked Pre-Wave-2 ABI fields.
-- [ ] **Wave 3a (`A3a` — `M8b.1`): General 2D `<Canvas>` Bezier Paths, Gradient Brushes & `DrawText`**
+- [x] **Wave 3a (`A3a` — `M8b.1`): General 2D `<Canvas>` Bezier Paths, Gradient Brushes & `DrawText`**
   - Add zero-GC `CanvasPath` (`MoveTo`, `LineTo`, `QuadTo`, `CubicTo`, `ArcTo`, `Close`, SVG path data) with GPU tessellation, linear/radial gradient brushes, blend modes, and `DrawText` on `CanvasDrawContext`.
-- [ ] **Wave 3b (`A3b` — `M8b.2`): Animated GIF/WebP/APNG, `ASTC`/`BC7` Compressed Assets & `Ravia.Lottie`**
+- [x] **Wave 3b (`A3b` — `M8b.2`): Animated GIF/WebP/APNG, `ASTC`/`BC7` Compressed Assets & `Ravia.Lottie`**
   - Add demand-driven Animated GIF / Animated WebP / APNG decoding (`0.0%` idle CPU when paused/offscreen), AVIF/HEIC decode hooks, build-time `ASTC`/`BC7` GPU texture loading, and opt-in `Ravia.Lottie` vector animation playback (`thorvg` / `velato`).
 
 ---

@@ -89,6 +89,7 @@ export default defineConfig({
             { label: 'Typography, RichText & SelectionArea', slug: 'styling/typography-richtext-selection' },
             { label: 'BiDi, RTL Layout & Per-Side Borders', slug: 'guides/bidi-rtl-and-borders' },
             { label: 'Gradients, Crop, Rotation, SvgImage & Offscreen', slug: 'styling/visuals-svg-and-offscreen-export' },
+            { label: 'Vector Canvas, Animated Images & Lottie', slug: 'guides/canvas-animated-lottie' },
             { label: 'Theming & O(1) swaps', slug: 'styling/theming' },
             { label: 'Animations & transitions', slug: 'styling/animations' },
           ],
@@ -98,6 +99,7 @@ export default defineConfig({
           items: [
             { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },
             { label: 'Mobile hosts (iOS & Android)', slug: 'fundamentals/mobile-hosts' },
+            { label: 'Phase-2 Web (Ravia.Web & Ravia.WebGpu)', slug: 'guides/web-and-webgpu' },
             { label: 'Platform bridge (Ravia.Bridge)', slug: 'fundamentals/platform-bridge' },
             { label: 'Core OS Bridges, Multi-Window & A11y v2', slug: 'guides/core-bridges-multiwindow-and-a11y' },
             { label: 'Plugins, App Builder & Host Hooks', slug: 'fundamentals/plugins-and-app-builder' },

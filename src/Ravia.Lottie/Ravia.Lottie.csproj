@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Lottie</AssemblyName>
+    <RootNamespace>Ravia.Lottie</RootNamespace>
+    <PackageId>Ravia.Lottie</PackageId>
+    <Description>Pure-C# NativeAOT, zero-reflection, zero-GC Bodymovin v5.x Lottie vector animation parser, evaluator, and LottieView component for Ravia UI.</Description>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

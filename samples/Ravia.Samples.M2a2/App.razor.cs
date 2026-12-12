@@ -15,6 +15,9 @@ public sealed partial class App : RaviaComponent
     private string _statusText = "Hero loading...";
     private int _filterVersion;
     private int _trimCount;
+    private bool _showM8bShowcase;
+    private bool _m8bPaused;
+    private string _showcaseToggleLabel = "M8b Graphics";
 
     /// <summary>Initializes the M2a.2 sample gallery with procedural PNG assets.</summary>
     public App()
@@ -90,6 +93,22 @@ public sealed partial class App : RaviaComponent
     private void HandleImageError()
     {
         _statusText = "Image decode error";
+        StateHasChanged();
+    }
+
+    /// <summary>Switches between the default feed tab and the interactive <c>M8b</c> vector/media showcase.</summary>
+    public void SetM8bShowcaseActive(bool active, bool paused = false)
+    {
+        _showM8bShowcase = active;
+        _m8bPaused = paused;
+        _showcaseToggleLabel = active ? "Feed View" : "M8b Graphics";
+        StateHasChanged();
+    }
+
+    private void HandleToggleShowcase()
+    {
+        _showM8bShowcase = !_showM8bShowcase;
+        _showcaseToggleLabel = _showM8bShowcase ? "Feed View" : "M8b Graphics";
         StateHasChanged();
     }
 

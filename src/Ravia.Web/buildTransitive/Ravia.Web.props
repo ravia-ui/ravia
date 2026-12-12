@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <RaviaEmitWeb Condition="'$(RaviaEmitWeb)' == ''">true</RaviaEmitWeb>
+  </PropertyGroup>
+</Project>

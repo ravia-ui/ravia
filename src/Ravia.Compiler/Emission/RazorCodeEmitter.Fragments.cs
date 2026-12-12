@@ -252,24 +252,31 @@ internal sealed partial class RazorCodeEmitter
         if (usePureDataHelper)
         {
             string? helperStyleExpr = null;
+            string? helperStyleSetup = null;
             if (classAttr is not null)
             {
+                int setupStart = _renderBody.Length;
                 EmitCustomComponentClassAndStyle(
                     el.TagName,
                     classAttr,
                     composeClassWithStyle ? composedDynamicStyleExpr : null,
                     inner,
                     out helperStyleExpr);
+                if (_emitWeb && _renderBody.Length > setupStart)
+                    helperStyleSetup = _renderBody.ToString(setupStart, _renderBody.Length - setupStart);
             }
 
             EmitPureDataGenericChildHelper(
                 el,
                 desc,
+                callSiteId,
+                explicitKeyExpr,
                 idSuffix,
                 keyVar,
                 paramAttrs,
                 bindParams,
                 boundFragments,
+                helperStyleSetup,
                 helperStyleExpr,
                 typeArgMap ?? new Dictionary<string, string>(StringComparer.Ordinal),
                 inner);
@@ -297,20 +304,24 @@ internal sealed partial class RazorCodeEmitter
         AppendIndent(inner);
         _renderBody.AppendLine("}");
 
-        EmitChildRefCapture(refAttr, el.TagName, childVar, inner);
+        bool refValid = EmitChildRefCapture(refAttr, el.TagName, childVar, inner);
 
         AppendIndent(inner);
         _renderBody.Append("bool ").Append(changedVar).AppendLine(" = false;");
 
         string? styleOverrideExpr = null;
+        string? styleSetupCode = null;
         if (classAttr is not null)
         {
+            int setupStart = _renderBody.Length;
             EmitCustomComponentClassAndStyle(
                 el.TagName,
                 classAttr,
                 composeClassWithStyle ? composedDynamicStyleExpr : null,
                 inner,
                 out styleOverrideExpr);
+            if (_emitWeb && _renderBody.Length > setupStart)
+                styleSetupCode = _renderBody.ToString(setupStart, _renderBody.Length - setupStart);
         }
 
         if (styleOverrideExpr is not null)
@@ -330,6 +341,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.AppendLine("}");
         }
 
+        List<(string Name, string ValueExpr)>? recordedParams = _emitWeb ? new List<(string, string)>(paramAttrs.Count) : null;
         for (int i = 0; i < paramAttrs.Count; i++)
         {
             RazorAttributeNode attr = paramAttrs[i];
@@ -339,6 +351,8 @@ internal sealed partial class RazorCodeEmitter
             {
                 continue;
             }
+
+            recordedParams?.Add((attr.Name, valueExpr));
 
             if (emitExprDirective)
             {
@@ -364,6 +378,7 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.AppendLine("}");
         }
 
+        List<WebRecordedBind>? recordedBinds = _emitWeb ? new List<WebRecordedBind>(bindParams.Count) : null;
         for (int i = 0; i < bindParams.Count; i++)
         {
             BoundComponentBind bp = bindParams[i];
@@ -371,6 +386,7 @@ internal sealed partial class RazorCodeEmitter
             string valVar = "__p" + idSuffix + "_bv" + bIdx;
             string cbVar = "__p" + idSuffix + "_bc" + bIdx;
             string thunkName = EmitCustomComponentBindThunk(bp.Expr, bp.Callback.ValueTypeName, bp.Span, bp.AfterMethodPath, bp.AfterSpan);
+            recordedBinds?.Add(new WebRecordedBind(bp.PropName, bp.Callback.CallbackPropertyName, bp.Callback.ValueTypeName, bp.Expr, thunkName));
             string cbCtor = $"new global::Ravia.RaviaCallback<{bp.Callback.ValueTypeName}>(this, {thunkName})";
 
             AppendLineDirective(_renderBody, bp.Span);
@@ -402,10 +418,12 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.AppendLine("}");
         }
 
+        List<WebRecordedFragment>? recordedFragments = _emitWeb ? new List<WebRecordedFragment>(boundFragments.Count) : null;
         for (int i = 0; i < boundFragments.Count; i++)
         {
             BoundFragmentSlot bound = boundFragments[i];
             string thunkName = EmitLiftedFragmentMethods(bound);
+            recordedFragments?.Add(new WebRecordedFragment(bound.Slot, bound.ContextIdentifier, thunkName, bound.Children));
             string fragValVar = "__p" + idSuffix + "_f" + i.ToString(CultureInfo.InvariantCulture);
             string fragType = bound.Slot.IsTyped
                 ? $"global::Ravia.RenderFragment<{bound.Slot.ContextTypeName}>"
@@ -438,6 +456,14 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _renderBody.AppendLine(");");
+
+        if (_emitWeb)
+        {
+            RecordWebChildComponent(
+                el, callSiteId, resolvedTagType, explicitKeyExpr, hasMetadata, in desc,
+                recordedParams, styleSetupCode, styleOverrideExpr, recordedBinds,
+                recordedFragments, refValid ? refAttr : null, forceRender, typeArgMap);
+        }
 
         AppendIndent(indent);
         _renderBody.AppendLine("}");
