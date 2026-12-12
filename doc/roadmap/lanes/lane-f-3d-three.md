@@ -33,7 +33,7 @@ Slice scope and "done when" live in [architecture §6](../ravia-three-3d-roadmap
 
 ## 2. Worktree Workflow Per Step
 
-All commands run from the repo root `/Users/pawelr/work/RaviaUi` unless noted. The **main checkout is the integration desk**: nobody develops in it. It receives **one pending slice at a time as uncommitted changes** for gates and the operator's manual testing, then the approved commit and the push.
+The operator pastes a step prompt (§4) into a new agent session **opened in the main checkout** `/Users/pawelr/work/RaviaUi`. **The step agent owns its worktree lifecycle:** it creates and names the worktree (§2.1), works only inside it (§2.2), and removes it after landing (§2.5). The **main checkout is the integration desk**: nobody develops in it. It receives **one pending slice at a time as uncommitted changes** for gates and the operator's manual testing, then the approved commit and the push.
 
 Every step passes **two operator approvals**:
 
@@ -44,20 +44,42 @@ Every step passes **two operator approvals**:
 
 Agents never squash onto `main`, commit on `main`, or push without the matching approval in the operator's own words.
 
-### 2.1 Start a step
+### 2.1 Start a step (the agent creates its own worktree)
+
+**Naming is fixed per step**, so any session can tell which worktree and branch belong to which step:
+
+| Step | Worktree path | Branch |
+|---|---|---|
+| `F0` | `.worktrees/lane-f` | `lane/f-m10-0` |
+| `F1` / `F2` | `.worktrees/lane-f` | `lane/f-m10a` / `lane/f-m10b` |
+| `F3a` | `.worktrees/lane-f` | `lane/f-m10c` |
+| `F3b` (parallel) | `.worktrees/lane-f2` | `lane/f-m10d` |
+| `F4` / `F5` / `F6` / `F7` | `.worktrees/lane-f` | `lane/f-m10e` / `lane/f-m10f` / `lane/f-m10g` / `lane/f-m10h` |
+| Docs-only Lane F changes | `.worktrees/lane-f` | `lane/f-m10-<short-topic>` |
+
+The agent runs these pre-flight checks from the main checkout:
 
 ```bash
-git -C /Users/pawelr/work/RaviaUi status --short        # must print nothing (no slice pending on main)
-git -C /Users/pawelr/work/RaviaUi worktree list          # check how many lanes are active (cap: 3 agents)
-make worktree-add LANE=f BRANCH=lane/f-m10a              # creates .worktrees/lane-f from current main
+cd /Users/pawelr/work/RaviaUi
+git status --short                         # must print nothing: no slice pending on main
+git worktree list                          # count active lanes (cap: 3 agents) and look for its own path
+git branch --list 'lane/f*'                # leftover Lane F branches
 ```
 
-For the parallel pair, use `LANE=f` for `F3a` and `LANE=f2` for `F3b` (`.worktrees/lane-f2`). If `.worktrees/lane-f` still exists from an earlier step whose branch is already on `main`, you can reuse it instead: `git -C .worktrees/lane-f switch -c lane/f-<slice> main`.
-
-Then open a new agent session in `.worktrees/lane-f` and paste the step's prompt from §4.
+- **Its path or branch already exists:**
+  - If it's this step's own worktree from an earlier session (same branch), **resume** in it.
+  - If it's a leftover from an *earlier* Lane F step, remove it only when the worktree is clean (`git -C <path> status --short` is empty) **and** its content is already on `main` (`git diff --stat main <branch>` is empty, or `git merge-base --is-ancestor <branch> main`). Then `git worktree remove <path>` and `git branch -D <branch>`.
+  - Otherwise **STOP and ask the operator**. Never remove or edit a worktree that isn't `lane-f*`, and never one with uncommitted work.
+- **Create it:**
+  ```bash
+  make worktree-add LANE=f BRANCH=lane/f-m10a      # → .worktrees/lane-f from current main (LANE=f2 for F3b)
+  cd /Users/pawelr/work/RaviaUi/.worktrees/lane-f
+  ```
+- **Tell the operator** the worktree path and branch in the first progress message, and repeat them in the Approval 1 report.
 
 ### 2.2 While developing (inside the worktree)
 
+- **Every edit and command happens inside the worktree** (absolute paths under `/Users/pawelr/work/RaviaUi/.worktrees/lane-f*/`). The session started in the main checkout, but the agent never edits files there, except `doc/plans/` (below) and the landing steps in §2.4–§2.5 after approvals.
 - Edit only Lane F owned paths (`F0` may also edit the shared files listed above).
 - Run **lane-scoped** checks only. No full `make ci` / `make aot-check` while other lanes are active:
   - `cargo fmt --manifest-path native/Cargo.toml --all -- --check`
@@ -105,7 +127,7 @@ Report the gate results and how to test by hand (sample project and routes, devi
   Paths that the slice added are deleted by the restore, because they aren't in `HEAD`.
 - **While a slice is pending, no other lane lands on `main`.** Other agents keep working in their worktrees. They can't see the pending slice until it's committed.
 
-### 2.5 After Approval 2: commit, push, clean up
+### 2.5 After Approval 2: commit, push, clean up (the agent removes its own worktree)
 
 ```bash
 cd /Users/pawelr/work/RaviaUi
@@ -113,9 +135,16 @@ git status --short                          # must list only the slice (+ approv
 git add -A
 git commit -m "feat(m10a): <summary>" -m "<details>" -m "Co-Authored-By: ..."
 git push origin main                        # only when the operator says to push
-make worktree-remove LANE=f
+
+# cleanup: only the worktree/branch this agent created in §2.1, only after proving it is on main
+git -C .worktrees/lane-f status --short     # must be empty
+git diff --stat main lane/f-m10a            # must be empty (same content as the commit on main)
+make worktree-remove LANE=f                 # LANE=f2 for F3b
 git branch -D lane/f-m10a                   # -D: a squashed branch isn't an ancestor of main
+git worktree prune
 ```
+
+If either check isn't empty (for example, a testing fix made on `main` that the branch lacks), compare the difference with `git diff main lane/f-<slice>`. Remove the worktree only when everything on the branch is also on `main`; otherwise ask the operator.
 
 Record the commit hash in `m10.md` §1/§2 (in the next step's branch, or by `session-handoff` on `main`).
 
@@ -147,7 +176,9 @@ Record the commit hash in `m10.md` §1/§2 (in the next step's branch, or by `se
 ### `F0` Prompt (`M10.0` — Pre-Wave Sync & Fork Lock)
 
 ```text
-You are working as the **Lane F (Ravia.Three 3D)** agent in an isolated git worktree of Ravia UI (`.worktrees/lane-f`, branch `lane/f-m10-0`). Other agents may be working concurrently in sibling worktrees on this same Mac.
+You are working as the **Lane F (Ravia.Three 3D)** agent of Ravia UI. Other agents may be working concurrently in sibling worktrees on this same Mac.
+
+Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f BRANCH=lane/f-m10-0`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2.
 
 Start by reading, in order:
 1. AGENTS.md (and load `ravia-csharp`, `ravia-rust`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `implement-review-fix`)
@@ -170,7 +201,7 @@ Workflow:
 ### `F1` Prompt (`M10a` — Core Scene Graph, Math & First Pixels)
 
 ```text
-You are the **Lane F (Ravia.Three 3D)** agent in `.worktrees/lane-f` (branch `lane/f-m10a`; F0 is committed on main).
+You are the **Lane F (Ravia.Three 3D)** agent (F0 is committed on main). Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f BRANCH=lane/f-m10a`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2.
 
 Read AGENTS.md, the skills listed in the F0 prompt, doc/roadmap/ravia-three-3d-roadmap.md (§3 API contract, §6 M10a, §9 verification, §12 layout), doc/roadmap/milestones/m10.md (locked forks), and doc/roadmap/lanes/lane-f-3d-three.md. Stay inside Lane F owned paths; lane-scoped checks only.
 
@@ -182,7 +213,7 @@ Read AGENTS.md, the skills listed in the F0 prompt, doc/roadmap/ravia-three-3d-r
 ### `F2` Prompt (`M10b` — Lights, PBR, Textures, Shadows & Environment)
 
 ```text
-You are the **Lane F** agent in `.worktrees/lane-f` (branch `lane/f-m10b`; F1 committed on main). Read AGENTS.md, the Lane F docs (architecture §6 M10b, m10.md, lane-f-3d-three.md), and the F1 plan.
+You are the **Lane F** agent (F1 committed on main). Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f BRANCH=lane/f-m10b`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2. Read AGENTS.md, the Lane F docs (architecture §6 M10b, m10.md, lane-f-3d-three.md), and the F1 plan.
 
 1. `plan-critique-loop` -> `doc/plans/m10b-three-lights-pbr-shadows.plan.md`: Lambert/Phong/Standard/Physical (Tier 1)/Toon/Matcap materials with all Tier-1 maps, Ambient/Hemisphere/Directional/Point/Spot lights (forward+ light lists for mobile), shadow maps (Basic/PCF/PCFSoft/VSM), Texture/TextureLoader (reuse Ravia decoders + caches)/CubeTextureLoader/DataTexture/CanvasTexture/VideoTexture, PMREMGenerator + HDRLoader + RoomEnvironment, Fog/FogExp2, all tone-mapping operators, WGSL ported from three.js shader chunks with MIT attribution. GO, then STOP.
 2. Implement with ported `webgl_materials_*`, `webgl_shadowmap`, `webgl_lights_spotlight`, `webgl_materials_envmaps_hdr` samples + goldens; bounded, background-purged texture cache; 60 fps target with 4 shadowed lights on a mid-range Android device.
@@ -192,7 +223,7 @@ You are the **Lane F** agent in `.worktrees/lane-f` (branch `lane/f-m10b`; F1 co
 ### `F3a` Prompt (`M10c` — glTF & Asset Pipeline) — parallel with `F3b`
 
 ```text
-You are the **Lane F (assets)** agent in `.worktrees/lane-f` (branch `lane/f-m10c`; F2 committed on main). A sibling Lane F agent works on M10d in `.worktrees/lane-f2`: edit ONLY `native/ravia_three/src/loaders/`, `src/Ravia.Three.Addons/Loaders/`, `src/Ravia.Three.Addons/Components/Gltf*`, loader tests (`tests/Ravia.Three.Tests/Loaders/`), sample routes prefixed `Loader`, and `LaneFW3aSnippets.cs`. Shared Lane F files (m10.md, this lane file, coverage matrix) are edited only to tick your own rows.
+You are the **Lane F (assets)** agent (F2 committed on main). Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f BRANCH=lane/f-m10c`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2. A sibling Lane F agent works on M10d in `.worktrees/lane-f2` (never touch it): edit ONLY `native/ravia_three/src/loaders/`, `src/Ravia.Three.Addons/Loaders/`, `src/Ravia.Three.Addons/Components/Gltf*`, loader tests (`tests/Ravia.Three.Tests/Loaders/`), sample routes prefixed `Loader`, and `LaneFW3aSnippets.cs`. Shared Lane F files (m10.md, this lane file, coverage matrix) are edited only to tick your own rows.
 
 1. `plan-critique-loop` -> `doc/plans/m10c-three-gltf-assets.plan.md`: GLTFLoader (glTF 2.0 + GLB, background parsing, KHR_lights_punctual, KHR_materials_* Tier 1, KHR_texture_transform, KHR_mesh_quantization, EXT_meshopt_compression), KTX2Loader (ASTC/BC7/ETC2 via the existing compressed-texture path), asset:// + HttpClient sources, LoadingManager, <Gltf>/UseGltf with fallback content, ref-counted Dispose, <RaviaModel> build-time optimization. GO, then STOP.
 2. Implement with Khronos DamagedHelmet/FlightHelmet/Sponza/Fox samples within the memory budget, no UI-thread blocking, and VRAM released on unmount.
@@ -202,7 +233,7 @@ You are the **Lane F (assets)** agent in `.worktrees/lane-f` (branch `lane/f-m10
 ### `F3b` Prompt (`M10d` — Interaction) — parallel with `F3a`
 
 ```text
-You are the **Lane F (interaction)** agent in `.worktrees/lane-f2` (branch `lane/f-m10d`; F2 committed on main). A sibling Lane F agent works on M10c in `.worktrees/lane-f`: edit ONLY `native/ravia_three/src/bvh/`, `src/Ravia.Three/Core/Raycaster*`, `src/Ravia.Three/Components/` pointer-event plumbing, `src/Ravia.Three.Addons/Controls/`, `src/Ravia.Three.Addons/Components/{Html,Text,*Controls}*`, interaction tests (`tests/Ravia.Three.Tests/Interaction/`), sample routes prefixed `Interactive`, and `LaneFW3bSnippets.cs`.
+You are the **Lane F (interaction)** agent (F2 committed on main). Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f2 BRANCH=lane/f-m10d`), work only inside `.worktrees/lane-f2`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2. A sibling Lane F agent works on M10c in `.worktrees/lane-f` (never touch it): edit ONLY `native/ravia_three/src/bvh/`, `src/Ravia.Three/Core/Raycaster*`, `src/Ravia.Three/Components/` pointer-event plumbing, `src/Ravia.Three.Addons/Controls/`, `src/Ravia.Three.Addons/Components/{Html,Text,*Controls}*`, interaction tests (`tests/Ravia.Three.Tests/Interaction/`), sample routes prefixed `Interactive`, and `LaneFW3bSnippets.cs`.
 
 1. `plan-critique-loop` -> `doc/plans/m10d-three-interaction.plan.md`: Raycaster (SetFromCamera, IntersectObject(s) with the target overload, Layers, thresholds) + native BVH, R3F-style pointer events on meshes via ComponentId static handlers, Orbit/Map/Trackball/Transform/Drag/PointerLock controls over Ravia gestures (pinch, pan, secondary-pan, wheel, keys), drei-style <Html> (projected .ravia overlays with optional occlusion) and SDF <Text> on Ravia's glyph atlas, 3D accessibility nodes. GO, then STOP.
 2. Implement with `webgl_interactive_cubes`, an orbit model viewer with hover labels, and a TransformControls editor sample; 0 B GC during continuous pointer moves.
@@ -212,7 +243,7 @@ You are the **Lane F (interaction)** agent in `.worktrees/lane-f2` (branch `lane
 ### `F4`–`F7` Prompts (short form)
 
 ```text
-You are the **Lane F** agent in `.worktrees/lane-f` (branch `lane/f-<slice>`; all previous Lane F steps committed on main). Read AGENTS.md, the Lane F docs (architecture §6 for your slice, m10.md, lane-f-3d-three.md), and the previous Lane F plans.
+You are the **Lane F** agent (all previous Lane F steps committed on main). Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f BRANCH=lane/f-<slice> (names in lane-f-3d-three.md §2.1)`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2. Read AGENTS.md, the Lane F docs (architecture §6 for your slice, m10.md, lane-f-3d-three.md), and the previous Lane F plans.
 1. Run `plan-critique-loop` -> `doc/plans/<plan from m10.md §1>` with a contrasting-model plan-critic, covering every bullet of your slice in architecture §6 and its "done when" examples. Pass `implementation-readiness-check` (GO) and STOP for approval.
 2. Implement (0 B GC, <= 1,000 LOC, goldens vs three.js r186, runnable samples/Ravia.Samples.M10* routes).
 3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick the step here and in m10.md, and report for Approval 1 (§2.3). Never land on main without my approvals.
