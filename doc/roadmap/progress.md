@@ -40,6 +40,7 @@ Rules:
 | **M7** Global Typography (`A1`/`A2`), CLDR `l10n` (`B1`), `@typeparam` Generics (`B2`), Multi-Window (`D2`) & Phase-2 Web (`B3`) | ✅ Complete — **`A1` (`M7a.1`), `B1` (`M7b.1`), Pre-Wave-2 ABI (`089f2b7`), Wave 2A (`A2` + `B2`, `0d57232`), `D2` (`M7c` Multi-Window, `f8df7ea`), and `B3` (`M7d` Phase-2 Web `Ravia.Web` + `Ravia.WebGpu` + `M7d.Web.Browser`, Wave 3A)** all shipped on `main` ([parallel roadmap](flutter-parity-parallel-roadmap.md) & [`lanes/`](lanes/README.md)) |
 | **M8** Controls v2, Sliver Scroll, Vector `<Canvas>`/Lottie, Audio/Camera/Commercial Bridges & `ravia` CLI | 🟡 In progress — **Wave 2B (`C2`, `D2`, `E2`)** shipped (`f8df7ea`); **Wave 3A (`A3` `M8b`)** shipped (`7a4ac5b`); **Wave 3B Part 1 (`C3a` + `E3a`)** shipped on `main`; **Wave 3B Part 2 (`C3b` + `D3a`)** and **Part 3 (`D3b`/`D3c` + `E3b`)** remain ([parallel roadmap](flutter-parity-parallel-roadmap.md)) |
 | **M9** Windows & Linux desktop hosts *(hardware-gated)* | ⬜ Deferred until dedicated Windows & Linux test machines are available |
+| **M10** `Ravia.Three` three.js-compatible 3D *(opt-in, Lane F)* | ⬜ Planned — [details](milestones/m10.md) · [architecture](ravia-three-3d-roadmap.md) · [Lane F playbook](lanes/lane-f-3d-three.md); next: `F0` (`M10.0` Pre-Wave sync & fork lock) |
 
 Milestone scope and "done when": [`doc/roadmap/roadmap.md`](roadmap.md).
 
@@ -68,6 +69,7 @@ The active milestone's remaining steps live in its progress file; this list hold
 
 - [x] **Wave 3B Part 1 (`C3a` + `E3a`) shipped on `main`:** `C3a` (`M8a.2a` Generic Pickers `Autocomplete<T>`/`ComboBox<T>`/`SearchBar`, multi-select virtualized `<Select>`, `Chip`/`FilterChip`/`TagInput`, animated & customizable `Accordion`/`Expander`, virtualized `TreeView<T>`, modal `NavigationDrawer`, nested `<Menu>` submenus) and `E3a` (`M8d.2a` `ravia run --watch` unified desktop/mobile hot-reload CLI).
 - [ ] **Execute Wave 3B Part 2 (`C3b` + `D3a`)** across 2 isolated worktrees (`C3b` Interactive Lists, `<InteractiveViewer>`, draggable `<SplitView>`, `ColorPicker` & `<DataGrid>` v2; `D3a` `Ravia.Audio`, `Ravia.Camera` photo/video capture & `Ravia.WebView`), then **Wave 3B Part 3 (`D3b`/`D3c` + `E3b`)** and close out `M6c.2b` (`pt-app/dotnet/`) & `Ravia.` NuGet ID prefix reservation (`F4`).
+- [ ] **Lane F `F0` (`M10.0` `Ravia.Three` Pre-Wave sync & fork lock)** in `.worktrees/lane-f` once no Lane A/B worktree is active and at most 2 other lanes run ([prompt](lanes/lane-f-3d-three.md#f0-prompt-m100--pre-wave-sync--fork-lock)).
 
 ## 5. Known issues and open points
 
