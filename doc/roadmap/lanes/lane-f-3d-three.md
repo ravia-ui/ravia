@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | ⬜ Ready for `F0` (`M10.0` Pre-Wave sync & fork lock) |
 | **Owned Paths (Read/Write)** | `native/ravia_three/`, `src/Ravia.Three/`, `src/Ravia.Three.Addons/`, `src/Ravia.Three.Analyzers/`, `src/Ravia.Three.Web/` (`F7`), `src/Ravia.Native.Three.*/`, `tests/Ravia.Three.Tests/`, `samples/Ravia.Samples.M10*/`, `tools/three-reference/`, `learn/src/content/docs/three/`, `learn/snippets/Ravia.Learn.Snippets/LaneF*Snippets.cs`, `.agents/skills/ravia-three/`, `doc/plans/m10*.plan.md` / `.review.md` (**gitignored, local-only: always written to the main checkout**, see §2.2), `doc/roadmap/three-api-coverage.md`, `doc/roadmap/milestones/m10.md`, and this file |
-| **Shared Files (`F0` only, or integrator at merge)** | `RaviaUi.slnx`, `native/Cargo.toml`, `native/Cargo.lock`, `native/ravia_native/` (`Cargo.toml`, `ffi_three.rs`, `gpu/three_producer.rs`, viewport ABI files), `src/Ravia/Viewports/`, `src/Ravia.Gpu/` (viewport interop), `src/Ravia.Compiler/` (`<GpuViewport>` emitter), `tools/pack-nuget.sh`, `Makefile`, `learn/astro.config.mjs`, docfx config, `doc/roadmap/roadmap.md`, `doc/roadmap/progress.md` — see [architecture §12.2](../ravia-three-3d-roadmap.md#122-shared-files-outside-lane-f-touched-only-in-f0-or-by-the-integrator-at-merge-time) |
+| **Shared Files (`F0` only, or integrator while landing on `main`)** | `RaviaUi.slnx`, `native/Cargo.toml`, `native/Cargo.lock`, `native/ravia_native/` (`Cargo.toml`, `ffi_three.rs`, `gpu/three_producer.rs`, viewport ABI files), `src/Ravia/Viewports/`, `src/Ravia.Gpu/` (viewport interop), `src/Ravia.Compiler/` (`<GpuViewport>` emitter), `tools/pack-nuget.sh`, `Makefile`, `learn/astro.config.mjs`, docfx config, `doc/roadmap/roadmap.md`, `doc/roadmap/progress.md` — see [architecture §12.2](../ravia-three-3d-roadmap.md#122-shared-files-outside-lane-f-touched-only-in-f0-or-by-the-integrator-at-merge-time) |
 | **Off-Limits (Read-Only)** | Everything else, notably other lanes' owned paths (`src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `src/Ravia.Web*/` outside `F7`) |
 | **Master Docs** | [Architecture & rationale](../ravia-three-3d-roadmap.md) · [Milestone tracker `m10.md`](../milestones/m10.md) · [Roadmap §M10](../roadmap.md#m10--raviathree-threejs-compatible-3d-scene-graph--l) · [Lanes playbook](README.md) |
 
@@ -12,7 +12,7 @@
 
 ## 1. Step Queue & Checklist
 
-One step = one worktree + one branch + one local merge into `main`. Steps run in this order: `F0` → `F1` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
+One step = one worktree + one branch + two operator approvals (worktree result, then manual test on `main`) + one squashed commit on `main` (§2). Steps run in this order: `F0` → `F1` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
 
 - [ ] **`F0` — `M10.0` Pre-Wave sync & fork lock** (`lane/f-m10-0`, worktree `.worktrees/lane-f`)
   - Lock forks `T1`–`T13` with the user in `m10.md` §0. Settle `T13` (zero-layout-node 3D child components).
@@ -33,17 +33,26 @@ Slice scope and "done when" live in [architecture §6](../ravia-three-3d-roadmap
 
 ## 2. Worktree Workflow Per Step
 
-All commands run from the repo root `/Users/pawelr/work/RaviaUi` unless noted. The **main checkout is the integration desk**: nobody develops in it. It only receives serial merges, gate runs, and the user's push.
+All commands run from the repo root `/Users/pawelr/work/RaviaUi` unless noted. The **main checkout is the integration desk**: nobody develops in it. It receives **one pending slice at a time as uncommitted changes** for gates and the operator's manual testing, then the approved commit and the push.
+
+Every step passes **two operator approvals**:
+
+| Gate | Where | Operator approves | Then |
+|---|---|---|---|
+| **Approval 1 — worktree result** | `.worktrees/lane-f` (branch `lane/f-<slice>`) | The finished, reviewed slice (plan done, review loop `verdict: clear`, lane-scoped tests green) | The slice is squashed onto `main` **without committing** (§2.4) |
+| **Approval 2 — manual test on `main`** | Main checkout (uncommitted changes) | Full gates are green and the app works when tested by hand | One commit on `main`, push, cleanup (§2.5) |
+
+Agents never squash onto `main`, commit on `main`, or push without the matching approval in the operator's own words.
 
 ### 2.1 Start a step
 
 ```bash
-git -C /Users/pawelr/work/RaviaUi status --short        # must print nothing (no one mid-merge)
+git -C /Users/pawelr/work/RaviaUi status --short        # must print nothing (no slice pending on main)
 git -C /Users/pawelr/work/RaviaUi worktree list          # check how many lanes are active (cap: 3 agents)
 make worktree-add LANE=f BRANCH=lane/f-m10a              # creates .worktrees/lane-f from current main
 ```
 
-For the parallel pair, use `LANE=f` for `F3a` and `LANE=f2` for `F3b` (`.worktrees/lane-f2`).
+For the parallel pair, use `LANE=f` for `F3a` and `LANE=f2` for `F3b` (`.worktrees/lane-f2`). If `.worktrees/lane-f` still exists from an earlier step whose branch is already on `main`, you can reuse it instead: `git -C .worktrees/lane-f switch -c lane/f-<slice> main`.
 
 Then open a new agent session in `.worktrees/lane-f` and paste the step's prompt from §4.
 
@@ -57,56 +66,77 @@ Then open a new agent session in `.worktrees/lane-f` and paste the step's prompt
   - `make check-rust-mobile` (when native code changes)
   - `make test-lane PROJECT=tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj FILTER=<Slice>`
 - **Plans live outside git.** `doc/plans/` is gitignored, so a plan written inside the worktree would be deleted with it. Always write and read plans by absolute path in the main checkout: `/Users/pawelr/work/RaviaUi/doc/plans/m10*.plan.md` and `.review.md`. Lock decisions that must be versioned in `m10.md` §5 (tracked).
-- Commit early on the branch (WIP commits are fine). Never use bare `git stash` (the stash stack is shared by all worktrees).
+- Commit on the branch as often as useful. These are **checkpoint commits only**: they're squashed into one commit on `main` at the end. Never use bare `git stash` (the stash stack is shared by all worktrees).
 - Never drive the shared iOS Simulator or Android Emulator at the same moment as another lane. For Android, reuse a running emulator (`adb devices`) or start one with `make android-emu` (Vulkan `-gpu host`).
 
-### 2.3 Finish a step (inside the worktree)
+### 2.3 Finish a step (inside the worktree) → ask for Approval 1
 
 ```bash
-git rebase main                             # main is shared by all worktrees; picks up other lanes' merges
+git rebase main                             # main is shared by all worktrees; picks up other lanes' commits
 # re-run the lane-scoped checks above, then:
 git status --short                          # clean; everything committed on lane/f-<slice>
+git diff --stat main...HEAD                 # the change set the operator is approving
 ```
 
-Tick the step in §1 and update `m10.md` §2 on the branch.
+Tick the step in §1 and update `m10.md` §2 on the branch. Then report to the operator: what the slice does, the diff stat, test results, and the sample routes to try. **Wait for Approval 1.**
 
-### 2.4 Serial merge gate (main checkout, one merge at a time)
+### 2.4 After Approval 1: put the slice on `main`, uncommitted
 
 ```bash
 cd /Users/pawelr/work/RaviaUi
-git status --short                          # must be clean
-git merge --no-ff lane/f-m10a -m "feat(m10a): ..."
+git status --short                          # must be clean: only one slice may be pending on main
+git merge --squash lane/f-m10a              # 3-way merge into the index + working tree, NO commit
+git diff --cached --stat                    # what is now pending on main
 make ci
 make aot-check
 make docs
 dotnet build-server shutdown
 ```
 
-- **Gates green:** the user pushes (`git push origin main`), then clean up:
-  ```bash
-  make worktree-remove LANE=f
-  git branch -d lane/f-m10a
-  ```
-- **Gates red:** fix in the worktree, commit, and merge again. If the broken merge must leave `main` first and nothing else has merged since, undo it with `git revert -m 1 HEAD` (safe for anyone else's work). Never `reset --hard` a shared `main`.
-- **Another lane merged first:** rebase the Lane F branch onto `main` again (§2.3) before merging.
-- **Parallel pair:** merge `F3a` or `F3b` (whichever finishes first), then rebase the other onto `main`, re-run its lane checks, and merge it.
+Report the gate results and how to test by hand (sample project and routes, devices). Then the operator tests on `main`.
 
-### 2.5 Why this works with other agents on the same Mac
+- **Small fixes found while testing** go directly into `main`'s working tree (still uncommitted). Bigger fixes go back to the worktree: fix, re-run lane checks, then unstage the slice (rejection steps below) and squash again.
+- **Gates red:** same as a bigger fix. Nothing has been committed, so there's nothing to revert.
+- **Operator rejects the slice:** remove exactly the pending changes, never `reset --hard` or `git stash`:
+  ```bash
+  git diff --cached --name-only -z | xargs -0 git restore --source=HEAD --staged --worktree --
+  git status --short                        # if any paths remain (unstaged edits made during testing), restore them by name too
+  ```
+  Paths that the slice added are deleted by the restore, because they aren't in `HEAD`.
+- **While a slice is pending, no other lane lands on `main`.** Other agents keep working in their worktrees. They can't see the pending slice until it's committed.
+
+### 2.5 After Approval 2: commit, push, clean up
+
+```bash
+cd /Users/pawelr/work/RaviaUi
+git status --short                          # must list only the slice (+ approved testing fixes)
+git add -A
+git commit -m "feat(m10a): <summary>" -m "<details>" -m "Co-Authored-By: ..."
+git push origin main                        # only when the operator says to push
+make worktree-remove LANE=f
+git branch -D lane/f-m10a                   # -D: a squashed branch isn't an ancestor of main
+```
+
+Record the commit hash in `m10.md` §1/§2 (in the next step's branch, or by `session-handoff` on `main`).
+
+- **Parallel pair:** land `F3a` or `F3b` (whichever is approved first) through §2.4–§2.5. Only after its commit, rebase the other branch onto `main`, re-run its lane checks, ask for its Approval 1, and land it the same way.
+
+### 2.6 Why this works with other agents on the same Mac
 
 - Each step has its own working tree and branch, so agents never overwrite each other's files. They share only `.git` (and its stash stack).
-- `main` changes only through the serial merge gate, so full gates always run uncontended against the true integration result.
-- Lane F code lives in its own folders. The only cross-lane collision points are the shared files above, and only `F0` touches those by design.
-- Conflicts that do happen are in append-style files (`RaviaUi.slnx`, `Cargo.lock`, `pack-nuget.sh`, `roadmap.md`). They're resolved at merge time by rebasing the later branch.
+- `main` holds at most one pending slice, so the operator's manual test and the full gates see exactly that slice on top of committed `main`. Nothing reaches history before Approval 2.
+- One squashed commit per slice keeps `main` history readable (one commit = one approved slice), while the worktree branch keeps the detailed checkpoints until cleanup.
+- Lane F code lives in its own folders. The only cross-lane collision points are the shared files above, and only `F0` touches those by design. Conflicts there are resolved by rebasing the worktree branch onto `main` before Approval 1.
 
 ---
 
 ## 3. Rules While Other Lanes Are Active
 
 1. **Cap:** at most 3 coding agents on one Mac in total (Lane F counts as one, or two during `F3a` ∥ `F3b`).
-2. **`F0` timing:** start only when no Lane A or Lane B worktree is active, because `F0` edits `native/ravia_native` viewport ABI files and the `Ravia.Compiler` viewport emitter. Announce the shared-file list in the merge commit message.
+2. **`F0` timing:** start only when no Lane A or Lane B worktree is active, because `F0` edits `native/ravia_native` viewport ABI files and the `Ravia.Compiler` viewport emitter. List the shared files in the slice's commit message.
 3. **ABI discipline:** after `F0`, Lane F never changes `ElementNode`, `Style`, `FramePacket`, or viewport ABI structs. If a later step needs an ABI change, it becomes a mini Pre-Wave sync on `main` first.
-4. **Native build isolation:** each worktree has its own `native/target/` (large on disk; remove worktrees promptly after merge).
-5. **Progress files:** track work in this file and `m10.md` on the branch. `progress.md` and `roadmap.md` status lines are updated only at the merge gate (or by `session-handoff` on `main`).
+4. **Native build isolation:** each worktree has its own `native/target/` (large on disk; remove worktrees promptly after the slice's commit on `main`).
+5. **Progress files:** track work in this file and `m10.md` on the branch. `progress.md` and `roadmap.md` status lines are updated only while the slice is pending on `main` (before Approval 2) or by `session-handoff` on `main`.
 6. **Samples:** every step ships runnable routes in `samples/Ravia.Samples.M10*` (+ `[RaviaPreview]`), named after the three.js example they port.
 7. **Learn snippets:** put compile-checked snippets in `learn/snippets/Ravia.Learn.Snippets/LaneF<Step>Snippets.cs`.
 
@@ -134,57 +164,57 @@ Lane boundaries for F0:
 Workflow:
 1. Present forks T1–T13 from m10.md §0 to me with the recommended option, and record my answers in m10.md §0/§5. For T13, investigate whether components can render zero ElementNodes and bind to a [CascadingParameter] parent; report findings.
 2. Run `plan-critique-loop` to draft `doc/plans/m10-0-three-prewave-sync.plan.md` with a `plan-critic` on a **different model** than your session -> `.review.md`. Scope: empty projects/crate per §12, `three` Cargo feature + adapter skeleton, viewport MSAA (sample_count 4 + resolve), native producer registration (incl. headless + device-lost), GpuViewport gesture-registration emitter fix, pack-nuget.sh + Makefile `--features three`, T13 core change if needed. Lock closed decisions with me, pass `implementation-readiness-check` (GO), and STOP until I say implement.
-3. After GO: implement with tests (0 B GC, <= 1,000 LOC per non-test file, zero warnings), run `fresh-context-review-loop` (dual-model) + `spec-auditor`, rebase onto main, tick F0 in lane-f-3d-three.md and m10.md, and report ready for the serial merge gate (lane-f-3d-three.md §2.4). Do not merge into main yourself unless I ask.
+3. After GO: implement with tests (0 B GC, <= 1,000 LOC per non-test file, zero warnings), run `fresh-context-review-loop` (dual-model) + `spec-auditor`, rebase onto main, tick F0 in lane-f-3d-three.md and m10.md, and report for Approval 1 (lane-f-3d-three.md §2.3). Never squash onto main, commit on main, or push yourself: landing follows §2.4–§2.5 and only after my explicit approvals.
 ```
 
 ### `F1` Prompt (`M10a` — Core Scene Graph, Math & First Pixels)
 
 ```text
-You are the **Lane F (Ravia.Three 3D)** agent in `.worktrees/lane-f` (branch `lane/f-m10a`; F0 is merged on main).
+You are the **Lane F (Ravia.Three 3D)** agent in `.worktrees/lane-f` (branch `lane/f-m10a`; F0 is committed on main).
 
 Read AGENTS.md, the skills listed in the F0 prompt, doc/roadmap/ravia-three-3d-roadmap.md (§3 API contract, §6 M10a, §9 verification, §12 layout), doc/roadmap/milestones/m10.md (locked forks), and doc/roadmap/lanes/lane-f-3d-three.md. Stay inside Lane F owned paths; lane-scoped checks only.
 
 1. Run `plan-critique-loop` -> `doc/plans/m10a-three-core-scene-graph.plan.md` (contrasting-model plan-critic). Cover: math types (ported three.js test/unit math vectors), Object3D/Group/Scene/Mesh, Perspective/Orthographic cameras, BufferGeometry + Tier-1 primitive geometries, Basic/Normal/Depth materials, native SoA scene store + 1 flush/frame, WebGPURenderer (linear HDR + 4x MSAA + sRGB output, frustum culling, opaque/transparent sorting, Info), <ThreeView>/<ThreeCanvas> + Mesh/geometry/material elements, FrameLoop Demand/Always/Never, Dispose, the golden harness (tools/three-reference + perceptual diff), and `doc/roadmap/three-api-coverage.md`. Pass `implementation-readiness-check` (GO) and STOP for approval.
 2. Implement; ship `samples/Ravia.Samples.M10` routes porting three.js "Creating a scene" and an R3F basic scene, runnable on macOS, iOS Simulator, and Android Emulator. Prove 0 B GC on a 1,000-mesh scene and 0.0% idle CPU in Demand mode, and measure the native binary size delta (T2).
-3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick F1, and report ready for the serial merge gate.
+3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick F1, and report for Approval 1 (lane-f-3d-three.md §2.3). Never land on main without my approvals.
 ```
 
 ### `F2` Prompt (`M10b` — Lights, PBR, Textures, Shadows & Environment)
 
 ```text
-You are the **Lane F** agent in `.worktrees/lane-f` (branch `lane/f-m10b`; F1 merged). Read AGENTS.md, the Lane F docs (architecture §6 M10b, m10.md, lane-f-3d-three.md), and the F1 plan.
+You are the **Lane F** agent in `.worktrees/lane-f` (branch `lane/f-m10b`; F1 committed on main). Read AGENTS.md, the Lane F docs (architecture §6 M10b, m10.md, lane-f-3d-three.md), and the F1 plan.
 
 1. `plan-critique-loop` -> `doc/plans/m10b-three-lights-pbr-shadows.plan.md`: Lambert/Phong/Standard/Physical (Tier 1)/Toon/Matcap materials with all Tier-1 maps, Ambient/Hemisphere/Directional/Point/Spot lights (forward+ light lists for mobile), shadow maps (Basic/PCF/PCFSoft/VSM), Texture/TextureLoader (reuse Ravia decoders + caches)/CubeTextureLoader/DataTexture/CanvasTexture/VideoTexture, PMREMGenerator + HDRLoader + RoomEnvironment, Fog/FogExp2, all tone-mapping operators, WGSL ported from three.js shader chunks with MIT attribution. GO, then STOP.
 2. Implement with ported `webgl_materials_*`, `webgl_shadowmap`, `webgl_lights_spotlight`, `webgl_materials_envmaps_hdr` samples + goldens; bounded, background-purged texture cache; 60 fps target with 4 shadowed lights on a mid-range Android device.
-3. Review loop + spec-auditor, rebase, tick F2, report ready for merge.
+3. Review loop + spec-auditor, rebase, tick F2, report for Approval 1 (§2.3).
 ```
 
 ### `F3a` Prompt (`M10c` — glTF & Asset Pipeline) — parallel with `F3b`
 
 ```text
-You are the **Lane F (assets)** agent in `.worktrees/lane-f` (branch `lane/f-m10c`; F2 merged). A sibling Lane F agent works on M10d in `.worktrees/lane-f2`: edit ONLY `native/ravia_three/src/loaders/`, `src/Ravia.Three.Addons/Loaders/`, `src/Ravia.Three.Addons/Components/Gltf*`, loader tests (`tests/Ravia.Three.Tests/Loaders/`), sample routes prefixed `Loader`, and `LaneFW3aSnippets.cs`. Shared Lane F files (m10.md, this lane file, coverage matrix) are edited only to tick your own rows.
+You are the **Lane F (assets)** agent in `.worktrees/lane-f` (branch `lane/f-m10c`; F2 committed on main). A sibling Lane F agent works on M10d in `.worktrees/lane-f2`: edit ONLY `native/ravia_three/src/loaders/`, `src/Ravia.Three.Addons/Loaders/`, `src/Ravia.Three.Addons/Components/Gltf*`, loader tests (`tests/Ravia.Three.Tests/Loaders/`), sample routes prefixed `Loader`, and `LaneFW3aSnippets.cs`. Shared Lane F files (m10.md, this lane file, coverage matrix) are edited only to tick your own rows.
 
 1. `plan-critique-loop` -> `doc/plans/m10c-three-gltf-assets.plan.md`: GLTFLoader (glTF 2.0 + GLB, background parsing, KHR_lights_punctual, KHR_materials_* Tier 1, KHR_texture_transform, KHR_mesh_quantization, EXT_meshopt_compression), KTX2Loader (ASTC/BC7/ETC2 via the existing compressed-texture path), asset:// + HttpClient sources, LoadingManager, <Gltf>/UseGltf with fallback content, ref-counted Dispose, <RaviaModel> build-time optimization. GO, then STOP.
 2. Implement with Khronos DamagedHelmet/FlightHelmet/Sponza/Fox samples within the memory budget, no UI-thread blocking, and VRAM released on unmount.
-3. Review loop + spec-auditor, rebase onto main (the sibling may have merged), tick F3a, report ready for merge.
+3. Review loop + spec-auditor, rebase onto main (the sibling may have landed), tick F3a, report for Approval 1 (§2.3). Only one of F3a/F3b may be pending on main at a time.
 ```
 
 ### `F3b` Prompt (`M10d` — Interaction) — parallel with `F3a`
 
 ```text
-You are the **Lane F (interaction)** agent in `.worktrees/lane-f2` (branch `lane/f-m10d`; F2 merged). A sibling Lane F agent works on M10c in `.worktrees/lane-f`: edit ONLY `native/ravia_three/src/bvh/`, `src/Ravia.Three/Core/Raycaster*`, `src/Ravia.Three/Components/` pointer-event plumbing, `src/Ravia.Three.Addons/Controls/`, `src/Ravia.Three.Addons/Components/{Html,Text,*Controls}*`, interaction tests (`tests/Ravia.Three.Tests/Interaction/`), sample routes prefixed `Interactive`, and `LaneFW3bSnippets.cs`.
+You are the **Lane F (interaction)** agent in `.worktrees/lane-f2` (branch `lane/f-m10d`; F2 committed on main). A sibling Lane F agent works on M10c in `.worktrees/lane-f`: edit ONLY `native/ravia_three/src/bvh/`, `src/Ravia.Three/Core/Raycaster*`, `src/Ravia.Three/Components/` pointer-event plumbing, `src/Ravia.Three.Addons/Controls/`, `src/Ravia.Three.Addons/Components/{Html,Text,*Controls}*`, interaction tests (`tests/Ravia.Three.Tests/Interaction/`), sample routes prefixed `Interactive`, and `LaneFW3bSnippets.cs`.
 
 1. `plan-critique-loop` -> `doc/plans/m10d-three-interaction.plan.md`: Raycaster (SetFromCamera, IntersectObject(s) with the target overload, Layers, thresholds) + native BVH, R3F-style pointer events on meshes via ComponentId static handlers, Orbit/Map/Trackball/Transform/Drag/PointerLock controls over Ravia gestures (pinch, pan, secondary-pan, wheel, keys), drei-style <Html> (projected .ravia overlays with optional occlusion) and SDF <Text> on Ravia's glyph atlas, 3D accessibility nodes. GO, then STOP.
 2. Implement with `webgl_interactive_cubes`, an orbit model viewer with hover labels, and a TransformControls editor sample; 0 B GC during continuous pointer moves.
-3. Review loop + spec-auditor, rebase onto main (the sibling may have merged), tick F3b, report ready for merge.
+3. Review loop + spec-auditor, rebase onto main (the sibling may have landed), tick F3b, report for Approval 1 (§2.3). Only one of F3a/F3b may be pending on main at a time.
 ```
 
 ### `F4`–`F7` Prompts (short form)
 
 ```text
-You are the **Lane F** agent in `.worktrees/lane-f` (branch `lane/f-<slice>`; all previous Lane F steps merged). Read AGENTS.md, the Lane F docs (architecture §6 for your slice, m10.md, lane-f-3d-three.md), and the previous Lane F plans.
+You are the **Lane F** agent in `.worktrees/lane-f` (branch `lane/f-<slice>`; all previous Lane F steps committed on main). Read AGENTS.md, the Lane F docs (architecture §6 for your slice, m10.md, lane-f-3d-three.md), and the previous Lane F plans.
 1. Run `plan-critique-loop` -> `doc/plans/<plan from m10.md §1>` with a contrasting-model plan-critic, covering every bullet of your slice in architecture §6 and its "done when" examples. Pass `implementation-readiness-check` (GO) and STOP for approval.
 2. Implement (0 B GC, <= 1,000 LOC, goldens vs three.js r186, runnable samples/Ravia.Samples.M10* routes).
-3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick the step here and in m10.md, and report ready for the serial merge gate.
+3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick the step here and in m10.md, and report for Approval 1 (§2.3). Never land on main without my approvals.
 Slices: F4 = M10e (animation, skinning, instancing), F5 = M10f (NodeMaterial/TSL, render targets, post-processing), F6 = M10g (Learn guides, gallery, agent skill, Diagnostics inspector + MCP, Hot Reload, template), F7 = M10h (web viewport mount hooks + Ravia.Three.Web real-three.js adapter; F7 may also edit `src/Ravia.Web*/` mount-hook files listed in its plan).
 ```

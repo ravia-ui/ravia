@@ -367,9 +367,9 @@ flowchart LR
     A -.-> G["M10g DX, docs, agents, DevTools (continuous)"]
 ```
 
-- **When to start:** right away as Lane F (`F0` = `M10.0`), as long as at most 2 other lane agents are active, and `M10.0` merges through the serial merge gate between other lanes' merges (see [`lanes/lane-f-3d-three.md`](lanes/lane-f-3d-three.md) §3). `M10` doesn't depend on `M9` (Windows/Linux), and those hosts get 3D for free through `wgpu` D3D12/Vulkan once `M9` lands.
+- **When to start:** right away as Lane F (`F0` = `M10.0`), as long as at most 2 other lane agents are active, and `M10.0` lands on `main` only while no other slice is pending there (see [`lanes/lane-f-3d-three.md`](lanes/lane-f-3d-three.md) §2–§3). `M10` doesn't depend on `M9` (Windows/Linux), and those hosts get 3D for free through `wgpu` D3D12/Vulkan once `M9` lands.
 - **Parallelism:** `M10c` (loader module + `Addons/Loaders`) and `M10d` (BVH module + `Addons/Controls` + events) can run in **two worktrees** with disjoint owned subpaths after `M10b`. Everything else in Lane F runs serially. Lane F can run next to one other lane (for example `M9` or a Lane C/D wave), respecting the 2–3 agent cap on one Mac.
-- **Lane F steps (one worktree + one local merge to `main` each):** `F0` = `M10.0`; `F1` = `M10a`; `F2` = `M10b`; `F3a` = `M10c` ∥ `F3b` = `M10d`; `F4` = `M10e`; `F5` = `M10f`; `F6` = `M10g` close-out; `F7` = `M10h`. `M10g` items also ship inside every step.
+- **Lane F steps (one worktree each; landed on `main` uncommitted after Approval 1, committed and pushed after Approval 2):** `F0` = `M10.0`; `F1` = `M10a`; `F2` = `M10b`; `F3a` = `M10c` ∥ `F3b` = `M10d`; `F4` = `M10e`; `F5` = `M10f`; `F6` = `M10g` close-out; `F7` = `M10h`. `M10g` items also ship inside every step.
 
 ---
 
