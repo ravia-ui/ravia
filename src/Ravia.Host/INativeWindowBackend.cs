@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Ravia.Bridge;
 using Ravia.Gpu;
 using Ravia.Host.MacOS;
 
@@ -217,4 +218,50 @@ public interface INativeWindowBackend : IDisposable
     {
         _ = onChanged;
     }
+
+    /// <summary>Registers a callback invoked whenever OS file drag-and-drop events arrive on this window.</summary>
+    void SetFileDropCallback(Action<FileDropEvent>? onFileDrop)
+    {
+        _ = onFileDrop;
+    }
+
+    /// <summary>Top inset height in logical points reserved for native titlebar chrome under <see cref="WindowTitleBarStyle.InsetCustom"/>.</summary>
+    float TitleBarInsetHeight => 0f;
+
+    /// <summary>Current presentation state of this native window.</summary>
+    WindowState WindowState => WindowState.Normal;
+
+    /// <summary>Current logical screen-space position and content dimensions of this window.</summary>
+    WindowBounds LogicalBounds => new(0f, 0f, CurrentMetrics.LogicalWidth, CurrentMetrics.LogicalHeight);
+
+    /// <summary>Updates the OS window title.</summary>
+    void SetTitle(string title) => _ = title;
+
+    /// <summary>Moves the window origin to logical screen coordinates (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>
+    void SetPosition(float logicalX, float logicalY)
+    {
+        _ = logicalX;
+        _ = logicalY;
+    }
+
+    /// <summary>Applies logical min/max size constraints to the window.</summary>
+    void SetConstraints(WindowConstraints constraints) => _ = constraints;
+
+    /// <summary>Minimizes the window.</summary>
+    void Minimize() { }
+
+    /// <summary>Maximizes / zooms the window.</summary>
+    void Maximize() { }
+
+    /// <summary>Restores the window to <see cref="WindowState.Normal"/>.</summary>
+    void Restore() { }
+
+    /// <summary>Enters or exits native OS fullscreen mode.</summary>
+    void SetFullscreen(bool fullscreen) => _ = fullscreen;
+
+    /// <summary>Brings the window to front and gives it keyboard focus.</summary>
+    void Focus() { }
+
+    /// <summary>Starts a native OS interactive window drag.</summary>
+    void BeginDrag() { }
 }

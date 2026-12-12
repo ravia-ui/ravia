@@ -23,6 +23,7 @@ public sealed class DemoRouteModule : IRouteModule
         new ShellBranch("text-error", "/text-error"),
         new ShellBranch("l10n", "/l10n"),
         new ShellBranch("generics-rtl", "/generics-rtl"),
+        new ShellBranch("slivers-controls", "/slivers-controls"),
     ];
 
     /// <inheritdoc />
@@ -50,7 +51,8 @@ public sealed class DemoRouteModule : IRouteModule
             .Map("/visual-polish", static _ => new M6c1aVisualPolishPage(), new RouteOptions(BranchId: "visual-polish"))
             .Map("/text-error", static _ => new M6d1TextAndErrorPage(), new RouteOptions(BranchId: "text-error"))
             .Map("/l10n", static _ => new M7b1LocalizationPage(), new RouteOptions(BranchId: "l10n"))
-            .Map("/generics-rtl", static _ => new M7b2GenericsRtlPage(), new RouteOptions(BranchId: "generics-rtl"));
+            .Map("/generics-rtl", static _ => new M7b2GenericsRtlPage(), new RouteOptions(BranchId: "generics-rtl"))
+            .Map("/slivers-controls", static _ => new M8a1SliversAndControlsPage(), new RouteOptions(BranchId: "slivers-controls"));
     }
 }
 
@@ -97,13 +99,15 @@ public sealed class DemoFeedPage : RaviaComponent
             MinHeight = Dimension.Px(40f),
             Padding = new Edges(10f, 16f, 10f, 16f),
             BorderRadius = Corners.All(8f),
-            Background = ColorToken.FromTheme(ThemeColorId.Accent),
+            Background = ColorToken.FromTheme(ThemeColorId.BadgeBackground),
+            BorderWidth = 1f,
+            BorderColor = ColorToken.FromTheme(ThemeColorId.BadgeBorder),
             JustifyContent = JustifyContent.Center,
             AlignItems = AlignItems.Center,
             Flags = StyleFlags.RoleButton,
         };
         _ = b.OpenBox(in btn, selfId.Value, PushBtnKey, InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple, PushSlotId);
-        Style btnText = Style.Default with { FontSize = 14f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary) };
+        Style btnText = Style.Default with { FontSize = 14f, FontWeight = 600, TextColor = ColorToken.FromTheme(ThemeColorId.BadgeText) };
         _ = b.Text(in btnText, "Open Item #42"u8);
         b.CloseBox();
 

@@ -1,5 +1,15 @@
+using Ravia.Bridge;
 using Ravia.Host;
 using Ravia.Samples.M3a;
+
+bool checkBundle = Array.Exists(args, static a => string.Equals(a, "--check-bundle", StringComparison.Ordinal));
+if (checkBundle)
+{
+    IRaviaBridge bridge = MacOsBridge.CreateDefault(new BundleProbeContext());
+    bool supported = bridge.Notifications.IsSupported;
+    Console.WriteLine(supported ? "bundle-notifications-supported=true" : "bundle-notifications-supported=false");
+    return supported ? 0 : 1;
+}
 
 bool warmupOnly = Array.Exists(args, static a => string.Equals(a, "--warmup-shader-cache", StringComparison.Ordinal));
 if (warmupOnly)
@@ -25,3 +35,19 @@ var options = new WindowOptions(
 
 var scene = new ComponentScene<App>(new App());
 return RaviaApp.Run(options, scene);
+
+file sealed class BundleProbeContext : IBridgeHostContext
+{
+    public nint WindowHandle => 0;
+    public nint ViewHandle => 0;
+    public nint ApplicationHandle => 0;
+    public string ApplicationTitle => "Ravia M3a";
+    public bool IsMainThread => true;
+    public void PostMainThreadAction(Action action) => action();
+    public void RequestClose() { }
+    public void GetLogicalContentSize(out float width, out float height)
+    {
+        width = 0f;
+        height = 0f;
+    }
+}

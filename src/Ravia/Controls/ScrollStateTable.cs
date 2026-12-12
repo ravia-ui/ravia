@@ -129,6 +129,7 @@ public sealed partial class ScrollStateTable
         bool anchorBottom = false)
     {
         int idx = FindOrAllocate(ownerId, stableKey);
+        ResetSliverMeta(idx);
         ref ScrollSlot slot = ref _slots[idx];
         slot.Direction = direction;
         slot.VisitedFrame = currentFrame;
@@ -251,7 +252,7 @@ public sealed partial class ScrollStateTable
             NotifyScrollbarActivity(ref slot, host);
             SyncControllerMetrics(in slot);
             CheckEndReached(ref slot);
-            host?.MarkComponentDirty(slot.OwnerId);
+            NotifyScrollOffsetMutated(idx, host);
             if (host is not null)
             {
                 _ = DrainPendingEvents(host);
@@ -399,7 +400,7 @@ public sealed partial class ScrollStateTable
                 SyncControllerMetrics(in slot);
                 CheckEndReached(ref slot);
                 consumed = true;
-                host.MarkComponentDirty(slot.OwnerId);
+                NotifyScrollOffsetMutated(idx, host);
             }
 
             return moved;
@@ -434,7 +435,7 @@ public sealed partial class ScrollStateTable
             SyncControllerMetrics(in slot);
             CheckEndReached(ref slot);
             consumed = true;
-            host.MarkComponentDirty(slot.OwnerId);
+            NotifyScrollOffsetMutated(idx, host);
             return true;
         }
 
@@ -481,123 +482,8 @@ public sealed partial class ScrollStateTable
             MathF.Abs(slot.VelocityY) > VelocityEpsilon);
         NotifyScrollbarActivity(ref slot, host);
         consumed = true;
-        host.MarkComponentDirty(slot.OwnerId);
+        NotifyScrollOffsetMutated(idx, host);
         return true;
-    }
-
-    /// <summary>True while an overlay scrollbar thumb is actively being dragged.</summary>
-    public bool IsDraggingThumb => _draggingSlotIndex >= 0;
-
-    /// <summary>Begins dragging a scrollbar thumb if (<paramref name="componentId"/>, <paramref name="thumbStableKey"/>) matches an active scroll slot.</summary>
-    public bool TryBeginThumbDrag(uint componentId, uint thumbStableKey, float pointerX, float pointerY)
-    {
-        if (componentId == 0 || thumbStableKey == 0)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < _slots.Length; i++)
-        {
-            ref ScrollSlot slot = ref _slots[i];
-            if (!slot.InUse || slot.OwnerId.Value != componentId)
-            {
-                continue;
-            }
-
-            if (GetVerticalThumbKey(slot.StableKey) == thumbStableKey)
-            {
-                _draggingSlotIndex = i;
-                _draggingVertical = true;
-                _dragStartPointer = pointerY;
-                _dragStartOffset = slot.OffsetY;
-                slot.VelocityX = 0f;
-                slot.VelocityY = 0f;
-                slot.IsGestureActive = false;
-                slot.IsRubberBanding = false;
-                ClearAutoScroll(ref slot);
-                SetAnimating(ref slot, false);
-                NotifyScrollbarActivity(ref slot, null);
-                return true;
-            }
-
-            if (GetHorizontalThumbKey(slot.StableKey) == thumbStableKey)
-            {
-                _draggingSlotIndex = i;
-                _draggingVertical = false;
-                _dragStartPointer = pointerX;
-                _dragStartOffset = slot.OffsetX;
-                slot.VelocityX = 0f;
-                slot.VelocityY = 0f;
-                slot.IsGestureActive = false;
-                slot.IsRubberBanding = false;
-                ClearAutoScroll(ref slot);
-                SetAnimating(ref slot, false);
-                NotifyScrollbarActivity(ref slot, null);
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>Updates scroll offset during an active scrollbar thumb drag with 0 B GC.</summary>
-    public bool TryUpdateThumbDrag(float pointerX, float pointerY, IComponentHost host)
-    {
-        if ((uint)_draggingSlotIndex >= (uint)_slots.Length || !_slots[_draggingSlotIndex].InUse)
-        {
-            _draggingSlotIndex = -1;
-            return false;
-        }
-
-        ref ScrollSlot slot = ref _slots[_draggingSlotIndex];
-        if (_draggingVertical)
-        {
-            float maxScroll = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
-            float trackLen = MathF.Max(1f, slot.ViewportHeight - (ScrollbarTrackMargin * 2f));
-            float ratio = slot.ContentHeight > 0f ? Math.Clamp(slot.ViewportHeight / slot.ContentHeight, 0f, 1f) : 1f;
-            float thumbLen = Math.Clamp(trackLen * ratio, MathF.Min(ScrollbarMinThumbLength, trackLen), trackLen);
-            float travel = MathF.Max(1f, trackLen - thumbLen);
-            float deltaPx = pointerY - _dragStartPointer;
-            float nextY = Math.Clamp(_dragStartOffset + ((deltaPx / travel) * maxScroll), 0f, maxScroll);
-            if (MathF.Abs(nextY - slot.OffsetY) > 0.01f)
-            {
-                slot.OffsetY = nextY;
-                UpdatePinnedToBottom(ref slot, maxScroll);
-                NotifyScrollbarActivity(ref slot, host);
-                host.MarkComponentDirty(slot.OwnerId);
-            }
-
-            return true;
-        }
-        else
-        {
-            float maxScroll = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
-            float trackLen = MathF.Max(1f, slot.ViewportWidth - (ScrollbarTrackMargin * 2f));
-            float ratio = slot.ContentWidth > 0f ? Math.Clamp(slot.ViewportWidth / slot.ContentWidth, 0f, 1f) : 1f;
-            float thumbLen = Math.Clamp(trackLen * ratio, MathF.Min(ScrollbarMinThumbLength, trackLen), trackLen);
-            float travel = MathF.Max(1f, trackLen - thumbLen);
-            float deltaPx = pointerX - _dragStartPointer;
-            float nextX = Math.Clamp(_dragStartOffset + ((deltaPx / travel) * maxScroll), 0f, maxScroll);
-            if (MathF.Abs(nextX - slot.OffsetX) > 0.01f)
-            {
-                slot.OffsetX = nextX;
-                NotifyScrollbarActivity(ref slot, host);
-                host.MarkComponentDirty(slot.OwnerId);
-            }
-
-            return true;
-        }
-    }
-
-    /// <summary>Ends any active scrollbar thumb drag.</summary>
-    public void EndThumbDrag()
-    {
-        if ((uint)_draggingSlotIndex < (uint)_slots.Length && _slots[_draggingSlotIndex].InUse)
-        {
-            NotifyScrollbarActivity(ref _slots[_draggingSlotIndex], null);
-        }
-
-        _draggingSlotIndex = -1;
     }
 
     /// <summary>Scrolls the specified slot vertically by <c>directionSign * 0.85 * ViewportHeight</c> (<c>PageUp</c>/<c>PageDown</c>).</summary>
@@ -630,7 +516,7 @@ public sealed partial class ScrollStateTable
         SetAnimating(ref slot, false);
         UpdatePinnedToBottom(ref slot, maxY);
         NotifyScrollbarActivity(ref slot, host);
-        host.MarkComponentDirty(slot.OwnerId);
+        NotifyScrollOffsetMutated(idx, host);
         return true;
     }
 
@@ -660,8 +546,9 @@ public sealed partial class ScrollStateTable
             ref readonly LayoutBox vpBox = ref boxes[(int)slot.ViewportNodeIndex];
             ref readonly LayoutBox contentBox = ref boxes[(int)slot.ContentNodeIndex];
 
-            // Preserve measured metrics & scroll offsets when the scroll container sits inside a
-            // DisplayNone subtree (e.g., occluded <NavHost> routes or compact <SplitView> master pane).
+            // Preserve measured metrics, scroll offsets & cached content origins when the scroll container sits
+            // inside a DisplayNone subtree (e.g., occluded <NavHost> routes, kept-alive <TabView> slides, or the
+            // compact <SplitView> master pane) so settled content-space bounds never collapse to (0,0,0,0).
             if (slot.HasMeasuredLayout &&
                 ((vpNode.Style.Flags & StyleFlags.DisplayNone) != 0 ||
                  (vpBox.Width <= 0f && vpBox.Height <= 0f)))
@@ -669,13 +556,15 @@ public sealed partial class ScrollStateTable
                 continue;
             }
 
+            RecordContentLayoutOrigin(i, in contentBox, in nodes[(int)slot.ContentNodeIndex]);
+
             float border = float.IsFinite(vpNode.Style.BorderWidth) && vpNode.Style.BorderWidth > 0f
                 ? vpNode.Style.BorderWidth
                 : 0f;
             float vpW = MathF.Max(0f, vpBox.Width - (border * 2f));
             float vpH = MathF.Max(0f, vpBox.Height - (border * 2f));
             float contentW = MathF.Max(vpW, contentBox.Width);
-            float contentH = MathF.Max(vpH, contentBox.Height);
+            float contentH = MathF.Max(vpH, contentBox.Height + GetSliverExtraContentHeightY(i));
 
             float prevVpH = slot.ViewportHeight;
             float prevContentH = slot.ContentHeight;
@@ -715,7 +604,7 @@ public sealed partial class ScrollStateTable
                     slot.OffsetX = targetX;
                     slot.OffsetY = targetY;
                     NotifyScrollbarActivity(ref slot, host);
-                    host.MarkComponentDirty(slot.OwnerId);
+                    NotifyScrollOffsetMutated(i, host);
                 }
 
                 UpdatePinnedToBottom(ref slot, maxY);
@@ -766,7 +655,7 @@ public sealed partial class ScrollStateTable
                 {
                     slot.OffsetX = clampedX;
                     slot.OffsetY = targetY;
-                    host.MarkComponentDirty(slot.OwnerId);
+                    NotifyScrollOffsetMutated(i, host);
                 }
 
                 UpdatePinnedToBottom(ref slot, maxY);
@@ -820,6 +709,7 @@ public sealed partial class ScrollStateTable
                 SetAnimating(ref slot, false);
                 SetScrollbarAnimating(ref slot, false);
                 slot = default;
+                ResetSliverMeta(i);
             }
         }
     }
@@ -836,6 +726,7 @@ public sealed partial class ScrollStateTable
                 SetAnimating(ref slot, false);
                 SetScrollbarAnimating(ref slot, false);
                 slot = default;
+                ResetSliverMeta(i);
             }
         }
     }
@@ -852,6 +743,7 @@ public sealed partial class ScrollStateTable
         }
 
         Array.Clear(_slots);
+        ClearSliverMeta();
         Array.Clear(_pendingEvents);
         _pendingEventCount = 0;
         _activeAnimationCount = 0;

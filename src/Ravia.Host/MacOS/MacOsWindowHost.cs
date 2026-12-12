@@ -1,0 +1,541 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using Ravia.Bridge;
+using Ravia.Gpu;
+
+namespace Ravia.Host.MacOS;
+
+/// <summary>
+/// Per-window desktop host implementing <see cref="IRaviaWindow"/> with dedicated 1:1 GPU, image cache,
+/// frame arena, swapchain, viewport, video, native-host, external-texture, and frame-loop ownership so
+/// secondary windows never collide on <see cref="ImageCacheManager"/> or native <c>LayoutCache</c> state.
+/// </summary>
+[ExcludeFromCodeCoverage]
+internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
+{
+    private readonly MacOsWindowManager _manager;
+    private readonly MacOsWindowBackend _backend;
+    private readonly FrameArena _arena;
+    private readonly RaviaGpuContext _gpuContext;
+    private readonly RaviaGpuSurface _surface;
+    private readonly GpuViewportManager _viewportManager;
+    private readonly VideoManager _videoManager;
+    private readonly NativeHostManager _nativeHostManager;
+    private readonly ImageCacheManager _imageManager;
+    private readonly ExternalTextureHost _externalTextures;
+    private readonly IRaviaScene _scene;
+    private readonly FrameLoopController _controller;
+    private readonly IWindowCloseGuard? _explicitCloseGuard;
+    private readonly bool _closeOnUnhandledEscape;
+
+    private string _title;
+    private WindowConstraints _constraints;
+    private bool _isClosed;
+    private bool _forceTeardownChildren;
+    private bool _closeGuardInFlight;
+    private bool _wasAnimating;
+    private long _lastAnimTicks;
+    private long _lastResizeAnimTicks;
+    private int _disposedFlag;
+
+    internal MacOsWindowHost(
+        MacOsWindowManager manager,
+        WindowId id,
+        bool isMainWindow,
+        WindowOptions options,
+        IRaviaScene scene,
+        IRaviaBridge sharedBridge,
+        Func<IImageFetcher>? imageFetcherFactory,
+        Func<IVideoPlayerFactory>? videoPlayerFactory,
+        INativeHostBackend? customNativeHostBackend,
+        ExternalTextureHost sharedExternalTextures,
+        MacOsWindowBackend? precreatedBackend = null)
+    {
+        _manager = manager;
+        Id = id;
+        IsMainWindow = isMainWindow;
+        _title = options.Title;
+        _constraints = options.Constraints;
+        _explicitCloseGuard = options.CloseGuard;
+        _closeOnUnhandledEscape = options.CloseOnUnhandledEscape;
+        _scene = scene;
+
+        _arena = new FrameArena();
+        _gpuContext = new RaviaGpuContext();
+        _backend = precreatedBackend ?? new MacOsWindowBackend(options, isPrimaryWindow: isMainWindow);
+        ViewportMetrics initialMetrics = _backend.CurrentMetrics;
+
+        var surfaceDesc = new RaviaSurfaceDesc
+        {
+            NativeHandlePrimary = _backend.NativeSurfaceHandle,
+            NativeHandleSecondary = 0,
+            Kind = _backend.SurfaceKind,
+            PresentMode = RaviaPresentMode.FifoVsync,
+            PhysicalWidth = initialMetrics.PhysicalWidth,
+            PhysicalHeight = initialMetrics.PhysicalHeight,
+            DpiScale = initialMetrics.DpiScale,
+            Reserved = 0,
+        };
+
+        using (_backend.EnterAutoreleasePool())
+        {
+            _surface = new RaviaGpuSurface(in surfaceDesc);
+        }
+
+        _surface.SetImageCacheBudget(options.MaxImageCacheBytes);
+        _surface.SetViewportBudget(options.MaxViewportBytes);
+        _surface.SetVideoBudget(options.MaxVideoBytes);
+
+        _viewportManager = new GpuViewportManager(_surface);
+        _externalTextures = sharedExternalTextures;
+        _backend.AttachExternalTextureHost(_externalTextures);
+        _videoManager = new VideoManager(_surface, videoPlayerFactory?.Invoke());
+        _nativeHostManager = new NativeHostManager(customNativeHostBackend ?? _backend.NativeHostBackend);
+        _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
+        _imageManager.SetTrimGpuCacheHandler(aggressive => _surface.TrimImageCache(_gpuContext, aggressive));
+
+        _scene.AttachBridge(sharedBridge);
+        _scene.AttachPlatformServices(_gpuContext, clipboard: null, _imageManager);
+        _scene.AttachViewportManager(_viewportManager);
+        _scene.AttachVideoManager(_videoManager);
+        _scene.AttachNativeHostManager(_nativeHostManager);
+        ComponentSceneFactory.MountDeferredRootIfPending(_scene);
+
+        var renderer = new RaviaApp.SurfaceFrameRenderer(_gpuContext, _surface);
+        _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
+        AccessibilityPreferences initialPrefs = _backend.CurrentAccessibilityPreferences;
+        _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
+
+        _backend.SetImeTarget(_controller);
+        _backend.SetAccessibilityTarget(_controller);
+        _controller.SetDiscardImeHandler(_backend.DiscardImeMarkedText);
+        _controller.SetCursorChangedHandler(_backend.SetCursor);
+        _backend.SetAccessibilityPreferencesCallback(prefs => _ = _controller.UpdateAccessibilityPreferences(in prefs));
+        _backend.SetFileDropCallback(evt => FileDropped?.Invoke(evt));
+        _backend.SetWindowLifecycleCallbacks(
+            onCloseRequested: RequestGuardedCloseFromUser,
+            onStateChanged: next => StateChanged?.Invoke(next),
+            onBecameKey: () => _manager.NotifyWindowBecameKey(this),
+            onPointerCancel: () => _ = _controller.HandlePointerCancel());
+        _backend.SetQuitAndHitTestCallbacks(
+            onQuitRequested: _manager.RequestGuardedQuitFromUser,
+            isInteractiveHitTest: _controller.HasInteractiveHitAt);
+
+        _lastResizeAnimTicks = Stopwatch.GetTimestamp();
+        _lastAnimTicks = _lastResizeAnimTicks;
+        WireInputCallbacks();
+        _scene.AttachWakeup(_backend.PostWakeup);
+    }
+
+    internal MacOsWindowBackend Backend => _backend;
+    internal FrameLoopController Controller => _controller;
+    internal ExternalTextureHost ExternalTextures => _externalTextures;
+    internal bool ShouldClose => _isClosed || _backend.ShouldClose;
+    internal bool ForceTeardownChildren => _forceTeardownChildren;
+
+    public WindowId Id { get; }
+    public bool IsMainWindow { get; }
+    public bool IsClosed => _isClosed;
+    public string Title => _title;
+    public WindowState State => _backend.WindowState;
+    public WindowTitleBarStyle TitleBarStyle => _backend.TitleBarStyle;
+    public float TitleBarInsetHeight => _backend.TitleBarInsetHeight;
+    public WindowBounds LogicalBounds => _backend.LogicalBounds;
+    public WindowConstraints Constraints => _constraints;
+
+    public event Action<FileDropEvent>? FileDropped;
+    public event Action<WindowState>? StateChanged;
+    public event Action? Closed;
+
+    public void SetTitle(string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _title = title;
+        _backend.SetTitle(title);
+    }
+
+    public void SetPosition(float logicalX, float logicalY)
+    {
+        if (!_isClosed)
+        {
+            _backend.SetPosition(logicalX, logicalY);
+        }
+    }
+
+    public void SetSize(float logicalWidth, float logicalHeight)
+    {
+        if (!_isClosed)
+        {
+            _backend.SetContentSize(logicalWidth, logicalHeight);
+        }
+    }
+
+    public void SetConstraints(WindowConstraints constraints)
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _constraints = constraints;
+        _backend.SetConstraints(constraints);
+    }
+
+    public void Minimize()
+    {
+        if (!_isClosed)
+        {
+            _backend.Minimize();
+        }
+    }
+
+    public void Maximize()
+    {
+        if (!_isClosed)
+        {
+            _backend.Maximize();
+        }
+    }
+
+    public void Restore()
+    {
+        if (!_isClosed)
+        {
+            _backend.Restore();
+        }
+    }
+
+    public void SetFullscreen(bool fullscreen)
+    {
+        if (!_isClosed)
+        {
+            _backend.SetFullscreen(fullscreen);
+        }
+    }
+
+    public void Focus()
+    {
+        if (!_isClosed)
+        {
+            _backend.Focus();
+        }
+    }
+
+    public void BeginDrag()
+    {
+        if (!_isClosed)
+        {
+            _backend.BeginDrag();
+        }
+    }
+
+    public ValueTask<bool> CloseAsync(bool force = false, CancellationToken cancellationToken = default)
+    {
+        if (_isClosed)
+        {
+            return ValueTask.FromResult(true);
+        }
+
+        if (!force && IsMainWindow && _manager.ShutdownMode == WindowShutdownMode.OnMainWindowClose)
+        {
+            return _manager.CloseMainWindowGuardedAsync(this, cancellationToken);
+        }
+
+        if (force || CanCloseNowFastPath())
+        {
+            if (force && IsMainWindow && _manager.ShutdownMode == WindowShutdownMode.OnMainWindowClose)
+            {
+                _forceTeardownChildren = true;
+            }
+
+            MarkClosedForTeardown();
+            return ValueTask.FromResult(true);
+        }
+
+        if (_closeGuardInFlight)
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        IWindowCloseGuard? guard = ResolveCloseGuard();
+        return guard is null ? ValueTask.FromResult(true) : EvaluateAsyncGuardAsync(guard, cancellationToken);
+    }
+
+    internal bool CanCloseNowFastPath()
+    {
+        if (_isClosed)
+        {
+            return true;
+        }
+
+        IWindowCloseGuard? guard = ResolveCloseGuard();
+        return guard is null || guard.CanCloseNow();
+    }
+
+    internal ValueTask<bool> EvaluateCloseGuardOnlyAsync(CancellationToken cancellationToken)
+    {
+        if (_isClosed || CanCloseNowFastPath())
+        {
+            return ValueTask.FromResult(true);
+        }
+
+        if (_closeGuardInFlight)
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        IWindowCloseGuard? guard = ResolveCloseGuard();
+        return guard is null ? ValueTask.FromResult(true) : EvaluateGuardOnlyCoreAsync(guard, cancellationToken);
+    }
+
+    internal void RequestGuardedCloseFromUser()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        ValueTask<bool> task = CloseAsync(force: false);
+        if (!task.IsCompleted)
+        {
+            _ = AwaitCloseTaskAsync(task);
+        }
+    }
+
+    internal bool TryRenderInitialFrame() => TryStepFrame(out _);
+
+    internal bool PumpTick(long nowTicks, out bool renderSkipped, out double frameElapsedMs)
+    {
+        renderSkipped = false;
+        frameElapsedMs = 0.0;
+        _backend.DrainMainThreadActions();
+        if (ShouldClose)
+        {
+            return false;
+        }
+
+        if (_controller.HasActiveAnimations)
+        {
+            float dt = _wasAnimating
+                ? (float)Stopwatch.GetElapsedTime(_lastAnimTicks, nowTicks).TotalSeconds
+                : 1f / 120f;
+            _lastAnimTicks = nowTicks;
+            _wasAnimating = true;
+
+            _ = _controller.TickAnimations(dt);
+            _ = _controller.TickGestureTimers(dt);
+
+            if (_controller.IsDirty)
+            {
+                renderSkipped = !TryStepFrame(out frameElapsedMs);
+            }
+
+            return true;
+        }
+
+        _wasAnimating = false;
+        if (_controller.IsDirty)
+        {
+            renderSkipped = !TryStepFrame(out frameElapsedMs);
+            return true;
+        }
+
+        return false;
+    }
+
+    internal void TickGestureTimersAfterWait(float waitedSeconds, long nowTicks)
+    {
+        if (ShouldClose)
+        {
+            return;
+        }
+
+        if (_controller.NextGestureTimerDelaySeconds >= 0f)
+        {
+            _ = _controller.TickGestureTimers(waitedSeconds);
+        }
+
+        if (_controller.HasActiveAnimations)
+        {
+            _lastAnimTicks = nowTicks;
+            _wasAnimating = true;
+        }
+
+        if (_controller.IsDirty)
+        {
+            _ = TryStepFrame(out _);
+        }
+    }
+
+    internal void MarkClosedForTeardown()
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _isClosed = true;
+        _backend.RequestClose();
+        _manager.WakeEventLoop();
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
+        {
+            return;
+        }
+
+        _isClosed = true;
+        _controller.ReleaseDiagnosticsResources();
+        _scene.UnmountScene();
+        _scene.DetachWakeup();
+        _backend.SetWindowLifecycleCallbacks(null, null, null);
+        _backend.SetQuitAndHitTestCallbacks(null, null);
+        _backend.SetFileDropCallback(null);
+        _backend.SetAccessibilityPreferencesCallback(null);
+        _backend.SetAccessibilityTarget(null);
+        _backend.SetImeTarget(null);
+        _scene.AttachNativeHostManager(null);
+        _scene.AttachVideoManager(null);
+        _scene.AttachViewportManager(null);
+        _scene.AttachBridge(null);
+        _backend.AttachExternalTextureHost(null);
+
+        _imageManager.Dispose();
+        _nativeHostManager.Dispose();
+        _videoManager.Dispose();
+        _viewportManager.Dispose();
+        _surface.Dispose();
+        _backend.Dispose();
+        _gpuContext.Dispose();
+        _arena.Dispose();
+
+        Closed?.Invoke();
+    }
+
+    private IWindowCloseGuard? ResolveCloseGuard() =>
+        _explicitCloseGuard ?? _scene.TryGetRootCloseGuard();
+
+    private async ValueTask<bool> EvaluateGuardOnlyCoreAsync(IWindowCloseGuard guard, CancellationToken cancellationToken)
+    {
+        _closeGuardInFlight = true;
+        try
+        {
+            return await guard.CanCloseAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _closeGuardInFlight = false;
+        }
+    }
+
+    private async ValueTask<bool> EvaluateAsyncGuardAsync(IWindowCloseGuard guard, CancellationToken cancellationToken)
+    {
+        _closeGuardInFlight = true;
+        try
+        {
+            bool allow = await guard.CanCloseAsync(cancellationToken).ConfigureAwait(false);
+            if (!allow || _isClosed)
+            {
+                return false;
+            }
+
+            MarkClosedForTeardown();
+            return true;
+        }
+        finally
+        {
+            _closeGuardInFlight = false;
+        }
+    }
+
+    private static async Task AwaitCloseTaskAsync(ValueTask<bool> task)
+    {
+        try
+        {
+            _ = await task.ConfigureAwait(false);
+        }
+        catch
+        {
+            // Keep window open if close guard throws.
+        }
+    }
+
+    private bool TryStepFrame(out double elapsedMs)
+    {
+        long start = Stopwatch.GetTimestamp();
+        try
+        {
+            using (_backend.EnterAutoreleasePool())
+            {
+                _ = _controller.StepIfDirty();
+            }
+
+            elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            return true;
+        }
+        catch (RaviaNativeException ex) when (ex.Status == RaviaStatus.RenderFailed)
+        {
+            elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            return false;
+        }
+    }
+
+    private void WireInputCallbacks()
+    {
+        _backend.SetInteractiveCallbacks(
+            onResize: metrics =>
+            {
+                long nowTicks = Stopwatch.GetTimestamp();
+                if (_controller.HasActiveAnimations)
+                {
+                    float dt = Math.Clamp((float)Stopwatch.GetElapsedTime(_lastResizeAnimTicks, nowTicks).TotalSeconds, 0f, 0.05f);
+                    _ = _controller.TickAnimations(dt);
+                    if (dt > 0f)
+                    {
+                        _ = _controller.TickGestureTimers(dt);
+                    }
+                }
+
+                _lastResizeAnimTicks = nowTicks;
+                _ = _controller.HandleResize(metrics);
+            },
+            onKeyDown: (key, modifiers) =>
+            {
+                bool handled = _controller.HandleKeyDown(key, modifiers);
+                if (!handled && _closeOnUnhandledEscape && key == KeyCode.Escape && modifiers == KeyModifiers.None)
+                {
+                    RequestGuardedCloseFromUser();
+                    return true;
+                }
+
+                return handled;
+            },
+            onTextInput: utf8 => _ = _controller.HandleTextInput(utf8),
+            onPointer: pointerEvent => _ = _controller.HandlePointerEvent(in pointerEvent),
+            onWindowResignKey: () => _controller.HandleWindowResignKey());
+
+        _backend.SetExtendedInputCallbacks(
+            onPinch: pinchEvent => _ = _controller.HandlePinchEvent(in pinchEvent),
+            onKeyUp: (key, modifiers) => _ = _controller.HandleKeyUp(key, modifiers),
+            onModifiersChanged: modifiers => _ = _controller.HandleModifiersChanged(modifiers),
+            onKeyDownWithRepeat: (key, modifiers, isRepeat) =>
+            {
+                bool handled = _controller.HandleKeyDown(key, modifiers, isRepeat);
+                if (!handled && !isRepeat && _closeOnUnhandledEscape && key == KeyCode.Escape && modifiers == KeyModifiers.None)
+                {
+                    RequestGuardedCloseFromUser();
+                    return true;
+                }
+
+                return handled;
+            },
+            hasMatchingShortcut: (key, modifiers, isRepeat) => _controller.HasMatchingShortcut(key, modifiers, isRepeat));
+    }
+}

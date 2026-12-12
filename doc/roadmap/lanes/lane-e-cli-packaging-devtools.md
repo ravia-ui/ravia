@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 1 (`E1` / `M6d.3`) Implemented — Ready for Wave 2 (`E2`) |
+| **Status** | ✅ Wave 2 (`E2` / `M8d.1`) Implemented — Ready for Wave 3a (`E3a`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -17,7 +17,7 @@
     - **Android:** `mipmap-*` adaptive foreground/background PNGs + `mipmap-anydpi-v26/ic_launcher.xml` + Android 12+ `values-v31/styles.xml` `android:windowSplashScreenAnimatedIcon`.
     - **macOS:** Multi-resolution `.iconset` / `.icns` app icon.
   - Bundle a permissive open-source UI metric-consistent font (e.g., Inter subset / OFL-1.1) inside `Ravia.Testing` (`RaviaTestHost` opt-out-able default) so golden PNG screenshot assertions produce identical pixels across macOS, Linux, and Windows CI machines.
-- [ ] **Wave 2 (`E2` — `M8d.1`): `ravia doctor` Environment Checker & `ravia package` macOS `.app` / `.dmg` / Notarization Bundler**
+- [x] **Wave 2 (`E2` — `M8d.1`): `ravia doctor` Environment Checker & `ravia package` macOS `.app` / `.dmg` / Notarization Bundler**
   - **`ravia doctor` (`--json` + human report):** Validate `.NET 11` SDK & `ios`/`android` workloads, Xcode & Simulator runtimes, Android SDK/NDK/JDK & hardware-accelerated Vulkan AVD (`Ravia_Fast_API35`), `adb` / `iproxy`, and optional `cargo` / `uniffi-bindgen-cs` versions with actionable fix commands.
   - **`ravia package macos`:** Wrap `dotnet publish -c Release` NativeAOT output into a complete macOS **`<AppName>.app`** bundle (`Contents/MacOS`, `Contents/Resources/*.icns`, `Contents/Frameworks` for `<RaviaRustCrate>` / Swift `.xcframework`s, generated `Info.plist` with `NSHighResolutionCapable`, entitlements, ad-hoc or Developer ID `codesign`, optional `xcrun notarytool` + `stapler`, and `.dmg` / `.pkg` archive creation—fixing unbundled `UNUserNotificationCenter` `RequiresAppBundle` out of the box!).
 - [ ] **Wave 3a (`E3a` — `M8d.2a`): `ravia run --watch` Unified Mobile/Desktop Dev & Hot-Reload CLI**

@@ -73,6 +73,17 @@ public static class MacOsBridge
         services.RegisterOrUpdateDefault<IWebAuthenticator>(() => new MacOsWebAuthenticator(context));
         services.RegisterOrUpdateDefault<IMediaPicker>(() => new MacOsMediaPicker(context));
         services.RegisterOrUpdateDefault<IPrintService>(() => new MacOsPrintService(context));
+        services.RegisterOrUpdateDefault<ILauncher>(() => new MacOsLauncher(context));
+        services.RegisterOrUpdateDefault<IPreferences>(static () => new MacOsPreferences());
+        services.RegisterOrUpdateDefault<IConnectivity>(static () => new MacOsConnectivity());
+        services.RegisterOrUpdateDefault<IAppInfo>(() => new MacOsAppInfo(context));
+        services.RegisterOrUpdateDefault<IDeviceInfo>(static () => new MacOsDeviceInfo());
+        services.RegisterOrUpdateDefault<IPermissions>(() => new MacOsPermissions(context));
+        services.RegisterOrUpdateDefault<IGeolocation>(() => new MacOsGeolocation(context));
+        services.RegisterOrUpdateDefault<ISensors>(static () => new MacOsSensors());
+        services.RegisterOrUpdateDefault<IWakelock>(static () => new MacOsWakelock());
+        services.RegisterOrUpdateDefault<IBiometrics>(() => new MacOsBiometrics(context));
+        services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new MacOsAccessibilityAnnouncer(context));
         if (context.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))
         {
             services.RegisterOrUpdateDefault<IDeepLinkService>(() => new HostDeepLinkService(context, deepLinkSource));

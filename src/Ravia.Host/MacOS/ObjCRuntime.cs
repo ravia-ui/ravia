@@ -15,6 +15,7 @@ internal static unsafe partial class ObjCRuntime
     private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
 
     private static nint s_nsAccessibilityPostNotification;
+    private static nint s_nsAccessibilityPostNotificationWithUserInfo;
     private static bool s_nsAccessibilityResolved;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -129,22 +130,45 @@ internal static unsafe partial class ObjCRuntime
 
     internal static void NSAccessibilityPostNotification(nint element, nint notification)
     {
-        if (!s_nsAccessibilityResolved)
-        {
-            if (NativeLibrary.TryLoad(AppKitPath, out nint appKitHandle) &&
-                NativeLibrary.TryGetExport(appKitHandle, "NSAccessibilityPostNotification", out nint symbol))
-            {
-                s_nsAccessibilityPostNotification = symbol;
-            }
-
-            s_nsAccessibilityResolved = true;
-        }
-
+        EnsureAccessibilitySymbolsResolved();
         nint fn = s_nsAccessibilityPostNotification;
         if (fn != 0)
         {
             ((delegate* unmanaged[Cdecl]<nint, nint, void>)fn)(element, notification);
         }
+    }
+
+    internal static void NSAccessibilityPostNotificationWithUserInfo(nint element, nint notification, nint userInfo)
+    {
+        EnsureAccessibilitySymbolsResolved();
+        nint fn = s_nsAccessibilityPostNotificationWithUserInfo;
+        if (fn != 0)
+        {
+            ((delegate* unmanaged[Cdecl]<nint, nint, nint, void>)fn)(element, notification, userInfo);
+        }
+    }
+
+    private static void EnsureAccessibilitySymbolsResolved()
+    {
+        if (s_nsAccessibilityResolved)
+        {
+            return;
+        }
+
+        if (NativeLibrary.TryLoad(AppKitPath, out nint appKitHandle))
+        {
+            if (NativeLibrary.TryGetExport(appKitHandle, "NSAccessibilityPostNotification", out nint postSymbol))
+            {
+                s_nsAccessibilityPostNotification = postSymbol;
+            }
+
+            if (NativeLibrary.TryGetExport(appKitHandle, "NSAccessibilityPostNotificationWithUserInfo", out nint postUserInfoSymbol))
+            {
+                s_nsAccessibilityPostNotificationWithUserInfo = postUserInfoSymbol;
+            }
+        }
+
+        s_nsAccessibilityResolved = true;
     }
 
     [LibraryImport(LibObjc, EntryPoint = "objc_autoreleasePoolPush")]
@@ -409,6 +433,40 @@ internal static unsafe partial class ObjCRuntime
 
     [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
     internal static partial CGPoint MsgSend_CGPoint_CGPoint(nint receiver, nint selector, CGPoint pt);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static partial bool MsgSend_Bool_Nint_IntPtrPtr(nint receiver, nint selector, nint arg0, nint* arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Nint_IntPtr_IntPtr(nint receiver, nint selector, nint arg0, nint arg1, nint arg2);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Double_IntPtr(nint receiver, nint selector, double arg0, nint arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Bool_IntPtr(nint receiver, nint selector, [MarshalAs(UnmanagedType.U1)] bool arg0, nint arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_Nint_IntPtr(nint receiver, nint selector, nint arg0, nint arg1);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial double MsgSend_Double_IntPtr(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_Nint_IntPtr(nint receiver, nint selector, nint arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_CGPoint(nint receiver, nint selector, CGPoint pt);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial void MsgSend_Void_CGRect_Bool(nint receiver, nint selector, CGRect rect, [MarshalAs(UnmanagedType.U1)] bool display);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_Bool(nint receiver, nint selector, [MarshalAs(UnmanagedType.U1)] bool arg0);
+
+    [LibraryImport(LibObjc, EntryPoint = "objc_msgSend")]
+    internal static partial nint MsgSend_IntPtr_IntPtr_IntPtr_Bool(nint receiver, nint selector, nint arg0, nint arg1, [MarshalAs(UnmanagedType.U1)] bool arg2);
 
     internal static nint CreateNSString(string text)
     {

@@ -74,7 +74,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         }
     }
 
-    private void DispatchEvent(nint ev)
+    internal void DispatchEvent(nint ev)
     {
         ulong evType = ObjCRuntime.MsgSend_Ulong(ev, _selType);
         if (evType == NsEventTypeApplicationDefined)
@@ -84,6 +84,38 @@ internal sealed unsafe partial class MacOsWindowBackend
             Interlocked.Exchange(ref _wakeupPending, 0);
             return;
         }
+
+        // Route via MacOsWindowRegistry: if ev targets a non-Ravia NSWindow (e.g., NSOpenPanel,
+        // NSSavePanel, NSPrintPanel, Touch ID sheet), forward straight to AppKit without stealing input.
+        nint evWindow = ObjCRuntime.MsgSend_IntPtr(ev, _selWindow);
+        if (evWindow != 0 && evWindow != _window)
+        {
+            if (MacOsWindowRegistry.TryGetByWindow(evWindow, out MacOsWindowBackend? other))
+            {
+                other.DispatchEventForSelf(ev, evType);
+                return;
+            }
+
+            ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
+            Interlocked.Exchange(ref _wakeupPending, 0);
+            return;
+        }
+
+        if (evWindow == 0 && _nsApp != 0)
+        {
+            nint keyWin = ObjCRuntime.MsgSend_IntPtr(_nsApp, ObjCRuntime.RegisterSelector("keyWindow"));
+            if (keyWin != 0 && keyWin != _window && MacOsWindowRegistry.TryGetByWindow(keyWin, out MacOsWindowBackend? keyBackend))
+            {
+                keyBackend.DispatchEventForSelf(ev, evType);
+                return;
+            }
+        }
+
+        DispatchEventForSelf(ev, evType);
+    }
+
+    internal void DispatchEventForSelf(nint ev, ulong evType)
+    {
 
         if (evType == NsEventTypeKeyDown)
         {
@@ -130,10 +162,10 @@ internal sealed unsafe partial class MacOsWindowBackend
                 }
             }
 
-            // 3. Fallback Cmd+Q terminates cleanly when no native menu bar is configured.
+            // 3. Fallback Cmd+Q terminates cleanly when no native menu bar is configured (routing through app-wide close-guards).
             if (hasMeta && keyCode == 12)
             {
-                RequestClose();
+                NotifyQuitRequestedFromAppKit();
                 return;
             }
 
@@ -210,7 +242,12 @@ internal sealed unsafe partial class MacOsWindowBackend
                 case NsEventTypeMouseExited:
                 case NsEventTypeScrollWheel:
                     isPointerMoveOrDrag = evType is NsEventTypeMouseMoved or NsEventTypeLeftMouseDragged or NsEventTypeRightMouseDragged;
-                    HandlePointerAppKitEvent(ev, evType);
+                    if (HandlePointerAppKitEvent(ev, evType))
+                    {
+                        Interlocked.Exchange(ref _wakeupPending, 0);
+                        return;
+                    }
+
                     break;
             }
         }
@@ -227,12 +264,12 @@ internal sealed unsafe partial class MacOsWindowBackend
         Interlocked.Exchange(ref _wakeupPending, 0);
     }
 
-    private void HandlePointerAppKitEvent(nint ev, ulong evType)
+    private bool HandlePointerAppKitEvent(nint ev, ulong evType)
     {
         nint evWindow = ObjCRuntime.MsgSend_IntPtr(ev, _selWindow);
         if (evWindow != _window)
         {
-            return;
+            return false;
         }
 
         KeyModifiers mods = TranslateModifiers(ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags));
@@ -243,10 +280,16 @@ internal sealed unsafe partial class MacOsWindowBackend
                 _onPointer?.Invoke(new PointerInputEvent(PointerEventKind.Leave, modifiers: mods));
             }
 
-            return;
+            return false;
         }
 
         ObjCRuntime.CGPoint windowPt = ObjCRuntime.MsgSend_CGPoint(ev, _selLocationInWindow);
+        if (evType == NsEventTypeLeftMouseDown && IsPointInNativeTitlebarWidget(windowPt))
+        {
+            // Native macOS traffic-light buttons under fullSizeContentView route straight to [NSApp sendEvent:].
+            return false;
+        }
+
         ObjCRuntime.CGPoint viewPt = ObjCRuntime.MsgSend_CGPoint_CGPoint_IntPtr(_view, _selConvertPointFromView, windowPt, 0);
         ObjCRuntime.CGRect bounds = ObjCRuntime.MsgSend_CGRect(_view, _selBounds);
 
@@ -264,6 +307,8 @@ internal sealed unsafe partial class MacOsWindowBackend
                     byte clickCount = (byte)Math.Clamp((long)ObjCRuntime.MsgSend_IntPtr(ev, _selClickCount), 1L, 255L);
                     bool isCtrlSecondary = (mods & KeyModifiers.Control) != 0 &&
                         (mods & (KeyModifiers.Meta | KeyModifiers.Alt)) == 0;
+                    bool hitInteractive = !isCtrlSecondary && (_isInteractiveHitTest?.Invoke(logicalX, logicalY) ?? false);
+
                     if (isCtrlSecondary)
                     {
                         _ctrlSecondaryClickActive = true;
@@ -286,6 +331,11 @@ internal sealed unsafe partial class MacOsWindowBackend
                             PointerButton.Primary,
                             mods,
                             clickCount: clickCount));
+                        if (ShouldStartCustomTitlebarInteraction(_titleBarStyle, _titleBarInsetHeight, logicalY, clickCount, isCtrlSecondary, hitInteractive) &&
+                            TryHandleCustomTitlebarMouseDown(ev, logicalY, clickCount))
+                        {
+                            return true;
+                        }
                     }
                 }
 
@@ -418,6 +468,8 @@ internal sealed unsafe partial class MacOsWindowBackend
 
                 break;
         }
+
+        return false;
     }
 
     private void ForwardKeyEventText(nint ev)

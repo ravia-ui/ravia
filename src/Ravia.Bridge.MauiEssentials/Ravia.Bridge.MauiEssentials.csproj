@@ -20,7 +20,16 @@
     <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <Compile Include="../Ravia.Host.iOS/IosBiometrics.cs" Link="IosBiometrics.cs" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <DefineConstants>$(DefineConstants);RAVIA_BRIDGE_MAUI_ESSENTIALS</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
     <Compile Include="../Ravia.Host.Android/AndroidNotificationDelivery.cs" Link="AndroidNotificationDelivery.cs" />
+    <Compile Include="../Ravia.Host.Android/AndroidBiometrics.cs" Link="AndroidBiometrics.cs" />
   </ItemGroup>
 </Project>

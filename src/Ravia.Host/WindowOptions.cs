@@ -47,6 +47,19 @@ public readonly record struct SmokeCheckOptions(
 /// <param name="DiagnosticsAuthToken">
 /// Optional bearer token required on <c>Ravia.Diagnostics</c> HTTP Upgrade handshakes.
 /// </param>
+/// <param name="MinLogicalWidth">Optional minimum logical content width in points (<c>&lt;= 0</c> = unconstrained).</param>
+/// <param name="MinLogicalHeight">Optional minimum logical content height in points (<c>&lt;= 0</c> = unconstrained).</param>
+/// <param name="MaxLogicalWidth">Optional maximum logical content width in points (<c>&lt;= 0</c> = unconstrained).</param>
+/// <param name="MaxLogicalHeight">Optional maximum logical content height in points (<c>&lt;= 0</c> = unconstrained).</param>
+/// <param name="InitialX">Optional initial logical X screen coordinate (<c>null</c> centers the window).</param>
+/// <param name="InitialY">Optional initial logical Y screen coordinate (<c>null</c> centers the window).</param>
+/// <param name="InitialState">Initial window presentation state (Normal/Minimized/Maximized/Fullscreen).</param>
+/// <param name="TitleBarStyle">Window titlebar chrome style (<see cref="WindowTitleBarStyle.Default"/>, <see cref="WindowTitleBarStyle.InsetCustom"/>, or <see cref="WindowTitleBarStyle.Borderless"/>).</param>
+/// <param name="Resizable">Whether the user can resize the window interactively (defaults to <c>true</c>).</param>
+/// <param name="EnableFileDrop">Whether OS Finder / Explorer file drag-and-drop events are enabled on this window.</param>
+/// <param name="CloseGuard">Optional close guard evaluated across all user close paths (close button, Escape, CloseAsync, Cmd+Q).</param>
+/// <param name="ShutdownMode">Application shutdown policy when windows close in multi-window sessions (defaults to <see cref="WindowShutdownMode.OnLastWindowClose"/>).</param>
+/// <param name="CloseOnUnhandledEscape">When <c>true</c> (default for primary windows), an unhandled Escape key press requests a guarded close.</param>
 public readonly record struct WindowOptions(
     string Title,
     float LogicalWidth = 960f,
@@ -61,4 +74,21 @@ public readonly record struct WindowOptions(
     Func<IVideoPlayerFactory>? VideoPlayerFactory = null,
     FocusRingMode? FocusRingMode = null,
     int? DiagnosticsPort = null,
-    string? DiagnosticsAuthToken = null);
+    string? DiagnosticsAuthToken = null,
+    float MinLogicalWidth = 0f,
+    float MinLogicalHeight = 0f,
+    float MaxLogicalWidth = 0f,
+    float MaxLogicalHeight = 0f,
+    float? InitialX = null,
+    float? InitialY = null,
+    WindowState InitialState = WindowState.Normal,
+    WindowTitleBarStyle TitleBarStyle = WindowTitleBarStyle.Default,
+    bool Resizable = true,
+    bool EnableFileDrop = false,
+    IWindowCloseGuard? CloseGuard = null,
+    WindowShutdownMode ShutdownMode = WindowShutdownMode.OnLastWindowClose,
+    bool CloseOnUnhandledEscape = true)
+{
+    /// <summary>Projects logical min/max size bounds as a <see cref="WindowConstraints"/> value.</summary>
+    public WindowConstraints Constraints => new(MinLogicalWidth, MinLogicalHeight, MaxLogicalWidth, MaxLogicalHeight);
+}

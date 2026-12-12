@@ -814,4 +814,39 @@ public interface IRaviaScene
     /// <param name="b">Stack-only frame builder writing into <see cref="FrameArena"/>.</param>
     /// <param name="viewport">Current per-window logical and DPI metrics.</param>
     void Render(ref FrameBuilder b, ViewportMetrics viewport);
+
+    /// <summary>Current zero-GC snapshot of any active Android API 34+ continuous predictive-back gesture.</summary>
+    PredictiveBackState PredictiveBackState => default;
+
+    /// <summary>
+    /// Dispatches an Android API 34+ continuous predictive-back update (<see cref="PredictiveBackEvent"/>)
+    /// into mounted <see cref="IPredictiveBackHandler"/> registrations (0 B GC).
+    /// </summary>
+    bool OnPredictiveBack(in PredictiveBackEvent e, FrameArena arena, ref SceneInvalidation invalidation)
+    {
+        _ = e;
+        _ = arena;
+        _ = invalidation;
+        return false;
+    }
+
+    /// <summary>
+    /// Optional close guard exposed by the root component (e.g., when a root component implements
+    /// <see cref="Ravia.Bridge.IWindowCloseGuard"/> directly).
+    /// </summary>
+    Ravia.Bridge.IWindowCloseGuard? TryGetRootCloseGuard() => null;
+
+    /// <summary>
+    /// Returns <c>true</c> when an enabled interactive Ravia element (<see cref="InteractionFlags.Clickable"/>,
+    /// <see cref="InteractionFlags.Focusable"/>, or <see cref="InteractionFlags.PointerCapture"/>) or a modal/dismissible
+    /// overlay occupies logical coordinates (<paramref name="logicalX"/>, <paramref name="logicalY"/>), so custom
+    /// <see cref="Ravia.Bridge.WindowTitleBarStyle.InsetCustom"/> drag/zoom only triggers on unhandled background clicks.
+    /// </summary>
+    bool HasInteractiveHitAt(FrameArena arena, float logicalX, float logicalY)
+    {
+        _ = arena;
+        _ = logicalX;
+        _ = logicalY;
+        return false;
+    }
 }

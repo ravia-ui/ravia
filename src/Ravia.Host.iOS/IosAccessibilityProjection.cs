@@ -65,7 +65,7 @@ internal sealed class IosAccessibilityProjection : IDisposable
                 AccessibilityLabel = !string.IsNullOrEmpty(node.Label) ? node.Label : (node.Placeholder ?? string.Empty),
                 AccessibilityValue = node.IsPassword ? "Secure text" : node.Value,
                 AccessibilityFrameInContainerSpace = new CGRect(node.Bounds.X, node.Bounds.Y, node.Bounds.Width, node.Bounds.Height),
-                AccessibilityTraits = (ulong)MapTraits(node.Role, node.Actions, node.Value),
+                AccessibilityTraits = (ulong)MapTraits(node.Role, node.Actions, node.Value, node.States),
             };
             elements[i - 1] = element;
         }
@@ -185,11 +185,17 @@ internal sealed class IosAccessibilityProjection : IDisposable
         return null;
     }
 
-    private static UIAccessibilityTrait MapTraits(AccessibilityRole role, AccessibilityActions actions, string? value)
+    private static UIAccessibilityTrait MapTraits(
+        AccessibilityRole role,
+        AccessibilityActions actions,
+        string? value,
+        AccessibilityStates states = AccessibilityStates.None)
     {
         UIAccessibilityTrait trait = role switch
         {
             AccessibilityRole.Button or AccessibilityRole.CheckBox or AccessibilityRole.Switch or AccessibilityRole.ComboBox or AccessibilityRole.Tab => UIAccessibilityTrait.Button,
+            AccessibilityRole.Heading => UIAccessibilityTrait.Header,
+            AccessibilityRole.Link => UIAccessibilityTrait.Link,
             AccessibilityRole.Slider when (actions & (AccessibilityActions.Increment | AccessibilityActions.Decrement)) != 0 => UIAccessibilityTrait.Adjustable,
             AccessibilityRole.ProgressBar or AccessibilityRole.Status => UIAccessibilityTrait.UpdatesFrequently,
             AccessibilityRole.StaticText => UIAccessibilityTrait.StaticText,
@@ -197,11 +203,17 @@ internal sealed class IosAccessibilityProjection : IDisposable
             _ => UIAccessibilityTrait.None,
         };
 
-        if ((role == AccessibilityRole.Tab && string.Equals(value, "Selected", StringComparison.Ordinal)) ||
+        if ((states & AccessibilityStates.Selected) != 0 ||
+            (role == AccessibilityRole.Tab && string.Equals(value, "Selected", StringComparison.Ordinal)) ||
             (role is AccessibilityRole.CheckBox or AccessibilityRole.Switch &&
              (string.Equals(value, "Checked", StringComparison.Ordinal) || string.Equals(value, "On", StringComparison.Ordinal))))
         {
             trait |= UIAccessibilityTrait.Selected;
+        }
+
+        if ((states & AccessibilityStates.Disabled) != 0)
+        {
+            trait |= UIAccessibilityTrait.NotEnabled;
         }
 
         return trait;

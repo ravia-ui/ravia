@@ -9,7 +9,7 @@ namespace Ravia.Controls;
 /// <c>PageUp</c>/<c>PageDown</c>/<c>Home</c>/<c>End</c>/<c>Enter</c>/<c>Space</c>), and static UTF-8 tables
 /// (0 B steady-state GC).
 /// </summary>
-public sealed class Calendar : RaviaComponent
+public sealed partial class Calendar : RaviaComponent
 {
     private const uint RootKey = 0x4341_4C52u; // 'CALR'
     private const uint PrevBtnKey = 0x4341_4C50u; // 'CALP'
@@ -351,7 +351,7 @@ public sealed class Calendar : RaviaComponent
             {
                 FontSize = 11f,
                 FontWeight = 600,
-                TextColor = ColorToken.FromTheme(ThemeColorId.TextMuted),
+                TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
                 Flags = StyleFlags.TextNoWrap,
             };
             _ = b.Text(in txt, WeekdayShortUtf8[dow]);
@@ -406,31 +406,24 @@ public sealed class Calendar : RaviaComponent
             bool inMonth = date.Year == _visibleYear && date.Month == _visibleMonth;
             bool isSelected = Value.HasValue && Value.Value == date;
             bool isToday = date == today;
-            bool isAllowed = !Disabled && IsDateInRange(date);
+            bool isAllowed = !Disabled && IsDateInRange(date) && IsAllowedByRangeSpan(date);
             uint cellKey = PackDayKey(cell);
             bool hovered = isAllowed && b.IsHovered(selfId.Value, cellKey);
             bool focused = isAllowed && anyDayCellFocused && date == _focusedDate;
 
-            ThemeColorId bg = isSelected
-                ? ThemeColorId.Accent
-                : hovered
-                    ? ThemeColorId.SurfaceHover
-                    : ThemeColorId.Transparent;
-
-            ThemeColorId fg = !isAllowed
-                ? ThemeColorId.TextMuted
-                : isSelected
-                    ? ThemeColorId.TextPrimary
-                    : inMonth
-                        ? ThemeColorId.TextPrimary
-                        : ThemeColorId.TextMuted;
-
-            float borderW = focused ? 2f : (isToday && !isSelected ? 1.5f : 0f);
-            ColorToken borderColor = focused
-                ? ColorToken.FromTheme(ThemeColorId.FocusRing)
-                : isToday && !isSelected
-                    ? ColorToken.FromTheme(ThemeColorId.Accent)
-                    : ColorToken.Transparent;
+            ResolveDayCellVisuals(
+                date,
+                isSelected,
+                isToday,
+                isAllowed,
+                inMonth,
+                hovered,
+                focused,
+                out ThemeColorId bg,
+                out ThemeColorId fg,
+                out float borderW,
+                out ColorToken borderColor,
+                out bool emphasizeWeight);
 
             Style dayStyle = global::Ravia.Style.Default with
             {
@@ -457,7 +450,7 @@ public sealed class Calendar : RaviaComponent
             Style numTxt = global::Ravia.Style.Default with
             {
                 FontSize = 13f,
-                FontWeight = isSelected || isToday ? (ushort)600 : (ushort)400,
+                FontWeight = emphasizeWeight ? (ushort)600 : (ushort)400,
                 TextColor = ColorToken.FromTheme(fg),
                 Flags = StyleFlags.TextNoWrap,
             };
@@ -560,6 +553,27 @@ public sealed class Calendar : RaviaComponent
 
     private void HandleDayCellEvent(in UiEvent e)
     {
+        if (e.Kind == UiEventKind.PointerEnter)
+        {
+            if (DayHovered.HasValue && TryResolveCellDate(e.StableKey, out DateOnly hoverDate) &&
+                IsDateInRange(hoverDate) && IsAllowedByRangeSpan(hoverDate))
+            {
+                DayHovered.Invoke(hoverDate);
+            }
+
+            return;
+        }
+
+        if (e.Kind == UiEventKind.PointerLeave)
+        {
+            if (DayHovered.HasValue)
+            {
+                DayHovered.Invoke(null);
+            }
+
+            return;
+        }
+
         if (e.Kind == UiEventKind.Focus)
         {
             if (TryResolveCellDate(e.StableKey, out DateOnly cellDate))
@@ -622,11 +636,11 @@ public sealed class Calendar : RaviaComponent
                 return;
             }
 
-            if (IsDateInRange(chosen))
+            if (IsDateInRange(chosen) && IsAllowedByRangeSpan(chosen))
             {
                 _focusedDate = chosen;
                 SetVisibleMonth(chosen.Year, chosen.Month);
-                if (Value != chosen)
+                if (Value != chosen || RangeStart.HasValue || RangeDisableOutsideStart.HasValue)
                 {
                     ValueChanged.Invoke(chosen);
                 }

@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class Alpha3GapsTests
 {
     // ── Must-Fail #1 (G11): Custom font retains family across weights 300..800 ────────────────
@@ -19,14 +20,17 @@ public sealed class Alpha3GapsTests
         string fontPath = Path.Combine(repoRoot, "samples", "Ravia.Samples.M4b", "assets", "fonts", "RaviaDisplay.ttf");
         Assert.True(File.Exists(fontPath), $"Missing test font: {fontPath}");
 
+        using var gpu = new RaviaGpuContext();
+        gpu.SyncRegisteredFontsIfNeeded();
+        int failedBefore = gpu.FailedFontSyncCount;
+
         const string family = "Alpha3TestCustomFont";
         Assert.True(RaviaFontRegistry.RegisterFile(family, fontPath));
         ushort familyId = RaviaFontRegistry.TryGetId(family);
         Assert.NotEqual((ushort)0, familyId);
 
-        using var gpu = new RaviaGpuContext();
         gpu.SyncRegisteredFontsIfNeeded();
-        Assert.Equal(0, gpu.FailedFontSyncCount);
+        Assert.Equal(failedBefore, gpu.FailedFontSyncCount);
 
         // Compare measured widths of the custom font against system sans across weights 300..800.
         // Before G11, weights != 400 collapsed custom fonts back to system sans widths.
@@ -260,17 +264,13 @@ public sealed class Alpha3GapsTests
         Assert.InRange(scrollCtrl.OffsetX, 0f, 0.5f);
 
         // Steady-state 0 B GC across controller operations.
-        long gcBefore = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 6; i++)
+        ZeroGcAssert.AssertZeroAllocations(() =>
         {
             scrollCtrl.EnsureTestIdVisible("tile-15", marginPx: 24f);
             _ = loop.StepIfDirty();
             scrollCtrl.EnsureKeyVisible(1003u, marginPx: 16f);
             _ = loop.StepIfDirty();
-        }
-
-        long gcDelta = GC.GetAllocatedBytesForCurrentThread() - gcBefore;
-        Assert.Equal(0L, gcDelta);
+        }, warmupIterations: 2, measuredIterations: 6, label: "Alpha3_ScrollControllerEnsureVisible");
         Assert.Equal(FrameStepKind.Idle, loop.StepIfDirty().Kind);
 
         // Detach cleanly when scroll state table clears.

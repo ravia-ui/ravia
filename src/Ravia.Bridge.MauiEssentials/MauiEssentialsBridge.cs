@@ -45,6 +45,31 @@ public static class MauiEssentialsBridge
         {
             services.RegisterOrUpdateDefault<IDeepLinkService>(() => new HostDeepLinkService(hostContext, deepLinkSource));
         }
+
+        services.RegisterOrUpdateDefault<ILauncher>(static () => new MauiEssentialsLauncher());
+        services.RegisterOrUpdateDefault<IPreferences>(static () => new MauiEssentialsPreferences());
+        services.RegisterOrUpdateDefault<IConnectivity>(static () => new MauiEssentialsConnectivity());
+        services.RegisterOrUpdateDefault<IAppInfo>(static () => new MauiEssentialsAppInfo());
+        services.RegisterOrUpdateDefault<IDeviceInfo>(static () => new MauiEssentialsDeviceInfo());
+        services.RegisterOrUpdateDefault<IPermissions>(static () => new MauiEssentialsPermissions());
+        services.RegisterOrUpdateDefault<IGeolocation>(static () => new MauiEssentialsGeolocation());
+        services.RegisterOrUpdateDefault<ISensors>(static () => new MauiEssentialsSensors());
+        services.RegisterOrUpdateDefault<IWakelock>(() => new MauiEssentialsWakelock(hostContext));
+        services.RegisterOrUpdateDefault<IBiometrics>(() => CreatePlatformBiometrics(hostContext));
+    }
+
+    internal static IBiometrics CreatePlatformBiometrics(IBridgeHostContext hostContext)
+    {
+#if IOS
+        return new Ravia.Host.IosBiometrics(hostContext);
+#elif ANDROID
+        return new AndroidBiometrics(
+            hostContext,
+            static () => Microsoft.Maui.ApplicationModel.Platform.CurrentActivity);
+#else
+        _ = hostContext;
+        return UnsupportedBiometrics.Instance;
+#endif
     }
 #if ANDROID
 

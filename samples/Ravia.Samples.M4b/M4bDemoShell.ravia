@@ -38,6 +38,7 @@
         new("text-error", "Text & Errors", RaviaIcon.Edit),
         new("l10n", "L10n CLDR", RaviaIcon.Info),
         new("generics-rtl", "Generics & RTL", RaviaIcon.Grid),
+        new("slivers-controls", "Slivers & Controls", RaviaIcon.Sliders),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

@@ -161,7 +161,10 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = notification;
         try
         {
-            s_activeInstance?.NotifyAccessibilityPreferencesChangedFromAppKit();
+            if (MacOsWindowRegistry.TryGetByDelegate(self, out MacOsWindowBackend? inst))
+            {
+                inst.NotifyAccessibilityPreferencesChangedFromAppKit();
+            }
         }
         catch
         {
@@ -176,7 +179,10 @@ internal sealed unsafe partial class MacOsWindowBackend
         {
             var superInfo = new ObjCRuntime.ObjcSuper { Receiver = self, SuperClass = s_nsViewClass };
             ObjCRuntime.MsgSendSuper_Void(&superInfo, cmd);
-            s_activeInstance?.NotifyAccessibilityPreferencesChangedFromAppKit();
+            if (MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst))
+            {
+                inst.NotifyAccessibilityPreferencesChangedFromAppKit();
+            }
         }
         catch
         {

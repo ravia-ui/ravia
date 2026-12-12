@@ -3,6 +3,10 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>Ravia.Samples.M3a</AssemblyName>
     <RootNamespace>Ravia.Samples.M3a</RootNamespace>
+    <ApplicationTitle>Ravia M3a</ApplicationTitle>
+    <ApplicationId>dev.raviaui.samples.m3a</ApplicationId>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <OptimizationPreference>Size</OptimizationPreference>

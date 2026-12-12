@@ -13,6 +13,8 @@ public sealed class AdaptiveScaffold : RaviaComponent
 {
     private const uint DestKeySalt = 0x4144_5343u; // 'ADSC'
     private const uint CompactBarScrollKey = 0x4144_5342u; // 'ADSB'
+    private const uint ExpandedSidebarScrollKey = 0x4144_5353u; // 'ADSS'
+    private const uint MediumRailScrollKey = 0x4144_5352u; // 'ADSR'
     private const ushort DestSlotBase = 100;
     private const int MaxDestinations = 64;
 
@@ -302,12 +304,20 @@ public sealed class AdaptiveScaffold : RaviaComponent
         {
             FlexGrow = 1f,
             FlexShrink = 1f,
+            MinHeight = Dimension.Px(0f),
+            Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             GapRow = 4f,
         };
-        _ = b.OpenBox(in listStyle);
+        _ = b.OpenScrollView(
+            in listStyle,
+            ScrollDirection.Vertical,
+            showScrollbar: false,
+            selfId.Value,
+            ExpandedSidebarScrollKey,
+            InteractionFlags.Scrollable);
         RenderDestinations(ref b, selfId, WindowSizeClass.Expanded, modality);
-        b.CloseBox();
+        b.CloseScrollView();
 
         if (Footer.HasValue)
         {
@@ -370,14 +380,21 @@ public sealed class AdaptiveScaffold : RaviaComponent
         {
             FlexGrow = 1f,
             FlexShrink = 1f,
+            MinHeight = Dimension.Px(0f),
             Width = Dimension.Percent(100f),
             Direction = FlexDirection.Column,
             AlignItems = AlignItems.Center,
             GapRow = 6f,
         };
-        _ = b.OpenBox(in listStyle);
+        _ = b.OpenScrollView(
+            in listStyle,
+            ScrollDirection.Vertical,
+            showScrollbar: false,
+            selfId.Value,
+            MediumRailScrollKey,
+            InteractionFlags.Scrollable);
         RenderDestinations(ref b, selfId, WindowSizeClass.Medium, modality);
-        b.CloseBox();
+        b.CloseScrollView();
 
         if (Footer.HasValue)
         {
@@ -470,7 +487,7 @@ public sealed class AdaptiveScaffold : RaviaComponent
                 : hovered
                     ? ThemeColorId.SurfaceHover
                     : ThemeColorId.Transparent;
-            ThemeColorId fg = selected ? ThemeColorId.Accent : ThemeColorId.TextSecondary;
+            ThemeColorId fg = selected ? ThemeColorId.BadgeText : ThemeColorId.TextSecondary;
             RaviaIcon icon = selected && dest.SelectedIcon.HasValue ? dest.SelectedIcon.Value : dest.Icon;
 
             float minH = sizeClass == WindowSizeClass.Expanded
@@ -554,11 +571,14 @@ public sealed class AdaptiveScaffold : RaviaComponent
             FlexShrink = 0f,
         };
         _ = b.OpenBox(in badgeStyle);
+
+        // Keep the semantic alert (Danger) badge; "on-danger" text uses Surface, which passes WCAG AA in both
+        // themes (Dark #181C26 on #F87171 = 6.2:1, Light #FFFFFF on #DC2626 = 4.8:1), unlike TextPrimary (2.6:1 Dark).
         Style textStyle = global::Ravia.Style.Default with
         {
             FontSize = 10f,
             FontWeight = 700,
-            TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
+            TextColor = ColorToken.FromTheme(ThemeColorId.Surface),
             Flags = StyleFlags.TextNoWrap,
         };
         if (count > 99)

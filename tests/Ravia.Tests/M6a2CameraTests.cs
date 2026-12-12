@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class M6a2CameraTests
 {
     private sealed class CameraHostRoot : RaviaComponent

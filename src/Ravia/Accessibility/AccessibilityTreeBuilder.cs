@@ -72,6 +72,9 @@ public static class AccessibilityTreeBuilder
         public string? Placeholder;
         public int SelectedLocationUtf16;
         public int SelectedLengthUtf16;
+        public AccessibilityStates States;
+        public byte HeadingLevel;
+        public AccessibilityTableCellInfo TableCellInfo;
         public List<int>? Children;
     }
 
@@ -256,7 +259,10 @@ public static class AccessibilityTreeBuilder
                 m.Placeholder,
                 m.SelectedLocationUtf16,
                 m.SelectedLengthUtf16,
-                m.Children is { Count: > 0 } ? m.Children.ToArray() : Array.Empty<int>());
+                m.Children is { Count: > 0 } ? m.Children.ToArray() : Array.Empty<int>(),
+                m.States,
+                m.HeadingLevel,
+                m.TableCellInfo);
         }
 
         return new AccessibilityTree(effectiveGen, result, focusedNodeIndex, byStableId);
@@ -335,6 +341,10 @@ public static class AccessibilityTreeBuilder
         bool hasRoleOverride = false;
         AccessibilityRole roleOverride = default;
         string? explicitValue = null;
+        AccessibilityStates states = AccessibilityStates.None;
+        byte rawHeadingLevel = 0;
+        bool hasTableInfo = false;
+        AccessibilityTableCellInfo tableInfo = default;
         if (host is not null)
         {
             _ = host.AccessibilityMetadata.TryGetFullMetadataForNode(
@@ -344,6 +354,12 @@ public static class AccessibilityTreeBuilder
                 out hasRoleOverride,
                 out roleOverride,
                 out explicitValue);
+            _ = host.AccessibilityMetadata.TryGetV2MetadataForNode(
+                nodeIdx,
+                out states,
+                out rawHeadingLevel,
+                out hasTableInfo,
+                out tableInfo);
         }
 
         // Classify semantic significance.
@@ -438,7 +454,10 @@ public static class AccessibilityTreeBuilder
                 explicitLabel,
                 placeholder);
 
-            AccessibilityActions actions = ComputeActions(in node, role, isReadOnly);
+            AccessibilityActions actions = AccessibilityRoleStates.ApplyStateRestrictions(
+                ComputeActions(in node, role, isReadOnly),
+                states);
+            byte headingLevel = AccessibilityRoleStates.NormalizeHeadingLevel(role, rawHeadingLevel);
             ulong stableId = DeriveStableId(node.ComponentId, node.StableKey, pathHash, usedIds);
 
             int semIdx = output.Count;
@@ -463,6 +482,9 @@ public static class AccessibilityTreeBuilder
                 Placeholder = placeholder,
                 SelectedLocationUtf16 = selLocUtf16,
                 SelectedLengthUtf16 = selLenUtf16,
+                States = states,
+                HeadingLevel = headingLevel,
+                TableCellInfo = hasTableInfo ? tableInfo : default,
             };
 
             output.Add(semNode);
@@ -477,19 +499,10 @@ public static class AccessibilityTreeBuilder
 
             nextParentSemantic = semIdx;
 
-            // Leaf semantic controls suppress internal quads/labels so assistive tech does not
-            // double-announce content. TabList and SpinButton remain containers so child tabs /
-            // inner TextInput and stepper buttons remain individually navigable.
-            if (role is AccessibilityRole.TextInput or
-                AccessibilityRole.SecureTextInput or
-                AccessibilityRole.Button or
-                AccessibilityRole.CheckBox or
-                AccessibilityRole.Switch or
-                AccessibilityRole.ComboBox or
-                AccessibilityRole.Tab or
-                AccessibilityRole.Slider or
-                AccessibilityRole.ProgressBar or
-                AccessibilityRole.Status)
+            // Leaf semantic controls (including Heading and Link) suppress internal quads/labels so
+            // assistive tech does not double-announce content. Dialog/Table/TableRow/TableCell/TabList/SpinButton
+            // remain containers so children remain individually navigable.
+            if (AccessibilityRoleStates.IsLeafSemanticRole(role))
             {
                 descendChildren = false;
             }
@@ -686,14 +699,7 @@ public static class AccessibilityTreeBuilder
             return utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
         }
 
-        if (role is AccessibilityRole.Button or
-            AccessibilityRole.CheckBox or
-            AccessibilityRole.Switch or
-            AccessibilityRole.ComboBox or
-            AccessibilityRole.Tab or
-            AccessibilityRole.Slider or
-            AccessibilityRole.ProgressBar or
-            AccessibilityRole.Status)
+        if (AccessibilityRoleStates.CollectsDescendantTextLabel(role))
         {
             return CollectDescendantText(arena, nodes, nodeIdx);
         }
@@ -763,12 +769,7 @@ public static class AccessibilityTreeBuilder
             actions |= AccessibilityActions.Focus;
         }
 
-        if ((role == AccessibilityRole.Button ||
-             (role is AccessibilityRole.CheckBox or
-                 AccessibilityRole.Switch or
-                 AccessibilityRole.ComboBox or
-                 AccessibilityRole.Tab &&
-              node.EventSlotId != ElementNode.NoEventSlot)) &&
+        if (AccessibilityRoleStates.SupportsPressAction(role, node.EventSlotId) &&
             (node.InteractionFlags & InteractionFlags.Clickable) != 0)
         {
             actions |= AccessibilityActions.Press;

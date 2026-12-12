@@ -25,9 +25,12 @@ public sealed partial class FrameLoopController
     /// </summary>
     public event Action<bool>? CanHandleBackChanged;
 
+    /// <summary>Current zero-GC snapshot of any active Android API 34+ continuous predictive-back gesture.</summary>
+    public PredictiveBackState PredictiveBackState => _scene.PredictiveBackState;
+
     /// <summary>
     /// Dispatches a platform system Back navigation action into the scene, returning <c>true</c> if
-    /// consumed by IME, an open overlay, or a mounted <see cref="IBackHandler"/>.
+    /// consumed by IME, an open overlay, a mounted <see cref="IBackHandler"/>, or a mounted <see cref="IPredictiveBackHandler"/>.
     /// </summary>
     public bool HandleBack()
     {
@@ -37,6 +40,26 @@ public sealed partial class FrameLoopController
         SyncCanHandleBack();
         return handled;
     }
+
+    /// <summary>
+    /// Dispatches an Android API 34+ continuous predictive-back event (<see cref="PredictiveBackEvent"/>)
+    /// into the active scene with 0 B GC, synchronizing <see cref="CanHandleBack"/> afterward.
+    /// </summary>
+    public bool HandlePredictiveBack(in PredictiveBackEvent e)
+    {
+        SceneInvalidation invalidation = default;
+        bool handled = _scene.OnPredictiveBack(in e, _arena, ref invalidation);
+        MergeInvalidation(in invalidation);
+        SyncCanHandleBack();
+        return handled;
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when an enabled interactive Ravia element or blocking overlay occupies
+    /// (<paramref name="logicalX"/>, <paramref name="logicalY"/>) in the active rendered frame (0 B GC).
+    /// </summary>
+    public bool HasInteractiveHitAt(float logicalX, float logicalY) =>
+        _scene.HasInteractiveHitAt(_arena, logicalX, logicalY);
 
     internal void SyncCanHandleBack()
     {

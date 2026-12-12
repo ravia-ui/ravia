@@ -1,0 +1,259 @@
+@using Ravia
+@using Ravia.Controls
+
+<Directionality Direction="@_direction">
+    <CustomScrollView Controller="@_scroll"
+                      HeaderExpandedHeight="148"
+                      HeaderCollapsedHeight="56"
+                      HeaderPinned="true"
+                      HeaderStretch="true"
+                      TestId="m8a1-sliver-scroll"
+                      Class="flex-1 bg-app">
+        <Header Context="m">
+            <SliverAppBar Title="Slivers &amp; Controls"
+                          Subtitle="Single-slot sliver scroll, 2D grid, Tabs, Radio, Range &amp; Pickers"
+                          Metrics="@m">
+                <Actions>
+                    <Button OnClick="ToggleDirection"
+                            TestId="m8a1-dir-btn"
+                            Class="min-h-11 min-w-11 px-3 py-2 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                        @(_direction == TextDirection.Ltr ? "RTL" : "LTR")
+                    </Button>
+                </Actions>
+            </SliverAppBar>
+        </Header>
+        <ChildContent>
+            <SliverBox EstimatedHeight="340" Class="p-4 gap-4">
+                <Tabs Items="@_tabs"
+                      @bind-SelectedIndex="_tabIndex"
+                      SwipeEnabled="true"
+                      TestId="m8a1-tabs"
+                      Class="w-full rounded-xl bg-surface border border-subtle overflow-hidden">
+                    <TabTemplate Context="tab">
+                        @if (tab.Id == "inputs")
+                        {
+                            <Col Class="gap-4 p-4">
+                                <Text Class="text-sm font-semibold text-primary">Plan Tier (Generic Enum RadioGroup)</Text>
+                                <RadioGroup @bind-Value="_tier"
+                                            Orientation="Orientation.Horizontal"
+                                            AriaLabel="Plan tier"
+                                            TestId="m8a1-radio-group">
+                                    <RadioButton Value="@M8a1PlanTier.Starter" Label="Starter" TestId="m8a1-radio-starter" />
+                                    <RadioButton Value="@M8a1PlanTier.Pro" Label="Pro" TestId="m8a1-radio-pro" />
+                                    <RadioButton Value="@M8a1PlanTier.Enterprise" Label="Enterprise" Disabled="true" TestId="m8a1-radio-ent" />
+                                </RadioGroup>
+
+                                <Col Class="gap-1.5">
+                                    <Text Class="text-sm font-semibold text-primary">Price Range (Dual-Thumb GPU RangeSlider)</Text>
+                                    <RangeSlider @bind-Start="_minPrice"
+                                                 @bind-End="_maxPrice"
+                                                 Min="0"
+                                                 Max="500"
+                                                 Step="10"
+                                                 MinSpan="40"
+                                                 ShowValueLabels="true"
+                                                 AriaLabel="Price range"
+                                                 TestId="m8a1-range-slider" />
+                                </Col>
+                            </Col>
+                        }
+                        else if (tab.Id == "pickers")
+                        {
+                            <Col Class="gap-3 p-4">
+                                <Row Class="items-center justify-between gap-2">
+                                    <Text Class="text-sm font-semibold text-primary">Adaptive Date &amp; Time Pickers</Text>
+                                    <Button OnClick="ToggleTimeFormat"
+                                            TestId="m8a1-clock-format-btn"
+                                            Class="min-h-11 px-3 py-1.5 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                                        @(_use24Hour ? "Clock: 24h" : "Clock: 12h")
+                                    </Button>
+                                </Row>
+                                <TimePicker @bind-Value="_meetingTime"
+                                            MinuteStep="15"
+                                            Use24Hour="@_use24Hour"
+                                            Clearable="true"
+                                            AriaLabel="Meeting time"
+                                            TestId="m8a1-time-picker" />
+                                <DateTimePicker @bind-Value="_launchAt"
+                                                MinuteStep="5"
+                                                Use24Hour="@_use24Hour"
+                                                Today="@_fixedToday"
+                                                Clearable="true"
+                                                AriaLabel="Launch schedule"
+                                                TestId="m8a1-datetime-picker" />
+                                <DateRangePicker @bind-Value="_tripDates"
+                                                 MaxSpanDays="30"
+                                                 Today="@_fixedToday"
+                                                 Clearable="true"
+                                                 AriaLabel="Trip window"
+                                                 TestId="m8a1-daterange-picker" />
+                            </Col>
+                        }
+                        else
+                        {
+                            <Col Class="gap-2 p-4">
+                                <Text Class="text-sm font-semibold text-primary">Architecture Summary</Text>
+                                <Text Class="text-xs text-secondary">Single ScrollStateTable slot · ColumnReverse sticky handoff · DisplayNone keep-alive · 0 B steady-state GC.</Text>
+                            </Col>
+                        }
+                    </TabTemplate>
+                </Tabs>
+            </SliverBox>
+
+            <SliverSection Sticky="true" HeaderHeight="40" TestId="m8a1-section-events" Class="px-4">
+                <Header>
+                    <SliverHeader Title="Recent Events" Badge="200" />
+                </Header>
+                <Body>
+                    <SliverList TItem="ShowcaseEvent"
+                                Items="@_events"
+                                EstimatedItemHeight="48"
+                                Gap="6"
+                                Overscan="3"
+                                TestId="m8a1-sliver-list"
+                                Class="py-2">
+                        <ItemTemplate Context="ev">
+                            <Row Class="w-full px-3 py-2.5 rounded-lg bg-surface border border-subtle items-center justify-between gap-2">
+                                <Text Class="text-sm font-semibold text-primary flex-1 min-w-0 truncate">@ev.Title</Text>
+                                <Text Class="text-xs text-secondary shrink-0">@ev.Timestamp</Text>
+                            </Row>
+                        </ItemTemplate>
+                    </SliverList>
+                </Body>
+            </SliverSection>
+
+            <SliverSection Sticky="true" HeaderHeight="40" TestId="m8a1-section-gallery" Class="px-4">
+                <Header>
+                    <SliverHeader Title="Asset Grid" Badge="240" />
+                </Header>
+                <Body>
+                    <VirtualizeGrid TItem="ShowcaseTile"
+                                    Items="@_tiles"
+                                    MinColumnWidth="148"
+                                    RowHeight="84"
+                                    RowGap="8"
+                                    ColumnGap="8"
+                                    OverscanRows="2"
+                                    TestId="m8a1-virtualize-grid"
+                                    Class="py-2">
+                        <ItemTemplate Context="tile">
+                            <Col Class="w-full h-full p-2.5 rounded-lg bg-surface border border-subtle justify-between">
+                                <Text Class="text-xs font-semibold text-primary truncate">@tile.Name</Text>
+                                <Text Class="text-xs text-secondary">#@tile.Index</Text>
+                            </Col>
+                        </ItemTemplate>
+                    </VirtualizeGrid>
+                </Body>
+            </SliverSection>
+        </ChildContent>
+    </CustomScrollView>
+</Directionality>
+
+@code {
+    /// <summary>Plan tier value-type enum for generic <see cref="RadioGroup{TValue}"/> showcase.</summary>
+    public enum M8a1PlanTier : byte
+    {
+        /// <summary>Starter plan.</summary>
+        Starter = 0,
+
+        /// <summary>Pro plan.</summary>
+        Pro = 1,
+
+        /// <summary>Enterprise plan.</summary>
+        Enterprise = 2,
+    }
+
+    /// <summary>Event row data item rendered by <see cref="SliverList{TItem}"/>.</summary>
+    public readonly record struct ShowcaseEvent(string Title, string Timestamp);
+
+    /// <summary>Grid tile data item rendered by <see cref="VirtualizeGrid{TItem}"/>.</summary>
+    public readonly record struct ShowcaseTile(int Index, string Name);
+
+    private static readonly DateOnly _fixedToday = new(2026, 6, 15);
+
+    private static readonly TabItem[] _tabs =
+    [
+        new("inputs", "Inputs", RaviaIcon.Sliders, BadgeCount: 2),
+        new("pickers", "Pickers", RaviaIcon.Calendar),
+        new("disabled", "Locked", RaviaIcon.Info, IsDisabled: true),
+        new("notes", "Notes", RaviaIcon.File),
+    ];
+
+    private static readonly ShowcaseEvent[] _events = BuildEvents();
+    private static readonly ShowcaseTile[] _tiles = BuildTiles();
+
+    private readonly RaviaScrollController _scroll = new();
+    private TextDirection _direction = TextDirection.Ltr;
+    private bool _use24Hour;
+    private int _tabIndex;
+    private M8a1PlanTier _tier = M8a1PlanTier.Pro;
+    private double _minPrice = 80.0;
+    private double _maxPrice = 320.0;
+    private TimeOnly? _meetingTime = new(14, 30);
+    private DateTime? _launchAt = new(2026, 6, 18, 9, 15, 0);
+    private DateRange? _tripDates = new(new DateOnly(2026, 6, 15), new DateOnly(2026, 6, 22));
+
+    /// <summary>Exposed scroll controller for deterministic AOT self-checks.</summary>
+    public RaviaScrollController ScrollController => _scroll;
+
+    /// <summary>Active text direction.</summary>
+    public TextDirection ActiveDirection => _direction;
+
+    /// <summary>Currently active tab index.</summary>
+    public int SelectedTabIndex => _tabIndex;
+
+    /// <summary>Currently selected plan tier.</summary>
+    public M8a1PlanTier SelectedTier => _tier;
+
+    /// <summary>Programmatically sets direction for deterministic checks.</summary>
+    public void SetDirectionForCheck(TextDirection direction)
+    {
+        if (_direction != direction)
+        {
+            _direction = direction;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Programmatically selects a tab for deterministic checks.</summary>
+    public void SetTabIndexForCheck(int index)
+    {
+        if (_tabIndex != index)
+        {
+            _tabIndex = index;
+            StateHasChanged();
+        }
+    }
+
+    private void ToggleDirection()
+    {
+        _direction = _direction == TextDirection.Ltr ? TextDirection.Rtl : TextDirection.Ltr;
+    }
+
+    private void ToggleTimeFormat()
+    {
+        _use24Hour = !_use24Hour;
+    }
+
+    private static ShowcaseEvent[] BuildEvents()
+    {
+        var arr = new ShowcaseEvent[200];
+        for (int i = 0; i < arr.Length; i++)
+        {
+            arr[i] = new ShowcaseEvent($"Deploy Event #{i + 1:D3}", $"{(i % 24):D2}:{(i * 7 % 60):D2}");
+        }
+
+        return arr;
+    }
+
+    private static ShowcaseTile[] BuildTiles()
+    {
+        var arr = new ShowcaseTile[240];
+        for (int i = 0; i < arr.Length; i++)
+        {
+            arr[i] = new ShowcaseTile(i + 1, $"Asset Tile {i + 1:D3}");
+        }
+
+        return arr;
+    }
+}

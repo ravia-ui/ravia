@@ -190,12 +190,13 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     public float NextGestureTimerDelaySeconds => _interaction.NextGestureTimerDelaySeconds;
 
     /// <inheritdoc />
-    public bool CanHandleBack(FrameArena arena) => _interaction.CanHandleBack(arena, _host);
+    public bool CanHandleBack(FrameArena arena) =>
+        _interaction.CanHandleBack(arena, _host) || _interaction.CanHandlePredictiveBack(_host);
 
     /// <inheritdoc />
     public bool OnBack(FrameArena arena, ref SceneInvalidation invalidation)
     {
-        bool handled = _interaction.HandleBack(arena, _host);
+        bool handled = _interaction.HandleBack(arena, _host) || _interaction.TryCommitPredictiveBack(_host);
         if (handled && _host.HasDirtyComponents)
         {
             invalidation.MarkDirty();
@@ -478,6 +479,20 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     /// <inheritdoc />
     public bool OnKeyDown(KeyCode key, KeyModifiers modifiers, ref SceneInvalidation invalidation, FrameArena arena, bool isRepeat)
     {
+        // Pre-HandleKeyDown Tab intercept: inline <FocusScope Trap="true"> confines Tab/Shift+Tab
+        // unless superseded by a topmost OverlayFocusTrap.
+        if (key == KeyCode.Tab &&
+            (modifiers & ~KeyModifiers.Shift) == KeyModifiers.None &&
+            _interaction.TryHandleTrappedScopeTab(arena, _host, modifiers))
+        {
+            if (_host.HasDirtyComponents)
+            {
+                invalidation.MarkDirty();
+            }
+
+            return true;
+        }
+
         bool handled = _interaction.HandleKeyDown(arena, _host, key, modifiers, isRepeat);
         if (handled)
         {
@@ -489,10 +504,21 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
             return true;
         }
 
-        // Suppress theme toggle shortcut while typing inside a focused <TextInput>.
+        // Suppress directional arrow focus & theme toggle shortcut while typing inside a focused <TextInput>.
         if (_interaction.IsTextInputFocused(_host))
         {
             return false;
+        }
+
+        // Post-HandleKeyDown 2D spatial arrow-key fallback inside <FocusScope Directional2D="true">.
+        if (modifiers == KeyModifiers.None && _interaction.TryHandleDirectionalFocus(arena, _host, key))
+        {
+            if (_host.HasDirtyComponents)
+            {
+                invalidation.MarkDirty();
+            }
+
+            return true;
         }
 
         if (modifiers == KeyModifiers.None)

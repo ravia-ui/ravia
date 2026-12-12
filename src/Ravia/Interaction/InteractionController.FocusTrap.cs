@@ -247,6 +247,278 @@ public sealed partial class InteractionController
         }
     }
 
+    /// <summary>
+    /// Pre-<c>HandleKeyDown</c> <c>Tab</c> / <c>Shift+Tab</c> trap for inline <c>&lt;FocusScope Trap="true"&gt;</c>
+    /// containers (0 B GC). Yields automatically when a topmost <see cref="StyleFlags.OverlayFocusTrap"/> modal overlay
+    /// is active so modal dialogs keep priority.
+    /// </summary>
+    public bool TryHandleTrappedScopeTab(FrameArena arena, ComponentHost host, KeyModifiers modifiers)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        ArgumentNullException.ThrowIfNull(host);
+
+        if ((modifiers & ~KeyModifiers.Shift) != KeyModifiers.None ||
+            host.AccessibilityMetadata.FocusScopeCount == 0)
+        {
+            return false;
+        }
+
+        // Topmost modal OverlayFocusTrap takes precedence over inline <FocusScope Trap="true">.
+        if (arena.HasOverlays && HitTester.TryFindTopmostOverlay(
+            arena,
+            StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
+            out _))
+        {
+            return false;
+        }
+
+        if (!TryFindEnclosingFocusScope(
+            arena,
+            host.AccessibilityMetadata,
+            _snapshot.FocusedComponentId,
+            _snapshot.FocusedStableKey,
+            FocusScopeMode.Trap,
+            out uint scopeRootIdx,
+            out _))
+        {
+            return false;
+        }
+
+        bool reverse = (modifiers & KeyModifiers.Shift) != 0;
+        HitTestMatch next = FocusNavigator.StepFocusInSubtree(
+            arena.ActiveNodes,
+            scopeRootIdx,
+            _snapshot.FocusedComponentId,
+            _snapshot.FocusedStableKey,
+            reverse,
+            host.AccessibilityMetadata);
+
+        if (!next.Found)
+        {
+            // Confine Tab strictly inside the trapped scope even if 0 focusable descendants exist.
+            return true;
+        }
+
+        _ = ApplyFocusTarget(
+            host,
+            next.ComponentId,
+            next.StableKey,
+            next.EventSlotId,
+            next.NodeIndex,
+            modifiers,
+            isKeyboardFocus: true);
+        return true;
+    }
+
+    /// <summary>
+    /// Post-<c>HandleKeyDown</c> 2D directional arrow-key (<c>Up</c>/<c>Down</c>/<c>Left</c>/<c>Right</c>)
+    /// focus traversal inside an enclosing <c>&lt;FocusScope Directional2D="true"&gt;</c> (0 B GC).
+    /// Honors active <see cref="StyleFlags.OverlayFocusTrap"/> boundaries and excludes disabled nodes.
+    /// </summary>
+    public bool TryHandleDirectionalFocus(FrameArena arena, ComponentHost host, KeyCode key)
+    {
+        ArgumentNullException.ThrowIfNull(arena);
+        ArgumentNullException.ThrowIfNull(host);
+
+        FocusDirection direction;
+        switch (key)
+        {
+            case KeyCode.Up:
+                direction = FocusDirection.Up;
+                break;
+            case KeyCode.Down:
+                direction = FocusDirection.Down;
+                break;
+            case KeyCode.Left:
+                direction = FocusDirection.Left;
+                break;
+            case KeyCode.Right:
+                direction = FocusDirection.Right;
+                break;
+            default:
+                return false;
+        }
+
+        if (host.AccessibilityMetadata.FocusScopeCount == 0)
+        {
+            return false;
+        }
+
+        uint searchRoot = arena.RootNodeIndex;
+        if (arena.HasOverlays && HitTester.TryFindTopmostOverlay(
+            arena,
+            StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
+            out HitTestMatch trapOverlay))
+        {
+            searchRoot = trapOverlay.NodeIndex;
+        }
+
+        if (!TryFindEnclosingFocusScope(
+            arena,
+            host.AccessibilityMetadata,
+            _snapshot.FocusedComponentId,
+            _snapshot.FocusedStableKey,
+            FocusScopeMode.Directional2D,
+            out uint scopeRootIdx,
+            out FocusScopeMode scopeMode,
+            searchRoot))
+        {
+            return false;
+        }
+
+        bool wrap = (scopeMode & FocusScopeMode.Wrap) != 0;
+        HitTestMatch next = FocusNavigator.StepFocusDirectional(
+            arena,
+            scopeRootIdx,
+            _snapshot.FocusedComponentId,
+            _snapshot.FocusedStableKey,
+            direction,
+            wrap,
+            host.AccessibilityMetadata);
+
+        if (!next.Found)
+        {
+            return false;
+        }
+
+        _ = ApplyFocusTarget(
+            host,
+            next.ComponentId,
+            next.StableKey,
+            next.EventSlotId,
+            next.NodeIndex,
+            KeyModifiers.None,
+            isKeyboardFocus: true);
+        return true;
+    }
+
+    private static bool TryFindEnclosingFocusScope(
+        FrameArena arena,
+        AccessibilityMetadataTable metadata,
+        uint focusedCompId,
+        uint focusedStableKey,
+        FocusScopeMode requiredFlag,
+        out uint scopeRootIndex,
+        out FocusScopeMode scopeMode,
+        uint searchRoot = ElementNode.NoneIndex)
+    {
+        ReadOnlySpan<ElementNode> nodes = arena.ActiveNodes;
+        uint root = searchRoot != ElementNode.NoneIndex ? searchRoot : arena.RootNodeIndex;
+        if (nodes.IsEmpty || root >= (uint)nodes.Length)
+        {
+            scopeRootIndex = ElementNode.NoneIndex;
+            scopeMode = FocusScopeMode.None;
+            return false;
+        }
+
+        bool hasFocus = focusedCompId != 0 && focusedStableKey != 0;
+
+        // Iterative zero-GC DFS tracking the active ancestor scope stack.
+        ScopeFrameStack stack = default;
+        int depth = 0;
+        stack[depth++] = new ScopeFrame
+        {
+            NodeIndex = root,
+            EnclosingScopeIdx = ElementNode.NoneIndex,
+            EnclosingScopeMode = FocusScopeMode.None,
+            AtRoot = true,
+        };
+
+        uint firstMatchingScope = ElementNode.NoneIndex;
+        FocusScopeMode firstMatchingMode = FocusScopeMode.None;
+
+        while (depth > 0)
+        {
+            ref ScopeFrame top = ref stack[depth - 1];
+            uint nodeIdx = top.NodeIndex;
+            uint parentScopeIdx = top.EnclosingScopeIdx;
+            FocusScopeMode parentScopeMode = top.EnclosingScopeMode;
+            bool atRoot = top.AtRoot;
+
+            if (nodeIdx >= (uint)nodes.Length)
+            {
+                depth--;
+                continue;
+            }
+
+            ref readonly ElementNode node = ref nodes[(int)nodeIdx];
+            top.NodeIndex = atRoot ? ElementNode.NoneIndex : node.NextSiblingIndex;
+            top.AtRoot = false;
+
+            if ((node.Style.Flags & StyleFlags.DisplayNone) != 0)
+            {
+                continue;
+            }
+
+            uint currentScopeIdx = parentScopeIdx;
+            FocusScopeMode currentScopeMode = parentScopeMode;
+            if (metadata.TryGetFocusScopeForNode(nodeIdx, out FocusScopeMode nodeMode) &&
+                (nodeMode & requiredFlag) != 0)
+            {
+                currentScopeIdx = nodeIdx;
+                currentScopeMode = nodeMode;
+                if (firstMatchingScope == ElementNode.NoneIndex)
+                {
+                    firstMatchingScope = nodeIdx;
+                    firstMatchingMode = nodeMode;
+                }
+            }
+
+            if (hasFocus && node.ComponentId == focusedCompId && node.StableKey == focusedStableKey)
+            {
+                if (currentScopeIdx != ElementNode.NoneIndex)
+                {
+                    scopeRootIndex = currentScopeIdx;
+                    scopeMode = currentScopeMode;
+                    return true;
+                }
+
+                // Focused element is outside any matching scope.
+                scopeRootIndex = ElementNode.NoneIndex;
+                scopeMode = FocusScopeMode.None;
+                return false;
+            }
+
+            if (node.FirstChildIndex != ElementNode.NoneIndex && depth < FrameBuilder.MaxDepth + 1)
+            {
+                stack[depth++] = new ScopeFrame
+                {
+                    NodeIndex = node.FirstChildIndex,
+                    EnclosingScopeIdx = currentScopeIdx,
+                    EnclosingScopeMode = currentScopeMode,
+                    AtRoot = false,
+                };
+            }
+        }
+
+        // If nothing is currently focused and we are looking for a Directional2D scope (not Trap),
+        // allow arrows to enter the first matching Directional2D scope cleanly.
+        if (!hasFocus && requiredFlag == FocusScopeMode.Directional2D && firstMatchingScope != ElementNode.NoneIndex)
+        {
+            scopeRootIndex = firstMatchingScope;
+            scopeMode = firstMatchingMode;
+            return true;
+        }
+
+        scopeRootIndex = ElementNode.NoneIndex;
+        scopeMode = FocusScopeMode.None;
+        return false;
+    }
+
+    private struct ScopeFrame
+    {
+        public uint NodeIndex;
+        public uint EnclosingScopeIdx;
+        public FocusScopeMode EnclosingScopeMode;
+        public bool AtRoot;
+    }
+
+    [InlineArray(FrameBuilder.MaxDepth + 1)]
+    private struct ScopeFrameStack
+    {
+        private ScopeFrame _element0;
+    }
+
     private struct FocusTrapEntry
     {
         public uint OverlayComponentId;

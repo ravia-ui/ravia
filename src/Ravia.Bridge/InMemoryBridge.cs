@@ -504,7 +504,10 @@ public sealed partial class InMemoryRaviaBridge : IRaviaBridge, IServiceProvider
         _services.RegisterOrUpdateDefault<IDeepLinkService>(DeepLinks);
         _services.RegisterOrUpdateDefault<IMediaPicker>(MediaPicker);
         _services.RegisterOrUpdateDefault<IPrintService>(Print);
+        InitializeLaneDW2();
     }
+
+    partial void InitializeLaneDW2();
 
     /// <summary>Strongly typed in-memory clipboard.</summary>
     public InMemoryClipboard Clipboard { get; }

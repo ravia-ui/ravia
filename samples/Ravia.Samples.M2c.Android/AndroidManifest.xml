@@ -2,5 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.raviaui.samples.m2c">
   <uses-permission android:name="android.permission.VIBRATE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-  <application android:allowBackup="false" android:label="Ravia M2c" />
+  <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <application android:allowBackup="false" android:label="Ravia M2c" android:enableOnBackInvokedCallback="true" />
 </manifest>

@@ -82,13 +82,62 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
         info.Clickable = (node.Actions & AccessibilityActions.Press) != 0;
         info.Focusable = (node.Actions & AccessibilityActions.Focus) != 0;
         info.Focused = node.IsFocused;
-        info.Enabled = true;
+        info.Enabled = (node.States & AccessibilityStates.Disabled) == 0;
         info.VisibleToUser = true;
         info.ClassName = MapClassName(node.Role);
+
+        if (node.Role == AccessibilityRole.Heading)
+        {
+            info.Heading = true;
+        }
+
+        if (node.Role == AccessibilityRole.Dialog && !string.IsNullOrEmpty(node.Label))
+        {
+            info.PaneTitle = node.Label;
+        }
+
+        if (node.Role == AccessibilityRole.Table &&
+            (node.TableCellInfo.RowCount > 0 || node.TableCellInfo.ColumnCount > 0))
+        {
+            info.SetCollectionInfo(CreateCollectionInfo(
+                node.TableCellInfo.RowCount,
+                node.TableCellInfo.ColumnCount));
+        }
+        else if (node.Role == AccessibilityRole.TableCell)
+        {
+            info.SetCollectionItemInfo(CreateCollectionItemInfo(
+                node.TableCellInfo.RowIndex,
+                Math.Max(1, node.TableCellInfo.RowSpan),
+                node.TableCellInfo.ColumnIndex,
+                Math.Max(1, node.TableCellInfo.ColumnSpan),
+                node.TableCellInfo.IsHeader,
+                (node.States & AccessibilityStates.Selected) != 0));
+        }
+
+        if ((node.States & AccessibilityStates.Selected) != 0)
+        {
+            info.Selected = true;
+        }
+
+        if ((node.States & AccessibilityStates.Invalid) != 0)
+        {
+            info.ContentInvalid = true;
+        }
+
+        if ((node.States & AccessibilityStates.Expanded) != 0)
+        {
+            info.AddAction(AccessibilityNodeInfo.AccessibilityAction.ActionCollapse);
+        }
+        else if ((node.States & AccessibilityStates.Collapsed) != 0)
+        {
+            info.AddAction(AccessibilityNodeInfo.AccessibilityAction.ActionExpand);
+        }
+
         if (node.Role is AccessibilityRole.CheckBox or AccessibilityRole.Switch)
         {
             info.Checkable = true;
-            bool isChecked = string.Equals(node.Value, "Checked", StringComparison.Ordinal) ||
+            bool isChecked = (node.States & AccessibilityStates.Checked) != 0 ||
+                string.Equals(node.Value, "Checked", StringComparison.Ordinal) ||
                 string.Equals(node.Value, "On", StringComparison.Ordinal);
 #pragma warning disable CA1422 // AccessibilityNodeInfo.Checked is required for Android API 28-35 compatibility.
             info.Checked = isChecked;
@@ -96,7 +145,8 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
         }
         else if (node.Role == AccessibilityRole.Tab)
         {
-            info.Selected = string.Equals(node.Value, "Selected", StringComparison.Ordinal);
+            info.Selected = (node.States & AccessibilityStates.Selected) != 0 ||
+                string.Equals(node.Value, "Selected", StringComparison.Ordinal);
         }
 
         if (info.Clickable)
@@ -191,6 +241,36 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
 #pragma warning restore CA1422
     }
 
+    private static AccessibilityNodeInfo.CollectionInfo CreateCollectionInfo(int rowCount, int columnCount)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            return new AccessibilityNodeInfo.CollectionInfo(rowCount, columnCount, hierarchical: false);
+        }
+
+#pragma warning disable CA1422 // Obtain fallback required strictly on Android API 28-29 before CollectionInfo ctor existed.
+        return AccessibilityNodeInfo.CollectionInfo.Obtain(rowCount, columnCount, hierarchical: false)!;
+#pragma warning restore CA1422
+    }
+
+    private static AccessibilityNodeInfo.CollectionItemInfo CreateCollectionItemInfo(
+        int rowIndex,
+        int rowSpan,
+        int columnIndex,
+        int columnSpan,
+        bool isHeading,
+        bool isSelected)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            return new AccessibilityNodeInfo.CollectionItemInfo(rowIndex, rowSpan, columnIndex, columnSpan, isHeading, isSelected);
+        }
+
+#pragma warning disable CA1422 // Obtain fallback required strictly on Android API 28-29 before CollectionItemInfo ctor existed.
+        return AccessibilityNodeInfo.CollectionItemInfo.Obtain(rowIndex, rowSpan, columnIndex, columnSpan, isHeading, isSelected)!;
+#pragma warning restore CA1422
+    }
+
     private static string MapClassName(AccessibilityRole role) => role switch
     {
         AccessibilityRole.Button or AccessibilityRole.Tab => "android.widget.Button",
@@ -202,6 +282,8 @@ internal sealed class AndroidAccessibilityProvider : AccessibilityNodeProvider
         AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput or AccessibilityRole.SpinButton => "android.widget.EditText",
         AccessibilityRole.Image => "android.widget.ImageView",
         AccessibilityRole.ScrollArea => "android.widget.ScrollView",
+        AccessibilityRole.Table => "android.widget.GridView",
+        AccessibilityRole.Dialog => "android.app.Dialog",
         _ => "android.widget.TextView",
     };
 }

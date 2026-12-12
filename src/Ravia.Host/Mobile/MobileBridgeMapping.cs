@@ -312,4 +312,96 @@ public static class MobileBridgeMapping
             ? NotificationPermissionStatus.Denied
             : NotificationPermissionStatus.NotDetermined;
     }
+
+    /// <summary>Android <c>BiometricManager.Authenticators.BIOMETRIC_STRONG</c> bitmask (<c>0x000F</c>).</summary>
+    public const int AndroidAuthenticatorBiometricStrong = 0x0000_000F;
+
+    /// <summary>Android <c>BiometricManager.Authenticators.BIOMETRIC_WEAK</c> bitmask (<c>0x00FF</c>).</summary>
+    public const int AndroidAuthenticatorBiometricWeak = 0x0000_00FF;
+
+    /// <summary>Android <c>BiometricManager.Authenticators.DEVICE_CREDENTIAL</c> bitmask (<c>0x8000</c>).</summary>
+    public const int AndroidAuthenticatorDeviceCredential = 0x0000_8000;
+
+    /// <summary>
+    /// Selects the exact API-level-safe Android <c>BiometricPrompt</c> authenticator/negative-button configuration
+    /// across the 4 framework tiers (API 28, API 29, API 30, and API 31+) with zero AndroidX.
+    /// </summary>
+    public static AndroidBiometricPromptConfig SelectAndroidBiometricPromptConfig(
+        int sdkInt,
+        bool allowDeviceCredentialFallback)
+    {
+        if (sdkInt < 28)
+        {
+            return new AndroidBiometricPromptConfig(
+                Supported: false,
+                UseBiometricManager: false,
+                UseAllowedAuthenticators: false,
+                UseDeviceCredentialAllowedFlag: false,
+                RequiresNegativeButton: false,
+                AllowedAuthenticatorsMask: 0);
+        }
+
+        if (sdkInt == 28)
+        {
+            // API 28 lacks BiometricManager and SetDeviceCredentialAllowed; SetNegativeButton is mandatory.
+            return new AndroidBiometricPromptConfig(
+                Supported: true,
+                UseBiometricManager: false,
+                UseAllowedAuthenticators: false,
+                UseDeviceCredentialAllowedFlag: false,
+                RequiresNegativeButton: true,
+                AllowedAuthenticatorsMask: 0);
+        }
+
+        if (sdkInt == 29)
+        {
+            // API 29 introduces BiometricManager and SetDeviceCredentialAllowed (mutually exclusive with SetNegativeButton).
+            return new AndroidBiometricPromptConfig(
+                Supported: true,
+                UseBiometricManager: true,
+                UseAllowedAuthenticators: false,
+                UseDeviceCredentialAllowedFlag: allowDeviceCredentialFallback,
+                RequiresNegativeButton: !allowDeviceCredentialFallback,
+                AllowedAuthenticatorsMask: 0);
+        }
+
+        if (sdkInt == 30)
+        {
+            // API 30 rejects BIOMETRIC_WEAK | DEVICE_CREDENTIAL with IllegalArgumentException; use BIOMETRIC_STRONG.
+            int mask = allowDeviceCredentialFallback
+                ? AndroidAuthenticatorBiometricStrong | AndroidAuthenticatorDeviceCredential
+                : AndroidAuthenticatorBiometricStrong;
+            return new AndroidBiometricPromptConfig(
+                Supported: true,
+                UseBiometricManager: true,
+                UseAllowedAuthenticators: true,
+                UseDeviceCredentialAllowedFlag: false,
+                RequiresNegativeButton: !allowDeviceCredentialFallback,
+                AllowedAuthenticatorsMask: mask);
+        }
+
+        // API 31+ safely allows BIOMETRIC_STRONG | BIOMETRIC_WEAK combined with DEVICE_CREDENTIAL.
+        int api31Mask = allowDeviceCredentialFallback
+            ? AndroidAuthenticatorBiometricStrong | AndroidAuthenticatorBiometricWeak | AndroidAuthenticatorDeviceCredential
+            : AndroidAuthenticatorBiometricStrong | AndroidAuthenticatorBiometricWeak;
+        return new AndroidBiometricPromptConfig(
+            Supported: true,
+            UseBiometricManager: true,
+            UseAllowedAuthenticators: true,
+            UseDeviceCredentialAllowedFlag: false,
+            RequiresNegativeButton: !allowDeviceCredentialFallback,
+            AllowedAuthenticatorsMask: api31Mask);
+    }
 }
+
+/// <summary>
+/// Pure 4-tier Android <c>BiometricPrompt</c> configuration computed by
+/// <see cref="MobileBridgeMapping.SelectAndroidBiometricPromptConfig"/>.
+/// </summary>
+public readonly record struct AndroidBiometricPromptConfig(
+    bool Supported,
+    bool UseBiometricManager,
+    bool UseAllowedAuthenticators,
+    bool UseDeviceCredentialAllowedFlag,
+    bool RequiresNegativeButton,
+    int AllowedAuthenticatorsMask);

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ravia.Diagnostics;
 
@@ -99,6 +100,53 @@ internal sealed record AssetsGenerateReport(
     IReadOnlyList<string> CheckedFiles,
     IReadOnlyList<AssetCheckFailure> Failures);
 
+internal sealed class DoctorCheckStatusJsonConverter()
+    : JsonStringEnumConverter<DoctorCheckStatus>(JsonNamingPolicy.CamelCase);
+
+internal sealed record DoctorCheckResult(
+    string Id,
+    string Category,
+    string Name,
+    DoctorCheckStatus Status,
+    bool Required,
+    string Summary,
+    string? Detail = null,
+    string? FixCommand = null);
+
+internal sealed record DoctorReport(
+    string SchemaVersion,
+    string HostOs,
+    string HostArchitecture,
+    string Target,
+    bool Strict,
+    DoctorCheckStatus OverallStatus,
+    int ExitCode,
+    IReadOnlyList<DoctorCheckResult> Checks);
+
+internal sealed record PackageMacOsReport(
+    string SchemaVersion,
+    string AppName,
+    string BundleIdentifier,
+    string Executable,
+    string ShortVersion,
+    string BuildVersion,
+    string Rid,
+    string Configuration,
+    string AppBundlePath,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? DmgPath,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? PkgPath,
+    bool IconBundled,
+    bool Signed,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? SigningIdentity,
+    bool HardenedRuntime,
+    bool Verified,
+    bool Notarized,
+    bool Stapled,
+    IReadOnlyList<string> BundledFrameworks,
+    IReadOnlyList<string> BundledDylibs,
+    IReadOnlyList<string> Warnings,
+    int ExitCode);
+
 [ExcludeFromCodeCoverage]
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -110,4 +158,8 @@ internal sealed record AssetsGenerateReport(
 [JsonSerializable(typeof(IReadOnlyList<PhysicalIosDeviceInfo>))]
 [JsonSerializable(typeof(AssetsGenerateReport))]
 [JsonSerializable(typeof(AssetCheckFailure))]
+[JsonSerializable(typeof(DoctorReport))]
+[JsonSerializable(typeof(DoctorCheckResult))]
+[JsonSerializable(typeof(DoctorCheckStatus))]
+[JsonSerializable(typeof(PackageMacOsReport))]
 internal sealed partial class RaviaCliJsonContext : JsonSerializerContext;

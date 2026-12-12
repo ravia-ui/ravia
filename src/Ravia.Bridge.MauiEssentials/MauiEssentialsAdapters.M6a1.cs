@@ -251,13 +251,26 @@ public static class MauiEssentialsAppBuilderExtensions
         builder.ConfigureBridge(static (services, hostContext) =>
             MauiEssentialsBridge.ConfigureDefaults(services, hostContext));
 #if ANDROID
-        builder.UsePlugin(new MauiEssentialsAndroidLifecyclePlugin());
+        EnsureAndroidLifecyclePlugin(builder);
 #endif
         return builder;
     }
 
 #if ANDROID
-    private sealed class MauiEssentialsAndroidLifecyclePlugin : IRaviaPlugin, IDisposable
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RaviaAppBuilder, object> s_androidLifecycleAttached = new();
+
+    internal static void EnsureAndroidLifecyclePlugin(RaviaAppBuilder builder)
+    {
+        if (s_androidLifecycleAttached.TryGetValue(builder, out object? existing) && existing is not null)
+        {
+            return;
+        }
+
+        s_androidLifecycleAttached.AddOrUpdate(builder, new object());
+        builder.UsePlugin(new MauiEssentialsAndroidLifecyclePlugin());
+    }
+
+    internal sealed class MauiEssentialsAndroidLifecyclePlugin : IRaviaPlugin, IDisposable
     {
         private readonly List<IDisposable> _lifecycleSubs = new();
 

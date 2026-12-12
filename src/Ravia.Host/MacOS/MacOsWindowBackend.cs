@@ -1,6 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Ravia.Bridge;
 using Ravia.Gpu;
 
@@ -15,7 +13,6 @@ namespace Ravia.Host.MacOS;
 internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
 {
     private const ulong NsEventMaskAny = ulong.MaxValue;
-    private const nuint NsWindowStyleMask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3); // Titled|Closable|Miniaturizable|Resizable
     private const nuint NsBackingStoreBuffered = 2;
     private const nint NsApplicationActivationPolicyRegular = 0;
     private const nint NsViewLayerContentsRedrawDuringViewResize = 2;
@@ -23,7 +20,10 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
 
     private static bool s_classesRegistered;
     private static nint s_nsViewClass;
-    private static MacOsWindowBackend? s_activeInstance;
+
+    private readonly bool _isPrimaryWindow;
+    private readonly bool _deferAppWideTeardownToManager;
+    private int _appWideReleasedFlag;
 
     private readonly nint _nsApp;
     private readonly nint _window;
@@ -87,8 +87,13 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
     private int _disposedFlag;
     private int _wakeupPending;
 
-    public MacOsWindowBackend(WindowOptions options)
+    public MacOsWindowBackend(
+        WindowOptions options,
+        bool isPrimaryWindow = true,
+        bool deferAppWideTeardownToManager = false)
     {
+        _isPrimaryWindow = isPrimaryWindow;
+        _deferAppWideTeardownToManager = deferAppWideTeardownToManager;
         ObjCRuntime.EnsureFrameworksLoaded();
         EnsureCustomClassesRegistered();
 
@@ -133,53 +138,56 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             nint nsAppClass = ObjCRuntime.GetClass("NSApplication");
             _nsApp = ObjCRuntime.MsgSend_IntPtr(nsAppClass, ObjCRuntime.RegisterSelector("sharedApplication"));
             _appleHostHooks = new MacOsAppleHostHooks(this);
-            AttachAppDelegateBeforeFinishLaunching();
-            _ = ObjCRuntime.MsgSend_Bool_Nint(
-                _nsApp,
-                ObjCRuntime.RegisterSelector("setActivationPolicy:"),
-                options.SmokeCheckMode ? 1 : NsApplicationActivationPolicyRegular);
-
-            // Install the default macOS Application menu BEFORE finishLaunching: on modern macOS,
-            // finishLaunching synthesizes a non-null NSMenu whose index-0 submenu has 0 items, which
-            // would both hide Quit <AppName> Cmd+Q and make a post-launch null check skip installation.
-            if (!options.SmokeCheckMode)
+            if (_isPrimaryWindow)
             {
-                nint existingMainMenu = ObjCRuntime.MsgSend_IntPtr(_nsApp, _selMainMenu);
-                if (ShouldInstallDefaultAppMenu(
-                    options.SmokeCheckMode,
-                    existingMainMenu,
-                    CountApplicationSubmenuItems(existingMainMenu)))
-                {
-                    _defaultMenuActionTarget = Bridge.MacOsMenuBuilder.CreateActionTarget(sender =>
-                    {
-                        if (sender == 0 || Volatile.Read(ref _disposedFlag) != 0)
-                        {
-                            return;
-                        }
+                AttachAppDelegateBeforeFinishLaunching();
+                _ = ObjCRuntime.MsgSend_Bool_Nint(
+                    _nsApp,
+                    ObjCRuntime.RegisterSelector("setActivationPolicy:"),
+                    options.SmokeCheckMode ? 1 : NsApplicationActivationPolicyRegular);
 
-                        long tag = ObjCRuntime.MsgSend_Nint(sender, ObjCRuntime.RegisterSelector("tag"));
-                        if (tag == Bridge.MacOsMenuBar.QuitMenuItemTag)
-                        {
-                            RequestClose();
-                        }
-                    });
-                    _defaultMainMenu = Bridge.MacOsMenuBar.CreateRetainedDefaultMainMenu(
-                        _applicationTitle,
-                        _nsApp,
-                        _defaultMenuActionTarget,
-                        Bridge.MacOsMenuBar.QuitMenuItemTag);
-                    if (_defaultMainMenu != 0)
+                // Install the default macOS Application menu BEFORE finishLaunching: on modern macOS,
+                // finishLaunching synthesizes a non-null NSMenu whose index-0 submenu has 0 items, which
+                // would both hide Quit <AppName> Cmd+Q and make a post-launch null check skip installation.
+                if (!options.SmokeCheckMode)
+                {
+                    nint existingMainMenu = ObjCRuntime.MsgSend_IntPtr(_nsApp, _selMainMenu);
+                    if (ShouldInstallDefaultAppMenu(
+                        options.SmokeCheckMode,
+                        existingMainMenu,
+                        CountApplicationSubmenuItems(existingMainMenu)))
                     {
-                        ObjCRuntime.MsgSend_Void_IntPtr(
+                        _defaultMenuActionTarget = Bridge.MacOsMenuBuilder.CreateActionTarget(sender =>
+                        {
+                            if (sender == 0 || Volatile.Read(ref _appWideReleasedFlag) != 0)
+                            {
+                                return;
+                            }
+
+                            long tag = ObjCRuntime.MsgSend_Nint(sender, ObjCRuntime.RegisterSelector("tag"));
+                            if (tag == Bridge.MacOsMenuBar.QuitMenuItemTag)
+                            {
+                                NotifyQuitRequestedFromAppKit();
+                            }
+                        });
+                        _defaultMainMenu = Bridge.MacOsMenuBar.CreateRetainedDefaultMainMenu(
+                            _applicationTitle,
                             _nsApp,
-                            ObjCRuntime.RegisterSelector("setMainMenu:"),
-                            _defaultMainMenu);
+                            _defaultMenuActionTarget,
+                            Bridge.MacOsMenuBar.QuitMenuItemTag);
+                        if (_defaultMainMenu != 0)
+                        {
+                            ObjCRuntime.MsgSend_Void_IntPtr(
+                                _nsApp,
+                                ObjCRuntime.RegisterSelector("setMainMenu:"),
+                                _defaultMainMenu);
+                        }
                     }
                 }
-            }
 
-            ObjCRuntime.MsgSend_Void(_nsApp, ObjCRuntime.RegisterSelector("finishLaunching"));
-            MarkAppFinishedLaunching();
+                ObjCRuntime.MsgSend_Void(_nsApp, ObjCRuntime.RegisterSelector("finishLaunching"));
+                MarkAppFinishedLaunching();
+            }
 
             // Retain NSDefaultRunLoopMode string for zero-alloc event pumping.
             _defaultRunLoopMode = ObjCRuntime.MsgSend_IntPtr(
@@ -193,7 +201,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 allocWin,
                 ObjCRuntime.RegisterSelector("initWithContentRect:styleMask:backing:defer:"),
                 rect,
-                NsWindowStyleMask,
+                BuildWindowStyleMask(options),
                 NsBackingStoreBuffered,
                 true);
 
@@ -281,7 +289,8 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
 
             _nativeHostBackend = new MacOsNativeHostBackend(this);
             ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("setContentView:"), _view);
-            ObjCRuntime.MsgSend_Void(_window, ObjCRuntime.RegisterSelector("center"));
+            MacOsWindowRegistry.Register(_window, _view, _delegate, this);
+            ApplyInitialWindowOptions(options);
             if (options.SmokeCheckMode)
             {
                 ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("orderFront:"), 0);
@@ -290,14 +299,19 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             {
                 ObjCRuntime.MsgSend_Void_IntPtr(_window, ObjCRuntime.RegisterSelector("makeKeyAndOrderFront:"), 0);
                 _ = ObjCRuntime.MsgSend_IntPtr_IntPtr(_window, ObjCRuntime.RegisterSelector("makeFirstResponder:"), _view);
-                ObjCRuntime.MsgSend_Void_Bool(_nsApp, ObjCRuntime.RegisterSelector("activateIgnoringOtherApps:"), true);
+                if (_isPrimaryWindow)
+                {
+                    ObjCRuntime.MsgSend_Void_Bool(_nsApp, ObjCRuntime.RegisterSelector("activateIgnoringOtherApps:"), true);
+                }
+
+                ApplyInitialWindowState(options);
             }
 
             _metrics = QueryCurrentMetrics();
+            RefreshTitleBarInsetHeight();
             InitM5b1Selectors();
             InitializeAccessibilityPreferencesObserver();
             _bridgeHostContext = new MacOsBridgeHostContext(this);
-            s_activeInstance = this;
         }
         finally
         {
@@ -543,14 +557,13 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             Volatile.Write(ref _hasPendingMainThreadActions, 0);
         }
 
-        if (ReferenceEquals(s_activeInstance, this))
-        {
-            s_activeInstance = null;
-        }
-
         nint pool = ObjCRuntime.AutoreleasePoolPush();
         try
         {
+            // Detach and destroy VoiceOver accessibility proxies BEFORE unregistering from MacOsWindowRegistry.
+            ReleaseAccessibilityResources();
+            MacOsWindowRegistry.Unregister(_window, _view, _delegate, this);
+
             if (_view != 0 && _trackingArea != 0)
             {
                 ObjCRuntime.MsgSend_Void_IntPtr(_view, ObjCRuntime.RegisterSelector("removeTrackingArea:"), _trackingArea);
@@ -589,32 +602,17 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
                 ObjCRuntime.MsgSend_Void(_delegate, ObjCRuntime.RegisterSelector("release"));
             }
 
-            if (_defaultMainMenu != 0)
-            {
-                if (_nsApp != 0 && ObjCRuntime.MsgSend_IntPtr(_nsApp, _selMainMenu) == _defaultMainMenu)
-                {
-                    ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, ObjCRuntime.RegisterSelector("setMainMenu:"), 0);
-                }
-
-                ObjCRuntime.MsgSend_Void(_defaultMainMenu, ObjCRuntime.RegisterSelector("release"));
-                _defaultMainMenu = 0;
-            }
-
-            if (_defaultMenuActionTarget != 0)
-            {
-                Bridge.MacOsMenuBuilder.ReleaseActionTarget(_defaultMenuActionTarget);
-                _defaultMenuActionTarget = 0;
-            }
-
             if (_defaultRunLoopMode != 0)
             {
                 ObjCRuntime.MsgSend_Void(_defaultRunLoopMode, ObjCRuntime.RegisterSelector("release"));
             }
 
-            ReleaseAccessibilityResources();
             ReleaseImeResources();
             ReleaseCachedCursors();
-            DetachAndReleaseAppDelegate();
+            if (_isPrimaryWindow && !_deferAppWideTeardownToManager)
+            {
+                ReleaseAppWideResourcesCore();
+            }
         }
         finally
         {
@@ -622,36 +620,49 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         }
     }
 
-    internal static bool ShouldInstallDefaultAppMenu(
-        bool smokeCheckMode,
-        nint existingMainMenu,
-        nint existingAppSubmenuItemCount) =>
-        !smokeCheckMode && (existingMainMenu == 0 || existingAppSubmenuItemCount <= 0);
-
-    private static nint CountApplicationSubmenuItems(nint mainMenu)
+    internal void ReleaseAppWideResources()
     {
-        if (mainMenu == 0)
+        if (!_isPrimaryWindow)
         {
-            return 0;
+            return;
         }
 
-        nint selNumberOfItems = ObjCRuntime.RegisterSelector("numberOfItems");
-        if (ObjCRuntime.MsgSend_Nint(mainMenu, selNumberOfItems) <= 0)
+        nint pool = ObjCRuntime.AutoreleasePoolPush();
+        try
         {
-            return 0;
+            ReleaseAppWideResourcesCore();
+        }
+        finally
+        {
+            ObjCRuntime.AutoreleasePoolPop(pool);
+        }
+    }
+
+    private void ReleaseAppWideResourcesCore()
+    {
+        if (Interlocked.Exchange(ref _appWideReleasedFlag, 1) != 0)
+        {
+            return;
         }
 
-        nint appItem = ObjCRuntime.MsgSend_IntPtr_Nint(
-            mainMenu,
-            ObjCRuntime.RegisterSelector("itemAtIndex:"),
-            0);
-        if (appItem == 0)
+        if (_defaultMainMenu != 0)
         {
-            return 0;
+            if (_nsApp != 0 && ObjCRuntime.MsgSend_IntPtr(_nsApp, _selMainMenu) == _defaultMainMenu)
+            {
+                ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, ObjCRuntime.RegisterSelector("setMainMenu:"), 0);
+            }
+
+            ObjCRuntime.MsgSend_Void(_defaultMainMenu, ObjCRuntime.RegisterSelector("release"));
+            _defaultMainMenu = 0;
         }
 
-        nint subMenu = ObjCRuntime.MsgSend_IntPtr(appItem, ObjCRuntime.RegisterSelector("submenu"));
-        return subMenu == 0 ? 0 : ObjCRuntime.MsgSend_Nint(subMenu, selNumberOfItems);
+        if (_defaultMenuActionTarget != 0)
+        {
+            Bridge.MacOsMenuBuilder.ReleaseActionTarget(_defaultMenuActionTarget);
+            _defaultMenuActionTarget = 0;
+        }
+
+        DetachAndReleaseAppDelegate();
     }
 
     private void TryCancelShutdownToken()
@@ -733,6 +744,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         try
         {
             _metrics = QueryCurrentMetrics();
+            RefreshTitleBarInsetHeight();
             _onResize?.Invoke(_metrics);
         }
         finally
@@ -768,18 +780,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
         nint delegateCls = ObjCRuntime.AllocateClassPair(nsObject, "RaviaWindowDelegate", 0);
         if (delegateCls != 0)
         {
-            delegate* unmanaged[Cdecl]<nint, nint, nint, byte> closeImp = &WindowShouldCloseImp;
-            delegate* unmanaged[Cdecl]<nint, nint, nint, void> resignKeyImp = &WindowDidResignKeyImp;
-            _ = ObjCRuntime.AddMethod(
-                delegateCls,
-                ObjCRuntime.RegisterSelector("windowShouldClose:"),
-                (nint)closeImp,
-                "B@:@");
-            _ = ObjCRuntime.AddMethod(
-                delegateCls,
-                ObjCRuntime.RegisterSelector("windowDidResignKey:"),
-                (nint)resignKeyImp,
-                "v@:@");
+            RegisterWindowLifecycleDelegateMethods(delegateCls);
             RegisterPreferencesDelegateMethods(delegateCls);
             ObjCRuntime.RegisterClassPair(delegateCls);
         }
@@ -804,110 +805,11 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             RegisterAccessibilityMethods(viewCls);
             RegisterCursorUpdateMethod(viewCls);
             RegisterPreferencesViewMethods(viewCls);
+            RegisterFileDropMethods(viewCls);
 
             ObjCRuntime.RegisterClassPair(viewCls);
         }
 
         s_classesRegistered = true;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte WindowShouldCloseImp(nint self, nint cmd, nint sender)
-    {
-        _ = self;
-        _ = cmd;
-        _ = sender;
-        try
-        {
-            if (s_activeInstance is not null)
-            {
-                s_activeInstance.RequestClose();
-            }
-        }
-        catch
-        {
-            // Never allow managed exceptions to unwind across the Objective-C ABI boundary.
-        }
-
-        // Return NO (0) so AppKit does not destroy NSWindow/CAMetalLayer before RaviaGpuSurface is disposed.
-        return 0;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void WindowDidResignKeyImp(nint self, nint cmd, nint notification)
-    {
-        _ = self;
-        _ = cmd;
-        _ = notification;
-        try
-        {
-            s_activeInstance?.NotifyWindowResignKeyFromAppKit();
-        }
-        catch
-        {
-            // Never allow managed exceptions to unwind across the Objective-C ABI boundary.
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static nint MakeBackingLayerImp(nint self, nint cmd)
-    {
-        _ = self;
-        _ = cmd;
-        try
-        {
-            nint layerCls = ObjCRuntime.GetClass("CALayer");
-            return ObjCRuntime.MsgSend_IntPtr(layerCls, ObjCRuntime.RegisterSelector("layer"));
-        }
-        catch
-        {
-            return 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void SetFrameSizeImp(nint self, nint cmd, ObjCRuntime.CGSize newSize)
-    {
-        try
-        {
-            var superInfo = new ObjCRuntime.ObjcSuper { Receiver = self, SuperClass = s_nsViewClass };
-            ObjCRuntime.MsgSendSuper_Void_CGSize(&superInfo, cmd, newSize);
-            s_activeInstance?.NotifyResizeFromAppKit();
-        }
-        catch
-        {
-            // Never allow managed exceptions to unwind across the Objective-C ABI boundary.
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void ViewDidChangeBackingPropertiesImp(nint self, nint cmd)
-    {
-        try
-        {
-            var superInfo = new ObjCRuntime.ObjcSuper { Receiver = self, SuperClass = s_nsViewClass };
-            ObjCRuntime.MsgSendSuper_Void(&superInfo, cmd);
-            s_activeInstance?.NotifyResizeFromAppKit();
-        }
-        catch
-        {
-            // Never allow managed exceptions to unwind across the Objective-C ABI boundary.
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte AcceptsFirstResponderImp(nint self, nint cmd)
-    {
-        _ = self;
-        _ = cmd;
-        return 1;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void KeyDownNoOpImp(nint self, nint cmd, nint ev)
-    {
-        _ = self;
-        _ = cmd;
-        _ = ev;
     }
 }

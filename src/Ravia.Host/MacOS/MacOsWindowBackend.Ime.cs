@@ -226,8 +226,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._imeTarget is null)
+            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null)
             {
                 return;
             }
@@ -258,8 +257,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._imeTarget is null)
+            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null)
             {
                 return;
             }
@@ -287,8 +285,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._imeTarget is null)
+            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) || inst._imeTarget is null)
             {
                 return;
             }
@@ -311,7 +308,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            IImeHostTarget? target = s_activeInstance?._imeTarget;
+            IImeHostTarget? target = MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) ? inst._imeTarget : null;
             if (target is not null && target.TryGetImeSelectionUtf16(out int loc, out int len))
             {
                 return new ObjCRuntime.NSRange((ulong)Math.Max(0, loc), (ulong)Math.Max(0, len));
@@ -332,7 +329,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            IImeHostTarget? target = s_activeInstance?._imeTarget;
+            IImeHostTarget? target = MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) ? inst._imeTarget : null;
             if (target is not null && target.TryGetImeMarkedRangeUtf16(out int loc, out int len))
             {
                 return new ObjCRuntime.NSRange((ulong)Math.Max(0, loc), (ulong)Math.Max(0, len));
@@ -353,7 +350,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            IImeHostTarget? target = s_activeInstance?._imeTarget;
+            IImeHostTarget? target = MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) ? inst._imeTarget : null;
             if (target is not null && target.GetImeFocusState().HasMarkedText)
             {
                 return 1;
@@ -378,54 +375,60 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._imeTarget is null || proposedRange.IsNotFound || proposedRange.Length == 0)
-            {
-                return 0;
-            }
-
-            Span<byte> utf8Buf = stackalloc byte[512];
-            int reqLoc = (int)Math.Min(proposedRange.Location, int.MaxValue);
-            int reqLen = (int)Math.Min(proposedRange.Length, int.MaxValue);
-            if (!inst._imeTarget.TryCopyImeSubstringUtf8(
-                reqLoc,
-                reqLen,
-                utf8Buf,
-                out int written,
-                out int actLoc,
-                out int actLen))
-            {
-                return 0;
-            }
-
-            if (actualRange != null)
-            {
-                *actualRange = new ObjCRuntime.NSRange((ulong)actLoc, (ulong)actLen);
-            }
-
-            fixed (byte* ptr = utf8Buf)
-            {
-                nint allocStr = ObjCRuntime.MsgSend_IntPtr(inst._clsNSString, inst._selAlloc);
-                nint nsStr = ObjCRuntime.MsgSend_IntPtr_Bytes_Nuint_Ulong(
-                    allocStr,
-                    inst._selInitWithBytesLenEnc,
-                    ptr,
-                    (nuint)written,
-                    NsUtf8StringEncoding);
-                if (nsStr == 0)
-                {
-                    return 0;
-                }
-
-                nint allocAttr = ObjCRuntime.MsgSend_IntPtr(inst._clsNSAttributedString, inst._selAlloc);
-                nint attrStr = ObjCRuntime.MsgSend_IntPtr_IntPtr(allocAttr, inst._selInitWithString, nsStr);
-                ObjCRuntime.MsgSend_Void(nsStr, ObjCRuntime.RegisterSelector("release"));
-                return attrStr != 0 ? ObjCRuntime.MsgSend_IntPtr(attrStr, inst._selAutorelease) : 0;
-            }
+            return MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) && inst._imeTarget is not null && !proposedRange.IsNotFound && proposedRange.Length != 0
+                ? inst.CopyAttributedSubstring(proposedRange, actualRange)
+                : 0;
         }
         catch
         {
             return 0;
+        }
+    }
+
+    private nint CopyAttributedSubstring(ObjCRuntime.NSRange proposedRange, ObjCRuntime.NSRange* actualRange)
+    {
+        if (_imeTarget is null)
+        {
+            return 0;
+        }
+
+        Span<byte> utf8Buf = stackalloc byte[512];
+        int reqLoc = (int)Math.Min(proposedRange.Location, int.MaxValue);
+        int reqLen = (int)Math.Min(proposedRange.Length, int.MaxValue);
+        if (!_imeTarget.TryCopyImeSubstringUtf8(
+            reqLoc,
+            reqLen,
+            utf8Buf,
+            out int written,
+            out int actLoc,
+            out int actLen))
+        {
+            return 0;
+        }
+
+        if (actualRange != null)
+        {
+            *actualRange = new ObjCRuntime.NSRange((ulong)actLoc, (ulong)actLen);
+        }
+
+        fixed (byte* ptr = utf8Buf)
+        {
+            nint allocStr = ObjCRuntime.MsgSend_IntPtr(_clsNSString, _selAlloc);
+            nint nsStr = ObjCRuntime.MsgSend_IntPtr_Bytes_Nuint_Ulong(
+                allocStr,
+                _selInitWithBytesLenEnc,
+                ptr,
+                (nuint)written,
+                NsUtf8StringEncoding);
+            if (nsStr == 0)
+            {
+                return 0;
+            }
+
+            nint allocAttr = ObjCRuntime.MsgSend_IntPtr(_clsNSAttributedString, _selAlloc);
+            nint attrStr = ObjCRuntime.MsgSend_IntPtr_IntPtr(allocAttr, _selInitWithString, nsStr);
+            ObjCRuntime.MsgSend_Void(nsStr, ObjCRuntime.RegisterSelector("release"));
+            return attrStr != 0 ? ObjCRuntime.MsgSend_IntPtr(attrStr, _selAutorelease) : 0;
         }
     }
 
@@ -434,7 +437,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     {
         _ = self;
         _ = cmd;
-        return s_activeInstance?._emptyNSArray ?? 0;
+        return MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst) ? inst._emptyNSArray : 0;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -448,8 +451,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            return inst is not null ? inst.ComputeScreenImeRect(range, actualRange) : default;
+            return MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst)
+                ? inst.ComputeScreenImeRect(range, actualRange)
+                : default;
         }
         catch
         {
@@ -472,8 +476,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = self;
         _ = cmd;
         _ = selector;
-        MacOsWindowBackend? inst = s_activeInstance;
-        if (inst is not null)
+        if (MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst))
         {
             inst._imeDidInvokeDoCommand = true;
         }

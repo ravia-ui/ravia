@@ -152,6 +152,7 @@ public abstract partial class AndroidRaviaActivity : Activity
         if (appConfig is not null)
         {
             RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
+            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
                 bridgeServices,
@@ -168,12 +169,14 @@ public abstract partial class AndroidRaviaActivity : Activity
             if (_bridge is RaviaBridgeServices rbs)
             {
                 rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+                rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
             }
         }
         else
         {
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
             _bridge = bridgeServices;
         }
 
@@ -298,60 +301,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             _shutdownCts.Token,
             diagSession is null ? null : diagSession.RecordRuntimeError);
         SynchronizationContext.SetSynchronizationContext(_uiSyncContext);
-
-        _controller.CanHandleBackChanged += OnCanHandleBackChanged;
-        if (OperatingSystem.IsAndroidVersionAtLeast(33))
-        {
-            _backInvokedCallback = new RaviaBackInvokedCallback(HandleAndroidBackInvoked);
-            SyncAndroidBackInvokedRegistration(_controller.CanHandleBack);
-        }
-    }
-
-    private void OnCanHandleBackChanged(bool canHandleBack)
-    {
-        if (OperatingSystem.IsAndroidVersionAtLeast(33))
-        {
-            RunOnUiThread(() => SyncAndroidBackInvokedRegistration(canHandleBack));
-        }
-    }
-
-    private void SyncAndroidBackInvokedRegistration(bool canHandleBack)
-    {
-        if (!OperatingSystem.IsAndroidVersionAtLeast(33) || _backInvokedCallback is null)
-        {
-            return;
-        }
-
-        if (canHandleBack && !_backCallbackRegistered)
-        {
-            OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(
-                IOnBackInvokedDispatcher.PriorityDefault,
-                _backInvokedCallback);
-            _backCallbackRegistered = true;
-        }
-        else if (!canHandleBack && _backCallbackRegistered)
-        {
-            OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_backInvokedCallback);
-            _backCallbackRegistered = false;
-        }
-    }
-
-    private void HandleAndroidBackInvoked()
-    {
-        if (_controller is null)
-        {
-            return;
-        }
-
-        if (_controller.HandleBack())
-        {
-            _choreographer?.RequestFrame();
-        }
-        else
-        {
-            SyncAndroidBackInvokedRegistration(false);
-            Finish();
-        }
+        InitializeAndroidBackNavigation();
     }
 
     /// <inheritdoc />
@@ -896,10 +846,5 @@ public abstract partial class AndroidRaviaActivity : Activity
             extension = null;
             return false;
         }
-    }
-
-    private sealed class RaviaBackInvokedCallback(Action onBack) : Java.Lang.Object, IOnBackInvokedCallback
-    {
-        public void OnBackInvoked() => onBack();
     }
 }

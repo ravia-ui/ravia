@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 1 (`C1`) Complete — Ready for Wave 2 |
+| **Status** | ✅ Wave 2 (`C2`) Complete — Ready for Wave 3a |
 | **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs` (new), `tests/Ravia.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -16,7 +16,7 @@
   - Remove the hardcoded `stackalloc byte[2048]` paste limit in `InteractionController.TextInput.cs` so pasting large UTF-8 documents (> 2 KB up to configurable buffer cap) works without truncation or LOH thrashing.
   - Upgrade cursor left/right movement, `Backspace`/`Delete`, and `Alt/Ctrl+Left/Right` word jumps from single `Rune` / ASCII whitespace checks to **UAX #29 Extended Grapheme Clusters** (preserving ZWJ emoji like `👨‍👩‍👧‍👦` and combining marks) and Unicode word boundaries.
   - Ship `<ErrorBoundary>` (`ChildContent`, `ErrorContent` `RenderFragment<Exception>`, `Recover()`, optional `OnError` hook) isolating subtree exceptions via `FrameArena` checkpoint rollback without crashing the frame loop.
-- [ ] **Wave 2 (`C2` — `M8a.1`): Sliver-Style Multi-Section Virtualized Scroll & Core Form/Navigation Controls**
+- [x] **Wave 2 (`C2` — `M8a.1`): Sliver-Style Multi-Section Virtualized Scroll & Core Form/Navigation Controls**
   - Build a unified multi-section virtualized scroll composition model (`<CustomScrollView>` + collapsing/stretching header + sticky section headers + mixed 1D list & 2D `<VirtualizeGrid>` sections sharing one `ScrollStateTable` physics instance at `0 B` steady-state GC).
   - Ship `Tabs` / `TabBar` + swipeable `TabView`, `RadioGroup` / `RadioButton`, `RangeSlider` (dual-thumb GPU-translated fill/thumbs), and `TimePicker` / `DateTimePicker` / `DateRangePicker` in `Ravia.Controls`.
 - [ ] **Wave 3a (`C3a` — `M8a.2a`): Generic Pickers, Trees, Chips & Cascading Menus *(depends on Lane B `B2` `@typeparam`)***

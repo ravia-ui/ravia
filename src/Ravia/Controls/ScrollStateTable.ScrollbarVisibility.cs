@@ -232,4 +232,119 @@ public sealed partial class ScrollStateTable
             _activeScrollbarFadeCount = 0;
         }
     }
+
+    /// <summary>True while an overlay scrollbar thumb is actively being dragged.</summary>
+    public bool IsDraggingThumb => _draggingSlotIndex >= 0;
+
+    /// <summary>Begins dragging a scrollbar thumb if (<paramref name="componentId"/>, <paramref name="thumbStableKey"/>) matches an active scroll slot.</summary>
+    public bool TryBeginThumbDrag(uint componentId, uint thumbStableKey, float pointerX, float pointerY)
+    {
+        if (componentId == 0 || thumbStableKey == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref ScrollSlot slot = ref _slots[i];
+            if (!slot.InUse || slot.OwnerId.Value != componentId)
+            {
+                continue;
+            }
+
+            if (GetVerticalThumbKey(slot.StableKey) == thumbStableKey)
+            {
+                _draggingSlotIndex = i;
+                _draggingVertical = true;
+                _dragStartPointer = pointerY;
+                _dragStartOffset = slot.OffsetY;
+                slot.VelocityX = 0f;
+                slot.VelocityY = 0f;
+                slot.IsGestureActive = false;
+                slot.IsRubberBanding = false;
+                ClearAutoScroll(ref slot);
+                SetAnimating(ref slot, false);
+                NotifyScrollbarActivity(ref slot, null);
+                return true;
+            }
+
+            if (GetHorizontalThumbKey(slot.StableKey) == thumbStableKey)
+            {
+                _draggingSlotIndex = i;
+                _draggingVertical = false;
+                _dragStartPointer = pointerX;
+                _dragStartOffset = slot.OffsetX;
+                slot.VelocityX = 0f;
+                slot.VelocityY = 0f;
+                slot.IsGestureActive = false;
+                slot.IsRubberBanding = false;
+                ClearAutoScroll(ref slot);
+                SetAnimating(ref slot, false);
+                NotifyScrollbarActivity(ref slot, null);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Updates scroll offset during an active scrollbar thumb drag with 0 B GC.</summary>
+    public bool TryUpdateThumbDrag(float pointerX, float pointerY, IComponentHost host)
+    {
+        if ((uint)_draggingSlotIndex >= (uint)_slots.Length || !_slots[_draggingSlotIndex].InUse)
+        {
+            _draggingSlotIndex = -1;
+            return false;
+        }
+
+        ref ScrollSlot slot = ref _slots[_draggingSlotIndex];
+        if (_draggingVertical)
+        {
+            float maxScroll = MathF.Max(0f, slot.ContentHeight - slot.ViewportHeight);
+            float trackLen = MathF.Max(1f, slot.ViewportHeight - (ScrollbarTrackMargin * 2f));
+            float ratio = slot.ContentHeight > 0f ? Math.Clamp(slot.ViewportHeight / slot.ContentHeight, 0f, 1f) : 1f;
+            float thumbLen = Math.Clamp(trackLen * ratio, MathF.Min(ScrollbarMinThumbLength, trackLen), trackLen);
+            float travel = MathF.Max(1f, trackLen - thumbLen);
+            float deltaPx = pointerY - _dragStartPointer;
+            float nextY = Math.Clamp(_dragStartOffset + ((deltaPx / travel) * maxScroll), 0f, maxScroll);
+            if (MathF.Abs(nextY - slot.OffsetY) > 0.01f)
+            {
+                slot.OffsetY = nextY;
+                UpdatePinnedToBottom(ref slot, maxScroll);
+                NotifyScrollbarActivity(ref slot, host);
+                NotifyScrollOffsetMutated(_draggingSlotIndex, host);
+            }
+
+            return true;
+        }
+        else
+        {
+            float maxScroll = MathF.Max(0f, slot.ContentWidth - slot.ViewportWidth);
+            float trackLen = MathF.Max(1f, slot.ViewportWidth - (ScrollbarTrackMargin * 2f));
+            float ratio = slot.ContentWidth > 0f ? Math.Clamp(slot.ViewportWidth / slot.ContentWidth, 0f, 1f) : 1f;
+            float thumbLen = Math.Clamp(trackLen * ratio, MathF.Min(ScrollbarMinThumbLength, trackLen), trackLen);
+            float travel = MathF.Max(1f, trackLen - thumbLen);
+            float deltaPx = pointerX - _dragStartPointer;
+            float nextX = Math.Clamp(_dragStartOffset + ((deltaPx / travel) * maxScroll), 0f, maxScroll);
+            if (MathF.Abs(nextX - slot.OffsetX) > 0.01f)
+            {
+                slot.OffsetX = nextX;
+                NotifyScrollbarActivity(ref slot, host);
+                NotifyScrollOffsetMutated(_draggingSlotIndex, host);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Ends any active scrollbar thumb drag.</summary>
+    public void EndThumbDrag()
+    {
+        if ((uint)_draggingSlotIndex < (uint)_slots.Length && _slots[_draggingSlotIndex].InUse)
+        {
+            NotifyScrollbarActivity(ref _slots[_draggingSlotIndex], null);
+        }
+
+        _draggingSlotIndex = -1;
+    }
 }

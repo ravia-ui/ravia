@@ -378,6 +378,8 @@ public static class AndroidAppBuilderExtensions
                 services.RegisterOrUpdateDefault<IFileDialog>(() => new AndroidFileDialog(androidHooks));
                 services.RegisterOrUpdateDefault<IPrintService>(() => new AndroidPrintService(hostContext, androidHooks));
                 services.RegisterOrUpdateDefault<INotifications>(() => new AndroidNotifications(hostContext, androidHooks));
+                services.RegisterOrUpdateDefault<IBiometrics>(() => new AndroidBiometrics(hostContext, () => androidHooks.CurrentActivity));
+                services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, androidHooks.CurrentActivity));
             }
 
             if (hostContext.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))

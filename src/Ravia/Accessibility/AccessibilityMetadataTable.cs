@@ -25,7 +25,7 @@ public readonly record struct NodeMetadataSnapshot(
 /// Stores explicit <c>TestId</c>, <c>AriaLabel</c>, <c>&lt;Image Alt&gt;</c>, and <c>&lt;TextInput Placeholder&gt;</c>
 /// UTF-8 byte buffers without managed heap allocations on steady-state frames when assistive tech is inactive.
 /// </summary>
-public sealed class AccessibilityMetadataTable
+public sealed partial class AccessibilityMetadataTable
 {
     private const int InitialCapacity = 32;
 
@@ -430,6 +430,7 @@ public sealed class AccessibilityMetadataTable
     /// <summary>Rebases tracked node indices when a clean memoized component subtree is copied into the active half-arena.</summary>
     public void RebaseForComponent(ComponentId ownerId, long nodeDelta, uint currentFrame)
     {
+        RebaseM8c1ForComponent(ownerId, nodeDelta, currentFrame);
         if (_count == 0)
         {
             return;
@@ -455,6 +456,7 @@ public sealed class AccessibilityMetadataTable
     /// <summary>Prunes entries not visited during <paramref name="currentFrame"/>.</summary>
     public void PruneUnvisited(uint currentFrame)
     {
+        PruneM8c1Unvisited(currentFrame);
         if (_count == 0 || currentFrame == 0)
         {
             return;
@@ -473,6 +475,7 @@ public sealed class AccessibilityMetadataTable
     /// <summary>Releases all entries owned by an unmounted component.</summary>
     public void ReleaseForComponent(ComponentId ownerId)
     {
+        ReleaseM8c1ForComponent(ownerId);
         if (_count == 0)
         {
             return;
@@ -490,6 +493,7 @@ public sealed class AccessibilityMetadataTable
 
     internal void RollbackNodesFrom(uint minNodeIndex, uint currentFrame)
     {
+        RollbackM8c1NodesFrom(minNodeIndex, currentFrame);
         if (_count == 0 || currentFrame == 0)
         {
             return;
@@ -511,9 +515,16 @@ public sealed class AccessibilityMetadataTable
     /// <summary>Clears all entries.</summary>
     public void Clear()
     {
+        ClearM8c1();
         Array.Clear(_slots);
         _count = 0;
     }
+
+    partial void RebaseM8c1ForComponent(ComponentId ownerId, long nodeDelta, uint currentFrame);
+    partial void PruneM8c1Unvisited(uint currentFrame);
+    partial void ReleaseM8c1ForComponent(ComponentId ownerId);
+    partial void RollbackM8c1NodesFrom(uint minNodeIndex, uint currentFrame);
+    partial void ClearM8c1();
 
     private static void ResolveKey(
         ComponentId ownerId,

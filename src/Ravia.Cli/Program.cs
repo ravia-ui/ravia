@@ -32,8 +32,8 @@ internal static class Program
 }
 
 /// <summary>
-/// Testable entrypoint router for the unified <c>ravia</c> CLI tool (<c>preview</c>, <c>assets</c>,
-/// <c>schema</c>, <c>mcp</c>, and <c>devices</c>).
+/// Testable entrypoint router for the unified <c>ravia</c> CLI tool (<c>doctor</c>, <c>package</c>,
+/// <c>preview</c>, <c>assets</c>, <c>schema</c>, <c>mcp</c>, and <c>devices</c>).
 /// </summary>
 internal static class RaviaCliApp
 {
@@ -82,13 +82,26 @@ internal static class RaviaCliApp
     }
 
     /// <summary>Executes the CLI command line with injectable writers, streams, and subprocess runner.</summary>
-    public static async Task<int> RunAsync(
+    public static Task<int> RunAsync(
         IReadOnlyList<string> args,
         TextWriter stdout,
         TextWriter stderr,
         Stream? mcpInput = null,
         Stream? mcpOutput = null,
         IProcessCommandRunner? runner = null,
+        CancellationToken ct = default) =>
+        RunAsync(args, stdout, stderr, mcpInput, mcpOutput, runner, doctorEnvironment: null, rasterizerFactory: null, ct);
+
+    /// <summary>Executes the CLI command line with full test dependency injection.</summary>
+    internal static async Task<int> RunAsync(
+        IReadOnlyList<string> args,
+        TextWriter stdout,
+        TextWriter stderr,
+        Stream? mcpInput,
+        Stream? mcpOutput,
+        IProcessCommandRunner? runner,
+        IDoctorEnvironment? doctorEnvironment,
+        Func<ISvgAssetRasterizer>? rasterizerFactory,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -116,6 +129,8 @@ internal static class RaviaCliApp
 
         return command switch
         {
+            "doctor" => await DoctorCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, ct).ConfigureAwait(false),
+            "package" => await PackageCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, rasterizerFactory, ct).ConfigureAwait(false),
             "preview" => await PreviewCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
             "assets" => await AssetsCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
             "schema" => await SchemaCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
@@ -256,6 +271,8 @@ internal static class RaviaCliApp
         stdout.WriteLine("Usage: ravia <command> [options]");
         stdout.WriteLine();
         stdout.WriteLine("Commands:");
+        stdout.WriteLine("  doctor    Validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and Rust/UniFFI prerequisites");
+        stdout.WriteLine("  package   Bundle NativeAOT apps into signed/notarized platform packages (ravia package macos)");
         stdout.WriteLine("  preview   Render [RaviaPreview] components across viewports & themes (PNG, redline, Layout JSON, Lint JSON)");
         stdout.WriteLine("  assets    Generate or verify iOS, Android, and macOS app icons & launch splash screens from a single SVG");
         stdout.WriteLine("  schema    Dump machine-readable Tailwind tokens, primitives, built-in controls, and project components");

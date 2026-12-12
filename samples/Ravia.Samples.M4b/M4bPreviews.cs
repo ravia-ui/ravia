@@ -55,4 +55,8 @@ public static class M4bPreviews
     /// <summary>Builds the M7b.2 Generics (@typeparam), Directives (@inherits, @ref, @bind:after/:event), 3-Arg KeyedEventTable &amp; Logical RTL showcase.</summary>
     [RaviaPreview(Name = "M7b2GenericsRtl", Group = "M7b2", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreateGenericsRtlPreview() => new M7b2GenericsRtlPage();
+
+    /// <summary>Builds the M8a.1 Sliver Multi-Section Virtualized Scroll &amp; Core Form/Tab Controls showcase.</summary>
+    [RaviaPreview(Name = "M8a1SliversControls", Group = "M8a1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateSliversControlsPreview() => new M8a1SliversAndControlsPage();
 }

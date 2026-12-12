@@ -22,6 +22,12 @@ internal static class MacOsAccessibilityRoleMap
         AccessibilityRole.TabList => "AXTabGroup",
         AccessibilityRole.Tab => "AXRadioButton",
         AccessibilityRole.SpinButton => "AXIncrementor",
+        AccessibilityRole.Heading => "AXHeading",
+        AccessibilityRole.Link => "AXLink",
+        AccessibilityRole.Table => "AXTable",
+        AccessibilityRole.TableRow => "AXRow",
+        AccessibilityRole.TableCell => "AXCell",
+        AccessibilityRole.Dialog => "AXSheet",
         _ => "AXGroup",
     };
 
@@ -29,6 +35,7 @@ internal static class MacOsAccessibilityRoleMap
     {
         AccessibilityRole.SecureTextInput => "AXSecureTextField",
         AccessibilityRole.Switch => "AXSwitch",
+        AccessibilityRole.Dialog => "AXDialog",
         _ => null,
     };
 
@@ -38,7 +45,10 @@ internal static class MacOsAccessibilityRoleMap
             AccessibilityRole.Group or
             AccessibilityRole.CheckBox or
             AccessibilityRole.Switch or
-            AccessibilityRole.Tab;
+            AccessibilityRole.Tab or
+            AccessibilityRole.Heading or
+            AccessibilityRole.Link or
+            AccessibilityRole.Dialog;
 
     internal static bool SuppressesLabelAttribute(AccessibilityRole role, string? value = null) =>
         UsesTitleAttribute(role) ||

@@ -205,7 +205,7 @@ public sealed partial class ScrollStateTable
             UpdatePinnedToBottom(ref slot, maxY);
             NotifyScrollbarActivity(ref slot, host);
             CheckEndReached(ref slot);
-            host.MarkComponentDirty(slot.OwnerId);
+            NotifyScrollOffsetMutated(idx, host);
         }
 
         consumed = MathF.Abs(residualX) <= 0.01f && MathF.Abs(residualY) <= 0.01f;
@@ -454,7 +454,7 @@ public sealed partial class ScrollStateTable
 
                 UpdatePinnedToBottom(ref slot, maxY);
                 CheckEndReached(ref slot);
-                host.MarkComponentDirty(slot.OwnerId);
+                NotifyScrollOffsetMutated(i, host);
                 anyStepped = true;
             }
         }

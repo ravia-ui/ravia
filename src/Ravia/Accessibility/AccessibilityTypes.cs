@@ -59,7 +59,86 @@ public enum AccessibilityRole : byte
 
     /// <summary>Live status, loading indicator, or validation feedback message.</summary>
     Status = 18,
+
+    /// <summary>Section heading with optional <see cref="AccessibilityNode.HeadingLevel"/> (1–6).</summary>
+    Heading = 19,
+
+    /// <summary>Navigational hyperlink.</summary>
+    Link = 20,
+
+    /// <summary>Structured data table container.</summary>
+    Table = 21,
+
+    /// <summary>Row inside a <see cref="Table"/>.</summary>
+    TableRow = 22,
+
+    /// <summary>Cell inside a <see cref="TableRow"/> carrying row/column indices.</summary>
+    TableCell = 23,
+
+    /// <summary>Modal or non-modal dialog container.</summary>
+    Dialog = 24,
 }
+
+/// <summary>Bitmask of semantic accessibility v2 states attached to an <see cref="AccessibilityNode"/>.</summary>
+[Flags]
+public enum AccessibilityStates : ushort
+{
+    /// <summary>No additional semantic state flags.</summary>
+    None = 0,
+
+    /// <summary>Control is disabled (strips interactive actions and blocks press/focus).</summary>
+    Disabled = 1 << 0,
+
+    /// <summary>Disclosure, accordion, or combo box is expanded.</summary>
+    Expanded = 1 << 1,
+
+    /// <summary>Disclosure, accordion, or combo box is collapsed.</summary>
+    Collapsed = 1 << 2,
+
+    /// <summary>Tab, list item, or grid cell is selected.</summary>
+    Selected = 1 << 3,
+
+    /// <summary>Checkbox, switch, or radio control is checked.</summary>
+    Checked = 1 << 4,
+
+    /// <summary>Checkbox is in an indeterminate / mixed state.</summary>
+    Mixed = 1 << 5,
+
+    /// <summary>Form input requires a value before submission.</summary>
+    Required = 1 << 6,
+
+    /// <summary>Form input currently has a validation error.</summary>
+    Invalid = 1 << 7,
+
+    /// <summary>Dialog or sheet blocks interaction with background content.</summary>
+    Modal = 1 << 8,
+
+    /// <summary>Container or control is busy loading or updating.</summary>
+    Busy = 1 << 9,
+
+    /// <summary>Live region announcing updates politely.</summary>
+    LivePolite = 1 << 10,
+
+    /// <summary>Live region announcing updates assertively.</summary>
+    LiveAssertive = 1 << 11,
+}
+
+/// <summary>Table row/column metadata for <see cref="AccessibilityRole.Table"/> and <see cref="AccessibilityRole.TableCell"/> nodes.</summary>
+/// <param name="RowIndex">Zero-based row index (for cells/rows) or <c>0</c> for tables.</param>
+/// <param name="ColumnIndex">Zero-based column index (for cells) or <c>0</c> for tables.</param>
+/// <param name="RowCount">Total row count (for tables).</param>
+/// <param name="ColumnCount">Total column count (for tables).</param>
+/// <param name="RowSpan">Number of rows spanned by this cell (defaults to <c>1</c>).</param>
+/// <param name="ColumnSpan">Number of columns spanned by this cell (defaults to <c>1</c>).</param>
+/// <param name="IsHeader"><c>true</c> when this cell is a column or row header.</param>
+public readonly record struct AccessibilityTableCellInfo(
+    int RowIndex = 0,
+    int ColumnIndex = 0,
+    int RowCount = 0,
+    int ColumnCount = 0,
+    int RowSpan = 1,
+    int ColumnSpan = 1,
+    bool IsHeader = false);
 
 /// <summary>Actions supported by an <see cref="AccessibilityNode"/>.</summary>
 [Flags]
@@ -165,7 +244,16 @@ public readonly struct AccessibilityNode
     /// <summary>Indices of direct semantic children in visual order.</summary>
     public readonly int[] ChildIndices;
 
-    /// <summary>Creates an <see cref="AccessibilityNode"/>.</summary>
+    /// <summary>Semantic accessibility v2 state flags (Disabled, Expanded, Selected, Modal, etc.).</summary>
+    public readonly AccessibilityStates States;
+
+    /// <summary>Heading level (<c>1..6</c>) when <see cref="Role"/> is <see cref="AccessibilityRole.Heading"/>, else <c>0</c>.</summary>
+    public readonly byte HeadingLevel;
+
+    /// <summary>Optional table/cell coordinate and dimension metadata for <see cref="AccessibilityRole.Table"/> / <see cref="AccessibilityRole.TableCell"/>.</summary>
+    public readonly AccessibilityTableCellInfo TableCellInfo;
+
+    /// <summary>Creates an <see cref="AccessibilityNode"/> (v1 backward-compatible overload).</summary>
     public AccessibilityNode(
         ulong stableId,
         int index,
@@ -187,6 +275,58 @@ public readonly struct AccessibilityNode
         int selectedLocationUtf16,
         int selectedLengthUtf16,
         int[] childIndices)
+        : this(
+            stableId,
+            index,
+            parentIndex,
+            arenaNodeIndex,
+            componentId,
+            stableKey,
+            eventSlotId,
+            role,
+            actions,
+            bounds,
+            isFocused,
+            isReadOnly,
+            isPassword,
+            isOverlay,
+            label,
+            value,
+            placeholder,
+            selectedLocationUtf16,
+            selectedLengthUtf16,
+            childIndices,
+            states: AccessibilityStates.None,
+            headingLevel: 0,
+            tableCellInfo: default)
+    {
+    }
+
+    /// <summary>Creates an <see cref="AccessibilityNode"/> with full Accessibility v2 states, heading level, and table metadata.</summary>
+    public AccessibilityNode(
+        ulong stableId,
+        int index,
+        int parentIndex,
+        uint arenaNodeIndex,
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        AccessibilityRole role,
+        AccessibilityActions actions,
+        LayoutBox bounds,
+        bool isFocused,
+        bool isReadOnly,
+        bool isPassword,
+        bool isOverlay,
+        string label,
+        string? value,
+        string? placeholder,
+        int selectedLocationUtf16,
+        int selectedLengthUtf16,
+        int[] childIndices,
+        AccessibilityStates states,
+        byte headingLevel,
+        AccessibilityTableCellInfo tableCellInfo)
     {
         StableId = stableId;
         Index = index;
@@ -208,6 +348,9 @@ public readonly struct AccessibilityNode
         SelectedLocationUtf16 = selectedLocationUtf16;
         SelectedLengthUtf16 = selectedLengthUtf16;
         ChildIndices = childIndices;
+        States = states;
+        HeadingLevel = headingLevel;
+        TableCellInfo = tableCellInfo;
     }
 }
 

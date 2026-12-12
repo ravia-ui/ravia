@@ -1,0 +1,154 @@
+using Ravia.Bridge;
+using Ravia.Host.MacOS.Bridge;
+
+namespace Ravia.Host;
+
+/// <summary>
+/// Per-capability, NativeAOT trim-safe <see cref="RaviaAppBuilder"/> extensions allowing minimal macOS apps
+/// to root only the specific native bridges they use (every unreferenced macOS adapter trims to 0 B).
+/// </summary>
+public static class MacOsBridgeBuilderExtensions
+{
+    /// <summary>Registers only macOS <see cref="ILauncher"/> (<c>NSWorkspace</c>).</summary>
+    public static RaviaAppBuilder UseMacOsLauncher(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, hostContext) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<ILauncher>(() => new MacOsLauncher(hostContext));
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IPreferences"/> (<c>NSUserDefaults</c>).</summary>
+    public static RaviaAppBuilder UseMacOsPreferences(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, _) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IPreferences>(static () => new MacOsPreferences());
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IConnectivity"/> (lazy <c>Network.framework</c> <c>nw_path_monitor</c>).</summary>
+    public static RaviaAppBuilder UseMacOsConnectivity(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, _) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IConnectivity>(static () => new MacOsConnectivity());
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IAppInfo"/> (<c>NSBundle</c>).</summary>
+    public static RaviaAppBuilder UseMacOsAppInfo(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, hostContext) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IAppInfo>(() => new MacOsAppInfo(hostContext));
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IDeviceInfo"/> (<c>sysctlbyname</c>).</summary>
+    public static RaviaAppBuilder UseMacOsDeviceInfo(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, _) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IDeviceInfo>(static () => new MacOsDeviceInfo());
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IPermissions"/> (lazy <c>AVFoundation</c> / <c>CoreLocation</c> / <c>LocalAuthentication</c>).</summary>
+    public static RaviaAppBuilder UseMacOsPermissions(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, hostContext) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IPermissions>(() => new MacOsPermissions(hostContext));
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IGeolocation"/> (lazy main-thread <c>CLLocationManager</c>).</summary>
+    public static RaviaAppBuilder UseMacOsGeolocation(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, hostContext) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IGeolocation>(() => new MacOsGeolocation(hostContext));
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="ISensors"/> (graceful unsupported desktop fallback).</summary>
+    public static RaviaAppBuilder UseMacOsSensors(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, _) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<ISensors>(static () => new MacOsSensors());
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IWakelock"/> (lazy <c>IOKit</c> display sleep assertion).</summary>
+    public static RaviaAppBuilder UseMacOsWakelock(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, _) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IWakelock>(static () => new MacOsWakelock());
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IBiometrics"/> (lazy <c>LocalAuthentication.framework</c> Touch ID / passcode).</summary>
+    public static RaviaAppBuilder UseMacOsBiometrics(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, hostContext) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IBiometrics>(() => new MacOsBiometrics(hostContext));
+            }
+        });
+    }
+
+    /// <summary>Registers only macOS <see cref="IAccessibilityAnnouncer"/> (<c>AXAnnouncementRequested</c>).</summary>
+    public static RaviaAppBuilder UseMacOsAccessibilityAnnouncer(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, hostContext) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new MacOsAccessibilityAnnouncer(hostContext));
+            }
+        });
+    }
+}

@@ -29,7 +29,8 @@ public sealed partial class InteractionController
             return false;
         }
 
-        if ((target.Flags & InteractionFlags.Clickable) == 0)
+        if ((target.Flags & InteractionFlags.Clickable) == 0 ||
+            host.AccessibilityMetadata.IsNodeDisabled(target.NodeIndex))
         {
             return false;
         }
@@ -74,7 +75,8 @@ public sealed partial class InteractionController
             return false;
         }
 
-        if ((target.Flags & InteractionFlags.KeyInput) == 0)
+        if ((target.Flags & InteractionFlags.KeyInput) == 0 ||
+            host.AccessibilityMetadata.IsNodeDisabled(target.NodeIndex))
         {
             return false;
         }
@@ -119,7 +121,8 @@ public sealed partial class InteractionController
             return false;
         }
 
-        if ((target.Flags & InteractionFlags.Focusable) == 0)
+        if ((target.Flags & InteractionFlags.Focusable) == 0 ||
+            host.AccessibilityMetadata.IsNodeDisabled(target.NodeIndex))
         {
             return false;
         }

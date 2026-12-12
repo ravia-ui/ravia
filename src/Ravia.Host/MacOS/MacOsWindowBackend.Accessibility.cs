@@ -6,8 +6,6 @@ namespace Ravia.Host.MacOS;
 internal sealed unsafe partial class MacOsWindowBackend
 {
     private static nint s_a11yElementClass;
-    private static nint s_ivarStableIdOffset;
-    private static nint s_ivarDetachedOffset;
 
     private IAccessibilityHostTarget? _a11yTarget;
     private bool _a11yActive;
@@ -134,6 +132,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         }
 
         SetProxyDetached(proxy, detached: true);
+        SetProxyOwnerView(proxy, 0);
         if (destroyedNotif != 0)
         {
             ObjCRuntime.NSAccessibilityPostNotification(proxy, destroyedNotif);
@@ -231,6 +230,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             {
                 SetProxyStableId(proxy, stableId);
                 SetProxyDetached(proxy, detached: false);
+                SetProxyOwnerView(proxy, _view);
                 _a11yProxies[stableId] = proxy;
             }
         }
@@ -333,28 +333,6 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     private static string MapAxRole(AccessibilityRole role) => MacOsAccessibilityRoleMap.MapAxRole(role);
 
-    private static ulong GetProxyStableId(nint proxy) =>
-        proxy != 0 && s_ivarStableIdOffset > 0 ? *(ulong*)((byte*)proxy + s_ivarStableIdOffset) : 0UL;
-
-    private static void SetProxyStableId(nint proxy, ulong stableId)
-    {
-        if (proxy != 0 && s_ivarStableIdOffset > 0)
-        {
-            *(ulong*)((byte*)proxy + s_ivarStableIdOffset) = stableId;
-        }
-    }
-
-    private static bool IsProxyDetached(nint proxy) =>
-        proxy == 0 || s_ivarDetachedOffset <= 0 || *(byte*)((byte*)proxy + s_ivarDetachedOffset) != 0;
-
-    private static void SetProxyDetached(nint proxy, bool detached)
-    {
-        if (proxy != 0 && s_ivarDetachedOffset > 0)
-        {
-            *(byte*)((byte*)proxy + s_ivarDetachedOffset) = detached ? (byte)1 : (byte)0;
-        }
-    }
-
     private static void RegisterAccessibilityMethods(nint viewCls)
     {
         // View-level NSAccessibility container overrides.
@@ -395,6 +373,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         _ = ObjCRuntime.AddIvar(elCls, "_raviaStableId", (nuint)sizeof(ulong), alignmentLog2: 3, "Q");
         _ = ObjCRuntime.AddIvar(elCls, "_raviaDetached", (nuint)sizeof(byte), alignmentLog2: 0, "C");
+        _ = ObjCRuntime.AddIvar(elCls, "_raviaOwnerView", (nuint)sizeof(nint), alignmentLog2: 3, "^v");
 
         delegate* unmanaged[Cdecl]<nint, nint, byte> elIsEl = &ElIsAccessibilityElementImp;
         delegate* unmanaged[Cdecl]<nint, nint, byte> elEnabled = &ElIsAccessibilityEnabledImp;
@@ -435,30 +414,11 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = ObjCRuntime.AddMethod(elCls, ObjCRuntime.RegisterSelector("accessibilityNumberOfCharacters"), (nint)elCharCount, "q@:");
         _ = ObjCRuntime.AddMethod(elCls, ObjCRuntime.RegisterSelector("accessibilitySelectedText"), (nint)elSelText, "@@:");
         _ = ObjCRuntime.AddMethod(elCls, ObjCRuntime.RegisterSelector("accessibilityPerformPress"), (nint)elPress, "B@:");
+        RegisterAccessibilityV2ElementMethods(elCls);
 
         ObjCRuntime.RegisterClassPair(elCls);
         s_a11yElementClass = elCls;
         CacheIvarOffsets(elCls);
-    }
-
-    private static void CacheIvarOffsets(nint elCls)
-    {
-        if (elCls == 0)
-        {
-            return;
-        }
-
-        nint idIvar = ObjCRuntime.GetInstanceVariable(elCls, "_raviaStableId");
-        nint detIvar = ObjCRuntime.GetInstanceVariable(elCls, "_raviaDetached");
-        if (idIvar != 0)
-        {
-            s_ivarStableIdOffset = ObjCRuntime.IvarGetOffset(idIvar);
-        }
-
-        if (detIvar != 0)
-        {
-            s_ivarDetachedOffset = ObjCRuntime.IvarGetOffset(detIvar);
-        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -487,15 +447,18 @@ internal sealed unsafe partial class MacOsWindowBackend
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static nint ViewAccessibilityChildrenImp(nint self, nint cmd)
     {
-        _ = self;
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            AccessibilityTree? tree = inst?.EnsureAccessibilityTreeCurrent();
-            return inst is not null && tree is not null && tree.Count > 0
+            if (!MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst))
+            {
+                return 0;
+            }
+
+            AccessibilityTree? tree = inst.EnsureAccessibilityTreeCurrent();
+            return tree is not null && tree.Count > 0
                 ? inst.BuildChildProxyArray(tree.Nodes[0].ChildIndices)
-                : (inst?._emptyNSArray ?? 0);
+                : inst._emptyNSArray;
         }
         catch
         {
@@ -509,8 +472,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            return inst is not null ? inst.HitTestAccessibilityFromScreen(point) : self;
+            return MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst)
+                ? inst.HitTestAccessibilityFromScreen(point)
+                : self;
         }
         catch
         {
@@ -524,14 +488,16 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            AccessibilityTree? tree = inst?.EnsureAccessibilityTreeCurrent();
-            if (inst is not null && tree is not null && tree.FocusedNodeIndex > 0 &&
-                inst._a11yProxies is not null &&
-                inst._a11yProxies.TryGetValue(tree.Nodes[tree.FocusedNodeIndex].StableId, out nint proxy) &&
-                proxy != 0)
+            if (MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst))
             {
-                return proxy;
+                AccessibilityTree? tree = inst.EnsureAccessibilityTreeCurrent();
+                if (tree is not null && tree.FocusedNodeIndex > 0 &&
+                    inst._a11yProxies is not null &&
+                    inst._a11yProxies.TryGetValue(tree.Nodes[tree.FocusedNodeIndex].StableId, out nint proxy) &&
+                    proxy != 0)
+                {
+                    return proxy;
+                }
             }
         }
         catch
@@ -550,20 +516,13 @@ internal sealed unsafe partial class MacOsWindowBackend
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte ElIsAccessibilityEnabledImp(nint self, nint cmd)
-    {
-        _ = cmd;
-        return self != 0 && !IsProxyDetached(self) ? (byte)1 : (byte)0;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static nint ElAccessibilityParentImp(nint self, nint cmd)
     {
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }
@@ -595,8 +554,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }
@@ -615,8 +574,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return default;
             }
@@ -635,8 +594,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }
@@ -650,36 +609,13 @@ internal sealed unsafe partial class MacOsWindowBackend
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static nint ElAccessibilitySubroleImp(nint self, nint cmd)
-    {
-        _ = cmd;
-        try
-        {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
-            {
-                return 0;
-            }
-
-            string? subrole = MacOsAccessibilityRoleMap.MapAxSubrole(node.Role);
-            return subrole is not null
-                ? ObjCRuntime.CreateNSString(subrole)
-                : 0;
-        }
-        catch
-        {
-            return 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static nint ElAccessibilityLabelImp(nint self, nint cmd)
     {
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }
@@ -703,8 +639,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }
@@ -721,49 +657,14 @@ internal sealed unsafe partial class MacOsWindowBackend
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static nint ElAccessibilityValueImp(nint self, nint cmd)
-    {
-        _ = cmd;
-        try
-        {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
-            {
-                return 0;
-            }
-
-            if (node.Role is AccessibilityRole.TextInput or AccessibilityRole.SecureTextInput)
-            {
-                return ObjCRuntime.CreateNSString(node.Value ?? string.Empty);
-            }
-
-            if (node.Role is AccessibilityRole.StaticText or AccessibilityRole.Status)
-            {
-                string text = !string.IsNullOrEmpty(node.Value) ? node.Value : node.Label;
-                return ObjCRuntime.CreateNSString(text);
-            }
-
-            if (!string.IsNullOrEmpty(node.Value))
-            {
-                return ObjCRuntime.CreateNSString(node.Value);
-            }
-
-            return 0;
-        }
-        catch
-        {
-            return 0;
-        }
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void ElSetAccessibilityValueImp(nint self, nint cmd, nint valueObj)
     {
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._a11yTarget is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                inst._a11yTarget is null ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return;
             }
@@ -789,8 +690,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }
@@ -809,8 +710,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            return inst is not null && inst.TryResolveNodeForProxy(self, out AccessibilityNode node) && node.IsFocused
+            return TryGetBackendForProxy(self, out MacOsWindowBackend? inst) &&
+                inst.TryResolveNodeForProxy(self, out AccessibilityNode node) &&
+                node.IsFocused
                 ? (byte)1
                 : (byte)0;
         }
@@ -826,8 +728,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._a11yTarget is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                inst._a11yTarget is null ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return;
             }
@@ -855,8 +758,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return default;
             }
@@ -877,8 +780,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._a11yTarget is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                inst._a11yTarget is null ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return;
             }
@@ -900,8 +804,8 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }
@@ -920,8 +824,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node) || string.IsNullOrEmpty(node.Value))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node) ||
+                string.IsNullOrEmpty(node.Value))
             {
                 return ObjCRuntime.CreateNSString(string.Empty);
             }
@@ -942,8 +847,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = cmd;
         try
         {
-            MacOsWindowBackend? inst = s_activeInstance;
-            if (inst is null || inst._a11yTarget is null || !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
+            if (!TryGetBackendForProxy(self, out MacOsWindowBackend? inst) ||
+                inst._a11yTarget is null ||
+                !inst.TryResolveNodeForProxy(self, out AccessibilityNode node))
             {
                 return 0;
             }

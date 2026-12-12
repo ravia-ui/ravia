@@ -120,6 +120,42 @@ public interface IRaviaBridge
     /// <summary>Native OS document printing capability.</summary>
     IPrintService Print => UnsupportedPrintService.Instance;
 
+    /// <summary>Native OS URI and file launcher.</summary>
+    ILauncher Launcher => UnsupportedLauncher.Instance;
+
+    /// <summary>Native lightweight key-value application preferences.</summary>
+    IPreferences Preferences => UnsupportedPreferences.Instance;
+
+    /// <summary>Event-driven OS network connectivity observer.</summary>
+    IConnectivity Connectivity => UnsupportedConnectivity.Instance;
+
+    /// <summary>Application bundle metadata and settings UI launcher.</summary>
+    IAppInfo AppInfo => UnsupportedAppInfo.Instance;
+
+    /// <summary>Hardware and OS device metadata.</summary>
+    IDeviceInfo DeviceInfo => UnsupportedDeviceInfo.Instance;
+
+    /// <summary>Runtime OS permission checker and requester.</summary>
+    IPermissions Permissions => UnsupportedPermissions.Instance;
+
+    /// <summary>On-demand OS geolocation queries and listener.</summary>
+    IGeolocation Geolocation => UnsupportedGeolocation.Instance;
+
+    /// <summary>On-demand hardware motion and environmental sensors.</summary>
+    ISensors Sensors => UnsupportedSensors.Instance;
+
+    /// <summary>Ref-counted display idle sleep prevention.</summary>
+    IWakelock Wakelock => UnsupportedWakelock.Instance;
+
+    /// <summary>Native biometric authentication (Touch ID / Face ID / Android BiometricPrompt).</summary>
+    IBiometrics Biometrics => UnsupportedBiometrics.Instance;
+
+    /// <summary>Desktop multi-window lifecycle manager.</summary>
+    IWindowManager Windows => UnsupportedWindowManager.Instance;
+
+    /// <summary>Live screen-reader accessibility announcer.</summary>
+    IAccessibilityAnnouncer AccessibilityAnnouncer => UnsupportedAccessibilityAnnouncer.Instance;
+
     /// <summary>
     /// Attempts to resolve <typeparamref name="TService"/> in O(1) time with 0 B steady-state GC,
     /// zero reflection, and zero boxing.
@@ -241,6 +277,42 @@ public sealed partial class RaviaBridgeServices : IRaviaBridge, IServiceProvider
 
     /// <inheritdoc />
     public IPrintService Print => GetBuiltIn<IPrintService>(UnsupportedPrintService.Instance);
+
+    /// <inheritdoc />
+    public ILauncher Launcher => GetBuiltIn<ILauncher>(UnsupportedLauncher.Instance);
+
+    /// <inheritdoc />
+    public IPreferences Preferences => GetBuiltIn<IPreferences>(UnsupportedPreferences.Instance);
+
+    /// <inheritdoc />
+    public IConnectivity Connectivity => GetBuiltIn<IConnectivity>(UnsupportedConnectivity.Instance);
+
+    /// <inheritdoc />
+    public IAppInfo AppInfo => GetBuiltIn<IAppInfo>(UnsupportedAppInfo.Instance);
+
+    /// <inheritdoc />
+    public IDeviceInfo DeviceInfo => GetBuiltIn<IDeviceInfo>(UnsupportedDeviceInfo.Instance);
+
+    /// <inheritdoc />
+    public IPermissions Permissions => GetBuiltIn<IPermissions>(UnsupportedPermissions.Instance);
+
+    /// <inheritdoc />
+    public IGeolocation Geolocation => GetBuiltIn<IGeolocation>(UnsupportedGeolocation.Instance);
+
+    /// <inheritdoc />
+    public ISensors Sensors => GetBuiltIn<ISensors>(UnsupportedSensors.Instance);
+
+    /// <inheritdoc />
+    public IWakelock Wakelock => GetBuiltIn<IWakelock>(UnsupportedWakelock.Instance);
+
+    /// <inheritdoc />
+    public IBiometrics Biometrics => GetBuiltIn<IBiometrics>(UnsupportedBiometrics.Instance);
+
+    /// <inheritdoc />
+    public IWindowManager Windows => GetBuiltIn<IWindowManager>(UnsupportedWindowManager.Instance);
+
+    /// <inheritdoc />
+    public IAccessibilityAnnouncer AccessibilityAnnouncer => GetBuiltIn<IAccessibilityAnnouncer>(UnsupportedAccessibilityAnnouncer.Instance);
 
     private void SeedBuiltIn<TService>(TService? instance, Func<TService>? factory)
         where TService : class

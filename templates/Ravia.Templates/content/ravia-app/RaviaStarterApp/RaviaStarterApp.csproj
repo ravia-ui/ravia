@@ -14,6 +14,8 @@
     <RootNamespace>RaviaStarterApp</RootNamespace>
     <ApplicationTitle>RaviaStarterApp</ApplicationTitle>
     <ApplicationId>com.companyname.raviastarterapp</ApplicationId>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
     <PublishAot Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0'">true</PublishAot>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>

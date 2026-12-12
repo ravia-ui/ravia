@@ -313,18 +313,18 @@ internal sealed unsafe partial class MacOsWindowBackend
         15 => KeyCode.R,
         16 => KeyCode.Y,
         17 => KeyCode.T,
-        18 => KeyCode.Digit1,
-        19 => KeyCode.Digit2,
-        20 => KeyCode.Digit3,
-        21 => KeyCode.Digit4,
-        22 => KeyCode.Digit6,
-        23 => KeyCode.Digit5,
+        18 or 83 => KeyCode.Digit1,
+        19 or 84 => KeyCode.Digit2,
+        20 or 85 => KeyCode.Digit3,
+        21 or 86 => KeyCode.Digit4,
+        22 or 88 => KeyCode.Digit6,
+        23 or 87 => KeyCode.Digit5,
         24 => KeyCode.Equal,
-        25 => KeyCode.Digit9,
-        26 => KeyCode.Digit7,
+        25 or 92 => KeyCode.Digit9,
+        26 or 89 => KeyCode.Digit7,
         27 => KeyCode.Minus,
-        28 => KeyCode.Digit8,
-        29 => KeyCode.Digit0,
+        28 or 91 => KeyCode.Digit8,
+        29 or 82 => KeyCode.Digit0,
         30 => KeyCode.BracketRight,
         31 => KeyCode.O,
         32 => KeyCode.U,
@@ -390,7 +390,10 @@ internal sealed unsafe partial class MacOsWindowBackend
         _ = ev;
         try
         {
-            s_activeInstance?.ApplyCurrentCursor();
+            if (MacOsWindowRegistry.TryGetByView(self, out MacOsWindowBackend? inst))
+            {
+                inst.ApplyCurrentCursor();
+            }
         }
         catch
         {

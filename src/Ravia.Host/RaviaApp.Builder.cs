@@ -14,6 +14,114 @@ public static class RaviaAppBuilderHostExtensions
         public SmokeCheckOptions Options { get; } = options;
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RaviaAppBuilder, ExtendedWindowOptionsHolder> s_windowOptions = new();
+
+    private sealed class ExtendedWindowOptionsHolder
+    {
+        public float MinLogicalWidth;
+        public float MinLogicalHeight;
+        public float MaxLogicalWidth;
+        public float MaxLogicalHeight;
+        public float? InitialX;
+        public float? InitialY;
+        public WindowState InitialState = WindowState.Normal;
+        public WindowTitleBarStyle TitleBarStyle = WindowTitleBarStyle.Default;
+        public bool Resizable = true;
+        public bool EnableFileDrop;
+        public IWindowCloseGuard? CloseGuard;
+        public WindowShutdownMode ShutdownMode = WindowShutdownMode.OnLastWindowClose;
+        public bool CloseOnUnhandledEscape = true;
+    }
+
+    /// <summary>Alias for <see cref="RaviaAppBuilder.UseWindowTitle(string)"/> setting the primary window title.</summary>
+    public static RaviaAppBuilder UseTitle(this RaviaAppBuilder builder, string title)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.UseWindowTitle(title);
+    }
+
+    /// <summary>Configures initial logical screen position for the primary window.</summary>
+    public static RaviaAppBuilder UseWindowPosition(this RaviaAppBuilder builder, float logicalX, float logicalY)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ExtendedWindowOptionsHolder holder = GetOrCreateWindowOptions(builder);
+        holder.InitialX = logicalX;
+        holder.InitialY = logicalY;
+        return builder;
+    }
+
+    /// <summary>Configures logical min/max size constraints on the primary window.</summary>
+    public static RaviaAppBuilder UseWindowConstraints(this RaviaAppBuilder builder, WindowConstraints constraints)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ExtendedWindowOptionsHolder holder = GetOrCreateWindowOptions(builder);
+        holder.MinLogicalWidth = constraints.MinWidth;
+        holder.MinLogicalHeight = constraints.MinHeight;
+        holder.MaxLogicalWidth = constraints.MaxWidth;
+        holder.MaxLogicalHeight = constraints.MaxHeight;
+        return builder;
+    }
+
+    /// <summary>Configures the titlebar chrome style on the primary window.</summary>
+    public static RaviaAppBuilder UseTitleBarStyle(this RaviaAppBuilder builder, WindowTitleBarStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        GetOrCreateWindowOptions(builder).TitleBarStyle = style;
+        return builder;
+    }
+
+    /// <summary>Enables or disables OS Finder / Explorer file drag-and-drop on the primary window.</summary>
+    public static RaviaAppBuilder UseFileDrop(this RaviaAppBuilder builder, bool enabled = true)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        GetOrCreateWindowOptions(builder).EnableFileDrop = enabled;
+        return builder;
+    }
+
+    /// <summary>Attaches an <see cref="IWindowCloseGuard"/> evaluated on all user close paths of the primary window.</summary>
+    public static RaviaAppBuilder UseWindowCloseGuard(this RaviaAppBuilder builder, IWindowCloseGuard closeGuard)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(closeGuard);
+        GetOrCreateWindowOptions(builder).CloseGuard = closeGuard;
+        return builder;
+    }
+
+    /// <summary>Configures multi-window shutdown policy (<see cref="WindowShutdownMode.OnLastWindowClose"/> or <see cref="WindowShutdownMode.OnMainWindowClose"/>).</summary>
+    public static RaviaAppBuilder UseShutdownMode(this RaviaAppBuilder builder, WindowShutdownMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        GetOrCreateWindowOptions(builder).ShutdownMode = mode;
+        return builder;
+    }
+
+    /// <summary>
+    /// Strongly-typed convenience helper opening a secondary window hosting a fresh <typeparamref name="TRoot"/> component.
+    /// </summary>
+    public static ValueTask<IRaviaWindow?> OpenWindowAsync<TRoot>(
+        this IWindowManager windowManager,
+        WindowCreateOptions options,
+        CancellationToken cancellationToken = default)
+        where TRoot : RaviaComponent, new()
+    {
+        ArgumentNullException.ThrowIfNull(windowManager);
+        ArgumentNullException.ThrowIfNull(options);
+        return windowManager.OpenWindowAsync(options, static () => new TRoot(), cancellationToken);
+    }
+
+    private static ExtendedWindowOptionsHolder GetOrCreateWindowOptions(RaviaAppBuilder builder)
+    {
+        if (s_windowOptions.TryGetValue(builder, out ExtendedWindowOptionsHolder? existing))
+        {
+            return existing;
+        }
+
+        var holder = new ExtendedWindowOptionsHolder();
+        s_windowOptions.AddOrUpdate(builder, holder);
+        _ = builder.SetHostExtension(holder);
+        return holder;
+    }
+
     /// <summary>Configures an explicit pre-built <see cref="IRaviaScene"/> on <paramref name="builder"/>.</summary>
     public static RaviaAppBuilder UseScene(this RaviaAppBuilder builder, IRaviaScene scene)
     {
@@ -73,6 +181,7 @@ public static class RaviaAppBuilderHostExtensions
         SmokeCheckOptions? smokeOptions = configuration.TryGetSmokeCheckOptions(out SmokeCheckOptions parsed)
             ? parsed
             : null;
+        _ = configuration.TryGetHostExtension<ExtendedWindowOptionsHolder>(out ExtendedWindowOptionsHolder? ext);
         return new WindowOptions(
             Title: configuration.Title,
             LogicalWidth: configuration.LogicalWidth,
@@ -87,7 +196,20 @@ public static class RaviaAppBuilderHostExtensions
             VideoPlayerFactory: configuration.VideoPlayerFactory,
             FocusRingMode: configuration.FocusRingMode,
             DiagnosticsPort: configuration.DiagnosticsPort,
-            DiagnosticsAuthToken: configuration.DiagnosticsAuthToken);
+            DiagnosticsAuthToken: configuration.DiagnosticsAuthToken,
+            MinLogicalWidth: ext?.MinLogicalWidth ?? 0f,
+            MinLogicalHeight: ext?.MinLogicalHeight ?? 0f,
+            MaxLogicalWidth: ext?.MaxLogicalWidth ?? 0f,
+            MaxLogicalHeight: ext?.MaxLogicalHeight ?? 0f,
+            InitialX: ext?.InitialX,
+            InitialY: ext?.InitialY,
+            InitialState: ext?.InitialState ?? WindowState.Normal,
+            TitleBarStyle: ext?.TitleBarStyle ?? WindowTitleBarStyle.Default,
+            Resizable: ext?.Resizable ?? true,
+            EnableFileDrop: ext?.EnableFileDrop ?? false,
+            CloseGuard: ext?.CloseGuard,
+            ShutdownMode: ext?.ShutdownMode ?? WindowShutdownMode.OnLastWindowClose,
+            CloseOnUnhandledEscape: ext?.CloseOnUnhandledEscape ?? true);
     }
 }
 

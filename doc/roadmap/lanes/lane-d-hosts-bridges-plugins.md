@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 1 (`D1`) Complete — Ready for Wave 2 (`D2`) |
+| **Status** | ✅ Wave 2 (`D2`) Complete — Ready for Wave 3a (`D3a`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.RichText/RichTextEditor*.cs` (strictly for the mobile IME overlay attachment seam in `D1`), new `src/Ravia.{Audio,Billing,PushNotifications,WebView}/` (Wave 3), `tests/Ravia.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -16,7 +16,7 @@
   - **Android Multiline Overlay (`AndroidTextInputOverlay.cs`):** Reconfigure `_editText` dynamically based on `spec.IsMultiline` (`SetSingleLine(!spec.IsMultiline)`, `InputType.ClassText | InputType.TextFlagMultiLine`, `GravityFlags.Top | GravityFlags.Start`, `ImeAction.None` so `Enter` inserts `\n`).
   - **`RichTextEditor` Mobile Soft Keyboard:** Bridge `RichTextEditor` (`Ravia.RichText`) into `NativeTextInputOverlayCoordinator` so tapping `RichTextEditor` on iOS and Android opens the virtual keyboard, commits dictated/typed/IME text & backspaces into `RichDocument`, and respects `SafeAreaInsets.KeyboardBottom`.
   - **Fix Existing Bridge Stubs:** Implement real Android local notifications in `INotifications` (`NotificationManager` + default channel + Android 13 `POST_NOTIFICATIONS` permission check via `IAndroidHostHooks`) and macOS trackpad `NSHapticFeedbackManager` in `IHaptics`.
-- [ ] **Wave 2 (`D2` — `M7c` + `M8c.1`): `Maui.Essentials` Bridges, `IBiometrics`, macOS Multi-Window/File-Drop & `a11y` v2**
+- [x] **Wave 2 (`D2` — `M7c` + `M8c.1`): `Maui.Essentials` Bridges, `IBiometrics`, macOS Multi-Window/File-Drop & `a11y` v2**
   - **Reuse-Backed Core Bridges:** Thin NativeAOT-clean `Ravia.Bridge` interfaces + `Maui.Essentials` (iOS/Android) + macOS `[LibraryImport]` adapters + `InMemory*` test doubles for `ILauncher`, `IPreferences`, `IConnectivity`, `IAppInfo`/`IDeviceInfo`, `IPermissions`, `IGeolocation`, `ISensors`, `IWakelock`, and `IBiometrics` (Apple `LAContext` Face ID / macOS+iOS Touch ID + Android API 28+ `BiometricPrompt`).
   - **macOS Multi-Window & OS File-Drop (`M7c`):** Replace `MacOsWindowBackend.s_activeInstance` with multi-window `IWindowManager`, `WindowOptions` min/max/fullscreen/maximize/minimize/position/close-guard (`ICanDeactivate`) APIs, inset custom titlebar (`fullSizeContentView`), and `NSDraggingDestination` Finder file-drop events.
   - **Accessibility v2 & Predictive Back:** `IAccessibilityAnnouncer` live screen-reader announcements, `Heading`/`Link`/`Table`/`Dialog` semantic roles & states, 2D directional `FocusScope`, and Android API 34 `IOnBackAnimationCallback` continuous predictive-back progress.

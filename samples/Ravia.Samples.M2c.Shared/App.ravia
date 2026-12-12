@@ -42,8 +42,38 @@
                     Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
                 Trim RAM
             </Button>
+            <Button OnClick="@HandleBiometricsPrompt"
+                    AriaLabel="Authenticate with Biometrics"
+                    Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
+                Biometrics
+            </Button>
+            <Button OnClick="@HandleDeviceAndNetworkProbe"
+                    AriaLabel="Check Device and Connectivity"
+                    Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
+                Device/Net
+            </Button>
+            <Button OnClick="@HandleAnnounceStatus"
+                    AriaLabel="Announce Status to Screen Reader"
+                    Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden">
+                Announce
+            </Button>
+            <Button OnClick="@TogglePredictiveBackCard"
+                    AriaLabel="Toggle Predictive Back Demo Card"
+                    Class="@(_showPredictiveBackCard ? "shrink-0 px-3 h-11 bg-accent-muted border border-accent rounded-lg text-xs font-semibold text-primary whitespace-nowrap overflow-hidden" : "shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-medium text-primary whitespace-nowrap overflow-hidden")">
+                Back Card
+            </Button>
         </Row>
     </Row>
+
+    @if (_showPredictiveBackCard)
+    {
+        <Box Class="p-3 bg-surface-elevated border border-accent rounded-xl" AriaLabel="Predictive Back Demo Card">
+            <Col Class="gap-1">
+                <Text Class="text-sm font-semibold text-primary">Predictive Back Demo Card (Android API 34+)</Text>
+                <Text Class="text-xs text-secondary">@_predictiveBackSummary</Text>
+            </Col>
+        </Box>
+    }
 
     <TextArea Value="@_multilineNotes"
               Rows="2"

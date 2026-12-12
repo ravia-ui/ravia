@@ -290,7 +290,7 @@ public sealed partial class ScrollStateTable
 
                 if (slot.AllowsY && float.IsFinite(cmd.Y))
                 {
-                    targetY = ComputeEnsureVisibleOffset(slot.OffsetY, slot.ViewportHeight, cmd.Y, cmd.Y + cmd.Height, cmd.Margin, maxY);
+                    targetY = ComputeEnsureVisibleOffsetForSlot(slotIndex, isHorizontal: false, cmd.Y, cmd.Y + cmd.Height, cmd.Margin, maxY);
                 }
 
                 break;
@@ -308,7 +308,7 @@ public sealed partial class ScrollStateTable
 
                     if (slot.AllowsY)
                     {
-                        targetY = ComputeEnsureVisibleOffset(slot.OffsetY, slot.ViewportHeight, cy, cy + ch, cmd.Margin, maxY);
+                        targetY = ComputeEnsureVisibleOffsetForSlot(slotIndex, isHorizontal: false, cy, cy + ch, cmd.Margin, maxY);
                     }
                 }
 
@@ -327,7 +327,7 @@ public sealed partial class ScrollStateTable
 
                     if (slot.AllowsY)
                     {
-                        targetY = ComputeEnsureVisibleOffset(slot.OffsetY, slot.ViewportHeight, cy, cy + ch, cmd.Margin, maxY);
+                        targetY = ComputeEnsureVisibleOffsetForSlot(slotIndex, isHorizontal: false, cy, cy + ch, cmd.Margin, maxY);
                     }
                 }
 
@@ -371,7 +371,11 @@ public sealed partial class ScrollStateTable
         return true;
     }
 
-    internal static void ComputeContentSpaceBounds(
+    /// <summary>
+    /// Computes the true scroll-content-space bounding box of <paramref name="childBox"/> inside
+    /// <paramref name="contentBox"/> by adding back <paramref name="contentNode"/>'s applied scroll offsets (0 B GC).
+    /// </summary>
+    public static void ComputeContentSpaceBounds(
         in LayoutBox childBox,
         in LayoutBox contentBox,
         in ElementNode contentNode,

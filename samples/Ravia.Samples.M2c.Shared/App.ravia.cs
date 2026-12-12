@@ -4,7 +4,7 @@ using Ravia.RichText;
 namespace Ravia.Samples.M2c.Shared;
 
 /// <summary>Shared cross-platform M2c mobile, multiline IME, notifications, and haptics showcase component.</summary>
-public partial class App
+public partial class App : IDisposable
 {
     private readonly List<ChatMessage> _messages = CreateInitialFeed();
     private string _draftMessage = string.Empty;
@@ -12,9 +12,25 @@ public partial class App
     private string _statusLine = "Active — 0 native overlays allocated while unfocused.";
     private RichDocument? _richNotes;
     private bool _showRichComposer;
+    private bool _showPredictiveBackCard;
+    private string _predictiveBackSummary = "Swipe from left/right edge on Android 14+ to scrub progress 0..100%.";
+    private IDisposable? _predictiveBackReg;
     private int _sentCount;
     private int _notificationCount;
     private int _nextMessageId = 21;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        _predictiveBackReg = RaviaPredictiveBack.Register(this, new DemoPredictiveBackHandler(this));
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _predictiveBackReg?.Dispose();
+        _predictiveBackReg = null;
+    }
 
     private static List<ChatMessage> CreateInitialFeed()
     {
@@ -112,6 +128,81 @@ public partial class App
         TrimImageCache(aggressive: true);
         _statusLine = "Aggressive GPU image cache trim requested.";
         StateHasChanged();
+    }
+
+    private void HandleBiometricsPrompt() => RunAsync(async () =>
+    {
+        BiometricCapability cap = await Bridge.Biometrics.GetCapabilityAsync();
+        if (!cap.IsAvailable && !cap.SupportsDeviceCredentialFallback)
+        {
+            _statusLine = $"Biometrics: {cap.Availability} ({cap.Kind})";
+            StateHasChanged();
+            return;
+        }
+
+        BiometricAuthResult auth = await Bridge.Biometrics.AuthenticateAsync(
+            new BiometricAuthRequest(
+                Reason: "Authenticate in Ravia M2c Mobile Showcase",
+                Title: "Ravia Biometrics",
+                AllowDeviceCredentialFallback: true));
+        _statusLine = $"Biometrics ({cap.Kind}): {auth.Status}";
+        StateHasChanged();
+    });
+
+    private void HandleDeviceAndNetworkProbe()
+    {
+        ConnectivityState net = Bridge.Connectivity.CurrentState;
+        IDeviceInfo dev = Bridge.DeviceInfo;
+        _statusLine = $"{dev.Manufacturer} {dev.Model} ({dev.Platform}) | Net={net.Access} ({net.Profiles})";
+        StateHasChanged();
+    }
+
+    private void HandleAnnounceStatus()
+    {
+        Bridge.AccessibilityAnnouncer.Announce(_statusLine, AccessibilityAnnouncementPriority.Polite);
+        _statusLine = "Posted accessibility announcement.";
+        StateHasChanged();
+    }
+
+    private void TogglePredictiveBackCard()
+    {
+        _showPredictiveBackCard = !_showPredictiveBackCard;
+        _predictiveBackSummary = "Swipe from left/right edge on Android 14+ to scrub progress 0..100%.";
+        _statusLine = _showPredictiveBackCard
+            ? "Predictive Back Card opened (IPredictiveBackHandler armed)."
+            : "Predictive Back Card closed.";
+        StateHasChanged();
+    }
+
+    private sealed class DemoPredictiveBackHandler(App owner) : IPredictiveBackHandler
+    {
+        public bool CanHandlePredictiveBack => owner._showPredictiveBackCard;
+
+        public void OnPredictiveBackStarted(in PredictiveBackEvent e)
+        {
+            owner._predictiveBackSummary = $"Back started ({e.Edge} edge, progress {e.Progress * 100f:F0}%).";
+            owner.StateHasChanged();
+        }
+
+        public void OnPredictiveBackProgressed(in PredictiveBackEvent e)
+        {
+            owner._predictiveBackSummary = $"Back progress: {e.Progress * 100f:F0}% at ({e.TouchX:F0}, {e.TouchY:F0}) [{e.Edge}].";
+            owner.StateHasChanged();
+        }
+
+        public void OnPredictiveBackCancelled()
+        {
+            owner._predictiveBackSummary = "Predictive back cancelled — card remains open.";
+            owner.StateHasChanged();
+        }
+
+        public bool OnPredictiveBackCommitted()
+        {
+            owner._showPredictiveBackCard = false;
+            owner._statusLine = "Predictive Back Card dismissed on commit.";
+            owner.StateHasChanged();
+            return true;
+        }
     }
 
     private void HandleMessageInput(in UiEvent e)

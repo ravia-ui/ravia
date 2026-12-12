@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("GlobalRegistryAndZeroGc")]
 public sealed class FlipLayoutMotionTests
 {
     private sealed class FlipListComponent : RaviaComponent

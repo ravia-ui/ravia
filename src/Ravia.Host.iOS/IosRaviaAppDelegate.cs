@@ -184,6 +184,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         if (appConfig is not null)
         {
             RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
+            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
                 bridgeServices,
@@ -200,12 +201,14 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             if (_bridge is RaviaBridgeServices rbs)
             {
                 rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+                rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
             }
         }
         else
         {
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
+            bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
             _bridge = bridgeServices;
         }
 

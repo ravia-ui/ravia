@@ -12,10 +12,17 @@
                        Alt="Ravia UI Brand Mark"
                        Class="w-8 h-8 rounded-md bg-surface" />
             }
-            <Text Class="text-xl font-bold text-primary">Ravia Bridge &amp; Accessibility</Text>
+            <SemanticBox Role="AccessibilityRole.Heading" HeadingLevel="@((byte)1)" AriaLabel="Ravia Bridge and Accessibility">
+                <Text Class="text-xl font-bold text-primary">Ravia Bridge &amp; Accessibility</Text>
+            </SemanticBox>
         </Row>
 
         <Row Class="gap-2">
+            <Button OnClick="@HandleOpenInspectorWindow"
+                    AriaLabel="Open Secondary Inspector Window"
+                    Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+                Open Inspector
+            </Button>
             <Button OnClick="@ToggleBrandImage"
                     AriaLabel="Toggle Embedded Brand Image"
                     Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
@@ -50,26 +57,97 @@
         </Button>
     </Row>
 
-    <Row Class="gap-3 flex-wrap">
-        <Button OnClick="@HandleOpenFile" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+    <Row Class="gap-2 flex-wrap">
+        <Button OnClick="@HandleOpenFile" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
             Open File...
         </Button>
-        <Button OnClick="@HandleSaveFile" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+        <Button OnClick="@HandleSaveFile" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
             Save File...
         </Button>
-        <Button OnClick="@HandleCopyStatus" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+        <Button OnClick="@HandleCopyStatus" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
             Copy Status
         </Button>
-        <Button OnClick="@HandlePasteClipboard" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
-            Paste Clipboard
+        <Button OnClick="@HandlePasteClipboard" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Paste
         </Button>
-        <Button OnClick="@HandleShareStatus" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+        <Button OnClick="@HandleShareStatus" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
             Share...
         </Button>
-        <Button OnClick="@HandleSendNotification" Class="px-4 h-10 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
-            Send Notification
+        <Button OnClick="@HandleSendNotification" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Notify
+        </Button>
+        <Button OnClick="@HandleProbeCoreBridges" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Device &amp; Net
+        </Button>
+        <Button OnClick="@HandleBiometricsAuth" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Touch ID
+        </Button>
+        <Button OnClick="@HandleToggleWakelock" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            @(_wakelockHeld ? "Release Wakelock" : "Keep Awake")
+        </Button>
+        <Button OnClick="@HandleAnnounceStatus" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-sm text-primary">
+            Announce A11y
         </Button>
     </Row>
+
+    @if (!_smokeCheckMode)
+    {
+        <Row Class="gap-4 items-start">
+            <Col Class="gap-2">
+                <SemanticBox Role="AccessibilityRole.Heading" HeadingLevel="@((byte)2)" AriaLabel="2D FocusScope Tool Grid">
+                    <Text Class="text-sm font-semibold text-primary">2D FocusScope Grid (Arrow Keys)</Text>
+                </SemanticBox>
+                <FocusScope Directional2D="true" Wrap="true" AriaLabel="Tool Grid">
+                    <Col Class="gap-2">
+                        <Row Class="gap-2">
+                            <Button OnClick="@SelectToolA" Class="w-24 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Tool A</Button>
+                            <Button OnClick="@SelectToolB" Class="w-24 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Tool B</Button>
+                            <Button OnClick="@SelectToolC" Class="w-24 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Tool C</Button>
+                        </Row>
+                        <Row Class="gap-2">
+                            <Button OnClick="@SelectToolD" Class="w-24 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Tool D</Button>
+                            <Button OnClick="@SelectToolE" Class="w-24 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Tool E</Button>
+                            <Button OnClick="@SelectToolF" Class="w-24 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Tool F</Button>
+                        </Row>
+                    </Col>
+                </FocusScope>
+            </Col>
+
+            <Col Class="flex-1 gap-2">
+                <Row Class="items-center justify-between">
+                    <SemanticBox Role="AccessibilityRole.Heading" HeadingLevel="@((byte)2)" AriaLabel="Accessibility v2 Semantics">
+                        <Text Class="text-sm font-semibold text-primary">A11y v2 Table &amp; Link</Text>
+                    </SemanticBox>
+                    <SemanticBox Role="AccessibilityRole.Link" OnClick="@HandleOpenDocsLink" AriaLabel="Ravia Documentation Link">
+                        <Text Class="text-xs text-accent">ravia-ui.dev/docs</Text>
+                    </SemanticBox>
+                </Row>
+
+                <SemanticBox Role="AccessibilityRole.Table"
+                             HasTableCellInfo="true"
+                             TableCellInfo="@s_tableRootInfo"
+                             AriaLabel="Bridge Capability Matrix"
+                             Class="bg-surface border border-subtle rounded-lg p-2 gap-1">
+                    <SemanticBox Role="AccessibilityRole.TableRow" Class="flex-row gap-4">
+                        <SemanticBox Role="AccessibilityRole.TableCell" HasTableCellInfo="true" TableCellInfo="@s_cell00">
+                            <Text Class="text-xs font-semibold text-primary">Capability</Text>
+                        </SemanticBox>
+                        <SemanticBox Role="AccessibilityRole.TableCell" HasTableCellInfo="true" TableCellInfo="@s_cell01">
+                            <Text Class="text-xs font-semibold text-primary">State</Text>
+                        </SemanticBox>
+                    </SemanticBox>
+                    <SemanticBox Role="AccessibilityRole.TableRow" Class="flex-row gap-4">
+                        <SemanticBox Role="AccessibilityRole.TableCell" HasTableCellInfo="true" TableCellInfo="@s_cell10">
+                            <Text Class="text-xs text-secondary">Multi-Window &amp; Drop</Text>
+                        </SemanticBox>
+                        <SemanticBox Role="AccessibilityRole.TableCell" HasTableCellInfo="true" TableCellInfo="@s_cell11">
+                            <Text Class="text-xs text-secondary">@_dropSummary</Text>
+                        </SemanticBox>
+                    </SemanticBox>
+                </SemanticBox>
+            </Col>
+        </Row>
+    }
 
     <Box Class="p-4 bg-surface border border-subtle rounded-xl" AriaLabel="Last Bridge Operation Result">
         <Text Class="text-sm text-secondary">@_statusMessage</Text>

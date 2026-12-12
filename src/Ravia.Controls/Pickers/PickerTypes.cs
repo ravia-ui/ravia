@@ -30,9 +30,40 @@ public enum PickerPresentationMode : byte
     Sheet = 2,
 }
 
+/// <summary>
+/// Inclusive calendar date span (<see cref="Start"/> through <see cref="End"/>) used by
+/// <see cref="DateRangePicker"/> and <see cref="Calendar"/>.
+/// </summary>
+/// <param name="Start">Inclusive start date.</param>
+/// <param name="End">Inclusive end date.</param>
+public readonly record struct DateRange(DateOnly Start, DateOnly End)
+{
+    /// <summary>Returns a normalized <see cref="DateRange"/> where <c>Start &lt;= End</c>.</summary>
+    public DateRange Normalize() => End < Start ? new DateRange(End, Start) : this;
+
+    /// <summary>Inclusive count of days in this range (<c>End.DayNumber - Start.DayNumber + 1</c>; same-day range equals <c>1</c>).</summary>
+    public int DaysCount => End >= Start
+        ? (End.DayNumber - Start.DayNumber) + 1
+        : (Start.DayNumber - End.DayNumber) + 1;
+
+    /// <summary>Returns <c>true</c> when <paramref name="date"/> lies inclusively within the normalized range.</summary>
+    public bool Contains(DateOnly date)
+    {
+        DateOnly lo = Start <= End ? Start : End;
+        DateOnly hi = Start <= End ? End : Start;
+        return date >= lo && date <= hi;
+    }
+}
+
 internal readonly record struct SelectSheetResult(bool Cleared, string? Value);
 
 internal readonly record struct DatePickerSheetResult(bool Cleared, DateOnly? Value);
+
+internal readonly record struct TimePickerSheetResult(bool Cleared, TimeOnly? Value);
+
+internal readonly record struct DateTimePickerSheetResult(bool Cleared, DateTime? Value);
+
+internal readonly record struct DateRangePickerSheetResult(bool Cleared, DateRange? Value);
 
 internal static class PickerSearchMatcher
 {

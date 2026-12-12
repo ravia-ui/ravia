@@ -124,4 +124,30 @@ public static class ComponentSceneFactory
             deferred.MountDeferredRoot();
         }
     }
+
+    /// <summary>
+    /// Creates a deferred-mount <see cref="ComponentScene{TRoot}"/> wrapping a secondary window's
+    /// <paramref name="component"/> while propagating <paramref name="configuration"/> (<c>Services</c>,
+    /// <c>ServiceScopeFactory</c>, <c>Localization</c>, palettes, theme follow mode, and focus ring mode).
+    /// </summary>
+    internal static ComponentScene<RaviaComponent> CreateForSecondaryComponent(
+        RaviaComponent component,
+        RaviaAppConfiguration? configuration,
+        FocusRingMode? fallbackFocusRingMode = null)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        return new ComponentScene<RaviaComponent>(
+            _ => component,
+            scopedRoot: configuration?.RootIsScoped ?? false,
+            initialPalette: configuration?.InitialPalette,
+            enableThemeToggleKey: configuration?.EnableThemeToggleKey ?? true,
+            focusRingMode: configuration?.FocusRingMode ?? fallbackFocusRingMode ?? FocusRingMode.Always,
+            services: configuration?.Services,
+            serviceScopeFactory: configuration?.ServiceScopeFactory,
+            localization: configuration?.Localization,
+            lightPalette: configuration?.LightPalette,
+            darkPalette: configuration?.DarkPalette,
+            initialDarkTheme: configuration?.InitialDarkTheme,
+            themeFollowMode: configuration?.ThemeFollowMode ?? ThemeFollowMode.Explicit);
+    }
 }

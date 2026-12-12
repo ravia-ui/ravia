@@ -59,7 +59,7 @@ public readonly struct VirtualizeWindow
 /// Uses a delta-encoded Fenwick tree (<c>prefixSum(k) = k * estimated + fenwick(k)</c>) for O(log N)
 /// windowing and dynamic post-layout height updates with 0 B steady-state GC allocation.
 /// </summary>
-public sealed class VirtualizeStateTable
+public sealed partial class VirtualizeStateTable
 {
     private const int InitialSlots = 8;
     private const int MaxVisibleTrackedItems = 256;
@@ -197,6 +197,9 @@ public sealed class VirtualizeStateTable
         slot.ScrollSlotIndex = enclosingScrollSlotIndex;
         slot.Gap = safeGap;
         slot.VisibleCount = 0;
+        slot.IsSectionMode = false;
+        slot.SectionStartOffset = 0f;
+        slot.ContainerNodeIndex = ElementNode.NoneIndex;
 
         bool needsReset =
             slot.ItemCount != safeCount ||
@@ -363,7 +366,7 @@ public sealed class VirtualizeStateTable
             }
 
             bool isHorizontal = slot.Orientation == Orientation.Horizontal;
-            bool dirty = false;
+            bool dirty = SyncSectionContainerOffset(slot, arena, boxes, scrollStates, isHorizontal);
             float scrollDeltaCompensation = 0f;
             float cumulativeDelta = 0f;
 
@@ -391,7 +394,7 @@ public sealed class VirtualizeStateTable
                     float origLeading = slot.GetPrefixExtent(rec.ItemIndex, slot.Gap) - cumulativeDelta;
                     slot.UpdateItemExtent(rec.ItemIndex, measuredExtent);
                     cumulativeDelta += delta;
-                    if (origLeading + prevExtent <= slot.LastScrollOffset + 0.5f)
+                    if (slot.SectionStartOffset + origLeading + prevExtent <= slot.LastScrollOffset + 0.5f)
                     {
                         scrollDeltaCompensation += delta;
                     }
@@ -434,18 +437,28 @@ public sealed class VirtualizeStateTable
                         actualOffY = MathF.Max(0f, actualOffY + scrollDeltaCompensation);
                     }
 
+                    // Anchor compensation mutates the enclosing scroll offset: dirty the scroll owner
+                    // (<ScrollView>/<CustomScrollView>) too so contentNode.ScrollOffset is re-emitted.
+                    scrollStates.NotifyScrollOffsetMutated(slot.ScrollSlotIndex, host);
                     dirty = true;
                 }
 
                 float actualVpExtent = isHorizontal ? actualVpW : actualVpH;
-                if (actualVpExtent > 0f && MathF.Abs(actualVpExtent - slot.LastViewportExtent) > 1f)
+                float compareVpExtent = actualVpExtent;
+                if (!isHorizontal &&
+                    scrollStates.TryGetSliverContentMetrics(slot.ScrollSlotIndex, out _, out float sliverBodyVpH) &&
+                    sliverBodyVpH > 0f)
+                {
+                    compareVpExtent = sliverBodyVpH;
+                }
+
+                if (compareVpExtent > 0f && MathF.Abs(compareVpExtent - slot.LastViewportExtent) > 1f)
                 {
                     dirty = true;
                 }
 
-                if (slot.PendingEnsureVisibleIndex >= 0)
-                {
-                    dirty |= SettlePendingEnsureVisible(
+                if (slot.PendingEnsureVisibleIndex >= 0 &&
+                    SettlePendingEnsureVisible(
                         slot,
                         arena,
                         boxes,
@@ -454,7 +467,10 @@ public sealed class VirtualizeStateTable
                         actualOffX,
                         actualOffY,
                         actualVpExtent,
-                        isHorizontal ? actualContentW : actualContentH);
+                        isHorizontal ? actualContentW : actualContentH))
+                {
+                    scrollStates.NotifyScrollOffsetMutated(slot.ScrollSlotIndex, host);
+                    dirty = true;
                 }
             }
             else if (slot.PendingEnsureVisibleIndex >= 0)
@@ -482,6 +498,11 @@ public sealed class VirtualizeStateTable
             }
 
             slot.VisitedFrame = currentFrame;
+            if (slot.ContainerNodeIndex != ElementNode.NoneIndex)
+            {
+                slot.ContainerNodeIndex = (uint)((long)slot.ContainerNodeIndex + nodeDelta);
+            }
+
             for (int v = 0; v < slot.VisibleCount; v++)
             {
                 uint prev = slot.VisibleItems[v].NodeIndex;
@@ -636,15 +657,17 @@ public sealed class VirtualizeStateTable
                 fenwickTotal = MathF.Max(0f, fenwickTotal - slot.Gap);
             }
 
-            minContentFloor = MathF.Max(actualContentExtent, fenwickTotal);
-            itemStart = slot.GetPrefixExtent(targetIdx, slot.Gap);
+            float sectionOffset = slot.IsSectionMode ? slot.SectionStartOffset : 0f;
+            float sliverExtra = isHorizontal ? 0f : scrollStates.GetSliverExtraContentHeightY(slot.ScrollSlotIndex);
+            minContentFloor = MathF.Max(actualContentExtent, sectionOffset + fenwickTotal + sliverExtra);
+            itemStart = sectionOffset + slot.GetPrefixExtent(targetIdx, slot.Gap);
             itemEnd = itemStart + slot.GetItemExtent(targetIdx);
         }
 
         float maxOff = MathF.Max(0f, minContentFloor - actualVpExtent);
-        float targetOffset = ScrollStateTable.ComputeEnsureVisibleOffset(
-            currentOffset,
-            actualVpExtent,
+        float targetOffset = scrollStates.ComputeEnsureVisibleOffsetForSlot(
+            slot.ScrollSlotIndex,
+            isHorizontal,
             itemStart,
             itemEnd,
             margin,
@@ -730,6 +753,9 @@ public sealed class VirtualizeStateTable
         public Orientation Orientation;
         public float EstimatedItemSize = 40f;
         public int ScrollSlotIndex = -1;
+        public float SectionStartOffset;
+        public uint ContainerNodeIndex = ElementNode.NoneIndex;
+        public bool IsSectionMode;
         public float LastScrollOffset;
         public float LastViewportExtent;
         public float Gap;
@@ -831,6 +857,9 @@ public sealed class VirtualizeStateTable
             PendingEnsureVisibleIndex = -1;
             PendingEnsureVisibleMargin = 0f;
             PendingEnsureVisiblePassesRemaining = 0;
+            SectionStartOffset = 0f;
+            ContainerNodeIndex = ElementNode.NoneIndex;
+            IsSectionMode = false;
             _measuredExtents = Array.Empty<float>();
             _fenwick = Array.Empty<float>();
         }

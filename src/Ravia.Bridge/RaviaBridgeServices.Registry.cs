@@ -319,6 +319,66 @@ public sealed partial class RaviaBridgeServices
             return UnsupportedPrintService.Instance;
         }
 
+        if (serviceType == typeof(ILauncher))
+        {
+            return UnsupportedLauncher.Instance;
+        }
+
+        if (serviceType == typeof(IPreferences))
+        {
+            return UnsupportedPreferences.Instance;
+        }
+
+        if (serviceType == typeof(IConnectivity))
+        {
+            return UnsupportedConnectivity.Instance;
+        }
+
+        if (serviceType == typeof(IAppInfo))
+        {
+            return UnsupportedAppInfo.Instance;
+        }
+
+        if (serviceType == typeof(IDeviceInfo))
+        {
+            return UnsupportedDeviceInfo.Instance;
+        }
+
+        if (serviceType == typeof(IPermissions))
+        {
+            return UnsupportedPermissions.Instance;
+        }
+
+        if (serviceType == typeof(IGeolocation))
+        {
+            return UnsupportedGeolocation.Instance;
+        }
+
+        if (serviceType == typeof(ISensors))
+        {
+            return UnsupportedSensors.Instance;
+        }
+
+        if (serviceType == typeof(IWakelock))
+        {
+            return UnsupportedWakelock.Instance;
+        }
+
+        if (serviceType == typeof(IBiometrics))
+        {
+            return UnsupportedBiometrics.Instance;
+        }
+
+        if (serviceType == typeof(IWindowManager))
+        {
+            return UnsupportedWindowManager.Instance;
+        }
+
+        if (serviceType == typeof(IAccessibilityAnnouncer))
+        {
+            return UnsupportedAccessibilityAnnouncer.Instance;
+        }
+
         return null;
     }
 
@@ -467,5 +527,17 @@ public sealed partial class RaviaBridgeServices
         ReferenceEquals(instance, UnsupportedWebAuthenticator.Instance) ||
         ReferenceEquals(instance, UnsupportedDeepLinkService.Instance) ||
         ReferenceEquals(instance, UnsupportedMediaPicker.Instance) ||
-        ReferenceEquals(instance, UnsupportedPrintService.Instance);
+        ReferenceEquals(instance, UnsupportedPrintService.Instance) ||
+        ReferenceEquals(instance, UnsupportedLauncher.Instance) ||
+        ReferenceEquals(instance, UnsupportedPreferences.Instance) ||
+        ReferenceEquals(instance, UnsupportedConnectivity.Instance) ||
+        ReferenceEquals(instance, UnsupportedAppInfo.Instance) ||
+        ReferenceEquals(instance, UnsupportedDeviceInfo.Instance) ||
+        ReferenceEquals(instance, UnsupportedPermissions.Instance) ||
+        ReferenceEquals(instance, UnsupportedGeolocation.Instance) ||
+        ReferenceEquals(instance, UnsupportedSensors.Instance) ||
+        ReferenceEquals(instance, UnsupportedWakelock.Instance) ||
+        ReferenceEquals(instance, UnsupportedBiometrics.Instance) ||
+        ReferenceEquals(instance, UnsupportedWindowManager.Instance) ||
+        ReferenceEquals(instance, UnsupportedAccessibilityAnnouncer.Instance);
 }
