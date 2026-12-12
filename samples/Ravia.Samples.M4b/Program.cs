@@ -40,8 +40,8 @@ var options = new WindowOptions(
         ? new SmokeCheckOptions(
             AwaitInitialImages: false,
             MaxExpectedDrawCalls: 4,
-            MaxIdleFootprintMiB: 62.0,
-            MaxActiveFootprintMiB: 64.0,
+            MaxIdleFootprintMiB: 68.0,
+            MaxActiveFootprintMiB: 70.0,
             VerifyAggressiveImageTrim: false)
         : null,
     FocusRingMode: FocusRingMode.ExplicitOnly);

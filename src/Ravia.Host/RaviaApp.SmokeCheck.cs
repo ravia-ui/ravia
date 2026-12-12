@@ -178,7 +178,7 @@ public static partial class RaviaApp
             }
 
             // Stage 2: Live idle window (1200 ms >= 500 ms, allowing Metal's 1 s transient staging purge
-            // timer to settle) verifying 0.0% idle CPU and < 35 MiB steady-state resident footprint.
+            // timer to settle) verifying 0.0% idle CPU and < 45 MiB steady-state resident footprint.
             int framesBeforeIdle = controller.TotalPresentedFrames;
             long idleStart = Stopwatch.GetTimestamp();
             while (Stopwatch.GetElapsedTime(idleStart).TotalMilliseconds < GuiIdleObserveMs && !backend.ShouldClose)

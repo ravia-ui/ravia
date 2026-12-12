@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Three.Addons</AssemblyName>
+    <RootNamespace>Ravia.Three.Addons</RootNamespace>
+    <PackageId>Ravia.Three.Addons</PackageId>
+    <Description>three.js "examples/jsm" addons for Ravia.Three (loaders, controls, helpers), kept separate so apps pay only for what they use.</Description>
+  </PropertyGroup>
+
+  <Import Project="../Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Three/Ravia.Three.csproj" />
+    <ProjectReference Include="../Ravia.Compiler/Ravia.Compiler.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+    <InternalsVisibleTo Include="Ravia.Three.Tests" />
+  </ItemGroup>
+</Project>

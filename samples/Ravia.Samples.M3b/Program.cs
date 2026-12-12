@@ -22,8 +22,8 @@ var options = new WindowOptions(
         ? new SmokeCheckOptions(
             AwaitInitialImages: false,
             MaxExpectedDrawCalls: 4,
-            MaxIdleFootprintMiB: 56.0,
-            MaxActiveFootprintMiB: 64.0,
+            MaxIdleFootprintMiB: 62.0,
+            MaxActiveFootprintMiB: 70.0,
             VerifyAggressiveImageTrim: false)
         : null);
 

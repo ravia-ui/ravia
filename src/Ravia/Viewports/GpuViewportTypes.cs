@@ -314,7 +314,11 @@ public readonly struct GpuViewportOptions : IEquatable<GpuViewportOptions>
     /// <summary>Optional depth attachment format.</summary>
     public readonly GpuViewportDepthFormat DepthFormat;
 
-    /// <summary>Sample count (<c>1</c> in <c>M3a</c>).</summary>
+    /// <summary>
+    /// MSAA sample count: <c>1</c> (default) or <c>4</c>. A 4× viewport renders into transient multisampled
+    /// color (and depth) attachments resolved into the composited texture; it cannot use
+    /// <see cref="GpuViewportFlags.ExternalBacking"/> or <see cref="GpuViewportRenderContext.PreservePrevious"/>.
+    /// </summary>
     public readonly uint SampleCount;
 
     /// <summary>Alpha and orientation compositing flags.</summary>
@@ -324,11 +328,17 @@ public readonly struct GpuViewportOptions : IEquatable<GpuViewportOptions>
     public readonly uint Reserved;
 
     /// <summary>Creates a <see cref="GpuViewportOptions"/> configuration.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleCount"/> is not <c>0</c>, <c>1</c> or <c>4</c>.</exception>
     public GpuViewportOptions(
         GpuViewportDepthFormat depthFormat = GpuViewportDepthFormat.None,
         uint sampleCount = 1,
         GpuViewportFlags flags = GpuViewportFlags.None)
     {
+        if (sampleCount is not (0u or 1u or 4u))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sampleCount), sampleCount, "Viewport MSAA supports only 1 (or 0 = default) and 4 samples.");
+        }
+
         DepthFormat = depthFormat;
         SampleCount = sampleCount == 0 ? 1u : sampleCount;
         Flags = flags;
@@ -515,6 +525,14 @@ public readonly struct GpuPipelineDescriptor
     /// </summary>
     public uint UniformSizeBytes { get; init; }
 
+    /// <summary>
+    /// MSAA sample count of the target viewports (<c>1</c> or <c>4</c>). <c>0</c> (default) means "match the
+    /// viewport" when created through <see cref="GpuViewportRenderContext.CreatePipeline"/>, and <c>1</c> when
+    /// created directly on an <see cref="IGpuViewportBackend"/>. A pipeline only draws into viewports
+    /// with the same sample count.
+    /// </summary>
+    public uint SampleCount { get; init; }
+
     /// <summary>Creates a fullscreen / vertex-less WGSL pipeline descriptor.</summary>
     public static GpuPipelineDescriptor Fullscreen(
         string wgslSource,
@@ -576,4 +594,63 @@ public readonly struct GpuPipelineDescriptor
             DepthMode = depthMode,
             UniformSizeBytes = uniformSizeBytes,
         };
+}
+
+/// <summary>Built-in native viewport producer kinds (<c>ravia_native</c> <c>PRODUCER_KIND_*</c>).</summary>
+public enum GpuNativeProducerKind : uint
+{
+    /// <summary>Detaches any native producer from the viewport.</summary>
+    None = 0,
+
+    /// <summary>Built-in producer clearing color (and depth) to <see cref="GpuNativeProducerArgs.ClearR"/>..A.</summary>
+    Clear = 1,
+
+    /// <summary>Ravia.Three renderer referenced by <see cref="GpuNativeProducerArgs.Handle"/> (native <c>three</c> builds only).</summary>
+    Three = 2,
+}
+
+/// <summary>
+/// Blittable arguments for attaching a native viewport producer (<c>32</c> bytes, align <c>8</c>) matching
+/// <c>ravia_native::abi_viewport::RaviaNativeProducerArgs</c>.
+/// </summary>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public readonly struct GpuNativeProducerArgs
+{
+    /// <summary>Linear red clear component used by <see cref="GpuNativeProducerKind.Clear"/>.</summary>
+    public readonly float ClearR;
+
+    /// <summary>Linear green clear component used by <see cref="GpuNativeProducerKind.Clear"/>.</summary>
+    public readonly float ClearG;
+
+    /// <summary>Linear blue clear component used by <see cref="GpuNativeProducerKind.Clear"/>.</summary>
+    public readonly float ClearB;
+
+    /// <summary>Linear alpha clear component used by <see cref="GpuNativeProducerKind.Clear"/>.</summary>
+    public readonly float ClearA;
+
+    /// <summary>Opaque native renderer handle for <see cref="GpuNativeProducerKind.Three"/> (otherwise <c>0</c>).</summary>
+    public readonly ulong Handle;
+
+    /// <summary>Reserved flags (always <c>0</c>).</summary>
+    public readonly uint Flags;
+
+    /// <summary>Reserved alignment padding (always <c>0</c>).</summary>
+    public readonly uint Reserved;
+
+    private GpuNativeProducerArgs(float r, float g, float b, float a, ulong handle)
+    {
+        ClearR = r;
+        ClearG = g;
+        ClearB = b;
+        ClearA = a;
+        Handle = handle;
+        Flags = 0;
+        Reserved = 0;
+    }
+
+    /// <summary>Arguments for <see cref="GpuNativeProducerKind.Clear"/> with a linear RGBA clear color.</summary>
+    public static GpuNativeProducerArgs FromClear(float r, float g, float b, float a) => new(r, g, b, a, 0);
+
+    /// <summary>Arguments for a handle-based producer such as <see cref="GpuNativeProducerKind.Three"/>.</summary>
+    public static GpuNativeProducerArgs FromHandle(nint handle) => new(0f, 0f, 0f, 0f, (ulong)handle);
 }

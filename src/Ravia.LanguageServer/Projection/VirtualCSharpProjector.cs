@@ -32,6 +32,7 @@ internal sealed partial class VirtualCSharpProjector
         "OnRefresh", "OnEndReached",
         "OnPinchStart", "OnPinchUpdate", "OnPinchEnd",
         "OnPanStart", "OnPanUpdate", "OnPanEnd",
+        "OnSecondaryPanStart", "OnSecondaryPanUpdate", "OnSecondaryPanEnd",
         "OnDoubleTap", "OnLongPress",
         "OnDragStart", "OnDragEnd", "OnDragLeave",
     };

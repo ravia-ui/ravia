@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Ravia;
@@ -765,6 +764,9 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
         _uniformLength = 0;
 
         bool hasDepth = slot.Options.DepthFormat == GpuViewportDepthFormat.Depth24Plus;
+        bool producerAttached = slot.Handle.IsValid &&
+            slot.AttachedProducerHandle == slot.Handle &&
+            slot.AttachedProducerEpoch == _deviceEpoch;
         var ctx = new GpuViewportRenderContext(
             this,
             backend,
@@ -775,11 +777,23 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
             slot.LastLogicalHeight,
             slot.LastDpiScale > 0f ? slot.LastDpiScale : 1f,
             _deviceEpoch,
-            hasDepth);
+            hasDepth,
+            slot.Options.SampleCount >= MsaaSampleCount ? MsaaSampleCount : 1u,
+            producerAttached);
 
-        slot.Viewport!.Render(ref ctx);
+        try
+        {
+            slot.Viewport!.Render(ref ctx);
+        }
+        finally
+        {
+            // Record attach/detach performed inside Render() even when it throws afterwards.
+            slot.AttachedProducerHandle = ctx.IsNativeProducerAttached ? slot.Handle : GpuViewportHandle.None;
+            slot.AttachedProducerEpoch = ctx.IsNativeProducerAttached ? _deviceEpoch : 0;
+        }
 
-        if (!ctx.HasRecordedPassWork)
+        ctx.ValidateProducerPass();
+        if (!ctx.HasRecordedPassWork && !ctx.NativeProducerRenderRequested)
         {
             if (Volatile.Read(ref _pendingSharedPurgeFlag) != 0)
             {
@@ -810,6 +824,12 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
                 slot.TexturePurged = true;
                 slot.NeedsRender = true;
                 return false;
+            }
+
+            if (ctx.NativeProducerRenderRequested)
+            {
+                backend.RenderNativeProducer(slot.Handle, ctx.DpiScale);
+                return true;
             }
 
             backend.ExecuteViewportPass(
@@ -848,86 +868,6 @@ public sealed unsafe partial class GpuViewportManager : IGpuViewportInvalidation
             // Wake the demand-driven loop so invalidated mounted viewports recreate handles automatically.
             RequestRedraw();
         }
-    }
-
-    private static void ComputePhysicalContentDimensions(
-        in Style style,
-        in LayoutBox layoutBox,
-        float dpiScale,
-        uint maxTextureDim,
-        out uint physWidth,
-        out uint physHeight,
-        out float contentLogicalWidth,
-        out float contentLogicalHeight)
-    {
-        float borderLogical = FiniteNonNeg(style.BorderWidth);
-        float padLeft = FiniteNonNeg(style.Padding.Left) + borderLogical;
-        float padRight = FiniteNonNeg(style.Padding.Right) + borderLogical;
-        float padTop = FiniteNonNeg(style.Padding.Top) + borderLogical;
-        float padBottom = FiniteNonNeg(style.Padding.Bottom) + borderLogical;
-
-        contentLogicalWidth = layoutBox.Width - (padLeft + padRight);
-        contentLogicalHeight = layoutBox.Height - (padTop + padBottom);
-        if (contentLogicalWidth <= 0f || contentLogicalHeight <= 0f || !float.IsFinite(dpiScale) || dpiScale <= 0f)
-        {
-            physWidth = 0;
-            physHeight = 0;
-            return;
-        }
-
-        var contentBox = new LayoutBox(
-            layoutBox.X + padLeft,
-            layoutBox.Y + padTop,
-            contentLogicalWidth,
-            contentLogicalHeight,
-            layoutBox.ContentWidth,
-            layoutBox.ContentHeight);
-
-        bool noSnap = (style.Flags & StyleFlags.ActiveMotionNoSnap) != 0;
-        PhysicalRect snapped = HiDpiSnap.SnapRect(contentBox, dpiScale, noSnap);
-        float roundedW = MathF.Round(snapped.Width, MidpointRounding.AwayFromZero);
-        float roundedH = MathF.Round(snapped.Height, MidpointRounding.AwayFromZero);
-        if (!float.IsFinite(roundedW) || !float.IsFinite(roundedH) || roundedW < 1f || roundedH < 1f)
-        {
-            physWidth = 0;
-            physHeight = 0;
-            return;
-        }
-
-        physWidth = (uint)Math.Clamp((long)roundedW, 1L, maxTextureDim);
-        physHeight = (uint)Math.Clamp((long)roundedH, 1L, maxTextureDim);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float FiniteNonNeg(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong EstimateSlotBytes(uint widthPx, uint heightPx, in GpuViewportOptions options)
-    {
-        if ((options.Flags & GpuViewportFlags.ExternalBacking) != 0)
-        {
-            return 0UL;
-        }
-
-        ulong colorBytes = (ulong)widthPx * heightPx * 4UL;
-        return options.DepthFormat == GpuViewportDepthFormat.Depth24Plus ? colorBytes * 2UL : colorBytes;
-    }
-
-    private static bool CanFitDesiredResize(
-        in GpuViewportStats stats,
-        in GpuViewportSlotTable.ViewportSlot slot)
-    {
-        if (slot.DesiredWidthPx == 0 || slot.DesiredHeightPx == 0)
-        {
-            return false;
-        }
-
-        ulong currentBytes = (slot.TexturePurged || slot.AllocatedWidthPx == 0 || slot.AllocatedHeightPx == 0)
-            ? 0UL
-            : EstimateSlotBytes(slot.AllocatedWidthPx, slot.AllocatedHeightPx, in slot.Options);
-        ulong desiredBytes = EstimateSlotBytes(slot.DesiredWidthPx, slot.DesiredHeightPx, in slot.Options);
-        ulong otherBytes = stats.ResidentBytes > currentBytes ? stats.ResidentBytes - currentBytes : 0UL;
-        return desiredBytes <= stats.BudgetBytes && otherBytes <= stats.BudgetBytes - desiredBytes;
     }
 
     /// <inheritdoc />

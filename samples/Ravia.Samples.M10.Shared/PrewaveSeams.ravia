@@ -1,0 +1,51 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia.Three pre-wave seams">
+    <Text Class="text-xl font-bold text-primary">Ravia.Three pre-wave seams (M10.0)</Text>
+    <Text Class="text-xs text-secondary">@_status</Text>
+    <Row Class="flex-1 gap-3 flex-wrap">
+        <Col Class="flex-1 min-w-[160px] gap-1">
+            <Text Class="text-sm text-primary">4x MSAA triangle (generic WGSL path)</Text>
+            <GpuViewport Viewport="@_msaa" TestId="msaa-viewport" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden" />
+        </Col>
+        <Col Class="flex-1 min-w-[160px] gap-1">
+            <Text Class="text-sm text-primary">Native Clear producer</Text>
+            <GpuViewport Viewport="@_producer" TestId="producer-viewport" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden" />
+        </Col>
+        <Col Class="flex-1 min-w-[160px] gap-1">
+            <Text Class="text-sm text-primary">Gestures: drag, pinch, right-drag</Text>
+            <GpuViewport Viewport="@_gesture"
+                         TestId="gesture-viewport"
+                         OnPanUpdate="HandlePan"
+                         OnPinchUpdate="HandlePinch"
+                         OnSecondaryPanUpdate="HandleTilt"
+                         Class="flex-1 min-h-[160px] rounded-lg overflow-hidden" />
+        </Col>
+    </Row>
+</Col>
+
+@code {
+    private readonly MsaaTriangleViewport _msaa = new();
+    private readonly ClearProducerViewport _producer = new();
+    private readonly GestureColorViewport _gesture = new();
+    private string _status = "Drag, pinch, or right-drag the third viewport to change its color.";
+
+    private void HandlePan(in UiEvent e)
+    {
+        _gesture.Shift(e.DeltaX * 0.004f, 0f, 0f);
+        _status = "Pan → red channel";
+    }
+
+    private void HandlePinch(in UiEvent e)
+    {
+        _gesture.Shift(0f, (e.Scale - 1f) * 0.5f, 0f);
+        _status = "Pinch → green channel";
+    }
+
+    private void HandleTilt(in UiEvent e)
+    {
+        _gesture.Shift(0f, 0f, e.DeltaY * 0.004f);
+        _status = "Right-drag → blue channel";
+    }
+}

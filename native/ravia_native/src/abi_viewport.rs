@@ -181,9 +181,33 @@ impl RaviaGpuBufferHandle {
 pub struct RaviaViewportOptions {
     /// Depth attachment format (`0` = None, `1` = `Depth24Plus`).
     pub depth_format: u32,
-    /// MSAA sample count (`0` or `1` => `1` in `M3a`).
+    /// MSAA sample count: `0` or `1` => single-sample, `4` => 4× MSAA color (+ depth) attachments
+    /// resolved into the composited single-sample texture. Not combinable with
+    /// [`VIEWPORT_FLAG_EXTERNAL_BACKING`].
     pub sample_count: u32,
     /// Bitflags ([`VIEWPORT_FLAG_PREMULTIPLIED_ALPHA`], [`VIEWPORT_FLAG_FLIP_Y`]).
+    pub flags: u32,
+    /// Reserved alignment padding (must be `0`).
+    pub reserved: u32,
+}
+
+/// Native producer kind: detach any producer from the viewport.
+pub const PRODUCER_KIND_NONE: u32 = 0;
+/// Native producer kind: built-in producer clearing color (and depth) to [`RaviaNativeProducerArgs::clear`].
+pub const PRODUCER_KIND_CLEAR: u32 = 1;
+/// Native producer kind: `ravia_three` renderer referenced by [`RaviaNativeProducerArgs::handle`]
+/// (requires a native build with `--features three`).
+pub const PRODUCER_KIND_THREE: u32 = 2;
+
+/// Arguments for attaching a native viewport producer (`32` bytes, align `8`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct RaviaNativeProducerArgs {
+    /// Linear RGBA clear color used by [`PRODUCER_KIND_CLEAR`] (must be finite).
+    pub clear: [f32; 4],
+    /// Opaque renderer pointer for [`PRODUCER_KIND_THREE`]; must be `0` for every other kind.
+    pub handle: u64,
+    /// Reserved flags (must be `0`).
     pub flags: u32,
     /// Reserved alignment padding (must be `0`).
     pub reserved: u32,
@@ -253,6 +277,11 @@ pub struct RaviaGpuPipelineDesc {
     pub depth_mode: u32,
     /// `@group(0) @binding(0)` uniform buffer size in bytes (`0` = no uniform binding; `<= 16384`).
     pub uniform_binding_size: u32,
+    /// MSAA sample count the pipeline renders with (`0` or `1` => `1`, or `4`); must equal the
+    /// sample count of every viewport it draws into.
+    pub sample_count: u32,
+    /// Reserved alignment padding (must be `0`).
+    pub reserved: u32,
 }
 
 /// Batched offscreen render-pass draw command (`72` bytes, align `4`, zero padding).
@@ -356,7 +385,7 @@ const _: () = {
     assert!(offset_of!(RaviaVertexAttrDesc, shader_location) == 8);
     assert!(offset_of!(RaviaVertexAttrDesc, reserved) == 12);
 
-    assert!(size_of::<RaviaGpuPipelineDesc>() == 72);
+    assert!(size_of::<RaviaGpuPipelineDesc>() == 80);
     assert!(align_of::<RaviaGpuPipelineDesc>() == 8);
     assert!(offset_of!(RaviaGpuPipelineDesc, vertex_entry_utf8) == 8);
     assert!(offset_of!(RaviaGpuPipelineDesc, fragment_entry_utf8) == 16);
@@ -371,6 +400,15 @@ const _: () = {
     assert!(offset_of!(RaviaGpuPipelineDesc, blend_mode) == 60);
     assert!(offset_of!(RaviaGpuPipelineDesc, depth_mode) == 64);
     assert!(offset_of!(RaviaGpuPipelineDesc, uniform_binding_size) == 68);
+    assert!(offset_of!(RaviaGpuPipelineDesc, sample_count) == 72);
+    assert!(offset_of!(RaviaGpuPipelineDesc, reserved) == 76);
+
+    assert!(size_of::<RaviaNativeProducerArgs>() == 32);
+    assert!(align_of::<RaviaNativeProducerArgs>() == 8);
+    assert!(offset_of!(RaviaNativeProducerArgs, clear) == 0);
+    assert!(offset_of!(RaviaNativeProducerArgs, handle) == 16);
+    assert!(offset_of!(RaviaNativeProducerArgs, flags) == 24);
+    assert!(offset_of!(RaviaNativeProducerArgs, reserved) == 28);
 
     assert!(size_of::<RaviaGpuDrawCmd>() == 72);
     assert!(align_of::<RaviaGpuDrawCmd>() == 4);

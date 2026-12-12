@@ -67,7 +67,8 @@ impl RaviaHeadless {
             None,
         ))
         .map_err(|_| RaviaStatus::GpuInitFailed)?;
-        Self::create_shared(device, queue, width, height)
+        let msaa4_supported = super::viewport_alloc::probe_msaa4_support(&adapter);
+        Self::create_with_device(device, queue, width, height, msaa4_supported)
     }
 
     /// Creates an offscreen `Rgba8Unorm` renderer of size `width × height` physical pixels sharing
@@ -81,9 +82,26 @@ impl RaviaHeadless {
         width: u32,
         height: u32,
     ) -> Result<Self, RaviaStatus> {
+        // No adapter is available for an externally supplied device; WebGPU guarantees 4× MSAA
+        // for the `Rgba8Unorm` and `Depth24Plus` viewport attachments.
+        Self::create_with_device(device, queue, width, height, true)
+    }
+
+    fn create_with_device(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        width: u32,
+        height: u32,
+        msaa4_supported: bool,
+    ) -> Result<Self, RaviaStatus> {
         let (padded_bytes_per_row, render_texture, render_view, readback_buffer) =
             Self::create_target_resources(&device, width, height)?;
-        let renderer = SharedRenderer::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+        let renderer = SharedRenderer::new(
+            device,
+            queue,
+            wgpu::TextureFormat::Rgba8Unorm,
+            msaa4_supported,
+        );
 
         Ok(Self {
             width,

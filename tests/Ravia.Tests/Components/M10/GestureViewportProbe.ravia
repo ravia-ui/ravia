@@ -1,0 +1,43 @@
+@namespace Ravia.Tests.Components.M10
+@using Ravia
+
+<Col Class="w-full h-full">
+    <GpuViewport Viewport="@_viewport"
+                 TestId="gesture-viewport"
+                 OnSecondaryPanStart="HandleTiltStart"
+                 OnSecondaryPanUpdate="HandleTilt"
+                 OnSecondaryPanEnd="HandleTiltEnd"
+                 OnPanUpdate="HandlePan"
+                 Class="w-full h-full" />
+</Col>
+
+@code {
+    private readonly IGpuViewport _viewport = new ClearViewport();
+
+    public int TiltStarts { get; private set; }
+
+    public int TiltUpdates { get; private set; }
+
+    public int TiltEnds { get; private set; }
+
+    public int Pans { get; private set; }
+
+    public float TiltDx { get; private set; }
+
+    private void HandleTiltStart(in UiEvent e) => TiltStarts++;
+
+    private void HandleTilt(in UiEvent e)
+    {
+        TiltUpdates++;
+        TiltDx += e.DeltaX;
+    }
+
+    private void HandleTiltEnd(in UiEvent e) => TiltEnds++;
+
+    private void HandlePan(in UiEvent e) => Pans++;
+
+    private sealed class ClearViewport : IGpuViewport
+    {
+        public void Render(ref GpuViewportRenderContext context) => context.Clear(0f, 0f, 0f, 1f);
+    }
+}

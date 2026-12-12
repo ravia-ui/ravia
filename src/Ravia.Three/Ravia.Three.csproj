@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Three</AssemblyName>
+    <RootNamespace>Ravia.Three</RootNamespace>
+    <PackageId>Ravia.Three</PackageId>
+    <Description>Opt-in NativeAOT three.js-compatible 3D scene graph for Ravia UI, rendered natively on the shared wgpu device through &lt;GpuViewport&gt;.</Description>
+  </PropertyGroup>
+
+  <Import Project="../Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Compiler/Ravia.Compiler.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+    <InternalsVisibleTo Include="Ravia.Three.Addons" />
+    <InternalsVisibleTo Include="Ravia.Three.Tests" />
+  </ItemGroup>
+</Project>

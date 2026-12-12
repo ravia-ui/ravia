@@ -183,7 +183,8 @@ impl RaviaSurface {
         };
         surface.configure(&device, &config);
 
-        let renderer = SharedRenderer::new(device, queue, format);
+        let msaa4_supported = super::viewport_alloc::probe_msaa4_support(&adapter);
+        let renderer = SharedRenderer::new(device, queue, format, msaa4_supported);
         Ok(Self {
             surface,
             config,

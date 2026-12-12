@@ -1,5 +1,5 @@
-//! Offscreen `<GpuViewport>` texture registry, VRAM budget enforcement, background purge,
-//! and internal [`ViewportProducer`] trait for `M3b` (`<Video>`) and `M3c` (`MapLibre`).
+//! Offscreen `<GpuViewport>` texture registry, VRAM budget enforcement (including 4× MSAA
+//! attachments), background purge, and native [`ViewportProducer`] slot ownership.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -14,9 +14,11 @@ use crate::abi_viewport::{
     VIEWPORT_FLAG_FLIP_Y, VIEWPORT_FLAG_PIXEL_CENTERED, VIEWPORT_FLAG_PREMULTIPLIED_ALPHA,
 };
 
+use super::viewport_alloc::{allocate_backing, viewport_backing_bytes, VIEWPORT_MSAA_SAMPLES};
 #[cfg(target_vendor = "apple")]
 use super::viewport_metal::AppleViewportBacking;
 use super::viewport_pass::ViewportPassResources;
+pub use super::viewport_producers::ViewportProducer;
 #[cfg(target_os = "android")]
 use super::viewport_vulkan::AndroidAhbTransferContext;
 
@@ -25,30 +27,6 @@ pub const DEFAULT_VIEWPORT_BUDGET_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Minimum configurable viewport VRAM budget (`4 KiB`).
 const MIN_VIEWPORT_BUDGET_BYTES: u64 = 4 * 1024;
-
-/// Internal Rust-side offscreen GPU producer hook powering future `M3b` (`<Video>`) and
-/// `M3c` (`MapLibre`) integrations on the shared `wgpu::Device` without extra copies.
-pub trait ViewportProducer {
-    /// Renders directly into the viewport's offscreen `color_view` (and optional `Depth24Plus` `depth_view`).
-    ///
-    /// # Errors
-    /// Returns a structured [`RaviaStatus`] error code on failure.
-    #[allow(clippy::too_many_arguments)]
-    fn render(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        color_view: &wgpu::TextureView,
-        depth_view: Option<&wgpu::TextureView>,
-        width_px: u32,
-        height_px: u32,
-        dpi_scale: f32,
-    ) -> Result<(), RaviaStatus>;
-
-    /// Notifies the producer that offscreen color/depth textures were purged (e.g., mobile background).
-    fn on_surface_purged(&mut self) {}
-}
 
 /// Resolved offscreen viewport metadata used by `SharedRenderer` during single-pass compositing.
 pub struct ResolvedViewport<'a> {
@@ -77,6 +55,8 @@ pub(super) struct ViewportSlot {
     pub(super) byte_size: u64,
     pub(super) color_texture: Option<wgpu::Texture>,
     pub(super) color_view: Option<wgpu::TextureView>,
+    pub(super) msaa_color_texture: Option<wgpu::Texture>,
+    pub(super) msaa_color_view: Option<wgpu::TextureView>,
     pub(super) depth_texture: Option<wgpu::Texture>,
     pub(super) depth_view: Option<wgpu::TextureView>,
     pub(super) bind_group: Option<wgpu::BindGroup>,
@@ -85,14 +65,6 @@ pub(super) struct ViewportSlot {
     pub(super) producer: Option<Box<dyn ViewportProducer>>,
     #[cfg(target_vendor = "apple")]
     pub(super) external_metal_backing: Option<AppleViewportBacking>,
-}
-
-struct AllocatedBacking {
-    color_texture: wgpu::Texture,
-    color_view: wgpu::TextureView,
-    bind_group: wgpu::BindGroup,
-    depth_texture: Option<wgpu::Texture>,
-    depth_view: Option<wgpu::TextureView>,
 }
 
 impl ViewportSlot {
@@ -113,6 +85,8 @@ impl ViewportSlot {
             byte_size: 0,
             color_texture: None,
             color_view: None,
+            msaa_color_texture: None,
+            msaa_color_view: None,
             depth_texture: None,
             depth_view: None,
             bind_group: None,
@@ -126,6 +100,33 @@ impl ViewportSlot {
 
     pub(super) const fn has_depth(&self) -> bool {
         self.options.depth_format == VIEWPORT_DEPTH_24_PLUS
+    }
+
+    /// Normalized MSAA sample count of this slot (`1` or `4`).
+    pub(super) const fn sample_count(&self) -> u32 {
+        if self.options.sample_count > 1 {
+            VIEWPORT_MSAA_SAMPLES
+        } else {
+            1
+        }
+    }
+
+    /// Returns `(attachment_view, resolve_view)` for the color target: the 4× MSAA view plus the
+    /// composited single-sample view as resolve target, or the single-sample view alone.
+    pub(super) fn color_targets(&self) -> Option<(&wgpu::TextureView, Option<&wgpu::TextureView>)> {
+        let color = self.color_view.as_ref()?;
+        if self.sample_count() > 1 {
+            Some((self.msaa_color_view.as_ref()?, Some(color)))
+        } else {
+            Some((color, None))
+        }
+    }
+
+    /// Detaches the producer (if any), invoking [`ViewportProducer::on_detached`] exactly once.
+    pub(super) fn detach_producer(&mut self) {
+        if let Some(mut producer) = self.producer.take() {
+            producer.on_detached();
+        }
     }
 
     pub(super) const fn has_apple_external_backing(&self) -> bool {
@@ -151,6 +152,10 @@ impl ViewportSlot {
             }
         }
         self.color_view = None;
+        if let Some(msaa) = self.msaa_color_texture.take() {
+            msaa.destroy();
+        }
+        self.msaa_color_view = None;
         if let Some(depth) = self.depth_texture.take() {
             depth.destroy();
         }
@@ -202,6 +207,8 @@ pub(crate) enum ViewportAllocFault {
     FailNextBindGroup,
     FailNextDepth,
     FailNextDepthView,
+    FailNextMsaaColor,
+    FailNextMsaaColorView,
 }
 
 /// Bounded generational registry of offscreen `<GpuViewport>` targets, custom WGSL pipelines,
@@ -218,6 +225,7 @@ pub struct ViewportRegistry {
     #[cfg(target_os = "android")]
     pub(super) android_ahb_ctx: Mutex<Option<AndroidAhbTransferContext>>,
     pass_resources: ViewportPassResources,
+    msaa4_supported: bool,
     #[cfg(test)]
     alloc_fault: ViewportAllocFault,
     #[cfg(test)]
@@ -226,8 +234,11 @@ pub struct ViewportRegistry {
 
 impl ViewportRegistry {
     /// Creates an empty viewport registry with default `64 MiB` VRAM budget.
+    ///
+    /// `msaa4_supported` reports whether the adapter supports 4× MSAA for `Rgba8Unorm` and
+    /// `Depth24Plus` render attachments (see [`super::viewport_alloc::probe_msaa4_support`]).
     #[must_use]
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device, msaa4_supported: bool) -> Self {
         Self {
             budget_bytes: DEFAULT_VIEWPORT_BUDGET_BYTES,
             resident_bytes: 0,
@@ -240,6 +251,7 @@ impl ViewportRegistry {
             #[cfg(target_os = "android")]
             android_ahb_ctx: Mutex::new(None),
             pass_resources: ViewportPassResources::new(device),
+            msaa4_supported,
             #[cfg(test)]
             alloc_fault: ViewportAllocFault::None,
             #[cfg(test)]
@@ -250,6 +262,11 @@ impl ViewportRegistry {
     #[cfg(test)]
     pub(crate) const fn inject_alloc_fault(&mut self, fault: ViewportAllocFault) {
         self.alloc_fault = fault;
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn override_msaa4_support(&mut self, supported: bool) {
+        self.msaa4_supported = supported;
     }
 
     #[cfg(test)]
@@ -304,15 +321,24 @@ impl ViewportRegistry {
     /// Registers a new logical offscreen viewport handle (0 bytes allocated until `resize`).
     ///
     /// # Errors
-    /// Returns [`RaviaStatus::InvalidArgument`] if `options` contains unsupported fields.
+    /// Returns [`RaviaStatus::InvalidArgument`] if `options` contains unsupported fields, or
+    /// [`RaviaStatus::Unsupported`] when 4× MSAA is requested on an adapter without support.
     pub fn create_viewport(
         &mut self,
         options: RaviaViewportOptions,
     ) -> Result<RaviaViewportHandle, RaviaStatus> {
         validate_options(options)?;
+        let sample_count = if options.sample_count > 1 {
+            if !self.msaa4_supported {
+                return Err(RaviaStatus::Unsupported);
+            }
+            VIEWPORT_MSAA_SAMPLES
+        } else {
+            1
+        };
         let normalized = RaviaViewportOptions {
             depth_format: options.depth_format,
-            sample_count: 1,
+            sample_count,
             flags: options.flags,
             reserved: 0,
         };
@@ -325,7 +351,7 @@ impl ViewportRegistry {
                 slot.effective_flags = normalized.flags;
                 slot.is_external_backing = (normalized.flags & VIEWPORT_FLAG_EXTERNAL_BACKING) != 0;
                 slot.has_rendered = false;
-                slot.producer = None;
+                slot.detach_producer();
                 self.active_count += 1;
                 return Ok(RaviaViewportHandle {
                     id: (idx as u32) + 1,
@@ -343,74 +369,6 @@ impl ViewportRegistry {
         self.slots.push(slot);
         self.active_count += 1;
         Ok(RaviaViewportHandle { id, generation: 1 })
-    }
-
-    /// Attaches an internal Rust [`ViewportProducer`] to a live viewport handle (`M3b`/`M3c`).
-    ///
-    /// # Errors
-    /// Returns [`RaviaStatus::InvalidHandle`] if `handle` is stale or unknown.
-    pub fn set_producer(
-        &mut self,
-        handle: RaviaViewportHandle,
-        producer: Box<dyn ViewportProducer>,
-    ) -> Result<(), RaviaStatus> {
-        let slot = self.slot_mut(handle)?;
-        slot.producer = Some(producer);
-        Ok(())
-    }
-
-    /// Executes an attached Rust [`ViewportProducer`] directly into the viewport's offscreen target.
-    /// Returns `Ok(true)` if the viewport transitioned from unrendered to rendered.
-    ///
-    /// # Errors
-    /// Returns [`RaviaStatus::InvalidHandle`], [`RaviaStatus::InvalidArgument`], or producer error.
-    pub fn execute_producer(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        handle: RaviaViewportHandle,
-        dpi_scale: f32,
-    ) -> Result<bool, RaviaStatus> {
-        if !dpi_scale.is_finite() || dpi_scale <= 0.0 {
-            return Err(RaviaStatus::InvalidArgument);
-        }
-        let slot = self.slot_mut(handle)?;
-        let Some(color_view) = slot.color_view.as_ref() else {
-            return Err(RaviaStatus::InvalidArgument);
-        };
-        let depth_view = slot.depth_view.as_ref();
-        let width_px = slot.width;
-        let height_px = slot.height;
-        let Some(producer) = slot.producer.as_mut() else {
-            return Err(RaviaStatus::InvalidHandle);
-        };
-
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("ravia_viewport_producer_encoder"),
-        });
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let res = producer.render(
-            device,
-            queue,
-            &mut encoder,
-            color_view,
-            depth_view,
-            width_px,
-            height_px,
-            dpi_scale,
-        );
-        if let Err(err) = res {
-            let _ = pollster::block_on(device.pop_error_scope());
-            return Err(err);
-        }
-        queue.submit(std::iter::once(encoder.finish()));
-        if pollster::block_on(device.pop_error_scope()).is_some() {
-            return Err(RaviaStatus::RenderFailed);
-        }
-
-        let newly_rendered = !slot.has_rendered;
-        slot.has_rendered = true;
-        Ok(newly_rendered)
     }
 
     /// Allocates or resizes a viewport's offscreen `Rgba8Unorm` (+ optional `Depth24Plus`) textures.
@@ -436,10 +394,11 @@ impl ViewportRegistry {
             return Ok(());
         }
 
-        let (has_depth, same_size, old_bytes, mut had_texture) = {
+        let (has_depth, sample_count, same_size, old_bytes, mut had_texture) = {
             let slot = &self.slots[idx];
             (
                 slot.has_depth(),
+                slot.sample_count(),
                 slot.width == physical_width
                     && slot.height == physical_height
                     && slot.color_texture.is_some(),
@@ -451,11 +410,9 @@ impl ViewportRegistry {
             return Ok(());
         }
 
-        let color_bytes = u64::from(physical_width) * u64::from(physical_height) * 4;
-        let depth_bytes = if has_depth { color_bytes } else { 0 };
-        let new_bytes = color_bytes
-            .checked_add(depth_bytes)
-            .ok_or(RaviaStatus::BudgetExceeded)?;
+        let new_bytes =
+            viewport_backing_bytes(physical_width, physical_height, has_depth, sample_count)
+                .ok_or(RaviaStatus::BudgetExceeded)?;
         let projected = self
             .resident_bytes
             .saturating_sub(old_bytes)
@@ -489,12 +446,13 @@ impl ViewportRegistry {
 
         #[cfg(test)]
         let fault = std::mem::replace(&mut self.alloc_fault, ViewportAllocFault::None);
-        let backing = match Self::allocate_backing(
+        let backing = match allocate_backing(
             device,
             standalone_layout,
             physical_width,
             physical_height,
             has_depth,
+            sample_count,
             #[cfg(test)]
             fault,
         ) {
@@ -519,6 +477,11 @@ impl ViewportRegistry {
             old_color.destroy();
         }
         slot.color_view = Some(backing.color_view);
+        if let Some(old_msaa) = slot.msaa_color_texture.take() {
+            old_msaa.destroy();
+        }
+        slot.msaa_color_texture = backing.msaa_color_texture;
+        slot.msaa_color_view = backing.msaa_color_view;
         if let Some(old_depth) = slot.depth_texture.take() {
             old_depth.destroy();
         }
@@ -538,161 +501,6 @@ impl ViewportRegistry {
         }
         *invalidated = true;
         Ok(())
-    }
-
-    fn run_oom_scoped<T>(
-        device: &wgpu::Device,
-        op: impl FnOnce() -> T,
-        #[cfg(test)] inject_oom: bool,
-    ) -> (T, bool) {
-        device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        let val = op();
-        let oom = pollster::block_on(device.pop_error_scope()).is_some();
-        #[cfg(test)]
-        let oom = oom || inject_oom;
-        (val, oom)
-    }
-
-    fn allocate_backing(
-        device: &wgpu::Device,
-        standalone_layout: &wgpu::BindGroupLayout,
-        physical_width: u32,
-        physical_height: u32,
-        has_depth: bool,
-        #[cfg(test)] fault: ViewportAllocFault,
-    ) -> Result<AllocatedBacking, RaviaStatus> {
-        // Scope and verify every fallible GPU resource allocation before passing its result
-        // downstream, preventing uncaptured OOM or secondary validation panics.
-        let (color_texture, color_oom) = Self::run_oom_scoped(
-            device,
-            || {
-                device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("ravia_viewport_color"),
-                    size: wgpu::Extent3d {
-                        width: physical_width,
-                        height: physical_height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })
-            },
-            #[cfg(test)]
-            (fault == ViewportAllocFault::FailNextColor),
-        );
-        if color_oom {
-            color_texture.destroy();
-            return Err(RaviaStatus::OutOfMemory);
-        }
-
-        let (color_view, view_oom) = Self::run_oom_scoped(
-            device,
-            || color_texture.create_view(&wgpu::TextureViewDescriptor::default()),
-            #[cfg(test)]
-            (fault == ViewportAllocFault::FailNextColorView),
-        );
-        if view_oom {
-            color_texture.destroy();
-            return Err(RaviaStatus::OutOfMemory);
-        }
-
-        let (bind_group, bg_oom) = Self::run_oom_scoped(
-            device,
-            || {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("ravia_viewport_bind_group"),
-                    layout: standalone_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&color_view),
-                    }],
-                })
-            },
-            #[cfg(test)]
-            (fault == ViewportAllocFault::FailNextBindGroup),
-        );
-        if bg_oom {
-            color_texture.destroy();
-            return Err(RaviaStatus::OutOfMemory);
-        }
-
-        let (depth_texture, depth_view) = if has_depth {
-            match Self::allocate_depth_backing(
-                device,
-                physical_width,
-                physical_height,
-                #[cfg(test)]
-                fault,
-            ) {
-                Ok((depth, view)) => (Some(depth), Some(view)),
-                Err(status) => {
-                    color_texture.destroy();
-                    return Err(status);
-                }
-            }
-        } else {
-            (None, None)
-        };
-
-        Ok(AllocatedBacking {
-            color_texture,
-            color_view,
-            bind_group,
-            depth_texture,
-            depth_view,
-        })
-    }
-
-    fn allocate_depth_backing(
-        device: &wgpu::Device,
-        physical_width: u32,
-        physical_height: u32,
-        #[cfg(test)] fault: ViewportAllocFault,
-    ) -> Result<(wgpu::Texture, wgpu::TextureView), RaviaStatus> {
-        let (depth, depth_oom) = Self::run_oom_scoped(
-            device,
-            || {
-                device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("ravia_viewport_depth"),
-                    size: wgpu::Extent3d {
-                        width: physical_width,
-                        height: physical_height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Depth24Plus,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                })
-            },
-            #[cfg(test)]
-            (fault == ViewportAllocFault::FailNextDepth),
-        );
-        if depth_oom {
-            depth.destroy();
-            return Err(RaviaStatus::OutOfMemory);
-        }
-
-        let (view, depth_view_oom) = Self::run_oom_scoped(
-            device,
-            || depth.create_view(&wgpu::TextureViewDescriptor::default()),
-            #[cfg(test)]
-            (fault == ViewportAllocFault::FailNextDepthView),
-        );
-        if depth_view_oom {
-            depth.destroy();
-            return Err(RaviaStatus::OutOfMemory);
-        }
-
-        Ok((depth, view))
     }
 
     /// Destroys a viewport handle and frees its offscreen GPU textures immediately.
@@ -718,7 +526,7 @@ impl ViewportRegistry {
             slot.drop_textures(Some(queue), Some(&self.pending_external_retirements));
         slot.active = false;
         slot.is_external_backing = false;
-        slot.producer = None;
+        slot.detach_producer();
         self.resident_bytes = self.resident_bytes.saturating_sub(freed);
         self.pending_retirement_bytes = self.pending_retirement_bytes.saturating_add(freed);
         self.active_count = self.active_count.saturating_sub(1);
@@ -927,7 +735,10 @@ impl ViewportRegistry {
         (slot.active && slot.generation == handle.generation).then_some(slot)
     }
 
-    fn slot_mut(&mut self, handle: RaviaViewportHandle) -> Result<&mut ViewportSlot, RaviaStatus> {
+    pub(super) fn slot_mut(
+        &mut self,
+        handle: RaviaViewportHandle,
+    ) -> Result<&mut ViewportSlot, RaviaStatus> {
         let idx = self.validate_index(handle)?;
         Ok(&mut self.slots[idx])
     }
@@ -937,7 +748,10 @@ const fn validate_options(options: RaviaViewportOptions) -> Result<(), RaviaStat
     if options.depth_format > VIEWPORT_DEPTH_24_PLUS {
         return Err(RaviaStatus::InvalidArgument);
     }
-    if options.sample_count > 1 {
+    if options.sample_count > 1
+        && (options.sample_count != VIEWPORT_MSAA_SAMPLES
+            || (options.flags & VIEWPORT_FLAG_EXTERNAL_BACKING) != 0)
+    {
         return Err(RaviaStatus::InvalidArgument);
     }
     let known_flags = VIEWPORT_FLAG_PREMULTIPLIED_ALPHA
@@ -948,4 +762,12 @@ const fn validate_options(options: RaviaViewportOptions) -> Result<(), RaviaStat
         return Err(RaviaStatus::InvalidArgument);
     }
     Ok(())
+}
+
+impl Drop for ViewportRegistry {
+    fn drop(&mut self) {
+        for slot in &mut self.slots {
+            slot.detach_producer();
+        }
+    }
 }

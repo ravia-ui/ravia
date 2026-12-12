@@ -21,6 +21,7 @@ internal static class TailwindTokenDescriptions
         "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "Selectable", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave",
         "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp",
         "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress",
+        "OnSecondaryPanStart", "OnSecondaryPanUpdate", "OnSecondaryPanEnd",
     };
 
     public static readonly RaviaPrimitiveMetadata[] Primitives =
@@ -54,7 +55,7 @@ internal static class TailwindTokenDescriptions
         new("SvgImage", "Multi-color vector SVG image rasterized via pure-Rust `resvg` at physical HiDPI pixel size into the bounded GPU image cache (`Src` or inline `Svg` + `CacheKey`) with optional decode ceilings (`DecodeWidth`/`DecodeHeight`/`MaxDecodeEdge`).",
             new[] { "Class", "Style", "@key", "HeroKey", "TestId", "Alt", "AriaLabel", "Src", "Svg", "CacheKey", "Fit", "Placeholder", "DecodeWidth", "DecodeHeight", "MaxDecodeEdge", "FocalX", "FocalY", "Zoom", "Crop", "OnLoad", "OnError", "OnContextMenu" }),
         new("GpuViewport", "Zero-copy offscreen `wgpu` texture & custom WGSL render-pass container (`IGpuViewport`) supporting direct `.ravia` HUD overlays at 120 Hz.",
-            new[] { "Class", "Style", "@key", "TestId", "Viewport", "AriaLabel", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
+            new[] { "Class", "Style", "@key", "TestId", "Viewport", "AriaLabel", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnWheel", "OnFocus", "OnBlur", "OnKeyDown", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnSecondaryPanStart", "OnSecondaryPanUpdate", "OnSecondaryPanEnd", "OnDoubleTap", "OnLongPress" }),
         new("VideoSurface", "Low-level zero-copy single-pass hardware YUV (`NV12`/`P010`) video surface with automatic `<NativeHost>` DRM underlay fallback (`DrmProtected=\"true\"`). For batteries-included playback with aspect-fit and transport controls, use `<Video>` from `Ravia.Video`.",
             new[] { "Class", "Style", "@key", "TestId", "Source", "Controller", "Playing", "Muted", "Loop", "Volume", "PlaybackRate", "DrmProtected", "AriaLabel", "OnStateChanged", "OnTimeUpdated", "OnEnded", "OnError", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnScroll", "OnFocus", "OnBlur", "OnKeyDown" }),
         new("NativeHost", "Underlay escape hatch punching an anti-aliased transparent hole (`alpha = 0`) for OS-restricted surfaces (e.g., hardware DRM video) while keeping `.ravia` controls cleanly on top.",
@@ -64,7 +65,7 @@ internal static class TailwindTokenDescriptions
         new("LayoutBox", "Measured-bounds container exposing its settled `Ravia.LayoutBox` via `Context` (default `bounds`) for container-adaptive layouts with 0 B GC.",
             new[] { "Class", "Style", "Context", "@key", "TestId", "AriaLabel" }),
         new("Canvas", "Hardware-accelerated 2D vector drawing primitive (`OnPaint=\"Method(ref CanvasDrawContext[, float, float])\"`) with zero-GC `FrameArena` draw-lists, rotated nested rounded clips, and optional `.ravia` overlay children.",
-            new[] { "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "OnPaint", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnDoubleTap", "OnLongPress", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
+            new[] { "Class", "Style", "@key", "HeroKey", "TestId", "AriaLabel", "OnPaint", "GestureEager", "OnClick", "OnContextMenu", "OnPointerEnter", "OnPointerLeave", "OnPointerDown", "OnPointerMove", "OnPointerUp", "OnWheel", "OnPinchStart", "OnPinchUpdate", "OnPinchEnd", "OnPanStart", "OnPanUpdate", "OnPanEnd", "OnSecondaryPanStart", "OnSecondaryPanUpdate", "OnSecondaryPanEnd", "OnDoubleTap", "OnLongPress", "OnFocus", "OnBlur", "OnKeyDown", "OnKeyUp" }),
         new("Draggable", "Zero-GC, zero-boxing in-app drag source staging a typed `Payload` with optional inline `<Feedback>` `OverlayPortal`.",
             new[] { "Class", "Style", "@key", "TestId", "AriaLabel", "Payload", "Trigger", "OnDragStart", "OnDragEnd", "OnClick", "OnContextMenu" }),
         new("DropTarget", "Zero-GC, zero-boxing in-app drop zone receiving typed `TPayload` drags with `CanAccept`, `OnDragEnter`, `OnDragOver`, `OnDragLeave`, and `OnDrop` (`DropEventArgs` inverse-transformed local coordinates).",

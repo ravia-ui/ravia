@@ -25,15 +25,19 @@ mod surface;
 mod transform;
 #[cfg(test)]
 pub(crate) use self::transform::pack_opacity_and_rotation;
+#[cfg(feature = "three")]
+pub(crate) mod three_producer;
 pub mod video;
 #[cfg(target_vendor = "apple")]
 pub mod video_metal;
 mod video_renderer;
 pub mod viewport;
+pub mod viewport_alloc;
 mod viewport_external;
 #[cfg(target_vendor = "apple")]
 pub mod viewport_metal;
 mod viewport_pass;
+pub mod viewport_producers;
 mod viewport_renderer;
 #[cfg(target_os = "android")]
 pub mod viewport_vulkan;
@@ -168,6 +172,8 @@ pub struct SharedRenderer {
     vector_cache: VectorCanvasCache,
     glyph_atlases: GlyphAtlasGpuCache,
     pub(super) viewports: ViewportRegistry,
+    /// Process-unique identity of `device`, handed to native viewport producers.
+    pub(super) device_key: u64,
     pub(super) videos: VideoRegistry,
     pub(super) current_frame_id: u64,
     last_prepared_context_id: u64,
@@ -199,12 +205,16 @@ impl Drop for SharedRenderer {
     }
 }
 
+/// Source of process-unique [`SharedRenderer::device_key`] values (starts at `1`).
+static NEXT_DEVICE_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 impl SharedRenderer {
     #[allow(clippy::too_many_lines)]
     pub(super) fn new(
         device: wgpu::Device,
         queue: wgpu::Queue,
         target_format: wgpu::TextureFormat,
+        msaa4_supported: bool,
     ) -> Self {
         let bind_group_layout = create_bind_group_layout(&device);
         let standalone_image_layout = create_standalone_image_bind_group_layout(&device);
@@ -255,7 +265,7 @@ impl SharedRenderer {
             ..wgpu::SamplerDescriptor::default()
         });
         let image_cache = ImageGpuCache::new(&device, &queue, &standalone_image_layout);
-        let viewports = ViewportRegistry::new(&device);
+        let viewports = ViewportRegistry::new(&device, msaa4_supported);
         let videos = VideoRegistry::new(&device);
         let frame_extras = FrameExtrasTable::new(&device);
         let canvas_clips = CanvasClipTable::new(&device);
@@ -306,6 +316,7 @@ impl SharedRenderer {
             vector_cache: VectorCanvasCache::new(),
             glyph_atlases,
             viewports,
+            device_key: NEXT_DEVICE_KEY.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             videos,
             current_frame_id: 0,
             last_prepared_context_id: 0,

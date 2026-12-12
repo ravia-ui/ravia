@@ -1,5 +1,5 @@
 [workspace]
-members = ["ravia_native"]
+members = ["ravia_native", "ravia_three"]
 resolver = "2"
 
 [workspace.package]

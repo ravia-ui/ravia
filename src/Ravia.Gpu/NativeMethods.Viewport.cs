@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Ravia.Gpu;
 
 /// <summary>
-/// Blittable native WGSL render-pipeline descriptor (<c>72</c> bytes, align <c>8</c>) matching
+/// Blittable native WGSL render-pipeline descriptor (<c>80</c> bytes, align <c>8</c>) matching
 /// <c>ravia_native::abi_viewport::RaviaGpuPipelineDesc</c>.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -23,6 +23,8 @@ internal unsafe struct RaviaGpuPipelineDescNative
     public GpuBlendMode BlendMode;
     public GpuDepthMode DepthMode;
     public uint UniformBindingSize;
+    public uint SampleCount;
+    public uint Reserved;
 }
 
 /// <summary>
@@ -116,6 +118,19 @@ internal static unsafe partial class NativeMethods
         nint surface,
         byte aggressive);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_viewport_attach_producer")]
+    internal static partial RaviaStatus SurfaceViewportAttachProducer(
+        nint surface,
+        GpuViewportHandle handle,
+        GpuNativeProducerKind kind,
+        GpuNativeProducerArgs* args);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_surface_viewport_render_producer")]
+    internal static partial RaviaStatus SurfaceViewportRenderProducer(
+        nint surface,
+        GpuViewportHandle handle,
+        float dpiScale);
+
     [LibraryImport(LibraryName, EntryPoint = "ravia_surface_viewport_get_stats")]
     internal static partial RaviaStatus SurfaceViewportGetStats(
         nint surface,
@@ -188,6 +203,19 @@ internal static unsafe partial class NativeMethods
     internal static partial RaviaStatus HeadlessViewportPurge(
         nint headless,
         byte aggressive);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_attach_producer")]
+    internal static partial RaviaStatus HeadlessViewportAttachProducer(
+        nint headless,
+        GpuViewportHandle handle,
+        GpuNativeProducerKind kind,
+        GpuNativeProducerArgs* args);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_render_producer")]
+    internal static partial RaviaStatus HeadlessViewportRenderProducer(
+        nint headless,
+        GpuViewportHandle handle,
+        float dpiScale);
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_headless_viewport_get_stats")]
     internal static partial RaviaStatus HeadlessViewportGetStats(

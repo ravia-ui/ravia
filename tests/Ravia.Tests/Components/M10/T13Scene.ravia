@@ -1,0 +1,39 @@
+@namespace Ravia.Tests.Components.M10
+@using Ravia
+
+<Col Class="w-full h-full">
+    <Box Class="w-[10px] h-[10px]" />
+    @if (ShowCanvas)
+    {
+        <T13FakeCanvas Root="@Root">
+            @if (ShowMeshes)
+            {
+                <T13FakeMesh Name="a" />
+                <T13FakeMesh Name="b" />
+            }
+        </T13FakeCanvas>
+    }
+</Col>
+
+@code {
+    public FakeObject3D Root { get; } = new();
+
+    public bool ShowCanvas { get; private set; } = true;
+
+    public bool ShowMeshes { get; private set; } = true;
+
+    public int Tick { get; private set; }
+
+    public void Set(bool showCanvas, bool showMeshes)
+    {
+        ShowCanvas = showCanvas;
+        ShowMeshes = showMeshes;
+        StateHasChanged();
+    }
+
+    public void Bump()
+    {
+        Tick++;
+        StateHasChanged();
+    }
+}

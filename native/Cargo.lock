@@ -913,6 +913,7 @@ dependencies = [
  "metal",
  "png",
  "pollster",
+ "ravia_three",
  "raw-window-handle",
  "resvg",
  "swash",
@@ -922,6 +923,14 @@ dependencies = [
  "wgpu",
  "wgpu-hal",
  "zune-jpeg 0.4.21",
+]
+
+[[package]]
+name = "ravia_three"
+version = "0.1.0"
+dependencies = [
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]

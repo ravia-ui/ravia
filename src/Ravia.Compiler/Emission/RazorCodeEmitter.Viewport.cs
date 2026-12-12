@@ -15,6 +15,7 @@ internal sealed partial class RazorCodeEmitter
         string? ariaLabelExpr = null;
         string? testIdExpr = null;
         string? viewportExpr = null;
+        string? gestureEagerExpr = null;
         var boundEvents = new List<BoundEvent>();
 
         for (int i = 0; i < el.Attributes.Length; i++)
@@ -46,6 +47,9 @@ internal sealed partial class RazorCodeEmitter
                 }
             }
             else if (TryParseNodeMetadataAttribute(attr, ref ariaLabelExpr, ref testIdExpr))
+            {
+            }
+            else if (TryParseGestureEagerAttribute(attr, "GpuViewport", ref gestureEagerExpr))
             {
             }
             else if (TryBindEventAttribute(attr, boundEvents))
@@ -84,8 +88,9 @@ internal sealed partial class RazorCodeEmitter
 
         SeedInheritedStaticTextDefaults(parsedClass, seedAllUnsetBase: dynamicStyleExpr is not null || parsedClass.HasAnyResponsive);
         bool needsNodeVisuals = parsedClass.NeedsNodeAttachment || dynamicStyleExpr is not null;
-        bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild;
-        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals;
+        bool hasGestureEvents = HasAnyGestureEvent(boundEvents);
+        bool hasKeyVar = explicitKeyExpr is not null || _keyScopes.Count > 0 || hasTooltipChild || hasGestureEvents;
+        bool needsBlock = NeedsStyleBlock(parsedClass, dynamicStyleExpr) || hasKeyVar || ariaLabelExpr is not null || testIdExpr is not null || needsNodeVisuals || hasGestureEvents;
 
         int innerIndent = BeginOptionalBlock(needsBlock, indent);
         string keyArg = EmitKeyVarIfNeeded(hasKeyVar, styleId, stableKeyExpr, innerIndent);
@@ -106,7 +111,7 @@ internal sealed partial class RazorCodeEmitter
         EmitEventBindingsIfNeeded(eventSlotId, keyArg, boundEvents, innerIndent);
 
         AppendIndent(innerIndent);
-        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr, forceCapture: needsNodeVisuals);
+        string? nodeVar = EmitAccessibilityCapturePrefix(ariaLabelExpr: null, styleId, testIdExpr, forceCapture: needsNodeVisuals || hasGestureEvents);
         if (nodeVar is null)
         {
             _renderBody.Append("_ = ");
@@ -125,6 +130,7 @@ internal sealed partial class RazorCodeEmitter
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
         EmitNodeVisualsAttachmentIfNeeded(styleId, parsedClass, dynamicStyleExpr, keyArg, nodeVar, innerIndent);
+        EmitGestureRegistrationIfNeeded(boundEvents, gestureEagerExpr, nodeVar, keyArg, eventSlotId, innerIndent);
 
         if (!el.Children.IsEmpty)
         {

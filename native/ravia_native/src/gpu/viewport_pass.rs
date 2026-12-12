@@ -18,6 +18,7 @@ use crate::abi_viewport::{
 };
 
 use super::viewport::ViewportSlot;
+use super::viewport_alloc::VIEWPORT_MSAA_SAMPLES;
 
 /// Initial size of the shared dynamic-offset uniform staging slab (`64 KiB`).
 const INITIAL_UNIFORM_SLAB_BYTES: u64 = 64 * 1024;
@@ -30,6 +31,7 @@ struct PipelineSlot {
     generation: u32,
     pipeline: Option<wgpu::RenderPipeline>,
     has_depth: bool,
+    sample_count: u32,
     has_vertex_buffer: bool,
     vertex_stride: u32,
     uniform_binding_size: u32,
@@ -106,6 +108,14 @@ impl ViewportPassResources {
         let blend = map_blend_mode(desc.blend_mode)?;
         let depth_stencil = map_depth_mode(desc.depth_mode)?;
         let has_depth = depth_stencil.is_some();
+        let sample_count = match desc.sample_count {
+            0 | 1 => 1,
+            VIEWPORT_MSAA_SAMPLES => VIEWPORT_MSAA_SAMPLES,
+            _ => return Err(RaviaStatus::InvalidArgument),
+        };
+        if desc.reserved != 0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
 
         if desc.uniform_binding_size > self.max_uniform_binding_size {
             return Err(RaviaStatus::InvalidArgument);
@@ -239,7 +249,11 @@ impl ViewportPassResources {
                 ..wgpu::PrimitiveState::default()
             },
             depth_stencil,
-            multisample: wgpu::MultisampleState::default(),
+            multisample: wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         });
@@ -254,6 +268,7 @@ impl ViewportPassResources {
                 slot.generation = slot.generation.wrapping_add(1).max(1);
                 slot.pipeline = Some(pipeline);
                 slot.has_depth = has_depth;
+                slot.sample_count = sample_count;
                 slot.has_vertex_buffer = has_vertex_buffer;
                 slot.vertex_stride = desc.vertex_stride;
                 slot.uniform_binding_size = desc.uniform_binding_size;
@@ -274,6 +289,7 @@ impl ViewportPassResources {
             generation: 1,
             pipeline: Some(pipeline),
             has_depth,
+            sample_count,
             has_vertex_buffer,
             vertex_stride: desc.vertex_stride,
             uniform_binding_size: desc.uniform_binding_size,
@@ -459,6 +475,14 @@ impl ViewportPassResources {
         {
             return Err(RaviaStatus::InvalidArgument);
         }
+        let viewport_samples = viewport.sample_count();
+        let is_msaa = viewport_samples > 1;
+        // 4× MSAA attachments are transient (discarded after resolve), so nothing can be loaded.
+        if is_msaa
+            && (pass_desc.load_op == LOAD_OP_LOAD || pass_desc.depth_load_op == DEPTH_LOAD_OP_LOAD)
+        {
+            return Err(RaviaStatus::InvalidArgument);
+        }
 
         // Pre-validate every draw command and stage aligned dynamic uniforms into `uniform_scratch`.
         self.uniform_scratch.clear();
@@ -468,7 +492,7 @@ impl ViewportPassResources {
         for cmd in commands {
             let p_idx = self.validate_pipeline_index(cmd.pipeline)?;
             let pipe = &self.pipelines[p_idx];
-            if pipe.has_depth != viewport.has_depth() {
+            if pipe.has_depth != viewport.has_depth() || pipe.sample_count != viewport_samples {
                 return Err(RaviaStatus::InvalidArgument);
             }
             if cmd.instance_count == 0 {
@@ -594,8 +618,13 @@ impl ViewportPassResources {
             queue.write_buffer(&self.uniform_buffer, 0, &self.uniform_scratch);
         }
 
-        let Some(color_view) = viewport.color_view.as_ref() else {
+        let Some((color_view, resolve_target)) = viewport.color_targets() else {
             return Err(RaviaStatus::InvalidArgument);
+        };
+        let attachment_store = if is_msaa {
+            wgpu::StoreOp::Discard
+        } else {
+            wgpu::StoreOp::Store
         };
         let depth_attachment =
             viewport
@@ -605,7 +634,7 @@ impl ViewportPassResources {
                     view: dv,
                     depth_ops: Some(wgpu::Operations {
                         load: depth_load.unwrap_or(wgpu::LoadOp::Clear(1.0)),
-                        store: wgpu::StoreOp::Store,
+                        store: attachment_store,
                     }),
                     stencil_ops: None,
                 });
@@ -619,10 +648,10 @@ impl ViewportPassResources {
                 label: Some("ravia_vp_offscreen_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: color_view,
-                    resolve_target: None,
+                    resolve_target,
                     ops: wgpu::Operations {
                         load: color_load,
-                        store: wgpu::StoreOp::Store,
+                        store: attachment_store,
                     },
                 })],
                 depth_stencil_attachment: depth_attachment,

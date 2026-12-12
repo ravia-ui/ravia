@@ -207,7 +207,7 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)8, Marshal.OffsetOf<GpuVertexAttribute>(nameof(GpuVertexAttribute.ShaderLocation)));
         Assert.Equal((nint)12, Marshal.OffsetOf<GpuVertexAttribute>(nameof(GpuVertexAttribute.Reserved)));
 
-        Assert.Equal(72, sizeof(RaviaGpuPipelineDescNative));
+        Assert.Equal(80, sizeof(RaviaGpuPipelineDescNative));
         Assert.Equal((nint)8, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.VertexEntryUtf8)));
         Assert.Equal((nint)16, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.FragmentEntryUtf8)));
         Assert.Equal((nint)24, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.VertexAttrs)));
@@ -221,6 +221,17 @@ public sealed unsafe class AbiLayoutParityTests
         Assert.Equal((nint)60, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.BlendMode)));
         Assert.Equal((nint)64, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.DepthMode)));
         Assert.Equal((nint)68, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.UniformBindingSize)));
+        Assert.Equal((nint)72, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.SampleCount)));
+        Assert.Equal((nint)76, Marshal.OffsetOf<RaviaGpuPipelineDescNative>(nameof(RaviaGpuPipelineDescNative.Reserved)));
+
+        Assert.Equal(32, sizeof(GpuNativeProducerArgs));
+        Assert.Equal((nint)0, Marshal.OffsetOf<GpuNativeProducerArgs>(nameof(GpuNativeProducerArgs.ClearR)));
+        Assert.Equal((nint)12, Marshal.OffsetOf<GpuNativeProducerArgs>(nameof(GpuNativeProducerArgs.ClearA)));
+        Assert.Equal((nint)16, Marshal.OffsetOf<GpuNativeProducerArgs>(nameof(GpuNativeProducerArgs.Handle)));
+        Assert.Equal((nint)24, Marshal.OffsetOf<GpuNativeProducerArgs>(nameof(GpuNativeProducerArgs.Flags)));
+        Assert.Equal((nint)28, Marshal.OffsetOf<GpuNativeProducerArgs>(nameof(GpuNativeProducerArgs.Reserved)));
+        Assert.Equal(16u, (uint)RaviaStatus.Unsupported);
+        Assert.Equal(2u, (uint)GpuNativeProducerKind.Three);
 
         Assert.Equal(72, sizeof(GpuDrawCommand));
         Assert.Equal((nint)8, Marshal.OffsetOf<GpuDrawCommand>(nameof(GpuDrawCommand.VertexBuffer)));

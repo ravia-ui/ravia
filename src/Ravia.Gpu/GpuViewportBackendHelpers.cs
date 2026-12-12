@@ -55,6 +55,8 @@ internal static unsafe class GpuViewportBackendHelpers
                 BlendMode = descriptor.BlendMode,
                 DepthMode = descriptor.DepthMode,
                 UniformBindingSize = descriptor.UniformSizeBytes,
+                SampleCount = descriptor.SampleCount == 0 ? 1u : descriptor.SampleCount,
+                Reserved = 0,
             };
 
             RaviaStatus status = isSurface
@@ -169,5 +171,41 @@ internal static unsafe class GpuViewportBackendHelpers
                 isSurface ? "ravia_surface_viewport_execute_pass" : "ravia_headless_viewport_execute_pass",
                 status);
         }
+    }
+
+    public static bool TryAttachProducer(
+        nint targetHandle,
+        bool isSurface,
+        GpuViewportHandle handle,
+        GpuNativeProducerKind kind,
+        in GpuNativeProducerArgs args)
+    {
+        GpuNativeProducerArgs local = args;
+        RaviaStatus status = isSurface
+            ? NativeMethods.SurfaceViewportAttachProducer(targetHandle, handle, kind, &local)
+            : NativeMethods.HeadlessViewportAttachProducer(targetHandle, handle, kind, &local);
+        switch (status)
+        {
+            case RaviaStatus.Ok:
+                return true;
+            case RaviaStatus.Unsupported:
+            case RaviaStatus.InvalidArgument:
+            case RaviaStatus.InvalidHandle:
+                return false;
+            default:
+                throw new RaviaNativeException(
+                    isSurface ? "ravia_surface_viewport_attach_producer" : "ravia_headless_viewport_attach_producer",
+                    status);
+        }
+    }
+
+    public static void RenderProducer(nint targetHandle, bool isSurface, GpuViewportHandle handle, float dpiScale)
+    {
+        RaviaStatus status = isSurface
+            ? NativeMethods.SurfaceViewportRenderProducer(targetHandle, handle, dpiScale)
+            : NativeMethods.HeadlessViewportRenderProducer(targetHandle, handle, dpiScale);
+        RaviaNativeException.ThrowIfFailed(
+            isSurface ? "ravia_surface_viewport_render_producer" : "ravia_headless_viewport_render_producer",
+            status);
     }
 }

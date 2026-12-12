@@ -13,6 +13,8 @@
     <Project Path="src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj" />
     <Project Path="src/Ravia.Maps/Ravia.Maps.csproj" />
     <Project Path="src/Ravia.MapLibre/Ravia.MapLibre.csproj" />
+    <Project Path="src/Ravia.Three/Ravia.Three.csproj" />
+    <Project Path="src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
     <Project Path="src/Ravia.Camera/Ravia.Camera.csproj" />
     <Project Path="src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
@@ -48,6 +50,8 @@
     <Project Path="samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj" />
     <Project Path="samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj" />
     <Project Path="samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj" />
+    <Project Path="samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
+    <Project Path="samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj" />
     <Project Path="samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj" />
     <Project Path="samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj" />
   </Folder>
@@ -65,5 +69,6 @@
     <Project Path="tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj" />
     <Project Path="tests/Ravia.LanguageServer.Tests/Ravia.LanguageServer.Tests.csproj" />
     <Project Path="tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj" />
+    <Project Path="tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj" />
   </Folder>
 </Solution>

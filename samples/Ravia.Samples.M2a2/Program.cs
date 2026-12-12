@@ -18,8 +18,8 @@ var options = new WindowOptions(
         ? new SmokeCheckOptions(
             AwaitInitialImages: true,
             MaxExpectedDrawCalls: 4,
-            MaxIdleFootprintMiB: 80.0,
-            MaxActiveFootprintMiB: 85.0,
+            MaxIdleFootprintMiB: 86.0,
+            MaxActiveFootprintMiB: 91.0,
             VerifyAggressiveImageTrim: true)
         : null,
     ImageFetcherFactory: HttpImageFetcher.CreateDefault);

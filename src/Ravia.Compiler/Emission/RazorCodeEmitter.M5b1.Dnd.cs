@@ -541,6 +541,7 @@ internal sealed partial class RazorCodeEmitter
     private static bool IsGestureEventAttributeName(string name) => name is
         "OnPinchStart" or "OnPinchUpdate" or "OnPinchEnd" or
         "OnPanStart" or "OnPanUpdate" or "OnPanEnd" or
+        "OnSecondaryPanStart" or "OnSecondaryPanUpdate" or "OnSecondaryPanEnd" or
         "OnDoubleTap" or "OnLongPress";
 
     private void ParseDropHandlerAttribute(

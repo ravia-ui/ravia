@@ -26,6 +26,20 @@ const EXTERNAL_COMPOSITE_FLAGS: u32 =
     VIEWPORT_FLAG_PREMULTIPLIED_ALPHA | VIEWPORT_FLAG_FLIP_Y | VIEWPORT_FLAG_PIXEL_CENTERED;
 
 impl ViewportRegistry {
+    /// Validates `handle` for an external import: multi-sample viewports render through
+    /// their own MSAA attachment and cannot take an imported backing.
+    ///
+    /// # Errors
+    /// [`RaviaStatus::InvalidHandle`] for a stale handle, or [`RaviaStatus::InvalidArgument`]
+    /// when the viewport is multi-sampled.
+    fn validate_import_index(&self, handle: RaviaViewportHandle) -> Result<usize, RaviaStatus> {
+        let idx = self.validate_index(handle)?;
+        if self.slots[idx].sample_count() > 1 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        Ok(idx)
+    }
+
     /// Polls completed GPU work so retired external `IOSurface` frames invoke their release
     /// callbacks promptly without starving 3-deep producer texture rings.
     pub fn poll_external(&self, device: &wgpu::Device) {
@@ -102,7 +116,7 @@ impl ViewportRegistry {
     ) -> Result<(), RaviaStatus> {
         device.poll(wgpu::Maintain::Poll);
         validate_external_flags(flags)?;
-        let idx = self.validate_index(handle)?;
+        let idx = self.validate_import_index(handle)?;
         if iosurface.is_null() {
             return Err(RaviaStatus::NullPointer);
         }
@@ -254,7 +268,7 @@ impl ViewportRegistry {
     ) -> Result<(), RaviaStatus> {
         self.poll_external(device);
         validate_external_flags(flags)?;
-        let idx = self.validate_index(handle)?;
+        let idx = self.validate_import_index(handle)?;
         // SAFETY: Caller guarantees `ahb_ptr` is a valid `AHardwareBuffer*`.
         let (width, height, new_bytes, _ahb_format) = unsafe {
             viewport_vulkan::describe_and_validate_ahb(
@@ -411,7 +425,7 @@ impl ViewportRegistry {
     ) -> Result<(), RaviaStatus> {
         device.poll(wgpu::Maintain::Poll);
         validate_external_flags(flags)?;
-        let idx = self.validate_index(handle)?;
+        let idx = self.validate_import_index(handle)?;
         let max_dim = self.max_texture_dim();
         if width == 0 || height == 0 || width > max_dim || height > max_dim {
             return Err(RaviaStatus::InvalidArgument);

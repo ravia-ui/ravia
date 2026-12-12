@@ -53,6 +53,12 @@ public enum RaviaStatus : uint
     /// <summary>Requested pixel format, hardware buffer import, or swapchain alpha mode is unsupported on this device.</summary>
     UnsupportedFormat = 15,
 
+    /// <summary>
+    /// The operation is not supported by this native build (for example a Ravia.Three producer without the
+    /// native <c>three</c> feature) or by the active GPU adapter (for example 4× MSAA viewports).
+    /// </summary>
+    Unsupported = 16,
+
     /// <summary>An internal Rust panic was safely trapped at the FFI boundary.</summary>
     InternalPanic = 255,
 }

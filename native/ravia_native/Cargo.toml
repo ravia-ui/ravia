@@ -11,6 +11,10 @@ crate-type = ["staticlib", "cdylib"]
 [lints]
 workspace = true
 
+[features]
+# Links the opt-in `ravia_three` 3D renderer (`Ravia.Three`); never enabled by default.
+three = ["dep:ravia_three"]
+
 [dependencies]
 bytemuck = { version = "1.21", features = ["derive"] }
 cosmic-text = "0.13"
@@ -21,6 +25,7 @@ jpeg-encoder = "0.7"
 memmap2 = "0.9"
 png = "0.18"
 pollster = "0.4"
+ravia_three = { path = "../ravia_three", optional = true }
 raw-window-handle = "0.6"
 resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 swash = "0.2"

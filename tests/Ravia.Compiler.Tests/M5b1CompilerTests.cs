@@ -39,7 +39,7 @@ public sealed class M5b1CompilerTests
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => _global;
     }
 
-    private static (ImmutableArray<SyntaxTree> Trees, ImmutableArray<Diagnostic> Diagnostics, CSharpCompilation Updated) RunGenerator(
+    internal static (ImmutableArray<SyntaxTree> Trees, ImmutableArray<Diagnostic> Diagnostics, CSharpCompilation Updated) RunGenerator(
         (string Path, string Content)[] additionalFiles,
         string[]? csharpSources = null)
     {

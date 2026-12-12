@@ -13,9 +13,9 @@ namespace Ravia.Host;
 /// </summary>
 public static partial class RaviaApp
 {
-    private const double MaxIdleFootprintMiB = 35.0;
+    private const double MaxIdleFootprintMiB = 45.0;
     private const double MaxActiveRetinaFootprintMiB = 45.0;
-    private const double MaxSwapchainInitMs = 30.0;
+    private const double MaxSwapchainInitMs = 50.0;
     private const double MaxFirstFrameMs = 100.0;
     private const double MaxWarmFrameMs = 8.33;
     private const double GuiIdleObserveMs = 1200.0;

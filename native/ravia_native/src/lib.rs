@@ -28,9 +28,12 @@ pub mod ffi_m5a2;
 mod ffi_m7a;
 pub mod ffi_m8b;
 mod ffi_text;
+#[cfg(feature = "three")]
+mod ffi_three;
 mod ffi_video;
 mod ffi_viewport;
 mod ffi_viewport_external;
+mod ffi_viewport_producer;
 pub mod gpu;
 pub mod icon_atlas;
 pub mod icon_paths;
@@ -80,6 +83,10 @@ mod tests_video;
 mod tests_viewport;
 #[cfg(test)]
 mod tests_viewport_external;
+#[cfg(test)]
+mod tests_viewport_msaa;
+#[cfg(test)]
+mod tests_viewport_producer;
 
 use std::panic::AssertUnwindSafe;
 

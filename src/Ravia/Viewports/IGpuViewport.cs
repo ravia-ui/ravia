@@ -222,6 +222,30 @@ public interface IGpuViewportBackend
         GpuLoadOp loadOp,
         GpuDepthLoadOp depthLoadOp);
 
+    /// <summary>True when this backend can attach native (in-process Rust) viewport producers.</summary>
+    bool SupportsNativeProducers => false;
+
+    /// <summary>
+    /// Attaches (or with <see cref="GpuNativeProducerKind.None"/>, detaches) a native producer on
+    /// <paramref name="handle"/>. Returns <c>false</c> when the backend, native build, or GPU does not support
+    /// it, or when the arguments or handle are rejected; throws for any other native failure.
+    /// </summary>
+    bool TryAttachNativeProducer(GpuViewportHandle handle, GpuNativeProducerKind kind, in GpuNativeProducerArgs args)
+    {
+        _ = handle;
+        _ = kind;
+        _ = args;
+        return false;
+    }
+
+    /// <summary>Renders the native producer attached to <paramref name="handle"/> into its offscreen texture.</summary>
+    void RenderNativeProducer(GpuViewportHandle handle, float dpiScale)
+    {
+        _ = handle;
+        _ = dpiScale;
+        throw new NotSupportedException("This GPU viewport backend does not support native producers.");
+    }
+
     /// <summary>
     /// Imports an Apple <c>IOSurfaceRef</c> zero-copy into <paramref name="handle"/>.
     /// Returns <c>false</c> when unsupported on the current platform or when <c>MaxViewportBytes</c>

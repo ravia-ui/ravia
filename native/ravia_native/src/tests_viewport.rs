@@ -28,10 +28,11 @@ use crate::ffi_viewport::{
     ravia_surface_viewport_update_buffer,
 };
 use crate::gpu::viewport::{ViewportAllocFault, ViewportProducer};
+use crate::gpu::viewport_producers::ViewportProducerFrame;
 use crate::gpu::RaviaHeadless;
 use crate::layout::RaviaContext;
 
-fn make_box_style(w: f32, h: f32) -> Style {
+pub fn make_box_style(w: f32, h: f32) -> Style {
     Style {
         direction: 1,
         justify_content: 0,
@@ -130,7 +131,7 @@ fn make_box_style(w: f32, h: f32) -> Style {
     }
 }
 
-fn make_viewport_node(handle: RaviaViewportHandle, style: Style) -> ElementNode {
+pub fn make_viewport_node(handle: RaviaViewportHandle, style: Style) -> ElementNode {
     ElementNode {
         kind: ELEMENT_KIND_GPU_VIEWPORT,
         interaction_flags: 0,
@@ -149,7 +150,7 @@ fn make_viewport_node(handle: RaviaViewportHandle, style: Style) -> ElementNode 
     }
 }
 
-fn render_single_viewport_scene(
+pub fn render_single_viewport_scene(
     headless: &mut RaviaHeadless,
     ctx: &mut RaviaContext,
     nodes: &[ElementNode],
@@ -233,6 +234,8 @@ fn viewport_wgsl_shader_flipy_premul_and_overlay_composite() {
         blend_mode: BLEND_MODE_REPLACE,
         depth_mode: DEPTH_MODE_NONE,
         uniform_binding_size: 32,
+        sample_count: 0,
+        reserved: 0,
     };
     let pipe = headless
         .renderer_mut()
@@ -384,6 +387,8 @@ fn viewport_mesh_depth24plus_always_no_write_and_validation_guards() {
         blend_mode: BLEND_MODE_REPLACE,
         depth_mode: DEPTH_MODE_NONE,
         uniform_binding_size: 0,
+        sample_count: 0,
+        reserved: 0,
     };
     assert_eq!(
         headless.renderer_mut().create_viewport_pipeline(&bad_desc),
@@ -432,6 +437,8 @@ fn viewport_mesh_depth24plus_always_no_write_and_validation_guards() {
             blend_mode: BLEND_MODE_REPLACE,
             depth_mode: DEPTH_MODE_ALWAYS_NO_WRITE,
             uniform_binding_size: 0,
+            sample_count: 0,
+            reserved: 0,
         })
         .expect("bg depth always-no-write pipeline");
 
@@ -453,6 +460,8 @@ fn viewport_mesh_depth24plus_always_no_write_and_validation_guards() {
             blend_mode: BLEND_MODE_ALPHA,
             depth_mode: DEPTH_MODE_NONE,
             uniform_binding_size: 0,
+            sample_count: 0,
+            reserved: 0,
         })
         .expect("color-only pipeline");
 
@@ -499,6 +508,8 @@ fn viewport_mesh_depth24plus_always_no_write_and_validation_guards() {
             blend_mode: BLEND_MODE_REPLACE,
             depth_mode: DEPTH_MODE_LESS_WRITE,
             uniform_binding_size: 0,
+            sample_count: 0,
+            reserved: 0,
         })
         .expect("mesh depth pipeline");
 
@@ -674,36 +685,28 @@ struct SolidColorProducer {
 }
 
 impl ViewportProducer for SolidColorProducer {
-    fn render(
-        &mut self,
-        _device: &wgpu::Device,
-        _queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        color_view: &wgpu::TextureView,
-        _depth_view: Option<&wgpu::TextureView>,
-        _width_px: u32,
-        _height_px: u32,
-        _dpi_scale: f32,
-    ) -> Result<(), RaviaStatus> {
-        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("test_producer_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 1.0,
-                        g: 0.5,
-                        b: 0.0,
-                        a: 1.0,
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
+    fn render(&mut self, frame: &mut ViewportProducerFrame<'_>) -> Result<(), RaviaStatus> {
+        let _pass = frame
+            .encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test_producer_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: frame.targets.color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 1.0,
+                            g: 0.5,
+                            b: 0.0,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
         Ok(())
     }
 
@@ -737,11 +740,11 @@ fn viewport_budget_purge_producer_and_ffi_null_guards() {
     // Rust ViewportProducer hook (M3b/M3c seam).
     headless
         .renderer_mut()
-        .set_viewport_producer(vp, Box::new(SolidColorProducer { purged_count: 0 }))
+        .set_viewport_producer(vp, Some(Box::new(SolidColorProducer { purged_count: 0 })))
         .expect("attach producer");
     headless
         .renderer_mut()
-        .execute_viewport_producer(vp, 1.0)
+        .render_viewport_producer(vp, 1.0)
         .expect("execute producer");
 
     let vp_node = make_viewport_node(vp, make_box_style(32.0, 32.0));
@@ -939,6 +942,8 @@ fn viewport_draw_range_overflow_and_half_zero_scissor_return_invalid_argument() 
         blend_mode: BLEND_MODE_REPLACE,
         depth_mode: DEPTH_MODE_NONE,
         uniform_binding_size: 0,
+        sample_count: 0,
+        reserved: 0,
     };
     let pipe = headless
         .renderer_mut()

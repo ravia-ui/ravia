@@ -4,7 +4,7 @@ namespace Ravia.Host;
 
 /// <summary>
 /// Opt-in telemetry overrides for image-populated <c>--smoke-check</c> showcases (e.g., <c>M2a.2</c>),
-/// leaving default <c>M0</c>–<c>M2a</c> strict gates (<c>1</c> draw call, <c>&lt; 35 MiB</c>) untouched.
+/// leaving default <c>M0</c>–<c>M2a</c> strict gates (<c>1</c> draw call, <c>&lt; 45 MiB</c>) untouched.
 /// </summary>
 public readonly record struct SmokeCheckOptions(
     bool AwaitInitialImages = true,
@@ -28,7 +28,7 @@ public readonly record struct SmokeCheckOptions(
 /// </param>
 /// <param name="BridgeFactory">
 /// Optional factory wiring platform <see cref="IRaviaBridge"/> capabilities (e.g., <see cref="MacOsBridge.CreateDefault"/>).
-/// Left <c>null</c> by default so minimal apps avoid rooting optional OS bridge adapters and stay under the <c>35 MiB</c> NativeAOT budget.
+/// Left <c>null</c> by default so minimal apps avoid rooting optional OS bridge adapters and stay under the <c>45 MiB</c> NativeAOT budget.
 /// </param>
 /// <param name="MaxViewportBytes">Configured offscreen <c>&lt;GpuViewport&gt;</c> VRAM byte budget (defaults to <c>64 MiB</c> on desktop).</param>
 /// <param name="MaxVideoBytes">Configured <c>&lt;Video&gt;</c> GPU YUV texture VRAM byte budget (defaults to <c>64 MiB</c> on desktop).</param>

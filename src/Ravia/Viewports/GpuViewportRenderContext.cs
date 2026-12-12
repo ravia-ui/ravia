@@ -36,6 +36,8 @@ public ref struct GpuViewportRenderContext
     private GpuLoadOp _loadOp;
     private GpuDepthLoadOp _depthLoadOp;
     private bool _hasExplicitClear;
+    private bool _nativeProducerAttached;
+    private bool _nativeProducerRenderRequested;
 
     internal GpuViewportRenderContext(
         GpuViewportManager manager,
@@ -47,7 +49,9 @@ public ref struct GpuViewportRenderContext
         float logicalHeight,
         float dpiScale,
         uint deviceEpoch,
-        bool hasDepthAttachment)
+        bool hasDepthAttachment,
+        uint sampleCount = 1,
+        bool nativeProducerAttached = false)
     {
         _manager = manager;
         _backend = backend;
@@ -59,6 +63,9 @@ public ref struct GpuViewportRenderContext
         DpiScale = dpiScale;
         DeviceEpoch = deviceEpoch;
         HasDepthAttachment = hasDepthAttachment;
+        SampleCount = sampleCount;
+        _nativeProducerAttached = nativeProducerAttached;
+        _nativeProducerRenderRequested = false;
 
         _currentPipeline = GpuPipelineHandle.None;
         _currentVertexBuffer = GpuBufferHandle.None;
@@ -105,6 +112,12 @@ public ref struct GpuViewportRenderContext
     /// <summary>True when this viewport target was created with <see cref="GpuViewportDepthFormat.Depth24Plus"/>.</summary>
     public bool HasDepthAttachment { get; }
 
+    /// <summary>MSAA sample count of this viewport target (<c>1</c> or <c>4</c>).</summary>
+    public uint SampleCount { get; }
+
+    /// <summary>True when a native producer is attached to the current viewport handle (see <see cref="AttachNativeProducer"/>).</summary>
+    public readonly bool IsNativeProducerAttached => _nativeProducerAttached;
+
     /// <summary>Number of draw commands currently recorded in this pass.</summary>
     public int CommandCount => _manager.RecordedCommandCount;
 
@@ -116,6 +129,7 @@ public ref struct GpuViewportRenderContext
     internal GpuLoadOp LoadOp => _loadOp;
     internal GpuDepthLoadOp DepthLoadOp => _depthLoadOp;
     internal bool HasRecordedPassWork => _hasExplicitClear || _manager.RecordedCommandCount > 0;
+    internal readonly bool NativeProducerRenderRequested => _nativeProducerRenderRequested;
 
     /// <summary>Clears the offscreen color target (and optionally depth buffer when enabled) at pass start.</summary>
     public void Clear(float r, float g, float b, float a, float clearDepth = 1f)
@@ -131,8 +145,15 @@ public ref struct GpuViewportRenderContext
     }
 
     /// <summary>Preserves the offscreen color target (and optionally depth buffer) from the previous pass.</summary>
+    /// <exception cref="InvalidOperationException">The viewport is multisampled (<see cref="SampleCount"/> <c>4</c>).</exception>
     public void PreservePrevious(bool preserveDepth = true)
     {
+        if (SampleCount > 1)
+        {
+            throw new InvalidOperationException(
+                "PreservePrevious is not available on 4x MSAA viewports: multisampled attachments are discarded after resolve.");
+        }
+
         _loadOp = GpuLoadOp.Load;
         _depthLoadOp = HasDepthAttachment
             ? (preserveDepth ? GpuDepthLoadOp.Load : GpuDepthLoadOp.Clear)
@@ -140,9 +161,68 @@ public ref struct GpuViewportRenderContext
         _hasExplicitClear = true;
     }
 
-    /// <summary>Compiles and registers a custom WGSL render pipeline on the shared GPU device (cold path).</summary>
-    public GpuPipelineHandle CreatePipeline(in GpuPipelineDescriptor descriptor) =>
-        _manager.CreatePipelineLocked(_backend, in descriptor);
+    /// <summary>
+    /// Compiles and registers a custom WGSL render pipeline on the shared GPU device (cold path). A
+    /// <see cref="GpuPipelineDescriptor.SampleCount"/> of <c>0</c> targets this viewport's <see cref="SampleCount"/>.
+    /// </summary>
+    public GpuPipelineHandle CreatePipeline(in GpuPipelineDescriptor descriptor)
+    {
+        if (descriptor.SampleCount != 0)
+        {
+            return _manager.CreatePipelineLocked(_backend, in descriptor);
+        }
+
+        GpuPipelineDescriptor matched = descriptor with { SampleCount = SampleCount };
+        return _manager.CreatePipelineLocked(_backend, in matched);
+    }
+
+    /// <summary>
+    /// Attaches (or with <see cref="GpuNativeProducerKind.None"/>, detaches) a native producer that renders
+    /// directly into this viewport's texture. Returns <c>false</c> when the backend, native build, or GPU does
+    /// not support it or rejects the arguments. The attachment survives resizes and purges but not handle
+    /// recreation (options change, device loss, backend rebind): check <see cref="IsNativeProducerAttached"/>.
+    /// </summary>
+    public bool AttachNativeProducer(GpuNativeProducerKind kind, in GpuNativeProducerArgs args)
+    {
+        // Native detaches the current producer before building the new one, so treat the viewport
+        // as detached until the attach succeeds (also if the backend throws).
+        _nativeProducerAttached = false;
+        bool attached = _manager.AttachNativeProducerLocked(_backend, ViewportHandle, kind, in args);
+        _nativeProducerAttached = attached && kind != GpuNativeProducerKind.None;
+        return attached;
+    }
+
+    /// <summary>
+    /// Renders the attached native producer into this viewport for this pass, in place of recorded draws.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No producer is attached, or draws or a clear were recorded.</exception>
+    public void RenderNativeProducer()
+    {
+        if (!_nativeProducerAttached)
+        {
+            throw new InvalidOperationException("No native producer is attached to this viewport; call AttachNativeProducer first.");
+        }
+
+        ThrowIfMixedWithProducer();
+        _nativeProducerRenderRequested = true;
+    }
+
+    private readonly void ThrowIfMixedWithProducer()
+    {
+        if (_hasExplicitClear || _manager.RecordedCommandCount > 0)
+        {
+            throw new InvalidOperationException(
+                "A viewport pass cannot mix a native producer render with recorded draws, Clear, or PreservePrevious.");
+        }
+    }
+
+    internal readonly void ValidateProducerPass()
+    {
+        if (_nativeProducerRenderRequested)
+        {
+            ThrowIfMixedWithProducer();
+        }
+    }
 
     /// <summary>Destroys a previously compiled custom WGSL render pipeline.</summary>
     public void DestroyPipeline(GpuPipelineHandle handle) =>

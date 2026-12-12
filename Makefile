@@ -8,6 +8,9 @@ endif
 DOTNET_SLN := RaviaUi.slnx
 RUST_MANIFEST := $(firstword $(wildcard Cargo.toml native/Cargo.toml))
 M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
+# Opt-in Ravia.Three native flavour (`--features three`), built in its own (gitignored) target dir.
+RUST_THREE_ARGS := -p ravia_native --features three
+RUST_THREE_TARGET := native/target/three
 AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj
 
 .PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget bench ci clean
@@ -44,6 +47,7 @@ build-release: ## Build C# solution (and Rust native workspace if present) in Re
 check: ## Type-check C# and Rust targets without full packaging
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo check --manifest-path $(RUST_MANIFEST) --workspace --all-targets; \
+		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets; \
 	fi
 	@if [ -n "$(DOTNET_SLN)" ]; then \
 		dotnet build $(DOTNET_SLN) --no-restore; \
@@ -55,6 +59,9 @@ check-rust-mobile: ## Cross-check ravia_native & M6b Rust crates for iOS, iOS Si
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-apple-ios-sim
 	env -u CARGO_TARGET_DIR cargo check --manifest-path $(RUST_MANIFEST) -p ravia_native --lib --target aarch64-linux-android
+	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --lib --target aarch64-apple-ios
+	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --lib --target aarch64-apple-ios-sim
+	env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo check --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --lib --target aarch64-linux-android
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios; \
 		env -u CARGO_TARGET_DIR cargo check --manifest-path $(M6B_RUST_MANIFEST) -p ravia_m6b_fixture --lib --target aarch64-apple-ios-sim; \
@@ -155,6 +162,7 @@ fmt-check: ## Verify C# and Rust formatting without modifying files
 lint: ## Run strict analyzers / clippy (warnings are errors)
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings; \
+		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo clippy --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --all-targets -- -D warnings; \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo clippy --manifest-path $(M6B_RUST_MANIFEST) --all-targets -- -D warnings; \
@@ -168,6 +176,7 @@ lint: ## Run strict analyzers / clippy (warnings are errors)
 test: ## Run all C# and Rust unit/integration tests
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		cargo test --manifest-path $(RUST_MANIFEST) --workspace; \
+		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo test --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS); \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo test --manifest-path $(M6B_RUST_MANIFEST); \
@@ -212,6 +221,7 @@ coverage: ## Run tests with line coverage gate (>= $(COVERAGE_MIN)%)
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
 		command -v cargo-llvm-cov >/dev/null 2>&1 || { echo "error: cargo-llvm-cov not installed (run: cargo install cargo-llvm-cov --locked)"; exit 1; }; \
 		cargo llvm-cov --manifest-path $(RUST_MANIFEST) --workspace --summary-only --fail-under-lines $(COVERAGE_MIN); \
+		env CARGO_TARGET_DIR=$(RUST_THREE_TARGET) cargo llvm-cov --manifest-path $(RUST_MANIFEST) $(RUST_THREE_ARGS) --summary-only --fail-under-lines $(COVERAGE_MIN); \
 	fi
 	@if [ -f "$(M6B_RUST_MANIFEST)" ]; then \
 		env -u CARGO_TARGET_DIR cargo llvm-cov --manifest-path $(M6B_RUST_MANIFEST) --summary-only --fail-under-lines $(COVERAGE_MIN); \

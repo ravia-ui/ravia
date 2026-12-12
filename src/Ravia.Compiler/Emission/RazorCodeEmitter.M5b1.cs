@@ -17,6 +17,9 @@ internal sealed partial class RazorCodeEmitter
             "OnPanStart" => "PanStart",
             "OnPanUpdate" => "PanUpdate",
             "OnPanEnd" => "PanEnd",
+            "OnSecondaryPanStart" => "SecondaryPanStart",
+            "OnSecondaryPanUpdate" => "SecondaryPanUpdate",
+            "OnSecondaryPanEnd" => "SecondaryPanEnd",
             "OnDoubleTap" => "DoubleTap",
             "OnLongPress" => "LongPress",
             "OnDragStart" => "DragStart",
@@ -73,6 +76,9 @@ internal sealed partial class RazorCodeEmitter
                 case "PanStart":
                 case "PanUpdate":
                 case "PanEnd":
+                case "SecondaryPanStart":
+                case "SecondaryPanUpdate":
+                case "SecondaryPanEnd":
                 case "DoubleTap":
                 case "LongPress":
                     return true;
@@ -99,6 +105,7 @@ internal sealed partial class RazorCodeEmitter
         bool hasPan = false;
         bool hasDoubleTap = false;
         bool hasLongPress = false;
+        bool hasSecondaryPan = false;
         for (int i = 0; i < boundEvents.Count; i++)
         {
             switch (boundEvents[i].EventKind)
@@ -119,19 +126,25 @@ internal sealed partial class RazorCodeEmitter
                 case "LongPress":
                     hasLongPress = true;
                     break;
+                case "SecondaryPanStart":
+                case "SecondaryPanUpdate":
+                case "SecondaryPanEnd":
+                    hasSecondaryPan = true;
+                    break;
             }
         }
 
-        if (!hasPinch && !hasPan && !hasDoubleTap && !hasLongPress)
+        if (!hasPinch && !hasPan && !hasDoubleTap && !hasLongPress && !hasSecondaryPan)
         {
             return;
         }
 
-        var parts = new List<string>(5);
+        var parts = new List<string>(6);
         if (hasPinch) parts.Add("global::Ravia.GestureCapabilities.Pinch");
         if (hasPan) parts.Add("global::Ravia.GestureCapabilities.Pan");
         if (hasDoubleTap) parts.Add("global::Ravia.GestureCapabilities.DoubleTap");
         if (hasLongPress) parts.Add("global::Ravia.GestureCapabilities.LongPress");
+        if (hasSecondaryPan) parts.Add("global::Ravia.GestureCapabilities.SecondaryPan");
         string baseCaps = string.Join(" | ", parts);
 
         string capsExpr = baseCaps;

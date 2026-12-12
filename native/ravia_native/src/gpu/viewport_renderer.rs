@@ -5,7 +5,8 @@ use std::ffi::c_void;
 use crate::abi::RaviaStatus;
 use crate::abi_viewport::{
     RaviaGpuBufferHandle, RaviaGpuDrawCmd, RaviaGpuPipelineDesc, RaviaGpuPipelineHandle,
-    RaviaViewportHandle, RaviaViewportOptions, RaviaViewportPassDesc, RaviaViewportStats,
+    RaviaNativeProducerArgs, RaviaViewportHandle, RaviaViewportOptions, RaviaViewportPassDesc,
+    RaviaViewportStats,
 };
 
 #[cfg(test)]
@@ -36,34 +37,57 @@ impl super::SharedRenderer {
         self.viewports.create_viewport(options)
     }
 
-    /// Attaches an internal Rust [`ViewportProducer`] to a viewport handle (`M3b`/`M3c`).
+    /// Attaches (or with `None`, detaches) an in-process Rust [`ViewportProducer`] on a viewport
+    /// handle; a replaced producer receives `on_detached`.
     ///
     /// # Errors
     /// Propagates [`super::viewport::ViewportRegistry::set_producer`] errors.
     pub fn set_viewport_producer(
         &mut self,
         handle: RaviaViewportHandle,
-        producer: Box<dyn ViewportProducer>,
+        producer: Option<Box<dyn ViewportProducer>>,
     ) -> Result<(), RaviaStatus> {
         self.viewports.set_producer(handle, producer)
     }
 
-    /// Executes an attached Rust [`ViewportProducer`] directly into the viewport's offscreen texture.
+    /// Builds and attaches the native producer for `kind` (`PRODUCER_KIND_*`) on a viewport handle.
+    ///
+    /// # Errors
+    /// Propagates [`super::viewport::ViewportRegistry::attach_producer`] errors.
+    pub fn attach_viewport_producer(
+        &mut self,
+        handle: RaviaViewportHandle,
+        kind: u32,
+        args: &RaviaNativeProducerArgs,
+    ) -> Result<(), RaviaStatus> {
+        self.viewports.attach_producer(handle, kind, args)
+    }
+
+    /// Renders the attached native producer directly into the viewport's offscreen texture.
     ///
     /// # Errors
     /// Propagates [`super::viewport::ViewportRegistry::execute_producer`] errors.
-    pub fn execute_viewport_producer(
+    pub fn render_viewport_producer(
         &mut self,
         handle: RaviaViewportHandle,
         dpi_scale: f32,
     ) -> Result<(), RaviaStatus> {
-        if self
-            .viewports
-            .execute_producer(&self.device, &self.queue, handle, dpi_scale)?
-        {
+        if self.viewports.execute_producer(
+            &self.device,
+            &self.queue,
+            handle,
+            dpi_scale,
+            self.device_key,
+        )? {
             self.cached_frame_invalidated = true;
         }
         Ok(())
+    }
+
+    /// Process-unique identity of this renderer's GPU device (see `ViewportProducerFrame::device_key`).
+    #[must_use]
+    pub const fn device_key(&self) -> u64 {
+        self.device_key
     }
 
     /// Allocates or resizes an offscreen viewport texture pair.
@@ -89,6 +113,11 @@ impl super::SharedRenderer {
             self.cached_frame_invalidated = true;
         }
         res
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn override_viewport_msaa4_support(&mut self, supported: bool) {
+        self.viewports.override_msaa4_support(supported);
     }
 
     #[cfg(test)]

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Ready for `F0` (`M10.0` Pre-Wave sync & fork lock) |
+| **Status** | 🟡 `F0a` awaiting Approval 1 (branch `lane/f-m10-0`); next `F0b` |
 | **Owned Paths (Read/Write)** | `native/ravia_three/`, `src/Ravia.Three/`, `src/Ravia.Three.Addons/`, `src/Ravia.Three.Analyzers/`, `src/Ravia.Three.Web/` (`F7`), `src/Ravia.Native.Three.*/`, `tests/Ravia.Three.Tests/`, `samples/Ravia.Samples.M10*/`, `tools/three-reference/`, `learn/src/content/docs/three/`, `learn/snippets/Ravia.Learn.Snippets/LaneF*Snippets.cs`, `.agents/skills/ravia-three/`, `doc/plans/m10*.plan.md` / `.review.md` (**gitignored, local-only: always written to the main checkout**, see §2.2), `doc/roadmap/three-api-coverage.md`, `doc/roadmap/milestones/m10.md`, and this file |
 | **Shared Files (`F0` only, or integrator while landing on `main`)** | `RaviaUi.slnx`, `native/Cargo.toml`, `native/Cargo.lock`, `native/ravia_native/` (`Cargo.toml`, `ffi_three.rs`, `gpu/three_producer.rs`, viewport ABI files), `src/Ravia/Viewports/`, `src/Ravia.Gpu/` (viewport interop), `src/Ravia.Compiler/` (`<GpuViewport>` emitter), `tools/pack-nuget.sh`, `Makefile`, `learn/astro.config.mjs`, docfx config, `doc/roadmap/roadmap.md`, `doc/roadmap/progress.md` — see [architecture §12.2](../ravia-three-3d-roadmap.md#122-shared-files-outside-lane-f-touched-only-in-f0-or-by-the-integrator-at-merge-time) |
 | **Off-Limits (Read-Only)** | Everything else, notably other lanes' owned paths (`src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `src/Ravia.Web*/` outside `F7`) |
@@ -12,12 +12,14 @@
 
 ## 1. Step Queue & Checklist
 
-One step = one worktree + one branch + two operator approvals (worktree result, then manual test on `main`) + one squashed commit on `main` (§2). Steps run in this order: `F0` → `F1` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
+One step = one worktree + one branch + two operator approvals (worktree result, then manual test on `main`) + one squashed commit on `main` (§2). Steps run in this order: `F0a` → `F0b` → `F1` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
 
-- [ ] **`F0` — `M10.0` Pre-Wave sync & fork lock** (`lane/f-m10-0`, worktree `.worktrees/lane-f`)
-  - Lock forks `T1`–`T13` with the user in `m10.md` §0. Settle `T13` (zero-layout-node 3D child components).
-  - Empty projects + `native/ravia_three` crate + `three` Cargo feature and adapter; viewport ABI MSAA + native producer registration; `<GpuViewport>` gesture-registration emitter fix; `pack-nuget.sh` + `Makefile` `--features three`.
+- [x] **`F0a` — `M10.0a` Pre-Wave sync: ABI & seams** (`lane/f-m10-0`, worktree `.worktrees/lane-f`) — implemented and reviewed 2026-12-12 (dual-lens review + `spec-auditor` clear); awaiting Approval 1
+  - Forks `T1`–`T13` locked 2026-12-12 (`m10.md` §0); `T13` needs no core change.
+  - Viewport MSAA + native producer registration; `ravia_three` crate + `three` feature/adapter; `<GpuViewport>` gesture-registration fix + `OnSecondaryPan*`; empty projects + macOS M10 sample; `Makefile` three-feature gates.
   - **Requires** no active Lane A or Lane B worktree (it touches their files).
+- [ ] **`F0b` — `M10.0b` Pre-Wave sync: three flavour packaging** (`lane/f-m10-0b`, worktree `.worktrees/lane-f`)
+  - `native/target-three` flavour (`Directory.Build.targets`, Host.iOS/Android csprojs), `Ravia.Native.Three.<rid>`, `pack-nuget.sh --include-three`, M10 iOS/Android heads.
 - [ ] **`F1` — `M10a` Core scene graph, math & first pixels** (`lane/f-m10a`)
 - [ ] **`F2` — `M10b` Lights, PBR, textures, shadows & environment** (`lane/f-m10b`)
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
@@ -50,7 +52,7 @@ Agents never squash onto `main`, commit on `main`, or push without the matching 
 
 | Step | Worktree path | Branch |
 |---|---|---|
-| `F0` | `.worktrees/lane-f` | `lane/f-m10-0` |
+| `F0a` / `F0b` | `.worktrees/lane-f` | `lane/f-m10-0` / `lane/f-m10-0b` |
 | `F1` / `F2` | `.worktrees/lane-f` | `lane/f-m10a` / `lane/f-m10b` |
 | `F3a` | `.worktrees/lane-f` | `lane/f-m10c` |
 | `F3b` (parallel) | `.worktrees/lane-f2` | `lane/f-m10d` |

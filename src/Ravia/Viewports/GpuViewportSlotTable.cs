@@ -34,6 +34,11 @@ public sealed class GpuViewportSlotTable
         public bool BudgetExceeded;
         public bool DirtyInLastCachedRedraw;
         public bool HasExternalBacking;
+
+        // Native producer attachment: valid only while both match the live handle and device epoch,
+        // so handle recreation (options change, device loss, rebind) implicitly requires a re-attach.
+        public GpuViewportHandle AttachedProducerHandle;
+        public uint AttachedProducerEpoch;
     }
 
     private ViewportSlot[] _slots = new ViewportSlot[InitialCapacity];
