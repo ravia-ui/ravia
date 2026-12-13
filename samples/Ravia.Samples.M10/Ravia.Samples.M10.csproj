@@ -5,6 +5,8 @@
     <RootNamespace>Ravia.Samples.M10</RootNamespace>
     <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Copy (JIT) or statically link (NativeAOT) the three-flavour engine for the Kind = Three viewport. -->
+    <RaviaNativeFlavor>three</RaviaNativeFlavor>
     <OptimizationPreference>Size</OptimizationPreference>
     <EventSourceSupport>false</EventSourceSupport>
     <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>

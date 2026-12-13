@@ -1,0 +1,86 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaNativeThreeOsxTargetsImported)' != 'true'">
+    <_RaviaNativeThreeOsxTargetsImported>true</_RaviaNativeThreeOsxTargetsImported>
+    <_RaviaNativeThreeOsxTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</_RaviaNativeThreeOsxTargetPlatform>
+    <_RaviaNativeThreeOsxStaticLib>$(MSBuildThisFileDirectory)../native/osx-arm64/libravia_native.a</_RaviaNativeThreeOsxStaticLib>
+    <_RaviaNativeThreeOsxEffectiveRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_RaviaNativeThreeOsxEffectiveRid>
+    <_RaviaNativeThreeOsxEffectiveRid Condition="'$(_RaviaNativeThreeOsxEffectiveRid)' == '' and '$(NETCoreSdkPortableRuntimeIdentifier)' != ''">$(NETCoreSdkPortableRuntimeIdentifier)</_RaviaNativeThreeOsxEffectiveRid>
+    <_RaviaNativeThreeOsxEffectiveRid Condition="'$(_RaviaNativeThreeOsxEffectiveRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">osx-arm64</_RaviaNativeThreeOsxEffectiveRid>
+    <_RaviaNativeThreeOsxEffectiveRid Condition="'$(_RaviaNativeThreeOsxEffectiveRid)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">osx-x64</_RaviaNativeThreeOsxEffectiveRid>
+  </PropertyGroup>
+
+  <!-- Same contract as the base package: arm64-only payload. -->
+  <Target Name="_VerifyRaviaNativeThreeOsxArchitecture"
+          BeforeTargets="BeforeBuild;IlcCompile;ComputeResolvedFilesToPublishList"
+          Condition="'$(RaviaRepoRoot)' == '' and '$(TargetFramework)' != '' and '$(_RaviaNativeThreeOsxTargetPlatform)' == '' and '$(_RaviaNativeThreeOsxEffectiveRid)' != '' and $(_RaviaNativeThreeOsxEffectiveRid.StartsWith('osx')) and '$(_RaviaNativeThreeOsxEffectiveRid)' != 'osx-arm64'">
+    <Error Text="Ravia.Native.Three.osx-arm64 supports macOS Apple Silicon (osx-arm64) only; target RuntimeIdentifier '$(_RaviaNativeThreeOsxEffectiveRid)' is not supported by this package." />
+  </Target>
+
+  <!-- Static NativeAOT linking of the three-flavour engine (the base package's group is guarded off by RaviaNativeFlavor). -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeThreeOsxTargetPlatform)' == '' and '$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(_RaviaNativeThreeOsxEffectiveRid)' == 'osx-arm64' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_RaviaNativeThreeOsxStaticLib)')">
+    <DirectPInvoke Include="ravia_native" />
+    <NativeLibrary Include="$(_RaviaNativeThreeOsxStaticLib)" />
+    <LinkerArg Include="-Wl,-framework,Metal" />
+    <LinkerArg Include="-Wl,-framework,QuartzCore" />
+    <LinkerArg Include="-Wl,-framework,AppKit" />
+    <LinkerArg Include="-Wl,-framework,CoreGraphics" />
+    <LinkerArg Include="-Wl,-framework,CoreText" />
+    <LinkerArg Include="-Wl,-framework,CoreFoundation" />
+    <LinkerArg Include="-Wl,-framework,CoreVideo" />
+    <LinkerArg Include="-Wl,-framework,ImageIO" />
+    <LinkerArg Include="-Wl,-framework,IOSurface" />
+    <LinkerArg Include="-Wl,-framework,Foundation" />
+    <LinkerArg Include="-lobjc" />
+    <LinkerArg Include="-liconv" />
+  </ItemGroup>
+
+  <!--
+    Both packages ship runtimes/osx-arm64/native/libravia_native.dylib. Keep only this package's copy: drop every
+    libravia_native.dylib copy-local / publish asset that does not come from Ravia.Native.Three.osx-arm64.
+  -->
+  <Target Name="_RaviaNativeThreeOsxDropBaseRuntimeAsset"
+          AfterTargets="ResolvePackageAssets;ResolveLockFileCopyLocalFiles;_ResolveCopyLocalAssetsForPublish"
+          Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeThreeOsxTargetPlatform)' == ''">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' and '%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' != 'Ravia.Native.Three.osx-arm64'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+                            Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' and '%(NativeCopyLocalItems.NuGetPackageId)' != 'Ravia.Native.Three.osx-arm64'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != 'Ravia.Native.Three.osx-arm64'" />
+      <_ResolvedCopyLocalPublishAssets Remove="@(_ResolvedCopyLocalPublishAssets)"
+                                       Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' and '%(_ResolvedCopyLocalPublishAssets.NuGetPackageId)' != 'Ravia.Native.Three.osx-arm64'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Never ship a sidecar libravia_native.dylib alongside a statically linked NativeAOT binary. -->
+  <Target Name="_RaviaNativeThreeOsxRemoveDynamicLibForAot"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeThreeOsxTargetPlatform)' == '' and '$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(_RaviaNativeThreeOsxEffectiveRid)' == 'osx-arm64'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Defense-in-depth: never allow the macOS dylib into iOS or Android outputs. -->
+  <Target Name="_RaviaNativeThreeOsxStripOnMobile"
+          AfterTargets="_GetCopyToOutputDirectoryItemsFromTransitiveProjectReferences;GetCopyToOutputDirectoryItems;ComputeResolvedFilesToPublishList;_ComputeNativeReferences"
+          BeforeTargets="CopyFilesToOutputDirectory;_ComputeDynamicLibrariesToReidentify"
+          Condition="'$(_RaviaNativeThreeOsxTargetPlatform)' == 'ios' or '$(_RaviaNativeThreeOsxTargetPlatform)' == 'android'">
+    <ItemGroup>
+      <_SourceItemsToCopyToOutputDirectory Remove="@(_SourceItemsToCopyToOutputDirectory)"
+                                           Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib'" />
+      <_SourceItemsToCopyToOutputDirectoryAlways Remove="@(_SourceItemsToCopyToOutputDirectoryAlways)"
+                                                 Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib'" />
+      <ContentWithTargetPath Remove="@(ContentWithTargetPath)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib'" />
+      <_FileNativeReference Remove="@(_FileNativeReference)"
+                            Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib'" />
+      <NativeReference Remove="@(NativeReference)"
+                       Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib'" />
+    </ItemGroup>
+  </Target>
+</Project>

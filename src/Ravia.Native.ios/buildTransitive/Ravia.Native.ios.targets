@@ -8,7 +8,8 @@
     <_RaviaNativeIosStaticLib>$(_RaviaNativeIosXcframework)/$(_RaviaNativeIosSliceDir)/libravia_native.a</_RaviaNativeIosStaticLib>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosStaticLib)')">
+  <!-- Ravia.Native.Three.ios replaces this engine when RaviaNativeFlavor=three. -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaNativeFlavor)' != 'three' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosStaticLib)')">
     <DirectPInvoke Include="ravia_native" />
     <NativeReference Include="$(_RaviaNativeIosStaticLib)">
       <Kind>Static</Kind>
@@ -19,7 +20,7 @@
 
   <Target Name="_RaviaNativeIosExportSymbols"
           BeforeTargets="_ComputeLinkNativeExecutableInputs"
-          Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosStaticLib)')">
+          Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaNativeFlavor)' != 'three' and '$(_RaviaNativeIosTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and Exists('$(_RaviaNativeIosStaticLib)')">
     <ItemGroup>
       <_ProcessedReferenceNativeSymbol Condition="'$(_ExportSymbolsExplicitly)' == 'true'" Include="_ravia_%2A" />
     </ItemGroup>

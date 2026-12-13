@@ -16,8 +16,8 @@
     <Error Text="Ravia.Native.osx-arm64 supports macOS Apple Silicon (osx-arm64) only; target RuntimeIdentifier '$(_RaviaNativeOsxEffectiveRid)' is not supported by this package." />
   </Target>
 
-  <!-- Static NativeAOT linking on macOS arm64 desktop Exe targets in NuGet mode. -->
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeOsxTargetPlatform)' == '' and '$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(_RaviaNativeOsxEffectiveRid)' == 'osx-arm64' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_RaviaNativeOsxStaticLib)')">
+  <!-- Static NativeAOT linking on macOS arm64 desktop Exe targets in NuGet mode (Ravia.Native.Three.osx-arm64 replaces it when RaviaNativeFlavor=three). -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaNativeFlavor)' != 'three' and '$(_RaviaNativeOsxTargetPlatform)' == '' and '$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(_RaviaNativeOsxEffectiveRid)' == 'osx-arm64' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(_RaviaNativeOsxStaticLib)')">
     <DirectPInvoke Include="ravia_native" />
     <NativeLibrary Include="$(_RaviaNativeOsxStaticLib)" />
     <LinkerArg Include="-Wl,-framework,Metal" />

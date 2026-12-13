@@ -3,6 +3,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- Load the three-flavour engine (native/target/three/<profile>/) instead of the default one. -->
+    <RaviaNativeFlavor>three</RaviaNativeFlavor>
   </PropertyGroup>
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
@@ -22,6 +24,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
     <ProjectReference Include="../../src/Ravia.Three/Ravia.Three.csproj" />
     <ProjectReference Include="../../src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />

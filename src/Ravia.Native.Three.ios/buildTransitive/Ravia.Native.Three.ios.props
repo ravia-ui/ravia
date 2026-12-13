@@ -1,0 +1,7 @@
+<Project>
+  <!-- Selects the three-flavour engine; the base Ravia.Native.ios targets see this value and stand down. -->
+  <PropertyGroup Condition="'$(_RaviaNativeThreeIosPropsImported)' != 'true'">
+    <_RaviaNativeThreeIosPropsImported>true</_RaviaNativeThreeIosPropsImported>
+    <RaviaNativeFlavor Condition="'$(RaviaNativeFlavor)' == ''">three</RaviaNativeFlavor>
+  </PropertyGroup>
+</Project>

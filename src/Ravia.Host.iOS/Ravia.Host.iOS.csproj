@@ -15,19 +15,27 @@
     <RaviaIosProfile Condition="'$(RaviaIosProfile)' == ''">debug</RaviaIosProfile>
     <RaviaIosUseXcframework Condition="'$(RaviaIosUseXcframework)' == '' and '$(Configuration)' == 'Release'">true</RaviaIosUseXcframework>
     <RaviaIosUseXcframework Condition="'$(RaviaIosUseXcframework)' == ''">false</RaviaIosUseXcframework>
-    <RaviaIosStaticLib>$(MSBuildThisFileDirectory)../../native/target/$(RaviaIosRustTriple)/$(RaviaIosProfile)/libravia_native.a</RaviaIosStaticLib>
-    <RaviaIosXcframework>$(MSBuildThisFileDirectory)../../native/target/xcframework/$(RaviaIosProfile)/ravia_native.xcframework</RaviaIosXcframework>
+    <!-- RaviaNativeFlavor=three (passed by the M10 iOS head): build/link the engine with the three cargo feature into native/target/three/. -->
+    <RaviaIosTargetRoot Condition="'$(RaviaNativeFlavor)' == 'three'">$(MSBuildThisFileDirectory)../../native/target/three</RaviaIosTargetRoot>
+    <RaviaIosTargetRoot Condition="'$(RaviaIosTargetRoot)' == ''">$(MSBuildThisFileDirectory)../../native/target</RaviaIosTargetRoot>
+    <RaviaIosCargoExtraArgs Condition="'$(RaviaNativeFlavor)' == 'three'"> --extra-args &quot;--features three&quot;</RaviaIosCargoExtraArgs>
+    <RaviaIosCargoEnv Condition="'$(RaviaNativeFlavor)' == 'three'">RAVIA_CARGO_TARGET_DIR=$(RaviaIosTargetRoot)</RaviaIosCargoEnv>
+    <!-- Keep flavour builds apart from default builds of this project (no shared obj/ or bin/). -->
+    <IntermediateOutputPath Condition="'$(RaviaNativeFlavor)' == 'three'">obj/three/$(Configuration)/</IntermediateOutputPath>
+    <OutputPath Condition="'$(RaviaNativeFlavor)' == 'three'">bin/three/$(Configuration)/</OutputPath>
+    <RaviaIosStaticLib>$(RaviaIosTargetRoot)/$(RaviaIosRustTriple)/$(RaviaIosProfile)/libravia_native.a</RaviaIosStaticLib>
+    <RaviaIosXcframework>$(RaviaIosTargetRoot)/xcframework/$(RaviaIosProfile)/ravia_native.xcframework</RaviaIosXcframework>
     <RaviaIosXcframeworkSliceDir Condition="'$(RaviaIosRid)' == 'ios-arm64'">ios-arm64</RaviaIosXcframeworkSliceDir>
     <RaviaIosXcframeworkSliceDir Condition="'$(RaviaIosXcframeworkSliceDir)' == ''">ios-arm64-simulator</RaviaIosXcframeworkSliceDir>
     <RaviaIosXcframeworkStaticLib>$(RaviaIosXcframework)/$(RaviaIosXcframeworkSliceDir)/libravia_native.a</RaviaIosXcframeworkStaticLib>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
-    <ProjectReference Include="../Ravia/Ravia.csproj" />
-    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
-    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
-    <ProjectReference Include="../Ravia.Native.ios/Ravia.Native.ios.csproj" Private="false" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Native.ios/Ravia.Native.ios.csproj" Private="false" GlobalPropertiesToRemove="RaviaNativeFlavor" />
   </ItemGroup>
 
   <ItemGroup>
@@ -37,6 +45,8 @@
     <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
     <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
     <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/Cargo.toml" Condition="'$(RaviaNativeFlavor)' == 'three'" />
+    <RaviaIosRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/src/**/*" Condition="'$(RaviaNativeFlavor)' == 'three'" />
   </ItemGroup>
 
   <Target Name="BuildRaviaNativeIosSingleSlice"
@@ -44,7 +54,7 @@
           Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaIosUseXcframework)' != 'true'"
           Inputs="@(RaviaIosRustInputs)"
           Outputs="$(RaviaIosStaticLib)">
-    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid &quot;$(RaviaIosRid)&quot; --profile &quot;$(RaviaIosProfile)&quot; --crate-type staticlib" />
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os ios --rid &quot;$(RaviaIosRid)&quot; --profile &quot;$(RaviaIosProfile)&quot; --crate-type staticlib$(RaviaIosCargoExtraArgs)" EnvironmentVariables="$(RaviaIosCargoEnv)" />
   </Target>
 
   <Target Name="BuildRaviaNativeIosXcframework"
@@ -52,7 +62,7 @@
           Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaIosUseXcframework)' == 'true'"
           Inputs="@(RaviaIosRustInputs)"
           Outputs="$(RaviaIosXcframework)/Info.plist">
-    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/build-rust-xcframework.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --framework-name ravia_native --kind static --profile &quot;$(RaviaIosProfile)&quot; --output &quot;$(RaviaIosXcframework)&quot;" />
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/build-rust-xcframework.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --framework-name ravia_native --kind static --profile &quot;$(RaviaIosProfile)&quot; --output &quot;$(RaviaIosXcframework)&quot;$(RaviaIosCargoExtraArgs)" EnvironmentVariables="$(RaviaIosCargoEnv)" />
   </Target>
 
   <ItemGroup Condition="'$(RaviaPackNuGet)' != 'true'">
@@ -68,6 +78,20 @@
       <Frameworks>Metal QuartzCore CoreGraphics CoreText CoreFoundation CoreVideo ImageIO IOSurface Foundation</Frameworks>
     </NativeReference>
   </ItemGroup>
+
+  <!--
+    A plain iOS library's NativeReference never reaches the app (only binding projects pack a .resources
+    sidecar), so repo-local app heads ask for it via this target (Directory.Build.targets,
+    _RaviaAddHostIosNativeReference), passing their RID as RaviaIosRid so the right slice is built and linked.
+  -->
+  <Target Name="GetRaviaIosNativeReferences"
+          DependsOnTargets="BuildRaviaNativeIosSingleSlice;BuildRaviaNativeIosXcframework"
+          Condition="'$(RaviaPackNuGet)' != 'true'"
+          Returns="@(_RaviaIosExportedNativeReference)">
+    <ItemGroup>
+      <_RaviaIosExportedNativeReference Include="@(NativeReference)" Condition="'%(Filename)' == 'libravia_native'" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="_RaviaHostIosExportSymbols"
           BeforeTargets="_ComputeLinkNativeExecutableInputs"

@@ -1,3 +1,5 @@
+using Ravia.Three;
+
 namespace Ravia.Samples.M10.Shared;
 
 /// <summary>Draws a triangle into a 4× MSAA viewport through the generic WGSL pipeline path.</summary>
@@ -59,6 +61,46 @@ public sealed class ClearProducerViewport : IGpuViewport
     }
 }
 
+/// <summary>
+/// Renders through the <c>ravia_three</c> renderer as a <see cref="GpuNativeProducerKind.Three"/> producer
+/// (three-flavour engine). Falls back to a plain grey clear when the loaded engine is the default flavour.
+/// </summary>
+public sealed class ThreeProducerViewport : IGpuViewport, IDisposable
+{
+    private readonly ThreeRenderer? _renderer;
+
+    /// <summary>Creates the native renderer up front so the page can show whether it is available.</summary>
+    public ThreeProducerViewport()
+    {
+        if (ThreeRenderer.TryCreate(out ThreeRenderer? renderer))
+        {
+            renderer.SetClearColor(0.42f, 0.16f, 0.62f, 1f);
+            _renderer = renderer;
+        }
+    }
+
+    /// <summary>Whether the three-flavour engine is loaded and the renderer was created.</summary>
+    public bool IsAvailable => _renderer is not null;
+
+    /// <inheritdoc />
+    public GpuViewportOptions Options => GpuViewportOptions.Default;
+
+    /// <inheritdoc />
+    public void Render(ref GpuViewportRenderContext context)
+    {
+        if (_renderer is null || (!context.IsNativeProducerAttached && !_renderer.TryAttach(ref context)))
+        {
+            context.Clear(0.4f, 0.4f, 0.4f, 1f);
+            return;
+        }
+
+        context.RenderNativeProducer();
+    }
+
+    /// <summary>Releases this handle to the native renderer (the viewport keeps it until it detaches).</summary>
+    public void Dispose() => _renderer?.Dispose();
+}
+
 /// <summary>Clears to a color that gesture handlers move around.</summary>
 public sealed class GestureColorViewport : IGpuViewport
 {
@@ -86,7 +128,7 @@ public sealed class GestureColorViewport : IGpuViewport
 /// <summary>Compile-time <c>[RaviaPreview]</c> factories for the M10 sample.</summary>
 public static class M10Previews
 {
-    /// <summary>Builds the M10.0 pre-wave seams page (MSAA, native producer, viewport gestures).</summary>
+    /// <summary>Builds the M10.0 pre-wave seams page (MSAA, native producers incl. Ravia.Three, viewport gestures).</summary>
     [RaviaPreview(Name = "M10PrewaveSeams", Group = "M10", Viewports = ["phone", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreatePrewaveSeams() => new PrewaveSeams();
 }

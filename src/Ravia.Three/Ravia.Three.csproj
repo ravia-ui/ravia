@@ -4,6 +4,13 @@
     <RootNamespace>Ravia.Three</RootNamespace>
     <PackageId>Ravia.Three</PackageId>
     <Description>Opt-in NativeAOT three.js-compatible 3D scene graph for Ravia UI, rendered natively on the shared wgpu device through &lt;GpuViewport&gt;.</Description>
+    <!-- Packs from a nuspec so each TFM group depends on its own Ravia.Native.Three.<rid> (plan E11); a nuspec can't make a .snupkg. -->
+    <IncludeSymbols>false</IncludeSymbols>
+    <NuspecFile>Ravia.Three.nuspec</NuspecFile>
+    <NuspecBasePath>$(MSBuildThisFileDirectory)</NuspecBasePath>
+    <RaviaThreeTargetProfile Condition="'$(Configuration)' == 'Release'">release</RaviaThreeTargetProfile>
+    <RaviaThreeTargetProfile Condition="'$(RaviaThreeTargetProfile)' == ''">debug</RaviaThreeTargetProfile>
+    <RaviaThreeTargetRoot>$(MSBuildThisFileDirectory)../../native/target/three</RaviaThreeTargetRoot>
   </PropertyGroup>
 
   <Import Project="../Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
@@ -19,5 +26,38 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <InternalsVisibleTo Include="Ravia.Three.Addons" />
     <InternalsVisibleTo Include="Ravia.Three.Tests" />
+    <!-- Pre-wave sample only (F0b, plan E8); never shipped. F1 replaces the internal renderer with the public WebGLRenderer. -->
+    <InternalsVisibleTo Include="Ravia.Samples.M10.Shared" Condition="'$(RaviaPackNuGet)' != 'true'" />
   </ItemGroup>
+
+  <Target Name="_SetRaviaThreeNuspecProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec">
+    <PropertyGroup>
+      <NuspecProperties>version=$(PackageVersion);configuration=$(Configuration);repoRoot=$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../..'))</NuspecProperties>
+    </PropertyGroup>
+  </Target>
+
+  <ItemGroup>
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.toml" />
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/Cargo.lock" />
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/Cargo.toml" />
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/Cargo.toml" />
+    <RaviaThreeRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/src/**/*" />
+  </ItemGroup>
+
+  <!--
+    Repo mode, desktop: builds the three-flavour engine (ravia_native with the three cargo feature) into native/target/three/<profile>/,
+    where projects that set RaviaNativeFlavor=three copy (JIT) or statically link (NativeAOT) it from (Directory.Build.targets).
+    Mirrors Ravia.Gpu's BuildRaviaNative for the default engine; mobile hosts build their own slices.
+  -->
+  <Target Name="BuildRaviaNativeThree"
+          BeforeTargets="BeforeBuild;GetCopyToOutputDirectoryItems"
+          Condition="'$(RaviaExcludeDesktopNativeLib)' != 'true' and '$(RaviaPackNuGet)' != 'true' and !$([MSBuild]::IsOSPlatform('Windows'))"
+          Inputs="@(RaviaThreeRustInputs)"
+          Outputs="$(RaviaThreeTargetRoot)/$(RaviaThreeTargetProfile)/libravia_native.a;$(RaviaThreeTargetRoot)/$(RaviaThreeTargetProfile)/$(RaviaDesktopNativeDynamicLib)">
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os desktop --profile &quot;$(RaviaThreeTargetProfile)&quot; --crate-type both --extra-args &quot;--features three&quot;"
+          EnvironmentVariables="RAVIA_CARGO_TARGET_DIR=$(RaviaThreeTargetRoot)" />
+  </Target>
 </Project>

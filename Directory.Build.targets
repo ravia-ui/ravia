@@ -4,6 +4,12 @@
     <RaviaNativeTargetProfile Condition="'$(Configuration)' == 'Release'">release</RaviaNativeTargetProfile>
     <RaviaNativeTargetProfile Condition="'$(RaviaNativeTargetProfile)' == ''">debug</RaviaNativeTargetProfile>
     <RaviaNativeTargetDir>$(MSBuildThisFileDirectory)native/target/$(RaviaNativeTargetProfile)</RaviaNativeTargetDir>
+    <!-- RaviaNativeFlavor: '' = default engine, 'three' = engine built with the three cargo feature (Ravia.Three) in native/target/three/. -->
+    <!-- Windows has no three-flavour build yet: it links the default engine and Ravia.Three's TryCreate returns false. -->
+    <RaviaNativeLinkDir Condition="'$(RaviaNativeFlavor)' == 'three' and !$([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildThisFileDirectory)native/target/three/$(RaviaNativeTargetProfile)</RaviaNativeLinkDir>
+    <RaviaNativeLinkDir Condition="'$(RaviaNativeLinkDir)' == ''">$(RaviaNativeTargetDir)</RaviaNativeLinkDir>
+    <_RaviaNativeCopyMode Condition="'$(RaviaNativeFlavor)' == 'three'">Always</_RaviaNativeCopyMode>
+    <_RaviaNativeCopyMode Condition="'$(_RaviaNativeCopyMode)' == ''">PreserveNewest</_RaviaNativeCopyMode>
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">libravia_native.dylib</RaviaDesktopNativeDynamicLib>
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">libravia_native.so</RaviaDesktopNativeDynamicLib>
     <RaviaDesktopNativeDynamicLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">ravia_native.dll</RaviaDesktopNativeDynamicLib>
@@ -25,12 +31,16 @@
                       GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 
+  <Target Name="_ValidateRaviaNativeFlavor" BeforeTargets="BeforeBuild" Condition="'$(RaviaNativeFlavor)' != '' and '$(RaviaNativeFlavor)' != 'three'">
+    <Error Code="RAVIA_FLAVOR" Text="Unknown RaviaNativeFlavor '$(RaviaNativeFlavor)'. Use an empty value (default engine) or 'three'." />
+  </Target>
+
   <Target Name="IncludeDesktopRaviaNativeDynamicLib"
           BeforeTargets="GetCopyToOutputDirectoryItems"
           Condition="'$(RaviaSkipNativeLib)' != 'true' and '$(PublishAot)' != 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and ('$(OutputType)' == 'Exe' or '$(IsTestProject)' == 'true' or $(MSBuildProjectName.EndsWith('.Tests')))">
-    <ItemGroup Condition="Exists('$(RaviaNativeTargetDir)/$(RaviaDesktopNativeDynamicLib)')">
-      <ContentWithTargetPath Include="$(RaviaNativeTargetDir)/$(RaviaDesktopNativeDynamicLib)">
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    <ItemGroup Condition="Exists('$(RaviaNativeLinkDir)/$(RaviaDesktopNativeDynamicLib)')">
+      <ContentWithTargetPath Include="$(RaviaNativeLinkDir)/$(RaviaDesktopNativeDynamicLib)">
+        <CopyToOutputDirectory>$(_RaviaNativeCopyMode)</CopyToOutputDirectory>
         <TargetPath>$(RaviaDesktopNativeDynamicLib)</TargetPath>
       </ContentWithTargetPath>
     </ItemGroup>
@@ -38,8 +48,8 @@
 
   <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(PublishAot)' == 'true' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == ''">
     <DirectPInvoke Include="ravia_native" />
-    <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeTargetDir)/libravia_native.a" />
-    <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeTargetDir)/ravia_native.lib" />
+    <NativeLibrary Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeLinkDir)/libravia_native.a" />
+    <NativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))" Include="$(RaviaNativeLinkDir)/ravia_native.lib" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(OutputType)' == 'Exe' and '$(RaviaTargetPlatform)' == 'ios'">
@@ -67,6 +77,35 @@
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
                              Condition="'%(Filename)%(Extension)' == 'libravia_native.dylib' or '%(Filename)%(Extension)' == 'libravia_native.so' or '%(Filename)%(Extension)' == 'ravia_native.dll'" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Repo-local iOS app heads (e.g. samples/*.iOS) link the engine their Ravia.Host.iOS reference built, in that
+    reference's flavour. NuGet consumers get it from Ravia.Native(.Three).ios instead.
+  -->
+  <ItemGroup Condition="'$(RaviaTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe' and '@(ProjectReference->AnyHaveMetadataValue('Filename', 'Ravia.Host.iOS'))' == 'true'">
+    <DirectPInvoke Include="ravia_native" />
+  </ItemGroup>
+
+  <Target Name="_RaviaAddHostIosNativeReference"
+          BeforeTargets="_ExpandNativeReferences;_ComputeLinkNativeExecutableInputs"
+          DependsOnTargets="PrepareProjectReferences"
+          Condition="'$(RaviaTargetPlatform)' == 'ios' and '$(OutputType)' == 'Exe'">
+    <ItemGroup>
+      <_RaviaHostIosProjectReference Include="@(_MSBuildProjectReferenceExistent)" Condition="'%(Filename)' == 'Ravia.Host.iOS'" />
+    </ItemGroup>
+    <MSBuild Projects="@(_RaviaHostIosProjectReference)"
+             Targets="GetRaviaIosNativeReferences"
+             Properties="%(_RaviaHostIosProjectReference.SetTargetFramework);%(_RaviaHostIosProjectReference.SetConfiguration);%(_RaviaHostIosProjectReference.SetPlatform);RaviaIosRid=$(RuntimeIdentifier)"
+             RemoveProperties="%(_RaviaHostIosProjectReference.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_RaviaHostIosProjectReference)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaHostIosNativeReference" />
+    </MSBuild>
+    <ItemGroup Condition="'@(_RaviaHostIosNativeReference)' != ''">
+      <NativeReference Include="@(_RaviaHostIosNativeReference)" Exclude="@(NativeReference)" />
+      <_ProcessedReferenceNativeSymbol Condition="'$(_ExportSymbolsExplicitly)' == 'true'" Include="_ravia_%2A" />
     </ItemGroup>
   </Target>
 

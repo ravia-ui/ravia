@@ -11,9 +11,9 @@ M6B_RUST_MANIFEST := samples/Ravia.Samples.M6b/rust/Cargo.toml
 # Opt-in Ravia.Three native flavour (`--features three`), built in its own (gitignored) target dir.
 RUST_THREE_ARGS := -p ravia_native --features three
 RUST_THREE_TARGET := native/target/three
-AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj
+AOT_PROJECTS := samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj samples/Ravia.Samples.M2a/Ravia.Samples.M2a.csproj samples/Ravia.Samples.M2a2/Ravia.Samples.M2a2.csproj samples/Ravia.Samples.M2b/Ravia.Samples.M2b.csproj samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj samples/Ravia.Samples.M5c2/Ravia.Samples.M5c2.csproj samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj
 
-.PHONY: help build build-release check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget bench ci clean
+.PHONY: help build build-release build-three check-three-flavour build-ios-three build-android-three check check-rust-mobile install-rust-tools build-ios build-android build-mobile android-emu android-emu-create fetch-maplibre build-lsp build-rider-plugin build-vscode-extension test-ide fmt fmt-check lint test test-lane worktree-add worktree-list worktree-remove coverage aot-check docs docs-serve pack verify-nuget bench ci clean
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -43,6 +43,26 @@ build-release: ## Build C# solution (and Rust native workspace if present) in Re
 	elif [ -z "$(RUST_MANIFEST)" ]; then \
 		echo "No .sln/.slnx or Cargo.toml found yet (scaffold M0 first)."; \
 	fi
+
+build-three: ## Build the three-flavour ravia_native (debug + release, --features three) into native/target/three/
+	for profile in debug release; do \
+		RAVIA_CARGO_TARGET_DIR=$(RUST_THREE_TARGET) tools/ravia-cargo-build.sh --manifest $(RUST_MANIFEST) --package ravia_native --lib-name ravia_native --target-os desktop --profile $$profile --crate-type both --extra-args "--features three" || exit 1; \
+	done
+	$(MAKE) check-three-flavour
+
+check-three-flavour: ## Must-fail checks: an unknown RaviaNativeFlavor fails with RAVIA_FLAVOR; the default engine exports no ravia_three_* symbols
+	@mkdir -p artifacts
+	@if dotnet msbuild tests/Ravia.Three.Tests/Ravia.Three.Tests.csproj -nologo -nr:false -t:_ValidateRaviaNativeFlavor -p:RaviaNativeFlavor=foo > artifacts/check-three-flavour.log 2>&1; then \
+		echo "error: RaviaNativeFlavor=foo was accepted"; exit 1; \
+	fi
+	@grep -q "RAVIA_FLAVOR" artifacts/check-three-flavour.log || { cat artifacts/check-three-flavour.log; exit 1; }
+	@echo "Verified RaviaNativeFlavor=foo fails with RAVIA_FLAVOR"
+	@for lib in native/target/debug/libravia_native.a native/target/release/libravia_native.a; do \
+		if [ -f "$$lib" ] && nm -g "$$lib" 2>/dev/null | grep -q "ravia_three_"; then \
+			echo "error: default-flavour $$lib exports ravia_three_* symbols"; exit 1; \
+		fi; \
+	done
+	@echo "Verified default-flavour engine exports no ravia_three_* symbols"
 
 check: ## Type-check C# and Rust targets without full packaging
 	@if [ -n "$(RUST_MANIFEST)" ]; then \
@@ -76,6 +96,12 @@ build-ios: ## Build net11.0-ios host, MauiEssentials bridge, and M2c iOS sample 
 
 build-android: ## Build net11.0-android host, MauiEssentials bridge, and M2c Android sample (requires maui-mobile workload + NDK)
 	dotnet build samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj -c Release -p:RaviaBuildAndroidNativeRust=true
+
+build-ios-three: ## Build the M10 iOS head with the three-flavour engine (requires maui-mobile workload)
+	dotnet build samples/Ravia.Samples.M10.iOS/Ravia.Samples.M10.iOS.csproj -c Release
+
+build-android-three: ## Build the M10 Android head with the three-flavour engine (requires maui-mobile workload + NDK)
+	dotnet build samples/Ravia.Samples.M10.Android/Ravia.Samples.M10.Android.csproj -c Release -p:RaviaBuildAndroidNativeRust=true
 
 build-mobile: build-ios build-android ## Build iOS and Android M2c mobile heads (requires maui-mobile workload)
 

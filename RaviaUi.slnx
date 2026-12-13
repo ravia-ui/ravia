@@ -29,6 +29,9 @@
     <Project Path="src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
     <Project Path="src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
     <Project Path="src/Ravia.Native.osx-arm64/Ravia.Native.osx-arm64.csproj" />
+    <Project Path="src/Ravia.Native.Three.osx-arm64/Ravia.Native.Three.osx-arm64.csproj" />
+    <Project Path="src/Ravia.Native.Three.ios/Ravia.Native.Three.ios.csproj" />
+    <Project Path="src/Ravia.Native.Three.android-arm64/Ravia.Native.Three.android-arm64.csproj" />
     <Project Path="src/Ravia.Native.ios/Ravia.Native.ios.csproj" />
     <Project Path="src/Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" />
   </Folder>
@@ -65,6 +68,8 @@
     <Project Path="samples/Ravia.Samples.M6b/Ravia.Samples.M6b.csproj" />
     <Project Path="samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
     <Project Path="samples/Ravia.Samples.M10/Ravia.Samples.M10.csproj" />
+    <Project Path="samples/Ravia.Samples.M10.iOS/Ravia.Samples.M10.iOS.csproj" />
+    <Project Path="samples/Ravia.Samples.M10.Android/Ravia.Samples.M10.Android.csproj" />
     <Project Path="samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj" />
     <Project Path="samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj" />
   </Folder>

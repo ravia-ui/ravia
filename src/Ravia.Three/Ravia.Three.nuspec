@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Ravia.Three</id>
+    <version>$version$</version>
+    <authors>Ravia UI Contributors</authors>
+    <license type="expression">Apache-2.0</license>
+    <projectUrl>https://github.com/ravia-ui/ravia</projectUrl>
+    <repository type="git" url="https://github.com/ravia-ui/ravia.git" />
+    <icon>ravia-nuget-icon-128.png</icon>
+    <readme>README.md</readme>
+    <description>Opt-in NativeAOT three.js-compatible 3D scene graph for Ravia UI, rendered natively on the shared wgpu device through &lt;GpuViewport&gt;. Brings the three-flavour native engine (Ravia.Native.Three.&lt;rid&gt;), which replaces the default Ravia.Native.&lt;rid&gt; engine in the app.</description>
+    <copyright>Copyright (c) Ravia UI Contributors</copyright>
+    <tags>ravia;ui;gpu;razor;nativeaot;3d;threejs;wgpu;cross-platform;csharp</tags>
+    <dependencies>
+      <!-- One native flavour per platform; net11.0 desktop is osx-arm64 only, like Ravia.App. -->
+      <group targetFramework="net11.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Native.Three.osx-arm64" version="$version$" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-ios16.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Native.Three.ios" version="$version$" exclude="Build,Analyzers" />
+      </group>
+      <group targetFramework="net11.0-android28.0">
+        <dependency id="Ravia" version="$version$" exclude="Build,Analyzers" />
+        <dependency id="Ravia.Native.Three.android-arm64" version="$version$" exclude="Build,Analyzers" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="bin/$configuration$/net11.0/Ravia.Three.dll" target="lib/net11.0/Ravia.Three.dll" />
+    <file src="bin/$configuration$/net11.0/Ravia.Three.xml" target="lib/net11.0/Ravia.Three.xml" />
+    <file src="bin/$configuration$/net11.0/Ravia.Three.dll" target="lib/net11.0-ios16.0/Ravia.Three.dll" />
+    <file src="bin/$configuration$/net11.0/Ravia.Three.xml" target="lib/net11.0-ios16.0/Ravia.Three.xml" />
+    <file src="bin/$configuration$/net11.0/Ravia.Three.dll" target="lib/net11.0-android28.0/Ravia.Three.dll" />
+    <file src="bin/$configuration$/net11.0/Ravia.Three.xml" target="lib/net11.0-android28.0/Ravia.Three.xml" />
+    <file src="$repoRoot$/README.md" target="README.md" />
+    <file src="$repoRoot$/assets/brand/ravia-nuget-icon-128.png" target="ravia-nuget-icon-128.png" />
+  </files>
+</package>

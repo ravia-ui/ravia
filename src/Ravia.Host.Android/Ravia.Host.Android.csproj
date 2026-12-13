@@ -9,16 +9,24 @@
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <RaviaAndroidProfile Condition="'$(Configuration)' == 'Release'">release</RaviaAndroidProfile>
     <RaviaAndroidProfile Condition="'$(RaviaAndroidProfile)' == ''">debug</RaviaAndroidProfile>
-    <RaviaAndroidSharedLib>$(MSBuildThisFileDirectory)../../native/target/aarch64-linux-android/$(RaviaAndroidProfile)/libravia_native.so</RaviaAndroidSharedLib>
+    <!-- RaviaNativeFlavor=three (passed by the M10 Android head): build/package the engine with the three cargo feature into native/target/three/. -->
+    <RaviaAndroidTargetRoot Condition="'$(RaviaNativeFlavor)' == 'three'">$(MSBuildThisFileDirectory)../../native/target/three</RaviaAndroidTargetRoot>
+    <RaviaAndroidTargetRoot Condition="'$(RaviaAndroidTargetRoot)' == ''">$(MSBuildThisFileDirectory)../../native/target</RaviaAndroidTargetRoot>
+    <RaviaAndroidCargoExtraArgs Condition="'$(RaviaNativeFlavor)' == 'three'"> --extra-args &quot;--features three&quot;</RaviaAndroidCargoExtraArgs>
+    <RaviaAndroidCargoEnv Condition="'$(RaviaNativeFlavor)' == 'three'">RAVIA_CARGO_TARGET_DIR=$(RaviaAndroidTargetRoot)</RaviaAndroidCargoEnv>
+    <!-- Keep flavour builds apart from default builds of this project (no shared obj/ or bin/). -->
+    <IntermediateOutputPath Condition="'$(RaviaNativeFlavor)' == 'three'">obj/three/$(Configuration)/</IntermediateOutputPath>
+    <OutputPath Condition="'$(RaviaNativeFlavor)' == 'three'">bin/three/$(Configuration)/</OutputPath>
+    <RaviaAndroidSharedLib>$(RaviaAndroidTargetRoot)/aarch64-linux-android/$(RaviaAndroidProfile)/libravia_native.so</RaviaAndroidSharedLib>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
-    <ProjectReference Include="../Ravia/Ravia.csproj" />
-    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" />
-    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" />
-    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" />
-    <ProjectReference Include="../Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" Private="false" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Video/Ravia.Video.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Gpu/Ravia.Gpu.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Host/Ravia.Host.csproj" GlobalPropertiesToRemove="RaviaNativeFlavor" />
+    <ProjectReference Include="../Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" Private="false" GlobalPropertiesToRemove="RaviaNativeFlavor" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,19 +36,23 @@
     <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/build.rs" />
     <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/src/**/*" />
     <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_native/assets/*" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/Cargo.toml" Condition="'$(RaviaNativeFlavor)' == 'three'" />
+    <RaviaAndroidRustInputs Include="$(MSBuildThisFileDirectory)../../native/ravia_three/src/**/*" Condition="'$(RaviaNativeFlavor)' == 'three'" />
   </ItemGroup>
 
   <Target Name="BuildRaviaNativeAndroid"
-          BeforeTargets="BeforeBuild;AssignTargetPaths;_AddNativeLibrariesToAar"
+          BeforeTargets="BeforeBuild;AssignTargetPaths;_CategorizeAndroidLibraries"
           Condition="'$(RaviaPackNuGet)' != 'true' and '$(RaviaBuildAndroidNativeRust)' == 'true'"
           Inputs="@(RaviaAndroidRustInputs)"
           Outputs="$(RaviaAndroidSharedLib)">
-    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os android --profile &quot;$(RaviaAndroidProfile)&quot; --crate-type cdylib --android-api 28" />
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../../tools/ravia-cargo-build.sh&quot; --manifest &quot;$(MSBuildThisFileDirectory)../../native/Cargo.toml&quot; --package ravia_native --lib-name ravia_native --target-os android --profile &quot;$(RaviaAndroidProfile)&quot; --crate-type cdylib --android-api 28$(RaviaAndroidCargoExtraArgs)" EnvironmentVariables="$(RaviaAndroidCargoEnv)" />
   </Target>
 
+  <!-- Must run before _CategorizeAndroidLibraries, which turns a library's AndroidNativeLibrary items into the
+       EmbeddedNativeLibrary items that _CreateAar packs into Ravia.Host.Android.aar for the app head. -->
   <Target Name="AttachRaviaNativeAndroid"
           AfterTargets="BuildRaviaNativeAndroid"
-          BeforeTargets="AssignTargetPaths;_AddNativeLibrariesToAar"
+          BeforeTargets="AssignTargetPaths;_CategorizeAndroidLibraries"
           Condition="'$(RaviaPackNuGet)' != 'true'">
     <ItemGroup Condition="Exists('$(RaviaAndroidSharedLib)')">
       <AndroidNativeLibrary Include="$(RaviaAndroidSharedLib)" Abi="arm64-v8a" />

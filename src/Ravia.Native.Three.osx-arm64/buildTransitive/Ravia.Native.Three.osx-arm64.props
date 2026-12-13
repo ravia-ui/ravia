@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Selects the three-flavour native engine. NuGet imports every package's .props (nuget.g.props) before any
+    package's .targets (nuget.g.targets), so the base Ravia.Native.osx-arm64 targets see this value and stand down.
+  -->
+  <PropertyGroup Condition="'$(_RaviaNativeThreeOsxPropsImported)' != 'true'">
+    <_RaviaNativeThreeOsxPropsImported>true</_RaviaNativeThreeOsxPropsImported>
+    <RaviaNativeFlavor Condition="'$(RaviaNativeFlavor)' == ''">three</RaviaNativeFlavor>
+  </PropertyGroup>
+</Project>

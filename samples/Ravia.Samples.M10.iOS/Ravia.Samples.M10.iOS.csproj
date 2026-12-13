@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.Samples.M10.iOS</AssemblyName>
+    <RootNamespace>Ravia.Samples.M10.iOS</RootNamespace>
+    <ApplicationId>dev.raviaui.samples.m10</ApplicationId>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <!-- The page's Kind = Three viewport needs the three-flavour engine linked into the app. -->
+    <RaviaNativeFlavor>three</RaviaNativeFlavor>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The host builds and links the native engine, so it alone receives the flavour (plan E5/E6). -->
+    <ProjectReference Include="../../src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" AdditionalProperties="RaviaNativeFlavor=three" />
+    <ProjectReference Include="../Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
+  </ItemGroup>
+</Project>

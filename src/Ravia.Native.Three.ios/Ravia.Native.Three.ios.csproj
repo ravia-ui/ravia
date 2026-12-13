@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Native.Three.ios</AssemblyName>
+    <PackageId>Ravia.Native.Three.ios</PackageId>
+    <Description>Prebuilt iOS device (ios-arm64) and iOS Simulator (iossimulator-arm64) static XCFramework native GPU/layout engine with the Ravia.Three 3D renderer (three flavour) (ravia_native.xcframework) for Ravia UI.</Description>
+
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableAotAnalyzer>false</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+    <RaviaSkipAnalyzers>true</RaviaSkipAnalyzers>
+    <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
+
+    <_RaviaNativeThreeIosXcframework>$(MSBuildThisFileDirectory)../../native/target/three/xcframework/release/ravia_native.xcframework</_RaviaNativeThreeIosXcframework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="**/*" />
+    <None Include="buildTransitive/Ravia.Native.Three.ios.props" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.ios.props" />
+    <None Include="buildTransitive/Ravia.Native.Three.ios.props" Pack="true" PackagePath="build/Ravia.Native.Three.ios.props" />
+    <None Include="buildTransitive/Ravia.Native.Three.ios.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.ios.targets" />
+    <None Include="buildTransitive/Ravia.Native.Three.ios.targets" Pack="true" PackagePath="build/Ravia.Native.Three.ios.targets" />
+    <None Include="$(_RaviaNativeThreeIosXcframework)/**/*"
+          Condition="Exists('$(_RaviaNativeThreeIosXcframework)/Info.plist')"
+          Pack="true"
+          PackagePath="native/ios/ravia_native.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_VerifyRaviaNativeIosArtifacts" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(_RaviaNativeThreeIosXcframework)/Info.plist')"
+           Text="Missing Release iOS XCFramework Info.plist at '$(_RaviaNativeThreeIosXcframework)/Info.plist'. Run tools/pack-nuget.sh --include-three first." />
+    <Error Condition="!Exists('$(_RaviaNativeThreeIosXcframework)/ios-arm64/libravia_native.a')"
+           Text="Missing Release iOS device slice at '$(_RaviaNativeThreeIosXcframework)/ios-arm64/libravia_native.a'. Run tools/pack-nuget.sh --include-three first." />
+    <Error Condition="!Exists('$(_RaviaNativeThreeIosXcframework)/ios-arm64-simulator/libravia_native.a')"
+           Text="Missing Release iOS simulator slice at '$(_RaviaNativeThreeIosXcframework)/ios-arm64-simulator/libravia_native.a'. Run tools/pack-nuget.sh --include-three first." />
+  </Target>
+</Project>

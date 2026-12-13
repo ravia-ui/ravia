@@ -1,0 +1,63 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+namespace Ravia.Three.Interop;
+
+/// <summary>
+/// Status codes returned by the <c>ravia_three_renderer_*</c> exports (the subset of the engine's
+/// <c>RaviaStatus</c> they can produce; values match the native enum).
+/// </summary>
+internal enum ThreeNativeStatus : uint
+{
+    /// <summary>The call succeeded.</summary>
+    Ok = 0,
+
+    /// <summary>A handle was misaligned or otherwise invalid.</summary>
+    InvalidArgument = 1,
+
+    /// <summary>A required pointer or handle was null.</summary>
+    NullPointer = 2,
+
+    /// <summary>A Rust panic was caught at the FFI boundary.</summary>
+    InternalPanic = 255,
+}
+
+/// <summary>
+/// Zero-GC <c>[LibraryImport("ravia_native")]</c> bindings for the three-flavour engine's renderer exports
+/// (<c>ravia_native</c> built with <c>--features three</c>). The default engine lacks these symbols: under JIT
+/// a call throws <see cref="EntryPointNotFoundException"/>; under NativeAOT and on iOS the link fails.
+/// </summary>
+internal static partial class ThreeNative
+{
+    private const string LibraryName = "ravia_native";
+
+    static ThreeNative()
+    {
+        // On iOS the engine is a static library linked into the app, like Ravia.Gpu's NativeMethods resolver.
+        if (OperatingSystem.IsIOS())
+        {
+            NativeLibrary.SetDllImportResolver(typeof(ThreeNative).Assembly, ResolveIosStaticLibrary);
+        }
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static nint ResolveIosStaticLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath) =>
+        string.Equals(libraryName, LibraryName, StringComparison.Ordinal)
+            ? NativeLibrary.GetMainProgramHandle()
+            : nint.Zero;
+
+    /// <summary>Creates a native 3D renderer and writes its opaque handle to <paramref name="renderer"/>.</summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_create")]
+    internal static partial ThreeNativeStatus Create(out nint renderer);
+
+    /// <summary>
+    /// Releases a renderer handle. A viewport it is attached to keeps rendering it until detached.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_destroy")]
+    internal static partial ThreeNativeStatus Destroy(nint renderer);
+
+    /// <summary>Sets the renderer's linear RGBA clear color. Thread-safe.</summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_set_clear_color")]
+    internal static partial ThreeNativeStatus SetClearColor(nint renderer, float r, float g, float b, float a);
+}

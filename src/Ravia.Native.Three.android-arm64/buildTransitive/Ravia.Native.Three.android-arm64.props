@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaNativeThreeAndroidPropsImported)' != 'true'">
+    <_RaviaNativeThreeAndroidPropsImported>true</_RaviaNativeThreeAndroidPropsImported>
+    <!-- Selects the three-flavour engine; the base Ravia.Native.android-arm64 targets see this value and stand down. -->
+    <RaviaNativeFlavor Condition="'$(RaviaNativeFlavor)' == ''">three</RaviaNativeFlavor>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and '$(ANDROID_HOME)' == '' and $([MSBuild]::IsOSPlatform('OSX')) and Exists('$(HOME)/Library/Android/sdk')">$(HOME)/Library/Android/sdk</AndroidSdkDirectory>
+  </PropertyGroup>
+</Project>

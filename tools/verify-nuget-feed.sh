@@ -22,6 +22,7 @@ FEED_DIR="${REPO_ROOT}/artifacts/nuget"
 VERSION="${DEFAULT_VERSION}"
 SKIP_MOBILE=0
 SKIP_GPU_PREVIEW=0
+INCLUDE_THREE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -29,8 +30,9 @@ while [ $# -gt 0 ]; do
     --version) VERSION="$2"; shift 2 ;;
     --skip-mobile) SKIP_MOBILE=1; shift ;;
     --skip-gpu-preview) SKIP_GPU_PREVIEW=1; shift ;;
+    --include-three) INCLUDE_THREE=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile] [--skip-gpu-preview]"
+      echo "Usage: $0 [--feed <dir>] [--version <semver>] [--skip-mobile] [--skip-gpu-preview] [--include-three]"
       exit 0
       ;;
     *)
@@ -41,6 +43,10 @@ while [ $# -gt 0 ]; do
 done
 
 FEED_ABS="$(cd "${FEED_DIR}" && pwd)"
+if [ "${INCLUDE_THREE}" -eq 1 ] && [ ! -f "${FEED_ABS}/Ravia.Three.${VERSION}.nupkg" ]; then
+  echo "error: missing ${FEED_ABS}/Ravia.Three.${VERSION}.nupkg — run tools/pack-nuget.sh --include-three first" >&2
+  exit 1
+fi
 if [ ! -f "${FEED_ABS}/Ravia.App.${VERSION}.nupkg" ]; then
   echo "error: missing ${FEED_ABS}/Ravia.App.${VERSION}.nupkg — run tools/pack-nuget.sh first" >&2
   exit 1
@@ -444,6 +450,81 @@ fw_matches = list(ios_bin.rglob("tiny_rust_lib.framework"))
 assert fw_matches, f"Missing transitive iOS tiny_rust_lib.framework in {ios_bin}"
 print(f"Verified G7 mobile transitive native packaging: Android APK has libravia_native.so + libtiny_rust_lib.so (0 XA4301); iOS has {fw_matches[0]}")
 PY
+fi
+
+if [ "${INCLUDE_THREE}" -eq 1 ]; then
+  echo "=== 8. Validating opt-in Ravia.Three (three-flavour engine replaces the base engine) ==="
+  THREE_DIR="${STAGE_DIR}/ThreeApp"
+  dotnet new ravia -n ThreeApp --ravia-version "${VERSION}" -o "${THREE_DIR}" --debug:custom-hive "${TEMPLATE_HIVE}"
+  cp "${STAGE_DIR}/NuGet.Config" "${THREE_DIR}/NuGet.Config"
+  python3 - "${THREE_DIR}/ThreeApp/ThreeApp.csproj" "${VERSION}" <<'PY'
+import sys
+from pathlib import Path
+proj = Path(sys.argv[1])
+text = proj.read_text(encoding="utf-8")
+ref = f'  <ItemGroup>\n    <PackageReference Include="Ravia.Three" Version="{sys.argv[2]}" />\n  </ItemGroup>\n</Project>'
+assert text.rstrip().endswith("</Project>"), proj
+proj.write_text(text.rstrip()[: -len("</Project>")] + ref + "\n", encoding="utf-8")
+PY
+
+  # 8a: JIT build — exactly one libravia_native.dylib, and it is the three flavour.
+  dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0 -nr:false -p:NuGetAudit=false
+  python3 - "${THREE_DIR}/ThreeApp/bin/Debug/net11.0" <<'PY'
+import subprocess, sys
+from pathlib import Path
+dylibs = sorted(Path(sys.argv[1]).rglob("libravia_native.dylib"))
+assert len(dylibs) == 1, f"Expected exactly one libravia_native.dylib, got {dylibs}"
+syms = subprocess.run(["nm", "-gU", str(dylibs[0])], capture_output=True, text=True, check=True).stdout
+assert "ravia_three_renderer_create" in syms, f"{dylibs[0]} is not the three-flavour engine"
+print(f"Verified 8a: single three-flavour {dylibs[0].name} in JIT output")
+PY
+
+  # 8b: NativeAOT — links only the three-flavour static library, no sidecar dylib.
+  PUB_THREE="${STAGE_DIR}/pub-three-macos"
+  dotnet publish "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0 -c Release -nr:false -p:NuGetAudit=false -o "${PUB_THREE}"
+  test -x "${PUB_THREE}/ThreeApp"
+  if find "${PUB_THREE}" -name "libravia_native.dylib" | grep -q .; then
+    echo "error: sidecar libravia_native.dylib leaked into the Ravia.Three NativeAOT publish output" >&2
+    exit 1
+  fi
+  dotnet msbuild "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -nologo -nr:false -p:TargetFramework=net11.0 -p:Configuration=Release -p:PublishAot=true -getItem:NativeLibrary >"${STAGE_DIR}/three-native-items.json"
+  python3 - "${STAGE_DIR}/three-native-items.json" <<'PY'
+import json, sys
+libs = [i["Identity"] for i in json.load(open(sys.argv[1]))["Items"].get("NativeLibrary", []) if i["Identity"].endswith("libravia_native.a")]
+assert len(libs) == 1 and "ravia.native.three.osx-arm64" in libs[0].lower(), f"Expected only the three-flavour static lib, got {libs}"
+print("Verified 8b: NativeAOT links only Ravia.Native.Three.osx-arm64/libravia_native.a")
+PY
+
+  if [ "${SKIP_MOBILE}" -eq 0 ]; then
+    # 8c/8d: iOS links only the three-flavour slice; the APK holds one three-flavour libravia_native.so.
+    dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0-ios -c Release -nr:false -p:NuGetAudit=false
+    dotnet build "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -f net11.0-android -c Release -nr:false -p:NuGetAudit=false
+    dotnet msbuild "${THREE_DIR}/ThreeApp/ThreeApp.csproj" -nologo -nr:false -p:TargetFramework=net11.0-ios -p:Configuration=Release -getItem:NativeReference >"${STAGE_DIR}/three-ios-items.json"
+    NDK_NM="$(find "${ANDROID_NDK_HOME:-${HOME}/Library/Android/sdk/ndk}" -name llvm-nm -type f 2>/dev/null | head -n 1 || true)"
+    python3 - "${THREE_DIR}/ThreeApp" "${STAGE_DIR}/three-ios-items.json" "${NDK_NM}" <<'PY'
+import json, subprocess, sys, tempfile, zipfile
+from pathlib import Path
+proj_dir, ios_items, ndk_nm = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+assets = json.loads((proj_dir / "obj" / "project.assets.json").read_text(encoding="utf-8"))["targets"]
+for key, want, base in (("-ios", "Ravia.Native.Three.ios/", "Ravia.Native.ios/"), ("-android", "Ravia.Native.Three.android-arm64/", "Ravia.Native.android-arm64/")):
+    for t in (k for k in assets if key in k):
+        assert any(p.startswith(want) for p in assets[t]), f"{t} missing {want}"
+refs = [i["Identity"] for i in json.load(open(ios_items))["Items"].get("NativeReference", []) if i["Identity"].endswith("libravia_native.a")]
+assert len(refs) == 1 and "ravia.native.three.ios" in refs[0].lower(), f"Expected only the three-flavour iOS slice, got {refs}"
+and_bin = proj_dir / "bin" / "Release" / "net11.0-android"
+apks = list(and_bin.glob("*.apk")) + list(and_bin.glob("*.aab"))
+assert apks, f"Missing Android .apk/.aab in {and_bin}"
+with zipfile.ZipFile(apks[0]) as zf:
+    sos = [n for n in zf.namelist() if n.endswith("lib/arm64-v8a/libravia_native.so")]
+    assert len(sos) == 1, f"Expected exactly one libravia_native.so in {apks[0].name}, got {sos}"
+    if ndk_nm:
+        with tempfile.TemporaryDirectory() as tmp:
+            so = zf.extract(sos[0], tmp)
+            syms = subprocess.run([ndk_nm, "-gD", so], capture_output=True, text=True, check=True).stdout
+            assert "ravia_three_renderer_create" in syms, "APK libravia_native.so is not the three flavour"
+print("Verified 8c/8d: iOS links only Ravia.Native.Three.ios; APK holds one three-flavour libravia_native.so")
+PY
+  fi
 fi
 
 echo "VERIFY_NUGET_FEED_PASS"

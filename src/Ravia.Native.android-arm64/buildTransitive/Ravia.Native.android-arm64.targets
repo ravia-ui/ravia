@@ -5,7 +5,8 @@
     <_RaviaNativeAndroidSo>$(MSBuildThisFileDirectory)../native/android/arm64-v8a/libravia_native.so</_RaviaNativeAndroidSo>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(_RaviaNativeAndroidTargetPlatform)' == 'android' and '$(AndroidApplication)' == 'true' and Exists('$(_RaviaNativeAndroidSo)')">
+  <!-- Ravia.Native.Three.android-arm64 replaces this engine when RaviaNativeFlavor=three. -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == '' and '$(RaviaNativeFlavor)' != 'three' and '$(_RaviaNativeAndroidTargetPlatform)' == 'android' and '$(AndroidApplication)' == 'true' and Exists('$(_RaviaNativeAndroidSo)')">
     <AndroidNativeLibrary Include="$(_RaviaNativeAndroidSo)" Abi="arm64-v8a" />
   </ItemGroup>
 </Project>
