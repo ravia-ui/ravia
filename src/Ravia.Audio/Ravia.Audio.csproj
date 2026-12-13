@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Audio</AssemblyName>
+    <RootNamespace>Ravia.Audio</RootNamespace>
+    <PackageId>Ravia.Audio</PackageId>
+    <Description>Opt-in Ravia UI audio: low-latency UI sound effects, streaming playback with Now Playing, and zero-allocation microphone PCM capture, with InMemory test doubles (platform adapters: Ravia.Audio.Apple / Ravia.Audio.Android).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

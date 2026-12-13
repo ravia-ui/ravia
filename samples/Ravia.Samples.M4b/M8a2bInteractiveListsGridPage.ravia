@@ -1,0 +1,370 @@
+@using Ravia
+@using Ravia.Controls
+
+<Directionality Direction="@_direction">
+    <ScrollView Class="flex-1 bg-app" Direction="ScrollDirection.Vertical">
+        <Col Class="w-full p-4 gap-4">
+            <Row Class="w-full items-center justify-between flex-wrap gap-3">
+                <Col Class="gap-1">
+                    <Text Class="text-xl font-bold text-primary">Lists, Viewers &amp; Grid (M8a.2b)</Text>
+                    <Text Class="text-xs text-secondary">Drag-to-reorder virtualized list, swipe actions &amp; dismiss, resizable splits, an HSV color picker, a pan/zoom viewer and a sortable, resizable, editable 10,000-row grid</Text>
+                </Col>
+                <Button OnClick="ToggleDirection"
+                        TestId="m8a2b-dir-btn"
+                        Class="min-h-11 min-w-11 px-3 py-2 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                    @(_direction == TextDirection.Ltr ? "RTL" : "LTR")
+                </Button>
+            </Row>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">1. ReorderableList (200 tasks, virtualized)</Text>
+                <Text Class="text-xs text-secondary">Drag the grip (long-press on touch) or focus a row and press Space, then the arrow keys. Moves: @_reorderCount · Last: @_lastReorder</Text>
+                <ReorderableList TItem="M8a2bTask"
+                                 Items="@_tasks"
+                                 KeySelector="@SelectTaskKey"
+                                 OnReorder="HandleReorder"
+                                 AriaLabel="Reorderable tasks"
+                                 TestId="m8a2b-reorder"
+                                 Class="h-[320px]">
+                    <ItemTemplate Context="ctx">
+                        <Col Class="w-full px-3 py-2 gap-0.5">
+                            <Text Class="text-sm font-semibold text-primary">@ctx.Item.Title</Text>
+                            <Text Class="text-xs text-secondary">@ctx.Item.Detail</Text>
+                        </Col>
+                    </ItemTemplate>
+                </ReorderableList>
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Row Class="w-full items-center justify-between flex-wrap gap-2">
+                    <Col Class="gap-0.5">
+                        <Text Class="text-sm font-semibold text-primary">2. SwipeableRow &amp; Dismissible</Text>
+                        <Text Class="text-xs text-secondary">Last action: @_lastSwipeAction · Dismissed: @_dismissCount</Text>
+                    </Col>
+                    <Button OnClick="ResetSwipeRows"
+                            TestId="m8a2b-swipe-reset"
+                            Class="min-h-11 px-3 py-2 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                        Reset rows
+                    </Button>
+                </Row>
+                <Col Class="w-full rounded-lg border border-subtle overflow-hidden">
+                    <SwipeableRow @key="(_swipeGeneration * 8) + 1"
+                                  LeadingActions="@M8a2bInteractiveListsGridDemoData.MailLeadingActions"
+                                  TrailingActions="@M8a2bInteractiveListsGridDemoData.MailTrailingActions"
+                                  FullSwipeEdges="SwipeDismissEdges.Trailing"
+                                  OnAction="HandleSwipeAction"
+                                  OnDismissed="HandleDismissed"
+                                  AriaLabel="Message from Ada"
+                                  TestId="m8a2b-swipe-1">
+                        <Col Class="w-full px-3 py-2 gap-0.5 bg-surface">
+                            <Text Class="text-sm font-semibold text-primary">Ada Lovelace</Text>
+                            <Text Class="text-xs text-secondary">Swipe left for Archive/Delete, full swipe to delete</Text>
+                        </Col>
+                    </SwipeableRow>
+                    <SwipeableRow @key="(_swipeGeneration * 8) + 2"
+                                  TrailingActions="@M8a2bInteractiveListsGridDemoData.MailTrailingActions"
+                                  OnAction="HandleSwipeAction"
+                                  AriaLabel="Message from Grace"
+                                  TestId="m8a2b-swipe-2">
+                        <Col Class="w-full px-3 py-2 gap-0.5 bg-surface">
+                            <Text Class="text-sm font-semibold text-primary">Grace Hopper</Text>
+                            <Text Class="text-xs text-secondary">Actions only (Alt+Arrow reveals from the keyboard)</Text>
+                        </Col>
+                    </SwipeableRow>
+                    <Dismissible @key="(_swipeGeneration * 8) + 3"
+                                 Direction="DismissDirection.Horizontal"
+                                 OnDismissed="HandleDismissed"
+                                 TestId="m8a2b-dismissible">
+                        <Background>
+                            <Row Class="w-full h-full items-center px-4 bg-danger">
+                                <Text Class="text-sm font-semibold text-white">Remove</Text>
+                            </Row>
+                        </Background>
+                        <ChildContent>
+                            <Col Class="w-full px-3 py-2 gap-0.5 bg-surface">
+                                <Text Class="text-sm font-semibold text-primary">Dismissible card</Text>
+                                <Text Class="text-xs text-secondary">Swipe either way past 40% to dismiss</Text>
+                            </Col>
+                        </ChildContent>
+                    </Dismissible>
+                </Col>
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">3. Resizable SplitView (horizontal &amp; vertical)</Text>
+                <Text Class="text-xs text-secondary">Drag or focus the divider (arrows, Shift+arrows, Home/End, Enter collapses, double-click resets). Width: @_splitWidth · Height: @_splitHeight</Text>
+                <Box Class="w-full h-[240px] rounded-lg border border-subtle overflow-hidden">
+                    <SplitView Resizable="true"
+                               Collapsible="true"
+                               HasDetail="true"
+                               @bind-MasterWidth="_splitWidth"
+                               @bind-IsMasterCollapsed="_splitCollapsed"
+                               MinMasterWidth="160"
+                               MinDetailWidth="200">
+                        <Master>
+                            <Col Class="flex-1 p-3 gap-1 bg-surface-elevated">
+                                <Text Class="text-xs font-bold text-primary">Master</Text>
+                                <Text Class="text-xs text-secondary">Resizable side pane</Text>
+                            </Col>
+                        </Master>
+                        <Detail>
+                            <Col Class="flex-1 p-3 gap-1 bg-surface">
+                                <Text Class="text-xs font-bold text-primary">Detail</Text>
+                                <Text Class="text-xs text-secondary">Keeps at least 200 pt</Text>
+                            </Col>
+                        </Detail>
+                    </SplitView>
+                </Box>
+                <Box Class="w-full h-[280px] rounded-lg border border-subtle overflow-hidden">
+                    <SplitView Resizable="true"
+                               Orientation="SplitOrientation.Vertical"
+                               HasDetail="true"
+                               @bind-MasterWidth="_splitHeight"
+                               MinMasterWidth="80"
+                               MinDetailWidth="80">
+                        <Master>
+                            <Col Class="flex-1 p-3 gap-1 bg-surface-elevated">
+                                <Text Class="text-xs font-bold text-primary">Top pane</Text>
+                            </Col>
+                        </Master>
+                        <Detail>
+                            <Col Class="flex-1 p-3 gap-1 bg-surface">
+                                <Text Class="text-xs font-bold text-primary">Bottom pane</Text>
+                            </Col>
+                        </Detail>
+                    </SplitView>
+                </Box>
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">4. ColorPicker (inline &amp; compact)</Text>
+                <Row Class="w-full flex-wrap gap-4 items-start">
+                    <ColorPicker @bind-Value="_color"
+                                 Swatches="@M8a2bInteractiveListsGridDemoData.Swatches"
+                                 ShowRgbInputs="true"
+                                 AriaLabel="Brand color"
+                                 TestId="m8a2b-color-inline"
+                                 Class="w-[300px]" />
+                    <Col Class="gap-2">
+                        <Text Class="text-xs text-secondary">Compact popover</Text>
+                        <ColorPicker Variant="ColorPickerVariant.Compact"
+                                     @bind-Value="_accent"
+                                     AriaLabel="Accent color"
+                                     TestId="m8a2b-color-compact" />
+                    </Col>
+                </Row>
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Row Class="w-full items-center justify-between flex-wrap gap-2">
+                    <Col Class="gap-0.5">
+                        <Text Class="text-sm font-semibold text-primary">5. InteractiveViewer (1600×1200 floor plan)</Text>
+                        <Text Class="text-xs text-secondary">Drag to pan, pinch / Ctrl+wheel to zoom, double-tap to zoom in. Scale: @_viewerScale</Text>
+                    </Col>
+                    <Row Class="gap-2">
+                        <Button OnClick="ZoomViewerIn"
+                                TestId="m8a2b-viewer-zoom"
+                                Class="min-h-11 min-w-11 px-3 py-2 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                            Zoom 2×
+                        </Button>
+                        <Button OnClick="ResetViewer"
+                                TestId="m8a2b-viewer-reset"
+                                Class="min-h-11 min-w-11 px-3 py-2 rounded-lg bg-badge border border-badge text-badge text-xs font-semibold">
+                            Reset
+                        </Button>
+                    </Row>
+                </Row>
+                <InteractiveViewer MinScale="0.5"
+                                   MaxScale="4"
+                                   DoubleTapScale="2"
+                                   BoundaryMargin="24"
+                                   Constrained="false"
+                                   ContentWidth="1600"
+                                   ContentHeight="1200"
+                                   Controller="@_viewer"
+                                   OnInteractionEnd="HandleViewerEnd"
+                                   AriaLabel="Office floor plan"
+                                   TestId="m8a2b-viewer"
+                                   Class="w-full h-[280px] rounded-lg border border-subtle overflow-hidden">
+                    <Col Class="w-[1600px] h-[1200px] p-6 gap-6 bg-surface-elevated">
+                        @for (int r = 0; r < 3; r++)
+                        {
+                            <Row Class="w-full flex-1 gap-6">
+                                @for (int c = 0; c < 4; c++)
+                                {
+                                    <Col Class="flex-1 p-4 rounded-xl bg-surface border border-subtle">
+                                        <Text Class="text-lg font-bold text-primary">@M8a2bInteractiveListsGridDemoData.Rooms[(r * 4) + c]</Text>
+                                    </Col>
+                                }
+                            </Row>
+                        }
+                    </Col>
+                </InteractiveViewer>
+            </Col>
+
+            <Col Class="w-full p-4 rounded-xl bg-surface border border-subtle gap-3">
+                <Text Class="text-sm font-semibold text-primary">6. DataGrid v2 (10,000 × 8)</Text>
+                <Text Class="text-xs text-secondary">Click a header to sort (Shift+click adds a level), drag header edges to resize (double-click auto-fits), drag headers to reorder, double-click / F2 / Enter edits Name, Salary or Notes. Notes rows measure their height.</Text>
+                <Text Class="text-xs text-secondary" TestId="m8a2b-grid-status">@_gridStatus</Text>
+                <DataGrid RowCount="@_people.Count"
+                          ColumnCount="8"
+                          HeaderHeight="44"
+                          RowHeight="36"
+                          ColumnWidths="@M8a2bPeopleTable.ColumnWidths"
+                          RowHeaderWidth="0"
+                          CellTextProvider="@_people"
+                          SortMode="DataGridSortMode.Multiple"
+                          RowComparer="@_people"
+                          SortVersion="@_sortVersion"
+                          @bind-SortDescriptors="_sort"
+                          CanResizeColumns="true"
+                          CanReorderColumns="true"
+                          @bind-ColumnOrder="_columnOrder"
+                          RowHeightMode="DataGridRowHeightMode.Measured"
+                          EstimatedRowHeight="36"
+                          EditTriggers="DataGridEditTrigger.Standard"
+                          IsCellEditable="@M8a2bInteractiveListsGridDemoData.IsEditable"
+                          ValidateCellEdit="@M8a2bInteractiveListsGridDemoData.ValidateEdit"
+                          OnCellEdit="HandleCellEdit"
+                          @ref="_grid"
+                          AriaLabel="10,000 people"
+                          TestId="m8a2b-grid"
+                          Class="w-full h-[360px] rounded-lg border border-subtle">
+                    <ColumnHeaderTemplate Context="ctx">
+                        <Text Class="text-xs font-semibold text-primary px-2 truncate">@M8a2bPeopleTable.ColumnTitles[ctx.ColumnIndex]</Text>
+                    </ColumnHeaderTemplate>
+                    <CellTemplate Context="ctx">
+                        @if (ctx.ColumnIndex == 7)
+                        {
+                            <Text Class="text-xs text-secondary px-2 py-2">@_people.Notes(ctx.RowIndex)</Text>
+                        }
+                        else if (ctx.ColumnIndex == 3)
+                        {
+                            <Text Class="text-xs text-primary px-2 truncate">@_people.Salary(ctx.RowIndex)</Text>
+                        }
+                        else if (ctx.ColumnIndex == 4)
+                        {
+                            <Text Class="text-xs text-primary px-2 truncate">@_people.Start(ctx.RowIndex)</Text>
+                        }
+                        else
+                        {
+                            <Text Class="text-xs text-primary px-2 truncate">@_people.Text(ctx.RowIndex, ctx.ColumnIndex)</Text>
+                        }
+                    </CellTemplate>
+                </DataGrid>
+            </Col>
+        </Col>
+    </ScrollView>
+</Directionality>
+
+@code {
+    private static readonly Func<M8a2bTask, string> SelectTaskKey = static t => t.Id;
+
+    private readonly List<M8a2bTask> _tasks = M8a2bInteractiveListsGridDemoData.CreateTasks();
+    private TextDirection _direction = TextDirection.Ltr;
+    private int _reorderCount;
+    private string _lastReorder = "(none)";
+    private string _lastSwipeAction = "(none)";
+    private int _dismissCount;
+    private int _swipeGeneration;
+    private float _splitWidth = 260f;
+    private float _splitHeight = 120f;
+    private bool _splitCollapsed;
+    private RgbaColor _color = new(0x25, 0x63, 0xEB);
+    private RgbaColor _accent = new(0x10, 0xB9, 0x81);
+    private readonly InteractiveViewerController _viewer = new();
+    private float _viewerScale = 1f;
+    private readonly M8a2bPeopleTable _people = M8a2bInteractiveListsGridDemoData.CreatePeople();
+    private IReadOnlyList<DataGridSortDescriptor>? _sort;
+    private IReadOnlyList<int>? _columnOrder;
+    private int _sortVersion;
+    private string _gridStatus = "No edits yet";
+    private DataGrid? _grid;
+
+    private void ZoomViewerIn() => _viewer.ZoomTo(2f);
+
+    private void ResetViewer() => _viewer.Reset();
+
+    // Stored as a float and formatted straight into the frame arena (0 B), never via a per-event string.
+    private void HandleViewerEnd(ViewerTransform t) => _viewerScale = MathF.Round(t.Scale, 2);
+
+    private void HandleCellEdit(DataGridCellEditEvent e)
+    {
+        // Data indices: apply to the model, then bump SortVersion so an active sort re-evaluates the edited row.
+        if (!string.Equals(e.NewText, e.OldText, StringComparison.Ordinal) &&
+            _people.Apply(e.RowIndex, e.ColumnIndex, e.NewText))
+        {
+            _sortVersion++;
+            _gridStatus = "Edited " + M8a2bPeopleTable.ColumnTitles[e.ColumnIndex] + " of row " +
+                (e.RowIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private void ToggleDirection()
+    {
+        _direction = _direction == TextDirection.Ltr ? TextDirection.Rtl : TextDirection.Ltr;
+    }
+
+    private void HandleReorder(ReorderEvent e)
+    {
+        e.ApplyTo(_tasks);
+        _reorderCount++;
+        _lastReorder = e.OldIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) + " → " + e.NewIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private void HandleSwipeAction(SwipeActionEvent e) => _lastSwipeAction = e.ActionId;
+
+    private void HandleDismissed(SwipeEdge edge) => _dismissCount++;
+
+    private void ResetSwipeRows() => _swipeGeneration++;
+
+    /// <summary>Deterministic helper invoked by <see cref="M8a2bInteractiveListsGridSelfCheck"/>.</summary>
+    internal void SetDirectionForCheck(TextDirection direction)
+    {
+        if (_direction != direction)
+        {
+            _direction = direction;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Deterministic helper invoked by <see cref="M8a2bInteractiveListsGridSelfCheck"/>.</summary>
+    internal void SetColorForCheck(RgbaColor color)
+    {
+        if (_color != color)
+        {
+            _color = color;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Deterministic helper invoked by <see cref="M8a2bInteractiveListsGridSelfCheck"/> (bound foreign sort list).</summary>
+    internal void SetSortForCheck(IReadOnlyList<DataGridSortDescriptor>? sort)
+    {
+        if (!ReferenceEquals(_sort, sort))
+        {
+            _sort = sort;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Deterministic helper invoked by <see cref="M8a2bInteractiveListsGridSelfCheck"/>.</summary>
+    internal void ZoomViewerForCheck(float scale) => _viewer.ZoomTo(scale, animated: false);
+
+    /// <summary>Current viewer scale (self-check assertion after <see cref="ZoomViewerForCheck"/>).</summary>
+    internal float ViewerScaleForCheck => _viewer.Current.Scale;
+
+    /// <summary>Grid instance (for the self-check's edit open/cancel step).</summary>
+    internal DataGrid? GridForCheck => _grid;
+
+    /// <summary>Deterministic helper invoked by <see cref="M8a2bInteractiveListsGridSelfCheck"/>.</summary>
+    internal void SetSplitForCheck(float width, bool collapsed)
+    {
+        if (_splitWidth != width || _splitCollapsed != collapsed)
+        {
+            _splitWidth = width;
+            _splitCollapsed = collapsed;
+            StateHasChanged();
+        }
+    }
+}

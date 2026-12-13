@@ -19,35 +19,46 @@ public interface IAndroidNativeHostSurface : INativeHostSurface
 
 /// <summary>
 /// Sibling <see cref="FrameLayout"/> underlay backend for Android <c>&lt;NativeHost&gt;</c>
-/// and <c>&lt;Video DrmProtected="true"&gt;</c>. Only activated when
-/// <see cref="AndroidRaviaActivity.EnableNativeHostUnderlay"/> is opted in.
+/// and <c>&lt;Video DrmProtected="true"&gt;</c>, plus interactive overlays (always available, D23). True underlays
+/// are only mounted when <see cref="AndroidRaviaActivity.EnableNativeHostUnderlay"/> is opted in.
 /// </summary>
 [ExcludeFromCodeCoverage]
-internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
+internal sealed partial class AndroidNativeHostBackend : INativeHostBackend, IDisposable
 {
     private struct AttachedEntry
     {
         public uint HostId;
         public View? View;
+        public bool Visible;
     }
 
-    private readonly FrameLayout _underlayContainer;
+    private readonly FrameLayout _rootLayout;
+    private readonly FrameLayout? _underlayContainer;
     private readonly Func<float> _getDpiScale;
     private AttachedEntry[] _entries = new AttachedEntry[4];
     private int _entryCount;
     private bool _disposed;
+    private bool _underlayRequested;
 
-    public AndroidNativeHostBackend(FrameLayout underlayContainer, Func<float> getDpiScale)
+    public AndroidNativeHostBackend(FrameLayout rootLayout, FrameLayout? underlayContainer, Func<float> getDpiScale)
     {
-        ArgumentNullException.ThrowIfNull(underlayContainer);
+        ArgumentNullException.ThrowIfNull(rootLayout);
         ArgumentNullException.ThrowIfNull(getDpiScale);
+        _rootLayout = rootLayout;
         _underlayContainer = underlayContainer;
         _getDpiScale = getDpiScale;
     }
 
     public void SetUnderlayModeActive(bool active)
     {
-        if (_disposed)
+        _underlayRequested = active;
+        ApplyUnderlayMode(active && VisibleTrueUnderlayCount > 0);
+    }
+
+    // D10b: the underlay container is only shown while a visible true underlay exists (overlays never need it).
+    private void ApplyUnderlayMode(bool active)
+    {
+        if (_disposed || _underlayContainer is null)
         {
             return;
         }
@@ -57,7 +68,7 @@ internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
 
     public void AttachUnderlay(uint hostId, INativeHostSurface surface)
     {
-        if (_disposed)
+        if (_disposed || TryAttachOverlay(hostId, surface) || _underlayContainer is null)
         {
             return;
         }
@@ -102,6 +113,11 @@ internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
             return;
         }
 
+        if (TryUpdateOverlay(hostId, surface, in bounds) || _underlayContainer is null)
+        {
+            return;
+        }
+
         int index = FindIndex(hostId);
         if (index < 0)
         {
@@ -114,6 +130,7 @@ internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
         }
 
         View? view = _entries[index].View;
+        _entries[index].Visible = bounds.IsVisible && bounds.ClipWidth > 0f && bounds.ClipHeight > 0f && bounds.Width > 0f && bounds.Height > 0f;
         if (view is null)
         {
             return;
@@ -163,7 +180,7 @@ internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
 
     public void DetachUnderlay(uint hostId, INativeHostSurface surface)
     {
-        if (_disposed)
+        if (_disposed || TryDetachOverlay(hostId, surface))
         {
             return;
         }
@@ -186,7 +203,7 @@ internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
 
         if (view is not null && view.Handle != nint.Zero)
         {
-            _underlayContainer.RemoveView(view);
+            _underlayContainer?.RemoveView(view);
         }
 
         surface.OnDetached();
@@ -200,12 +217,13 @@ internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
         }
 
         _disposed = true;
+        ReleaseOverlays();
         for (int i = 0; i < _entryCount; i++)
         {
             View? view = _entries[i].View;
             if (view is not null && view.Handle != nint.Zero)
             {
-                _underlayContainer.RemoveView(view);
+                _underlayContainer?.RemoveView(view);
             }
 
             _entries[i] = default;
@@ -227,6 +245,24 @@ internal sealed class AndroidNativeHostBackend : INativeHostBackend, IDisposable
         }
 
         return null;
+    }
+
+    /// <inheritdoc />
+    public int VisibleTrueUnderlayCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < _entryCount; i++)
+            {
+                if (_entries[i].Visible)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
     }
 
     private int FindIndex(uint hostId)

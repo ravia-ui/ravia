@@ -65,6 +65,13 @@ public enum GestureCapabilities : ushort
 
     /// <summary>Receives secondary-button (right-click or macOS Control+drag) <see cref="UiEventKind.SecondaryPanStart"/>/<c>SecondaryPanUpdate</c>/<c>SecondaryPanEnd</c> drag deltas (e.g., 3D map tilt/rotate).</summary>
     SecondaryPan = 1 << 9,
+
+    /// <summary>
+    /// Modifier for <see cref="DoubleTap"/>: the double-tap is recognized only when the topmost
+    /// <see cref="InteractionFlags.Clickable"/> node under the pointer is the target itself (or not inside it),
+    /// so double-tapping a child button inside a zoomable viewer does not also zoom.
+    /// </summary>
+    DoubleTapBackgroundOnly = 1 << 10,
 }
 
 /// <summary>

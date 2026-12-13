@@ -9,6 +9,7 @@
     <IsPackable Condition="'$(RaviaPackCameraNative)' == 'true'">true</IsPackable>
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <_RaviaCameraAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaCameraApple.xcframework</_RaviaCameraAppleXcframework>
+    <RaviaAppleNativeXcframework>$(_RaviaCameraAppleXcframework)</RaviaAppleNativeXcframework>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
@@ -38,4 +39,5 @@
     <Error Condition="!Exists('$(_RaviaCameraAppleXcframework)/Info.plist')"
            Text="Missing RaviaCameraApple.xcframework at '$(_RaviaCameraAppleXcframework)'. Run src/Ravia.Camera.Apple/native/build-xcframework.sh first." />
   </Target>
+  <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
 </Project>

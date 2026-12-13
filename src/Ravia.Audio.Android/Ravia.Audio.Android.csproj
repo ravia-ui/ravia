@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.Audio.Android</AssemblyName>
+    <RootNamespace>Ravia.Audio.Android</RootNamespace>
+    <PackageId>Ravia.Audio.Android</PackageId>
+    <Description>Bare-Activity Android adapter for Ravia.Audio over built-in platform APIs only (SoundPool, MediaPlayer, AudioRecord, AudioFocusRequest): zero Media3/ExoPlayer, zero AndroidX, zero Kotlin, zero Microsoft.Maui.Controls.</Description>
+    <IsPackable Condition="'$(RaviaPackAudioNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Audio/Ravia.Audio.csproj" />
+    <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
+  </ItemGroup>
+</Project>

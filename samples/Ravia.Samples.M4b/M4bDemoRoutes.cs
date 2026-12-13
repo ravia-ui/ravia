@@ -25,6 +25,7 @@ public sealed class DemoRouteModule : IRouteModule
         new ShellBranch("generics-rtl", "/generics-rtl"),
         new ShellBranch("slivers-controls", "/slivers-controls"),
         new ShellBranch("pickers-trees-menus", "/pickers-trees-menus"),
+        new ShellBranch("lists-viewers-grid", "/lists-viewers-grid"),
     ];
 
     /// <inheritdoc />
@@ -54,7 +55,8 @@ public sealed class DemoRouteModule : IRouteModule
             .Map("/l10n", static _ => new M7b1LocalizationPage(), new RouteOptions(BranchId: "l10n"))
             .Map("/generics-rtl", static _ => new M7b2GenericsRtlPage(), new RouteOptions(BranchId: "generics-rtl"))
             .Map("/slivers-controls", static _ => new M8a1SliversAndControlsPage(), new RouteOptions(BranchId: "slivers-controls"))
-            .Map("/pickers-trees-menus", static _ => new M8a2aPickersTreesMenusPage(), new RouteOptions(BranchId: "pickers-trees-menus"));
+            .Map("/pickers-trees-menus", static _ => new M8a2aPickersTreesMenusPage(), new RouteOptions(BranchId: "pickers-trees-menus"))
+            .Map("/lists-viewers-grid", static _ => new M8a2bInteractiveListsGridPage(), new RouteOptions(BranchId: "lists-viewers-grid"));
     }
 }
 

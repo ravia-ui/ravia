@@ -14,13 +14,23 @@ public typealias RaviaCameraStateCallback =
     @convention(c) (UnsafeMutableRawPointer?, UInt32) -> Void
 public typealias RaviaCameraPingCallback =
     @convention(c) (UnsafeMutableRawPointer?, Int32) -> Void
+/// `(userData, kind, requestId, utf8Row, rowLen)`; kinds 1 = photo, 2 = recording started (async permission),
+/// 3 = recording finished. Rows are parsed by C# `CameraCaptureMessages`.
+public typealias RaviaCameraCaptureCallback =
+    @convention(c) (UnsafeMutableRawPointer?, Int32, Int64, UnsafePointer<UInt8>?, UInt) -> Void
 
-private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class CameraSessionHolder: NSObject,
+    AVCaptureVideoDataOutputSampleBufferDelegate,
+    AVCaptureAudioDataOutputSampleBufferDelegate
+{
     let facing: UInt32
     let previewMode: UInt32
     let barcodeFormats: UInt32
     let targetWidth: UInt32
     let targetHeight: UInt32
+    /// `CameraCaptureModes` bits: 1 = photo, 2 = video.
+    let captureModes: UInt32
+    let requestedDeviceId: String?
     let captureQueue = DispatchQueue(label: "dev.raviaui.camera.capture")
     let visionQueue = DispatchQueue(label: "dev.raviaui.camera.vision")
     let session = AVCaptureSession()
@@ -29,10 +39,29 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
     var frameCallback: RaviaCameraFrameCallback?
     var barcodeCallback: RaviaCameraBarcodeCallback?
     var stateCallback: RaviaCameraStateCallback?
+    var captureCallback: RaviaCameraCaptureCallback?
     var userData: UnsafeMutableRawPointer?
     var isStopped = false
     var visionInFlight = false
     var lastBarcodeTimeNs: UInt64 = 0
+    // Capture outputs (D15/D16). All mutated on `captureQueue` only.
+    var videoInput: AVCaptureDeviceInput?
+    var videoOutput: AVCaptureVideoDataOutput?
+    var photoOutput: AVCapturePhotoOutput?
+    var audioInput: AVCaptureDeviceInput?
+    var audioOutput: AVCaptureAudioDataOutput?
+    var recorder: CameraRecorder?
+    var pendingPhotos: [Int64: CameraPhotoDelegate] = [:]
+    /// `AVCaptureDevice.RotationCoordinator` on iOS 17+ (typed `Any?` to avoid availability on stored properties).
+    var rotationCoordinator: Any?
+    #if os(iOS)
+    var savedAudioCategory: AVAudioSession.Category?
+    var savedAudioMode: AVAudioSession.Mode = .default
+    var savedAudioOptions: AVAudioSession.CategoryOptions = []
+    #endif
+
+    var wantsPhoto: Bool { (captureModes & 1) != 0 }
+    var wantsVideo: Bool { (captureModes & 2) != 0 }
 
     init(
         facing: UInt32,
@@ -40,9 +69,12 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
         barcodeFormats: UInt32,
         targetWidth: UInt32,
         targetHeight: UInt32,
+        captureModes: UInt32,
+        requestedDeviceId: String?,
         frameCallback: RaviaCameraFrameCallback?,
         barcodeCallback: RaviaCameraBarcodeCallback?,
         stateCallback: RaviaCameraStateCallback?,
+        captureCallback: RaviaCameraCaptureCallback?,
         userData: UnsafeMutableRawPointer?
     ) {
         self.facing = facing
@@ -50,17 +82,19 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
         self.barcodeFormats = barcodeFormats
         self.targetWidth = targetWidth
         self.targetHeight = targetHeight
+        self.captureModes = captureModes
+        self.requestedDeviceId = requestedDeviceId
         self.frameCallback = frameCallback
         self.barcodeCallback = barcodeCallback
         self.stateCallback = stateCallback
+        self.captureCallback = captureCallback
         self.userData = userData
         super.init()
     }
 
-    func start() -> Int32 {
-        let auth = AVCaptureDevice.authorizationStatus(for: .video)
-        if auth == .denied || auth == .restricted {
-            return 2
+    func selectDevice() -> AVCaptureDevice? {
+        if let id = requestedDeviceId, let device = ravia_findDevice(uniqueID: id) {
+            return device
         }
 
         let position: AVCaptureDevice.Position = facing == 1 ? .front : .back
@@ -79,23 +113,48 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
             mediaType: .video,
             position: facing == 2 ? .unspecified : position
         )
-        guard let device = discovery.devices.first ?? AVCaptureDevice.default(for: .video) else {
+        return discovery.devices.first ?? AVCaptureDevice.default(for: .video)
+    }
+
+    func start() -> Int32 {
+        let auth = AVCaptureDevice.authorizationStatus(for: .video)
+        if auth == .denied || auth == .restricted {
+            return 2
+        }
+
+        guard let device = selectDevice() else {
             return 1
         }
         guard let input = try? AVCaptureDeviceInput(device: device) else {
             return 1
         }
+        let coordinator = ravia_makeRotationCoordinator(device)
 
         captureQueue.sync {
             session.beginConfiguration()
+            #if os(iOS)
+            // D26: Ravia.Audio owns the AVAudioSession category; the camera only adjusts it while recording audio.
+            session.automaticallyConfiguresApplicationAudioSession = false
+            #endif
             for existing in session.inputs { session.removeInput(existing) }
             for existing in session.outputs { session.removeOutput(existing) }
+            videoOutput = nil
+            photoOutput = nil
+            audioInput = nil
+            audioOutput = nil
+            if wantsPhoto && !wantsVideo && session.canSetSessionPreset(.photo) {
+                session.sessionPreset = .photo
+            } else if wantsVideo && session.canSetSessionPreset(.high) {
+                session.sessionPreset = .high
+            }
             if session.canAddInput(input) {
                 session.addInput(input)
+                videoInput = input
             }
             videoDevice = device
+            rotationCoordinator = coordinator
 
-            if previewMode == 0 || barcodeFormats != 0 {
+            if previewMode == 0 || barcodeFormats != 0 || wantsVideo {
                 let output = AVCaptureVideoDataOutput()
                 output.alwaysDiscardsLateVideoFrames = true
                 output.videoSettings = [
@@ -104,13 +163,17 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
                 output.setSampleBufferDelegate(self, queue: captureQueue)
                 if session.canAddOutput(output) {
                     session.addOutput(output)
-                    if let conn = output.connection(with: .video) {
-                        if #available(macOS 14.0, iOS 17.0, *) {
-                            if conn.isVideoRotationAngleSupported(0) {
-                                conn.videoRotationAngle = 0
-                            }
-                        }
-                    }
+                    videoOutput = output
+                    pinDataOutputRotation()
+                }
+            }
+
+            if wantsPhoto {
+                let output = AVCapturePhotoOutput()
+                if session.canAddOutput(output) {
+                    session.addOutput(output)
+                    photoOutput = output
+                    configurePhotoDimensions()
                 }
             }
 
@@ -134,6 +197,10 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
     func stop() -> Int32 {
         captureQueue.sync {
             isStopped = true
+            _ = finishRecordingLocked(reason: 4)
+            // Inputs are already marked finished: drop the mic and restore the app's AVAudioSession category now
+            // rather than only when the (asynchronous) writer completes.
+            detachAudioLocked()
             if session.isRunning {
                 session.stopRunning()
             }
@@ -148,9 +215,87 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
             frameCallback = nil
             barcodeCallback = nil
             stateCallback = nil
+            captureCallback = nil
             userData = nil
             previewLayer = nil
             videoDevice = nil
+            pendingPhotos.removeAll()
+        }
+    }
+
+    /// Keeps data-output frames in sensor orientation (the GPU preview and the writer transform rotate them).
+    func pinDataOutputRotation() {
+        guard let conn = videoOutput?.connection(with: .video) else { return }
+        if #available(macOS 14.0, iOS 17.0, *) {
+            if conn.isVideoRotationAngleSupported(0) {
+                conn.videoRotationAngle = 0
+            }
+        }
+    }
+
+    /// With Video enabled stills are limited to the active format; Photo-only uses the `.photo` preset maximum.
+    func configurePhotoDimensions() {
+        guard let output = photoOutput, let device = videoDevice else { return }
+        if let largest = device.activeFormat.supportedMaxPhotoDimensions.last {
+            output.maxPhotoDimensions = largest
+        }
+    }
+
+    /// Lens switch (D18): swaps the `AVCaptureDeviceInput` inside one configuration transaction.
+    func switchDevice(_ uniqueID: String) -> Int32 {
+        guard let device = ravia_findDevice(uniqueID: uniqueID),
+              let input = try? AVCaptureDeviceInput(device: device)
+        else { return 1 }
+        let coordinator = ravia_makeRotationCoordinator(device)
+        return captureQueue.sync {
+            if recorder != nil { return 3 }
+            session.beginConfiguration()
+            let old = videoInput
+            if let old = old { session.removeInput(old) }
+            guard session.canAddInput(input) else {
+                if let old = old, session.canAddInput(old) { session.addInput(old) }
+                session.commitConfiguration()
+                return 1
+            }
+            session.addInput(input)
+            videoInput = input
+            videoDevice = device
+            rotationCoordinator = coordinator
+            pinDataOutputRotation()
+            configurePhotoDimensions()
+            session.commitConfiguration()
+            return 0
+        }
+    }
+
+    /// `CameraCapabilities` bits for the configured outputs and the active device.
+    func capabilities() -> UInt32 {
+        captureQueue.sync {
+            var caps: UInt32 = 8
+            if photoOutput != nil {
+                caps |= 1
+                if videoDevice?.hasFlash == true { caps |= 16 }
+            }
+            if wantsVideo && videoOutput != nil {
+                caps |= 2
+                if AVCaptureDevice.default(for: .audio) != nil { caps |= 4 }
+            }
+            if barcodeFormats != 0 && captureModes != 0 { caps |= 32 }
+            return caps
+        }
+    }
+
+    func emitCaptureLocked(kind: Int32, requestId: Int64, row: String) {
+        guard let cb = captureCallback else { return }
+        let utf8 = Array(row.utf8)
+        utf8.withUnsafeBufferPointer { buf in
+            cb(userData, kind, requestId, buf.baseAddress, UInt(buf.count))
+        }
+    }
+
+    func emitCapture(kind: Int32, requestId: Int64, row: String) {
+        captureQueue.async { [weak self] in
+            self?.emitCaptureLocked(kind: kind, requestId: requestId, row: row)
         }
     }
 
@@ -173,7 +318,12 @@ private final class CameraSessionHolder: NSObject, AVCaptureVideoDataOutputSampl
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
+        if output === audioOutput {
+            recorder?.appendAudio(sampleBuffer)
+            return
+        }
         if isStopped { return }
+        if recorder != nil { handleRecordingVideoSample(sampleBuffer) }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
         if previewMode == 0, let cb = frameCallback, let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue() {
@@ -267,15 +417,43 @@ public func ravia_camera_apple_create(
     _ stateCallback: RaviaCameraStateCallback?,
     _ userData: UnsafeMutableRawPointer?
 ) -> UInt64 {
+    ravia_camera_apple_create_ex(
+        facing, previewMode, barcodeFormats, targetWidth, targetHeight,
+        nil, 0, 0,
+        frameCallback, barcodeCallback, stateCallback, nil, userData
+    )
+}
+
+/// Extended create (D15): optional logical `deviceId` (UTF-8, from `copy_devices`), `CameraCaptureModes` bits and the
+/// capture-result callback. `ravia_camera_apple_create` delegates here.
+@_cdecl("ravia_camera_apple_create_ex")
+public func ravia_camera_apple_create_ex(
+    _ facing: UInt32,
+    _ previewMode: UInt32,
+    _ barcodeFormats: UInt32,
+    _ targetWidth: UInt32,
+    _ targetHeight: UInt32,
+    _ deviceId: UnsafePointer<UInt8>?,
+    _ deviceIdLen: Int32,
+    _ captureModes: UInt32,
+    _ frameCallback: RaviaCameraFrameCallback?,
+    _ barcodeCallback: RaviaCameraBarcodeCallback?,
+    _ stateCallback: RaviaCameraStateCallback?,
+    _ captureCallback: RaviaCameraCaptureCallback?,
+    _ userData: UnsafeMutableRawPointer?
+) -> UInt64 {
     let holder = CameraSessionHolder(
         facing: facing,
         previewMode: previewMode,
         barcodeFormats: barcodeFormats,
         targetWidth: targetWidth,
         targetHeight: targetHeight,
+        captureModes: captureModes,
+        requestedDeviceId: ravia_string(deviceId, deviceIdLen),
         frameCallback: frameCallback,
         barcodeCallback: barcodeCallback,
         stateCallback: stateCallback,
+        captureCallback: captureCallback,
         userData: userData
     )
     registryLock.lock()
@@ -285,6 +463,32 @@ public func ravia_camera_apple_create(
     sessions[handle] = holder
     registryLock.unlock()
     return handle
+}
+
+func ravia_string(_ ptr: UnsafePointer<UInt8>?, _ len: Int32) -> String? {
+    guard let ptr = ptr, len > 0 else { return nil }
+    return String(decoding: UnsafeBufferPointer(start: ptr, count: Int(len)), as: UTF8.self)
+}
+
+func ravia_holder(_ handle: UInt64) -> CameraSessionHolder? {
+    registryLock.lock()
+    defer { registryLock.unlock() }
+    return sessions[handle]
+}
+
+@_cdecl("ravia_camera_apple_switch_device")
+public func ravia_camera_apple_switch_device(
+    _ handle: UInt64,
+    _ deviceId: UnsafePointer<UInt8>?,
+    _ deviceIdLen: Int32
+) -> Int32 {
+    guard let holder = ravia_holder(handle), let id = ravia_string(deviceId, deviceIdLen) else { return 1 }
+    return holder.switchDevice(id)
+}
+
+@_cdecl("ravia_camera_apple_capabilities")
+public func ravia_camera_apple_capabilities(_ handle: UInt64) -> UInt32 {
+    ravia_holder(handle)?.capabilities() ?? 0
 }
 
 @_cdecl("ravia_camera_apple_start")

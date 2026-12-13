@@ -19,6 +19,14 @@
     <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
   </ItemGroup>
 
+  <!-- The Kotlin .aar is consumed by apps via buildTransitive (Bind=false); never auto-bind gradle outputs here. -->
+  <ItemGroup>
+    <AndroidLibrary Remove="native/**" />
+    <AndroidJavaLibrary Remove="native/**" />
+    <AndroidAarLibrary Remove="native/**" />
+    <None Remove="native/**" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Android.targets" />
     <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="build/Ravia.Camera.Android.targets" />

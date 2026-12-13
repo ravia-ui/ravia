@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.WebView</AssemblyName>
+    <RootNamespace>Ravia.WebView</RootNamespace>
+    <PackageId>Ravia.WebView</PackageId>
+    <Description>Opt-in &lt;WebView&gt; component (OS WKWebView / Android WebView hosted as an interactive &lt;NativeHost&gt; overlay) with URL interception, an origin-gated string JS bridge, and InMemory test doubles for Ravia UI.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

@@ -302,6 +302,14 @@ public sealed partial class InteractionController
                 StyleFlags.OverlayPortal | StyleFlags.OverlayFocusTrap,
                 out HitTestMatch trappedOverlay))
         {
+            if (trappedOverlay.ComponentId != 0 &&
+                host.TryGetComponent(new ComponentId(trappedOverlay.ComponentId), out RaviaComponent? owner) &&
+                owner is IOverlayTabHandler tabHandler &&
+                tabHandler.TryHandleOverlayTab(trappedOverlay.StableKey, modifiers))
+            {
+                return true;
+            }
+
             HitTestMatch trappedNext = FocusNavigator.StepFocusInSubtree(
                 arena.ActiveNodes,
                 trappedOverlay.NodeIndex,

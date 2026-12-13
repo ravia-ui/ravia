@@ -7,16 +7,39 @@ public sealed partial class DataGrid
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
+        _inRender = true;
+        ReleaseStaleDeferredDrainLatch();
+        try
+        {
+            // C3b: the grid is LTR-only — it renders left-to-right also under an RTL layout direction.
+            using (b.PushDirection(TextDirection.Ltr))
+            {
+                RenderCore(ref b, selfId);
+            }
+        }
+        finally
+        {
+            _inRender = false;
+        }
+    }
+
+    private void RenderCore(scoped ref FrameBuilder b, ComponentId selfId)
+    {
         int rowCount = SafeRowCount;
         int colCount = SafeColumnCount;
-        float rowHeight = SafeRowHeight;
         float headerHeight = SafeHeaderHeight;
         float rowHeaderW = SafeRowHeaderWidth;
         float defaultColW = SafeDefaultColumnWidth;
         int overscanRows = Math.Clamp(OverscanRows, 0, 8);
         int overscanCols = Math.Clamp(OverscanColumns, 0, 4);
+        _measureRequestsThisFrame = 0;
 
         EnsureColumnPrefixSums(colCount, defaultColW, ColumnWidths);
+        if (_autoFitPhase == 2)
+        {
+            ResolveAutoFitProbes();
+            EnsureColumnPrefixSums(colCount, defaultColW, ColumnWidths);
+        }
 
         if (TryGetSettledLayoutBox(out LayoutBox settledBody, BodyScrollKey) &&
             settledBody.Width > 0.5f &&
@@ -28,13 +51,31 @@ public sealed partial class DataGrid
         float scrollX = 0f;
         float scrollY = 0f;
         float bodyVpW = _settledBodyBox.Width > 0f ? _settledBodyBox.Width : MathF.Max(0f, b.ViewportWidth - rowHeaderW);
-        float bodyVpH = _settledBodyBox.Height > 0f ? _settledBodyBox.Height : MathF.Max(0f, b.ViewportHeight - headerHeight);
+        float bodyVpH = _settledBodyBox.Height > 0f ? _settledBodyBox.Height : UnsettledBodyHeight(b.ViewportHeight, headerHeight);
         if (b.TryGetScrollMetrics(selfId, BodyScrollKey, out float ox, out float oy, out float vw, out float vh, out _, out _))
         {
             scrollX = ox;
             scrollY = oy;
             if (vw > 0.5f) bodyVpW = vw;
             if (vh > 0.5f) bodyVpH = vh;
+        }
+
+        // Sorted permutation (rebuilt only on descriptor / RowCount / SortVersion / comparer change) + row layout.
+        if (EnsureRowOrder())
+        {
+            OnRowOrderChanged();
+        }
+
+        EnsureRowLayout(rowCount);
+        scrollY = ApplyRowOrderAnchor(scrollX, scrollY, bodyVpH, rowCount);
+        if (IsMeasuredMode && _rowLayoutActive)
+        {
+            float delta = ConsumeRowMeasurements(RowAtY(scrollY, rowCount));
+            if (MathF.Abs(delta) > 0.01f)
+            {
+                scrollY = MathF.Max(0f, scrollY + delta);
+                SetScrollOffset(BodyScrollKey, scrollX, scrollY);
+            }
         }
 
         _lastRenderedScrollX = scrollX;
@@ -53,21 +94,27 @@ public sealed partial class DataGrid
                 scrollY,
                 rowCount,
                 colCount,
-                rowHeight,
                 clampToBounds: true,
                 out int autoRow,
                 out int autoCol))
         {
-            var nextActive = new DataGridCell(autoRow, autoCol);
+            var nextActive = new DataGridCell(DataRowAt(autoRow), DataColAt(autoCol));
             if (!_selection.IsEmpty && _selection.Active != nextActive)
             {
                 _selection = new DataGridCellRange(_selection.Anchor, nextActive);
-                SelectionChanged.Invoke(_selection);
+                UpdateSelectionExtentFlags();
+                _deferredSelectionChanged = true; // raised from the post-frame drain, never mid-render
             }
         }
 
-        ComputeVisibleRowRange(scrollY, bodyVpH, rowCount, rowHeight, overscanRows, out int firstRow, out int lastRow);
+        ComputeVisibleRowRange(scrollY, bodyVpH, rowCount, overscanRows, out int firstRow, out int lastRow);
         ComputeVisibleColumnRange(scrollX, bodyVpW, colCount, overscanCols, out int firstCol, out int lastCol);
+        if (IsMeasuredMode && _rowLayoutActive)
+        {
+            InvalidateMeasuredRowsOnColumnChange(firstCol, lastCol);
+        }
+
+        CommitIfEditedCellScrolledOut(scrollX, scrollY, bodyVpW, bodyVpH);
 
         bool isFocused = b.IsFocused(selfId.Value, GridRootKey);
         bool showFocusRing = b.ShouldShowFocusRing(selfId.Value, GridRootKey);
@@ -142,161 +189,26 @@ public sealed partial class DataGrid
 
         if (rowHeaderW > 0f)
         {
-            RenderStickyRowHeaders(ref b, selfId, firstRow, lastRow, scrollY, rowHeaderW, rowHeight);
+            RenderStickyRowHeaders(ref b, selfId, firstRow, lastRow, scrollY, rowHeaderW);
         }
 
-        RenderScrollableBody(ref b, selfId, rowCount, colCount, firstRow, lastRow, firstCol, lastCol, rowHeight);
+        RenderScrollableBody(ref b, selfId, rowCount, colCount, firstRow, lastRow, firstCol, lastCol);
 
         b.CloseBox();
+        RenderEditor(ref b, selfId, scrollX, scrollY);
         b.EndShortcutScope();
-    }
 
-    private void RenderCorner(scoped ref FrameBuilder b, ComponentId selfId, float width, float height)
-    {
-        Style cornerStyle = global::Ravia.Style.Default with
+        if (_autoFitPhase == 1)
         {
-            Width = Dimension.Px(width),
-            Height = Dimension.Px(height),
-            FlexShrink = 0f,
-            Direction = FlexDirection.Row,
-            AlignItems = AlignItems.Center,
-            Overflow = OverflowMode.Clip,
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-            BorderWidth = ShowGridLines ? 1f : 0f,
-            BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-        };
-        _ = b.OpenBox(
-            in cornerStyle,
-            selfId.Value,
-            CornerKey,
-            InteractionFlags.Clickable,
-            CornerSlotId);
-
-        if (CornerTemplate.HasValue)
-        {
-            var ctx = new DataGridHeaderContext(-1, -1, DataGridRegion.Corner, IsHighlighted: !_selection.IsEmpty);
-            CornerTemplate.Invoke(ref b, in ctx, PackFragmentItemKey(DataGridRegion.Corner, 0, 0));
+            _probeFirstRow = firstRow;
+            _probeLastRow = lastRow;
+            _autoFitPhase = 2;
         }
 
-        b.CloseBox();
-    }
-
-    private void RenderStickyColumnHeaders(
-        scoped ref FrameBuilder b,
-        ComponentId selfId,
-        int firstCol,
-        int lastCol,
-        float scrollX,
-        float headerHeight)
-    {
-        Style stripStyle = global::Ravia.Style.Default with
-        {
-            FlexGrow = 1f,
-            MinWidth = Dimension.Px(0f),
-            Height = Dimension.Px(headerHeight),
-            Position = PositionMode.Relative,
-            Overflow = OverflowMode.Scroll,
-            OverflowY = OverflowAxis.Clip,
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-        };
-        _ = b.OpenBox(
-            in stripStyle,
-            selfId.Value,
-            ColHeaderBarKey,
-            InteractionFlags.Clickable,
-            ColHeaderSlotId);
-
-        RenderFragment<DataGridHeaderContext> colTpl = ColumnHeaderTemplate;
-        for (int c = firstCol; c <= lastCol; c++)
-        {
-            bool highlighted = _selection.IntersectsColumn(c);
-            float colX = GetColumnLeft(c) - scrollX;
-            float colW = GetColumnWidth(c);
-
-            Style cellStyle = global::Ravia.Style.Default with
-            {
-                Position = PositionMode.Absolute,
-                Inset = new Edges(0f, float.NaN, float.NaN, colX),
-                Width = Dimension.Px(colW),
-                Height = Dimension.Px(headerHeight),
-                Direction = FlexDirection.Row,
-                AlignItems = AlignItems.Center,
-                Overflow = OverflowMode.Clip,
-                Background = ColorToken.FromTheme(highlighted ? ThemeColorId.AccentMuted : ThemeColorId.SurfaceElevated),
-                BorderWidth = ShowGridLines ? 1f : 0f,
-                BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            };
-            _ = b.OpenBox(in cellStyle);
-
-            if (colTpl.HasValue)
-            {
-                var ctx = new DataGridHeaderContext(-1, c, DataGridRegion.ColumnHeader, highlighted);
-                colTpl.Invoke(ref b, in ctx, PackFragmentItemKey(DataGridRegion.ColumnHeader, 0, c));
-            }
-
-            b.CloseBox();
-        }
-
-        b.CloseBox();
-    }
-
-    private void RenderStickyRowHeaders(
-        scoped ref FrameBuilder b,
-        ComponentId selfId,
-        int firstRow,
-        int lastRow,
-        float scrollY,
-        float rowHeaderW,
-        float rowHeight)
-    {
-        Style gutterStyle = global::Ravia.Style.Default with
-        {
-            Width = Dimension.Px(rowHeaderW),
-            FlexShrink = 0f,
-            Height = Dimension.Percent(100f),
-            Position = PositionMode.Relative,
-            Overflow = OverflowMode.Clip,
-            OverflowY = OverflowAxis.Scroll,
-            Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
-        };
-        _ = b.OpenBox(
-            in gutterStyle,
-            selfId.Value,
-            RowHeaderBarKey,
-            InteractionFlags.Clickable,
-            RowHeaderSlotId);
-
-        RenderFragment<DataGridHeaderContext> rowTpl = RowHeaderTemplate;
-        for (int r = firstRow; r <= lastRow; r++)
-        {
-            bool highlighted = _selection.IntersectsRow(r);
-            float rowY = (r * rowHeight) - scrollY;
-
-            Style cellStyle = global::Ravia.Style.Default with
-            {
-                Position = PositionMode.Absolute,
-                Inset = new Edges(rowY, float.NaN, float.NaN, 0f),
-                Width = Dimension.Px(rowHeaderW),
-                Height = Dimension.Px(rowHeight),
-                Direction = FlexDirection.Row,
-                AlignItems = AlignItems.Center,
-                Overflow = OverflowMode.Clip,
-                Background = ColorToken.FromTheme(highlighted ? ThemeColorId.AccentMuted : ThemeColorId.SurfaceElevated),
-                BorderWidth = ShowGridLines ? 1f : 0f,
-                BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
-            };
-            _ = b.OpenBox(in cellStyle);
-
-            if (rowTpl.HasValue)
-            {
-                var ctx = new DataGridHeaderContext(r, -1, DataGridRegion.RowHeader, highlighted);
-                rowTpl.Invoke(ref b, in ctx, PackFragmentItemKey(DataGridRegion.RowHeader, r, 0));
-            }
-
-            b.CloseBox();
-        }
-
-        b.CloseBox();
+        LastFrameMeasureRequests = _measureRequestsThisFrame;
+        PeakFrameMeasureRequests = Math.Max(PeakFrameMeasureRequests, _measureRequestsThisFrame);
+        RecordActiveRowAnchor(scrollY, bodyVpH);
+        QueueDeferredWork(ref b);
     }
 
     private void RenderScrollableBody(
@@ -307,8 +219,7 @@ public sealed partial class DataGrid
         int firstRow,
         int lastRow,
         int firstCol,
-        int lastCol,
-        float rowHeight)
+        int lastCol)
     {
         Style scrollStyle = global::Ravia.Style.Default with
         {
@@ -329,7 +240,7 @@ public sealed partial class DataGrid
         b.RegisterLayoutSettleWaiter(selfId, bodyViewportIdx, _settledBodyBox.Width, _settledBodyBox.Height, BodyScrollKey);
 
         float contentW = TotalScrollableWidth;
-        float contentH = rowCount * rowHeight;
+        float contentH = TotalRowsHeight(rowCount);
 
         InteractionFlags surfaceFlags = _viewport.InputModality == InputModality.Touch
             ? InteractionFlags.Clickable
@@ -350,53 +261,107 @@ public sealed partial class DataGrid
             BodySlotId);
         b.RegisterGestureTarget(selfId.Value, BodySurfaceKey, surfaceIdx, BodySlotId, GestureCapabilities.DoubleTap);
 
+        bool hasSelection = !_selection.IsEmpty && rowCount > 0 && colCount > 0;
+        int selMinR = 0, selMaxR = -1, selMinC = 0, selMaxC = -1, actR = -1, actC = -1;
+        if (hasSelection)
+        {
+            GetDisplaySelectionRect(out selMinR, out selMaxR, out selMinC, out selMaxC);
+            GetActiveDisplayCell(out actR, out actC);
+        }
+
+        bool measured = IsMeasuredMode && _rowLayoutActive;
+        int probeCol = _autoFitPhase == 1 ? DisplayColOf(_autoFitDataCol) : -1;
+        float estimate = SafeEstimatedRowHeight;
         RenderFragment<DataGridCellContext> cellTpl = CellTemplate;
         for (int r = firstRow; r <= lastRow; r++)
         {
-            float rowTop = r * rowHeight;
-            for (int c = firstCol; c <= lastCol; c++)
+            int dataRow = DataRowAt(r);
+            float rowTop = RowTop(r);
+            float rowH = RowHeightAt(r);
+            if (measured)
             {
-                bool isSelected = _selection.Contains(r, c);
-                bool isActive = !_selection.IsEmpty && _selection.Active.RowIndex == r && _selection.Active.ColumnIndex == c;
-                float colLeft = GetColumnLeft(c);
-                float colW = GetColumnWidth(c);
-
-                ThemeColorId bg = isSelected
-                    ? ThemeColorId.Selection
-                    : ThemeColorId.Surface;
-
-                Style cellStyle = global::Ravia.Style.Default with
+                float rowLeft = GetColumnLeft(firstCol);
+                float rowW = GetColumnLeft(lastCol) + GetColumnWidth(lastCol) - rowLeft;
+                bool measure = TryClaimRowMeasurement(dataRow, out float cached);
+                Style rowStyle = global::Ravia.Style.Default with
                 {
                     Position = PositionMode.Absolute,
-                    Inset = new Edges(rowTop, float.NaN, float.NaN, colLeft),
+                    Inset = new Edges(rowTop, float.NaN, float.NaN, rowLeft),
+                    Width = Dimension.Px(rowW),
+                    Height = measure ? Dimension.Auto : Dimension.Px(cached > 0f ? cached : rowH),
+                    MinHeight = Dimension.Px(estimate),
+                    Direction = FlexDirection.Row,
+                    AlignItems = AlignItems.Stretch,
+                };
+                uint rowIdx = b.OpenBox(in rowStyle);
+                if (measure)
+                {
+                    b.RegisterLayoutSettleWaiter(selfId, rowIdx, rowW, estimate, RaviaKeys.Combine(RowMeasureSalt, (uint)dataRow));
+                }
+            }
+
+            for (int c = firstCol; c <= lastCol; c++)
+            {
+                int dataCol = DataColAt(c);
+                bool isSelected = hasSelection && r >= selMinR && r <= selMaxR && c >= selMinC && c <= selMaxC;
+                bool isActive = r == actR && c == actC;
+                float colW = GetColumnWidth(c);
+                Style cellStyle = global::Ravia.Style.Default with
+                {
                     Width = Dimension.Px(colW),
-                    Height = Dimension.Px(rowHeight),
                     Direction = FlexDirection.Row,
                     AlignItems = AlignItems.Center,
                     Overflow = OverflowMode.Clip,
-                    Background = ColorToken.FromTheme(bg),
+                    Background = ColorToken.FromTheme(isSelected ? ThemeColorId.Selection : ThemeColorId.Surface),
                     BorderWidth = ShowGridLines ? 1f : 0f,
                     BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
                 };
-                _ = b.OpenBox(in cellStyle);
+                if (measured)
+                {
+                    cellStyle.FlexShrink = 0f;
+                }
+                else
+                {
+                    cellStyle.Position = PositionMode.Absolute;
+                    cellStyle.Inset = new Edges(rowTop, float.NaN, float.NaN, GetColumnLeft(c));
+                    cellStyle.Height = Dimension.Px(rowH);
+                }
 
+                _ = b.OpenBox(in cellStyle);
                 if (cellTpl.HasValue)
                 {
-                    var ctx = new DataGridCellContext(r, c, isSelected, isActive);
-                    cellTpl.Invoke(ref b, in ctx, PackFragmentItemKey(DataGridRegion.Body, r, c));
+                    var ctx = new DataGridCellContext(dataRow, dataCol, isSelected, isActive)
+                    {
+                        DisplayRowIndex = r,
+                        DisplayColumnIndex = c,
+                    };
+                    uint itemKey = PackFragmentItemKey(DataGridRegion.Body, dataRow, dataCol);
+                    if (c == probeCol)
+                    {
+                        RenderProbe(ref b, selfId, (uint)(r + 2), in ctx, cellTpl, itemKey);
+                    }
+                    else
+                    {
+                        cellTpl.Invoke(ref b, in ctx, itemKey);
+                    }
                 }
 
                 b.CloseBox();
             }
+
+            if (measured)
+            {
+                b.CloseBox();
+            }
         }
 
-        // Contiguous rectangular selection border + active cell cursor outline (at most +2 nodes total).
-        if (!_selection.IsEmpty && rowCount > 0 && colCount > 0)
+        // Contiguous display-space selection border + active cell cursor outline (at most +2 nodes total).
+        if (hasSelection)
         {
-            float selLeft = GetColumnLeft(_selection.MinColumn);
-            float selRight = GetColumnLeft(_selection.MaxColumn) + GetColumnWidth(_selection.MaxColumn);
-            float selTop = _selection.MinRow * rowHeight;
-            float selBottom = (_selection.MaxRow + 1) * rowHeight;
+            float selLeft = GetColumnLeft(selMinC);
+            float selRight = GetColumnLeft(selMaxC) + GetColumnWidth(selMaxC);
+            float selTop = RowTop(selMinR);
+            float selBottom = RowTop(selMaxR) + RowHeightAt(selMaxR);
 
             Style rangeOutlineStyle = global::Ravia.Style.Default with
             {
@@ -410,18 +375,14 @@ public sealed partial class DataGrid
             };
             _ = b.Box(in rangeOutlineStyle);
 
-            if (_selection.RowSpan > 1 || _selection.ColumnSpan > 1)
+            if (selMaxR > selMinR || selMaxC > selMinC)
             {
-                float actLeft = GetColumnLeft(_selection.Active.ColumnIndex);
-                float actW = GetColumnWidth(_selection.Active.ColumnIndex);
-                float actTop = _selection.Active.RowIndex * rowHeight;
-
                 Style activeOutlineStyle = global::Ravia.Style.Default with
                 {
                     Position = PositionMode.Absolute,
-                    Inset = new Edges(actTop, float.NaN, float.NaN, actLeft),
-                    Width = Dimension.Px(actW),
-                    Height = Dimension.Px(rowHeight),
+                    Inset = new Edges(RowTop(actR), float.NaN, float.NaN, GetColumnLeft(actC)),
+                    Width = Dimension.Px(GetColumnWidth(actC)),
+                    Height = Dimension.Px(RowHeightAt(actR)),
                     Background = ColorToken.Transparent,
                     BorderWidth = 2f,
                     BorderColor = ColorToken.FromTheme(ThemeColorId.FocusRing),
@@ -442,26 +403,28 @@ public sealed partial class DataGrid
             return;
         }
 
+        GetDisplaySelectionRect(out int minR, out int maxR, out int minC, out int maxC);
+        GetActiveDisplayCell(out int actR, out int actC);
         Span<byte> buf = stackalloc byte[64];
         int pos = 0;
-        if (_selection.RowSpan == 1 && _selection.ColumnSpan == 1)
+        if (minR == maxR && minC == maxC)
         {
             if (AppendAscii(buf, ref pos, "Row "u8) &&
-                AppendInt(buf, ref pos, _selection.Active.RowIndex + 1) &&
+                AppendInt(buf, ref pos, actR + 1) &&
                 AppendAscii(buf, ref pos, ", Col "u8) &&
-                AppendInt(buf, ref pos, _selection.Active.ColumnIndex + 1))
+                AppendInt(buf, ref pos, actC + 1))
             {
                 b.SetAccessibilityValue(rootIdx, compId, GridRootKey, buf[..pos]);
             }
         }
         else if (AppendAscii(buf, ref pos, "R"u8) &&
-            AppendInt(buf, ref pos, _selection.MinRow + 1) &&
+            AppendInt(buf, ref pos, minR + 1) &&
             AppendAscii(buf, ref pos, ":C"u8) &&
-            AppendInt(buf, ref pos, _selection.MinColumn + 1) &&
+            AppendInt(buf, ref pos, minC + 1) &&
             AppendAscii(buf, ref pos, "-R"u8) &&
-            AppendInt(buf, ref pos, _selection.MaxRow + 1) &&
+            AppendInt(buf, ref pos, maxR + 1) &&
             AppendAscii(buf, ref pos, ":C"u8) &&
-            AppendInt(buf, ref pos, _selection.MaxColumn + 1))
+            AppendInt(buf, ref pos, maxC + 1))
         {
             b.SetAccessibilityValue(rootIdx, compId, GridRootKey, buf[..pos]);
         }
@@ -494,5 +457,24 @@ public sealed partial class DataGrid
     {
         uint h = RaviaKeys.Combine((uint)region + 1u, (uint)(row + 1));
         return RaviaKeys.Combine(h, (uint)(col + 1));
+    }
+
+    /// <summary>
+    /// First-frame (unsettled) body height: a fixed <c>px</c> root height from <see cref="Style"/> (e.g. <c>h-[300px]</c>)
+    /// bounds the realized rows to what can actually show; otherwise the viewport height minus the header.
+    /// </summary>
+    private float UnsettledBodyHeight(float viewportHeight, float headerHeight)
+    {
+        float fallback = MathF.Max(0f, viewportHeight - headerHeight);
+        if (Style is not { } overrides)
+        {
+            return fallback;
+        }
+
+        Style probe = global::Ravia.Style.Default;
+        overrides.ApplyTo(ref probe);
+        return probe.Height.Unit == DimensionUnit.Pixels && float.IsFinite(probe.Height.Value)
+            ? MathF.Min(fallback, MathF.Max(0f, probe.Height.Value - headerHeight - 2f))
+            : fallback;
     }
 }

@@ -246,6 +246,11 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
         var renderer = new SurfaceRendererAdapter(_gpuContext, _surface);
         _controller = new FrameLoopController(_scene, _arena, renderer, initialMetrics);
+        if (nativeHostBackend is null)
+        {
+            _controller.NativeOverlaySink = _nativeHostBackend;
+        }
+
         _displayLink = new IosDisplayLinkDriver(_controller);
         CancellationToken wakeupShutdownToken = _shutdownCts.Token;
         _scene.AttachWakeup(() =>

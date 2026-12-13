@@ -1,8 +1,11 @@
+using Ravia.Audio.Apple;
 using Ravia.Bridge;
 using Ravia.Bridge.MauiEssentials;
+using Ravia.Camera.Apple;
 using Ravia.Host;
 using Ravia.Host.iOS;
 using Ravia.Samples.M2c.Shared;
+using Ravia.WebView.Apple;
 
 namespace Ravia.Samples.M2c.iOS;
 
@@ -14,5 +17,16 @@ public sealed class AppDelegate : IosRaviaAppDelegate
     protected override IRaviaScene CreateScene() => new ComponentScene<App>(new App());
 
     /// <inheritdoc />
-    protected override Func<IBridgeHostContext, IRaviaBridge> BridgeFactory => MauiEssentialsBridge.CreateDefault;
+    protected override Func<IBridgeHostContext, IRaviaBridge> BridgeFactory => static context =>
+    {
+        IRaviaBridge bridge = MauiEssentialsBridge.CreateDefault(context);
+        if (bridge is RaviaBridgeServices services)
+        {
+            _ = services.RegisterAppleWebView();
+            _ = services.RegisterAppleCamera();
+            _ = services.RegisterAppleAudio(context);
+        }
+
+        return bridge;
+    };
 }

@@ -1,9 +1,12 @@
 using Android.Content.PM;
+using Ravia.Audio.Android;
 using Ravia.Bridge;
 using Ravia.Bridge.MauiEssentials;
+using Ravia.Camera.Android;
 using Ravia.Host;
 using Ravia.Host.Android;
 using Ravia.Samples.M2c.Shared;
+using Ravia.WebView.Android;
 
 namespace Ravia.Samples.M2c.Android;
 
@@ -38,5 +41,16 @@ public sealed class MainActivity : AndroidRaviaActivity
     protected override IRaviaScene CreateScene() => new ComponentScene<App>(new App());
 
     /// <inheritdoc />
-    protected override Func<IBridgeHostContext, IRaviaBridge> BridgeFactory => MauiEssentialsBridge.CreateDefault;
+    protected override Func<IBridgeHostContext, IRaviaBridge> BridgeFactory => static context =>
+    {
+        IRaviaBridge bridge = MauiEssentialsBridge.CreateDefault(context);
+        if (bridge is RaviaBridgeServices services)
+        {
+            _ = services.RegisterAndroidWebView(context);
+            _ = services.RegisterAndroidCamera(context);
+            _ = services.RegisterAndroidAudio(context);
+        }
+
+        return bridge;
+    };
 }

@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework />
+    <TargetFrameworks>net11.0;net11.0-ios</TargetFrameworks>
+    <AssemblyName>Ravia.Audio.Apple</AssemblyName>
+    <RootNamespace>Ravia.Audio.Apple</RootNamespace>
+    <PackageId>Ravia.Audio.Apple</PackageId>
+    <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework adapter for Ravia.Audio: AVAudioEngine sound effects with idle stop, AVPlayer streaming, AVAudioSession, MPNowPlayingInfoCenter remote commands and AVAudioEngine microphone PCM capture.</Description>
+    <IsPackable Condition="'$(RaviaPackAudioNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <_RaviaAudioAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaAudioApple.xcframework</_RaviaAudioAppleXcframework>
+    <RaviaAppleNativeXcframework>$(_RaviaAudioAppleXcframework)</RaviaAppleNativeXcframework>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Audio/Ravia.Audio.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Audio.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.Audio.Apple.targets" />
+    <None Include="buildTransitive/Ravia.Audio.Apple.targets" Pack="true" PackagePath="build/Ravia.Audio.Apple.targets" />
+    <None Include="$(_RaviaAudioAppleXcframework)/**/*"
+          Condition="'$(RaviaPackAudioNative)' == 'true' and Exists('$(_RaviaAudioAppleXcframework)/Info.plist')"
+          Pack="true"
+          PackagePath="native/build/RaviaAudioApple.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_VerifyRaviaAudioAppleArtifacts"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(RaviaPackAudioNative)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaAudioAppleXcframework)/Info.plist')"
+           Text="Missing RaviaAudioApple.xcframework at '$(_RaviaAudioAppleXcframework)'. Run src/Ravia.Audio.Apple/native/build-xcframework.sh first." />
+  </Target>
+  <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
+</Project>

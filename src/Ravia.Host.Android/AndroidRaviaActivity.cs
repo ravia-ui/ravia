@@ -181,10 +181,8 @@ public abstract partial class AndroidRaviaActivity : Activity
         }
 
         _videoManager = new VideoManager(backend: null, videoPlayerFactory?.Invoke());
-        if (_underlayContainer is not null)
-        {
-            _nativeHostBackend = new AndroidNativeHostBackend(_underlayContainer, () => _surfaceView.DpiScale);
-        }
+        // D23: always created so interactive overlays (e.g. WebView) work without the true-underlay opt-in.
+        _nativeHostBackend = new AndroidNativeHostBackend(_rootLayout, _underlayContainer, () => _surfaceView.DpiScale);
 
         _nativeHostManager = new NativeHostManager(nativeHostBackend ?? _nativeHostBackend);
         _imageManager = new ImageCacheManager(_gpuContext, remoteFetcherFactory: imageFetcherFactory);
@@ -222,6 +220,10 @@ public abstract partial class AndroidRaviaActivity : Activity
             .FromLogical(1f, 1f, scale, initialModality: InputModality.Touch)
             .WithDisplayFeatures(_activeDisplayFeatures);
         _controller = new FrameLoopController(_scene, _arena, DetachedFrameRenderer.Instance, initialMetrics);
+        if (nativeHostBackend is null)
+        {
+            _controller.NativeOverlaySink = _nativeHostBackend;
+        }
         AccessibilityPreferences initialPrefs = QueryAndroidAccessibilityPreferences();
         _ = _controller.UpdateAccessibilityPreferences(in initialPrefs, renderIfDirty: false);
         _controller.SuspendSurface();

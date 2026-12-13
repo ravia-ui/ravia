@@ -40,6 +40,7 @@
         new("generics-rtl", "Generics & RTL", RaviaIcon.Grid),
         new("slivers-controls", "Slivers & Controls", RaviaIcon.Sliders),
         new("pickers-trees-menus", "Pickers & Trees", RaviaIcon.Filter),
+        new("lists-viewers-grid", "Lists, Viewers & Grid", RaviaIcon.Grid),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

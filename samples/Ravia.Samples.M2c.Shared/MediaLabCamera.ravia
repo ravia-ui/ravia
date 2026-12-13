@@ -1,0 +1,25 @@
+@namespace Ravia.Samples.M2c.Shared
+@using Ravia
+@using Ravia.Camera
+
+<Col Class="w-full flex-1 min-h-0 gap-2" AriaLabel="Media Lab Camera">
+    <Row Class="flex-wrap items-center gap-2">
+        <Button OnClick="@NextLens" AriaLabel="Next Lens"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">@LensLabel</Button>
+        <Button OnClick="@Snap" AriaLabel="Take Photo"
+                Class="shrink-0 px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white">Photo</Button>
+        <Button OnClick="@ToggleRecording" AriaLabel="Toggle Recording"
+                Class="shrink-0 px-3 h-11 bg-danger rounded-lg text-xs font-semibold text-white">@(_recording ? "Stop" : "Record 30 s")</Button>
+        <Button OnClick="@ToggleAudio" AriaLabel="Toggle Audio Track"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">@(_includeAudio ? "Audio: on" : "Audio: off")</Button>
+        <Button OnClick="@ToggleModes" AriaLabel="Toggle Capture Modes"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">@(_previewOnly ? "Preview only" : "Photo + Video")</Button>
+    </Row>
+    <Text Class="text-xs text-secondary truncate">@DevicesLine</Text>
+    <Text Class="text-xs text-primary truncate">@($"{_status} · {_stateText.Get(_state)}")</Text>
+    <Text Class="text-xs text-secondary truncate">@($"caps: {_capsText.Get(_camera?.Session?.Capabilities ?? CameraCapabilities.None)}")</Text>
+    <CameraView @ref="_camera" DeviceId="@_deviceId"
+                CaptureModes="@Modes"
+                OnRecordingCompleted="HandleRecordingCompleted" OnStateChanged="HandleStateChanged"
+                Class="w-full flex-1 min-h-0 rounded-xl" />
+</Col>

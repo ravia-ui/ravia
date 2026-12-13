@@ -55,6 +55,14 @@ public readonly record struct DataGridCell(int RowIndex, int ColumnIndex)
 /// Rectangular cell selection range inside <see cref="DataGrid"/> defined by its
 /// <see cref="Anchor"/> cell (selection start) and <see cref="Active"/> cell (cursor / focus corner).
 /// </summary>
+/// <remarks>
+/// Both corners are <b>data</b> cell identities (row/column indices into the app's data). When the grid displays a
+/// permutation (sorting via <see cref="DataGrid.RowComparer"/> or user column reordering), the selected set is the
+/// <b>display-space</b> rectangle spanned by the corners' current display positions; query it with
+/// <see cref="DataGrid.IsCellSelected"/> or <see cref="DataGridCellContext.IsSelected"/>. <see cref="MinRow"/>,
+/// <see cref="MaxRow"/>, <see cref="MinColumn"/>, <see cref="MaxColumn"/>, <see cref="Contains"/>,
+/// <see cref="IntersectsRow"/> and <see cref="IntersectsColumn"/> describe that set only under identity order.
+/// </remarks>
 /// <param name="Anchor">Starting corner of the selection range.</param>
 /// <param name="Active">Active / moving corner of the selection range.</param>
 public readonly record struct DataGridCellRange(DataGridCell Anchor, DataGridCell Active)
@@ -108,13 +116,30 @@ public readonly record struct DataGridCellRange(DataGridCell Anchor, DataGridCel
 /// <summary>Zero-GC context passed to <see cref="DataGrid.CellTemplate"/>.</summary>
 /// <param name="RowIndex">Zero-based data row index.</param>
 /// <param name="ColumnIndex">Zero-based data column index.</param>
-/// <param name="IsSelected">True when this cell falls within the current selection range.</param>
+/// <param name="IsSelected">True when this cell falls within the current (display-space) selection rectangle.</param>
 /// <param name="IsActiveCell">True when this cell is the active cursor cell of the selection.</param>
 public readonly record struct DataGridCellContext(
     int RowIndex,
     int ColumnIndex,
     bool IsSelected,
-    bool IsActiveCell);
+    bool IsActiveCell)
+{
+    /// <summary>Zero-based display (visual) row position of this cell (equals <see cref="RowIndex"/> under identity order).</summary>
+    public int DisplayRowIndex { get; init; }
+
+    /// <summary>Zero-based display (visual) column position of this cell (equals <see cref="ColumnIndex"/> under identity order).</summary>
+    public int DisplayColumnIndex { get; init; }
+
+    /// <summary>
+    /// Equality over the positional members only (pre-C3b semantics): the init-only <see cref="DisplayRowIndex"/> /
+    /// <see cref="DisplayColumnIndex"/> are derived from the data identity and the current permutation and do not participate.
+    /// </summary>
+    public bool Equals(DataGridCellContext other) =>
+        RowIndex == other.RowIndex && ColumnIndex == other.ColumnIndex && IsSelected == other.IsSelected && IsActiveCell == other.IsActiveCell;
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(RowIndex, ColumnIndex, IsSelected, IsActiveCell);
+}
 
 /// <summary>Zero-GC context passed to <see cref="DataGrid.ColumnHeaderTemplate"/>, <see cref="DataGrid.RowHeaderTemplate"/>, and <see cref="DataGrid.CornerTemplate"/>.</summary>
 /// <param name="RowIndex">Zero-based row index for <see cref="DataGridRegion.RowHeader"/>, or <c>-1</c> otherwise.</param>
@@ -125,7 +150,33 @@ public readonly record struct DataGridHeaderContext(
     int RowIndex,
     int ColumnIndex,
     DataGridRegion Region,
-    bool IsHighlighted);
+    bool IsHighlighted)
+{
+    /// <summary>Zero-based display position of this header (row or column; equals the data index under identity order).</summary>
+    public int DisplayIndex { get; init; }
+
+    /// <summary>Sort direction of this column header (<see cref="DataGridSortDirection.None"/> when unsorted or not a column header).</summary>
+    public DataGridSortDirection SortDirection { get; init; }
+
+    /// <summary>1-based sort priority of this column header (<c>0</c> when unsorted).</summary>
+    public int SortPriority { get; init; }
+
+    /// <summary>
+    /// Equality over the positional members plus <see cref="SortDirection"/> and <see cref="SortPriority"/> (independent
+    /// state a header renders, so a memoized header refreshes after a sort change); the derived
+    /// <see cref="DisplayIndex"/> does not participate.
+    /// </summary>
+    public bool Equals(DataGridHeaderContext other) =>
+        RowIndex == other.RowIndex &&
+        ColumnIndex == other.ColumnIndex &&
+        Region == other.Region &&
+        IsHighlighted == other.IsHighlighted &&
+        SortDirection == other.SortDirection &&
+        SortPriority == other.SortPriority;
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(RowIndex, ColumnIndex, Region, IsHighlighted, SortDirection, SortPriority);
+}
 
 /// <summary>Zero-GC payload emitted by <see cref="DataGrid.OnCellClick"/> and <see cref="DataGrid.OnCellDoubleClick"/>.</summary>
 /// <param name="RowIndex">Zero-based data row index.</param>
@@ -134,7 +185,24 @@ public readonly record struct DataGridHeaderContext(
 public readonly record struct DataGridCellEvent(
     int RowIndex,
     int ColumnIndex,
-    KeyModifiers Modifiers);
+    KeyModifiers Modifiers)
+{
+    /// <summary>Zero-based display (visual) row position of the cell (equals <see cref="RowIndex"/> under identity order).</summary>
+    public int DisplayRowIndex { get; init; }
+
+    /// <summary>Zero-based display (visual) column position of the cell (equals <see cref="ColumnIndex"/> under identity order).</summary>
+    public int DisplayColumnIndex { get; init; }
+
+    /// <summary>
+    /// Equality over the positional members only (pre-C3b semantics): the init-only <see cref="DisplayRowIndex"/> /
+    /// <see cref="DisplayColumnIndex"/> are derived from the data identity and the current permutation and do not participate.
+    /// </summary>
+    public bool Equals(DataGridCellEvent other) =>
+        RowIndex == other.RowIndex && ColumnIndex == other.ColumnIndex && Modifiers == other.Modifiers;
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(RowIndex, ColumnIndex, Modifiers);
+}
 
 /// <summary>
 /// Zero-GC payload emitted by <see cref="DataGrid.OnContextMenu"/> with viewport coordinates directly

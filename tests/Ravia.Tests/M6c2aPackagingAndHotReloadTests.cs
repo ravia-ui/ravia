@@ -290,7 +290,7 @@ public sealed class M6c2aPackagingAndHotReloadTests
 
         // 7. Publish workflow uses xcode-27 + Xcode 27.2 + maui-mobile workload (for Ravia.Bridge.MauiEssentials),
         //    verifies via --skip-gpu-preview on GPU-less GitHub runners, and independently verifies the exact
-        //    26-package manifest + .snupkg siblings without blind *.nupkg push.
+        //    28-package manifest + .snupkg siblings without blind *.nupkg push.
         string packScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "pack-nuget.sh"));
         string publishWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "publish-nuget.yml"));
         Assert.Contains("runs-on: xcode-27", publishWorkflow, StringComparison.Ordinal);
@@ -309,9 +309,10 @@ public sealed class M6c2aPackagingAndHotReloadTests
             "Ravia.Native.android-arm64", "Ravia.Host.iOS", "Ravia.Host.Android",
             "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
             "Ravia.Video", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
-            "Ravia.RichText", "Ravia.Rust", "Ravia.Camera", "Ravia.Templates", "Ravia.Cli",
+            "Ravia.RichText", "Ravia.Rust", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView",
+            "Ravia.Templates", "Ravia.Cli",
         ];
-        Assert.Equal(26, expectedIds.Length);
+        Assert.Equal(28, expectedIds.Length);
         foreach (string id in expectedIds)
         {
             Assert.Contains($"\"{id}\"", packScript, StringComparison.Ordinal);

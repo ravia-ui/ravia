@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <!-- In-repo builds: the referenced Ravia.Audio.Apple project builds the .xcframework before this app copies/links it. -->
+    <_RaviaAudioAppleInRepo Condition="'$(RaviaSkipAppleNativeBuild)' != 'true' and Exists('$(MSBuildThisFileDirectory)../native/build-xcframework.sh')">true</_RaviaAudioAppleInRepo>
+    <_RaviaAudioAppleXcFramework>$(MSBuildThisFileDirectory)../native/build/RaviaAudioApple.xcframework</_RaviaAudioAppleXcFramework>
+    <_RaviaAudioAppleMacOsFw>$(_RaviaAudioAppleXcFramework)/macos-arm64/RaviaAudioApple.framework/RaviaAudioApple</_RaviaAudioAppleMacOsFw>
+  </PropertyGroup>
+
+  <!-- iOS: embed and link the dynamic .xcframework via NativeReference (no binding project). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and ('$(_RaviaAudioAppleInRepo)' == 'true' or Exists('$(_RaviaAudioAppleXcFramework)'))">
+    <NativeReference Include="$(_RaviaAudioAppleXcFramework)">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+      <Frameworks>AVFoundation MediaPlayer</Frameworks>
+    </NativeReference>
+  </ItemGroup>
+
+  <!-- macOS: copy the framework binary next to the executable; resolved via NativeLibrary.SetDllImportResolver. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '' and $([MSBuild]::IsOSPlatform('OSX')) and ('$(_RaviaAudioAppleInRepo)' == 'true' or Exists('$(_RaviaAudioAppleMacOsFw)'))">
+    <ContentWithTargetPath Include="$(_RaviaAudioAppleMacOsFw)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>RaviaAudioApple.framework/RaviaAudioApple</TargetPath>
+    </ContentWithTargetPath>
+  </ItemGroup>
+</Project>

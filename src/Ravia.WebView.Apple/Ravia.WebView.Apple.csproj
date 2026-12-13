@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework />
+    <TargetFrameworks>net11.0;net11.0-ios</TargetFrameworks>
+    <AssemblyName>Ravia.WebView.Apple</AssemblyName>
+    <RootNamespace>Ravia.WebView.Apple</RootNamespace>
+    <PackageId>Ravia.WebView.Apple</PackageId>
+    <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework WKWebView adapter for Ravia.WebView (interactive &lt;NativeHost&gt; overlay, KVO state, origin-gated bridge).</Description>
+    <IsPackable Condition="'$(RaviaPackWebViewNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <_RaviaWebViewAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaWebViewApple.xcframework</_RaviaWebViewAppleXcframework>
+    <RaviaAppleNativeXcframework>$(_RaviaWebViewAppleXcframework)</RaviaAppleNativeXcframework>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.WebView/Ravia.WebView.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.WebView.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.WebView.Apple.targets" />
+    <None Include="buildTransitive/Ravia.WebView.Apple.targets" Pack="true" PackagePath="build/Ravia.WebView.Apple.targets" />
+    <None Include="$(_RaviaWebViewAppleXcframework)/**/*"
+          Condition="'$(RaviaPackWebViewNative)' == 'true' and Exists('$(_RaviaWebViewAppleXcframework)/Info.plist')"
+          Pack="true"
+          PackagePath="native/build/RaviaWebViewApple.xcframework/%(RecursiveDir)%(Filename)%(Extension)"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_VerifyRaviaWebViewAppleArtifacts"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(RaviaPackWebViewNative)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaWebViewAppleXcframework)/Info.plist')"
+           Text="Missing RaviaWebViewApple.xcframework at '$(_RaviaWebViewAppleXcframework)'. Run src/Ravia.WebView.Apple/native/build-xcframework.sh first." />
+  </Target>
+  <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
+</Project>

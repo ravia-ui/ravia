@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <!-- In-repo builds: the referenced Ravia.WebView.Apple project builds the .xcframework before this app copies/links it. -->
+    <_RaviaWebViewAppleInRepo Condition="'$(RaviaSkipAppleNativeBuild)' != 'true' and Exists('$(MSBuildThisFileDirectory)../native/build-xcframework.sh')">true</_RaviaWebViewAppleInRepo>
+    <_RaviaWebViewAppleXcFramework>$(MSBuildThisFileDirectory)../native/build/RaviaWebViewApple.xcframework</_RaviaWebViewAppleXcFramework>
+    <_RaviaWebViewAppleMacOsFw>$(_RaviaWebViewAppleXcFramework)/macos-arm64/RaviaWebViewApple.framework/RaviaWebViewApple</_RaviaWebViewAppleMacOsFw>
+  </PropertyGroup>
+
+  <!-- iOS: embed and link the dynamic .xcframework via NativeReference (no binding project). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and ('$(_RaviaWebViewAppleInRepo)' == 'true' or Exists('$(_RaviaWebViewAppleXcFramework)'))">
+    <NativeReference Include="$(_RaviaWebViewAppleXcFramework)">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+      <Frameworks>WebKit</Frameworks>
+    </NativeReference>
+  </ItemGroup>
+
+  <!-- macOS: copy the framework binary next to the executable; resolved via NativeLibrary.SetDllImportResolver. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '' and $([MSBuild]::IsOSPlatform('OSX')) and ('$(_RaviaWebViewAppleInRepo)' == 'true' or Exists('$(_RaviaWebViewAppleMacOsFw)'))">
+    <ContentWithTargetPath Include="$(_RaviaWebViewAppleMacOsFw)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>RaviaWebViewApple.framework/RaviaWebViewApple</TargetPath>
+    </ContentWithTargetPath>
+  </ItemGroup>
+</Project>

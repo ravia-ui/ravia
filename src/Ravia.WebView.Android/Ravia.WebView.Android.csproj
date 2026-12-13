@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.WebView.Android</AssemblyName>
+    <RootNamespace>Ravia.WebView.Android</RootNamespace>
+    <PackageId>Ravia.WebView.Android</PackageId>
+    <Description>Bare-Activity android.webkit.WebView adapter for Ravia.WebView (interactive &lt;NativeHost&gt; overlay); the origin-scoped JS bridge uses AndroidX WebKit WebViewCompat.addWebMessageListener (the only AndroidX dependency in Ravia, D24).</Description>
+    <IsPackable Condition="'$(RaviaPackWebViewNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.WebView/Ravia.WebView.csproj" />
+    <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- D24 waiver: the only AndroidX reference in Ravia (enforced by LaneDW3a Must-Fail #8). -->
+    <PackageReference Include="Xamarin.AndroidX.WebKit" />
+  </ItemGroup>
+</Project>

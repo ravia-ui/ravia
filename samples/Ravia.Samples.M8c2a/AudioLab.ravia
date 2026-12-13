@@ -1,0 +1,62 @@
+@namespace Ravia.Samples.M8c2a
+@using Ravia
+@using Ravia.Audio
+
+<Col Class="w-full flex-1 min-h-0 gap-3" AriaLabel="AudioLab">
+    @if (_audio.IsSupported)
+    {
+        <Text Class="shrink-0 text-xs text-secondary truncate">@($"IAudioService: {_serviceName} · output {_outputText.Get(_audio.Session.CurrentOutput)} · Now Playing {NowPlayingWord}")</Text>
+    }
+    else
+    {
+        <Text Class="shrink-0 text-xs text-secondary truncate">IAudioService unavailable on this host (RaviaAudioApple.framework not found).</Text>
+    }
+
+    <Text Class="shrink-0 text-sm font-semibold text-primary">UI sound effects (AVAudioEngine; engine stops 2 s after the last voice)</Text>
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@PlayTap" AriaLabel="Play Tap Sound"
+                Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">Tap</Button>
+        <Button OnClick="@PlayTick" AriaLabel="Play Tick Sound"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Tick (rate 1.5)</Button>
+        <Button OnClick="@PlayBurst" AriaLabel="Play Sound Burst"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Burst ×12</Button>
+    </Row>
+    <Text Class="shrink-0 text-xs text-primary truncate">@($"{_sfxStatus} · played {_played} · rejected {_rejected} · active voices {_audio.SoundEffects.ActiveVoices}/{_audio.SoundEffects.MaxPolyphony}")</Text>
+
+    <Text Class="shrink-0 text-sm font-semibold text-primary">Streaming playback + Now Playing (AVPlayer, MPNowPlayingInfoCenter)</Text>
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@OpenStream" AriaLabel="Open Stream"
+                Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">Open stream</Button>
+        <Button OnClick="@TogglePlay" AriaLabel="Toggle Playback"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">@(_playing ? "Pause" : "Play")</Button>
+        <Button OnClick="@StopPlayback" AriaLabel="Stop Playback"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Stop</Button>
+        <Button OnClick="@SkipForward" AriaLabel="Skip Forward"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">+15 s</Button>
+        <Button OnClick="@ToggleRate" AriaLabel="Toggle Rate"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">@($"Rate {_rate:0.0}×")</Button>
+    </Row>
+    @if (_player is null)
+    {
+        <Text Class="shrink-0 text-xs text-primary truncate">@_playerStatus</Text>
+    }
+    else
+    {
+        <Text Class="shrink-0 text-xs text-primary truncate">@($"{_playerStateText.Get(_player.State)} · {_player.PositionSeconds:0.0}/{_player.DurationSeconds:0.0} s · {_playerStatus}")</Text>
+    }
+
+    <Text Class="shrink-0 text-sm font-semibold text-primary">Microphone PCM stream (no recording; level meter only)</Text>
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@ToggleMic" AriaLabel="Toggle Microphone"
+                Class="@(_micOn ? "px-3 h-9 bg-danger rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white")">@(_micOn ? "Stop mic" : "Start mic")</Button>
+        @if (_micOn)
+        {
+            <Text Class="shrink-0 text-xs text-primary truncate">@($"peak {_sink.Meter.Peak:0.00} · rms {_sink.Meter.RmsDecibels:0.0} dBFS · buffers {_sink.Buffers} · {_micStatus}")</Text>
+        }
+        else
+        {
+            <Text Class="shrink-0 text-xs text-primary truncate">@_micStatus</Text>
+        }
+    </Row>
+    <Text Class="shrink-0 text-sm text-accent truncate">@MeterBars.For(_sink.Meter.RmsDecibels, _micOn)</Text>
+</Col>

@@ -722,9 +722,16 @@ public sealed partial class InteractionController
             _doubleTapCandidate = false;
             _doubleTapTarget = default;
 
-            if (TryFindGestureTargetAt(arena, host, x, y, GestureCapabilities.DoubleTap, out GestureTargetTable.Entry upTarget) &&
+            bool sameTarget = TryFindGestureTargetAt(arena, host, x, y, GestureCapabilities.DoubleTap, out GestureTargetTable.Entry upTarget) &&
                 upTarget.ComponentId == dtTarget.ComponentId &&
-                upTarget.StableKey == dtTarget.StableKey)
+                upTarget.StableKey == dtTarget.StableKey;
+            if (sameTarget && IsDoubleTapOnClickableChild(arena, in upTarget, x, y))
+            {
+                // A tap on a clickable child breaks any pending first tap: background → child → background is not a double tap.
+                _lastTapComponentId = 0;
+                _lastTapStableKey = 0;
+            }
+            else if (sameTarget)
             {
                 double elapsed = _gestureClockSeconds - _lastTapTimeSeconds;
                 float ddx = x - _lastTapX;

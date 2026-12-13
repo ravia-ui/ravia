@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Ravia.Samples.M8c2a</AssemblyName>
+    <RootNamespace>Ravia.Samples.M8c2a</RootNamespace>
+    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <EventSourceSupport>false</EventSourceSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <MetricsSupport>false</MetricsSupport>
+  </PropertyGroup>
+
+  <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+  <!-- Project references do not flow buildTransitive targets: import the framework copy step explicitly. -->
+  <Import Project="../../src/Ravia.WebView.Apple/buildTransitive/Ravia.WebView.Apple.targets" />
+  <Import Project="../../src/Ravia.Camera.Apple/buildTransitive/Ravia.Camera.Apple.targets" />
+  <Import Project="../../src/Ravia.Audio.Apple/buildTransitive/Ravia.Audio.Apple.targets" />
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+    <RuntimeHostConfigurationOption Include="System.GC.Concurrent" Value="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
+    <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
+    <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
+    <ProjectReference Include="../../src/Ravia.Audio/Ravia.Audio.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
+    <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+</Project>

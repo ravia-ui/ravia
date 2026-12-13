@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Ravia.Bridge;
 
 namespace Ravia.Camera;
 
@@ -18,9 +19,19 @@ public sealed class CameraView : RaviaComponent
         Overflow = OverflowMode.Clip,
     };
 
+    // Recording results arrive on capture/writer threads; one coalesced post through the host UI
+    // SynchronizationContext guarantees the demand-driven loop steps even when the result lands on the UI thread.
+    private static readonly SendOrPostCallback s_wakeCompleted = static state => Volatile.Write(ref ((CameraView)state!)._wakePosted, 0);
+
     private readonly ConcurrentQueue<BarcodeDetection> _pendingBarcodes = new();
+    private readonly ConcurrentQueue<CameraRecordingResult> _pendingRecordings = new();
     private readonly Action<CameraState> _onStateChangedHandler;
     private readonly Action<BarcodeDetection> _onBarcodeDetectedHandler;
+    private readonly Action<CameraRecordingResult> _onRecordingCompletedHandler;
+    private SynchronizationContext? _uiContext;
+    private int _wakePosted;
+    private bool _recordingSubscribed;
+    private int _switchFailed;
     private ICameraService? _boundService;
     private ICameraSession? _session;
     private CameraOptions _activeOptions;
@@ -34,6 +45,7 @@ public sealed class CameraView : RaviaComponent
     {
         _onStateChangedHandler = HandleSessionStateChanged;
         _onBarcodeDetectedHandler = HandleSessionBarcodeDetected;
+        _onRecordingCompletedHandler = HandleSessionRecordingCompleted;
     }
 
     /// <summary>Optional compile-time <c>Class="..."</c> or programmatic style overrides (<c>RAV026</c> compliant).</summary>
@@ -76,8 +88,81 @@ public sealed class CameraView : RaviaComponent
     [Parameter]
     public RaviaCallback<CameraState> OnStateChanged { get; set; }
 
+    /// <summary>
+    /// Logical device from <see cref="ICameraService.GetAvailableDevices"/> (<c>null</c> = first device for
+    /// <see cref="Facing"/>). Changing only this parameter calls <see cref="ICameraSession.SwitchDeviceAsync"/> when the
+    /// session reports <see cref="CameraCapabilities.LensSwitching"/>; otherwise the session is recreated.
+    /// </summary>
+    [Parameter]
+    public string? DeviceId { get; set; }
+
+    /// <summary>Capture outputs configured with the preview (default <see cref="CameraCaptureModes.Preview"/>); a change recreates the session.</summary>
+    [Parameter]
+    public CameraCaptureModes CaptureModes { get; set; }
+
+    /// <summary>Zero-GC callback raised on the UI thread when a recording finishes (stop, limit, interruption or error).</summary>
+    [Parameter]
+    public RaviaCallback<CameraRecordingResult> OnRecordingCompleted { get; set; }
+
     /// <summary>Latest lifecycle state reported by the active camera session.</summary>
     public CameraState CurrentState => _session?.State ?? CameraState.Idle;
+
+    /// <summary>The active session (for advanced use), or <c>null</c> before the first render.</summary>
+    public ICameraSession? Session => _session;
+
+    /// <summary><c>true</c> while the active session is recording.</summary>
+    public bool IsRecording => _session?.IsRecording ?? false;
+
+    /// <summary>
+    /// Captures a still photo. A <c>null</c> <see cref="CameraPhotoOptions.OutputPath"/> writes to
+    /// <c>IAppDirectories.CacheDirectory/ravia-camera/</c>.
+    /// </summary>
+    public ValueTask<CameraPhotoResult> CapturePhotoAsync(CameraPhotoOptions options = default, CancellationToken cancellationToken = default)
+    {
+        ICameraSession? session = _session;
+        if (session is null)
+        {
+            return new(new CameraPhotoResult(CameraCaptureStatus.NotRunning, null, 0, 0, default));
+        }
+
+        if ((session.Capabilities & CameraCapabilities.Photo) != 0 && options.OutputPath is null)
+        {
+            options = options with
+            {
+                OutputPath = CameraCapturePaths.Resolve(null, CacheDirectory(), CameraCapturePaths.PhotoExtension(options.Format)),
+            };
+        }
+
+        return session.CapturePhotoAsync(options, cancellationToken);
+    }
+
+    /// <summary>
+    /// Starts recording. A <c>null</c> <see cref="CameraRecordingOptions.OutputPath"/> writes to
+    /// <c>IAppDirectories.CacheDirectory/ravia-camera/</c>; the result arrives via <see cref="OnRecordingCompleted"/>.
+    /// </summary>
+    public ValueTask<CameraCaptureStatus> StartRecordingAsync(CameraRecordingOptions options, CancellationToken cancellationToken = default)
+    {
+        ICameraSession? session = _session;
+        if (session is null)
+        {
+            return new(CameraCaptureStatus.NotRunning);
+        }
+
+        if ((session.Capabilities & CameraCapabilities.Video) != 0 && options.OutputPath is null && !session.IsRecording)
+        {
+            options = options with
+            {
+                OutputPath = CameraCapturePaths.Resolve(null, CacheDirectory(), CameraCapturePaths.VideoExtension),
+            };
+        }
+
+        return session.StartRecordingAsync(options, cancellationToken);
+    }
+
+    /// <summary>Stops the active recording.</summary>
+    public ValueTask<CameraRecordingResult> StopRecordingAsync(CancellationToken cancellationToken = default) =>
+        _session?.StopRecordingAsync(cancellationToken) ??
+        new(new CameraRecordingResult(CameraCaptureStatus.NotRunning, null, default, CameraRecordingStopReason.None));
 
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId id)
@@ -127,16 +212,30 @@ public sealed class CameraView : RaviaComponent
             BarcodeFormats,
             TargetWidth > 0 ? TargetWidth : 1280u,
             TargetHeight > 0 ? TargetHeight : 720u,
-            Torch);
+            Torch)
+        {
+            DeviceId = DeviceId,
+            CaptureModes = CaptureModes,
+        };
 
         bool needsRecreate = _session is null ||
             !ReferenceEquals(_boundService, service) ||
             !_hasActiveOptions ||
+            Interlocked.Exchange(ref _switchFailed, 0) != 0 ||
             _activeOptions.Facing != desired.Facing ||
             _activeOptions.PreviewMode != desired.PreviewMode ||
             _activeOptions.BarcodeFormats != desired.BarcodeFormats ||
             _activeOptions.TargetWidth != desired.TargetWidth ||
-            _activeOptions.TargetHeight != desired.TargetHeight;
+            _activeOptions.TargetHeight != desired.TargetHeight ||
+            _activeOptions.CaptureModes != desired.CaptureModes;
+
+        if (!needsRecreate && !string.Equals(_activeOptions.DeviceId, desired.DeviceId, StringComparison.Ordinal))
+        {
+            // A faulted session cannot switch in place: recreate it on the requested device instead.
+            needsRecreate = _session!.State is CameraState.Faulted or CameraState.Unavailable ||
+                !TrySwitchDevice(_session!, desired.DeviceId);
+            _activeOptions = _activeOptions with { DeviceId = desired.DeviceId };
+        }
 
         if (needsRecreate)
         {
@@ -147,9 +246,18 @@ public sealed class CameraView : RaviaComponent
             _hasActiveOptions = true;
             _lastTorch = desired.EnableTorch;
 
+            _uiContext = SynchronizationContext.Current;
             ICameraSession created = service.CreateSession(desired, externalTextures);
             created.StateChanged += _onStateChangedHandler;
             created.BarcodeDetected += _onBarcodeDetectedHandler;
+
+            // The default RecordingCompleted DIM is a no-op add, so only subscribe when the session can record.
+            _recordingSubscribed = (created.Capabilities & CameraCapabilities.Video) != 0;
+            if (_recordingSubscribed)
+            {
+                created.RecordingCompleted += _onRecordingCompletedHandler;
+            }
+
             _session = created;
             _sessionStarted = false;
         }
@@ -198,6 +306,70 @@ public sealed class CameraView : RaviaComponent
         {
             OnBarcodeDetected.Invoke(detection);
         }
+
+        while (_pendingRecordings.TryDequeue(out CameraRecordingResult? recording))
+        {
+            OnRecordingCompleted.Invoke(recording);
+        }
+    }
+
+    private bool TrySwitchDevice(ICameraSession session, string? deviceId)
+    {
+        if (deviceId is null || (session.Capabilities & CameraCapabilities.LensSwitching) == 0)
+        {
+            return false;
+        }
+
+        ValueTask<bool> switchTask = session.SwitchDeviceAsync(deviceId);
+        if (switchTask.IsCompletedSuccessfully)
+        {
+            return switchTask.Result;
+        }
+
+        _ = ObserveSwitchAsync(switchTask);
+        return true;
+    }
+
+    private async Task ObserveSwitchAsync(ValueTask<bool> switchTask)
+    {
+        bool switched;
+        try
+        {
+            switched = await switchTask.ConfigureAwait(false);
+        }
+        catch
+        {
+            switched = false;
+        }
+
+        if (!switched)
+        {
+            // Fall back to recreating the session on the next render.
+            Volatile.Write(ref _switchFailed, 1);
+            StateHasChanged();
+        }
+    }
+
+    private void HandleSessionRecordingCompleted(CameraRecordingResult result)
+    {
+        _pendingRecordings.Enqueue(result);
+        StateHasChanged();
+        RequestHostFrame();
+    }
+
+    private void RequestHostFrame()
+    {
+        SynchronizationContext? context = _uiContext;
+        if (context is not null && Interlocked.Exchange(ref _wakePosted, 1) == 0)
+        {
+            context.Post(s_wakeCompleted, this);
+        }
+    }
+
+    private string? CacheDirectory()
+    {
+        IAppDirectories directories = Bridge.AppDirectories;
+        return directories.IsSupported ? directories.CacheDirectory : null;
     }
 
     private void HandleSessionStateChanged(CameraState state)
@@ -227,6 +399,11 @@ public sealed class CameraView : RaviaComponent
 
         session.StateChanged -= _onStateChangedHandler;
         session.BarcodeDetected -= _onBarcodeDetectedHandler;
+        if (_recordingSubscribed)
+        {
+            session.RecordingCompleted -= _onRecordingCompletedHandler;
+            _recordingSubscribed = false;
+        }
         try
         {
             ValueTask stopTask = session.StopAsync();

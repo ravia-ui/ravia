@@ -9,9 +9,17 @@
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
   </PropertyGroup>
 
+  <!-- Project references do not flow buildTransitive targets: embed the Swift xcframeworks explicitly. -->
+  <Import Project="../../src/Ravia.WebView.Apple/buildTransitive/Ravia.WebView.Apple.targets" />
+  <Import Project="../../src/Ravia.Camera.Apple/buildTransitive/Ravia.Camera.Apple.targets" />
+  <Import Project="../../src/Ravia.Audio.Apple/buildTransitive/Ravia.Audio.Apple.targets" />
+
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />
     <ProjectReference Include="../../src/Ravia.Bridge.MauiEssentials/Ravia.Bridge.MauiEssentials.csproj" />
     <ProjectReference Include="../Ravia.Samples.M2c.Shared/Ravia.Samples.M2c.Shared.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" />
+    <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" />
   </ItemGroup>
 </Project>

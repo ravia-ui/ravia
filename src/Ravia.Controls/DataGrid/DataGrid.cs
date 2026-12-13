@@ -192,6 +192,13 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        SyncBoundSortDescriptors();
+        CommitEditOnSortVersionChange();
+        if (_editing && ((uint)_editDataRow >= (uint)SafeRowCount || (uint)_editDataCol >= (uint)SafeColumnCount))
+        {
+            CloseEditor();
+        }
+
         if (!_hasBoundSelection || Selection != _lastBoundSelection)
         {
             _lastBoundSelection = Selection;
@@ -202,6 +209,13 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
         {
             _selection = ClampSelection(_selection);
         }
+
+        if (SafeColumnCount > 0)
+        {
+            EnsureColumnOrder(SafeColumnCount);
+        }
+
+        UpdateSelectionExtentFlags();
     }
 
     /// <inheritdoc />
@@ -213,6 +227,7 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
     public override void OnUnmount()
     {
         StopDragAutoScroll();
+        CloseEditor();
     }
 
     /// <summary>Selects every cell in <c>0..RowCount-1 × 0..ColumnCount-1</c> when <see cref="SelectionMode"/> is <see cref="DataGridSelectionMode.CellRange"/>.</summary>
@@ -225,7 +240,8 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
             return;
         }
 
-        ApplySelection(new DataGridCellRange(new DataGridCell(0, 0), new DataGridCell(rows - 1, cols - 1)));
+        EnsurePermutationsForQuery();
+        ApplySelection(FromDisplay(0, 0, rows - 1, cols - 1));
     }
 
     /// <summary>Clears the current selection range.</summary>
@@ -234,7 +250,7 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
         ApplySelection(DataGridCellRange.Empty);
     }
 
-    /// <summary>Scrolls the body viewport minimally so (<paramref name="rowIndex"/>, <paramref name="columnIndex"/>) is fully visible.</summary>
+    /// <summary>Scrolls the body viewport minimally so data cell (<paramref name="rowIndex"/>, <paramref name="columnIndex"/>) is fully visible.</summary>
     public void ScrollCellIntoView(int rowIndex, int columnIndex)
     {
         int rows = SafeRowCount;
@@ -244,9 +260,11 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
             return;
         }
 
-        int clampedRow = Math.Clamp(rowIndex, 0, rows - 1);
-        int clampedCol = Math.Clamp(columnIndex, 0, cols - 1);
         EnsureColumnPrefixSums(cols, SafeDefaultColumnWidth, ColumnWidths);
+        EnsurePermutationsForQuery();
+        EnsureRowLayout(rows);
+        int clampedRow = DisplayRowOf(Math.Clamp(rowIndex, 0, rows - 1));
+        int clampedCol = DisplayColOf(Math.Clamp(columnIndex, 0, cols - 1));
 
         float scrollX = _lastRenderedScrollX;
         float scrollY = _lastRenderedScrollY;
@@ -260,59 +278,11 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
             if (vh > 0f) vpH = vh;
         }
 
-        ComputeScrollIntoView(clampedRow, clampedCol, scrollX, scrollY, vpW, vpH, SafeRowHeight, out float nextX, out float nextY);
+        ComputeScrollIntoView(clampedRow, clampedCol, scrollX, scrollY, vpW, vpH, out float nextX, out float nextY);
         if (MathF.Abs(nextX - scrollX) > 0.01f || MathF.Abs(nextY - scrollY) > 0.01f)
         {
             SetScrollOffset(BodyScrollKey, nextX, nextY);
         }
-    }
-
-    /// <summary>Formats the active selection range as tab-separated values (<c>\t</c> columns, <c>\n</c> rows).</summary>
-    public string FormatSelectionAsTsv()
-    {
-        if (_selection.IsEmpty || CellTextProvider is not { } provider)
-        {
-            return string.Empty;
-        }
-
-        int rows = SafeRowCount;
-        int cols = SafeColumnCount;
-        if (rows == 0 || cols == 0)
-        {
-            return string.Empty;
-        }
-
-        int minR = Math.Clamp(_selection.MinRow, 0, rows - 1);
-        int maxR = Math.Clamp(_selection.MaxRow, 0, rows - 1);
-        int minC = Math.Clamp(_selection.MinColumn, 0, cols - 1);
-        int maxC = Math.Clamp(_selection.MaxColumn, 0, cols - 1);
-
-        _tsvBuilder ??= new StringBuilder(256);
-        _tsvBuilder.Clear();
-
-        for (int r = minR; r <= maxR; r++)
-        {
-            if (r > minR)
-            {
-                _tsvBuilder.Append('\n');
-            }
-
-            for (int c = minC; c <= maxC; c++)
-            {
-                if (c > minC)
-                {
-                    _tsvBuilder.Append('\t');
-                }
-
-                string? raw = provider.GetCellText(r, c);
-                if (!string.IsNullOrEmpty(raw))
-                {
-                    AppendSanitizedTsvCell(_tsvBuilder, raw);
-                }
-            }
-        }
-
-        return _tsvBuilder.ToString();
     }
 
     private static void AppendSanitizedTsvCell(StringBuilder sb, string text)
@@ -360,6 +330,7 @@ public sealed partial class DataGrid : RaviaComponent, IShortcutHandler
         }
 
         _selection = clamped;
+        UpdateSelectionExtentFlags();
         SelectionChanged.Invoke(clamped);
         StateHasChanged();
     }

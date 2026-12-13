@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
 # Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
-# packs the explicit 26-package (or 28 with --include-camera) suite, and verifies every .nupkg.
+# packs the explicit 28-package suite (+2 each with --include-camera / --include-audio / --include-webview),
+# and verifies every .nupkg.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -20,6 +21,8 @@ VERSION="${DEFAULT_VERSION}"
 OUTPUT_DIR="${REPO_ROOT}/artifacts/nuget"
 SKIP_RUST_BUILD=0
 INCLUDE_CAMERA=0
+INCLUDE_AUDIO=0
+INCLUDE_WEBVIEW=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -27,8 +30,10 @@ while [ $# -gt 0 ]; do
     --output) OUTPUT_DIR="$2"; shift 2 ;;
     --skip-rust-build) SKIP_RUST_BUILD=1; shift ;;
     --include-camera) INCLUDE_CAMERA=1; shift ;;
+    --include-audio) INCLUDE_AUDIO=1; shift ;;
+    --include-webview) INCLUDE_WEBVIEW=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--version <semver>] [--output <dir>] [--skip-rust-build] [--include-camera]"
+      echo "Usage: $0 [--version <semver>] [--output <dir>] [--skip-rust-build] [--include-camera] [--include-audio] [--include-webview]"
       exit 0
       ;;
     *)
@@ -113,13 +118,27 @@ if [ "${INCLUDE_CAMERA}" -eq 1 ]; then
   fi
 fi
 
+if [ "${INCLUDE_AUDIO}" -eq 1 ]; then
+  echo "=== Building opt-in Ravia.Audio native adapter (Swift XCFramework) ==="
+  if [ ! -f "${REPO_ROOT}/src/Ravia.Audio.Apple/native/build/RaviaAudioApple.xcframework/Info.plist" ]; then
+    "${REPO_ROOT}/src/Ravia.Audio.Apple/native/build-xcframework.sh"
+  fi
+fi
+
+if [ "${INCLUDE_WEBVIEW}" -eq 1 ]; then
+  echo "=== Building opt-in Ravia.WebView native adapter (Swift XCFramework) ==="
+  if [ ! -f "${REPO_ROOT}/src/Ravia.WebView.Apple/native/build/RaviaWebViewApple.xcframework/Info.plist" ]; then
+    "${REPO_ROOT}/src/Ravia.WebView.Apple/native/build-xcframework.sh"
+  fi
+fi
+
 echo "=== Building Release Ravia.A2Ui.Generators analyzer (embedded in Ravia.A2Ui) ==="
 dotnet build "${REPO_ROOT}/src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" -c Release -nr:false -p:Version="${VERSION}" -p:NuGetAudit=false
 
 echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
 rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
 
-# Explicit 26-package manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+# Explicit 28-package manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
 PROJECTS=(
   "src/Ravia.Bridge/Ravia.Bridge.csproj"
   "src/Ravia/Ravia.csproj"
@@ -145,6 +164,8 @@ PROJECTS=(
   "src/Ravia.RichText/Ravia.RichText.csproj"
   "src/Ravia.Rust/Ravia.Rust.csproj"
   "src/Ravia.Camera/Ravia.Camera.csproj"
+  "src/Ravia.Audio/Ravia.Audio.csproj"
+  "src/Ravia.WebView/Ravia.WebView.csproj"
   "templates/Ravia.Templates/Ravia.Templates.csproj"
   "src/Ravia.Cli/Ravia.Cli.csproj"
 )
@@ -180,8 +201,36 @@ if [ "${INCLUDE_CAMERA}" -eq 1 ]; then
   done
 fi
 
+pack_opt_in() {
+  local label="$1" prop="$2"; shift 2
+  echo "=== Packing $# opt-in ${label} native packages (v${VERSION}) ==="
+  for proj in "$@"; do
+    echo "  -> dotnet pack ${proj}"
+    dotnet pack "${REPO_ROOT}/${proj}" \
+      -c Release \
+      -nr:false \
+      -p:Version="${VERSION}" \
+      -p:RaviaPackNuGet=true \
+      -p:"${prop}"=true \
+      -p:NuGetAudit=false \
+      -o "${OUTPUT_ABS}"
+  done
+}
+
+if [ "${INCLUDE_AUDIO}" -eq 1 ]; then
+  pack_opt_in Audio RaviaPackAudioNative \
+    "src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" \
+    "src/Ravia.Audio.Android/Ravia.Audio.Android.csproj"
+fi
+
+if [ "${INCLUDE_WEBVIEW}" -eq 1 ]; then
+  pack_opt_in WebView RaviaPackWebViewNative \
+    "src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" \
+    "src/Ravia.WebView.Android/Ravia.WebView.Android.csproj"
+fi
+
 echo "=== Auditing generated .nupkg manifests and native payloads ==="
-python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" <<'PY'
+python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" "${INCLUDE_AUDIO}" "${INCLUDE_WEBVIEW}" <<'PY'
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -190,6 +239,8 @@ from pathlib import Path
 out_dir = Path(sys.argv[1])
 version = sys.argv[2]
 include_camera = sys.argv[3] == "1"
+include_audio = sys.argv[4] == "1"
+include_webview = sys.argv[5] == "1"
 
 expected_ids = {
     "Ravia.Bridge",
@@ -216,11 +267,17 @@ expected_ids = {
     "Ravia.RichText",
     "Ravia.Rust",
     "Ravia.Camera",
+    "Ravia.Audio",
+    "Ravia.WebView",
     "Ravia.Templates",
     "Ravia.Cli",
 }
 if include_camera:
     expected_ids.update({"Ravia.Camera.Apple", "Ravia.Camera.Android"})
+if include_audio:
+    expected_ids.update({"Ravia.Audio.Apple", "Ravia.Audio.Android"})
+if include_webview:
+    expected_ids.update({"Ravia.WebView.Apple", "Ravia.WebView.Android"})
 
 expected_files = {f"{pid}.{version}.nupkg" for pid in expected_ids}
 actual_files = {p.name for p in out_dir.glob("*.nupkg")}
@@ -326,6 +383,22 @@ if include_camera:
     cam_android_names, _ = load_pkg("Ravia.Camera.Android")
     assert "buildTransitive/Ravia.Camera.Android.targets" in cam_android_names, cam_android_names
     assert "native/build/outputs/aar/ravia-camera-android-release.aar" in cam_android_names, cam_android_names
+
+if include_audio:
+    aud_apple_names, _ = load_pkg("Ravia.Audio.Apple")
+    assert "buildTransitive/Ravia.Audio.Apple.targets" in aud_apple_names, aud_apple_names
+    assert "native/build/RaviaAudioApple.xcframework/Info.plist" in aud_apple_names, aud_apple_names
+    aud_android_names, aud_android_spec = load_pkg("Ravia.Audio.Android")
+    for deps in get_dep_groups(aud_android_spec).values():
+        assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"Ravia.Audio.Android must not depend on AndroidX: {deps}"
+
+if include_webview:
+    wv_apple_names, _ = load_pkg("Ravia.WebView.Apple")
+    assert "buildTransitive/Ravia.WebView.Apple.targets" in wv_apple_names, wv_apple_names
+    assert "native/build/RaviaWebViewApple.xcframework/Info.plist" in wv_apple_names, wv_apple_names
+    _, wv_android_spec = load_pkg("Ravia.WebView.Android")
+    wv_groups = get_dep_groups(wv_android_spec)
+    assert any(deps.get("Xamarin.AndroidX.WebKit", {}).get("version", "").startswith("1.18.0") for deps in wv_groups.values()), f"Ravia.WebView.Android missing Xamarin.AndroidX.WebKit 1.18.0 dep: {wv_groups}"
 
 print(f"PACK_NUGET_AUDIT_PASS ({len(expected_files)} packages verified at v{version})")
 PY

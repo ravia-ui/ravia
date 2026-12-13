@@ -289,7 +289,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** Commercial multi-platform apps (`pt_app`, `Spotgide`, `gastro-support`) build, hot-reload via `ravia run --watch`, monetize/authenticate/notify via first-party `Ravia.*` packages, survive mobile background eviction with state restored, and package into signed macOS `.app`/`.dmg`, iOS `.ipa`, Android `.aab`, and Web bundles.
 
-*Status: ⬜ **Not started** (queued in Waves 2–3 under [`lanes/`](lanes/README.md)).*
+*Status: 🟡 **In progress** ([`lanes/`](lanes/README.md) — Wave 2B (`C2`/`D2`/`E2`, `f8df7ea`), Wave 3A (`A3`, `7a4ac5b`) and Wave 3B Part 1 (`C3a`+`E3a`) shipped; **Wave 3B Part 2 (`C3b` + `D3a`) gate-verified, landed uncommitted on `main` awaiting operator approval/commit**; Wave 3B Part 3 (`D3b`/`D3c` + `E3b`) remains).*
 
 ---
 

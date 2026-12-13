@@ -1,0 +1,25 @@
+<Project>
+  <!--
+    In-repo builds of the Ravia.*.Apple adapters: build the package's Swift .xcframework before
+    compiling when it is missing or older than its Swift sources, so apps and samples never run
+    without the native library. Importing projects set RaviaAppleNativeXcframework (the output path).
+    Opt out with -p:RaviaSkipAppleNativeBuild=true (e.g. machines without Xcode).
+    NuGet consumers get the prebuilt framework from the package; this file is not packed.
+  -->
+  <PropertyGroup>
+    <_RaviaAppleNativeDir>$(MSBuildProjectDirectory)/native</_RaviaAppleNativeDir>
+    <_RaviaAppleNativeEnsureScript>$(MSBuildThisFileDirectory)ensure-apple-xcframework.sh</_RaviaAppleNativeEnsureScript>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_RaviaAppleNativeInput Include="$(_RaviaAppleNativeDir)/Package.swift;$(_RaviaAppleNativeDir)/build-xcframework.sh;$(_RaviaAppleNativeDir)/Sources/**/*.swift;$(MSBuildThisFileDirectory)build-apple-xcframework.sh" />
+  </ItemGroup>
+
+  <Target Name="_RaviaEnsureAppleNativeXcframework"
+          BeforeTargets="DispatchToInnerBuilds;BeforeBuild"
+          Condition="'$(RaviaSkipAppleNativeBuild)' != 'true' and '$(DesignTimeBuild)' != 'true' and '$(RaviaAppleNativeXcframework)' != '' and $([MSBuild]::IsOSPlatform('OSX'))"
+          Inputs="@(_RaviaAppleNativeInput)"
+          Outputs="$(RaviaAppleNativeXcframework)/Info.plist">
+    <Exec Command="&quot;$(_RaviaAppleNativeEnsureScript)&quot; &quot;$(_RaviaAppleNativeDir)&quot; &quot;$(RaviaAppleNativeXcframework)&quot;" />
+  </Target>
+</Project>

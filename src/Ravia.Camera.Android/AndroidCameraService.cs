@@ -4,6 +4,7 @@ using Android.Content.PM;
 using Android.OS;
 using Android.Runtime;
 using Android.Views;
+using Ravia.Bridge;
 using Ravia.Host.Android;
 
 namespace Ravia.Camera.Android;
@@ -16,7 +17,7 @@ namespace Ravia.Camera.Android;
 /// <c>@JvmStatic</c> <c>RaviaCameraFacade</c> <c>.aar</c> (zero <c>CameraX</c>, zero <c>AndroidX</c>).
 /// </summary>
 [ExcludeFromCodeCoverage]
-public sealed class AndroidCameraService : ICameraService
+public sealed partial class AndroidCameraService : ICameraService
 {
     private static readonly CameraDeviceInfo[] DefaultDevices =
     [
@@ -38,18 +39,31 @@ public sealed class AndroidCameraService : ICameraService
     public bool IsSupported => _hostHooks?.CurrentActivity is not null;
 
     /// <inheritdoc />
-    public IReadOnlyList<CameraDeviceInfo> GetAvailableDevices() =>
-        IsSupported ? DefaultDevices : Array.Empty<CameraDeviceInfo>();
+    /// <remarks>
+    /// Enumerates logical <c>CameraManager</c> devices through the Kotlin <c>RaviaCameraDevices</c> helper (works before
+    /// camera permission). Falls back to two placeholder devices when the <c>.aar</c> is not packaged.
+    /// </remarks>
+    public IReadOnlyList<CameraDeviceInfo> GetAvailableDevices()
+    {
+        if (_hostHooks?.CurrentActivity is not Activity activity)
+        {
+            return Array.Empty<CameraDeviceInfo>();
+        }
+
+        CameraDeviceInfo[]? devices = ReadDeviceTable(activity);
+        _lastDevices = devices;
+        return devices ?? DefaultDevices;
+    }
 
     /// <inheritdoc />
     public ICameraSession CreateSession(CameraOptions options, IExternalTextureHost? externalTextures = null) =>
-        new AndroidCameraSession(_hostHooks, options, externalTextures, _allowNativeUnderlay);
+        new AndroidCameraSession(_hostHooks, options, externalTextures, _allowNativeUnderlay, this);
 }
 
 [ExcludeFromCodeCoverage]
-internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleObserver
+internal sealed partial class AndroidCameraSession : ICameraSession, IAndroidLifecycleObserver
 {
-    private const string FacadeClassName = "dev/raviaui/camera/RaviaCameraFacade";
+    private const string FacadeClassName = AndroidCameraJni.FacadeClass;
     private const int MsgConfigured = 1;
     private const int MsgDisconnected = 2;
     private const int MsgError = 3;
@@ -71,10 +85,12 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
         IAndroidHostHooks? hostHooks,
         CameraOptions options,
         IExternalTextureHost? externalTextures,
-        bool allowNativeUnderlay = false)
+        bool allowNativeUnderlay = false,
+        AndroidCameraService? service = null)
     {
         _hostHooks = hostHooks;
         _options = options;
+        _service = service;
         _nativeCallback = new CameraStateCallback(this);
         FrameOrientation = CameraFrameOrientation.Upright;
 
@@ -178,7 +194,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
 
         try
         {
-            nint method = JNIEnv.GetStaticMethodID(cls.Handle, "setTorch", "(JZ)Z");
+            nint method = JNIEnv.GetStaticMethodID(cls.Handle, AndroidCameraJni.SetTorch.Name, AndroidCameraJni.SetTorch.Signature);
             return method != 0 &&
                 JNIEnv.CallStaticBooleanMethod(cls.Handle, method, new JValue(_nativeSessionId), new JValue(enabled));
         }
@@ -227,6 +243,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
         }
 
         StopNativeCamera2();
+        CompletePendingCapturesOnDispose();
         _lifecycleSub?.Dispose();
         _lifecycleSub = null;
         _textureSurface?.Dispose();
@@ -277,8 +294,8 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
         {
             nint method = JNIEnv.GetStaticMethodID(
                 cls.Handle,
-                "startSession",
-                "(Landroid/content/Context;Landroid/view/Surface;IIIILandroid/os/Handler$Callback;)J");
+                AndroidCameraJni.StartSessionEx.Name,
+                AndroidCameraJni.StartSessionEx.Signature);
             if (method == 0)
             {
                 immediateFailure = CameraState.Unavailable;
@@ -294,16 +311,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
                         return;
                     }
 
-                    long sessionId = JNIEnv.CallStaticLongMethod(
-                        cls.Handle,
-                        method,
-                        new JValue(activity),
-                        new JValue(targetSurface),
-                        new JValue((int)_options.Facing),
-                        new JValue((int)_options.BarcodeFormats),
-                        new JValue((int)_options.TargetWidth),
-                        new JValue((int)_options.TargetHeight),
-                        new JValue(_nativeCallback));
+                    long sessionId = CallStartSessionEx(cls.Handle, method, activity, targetSurface);
                     if (sessionId <= 0)
                     {
                         immediateFailure = CameraState.Faulted;
@@ -313,6 +321,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
                         // Remain in CameraState.Starting until Camera2 invokes onConfigured +
                         // setRepeatingRequest (MSG_CONFIGURED), or transition to Faulted/Unavailable on error.
                         _nativeSessionId = sessionId;
+                        _captureSessionId = sessionId;
                     }
                 }
             }
@@ -332,6 +341,12 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
+            return true;
+        }
+
+        if (msg.What is AndroidCameraJni.MsgPhotoResult or AndroidCameraJni.MsgRecordingResult)
+        {
+            HandleCaptureMessage(msg);
             return true;
         }
 
@@ -452,6 +467,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
             return;
         }
 
+        CancelPendingPhoto();
         global::Java.Interop.JniObjectReference cls = TryFindClass(FacadeClassName);
         if (!cls.IsValid)
         {
@@ -460,7 +476,7 @@ internal sealed class AndroidCameraSession : ICameraSession, IAndroidLifecycleOb
 
         try
         {
-            nint method = JNIEnv.GetStaticMethodID(cls.Handle, "stopSession", "(J)V");
+            nint method = JNIEnv.GetStaticMethodID(cls.Handle, AndroidCameraJni.StopSession.Name, AndroidCameraJni.StopSession.Signature);
             if (method != 0)
             {
                 JNIEnv.CallStaticVoidMethod(cls.Handle, method, new JValue(id));
@@ -554,6 +570,22 @@ public static class AndroidCameraPluginExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         return builder.UsePlugin(new AndroidCameraPlugin());
+    }
+
+    /// <summary>
+    /// Registers <see cref="AndroidCameraService"/> directly on a host-composed bridge (<c>BridgeFactory</c> heads), as a
+    /// lazy factory so Camera2 is untouched until the first <c>&lt;CameraView&gt;</c> mounts.
+    /// </summary>
+    public static RaviaBridgeServices RegisterAndroidCamera(
+        this RaviaBridgeServices bridge,
+        IBridgeHostContext hostContext,
+        bool allowNativeUnderlay = false)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        ArgumentNullException.ThrowIfNull(hostContext);
+        _ = hostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
+        bridge.RegisterOrUpdateDefault<ICameraService>(() => new AndroidCameraService(hooks, allowNativeUnderlay), ownsLifetime: false);
+        return bridge;
     }
 
     private sealed class AndroidCameraPlugin : IRaviaPlugin

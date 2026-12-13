@@ -43,6 +43,10 @@
     <ProjectReference Include="../../src/Ravia.Video/Ravia.Video.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio/Ravia.Audio.csproj" />
+    <ProjectReference Include="../../src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" />
     <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
     <ProjectReference Include="../../src/Ravia.Rust/Ravia.Rust.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />

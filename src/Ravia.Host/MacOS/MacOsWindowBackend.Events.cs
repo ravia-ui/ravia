@@ -122,6 +122,12 @@ internal sealed unsafe partial class MacOsWindowBackend
             ulong rawMods = ObjCRuntime.MsgSend_Ulong(ev, _selModifierFlags);
             ushort keyCode = ObjCRuntime.MsgSend_Ushort(ev, _selKeyCode);
             bool isRepeat = _selIsARepeat != 0 && ObjCRuntime.MsgSend_Bool(ev, _selIsARepeat);
+            if (_overlayCount > 0 && RouteOverlayKey(ev, keyCode, rawMods, isFlagsChanged: false))
+            {
+                Interlocked.Exchange(ref _wakeupPending, 0);
+                return;
+            }
+
             KeyModifiers modifiers = TranslateModifiers(rawMods);
             KeyCode mapped = TranslateKeyCodeExtended(keyCode);
             bool hasMeta = (modifiers & KeyModifiers.Meta) != 0;
@@ -205,7 +211,11 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         if (evType == NsEventTypeKeyUp)
         {
-            HandleKeyUpEvent(ev);
+            if (_overlayCount == 0 || !IsFirstResponderInOverlay())
+            {
+                HandleKeyUpEvent(ev);
+            }
+
             ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
             Interlocked.Exchange(ref _wakeupPending, 0);
             return;
@@ -213,7 +223,11 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         if (evType == NsEventTypeFlagsChanged)
         {
-            HandleFlagsChangedEvent(ev);
+            if (_overlayCount == 0 || !IsFirstResponderInOverlay())
+            {
+                HandleFlagsChangedEvent(ev);
+            }
+
             ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
             Interlocked.Exchange(ref _wakeupPending, 0);
             return;
@@ -254,7 +268,10 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         // Forward non-key events to AppKit so native window activation, titlebar drag, and close work seamlessly.
         ObjCRuntime.MsgSend_Void_IntPtr(_nsApp, _selSendEvent, ev);
-        if (isPointerMoveOrDrag && _currentCursor != CursorStyle.Default && _currentCursor != CursorStyle.Auto)
+        if (isPointerMoveOrDrag &&
+            _overlayCursorOwner == OverlayTarget.Ravia &&
+            _currentCursor != CursorStyle.Default &&
+            _currentCursor != CursorStyle.Auto)
         {
             ApplyCurrentCursor();
         }
@@ -298,6 +315,12 @@ internal sealed unsafe partial class MacOsWindowBackend
         bool inViewBounds =
             viewPt.X >= 0.0 && viewPt.X <= bounds.Size.Width &&
             viewPt.Y >= 0.0 && viewPt.Y <= bounds.Size.Height;
+
+        if (_overlayCount > 0 && RouteOverlayPointer(evType, logicalX, logicalY, mods))
+        {
+            // Interactive overlay (e.g. WKWebView) owns this event: deliver it through [NSApp sendEvent:] only.
+            return false;
+        }
 
         switch (evType)
         {

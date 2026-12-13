@@ -16,9 +16,6 @@
     <Project Path="src/Ravia.Three/Ravia.Three.csproj" />
     <Project Path="src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
-    <Project Path="src/Ravia.Camera/Ravia.Camera.csproj" />
-    <Project Path="src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
-    <Project Path="src/Ravia.Camera.Android/Ravia.Camera.Android.csproj" />
     <Project Path="src/Ravia.RichText/Ravia.RichText.csproj" />
     <Project Path="src/Ravia.Rust/Ravia.Rust.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
@@ -35,6 +32,21 @@
     <Project Path="src/Ravia.Native.ios/Ravia.Native.ios.csproj" />
     <Project Path="src/Ravia.Native.android-arm64/Ravia.Native.android-arm64.csproj" />
   </Folder>
+  <Folder Name="/src/Camera/">
+    <Project Path="src/Ravia.Camera/Ravia.Camera.csproj" />
+    <Project Path="src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" />
+    <Project Path="src/Ravia.Camera.Android/Ravia.Camera.Android.csproj" />
+  </Folder>
+  <Folder Name="/src/Audio/">
+    <Project Path="src/Ravia.Audio/Ravia.Audio.csproj" />
+    <Project Path="src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" />
+    <Project Path="src/Ravia.Audio.Android/Ravia.Audio.Android.csproj" />
+  </Folder>
+  <Folder Name="/src/WebView/">
+    <Project Path="src/Ravia.WebView/Ravia.WebView.csproj" />
+    <Project Path="src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" />
+    <Project Path="src/Ravia.WebView.Android/Ravia.WebView.Android.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj" />
     <Project Path="samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj" />
@@ -45,6 +57,7 @@
     <Project Path="samples/Ravia.Samples.M2c/Ravia.Samples.M2c.csproj" />
     <Project Path="samples/Ravia.Samples.M2c.iOS/Ravia.Samples.M2c.iOS.csproj" />
     <Project Path="samples/Ravia.Samples.M2c.Android/Ravia.Samples.M2c.Android.csproj" />
+    <Project Path="samples/Ravia.Samples.M8c2a/Ravia.Samples.M8c2a.csproj" />
     <Project Path="samples/Ravia.Samples.M3a/Ravia.Samples.M3a.csproj" />
     <Project Path="samples/Ravia.Samples.M3b/Ravia.Samples.M3b.csproj" />
     <Project Path="samples/Ravia.Samples.M4b/Ravia.Samples.M4b.csproj" />

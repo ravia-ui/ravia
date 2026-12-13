@@ -10,7 +10,15 @@ namespace Ravia.Controls;
 /// <see cref="StyleFlags.DisplayNone"/> (preserving <c>&lt;ScrollView&gt;</c> offsets) and handling
 /// Back / <see cref="KeyCode.Escape"/> cleanly with 0 B steady-state GC.
 /// </summary>
-public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
+/// <remarks>
+/// Opt-in <see cref="Resizable"/> adds a user-draggable divider (pointer, touch, double-click reset and
+/// keyboard) along the <see cref="Orientation"/> main axis; with <see cref="Resizable"/> <c>false</c> (default)
+/// the horizontal render is unchanged. While a vertical display fold is honored (<see cref="AvoidDisplayFold"/>) a
+/// horizontal split stays pinned to the fold and the divider is hidden. The legacy
+/// <see cref="WindowSizeClass.Medium"/> 280 pt master cap applies to non-resizable horizontal splits only: a resizable
+/// divider is bounded by <see cref="MinMasterWidth"/>/<see cref="MaxMasterWidth"/>/<see cref="MinDetailWidth"/> instead.
+/// </remarks>
+public sealed partial class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
 {
     private const uint HostBoxKey = 0x5350_4C56u; // 'SPLV'
     private const uint SlideAnimKey = 0x5350_4C41u; // 'SPLA'
@@ -54,7 +62,11 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
     [Parameter]
     public RaviaCallback<bool> HasDetailChanged { get; set; }
 
-    /// <summary>Master pane width in logical points on two-pane layouts (default <c>320 pt</c>).</summary>
+    /// <summary>
+    /// Master pane <b>main-axis extent</b> in logical points on two-pane layouts (default <c>320 pt</c>): its width when
+    /// <see cref="Orientation"/> is <see cref="SplitOrientation.Horizontal"/>, its height when vertical
+    /// (supports <c>@bind-MasterWidth</c> with <see cref="Resizable"/>).
+    /// </summary>
     [Parameter]
     public float MasterWidth { get; set; } = 320f;
 
@@ -76,6 +88,50 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>
+    /// When <c>true</c>, two-pane layouts render a user-draggable divider (8 pt pointer / 44 pt touch gutter) that
+    /// resizes the master pane along <see cref="Orientation"/>, clamps to <see cref="MinMasterWidth"/>/<see cref="MaxMasterWidth"/>
+    /// and <see cref="MinDetailWidth"/>, resets on double-click/double-tap, and supports arrow keys (default <c>false</c>).
+    /// </summary>
+    [Parameter]
+    public bool Resizable { get; set; }
+
+    /// <summary>Two-pane main axis (default <see cref="SplitOrientation.Horizontal"/>); ignored on Compact layouts.</summary>
+    [Parameter]
+    public SplitOrientation Orientation { get; set; }
+
+    /// <summary>Zero-GC callback invoked with the live master main-axis extent while resizing (supports <c>@bind-MasterWidth</c>).</summary>
+    [Parameter]
+    public RaviaCallback<float> MasterWidthChanged { get; set; }
+
+    /// <summary>Zero-GC callback invoked once with the final master extent when a pointer resize or keyboard step completes.</summary>
+    [Parameter]
+    public RaviaCallback<float> OnResizeEnd { get; set; }
+
+    /// <summary>Minimum master main-axis extent in logical points while <see cref="Resizable"/> (default <c>200</c>).</summary>
+    [Parameter]
+    public float MinMasterWidth { get; set; } = 200f;
+
+    /// <summary>Maximum master main-axis extent in logical points while <see cref="Resizable"/> (default unbounded).</summary>
+    [Parameter]
+    public float MaxMasterWidth { get; set; } = float.PositiveInfinity;
+
+    /// <summary>Minimum detail main-axis extent preserved while resizing (default <c>280</c>).</summary>
+    [Parameter]
+    public float MinDetailWidth { get; set; } = 280f;
+
+    /// <summary>When <c>true</c>, releasing a drag below half of <see cref="MinMasterWidth"/> (or pressing <c>Enter</c>) collapses the master pane.</summary>
+    [Parameter]
+    public bool Collapsible { get; set; }
+
+    /// <summary>True while the master pane is collapsed by the resizable divider (supports <c>@bind-IsMasterCollapsed</c>).</summary>
+    [Parameter]
+    public bool IsMasterCollapsed { get; set; }
+
+    /// <summary>Zero-GC callback invoked when <see cref="IsMasterCollapsed"/> changes.</summary>
+    [Parameter]
+    public RaviaCallback<bool> IsMasterCollapsedChanged { get; set; }
 
     private bool IsTwoPane =>
         _viewport.SizeClass == WindowSizeClass.Expanded ||
@@ -256,7 +312,7 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
             Height = Dimension.Percent(100f),
             MinWidth = Dimension.Px(0f),
             MinHeight = Dimension.Px(0f),
-            Direction = IsTwoPane ? FlexDirection.Row : FlexDirection.Column,
+            Direction = IsTwoPane && Orientation != SplitOrientation.Vertical ? FlexDirection.Row : FlexDirection.Column,
             Overflow = OverflowMode.Clip,
             OverflowY = OverflowAxis.Clip,
         };
@@ -285,7 +341,16 @@ public sealed class SplitView : RaviaComponent, IBackHandler, IEdgePanHandler
             _swipeJustReleased = false;
             b.SetSpringValue(selfId, SlideAnimKey, HasDetail ? 1f : 0f, in SlideSpring);
             _springInitialized = true;
-            RenderTwoPane(ref b);
+            // A vertical display fold pins the horizontal split to the hinge (legacy path, no draggable divider).
+            bool foldPinned = Orientation != SplitOrientation.Vertical && TryGetVerticalFold(out _, out _);
+            if ((Resizable || Orientation == SplitOrientation.Vertical) && !foldPinned)
+            {
+                RenderAxisTwoPane(ref b, selfId);
+            }
+            else
+            {
+                RenderTwoPane(ref b);
+            }
         }
         else
         {

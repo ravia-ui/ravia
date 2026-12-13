@@ -46,6 +46,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _selLayer = ObjCRuntime.RegisterSelector("layer");
         _selRetain = ObjCRuntime.RegisterSelector("retain");
         _selRelease = ObjCRuntime.RegisterSelector("release");
+        InitializeNativeOverlaySelectors();
     }
 
     private void SyncSiblingLayerFrames(ObjCRuntime.CGRect bounds, double scale)
@@ -90,6 +91,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         }
 
         _attachedUnderlayCount = 0;
+        ReleaseNativeOverlayResources();
     }
 
     private void SetUnderlayModeActiveInternal(bool active)
@@ -118,6 +120,13 @@ internal sealed unsafe partial class MacOsWindowBackend
             return;
         }
 
+        if (IsInteractiveOverlay(surface, out nint overlayView))
+        {
+            AttachOverlay(hostId, overlayView);
+            surface.OnAttached(_view);
+            return;
+        }
+
         nint childLayer = surface.NativeLayerHandle;
         int existing = FindAttachedUnderlayIndex(hostId);
         if (existing >= 0)
@@ -127,6 +136,8 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         if (childLayer == 0)
         {
+            // Callback-managed surface: record a layer-less entry so later updates never re-run OnAttached.
+            AppendAttachedUnderlay(new AttachedUnderlayEntry { HostId = hostId });
             surface.OnAttached(_underlayLayer);
             return;
         }
@@ -144,17 +155,12 @@ internal sealed unsafe partial class MacOsWindowBackend
             ObjCRuntime.MsgSend_Void_IntPtr(clipLayer, _selAddSublayer, retainedChild);
             ObjCRuntime.MsgSend_Void_IntPtr(_underlayLayer, _selAddSublayer, clipLayer);
 
-            if (_attachedUnderlayCount == _attachedUnderlays.Length)
-            {
-                Array.Resize(ref _attachedUnderlays, _attachedUnderlays.Length * 2);
-            }
-
-            _attachedUnderlays[_attachedUnderlayCount++] = new AttachedUnderlayEntry
+            AppendAttachedUnderlay(new AttachedUnderlayEntry
             {
                 HostId = hostId,
                 ClipLayer = clipLayer,
                 ChildLayer = retainedChild,
-            };
+            });
         }
         finally
         {
@@ -171,10 +177,21 @@ internal sealed unsafe partial class MacOsWindowBackend
             return;
         }
 
+        if (TryUpdateOverlay(hostId, in bounds))
+        {
+            return;
+        }
+
+        bool visible = bounds.IsVisible && bounds.ClipWidth > 0f && bounds.ClipHeight > 0f && bounds.Width > 0f && bounds.Height > 0f;
         int index = FindAttachedUnderlayIndex(hostId);
         if (index < 0)
         {
             AttachUnderlayInternal(hostId, surface);
+            if (TryUpdateOverlay(hostId, in bounds))
+            {
+                return;
+            }
+
             index = FindAttachedUnderlayIndex(hostId);
             if (index < 0)
             {
@@ -182,7 +199,13 @@ internal sealed unsafe partial class MacOsWindowBackend
             }
         }
 
+        NoteUnderlayVisibility(hostId, visible);
         ref AttachedUnderlayEntry entry = ref _attachedUnderlays[index];
+        if (entry.ClipLayer == 0)
+        {
+            return;
+        }
+
         nint childLayer = surface.NativeLayerHandle;
         if (childLayer != 0 && childLayer != entry.ChildLayer)
         {
@@ -202,7 +225,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         {
             ObjCRuntime.MsgSend_Void_Bool(_clsCATransaction, _selSetDisableActions, true);
 
-            if (!bounds.IsVisible || bounds.ClipWidth <= 0f || bounds.ClipHeight <= 0f || bounds.Width <= 0f || bounds.Height <= 0f)
+            if (!visible)
             {
                 ObjCRuntime.MsgSend_Void_Bool(entry.ClipLayer, _selSetHidden, true);
                 return;
@@ -236,6 +259,13 @@ internal sealed unsafe partial class MacOsWindowBackend
             return;
         }
 
+        if (DetachOverlay(hostId))
+        {
+            surface.OnDetached();
+            return;
+        }
+
+        ForgetUnderlay(hostId);
         int index = FindAttachedUnderlayIndex(hostId);
         if (index < 0)
         {
@@ -276,6 +306,16 @@ internal sealed unsafe partial class MacOsWindowBackend
         surface.OnDetached();
     }
 
+    private void AppendAttachedUnderlay(in AttachedUnderlayEntry entry)
+    {
+        if (_attachedUnderlayCount == _attachedUnderlays.Length)
+        {
+            Array.Resize(ref _attachedUnderlays, _attachedUnderlays.Length * 2);
+        }
+
+        _attachedUnderlays[_attachedUnderlayCount++] = entry;
+    }
+
     private int FindAttachedUnderlayIndex(uint hostId)
     {
         for (int i = 0; i < _attachedUnderlayCount; i++)
@@ -290,9 +330,14 @@ internal sealed unsafe partial class MacOsWindowBackend
     }
 
     [ExcludeFromCodeCoverage]
-    private sealed class MacOsNativeHostBackend(MacOsWindowBackend owner) : INativeHostBackend
+    private sealed class MacOsNativeHostBackend(MacOsWindowBackend owner) : INativeHostBackend, INativeOverlayFrameSink
     {
-        public void SetUnderlayModeActive(bool active) => owner.SetUnderlayModeActiveInternal(active);
+        public int VisibleTrueUnderlayCount => owner._visibleTrueUnderlays;
+
+        public void OnNativeHostsSynced(FrameArena arena, bool transparentSwapchainActive) =>
+            owner.OnNativeHostsSyncedInternal(arena, transparentSwapchainActive);
+
+        public void SetUnderlayModeActive(bool active) => owner.RequestUnderlayMode(active);
 
         public void AttachUnderlay(uint hostId, INativeHostSurface surface) => owner.AttachUnderlayInternal(hostId, surface);
 

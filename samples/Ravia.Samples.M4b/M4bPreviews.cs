@@ -63,4 +63,8 @@ public static class M4bPreviews
     /// <summary>Builds the M8a.2a Generic Pickers, Multi-Select Select, Chips/TagInput, Accordion, Virtualized TreeView, Drawer &amp; Nested Menu showcase.</summary>
     [RaviaPreview(Name = "M8a2aPickersTreesMenus", Group = "M8a2a", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreatePickersTreesMenusPreview() => new M8a2aPickersTreesMenusPage();
+
+    /// <summary>Lists, viewers &amp; grid showcase page (M8a.2b: reorder, swipe, resizable split, color picker).</summary>
+    [RaviaPreview(Name = "M8a2bInteractiveListsGrid", Group = "M8a2b", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateInteractiveListsGridPreview() => new M8a2bInteractiveListsGridPage();
 }

@@ -115,13 +115,27 @@ public enum CameraState : byte
 }
 
 /// <summary>Configuration options passed when creating an <see cref="ICameraSession"/>.</summary>
+/// <remarks>
+/// The positional parameter list is frozen for binary compatibility (constructor and <c>Deconstruct</c>);
+/// newer options are init-only properties.
+/// </remarks>
 public readonly record struct CameraOptions(
     CameraFacing Facing = CameraFacing.Back,
     CameraPreviewMode PreviewMode = CameraPreviewMode.GpuViewport,
     BarcodeFormat BarcodeFormats = BarcodeFormat.None,
     uint TargetWidth = 1280,
     uint TargetHeight = 720,
-    bool EnableTorch = false);
+    bool EnableTorch = false)
+{
+    /// <summary>
+    /// Specific logical device from <see cref="ICameraService.GetAvailableDevices"/>; <c>null</c> selects the first
+    /// device matching <see cref="Facing"/>.
+    /// </summary>
+    public string? DeviceId { get; init; }
+
+    /// <summary>Capture outputs to configure in addition to the preview (default <see cref="CameraCaptureModes.Preview"/>).</summary>
+    public CameraCaptureModes CaptureModes { get; init; }
+}
 
 /// <summary>Decoded barcode payload emitted by an active <see cref="ICameraSession"/>.</summary>
 public readonly record struct BarcodeDetection(
@@ -129,12 +143,23 @@ public readonly record struct BarcodeDetection(
     BarcodeFormat Format,
     long TimestampUnixMs = 0);
 
-/// <summary>Describes an available physical or virtual camera device.</summary>
+/// <summary>Describes an available logical camera device.</summary>
+/// <remarks>The positional parameter list is frozen for binary compatibility; newer metadata is init-only.</remarks>
 public readonly record struct CameraDeviceInfo(
     string DeviceId,
     string DisplayName,
     CameraFacing Facing,
-    bool HasTorch);
+    bool HasTorch)
+{
+    /// <summary>Lens classification (from the OS device type or the 35 mm-equivalent focal length).</summary>
+    public CameraLensKind Lens { get; init; }
+
+    /// <summary>35 mm-equivalent focal length in millimetres, or <c>0</c> when unknown.</summary>
+    public float Equivalent35mmFocalLength { get; init; }
+
+    /// <summary><c>true</c> for logical multi-camera devices that switch constituent lenses automatically.</summary>
+    public bool IsVirtual { get; init; }
+}
 
 /// <summary>
 /// Active camera capture session supplying either a <see cref="PreviewViewport"/> (<c>&lt;GpuViewport&gt;</c>)
@@ -171,6 +196,54 @@ public interface ICameraSession : IDisposable
 
     /// <summary>Attempts to enable or disable the device torch/flash.</summary>
     bool TrySetTorch(bool enabled);
+
+    /// <summary>
+    /// Capture capabilities of this session for its configured <see cref="CameraOptions.CaptureModes"/>
+    /// (default <see cref="CameraCapabilities.None"/> for legacy preview-only implementations).
+    /// </summary>
+    CameraCapabilities Capabilities => CameraCapabilities.None;
+
+    /// <summary>Logical device currently streaming, or <c>null</c> when unknown.</summary>
+    string? ActiveDeviceId => null;
+
+    /// <summary><c>true</c> while a video recording is in progress.</summary>
+    bool IsRecording => false;
+
+    /// <summary>
+    /// Captures a still photo to a file (requires <see cref="CameraCapabilities.Photo"/>). Legacy implementations
+    /// return <see cref="CameraCaptureStatus.Unsupported"/>.
+    /// </summary>
+    ValueTask<CameraPhotoResult> CapturePhotoAsync(CameraPhotoOptions options = default, CancellationToken cancellationToken = default) =>
+        new(new CameraPhotoResult(CameraCaptureStatus.Unsupported, null, 0, 0, default));
+
+    /// <summary>
+    /// Starts recording video to an <c>.mp4</c> file (requires <see cref="CameraCapabilities.Video"/>). Returns
+    /// <see cref="CameraCaptureStatus.MicrophoneBusy"/> when <see cref="CameraRecordingOptions.IncludeAudio"/> is set
+    /// and another client owns the microphone.
+    /// </summary>
+    ValueTask<CameraCaptureStatus> StartRecordingAsync(CameraRecordingOptions options, CancellationToken cancellationToken = default) =>
+        new(CameraCaptureStatus.Unsupported);
+
+    /// <summary>Stops the active recording and returns the finished file (also raised through <see cref="RecordingCompleted"/>).</summary>
+    ValueTask<CameraRecordingResult> StopRecordingAsync(CancellationToken cancellationToken = default) =>
+        new(new CameraRecordingResult(CameraCaptureStatus.Unsupported, null, default, default));
+
+    /// <summary>
+    /// Switches to another logical device without recreating the session (requires
+    /// <see cref="CameraCapabilities.LensSwitching"/>). Returns <c>false</c> when unsupported, unknown or recording.
+    /// </summary>
+    ValueTask<bool> SwitchDeviceAsync(string deviceId, CancellationToken cancellationToken = default) => new(false);
+
+    /// <summary>
+    /// Raised (possibly off the UI thread) when a recording finishes for any reason. The default implementation is
+    /// a no-op that drops handlers, so check <see cref="Capabilities"/> for <see cref="CameraCapabilities.Video"/>
+    /// before subscribing.
+    /// </summary>
+    event Action<CameraRecordingResult>? RecordingCompleted
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary>

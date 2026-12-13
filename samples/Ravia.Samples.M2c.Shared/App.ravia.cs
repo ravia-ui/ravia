@@ -13,6 +13,7 @@ public partial class App : IDisposable
     private RichDocument? _richNotes;
     private bool _showRichComposer;
     private bool _showPredictiveBackCard;
+    private bool _showMediaLab;
     private string _predictiveBackSummary = "Swipe from left/right edge on Android 14+ to scrub progress 0..100%.";
     private IDisposable? _predictiveBackReg;
     private int _sentCount;
@@ -161,6 +162,13 @@ public partial class App : IDisposable
     {
         Bridge.AccessibilityAnnouncer.Announce(_statusLine, AccessibilityAnnouncementPriority.Polite);
         _statusLine = "Posted accessibility announcement.";
+        StateHasChanged();
+    }
+
+    private void ToggleMediaLab()
+    {
+        _showMediaLab = !_showMediaLab;
+        _statusLine = _showMediaLab ? "Media Lab opened (<WebView> interactive overlay)." : "Media Lab closed.";
         StateHasChanged();
     }
 

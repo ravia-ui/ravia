@@ -19,6 +19,8 @@
             "src/Ravia.MapLibre/Ravia.MapLibre.csproj",
             "src/Ravia.Video/Ravia.Video.csproj",
             "src/Ravia.Camera/Ravia.Camera.csproj",
+            "src/Ravia.Audio/Ravia.Audio.csproj",
+            "src/Ravia.WebView/Ravia.WebView.csproj",
             "src/Ravia.RichText/Ravia.RichText.csproj",
             "src/Ravia.Rust/Ravia.Rust.csproj",
             "src/Ravia.Gpu/Ravia.Gpu.csproj",

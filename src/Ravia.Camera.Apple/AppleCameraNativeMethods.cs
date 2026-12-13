@@ -17,6 +17,25 @@ public static unsafe partial class AppleCameraNativeMethods
 
     private static int s_resolverRegistered;
 
+    /// <summary>Every <c>@_cdecl</c> export bound by this assembly (pinned against the Swift sources by the ABI drift test).</summary>
+    public static IReadOnlyList<string> EntryPoints { get; } =
+    [
+        "ravia_camera_apple_capabilities",
+        "ravia_camera_apple_capture_photo",
+        "ravia_camera_apple_copy_devices",
+        "ravia_camera_apple_create",
+        "ravia_camera_apple_create_ex",
+        "ravia_camera_apple_destroy",
+        "ravia_camera_apple_get_preview_layer",
+        "ravia_camera_apple_release_iosurface",
+        "ravia_camera_apple_set_torch",
+        "ravia_camera_apple_start",
+        "ravia_camera_apple_start_recording",
+        "ravia_camera_apple_stop",
+        "ravia_camera_apple_stop_recording",
+        "ravia_camera_apple_switch_device",
+    ];
+
     /// <summary>Registers the custom <c>.framework</c>/<c>.dylib</c> resolver once for this assembly.</summary>
     public static void EnsureResolverRegistered()
     {
@@ -90,6 +109,47 @@ public static unsafe partial class AppleCameraNativeMethods
         nint stateCallback,
         nint userData);
 
+    [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_create_ex")]
+    internal static partial ulong CreateEx(
+        uint facing,
+        uint previewMode,
+        uint barcodeFormats,
+        uint targetWidth,
+        uint targetHeight,
+        byte* deviceId,
+        int deviceIdLength,
+        uint captureModes,
+        nint frameCallback,
+        nint barcodeCallback,
+        nint stateCallback,
+        nint captureCallback,
+        nint userData);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_copy_devices")]
+    internal static partial int CopyDevices(byte* buffer, int capacity);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_switch_device")]
+    internal static partial int SwitchDevice(ulong handle, byte* deviceId, int deviceIdLength);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_capabilities")]
+    internal static partial uint GetCapabilities(ulong handle);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_capture_photo")]
+    internal static partial int CapturePhoto(ulong handle, byte* path, int pathLength, uint format, float quality, uint flash, long requestId);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_start_recording")]
+    internal static partial int StartRecording(
+        ulong handle,
+        byte* path,
+        int pathLength,
+        [MarshalAs(UnmanagedType.U1)] bool includeAudio,
+        double maxSeconds,
+        long maxBytes,
+        uint quality);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_stop_recording")]
+    internal static partial int StopRecording(ulong handle);
+
     [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_start")]
     internal static partial int Start(ulong handle);
 
@@ -109,13 +169,43 @@ public static unsafe partial class AppleCameraNativeMethods
     [LibraryImport(LibraryName, EntryPoint = "ravia_camera_apple_release_iosurface")]
     internal static partial void ReleaseIoSurface(nint ioSurfaceRef);
 
+    /// <summary>
+    /// Reads the logical device table (works before camera permission) via <c>ravia_camera_apple_copy_devices</c>.
+    /// Throws <see cref="DllNotFoundException"/> when the framework is not deployed.
+    /// </summary>
+    [ExcludeFromCodeCoverage]
+    internal static CameraDeviceInfo[] ReadDeviceTable()
+    {
+        EnsureResolverRegistered();
+        int length = CopyDevices(null, 0);
+        if (length <= 0)
+        {
+            return [];
+        }
+
+        byte[] buffer = new byte[length];
+        fixed (byte* p = buffer)
+        {
+            length = Math.Min(length, CopyDevices(p, buffer.Length));
+        }
+
+        return CameraDeviceTable.Parse(buffer.AsSpan(0, length));
+    }
+
     [ExcludeFromCodeCoverage]
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void ReleaseRetainedIoSurfaceCallback(nint ioSurfaceRef)
     {
-        if (ioSurfaceRef != 0)
+        try
         {
-            ReleaseIoSurface(ioSurfaceRef);
+            if (ioSurfaceRef != 0)
+            {
+                ReleaseIoSurface(ioSurfaceRef);
+            }
+        }
+        catch
+        {
+            // Never unwind managed exceptions across the C ABI boundary.
         }
     }
 }

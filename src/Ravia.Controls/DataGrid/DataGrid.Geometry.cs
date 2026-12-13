@@ -18,96 +18,39 @@ public sealed partial class DataGrid
 
     private float GetColumnWidth(int col) => _colLefts[col + 1] - _colLefts[col];
 
-    /// <summary>
-    /// Ensures <see cref="_colLefts"/> holds exact prefix sums for <c>0..colCount-1</c> using an
-    /// indexed <c>O(C)</c> scan that detects in-place <see cref="ColumnWidths"/> edits with 0 B steady-state GC.
-    /// </summary>
-    private void EnsureColumnPrefixSums(int colCount, float defaultColWidth, IReadOnlyList<float>? columnWidths)
+    /// <summary>True when row geometry routes through <see cref="DataGridRowLayout"/> (Provided / Measured).</summary>
+    private bool UsesRowLayout => _rowLayoutActive;
+
+    /// <summary>Top content offset of display row <paramref name="displayRow"/>.</summary>
+    private float RowTop(int displayRow) => UsesRowLayout ? _rowLayout.GetOffset(displayRow) : displayRow * SafeRowHeight;
+
+    /// <summary>Height of display row <paramref name="displayRow"/>.</summary>
+    private float RowHeightAt(int displayRow) => UsesRowLayout ? _rowLayout.GetHeight(displayRow) : SafeRowHeight;
+
+    /// <summary>Total content height of <paramref name="rowCount"/> rows.</summary>
+    private float TotalRowsHeight(int rowCount) => UsesRowLayout ? _rowLayout.TotalHeight : rowCount * SafeRowHeight;
+
+    /// <summary>Display row containing content offset <paramref name="contentY"/> (clamped).</summary>
+    private int RowAtY(float contentY, int rowCount)
     {
-        if (colCount <= 0)
+        if (rowCount <= 0)
         {
-            _cachedColCount = 0;
-            _colLefts[0] = 0f;
-            return;
+            return 0;
         }
 
-        int required = colCount + 1;
-        if (_colLefts.Length < required)
-        {
-            int nextCap = _colLefts.Length;
-            while (nextCap < required)
-            {
-                nextCap *= 2;
-            }
-
-            _colLefts = new float[nextCap];
-            _cachedColCount = -1;
-        }
-
-        bool needsRebuild = _cachedColCount != colCount ||
-            MathF.Abs(_cachedDefaultColWidth - defaultColWidth) > 0.001f;
-
-        if (!needsRebuild)
-        {
-            int explicitCount = columnWidths?.Count ?? 0;
-            for (int c = 0; c < colCount; c++)
-            {
-                float expected = ResolveColumnWidth(c, defaultColWidth, columnWidths, explicitCount);
-                float cached = _colLefts[c + 1] - _colLefts[c];
-                if (MathF.Abs(cached - expected) > 0.001f)
-                {
-                    needsRebuild = true;
-                    break;
-                }
-            }
-        }
-
-        if (!needsRebuild)
-        {
-            return;
-        }
-
-        int widthListCount = columnWidths?.Count ?? 0;
-        float acc = 0f;
-        _colLefts[0] = 0f;
-        for (int c = 0; c < colCount; c++)
-        {
-            acc += ResolveColumnWidth(c, defaultColWidth, columnWidths, widthListCount);
-            _colLefts[c + 1] = acc;
-        }
-
-        _cachedColCount = colCount;
-        _cachedDefaultColWidth = defaultColWidth;
+        int row = UsesRowLayout ? _rowLayout.FindRow(contentY) : (int)MathF.Floor(MathF.Max(0f, contentY) / SafeRowHeight);
+        return Math.Clamp(row, 0, rowCount - 1);
     }
 
-    private static float ResolveColumnWidth(
-        int columnIndex,
-        float defaultColWidth,
-        IReadOnlyList<float>? columnWidths,
-        int explicitCount)
-    {
-        if (columnWidths is not null && columnIndex < explicitCount)
-        {
-            float w = columnWidths[columnIndex];
-            if (float.IsFinite(w) && w >= MinCellDimensionPt)
-            {
-                return w;
-            }
-        }
-
-        return defaultColWidth;
-    }
-
-    private static void ComputeVisibleRowRange(
+    private void ComputeVisibleRowRange(
         float scrollY,
         float viewportHeight,
         int rowCount,
-        float rowHeight,
         int overscanRows,
         out int firstRow,
         out int lastRow)
     {
-        if (rowCount <= 0 || rowHeight <= 0f)
+        if (rowCount <= 0)
         {
             firstRow = 0;
             lastRow = -1;
@@ -115,8 +58,8 @@ public sealed partial class DataGrid
         }
 
         float vpH = viewportHeight > 0f ? viewportHeight : 600f;
-        int rawFirst = (int)MathF.Floor(MathF.Max(0f, scrollY) / rowHeight);
-        int rawLast = (int)MathF.Floor(MathF.Max(0f, scrollY + vpH) / rowHeight);
+        int rawFirst = RowAtY(MathF.Max(0f, scrollY), rowCount);
+        int rawLast = RowAtY(MathF.Max(0f, scrollY + vpH), rowCount);
         firstRow = Math.Clamp(rawFirst - overscanRows, 0, rowCount - 1);
         lastRow = Math.Clamp(rawLast + overscanRows, 0, rowCount - 1);
     }
@@ -187,12 +130,11 @@ public sealed partial class DataGrid
         float scrollY,
         int rowCount,
         int colCount,
-        float rowHeight,
         bool clampToBounds,
         out int row,
         out int col)
     {
-        if (rowCount <= 0 || colCount <= 0 || bodyBox.Width <= 0f || bodyBox.Height <= 0f || rowHeight <= 0f)
+        if (rowCount <= 0 || colCount <= 0 || bodyBox.Width <= 0f || bodyBox.Height <= 0f)
         {
             row = -1;
             col = -1;
@@ -217,14 +159,14 @@ public sealed partial class DataGrid
         float contentX = MathF.Max(0f, localX + scrollX);
         float contentY = MathF.Max(0f, localY + scrollY);
 
-        if (!clampToBounds && (contentX >= TotalScrollableWidth || contentY >= rowCount * rowHeight))
+        if (!clampToBounds && (contentX >= TotalScrollableWidth || contentY >= TotalRowsHeight(rowCount)))
         {
             row = -1;
             col = -1;
             return false;
         }
 
-        row = Math.Clamp((int)MathF.Floor(contentY / rowHeight), 0, rowCount - 1);
+        row = RowAtY(contentY, rowCount);
         col = FindColumnAtX(contentX, colCount);
         return true;
     }
@@ -260,15 +202,14 @@ public sealed partial class DataGrid
         return true;
     }
 
-    private static bool TryHitTestRowHeader(
+    private bool TryHitTestRowHeader(
         float pointerY,
         in LayoutBox bodyBox,
         float scrollY,
         int rowCount,
-        float rowHeight,
         out int row)
     {
-        if (rowCount <= 0 || bodyBox.Height <= 0f || rowHeight <= 0f)
+        if (rowCount <= 0 || bodyBox.Height <= 0f)
         {
             row = -1;
             return false;
@@ -282,13 +223,13 @@ public sealed partial class DataGrid
         }
 
         float contentY = localY + scrollY;
-        if (contentY < 0f || contentY >= rowCount * rowHeight)
+        if (contentY < 0f || contentY >= TotalRowsHeight(rowCount))
         {
             row = -1;
             return false;
         }
 
-        row = Math.Clamp((int)MathF.Floor(contentY / rowHeight), 0, rowCount - 1);
+        row = RowAtY(contentY, rowCount);
         return true;
     }
 
@@ -299,7 +240,6 @@ public sealed partial class DataGrid
         float currentScrollY,
         float viewportWidth,
         float viewportHeight,
-        float rowHeight,
         out float nextScrollX,
         out float nextScrollY)
     {
@@ -322,8 +262,8 @@ public sealed partial class DataGrid
 
         if (viewportHeight > 0f && row >= 0)
         {
-            float rowTop = row * rowHeight;
-            float rowBottom = rowTop + rowHeight;
+            float rowTop = RowTop(row);
+            float rowBottom = rowTop + RowHeightAt(row);
             if (rowTop < currentScrollY)
             {
                 nextScrollY = rowTop;

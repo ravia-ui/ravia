@@ -1,0 +1,93 @@
+@namespace Ravia.Samples.M8c2a
+@using Ravia
+@using Ravia.WebView
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia M8c2a Media Lab">
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@ShowWebLab" AriaLabel="WebLab Tab"
+                Class="@(_tab == 0 ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">WebLab</Button>
+        <Button OnClick="@ShowCameraLab" AriaLabel="CameraLab Tab"
+                Class="@(_tab == 1 ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">CameraLab</Button>
+        <Button OnClick="@ShowAudioLab" AriaLabel="AudioLab Tab"
+                Class="@(_tab == 2 ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">AudioLab</Button>
+    </Row>
+
+    @if (_tab == 1)
+    {
+        <CameraLab />
+    }
+    else if (_tab == 2)
+    {
+        <AudioLab />
+    }
+    else
+    {
+    <Row Class="h-10 shrink-0 items-center justify-between gap-3">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">WebLab — &lt;WebView&gt; interactive overlay (M8c2a)</Text>
+            <Text Class="text-xs text-secondary">WKWebView above the GPU layer: URL interception, origin-gated bridge, OverlayPortal occlusion.</Text>
+        </Col>
+        <Box Class="relative">
+            <Button OnClick="@ToggleModal" AriaLabel="Toggle Modal"
+                    Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">
+                @(_modalOpen ? "Close modal" : "Open modal")
+            </Button>
+            <Popover Open="@_modalOpen" Placement="@OverlayPlacement.BottomEnd" CloseOnOutsideClick="false">
+                <Col Class="w-[420px] p-4 gap-3 rounded-xl bg-surface-elevated border border-subtle shadow-md">
+                    <Text Class="text-lg font-semibold text-primary">Ravia modal over the WebView</Text>
+                    <Text Class="text-xs text-secondary">The native web view is hidden while this OverlayPortal intersects it; its state and scroll position are kept.</Text>
+                    <Button OnClick="@ModalAction" AriaLabel="Modal Action"
+                            Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">
+                        @($"Modal button (clicked {_modalClicks})")
+                    </Button>
+                    <Button OnClick="@ToggleModal" AriaLabel="Dismiss Modal"
+                            Class="px-3 h-9 bg-surface border border-subtle rounded-lg text-xs font-semibold text-primary">
+                        Dismiss
+                    </Button>
+                </Col>
+            </Popover>
+        </Box>
+    </Row>
+
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@GoBack" AriaLabel="Back" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Back</Button>
+        <Button OnClick="@GoForward" AriaLabel="Forward" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Forward</Button>
+        <Button OnClick="@Reload" AriaLabel="Reload" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Reload</Button>
+        <Button OnClick="@LoadLab" AriaLabel="Load Lab Page" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Lab page</Button>
+        <Button OnClick="@LoadExample" AriaLabel="Load example.com" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">example.com</Button>
+        <Button OnClick="@PingPage" AriaLabel="Ping Page" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Ping page</Button>
+        <Button OnClick="@ReadTitle" AriaLabel="Evaluate Script" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Eval title</Button>
+        <Button OnClick="@ToggleSize" AriaLabel="Toggle Size" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">
+            @(_compact ? "Grow" : "Shrink")
+        </Button>
+        <Button OnClick="@ToggleHidden" AriaLabel="Toggle Hidden" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">
+            @(_hidden ? "Show web" : "Hide web")
+        </Button>
+    </Row>
+
+    <Text Class="text-xs text-secondary truncate">@($"{LoadingWord} {_web.Progress:P0} · {TitleText} · {UrlText} · back={_web.CanGoBack} fwd={_web.CanGoForward} · nav: {_lastNavigation}")</Text>
+    <Text Class="text-xs text-primary truncate">@($"bridge: {_lastMessage} · intercepted: {_lastIntercept} · eval: {_lastEval}")</Text>
+
+    <Row Class="flex-1 min-h-0 w-full gap-3">
+        <Col Class="w-40 shrink-0 gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+            <Text Class="text-xs font-semibold text-primary">Ravia side</Text>
+            <Button OnClick="@CountRavia" AriaLabel="Ravia Counter" Class="px-2 h-9 bg-accent rounded-lg text-xs text-white">
+                @($"Ravia clicks: {_raviaClicks}")
+            </Button>
+            <TextInput @bind-Value="_raviaNote" Placeholder="Ravia text" Class="p-2 rounded border border-subtle text-xs" />
+        </Col>
+        <Col Class="flex-1 min-w-0 h-full gap-3">
+            <WebView Html="@_html" HtmlBaseUrl="https://ravia.local/" Source="@_source" Controller="@_web"
+                     AllowedBridgeOrigins="@s_bridgeOrigins" AccessibilityLabel="WebLab page" Hidden="@_hidden"
+                     OnNavigating="HandleNavigating" OnNavigated="HandleNavigated" OnMessage="HandleMessage" OnStateChanged="HandleStateChanged"
+                     Class="w-full flex-1 min-h-0" />
+            @if (_compact)
+            {
+                <Box Class="w-full h-[240px] shrink-0 rounded-xl bg-surface-elevated border border-subtle p-3">
+                    <Text Class="text-xs text-secondary">Ravia content below the shrunken WebView (geometry tracking check).</Text>
+                </Box>
+            }
+        </Col>
+    </Row>
+    }
+</Col>

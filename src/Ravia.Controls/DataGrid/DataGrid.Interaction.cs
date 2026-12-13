@@ -3,6 +3,7 @@ namespace Ravia.Controls;
 public sealed partial class DataGrid
 {
     private const float DragSlopPx = 6f;
+    private const string ColumnNotSortableAnnouncement = "Column not sortable.";
 
     /// <inheritdoc />
     public bool HasMatchingShortcut(
@@ -85,6 +86,12 @@ public sealed partial class DataGrid
             case RowHeaderSlotId:
                 HandleRowHeaderEvent(in e);
                 break;
+            case EditorSlotId:
+                HandleEditorEvent(in e);
+                break;
+            case EditorInputSlotId:
+                HandleEditorInputEvent(in e);
+                break;
         }
     }
 
@@ -106,7 +113,6 @@ public sealed partial class DataGrid
     {
         int rowCount = SafeRowCount;
         int colCount = SafeColumnCount;
-        float rowHeight = SafeRowHeight;
         KeyModifiers modifiers = (KeyModifiers)e.Modifiers;
 
         switch (e.Kind)
@@ -129,7 +135,6 @@ public sealed partial class DataGrid
                         scrollY,
                         rowCount,
                         colCount,
-                        rowHeight,
                         clampToBounds: false,
                         out int row,
                         out int col))
@@ -144,13 +149,14 @@ public sealed partial class DataGrid
                     _didDragMove = false;
 
                     bool shift = (modifiers & KeyModifiers.Shift) != 0;
+                    var cell = new DataGridCell(DataRowAt(row), DataColAt(col));
                     if (SelectionMode == DataGridSelectionMode.CellRange && shift && !_selection.IsEmpty)
                     {
-                        ApplySelection(new DataGridCellRange(_selection.Anchor, new DataGridCell(row, col)));
+                        ApplySelection(new DataGridCellRange(_selection.Anchor, cell));
                     }
                     else if (SelectionMode != DataGridSelectionMode.None)
                     {
-                        ApplySelection(DataGridCellRange.Single(row, col));
+                        ApplySelection(new DataGridCellRange(cell, cell));
                     }
 
                     if (_viewport.InputModality == InputModality.Pointer &&
@@ -189,12 +195,11 @@ public sealed partial class DataGrid
                         scrollY,
                         rowCount,
                         colCount,
-                        rowHeight,
                         clampToBounds: true,
                         out int row,
                         out int col) && !_selection.IsEmpty)
                     {
-                        ApplySelection(new DataGridCellRange(_selection.Anchor, new DataGridCell(row, col)));
+                        ApplySelection(new DataGridCellRange(_selection.Anchor, new DataGridCell(DataRowAt(row), DataColAt(col))));
                     }
 
                     ComputeEdgeAutoScrollVelocity(e.PointerX, e.PointerY, in bodyBox, out float vx, out float vy);
@@ -227,13 +232,12 @@ public sealed partial class DataGrid
                         scrollY,
                         rowCount,
                         colCount,
-                        rowHeight,
                         clampToBounds: false,
                         out int row,
                         out int col))
                     {
-                        _lastTappedCell = new DataGridCell(row, col);
-                        OnCellClick.Invoke(new DataGridCellEvent(row, col, modifiers));
+                        _lastTappedCell = new DataGridCell(DataRowAt(row), DataColAt(col));
+                        OnCellClick.Invoke(CellEvent(row, col, modifiers));
                     }
 
                     break;
@@ -257,12 +261,11 @@ public sealed partial class DataGrid
                         scrollY,
                         rowCount,
                         colCount,
-                        rowHeight,
                         clampToBounds: false,
                         out int row,
                         out int col))
                     {
-                        var cell = new DataGridCell(row, col);
+                        var cell = new DataGridCell(DataRowAt(row), DataColAt(col));
                         if (_lastTappedCell.IsValid && _lastTappedCell != cell)
                         {
                             _lastTappedCell = cell;
@@ -270,7 +273,11 @@ public sealed partial class DataGrid
                         }
 
                         _lastTappedCell = cell;
-                        OnCellDoubleClick.Invoke(new DataGridCellEvent(row, col, modifiers));
+                        OnCellDoubleClick.Invoke(CellEvent(row, col, modifiers));
+                        if (HasEditTrigger(DataGridEditTrigger.DoubleClick))
+                        {
+                            _ = BeginEdit(cell.RowIndex, cell.ColumnIndex);
+                        }
                     }
 
                     break;
@@ -302,20 +309,21 @@ public sealed partial class DataGrid
                         scrollY,
                         rowCount,
                         colCount,
-                        rowHeight,
                         clampToBounds: false,
                         out int row,
                         out int col))
                     {
-                        if (SelectionMode != DataGridSelectionMode.None && !_selection.Contains(row, col))
+                        int dataRow = DataRowAt(row);
+                        int dataCol = DataColAt(col);
+                        if (SelectionMode != DataGridSelectionMode.None && !IsCellSelected(dataRow, dataCol))
                         {
-                            ApplySelection(DataGridCellRange.Single(row, col));
+                            ApplySelection(DataGridCellRange.Single(dataRow, dataCol));
                         }
 
                         OnContextMenu.Invoke(new DataGridContextMenuEvent(
                             DataGridRegion.Body,
-                            row,
-                            col,
+                            dataRow,
+                            dataCol,
                             _selection,
                             e.PointerX,
                             e.PointerY));
@@ -344,42 +352,6 @@ public sealed partial class DataGrid
         }
     }
 
-    private void HandleColumnHeaderEvent(in UiEvent e)
-    {
-        int rowCount = SafeRowCount;
-        int colCount = SafeColumnCount;
-        EnsureColumnPrefixSums(colCount, SafeDefaultColumnWidth, ColumnWidths);
-        LayoutBox bodyBox = GetLiveBodyBox();
-        GetLiveBodyScroll(out float scrollX, out _);
-
-        if (!TryHitTestColumnHeader(e.PointerX, in bodyBox, scrollX, colCount, out int col))
-        {
-            return;
-        }
-
-        if (e.Kind == UiEventKind.Click)
-        {
-            if (SelectionMode == DataGridSelectionMode.CellRange && rowCount > 0)
-            {
-                bool shift = ((KeyModifiers)e.Modifiers & KeyModifiers.Shift) != 0;
-                int anchorCol = shift && !_selection.IsEmpty ? _selection.Anchor.ColumnIndex : col;
-                ApplySelection(new DataGridCellRange(
-                    new DataGridCell(0, anchorCol),
-                    new DataGridCell(rowCount - 1, col)));
-            }
-        }
-        else if (e.Kind == UiEventKind.ContextMenu)
-        {
-            OnContextMenu.Invoke(new DataGridContextMenuEvent(
-                DataGridRegion.ColumnHeader,
-                -1,
-                col,
-                _selection,
-                e.PointerX,
-                e.PointerY));
-        }
-    }
-
     private void HandleRowHeaderEvent(in UiEvent e)
     {
         int rowCount = SafeRowCount;
@@ -387,7 +359,7 @@ public sealed partial class DataGrid
         LayoutBox bodyBox = GetLiveBodyBox();
         GetLiveBodyScroll(out _, out float scrollY);
 
-        if (!TryHitTestRowHeader(e.PointerY, in bodyBox, scrollY, rowCount, SafeRowHeight, out int row))
+        if (!TryHitTestRowHeader(e.PointerY, in bodyBox, scrollY, rowCount, out int row))
         {
             return;
         }
@@ -397,17 +369,15 @@ public sealed partial class DataGrid
             if (SelectionMode == DataGridSelectionMode.CellRange && colCount > 0)
             {
                 bool shift = ((KeyModifiers)e.Modifiers & KeyModifiers.Shift) != 0;
-                int anchorRow = shift && !_selection.IsEmpty ? _selection.Anchor.RowIndex : row;
-                ApplySelection(new DataGridCellRange(
-                    new DataGridCell(anchorRow, 0),
-                    new DataGridCell(row, colCount - 1)));
+                int anchorRow = shift && !_selection.IsEmpty ? DisplayRowOf(_selection.Anchor.RowIndex) : row;
+                ApplySelection(FromDisplay(anchorRow, 0, row, colCount - 1));
             }
         }
         else if (e.Kind == UiEventKind.ContextMenu)
         {
             OnContextMenu.Invoke(new DataGridContextMenuEvent(
                 DataGridRegion.RowHeader,
-                row,
+                DataRowAt(row),
                 -1,
                 _selection,
                 e.PointerX,
@@ -419,7 +389,33 @@ public sealed partial class DataGrid
     {
         int rowCount = SafeRowCount;
         int colCount = SafeColumnCount;
-        if (rowCount == 0 || colCount == 0 || SelectionMode == DataGridSelectionMode.None)
+        if (rowCount == 0 || colCount == 0)
+        {
+            return;
+        }
+
+        bool shift = (modifiers & KeyModifiers.Shift) != 0;
+        bool alt = (modifiers & KeyModifiers.Alt) != 0;
+        bool primary = (modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0;
+        if (alt && (key is KeyCode.Left or KeyCode.Right) && TryHandleColumnChord(key, shift, primary))
+        {
+            return;
+        }
+
+        if (alt && !primary && key == KeyCode.S && TryHandleSortChord(shift))
+        {
+            return;
+        }
+
+        if (SelectionMode == DataGridSelectionMode.None)
+        {
+            return;
+        }
+
+        if (!_selection.IsEmpty &&
+            ((key == KeyCode.Enter && HasEditTrigger(DataGridEditTrigger.Enter)) ||
+             (key == KeyCode.F2 && HasEditTrigger(DataGridEditTrigger.F2))) &&
+            BeginEdit(_selection.Active.RowIndex, _selection.Active.ColumnIndex))
         {
             return;
         }
@@ -428,22 +424,21 @@ public sealed partial class DataGrid
         {
             if (!_selection.IsEmpty)
             {
-                OnCellClick.Invoke(new DataGridCellEvent(_selection.Active.RowIndex, _selection.Active.ColumnIndex, modifiers));
+                GetActiveDisplayCell(out int ar, out int ac);
+                OnCellClick.Invoke(CellEvent(ar, ac, modifiers));
             }
 
             return;
         }
 
-        bool shift = (modifiers & KeyModifiers.Shift) != 0;
-        bool primary = (modifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0;
-
-        int curRow = _selection.IsEmpty ? 0 : _selection.Active.RowIndex;
-        int curCol = _selection.IsEmpty ? 0 : _selection.Active.ColumnIndex;
+        GetActiveDisplayCell(out int curRow, out int curCol);
         int nextRow = curRow;
         int nextCol = curCol;
 
-        float rowHeight = SafeRowHeight;
-        int pageRows = Math.Max(1, (int)MathF.Floor((_lastRenderedBodyVpH > 0f ? _lastRenderedBodyVpH : 360f) / rowHeight) - 1);
+        float pageH = _lastRenderedBodyVpH > 0f ? _lastRenderedBodyVpH : 360f;
+        int pageRows = UsesRowLayout
+            ? Math.Max(1, RowAtY(RowTop(curRow) + pageH, rowCount) - curRow - 1)
+            : Math.Max(1, (int)MathF.Floor(pageH / SafeRowHeight) - 1);
 
         switch (key)
         {
@@ -477,14 +472,91 @@ public sealed partial class DataGrid
                 return;
         }
 
-        var nextActive = new DataGridCell(nextRow, nextCol);
+        var nextActive = new DataGridCell(DataRowAt(nextRow), DataColAt(nextCol));
         DataGridCell nextAnchor = shift && SelectionMode == DataGridSelectionMode.CellRange && !_selection.IsEmpty
             ? _selection.Anchor
             : nextActive;
 
         ApplySelection(new DataGridCellRange(nextAnchor, nextActive));
-        ScrollCellIntoView(nextRow, nextCol);
+        ScrollCellIntoView(nextActive.RowIndex, nextActive.ColumnIndex);
     }
+
+    /// <summary><c>Ctrl/Cmd+Alt+←/→</c> moves the active column; <c>Alt+Shift+←/→</c> resizes it (both announced).</summary>
+    private bool TryHandleColumnChord(KeyCode key, bool shift, bool primary)
+    {
+        int cols = SafeColumnCount;
+        EnsureColumnPrefixSums(cols, SafeDefaultColumnWidth, ColumnWidths);
+        GetActiveDisplayCell(out _, out int displayCol);
+        int step = key == KeyCode.Right ? 1 : -1;
+        if (primary && !shift && CanReorderColumns)
+        {
+            int to = Math.Clamp(displayCol + step, 0, cols - 1);
+            if (to != displayCol)
+            {
+                MoveColumn(displayCol, to, announce: true);
+                ScrollCellIntoView(_selection.IsEmpty ? 0 : _selection.Active.RowIndex, DataColAt(to));
+            }
+
+            return true;
+        }
+
+        if (shift && !primary && CanResizeColumns)
+        {
+            int dataCol = DataColAt(displayCol);
+            SetUserColumnWidth(dataCol, GetColumnWidth(displayCol) + (step * KeyResizeStepPt), isFinal: true);
+            EnsureColumnPrefixSums(cols, SafeDefaultColumnWidth, ColumnWidths);
+            Announce(DataGridAnnouncement.ColumnWidth, (int)MathF.Round(GetColumnWidth(DisplayColOf(dataCol))), 0);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <c>Alt+S</c> cycles the sort of the active cell's column (None → Ascending → Descending → None), <c>Alt+Shift+S</c>
+    /// appends it in <see cref="DataGridSortMode.Multiple"/> mode — the keyboard equivalent of a header (Shift-)click.
+    /// A no-op without an active cell (empty selection / <see cref="DataGridSelectionMode.None"/>).
+    /// </summary>
+    private bool TryHandleSortChord(bool append)
+    {
+        if (SortMode == DataGridSortMode.None || _selection.IsEmpty || SafeColumnCount == 0)
+        {
+            return false;
+        }
+
+        EnsureColumnOrder(SafeColumnCount);
+        GetActiveDisplayCell(out _, out int displayCol);
+        int dataCol = DataColAt(displayCol);
+        if (IsColumnSortable is { } sortable && !sortable(dataCol))
+        {
+            if (Bridge.AccessibilityAnnouncer is { IsSupported: true } notSortable)
+            {
+                notSortable.Announce(ColumnNotSortableAnnouncement);
+            }
+
+            return true;
+        }
+
+        CycleSort(dataCol, append);
+        if (Bridge.AccessibilityAnnouncer is { IsSupported: true } announcer)
+        {
+            announcer.Announce(GetSortInfo(dataCol, out _) switch
+            {
+                DataGridSortDirection.Ascending => "Sorted ascending.",
+                DataGridSortDirection.Descending => "Sorted descending.",
+                _ => "Sort cleared.",
+            });
+        }
+
+        return true;
+    }
+
+    private DataGridCellEvent CellEvent(int displayRow, int displayCol, KeyModifiers modifiers) =>
+        new(DataRowAt(displayRow), DataColAt(displayCol), modifiers)
+        {
+            DisplayRowIndex = displayRow,
+            DisplayColumnIndex = displayCol,
+        };
 
     private LayoutBox GetLiveBodyBox()
     {

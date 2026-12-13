@@ -5,7 +5,7 @@ namespace Ravia.Camera;
 /// supporting both <see cref="CameraPreviewMode.GpuViewport"/> (via <see cref="IExternalTextureHost"/>)
 /// and <see cref="CameraPreviewMode.NativeUnderlay"/>, synthetic RGBA8 frame injection, and barcode emission.
 /// </summary>
-public sealed class InMemoryCameraService : ICameraService
+public sealed partial class InMemoryCameraService : ICameraService
 {
     private readonly List<InMemoryCameraSession> _sessions = [];
     private readonly CameraDeviceInfo[] _devices;
@@ -52,7 +52,7 @@ public sealed class InMemoryCameraService : ICameraService
 }
 
 /// <summary>Deterministic test session created by <see cref="InMemoryCameraService"/>.</summary>
-public sealed class InMemoryCameraSession : ICameraSession
+public sealed partial class InMemoryCameraSession : ICameraSession
 {
     private readonly InMemoryCameraService _owner;
     private readonly IExternalTextureHost? _externalTextures;
@@ -73,6 +73,7 @@ public sealed class InMemoryCameraSession : ICameraSession
         ActivePreviewMode = useUnderlay ? CameraPreviewMode.NativeUnderlay : CameraPreviewMode.GpuViewport;
         FrameOrientation = CameraFrameOrientation.Upright;
         TorchEnabled = options.EnableTorch;
+        _activeDeviceId = ResolveInitialDevice(owner, options);
 
         if (useUnderlay)
         {
@@ -149,6 +150,7 @@ public sealed class InMemoryCameraSession : ICameraSession
         }
 
         StopCount++;
+        InterruptRecording();
         if (State == CameraState.Running || State == CameraState.Starting)
         {
             TransitionTo(CameraState.Paused);
@@ -201,6 +203,7 @@ public sealed class InMemoryCameraSession : ICameraSession
             return;
         }
 
+        InterruptRecording();
         _disposed = true;
         if (State == CameraState.Running)
         {

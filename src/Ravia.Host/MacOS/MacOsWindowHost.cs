@@ -110,6 +110,7 @@ internal sealed class MacOsWindowHost : IRaviaWindow, IDisposable
         _backend.SetAccessibilityTarget(_controller);
         _controller.SetDiscardImeHandler(_backend.DiscardImeMarkedText);
         _controller.SetCursorChangedHandler(_backend.SetCursor);
+        if (customNativeHostBackend is null) { _backend.AttachNativeOverlayController(_controller); }
         _backend.SetAccessibilityPreferencesCallback(prefs => _ = _controller.UpdateAccessibilityPreferences(in prefs));
         _backend.SetFileDropCallback(evt => FileDropped?.Invoke(evt));
         _backend.SetWindowLifecycleCallbacks(

@@ -10,13 +10,14 @@ namespace Ravia.Host.iOS;
 /// inside a plain root <see cref="UIView"/> and toggles <c>CAMetalLayer.Opaque</c> dynamically.
 /// </summary>
 [ExcludeFromCodeCoverage]
-internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
+internal sealed partial class IosNativeHostBackend : INativeHostBackend, IDisposable
 {
     private struct AttachedUnderlayEntry
     {
         public uint HostId;
         public CALayer? ClipLayer;
         public CALayer? ChildLayer;
+        public bool Visible;
     }
 
     private readonly UIView _underlayContainer;
@@ -24,6 +25,8 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
     private AttachedUnderlayEntry[] _entries = new AttachedUnderlayEntry[4];
     private int _entryCount;
     private bool _disposed;
+    private bool _underlayRequested;
+    private bool _underlayApplied;
 
     public IosNativeHostBackend(UIView underlayContainer, IosMetalView metalView)
     {
@@ -35,10 +38,19 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
 
     public void SetUnderlayModeActive(bool active)
     {
-        if (_disposed || _metalView.Handle == NativeHandle.Zero)
+        _underlayRequested = active;
+        ApplyUnderlayMode(active && VisibleTrueUnderlayCount > 0);
+    }
+
+    // D10b: the metal layer only turns non-opaque while a visible true underlay exists (overlays never need it).
+    private void ApplyUnderlayMode(bool active)
+    {
+        if (_disposed || _metalView.Handle == NativeHandle.Zero || active == _underlayApplied)
         {
             return;
         }
+
+        _underlayApplied = active;
 
         CATransaction.Begin();
         try
@@ -64,16 +76,21 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
             return;
         }
 
-        if (surface.NativeLayerHandle == 0)
+        if (TryAttachOverlay(hostId, surface))
         {
-            surface.OnAttached(_underlayContainer.Layer.Handle.Handle);
             return;
         }
 
-        CALayer? childLayer = Runtime.GetNSObject<CALayer>(surface.NativeLayerHandle);
+        CALayer? childLayer = surface.NativeLayerHandle == 0 ? null : Runtime.GetNSObject<CALayer>(surface.NativeLayerHandle);
         if (childLayer is null)
         {
-            surface.OnAttached(_underlayContainer.Layer.Handle.Handle);
+            // Callback-managed surface: keep a layer-less entry so visibility is counted and OnAttached runs once.
+            if (FindIndex(hostId) < 0)
+            {
+                AppendEntry(new AttachedUnderlayEntry { HostId = hostId });
+                surface.OnAttached(_underlayContainer.Layer.Handle.Handle);
+            }
+
             return;
         }
 
@@ -94,17 +111,12 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
             clipLayer.AddSublayer(childLayer);
             _underlayContainer.Layer.AddSublayer(clipLayer);
 
-            if (_entryCount == _entries.Length)
-            {
-                Array.Resize(ref _entries, _entries.Length * 2);
-            }
-
-            _entries[_entryCount++] = new AttachedUnderlayEntry
+            AppendEntry(new AttachedUnderlayEntry
             {
                 HostId = hostId,
                 ClipLayer = clipLayer,
                 ChildLayer = childLayer,
-            };
+            });
         }
         finally
         {
@@ -121,6 +133,11 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
             return;
         }
 
+        if (TryUpdateOverlay(hostId, surface, in bounds))
+        {
+            return;
+        }
+
         int index = FindIndex(hostId);
         if (index < 0)
         {
@@ -133,6 +150,7 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
         }
 
         ref AttachedUnderlayEntry entry = ref _entries[index];
+        entry.Visible = bounds.IsVisible && bounds.ClipWidth > 0f && bounds.ClipHeight > 0f && bounds.Width > 0f && bounds.Height > 0f;
         if (entry.ClipLayer is null)
         {
             return;
@@ -185,6 +203,11 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
             return;
         }
 
+        if (TryDetachOverlay(hostId, surface))
+        {
+            return;
+        }
+
         int index = FindIndex(hostId);
         if (index < 0)
         {
@@ -225,6 +248,7 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
         }
 
         _disposed = true;
+        ReleaseOverlays();
         for (int i = 0; i < _entryCount; i++)
         {
             _entries[i].ChildLayer?.RemoveFromSuperLayer();
@@ -234,6 +258,34 @@ internal sealed class IosNativeHostBackend : INativeHostBackend, IDisposable
         }
 
         _entryCount = 0;
+    }
+
+    /// <inheritdoc />
+    public int VisibleTrueUnderlayCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < _entryCount; i++)
+            {
+                if (_entries[i].Visible)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+    }
+
+    private void AppendEntry(in AttachedUnderlayEntry entry)
+    {
+        if (_entryCount == _entries.Length)
+        {
+            Array.Resize(ref _entries, _entries.Length * 2);
+        }
+
+        _entries[_entryCount++] = entry;
     }
 
     private int FindIndex(uint hostId)

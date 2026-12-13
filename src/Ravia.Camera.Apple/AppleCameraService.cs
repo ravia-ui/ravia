@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Ravia.Bridge;
 
 namespace Ravia.Camera.Apple;
 
@@ -10,7 +11,7 @@ namespace Ravia.Camera.Apple;
 /// <c>AVCaptureVideoPreviewLayer</c> underlays via <c>RaviaCameraApple.xcframework</c>.
 /// </summary>
 [ExcludeFromCodeCoverage]
-public sealed class AppleCameraService : ICameraService
+public sealed partial class AppleCameraService : ICameraService
 {
     private static readonly CameraDeviceInfo[] DefaultDevices =
     [
@@ -28,8 +29,30 @@ public sealed class AppleCameraService : ICameraService
     public bool IsSupported => OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
 
     /// <inheritdoc />
-    public IReadOnlyList<CameraDeviceInfo> GetAvailableDevices() =>
-        IsSupported ? DefaultDevices : Array.Empty<CameraDeviceInfo>();
+    /// <remarks>
+    /// Enumerates logical <c>AVCaptureDevice.DiscoverySession</c> devices (works before camera permission). Falls back
+    /// to two placeholder devices when the native framework is not deployed.
+    /// </remarks>
+    public IReadOnlyList<CameraDeviceInfo> GetAvailableDevices()
+    {
+        if (!IsSupported)
+        {
+            return Array.Empty<CameraDeviceInfo>();
+        }
+
+        try
+        {
+            return AppleCameraNativeMethods.ReadDeviceTable();
+        }
+        catch (DllNotFoundException)
+        {
+            return DefaultDevices;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return DefaultDevices;
+        }
+    }
 
     /// <inheritdoc />
     public ICameraSession CreateSession(CameraOptions options, IExternalTextureHost? externalTextures = null) =>
@@ -37,7 +60,7 @@ public sealed class AppleCameraService : ICameraService
 }
 
 [ExcludeFromCodeCoverage]
-internal sealed unsafe class AppleCameraSession : ICameraSession
+internal sealed unsafe partial class AppleCameraSession : ICameraSession
 {
     private readonly CameraOptions _options;
     private readonly IExternalTextureHost? _externalTextures;
@@ -102,6 +125,7 @@ internal sealed unsafe class AppleCameraSession : ICameraSession
                     _underlay.SetLayerHandle(AppleCameraNativeMethods.GetPreviewLayer(_nativeHandle));
                 }
 
+                RefreshNativeCapabilities();
                 TransitionTo(CameraState.Running);
             }
             else if (status == 2)
@@ -159,6 +183,8 @@ internal sealed unsafe class AppleCameraSession : ICameraSession
             AppleCameraNativeMethods.Destroy(handle);
         }
 
+        CompletePendingCapturesOnDispose();
+
         if (_selfHandle.IsAllocated)
         {
             _selfHandle.Free();
@@ -187,16 +213,7 @@ internal sealed unsafe class AppleCameraSession : ICameraSession
         nint stateCb = (nint)(delegate* unmanaged[Cdecl]<nint, uint, void>)&OnNativeState;
         try
         {
-            _nativeHandle = AppleCameraNativeMethods.Create(
-                (uint)_options.Facing,
-                (uint)_options.PreviewMode,
-                (uint)_options.BarcodeFormats,
-                _options.TargetWidth,
-                _options.TargetHeight,
-                frameCb,
-                barcodeCb,
-                stateCb,
-                GCHandle.ToIntPtr(_selfHandle));
+            _nativeHandle = CreateNativeSession(frameCb, barcodeCb, stateCb, GCHandle.ToIntPtr(_selfHandle));
         }
         catch
         {
@@ -341,9 +358,20 @@ public static class AppleCameraPluginExtensions
         return builder.UsePlugin(new AppleCameraPlugin());
     }
 
+    /// <summary>
+    /// Registers <see cref="AppleCameraService"/> directly on a host-composed bridge (<c>BridgeFactory</c> heads), as a
+    /// lazy factory so the framework loads on the first <c>&lt;CameraView&gt;</c>.
+    /// </summary>
+    public static RaviaBridgeServices RegisterAppleCamera(this RaviaBridgeServices bridge)
+    {
+        ArgumentNullException.ThrowIfNull(bridge);
+        bridge.RegisterOrUpdateDefault<ICameraService>(static () => new AppleCameraService(), ownsLifetime: false);
+        return bridge;
+    }
+
     private sealed class AppleCameraPlugin : IRaviaPlugin
     {
         public void Register(RaviaPluginContext context) =>
-            context.Bridge.RegisterOrUpdateDefault<ICameraService>(new AppleCameraService(), ownsLifetime: false);
+            context.Bridge.RegisterOrUpdateDefault<ICameraService>(static () => new AppleCameraService(), ownsLifetime: false);
     }
 }
