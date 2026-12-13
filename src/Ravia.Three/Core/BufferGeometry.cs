@@ -342,9 +342,19 @@ public partial class BufferGeometry
     }
 
     /// <summary>
-    /// Frees the geometry. Sets <see cref="IsDisposed"/>; the three.js <c>'dispose'</c> event and GPU release arrive in F1b.
+    /// Renderer bindings of this geometry (plan A19): one slot per <see cref="WebGPURenderer"/> that drew it.
     /// </summary>
-    public virtual void Dispose() => IsDisposed = true;
+    internal RendererSlot? RendererSlots { get; set; }
+
+    /// <summary>
+    /// Frees the geometry: sets <see cref="IsDisposed"/> and queues the release of its GPU buffers in every renderer
+    /// that uploaded it (applied at that renderer's next <c>Render</c>). Rendering it again re-uploads it, like three.js.
+    /// </summary>
+    public virtual void Dispose()
+    {
+        IsDisposed = true;
+        RendererSlots = RendererSlot.ReleaseChain(RendererSlots, Interop.ThreeAbi.ReleaseGeometry);
+    }
 
     private int IndexOfAttribute(string name)
     {

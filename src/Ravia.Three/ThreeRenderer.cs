@@ -4,9 +4,9 @@ using Ravia.Three.Interop;
 namespace Ravia.Three;
 
 /// <summary>
-/// Pre-wave handle to a native <c>ravia_three</c> renderer that draws into a <c>&lt;GpuViewport&gt;</c> as a
-/// <see cref="GpuNativeProducerKind.Three"/> producer. Internal until <c>M10a</c> ships the public
-/// <c>WebGLRenderer</c>.
+/// Handle to a native <c>ravia_three</c> renderer that draws into a <c>&lt;GpuViewport&gt;</c> as a
+/// <see cref="GpuNativeProducerKind.Three"/> producer: the internal handle owner behind the public
+/// <see cref="WebGPURenderer"/> (plan F1b B8).
 /// </summary>
 /// <remarks>
 /// A renderer attaches to one viewport at a time. Disposing it while attached is safe: the viewport keeps
@@ -113,6 +113,36 @@ internal sealed class ThreeRenderer : IDisposable
             _handle.DangerousAddRef(ref added);
             GpuNativeProducerArgs args = GpuNativeProducerArgs.FromHandle(_handle.DangerousGetHandle());
             return context.AttachNativeProducer(GpuNativeProducerKind.Three, in args);
+        }
+        finally
+        {
+            if (added)
+            {
+                _handle.DangerousRelease();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Flushes one frame description (<c>ravia_three_renderer_submit</c>). Returns the native status;
+    /// <see cref="ThreeNativeStatus.NullPointer"/> when the handle was disposed. Allocation-free.
+    /// </summary>
+    internal unsafe ThreeNativeStatus Submit(RaviaThreeFrameDesc* desc)
+    {
+        if (_handle.IsClosed)
+        {
+            return ThreeNativeStatus.NullPointer;
+        }
+
+        bool added = false;
+        try
+        {
+            _handle.DangerousAddRef(ref added);
+            return ThreeNative.Submit(_handle.DangerousGetHandle(), desc);
+        }
+        catch (ObjectDisposedException)
+        {
+            return ThreeNativeStatus.NullPointer;
         }
         finally
         {

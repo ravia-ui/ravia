@@ -208,10 +208,18 @@ public class Material
     /// <summary>Returns a new material with the same properties (setup-time, allocates).</summary>
     public virtual Material Clone() => new Material().Copy(this);
 
+    /// <summary>Renderer bindings of this material (plan A19): one slot per <see cref="WebGPURenderer"/> that drew it.</summary>
+    internal RendererSlot? RendererSlots { get; set; }
+
     /// <summary>
-    /// Frees the material. Sets <see cref="IsDisposed"/>; the three.js <c>'dispose'</c> event and GPU release arrive in F1b.
+    /// Frees the material: sets <see cref="IsDisposed"/> and queues the release of its render state in every renderer
+    /// that used it (applied at that renderer's next <c>Render</c>). Rendering it again re-sends it, like three.js.
     /// </summary>
-    public virtual void Dispose() => IsDisposed = true;
+    public virtual void Dispose()
+    {
+        IsDisposed = true;
+        RendererSlots = RendererSlot.ReleaseChain(RendererSlots, Interop.ThreeAbi.ReleaseMaterial);
+    }
 
     /// <summary>Assigns a pipeline-key field and bumps <see cref="Version"/> when the value changes.</summary>
     private protected void SetPipelineKey<T>(ref T field, T value)

@@ -1,5 +1,5 @@
-using Ravia.Gpu;
 using Ravia.Host;
+using Ravia.Three.Tests.Rendering;
 using Xunit;
 
 namespace Ravia.Three.Tests;
@@ -195,94 +195,14 @@ public sealed class ThreeProducerHeadlessTests
         }
     }
 
-    private sealed class Harness : IDisposable
+    private sealed class Harness(IGpuViewport viewport) : IDisposable
     {
-        private readonly FrameArena _arena = new();
-        private readonly RaviaGpuContext _gpu = new();
+        private readonly HeadlessHarness _inner = new(viewport, Size, Size);
 
-        public Harness(IGpuViewport viewport)
-        {
-            Headless = new RaviaHeadlessRenderer(Size, Size);
-            Manager = new GpuViewportManager(Headless);
-            Pixels = new byte[Headless.RequiredBufferLength];
-            var scene = new ComponentScene<SingleViewportRoot>(new SingleViewportRoot(viewport));
-            scene.AttachViewportManager(Manager);
-            Controller = new FrameLoopController(
-                scene,
-                _arena,
-                new ReadbackRenderer(_gpu, Headless, Pixels),
-                ViewportMetrics.FromLogical(Size, Size, 1f));
-        }
+        public byte[] Pixels => _inner.Pixels;
 
-        public RaviaHeadlessRenderer Headless { get; }
+        public FrameLoopController Controller => _inner.Controller;
 
-        public GpuViewportManager Manager { get; }
-
-        public byte[] Pixels { get; }
-
-        public FrameLoopController Controller { get; }
-
-        public void Dispose()
-        {
-            Manager.Dispose();
-            Headless.Dispose();
-            _gpu.Dispose();
-            _arena.Dispose();
-        }
-    }
-
-    private sealed class SingleViewportRoot(IGpuViewport viewport) : RaviaComponent
-    {
-        public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
-        {
-            Style vpStyle = Style.Default with
-            {
-                Width = Dimension.Percent(100f),
-                Height = Dimension.Percent(100f),
-            };
-            b.OpenGpuViewport(in vpStyle, viewport, selfId.Value, 10u);
-            b.CloseGpuViewport();
-        }
-    }
-
-    private sealed class ReadbackRenderer(RaviaGpuContext ctx, RaviaHeadlessRenderer headless, byte[] pixels) : IFrameRenderer
-    {
-        private ThemePalette _palette = ThemePalettes.Dark;
-
-        public void Resize(uint physicalWidth, uint physicalHeight)
-        {
-        }
-
-        public void SetTheme(in ThemePalette palette) => _palette = palette;
-
-        public bool ComputeLayoutOnly(FrameArena arena)
-        {
-            ctx.ComputeLayout(arena);
-            return true;
-        }
-
-        public RaviaRenderStats RenderFrame(FrameArena arena) => headless.RenderFrame(ctx, arena, in _palette, pixels);
-
-        public RaviaRenderStats RenderFrame(FrameArena arena, out long cachedFrameGeneration) =>
-            headless.RenderFrame(ctx, arena, in _palette, out cachedFrameGeneration, pixels);
-
-        public RaviaRenderStats RenderFrame(FrameArena arena, in ThemePalette palette, out long cachedFrameGeneration)
-        {
-            _palette = palette;
-            return headless.RenderFrame(ctx, arena, in palette, out cachedFrameGeneration, pixels);
-        }
-
-        public RaviaRenderStats RedrawCached() => headless.SetThemeAndRedraw(in _palette, pixels);
-
-        public bool TryRedrawCached(out RaviaRenderStats stats) => headless.TrySetThemeAndRedraw(in _palette, out stats, pixels);
-
-        public bool TryRedrawCached(long expectedFrameGeneration, out RaviaRenderStats stats) =>
-            headless.TrySetThemeAndRedraw(in _palette, expectedFrameGeneration, out stats, pixels);
-
-        public bool TryRedrawCached(long expectedFrameGeneration, in ThemePalette palette, out RaviaRenderStats stats)
-        {
-            _palette = palette;
-            return headless.TrySetThemeAndRedraw(in palette, expectedFrameGeneration, out stats, pixels);
-        }
+        public void Dispose() => _inner.Dispose();
     }
 }

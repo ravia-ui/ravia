@@ -1,0 +1,19 @@
+<!doctype html>
+<!-- Dev-only golden page: renders scenes from scenes.json with three.js r186 and reads pixels back in-page. -->
+<html>
+<head>
+<meta charset="utf-8">
+<script type="importmap">
+{ "imports": {
+  "three": "/node_modules/three/build/three.webgpu.js",
+  "three/webgpu": "/node_modules/three/build/three.webgpu.js",
+  "three/tsl": "/node_modules/three/build/three.tsl.js",
+  "three-webgl": "/node_modules/three/build/three.module.js"
+} }
+</script>
+<style>html, body { margin: 0; background: #000; }</style>
+</head>
+<body>
+<script type="module" src="./golden.js"></script>
+</body>
+</html>

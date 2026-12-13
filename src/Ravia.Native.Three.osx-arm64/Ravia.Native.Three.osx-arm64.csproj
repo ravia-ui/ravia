@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Compile Remove="**/*" />
+    <None Include="../Ravia.Three/THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
     <None Include="buildTransitive/Ravia.Native.Three.osx-arm64.props" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.osx-arm64.props" />
     <None Include="buildTransitive/Ravia.Native.Three.osx-arm64.props" Pack="true" PackagePath="build/Ravia.Native.Three.osx-arm64.props" />
     <None Include="buildTransitive/Ravia.Native.Three.osx-arm64.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.osx-arm64.targets" />

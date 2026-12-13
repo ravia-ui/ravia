@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Remove="**/*" />
+    <None Include="../Ravia.Three/THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="THIRD-PARTY-NOTICES.md" />
     <None Include="buildTransitive/Ravia.Native.Three.ios.props" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.ios.props" />
     <None Include="buildTransitive/Ravia.Native.Three.ios.props" Pack="true" PackagePath="build/Ravia.Native.Three.ios.props" />
     <None Include="buildTransitive/Ravia.Native.Three.ios.targets" Pack="true" PackagePath="buildTransitive/Ravia.Native.Three.ios.targets" />

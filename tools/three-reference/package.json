@@ -6,9 +6,11 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "fixtures": "node dump-fixtures.mjs"
+    "fixtures": "node dump-fixtures.mjs",
+    "goldens": "node render-goldens.mjs"
   },
   "dependencies": {
+    "puppeteer-core": "26.1.0",
     "three": "0.186.0"
   }
 }

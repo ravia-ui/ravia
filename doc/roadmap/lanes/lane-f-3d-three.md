@@ -12,7 +12,7 @@
 
 ## 1. Step Queue & Checklist
 
-One step = one worktree + one branch + two operator approvals (worktree result, then manual test on `main`) + one squashed commit on `main` (§2). Steps run in this order: `F0a` → `F0b` → `F1a` → `F1b` → `F1c` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
+One step = one worktree + one branch + two operator approvals (worktree result, then manual test on `main`) + one squashed commit on `main` (§2). Steps run in this order: `F0a` → `F0b` → `F1a` → `F1b-1` → `F1b-2` → `F1c` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
 
 - [x] **`F0a` — `M10.0a` Pre-Wave sync: ABI & seams** (`lane/f-m10-0`, worktree `.worktrees/lane-f`) — committed on `main` as `48e150d` 2026-12-12 (dual-lens review + `spec-auditor` clear; both approvals)
   - Forks `T1`–`T13` locked 2026-12-12 (`m10.md` §0); `T13` needs no core change.
@@ -21,8 +21,10 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
 - [x] **`F0b` — `M10.0b` Pre-Wave sync: three flavour packaging** (`lane/f-m10-0b`, worktree `.worktrees/lane-f`) — implemented and reviewed 2026-12-12 (dual-lens review + `spec-auditor`, fixes in plan §16–§17); awaiting Approval 1
   - `native/target-three` flavour (`Directory.Build.targets`, Host.iOS/Android csprojs), `Ravia.Native.Three.<rid>`, `pack-nuget.sh --include-three`, M10 iOS/Android heads.
 - [ ] **`F1` — `M10a` Core scene graph, math & first pixels** — split into three steps 2026-12-13 (`m10.md` §5, L1); plan `m10a-three-core-scene-graph.plan.md`
-  - [ ] **`F1a`** — math, `Object3D`/`Scene`/`Mesh`, cameras, `BufferGeometry` + 15 primitives, Basic/Normal/Depth materials, ported three.js r186 tests + reference fixtures, `ProjectedWireframes` CPU sample, API coverage matrix (`lane/f-m10a`) — implemented and reviewed 2026-12-13 (dual-lens review rounds 1–2 + `spec-auditor`: 0 critical/high; fixes in `28525c1`); 766 tests, 97.9% line coverage; awaiting Approval 1
-  - [ ] **`F1b`** — native renderer (HDR + MSAA + sRGB, culling, sorting, `Info`), `<ThreeView>`, frame loop, F3 memory budget, goldens, devices, size delta (`lane/f-m10a-b`)
+  - [x] **`F1a`** — math, `Object3D`/`Scene`/`Mesh`, cameras, `BufferGeometry` + 15 primitives, Basic/Normal/Depth materials, ported three.js r186 tests + reference fixtures, `ProjectedWireframes` CPU sample, API coverage matrix (`lane/f-m10a`) — committed on `main` as `75f028d` 2026-12-13
+  - [ ] **`F1b`** — split (Q4, `m10a-three-core-scene-graph-delta-f1b.plan.md`):
+    - [ ] **`F1b-1`** — packed draw list + `submit`, HDR/MSAA targets + output pass, Basic/Normal materials, cull/sort, `WebGPURenderer` + `Info`, minimal `<ThreeView>`, r186 goldens, `CreatingAScene` macOS (`lane/f-m10a-b`) — implemented and reviewed 2026-12-13 (rounds 1–3 clear, `spec-auditor` goal met); awaiting Approval 1
+    - [ ] **`F1b-2`** — Demand frame loop, F3 ladder, lifetime, `MeshDepthMaterial`, stress sample, iOS/Android, T2 size, idle CPU, Learn snippets + docfx (`lane/f-m10a-b2`)
   - [ ] **`F1c`** — declarative layer (`<ThreeCanvas>`, R3F basic), gallery, Learn snippets (`lane/f-m10a-c`)
 - [ ] **`F2` — `M10b` Lights, PBR, textures, shadows & environment** (`lane/f-m10b`)
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
@@ -56,7 +58,7 @@ Agents never squash onto `main`, commit on `main`, or push without the matching 
 | Step | Worktree path | Branch |
 |---|---|---|
 | `F0a` / `F0b` | `.worktrees/lane-f` | `lane/f-m10-0` / `lane/f-m10-0b` |
-| `F1a` / `F1b` / `F1c` | `.worktrees/lane-f` | `lane/f-m10a` / `lane/f-m10a-b` / `lane/f-m10a-c` |
+| `F1a` / `F1b-1` / `F1b-2` / `F1c` | `.worktrees/lane-f` | `lane/f-m10a` / `lane/f-m10a-b` / `lane/f-m10a-b2` / `lane/f-m10a-c` |
 | `F2` | `.worktrees/lane-f` | `lane/f-m10b` |
 | `F3a` | `.worktrees/lane-f` | `lane/f-m10c` |
 | `F3b` (parallel) | `.worktrees/lane-f2` | `lane/f-m10d` |

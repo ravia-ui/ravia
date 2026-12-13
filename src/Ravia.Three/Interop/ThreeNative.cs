@@ -19,6 +19,9 @@ internal enum ThreeNativeStatus : uint
     /// <summary>A required pointer or handle was null.</summary>
     NullPointer = 2,
 
+    /// <summary>The device cannot run the renderer.</summary>
+    Unsupported = 16,
+
     /// <summary>A Rust panic was caught at the FFI boundary.</summary>
     InternalPanic = 255,
 }
@@ -60,4 +63,15 @@ internal static partial class ThreeNative
     /// <summary>Sets the renderer's linear RGBA clear color. Thread-safe.</summary>
     [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_set_clear_color")]
     internal static partial ThreeNativeStatus SetClearColor(nint renderer, float r, float g, float b, float a);
+
+    /// <summary>
+    /// Flushes one <c>renderer.render(scene, camera)</c> frame (plan F1b §6.1). Every pointer in
+    /// <paramref name="desc"/> is read only during the call. Thread-safe.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_submit")]
+    internal static unsafe partial ThreeNativeStatus Submit(nint renderer, RaviaThreeFrameDesc* desc);
+
+    /// <summary>Writes the byte sizes of the native flush structs (ABI parity check).</summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_abi_sizes")]
+    internal static unsafe partial ThreeNativeStatus AbiSizes(RaviaThreeAbiSizes* sizes);
 }

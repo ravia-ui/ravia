@@ -1,0 +1,102 @@
+// Ported from three.js r186 (src/renderers/common/Info.js), MIT License,
+// Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
+//
+// Ravia shape: render/memory counters only (no compute, points, timestamps or texture memory yet). Additions:
+// Render.Culled/Errors/SampleCount/PixelRatio/TargetBytes/Degraded/OverBudget/LoopFaulted. Reset at the start of
+// every <ThreeView> frame when AutoReset (three.js resets in its rAF tick).
+namespace Ravia.Three;
+
+/// <summary>Statistics of a <see cref="WebGPURenderer"/> (three.js <c>renderer.info</c>).</summary>
+public sealed class RendererInfo
+{
+    internal RendererInfo()
+    {
+    }
+
+    /// <summary>Whether <see cref="Reset"/> runs automatically at the start of every view frame (default <see langword="true"/>).</summary>
+    public bool AutoReset { get; set; } = true;
+
+    /// <summary>Number of view frames rendered.</summary>
+    public long Frame { get; internal set; }
+
+    /// <summary>Total render calls of the renderer (three.js <c>info.calls</c>).</summary>
+    public long Calls { get; internal set; }
+
+    /// <summary>Render statistics.</summary>
+    public RendererRenderInfo Render { get; } = new();
+
+    /// <summary>Resident GPU resources.</summary>
+    public RendererMemoryInfo Memory { get; } = new();
+
+    /// <summary>Resets the per-frame counters (draw calls, triangles, lines, frame calls, culled, errors).</summary>
+    public void Reset()
+    {
+        Render.FrameCalls = 0;
+        Render.DrawCalls = 0;
+        Render.Triangles = 0;
+        Render.Lines = 0;
+        Render.Culled = 0;
+        Render.Errors = 0;
+    }
+}
+
+/// <summary>Render statistics of a <see cref="WebGPURenderer"/> (three.js <c>renderer.info.render</c>).</summary>
+public sealed class RendererRenderInfo
+{
+    internal RendererRenderInfo()
+    {
+    }
+
+    /// <summary>Total render calls.</summary>
+    public long Calls { get; internal set; }
+
+    /// <summary>Render calls since the last reset.</summary>
+    public long FrameCalls { get; internal set; }
+
+    /// <summary>Draw calls since the last reset (a transparent double-sided mesh counts twice).</summary>
+    public long DrawCalls { get; internal set; }
+
+    /// <summary>Triangles drawn since the last reset (r186: drawn index count / 3, wireframe meshes included).</summary>
+    public long Triangles { get; internal set; }
+
+    /// <summary>Lines drawn since the last reset (lines/line segments; none render yet).</summary>
+    public long Lines { get; internal set; }
+
+    /// <summary>Objects rejected by frustum culling since the last reset (Ravia addition).</summary>
+    public long Culled { get; internal set; }
+
+    /// <summary>Invalid records skipped or pipelines that failed since the last reset (Ravia addition).</summary>
+    public long Errors { get; internal set; }
+
+    /// <summary>Sample count of the scene targets (1 or 4).</summary>
+    public int SampleCount { get; internal set; } = 1;
+
+    /// <summary>Effective pixel ratio of the last render.</summary>
+    public float PixelRatio { get; internal set; } = 1;
+
+    /// <summary>Bytes held by the renderer's scene targets.</summary>
+    public long TargetBytes { get; internal set; }
+
+    /// <summary>Whether the scene targets fell back to fewer samples than requested.</summary>
+    public bool Degraded { get; internal set; }
+
+    /// <summary>Whether the target budget floor was hit (never in F1b-1).</summary>
+    public bool OverBudget { get; internal set; }
+
+    /// <summary>Whether the animation loop threw and was cleared by its <see cref="ThreeView"/>.</summary>
+    public bool LoopFaulted { get; internal set; }
+}
+
+/// <summary>Resident GPU resources of a <see cref="WebGPURenderer"/> (three.js <c>renderer.info.memory</c>).</summary>
+public sealed class RendererMemoryInfo
+{
+    internal RendererMemoryInfo()
+    {
+    }
+
+    /// <summary>Geometries with uploaded GPU buffers.</summary>
+    public long Geometries { get; internal set; }
+
+    /// <summary>Materials known to the native renderer.</summary>
+    public long Materials { get; internal set; }
+}

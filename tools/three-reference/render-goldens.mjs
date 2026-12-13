@@ -1,0 +1,83 @@
+// Dev-only: renders the Ravia.Three golden scenes with three.js r186 in headless Chrome
+// (WebGPU, no fallback) and writes PNGs + manifest.json next to scenes.json.
+// Usage: node render-goldens.mjs [--only name,name] [--chrome /path/to/chrome]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '../..');
+const outDir = path.join(repo, 'tests/Ravia.Three.Tests/Goldens/three-r186');
+const args = process.argv.slice(2);
+const arg = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
+const only = arg('--only')?.split(',');
+const chromePath = arg('--chrome') ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+const scenes = JSON.parse(fs.readFileSync(path.join(outDir, 'scenes.json'), 'utf8')).scenes
+  .filter((s) => !only || only.includes(s.name));
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json' };
+const server = http.createServer((req, res) => {
+  const p = path.join(here, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  if (!p.startsWith(here) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': types[path.extname(p)] ?? 'application/octet-stream' });
+  fs.createReadStream(p).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const port = server.address().port;
+
+const crcTable = new Uint32Array(256).map((_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function chunk(type, data) {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+function encodePng(w, h, rgba) {
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4); }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
+const browser = await puppeteer.launch({
+  executablePath: chromePath,
+  headless: true,
+  args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-angle=metal', '--force-color-profile=srgb', '--no-first-run'],
+});
+const manifest = { three: '0.186.0', chrome: await browser.version(), generated: new Date().toISOString(), scenes: {} };
+let failed = false;
+try {
+  const page = await browser.newPage();
+  page.on('console', (m) => console.log(`[page] ${m.text()}`));
+  page.on('pageerror', (e) => console.error(`[page error] ${e.message}`));
+  await page.goto(`http://127.0.0.1:${port}/golden-page/index.html`);
+  await page.waitForFunction('window.goldenReady === true', { timeout: 30000 });
+  for (const scene of scenes) {
+    try {
+      const r = await page.evaluate((d) => window.renderScene(d), scene);
+      const rgba = Buffer.from(r.pixels, 'base64');
+      fs.writeFileSync(path.join(outDir, `${scene.name}.png`), encodePng(r.width, r.height, rgba));
+      manifest.scenes[scene.name] = { renderer: scene.renderer ?? 'webgpu', size: [r.width, r.height], adapter: r.adapterInfo };
+      console.log(`ok   ${scene.name} ${r.width}x${r.height} ${JSON.stringify(r.adapterInfo)}`);
+    } catch (e) {
+      failed = true;
+      console.error(`FAIL ${scene.name}: ${e.message}`);
+    }
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+if (!only) fs.writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+process.exit(failed ? 1 : 0);

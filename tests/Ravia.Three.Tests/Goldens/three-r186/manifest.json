@@ -1,0 +1,307 @@
+{
+  "three": "0.186.0",
+  "chrome": "Chrome/159.0.8154.58",
+  "generated": "2026-12-13T09:14:08.967Z",
+  "scenes": {
+    "creating_a_scene": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_box": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_plane": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_sphere": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_cylinder": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_cone": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_circle": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_ring": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_torus": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_torus_knot": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_capsule": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_icosahedron": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_octahedron": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_tetrahedron": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_dodecahedron": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "primitive_polyhedron": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "materials_basic_normal": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "flat_shading": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "sides": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "transparent_sort": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "hierarchy_rotated": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "camera_orthographic": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "background_color": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "clear_alpha": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "wireframe": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    }
+  }
+}

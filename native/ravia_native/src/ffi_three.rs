@@ -8,6 +8,9 @@ use std::ffi::c_void;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
+use ravia_three::abi::{RaviaThreeAbiSizes, RaviaThreeFrameDesc, RaviaThreeInfo};
+use ravia_three::FrameInput;
+
 use crate::abi::{ffi_catch, RaviaStatus};
 use crate::gpu::three_producer::ThreeRendererShared;
 
@@ -89,4 +92,331 @@ pub unsafe extern "C" fn ravia_three_renderer_set_clear_color(
         });
         Ok(())
     }))
+}
+
+/// Flushes one `renderer.render(scene, camera)` frame (plan `m10a` F1b §6.1): material records,
+/// releases, uploads (consumed only once a device is cached; otherwise
+/// `RaviaThreeInfo::flags |= INFO_UPLOADS_DEFERRED`), then the culled, sorted draw list the next
+/// producer render draws. Writes statistics to `desc.info_out` when non-null. No pointer is kept.
+/// Thread-safe (locks the renderer).
+///
+/// # Safety
+/// `renderer` must be a live handle from [`ravia_three_renderer_create`]; `desc` must be null or
+/// point to a readable `RaviaThreeFrameDesc` whose non-null array pointers reference `count`
+/// records and whose uploads' `data` reference `byte_len` bytes, all valid for the call;
+/// `info_out` must be null or a writable, aligned `RaviaThreeInfo`.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_three_renderer_submit(
+    renderer: *mut c_void,
+    desc: *const RaviaThreeFrameDesc,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if desc.is_null() || !desc.is_aligned() {
+            return Err(RaviaStatus::NullPointer);
+        }
+        let shared = shared_from_handle(renderer as u64).map_err(|_| RaviaStatus::NullPointer)?;
+        // SAFETY: Non-null aligned descriptor readable for the call (caller contract).
+        let desc = unsafe { &*desc };
+        let info_out = usize::try_from(desc.info_out).map_err(|_| RaviaStatus::InvalidArgument)?
+            as *mut RaviaThreeInfo;
+        if !info_out.is_null() && !info_out.is_aligned() {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        // SAFETY: Array and upload pointers are valid for the call (caller contract).
+        let input =
+            unsafe { FrameInput::from_raw(desc) }.map_err(|_| RaviaStatus::InvalidArgument)?;
+        let info = shared
+            .with_renderer(|r| r.submit(&input))
+            .map_err(|_| RaviaStatus::InvalidArgument)?;
+        if !info_out.is_null() {
+            // SAFETY: Non-null aligned writable pointer (checked above, caller contract).
+            unsafe { info_out.write(info) };
+        }
+        Ok(())
+    }))
+}
+
+/// Writes the byte sizes of the flush structs (C# parity check against its mirrors).
+///
+/// # Safety
+/// `out` must be null or a writable, aligned `RaviaThreeAbiSizes`.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_three_abi_sizes(out: *mut RaviaThreeAbiSizes) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if out.is_null() || !out.is_aligned() {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Non-null aligned writable pointer (checked above, caller contract).
+        unsafe { out.write(RaviaThreeAbiSizes::CURRENT) };
+        Ok(())
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::c_void;
+
+    use ravia_three::abi::{
+        RaviaThreeAbiSizes, RaviaThreeDrawItem, RaviaThreeFrameDesc, RaviaThreeInfo,
+        RaviaThreeMaterialRecord, RaviaThreeUpload, ABI_VERSION, ATTR_INDEX, ATTR_POSITION,
+        COLOR_SPACE_SRGB, COMPONENT_F32, COMPONENT_U16, DRAW_COUNT_ALL, FRAME_ALPHA,
+        FRAME_AUTO_CLEAR, FRAME_SORT_OBJECTS, INFO_UPLOADS_DEFERRED, MATERIAL_BASIC,
+        MAT_DEPTH_TEST, MAT_DEPTH_WRITE, MAT_VISIBLE,
+    };
+
+    use super::{
+        ravia_three_abi_sizes, ravia_three_renderer_create, ravia_three_renderer_destroy,
+        ravia_three_renderer_submit,
+    };
+    use crate::abi::RaviaStatus;
+    use crate::abi_viewport::{
+        RaviaNativeProducerArgs, RaviaViewportOptions, PRODUCER_KIND_THREE, VIEWPORT_DEPTH_NONE,
+    };
+    use crate::gpu::RaviaHeadless;
+    use crate::layout::RaviaContext;
+    use crate::tests_viewport::{make_box_style, make_viewport_node, render_single_viewport_scene};
+
+    const SIZE: u32 = 16;
+
+    /// A quad covering the viewport centre (camera at the origin looking down -z).
+    const QUAD: [f32; 12] = [
+        -1.0, -1.0, -2.0, 1.0, -1.0, -2.0, 1.0, 1.0, -2.0, -1.0, 1.0, -2.0,
+    ];
+    const QUAD_INDEX: [u16; 6] = [0, 1, 2, 0, 2, 3];
+
+    fn identity() -> [f32; 16] {
+        let mut m = [0.0; 16];
+        m[0] = 1.0;
+        m[5] = 1.0;
+        m[10] = 1.0;
+        m[15] = 1.0;
+        m
+    }
+
+    /// WebGPU perspective, fov 90°, aspect 1, near 0.1, far 10.
+    fn projection() -> [f32; 16] {
+        let (near, far) = (0.1f32, 10.0f32);
+        let mut m = [0.0; 16];
+        m[0] = 1.0;
+        m[5] = 1.0;
+        m[10] = -far / (far - near);
+        m[11] = -1.0;
+        m[14] = -far * near / (far - near);
+        m
+    }
+
+    struct Frame {
+        items: [RaviaThreeDrawItem; 1],
+        materials: [RaviaThreeMaterialRecord; 1],
+        uploads: [RaviaThreeUpload; 2],
+        info: RaviaThreeInfo,
+    }
+
+    impl Frame {
+        fn new() -> Self {
+            let item = RaviaThreeDrawItem {
+                world: identity(),
+                sphere: [0.0, 0.0, -2.0, 1.5],
+                geometry: 1,
+                material: 1,
+                object_id: 1,
+                flags: 1,
+                draw_count: DRAW_COUNT_ALL,
+                ..RaviaThreeDrawItem::default()
+            };
+            let material = RaviaThreeMaterialRecord {
+                slot: 1,
+                kind: MATERIAL_BASIC,
+                flags: MAT_VISIBLE | MAT_DEPTH_TEST | MAT_DEPTH_WRITE,
+                color: [1.0, 0.0, 0.0, 1.0],
+                version: 1,
+                ..RaviaThreeMaterialRecord::default()
+            };
+            let uploads = [
+                RaviaThreeUpload {
+                    geometry: 1,
+                    attribute: ATTR_POSITION,
+                    component: COMPONENT_F32,
+                    item_size: 3,
+                    count: 4,
+                    version: 1,
+                    data: QUAD.as_ptr() as u64,
+                    byte_len: 48,
+                },
+                RaviaThreeUpload {
+                    geometry: 1,
+                    attribute: ATTR_INDEX,
+                    component: COMPONENT_U16,
+                    item_size: 1,
+                    count: 6,
+                    version: 1,
+                    data: QUAD_INDEX.as_ptr() as u64,
+                    byte_len: 12,
+                },
+            ];
+            Self {
+                items: [item],
+                materials: [material],
+                uploads,
+                info: RaviaThreeInfo::default(),
+            }
+        }
+
+        fn desc(&mut self) -> RaviaThreeFrameDesc {
+            RaviaThreeFrameDesc {
+                abi_version: ABI_VERSION,
+                struct_size: std::mem::size_of::<RaviaThreeFrameDesc>() as u32,
+                view: identity(),
+                projection: projection(),
+                clear: [0.0, 0.0, 0.0, 1.0],
+                flags: FRAME_AUTO_CLEAR | FRAME_SORT_OBJECTS | FRAME_ALPHA,
+                exposure: 1.0,
+                output_color_space: COLOR_SPACE_SRGB,
+                pixel_ratio: 1.0,
+                items: self.items.as_ptr() as u64,
+                item_count: 1,
+                material_count: 1,
+                materials: self.materials.as_ptr() as u64,
+                uploads: self.uploads.as_ptr() as u64,
+                upload_count: 2,
+                info_out: std::ptr::from_mut(&mut self.info) as u64,
+                ..RaviaThreeFrameDesc::default()
+            }
+        }
+    }
+
+    fn submit(renderer: *mut c_void, desc: &RaviaThreeFrameDesc) -> RaviaStatus {
+        // SAFETY: Live handle; `desc` references live arrays owned by the caller's `Frame`.
+        unsafe { ravia_three_renderer_submit(renderer, desc) }
+    }
+
+    fn centre(
+        headless: &mut RaviaHeadless,
+        vp: crate::abi_viewport::RaviaViewportHandle,
+    ) -> [u8; 4] {
+        let mut ctx = RaviaContext::new();
+        let node = make_viewport_node(vp, make_box_style(SIZE as f32, SIZE as f32));
+        let rgba = render_single_viewport_scene(headless, &mut ctx, &[node], SIZE, SIZE);
+        let i = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    }
+
+    #[test]
+    fn abi_sizes_export_matches_the_rust_structs() {
+        let mut sizes = RaviaThreeAbiSizes::default();
+        // SAFETY: Valid output pointer; null is rejected.
+        unsafe {
+            assert_eq!(ravia_three_abi_sizes(&raw mut sizes), RaviaStatus::Ok);
+            assert_eq!(
+                ravia_three_abi_sizes(std::ptr::null_mut()),
+                RaviaStatus::NullPointer
+            );
+        }
+        assert_eq!(sizes, RaviaThreeAbiSizes::CURRENT);
+        assert_eq!(sizes.frame_desc, 240);
+    }
+
+    #[test]
+    fn submit_validates_and_draws_through_the_three_producer() {
+        let mut renderer = std::ptr::null_mut();
+        // SAFETY: Valid output pointer.
+        assert_eq!(
+            unsafe { ravia_three_renderer_create(&raw mut renderer) },
+            RaviaStatus::Ok
+        );
+        let mut frame = Frame::new();
+
+        let bad_version = RaviaThreeFrameDesc {
+            abi_version: 2,
+            ..frame.desc()
+        };
+        assert_eq!(submit(renderer, &bad_version), RaviaStatus::InvalidArgument);
+        let bad_size = RaviaThreeFrameDesc {
+            struct_size: 8,
+            ..frame.desc()
+        };
+        assert_eq!(submit(renderer, &bad_size), RaviaStatus::InvalidArgument);
+        let null_items = RaviaThreeFrameDesc {
+            items: 0,
+            ..frame.desc()
+        };
+        assert_eq!(submit(renderer, &null_items), RaviaStatus::InvalidArgument);
+        let misaligned_info = RaviaThreeFrameDesc {
+            info_out: frame.desc().info_out + 1,
+            ..frame.desc()
+        };
+        assert_eq!(
+            submit(renderer, &misaligned_info),
+            RaviaStatus::InvalidArgument
+        );
+        // SAFETY: Null descriptor / null renderer are rejected before any dereference.
+        unsafe {
+            assert_eq!(
+                ravia_three_renderer_submit(renderer, std::ptr::null()),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_renderer_submit(std::ptr::null_mut(), &frame.desc()),
+                RaviaStatus::NullPointer
+            );
+        }
+
+        // Before any producer render no device is cached: uploads are deferred.
+        let desc = frame.desc();
+        assert_eq!(submit(renderer, &desc), RaviaStatus::Ok);
+        assert_ne!(frame.info.flags & INFO_UPLOADS_DEFERRED, 0);
+        assert_eq!((frame.info.calls, frame.info.draw_calls), (1, 0));
+
+        let mut headless = RaviaHeadless::create(SIZE, SIZE).expect("headless");
+        let r = headless.renderer_mut();
+        let vp = r
+            .create_viewport(RaviaViewportOptions {
+                depth_format: VIEWPORT_DEPTH_NONE,
+                sample_count: 1,
+                flags: 0,
+                reserved: 0,
+            })
+            .expect("viewport");
+        r.resize_viewport(vp, SIZE, SIZE).expect("resize");
+        let args = RaviaNativeProducerArgs {
+            clear: [0.0; 4],
+            handle: renderer as u64,
+            flags: 0,
+            reserved: 0,
+        };
+        r.attach_viewport_producer(vp, PRODUCER_KIND_THREE, &args)
+            .expect("attach");
+        r.render_viewport_producer(vp, 1.0)
+            .expect("render (caches the device)");
+
+        let desc = frame.desc();
+        assert_eq!(submit(renderer, &desc), RaviaStatus::Ok);
+        assert_eq!(frame.info.flags & INFO_UPLOADS_DEFERRED, 0);
+        assert_eq!(
+            (
+                frame.info.calls,
+                frame.info.draw_calls,
+                frame.info.triangles,
+                frame.info.geometries
+            ),
+            (2, 1, 2, 1)
+        );
+        headless
+            .renderer_mut()
+            .render_viewport_producer(vp, 1.0)
+            .expect("render the scene");
+        assert_eq!(centre(&mut headless, vp), [255, 0, 0, 255]);
+
+        // SAFETY: Live handle, not used afterwards.
+        assert_eq!(
+            unsafe { ravia_three_renderer_destroy(renderer) },
+            RaviaStatus::Ok
+        );
+        // The attached producer keeps rendering the last frame after the handle is destroyed.
+        headless
+            .renderer_mut()
+            .render_viewport_producer(vp, 1.0)
+            .expect("render after destroy");
+        assert_eq!(centre(&mut headless, vp), [255, 0, 0, 255]);
+    }
 }

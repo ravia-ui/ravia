@@ -1,6 +1,6 @@
 # Third-party notices — Ravia.Three
 
-`Ravia.Three` contains C# ports of parts of [three.js](https://github.com/mrdoob/three.js) **r186**
+`Ravia.Three` and its native renderer (`ravia_three`, packed in `Ravia.Native.Three.<rid>`) contain ports of parts of [three.js](https://github.com/mrdoob/three.js) **r186**
 (npm `three@0.186.0`), used under the MIT License reproduced below. Ported files carry a header naming
 their three.js source file.
 
@@ -16,6 +16,14 @@ Ported areas:
 - `src/geometries/` (Box, Plane, Sphere, Cylinder, Cone, Circle, Ring, Torus, TorusKnot, Capsule, Polyhedron,
   Icosahedron, Octahedron, Tetrahedron, Dodecahedron) → `Geometries/`
 - `src/materials/` (Material, MeshBasicMaterial, MeshNormalMaterial, MeshDepthMaterial) → `Materials/`
+- `src/renderers/common/` (Renderer, Info, RenderList painter sorts, Geometries wireframe index, Background, CanvasTarget
+  sizing) → `Renderers/` (C#) and `native/ravia_three/src/{renderer,scene,resources}.rs` (Rust, shipped in
+  `Ravia.Native.Three.<rid>`)
+- `src/renderers/webgpu/utils/WebGPUPipelineUtils.js` (blend, cull mode, front face) → `native/ravia_three/src/pipelines.rs`
+- `src/nodes/display/` (RenderOutputNode, ColorSpaceFunctions, ToneMappingFunctions) and `src/materials/nodes/`
+  (MeshBasicNodeMaterial, MeshNormalNodeMaterial, NodeMaterial), `src/nodes/accessors/Normal.js`,
+  `src/nodes/utils/Packing.js` → WGSL in `native/ravia_three/src/shaders/` (shipped in `Ravia.Native.Three.<rid>`)
+- Golden page and reference scripts (`tools/three-reference/`, repository only)
 - Unit tests from `test/unit/src/{math,core,geometries}/` and `test/unit/utils/` → `tests/Ravia.Three.Tests/`
   (repository only, not packed)
 

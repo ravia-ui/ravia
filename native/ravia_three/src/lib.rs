@@ -5,13 +5,26 @@
 //! and adapts it to `<GpuViewport>` through a native viewport producer, so apps that do not use
 //! `Ravia.Three` ship an unchanged native binary.
 //!
-//! Shading and math code ported from three.js (MIT License) will carry its attribution in the
-//! module that contains it and in the repository's third-party notices. `M10.0` ships only the
-//! frame skeleton ([`Renderer`]) and contains no ported code; the scene graph arrives in `M10a`.
+//! C# flushes one packed frame per `renderer.render(scene, camera)` ([`abi`], plan F1b §6.1);
+//! [`Renderer::submit`] validates, culls and sorts it, and [`Renderer::render`] draws it into a
+//! viewport target. Modules containing code ported from three.js (MIT License) carry its
+//! attribution header; see `src/Ravia.Three/THIRD-PARTY-NOTICES.md`.
 
+pub mod abi;
+mod pipelines;
 mod renderer;
+mod resources;
+pub mod scene;
+mod targets;
 
-pub use renderer::{RenderTargets, Renderer, RendererError};
+pub use abi::{FrameInput, SubmitError};
+pub use pipelines::PipelineKey;
+pub use renderer::{FrameCapacities, RenderFrame, RenderTargets, Renderer, RendererError};
+pub use resources::{wireframe_count, wireframe_indices};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_render;
+#[cfg(test)]
+mod tests_scene;

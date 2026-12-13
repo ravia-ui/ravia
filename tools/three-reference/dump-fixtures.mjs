@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { SRGBToLinear, LinearToSRGB } from 'three/src/math/ColorManagement.js';
+import RenderList from 'three/src/renderers/common/RenderList.js';
 
 const here = dirname( fileURLToPath( import.meta.url ) );
 const outDir = join( here, '..', '..', 'tests', 'Ravia.Three.Tests', 'Fixtures', 'three-r186' );
@@ -379,9 +380,56 @@ function geometryFixtures() {
 
 }
 
+// ---- Render-list sorting (r186 RenderList painterSortStable / reversePainterSortStable) --------
+// Items: [ id, groupOrder, renderOrder, z, transparent ]. Pushed in array order, then `.sort()`.
+function sortingFixtures() {
+
+	const fakeLighting = { getNode: () => ( { setLights() {} } ) };
+	const camera = { reversedDepth: false };
+	const run = ( items ) => {
+
+		const list = new RenderList( fakeLighting, {}, camera );
+		list.begin();
+		for ( const [ id, groupOrder, renderOrder, z, transparent ] of items ) {
+
+			list.push( { id, renderOrder, occlusionTest: false }, {}, { transparent, transmission: 0 }, groupOrder, z, null, null );
+
+		}
+
+		list.sort();
+		return { opaque: list.opaque.map( ( i ) => i.id ), transparent: list.transparent.map( ( i ) => i.id ) };
+
+	};
+
+	const cases = [];
+	const add = ( name, items ) => cases.push( { name, items, ...run( items ) } );
+
+	add( 'z_only', [ [ 1, 0, 0, 3.5, false ], [ 2, 0, 0, 1.25, false ], [ 3, 0, 0, 2, false ], [ 4, 0, 0, 3.5, true ], [ 5, 0, 0, 1.25, true ], [ 6, 0, 0, 2, true ] ] );
+	add( 'render_order_beats_z', [ [ 10, 0, 2, 0.5, false ], [ 11, 0, 1, 9, false ], [ 12, 0, - 1, 4, false ], [ 13, 0, 2, 0.5, true ], [ 14, 0, 1, 9, true ], [ 15, 0, - 1, 4, true ] ] );
+	add( 'group_order_beats_render_order', [ [ 20, 1, - 5, 0, false ], [ 21, 0, 5, 0, false ], [ 22, - 1, 0, 0, false ], [ 23, 1, - 5, 0, true ], [ 24, 0, 5, 0, true ], [ 25, - 1, 0, 0, true ] ] );
+	add( 'equal_z_ties_by_id', [ [ 33, 0, 0, 1, false ], [ 31, 0, 0, 1, false ], [ 32, 0, 0, 1, false ], [ 43, 0, 0, 1, true ], [ 41, 0, 0, 1, true ], [ 42, 0, 0, 1, true ] ] );
+	add( 'full_ties_keep_push_order', [ [ 50, 0, 0, 2, false ], [ 50, 0, 0, 2, false ], [ 51, 0, 0, 2, true ], [ 51, 0, 0, 2, true ], [ 49, 0, 0, 2, true ] ] );
+	add( 'negative_and_signed_zero_z', [ [ 60, 0, 0, - 0.5, false ], [ 61, 0, 0, 0, false ], [ 62, 0, 0, - 0, false ], [ 63, 0, 0, - 2.75, false ], [ 64, 0, 0, - 0.5, true ], [ 65, 0, 0, 0, true ], [ 66, 0, 0, - 0, true ], [ 67, 0, 0, - 2.75, true ] ] );
+
+	// Seeded mix: small integer orders and float32 z values with deliberate collisions.
+	const mixed = [];
+	for ( let i = 0; i < 40; i ++ ) {
+
+		const z = f32( Math.floor( r( 0, 8 ) ) * 0.375 - 1 );
+		mixed.push( [ 100 + Math.floor( r( 0, 30 ) ), Math.floor( r( - 1, 2 ) ), Math.floor( r( - 2, 2 ) ), z, rand() < 0.5 ] );
+
+	}
+
+	add( 'seeded_mix', mixed );
+
+	write( 'sorting', { cases } );
+
+}
+
 mathFixtures();
 colorFixtures();
 cameraFixtures();
 objectFixtures();
 geometryFixtures();
+sortingFixtures();
 console.log( `wrote fixtures to ${outDir}` );
