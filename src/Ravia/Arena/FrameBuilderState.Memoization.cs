@@ -124,8 +124,18 @@ internal unsafe partial struct FrameBuilderState
                     }
 
                     neededNodeExts++;
+                    ElementKind srcKind = (prevNodes + srcIdx)->Kind;
                     NodeExt prevExt = prevNodeExts[extIdx - 1];
-                    if (prevExt.RichSpanCount > 0)
+                    if (srcKind == ElementKind.Image
+                        && prevExt.ImagePlaceholderHandle.IsValid
+                        && prevExt.ImageIsSyntheticPlaceholder
+                        && _componentHost?.Images is { } images
+                        && !images.TouchPlaceholderHandle(prevExt.ImagePlaceholderHandle, _componentHost.CurrentFrame))
+                    {
+                        return false;
+                    }
+
+                    if (srcKind == ElementKind.RichText && prevExt.RichSpanCount > 0)
                     {
                         if ((ulong)prevExt.RichSpanStart + prevExt.RichSpanCount > prevRichTextSpanCount)
                         {
@@ -157,7 +167,7 @@ internal unsafe partial struct FrameBuilderState
                         neededGradients++;
                     }
 
-                    if (prevExt.CanvasCmdCount > 0)
+                    if (srcKind == ElementKind.Canvas && prevExt.CanvasCmdCount > 0)
                     {
                         if ((ulong)prevExt.CanvasCmdStart + prevExt.CanvasCmdCount > prevCanvasCommandCount)
                         {
@@ -338,7 +348,7 @@ internal unsafe partial struct FrameBuilderState
                 if (prevExtIdx != 0)
                 {
                     NodeExt copiedExt = prevNodeExts[prevExtIdx - 1];
-                    if (copiedExt.RichSpanCount > 0)
+                    if (dst->Kind == ElementKind.RichText && copiedExt.RichSpanCount > 0)
                     {
                         uint dstSpanStart = nextRichTextSpanCount;
                         long spanBytes = (long)copiedExt.RichSpanCount * sizeof(RichTextSpan);
@@ -367,7 +377,7 @@ internal unsafe partial struct FrameBuilderState
                         copiedExt.GradientIndex = (ushort)nextGradientCount;
                     }
 
-                    if (copiedExt.CanvasCmdCount > 0)
+                    if (dst->Kind == ElementKind.Canvas && copiedExt.CanvasCmdCount > 0)
                     {
                         uint dstCmdStart = nextCanvasCommandCount;
                         for (uint c = 0; c < copiedExt.CanvasCmdCount; c++)

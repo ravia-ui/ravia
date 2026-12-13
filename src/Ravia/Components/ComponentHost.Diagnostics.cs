@@ -24,6 +24,7 @@ public sealed partial class ComponentHost
     private int _diagnosticsOverrideCount;
     private bool _isDiagnosticsAttached;
     private Action<Exception, string>? _diagnosticsErrorSink;
+    private Action<Exception, string>? _crashErrorSink;
 
     /// <inheritdoc />
     public bool IsDiagnosticsAttached => _isDiagnosticsAttached;
@@ -37,8 +38,40 @@ public sealed partial class ComponentHost
     /// </summary>
     public void SetDiagnosticsErrorSink(Action<Exception, string>? sink) => _diagnosticsErrorSink = sink;
 
-    internal void NotifyUnhandledComponentException(Exception exception, string source) =>
-        _diagnosticsErrorSink?.Invoke(exception, source);
+    /// <summary>
+    /// Attaches or detaches a separate opt-in crash reporting exception sink invoked alongside
+    /// <see cref="SetDiagnosticsErrorSink"/> without clobbering <c>Ravia.Diagnostics</c> telemetry (0 B on normal frames).
+    /// </summary>
+    public void SetCrashErrorSink(Action<Exception, string>? sink) => _crashErrorSink = sink;
+
+    internal void NotifyUnhandledComponentException(Exception exception, string source)
+    {
+        Action<Exception, string>? diagSink = _diagnosticsErrorSink;
+        if (diagSink is not null)
+        {
+            try
+            {
+                diagSink(exception, source);
+            }
+            catch
+            {
+                // Isolate diagnostics sink faults so crash reporting still executes.
+            }
+        }
+
+        Action<Exception, string>? crashSink = _crashErrorSink;
+        if (crashSink is not null)
+        {
+            try
+            {
+                crashSink(exception, source);
+            }
+            catch
+            {
+                // Isolate faulty crash reporters from component error handling.
+            }
+        }
+    }
 
     /// <summary>
     /// Updates whether a <c>Ravia.Diagnostics</c> inspector client or overlay is currently attached.

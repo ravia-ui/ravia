@@ -10,4 +10,28 @@
     <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../Ravia/Ravia.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Camera.props" Pack="true" PackagePath="buildTransitive/Ravia.Camera.props" />
+    <None Include="buildTransitive/Ravia.Camera.props" Pack="true" PackagePath="build/Ravia.Camera.props" />
+  </ItemGroup>
+
+  <Import Project="buildTransitive/Ravia.Camera.props" />
+
+  <Target Name="_RaviaGetExportedRequiredPermissions"
+          DependsOnTargets="PrepareProjectReferences"
+          Returns="@(_RaviaExportedRequiredPermission)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedRequiredPermissions"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform);RaviaAudioCapture=$(RaviaAudioCapture);RaviaAudioBackground=$(RaviaAudioBackground);RaviaPushBackground=$(RaviaPushBackground);RaviaUseGeolocation=$(RaviaUseGeolocation);RaviaUseBiometrics=$(RaviaUseBiometrics)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedRequiredPermission" />
+    </MSBuild>
+    <ItemGroup>
+      <_RaviaExportedRequiredPermission Include="@(RaviaRequiredPermission)" />
+    </ItemGroup>
+  </Target>
 </Project>

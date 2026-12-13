@@ -3,7 +3,10 @@
 
 use std::mem::{align_of, offset_of, size_of};
 
-use crate::abi::{ColorToken, ElementNode, FramePacket, RaviaStatus, MAX_NODES, NONE_INDEX};
+use crate::abi::{
+    ColorToken, ElementNode, FramePacket, RaviaImageHandle, RaviaStatus, ValidatedFramePacket,
+    ELEMENT_KIND_IMAGE, MAX_NODES, NONE_INDEX,
+};
 use crate::abi_validate::ranges_overlap_or_wrap;
 
 /// Element kind: leaf multi-span `<RichText>` paragraph referencing contiguous [`RichTextSpan`]s.
@@ -49,6 +52,16 @@ pub const NODE_EXT_FLAG_HAS_GRADIENT: u16 = 1 << 11;
 pub const NODE_EXT_FLAG_CURSOR_SHIFT: u16 = 12;
 /// Bitmask for `CursorStyle` inside [`NodeExt::flags`] (excluded from [`NODE_EXT_LAYOUT_FLAGS_MASK`]).
 pub const NODE_EXT_FLAG_CURSOR_MASK: u16 = 0b1111 << NODE_EXT_FLAG_CURSOR_SHIFT;
+
+/// Bit `16` of [`NodeExt::rich_span_start`] marking a synthetic image placeholder.
+///
+/// Set on [`ELEMENT_KIND_IMAGE`] nodes for `ThumbHash`/`BlurHash` placeholders (`false` for
+/// `Gapless` previous-image handles).
+pub const NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER: u32 = 1 << 16;
+
+/// Low 16-bit mask of [`NodeExt::rich_span_start`] on [`ELEMENT_KIND_IMAGE`] nodes carrying the
+/// packed cross-fade alpha (`0` = inactive, `1..=65535` => `[0.0, 1.0]`).
+pub const NODE_EXT_IMAGE_CROSSFADE_ALPHA_MASK: u32 = 0xFFFF;
 
 /// Horizontal text alignment: start / left.
 pub const TEXT_ALIGN_START: u8 = 0;
@@ -213,6 +226,75 @@ impl NodeExt {
     #[must_use]
     pub const fn gradient_index(self) -> u16 {
         (self.visual_ext_index >> 16) as u16
+    }
+
+    /// Extracts the aliased placeholder [`RaviaImageHandle`] from [`Self::canvas_cmd_start`] (`id`)
+    /// and [`Self::canvas_cmd_count`] (`generation`) on [`ELEMENT_KIND_IMAGE`] nodes.
+    #[must_use]
+    pub const fn image_placeholder_handle(self) -> RaviaImageHandle {
+        RaviaImageHandle {
+            id: self.canvas_cmd_start,
+            generation: self.canvas_cmd_count,
+        }
+    }
+
+    /// Returns `true` when bit `16` ([`NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER`]) is set in
+    /// [`Self::rich_span_start`] on an [`ELEMENT_KIND_IMAGE`] node.
+    #[must_use]
+    pub const fn image_is_synthetic_placeholder(self) -> bool {
+        (self.rich_span_start & NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER) != 0
+    }
+
+    /// Extracts the optional packed cross-fade alpha (`[0.0, 1.0]`) from the low 16 bits of
+    /// [`Self::rich_span_start`] on an [`ELEMENT_KIND_IMAGE`] node (`0` => `None`, `1..=65535` => `Some`).
+    #[must_use]
+    pub fn image_crossfade_alpha(self) -> Option<f32> {
+        let raw = (self.rich_span_start & NODE_EXT_IMAGE_CROSSFADE_ALPHA_MASK) as u16;
+        if raw == 0 {
+            None
+        } else {
+            Some(f32::from(raw - 1) / 65534.0)
+        }
+    }
+}
+
+impl ValidatedFramePacket<'_> {
+    /// Returns `(placeholder_handle, crossfade_alpha, is_synthetic_placeholder)` for an
+    /// [`ELEMENT_KIND_IMAGE`] node at `node_index` (returns invalid handle / `None` / `false`
+    /// for all non-image nodes or nodes without a [`NodeExt`] entry).
+    #[must_use]
+    pub fn node_image_crossfade(&self, node_index: usize) -> (RaviaImageHandle, Option<f32>, bool) {
+        let is_image = self
+            .nodes
+            .get(node_index)
+            .is_some_and(|n| n.kind == ELEMENT_KIND_IMAGE);
+        if !is_image {
+            return (
+                RaviaImageHandle {
+                    id: 0,
+                    generation: 0,
+                },
+                None,
+                false,
+            );
+        }
+        self.node_ext(node_index).map_or(
+            (
+                RaviaImageHandle {
+                    id: 0,
+                    generation: 0,
+                },
+                None,
+                false,
+            ),
+            |ext| {
+                (
+                    ext.image_placeholder_handle(),
+                    ext.image_crossfade_alpha(),
+                    ext.image_is_synthetic_placeholder(),
+                )
+            },
+        )
     }
 }
 
@@ -655,3 +737,139 @@ const _: () = {
     assert!(offset_of!(SelectionHighlight, color) == 12);
     assert!(offset_of!(SelectionHighlight, reserved) == 20);
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn node_ext_image_crossfade_and_synthetic_flag_parity() {
+        let empty = NodeExt::default();
+        assert!(!empty.image_placeholder_handle().is_valid());
+        assert_eq!(empty.image_crossfade_alpha(), None);
+        assert!(!empty.image_is_synthetic_placeholder());
+
+        let ph_only = NodeExt {
+            canvas_cmd_start: 7,
+            canvas_cmd_count: 3,
+            rich_span_start: NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER,
+            ..NodeExt::default()
+        };
+        assert_eq!(
+            ph_only.image_placeholder_handle(),
+            RaviaImageHandle {
+                id: 7,
+                generation: 3,
+            }
+        );
+        assert_eq!(ph_only.image_crossfade_alpha(), None);
+        assert!(ph_only.image_is_synthetic_placeholder());
+
+        let zero_alpha_gapless = NodeExt {
+            canvas_cmd_start: 11,
+            canvas_cmd_count: 2,
+            rich_span_start: 1,
+            ..NodeExt::default()
+        };
+        assert_eq!(zero_alpha_gapless.image_crossfade_alpha(), Some(0.0));
+        assert!(!zero_alpha_gapless.image_is_synthetic_placeholder());
+
+        let mid_alpha_synthetic = NodeExt {
+            canvas_cmd_start: 12,
+            canvas_cmd_count: 4,
+            rich_span_start: NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER | 0x8000,
+            ..NodeExt::default()
+        };
+        let mid = mid_alpha_synthetic.image_crossfade_alpha().unwrap_or(-1.0);
+        assert!((mid - 0.5).abs() < 1e-5);
+        assert!(mid_alpha_synthetic.image_is_synthetic_placeholder());
+
+        let full_alpha = NodeExt {
+            rich_span_start: NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER | 0xFFFF,
+            ..NodeExt::default()
+        };
+        assert_eq!(full_alpha.image_crossfade_alpha(), Some(1.0));
+        assert!(full_alpha.image_is_synthetic_placeholder());
+    }
+
+    #[test]
+    fn image_crossfade_alpha_and_bg_fade_trigger_zero_taffy_relayouts() {
+        use crate::abi::{Dimension, DimensionUnit, LayoutBox, Style, LITERAL_PALETTE_SENTINEL};
+        use crate::abi_validate::validate_frame_packet;
+        use crate::layout::RaviaContext;
+
+        let mut ctx = RaviaContext::new();
+        // SAFETY: `Style` is `#[repr(C)]` plain numeric/POD fields where all-zero is valid.
+        let mut style = unsafe { std::mem::zeroed::<Style>() };
+        style.width = Dimension {
+            unit: DimensionUnit::Pixels as u32,
+            value: 160.0,
+        };
+        style.height = Dimension {
+            unit: DimensionUnit::Pixels as u32,
+            value: 96.0,
+        };
+        style.background = ColorToken {
+            palette_index: LITERAL_PALETTE_SENTINEL,
+            reserved: 0,
+            literal_rgba8: 0x3344_55FF,
+        };
+        let mut nodes = [ElementNode {
+            kind: ELEMENT_KIND_IMAGE,
+            interaction_flags: 0,
+            event_slot_id: 0,
+            first_child_index: NONE_INDEX,
+            next_sibling_index: NONE_INDEX,
+            child_count: 0,
+            text_utf8_offset: 1,
+            text_utf8_length: 1,
+            component_id: 1,
+            stable_key: 42,
+            scroll_offset_x: 0.0,
+            scroll_offset_y: 0.0,
+            overlay_anchor_index: NONE_INDEX,
+            style,
+        }];
+        let mut boxes = [LayoutBox::default()];
+        let node_ext_indices = [1_u16];
+        let mut node_exts = [NodeExt {
+            canvas_cmd_start: 2,
+            canvas_cmd_count: 1,
+            rich_span_start: NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER | 0x199A,
+            ..NodeExt::default()
+        }];
+
+        let packed_alphas = [6_554_u32, 32_768_u32, 58_982_u32, 65_535_u32, 0_u32];
+        for (step, packed) in packed_alphas.into_iter().enumerate() {
+            node_exts[0].rich_span_start = if packed == 0 {
+                0
+            } else {
+                NODE_EXT_IMAGE_SYNTHETIC_PLACEHOLDER | packed
+            };
+            let bg_alpha = (255_u32).saturating_sub((step as u32) * 50);
+            nodes[0].style.background.literal_rgba8 = 0x3344_5500 | bg_alpha;
+
+            let pkt = FramePacket {
+                nodes: nodes.as_ptr(),
+                layout_boxes_out: boxes.as_mut_ptr(),
+                node_ext_indices: node_ext_indices.as_ptr(),
+                node_exts: node_exts.as_ptr(),
+                node_count: 1,
+                node_ext_count: 1,
+                root_node_index: 0,
+                logical_width: 320.0,
+                logical_height: 200.0,
+                dpi_scale: 1.0,
+                ..FramePacket::default()
+            };
+            // SAFETY: Local stack slices live for the entire `compute_layout` call.
+            let mut validated = unsafe { validate_frame_packet(&raw const pkt) }.expect("valid");
+            ctx.compute_layout(&mut validated).expect("layout ok");
+            assert!((boxes[0].width - 160.0).abs() < 0.01);
+            assert!((boxes[0].height - 96.0).abs() < 0.01);
+        }
+
+        // Only Frame 1 solved Taffy; all 0.1 -> 0.5 -> 0.9 -> 1.0 -> settled frames reused layout_cache!
+        assert_eq!(ctx.layout_solve_count(), 1);
+    }
+}

@@ -13,6 +13,7 @@ public sealed class RaviaUiSynchronizationContext : SynchronizationContext
     private readonly Func<bool> _isUiThread;
     private readonly CancellationToken _shutdownToken;
     private readonly Action<Exception, string>? _onUnhandledException;
+    private Action<Exception, string>? _crashErrorSink;
 
     /// <summary>Creates a <see cref="RaviaUiSynchronizationContext"/> bound to a host main-thread dispatcher.</summary>
     public RaviaUiSynchronizationContext(Action<Action> postToUiThread, Func<bool> isUiThread)
@@ -43,6 +44,12 @@ public sealed class RaviaUiSynchronizationContext : SynchronizationContext
         _onUnhandledException = onUnhandledException;
     }
 
+    /// <summary>
+    /// Attaches or detaches a separate opt-in crash reporting sink invoked alongside any diagnostics
+    /// unhandled exception handler without clobbering <c>RaviaDiagnosticsSession.RecordRuntimeError</c>.
+    /// </summary>
+    public void SetCrashErrorSink(Action<Exception, string>? sink) => _crashErrorSink = sink;
+
     /// <inheritdoc />
     public override void Post(SendOrPostCallback d, object? state)
     {
@@ -53,9 +60,34 @@ public sealed class RaviaUiSynchronizationContext : SynchronizationContext
             {
                 d(state);
             }
-            catch (Exception ex) when (_onUnhandledException is not null)
+            catch (Exception ex) when (_onUnhandledException is not null || _crashErrorSink is not null)
             {
-                _onUnhandledException(ex, "SynchronizationContext.Post");
+                Action<Exception, string>? diag = _onUnhandledException;
+                if (diag is not null)
+                {
+                    try
+                    {
+                        diag(ex, "SynchronizationContext.Post");
+                    }
+                    catch
+                    {
+                        // Isolate diagnostics handler faults so crash reporting still runs.
+                    }
+                }
+
+                Action<Exception, string>? crash = _crashErrorSink;
+                if (crash is not null)
+                {
+                    try
+                    {
+                        crash(ex, "SynchronizationContext.Post");
+                    }
+                    catch
+                    {
+                        // Isolate faulty crash reporters from UI thread exception propagation.
+                    }
+                }
+
                 throw;
             }
         });

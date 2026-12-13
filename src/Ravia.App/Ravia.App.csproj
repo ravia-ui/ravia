@@ -1,30 +1,33 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <AssemblyName>Ravia.App</AssemblyName>
+    <AssemblyName>Ravia.App.Tasks</AssemblyName>
+    <RootNamespace>Ravia.App.Cng</RootNamespace>
     <PackageId>Ravia.App</PackageId>
-    <Description>TFM-grouped metapackage and thin MSBuild props/targets for single-project multi-targeted (net11.0;net11.0-ios;net11.0-android) and --split Ravia UI applications with zero Microsoft.Maui.Controls.</Description>
+    <Description>TFM-grouped metapackage, Continuous Native Generation (CNG) MSBuild tasks, and thin MSBuild props/targets for single-project multi-targeted (net11.0;net11.0-ios;net11.0-android) and --split Ravia UI applications with zero Microsoft.Maui.Controls.</Description>
 
-    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultItems>true</EnableDefaultItems>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeSymbols>false</IncludeSymbols>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsAotCompatible>false</IsAotCompatible>
     <EnableAotAnalyzer>false</EnableAotAnalyzer>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <NoPackageAnalysis>true</NoPackageAnalysis>
-    <RaviaSkipAnalyzers>true</RaviaSkipAnalyzers>
     <RaviaSkipNativeLib>true</RaviaSkipNativeLib>
     <NuspecFile>Ravia.App.nuspec</NuspecFile>
     <NuspecBasePath>$(MSBuildThisFileDirectory)</NuspecBasePath>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="**/*" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" ExcludeAssets="runtime" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 
-  <Target Name="_SetRaviaAppNuspecProperties" BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec">
+  <Target Name="_SetRaviaAppNuspecProperties"
+          DependsOnTargets="Build"
+          BeforeTargets="_GetOutputItemsFromPack;GenerateNuspec">
     <PropertyGroup>
-      <NuspecProperties>version=$(PackageVersion);repoRoot=$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../..'))</NuspecProperties>
+      <NuspecProperties>version=$(PackageVersion);repoRoot=$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../..'));taskDll=$([MSBuild]::NormalizePath('$(TargetPath)'))</NuspecProperties>
     </PropertyGroup>
   </Target>
 </Project>

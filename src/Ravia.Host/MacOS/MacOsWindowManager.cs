@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Ravia.Bridge;
+using Ravia.Host.MacOS.Bridge;
 
 namespace Ravia.Host.MacOS;
 
@@ -29,6 +30,8 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
     private MacOsWindowBackend? _appLifecycleOwner;
     private IAppleHostHooks? _appAppleHostHooks;
     private IDeepLinkHostSource? _appDeepLinkSource;
+    private MacOsRestorationHostSource? _restorationHostSource;
+    private RaviaCrashHookInstaller? _crashHookInstaller;
     private Func<IImageFetcher>? _imageFetcherFactory;
     private Func<IVideoPlayerFactory>? _videoPlayerFactory;
     private INativeHostBackend? _customNativeHostBackend;
@@ -183,6 +186,13 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
                 diagnosticsSession is null ? null : diagnosticsSession.RecordRuntimeError);
             SynchronizationContext.SetSynchronizationContext(uiSyncContext);
 
+            _crashHookInstaller = RaviaCrashHookInstaller.TryCreateAndAttach(
+                _appConfig,
+                _bridge,
+                primaryHost.Controller,
+                uiSyncContext);
+            BackgroundTaskHandlerRegistry.SetActiveHostServices(_bridge, _appConfig?.Services ?? (_bridge as IServiceProvider));
+
             WindowOpened?.Invoke(primaryHost);
             _ = primaryHost.TryRenderInitialFrame();
 
@@ -236,12 +246,16 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
     {
         ExternalTextureHost sharedTextures = _sharedExternalTextures
             ??= new ExternalTextureHost(TryPostManagerAction, _externalTextureStagingBytes);
+        RestorationOptions restorationOptions = _appConfig?.RestorationOptions ?? default;
+        _restorationHostSource = new MacOsRestorationHostSource(_primaryOptions.Title, restorationOptions);
         if (_appConfig is not null)
         {
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IClipboard>(static () => new MacOsClipboard());
             bridgeServices.RegisterOrUpdateDefault<IWindowManager>(this, ownsLifetime: false);
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(sharedTextures, ownsLifetime: false);
+            bridgeServices.RegisterOrUpdateDefault<IBackgroundTasks>(static () => MacOsBackgroundTasks.Instance, ownsLifetime: false);
+            bridgeServices.RegisterOrUpdateDefault<IRestorationState>(() => new HostRestorationState(_restorationHostSource, restorationOptions));
             RaviaPluginContext pluginContext = _appConfig.ApplyToHost(
                 _hostContext,
                 bridgeServices,
@@ -404,6 +418,11 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
 
     private void MarkAllOpenWindowsClosed()
     {
+        _restorationHostSource?.FlushSnapshot();
+        _crashHookInstaller?.Dispose();
+        _crashHookInstaller = null;
+        BackgroundTaskHandlerRegistry.SetActiveHostServices(null, null);
+
         for (int i = _hosts.Count - 1; i >= 0; i--)
         {
             _hosts[i].MarkClosedForTeardown();
@@ -648,6 +667,11 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
 
     private void TeardownClosedHosts()
     {
+        _restorationHostSource?.FlushSnapshot();
+        _crashHookInstaller?.Dispose();
+        _crashHookInstaller = null;
+        BackgroundTaskHandlerRegistry.SetActiveHostServices(null, null);
+
         for (int i = _hosts.Count - 1; i >= 0; i--)
         {
             MacOsWindowHost host = _hosts[i];
@@ -727,6 +751,11 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
             _shutdownCts.Cancel();
         }
 
+        _restorationHostSource?.FlushSnapshot();
+        _crashHookInstaller?.Dispose();
+        _crashHookInstaller = null;
+        BackgroundTaskHandlerRegistry.SetActiveHostServices(null, null);
+
         for (int i = _hosts.Count - 1; i >= 0; i--)
         {
             MacOsWindowHost host = _hosts[i];
@@ -746,6 +775,8 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
         _appLifecycleOwner = null;
         _appAppleHostHooks = null;
         _appDeepLinkSource = null;
+        _restorationHostSource?.Dispose();
+        _restorationHostSource = null;
         _shutdownCts.Dispose();
     }
 
@@ -803,6 +834,12 @@ internal sealed class MacOsWindowManager : IWindowManager, IDisposable
             if (owner._appDeepLinkSource is TExtension deepLinks)
             {
                 extension = deepLinks;
+                return true;
+            }
+
+            if (owner._restorationHostSource is TExtension restorationSource)
+            {
+                extension = restorationSource;
                 return true;
             }
 

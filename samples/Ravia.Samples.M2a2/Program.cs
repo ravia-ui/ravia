@@ -22,7 +22,9 @@ var options = new WindowOptions(
             MaxActiveFootprintMiB: 91.0,
             VerifyAggressiveImageTrim: true)
         : null,
-    ImageFetcherFactory: HttpImageFetcher.CreateDefault);
+    ImageFetcherFactory: static () => new DelayedDemoImageFetcher(HttpImageFetcher.CreateDefault()));
 
-var scene = new ComponentScene<App>(new App());
+var app = new App();
+var scene = new ComponentScene<App>(app);
+app.AttachHost(scene.DiagnosticsComponentHost);
 return RaviaApp.Run(options, scene);

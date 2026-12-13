@@ -380,13 +380,67 @@ public static class AndroidAppBuilderExtensions
                 services.RegisterOrUpdateDefault<INotifications>(() => new AndroidNotifications(hostContext, androidHooks));
                 services.RegisterOrUpdateDefault<IBiometrics>(() => new AndroidBiometrics(hostContext, () => androidHooks.CurrentActivity));
                 services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, androidHooks.CurrentActivity));
+                services.RegisterAndroidBackgroundTasks(androidHooks.CurrentActivity);
             }
 
+            services.RegisterAndroidRestoration(hostContext);
             if (hostContext.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))
             {
                 services.RegisterOrUpdateDefault<IDeepLinkService>(() => new HostDeepLinkService(hostContext, deepLinkSource));
             }
         });
+    }
+
+    /// <summary>Registers native Android <see cref="IRestorationState"/> onto <paramref name="builder"/>.</summary>
+    public static RaviaAppBuilder UseAndroidRestoration(this RaviaAppBuilder builder, RestorationOptions options = default)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        RestorationOptions normalized = options.Normalize();
+        return builder
+            .UseRestoration(normalized)
+            .ConfigureBridge((services, hostContext) => services.RegisterAndroidRestoration(hostContext, normalized));
+    }
+
+    /// <summary>Registers native Android <see cref="IBackgroundTasks"/> (<c>JobScheduler</c>) onto <paramref name="builder"/>.</summary>
+    public static RaviaAppBuilder UseAndroidBackgroundTasks(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, hostContext) =>
+        {
+            if (hostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks))
+            {
+                services.RegisterAndroidBackgroundTasks(hooks.CurrentActivity);
+            }
+        });
+    }
+
+    /// <summary>Registers native Android <see cref="IRestorationState"/> directly onto a host-composed <paramref name="services"/> bridge.</summary>
+    public static RaviaBridgeServices RegisterAndroidRestoration(
+        this RaviaBridgeServices services,
+        IBridgeHostContext hostContext,
+        RestorationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(hostContext);
+        if (hostContext.TryGetHostExtension<IRestorationHostSource>(out IRestorationHostSource? source))
+        {
+            RestorationOptions effective = (options ?? source.Options).Normalize();
+            services.RegisterOrUpdateDefault<IRestorationState>(() => new HostRestorationState(source, effective));
+        }
+
+        return services;
+    }
+
+    /// <summary>Registers native Android <see cref="IBackgroundTasks"/> directly onto a host-composed <paramref name="services"/> bridge.</summary>
+    public static RaviaBridgeServices RegisterAndroidBackgroundTasks(
+        this RaviaBridgeServices services,
+        Context context)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(context);
+        Context appContext = context.ApplicationContext ?? context;
+        services.RegisterOrUpdateDefault<IBackgroundTasks>(() => new AndroidBackgroundTasks(appContext));
+        return services;
     }
 
     /// <summary>

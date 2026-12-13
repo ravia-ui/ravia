@@ -1,0 +1,12 @@
+<Project>
+  <ItemGroup>
+    <RaviaRequiredPermission Include="NetworkState" Source="Ravia.Bridge.MauiEssentials" />
+    <RaviaRequiredPermission Include="Vibrate" Source="Ravia.Bridge.MauiEssentials" />
+    <RaviaRequiredPermission Include="LocationWhenInUse"
+                             Source="Ravia.Bridge.MauiEssentials"
+                             Condition="'$(RaviaUseGeolocation)' == 'true'" />
+    <RaviaRequiredPermission Include="FaceId"
+                             Source="Ravia.Bridge.MauiEssentials"
+                             Condition="'$(RaviaUseBiometrics)' == 'true'" />
+  </ItemGroup>
+</Project>

@@ -151,6 +151,7 @@ impl SharedRenderer {
                 radii_px,
                 content_clip,
                 transform,
+                effective_opacity,
                 packed_fx,
                 use_affine,
             );

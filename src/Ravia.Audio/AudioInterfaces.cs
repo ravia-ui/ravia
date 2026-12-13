@@ -20,7 +20,7 @@ public interface IAudioService
     /// <summary>Short, pre-decoded UI sound effects with bounded polyphony.</summary>
     ISoundEffects SoundEffects { get; }
 
-    /// <summary>OS Now Playing surfaces and remote commands (iOS/macOS; <see cref="INowPlaying.IsSupported"/> is <c>false</c> on Android).</summary>
+    /// <summary>OS Now Playing surfaces and remote commands (iOS/macOS <c>MPNowPlayingInfoCenter</c> and Android <c>MediaSession</c> foreground service).</summary>
     INowPlaying NowPlaying { get; }
 
     /// <summary>Microphone PCM capture.</summary>
@@ -132,14 +132,24 @@ public interface IAudioSession
     event Action<AudioRouteChange>? RouteChanged;
 }
 
-/// <summary>OS Now Playing metadata and remote commands (lock screen, Control Center, media keys).</summary>
+/// <summary>OS Now Playing metadata and remote commands (lock screen, Control Center, Android MediaSession, media keys).</summary>
 public interface INowPlaying
 {
-    /// <summary><c>false</c> on Android (MediaSession + foreground service ship in a later wave) and unsupported hosts.</summary>
+    /// <summary><c>true</c> on iOS, macOS, and Android hosts with an active audio service; <c>false</c> on unsupported hosts.</summary>
     bool IsSupported { get; }
 
     /// <summary>Remote commands the OS should offer.</summary>
     RemoteCommands EnabledCommands { get; set; }
+
+    /// <summary>
+    /// Associates or clears the primary <see cref="IAudioPlayer"/> managed by this Now Playing session
+    /// so platform background policies keep only the bound player active in the background while unbound
+    /// players still honor <c>PauseOnBackground</c>.
+    /// </summary>
+    void BindPlayer(IAudioPlayer? player)
+    {
+        _ = player;
+    }
 
     /// <summary>Publishes metadata.</summary>
     void Update(in NowPlayingInfo info);

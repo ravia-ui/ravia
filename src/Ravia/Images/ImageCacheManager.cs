@@ -459,7 +459,7 @@ public sealed partial class ImageCacheManager : IDisposable
     /// </summary>
     public int DrainEvictionsOnUiThread(ComponentHost host)
     {
-        if (_disposed || _handleToKey.Count == 0)
+        if (_disposed || (_handleToKey.Count == 0 && _placeholderHandleToKey.Count == 0 && !host.ImageSlots.HasAnySlots))
         {
             return 0;
         }
@@ -477,16 +477,23 @@ public sealed partial class ImageCacheManager : IDisposable
             for (int i = 0; i < count; i++)
             {
                 ImageHandle handle = evicted[i];
-                if (_handleToKey.Remove(handle, out CacheKey key) &&
-                    _entries.TryGetValue(key, out CacheEntry? entry) &&
-                    entry.Handle == handle)
+                if (_handleToKey.Remove(handle, out CacheKey key))
                 {
-                    _entries.Remove(key);
-                    RemoveAnimatedStateForKey(key);
-                    for (int s = 0; s < entry.SubscriberComponents.Count; s++)
+                    if (_entries.TryGetValue(key, out CacheEntry? entry) &&
+                        entry.Handle == handle)
                     {
-                        host.MarkComponentDirty(entry.SubscriberComponents[s]);
+                        _entries.Remove(key);
+                        RemoveAnimatedStateForKey(key);
+                        for (int s = 0; s < entry.SubscriberComponents.Count; s++)
+                        {
+                            host.MarkComponentDirty(entry.SubscriberComponents[s]);
+                        }
                     }
+                }
+                else
+                {
+                    _ = OnPlaceholderHandleEvicted(handle);
+                    host.ImageSlots.InvalidatePlaceholderHandle(handle, host);
                 }
 
                 totalEvicted++;
@@ -939,6 +946,7 @@ public sealed partial class ImageCacheManager : IDisposable
         }
 
         DisposeAnimatedStates();
+        DisposePlaceholders();
 
         if (fetcherToDispose is IDisposable disposableFetcher)
         {

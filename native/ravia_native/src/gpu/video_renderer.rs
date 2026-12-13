@@ -3,14 +3,18 @@
 
 use std::ffi::c_void;
 
-use crate::abi::{RaviaStatus, ValidatedFramePacket, STYLE_FLAG_ACTIVE_MOTION_NO_SNAP};
+use crate::abi::{
+    RaviaImageHandle, RaviaStatus, ValidatedFramePacket, IMAGE_FIT_COVER, IMAGE_FIT_NONE,
+    STYLE_FLAG_ACTIVE_MOTION_NO_SNAP,
+};
+use crate::abi_m5a2::ImageCrop;
 use crate::abi_video::{RaviaVideoFrameMeta, RaviaVideoHandle, RaviaVideoStats};
 use crate::layout::{snap_rect, PhysicalRect, RaviaContext};
 
 use super::emit_borders::{compute_inner_radii_per_side, has_any_border, resolve_logical_borders};
 use super::image_atlas::ContextImageKey;
 use super::image_fit::compute_fitted_image_rect_and_uv;
-use super::transform::Transform2D;
+use super::transform::{pack_opacity_with_transform_bits, Transform2D};
 use super::{finite_non_neg, BatchKind, PrimitiveInstance, KIND_IMAGE, KIND_QUAD};
 
 impl super::SharedRenderer {
@@ -201,23 +205,17 @@ impl super::SharedRenderer {
         outer_radii_px: [f32; 4],
         clip_rect_px: [f32; 4],
         transform: Transform2D,
+        effective_opacity: f32,
         packed_fx: u32,
         use_affine: bool,
     ) {
         let node = &packet.nodes[node_index];
-        let handle = node.image_handle();
-        if !handle.is_valid() {
+        let final_handle = node.image_handle();
+        let (placeholder_handle, crossfade_alpha, is_synthetic_placeholder) =
+            packet.node_image_crossfade(node_index);
+        if !final_handle.is_valid() && !placeholder_handle.is_valid() {
             return;
         }
-        let context_id = ctx.id();
-        let Some(resolved) = self.image_cache.resolve_and_pin(
-            context_id,
-            handle,
-            self.current_frame_id,
-            ctx.image_store_mut(),
-        ) else {
-            return;
-        };
 
         let Some((local_content_phys, _, inner_radii, img_clip)) = compute_media_box(
             packet,
@@ -234,15 +232,100 @@ impl super::SharedRenderer {
 
         let style = &node.style;
         let crop = packet.node_image_crop(node_index);
+
+        if placeholder_handle.is_valid()
+            && (!final_handle.is_valid() || crossfade_alpha.is_some_and(|t| t < 0.999))
+        {
+            let placeholder_fit = if is_synthetic_placeholder && style.image_fit() == IMAGE_FIT_NONE
+            {
+                IMAGE_FIT_COVER
+            } else {
+                style.image_fit()
+            };
+            let placeholder_crop = if is_synthetic_placeholder { None } else { crop };
+            let ph_opacity = if final_handle.is_valid() {
+                let t = crossfade_alpha.unwrap_or(1.0).clamp(0.0, 1.0);
+                effective_opacity * (t * t).mul_add(-t, 1.0).clamp(0.0, 1.0)
+            } else {
+                effective_opacity
+            };
+            if ph_opacity > 0.001 {
+                self.emit_single_image_quad(
+                    ctx,
+                    placeholder_handle,
+                    local_content_phys,
+                    inner_radii,
+                    img_clip,
+                    packet.dpi_scale,
+                    placeholder_fit,
+                    placeholder_crop,
+                    transform,
+                    pack_opacity_with_transform_bits(ph_opacity, packed_fx),
+                    use_affine,
+                );
+            }
+        }
+
+        if final_handle.is_valid() {
+            let final_opacity = crossfade_alpha
+                .map_or(effective_opacity, |t| effective_opacity * t.clamp(0.0, 1.0));
+            if final_opacity > 0.001 {
+                let final_fx = if crossfade_alpha.is_some() {
+                    pack_opacity_with_transform_bits(final_opacity, packed_fx)
+                } else {
+                    packed_fx
+                };
+                self.emit_single_image_quad(
+                    ctx,
+                    final_handle,
+                    local_content_phys,
+                    inner_radii,
+                    img_clip,
+                    packet.dpi_scale,
+                    style.image_fit(),
+                    crop,
+                    transform,
+                    final_fx,
+                    use_affine,
+                );
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_single_image_quad(
+        &mut self,
+        ctx: &mut RaviaContext,
+        handle: RaviaImageHandle,
+        local_content_phys: PhysicalRect,
+        inner_radii: [f32; 4],
+        img_clip: [f32; 4],
+        dpi_scale: f32,
+        image_fit: u8,
+        crop: Option<&ImageCrop>,
+        transform: Transform2D,
+        packed_fx: u32,
+        use_affine: bool,
+    ) {
+        let context_id = ctx.id();
+        let Some(resolved) = self.image_cache.resolve_and_pin(
+            context_id,
+            handle,
+            self.current_frame_id,
+            ctx.image_store_mut(),
+        ) else {
+            return;
+        };
+
         // Compute fit/crop in untransformed local space before applying `transform` so `IMAGE_FIT_NONE`
         // and aspect-ratio/focal crops stay invariant under scale/translate/rotation animations.
         let (local_dst_rect, uv_rect) = compute_fitted_image_rect_and_uv(
             local_content_phys,
             resolved.natural_width as f32,
             resolved.natural_height as f32,
-            packet.dpi_scale,
+            dpi_scale,
             resolved.uv_rect,
-            style.image_fit(),
+            image_fit,
             crop,
         );
         if local_dst_rect[2] <= 0.0 || local_dst_rect[3] <= 0.0 {

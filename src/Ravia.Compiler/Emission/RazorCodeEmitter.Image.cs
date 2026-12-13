@@ -30,6 +30,9 @@ internal sealed partial class RazorCodeEmitter
         string fitExpr = "null";
         string placeholderExpr = "default(global::Ravia.ColorToken)";
         string? gaplessExpr = null;
+        string? thumbHashExpr = null;
+        string? blurHashExpr = null;
+        string? transitionMsExpr = null;
         ImageCropAttributes cropAttrs = default;
         ImageDecodeAttributes decodeAttrs = default;
         var boundEvents = new List<BoundEvent>();
@@ -82,6 +85,18 @@ internal sealed partial class RazorCodeEmitter
             else if (string.Equals(attr.Name, "Gapless", StringComparison.Ordinal))
             {
                 gaplessExpr = ParseBoolAttr(attr, "Gapless", "Image");
+            }
+            else if (string.Equals(attr.Name, "ThumbHash", StringComparison.Ordinal))
+            {
+                thumbHashExpr = ParseStringAccessibilityAttr(attr);
+            }
+            else if (string.Equals(attr.Name, "BlurHash", StringComparison.Ordinal))
+            {
+                blurHashExpr = ParseStringAccessibilityAttr(attr);
+            }
+            else if (string.Equals(attr.Name, "TransitionMs", StringComparison.Ordinal))
+            {
+                transitionMsExpr = ParseImageTransitionMsAttr(attr);
             }
             else if (TryParseImageCropAttribute(attr, "Image", ref cropAttrs))
             {
@@ -205,6 +220,21 @@ internal sealed partial class RazorCodeEmitter
             _renderBody.Append(", gapless: ").Append(gaplessExpr);
         }
 
+        if (thumbHashExpr is not null)
+        {
+            _renderBody.Append(", thumbHash: ").Append(thumbHashExpr);
+        }
+
+        if (blurHashExpr is not null)
+        {
+            _renderBody.Append(", blurHash: ").Append(blurHashExpr);
+        }
+
+        if (transitionMsExpr is not null)
+        {
+            _renderBody.Append(", transitionMs: ").Append(transitionMsExpr);
+        }
+
         _renderBody.AppendLine(");");
         EmitSetAccessibilityLabelIfNeeded(ariaLabelExpr: null, nodeVar, keyArg, innerIndent, testIdExpr);
         EmitImageCropAttachmentIfNeeded(in cropAttrs, styleId, nodeVar, innerIndent);
@@ -274,6 +304,39 @@ internal sealed partial class RazorCodeEmitter
             "RAV004",
             attr.Span,
             $"Invalid '{attrName}' value '{attr.Value}' on '<{tagName}>' (expected integer in range 1..16384)."));
+        return "0";
+    }
+
+    private string ParseImageTransitionMsAttr(RazorAttributeNode attr)
+    {
+        if (attr.ValueKind == RazorAttributeValueKind.Expression)
+        {
+            string expr = attr.Value.Trim();
+            if (expr.Length == 0)
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV004", attr.Span, "Attribute 'TransitionMs' on '<Image>' cannot be empty."));
+                return "0";
+            }
+
+            if (RazorLexer.ContainsForbiddenJsInterop(expr, out string jsToken, out _, out _))
+            {
+                _diagnostics.Add(new RazorDiagnosticInfo("RAV002", attr.Span, jsToken));
+            }
+
+            return $"(int)({expr})";
+        }
+
+        if (int.TryParse(attr.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) &&
+            value >= 0 &&
+            value <= 10_000)
+        {
+            return value.ToString(CultureInfo.InvariantCulture);
+        }
+
+        _diagnostics.Add(new RazorDiagnosticInfo(
+            "RAV004",
+            attr.Span,
+            $"Invalid 'TransitionMs' value '{attr.Value}' on '<Image>' (expected integer in range 0..10000)."));
         return "0";
     }
 

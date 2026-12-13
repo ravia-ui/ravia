@@ -800,7 +800,10 @@ public unsafe ref partial struct FrameBuilder
         InteractionFlags interaction = InteractionFlags.None,
         ushort eventSlotId = ElementNode.NoEventSlot,
         string? altText = null,
-        bool gapless = false) =>
+        bool gapless = false,
+        string? thumbHash = null,
+        string? blurHash = null,
+        int transitionMs = 0) =>
         _state.Image(
             in style,
             in source,
@@ -811,7 +814,10 @@ public unsafe ref partial struct FrameBuilder
             interaction,
             eventSlotId,
             altText,
-            gapless: gapless);
+            gapless: gapless,
+            thumbHash: thumbHash,
+            blurHash: blurHash,
+            transitionMs: transitionMs);
 
     /// <summary>
     /// Opens a zero-GC <c>&lt;GpuViewport&gt;</c> container hosting an offscreen <see cref="IGpuViewport"/>

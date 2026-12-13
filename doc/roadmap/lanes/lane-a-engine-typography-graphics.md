@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–3 (`A1`–`A3b`) Complete — Ready for `M11` Wave 1 (`A4` / `M11d`) |
+| **Status** | ✅ Waves 1–4 (`A1`–`A4` / `M11d`) Complete — landed on `main` |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/` & `src/Ravia/Arena/FrameBuilderState.Images.cs` (for `A4` `M11d` `ThumbHash`/`TransitionMs` with `0` `ElementNode` ABI growth), `tests/Ravia.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -24,7 +24,7 @@
   - Add zero-GC `CanvasPath` (`MoveTo`, `LineTo`, `QuadTo`, `CubicTo`, `ArcTo`, `Close`, SVG path data) with GPU tessellation, linear/radial gradient brushes, blend modes, and `DrawText` on `CanvasDrawContext`.
 - [x] **Wave 3b (`A3b` — `M8b.2`): Animated GIF/WebP/APNG, `ASTC`/`BC7` Compressed Assets & `Ravia.Lottie`**
   - Add demand-driven Animated GIF / Animated WebP / APNG decoding (`0.0%` idle CPU when paused/offscreen), AVIF/HEIC decode hooks, build-time `ASTC`/`BC7` GPU texture loading, and opt-in `Ravia.Lottie` vector animation playback (`thorvg` / `velato`).
-- [ ] **Wave 4 (`A4` — `M11d`): Zero-GC `<Image>` `ThumbHash` / `BlurHash` Placeholders & First-Load Cross-Fade (`TransitionMs`)**
+- [x] **Wave 4 (`A4` — `M11d`): Zero-GC `<Image>` `ThumbHash` / `BlurHash` Placeholders & First-Load Cross-Fade (`TransitionMs`)**
   - Add optional `ThumbHash`, `BlurHash`, and `TransitionMs` parameters to `<Image>` (`src/Ravia/Images/`, `ImageSlotTable`, `FrameBuilderState.Images.cs`) with **`0` `ElementNode` C-ABI struct size growth** (`ElementNode == 256 B` preserved).
   - Decode 28-byte `ThumbHash` / `BlurHash` strings directly into `stackalloc byte[32 * 32 * 4]` (< 50 µs, `0 B` GC) uploaded once per slot into `ImageCacheManager` via `ravia_image_upload_rgba8`, and drive an `AnimationPool` GPU cross-fade strictly when an async load transitions from `Loading` → `Ready` (skipping fade on synchronous warm LRU cache hits).
 

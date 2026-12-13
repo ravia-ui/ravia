@@ -17,8 +17,24 @@ public sealed class IosRaviaSceneDelegate : UIWindowSceneDelegate
         if (scene is UIWindowScene windowScene &&
             UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
         {
-            Window = appDelegate.AttachWindowScene(windowScene, UIApplication.SharedApplication, connectionOptions);
+            Window = appDelegate.AttachWindowScene(
+                windowScene,
+                UIApplication.SharedApplication,
+                connectionOptions,
+                session.PersistentIdentifier,
+                session.StateRestorationActivity);
         }
+    }
+
+    /// <inheritdoc />
+    public override NSUserActivity? GetStateRestorationActivity(UIScene scene)
+    {
+        if (UIApplication.SharedApplication.Delegate is IosRaviaAppDelegate appDelegate)
+        {
+            return appDelegate.HandleGetStateRestorationActivity(scene);
+        }
+
+        return null;
     }
 
     /// <inheritdoc />

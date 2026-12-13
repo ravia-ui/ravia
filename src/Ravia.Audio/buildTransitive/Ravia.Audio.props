@@ -1,0 +1,10 @@
+<Project>
+  <ItemGroup>
+    <RaviaRequiredPermission Include="Microphone"
+                             Source="Ravia.Audio"
+                             Condition="'$(RaviaAudioCapture)' == 'true'" />
+    <RaviaRequiredPermission Include="BackgroundAudio"
+                             Source="Ravia.Audio"
+                             Condition="'$(RaviaAudioBackground)' == 'true'" />
+  </ItemGroup>
+</Project>

@@ -14,4 +14,28 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Audio.props" Pack="true" PackagePath="buildTransitive/Ravia.Audio.props" />
+    <None Include="buildTransitive/Ravia.Audio.props" Pack="true" PackagePath="build/Ravia.Audio.props" />
+  </ItemGroup>
+
+  <Import Project="buildTransitive/Ravia.Audio.props" />
+
+  <Target Name="_RaviaGetExportedRequiredPermissions"
+          DependsOnTargets="PrepareProjectReferences"
+          Returns="@(_RaviaExportedRequiredPermission)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedRequiredPermissions"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform);RaviaAudioCapture=$(RaviaAudioCapture);RaviaAudioBackground=$(RaviaAudioBackground);RaviaPushBackground=$(RaviaPushBackground);RaviaUseGeolocation=$(RaviaUseGeolocation);RaviaUseBiometrics=$(RaviaUseBiometrics)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedRequiredPermission" />
+    </MSBuild>
+    <ItemGroup>
+      <_RaviaExportedRequiredPermission Include="@(RaviaRequiredPermission)" />
+    </ItemGroup>
+  </Target>
 </Project>

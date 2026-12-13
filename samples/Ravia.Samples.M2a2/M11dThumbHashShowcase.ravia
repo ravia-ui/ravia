@@ -1,0 +1,139 @@
+@namespace Ravia.Samples.M2a2
+@using Ravia
+
+<Col Class="w-full flex-1 bg-surface rounded-xl border border-subtle p-4 gap-3">
+    <Row Class="w-full items-center justify-between gap-2 flex-wrap">
+        <Col Class="gap-0.5">
+            <Text Class="text-base font-bold text-primary">M11d — Zero-GC ThumbHash, BlurHash &amp; GPU Cross-Fade</Text>
+            <Text Class="text-xs text-secondary">ActiveAnimations=@ActiveAnimationsCount · CachedPlaceholders=@CachedPlaceholdersCount · TransitionMs=@_transitionMs ms · Loaded=@_loadedCount</Text>
+        </Col>
+
+        <Row Class="items-center gap-2 flex-wrap">
+            <Button OnClick="@HandleSelect0Ms"
+                    TestId="m11d-ms-0"
+                    Class="@(_transitionMs == 0 ? "px-2.5 h-8 bg-accent text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-2.5 h-8 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                0 ms
+            </Button>
+            <Button OnClick="@HandleSelect180Ms"
+                    TestId="m11d-ms-180"
+                    Class="@(_transitionMs == 180 ? "px-2.5 h-8 bg-accent text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-2.5 h-8 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                180 ms
+            </Button>
+            <Button OnClick="@HandleSelect500Ms"
+                    TestId="m11d-ms-500"
+                    Class="@(_transitionMs == 500 ? "px-2.5 h-8 bg-accent text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-2.5 h-8 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                500 ms
+            </Button>
+
+            <Button OnClick="@HandleColdReload"
+                    TestId="m11d-cold-reload"
+                    Class="px-3 h-8 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-xs text-primary items-center justify-center">
+                Cold Async Reload (450 ms)
+            </Button>
+
+            <Button OnClick="@HandleWarmRemount"
+                    TestId="m11d-warm-remount"
+                    Class="px-3 h-8 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-xs text-primary items-center justify-center">
+                Warm Cache Remount (0 ms No-Flicker)
+            </Button>
+
+            <Button OnClick="@HandleToggleReducedMotion"
+                    TestId="m11d-reduced-motion"
+                    Class="@(_reducedMotion ? "px-2.5 h-8 bg-accent text-white rounded-lg text-xs font-semibold items-center justify-center" : "px-2.5 h-8 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-xs text-primary items-center justify-center")">
+                @ReducedMotionLabel
+            </Button>
+        </Row>
+    </Row>
+
+    <Row Class="w-full flex-1 gap-3 flex-wrap items-start">
+        @* 1. Landscape ThumbHash *@
+        <Col Class="w-56 p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+            <Image @key="@CardKey(1u)"
+                   Src="@_landscapeSource"
+                   ThumbHash="@LandscapeThumbHash"
+                   TransitionMs="@_transitionMs"
+                   Fit="ImageFit.Cover"
+                   Placeholder="bg-surface"
+                   Alt="Landscape ThumbHash"
+                   OnLoad="@HandleCardLoaded"
+                   Class="w-full h-28 rounded-lg border border-subtle" />
+            <Text Class="text-xs font-semibold text-primary">Landscape ThumbHash</Text>
+            <Text Class="text-xs text-muted">19 B hash · Cover + rounded clip</Text>
+        </Col>
+
+        @* 2. Portrait ThumbHash *@
+        <Col Class="w-40 p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+            <Image @key="@CardKey(2u)"
+                   Src="@_portraitSource"
+                   ThumbHash="@PortraitThumbHash"
+                   TransitionMs="@_transitionMs"
+                   Fit="ImageFit.Cover"
+                   Placeholder="bg-surface"
+                   Alt="Portrait ThumbHash"
+                   OnLoad="@HandleCardLoaded"
+                   Class="w-full h-36 rounded-lg border border-subtle" />
+            <Text Class="text-xs font-semibold text-primary">Portrait ThumbHash</Text>
+            <Text Class="text-xs text-muted">4:7 aspect header</Text>
+        </Col>
+
+        @* 3. Alpha-channel ThumbHash over accent backdrop *@
+        <Col Class="w-44 p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+            <Box Class="w-full h-32 rounded-lg bg-accent/20 border border-subtle items-center justify-center p-2">
+                <Image @key="@CardKey(3u)"
+                       Src="@_alphaSource"
+                       ThumbHash="@AlphaThumbHash"
+                       TransitionMs="@_transitionMs"
+                       Fit="ImageFit.Contain"
+                       Alt="Alpha ThumbHash"
+                       OnLoad="@HandleCardLoaded"
+                       Class="w-24 h-24 rounded-lg" />
+            </Box>
+            <Text Class="text-xs font-semibold text-primary">Alpha ThumbHash</Text>
+            <Text Class="text-xs text-muted">25 B max hash · 1 - t³ fade</Text>
+        </Col>
+
+        @* 4. BlurHash card *@
+        <Col Class="w-48 p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+            <Image @key="@CardKey(4u)"
+                   Src="@_blurHashSource"
+                   BlurHash="@SampleBlurHash"
+                   TransitionMs="@_transitionMs"
+                   Fit="ImageFit.Cover"
+                   Placeholder="bg-surface"
+                   Alt="BlurHash Placeholder"
+                   OnLoad="@HandleCardLoaded"
+                   Class="w-full h-32 rounded-lg border border-subtle" />
+            <Text Class="text-xs font-semibold text-primary">BlurHash (4×3)</Text>
+            <Text Class="text-xs text-muted">4096-entry .rdata sRGB LUT</Text>
+        </Col>
+
+        @* 5. Solid Placeholder + TransitionMs card *@
+        <Col Class="w-48 p-3 gap-2 bg-surface-elevated rounded-xl border border-subtle">
+            <Image @key="@CardKey(5u)"
+                   Src="@_solidSource"
+                   TransitionMs="@_transitionMs"
+                   Fit="ImageFit.Cover"
+                   Placeholder="bg-badge"
+                   Alt="Solid Placeholder Fade"
+                   OnLoad="@HandleCardLoaded"
+                   Class="w-full h-32 rounded-lg border border-subtle" />
+            <Text Class="text-xs font-semibold text-primary">Solid Placeholder</Text>
+            <Text Class="text-xs text-muted">O(1) theme bg 1 - t³ fade</Text>
+        </Col>
+    </Row>
+
+    @if (_previewMode)
+    {
+        <Row Class="w-full gap-3 items-center pt-1">
+            <Image Src="@_settledLandscapeSource"
+                   Fit="ImageFit.Cover"
+                   Alt="Settled Landscape"
+                   Class="w-40 h-20 rounded-lg border border-subtle" />
+            <Image Src="@_settledAlphaSource"
+                   Fit="ImageFit.Contain"
+                   Alt="Settled Alpha Badge"
+                   Class="w-20 h-20 rounded-lg bg-accent/20 border border-subtle" />
+            <Text Class="text-xs text-secondary">Preview pair: unresolved demo.ravia.local ThumbHash/BlurHash cards above + settled ImageSource.FromBytes cards below.</Text>
+        </Row>
+    }
+</Col>

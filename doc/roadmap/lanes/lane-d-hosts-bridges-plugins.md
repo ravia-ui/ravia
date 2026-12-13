@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 2 (`D2`), Wave 3a (`D3a`, `a7f9c4b`) & Wave 3b (`D3b`) Complete — next: Wave 3c (`D3c`), then `M11` Waves 4a–4c (`D4a`–`D4c`) |
+| **Status** | ✅ Waves 1–3 (`D1`–`D3c` / closes `M8`) Complete — next: `M11` Waves 4a–4c (`D4a`–`D4c`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.RichText/RichTextEditor*.cs` (strictly for the mobile IME overlay attachment seam in `D1`), `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/` (`M11g` `D4c`), `tools/Ravia.*NativeBuild.targets` & `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -51,7 +51,7 @@
 - [x] **Wave 3b (`D3b` — `M8c.2b`): Commercial Store Plugins (`Ravia.Billing` & `Ravia.PushNotifications`) + Android `.aar` Auto-Build Parity**
   - Ship federated `Ravia.Billing` (Apple `StoreKit 2` Swift `.xcframework` + Google Play Billing v7 pure-callback `billing:7.1.1` Kotlin `.aar`) and `Ravia.PushNotifications` (Swift `@_cdecl` APNs/`UNUserNotificationCenter` `.xcframework` + `firebase-messaging:24.1.0` `.aar`), with `InMemory*` fakes and `0 B` trim overhead when unreferenced.
   - Extend `D3a`'s `tools/Ravia.AppleNativeBuild.targets` auto-build pattern to **Android Kotlin `.aar` modules** (`tools/Ravia.AndroidNativeBuild.targets` + `tools/ensure-android-aar.sh` wired to `Ravia.Camera.Android`, `Ravia.Billing.Android`, and `Ravia.PushNotifications.Android` so `csproj` builds produce missing/stale `.aar`s automatically).
-- [ ] **Wave 3c (`D3c` — `M8c.2c`): Mobile `IRestorationState`, `IBackgroundTasks`, NativeAOT `Sentry` Hook & Add-to-App `RaviaView`**
+- [x] **Wave 3c (`D3c` — `M8c.2c`): Mobile `IRestorationState`, `IBackgroundTasks`, NativeAOT `Sentry` Hook & Add-to-App `RaviaView`**
   - Ship mobile OS process-death **`IRestorationState`** (restoring nav stacks, scroll offsets, and form drafts across iOS/Android background eviction), `IBackgroundTasks` (`BGTaskScheduler`/`WorkManager`), Android `MediaSession` NowPlaying foreground service (deferred from `D3a`), NativeAOT `Sentry` crash-symbolication hook/guide, and brownfield Add-to-App `RaviaView` (`UIView`/`Android.Views.View`/`NSView`).
 - [ ] **Wave 4a (`D4a` — `M11c`): `Ravia.WebView` v1.1 `"use dom"` Bundle Scheme (`ravia-asset://`), Occlusion Snapshot Backdrop & Typed `JsonTypeInfo<T>` RPC**
   - Serve multi-file embedded `<RaviaAsset>` web bundles via `WKURLSchemeHandler` (`ravia-asset://{packageId}/...` on Apple) and `WebViewAssetLoader` (`https://{packageId}.appassets.ravia.local/...` on Android) backed zero-reflection by `RaviaAssetPackage` (`M4e`) and normalized in `AllowedBridgeOrigins`.

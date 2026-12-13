@@ -1,4 +1,5 @@
 using Android.Content.PM;
+using Android.Runtime;
 using Ravia.Audio.Android;
 using Ravia.Billing.Android;
 using Ravia.Bridge;
@@ -11,6 +12,27 @@ using Ravia.Samples.M2c.Shared;
 using Ravia.WebView.Android;
 
 namespace Ravia.Samples.M2c.Android;
+
+/// <summary>Android Application entrypoint registering cold-wakeup background task handlers before any Activity or JobService runs.</summary>
+[Application]
+public sealed class M2cApplication : Application
+{
+    /// <summary>JNI constructor.</summary>
+    public M2cApplication(nint handle, JniHandleOwnership ownership)
+        : base(handle, ownership)
+    {
+    }
+
+    /// <inheritdoc />
+    public override void OnCreate()
+    {
+        base.OnCreate();
+        BackgroundTaskHandlerRegistry.Register(MediaLabLifecycle.RefreshTaskId, static (_, _) =>
+            ValueTask.FromResult(BackgroundTaskExecutionResult.Completed));
+        BackgroundTaskHandlerRegistry.Register(MediaLabLifecycle.ProcessingTaskId, static (_, _) =>
+            ValueTask.FromResult(BackgroundTaskExecutionResult.Completed));
+    }
+}
 
 /// <summary>Bare net11.0-android activity booting the shared M2c showcase.</summary>
 [Activity(
@@ -40,6 +62,15 @@ public sealed class MainActivity : AndroidRaviaActivity
     }
 
     /// <inheritdoc />
+    protected override void ConfigureBackgroundTasks(IBackgroundTaskRegistry registry)
+    {
+        registry.RegisterHandler(MediaLabLifecycle.RefreshTaskId, static (_, _) =>
+            ValueTask.FromResult(BackgroundTaskExecutionResult.Completed));
+        registry.RegisterHandler(MediaLabLifecycle.ProcessingTaskId, static (_, _) =>
+            ValueTask.FromResult(BackgroundTaskExecutionResult.Completed));
+    }
+
+    /// <inheritdoc />
     protected override IRaviaScene CreateScene() => new ComponentScene<App>(new App());
 
     /// <inheritdoc />
@@ -53,6 +84,7 @@ public sealed class MainActivity : AndroidRaviaActivity
             _ = services.RegisterAndroidAudio(context);
             _ = services.RegisterAndroidBilling(context);
             _ = services.RegisterAndroidPushNotifications(context);
+            _ = services.RegisterAndroidRestoration(context);
         }
 
         return bridge;

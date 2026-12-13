@@ -221,6 +221,7 @@ public sealed partial class ComponentScene<TRoot> : IRaviaScene, IMobileTextInpu
     public bool HasPendingPostLayoutSettle =>
         _host.ScrollStates.HasPendingPostLayoutSettle ||
         _host.VirtualizeStates.HasPendingEnsureVisible ||
+        (_host.Images is not null && _host.ImageSlots.HasPendingPostLayoutBucket) ||
         _host.HasUnsettledLayoutWaiters;
 
     /// <inheritdoc />

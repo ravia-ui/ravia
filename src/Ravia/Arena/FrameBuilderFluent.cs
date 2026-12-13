@@ -359,7 +359,12 @@ public static class FrameBuilderFluentExtensions
         ComponentId componentId = default,
         uint stableKey = 0,
         InteractionFlags interaction = InteractionFlags.None,
-        ushort eventSlotId = ElementNode.NoEventSlot) =>
+        ushort eventSlotId = ElementNode.NoEventSlot,
+        string? altText = null,
+        bool gapless = false,
+        string? thumbHash = null,
+        string? blurHash = null,
+        int transitionMs = 0) =>
         builder._state.Image(
             in style,
             in source,
@@ -368,5 +373,10 @@ public static class FrameBuilderFluentExtensions
             componentId.Value,
             stableKey,
             interaction,
-            eventSlotId);
+            eventSlotId,
+            altText,
+            gapless: gapless,
+            thumbHash: thumbHash,
+            blurHash: blurHash,
+            transitionMs: transitionMs);
 }

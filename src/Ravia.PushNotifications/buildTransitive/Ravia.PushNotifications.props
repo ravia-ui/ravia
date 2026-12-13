@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup>
+    <RaviaRequiredPermission Include="Notifications" Source="Ravia.PushNotifications" />
+    <RaviaRequiredPermission Include="BackgroundRemoteNotifications"
+                             Source="Ravia.PushNotifications"
+                             Condition="'$(RaviaPushBackground)' == 'true'" />
+  </ItemGroup>
+</Project>

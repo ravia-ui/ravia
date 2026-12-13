@@ -31,6 +31,12 @@ public sealed class ImageSlotTable
         public bool Gapless;
         public ImageLoadStatus LastNotifiedStatus;
         public bool IsVisibleInViewport;
+        public bool WasAsyncLoad;
+        public bool HasPresentedReady;
+        public ImageHandle LastPlaceholderHandle;
+        public bool CrossfadeActive;
+        public ImageHandle CrossfadePlaceholderHandle;
+        public bool CrossfadeIsSyntheticPlaceholder;
     }
 
     private ImageSlot[] _slots = new ImageSlot[InitialCapacity];
@@ -38,6 +44,38 @@ public sealed class ImageSlotTable
 
     /// <summary>True when at least one active <c>&lt;Image&gt;</c> slot is tracked.</summary>
     public bool HasAnySlots => _count > 0;
+
+    /// <summary>
+    /// True when at least one active, non-empty <c>Percent</c>/<c>Auto</c> <c>&lt;Image&gt;</c> slot
+    /// is still awaiting its initial post-layout target bucket (<c>TargetBucketPx == 0</c>), requiring
+    /// a bounded pre-present layout-settle pass so warm-cached images resolve on their first presented frame
+    /// without a 1-frame placeholder flash.
+    /// </summary>
+    public bool HasPendingPostLayoutBucket
+    {
+        get
+        {
+            if (_count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _slots.Length; i++)
+            {
+                ref readonly ImageSlot slot = ref _slots[i];
+                if (slot.Active &&
+                    slot.NeedsPostLayoutBucket &&
+                    slot.TargetBucketPx == 0 &&
+                    !slot.Source.IsEmpty &&
+                    slot.NodeIndex != ElementNode.NoneIndex)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>
     /// Quantizes a requested physical longest-edge pixel size into stable power-of-two cache buckets
@@ -65,8 +103,10 @@ public sealed class ImageSlotTable
         ushort immediateBucketPx,
         bool needsPostLayoutBucket,
         uint currentFrame,
-        bool gapless = false)
+        bool gapless,
+        out bool cancelCrossfade)
     {
+        cancelCrossfade = false;
         ushort immW = 0;
         ushort immH = 0;
         ushort immEdge = 0;
@@ -79,8 +119,9 @@ public sealed class ImageSlotTable
         if (existingIdx >= 0)
         {
             ref ImageSlot existing = ref _slots[existingIdx];
+            bool sourceChanged = existing.Source != source;
             bool constraintChanged = existing.Constraint != constraint;
-            if (existing.Source != source || constraintChanged)
+            if (sourceChanged)
             {
                 if (gapless)
                 {
@@ -98,6 +139,13 @@ public sealed class ImageSlotTable
                 existing.Constraint = constraint;
                 existing.LastHandle = ImageHandle.None;
                 existing.LastNotifiedStatus = ImageLoadStatus.Idle;
+                existing.WasAsyncLoad = false;
+                existing.HasPresentedReady = false;
+                existing.LastPlaceholderHandle = ImageHandle.None;
+                existing.CrossfadeActive = false;
+                existing.CrossfadePlaceholderHandle = ImageHandle.None;
+                existing.CrossfadeIsSyntheticPlaceholder = false;
+                cancelCrossfade = true;
                 if (constraintChanged)
                 {
                     existing.TargetBucketPx = 0;
@@ -107,6 +155,32 @@ public sealed class ImageSlotTable
                     existing.LastWidthPx = 0;
                     existing.LastHeightPx = 0;
                 }
+            }
+            else if (constraintChanged)
+            {
+                existing.Constraint = constraint;
+                if (!gapless)
+                {
+                    existing.PreviousHandle = ImageHandle.None;
+                }
+
+                if (!existing.HasPresentedReady)
+                {
+                    existing.LastHandle = ImageHandle.None;
+                    existing.WasAsyncLoad = false;
+                    existing.CrossfadeActive = false;
+                    existing.CrossfadePlaceholderHandle = ImageHandle.None;
+                    existing.CrossfadeIsSyntheticPlaceholder = false;
+                    cancelCrossfade = true;
+                }
+
+                existing.LastNotifiedStatus = ImageLoadStatus.Idle;
+                existing.TargetBucketPx = 0;
+                existing.TargetWidthPx = 0;
+                existing.TargetHeightPx = 0;
+                existing.LastBucketPx = 0;
+                existing.LastWidthPx = 0;
+                existing.LastHeightPx = 0;
             }
             else if (!gapless)
             {
@@ -211,7 +285,19 @@ public sealed class ImageSlotTable
         for (int i = 0; i < _slots.Length; i++)
         {
             ref ImageSlot slot = ref _slots[i];
-            if (!slot.Active || slot.LastVisitedFrame != currentFrame || slot.Source.IsEmpty)
+            if (!slot.Active || slot.LastVisitedFrame != currentFrame)
+            {
+                continue;
+            }
+
+            // Keep active placeholders (including clean memoized child subtrees rebased onto currentFrame)
+            // warm in the C# placeholder LRU without requiring ComponentHost.Controls.cs changes.
+            if (slot.LastPlaceholderHandle.IsValid)
+            {
+                _ = manager.TouchPlaceholderHandle(slot.LastPlaceholderHandle, currentFrame);
+            }
+
+            if (slot.Source.IsEmpty)
             {
                 continue;
             }
@@ -271,10 +357,18 @@ public sealed class ImageSlotTable
                     slot.StableKey,
                     slot.EventSlotId,
                     currentFrame);
-                if (result.Status == ImageLoadStatus.Ready && result.Handle != slot.LastHandle)
+                if (result.Status == ImageLoadStatus.Loading && !slot.HasPresentedReady)
+                {
+                    slot.WasAsyncLoad = true;
+                }
+                else if (result.Status == ImageLoadStatus.Ready && result.Handle != slot.LastHandle)
                 {
                     slot.LastHandle = result.Handle;
-                    slot.PreviousHandle = ImageHandle.None;
+                    if (!slot.WasAsyncLoad || slot.HasPresentedReady)
+                    {
+                        slot.PreviousHandle = ImageHandle.None;
+                    }
+
                     host.MarkComponentDirty(slot.OwnerId);
                 }
             }
@@ -495,7 +589,10 @@ public sealed class ImageSlotTable
                 if (current.Status == ImageLoadStatus.Ready)
                 {
                     _slots[i].LastHandle = current.Handle;
-                    _slots[i].PreviousHandle = ImageHandle.None;
+                    if (!(_slots[i].WasAsyncLoad && !_slots[i].HasPresentedReady))
+                    {
+                        _slots[i].PreviousHandle = ImageHandle.None;
+                    }
                 }
                 else if (current.Status == ImageLoadStatus.Failed)
                 {
@@ -516,6 +613,47 @@ public sealed class ImageSlotTable
             else if (current.Status == ImageLoadStatus.Loading && _slots[i].LastNotifiedStatus != ImageLoadStatus.Loading)
             {
                 _slots[i].LastNotifiedStatus = ImageLoadStatus.Loading;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Clears stale placeholder or cross-fade underlay references matching an evicted GPU
+    /// <paramref name="handle"/> and dirties affected owning components so clean memoized subtrees
+    /// re-stage placeholders cleanly with <c>0.0%</c> idle CPU thereafter (0 B GC).
+    /// </summary>
+    internal void InvalidatePlaceholderHandle(ImageHandle handle, ComponentHost host)
+    {
+        if (_count == 0 || !handle.IsValid)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            ref ImageSlot slot = ref _slots[i];
+            if (!slot.Active)
+            {
+                continue;
+            }
+
+            bool matched = false;
+            if (slot.LastPlaceholderHandle == handle)
+            {
+                slot.LastPlaceholderHandle = ImageHandle.None;
+                matched = true;
+            }
+
+            if (slot.CrossfadePlaceholderHandle == handle)
+            {
+                slot.CrossfadePlaceholderHandle = ImageHandle.None;
+                slot.CrossfadeIsSyntheticPlaceholder = false;
+                matched = true;
+            }
+
+            if (matched)
+            {
+                host.MarkComponentDirty(slot.OwnerId);
             }
         }
     }

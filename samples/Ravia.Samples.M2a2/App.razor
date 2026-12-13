@@ -21,15 +21,25 @@
             @_showcaseToggleLabel
         </Button>
 
+        <Button OnClick="@HandleToggleThumbHash"
+                TestId="m11d-tab-toggle"
+                Class="px-3 h-10 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-sm text-primary items-center justify-center">
+            @_thumbHashToggleLabel
+        </Button>
+
         <Button OnClick="@HandleTrimCache"
                 Class="px-3 h-10 bg-surface-elevated hover:bg-surface-hover border border-subtle rounded-lg text-sm text-primary items-center justify-center">
             Trim Image Cache
         </Button>
     </Row>
 
-    @if (_showM8bShowcase)
+    @if (_activeTab == 1)
     {
         <M8bGraphicsShowcase Paused="@_m8bPaused" />
+    }
+    else if (_activeTab == 2)
+    {
+        <M11dThumbHashShowcase Host="@_host" />
     }
     else
     {

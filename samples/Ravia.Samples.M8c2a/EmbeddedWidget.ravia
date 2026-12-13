@@ -1,0 +1,20 @@
+@namespace Ravia.Samples.M8c2a
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Embedded RaviaView Widget">
+    <Row Class="items-center justify-between gap-2">
+        <Text Class="text-base font-bold text-primary">Embedded RaviaView (AppKit NSView)</Text>
+        <Box Class="@((_count % 2) == 1 ? "transition-all ease-spring px-3 py-1 rounded-full bg-accent translate-x-1" : "transition-all ease-spring px-2 py-1 rounded-lg bg-surface-elevated border border-subtle translate-x-0")">
+            <Text Class="@((_count % 2) == 1 ? "text-xs font-semibold text-white" : "text-xs font-semibold text-primary")">@($"Count: {_count}")</Text>
+        </Box>
+    </Row>
+    <Text Class="text-xs text-secondary">Click between the native NSTextField above and this GPU TextInput to verify focus handoff, IME, and 0.0% idle CPU.</Text>
+    <Row Class="items-center gap-2">
+        <Button OnClick="@Increment" AriaLabel="Increment Counter"
+                Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">Increment</Button>
+        <Button OnClick="@Reset" AriaLabel="Reset Counter"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Reset</Button>
+    </Row>
+    <TextInput @bind-Value="_note" Placeholder="Type here (supports macOS IME & Cmd+C/V)..." Class="p-2 rounded border border-subtle text-xs" />
+    <Text Class="text-xs text-secondary truncate">@($"Echo: {(_note.Length == 0 ? "(empty)" : _note)}")</Text>
+</Col>

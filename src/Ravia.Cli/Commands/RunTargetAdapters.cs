@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Xml.Linq;
+using Ravia.Cli.Cng;
 using Ravia.Diagnostics;
 
 namespace Ravia.Cli.Commands;
@@ -365,7 +366,7 @@ internal static class RunTargetAdapters
         IProcessCommandRunner runner,
         CancellationToken ct)
     {
-        string appId = plan.ApplicationId ?? plan.Project.AssemblyName;
+        string appId = ResolveApplicationId(plan.Project) ?? plan.ApplicationId ?? plan.Project.AssemblyName;
         MobileDiagnosticsHelper.ValidateSafeIdentifier(appId, nameof(appId));
 
         string[] launchArgs =
@@ -511,7 +512,7 @@ internal static class RunTargetAdapters
             {
                 try
                 {
-                    XDocument doc = AssetsGenerator.LoadXmlSafe(plistPath);
+                    XDocument doc = AssetsGenerator.LoadPlistXmlSafe(plistPath);
                     XElement? dict = doc.Root?.Element("dict");
                     if (dict is not null)
                     {
@@ -543,51 +544,58 @@ internal static class RunTargetAdapters
         return fallbackId;
     }
 
-    private static string? ResolveApplicationId(ResolvedRunProject project)
+    internal static string? ResolveApplicationId(ResolvedRunProject project)
     {
+        if (project.Target == RunTarget.Android)
+        {
+            string[] trackedManifests =
+            [
+                Path.Combine(project.ProjectDirectory, "AndroidManifest.xml"),
+                Path.Combine(project.ProjectDirectory, "Platforms", "Android", "AndroidManifest.xml"),
+                Path.Combine(project.ProjectDirectory, "Properties", "AndroidManifest.xml"),
+            ];
+            if (TryReadAndroidManifestPackage(trackedManifests, out string? trackedPkg))
+            {
+                return trackedPkg;
+            }
+
+            if (!string.IsNullOrWhiteSpace(project.ApplicationId))
+            {
+                return RaviaPermissionCatalog.TryNormalizeAndroidPackageName(project.ApplicationId, out string normalizedPkg, out _)
+                    ? normalizedPkg
+                    : project.ApplicationId;
+            }
+
+            var cngManifests = new List<string>();
+            AddCngIntermediateManifestCandidates(project, "AndroidManifest.xml", cngManifests);
+            if (TryReadAndroidManifestPackage(cngManifests, out string? cngPkg))
+            {
+                return cngPkg;
+            }
+
+            if (File.Exists(Path.Combine(project.ProjectDirectory, "App.cs")))
+            {
+                return RaviaPermissionCatalog.ResolveFallbackApplicationId(project.AssemblyName);
+            }
+
+            return project.AssemblyName;
+        }
+
         if (!string.IsNullOrWhiteSpace(project.ApplicationId))
         {
             return project.ApplicationId;
         }
 
-        if (project.Target == RunTarget.Android)
-        {
-            string[] manifestCandidates =
-            [
-                Path.Combine(project.ProjectDirectory, "AndroidManifest.xml"),
-                Path.Combine(project.ProjectDirectory, "Platforms", "Android", "AndroidManifest.xml"),
-            ];
-            for (int i = 0; i < manifestCandidates.Length; i++)
-            {
-                if (!File.Exists(manifestCandidates[i]))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    XDocument doc = AssetsGenerator.LoadXmlSafe(manifestCandidates[i]);
-                    string? pkg = (string?)doc.Root?.Attribute("package");
-                    if (!string.IsNullOrWhiteSpace(pkg))
-                    {
-                        return pkg.Trim();
-                    }
-                }
-                catch
-                {
-                    // Ignore malformed manifest and fall back to assembly name.
-                }
-            }
-        }
-
         if (project.Target == RunTarget.Ios)
         {
-            string[] plistCandidates =
-            [
+            var plistCandidates = new List<string>
+            {
                 Path.Combine(project.ProjectDirectory, "Info.plist"),
                 Path.Combine(project.ProjectDirectory, "Platforms", "iOS", "Info.plist"),
-            ];
-            for (int i = 0; i < plistCandidates.Length; i++)
+            };
+            AddCngIntermediateManifestCandidates(project, "Info.plist", plistCandidates);
+
+            for (int i = 0; i < plistCandidates.Count; i++)
             {
                 if (File.Exists(plistCandidates[i]))
                 {
@@ -600,7 +608,102 @@ internal static class RunTargetAdapters
             }
         }
 
+        if (File.Exists(Path.Combine(project.ProjectDirectory, "App.cs")))
+        {
+            return RaviaPermissionCatalog.ResolveFallbackApplicationId(project.AssemblyName);
+        }
+
         return project.AssemblyName;
+    }
+
+    private static bool TryReadAndroidManifestPackage(IReadOnlyList<string> manifestCandidates, out string? packageName)
+    {
+        for (int i = 0; i < manifestCandidates.Count; i++)
+        {
+            if (!File.Exists(manifestCandidates[i]))
+            {
+                continue;
+            }
+
+            try
+            {
+                XDocument doc = AssetsGenerator.LoadXmlSafe(manifestCandidates[i]);
+                string? pkg = (string?)doc.Root?.Attribute("package");
+                if (!string.IsNullOrWhiteSpace(pkg))
+                {
+                    packageName = pkg.Trim();
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore malformed manifest and fall back to next candidate or assembly name.
+            }
+        }
+
+        packageName = null;
+        return false;
+    }
+
+    private static void AddCngIntermediateManifestCandidates(
+        ResolvedRunProject project,
+        string fileName,
+        List<string> candidates)
+    {
+        var discovered = new List<string>();
+
+        string objDir = Path.Combine(project.ProjectDirectory, "obj");
+        CollectCngManifestsUnder(objDir, fileName, discovered);
+
+        string projStem = Path.GetFileNameWithoutExtension(project.ProjectPath);
+        string? cur = project.ProjectDirectory;
+        for (int depth = 0; depth < 5 && !string.IsNullOrWhiteSpace(cur); depth++)
+        {
+            string artifactsObj = Path.Combine(cur, "artifacts", "obj");
+            if (Directory.Exists(artifactsObj))
+            {
+                CollectCngManifestsUnder(Path.Combine(artifactsObj, project.AssemblyName), fileName, discovered);
+                if (!string.Equals(projStem, project.AssemblyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    CollectCngManifestsUnder(Path.Combine(artifactsObj, projStem), fileName, discovered);
+                }
+            }
+
+            cur = Directory.GetParent(cur)?.FullName;
+        }
+
+        discovered.Sort(static (a, b) => File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)));
+        for (int i = 0; i < discovered.Count; i++)
+        {
+            if (!candidates.Contains(discovered[i], StringComparer.OrdinalIgnoreCase))
+            {
+                candidates.Add(discovered[i]);
+            }
+        }
+    }
+
+    private static void CollectCngManifestsUnder(string rootDir, string fileName, List<string> output)
+    {
+        if (!Directory.Exists(rootDir))
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (string path in Directory.EnumerateFiles(rootDir, fileName, SearchOption.AllDirectories))
+            {
+                string? parentName = Path.GetFileName(Path.GetDirectoryName(path));
+                if (string.Equals(parentName, "ravia-cng", StringComparison.OrdinalIgnoreCase))
+                {
+                    output.Add(path);
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // Ignore transient intermediate directory traversal errors.
+        }
     }
 
     private static IReadOnlyList<RunPlannedCommand> BuildPlannedCommands(

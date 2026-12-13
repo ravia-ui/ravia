@@ -151,4 +151,41 @@ public static class MacOsBridgeBuilderExtensions
             }
         });
     }
+
+    /// <summary>Registers only macOS <see cref="IRestorationState"/> (file-backed under Application Support).</summary>
+    public static RaviaAppBuilder UseMacOsRestoration(this RaviaAppBuilder builder, RestorationOptions options = default)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        RestorationOptions normalized = options.Normalize();
+        return builder
+            .UseRestoration(normalized)
+            .ConfigureBridge((services, hostContext) =>
+            {
+                if (OperatingSystem.IsMacOS())
+                {
+                    services.RegisterOrUpdateDefault<IRestorationState>(() =>
+                    {
+                        if (hostContext.TryGetHostExtension<IRestorationHostSource>(out IRestorationHostSource? hostSource))
+                        {
+                            return new HostRestorationState(hostSource, normalized);
+                        }
+
+                        return new HostRestorationState(new MacOsRestorationHostSource(hostContext.ApplicationTitle, normalized), normalized);
+                    });
+                }
+            });
+    }
+
+    /// <summary>Registers only macOS <see cref="IBackgroundTasks"/> (graceful unsupported desktop adapter).</summary>
+    public static RaviaAppBuilder UseMacOsBackgroundTasks(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, _) =>
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                services.RegisterOrUpdateDefault<IBackgroundTasks>(static () => MacOsBackgroundTasks.Instance, ownsLifetime: false);
+            }
+        });
+    }
 }

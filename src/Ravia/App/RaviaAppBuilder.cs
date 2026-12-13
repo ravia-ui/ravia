@@ -40,6 +40,10 @@ public sealed class RaviaAppBuilder
     private bool _enableNativeHostUnderlay;
     private Func<IServiceProvider, RaviaComponent>? _rootFactory;
     private bool _rootIsScoped;
+    private RestorationOptions? _restorationOptions;
+    private List<string>? _backgroundTaskIds;
+    private Func<IBridgeHostContext, IRaviaCrashReporter>? _crashReporterFactory;
+    private CrashHookOptions? _crashHookOptions;
     private bool _isConfigured;
 
     private RaviaAppBuilder()
@@ -299,6 +303,60 @@ public sealed class RaviaAppBuilder
         return this;
     }
 
+    /// <summary>Configures process-death <see cref="IRestorationState"/> byte budgets and desktop persistence.</summary>
+    public RaviaAppBuilder UseRestoration(RestorationOptions options = default)
+    {
+        _restorationOptions = options.Normalize();
+        _isConfigured = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Registers OS background task handlers directly into <see cref="BackgroundTaskHandlerRegistry.Default"/>
+    /// and records their IDs on <see cref="RaviaAppConfiguration.BackgroundTaskIds"/> for pre-launch iOS registration.
+    /// </summary>
+    public RaviaAppBuilder UseBackgroundTasks(Action<IBackgroundTaskRegistry> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        _backgroundTaskIds ??= new List<string>();
+        var recorder = new RecordingBackgroundTaskRegistry(_backgroundTaskIds);
+        configure(recorder);
+        _isConfigured = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Opts into global NativeAOT crash hooks (<c>AppDomain.UnhandledException</c>, <c>UnobservedTaskException</c>,
+    /// UI <c>SynchronizationContext</c>, <c>&lt;ErrorBoundary&gt;</c>, <c>RunAsync</c>, and lifecycle breadcrumbs)
+    /// routed to <paramref name="reporter"/>. When uncalled, crash hook installers trim to 0 B.
+    /// </summary>
+    public RaviaAppBuilder UseCrashReporter(IRaviaCrashReporter reporter, CrashHookOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(reporter);
+        _crashReporterFactory = _ => reporter;
+        _crashHookOptions = options ?? new CrashHookOptions();
+        _bridgeConfigurators.Add((bridge, _) => bridge.RegisterOrUpdateDefault(reporter, ownsLifetime: false));
+        _isConfigured = true;
+        return this;
+    }
+
+    /// <summary>
+    /// Opts into global NativeAOT crash hooks backed by a lazy <paramref name="reporterFactory"/> invoked once on host startup.
+    /// </summary>
+    public RaviaAppBuilder UseCrashReporter(
+        Func<IBridgeHostContext, IRaviaCrashReporter> reporterFactory,
+        CrashHookOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(reporterFactory);
+        IRaviaCrashReporter? cached = null;
+        IRaviaCrashReporter Resolve(IBridgeHostContext ctx) => cached ??= reporterFactory(ctx);
+        _crashReporterFactory = Resolve;
+        _crashHookOptions = options ?? new CrashHookOptions();
+        _bridgeConfigurators.Add((bridge, ctx) => bridge.RegisterOrUpdateDefault(() => Resolve(ctx), ownsLifetime: false));
+        _isConfigured = true;
+        return this;
+    }
+
     /// <summary>
     /// Stores a typed host-specific extension object (used by <c>Ravia.Host</c> extensions such as
     /// <c>UseScene(IRaviaScene)</c> and <c>UseSmokeCheck(SmokeCheckOptions)</c> without creating a
@@ -347,5 +405,44 @@ public sealed class RaviaAppBuilder
             plugins: _plugins.ToArray(),
             postPluginOverrides: _postPluginOverrides.ToArray(),
             hostExtensions: _hostExtensions is null ? null : new Dictionary<Type, object>(_hostExtensions),
-            isConfigured: _isConfigured);
+            isConfigured: _isConfigured,
+            restorationOptions: _restorationOptions,
+            backgroundTaskIds: _backgroundTaskIds is null ? Array.Empty<string>() : _backgroundTaskIds.ToArray(),
+            crashReporterFactory: _crashReporterFactory,
+            crashHookOptions: _crashHookOptions ?? new CrashHookOptions());
+
+    private sealed class RecordingBackgroundTaskRegistry(List<string> recordedIds) : IBackgroundTaskRegistry
+    {
+        public void RegisterHandler(string taskId, IBackgroundTaskHandler handler)
+        {
+            BackgroundTaskHandlerRegistry.Default.RegisterHandler(taskId, handler);
+            if (!recordedIds.Contains(taskId))
+            {
+                recordedIds.Add(taskId);
+            }
+        }
+
+        public void RegisterHandler(
+            string taskId,
+            Func<BackgroundTaskContext, CancellationToken, ValueTask<BackgroundTaskExecutionResult>> handler)
+        {
+            BackgroundTaskHandlerRegistry.Default.RegisterHandler(taskId, handler);
+            if (!recordedIds.Contains(taskId))
+            {
+                recordedIds.Add(taskId);
+            }
+        }
+
+        public bool UnregisterHandler(string taskId)
+        {
+            _ = recordedIds.Remove(taskId);
+            return BackgroundTaskHandlerRegistry.Default.UnregisterHandler(taskId);
+        }
+
+        public bool TryGetHandler(string taskId, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out IBackgroundTaskHandler handler) =>
+            BackgroundTaskHandlerRegistry.Default.TryGetHandler(taskId, out handler);
+
+        public IReadOnlyList<string> GetRegisteredTaskIds() =>
+            BackgroundTaskHandlerRegistry.Default.GetRegisteredTaskIds();
+    }
 }

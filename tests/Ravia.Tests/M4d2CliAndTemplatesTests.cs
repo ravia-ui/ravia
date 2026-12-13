@@ -565,7 +565,7 @@ public sealed class M4d2CliAndTemplatesTests
     }
 
     [Fact]
-    public void RaviaTemplates_AndAppTargets_ConformToZeroMauiControlsAndZeroGcStarterInvariants()
+    public async Task RaviaTemplates_AndAppTargets_ConformToZeroMauiControlsAndZeroGcStarterInvariants()
     {
         string repoRoot = LocateRepoRoot();
         string templateRoot = Path.Combine(repoRoot, "templates", "Ravia.Templates", "content", "ravia-app");
@@ -580,7 +580,24 @@ public sealed class M4d2CliAndTemplatesTests
             Assert.True(symbols.TryGetProperty("desktop-only", out _));
             Assert.True(symbols.TryGetProperty("ravia-repo", out _));
             Assert.True(symbols.TryGetProperty("app-id", out _));
+
+            // Verify the --split source mapping into RaviaStarterApp.Shared excludes CNG-only App.cs.
+            JsonElement splitSharedSource = doc.RootElement.GetProperty("sources")
+                .EnumerateArray()
+                .Single(static s =>
+                    s.TryGetProperty("condition", out JsonElement cond) &&
+                    cond.GetString() == "(split)" &&
+                    s.TryGetProperty("target", out JsonElement target) &&
+                    target.GetString() == "./RaviaStarterApp.Shared");
+            string[] splitExcludes = splitSharedSource.GetProperty("exclude")
+                .EnumerateArray()
+                .Select(static e => e.GetString() ?? string.Empty)
+                .ToArray();
+            Assert.Contains("RaviaStarterApp.csproj", splitExcludes);
+            Assert.Contains("App.cs", splitExcludes);
         }
+
+        Assert.False(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Shared", "App.cs")));
 
         // Verify zero Microsoft.Maui.Controls references across src/Ravia.App and templates/Ravia.Templates.
         string[] checkDirs = [Path.Combine(repoRoot, "src", "Ravia.App"), Path.Combine(repoRoot, "templates", "Ravia.Templates")];
@@ -612,15 +629,51 @@ public sealed class M4d2CliAndTemplatesTests
         string notesStore = File.ReadAllText(Path.Combine(templateRoot, "RaviaStarterApp", "Models", "NotesStore.cs"));
         Assert.Contains("public List<NoteItem> Items => _items;", notesStore, StringComparison.Ordinal);
 
-        // Verify single-project Platforms/{Desktop,iOS,Android}, Split layout, and Ravia.App props/targets exist.
-        Assert.True(File.Exists(Path.Combine(templateRoot, "RaviaStarterApp", "Platforms", "Desktop", "Program.cs")));
-        Assert.True(File.Exists(Path.Combine(templateRoot, "RaviaStarterApp", "Platforms", "iOS", "AppDelegate.cs")));
-        Assert.True(File.Exists(Path.Combine(templateRoot, "RaviaStarterApp", "Platforms", "iOS", "Info.plist")));
-        Assert.True(File.Exists(Path.Combine(templateRoot, "RaviaStarterApp", "Platforms", "Android", "MainActivity.cs")));
-        Assert.True(File.Exists(Path.Combine(templateRoot, "RaviaStarterApp", "Platforms", "Android", "AndroidManifest.xml")));
+        // Verify default single-project zero-Platforms layout (App.cs), Split layout, and Ravia.App props/targets/CNG exist.
+        Assert.False(Directory.Exists(Path.Combine(templateRoot, "RaviaStarterApp", "Platforms")));
+        string appCsPath = Path.Combine(templateRoot, "RaviaStarterApp", "App.cs");
+        Assert.True(File.Exists(appCsPath));
+        string appCsText = File.ReadAllText(appCsPath);
+        Assert.Contains("public static void Configure(RaviaAppBuilder builder)", appCsText, StringComparison.Ordinal);
+        Assert.DoesNotContain("using Ravia.Host;", appCsText, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Split.slnx")));
+        Assert.True(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Desktop", "Program.cs")));
+        Assert.True(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Desktop", "AppIcon.icns")));
+        Assert.True(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.iOS", "AppDelegate.cs")));
+        Assert.True(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.iOS", "Info.plist")));
+        Assert.True(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Android", "MainActivity.cs")));
+        Assert.True(File.Exists(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Android", "AndroidManifest.xml")));
         Assert.True(File.Exists(Path.Combine(repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.props")));
         Assert.True(File.Exists(Path.Combine(repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets")));
+        Assert.True(File.Exists(Path.Combine(repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.Cng.targets")));
+
+        // Materialize --split template in an isolated custom hive and verify App.cs is absent from SplitApp.Shared.
+        string splitTemp = Path.Combine(Path.GetTempPath(), "ravia_m4d2_split_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string hiveDir = Path.Combine(splitTemp, "hive");
+            string splitOut = Path.Combine(splitTemp, "SplitApp");
+            ProcessCommandResult installRes = await MobileDiagnosticsHelper.DefaultRunner.RunAsync(
+                "dotnet",
+                ["new", "install", templateRoot, "--debug:custom-hive", hiveDir]);
+            Assert.True(installRes.ExitCode == 0, installRes.StandardOutput + "\n" + installRes.StandardError);
+
+            ProcessCommandResult createRes = await MobileDiagnosticsHelper.DefaultRunner.RunAsync(
+                "dotnet",
+                ["new", "ravia", "-n", "SplitApp", "--split", "-o", splitOut, "--debug:custom-hive", hiveDir]);
+            Assert.True(createRes.ExitCode == 0, createRes.StandardOutput + "\n" + createRes.StandardError);
+
+            Assert.True(File.Exists(Path.Combine(splitOut, "SplitApp.Shared", "SplitApp.Shared.csproj")));
+            Assert.True(File.Exists(Path.Combine(splitOut, "SplitApp.Shared", "AppShell.ravia")));
+            Assert.False(File.Exists(Path.Combine(splitOut, "SplitApp.Shared", "App.cs")));
+        }
+        finally
+        {
+            if (Directory.Exists(splitTemp))
+            {
+                Directory.Delete(splitTemp, recursive: true);
+            }
+        }
     }
 
     [Fact]

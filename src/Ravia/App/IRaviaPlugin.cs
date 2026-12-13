@@ -119,7 +119,11 @@ public sealed class RaviaAppConfiguration
         IRaviaPlugin[] plugins,
         Action<RaviaBridgeServices, IBridgeHostContext>[] postPluginOverrides,
         Dictionary<Type, object>? hostExtensions,
-        bool isConfigured = false)
+        bool isConfigured = false,
+        RestorationOptions? restorationOptions = null,
+        string[]? backgroundTaskIds = null,
+        Func<IBridgeHostContext, IRaviaCrashReporter>? crashReporterFactory = null,
+        CrashHookOptions? crashHookOptions = null)
     {
         Title = title;
         LogicalWidth = logicalWidth;
@@ -152,6 +156,10 @@ public sealed class RaviaAppConfiguration
         PostPluginOverrides = postPluginOverrides;
         _hostExtensions = hostExtensions;
         IsConfigured = isConfigured;
+        RestorationOptions = restorationOptions;
+        BackgroundTaskIds = backgroundTaskIds ?? Array.Empty<string>();
+        CrashReporterFactory = crashReporterFactory;
+        CrashHookOptions = crashHookOptions ?? new CrashHookOptions();
     }
 
     /// <summary>True when at least one builder configuration method was invoked.</summary>
@@ -243,6 +251,18 @@ public sealed class RaviaAppConfiguration
 
     /// <summary>Ordered Phase-2 post-plugin override callbacks (<c>ReplaceBridgeService&lt;T&gt;</c>).</summary>
     public IReadOnlyList<Action<RaviaBridgeServices, IBridgeHostContext>> PostPluginOverrides { get; }
+
+    /// <summary>Optional configured <see cref="Ravia.Bridge.RestorationOptions"/> from <see cref="RaviaAppBuilder.UseRestoration"/>.</summary>
+    public RestorationOptions? RestorationOptions { get; }
+
+    /// <summary>Background task identifiers declared via <see cref="RaviaAppBuilder.UseBackgroundTasks"/>.</summary>
+    public IReadOnlyList<string> BackgroundTaskIds { get; }
+
+    /// <summary>Optional opt-in crash reporter factory from <see cref="RaviaAppBuilder.UseCrashReporter(IRaviaCrashReporter, CrashHookOptions?)"/>.</summary>
+    public Func<IBridgeHostContext, IRaviaCrashReporter>? CrashReporterFactory { get; }
+
+    /// <summary>Crash hook capture and breadcrumb options configured via <c>UseCrashReporter</c>.</summary>
+    public CrashHookOptions CrashHookOptions { get; }
 
     /// <summary>
     /// Retrieves a typed host-specific extension object (e.g., <c>IRaviaScene</c> or <c>SmokeCheckOptions</c>

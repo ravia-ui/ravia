@@ -1,0 +1,309 @@
+<Project>
+  <PropertyGroup Condition="'$(_RaviaAppCngTargetsImported)' != 'true'">
+    <_RaviaAppCngTargetsImported>true</_RaviaAppCngTargetsImported>
+
+    <!-- Deterministic task assembly lookup (NuGet tasks/net11.0/ first, then RaviaRepoRoot Release output). -->
+    <_RaviaAppTaskAssembly Condition="Exists('$(MSBuildThisFileDirectory)../tasks/net11.0/Ravia.App.Tasks.dll')">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../tasks/net11.0/Ravia.App.Tasks.dll'))</_RaviaAppTaskAssembly>
+    <_RaviaAppTaskAssembly Condition="'$(_RaviaAppTaskAssembly)' == '' and '$(RaviaRepoRoot)' != ''">$([System.IO.Path]::GetFullPath('$(RaviaRepoRoot)/src/Ravia.App/bin/Release/net11.0/Ravia.App.Tasks.dll'))</_RaviaAppTaskAssembly>
+
+    <!-- CNG activation guard: zero-Platforms apps with App.cs or explicit RaviaAppEntryType. -->
+    <RaviaGenerateEntrypoints Condition="'$(RaviaGenerateEntrypoints)' == '' and '$(RaviaAppRole)' == 'App' and '$(RaviaSingleProject)' != 'false' and (Exists('$(MSBuildProjectDirectory)/App.cs') or '$(RaviaAppEntryType)' != '')">true</RaviaGenerateEntrypoints>
+    <RaviaGenerateEntrypoints Condition="'$(RaviaGenerateEntrypoints)' == ''">false</RaviaGenerateEntrypoints>
+    <RaviaAppEntryType Condition="'$(RaviaAppEntryType)' == ''">$(RootNamespace).App</RaviaAppEntryType>
+
+    <!-- Per-file eject detection (all Exists checks anchored to MSBuildProjectDirectory). -->
+    <_RaviaHasUserDesktopProgram Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Desktop/Program.cs') or Exists('$(MSBuildProjectDirectory)/Program.cs')">true</_RaviaHasUserDesktopProgram>
+    <_RaviaHasUserIosMain Condition="Exists('$(MSBuildProjectDirectory)/Platforms/iOS/Main.cs') or Exists('$(MSBuildProjectDirectory)/Main.cs')">true</_RaviaHasUserIosMain>
+    <_RaviaHasUserIosAppDelegate Condition="Exists('$(MSBuildProjectDirectory)/Platforms/iOS/AppDelegate.cs') or Exists('$(MSBuildProjectDirectory)/AppDelegate.cs')">true</_RaviaHasUserIosAppDelegate>
+    <_RaviaHasUserAndroidMainActivity Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Android/MainActivity.cs') or Exists('$(MSBuildProjectDirectory)/MainActivity.cs')">true</_RaviaHasUserAndroidMainActivity>
+    <_RaviaHasUserWebProgram Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Web/Program.cs') or Exists('$(MSBuildProjectDirectory)/Program.cs')">true</_RaviaHasUserWebProgram>
+
+    <_RaviaUserIosInfoPlist Condition="Exists('$(MSBuildProjectDirectory)/Platforms/iOS/Info.plist')">$(MSBuildProjectDirectory)/Platforms/iOS/Info.plist</_RaviaUserIosInfoPlist>
+    <_RaviaUserIosInfoPlist Condition="'$(_RaviaUserIosInfoPlist)' == '' and Exists('$(MSBuildProjectDirectory)/Info.plist')">$(MSBuildProjectDirectory)/Info.plist</_RaviaUserIosInfoPlist>
+
+    <_RaviaUserAndroidManifest Condition="'$(AndroidManifest)' != ''">$(AndroidManifest)</_RaviaUserAndroidManifest>
+    <_RaviaUserAndroidManifest Condition="'$(_RaviaUserAndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/Platforms/Android/AndroidManifest.xml')">$(MSBuildProjectDirectory)/Platforms/Android/AndroidManifest.xml</_RaviaUserAndroidManifest>
+    <_RaviaUserAndroidManifest Condition="'$(_RaviaUserAndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/Properties/AndroidManifest.xml')">$(MSBuildProjectDirectory)/Properties/AndroidManifest.xml</_RaviaUserAndroidManifest>
+    <_RaviaUserAndroidManifest Condition="'$(_RaviaUserAndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">$(MSBuildProjectDirectory)/AndroidManifest.xml</_RaviaUserAndroidManifest>
+
+    <!-- Per-file generation defaults (each individually overridable via <RaviaGenerate*>=false). -->
+    <RaviaGenerateDesktopEntrypoint Condition="'$(RaviaGenerateDesktopEntrypoint)' == '' and '$(RaviaGenerateEntrypoints)' == 'true' and '$(_RaviaEffectiveTargetPlatform)' == '' and '$(_RaviaHasUserDesktopProgram)' != 'true'">true</RaviaGenerateDesktopEntrypoint>
+    <RaviaGenerateDesktopEntrypoint Condition="'$(RaviaGenerateDesktopEntrypoint)' == ''">false</RaviaGenerateDesktopEntrypoint>
+
+    <RaviaGenerateIosMain Condition="'$(RaviaGenerateIosMain)' == '' and '$(RaviaGenerateEntrypoints)' == 'true' and '$(_RaviaEffectiveTargetPlatform)' == 'ios' and '$(_RaviaHasUserIosMain)' != 'true'">true</RaviaGenerateIosMain>
+    <RaviaGenerateIosMain Condition="'$(RaviaGenerateIosMain)' == ''">false</RaviaGenerateIosMain>
+
+    <RaviaGenerateIosAppDelegate Condition="'$(RaviaGenerateIosAppDelegate)' == '' and '$(RaviaGenerateEntrypoints)' == 'true' and '$(_RaviaEffectiveTargetPlatform)' == 'ios' and '$(_RaviaHasUserIosAppDelegate)' != 'true'">true</RaviaGenerateIosAppDelegate>
+    <RaviaGenerateIosAppDelegate Condition="'$(RaviaGenerateIosAppDelegate)' == ''">false</RaviaGenerateIosAppDelegate>
+
+    <RaviaGenerateAndroidMainActivity Condition="'$(RaviaGenerateAndroidMainActivity)' == '' and '$(RaviaGenerateEntrypoints)' == 'true' and '$(_RaviaEffectiveTargetPlatform)' == 'android' and '$(_RaviaHasUserAndroidMainActivity)' != 'true'">true</RaviaGenerateAndroidMainActivity>
+    <RaviaGenerateAndroidMainActivity Condition="'$(RaviaGenerateAndroidMainActivity)' == ''">false</RaviaGenerateAndroidMainActivity>
+
+    <RaviaGenerateWebEntrypoint Condition="'$(RaviaGenerateWebEntrypoint)' == '' and '$(RaviaGenerateEntrypoints)' == 'true' and '$(_RaviaEffectiveTargetPlatform)' == 'browser' and '$(_RaviaHasUserWebProgram)' != 'true'">true</RaviaGenerateWebEntrypoint>
+    <RaviaGenerateWebEntrypoint Condition="'$(RaviaGenerateWebEntrypoint)' == ''">false</RaviaGenerateWebEntrypoint>
+
+    <RaviaGenerateInfoPlist Condition="'$(RaviaGenerateInfoPlist)' == '' and '$(RaviaGenerateEntrypoints)' == 'true' and '$(_RaviaEffectiveTargetPlatform)' == 'ios' and '$(_RaviaUserIosInfoPlist)' == ''">true</RaviaGenerateInfoPlist>
+    <RaviaGenerateInfoPlist Condition="'$(RaviaGenerateInfoPlist)' == ''">false</RaviaGenerateInfoPlist>
+
+    <RaviaGenerateAndroidManifest Condition="'$(RaviaGenerateAndroidManifest)' == '' and '$(RaviaGenerateEntrypoints)' == 'true' and '$(_RaviaEffectiveTargetPlatform)' == 'android' and '$(_RaviaUserAndroidManifest)' == ''">true</RaviaGenerateAndroidManifest>
+    <RaviaGenerateAndroidManifest Condition="'$(RaviaGenerateAndroidManifest)' == ''">false</RaviaGenerateAndroidManifest>
+
+    <!-- Hook iOS CollectAppManifests so CNG full/partial plists participate before _CompileAppManifest. -->
+    <CollectAppManifestsDependsOn Condition="'$(RaviaAppRole)' == 'App' and '$(_RaviaEffectiveTargetPlatform)' == 'ios'">_RaviaCngGenerateIosManifest;$(CollectAppManifestsDependsOn)</CollectAppManifestsDependsOn>
+  </PropertyGroup>
+
+  <UsingTask TaskName="Ravia.App.Cng.ValidateRaviaPermissionsTask"
+             AssemblyFile="$(_RaviaAppTaskAssembly)"
+             Condition="'$(_RaviaAppTaskAssembly)' != ''" />
+  <UsingTask TaskName="Ravia.App.Cng.GenerateRaviaEntrypointsTask"
+             AssemblyFile="$(_RaviaAppTaskAssembly)"
+             Condition="'$(_RaviaAppTaskAssembly)' != ''" />
+  <UsingTask TaskName="Ravia.App.Cng.GenerateRaviaManifestsTask"
+             AssemblyFile="$(_RaviaAppTaskAssembly)"
+             Condition="'$(_RaviaAppTaskAssembly)' != ''" />
+
+  <!-- Local RaviaRepoRoot build-ordering ProjectReference serializing Ravia.App.Tasks.dll once across multi-TFM graphs. -->
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != '' and '$(TargetFramework)' != '' and '$(MSBuildProjectName)' != 'Ravia.App' and !Exists('$(MSBuildThisFileDirectory)../tasks/net11.0/Ravia.App.Tasks.dll') and Exists('$(RaviaRepoRoot)/src/Ravia.App/Ravia.App.csproj')">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.App/Ravia.App.csproj"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      SetConfiguration="Configuration=Release"
+                      SetPlatform="Platform=AnyCPU"
+                      GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;PublishAot;SelfContained;UseInterpreter;UseArtifactsOutput;ArtifactsPath;OutputPath;BaseOutputPath;IntermediateOutputPath;BaseIntermediateOutputPath"
+                      Private="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- Early pre-ResolveProjectReferences fallback hitting the identical normalized MSBuild graph node. -->
+  <Target Name="_RaviaEnsureAppTasksBuilt"
+          Condition="'$(RaviaRepoRoot)' != '' and !Exists('$(_RaviaAppTaskAssembly)') and '$(DesignTimeBuild)' != 'true' and '$(MSBuildProjectName)' != 'Ravia.App' and Exists('$(RaviaRepoRoot)/src/Ravia.App/Ravia.App.csproj')">
+    <MSBuild Projects="$(RaviaRepoRoot)/src/Ravia.App/Ravia.App.csproj"
+             Targets="Build"
+             Properties="Configuration=Release;Platform=AnyCPU"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;PublishAot;SelfContained;UseInterpreter;UseArtifactsOutput;ArtifactsPath;OutputPath;BaseOutputPath;IntermediateOutputPath;BaseIntermediateOutputPath;$(_GlobalPropertiesToRemoveFromProjectReferences)" />
+  </Target>
+
+  <!-- Composable recursive <ProjectReference> permission export protocol (supports 2-hop .Shared libraries). -->
+  <Target Name="_RaviaGetExportedRequiredPermissions"
+          DependsOnTargets="PrepareProjectReferences"
+          Returns="@(_RaviaExportedRequiredPermission)">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedRequiredPermissions"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform);RaviaAudioCapture=$(RaviaAudioCapture);RaviaAudioBackground=$(RaviaAudioBackground);RaviaPushBackground=$(RaviaPushBackground);RaviaUseGeolocation=$(RaviaUseGeolocation);RaviaUseBiometrics=$(RaviaUseBiometrics)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaExportedRequiredPermission" />
+    </MSBuild>
+    <ItemGroup>
+      <_RaviaExportedRequiredPermission Include="@(RaviaRequiredPermission)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Collect plugin <RaviaRequiredPermission> items across local & transitive <ProjectReference> graphs. -->
+  <Target Name="_RaviaCngCollectReferencedPermissions"
+          DependsOnTargets="PrepareProjectReferences"
+          Condition="'$(_RaviaCngPermissionsCollected)' != 'true' and '$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '@(ProjectReference)' != ''">
+    <PropertyGroup>
+      <_RaviaCngPermissionsCollected>true</_RaviaCngPermissionsCollected>
+    </PropertyGroup>
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="_RaviaGetExportedRequiredPermissions"
+             Properties="%(_MSBuildProjectReferenceExistent.SetTargetFramework);%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform);RaviaAudioCapture=$(RaviaAudioCapture);RaviaAudioBackground=$(RaviaAudioBackground);RaviaPushBackground=$(RaviaPushBackground);RaviaUseGeolocation=$(RaviaUseGeolocation);RaviaUseBiometrics=$(RaviaUseBiometrics)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             SkipNonexistentTargets="true"
+             BuildInParallel="$(BuildInParallel)"
+             Condition="'@(_MSBuildProjectReferenceExistent)' != ''">
+      <Output TaskParameter="TargetOutputs" ItemName="_RaviaCollectedRequiredPermission" />
+    </MSBuild>
+    <RemoveDuplicates Inputs="@(RaviaRequiredPermission);@(_RaviaCollectedRequiredPermission)">
+      <Output TaskParameter="Filtered" ItemName="_RaviaDedupRequiredPermission" />
+    </RemoveDuplicates>
+    <ItemGroup>
+      <RaviaRequiredPermission Remove="@(RaviaRequiredPermission)" />
+      <RaviaRequiredPermission Include="@(_RaviaDedupRequiredPermission)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Validate permissions, deep links, and ApplicationId (fails fast with RAV060 / RAV062). -->
+  <Target Name="_RaviaCngValidatePermissions"
+          BeforeTargets="BeforeCompile;CoreCompile;_DetectAppManifest;_GetAndroidPackageName"
+          DependsOnTargets="_RaviaEnsureAppTasksBuilt;_RaviaCngCollectReferencedPermissions"
+          Condition="'$(_RaviaCngPermissionsValidated)' != 'true' and '$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '$(DesignTimeBuild)' != 'true' and '$(_RaviaAppTaskAssembly)' != ''">
+    <PropertyGroup>
+      <_RaviaCngPermissionsValidated>true</_RaviaCngPermissionsValidated>
+      <_RaviaShouldValidateCngPermissions Condition="'$(RaviaGenerateEntrypoints)' == 'true' or '@(RaviaPermission)' != '' or '@(RaviaRequiredPermission)' != '' or '@(RaviaDeepLink)' != ''">true</_RaviaShouldValidateCngPermissions>
+    </PropertyGroup>
+    <ValidateRaviaPermissionsTask Condition="'$(_RaviaShouldValidateCngPermissions)' == 'true'"
+                                  ProjectFile="$(MSBuildProjectFullPath)"
+                                  Permissions="@(RaviaPermission)"
+                                  RequiredPermissions="@(RaviaRequiredPermission)"
+                                  DeepLinks="@(RaviaDeepLink)"
+                                  TargetPlatform="$(_RaviaEffectiveTargetPlatform)"
+                                  RuntimeIdentifier="$(RuntimeIdentifier)"
+                                  ValidateApplePermissions="$(RaviaValidatePermissions)"
+                                  ApplicationId="$(ApplicationId)"
+                                  AssemblyName="$(AssemblyName)"
+                                  ExistingUserInfoPlist="$(_RaviaUserIosInfoPlist)" />
+  </Target>
+
+  <!-- Synthesize platform C# entrypoints under $(IntermediateOutputPath)ravia-cng/ with stale-file pruning. -->
+  <Target Name="_RaviaCngGenerateEntrypoints"
+          BeforeTargets="BeforeCompile;CoreCompile;CoreResGen"
+          DependsOnTargets="ResolveReferences;_RaviaEnsureAppTasksBuilt"
+          Condition="'$(_RaviaCngEntrypointsGenerated)' != 'true' and '$(RaviaAppRole)' == 'App' and '$(TargetFramework)' != '' and '$(_RaviaAppTaskAssembly)' != '' and ('$(DesignTimeBuild)' != 'true' or Exists('$(_RaviaAppTaskAssembly)'))">
+    <PropertyGroup>
+      <_RaviaCngEntrypointsGenerated>true</_RaviaCngEntrypointsGenerated>
+      <_RaviaCngOutputDir>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'ravia-cng'))))</_RaviaCngOutputDir>
+      <_RaviaShouldRunEntrypointsTask Condition="'$(RaviaGenerateEntrypoints)' == 'true' or Exists('$(_RaviaCngOutputDir)/Program.g.cs') or Exists('$(_RaviaCngOutputDir)/Main.g.cs') or Exists('$(_RaviaCngOutputDir)/AppDelegate.g.cs') or Exists('$(_RaviaCngOutputDir)/MainActivity.g.cs')">true</_RaviaShouldRunEntrypointsTask>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_RaviaShouldRunEntrypointsTask)' == 'true'">
+      <_RaviaMauiEssentialsRef Include="@(ReferencePath)" Condition="'%(Filename)' == 'Ravia.Bridge.MauiEssentials'" />
+      <_RaviaWebRef Include="@(ReferencePath)" Condition="'%(Filename)' == 'Ravia.Web'" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(_RaviaShouldRunEntrypointsTask)' == 'true'">
+      <_RaviaWireMauiEssentials Condition="'@(_RaviaMauiEssentialsRef)' != '' and '$(RaviaAutoWireMauiEssentials)' == 'true'">true</_RaviaWireMauiEssentials>
+      <_RaviaWireMauiEssentials Condition="'$(_RaviaWireMauiEssentials)' == ''">false</_RaviaWireMauiEssentials>
+      <_RaviaHasWebRef Condition="'@(_RaviaWebRef)' != ''">true</_RaviaHasWebRef>
+      <_RaviaHasWebRef Condition="'$(_RaviaHasWebRef)' == ''">false</_RaviaHasWebRef>
+    </PropertyGroup>
+    <GenerateRaviaEntrypointsTask Condition="'$(_RaviaShouldRunEntrypointsTask)' == 'true'"
+                                  ProjectFile="$(MSBuildProjectFullPath)"
+                                  OutputDirectory="$(_RaviaCngOutputDir)"
+                                  TargetPlatform="$(_RaviaEffectiveTargetPlatform)"
+                                  RootNamespace="$(RootNamespace)"
+                                  AppEntryType="$(RaviaAppEntryType)"
+                                  ApplicationTitle="$(ApplicationTitle)"
+                                  ApplicationId="$(ApplicationId)"
+                                  AssemblyName="$(AssemblyName)"
+                                  GenerateDesktopEntrypoint="$(RaviaGenerateDesktopEntrypoint)"
+                                  GenerateIosMain="$(RaviaGenerateIosMain)"
+                                  GenerateIosAppDelegate="$(RaviaGenerateIosAppDelegate)"
+                                  GenerateAndroidMainActivity="$(RaviaGenerateAndroidMainActivity)"
+                                  GenerateWebEntrypoint="$(RaviaGenerateWebEntrypoint)"
+                                  WireMauiEssentials="$(_RaviaWireMauiEssentials)"
+                                  HasRaviaWebReference="$(_RaviaHasWebRef)"
+                                  WebRootElementId="$(RaviaWebRootElementId)"
+                                  DeepLinks="@(RaviaDeepLink)">
+      <Output TaskParameter="GeneratedCompileItems" ItemName="_RaviaCngCompile" />
+      <Output TaskParameter="GeneratedFileWrites" ItemName="_RaviaCngEntrypointFileWrites" />
+    </GenerateRaviaEntrypointsTask>
+    <ItemGroup Condition="'$(_RaviaShouldRunEntrypointsTask)' == 'true'">
+      <Compile Remove="@(_RaviaCngCompile)" />
+      <Compile Include="@(_RaviaCngCompile)" />
+      <FileWrites Include="@(_RaviaCngEntrypointFileWrites)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Synthesize iOS Info.plist, split scalar/array PartialAppManifests, and Universal Link entitlements. -->
+  <Target Name="_RaviaCngGenerateIosManifest"
+          BeforeTargets="_DetectAppManifest;CollectAppManifests"
+          DependsOnTargets="_RaviaEnsureAppTasksBuilt;_RaviaCngCollectReferencedPermissions;_RaviaCngValidatePermissions"
+          Condition="'$(_RaviaCngIosManifestGenerated)' != 'true' and '$(RaviaAppRole)' == 'App' and '$(_RaviaEffectiveTargetPlatform)' == 'ios' and '$(DesignTimeBuild)' != 'true' and '$(_RaviaAppTaskAssembly)' != ''">
+    <PropertyGroup>
+      <_RaviaCngIosManifestGenerated>true</_RaviaCngIosManifestGenerated>
+      <_RaviaShouldGenerateIosManifest Condition="'$(RaviaGenerateEntrypoints)' == 'true' or '@(RaviaPermission)' != '' or '@(RaviaRequiredPermission)' != '' or '@(RaviaDeepLink)' != ''">true</_RaviaShouldGenerateIosManifest>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_RaviaShouldGenerateIosManifest)' == 'true'">
+      <_RaviaCngOutputDir>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'ravia-cng'))))</_RaviaCngOutputDir>
+      <_RaviaHasIosAssetCatalog Condition="Exists('$(MSBuildProjectDirectory)/Platforms/iOS/Assets.xcassets/AppIcon.appiconset') or Exists('$(MSBuildProjectDirectory)/Assets.xcassets/AppIcon.appiconset')">true</_RaviaHasIosAssetCatalog>
+      <_RaviaHasIosAssetCatalog Condition="'$(_RaviaHasIosAssetCatalog)' == ''">false</_RaviaHasIosAssetCatalog>
+      <_RaviaHasIosLaunchStoryboard Condition="Exists('$(MSBuildProjectDirectory)/Platforms/iOS/Resources/LaunchScreen.storyboard') or Exists('$(MSBuildProjectDirectory)/Resources/LaunchScreen.storyboard')">true</_RaviaHasIosLaunchStoryboard>
+      <_RaviaHasIosLaunchStoryboard Condition="'$(_RaviaHasIosLaunchStoryboard)' == ''">false</_RaviaHasIosLaunchStoryboard>
+      <_RaviaIsUnprovisionedIosDevice Condition="'$(_SdkIsSimulator)' != 'true' and '$(EnableCodeSigning)' != 'false' and '$(CodesignProvision)' == '' and '$(CodesignKey)' == ''">true</_RaviaIsUnprovisionedIosDevice>
+      <_RaviaIsUnprovisionedIosDevice Condition="'$(_RaviaIsUnprovisionedIosDevice)' == ''">false</_RaviaIsUnprovisionedIosDevice>
+    </PropertyGroup>
+    <GenerateRaviaManifestsTask Condition="'$(_RaviaShouldGenerateIosManifest)' == 'true'"
+                                ProjectFile="$(MSBuildProjectFullPath)"
+                                OutputDirectory="$(_RaviaCngOutputDir)"
+                                TargetPlatform="ios"
+                                Permissions="@(RaviaPermission)"
+                                RequiredPermissions="@(RaviaRequiredPermission)"
+                                DeepLinks="@(RaviaDeepLink)"
+                                ApplicationTitle="$(ApplicationTitle)"
+                                ApplicationId="$(ApplicationId)"
+                                AssemblyName="$(AssemblyName)"
+                                DisplayVersion="$(ApplicationDisplayVersion)"
+                                BuildVersion="$(ApplicationVersion)"
+                                GenerateFullInfoPlist="$(RaviaGenerateInfoPlist)"
+                                ExistingUserInfoPlist="$(_RaviaUserIosInfoPlist)"
+                                HasIosAssetCatalog="$(_RaviaHasIosAssetCatalog)"
+                                HasIosLaunchStoryboard="$(_RaviaHasIosLaunchStoryboard)"
+                                IsUnprovisionedIosDevice="$(_RaviaIsUnprovisionedIosDevice)"
+                                GenerateAssociatedDomainsEntitlement="$(RaviaGenerateAssociatedDomainsEntitlement)">
+      <Output TaskParameter="GeneratedInfoPlist" PropertyName="_RaviaCngIosInfoPlist" />
+      <Output TaskParameter="GeneratedPartialPlist" PropertyName="_RaviaCngIosPartialPlist" />
+      <Output TaskParameter="GeneratedPartialArraysPlist" PropertyName="_RaviaCngIosPartialArraysPlist" />
+      <Output TaskParameter="AssociatedDomainsValue" PropertyName="_RaviaCngAssociatedDomains" />
+      <Output TaskParameter="ShouldInjectAssociatedDomainsEntitlement" PropertyName="_RaviaCngShouldInjectAssociatedDomains" />
+      <Output TaskParameter="GeneratedFileWrites" ItemName="_RaviaCngIosFileWrites" />
+    </GenerateRaviaManifestsTask>
+    <ItemGroup Condition="'$(_RaviaShouldGenerateIosManifest)' == 'true'">
+      <None Include="$(_RaviaCngIosInfoPlist)"
+            Link="Info.plist"
+            LogicalName="Info.plist"
+            Visible="false"
+            Condition="'$(_RaviaCngIosInfoPlist)' != ''" />
+      <PartialAppManifest Include="$(_RaviaCngIosPartialPlist)"
+                          Overwrite="false"
+                          Condition="'$(_RaviaCngIosPartialPlist)' != ''" />
+      <PartialAppManifest Include="$(_RaviaCngIosPartialArraysPlist)"
+                          Overwrite="true"
+                          Condition="'$(_RaviaCngIosPartialArraysPlist)' != ''" />
+      <CustomEntitlements Include="com.apple.developer.associated-domains"
+                          Type="StringArray"
+                          Value="$(_RaviaCngAssociatedDomains)"
+                          ArraySeparator=";"
+                          Condition="'$(_RaviaCngShouldInjectAssociatedDomains)' == 'true' and '$(_RaviaCngAssociatedDomains)' != ''" />
+      <FileWrites Include="@(_RaviaCngIosFileWrites)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Synthesize Android AndroidManifest.xml (project-relative via MakeRelative) or AndroidManifestOverlay. -->
+  <Target Name="_RaviaCngGenerateAndroidManifest"
+          BeforeTargets="_GetAndroidPackageName;_ValidateAndroidPackageProperties;_ManifestMerger"
+          DependsOnTargets="_RaviaEnsureAppTasksBuilt;_RaviaCngCollectReferencedPermissions;_RaviaCngValidatePermissions"
+          Condition="'$(_RaviaCngAndroidManifestGenerated)' != 'true' and '$(RaviaAppRole)' == 'App' and '$(_RaviaEffectiveTargetPlatform)' == 'android' and '$(_RaviaAppTaskAssembly)' != '' and ('$(DesignTimeBuild)' != 'true' or Exists('$(_RaviaAppTaskAssembly)'))">
+    <PropertyGroup>
+      <_RaviaCngAndroidManifestGenerated>true</_RaviaCngAndroidManifestGenerated>
+      <_RaviaShouldGenerateAndroidManifest Condition="'$(RaviaGenerateEntrypoints)' == 'true' or '@(RaviaPermission)' != '' or '@(RaviaRequiredPermission)' != '' or '@(RaviaDeepLink)' != ''">true</_RaviaShouldGenerateAndroidManifest>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_RaviaShouldGenerateAndroidManifest)' == 'true'">
+      <_RaviaCngOutputDir>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'ravia-cng'))))</_RaviaCngOutputDir>
+      <_RaviaHasAndroidIconResources Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Android/Resources/mipmap-anydpi-v26/ic_launcher.xml') or Exists('$(MSBuildProjectDirectory)/Platforms/Android/Resources/mipmap-mdpi/ic_launcher.png') or Exists('$(MSBuildProjectDirectory)/Resources/mipmap-anydpi-v26/ic_launcher.xml') or Exists('$(MSBuildProjectDirectory)/Resources/mipmap-mdpi/ic_launcher.png')">true</_RaviaHasAndroidIconResources>
+      <_RaviaHasAndroidIconResources Condition="'$(_RaviaHasAndroidIconResources)' == ''">false</_RaviaHasAndroidIconResources>
+      <_RaviaHasAndroidSplashTheme Condition="Exists('$(MSBuildProjectDirectory)/Platforms/Android/Resources/values/styles.xml') or Exists('$(MSBuildProjectDirectory)/Resources/values/styles.xml')">true</_RaviaHasAndroidSplashTheme>
+      <_RaviaHasAndroidSplashTheme Condition="'$(_RaviaHasAndroidSplashTheme)' == ''">false</_RaviaHasAndroidSplashTheme>
+      <_RaviaIsAndroidMainActivityEjected Condition="'$(RaviaGenerateAndroidMainActivity)' != 'true'">true</_RaviaIsAndroidMainActivityEjected>
+      <_RaviaIsAndroidMainActivityEjected Condition="'$(_RaviaIsAndroidMainActivityEjected)' == ''">false</_RaviaIsAndroidMainActivityEjected>
+    </PropertyGroup>
+    <GenerateRaviaManifestsTask Condition="'$(_RaviaShouldGenerateAndroidManifest)' == 'true'"
+                                ProjectFile="$(MSBuildProjectFullPath)"
+                                OutputDirectory="$(_RaviaCngOutputDir)"
+                                TargetPlatform="android"
+                                Permissions="@(RaviaPermission)"
+                                RequiredPermissions="@(RaviaRequiredPermission)"
+                                DeepLinks="@(RaviaDeepLink)"
+                                ApplicationTitle="$(ApplicationTitle)"
+                                ApplicationId="$(ApplicationId)"
+                                AssemblyName="$(AssemblyName)"
+                                GenerateFullAndroidManifest="$(RaviaGenerateAndroidManifest)"
+                                HasAndroidIconResources="$(_RaviaHasAndroidIconResources)"
+                                HasAndroidSplashTheme="$(_RaviaHasAndroidSplashTheme)"
+                                IsAndroidMainActivityEjected="$(_RaviaIsAndroidMainActivityEjected)"
+                                DeepLinkActivityName="$(RaviaDeepLinkActivityName)">
+      <Output TaskParameter="GeneratedAndroidManifest" PropertyName="_RaviaCngAndroidManifestFullPath" />
+      <Output TaskParameter="GeneratedAndroidOverlay" PropertyName="_RaviaCngAndroidOverlay" />
+      <Output TaskParameter="GeneratedFileWrites" ItemName="_RaviaCngAndroidFileWrites" />
+    </GenerateRaviaManifestsTask>
+    <PropertyGroup Condition="'$(_RaviaShouldGenerateAndroidManifest)' == 'true' and '$(_RaviaCngAndroidManifestFullPath)' != ''">
+      <AndroidManifest>$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '$(_RaviaCngAndroidManifestFullPath)'))</AndroidManifest>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_RaviaShouldGenerateAndroidManifest)' == 'true'">
+      <AndroidManifestOverlay Include="$(_RaviaCngAndroidOverlay)"
+                              Condition="'$(_RaviaCngAndroidOverlay)' != ''" />
+      <FileWrites Include="@(_RaviaCngAndroidFileWrites)" />
+    </ItemGroup>
+  </Target>
+</Project>

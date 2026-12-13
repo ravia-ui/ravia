@@ -18,10 +18,17 @@ public sealed class AndroidAudioOptions
     public long SoundEffectBudgetBytes { get; set; } = SoundClipBudget.DefaultBudgetBytes;
 
     /// <summary>
-    /// Pause players when the activity stops (default <c>true</c>). Background playback needs a foreground service with a
-    /// <c>MediaSession</c>, which ships in a later wave.
+    /// Pause unbound players when the activity stops (default <c>true</c>). Players bound via
+    /// <see cref="INowPlaying.BindPlayer"/> continue playing when <see cref="AllowBackgroundPlaybackWithNowPlaying"/> is <c>true</c>.
     /// </summary>
     public bool PauseOnBackground { get; set; } = true;
+
+    /// <summary>
+    /// Allows the player actively bound to <see cref="IAudioService.NowPlaying"/> (<see cref="RaviaMediaPlaybackService"/>)
+    /// to continue playing when the Activity moves to the background even when <see cref="PauseOnBackground"/> is <c>true</c>
+    /// (default <c>true</c>).
+    /// </summary>
+    public bool AllowBackgroundPlaybackWithNowPlaying { get; set; } = true;
 
     /// <summary>Request audio focus (<c>AUDIOFOCUS_GAIN</c>) on the first play when the app has not activated the session (default <c>true</c>).</summary>
     public bool AutoRequestFocus { get; set; } = true;
@@ -29,11 +36,10 @@ public sealed class AndroidAudioOptions
 
 /// <summary>
 /// <see cref="IAudioService"/> over built-in Android APIs only (<c>SoundPool</c>, <c>MediaPlayer</c>, <c>AudioRecord</c>,
-/// <c>AudioFocusRequest</c>). Sub-services are created on first use. <see cref="INowPlaying"/> is unsupported until the
-/// MediaSession + foreground-service wave.
+/// <c>AudioFocusRequest</c>, <c>MediaSession</c>, and <see cref="RaviaMediaPlaybackService"/>). Sub-services are created on first use.
 /// </summary>
 [ExcludeFromCodeCoverage]
-public sealed class AndroidAudioService : IAudioService, IAndroidLifecycleObserver
+public sealed class AndroidAudioService : IAudioService, IAndroidLifecycleObserver, IDisposable
 {
     private readonly IAndroidHostHooks? _hooks;
     private readonly IRaviaBridge? _bridge;
@@ -41,7 +47,10 @@ public sealed class AndroidAudioService : IAudioService, IAndroidLifecycleObserv
     private IDisposable? _lifecycle;
     private AndroidAudioFocus? _session;
     private ISoundEffects? _soundEffects;
+    private AndroidNowPlaying? _nowPlaying;
     private IAudioCapture? _microphone;
+    private bool _isActivityForeground = true;
+    private bool _disposed;
 
     /// <summary>Creates the service.</summary>
     public AndroidAudioService(IAndroidHostHooks? hooks, IBridgeHostContext? host = null, IRaviaBridge? bridge = null, AndroidAudioOptions? options = null)
@@ -65,7 +74,14 @@ public sealed class AndroidAudioService : IAudioService, IAndroidLifecycleObserv
     public ISoundEffects SoundEffects => _soundEffects ??= Context is { } ctx ? new AndroidSoundEffects(this, ctx) : UnsupportedSoundEffects.Instance;
 
     /// <inheritdoc />
-    public INowPlaying NowPlaying => UnsupportedNowPlaying.Instance;
+    public INowPlaying NowPlaying
+    {
+        get
+        {
+            _nowPlaying ??= CreateNowPlayingOrNull();
+            return (INowPlaying?)_nowPlaying ?? UnsupportedNowPlaying.Instance;
+        }
+    }
 
     /// <inheritdoc />
     public IAudioCapture Microphone => _microphone ??= Context is not null ? new AndroidAudioCapture(this) : UnsupportedAudioCapture.Instance;
@@ -103,9 +119,9 @@ public sealed class AndroidAudioService : IAudioService, IAndroidLifecycleObserv
         }
 
         MainThread.CaptureCurrentContext();
-        if (Options.PauseOnBackground && _lifecycle is null && _hooks is not null)
+        if (Options.PauseOnBackground)
         {
-            _lifecycle = _hooks.RegisterLifecycleObserver(this);
+            EnsureLifecycleObserver();
         }
 
         var player = new AndroidAudioPlayer(this, ctx, in options);
@@ -120,27 +136,99 @@ public sealed class AndroidAudioService : IAudioService, IAndroidLifecycleObserv
         return new AudioUiNotifier(owner, onUiThread, MainThread.Post);
     }
 
-    /// <summary>Pauses every playing player when the activity stops (<see cref="AndroidAudioOptions.PauseOnBackground"/>).</summary>
+    /// <summary>Tracks Activity foreground state for <see cref="AndroidNowPlaying"/> foreground-service transitions.</summary>
+    void IAndroidLifecycleObserver.OnStart(Activity activity)
+    {
+        _ = activity;
+        _isActivityForeground = true;
+        _nowPlaying?.OnActivityForegroundChanged(isForeground: true);
+    }
+
+    /// <summary>
+    /// Pauses unbound playing players when the activity stops (<see cref="AndroidAudioOptions.PauseOnBackground"/>)
+    /// while allowing the <see cref="INowPlaying.BindPlayer"/>-bound player to continue via <see cref="RaviaMediaPlaybackService"/>.
+    /// </summary>
     void IAndroidLifecycleObserver.OnStop(Activity activity)
     {
         _ = activity;
+        _isActivityForeground = false;
+        _nowPlaying?.OnActivityForegroundChanged(isForeground: false);
+
+        IAudioPlayer? boundPlayer = _nowPlaying?.BoundPlayer;
+        bool nowPlayingActive = _nowPlaying?.IsActive == true;
+
         for (int i = _players.Count - 1; i >= 0; i--)
         {
-            if (_players[i].State is AudioPlayerState.Playing or AudioPlayerState.Buffering)
+            AndroidAudioPlayer player = _players[i];
+            if (player.State is not (AudioPlayerState.Playing or AudioPlayerState.Buffering))
             {
-                _players[i].Pause();
+                continue;
+            }
+
+            bool keepAlive = AndroidNowPlayingPolicy.ShouldKeepPlayerAliveInBackground(
+                isBoundToNowPlaying: ReferenceEquals(player, boundPlayer),
+                isNowPlayingActive: nowPlayingActive,
+                pauseOnBackground: Options.PauseOnBackground,
+                allowBackgroundWithNowPlaying: Options.AllowBackgroundPlaybackWithNowPlaying);
+            if (!keepAlive)
+            {
+                player.Pause();
             }
         }
+    }
+
+    /// <summary>Tears down active <see cref="AndroidNowPlaying"/> session and foreground service on Activity destruction.</summary>
+    void IAndroidLifecycleObserver.OnDestroy(Activity activity)
+    {
+        _ = activity;
+        Dispose();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _nowPlaying?.Dispose();
+        _nowPlaying = null;
+        _lifecycle?.Dispose();
+        _lifecycle = null;
     }
 
     internal void Remove(AndroidAudioPlayer player)
     {
         _ = _players.Remove(player);
-        if (_players.Count == 0)
+        if (_players.Count == 0 && _nowPlaying is null)
         {
             _lifecycle?.Dispose();
             _lifecycle = null;
         }
+    }
+
+    private void EnsureLifecycleObserver()
+    {
+        if (_lifecycle is null && _hooks is not null && !_disposed)
+        {
+            _lifecycle = _hooks.RegisterLifecycleObserver(this);
+        }
+    }
+
+    private AndroidNowPlaying? CreateNowPlayingOrNull()
+    {
+        if (_disposed || Context is not { } ctx)
+        {
+            return null;
+        }
+
+        MainThread.CaptureCurrentContext();
+        EnsureLifecycleObserver();
+        var np = new AndroidNowPlaying(this, ctx);
+        np.OnActivityForegroundChanged(_isActivityForeground);
+        return np;
     }
 
     /// <summary>Requests <c>AUDIOFOCUS_GAIN</c> before the first play unless the app manages focus itself.</summary>
@@ -211,7 +299,7 @@ public static class AndroidAudioPluginExtensions
         var options = new AndroidAudioOptions();
         configure?.Invoke(options);
         _ = hostContext.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
-        bridge.RegisterOrUpdateDefault<IAudioService>(() => new AndroidAudioService(hooks, hostContext, bridge, options), ownsLifetime: false);
+        bridge.RegisterOrUpdateDefault<IAudioService>(() => new AndroidAudioService(hooks, hostContext, bridge, options), ownsLifetime: true);
         return bridge;
     }
 

@@ -15,9 +15,11 @@ public sealed partial class App : RaviaComponent
     private string _statusText = "Hero loading...";
     private int _filterVersion;
     private int _trimCount;
-    private bool _showM8bShowcase;
+    private int _activeTab;
     private bool _m8bPaused;
+    private ComponentHost? _host;
     private string _showcaseToggleLabel = "M8b Graphics";
+    private string _thumbHashToggleLabel = "ThumbHash";
 
     /// <summary>Initializes the M2a.2 sample gallery with procedural PNG assets.</summary>
     public App()
@@ -96,20 +98,36 @@ public sealed partial class App : RaviaComponent
         StateHasChanged();
     }
 
+    /// <summary>Attaches the live <see cref="ComponentHost"/> for showcase telemetry and reduced-motion toggling.</summary>
+    public void AttachHost(ComponentHost? host) => _host = host;
+
     /// <summary>Switches between the default feed tab and the interactive <c>M8b</c> vector/media showcase.</summary>
     public void SetM8bShowcaseActive(bool active, bool paused = false)
     {
-        _showM8bShowcase = active;
+        _activeTab = active ? 1 : 0;
         _m8bPaused = paused;
-        _showcaseToggleLabel = active ? "Feed View" : "M8b Graphics";
+        SyncTabLabels();
         StateHasChanged();
     }
 
     private void HandleToggleShowcase()
     {
-        _showM8bShowcase = !_showM8bShowcase;
-        _showcaseToggleLabel = _showM8bShowcase ? "Feed View" : "M8b Graphics";
+        _activeTab = _activeTab == 1 ? 0 : 1;
+        SyncTabLabels();
         StateHasChanged();
+    }
+
+    private void HandleToggleThumbHash()
+    {
+        _activeTab = _activeTab == 2 ? 0 : 2;
+        SyncTabLabels();
+        StateHasChanged();
+    }
+
+    private void SyncTabLabels()
+    {
+        _showcaseToggleLabel = _activeTab == 1 ? "Feed View" : "M8b Graphics";
+        _thumbHashToggleLabel = _activeTab == 2 ? "Feed View" : "ThumbHash";
     }
 
     private void HandleTrimCache()

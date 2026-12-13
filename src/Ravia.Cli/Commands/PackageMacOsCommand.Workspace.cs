@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ravia.Cli.Cng;
 
 namespace Ravia.Cli.Commands;
 
@@ -135,8 +136,23 @@ internal static partial class PackageMacOsCommand
         string? sharedDir = shared is not null ? Path.GetDirectoryName(shared.Path) : null;
 
         var mergedSchemes = new List<string>(desktop.UrlSchemes);
-        var mergedUsages = new Dictionary<string, string>(desktop.UsageDescriptions, StringComparer.Ordinal);
+        var mergedUsages = new Dictionary<string, string>(StringComparer.Ordinal);
         var mergedFrameworks = new List<string>(desktop.Frameworks);
+
+        // Precedence: shared <RaviaPermission> < desktop <RaviaPermission> < shared <RaviaUsageDescription> < desktop <RaviaUsageDescription>.
+        if (shared is not null)
+        {
+            foreach (KeyValuePair<string, string> kv in shared.PermissionUsageDescriptions)
+            {
+                mergedUsages[kv.Key] = kv.Value;
+            }
+        }
+
+        foreach (KeyValuePair<string, string> kv in desktop.PermissionUsageDescriptions)
+        {
+            mergedUsages[kv.Key] = kv.Value;
+        }
+
         if (shared is not null)
         {
             foreach (string s in shared.UrlSchemes)
@@ -146,13 +162,18 @@ internal static partial class PackageMacOsCommand
 
             foreach (KeyValuePair<string, string> kv in shared.UsageDescriptions)
             {
-                mergedUsages.TryAdd(kv.Key, kv.Value);
+                mergedUsages[kv.Key] = kv.Value;
             }
 
             foreach (string fw in shared.Frameworks)
             {
                 if (!mergedFrameworks.Contains(fw, StringComparer.OrdinalIgnoreCase)) mergedFrameworks.Add(fw);
             }
+        }
+
+        foreach (KeyValuePair<string, string> kv in desktop.UsageDescriptions)
+        {
+            mergedUsages[kv.Key] = kv.Value;
         }
 
         meta = new ResolvedProjectMeta(
@@ -315,7 +336,52 @@ internal static partial class PackageMacOsCommand
         foreach (XElement sEl in doc.Descendants().Where(static e => e.Name.LocalName == "RaviaUrlScheme"))
         {
             string? inc = ReadAttrOrChild(sEl, "Include");
-            if (!string.IsNullOrWhiteSpace(inc)) schemes.Add(inc);
+            if (!string.IsNullOrWhiteSpace(inc) && !schemes.Contains(inc, StringComparer.OrdinalIgnoreCase))
+            {
+                schemes.Add(inc);
+            }
+        }
+
+        foreach (XElement dlEl in doc.Descendants().Where(static e => e.Name.LocalName == "RaviaDeepLink"))
+        {
+            string? scheme = ReadAttrOrChild(dlEl, "Scheme") ?? ReadAttrOrChild(dlEl, "Include");
+            if (string.IsNullOrWhiteSpace(scheme) ||
+                string.Equals(scheme, "http", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(scheme, "https", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (RaviaPermissionCatalog.IsValidUrlScheme(scheme) &&
+                !schemes.Contains(scheme, StringComparer.OrdinalIgnoreCase))
+            {
+                schemes.Add(scheme);
+            }
+        }
+
+        var permissionUsages = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (XElement pEl in doc.Descendants().Where(static e => e.Name.LocalName == "RaviaPermission"))
+        {
+            string? name = ReadAttrOrChild(pEl, "Include");
+            string? usage = ReadAttrOrChild(pEl, "UsageDescription");
+            if (string.IsNullOrWhiteSpace(usage))
+            {
+                continue;
+            }
+
+            if (RaviaPermissionCatalog.TryGetStandard(name, out RaviaPermissionDefinition? def))
+            {
+                for (int k = 0; k < def.ApplePlistKeys.Count; k++)
+                {
+                    permissionUsages[def.ApplePlistKeys[k]] = usage;
+                }
+            }
+
+            string? customKey = ReadAttrOrChild(pEl, "IosPlistKey");
+            if (!string.IsNullOrWhiteSpace(customKey) && RaviaPermissionCatalog.IsValidApplePlistKey(customKey))
+            {
+                permissionUsages[customKey] = usage;
+            }
         }
 
         var usages = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -357,6 +423,7 @@ internal static partial class PackageMacOsCommand
             EntitlementsPath: entitlements,
             CategoryType: categoryType,
             UrlSchemes: schemes,
+            PermissionUsageDescriptions: permissionUsages,
             UsageDescriptions: usages,
             Frameworks: frameworks);
         return true;
@@ -414,6 +481,7 @@ internal static partial class PackageMacOsCommand
         string? EntitlementsPath,
         string? CategoryType,
         IReadOnlyList<string> UrlSchemes,
+        IReadOnlyDictionary<string, string> PermissionUsageDescriptions,
         IReadOnlyDictionary<string, string> UsageDescriptions,
         IReadOnlyList<string> Frameworks);
 

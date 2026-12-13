@@ -294,7 +294,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         return GesturePhase.None;
     }
 
-    private static KeyCode TranslateKeyCodeExtended(ushort macKeyCode) => macKeyCode switch
+    internal static KeyCode TranslateKeyCodeExtended(ushort macKeyCode) => macKeyCode switch
     {
         0 => KeyCode.A,
         1 => KeyCode.S,

@@ -184,20 +184,23 @@ impl ImageGpuCache {
         self.budget_bytes = max_bytes.max(1024 * 1024);
     }
 
-    /// Pre-pins all resident GPU handles referenced by `nodes` and `canvas_commands` (`ImageRect`)
+    /// Pre-pins all resident GPU handles referenced by `nodes` (including aliased [`crate::abi_m5a::NodeExt`]
+    /// placeholder handles on [`ELEMENT_KIND_IMAGE`] nodes) and `canvas_commands` (`ImageRect`)
     /// for `current_frame` before `sync_from_store` uploads newly staged textures, preventing
     /// same-frame LRU eviction.
     pub fn pin_frame_handles(
         &mut self,
         context_id: u64,
         nodes: &[ElementNode],
+        node_ext_indices: &[u16],
+        node_exts: &[crate::abi_m5a::NodeExt],
         canvas_commands: &[crate::abi_m5b1::CanvasCommand],
         current_frame: u64,
     ) {
         if self.atlas_tiles.is_empty() && self.standalone_textures.is_empty() {
             return;
         }
-        for node in nodes {
+        for (idx, node) in nodes.iter().enumerate() {
             if node.kind != ELEMENT_KIND_IMAGE {
                 continue;
             }
@@ -206,6 +209,17 @@ impl ImageGpuCache {
                 generation: node.text_utf8_length,
             };
             self.pin_single_handle(context_id, handle, current_frame);
+            if let Some(&one_based) = node_ext_indices.get(idx) {
+                if one_based > 0 {
+                    if let Some(ext) = node_exts.get(usize::from(one_based) - 1) {
+                        self.pin_single_handle(
+                            context_id,
+                            ext.image_placeholder_handle(),
+                            current_frame,
+                        );
+                    }
+                }
+            }
         }
         for cmd in canvas_commands {
             if cmd.op != crate::abi_m5b1::CANVAS_OP_IMAGE_RECT {

@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup>
+    <RaviaRequiredPermission Include="Camera" Source="Ravia.Camera" />
+  </ItemGroup>
+</Project>

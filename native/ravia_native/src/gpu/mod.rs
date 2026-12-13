@@ -506,6 +506,8 @@ impl SharedRenderer {
         self.image_cache.pin_frame_handles(
             context_id,
             packet.nodes,
+            packet.node_ext_indices,
+            packet.node_exts,
             packet.canvas_commands,
             self.current_frame_id,
         );

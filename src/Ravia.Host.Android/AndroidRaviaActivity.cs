@@ -100,6 +100,7 @@ public abstract partial class AndroidRaviaActivity : Activity
         _shutdownCts = new CancellationTokenSource();
         _androidHooks = new AndroidHostHooks(this, savedInstanceState);
         RaviaAppConfiguration? appConfig = TryBuildAppConfiguration();
+        InitializeRestorationAndBackgroundTasks(savedInstanceState, appConfig);
         bool enableUnderlay = EnableNativeHostUnderlay || (appConfig?.EnableNativeHostUnderlay ?? false);
         _effectiveImageCacheBytes = appConfig is { MaxImageCacheBytes: > 0 } ? appConfig.MaxImageCacheBytes : MaxImageCacheBytes;
         _effectiveViewportBytes = appConfig is { MaxViewportBytes: > 0 } ? appConfig.MaxViewportBytes : MaxViewportBytes;
@@ -144,6 +145,7 @@ public abstract partial class AndroidRaviaActivity : Activity
         var hostContext = new AndroidBridgeHostContext(this, _rootLayout, _androidHooks, _shutdownCts.Token);
         _externalTextures = new ExternalTextureHost(hostContext.TryPostMainThreadAction, stagingBudget);
         hostContext.AttachExternalTextureHost(_externalTextures);
+        hostContext.AttachRestorationHostSource(_restorationSource);
 
         Func<IImageFetcher>? imageFetcherFactory = ImageFetcherFactory;
         Func<IVideoPlayerFactory>? videoPlayerFactory = VideoPlayerFactory;
@@ -153,6 +155,7 @@ public abstract partial class AndroidRaviaActivity : Activity
         {
             RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
                 bridgeServices,
@@ -170,6 +173,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             {
                 rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
                 rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+                RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
             }
         }
         else
@@ -177,6 +181,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
             _bridge = bridgeServices;
         }
 
@@ -303,6 +308,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             _shutdownCts.Token,
             diagSession is null ? null : diagSession.RecordRuntimeError);
         SynchronizationContext.SetSynchronizationContext(_uiSyncContext);
+        AttachLifecycleCrashHooksAndActiveServices(appConfig);
         InitializeAndroidBackNavigation();
     }
 
@@ -428,6 +434,7 @@ public abstract partial class AndroidRaviaActivity : Activity
     protected override void OnDestroy()
     {
         _shutdownCts?.Cancel();
+        DisposeLifecycleD3c();
         _controller?.ReleaseDiagnosticsResources();
         if (_controller is not null)
         {
@@ -786,8 +793,11 @@ public abstract partial class AndroidRaviaActivity : Activity
         CancellationToken shutdownToken) : IBridgeHostContext
     {
         private IExternalTextureHost? _externalTextureHost;
+        private IRestorationHostSource? _restorationHostSource;
 
         public void AttachExternalTextureHost(IExternalTextureHost? host) => _externalTextureHost = host;
+
+        public void AttachRestorationHostSource(IRestorationHostSource? source) => _restorationHostSource = source;
 
         public nint WindowHandle => activity.Window?.Handle ?? 0;
         public nint ViewHandle => rootView.Handle;
@@ -842,6 +852,12 @@ public abstract partial class AndroidRaviaActivity : Activity
             if (_externalTextureHost is TExtension extTex)
             {
                 extension = extTex;
+                return true;
+            }
+
+            if (_restorationHostSource is TExtension restSrc)
+            {
+                extension = restSrc;
                 return true;
             }
 

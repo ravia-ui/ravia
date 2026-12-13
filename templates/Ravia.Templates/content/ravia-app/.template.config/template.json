@@ -36,13 +36,13 @@
       "type": "parameter",
       "datatype": "bool",
       "defaultValue": "false",
-      "description": "Use a split layout (MyApp.Shared + MyApp.Desktop/iOS/Android heads) instead of the default MAUI-style single multi-targeted project."
+      "description": "Use a split layout (MyApp.Shared + MyApp.Desktop/iOS/Android heads) instead of the default zero-Platforms single multi-targeted project."
     },
     "desktop-only": {
       "type": "parameter",
       "datatype": "bool",
       "defaultValue": "false",
-      "description": "Target net11.0 desktop only (omits net11.0-ios and net11.0-android targets and mobile platform files)."
+      "description": "Target net11.0 desktop only (omits net11.0-ios and net11.0-android targets and mobile platform heads)."
     },
     "ravia-repo": {
       "type": "parameter",
@@ -110,15 +110,6 @@
       "copyOnly": [
         "**/*.png",
         "**/*.icns"
-      ],
-      "modifiers": [
-        {
-          "condition": "(desktop-only)",
-          "exclude": [
-            "RaviaStarterApp/Platforms/iOS/**",
-            "RaviaStarterApp/Platforms/Android/**"
-          ]
-        }
       ]
     },
     {
@@ -130,7 +121,7 @@
       ],
       "exclude": [
         "RaviaStarterApp.csproj",
-        "Platforms/**"
+        "App.cs"
       ],
       "copyOnly": [
         "**/*.png",
@@ -168,43 +159,6 @@
             "Split/RaviaStarterApp.Android/**"
           ]
         }
-      ]
-    },
-    {
-      "condition": "(split && !desktop-only)",
-      "source": "./RaviaStarterApp/Platforms/iOS",
-      "target": "./RaviaStarterApp.iOS",
-      "include": [
-        "Assets.xcassets/**",
-        "Resources/**"
-      ],
-      "copyOnly": [
-        "**/*.png",
-        "**/*.icns"
-      ]
-    },
-    {
-      "condition": "(split && !desktop-only)",
-      "source": "./RaviaStarterApp/Platforms/Android",
-      "target": "./RaviaStarterApp.Android",
-      "include": [
-        "Resources/**"
-      ],
-      "copyOnly": [
-        "**/*.png",
-        "**/*.icns"
-      ]
-    },
-    {
-      "condition": "(split)",
-      "source": "./RaviaStarterApp/Platforms/Desktop",
-      "target": "./RaviaStarterApp.Desktop",
-      "include": [
-        "AppIcon.icns"
-      ],
-      "copyOnly": [
-        "**/*.png",
-        "**/*.icns"
       ]
     }
   ]

@@ -407,10 +407,54 @@ public static class IosAppBuilderExtensions
             services.RegisterOrUpdateDefault<IPrintService>(() => new IosPrintService(hostContext));
             services.RegisterOrUpdateDefault<IBiometrics>(() => new IosBiometrics(hostContext));
             services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+            services.RegisterIosRestoration(hostContext);
+            services.RegisterIosBackgroundTasks();
             if (hostContext.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))
             {
                 services.RegisterOrUpdateDefault<IDeepLinkService>(() => new HostDeepLinkService(hostContext, deepLinkSource));
             }
         });
+    }
+
+    /// <summary>Registers native iOS <see cref="IRestorationState"/> onto <paramref name="builder"/>.</summary>
+    public static RaviaAppBuilder UseIosRestoration(this RaviaAppBuilder builder, RestorationOptions options = default)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        RestorationOptions normalized = options.Normalize();
+        return builder
+            .UseRestoration(normalized)
+            .ConfigureBridge((services, hostContext) => services.RegisterIosRestoration(hostContext, normalized));
+    }
+
+    /// <summary>Registers native iOS <see cref="IBackgroundTasks"/> (<c>BGTaskScheduler</c>) onto <paramref name="builder"/>.</summary>
+    public static RaviaAppBuilder UseIosBackgroundTasks(this RaviaAppBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder.ConfigureBridge(static (services, _) => services.RegisterIosBackgroundTasks());
+    }
+
+    /// <summary>Registers native iOS <see cref="IRestorationState"/> directly onto a host-composed <paramref name="services"/> bridge.</summary>
+    public static RaviaBridgeServices RegisterIosRestoration(
+        this RaviaBridgeServices services,
+        IBridgeHostContext hostContext,
+        RestorationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(hostContext);
+        if (hostContext.TryGetHostExtension<IRestorationHostSource>(out IRestorationHostSource? source))
+        {
+            RestorationOptions effective = (options ?? source.Options).Normalize();
+            services.RegisterOrUpdateDefault<IRestorationState>(() => new HostRestorationState(source, effective));
+        }
+
+        return services;
+    }
+
+    /// <summary>Registers native iOS <see cref="IBackgroundTasks"/> directly onto a host-composed <paramref name="services"/> bridge.</summary>
+    public static RaviaBridgeServices RegisterIosBackgroundTasks(this RaviaBridgeServices services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.RegisterOrUpdateDefault<IBackgroundTasks>(static () => IosBackgroundTasks.Instance, ownsLifetime: false);
+        return services;
     }
 }

@@ -116,6 +116,12 @@ public struct NodeExt : IEquatable<NodeExt>
     /// <summary>Number of contiguous <see cref="CanvasCommand"/> entries owned by this canvas node (offset <c>28</c>).</summary>
     public uint CanvasCmdCount;
 
+    /// <summary>Bit 16 of <see cref="RichSpanStart"/> on <see cref="ElementKind.Image"/> nodes marking a synthetic placeholder (<c>ThumbHash</c>/<c>BlurHash</c>).</summary>
+    public const uint ImageSyntheticPlaceholderFlag = 1u << 16;
+
+    /// <summary>Low 16-bit mask inside <see cref="RichSpanStart"/> on <see cref="ElementKind.Image"/> nodes storing packed cross-fade alpha (<c>0</c> = inactive, <c>1..=65535</c> = <c>[0, 1]</c>).</summary>
+    public const uint ImageCrossfadeAlphaMask = 0x0000_FFFFu;
+
     /// <summary>Default empty extended node descriptor (zero overhead; omitted from side-table when default).</summary>
     public static readonly NodeExt Default;
 
@@ -247,6 +253,63 @@ public struct NodeExt : IEquatable<NodeExt>
         readonly get => (Flags & NodeExtFlags.Strikethrough) != 0;
         set => Flags = value ? (Flags | NodeExtFlags.Strikethrough) : (Flags & ~NodeExtFlags.Strikethrough);
     }
+
+    /// <summary>
+    /// Placeholder texture handle aliased into <see cref="CanvasCmdStart"/> (<c>Id</c>) and
+    /// <see cref="CanvasCmdCount"/> (<c>Generation</c>) strictly on <see cref="ElementKind.Image"/> nodes.
+    /// </summary>
+    public ImageHandle ImagePlaceholderHandle
+    {
+        readonly get => new(CanvasCmdStart, CanvasCmdCount);
+        set
+        {
+            CanvasCmdStart = value.Id;
+            CanvasCmdCount = value.Generation;
+        }
+    }
+
+    /// <summary>
+    /// True on <see cref="ElementKind.Image"/> nodes when <see cref="ImagePlaceholderHandle"/> is a
+    /// synthetic placeholder (<c>ThumbHash</c>/<c>BlurHash</c>) rather than a <c>Gapless</c> previous image.
+    /// Stored in bit <c>16</c> of <see cref="RichSpanStart"/> independently of <see cref="ImageCrossfadeAlpha"/>.
+    /// </summary>
+    public bool ImageIsSyntheticPlaceholder
+    {
+        readonly get => (RichSpanStart & ImageSyntheticPlaceholderFlag) != 0;
+        set => RichSpanStart = value
+            ? (RichSpanStart | ImageSyntheticPlaceholderFlag)
+            : (RichSpanStart & ~ImageSyntheticPlaceholderFlag);
+    }
+
+    /// <summary>
+    /// True on <see cref="ElementKind.Image"/> nodes when an active GPU cross-fade alpha is packed in
+    /// the low 16 bits of <see cref="RichSpanStart"/> (<c>1..=65535</c>).
+    /// </summary>
+    public readonly bool HasImageCrossfade => (RichSpanStart & ImageCrossfadeAlphaMask) != 0;
+
+    /// <summary>
+    /// Packed GPU cross-fade alpha (<c>[0, 1]</c>) stored in the low 16 bits of <see cref="RichSpanStart"/>
+    /// strictly on <see cref="ElementKind.Image"/> nodes (<c>0</c> = inactive returning <c>1.0</c>,
+    /// <c>1..=65535</c> mapping linearly to <c>[0.0, 1.0]</c>). Preserves <see cref="ImageIsSyntheticPlaceholder"/> on write.
+    /// </summary>
+    public float ImageCrossfadeAlpha
+    {
+        readonly get
+        {
+            uint raw = RichSpanStart & ImageCrossfadeAlphaMask;
+            return raw == 0 ? 1f : (raw - 1u) / 65534f;
+        }
+        set
+        {
+            uint encoded = float.IsFinite(value)
+                ? (uint)Math.Clamp((int)MathF.Round(Math.Clamp(value, 0f, 1f) * 65534f), 0, 65534) + 1u
+                : 65535u;
+            RichSpanStart = (RichSpanStart & ~ImageCrossfadeAlphaMask) | encoded;
+        }
+    }
+
+    /// <summary>Clears the packed <see cref="ImageCrossfadeAlpha"/> bits (marking cross-fade inactive) while preserving <see cref="ImageIsSyntheticPlaceholder"/>.</summary>
+    public void ClearImageCrossfade() => RichSpanStart &= ~ImageCrossfadeAlphaMask;
 
     /// <summary>Returns a sanitized copy with finite clamped letter spacing.</summary>
     public readonly NodeExt Sanitize()

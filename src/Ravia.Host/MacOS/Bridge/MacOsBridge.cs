@@ -50,7 +50,8 @@ public static class MacOsBridge
     public static void ConfigureDefaults(
         RaviaBridgeServices services,
         IBridgeHostContext context,
-        MacOsBridgeOptions options = default)
+        MacOsBridgeOptions options = default,
+        RestorationOptions? restorationOptions = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
@@ -84,6 +85,20 @@ public static class MacOsBridge
         services.RegisterOrUpdateDefault<IWakelock>(static () => new MacOsWakelock());
         services.RegisterOrUpdateDefault<IBiometrics>(() => new MacOsBiometrics(context));
         services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new MacOsAccessibilityAnnouncer(context));
+        services.RegisterOrUpdateDefault<IBackgroundTasks>(static () => MacOsBackgroundTasks.Instance, ownsLifetime: false);
+        services.RegisterOrUpdateDefault<IRestorationState>(() =>
+        {
+            if (context.TryGetHostExtension<IRestorationHostSource>(out IRestorationHostSource? hostSource))
+            {
+                RestorationOptions effective = (restorationOptions ?? hostSource.Options).Normalize();
+                return new HostRestorationState(hostSource, effective);
+            }
+
+            RestorationOptions fallbackOptions = (restorationOptions ?? default(RestorationOptions)).Normalize();
+            return new HostRestorationState(
+                new MacOsRestorationHostSource(context.ApplicationTitle, fallbackOptions),
+                fallbackOptions);
+        });
         if (context.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))
         {
             services.RegisterOrUpdateDefault<IDeepLinkService>(() => new HostDeepLinkService(context, deepLinkSource));

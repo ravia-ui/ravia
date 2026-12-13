@@ -1,0 +1,29 @@
+---
+title: "Image Placeholders & Cross-Fade Transitions"
+description: "Render instant zero-GC ThumbHash and BlurHash placeholders with smooth single-pass GPU cross-fade transitions (TransitionMs) and zero warm-cache flicker."
+---
+
+`<Image>` supports instant pure-C# **ThumbHash** and **BlurHash** placeholders paired with opt-in GPU first-load cross-fade transitions (`TransitionMs`), all preserving **`0 B` steady-state managed GC allocations**, **`0` `taffy` relayouts** across every cross-fade frame, **`0` `ElementNode` ABI growth**, and **`0.0%` idle CPU** once settled.
+
+## Declarative `.ravia` Usage
+
+Pass `ThumbHash` (preferred when both are supplied), `BlurHash`, and opt-in `TransitionMs` (`0..10000` ms, default `0`) directly on `<Image>`:
+
+[!code-razor[LaneAW4ImageExample.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneAW4ImageExample.ravia)]
+
+- **`ThumbHash` precedence & aspect-ratio preservation:** When both `ThumbHash` and `BlurHash` are set, Ravia decodes `ThumbHash` first (falling back to `BlurHash` only if `ThumbHash` is empty or syntactically invalid). On auto-axis responsive cards (such as `Class="w-full"` without an explicit `aspect-*` token), `ThumbHash`'s header aspect ratio automatically populates `NodeExt.CustomAspectRatio` while loading to prevent `0 px` layout collapse without overriding `aspect-square`, `aspect-video`, `aspect-[w/h]`, or live `Ravia.Diagnostics` patches.
+- **Zero warm-cache flicker & live-resize safety:** `TransitionMs` cross-fades **strictly** on a cold asynchronous `Loading → Ready` completion. Synchronous LRU cache hits, `ImageCacheManager.SynchronousMode` (`RaviaOffscreenRenderer`), `ImageSource.FromHandle`, and same-source resolution bucket upgrades (`512 → 1024` during live window resize) render immediately with `0` animation slots and never flash back to the `32×32` placeholder.
+- **Full `OnLoad` + `Gapless` compatibility:** Binding `OnLoad` and/or `Gapless="true"` works seamlessly with `TransitionMs`. On a `Gapless="true"` source swap, the previous live texture cross-fades smoothly into the new image while keeping `Fit="None"` and `ImageCrop` intact (whereas synthetic `ThumbHash`/`BlurHash` placeholders remap `Fit="None"` to `Cover` and bypass `ImageCrop`).
+- **Reduced Motion & `0.0%` idle CPU:** When `AccessibilityPreferences.PrefersReducedMotion` is enabled, transitions snap immediately (`0` animation slots). Completed fades, mid-fade `Src` swaps, and `<Virtualize>` unmounts release their `AnimationPool` slot immediately so `Animations.ActiveCount` returns to `0`.
+
+## Direct Zero-GC Decoders & Fluent C# API
+
+You can also invoke [`ThumbHashDecoder`](/api/ravia/thumbhashdecoder/) and [`BlurHashDecoder`](/api/ravia/blurhashdecoder/) directly into `stackalloc byte[4096]` spans or pass `thumbHash`, `blurHash`, and `transitionMs` to `FrameBuilder.Image(...)`:
+
+[!code-csharp[LaneAW4Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneAW4Snippets.cs)]
+
+## Architecture Notes
+
+- **Pure-C# `stackalloc` decoding:** `ThumbHashDecoder` (`<= 25 B` binary hashes, straight-alpha perceptual sRGB `RGBA8`) and `BlurHashDecoder` (base83 + static 4096-entry `.rdata` IEC 61966-2-1 `LinearToSrgb` LUT) decode in `< 30 µs` with `0 B` managed heap allocation and upload once per unique hash into the Tier-1 shelf atlas via `IImageDecoderBackend.TryStageRawRgba8OnUiThread`.
+- **Bounded 256-entry placeholder LRU:** `ImageCacheManager` retains at most `256` decoded placeholder entries (`<= 1 MiB` shelf-atlas footprint), never evicts entries accessed on the current frame, pins active cross-fade underlays, and caches syntax-only failures without poisoning transient staging rejections.
+- **Single-pass dual-quad compositing (`1 - t³` underlay + `t` final):** The GPU renderer emits the underlay at `opacity * (1 - t³)` (with matching `1 - t³` `ColorToken` attenuation on `Placeholder="bg-*"` that preserves `O(1)` theme swaps) and the final image at `opacity * t` inside the same rounded SDF clip and deferred border pass.

@@ -19,6 +19,8 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
     private readonly Action<uint, uint, float> _onSurfaceChanged;
     private readonly System.Action _onSurfaceDestroyed;
     private readonly Action<SafeAreaInsets> _onSafeAreaChanged;
+    private readonly bool _intersectInsetsWithViewBounds;
+    private readonly int[] _locationScratch = new int[2];
     private TouchScrollGestureRecognizer? _touchRecognizer;
     private AndroidChoreographerDriver? _choreographer;
     private AndroidAccessibilityProvider? _accessibilityProvider;
@@ -31,7 +33,8 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
         Action<nint, uint, uint, float> onSurfaceCreated,
         Action<uint, uint, float> onSurfaceChanged,
         System.Action onSurfaceDestroyed,
-        Action<SafeAreaInsets> onSafeAreaChanged)
+        Action<SafeAreaInsets> onSafeAreaChanged,
+        bool intersectInsetsWithViewBounds = false)
         : base(context)
     {
         ArgumentNullException.ThrowIfNull(onSurfaceCreated);
@@ -42,6 +45,7 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
         _onSurfaceChanged = onSurfaceChanged;
         _onSurfaceDestroyed = onSurfaceDestroyed;
         _onSafeAreaChanged = onSafeAreaChanged;
+        _intersectInsetsWithViewBounds = intersectInsetsWithViewBounds;
 
         Holder?.AddCallback(this);
         Focusable = true;
@@ -129,12 +133,37 @@ public sealed partial class AndroidVulkanSurfaceView : SurfaceView, ISurfaceHold
             float scale = DpiScale;
             Insets bars = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout());
             Insets ime = insets.GetInsets(WindowInsets.Type.Ime());
-            _safeArea = SafeAreaInsets.Sanitize(
-                bars.Top / scale,
-                bars.Right / scale,
-                bars.Bottom / scale,
-                bars.Left / scale,
-                ime.Bottom / scale);
+            if (_intersectInsetsWithViewBounds)
+            {
+                GetLocationInWindow(_locationScratch);
+                int viewLeft = _locationScratch[0];
+                int viewTop = _locationScratch[1];
+                int rootWidth = RootView?.Width ?? Width;
+                int rootHeight = RootView?.Height ?? Height;
+                _safeArea = RaviaEmbeddedRuntime.ComputeViewIntersectedInsets(
+                    viewLeft,
+                    viewTop,
+                    viewLeft + Width,
+                    viewTop + Height,
+                    rootWidth,
+                    rootHeight,
+                    bars.Top,
+                    bars.Right,
+                    bars.Bottom,
+                    bars.Left,
+                    ime.Bottom,
+                    scale);
+            }
+            else
+            {
+                _safeArea = SafeAreaInsets.Sanitize(
+                    bars.Top / scale,
+                    bars.Right / scale,
+                    bars.Bottom / scale,
+                    bars.Left / scale,
+                    ime.Bottom / scale);
+            }
+
             _onSafeAreaChanged(_safeArea);
         }
 

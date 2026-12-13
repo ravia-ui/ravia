@@ -379,6 +379,21 @@ public sealed partial class RaviaBridgeServices
             return UnsupportedAccessibilityAnnouncer.Instance;
         }
 
+        if (serviceType == typeof(IRestorationState))
+        {
+            return UnsupportedRestorationState.Instance;
+        }
+
+        if (serviceType == typeof(IBackgroundTasks))
+        {
+            return UnsupportedBackgroundTasks.Instance;
+        }
+
+        if (serviceType == typeof(IRaviaCrashReporter))
+        {
+            return NullCrashReporter.Instance;
+        }
+
         return null;
     }
 
@@ -539,5 +554,8 @@ public sealed partial class RaviaBridgeServices
         ReferenceEquals(instance, UnsupportedWakelock.Instance) ||
         ReferenceEquals(instance, UnsupportedBiometrics.Instance) ||
         ReferenceEquals(instance, UnsupportedWindowManager.Instance) ||
-        ReferenceEquals(instance, UnsupportedAccessibilityAnnouncer.Instance);
+        ReferenceEquals(instance, UnsupportedAccessibilityAnnouncer.Instance) ||
+        ReferenceEquals(instance, UnsupportedRestorationState.Instance) ||
+        ReferenceEquals(instance, UnsupportedBackgroundTasks.Instance) ||
+        ReferenceEquals(instance, NullCrashReporter.Instance);
 }

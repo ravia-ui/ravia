@@ -33,7 +33,7 @@ public partial class App
     /// </summary>
     public App(string? startUrl = null, int startTab = 0)
     {
-        _tab = startTab is >= 0 and <= 4 ? startTab : 0;
+        _tab = startTab is >= 0 and <= 5 ? startTab : 0;
         if (startUrl is null)
         {
             _html = LabHtml;
@@ -82,6 +82,13 @@ public partial class App
     private void ShowPushLab()
     {
         _tab = 4;
+        _modalOpen = false;
+        StateHasChanged();
+    }
+
+    private void ShowLifecycleLab()
+    {
+        _tab = 5;
         _modalOpen = false;
         StateHasChanged();
     }

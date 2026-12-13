@@ -748,15 +748,13 @@ public sealed class LaneEW2PackageMacOsTests
             var macEnv = LaneEW2DoctorTests.FakeDoctorEnvironment.CreateMinimalMacOsArm64();
             var runner = CreateNoOpMacOsRunner();
             var singleOutWriter = new StringWriter();
-            int singleCode = await RaviaCliApp.RunAsync(
-                ["package", "macos", "--project", singleProj, "--publish-dir", singleStub, "--no-sign", "--out", singleOut, "--json"],
+            int singleCode = await PackageMacOsCommand.RunAsync(
+                ["--project", singleProj, "--publish-dir", singleStub, "--no-sign", "--out", singleOut, "--json"],
                 singleOutWriter,
                 new StringWriter(),
-                null,
-                null,
                 runner,
                 macEnv,
-                null);
+                rasterizerFactory: static () => new StubPngRasterizer());
             Assert.Equal(0, singleCode);
             using (JsonDocument sDoc = JsonDocument.Parse(singleOutWriter.ToString()))
             {
@@ -798,7 +796,7 @@ public sealed class LaneEW2PackageMacOsTests
                 Path.Combine(templateRoot, "Split", "RaviaStarterApp.Android", "RaviaStarterApp.Android.csproj"),
                 Path.Combine(androidDir, "RaviaStarterApp.Android.csproj"));
             File.Copy(
-                Path.Combine(templateRoot, "RaviaStarterApp", "Platforms", "Desktop", "AppIcon.icns"),
+                Path.Combine(templateRoot, "Split", "RaviaStarterApp.Desktop", "AppIcon.icns"),
                 Path.Combine(desktopDir, "AppIcon.icns"));
 
             string splitDesktopText = File.ReadAllText(Path.Combine(desktopDir, "RaviaStarterApp.Desktop.csproj"));

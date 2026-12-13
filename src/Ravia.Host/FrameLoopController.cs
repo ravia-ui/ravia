@@ -354,6 +354,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         {
             _layoutDirty = true;
         }
+
+        RecordLifecycleCrashBreadcrumb(state);
     }
 
     /// <summary>Handles an OS <see cref="MemoryPressureLevel"/> warning, trimming offscreen GPU image caches on
@@ -378,6 +380,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             _scene.PurgeVideos(aggressive: true);
             _layoutDirty = true;
         }
+
+        RecordMemoryPressureCrashBreadcrumb(level);
     }
 
     /// <inheritdoc />

@@ -156,6 +156,15 @@ public interface IRaviaBridge
     /// <summary>Live screen-reader accessibility announcer.</summary>
     IAccessibilityAnnouncer AccessibilityAnnouncer => UnsupportedAccessibilityAnnouncer.Instance;
 
+    /// <summary>Cross-platform OS process-death state restoration coordinator.</summary>
+    IRestorationState Restoration => UnsupportedRestorationState.Instance;
+
+    /// <summary>Cross-platform OS background task scheduler.</summary>
+    IBackgroundTasks BackgroundTasks => UnsupportedBackgroundTasks.Instance;
+
+    /// <summary>Opt-in NativeAOT crash reporter seam (defaults to allocation-free <see cref="NullCrashReporter.Instance"/>).</summary>
+    IRaviaCrashReporter CrashReporter => NullCrashReporter.Instance;
+
     /// <summary>
     /// Attempts to resolve <typeparamref name="TService"/> in O(1) time with 0 B steady-state GC,
     /// zero reflection, and zero boxing.
@@ -313,6 +322,15 @@ public sealed partial class RaviaBridgeServices : IRaviaBridge, IServiceProvider
 
     /// <inheritdoc />
     public IAccessibilityAnnouncer AccessibilityAnnouncer => GetBuiltIn<IAccessibilityAnnouncer>(UnsupportedAccessibilityAnnouncer.Instance);
+
+    /// <inheritdoc />
+    public IRestorationState Restoration => GetBuiltIn<IRestorationState>(UnsupportedRestorationState.Instance);
+
+    /// <inheritdoc />
+    public IBackgroundTasks BackgroundTasks => GetBuiltIn<IBackgroundTasks>(UnsupportedBackgroundTasks.Instance);
+
+    /// <inheritdoc />
+    public IRaviaCrashReporter CrashReporter => GetBuiltIn<IRaviaCrashReporter>(NullCrashReporter.Instance);
 
     private void SeedBuiltIn<TService>(TService? instance, Func<TService>? factory)
         where TService : class

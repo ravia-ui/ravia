@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 3b (`E3b` / `M8d.2b`) Implemented (awaiting fresh-context review & landing) — next: `M11` Waves 4a–4b (`E4a`, `E4b`) |
+| **Status** | ✅ Wave 3b (`E3b`) & Wave 4a (`E4a` / `M11b`) Complete — next: `M11` Wave 4b (`E4b`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/buildTransitive/` (for `E4a` `M11b` CNG & Config Plugins after `M8`), `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/` (`llms.txt`), `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -25,7 +25,7 @@
 - [x] **Wave 3b (`E3b` — `M8d.2b`): IDE Frame/VRAM/HTTP Profilers, On-Device `#if DEBUG` Mobile Dev Menu / `0 B GC` Perf Pill, `learn/llms.txt`, `ravia analyze-size` & OS Dialog E2E Helpers**
   - Extend `Ravia.Diagnostics` + Rider & VS Code panels with Frame-Phase timing & Memoization-Miss attribution ("Why did this component re-render?"), live GPU VRAM breakdown, Debug-only `HttpClient` `DelegatingHandler` network inspector, `ravia analyze-size` NativeAOT binary attribution, and `XCUITest`/`uiautomator` native OS permission-dialog helpers in `ravia devices`.
   - **Expo-Grade Mobile Debug HUD & `llms.txt` Fold-In:** Add an `#if DEBUG` **On-Device Mobile Dev Menu Gesture (3-finger long-press / `Cmd+Shift+D`) & Floating Live Perf Pill (`120 fps · ms · 0 B GC · MiB · draws`)** rendered via `ArenaOverlayCheckpoint` (`0 B` steady-state GC, stripped to `0 B` in Release via `Ravia.Diagnostics.IsSupported = false`) with 1-tap Box-Model Pick, Light/Dark/High-Contrast, LTR/RTL, Text Scale, and Error/Network drawer for touchscreens without an `F12` key; plus emit **`llms.txt` & `llms-full.txt`** during `make docs` (`learn/`) from compile-checked guides + `ravia schema`.
-- [ ] **Wave 4a (`E4a` — `M11b`): Zero-`Platforms/` CNG Entrypoint Synthesis & `<RaviaPermission>` / `<RaviaDeepLink>` MSBuild Config Plugins**
+- [x] **Wave 4a (`E4a` — `M11b`): Zero-`Platforms/` CNG Entrypoint Synthesis & `<RaviaPermission>` / `<RaviaDeepLink>` MSBuild Config Plugins**
   - Let apps omit `Platforms/{Desktop,iOS,Android}` completely: synthesize `obj/` Desktop/Web `Main`, iOS `AppDelegate`/`Main`, and Android `MainActivity` (auto-wiring `MauiEssentialsBridge.Init` & `OnRequestPermissionsResult`) from a single cross-platform `App.cs` whenever custom `Platforms/*` files are absent (`Platforms/` stays supported as an optional eject override).
   - Synthesize `obj/.../Info.plist` & `AndroidManifest.xml` from `<RaviaPermission Include="..." UsageDescription="..." />` and `<RaviaDeepLink Scheme="..." Host="..." />`, wire `buildTransitive` `<RaviaRequiredPermission>` contributors across `Ravia.*` plugins with compile-time `RAV060` validation on missing iOS `UsageDescription`s, and update `dotnet new ravia` to the clean `Platforms/`-free layout.
 - [ ] **Wave 4b (`E4b` — `M11f`): `ravia add <feature>`, `ravia package ios|android`, `ravia routes --well-known` & LAN Wi-Fi QR Debug Pairing**

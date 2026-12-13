@@ -14,6 +14,8 @@
                 Class="@(_tab == 3 ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">BillingLab</Button>
         <Button OnClick="@ShowPushLab" AriaLabel="PushLab Tab"
                 Class="@(_tab == 4 ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">PushLab</Button>
+        <Button OnClick="@ShowLifecycleLab" AriaLabel="LifecycleLab Tab"
+                Class="@(_tab == 5 ? "px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white" : "px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary")">LifecycleLab</Button>
     </Row>
 
     @if (_tab == 1)
@@ -31,6 +33,10 @@
     else if (_tab == 4)
     {
         <PushLab />
+    }
+    else if (_tab == 5)
+    {
+        <LifecycleLab />
     }
     else
     {

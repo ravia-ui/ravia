@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
+    <ProjectReference Include="../../src/Ravia.Navigation/Ravia.Navigation.csproj" />
     <ProjectReference Include="../../src/Ravia.RichText/Ravia.RichText.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera/Ravia.Camera.csproj" />
     <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />

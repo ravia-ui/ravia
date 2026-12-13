@@ -13,7 +13,7 @@ public readonly record struct ShellBranch(string Id, string InitialPath);
 /// <see cref="ICanDeactivate"/> leave guards on branch switches and deep links, and routing deep links to
 /// their owning branch with <see cref="RouteOptions.ParentPath"/> fallback.
 /// </summary>
-public sealed class ShellNavigationController : RaviaObservable, IDisposable
+public sealed partial class ShellNavigationController : RaviaObservable, IDisposable
 {
     private readonly RouteRegistry _registry;
     private readonly ShellBranch[] _branches;

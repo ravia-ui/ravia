@@ -9,6 +9,7 @@ internal enum AnimationSlotScope : byte
     Imperative = 0,
     Transition = 1,
     PresetLoop = 2,
+    ImageCrossfade = 3,
 }
 
 /// <summary>

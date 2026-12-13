@@ -1,0 +1,69 @@
+@namespace Ravia.Samples.M8c2a
+@using Ravia
+
+<Col Class="w-full flex-1 min-h-0 gap-3" AriaLabel="Lifecycle Lab">
+    <Row Class="shrink-0 items-center justify-between gap-2">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">LifecycleLab — Restoration, Background Tasks &amp; Crash Hooks (D3c)</Text>
+            <Text Class="text-xs text-secondary">@($"restoration={_restorationStatus} · bgTasks={_bgStatus} · crash={_crashStatus}")</Text>
+        </Col>
+        <Button OnClick="@SimulateProcessDeath" AriaLabel="Simulate Process Death"
+                Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">Simulate Process Death</Button>
+    </Row>
+
+    <Row Class="flex-1 min-h-0 gap-3">
+        <Col Class="flex-1 min-w-0 gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+            <Text Class="text-sm font-semibold text-primary">1. IRestorationState (Nav + Scroll + Draft)</Text>
+            <Text Class="text-xs text-secondary">@($"Route: {_nav.CurrentPath} (depth={_nav.Depth}) · ScrollY={_scroll.OffsetY:F0}")</Text>
+            <Row Class="shrink-0 items-center gap-2">
+                <Button OnClick="@PushItem" AriaLabel="Push Item Route" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary">Push /item/42</Button>
+                <Button OnClick="@PushCheckout" AriaLabel="Push Checkout Route" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary">Push /checkout</Button>
+                <Button OnClick="@PopRoute" AriaLabel="Pop Route" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary">Pop</Button>
+                <Button OnClick="@ScrollDown" AriaLabel="Scroll To 240" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary">Scroll Y=240</Button>
+            </Row>
+            <TextInput @bind-Value="_draftNote" Placeholder="Delivery note draft (persisted on save)..." Class="p-2 rounded border border-subtle text-xs" />
+            <ScrollView Controller="@_scroll" Class="flex-1 min-h-0 w-full rounded-lg border border-subtle p-2">
+                <Col Class="gap-2">
+                    @for (int i = 1; i <= 20; i++)
+                    {
+                        <Box Class="p-2 rounded bg-surface border border-subtle">
+                            <Text Class="text-xs text-primary">@($"Restorable feed item #{i} — route {_nav.CurrentPath}")</Text>
+                        </Box>
+                    }
+                </Col>
+            </ScrollView>
+        </Col>
+
+        <Col Class="w-[320px] shrink-0 gap-3">
+            <Col Class="gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">2. IBackgroundTasks</Text>
+                <Row Class="gap-2">
+                    <Button OnClick="@ScheduleRefresh" AriaLabel="Schedule Refresh" Class="px-3 h-8 bg-accent rounded-lg text-xs font-semibold text-white">Schedule</Button>
+                    <Button OnClick="@CancelRefresh" AriaLabel="Cancel Refresh" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary">Cancel</Button>
+                </Row>
+                <Text Class="text-xs text-secondary">@_bgDetail</Text>
+            </Col>
+
+            <Col Class="flex-1 min-h-0 gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+                <Text Class="text-sm font-semibold text-primary">3. IRaviaCrashReporter &amp; ErrorBoundary</Text>
+                <Row Class="gap-2 flex-wrap">
+                    <Button OnClick="@AddBreadcrumb" AriaLabel="Add Breadcrumb" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary">Breadcrumb</Button>
+                    <Button OnClick="@TriggerHandledCrash" AriaLabel="Trigger Crash Report" Class="px-3 h-8 bg-accent rounded-lg text-xs font-semibold text-white">Capture Fault</Button>
+                    <Button OnClick="@TripErrorBoundary" AriaLabel="Trip ErrorBoundary" Class="px-3 h-8 bg-surface border border-subtle rounded-lg text-xs text-primary">Trip Boundary</Button>
+                </Row>
+                <ErrorBoundary RecoverKey="@_recoverKey" OnError="OnBoundaryError">
+                    <ChildContent>
+                        <FaultableLifecycleProbe ShouldFault="@_faultBoundary" />
+                    </ChildContent>
+                    <ErrorContent Context="ex">
+                        <Row Class="items-center justify-between gap-2 p-2 rounded-lg bg-surface border border-danger">
+                            <Text Class="text-xs text-primary truncate">@($"Boundary caught: {ex.Message}")</Text>
+                            <Button OnClick="@RecoverBoundary" AriaLabel="Recover ErrorBoundary" Class="px-2 h-7 bg-accent rounded text-xs font-semibold text-white">Recover</Button>
+                        </Row>
+                    </ErrorContent>
+                </ErrorBoundary>
+                <Text Class="text-xs text-secondary">@_crashDetail</Text>
+            </Col>
+        </Col>
+    </Row>
+</Col>

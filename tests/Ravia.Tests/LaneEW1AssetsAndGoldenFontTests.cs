@@ -686,21 +686,82 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
     {
         string repoRoot = LocateRepoRoot();
         string templateRoot = Path.Combine(repoRoot, "templates", "Ravia.Templates", "content", "ravia-app");
-        string starterCsproj = Path.Combine(templateRoot, "RaviaStarterApp", "RaviaStarterApp.csproj");
+        string starterDir = Path.Combine(templateRoot, "RaviaStarterApp");
+        string starterCsproj = Path.Combine(starterDir, "RaviaStarterApp.csproj");
         string m3aCsproj = Path.Combine(repoRoot, "samples", "Ravia.Samples.M3a", "Ravia.Samples.M3a.csproj");
 
         var stdout = new StringWriter();
         var stderr = new StringWriter();
 
-        // CPU-only --check must pass with 0 GPU invocations on both live template and M3a sample
-        int templateCheck = await AssetsCommand.RunAsync(
+        // Default single-project RaviaStarterApp is zero-Platforms: --check must strictly fail with actionable guidance before generate.
+        Assert.False(Directory.Exists(Path.Combine(starterDir, "Platforms")));
+        int zeroPlatformsCheck = await AssetsCommand.RunAsync(
             ["--check", "--project", starterCsproj],
             stdout,
             stderr,
             CancellationToken.None,
             rasterizerFactory: static () => throw new InvalidOperationException("No GPU in --check"));
-        Assert.True(templateCheck == 0, stderr.ToString());
+        Assert.Equal(1, zeroPlatformsCheck);
+        Assert.Contains("run 'ravia assets generate'", stderr.ToString() + stdout.ToString(), StringComparison.OrdinalIgnoreCase);
 
+        // Zero-Platforms RaviaStarterApp generate -> --check round-trip using a CPU mock ISvgAssetRasterizer.
+        string tempRoundTrip = Path.Combine(Path.GetTempPath(), "ravia_ew1_cng_rt_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            CopyDirectoryRecursive(starterDir, tempRoundTrip);
+            string tempStarterCsproj = Path.Combine(tempRoundTrip, "RaviaStarterApp.csproj");
+            var genOut = new StringWriter();
+            var genErr = new StringWriter();
+            int genExit = await AssetsCommand.RunAsync(
+                ["generate", "--project", tempStarterCsproj],
+                genOut,
+                genErr,
+                CancellationToken.None,
+                rasterizerFactory: static () => new CpuStubSvgAssetRasterizer());
+            Assert.True(genExit == 0, genErr.ToString());
+
+            var rtOut = new StringWriter();
+            var rtErr = new StringWriter();
+            int rtCheck = await AssetsCommand.RunAsync(
+                ["--check", "--project", tempStarterCsproj],
+                rtOut,
+                rtErr,
+                CancellationToken.None,
+                rasterizerFactory: static () => throw new InvalidOperationException("No GPU in --check"));
+            Assert.True(rtCheck == 0, rtErr.ToString());
+
+            // Split/ pre-generated workspace passes CPU-only --check with 0 GPU invocations.
+            string tempSplit = Path.Combine(tempRoundTrip, "split-ws");
+            Directory.CreateDirectory(tempSplit);
+            File.Copy(
+                Path.Combine(templateRoot, "Split", "RaviaStarterApp.Split.slnx"),
+                Path.Combine(tempSplit, "RaviaStarterApp.slnx"));
+            CopyDirectoryRecursive(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Shared"), Path.Combine(tempSplit, "RaviaStarterApp.Shared"));
+            CopyDirectoryRecursive(Path.Combine(starterDir, "Assets"), Path.Combine(tempSplit, "RaviaStarterApp.Shared", "Assets"));
+            CopyDirectoryRecursive(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Desktop"), Path.Combine(tempSplit, "RaviaStarterApp.Desktop"));
+            CopyDirectoryRecursive(Path.Combine(templateRoot, "Split", "RaviaStarterApp.iOS"), Path.Combine(tempSplit, "RaviaStarterApp.iOS"));
+            CopyDirectoryRecursive(Path.Combine(templateRoot, "Split", "RaviaStarterApp.Android"), Path.Combine(tempSplit, "RaviaStarterApp.Android"));
+
+            var splitOut = new StringWriter();
+            var splitErr = new StringWriter();
+            int splitCheck = await AssetsCommand.RunAsync(
+                ["--check", "--project", Path.Combine(tempSplit, "RaviaStarterApp.slnx")],
+                splitOut,
+                splitErr,
+                CancellationToken.None,
+                rasterizerFactory: static () => throw new InvalidOperationException("No GPU in --check"));
+            Assert.True(splitCheck == 0, splitErr.ToString());
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoundTrip))
+            {
+                Directory.Delete(tempRoundTrip, recursive: true);
+            }
+        }
+
+        stdout.GetStringBuilder().Clear();
+        stderr.GetStringBuilder().Clear();
         int m3aCheck = await AssetsCommand.RunAsync(
             ["--check", "--project", m3aCsproj],
             stdout,
@@ -709,24 +770,23 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
             rasterizerFactory: static () => throw new InvalidOperationException("No GPU in --check"));
         Assert.True(m3aCheck == 0, stderr.ToString());
 
-        // Bare net11.0-ios Remove + Include (avoiding doubled %(RecursiveDir) on Update) & XSAppIconAssets contract + template.json (split && !desktop-only)
+        // Centralized bare net11.0-ios Remove + Include & XSAppIconAssets contract live in Ravia.App.targets.
+        string appTargetsXml = File.ReadAllText(Path.Combine(repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets"));
+        Assert.Contains("<ImageAsset Remove=\"Platforms/iOS/Assets.xcassets/**/*\"", appTargetsXml, StringComparison.Ordinal);
+        Assert.Contains("<ImageAsset Include=\"Platforms/iOS/Assets.xcassets/**/*\"", appTargetsXml, StringComparison.Ordinal);
+        Assert.Contains("Platforms/iOS/Assets.xcassets/**/.DS_Store", appTargetsXml, StringComparison.Ordinal);
+        Assert.Contains("[MSBuild]::GetTargetPlatformIdentifier", appTargetsXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<ImageAsset Update=\"Platforms/iOS/Assets.xcassets/**/*\"", appTargetsXml, StringComparison.Ordinal);
+        Assert.Contains("LogicalName=\"Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)\"", appTargetsXml, StringComparison.Ordinal);
+        Assert.Contains("LogicalName=\"Resources/LaunchScreen.storyboard\"", appTargetsXml, StringComparison.Ordinal);
+
         string starterCsprojXml = File.ReadAllText(starterCsproj);
-        Assert.Contains("<ImageAsset Remove=\"Platforms/iOS/Assets.xcassets/**/*\" />", starterCsprojXml, StringComparison.Ordinal);
-        Assert.Contains("<ImageAsset Include=\"Platforms/iOS/Assets.xcassets/**/*\"", starterCsprojXml, StringComparison.Ordinal);
-        Assert.Contains("Platforms/iOS/Assets.xcassets/**/.DS_Store", starterCsprojXml, StringComparison.Ordinal);
-        Assert.Contains("[MSBuild]::GetTargetPlatformIdentifier", starterCsprojXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<ImageAsset Update=\"Platforms/iOS/Assets.xcassets/**/*\"", starterCsprojXml, StringComparison.Ordinal);
-        Assert.Contains("LogicalName=\"Assets.xcassets/%(RecursiveDir)%(Filename)%(Extension)\"", starterCsprojXml, StringComparison.Ordinal);
-        Assert.Contains("LogicalName=\"Resources/LaunchScreen.storyboard\"", starterCsprojXml, StringComparison.Ordinal);
         Assert.DoesNotContain("Microsoft.Maui.Controls", starterCsprojXml, StringComparison.OrdinalIgnoreCase);
 
-        string singlePlist = File.ReadAllText(Path.Combine(templateRoot, "RaviaStarterApp", "Platforms", "iOS", "Info.plist"));
         string splitPlist = File.ReadAllText(Path.Combine(templateRoot, "Split", "RaviaStarterApp.iOS", "Info.plist"));
-        Assert.Contains("XSAppIconAssets", singlePlist, StringComparison.Ordinal);
         Assert.Contains("XSAppIconAssets", splitPlist, StringComparison.Ordinal);
 
         string templateJson = File.ReadAllText(Path.Combine(templateRoot, ".template.config", "template.json"));
-        Assert.Contains("(split && !desktop-only)", templateJson, StringComparison.Ordinal);
         Assert.Contains("\"copyOnly\"", templateJson, StringComparison.Ordinal);
         Assert.Contains("\"**/*.png\"", templateJson, StringComparison.Ordinal);
         Assert.Contains("\"**/*.icns\"", templateJson, StringComparison.Ordinal);
@@ -741,6 +801,53 @@ public sealed class LaneEW1AssetsAndGoldenFontTests
                 Assert.DoesNotContain("AppCompat", content, StringComparison.OrdinalIgnoreCase);
             }
         }
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        foreach (string file in Directory.GetFiles(sourceDir))
+        {
+            File.Copy(file, Path.Combine(destDir, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (string dir in Directory.GetDirectories(sourceDir))
+        {
+            string name = Path.GetFileName(dir);
+            if (string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            CopyDirectoryRecursive(dir, Path.Combine(destDir, name));
+        }
+    }
+
+    private sealed class CpuStubSvgAssetRasterizer : ISvgAssetRasterizer
+    {
+        public byte[] RenderPng(
+            ReadOnlySpan<byte> svgUtf8Bytes,
+            int canvasSizePx,
+            int artworkBoxPx,
+            AssetCompositionKind composition,
+            byte bgR,
+            byte bgG,
+            byte bgB)
+        {
+            byte[] rgba = new byte[canvasSizePx * canvasSizePx * 4];
+            for (int i = 0; i < rgba.Length; i += 4)
+            {
+                rgba[i] = bgR;
+                rgba[i + 1] = bgG;
+                rgba[i + 2] = bgB;
+                rgba[i + 3] = 255;
+            }
+
+            return IcnsWriter.EncodeOpaqueRgb24Png(new RgbaImage(canvasSizePx, canvasSizePx, rgba), bgR, bgG, bgB);
+        }
+
+        public void Dispose() { }
     }
 
     // ── Must-Fail #6: Deterministic RaviaGoldenFont (400 vs 700, multiline \n, custom/0xFFFF, opt-out)

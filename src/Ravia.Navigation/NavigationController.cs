@@ -86,7 +86,7 @@ public interface INavigator
 /// parent-fallback back navigation, <see cref="ICanDeactivate"/> leave guards, awaitable typed results,
 /// and outgoing transition retention for <see cref="NavHost"/>.
 /// </summary>
-public sealed class NavigationController : RaviaObservable, INavigator, IDisposable
+public sealed partial class NavigationController : RaviaObservable, INavigator, IDisposable
 {
     private struct MountedRouteSlot
     {

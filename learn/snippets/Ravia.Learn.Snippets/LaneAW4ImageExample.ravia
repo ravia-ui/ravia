@@ -1,0 +1,17 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+
+<Col Class="w-full bg-app p-4 gap-y-3">
+    <Image Src="@_photoSource"
+           ThumbHash="@_thumbHash"
+           BlurHash="@_fallbackBlurHash"
+           TransitionMs="180"
+           Fit="ImageFit.Cover"
+           Gapless="true"
+           Placeholder="bg-surface-elevated"
+           Alt="Mountain sunset"
+           OnLoad="@HandlePhotoLoaded"
+           Class="w-full h-48 rounded-xl border border-subtle" />
+
+    <Text Class="text-xs text-secondary">@_status</Text>
+</Col>

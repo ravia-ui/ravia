@@ -37,6 +37,7 @@ public sealed class NowPlayingBinder : IDisposable
         _onCommand = OnCommand;
         _onState = OnStateChanged;
         _nowPlaying.EnabledCommands = commands;
+        _nowPlaying.BindPlayer(_player);
         _nowPlaying.CommandReceived += _onCommand;
         _player.StateChanged += _onState;
         Publish();
@@ -90,6 +91,7 @@ public sealed class NowPlayingBinder : IDisposable
         _nowPlaying.CommandReceived -= _onCommand;
         _player.StateChanged -= _onState;
         _nowPlaying.EnabledCommands = RemoteCommands.None;
+        _nowPlaying.BindPlayer(null);
         _nowPlaying.Clear();
     }
 

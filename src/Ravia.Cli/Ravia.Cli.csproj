@@ -15,9 +15,14 @@
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <IncludeSymbols>false</IncludeSymbols>
     <NoPackageAnalysis>true</NoPackageAnalysis>
+    <DefineConstants>$(DefineConstants);RAVIA_CLI_EMBEDDED_CATALOG</DefineConstants>
     <RaviaSkipNativeLib Condition="'$(RaviaPackNuGet)' == 'true'">true</RaviaSkipNativeLib>
     <_RaviaCliNativeOsxDylib>$(MSBuildThisFileDirectory)../../native/target/release/libravia_native.dylib</_RaviaCliNativeOsxDylib>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../Ravia.App/Cng/RaviaPermissionCatalog.cs" Link="Cng/RaviaPermissionCatalog.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Tests" />

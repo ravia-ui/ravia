@@ -43,7 +43,32 @@ internal static partial class AssetsGenerator
             VerifyMacOsAssets(plan, checkedFiles, failures);
         }
 
+        if (failures.Count > 0 && IsZeroPlatformsMissingAssets(plan))
+        {
+            failures.Insert(0, new AssetCheckFailure(
+                "assets",
+                "Platforms/",
+                "Platform assets have not been generated yet; run 'ravia assets generate' to materialize Platforms/ icon and splash assets."));
+        }
+
         return (checkedFiles, failures);
+    }
+
+    private static bool IsZeroPlatformsMissingAssets(AssetsGenerationPlan plan)
+    {
+        string baseDir = Directory.Exists(plan.DisplayRootPath)
+            ? plan.DisplayRootPath
+            : Path.GetDirectoryName(plan.DisplayRootPath) ?? Environment.CurrentDirectory;
+        string platformsDir = Path.Combine(baseDir, "Platforms");
+        if (Directory.Exists(platformsDir))
+        {
+            return false;
+        }
+
+        string platformsPrefix = platformsDir + Path.DirectorySeparatorChar;
+        return (plan.IosRootDir is not null && plan.IosRootDir.StartsWith(platformsPrefix, StringComparison.OrdinalIgnoreCase)) ||
+            (plan.AndroidRootDir is not null && plan.AndroidRootDir.StartsWith(platformsPrefix, StringComparison.OrdinalIgnoreCase)) ||
+            (plan.MacOsIcnsPath is not null && plan.MacOsIcnsPath.StartsWith(platformsPrefix, StringComparison.OrdinalIgnoreCase));
     }
 
     private static void VerifyIosAssets(

@@ -76,6 +76,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
     {
         _shutdownCts ??= new CancellationTokenSource();
         _appleHooks.AttachUiKit(application, Window);
+        InitializeBackgroundTasksBeforeLaunchCompletes();
 
         if (launchOptions is not null &&
             launchOptions.TryGetValue(UIApplication.LaunchOptionsUrlKey, out NSObject? rawUrl) &&
@@ -122,7 +123,9 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
     internal UIWindow AttachWindowScene(
         UIWindowScene windowScene,
         UIApplication application,
-        UISceneConnectionOptions? connectionOptions = null)
+        UISceneConnectionOptions? connectionOptions = null,
+        string? scenePersistentIdentifier = null,
+        NSUserActivity? stateRestorationActivity = null)
     {
         if (Window is not null)
         {
@@ -156,7 +159,8 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         Window.MakeKeyAndVisible();
         _appleHooks.AttachUiKit(application, Window);
 
-        RaviaAppConfiguration? appConfig = TryBuildAppConfiguration();
+        RaviaAppConfiguration? appConfig = GetOrBuildAppConfiguration();
+        InitializeRestorationSourceForScene(scenePersistentIdentifier, stateRestorationActivity, appConfig);
         ulong imageBudget = appConfig is { MaxImageCacheBytes: > 0 } ? appConfig.MaxImageCacheBytes : MaxImageCacheBytes;
         ulong viewportBudget = appConfig is { MaxViewportBytes: > 0 } ? appConfig.MaxViewportBytes : MaxViewportBytes;
         ulong videoBudget = appConfig is { MaxVideoBytes: > 0 } ? appConfig.MaxVideoBytes : MaxVideoBytes;
@@ -187,6 +191,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         var hostContext = new IosBridgeHostContext(Window, _rootView, application, _appleHooks, _shutdownCts.Token);
         _externalTextures = new ExternalTextureHost(hostContext.TryPostMainThreadAction, stagingBudget);
         hostContext.AttachExternalTextureHost(_externalTextures);
+        hostContext.AttachRestorationHostSource(_restorationSource);
 
         Func<IImageFetcher>? imageFetcherFactory = ImageFetcherFactory;
         Func<IVideoPlayerFactory>? videoPlayerFactory = VideoPlayerFactory;
@@ -196,6 +201,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         {
             RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
                 bridgeServices,
@@ -213,6 +219,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             {
                 rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
                 rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+                RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
             }
         }
         else
@@ -220,6 +227,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+            RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
             _bridge = bridgeServices;
         }
 
@@ -339,6 +347,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             _shutdownCts.Token,
             diagSession is null ? null : diagSession.RecordRuntimeError);
         SynchronizationContext.SetSynchronizationContext(_uiSyncContext);
+        AttachLifecycleCrashHooksAndActiveServices(appConfig);
 
         _displayLink.RequestFrame();
         return Window;
@@ -346,6 +355,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
     internal void HandleDidEnterBackground()
     {
+        NotifyRestorationBackground();
         _touchRecognizer?.Reset();
         _displayLink?.Pause();
         _controller?.HandleLifecycleChanged(AppLifecycleState.Background);
@@ -353,6 +363,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
 
     internal void HandleWillEnterForeground()
     {
+        NotifyRestorationForeground();
         _metalView?.SyncAccessibilityPreferences(renderIfDirty: false);
         _controller?.HandleLifecycleChanged(AppLifecycleState.Active);
         _displayLink?.RequestFrame();
@@ -662,6 +673,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
     public override void WillTerminate(UIApplication application)
     {
         _shutdownCts?.Cancel();
+        DisposeLifecycleD3c();
         _controller?.ReleaseDiagnosticsResources();
         _scene?.UnmountScene();
         _scene?.DetachWakeup();
@@ -795,8 +807,11 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         CancellationToken shutdownToken) : IBridgeHostContext
     {
         private IExternalTextureHost? _externalTextureHost;
+        private IRestorationHostSource? _restorationHostSource;
 
         public void AttachExternalTextureHost(IExternalTextureHost? host) => _externalTextureHost = host;
+
+        public void AttachRestorationHostSource(IRestorationHostSource? source) => _restorationHostSource = source;
 
         public nint WindowHandle => window.Handle.Handle;
         public nint ViewHandle => view.Handle.Handle;
@@ -850,6 +865,12 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             if (_externalTextureHost is TExtension extTex)
             {
                 extension = extTex;
+                return true;
+            }
+
+            if (_restorationHostSource is TExtension restSrc)
+            {
+                extension = restSrc;
                 return true;
             }
 
