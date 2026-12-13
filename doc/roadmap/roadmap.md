@@ -269,7 +269,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** Shared `.ravia` apps render unbundled CJK + RTL Arabic/Hebrew with compiled CLDR plurals at `0 B` GC across macOS/iOS/Android, support generic `@typeparam` `.ravia` components and multi-window desktop UX, and run in the browser on both `Ravia.Web` and `Ravia.WebGpu`.
 
-*Status: 🟡 **In progress** ([`lanes/README.md`](lanes/README.md) — **`A1` (`M7a.1`) + `B1` (`M7b.1`) shipped & gate-verified**; Wave 2 `A2`/`B2`/`D2` next).*
+*Status: ✅ **Done** ([`lanes/README.md`](lanes/README.md) — `A1` `716f3a7`, `B1` `ddf6a41`, Pre-Wave-2 ABI `089f2b7`, `A2`+`B2` `0d57232`, `D2` `f8df7ea`, and `B3` `7a4ac5b` all shipped on `main`).*
 
 ---
 
@@ -291,7 +291,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** Commercial multi-platform apps (`pt_app`, `Spotgide`, `gastro-support`) build, hot-reload via `ravia run --watch`, monetize/authenticate/notify via first-party `Ravia.*` packages, survive mobile background eviction with state restored, and package into signed macOS `.app`/`.dmg`, iOS `.ipa`, Android `.aab`, and Web bundles.
 
-*Status: 🟡 **In progress** ([`lanes/`](lanes/README.md) — Wave 2B (`C2`/`D2`/`E2`, `f8df7ea`), Wave 3A (`A3`, `7a4ac5b`), Wave 3B Part 1 (`C3a`+`E3a`, `a7289eb`), and Wave 3B Part 2 (`C3b`+`D3a`, `a7f9c4b`) shipped on `main`; Wave 3B Part 3 (`D3b`/`D3c` + `E3b`, alongside `M11a` `B4` in free `Lane B`) remains).*
+*Status: ✅ **Done** ([`lanes/`](lanes/README.md) — Wave 2B (`C2`/`D2`/`E2`, `f8df7ea`), Wave 3A (`A3`, `7a4ac5b`), Wave 3B.1 (`C3a`+`E3a`, `a7289eb`), Wave 3B.2 (`C3b`+`D3a`, `a7f9c4b`), Wave 3B.3 (`D3b`+`E3b`, `fbe8df2`), and Wave 4A (`D3c`, `e4d1340`) all shipped on `main`).*
 
 ---
 
@@ -328,7 +328,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** a shared `.ravia` app builds a three.js-style scene (glTF model with PBR + IBL + shadows, `OrbitControls`, raycast-picked `<Html>` labels, skinned animation crossfades, 10k+ instances) that runs on macOS, iOS, and Android at `0 B` steady-state GC and `0.0%` idle CPU when nothing animates, with golden images within tolerance of three.js r186 references. The same `.ravia` sources run in browsers through the real-three.js adapter. The *three.js → Ravia.Three* guide and the API coverage matrix are published, with Tier 1 fully implemented.
 
-*Status: 🟡 **In progress** (`F0a` committed `48e150d`, `F0b` staged on `main`; [`milestones/m10.md`](milestones/m10.md) — independent non-blocking track).*
+*Status: 🟡 **In progress** (`F0a` `48e150d`, `F0b` `0802f95`, `F1a` `75f028d`, `F1b-1` `f1a96a5`; [`milestones/m10.md`](milestones/m10.md) — independent non-blocking track).*
 
 ---
 
@@ -356,7 +356,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** A freshly scaffolded `dotnet new ravia` app contains **zero `Platforms/` boilerplate**, declares `@page` routes + `<RaviaPermission>` / `<RaviaDeepLink>` items declaratively with compile-time `RAV060`/`RAV061` validation and `Routes.*` helpers, cross-fades `ThumbHash` `<Image>` placeholders at `0 B` GC, embeds a local `ravia-asset://` `<WebView>` widget with typed `JsonTypeInfo<T>` messages, authors a federated Swift/Kotlin plugin via `[RaviaNativeModule]` with zero hand-written `unsafe` C-ABI/JNI glue, and packages across macOS, iOS, and Android via `ravia package`.
 
-*Status: ⬜ **Planned** ([`milestones/m11.md`](milestones/m11.md) & [`lanes/`](lanes/README.md) — `M11a` `B4` ready immediately in free `Lane B` alongside `M8` Wave 3B Part 3; `M11` Waves 1–2 follow immediately after `M8` closes).*
+*Status: 🟡 **In progress** ([`milestones/m11.md`](milestones/m11.md) & [`lanes/`](lanes/README.md) — `M11a.1` `B4` (`fbe8df2`), `M11b` `E4a` (`e4d1340`), and `M11d` `A4` (`e4d1340`) ✅ shipped on `main`; Wave 4B (`C4` + `D4a` + `B5`/`E4b`) next).*
 
 ---
 
