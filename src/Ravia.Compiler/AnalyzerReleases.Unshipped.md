@@ -40,3 +40,10 @@ RAV047 | Ravia.Razor | Error | Unable to infer or disambiguate generic type argu
 RAV048 | Ravia.Razor | Error | Invalid, duplicate, circular, or non-RaviaComponent @inherits base class
 RAV049 | Ravia.Razor | Error | Invalid @ref attribute target or usage on a built-in primitive element
 RAV061 | Ravia.Routing | Error | Invalid @page route template, parameter/option mismatch, duplicate route, cycle, or navigation literal
+RAV070 | Ravia.NativeModule | Error | Invalid [RaviaNativeModule] class declaration (must be non-generic, non-static partial class)
+RAV071 | Ravia.NativeModule | Error | [RaviaNativeModule] requires AllowUnsafeBlocks=true for zero-GC FFI and [UnmanagedCallersOnly]
+RAV072 | Ravia.NativeModule | Error | Unsupported parameter, return, or event payload type in [RaviaNativeMethod] or [RaviaNativeEvent]
+RAV073 | Ravia.NativeModule | Error | Duplicate Apple C entry point or Android JNI method signature within [RaviaNativeModule]
+RAV074 | Ravia.NativeModule | Error | Invalid [RaviaNativeModule] name, library, JNI class, pool capacity, or event signature
+RAV075 | Ravia.NativeModule | Error | [RaviaNativeMethod] or [RaviaNativeEvent] must be declared on a non-static partial method
+RAV076 | Ravia.NativeModule | Warning | Synchronous [RaviaNativeMethod] declares a CancellationToken that cannot cancel in-flight native calls

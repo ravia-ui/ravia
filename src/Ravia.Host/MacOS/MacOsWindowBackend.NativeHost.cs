@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Ravia.Bridge;
 
 namespace Ravia.Host.MacOS;
 
@@ -122,7 +123,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         if (IsInteractiveOverlay(surface, out nint overlayView))
         {
-            AttachOverlay(hostId, overlayView);
+            AttachOverlay(hostId, overlayView, surface as INativeOverlayOcclusionListener);
             surface.OnAttached(_view);
             return;
         }
@@ -336,6 +337,8 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         public void OnNativeHostsSynced(FrameArena arena, bool transparentSwapchainActive) =>
             owner.OnNativeHostsSyncedInternal(arena, transparentSwapchainActive);
+
+        public void OnFramePresented() => owner.OnOverlayFramePresentedInternal();
 
         public void SetUnderlayModeActive(bool active) => owner.RequestUnderlayMode(active);
 

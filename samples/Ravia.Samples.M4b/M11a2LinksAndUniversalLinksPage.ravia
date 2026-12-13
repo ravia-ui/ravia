@@ -1,0 +1,95 @@
+@page "/links-and-universal-links"
+@attribute [RouteOptions(BranchId = "links")]
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<ScrollView Class="flex-1 p-6">
+    <Col Class="gap-4">
+        <Col Class="gap-1">
+            <Text Class="text-xl font-bold text-primary">M11a.2 Declarative Link, NavLink &amp; Universal Links</Text>
+            <Text Class="text-sm text-secondary">@($"Active route: {ActiveRouteDisplay} | Filter: {Filter ?? "all"} | Unsaved guard: {(HasUnsavedDraft ? "ON" : "OFF")}")</Text>
+        </Col>
+
+        <Box Class="p-4 rounded-lg bg-surface-elevated border border-subtle">
+            <Col Class="gap-3">
+                <Text Class="text-sm font-semibold text-primary">Declarative &lt;NavLink&gt; &amp; &lt;Link&gt; Navigation Bar</Text>
+                <Row Class="flex-wrap gap-2 items-center">
+                    <NavLink To="@Routes.M11a2LinksAndUniversalLinksPage()"
+                             Text="Overview"
+                             Icon="@RaviaIcon.Home"
+                             Exact="true"
+                             Class="px-3 py-2 rounded-lg text-sm text-secondary"
+                             ActiveStyle="@ActiveNavPillStyle"
+                             ActiveClass="bg-badge text-badge font-semibold"
+                             AriaLabel="Links Overview"
+                             TestId="navlink-overview" />
+
+                    <NavLink To="@Routes.M11a2LinksAndUniversalLinksPage(filter: "aot")"
+                             Text="AOT Filter"
+                             Icon="@RaviaIcon.Filter"
+                             Replace="true"
+                             Class="px-3 py-2 rounded-lg text-sm text-secondary"
+                             ActiveStyle="@ActiveNavPillStyle"
+                             AriaLabel="Filter AOT"
+                             TestId="navlink-filter-aot" />
+
+                    <NavLink To="@Routes.M11a2LinksAndUniversalLinksPage(filter: "universal")"
+                             Replace="true"
+                             Class="px-3 py-2 rounded-lg"
+                             AriaLabel="Universal Filter"
+                             TestId="navlink-filter-universal">
+                        <ActiveContent Context="isActive">
+                            <Text Class="@(isActive ? "text-sm font-semibold text-badge" : "text-sm text-primary")">Universal Filter</Text>
+                        </ActiveContent>
+                    </NavLink>
+
+                    <Link To="@Routes.M11a1TypedRoutesPage()"
+                          Text="Typed Routes Branch"
+                          Icon="@RaviaIcon.ExternalLink"
+                          PreserveBranchStack="true"
+                          Class="px-3 py-2 rounded-lg text-sm text-primary bg-surface border border-subtle"
+                          AriaLabel="Open Typed Routes Branch"
+                          TestId="link-typed-routes-branch" />
+
+                    <Link To="@Routes.M11a1NoteInspectorPage(42, viewMode: M11a1NoteViewMode.Edit)"
+                          Text="Note #42 (Edit)"
+                          Class="px-3 py-2 rounded-lg text-sm text-primary bg-surface border border-subtle"
+                          AriaLabel="Open Note 42 Edit"
+                          TestId="link-note-42" />
+                </Row>
+            </Col>
+        </Box>
+
+        <Box Class="p-4 rounded-lg bg-surface-elevated border border-subtle">
+            <Col Class="gap-3">
+                <Text Class="text-sm font-semibold text-primary">Universal Links &amp; Leave Guard Simulator</Text>
+                <Text Class="text-xs text-secondary">@($"Last event: {LastDeepLinkStatus}")</Text>
+                <Row Class="flex-wrap gap-2 items-center">
+                    <Button Class="px-3 py-2.5 min-h-11 min-w-11 rounded-lg bg-badge border border-badge"
+                            OnClick="SimulateHttpsUniversalLink"
+                            TestId="btn-sim-https">
+                        <Text Class="text-sm font-semibold text-badge">Simulate HTTPS Universal Link</Text>
+                    </Button>
+
+                    <Button Class="px-3 py-2.5 min-h-11 min-w-11 rounded-lg bg-surface border border-subtle"
+                            OnClick="SimulateCustomSchemeDeepLink"
+                            TestId="btn-sim-custom">
+                        <Text Class="text-sm font-semibold text-primary">Simulate myapp:// Note #7</Text>
+                    </Button>
+
+                    <Button Class="px-3 py-2.5 min-h-11 min-w-11 rounded-lg bg-surface border border-subtle"
+                            OnClick="SimulateBlockedTraversalLink"
+                            TestId="btn-sim-traversal">
+                        <Text Class="text-sm font-semibold text-primary">Test /../ Traversal Block</Text>
+                    </Button>
+
+                    <Button Class="px-3 py-2.5 min-h-11 min-w-11 rounded-lg bg-surface border border-subtle"
+                            OnClick="ToggleUnsavedGuard"
+                            TestId="btn-toggle-guard">
+                        <Text Class="text-sm font-semibold text-primary">@(HasUnsavedDraft ? "Clear Leave Guard" : "Enable Leave Guard")</Text>
+                    </Button>
+                </Row>
+            </Col>
+        </Box>
+    </Col>
+</ScrollView>

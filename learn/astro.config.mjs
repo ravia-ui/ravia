@@ -69,6 +69,7 @@ export default defineConfig({
                 { label: 'Popover & Tooltip', slug: 'components/controls/overlays' },
                 { label: 'Navigation, Shells & Adaptive Overlays', slug: 'components/controls/navigation-and-overlays' },
                 { label: 'Compile-Time @page Typed Routing', slug: 'guides/typed-page-routing' },
+                { label: 'Declarative <Link>/<NavLink> & Universal Links', slug: 'guides/links-and-universal-links' },
                 { label: 'Form, Picker, Media & Validation Controls', slug: 'components/controls/form-and-media-controls' },
                 { label: 'Slivers & Core Form/Tab Controls', slug: 'guides/slivers-and-core-controls' },
                 { label: 'Pickers, Chips, Accordion, TreeView, Drawer & Submenus', slug: 'guides/pickers-trees-and-menus' },
@@ -82,6 +83,7 @@ export default defineConfig({
                 { label: 'GpuViewport & Custom WGSL', slug: 'components/controls/gpu-viewport' },
                 { label: 'Video & NativeHost', slug: 'components/controls/video-and-native-host' },
                 { label: 'WebView & Native Overlays', slug: 'guides/webview-and-native-overlays' },
+                { label: 'WebView Local Bundles (ravia-asset://) & Typed JSON RPC', slug: 'guides/webview-local-bundles-and-typed-rpc' },
                 { label: 'Camera: Photo, Video & Lenses', slug: 'guides/camera-photo-video-and-lenses' },
                 { label: 'Audio: SFX, Streaming & Mic Capture', slug: 'guides/audio-sfx-streaming-and-capture' },
                 { label: 'Billing & Push Notifications', slug: 'guides/billing-and-push-notifications' },
@@ -151,6 +153,7 @@ export default defineConfig({
             { label: 'Tier-1: Portable Component Libraries', slug: 'authoring/tier1-component-libraries' },
             { label: 'Tier-2: GPU, Canvas & NativeHost Controls', slug: 'authoring/tier2-gpu-canvas-controls' },
             { label: 'Tier-3: Federated Native Plugins (Swift/Kotlin/Rust)', slug: 'authoring/tier3-native-plugins' },
+            { label: '[RaviaNativeModule] Swift & Kotlin Codegen', slug: 'guides/native-module-codegen' },
           ],
         },
         {

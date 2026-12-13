@@ -96,6 +96,10 @@ public sealed partial class NavHost : RaviaComponent, IBackHandler, IEdgePanHand
         Observe(ref _observedController, Controller);
         RegisterBackHandler(this);
         RegisterEdgePanHandler(this);
+        if (Bridge.TryGetService<UniversalLinkCoordinator>(out UniversalLinkCoordinator? coordinator))
+        {
+            _ = coordinator.EnsureBound(Bridge.DeepLinks);
+        }
     }
 
     /// <inheritdoc />

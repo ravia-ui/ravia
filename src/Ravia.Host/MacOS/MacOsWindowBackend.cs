@@ -761,6 +761,7 @@ internal sealed unsafe partial class MacOsWindowBackend : INativeWindowBackend
             _primaryPressed = false;
             _secondaryPressed = false;
             _ctrlSecondaryClickActive = false;
+            ResetOverlayInputStateOnResignKey();
             _onWindowResignKey?.Invoke();
         }
         finally

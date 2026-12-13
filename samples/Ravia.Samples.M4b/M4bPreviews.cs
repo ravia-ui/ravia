@@ -73,4 +73,15 @@ public static class M4bPreviews
     /// <summary>Compile-time <c>@page</c> typed router, <c>Routes.*</c> builders &amp; query binding showcase (M11a.1).</summary>
     [RaviaPreview(Name = "M11a1TypedRoutes", Group = "M11a1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreateTypedRoutesPreview() => new M11a1TypedRoutesPage();
+
+    /// <summary>Declarative <see cref="Link"/>, <see cref="NavLink"/>, typed <see cref="RouteTarget"/> &amp; Universal Links showcase (M11a.2).</summary>
+    [RaviaPreview(Name = "M11a2LinksAndUniversalLinks", Group = "M11a2", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateLinksAndUniversalLinksPreview()
+    {
+        RouteRegistry routes = new RouteRegistry()
+            .MapModule(new DemoRouteModule())
+            .UseGeneratedRoutes();
+        var nav = new NavigationController(routes, Routes.M11a2LinksAndUniversalLinksPage());
+        return new NavHost { Controller = nav };
+    }
 }

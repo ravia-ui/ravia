@@ -9,6 +9,7 @@ namespace Ravia.Navigation;
 public sealed class ShellNavHost : RaviaComponent
 {
     private const uint BranchNavHostCallSiteId = 1u;
+    private const uint CascadingShellCallSiteId = 2u;
 
     private ShellNavigationController? _observedController;
 
@@ -40,6 +41,10 @@ public sealed class ShellNavHost : RaviaComponent
     protected override void OnInitialized()
     {
         Observe(ref _observedController, Controller);
+        if (Bridge.TryGetService<UniversalLinkCoordinator>(out UniversalLinkCoordinator? coordinator))
+        {
+            _ = coordinator.EnsureBound(Bridge.DeepLinks);
+        }
     }
 
     /// <inheritdoc />
@@ -70,6 +75,14 @@ public sealed class ShellNavHost : RaviaComponent
         ShellNavigationController? shell = Controller;
         if (shell is not null)
         {
+            using CascadingValueScope<ShellNavigationController> shellScope = b.PushCascadingValue(
+                selfId,
+                CascadingShellCallSiteId,
+                0u,
+                in shell,
+                name: null,
+                isFixed: false);
+
             int selected = shell.SelectedBranchIndex;
             int count = shell.BranchCount;
             for (int i = 0; i < count; i++)

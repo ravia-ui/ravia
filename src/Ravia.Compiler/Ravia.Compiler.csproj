@@ -21,8 +21,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Cli" />
+    <InternalsVisibleTo Include="Ravia.Compiler.Tests" />
     <InternalsVisibleTo Include="Ravia.LanguageServer" />
     <InternalsVisibleTo Include="Ravia.LanguageServer.Tests" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
 
   <ItemGroup>

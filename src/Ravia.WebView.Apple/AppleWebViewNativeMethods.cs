@@ -26,6 +26,9 @@ public static partial class AppleWebViewNativeMethods
         "ravia_webview_apple_stop",
         "ravia_webview_apple_evaluate",
         "ravia_webview_apple_post_message",
+        "ravia_webview_apple_respond_asset",
+        "ravia_webview_apple_take_snapshot",
+        "ravia_webview_apple_clear_site_data",
         "ravia_webview_apple_destroy",
     ];
 
@@ -115,11 +118,17 @@ public static partial class AppleWebViewNativeMethods
         byte* userAgent,
         int userAgentLength,
         int inspectable,
+        int ephemeral,
+        int cookiePolicy,
+        int hasAssetBundles,
         byte* bootstrapScript,
         int bootstrapLength,
         nint eventCallback,
         nint navigationCallback,
         nint messageCallback,
+        nint assetCallback,
+        nint snapshotCallback,
+        nint clearDataCallback,
         nint userData);
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_webview_apple_get_view")]
@@ -148,6 +157,25 @@ public static partial class AppleWebViewNativeMethods
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_webview_apple_post_message")]
     internal static unsafe partial int PostMessage(ulong handle, byte* script, int length);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_webview_apple_respond_asset")]
+    internal static unsafe partial int RespondAsset(
+        ulong handle,
+        ulong taskId,
+        int statusCode,
+        byte* contentType,
+        int contentTypeLength,
+        byte* corsOrigin,
+        int corsOriginLength,
+        byte* data,
+        int dataLength,
+        long declaredLength);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_webview_apple_take_snapshot")]
+    internal static partial int TakeSnapshot(ulong handle, long requestId, int maxEdgePx);
+
+    [LibraryImport(LibraryName, EntryPoint = "ravia_webview_apple_clear_site_data")]
+    internal static partial int ClearSiteData(ulong handle, long requestId, int kindsMask);
 
     [LibraryImport(LibraryName, EntryPoint = "ravia_webview_apple_destroy")]
     internal static partial void Destroy(ulong handle);

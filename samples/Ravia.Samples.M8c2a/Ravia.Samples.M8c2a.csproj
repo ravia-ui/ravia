@@ -20,6 +20,10 @@
   <Import Project="../../src/Ravia.PushNotifications.Apple/buildTransitive/Ravia.PushNotifications.Apple.targets" />
 
   <ItemGroup>
+    <RaviaAsset Include="assets/weblab/**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
     <RuntimeHostConfigurationOption Include="System.GC.Concurrent" Value="false" />
   </ItemGroup>

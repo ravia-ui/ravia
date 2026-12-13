@@ -50,6 +50,18 @@
         </Row>
     }
 
+    <Row Class="items-center justify-between gap-2 px-3 py-1.5 bg-surface border border-subtle rounded-lg">
+        <Row Class="items-center gap-2">
+            <Text Class="text-xs font-semibold text-primary">Native Module (B5)</Text>
+            <Text Class="text-xs text-secondary">@_nativeModuleSummary</Text>
+        </Row>
+        <Button OnClick="@RunNativeModuleProbe"
+                AriaLabel="Run Native Module Self Check"
+                Class="px-2.5 h-7 bg-surface-elevated border border-subtle rounded-md text-xs text-primary">
+            Probe Native
+        </Button>
+    </Row>
+
     <GpuViewport Viewport="@_shaderViewport"
                  AriaLabel="Interactive Custom WGSL Viewport"
                  OnPointerDown="@HandleViewportDown(e)"

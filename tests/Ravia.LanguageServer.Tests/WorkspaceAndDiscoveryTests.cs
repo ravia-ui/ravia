@@ -894,6 +894,70 @@ public sealed class WorkspaceAndDiscoveryTests
         }
     }
 
+    [Fact]
+    public async Task DirectCompilationWorkspace_WithSiblingRaviaNativeModule_ResolvesAttributesWithoutErrors()
+    {
+        const string raviaMarkup = """
+            @namespace NativeIdeApp
+            @using Ravia
+            <Col><Text>Hello</Text></Col>
+            """;
+
+        const string siblingNativeModule = """
+            using System;
+            using System.Threading.Tasks;
+            using Ravia;
+
+            namespace NativeIdeApp;
+
+            [RaviaNativeModule(Name = "IdeDemo", AppleLibrary = "IdeDemoApple", AndroidClass = "dev/raviaui/IdeDemoFacade")]
+            public sealed partial class NativeIdeDemoModule
+            {
+                [RaviaNativeMethod]
+                public partial int Ping(int seed);
+
+                [RaviaNativeMethod]
+                public partial ValueTask<string> EchoAsync(string value);
+
+                [RaviaNativeEvent]
+                public partial EventSubscription Subscribe(Action<int> onTick);
+            }
+            """;
+
+        string raviaPath = Path.Combine(Path.GetTempPath(), "NativeIdeApp", "Main.ravia");
+        string csPath = Path.Combine(Path.GetTempPath(), "NativeIdeApp", "NativeIdeDemoModule.cs");
+        var store = new DocumentStore();
+        OpenDocument doc = store.Upsert(PositionMapper.FilePathToUri(raviaPath), 1, raviaMarkup);
+
+        using var workspace = new DirectCompilationWorkspace(
+            inMemoryCsFiles: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                [csPath] = siblingNativeModule,
+            });
+
+        SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(doc, ct: CancellationToken.None);
+        Assert.NotNull(snapshot);
+
+        Compilation compilation = snapshot!.SemanticModel.Compilation;
+        INamedTypeSymbol? attrSym = compilation.GetTypeByMetadataName("Ravia.RaviaNativeModuleAttribute");
+        INamedTypeSymbol? methodAttrSym = compilation.GetTypeByMetadataName("Ravia.RaviaNativeMethodAttribute");
+        INamedTypeSymbol? eventAttrSym = compilation.GetTypeByMetadataName("Ravia.RaviaNativeEventAttribute");
+        INamedTypeSymbol? moduleSym = compilation.GetTypeByMetadataName("NativeIdeApp.NativeIdeDemoModule");
+
+        Assert.NotNull(attrSym);
+        Assert.NotNull(methodAttrSym);
+        Assert.NotNull(eventAttrSym);
+        Assert.NotNull(moduleSym);
+        Assert.Contains(moduleSym!.GetAttributes(), a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, attrSym));
+
+        // Verify no CS0246 missing-attribute errors on the sibling [RaviaNativeModule] file (ignoring CS0246 on generated EventSubscription).
+        IEnumerable<Diagnostic> attrDiagnostics = compilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error &&
+                d.Location.SourceTree?.FilePath == csPath &&
+                d.GetMessage().Contains("RaviaNative", StringComparison.Ordinal));
+        Assert.Empty(attrDiagnostics);
+    }
+
     private static Task SendDidOpenAsync(LspTransport transport, string uri, string text, CancellationToken ct) =>
         transport.SendNotificationAsync(
             "textDocument/didOpen",

@@ -30,6 +30,12 @@ if (checkProfilers)
 }
 #endif
 
+bool checkNativeModule = Array.Exists(args, static a => string.Equals(a, "--check-native-module", StringComparison.Ordinal));
+if (checkNativeModule)
+{
+    return M11eNativeModuleSelfCheck.RunCli();
+}
+
 bool warmupOnly = Array.Exists(args, static a => string.Equals(a, "--warmup-shader-cache", StringComparison.Ordinal));
 if (warmupOnly)
 {
@@ -37,6 +43,11 @@ if (warmupOnly)
 }
 
 bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check", StringComparison.Ordinal));
+if (smokeCheck && !M11eNativeModuleSelfCheck.Verify().Passed)
+{
+    Console.Error.WriteLine("M11eNativeModuleSelfCheck failed during --smoke-check.");
+    return 1;
+}
 var options = new WindowOptions(
     Title: "Ravia UI — M3a Extensible <GpuViewport>",
     LogicalWidth: 1024f,

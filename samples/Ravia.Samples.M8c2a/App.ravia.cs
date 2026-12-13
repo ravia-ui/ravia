@@ -9,7 +9,17 @@ namespace Ravia.Samples.M8c2a;
 /// </summary>
 public partial class App
 {
-    private static readonly string[] s_bridgeOrigins = ["https://ravia.local"];
+    private const string LocalBundleUrl = "ravia-asset://weblab/index.html";
+
+    private static readonly IReadOnlyList<IWebViewAssetBundle> s_bundles =
+    [
+        EmbeddedWebViewAssetBundle.FromAssembly(
+            typeof(App).Assembly,
+            packageId: "weblab",
+            rootPrefix: "assets/weblab"),
+    ];
+
+    private static readonly string[] s_bridgeOrigins = ["ravia-asset://weblab", "https://ravia.local"];
 
     private readonly WebViewController _web = new();
     private string? _html;
@@ -18,9 +28,10 @@ public partial class App
     private bool _modalOpen;
     private bool _compact;
     private bool _hidden;
+    private bool _ephemeral;
     private int _modalClicks;
     private int _raviaClicks;
-    private int _pings;
+    private int _selectedPoint;
     private string _raviaNote = string.Empty;
     private string _lastMessage = "-";
     private string _lastIntercept = "-";
@@ -28,20 +39,13 @@ public partial class App
     private string _lastNavigation = "-";
 
     /// <summary>
-    /// Creates the lab, optionally starting at <paramref name="startUrl"/> instead of the inline lab page and on tab
-    /// <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab, 3 BillingLab, 4 PushLab).
+    /// Creates the lab, optionally starting at <paramref name="startUrl"/> instead of the embedded <c>weblab</c> bundle
+    /// and on tab <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab, 3 BillingLab, 4 PushLab, 5 LifecycleLab).
     /// </summary>
     public App(string? startUrl = null, int startTab = 0)
     {
         _tab = startTab is >= 0 and <= 5 ? startTab : 0;
-        if (startUrl is null)
-        {
-            _html = LabHtml;
-        }
-        else
-        {
-            _source = startUrl;
-        }
+        _source = startUrl ?? LocalBundleUrl;
     }
 
     // The status line is an inline @($"...") in App.ravia, formatted straight into the frame arena (0 B per frame);
@@ -117,6 +121,19 @@ public partial class App
 
     private void Reload() => _web.Reload();
 
+    private void LoadLocalBundle()
+    {
+        bool unchanged = string.Equals(_source, LocalBundleUrl, StringComparison.Ordinal) && _html is null;
+        _html = null;
+        _source = LocalBundleUrl;
+        if (unchanged)
+        {
+            _web.Navigate(LocalBundleUrl);
+        }
+
+        StateHasChanged();
+    }
+
     private void LoadLab()
     {
         // <WebView> reloads on its own when Html changes; an explicit reload is only needed when it is unchanged.
@@ -138,20 +155,38 @@ public partial class App
         StateHasChanged();
     }
 
-    private void PingPage()
+    private void SendTypedCommand()
     {
-        _pings++;
-        bool sent = _web.PostMessage($"ping #{_pings} from Ravia");
-        _lastMessage = sent ? $"sent ping #{_pings}" : "ping refused (origin not allowlisted)";
+        _selectedPoint = (_selectedPoint + 1) % 7;
+        bool sent = _web.PostJson(
+            new ChartCommand("highlight", _selectedPoint),
+            WebLabJsonContext.Default.ChartCommand);
+        _lastMessage = sent
+            ? $"sent ChartCommand(highlight, {_selectedPoint})"
+            : "RPC refused (origin not allowlisted)";
         StateHasChanged();
     }
 
-    private async void ReadTitle()
+    private void ToggleEphemeral()
     {
-        WebViewScriptResult result = await _web.EvaluateJavaScriptAsync("document.title + ' / ' + document.querySelectorAll('p').length + ' paragraphs'");
-        _lastEval = result.Succeeded ? result.Json ?? "null" : $"error: {result.Error}";
+        _ephemeral = !_ephemeral;
+        _lastMessage = _ephemeral ? "switched to ephemeral store" : "switched to default store";
         StateHasChanged();
     }
+
+    private void ClearSiteData() => RunAsync(async () =>
+    {
+        await _web.ClearSiteDataAsync(WebViewSiteDataKinds.Cache | WebViewSiteDataKinds.Cookies);
+        _lastMessage = "cleared cache + cookies";
+        StateHasChanged();
+    });
+
+    private void ReadTitle() => RunAsync(async () =>
+    {
+        WebViewScriptResult result = await _web.EvaluateJavaScriptAsync("document.title");
+        _lastEval = result.Succeeded ? result.Json ?? "null" : $"error: {result.Error}";
+        StateHasChanged();
+    });
 
     private void ToggleSize()
     {
@@ -184,7 +219,16 @@ public partial class App
 
     private void HandleMessage(WebViewMessage message)
     {
-        _lastMessage = $"{message.Origin}: {message.Body}";
+        if (message.TryDeserialize(WebLabJsonContext.Default.ChartSelectionEvent, out ChartSelectionEvent? evt))
+        {
+            _selectedPoint = evt.Index;
+            _lastMessage = $"{message.Origin}: selected #{evt.Index} = {evt.Value} ({evt.Source})";
+        }
+        else
+        {
+            _lastMessage = $"{message.Origin}: {message.Body}";
+        }
+
         StateHasChanged();
     }
 

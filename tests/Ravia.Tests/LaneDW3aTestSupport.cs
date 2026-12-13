@@ -105,6 +105,8 @@ internal sealed class RecordingOverlayBackend : INativeHostBackend, INativeOverl
     public int UpdateCount { get; private set; }
     public int DetachCount { get; private set; }
     public int SyncCount { get; private set; }
+    public int PresentedCount { get; private set; }
+    public Action? OnPresentedCallback { get; set; }
     public bool UnderlayModeActive { get; private set; }
     public bool LastTransparentActive { get; private set; }
     public bool TrueUnderlaysHidden { get; private set; }
@@ -173,6 +175,12 @@ internal sealed class RecordingOverlayBackend : INativeHostBackend, INativeOverl
             BlockerCount = blockers;
             RelevantBlockerMask = mask;
         }
+    }
+
+    public void OnFramePresented()
+    {
+        PresentedCount++;
+        OnPresentedCallback?.Invoke();
     }
 }
 

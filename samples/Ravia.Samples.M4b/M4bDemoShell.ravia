@@ -42,6 +42,7 @@
         new("pickers-trees-menus", "Pickers & Trees", RaviaIcon.Filter),
         new("lists-viewers-grid", "Lists, Viewers & Grid", RaviaIcon.Grid),
         new("typed-routes", "Typed Routes", RaviaIcon.File),
+        new("links", "Links & Deep Links", RaviaIcon.ExternalLink),
     ];
 
     [Parameter] public ShellNavigationController? Shell { get; set; }

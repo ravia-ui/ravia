@@ -12,6 +12,7 @@ internal static class RaviaDiagnostics
     private const string DiCategory = "Ravia.DI";
     private const string LocalizationCategory = "Ravia.Localization";
     private const string RoutingCategory = "Ravia.Routing";
+    private const string NativeModuleCategory = "Ravia.NativeModule";
 
     public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
         id: "RAV001",
@@ -293,6 +294,62 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidNativeModuleClass = new(
+        id: "RAV070",
+        title: "Invalid [RaviaNativeModule] type declaration",
+        messageFormat: "Invalid [RaviaNativeModule] type '{0}': {1}",
+        category: NativeModuleCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NativeModuleRequiresUnsafe = new(
+        id: "RAV071",
+        title: "[RaviaNativeModule] requires AllowUnsafeBlocks",
+        messageFormat: "[RaviaNativeModule] '{0}' requires '<AllowUnsafeBlocks>true</AllowUnsafeBlocks>' to emit zero-GC unmanaged FFI marshaling and [UnmanagedCallersOnly] trampolines",
+        category: NativeModuleCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnsupportedNativeModuleType = new(
+        id: "RAV072",
+        title: "Unsupported type in [RaviaNativeMethod] or [RaviaNativeEvent]",
+        messageFormat: "Unsupported native module type '{0}' on '{1}': {2}",
+        category: NativeModuleCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor DuplicateNativeModuleEntryPoint = new(
+        id: "RAV073",
+        title: "Duplicate native entry point or JNI signature in [RaviaNativeModule]",
+        messageFormat: "Duplicate native entry point '{0}' in module '{1}': {2}",
+        category: NativeModuleCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor InvalidNativeModuleConfiguration = new(
+        id: "RAV074",
+        title: "Invalid [RaviaNativeModule] configuration or event signature",
+        messageFormat: "Invalid native module configuration on '{0}': {1}",
+        category: NativeModuleCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NonPartialNativeModuleMember = new(
+        id: "RAV075",
+        title: "[RaviaNativeMethod] or [RaviaNativeEvent] member must be a non-static partial method",
+        messageFormat: "Native module member '{0}': {1}",
+        category: NativeModuleCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor SyncNativeMethodCancellationToken = new(
+        id: "RAV076",
+        title: "Synchronous [RaviaNativeMethod] declares a CancellationToken",
+        messageFormat: "Synchronous [RaviaNativeMethod] '{0}' declares a CancellationToken parameter that cannot cancel an in-flight native call; return ValueTask or ValueTask<T> for cooperative async cancellation",
+        category: NativeModuleCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -330,6 +387,13 @@ internal static class RaviaDiagnostics
         "RAV048" => InvalidInheritsDirective,
         "RAV049" => InvalidRefAttribute,
         "RAV061" => InvalidPageRoute,
+        "RAV070" => InvalidNativeModuleClass,
+        "RAV071" => NativeModuleRequiresUnsafe,
+        "RAV072" => UnsupportedNativeModuleType,
+        "RAV073" => DuplicateNativeModuleEntryPoint,
+        "RAV074" => InvalidNativeModuleConfiguration,
+        "RAV075" => NonPartialNativeModuleMember,
+        "RAV076" => SyncNativeMethodCancellationToken,
         _ => SyntaxError,
     };
 }

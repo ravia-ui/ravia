@@ -43,6 +43,34 @@ public interface INativeHostLayerSurface
     ulong NodeKey { get; }
 }
 
+/// <summary>
+/// Optional, additive Lane-D contract implemented by interactive overlay surfaces that want synchronous UI-thread
+/// notifications whenever a Ravia <c>OverlayPortal</c> starts or stops occluding the overlay.
+/// </summary>
+/// <remarks>
+/// Platform host backends invoke <see cref="OnOcclusionChanged"/> with <c>true</c> immediately <b>before</b> hiding
+/// the native overlay view so 1-shot snapshot captures observe the committed native frame, and with <c>false</c> when
+/// occlusion clears or when an occluded overlay is detached. Implementations must be UI-thread-only and allocation-free
+/// on steady-state no-op transitions.
+/// </remarks>
+public interface INativeOverlayOcclusionListener
+{
+    /// <summary>
+    /// Invoked on the UI thread when occlusion transitions between unoccluded (<c>false</c>) and occluded (<c>true</c>).
+    /// </summary>
+    /// <param name="occluded"><c>true</c> when an <c>OverlayPortal</c> now covers this overlay; otherwise <c>false</c>.</param>
+    void OnOcclusionChanged(bool occluded);
+
+    /// <summary>
+    /// Optional: when <c>true</c> while occluded, indicates a 1-shot frozen occlusion snapshot is still capturing or
+    /// awaiting its first GPU frame. Platform hosts defer hiding the native overlay view until this returns
+    /// <c>false</c> (immediately after the GPU frame containing the frozen snapshot renders, or on capture
+    /// failure/cancellation) so the handoff from live native view to frozen GPU snapshot has zero blank flash.
+    /// Defaults to <c>false</c> (hide immediately).
+    /// </summary>
+    bool IsOcclusionSnapshotPending => false;
+}
+
 /// <summary>Helpers composing and splitting the 64-bit <see cref="INativeHostLayerSurface.NodeKey"/>.</summary>
 public static class NativeHostNodeKey
 {

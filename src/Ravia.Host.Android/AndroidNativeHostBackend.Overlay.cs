@@ -18,9 +18,11 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
         public uint HostId;
         public FrameLayout? Clip;
         public View? Child;
+        public INativeOverlayOcclusionListener? Listener;
         public NativeHostPlacement Placement;
         public bool HasPlacement;
         public bool Occluded;
+        public bool DeferHideForSnapshot;
     }
 
     private OverlayEntry[] _overlays = new OverlayEntry[2];
@@ -52,6 +54,36 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
             if (occluded != entry.Occluded)
             {
                 entry.Occluded = occluded;
+                if (occluded)
+                {
+                    try
+                    {
+                        entry.Listener?.OnOcclusionChanged(true);
+                    }
+                    finally
+                    {
+                        entry.DeferHideForSnapshot = entry.Listener?.IsOcclusionSnapshotPending == true;
+                        ApplyOverlay(ref entry);
+                    }
+                }
+                else
+                {
+                    entry.DeferHideForSnapshot = false;
+                    ApplyOverlay(ref entry);
+                    entry.Listener?.OnOcclusionChanged(false);
+                }
+            }
+        }
+    }
+
+    public void OnFramePresented()
+    {
+        for (int i = 0; i < _overlayCount; i++)
+        {
+            ref OverlayEntry entry = ref _overlays[i];
+            if (entry.DeferHideForSnapshot && entry.Listener?.IsOcclusionSnapshotPending != true)
+            {
+                entry.DeferHideForSnapshot = false;
                 ApplyOverlay(ref entry);
             }
         }
@@ -106,7 +138,13 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
             Array.Resize(ref _overlays, _overlays.Length * 2);
         }
 
-        _overlays[_overlayCount++] = new OverlayEntry { HostId = hostId, Clip = clip, Child = child };
+        _overlays[_overlayCount++] = new OverlayEntry
+        {
+            HostId = hostId,
+            Clip = clip,
+            Child = child,
+            Listener = surface as INativeOverlayOcclusionListener,
+        };
         surface.OnAttached(_rootLayout.Handle);
         return true;
     }
@@ -157,6 +195,11 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
         }
 
         _overlays[last] = default;
+        if (entry.Occluded)
+        {
+            entry.Listener?.OnOcclusionChanged(false);
+        }
+
         RemoveOverlayViews(in entry);
         surface.OnDetached();
         return true;
@@ -171,7 +214,7 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
 
         float scale = entry.Placement.DpiScale > 0f ? entry.Placement.DpiScale : _getDpiScale();
         NativeOverlayFrameMath.ComputePixels(in entry.Placement, scale, out OverlayPixelFrames f);
-        if (f.Hidden || entry.Occluded)
+        if (f.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot))
         {
             if (entry.Child is { HasFocus: true } focused)
             {
@@ -229,6 +272,11 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
     {
         for (int i = 0; i < _overlayCount; i++)
         {
+            if (_overlays[i].Occluded)
+            {
+                _overlays[i].Listener?.OnOcclusionChanged(false);
+            }
+
             RemoveOverlayViews(in _overlays[i]);
             _overlays[i] = default;
         }

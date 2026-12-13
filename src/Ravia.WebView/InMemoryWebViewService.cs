@@ -50,6 +50,9 @@ public sealed class InMemoryWebViewInstance : WebViewInstanceBase
     private readonly List<string> _loadedHtml = [];
     private readonly List<string> _evaluated = [];
     private readonly List<string> _postedScripts = [];
+    private readonly List<WebViewSiteDataKinds> _clearedSiteData = [];
+    private Func<int, CancellationToken, ValueTask<WebViewSnapshotResult?>>? _snapshotProvider;
+    private Func<string, string>? _domOriginResolver;
 
     /// <summary>Creates an instance (normally via <see cref="InMemoryWebViewService.Create"/>).</summary>
     public InMemoryWebViewInstance(in WebViewOptions options, IWebViewEventSink sink)
@@ -74,6 +77,32 @@ public sealed class InMemoryWebViewInstance : WebViewInstanceBase
 
     /// <summary>Fire-and-forget scripts (native → page messages).</summary>
     public IReadOnlyList<string> PostedScripts => _postedScripts;
+
+    /// <summary>Site data categories passed to <see cref="IWebViewInstance.ClearSiteDataAsync"/>.</summary>
+    public IReadOnlyList<WebViewSiteDataKinds> ClearedSiteData => _clearedSiteData;
+
+    /// <summary>Number of <see cref="IWebViewInstance.CaptureOcclusionSnapshotAsync"/> invocations.</summary>
+    public int SnapshotCaptureCount { get; private set; }
+
+    /// <summary>Last <c>maxEdgePx</c> argument received by <see cref="IWebViewInstance.CaptureOcclusionSnapshotAsync"/>.</summary>
+    public int LastSnapshotMaxEdgePx { get; private set; }
+
+    /// <summary>Synthetic snapshot dimensions produced by the default in-memory snapshot generator (defaults to 64x32).</summary>
+    public (uint Width, uint Height) SyntheticSnapshotSize { get; set; } = (64u, 32u);
+
+    /// <summary>Optional custom snapshot provider for testing async or late/stale snapshot completions.</summary>
+    public Func<int, CancellationToken, ValueTask<WebViewSnapshotResult?>>? SnapshotProvider
+    {
+        get => _snapshotProvider;
+        set => _snapshotProvider = value;
+    }
+
+    /// <summary>Optional DOM origin translator override for simulating platform origin mapping (e.g. Android virtual HTTPS).</summary>
+    public Func<string, string>? DomOriginResolver
+    {
+        get => _domOriginResolver;
+        set => _domOriginResolver = value;
+    }
 
     /// <summary>Number of <c>GoBack</c> calls.</summary>
     public int GoBackCount { get; private set; }
@@ -129,6 +158,55 @@ public sealed class InMemoryWebViewInstance : WebViewInstanceBase
 
     /// <summary>Simulates a page bridge message; returns whether it was delivered.</summary>
     public bool SimulateMessage(string origin, string body, bool isMainFrame = true) => OnBridgeMessage(origin, body, isMainFrame);
+
+    /// <summary>Creates a synthetic zero-LOH <see cref="WebViewSnapshotResult"/> capped at <paramref name="maxEdgePx"/>.</summary>
+    public static WebViewSnapshotResult CreateSyntheticSnapshot(double sourceWidth, double sourceHeight, int maxEdgePx = WebViewSnapshotHelper.MaxSnapshotEdgePx)
+    {
+        (uint w, uint h) = WebViewSnapshotHelper.ComputeCappedDimensions(sourceWidth, sourceHeight, maxEdgePx);
+        int byteCount = checked((int)((ulong)w * h * 4UL));
+        var buffer = new UnmanagedByteBuffer(byteCount);
+        Span<byte> span = buffer.GetWritableSpan(byteCount)[..byteCount];
+        for (int i = 0; i < byteCount; i += 4)
+        {
+            span[i] = 32;
+            span[i + 1] = 128;
+            span[i + 2] = 224;
+            span[i + 3] = 255;
+        }
+
+        buffer.SetLength(byteCount);
+        return new WebViewSnapshotResult(buffer, w, h);
+    }
+
+    /// <inheritdoc />
+    protected override string ResolveDomOriginForPostMessage(string logicalOrigin) =>
+        _domOriginResolver is not null ? _domOriginResolver(logicalOrigin) : base.ResolveDomOriginForPostMessage(logicalOrigin);
+
+    /// <inheritdoc />
+    protected override ValueTask ClearSiteDataCoreAsync(WebViewSiteDataKinds kinds, CancellationToken cancellationToken)
+    {
+        _ = cancellationToken;
+        _clearedSiteData.Add(kinds);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    protected override ValueTask<WebViewSnapshotResult?> CaptureOcclusionSnapshotCoreAsync(
+        int maxEdgePx,
+        CancellationToken cancellationToken)
+    {
+        SnapshotCaptureCount++;
+        LastSnapshotMaxEdgePx = maxEdgePx;
+        if (_snapshotProvider is not null)
+        {
+            return _snapshotProvider(maxEdgePx, cancellationToken);
+        }
+
+        (uint w, uint h) = SyntheticSnapshotSize;
+        return w == 0 || h == 0
+            ? ValueTask.FromResult<WebViewSnapshotResult?>(null)
+            : ValueTask.FromResult<WebViewSnapshotResult?>(CreateSyntheticSnapshot(w, h, maxEdgePx));
+    }
 
     /// <inheritdoc />
     protected override void NavigateCore(string absoluteUrl)

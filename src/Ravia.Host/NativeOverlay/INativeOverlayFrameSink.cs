@@ -26,4 +26,13 @@ public interface INativeOverlayFrameSink
     /// <param name="arena">Post-layout frame arena of the current frame.</param>
     /// <param name="transparentSwapchainActive">Whether the swapchain is transparent after this frame's decision.</param>
     void OnNativeHostsSynced(FrameArena arena, bool transparentSwapchainActive);
+
+    /// <summary>
+    /// Invoked immediately after the GPU frame has been submitted and presented.
+    /// Overlays that deferred hiding until their frozen occlusion snapshot was rendered to the GPU surface
+    /// finalize hiding here so the native view is never hidden before the snapshot frame is submitted.
+    /// </summary>
+    void OnFramePresented()
+    {
+    }
 }

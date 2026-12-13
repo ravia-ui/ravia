@@ -24,7 +24,7 @@ public enum NavigationLeaveReason : byte
     /// </summary>
     SwitchBranch = 4,
 
-    /// <summary>External navigation trigger (such as an incoming deep link via <see cref="ShellNavigationController.NavigateDeepLinkAsync"/>).</summary>
+    /// <summary>External navigation trigger (such as an incoming deep link via <see cref="ShellNavigationController.NavigateDeepLinkAsync(string, NavTransitionKind, CancellationToken)"/>).</summary>
     External = 5,
 }
 

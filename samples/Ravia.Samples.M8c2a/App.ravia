@@ -71,9 +71,14 @@
         <Button OnClick="@GoBack" AriaLabel="Back" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Back</Button>
         <Button OnClick="@GoForward" AriaLabel="Forward" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Forward</Button>
         <Button OnClick="@Reload" AriaLabel="Reload" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Reload</Button>
-        <Button OnClick="@LoadLab" AriaLabel="Load Lab Page" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Lab page</Button>
+        <Button OnClick="@LoadLocalBundle" AriaLabel="Load Local Bundle" Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">Local bundle</Button>
+        <Button OnClick="@LoadLab" AriaLabel="Load Lab Page" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Inline page</Button>
         <Button OnClick="@LoadExample" AriaLabel="Load example.com" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">example.com</Button>
-        <Button OnClick="@PingPage" AriaLabel="Ping Page" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Ping page</Button>
+        <Button OnClick="@SendTypedCommand" AriaLabel="Send JSON RPC" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Highlight RPC</Button>
+        <Button OnClick="@ToggleEphemeral" AriaLabel="Toggle Ephemeral" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">
+            @(_ephemeral ? "Ephemeral: ON" : "Ephemeral: OFF")
+        </Button>
+        <Button OnClick="@ClearSiteData" AriaLabel="Clear Site Data" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Clear data</Button>
         <Button OnClick="@ReadTitle" AriaLabel="Evaluate Script" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Eval title</Button>
         <Button OnClick="@ToggleSize" AriaLabel="Toggle Size" Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">
             @(_compact ? "Grow" : "Shrink")
@@ -96,7 +101,10 @@
         </Col>
         <Col Class="flex-1 min-w-0 h-full gap-3">
             <WebView Html="@_html" HtmlBaseUrl="https://ravia.local/" Source="@_source" Controller="@_web"
-                     AllowedBridgeOrigins="@s_bridgeOrigins" AccessibilityLabel="WebLab page" Hidden="@_hidden"
+                     AssetBundles="@s_bundles" AllowedBridgeOrigins="@s_bridgeOrigins"
+                     Ephemeral="@_ephemeral" CookiePolicy="@WebViewCookiePolicy.BlockThirdParty"
+                     OcclusionSnapshot="@WebViewOcclusionSnapshotMode.OneShot"
+                     AccessibilityLabel="WebLab page" Hidden="@_hidden"
                      OnNavigating="HandleNavigating" OnNavigated="HandleNavigated" OnMessage="HandleMessage" OnStateChanged="HandleStateChanged"
                      Class="w-full flex-1 min-h-0" />
             @if (_compact)

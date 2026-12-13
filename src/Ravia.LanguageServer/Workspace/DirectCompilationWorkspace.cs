@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Ravia.Compiler.Assets;
 using Ravia.Compiler.Localization;
+using Ravia.Compiler.NativeModules;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Routing;
 using Ravia.Compiler.Styling;
@@ -194,9 +195,10 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             trees.Add(CSharpSyntaxTree.ParseText(sourceCode, parseOpts, path: hintName, cancellationToken: ct));
         }
 
-        // Inject synthetic [Embedded] routing attributes so [SupplyParameterFromQuery] & [RouteOptions] resolve cleanly.
+        // Inject synthetic [Embedded] routing & native-module attributes without duplicating EmbeddedAttribute.
         trees.Add(CSharpSyntaxTree.ParseText(SyntheticEmbeddedAttrSource, parseOpts, path: "Microsoft.CodeAnalysis.EmbeddedAttribute.g.cs", cancellationToken: ct));
         trees.Add(CSharpSyntaxTree.ParseText(RaviaRoutingAttributesSource.Text, parseOpts, path: RaviaRoutingAttributesSource.HintName, cancellationToken: ct));
+        trees.Add(CSharpSyntaxTree.ParseText(NativeModuleAttributesSource.Text, parseOpts, path: NativeModuleAttributesSource.HintName, cancellationToken: ct));
 
         List<MetadataReference> refs = BuildReferences(document.FilePath, projectInfo);
         CSharpCompilation compilation = CSharpCompilation.Create(

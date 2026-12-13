@@ -66,6 +66,39 @@ public interface IWebViewInstance : IDisposable
     /// origin is not allowlisted (or the bridge is disabled).
     /// </summary>
     bool PostMessage(string message);
+
+    /// <summary>Clears the requested site data categories for this web view.</summary>
+    ValueTask ClearSiteDataAsync(
+        WebViewSiteDataKinds kinds = WebViewSiteDataKinds.All,
+        CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
+
+    /// <summary>
+    /// Captures a 1-shot straight-alpha RGBA8 occlusion snapshot capped at <paramref name="maxEdgePx"/> px longest edge
+    /// in an unmanaged zero-LOH <see cref="WebViewSnapshotResult"/>, or <c>null</c> when unavailable.
+    /// </summary>
+    ValueTask<WebViewSnapshotResult?> CaptureOcclusionSnapshotAsync(
+        int maxEdgePx = WebViewSnapshotHelper.MaxSnapshotEdgePx,
+        CancellationToken cancellationToken = default) => ValueTask.FromResult<WebViewSnapshotResult?>(null);
+}
+
+/// <summary>
+/// Zero-GC UI-thread sink bridging <see cref="WebViewSurfaceBase"/> occlusion transitions back to <see cref="WebView"/>.
+/// </summary>
+public interface IWebViewOcclusionSink
+{
+    /// <summary>Called when the overlay surface enters (<c>true</c>) or exits (<c>false</c>) occlusion.</summary>
+    void OnSurfaceOcclusionChanged(bool occluded);
+
+    /// <summary>Called when the overlay surface resizes or changes DPI while already occluded.</summary>
+    void OnSurfaceResizedWhileOccluded(in NativeHostPlacement placement)
+    {
+        _ = placement;
+    }
+
+    /// <summary>
+    /// <c>true</c> while a 1-shot frozen occlusion snapshot is capturing or staged and awaiting its first GPU render.
+    /// </summary>
+    bool IsOcclusionSnapshotPending => false;
 }
 
 /// <summary>Receives web view events on the UI thread.</summary>

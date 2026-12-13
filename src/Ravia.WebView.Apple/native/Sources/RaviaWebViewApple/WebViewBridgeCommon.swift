@@ -10,6 +10,24 @@ public typealias RaviaWebViewNavigationCallback =
 /// `msgCb(userData, origin, oLen, body, bLen, isMainFrame)` — `window.ravia.postMessage` (main thread).
 public typealias RaviaWebViewMessageCallback =
     @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int32, UnsafePointer<UInt8>?, Int32, Int32) -> Void
+/// `assetCb(userData, taskId, url, uLen, method, mLen, secFetchSite, sLen)` — synchronous `ravia-asset://` lookup (main thread).
+public typealias RaviaWebViewAssetCallback =
+    @convention(c) (
+        UnsafeMutableRawPointer?,
+        UInt64,
+        UnsafePointer<UInt8>?,
+        Int32,
+        UnsafePointer<UInt8>?,
+        Int32,
+        UnsafePointer<UInt8>?,
+        Int32
+    ) -> Void
+/// `snapshotCb(userData, requestId, rgba8, byteLen, width, height)` — 1-shot occlusion snapshot completion (main thread).
+public typealias RaviaWebViewSnapshotCallback =
+    @convention(c) (UnsafeMutableRawPointer?, Int64, UnsafePointer<UInt8>?, Int32, Int32, Int32) -> Void
+/// `clearDataCb(userData, requestId)` — `removeData` completion (main thread).
+public typealias RaviaWebViewClearDataCallback =
+    @convention(c) (UnsafeMutableRawPointer?, Int64) -> Void
 
 /// Event kinds mirrored by `AppleWebViewNativeMethods.EventKind` in C#.
 enum RaviaWebViewEventKind: Int32 {

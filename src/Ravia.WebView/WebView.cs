@@ -14,7 +14,7 @@ namespace Ravia.WebView;
 /// <item>Steady-state re-render and placement sync allocate 0 B; the native view is created lazily on first render.</item>
 /// </list>
 /// </remarks>
-public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
+public sealed class WebView : RaviaComponent, IWebViewEventSink, IWebViewOcclusionSink, IBackHandler
 {
     private static readonly Style DefaultSurfaceStyle = Ravia.Style.Default with
     {
@@ -35,11 +35,20 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
     private IWebViewInstance? _instance;
     private WebViewController? _boundController;
     private string[] _activeOrigins = [];
+    private IWebViewAssetBundle[] _activeBundles = [];
     private bool _activeJavaScript;
     private string? _activeUserAgent;
+    private bool _activeEphemeral;
+    private WebViewCookiePolicy _activeCookiePolicy;
     private string? _loadedSource;
     private string? _loadedHtml;
+    private string? _loadedHtmlBaseUrl;
     private bool _backRegistered;
+    private bool _isOccluded;
+    private bool _snapshotAwaitingPresentation;
+    private int _snapshotEpoch;
+    private ImageHandle _snapshotHandle;
+    private ImageCacheManager? _snapshotImages;
 
     // Native web callbacks arrive on the UI thread but outside Ravia's input dispatch, so the demand-driven host loop
     // would not step for them. One coalesced no-op post through the host's UI SynchronizationContext wakes it.
@@ -82,6 +91,28 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
     [Parameter]
     public string? UserAgentSuffix { get; set; }
 
+    /// <summary>
+    /// Optional local <c>ravia-asset://{packageId}</c> bundles hosted zero-reflection for this view. Compared by
+    /// element reference via indexed <c>for</c> (0 B GC); changing the bundle set recreates the native view.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<IWebViewAssetBundle>? AssetBundles { get; set; }
+
+    /// <summary>When <c>true</c>, uses a non-persistent data store where supported; changing it recreates the native view.</summary>
+    [Parameter]
+    public bool Ephemeral { get; set; }
+
+    /// <summary>Cookie storage/transmission policy; changing it recreates the native view.</summary>
+    [Parameter]
+    public WebViewCookiePolicy CookiePolicy { get; set; } = WebViewCookiePolicy.Default;
+
+    /// <summary>
+    /// Optional 1-shot frozen occlusion snapshot backdrop mode (default <see cref="WebViewOcclusionSnapshotMode.Disabled"/>).
+    /// Toggling this parameter never recreates the native view.
+    /// </summary>
+    [Parameter]
+    public WebViewOcclusionSnapshotMode OcclusionSnapshot { get; set; } = WebViewOcclusionSnapshotMode.Disabled;
+
     /// <summary>Accessibility label of the hosting container (the page's own a11y tree comes from the OS view).</summary>
     [Parameter]
     public string? AccessibilityLabel { get; set; }
@@ -113,6 +144,9 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
     /// <summary>The live native instance (after the first render), or <c>null</c>.</summary>
     public IWebViewInstance? Instance => _instance;
 
+    /// <summary>Active staged occlusion snapshot GPU handle, or <see cref="ImageHandle.None"/> (diagnostics/tests).</summary>
+    internal ImageHandle ActiveSnapshotHandle => _snapshotHandle;
+
     /// <inheritdoc />
     public bool CanHandleBack => HandleBackNavigation && (_instance?.CanGoBack ?? false);
 
@@ -127,6 +161,13 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
         IWebViewInstance? instance = _instance;
         if (Hidden || instance is null)
         {
+            _snapshotAwaitingPresentation = false;
+            if (_snapshotHandle.IsValid)
+            {
+                _snapshotEpoch++;
+                ReleaseSnapshot();
+            }
+
             _ = b.Box(in resolved, id.Value, 1u);
             return;
         }
@@ -138,13 +179,51 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
         }
 
         _ = b.OpenNativeHost(in resolved, surface, id.Value, 1u, ariaLabel: AccessibilityLabel);
-        _ = b.Box(in OccludedFillStyle, id.Value, 2u);
+        if (_isOccluded && OcclusionSnapshot == WebViewOcclusionSnapshotMode.OneShot && _snapshotHandle.IsValid)
+        {
+            _snapshotAwaitingPresentation = false;
+            ImageSource snapshotSource = ImageSource.FromHandle(_snapshotHandle);
+            _ = b.Image(
+                in OccludedFillStyle,
+                in snapshotSource,
+                fitOverride: ImageFit.Fill,
+                componentId: id.Value,
+                stableKey: 2u);
+        }
+        else
+        {
+            _ = b.Box(in OccludedFillStyle, id.Value, 2u);
+        }
+
         b.CloseNativeHost();
+    }
+
+    /// <inheritdoc />
+    protected override void OnLifecycleChanged(AppLifecycleState state)
+    {
+        if (state == AppLifecycleState.Background)
+        {
+            EvictSnapshot();
+        }
+
+        base.OnLifecycleChanged(state);
+    }
+
+    /// <inheritdoc />
+    protected override void OnMemoryPressure(MemoryPressureLevel level)
+    {
+        if (level != MemoryPressureLevel.Normal)
+        {
+            EvictSnapshot();
+        }
+
+        base.OnMemoryPressure(level);
     }
 
     /// <inheritdoc />
     public override void OnUnmount()
     {
+        EvictSnapshot();
         if (_backRegistered)
         {
             UnregisterBackHandler(this);
@@ -197,6 +276,52 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
         RequestHostFrame();
     }
 
+    bool IWebViewOcclusionSink.IsOcclusionSnapshotPending => _isOccluded && _snapshotAwaitingPresentation;
+
+    void IWebViewOcclusionSink.OnSurfaceOcclusionChanged(bool occluded)
+    {
+        if (occluded)
+        {
+            _isOccluded = true;
+            if (OcclusionSnapshot == WebViewOcclusionSnapshotMode.OneShot &&
+                _instance is { } instance &&
+                !Hidden &&
+                !IsUnmounted)
+            {
+                ReleaseSnapshot();
+                int epoch = ++_snapshotEpoch;
+                _snapshotAwaitingPresentation = true;
+                StartSnapshotCapture(instance, epoch);
+            }
+            else
+            {
+                _snapshotAwaitingPresentation = false;
+            }
+
+            return;
+        }
+
+        _isOccluded = false;
+        _snapshotAwaitingPresentation = false;
+        bool hadHandle = _snapshotHandle.IsValid;
+        _snapshotEpoch++;
+        ReleaseSnapshot();
+        if (hadHandle)
+        {
+            StateHasChanged();
+            RequestHostFrame();
+        }
+    }
+
+    void IWebViewOcclusionSink.OnSurfaceResizedWhileOccluded(in NativeHostPlacement placement)
+    {
+        _ = placement;
+        if (_isOccluded)
+        {
+            EvictSnapshot();
+        }
+    }
+
     /// <summary><c>true</c> while a coalesced host wake-up is queued on the UI context (diagnostics/tests).</summary>
     internal bool IsHostWakePending => _wakePosted;
 
@@ -214,6 +339,12 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
 
     private void Reconcile()
     {
+        SynchronizationContext? currentContext = SynchronizationContext.Current;
+        if (currentContext is not null)
+        {
+            _uiContext = currentContext;
+        }
+
         _ = Bridge.TryGetService<IWebViewService>(out IWebViewService? service);
         service ??= UnsupportedWebViewService.Instance;
 
@@ -221,9 +352,14 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
             !ReferenceEquals(service, _boundService) ||
             _activeJavaScript != JavaScriptEnabled ||
             !SameOrigins(AllowedBridgeOrigins) ||
-            !string.Equals(_activeUserAgent, UserAgentSuffix, StringComparison.Ordinal);
+            !string.Equals(_activeUserAgent, UserAgentSuffix, StringComparison.Ordinal) ||
+            _activeEphemeral != Ephemeral ||
+            _activeCookiePolicy != CookiePolicy ||
+            !SameAssetBundles(AssetBundles);
         if (recreate)
         {
+            EvictSnapshot();
+            _isOccluded = false;
             DisposeInstance();
             _boundService = service;
             if (!service.IsSupported)
@@ -235,11 +371,33 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
             _activeJavaScript = JavaScriptEnabled;
             _activeOrigins = Snapshot(AllowedBridgeOrigins);
             _activeUserAgent = UserAgentSuffix;
-            var options = new WebViewOptions(JavaScriptEnabled, UserAgentSuffix, InspectableInDebug: true, AllowedBridgeOrigins);
-            _uiContext = SynchronizationContext.Current;
+            _activeEphemeral = Ephemeral;
+            _activeCookiePolicy = CookiePolicy;
+            _activeBundles = SnapshotBundles(AssetBundles);
+            var options = new WebViewOptions(
+                JavaScriptEnabled,
+                UserAgentSuffix,
+                InspectableInDebug: true,
+                AllowedBridgeOrigins,
+                Ephemeral,
+                CookiePolicy,
+                OcclusionSnapshot,
+                _activeBundles);
             _instance = service.Create(in options, this);
+            if (_instance.Surface is WebViewSurfaceBase layeredSurface)
+            {
+                layeredSurface.SetOcclusionSink(this);
+            }
+
             _loadedSource = null;
             _loadedHtml = null;
+            _loadedHtmlBaseUrl = null;
+        }
+        else if (OcclusionSnapshot == WebViewOcclusionSnapshotMode.Disabled && (_snapshotHandle.IsValid || _snapshotAwaitingPresentation))
+        {
+            _snapshotAwaitingPresentation = false;
+            _snapshotEpoch++;
+            ReleaseSnapshot();
         }
 
         BindController();
@@ -251,9 +409,12 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
 
         if (Html is not null)
         {
-            if (!ReferenceEquals(Html, _loadedHtml) && !string.Equals(Html, _loadedHtml, StringComparison.Ordinal))
+            bool htmlChanged = !ReferenceEquals(Html, _loadedHtml) && !string.Equals(Html, _loadedHtml, StringComparison.Ordinal);
+            bool baseChanged = !ReferenceEquals(HtmlBaseUrl, _loadedHtmlBaseUrl) && !string.Equals(HtmlBaseUrl, _loadedHtmlBaseUrl, StringComparison.Ordinal);
+            if (htmlChanged || baseChanged)
             {
                 _loadedHtml = Html;
+                _loadedHtmlBaseUrl = HtmlBaseUrl;
                 _loadedSource = null;
                 Uri? baseUrl = Uri.TryCreate(HtmlBaseUrl, UriKind.Absolute, out Uri? parsedBase) ? parsedBase : null;
                 instance.LoadHtml(Html, baseUrl);
@@ -265,11 +426,185 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
         {
             _loadedSource = Source;
             _loadedHtml = null;
+            _loadedHtmlBaseUrl = null;
             if (Uri.TryCreate(Source, UriKind.Absolute, out Uri? url))
             {
                 instance.Navigate(url);
             }
         }
+    }
+
+    private void StartSnapshotCapture(IWebViewInstance instance, int epoch)
+    {
+        ValueTask<WebViewSnapshotResult?> pending;
+        try
+        {
+            pending = instance.CaptureOcclusionSnapshotAsync(WebViewSnapshotHelper.MaxSnapshotEdgePx);
+        }
+        catch
+        {
+            CancelPendingSnapshotPresentation(epoch);
+            return;
+        }
+
+        if (pending.IsCompletedSuccessfully)
+        {
+            ApplyCapturedSnapshot(instance, epoch, pending.Result);
+            return;
+        }
+
+        _ = AwaitSnapshotCaptureAsync(pending, instance, epoch);
+    }
+
+    private async Task AwaitSnapshotCaptureAsync(ValueTask<WebViewSnapshotResult?> pending, IWebViewInstance instance, int epoch)
+    {
+        WebViewSnapshotResult? result;
+        try
+        {
+            result = await pending;
+        }
+        catch
+        {
+            result = null;
+        }
+
+        if (_uiContext is { } ctx && !ReferenceEquals(SynchronizationContext.Current, ctx))
+        {
+            ctx.Post(
+                static state =>
+                {
+                    (WebView self, IWebViewInstance inst, int ep, WebViewSnapshotResult? snap) =
+                        ((WebView, IWebViewInstance, int, WebViewSnapshotResult?))state!;
+                    self.ApplyCapturedSnapshot(inst, ep, snap);
+                },
+                (this, instance, epoch, result));
+            return;
+        }
+
+        ApplyCapturedSnapshot(instance, epoch, result);
+    }
+
+    private void ApplyCapturedSnapshot(IWebViewInstance instance, int epoch, WebViewSnapshotResult? result)
+    {
+        if (result is null)
+        {
+            CancelPendingSnapshotPresentation(epoch);
+            return;
+        }
+
+        using (result)
+        {
+            if (result.IsEmpty ||
+                epoch != _snapshotEpoch ||
+                !_isOccluded ||
+                OcclusionSnapshot != WebViewOcclusionSnapshotMode.OneShot ||
+                !ReferenceEquals(_instance, instance) ||
+                IsUnmounted ||
+                Hidden)
+            {
+                CancelPendingSnapshotPresentation(epoch);
+                return;
+            }
+
+            ImageCacheManager? images = Images;
+            if (images is null)
+            {
+                CancelPendingSnapshotPresentation(epoch);
+                return;
+            }
+
+            ReleaseSnapshot();
+            if (images.TryStageRawRgba8(result.Rgba8, result.Width, result.Height, out ImageHandle staged))
+            {
+                _snapshotHandle = staged;
+                _snapshotImages = images;
+                StateHasChanged();
+                RequestHostFrame();
+            }
+            else
+            {
+                CancelPendingSnapshotPresentation(epoch);
+            }
+        }
+    }
+
+    private void CancelPendingSnapshotPresentation(int epoch)
+    {
+        if (epoch != _snapshotEpoch || !_snapshotAwaitingPresentation)
+        {
+            return;
+        }
+
+        _snapshotAwaitingPresentation = false;
+        if (!IsUnmounted)
+        {
+            StateHasChanged();
+            RequestHostFrame();
+        }
+    }
+
+    private void EvictSnapshot()
+    {
+        bool hadHandle = _snapshotHandle.IsValid;
+        bool wasPending = _snapshotAwaitingPresentation;
+        _snapshotAwaitingPresentation = false;
+        _snapshotEpoch++;
+        ReleaseSnapshot();
+        if ((hadHandle || wasPending) && !IsUnmounted)
+        {
+            StateHasChanged();
+            RequestHostFrame();
+        }
+    }
+
+    private void ReleaseSnapshot()
+    {
+        ImageHandle handle = _snapshotHandle;
+        ImageCacheManager? images = _snapshotImages ?? Images;
+        _snapshotHandle = ImageHandle.None;
+        _snapshotImages = null;
+        if (!handle.IsValid)
+        {
+            return;
+        }
+
+        images?.ReleaseRawImage(handle);
+    }
+
+    private bool SameAssetBundles(IReadOnlyList<IWebViewAssetBundle>? bundles)
+    {
+        IWebViewAssetBundle[] active = _activeBundles;
+        int count = bundles?.Count ?? 0;
+        if (count != active.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!ReferenceEquals(bundles![i], active[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static IWebViewAssetBundle[] SnapshotBundles(IReadOnlyList<IWebViewAssetBundle>? bundles)
+    {
+        if (bundles is null || bundles.Count == 0)
+        {
+            return [];
+        }
+
+        var copy = new IWebViewAssetBundle[bundles.Count];
+        for (int i = 0; i < copy.Length; i++)
+        {
+            copy[i] = bundles[i];
+        }
+
+        return copy;
     }
 
     /// <summary>
@@ -324,7 +659,7 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
     {
         if (!ReferenceEquals(_boundController, Controller))
         {
-            _boundController?.Attach(null);
+            _boundController?.Detach(_instance);
             _boundController = Controller;
         }
 
@@ -351,7 +686,12 @@ public sealed class WebView : RaviaComponent, IWebViewEventSink, IBackHandler
         IWebViewInstance? instance = _instance;
         _instance = null;
         _boundService = null;
-        _boundController?.Attach(null);
+        if (instance?.Surface is WebViewSurfaceBase layeredSurface)
+        {
+            layeredSurface.SetOcclusionSink(null);
+        }
+
+        _boundController?.Detach(instance);
         instance?.Dispose();
     }
 }

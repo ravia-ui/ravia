@@ -79,6 +79,42 @@ public interface INavigator
 
     /// <summary>Evaluates active top-route leave guards for <paramref name="reason"/> without mutating the stack.</summary>
     ValueTask<bool> CanDeactivateActiveAsync(NavigationLeaveReason reason = NavigationLeaveReason.External, CancellationToken cancellationToken = default);
+
+    /// <summary>Returns <c>true</c> when <paramref name="path"/> matches a registered route (ignoring any <c>#fragment</c>).</summary>
+    bool CanMatch(string path) => !string.IsNullOrWhiteSpace(RouteTarget.StripFragment(path));
+
+    /// <summary>Navigates immediately (unguarded) to <paramref name="target"/> via <see cref="Replace"/> or <see cref="Push"/>.</summary>
+    void Navigate(RouteTarget target)
+    {
+        if (target.Replace)
+        {
+            Replace(target.Path, target.Transition);
+        }
+        else
+        {
+            Push(target.Path, target.Transition);
+        }
+    }
+
+    /// <summary>
+    /// Navigates to <paramref name="target"/>, respecting <see cref="ICanDeactivate"/> leave guards when
+    /// <see cref="RouteTarget.Replace"/> is <c>true</c> and returning <c>false</c> when blocked or unmatched.
+    /// </summary>
+    ValueTask<bool> TryNavigateAsync(RouteTarget target, CancellationToken cancellationToken = default)
+    {
+        if (target.IsEmpty || IsLeaveGuardPending || !CanMatch(target.Path))
+        {
+            return ValueTask.FromResult(false);
+        }
+
+        if (target.Replace)
+        {
+            return TryReplaceAsync(target.Path, target.Transition, cancellationToken);
+        }
+
+        Push(target.Path, target.Transition);
+        return ValueTask.FromResult(true);
+    }
 }
 
 /// <summary>
@@ -624,7 +660,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
         _renderingEntryKey = 0u;
     }
 
-    /// <summary>Cancels all pending <see cref="PushAsync{TResult}"/> tasks on disposal.</summary>
+    /// <summary>Cancels all pending <see cref="PushAsync{TResult}(string, NavTransitionKind)"/> tasks on disposal.</summary>
     public void Dispose()
     {
         if (_disposed)

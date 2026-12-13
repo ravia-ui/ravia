@@ -202,12 +202,13 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
         NavTransitionKind transition = NavTransitionKind.Auto,
         CancellationToken cancellationToken = default)
     {
-        if (_disposed || string.IsNullOrWhiteSpace(path) || IsTransitionPending)
+        string cleanPath = RouteTarget.StripFragment(path);
+        if (_disposed || string.IsNullOrWhiteSpace(cleanPath) || IsTransitionPending)
         {
             return ValueTask.FromResult(false);
         }
 
-        if (!_registry.TryMatch(path, out _, out RouteParams parameters, out RouteOptions options))
+        if (!_registry.TryMatch(cleanPath, out _, out RouteParams parameters, out RouteOptions options))
         {
             return ValueTask.FromResult(false);
         }
@@ -218,8 +219,15 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
             targetIndex = _selectedBranchIndex;
         }
 
-        string? resolvedParent = RouteRegistry.ResolveParentPath(options.ParentPath, parameters);
         NavigationController targetController = _controllers[targetIndex];
+        string normalized = RouteRegistry.NormalizeFullPath(cleanPath);
+        if (targetIndex == _selectedBranchIndex &&
+            string.Equals(targetController.CurrentPath, normalized, StringComparison.Ordinal))
+        {
+            return ValueTask.FromResult(true);
+        }
+
+        string? resolvedParent = RouteRegistry.ResolveParentPath(options.ParentPath, parameters);
         if (targetController.IsLeaveGuardPending)
         {
             return ValueTask.FromResult(false);
@@ -232,11 +240,11 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
         bool targetClean = pushOnParent || targetController.CanDeactivateRangeNow(lowestIndex: 0);
         if (activeClean && targetClean)
         {
-            CommitDeepLink(targetIndex, path, transition, pushOnParent);
+            CommitDeepLink(targetIndex, cleanPath, transition, pushOnParent);
             return ValueTask.FromResult(true);
         }
 
-        return NavigateDeepLinkCoreAsync(targetIndex, path, resolvedParent, transition, cancellationToken);
+        return NavigateDeepLinkCoreAsync(targetIndex, cleanPath, resolvedParent, transition, cancellationToken);
     }
 
     /// <inheritdoc />

@@ -73,6 +73,7 @@ if (smokeCheck && exitCode == 0)
     M8a2aPickersTreesMenusSelfCheck.RunAotSelfCheck();
     M8a2bInteractiveListsGridSelfCheck.RunAotSelfCheck();
     M11a1TypedRoutesSelfCheck.RunAotSelfCheck();
+    M11a2LinksAndUniversalLinksSelfCheck.RunAotSelfCheck();
 }
 
 return exitCode;

@@ -1,6 +1,6 @@
 ---
-title: "Compiler Diagnostics (RAV001–RAV045)"
-description: "Complete reference for every build-time error emitted by Ravia.Compiler with causes and fixes."
+title: "Compiler Diagnostics (RAV001–RAV076)"
+description: "Complete reference for every build-time diagnostic emitted by Ravia.Compiler with causes and fixes."
 ---
 
 `Ravia.Compiler` validates `.ravia` (and backward-compatible `.razor`) syntax, portable primitives, Tailwind tokens, and event bindings at compile time. All diagnostics default to **Error** so invalid markup or non-portable web APIs can never slip into a build.
@@ -37,6 +37,13 @@ description: "Complete reference for every build-time error emitted by Ravia.Com
 | **`RAV043`** | `Ravia.Localization` | Invalid ICU MessageFormat syntax (unclosed `{` or quoted `'...`, missing mandatory `other{...}` branch, `#` outside `plural`/`selectordinal`, negative/invalid `offset`, or nesting depth > 16) | Balance braces and quoted literals, include an `other{...}` branch in every `plural`/`selectordinal`/`select`, quote literal `#` as `'#'`, and use non-negative integer offsets. |
 | **`RAV044`** | `Ravia.Localization` | Duplicate JSON key, duplicate locale in the same catalog, duplicate `(Namespace, ClassName)` catalog, or normalized C# member collision with another key, `ClassName`, or `RaviaCompiledLocalizationBase` member | Deduplicate keys/locales/catalogs and rename keys that collide after PascalCase normalization (e.g., `item_count` vs `itemCount` or `set_culture` vs `SetCulture`). |
 | **`RAV045`** | `Ravia.Localization` | Unsupported placeholder `type` in `@key.placeholders` or invalid/incompatible `format` / ICU style specifier (including `:fmt` on `string`/`bool`/`Guid`, `R` on non-floating types, or unsupported Flutter `intl`-only skeletons) | Use a supported placeholder type (`String`, `int`, `long`, `double`/`num`, `float`, `decimal`, `bool`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `Guid`) and a compatible .NET format or supported ICU style. |
+| **`RAV070`** | `Ravia.NativeModule` | Invalid `[RaviaNativeModule]` type declaration (non-`partial`, `static`, `abstract`, generic, `record`, or nested type) | Apply `[RaviaNativeModule]` only to a top-level, non-generic, non-static `public` or `internal` `partial class`. |
+| **`RAV071`** | `Ravia.NativeModule` | `[RaviaNativeModule]` declared in a project without `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` | Enable `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` in the owning `.csproj` so zero-GC unmanaged FFI and `[UnmanagedCallersOnly]` trampolines can compile. |
+| **`RAV072`** | `Ravia.NativeModule` | Unsupported parameter, return, or event payload type (`Task`/`Task<T>`, custom `[StructLayout]` struct, reference class, `ref`/`out`/`in`/`params`, `nint`/`nuint` on Android-targeted modules, or non-final `CancellationToken`) | Use v1 supported types (primitives, primitive-backed `enum`s, `ReadOnlySpan<byte>`, `string`, `ValueTask`, `ValueTask<T>`, trailing `CancellationToken`), or use `Ravia.Rust` for complex struct FFI. |
+| **`RAV073`** | `Ravia.NativeModule` | Duplicate Apple C-ABI entry point or Android JNI method/callback signature inside `[RaviaNativeModule]` | Rename the conflicting method/event or specify distinct `EntryPoint` / `JniMethod` overrides (paired `Action<...>` and `<TState>` overloads of the same event must share identical payload/leading types). |
+| **`RAV074`** | `Ravia.NativeModule` | Invalid `[RaviaNativeModule]` configuration (`Name`, `AppleLibrary`, `AndroidClass`, `EntryPoint`, `JniMethod`, `AsyncPoolCapacity`/`EventPoolCapacity` outside `1..65536`, invalid `Target`, or malformed `[RaviaNativeEvent]` signature) | Supply valid identifiers, a slash-separated JVM class name (`dev/raviaui/plugin/MyFacade`), pool capacities in `1..65536`, and `[RaviaNativeEvent]` methods returning `EventSubscription` with trailing `Action<...>` / `(TState, Action<TState, ...>)`. |
+| **`RAV075`** | `Ravia.NativeModule` | `[RaviaNativeMethod]` or `[RaviaNativeEvent]` placed on a `static`, non-`partial`, or generic `[RaviaNativeMethod]` member | Declare native bridge members as non-static `partial` methods (and remove generic type parameters from `[RaviaNativeMethod]`). |
+| **`RAV076`** | `Ravia.NativeModule` | *(Warning)* Synchronous `[RaviaNativeMethod]` declares a `CancellationToken` parameter that cannot cancel an in-flight native call | Return `ValueTask` or `ValueTask<T>` for cooperative native cancellation, or remove the `CancellationToken` from synchronous methods. |
 
 ## Examples
 

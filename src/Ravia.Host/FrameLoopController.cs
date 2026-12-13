@@ -689,6 +689,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             }
             _lastRenderedFrameGeneration = renderedFrameGen;
             _scene.OnAfterRender(_arena);
+            NativeOverlaySink?.OnFramePresented();
             _themeDirty = false;
             _layoutDirty = false;
             _viewportOrSafeAreaChanged = false;

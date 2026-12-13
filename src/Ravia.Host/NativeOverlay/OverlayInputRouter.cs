@@ -224,6 +224,57 @@ internal static class OverlayInputRouter
     }
 
     /// <summary>
+    /// Clears transient pointer-drag capture and tracked button state (used on <c>MouseMoved</c>, window resign-key,
+    /// and overlay detach so a swallowed <c>*MouseUp</c> never leaves input permanently captured).
+    /// </summary>
+    public static void ResetTransientCapture(ref OverlayRouterState state, ref byte heldButtons)
+    {
+        heldButtons = 0;
+        state.Capture = OverlayCapture.None;
+    }
+
+    /// <summary>
+    /// Clears all transient router state (capture, hover, and web key focus), used on window resign-key or when the
+    /// last interactive overlay is detached.
+    /// </summary>
+    public static void ResetAllState(ref OverlayRouterState state, ref byte heldButtons)
+    {
+        heldButtons = 0;
+        state.Capture = OverlayCapture.None;
+        state.HoverInWeb = false;
+        state.WebHasKeyFocus = false;
+    }
+
+    /// <summary>
+    /// Reconciles pre-existing held button bits on <c>*MouseDown</c> before OR-ing <paramref name="buttonBit"/>:
+    /// if <paramref name="buttonBit"/> was already set (indicating a swallowed prior <c>*MouseUp</c>) or other
+    /// pre-existing bits are no longer physically pressed in <paramref name="pressedButtonsMask"/>, clears stale bits
+    /// and resets <see cref="OverlayRouterState.Capture"/> without breaking synthetic <c>NSEvent</c> drags where
+    /// <paramref name="pressedButtonsMask"/> is <c>0</c>.
+    /// </summary>
+    public static void ReconcileBeforeMouseDown(
+        ref OverlayRouterState state,
+        ref byte heldButtons,
+        byte buttonBit,
+        ulong pressedButtonsMask)
+    {
+        bool buttonWasStale = (heldButtons & buttonBit) != 0;
+        byte otherPreExisting = (byte)(heldButtons & ~buttonBit);
+        byte physicalMask = (byte)(pressedButtonsMask & 0x3UL);
+        byte reconciledOther = (byte)(otherPreExisting & physicalMask);
+        if (buttonWasStale || reconciledOther != otherPreExisting)
+        {
+            heldButtons = reconciledOther;
+            if (heldButtons == 0 || buttonWasStale)
+            {
+                state.Capture = OverlayCapture.None;
+            }
+        }
+
+        heldButtons |= buttonBit;
+    }
+
+    /// <summary>
     /// Called when a new snapshot is installed: a relevant blocker appearing while the web owns key focus moves focus
     /// back to Ravia exactly once.
     /// </summary>

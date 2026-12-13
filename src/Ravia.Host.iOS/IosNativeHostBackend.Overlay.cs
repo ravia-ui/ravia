@@ -16,9 +16,11 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         public uint HostId;
         public UIView? Clip;
         public UIView? Child;
+        public INativeOverlayOcclusionListener? Listener;
         public NativeHostPlacement Placement;
         public bool HasPlacement;
         public bool Occluded;
+        public bool DeferHideForSnapshot;
     }
 
     private OverlayEntry[] _overlays = new OverlayEntry[2];
@@ -50,6 +52,36 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
             if (occluded != entry.Occluded)
             {
                 entry.Occluded = occluded;
+                if (occluded)
+                {
+                    try
+                    {
+                        entry.Listener?.OnOcclusionChanged(true);
+                    }
+                    finally
+                    {
+                        entry.DeferHideForSnapshot = entry.Listener?.IsOcclusionSnapshotPending == true;
+                        ApplyOverlay(ref entry);
+                    }
+                }
+                else
+                {
+                    entry.DeferHideForSnapshot = false;
+                    ApplyOverlay(ref entry);
+                    entry.Listener?.OnOcclusionChanged(false);
+                }
+            }
+        }
+    }
+
+    public void OnFramePresented()
+    {
+        for (int i = 0; i < _overlayCount; i++)
+        {
+            ref OverlayEntry entry = ref _overlays[i];
+            if (entry.DeferHideForSnapshot && entry.Listener?.IsOcclusionSnapshotPending != true)
+            {
+                entry.DeferHideForSnapshot = false;
                 ApplyOverlay(ref entry);
             }
         }
@@ -94,7 +126,13 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
             Array.Resize(ref _overlays, _overlays.Length * 2);
         }
 
-        _overlays[_overlayCount++] = new OverlayEntry { HostId = hostId, Clip = clip, Child = child };
+        _overlays[_overlayCount++] = new OverlayEntry
+        {
+            HostId = hostId,
+            Clip = clip,
+            Child = child,
+            Listener = surface as INativeOverlayOcclusionListener,
+        };
         surface.OnAttached(root.Handle.Handle);
         return true;
     }
@@ -139,6 +177,11 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         }
 
         _overlays[last] = default;
+        if (entry.Occluded)
+        {
+            entry.Listener?.OnOcclusionChanged(false);
+        }
+
         if (entry.Child is { IsFirstResponder: true } child)
         {
             _ = child.ResignFirstResponder();
@@ -167,7 +210,7 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         float scale = (float)(_metalView.ContentScaleFactor > 0 ? _metalView.ContentScaleFactor : 1);
         float height = (float)_metalView.Bounds.Height;
         NativeOverlayFrameMath.Compute(in entry.Placement, height, containerFlipped: true, scale, out OverlayFrames f);
-        bool hidden = f.Hidden || entry.Occluded;
+        bool hidden = f.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot);
         CATransaction.Begin();
         try
         {
@@ -201,6 +244,11 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
     {
         for (int i = 0; i < _overlayCount; i++)
         {
+            if (_overlays[i].Occluded)
+            {
+                _overlays[i].Listener?.OnOcclusionChanged(false);
+            }
+
             _overlays[i].Child?.RemoveFromSuperview();
             _overlays[i].Clip?.RemoveFromSuperview();
             _overlays[i].Clip?.Dispose();

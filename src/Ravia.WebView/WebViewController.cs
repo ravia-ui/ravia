@@ -69,5 +69,20 @@ public sealed class WebViewController
     /// <summary>Posts a <c>ravia-message</c> to an allowlisted page; returns <c>false</c> otherwise.</summary>
     public bool PostMessage(string message) => _instance?.PostMessage(message) ?? false;
 
+    /// <summary>Clears the requested site data categories for the attached web view.</summary>
+    public ValueTask ClearSiteDataAsync(
+        WebViewSiteDataKinds kinds = WebViewSiteDataKinds.All,
+        CancellationToken cancellationToken = default) =>
+        _instance is { } instance ? instance.ClearSiteDataAsync(kinds, cancellationToken) : ValueTask.CompletedTask;
+
     internal void Attach(IWebViewInstance? instance) => _instance = instance;
+
+    /// <summary>Detaches <paramref name="expected"/> only if it is still the active attached instance.</summary>
+    internal void Detach(IWebViewInstance? expected)
+    {
+        if (expected is not null && ReferenceEquals(_instance, expected))
+        {
+            _instance = null;
+        }
+    }
 }

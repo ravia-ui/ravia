@@ -10,7 +10,7 @@ namespace Ravia.Navigation;
 /// </param>
 /// <param name="BranchId">
 /// Optional shell branch identifier owning this route inside a <see cref="ShellNavigationController"/>
-/// (used by <see cref="ShellNavigationController.NavigateDeepLinkAsync"/> to select the owning tab).
+/// (used by <see cref="ShellNavigationController.NavigateDeepLinkAsync(string, NavTransitionKind, CancellationToken)"/> to select the owning tab).
 /// </param>
 public readonly record struct RouteOptions(
     string? ParentPath = null,

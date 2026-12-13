@@ -44,7 +44,7 @@ public enum WebViewNavigationType : byte
     NewWindow = 6,
 }
 
-/// <summary>Outcome of <see cref="WebViewNavigationPolicy.Evaluate"/>.</summary>
+/// <summary>Outcome of <see cref="WebViewNavigationPolicy.Evaluate(Uri, bool)"/>.</summary>
 public enum WebViewNavigationDecision : byte
 {
     /// <summary>Allowed by policy (unless the app cancels).</summary>
@@ -57,16 +57,70 @@ public enum WebViewNavigationDecision : byte
     AskApp = 2,
 }
 
+/// <summary>Cookie storage and transmission policy for a native web view.</summary>
+public enum WebViewCookiePolicy : byte
+{
+    /// <summary>Platform default cookie policy.</summary>
+    Default = 0,
+
+    /// <summary>Allow first-party cookies while blocking third-party cookies.</summary>
+    BlockThirdParty = 1,
+
+    /// <summary>Block all cookies.</summary>
+    BlockAll = 2,
+}
+
+/// <summary>Controls whether a 1-shot frozen snapshot backdrop is rendered while an <c>OverlayPortal</c> occludes <see cref="WebView"/>.</summary>
+public enum WebViewOcclusionSnapshotMode : byte
+{
+    /// <summary>No snapshot capture; render the flat surface fill while occluded.</summary>
+    Disabled = 0,
+
+    /// <summary>Capture a single capped (<c>≤ 1024</c> px) frozen frame on occlusion entry and release it immediately on un-occlude/resize/background/memory-pressure/unmount.</summary>
+    OneShot = 1,
+}
+
+/// <summary>Site data categories cleared by <see cref="IWebViewInstance.ClearSiteDataAsync"/>.</summary>
+[Flags]
+public enum WebViewSiteDataKinds : byte
+{
+    /// <summary>Clear nothing.</summary>
+    None = 0,
+
+    /// <summary>HTTP cookies.</summary>
+    Cookies = 1,
+
+    /// <summary>HTTP/memory/disk caches.</summary>
+    Cache = 2,
+
+    /// <summary>Web storage (<c>localStorage</c>, <c>sessionStorage</c>, IndexedDB, WebSQL, service worker registrations).</summary>
+    Storage = 4,
+
+    /// <summary>Navigation back/forward history where supported.</summary>
+    History = 8,
+
+    /// <summary>All site data categories.</summary>
+    All = Cookies | Cache | Storage | History,
+}
+
 /// <summary>Creation options for a native web view instance.</summary>
 /// <param name="JavaScriptEnabled">Enables page JavaScript (the bridge requires it).</param>
 /// <param name="UserAgentSuffix">Optional application name appended to the platform user agent.</param>
 /// <param name="InspectableInDebug">Allows the platform inspector in Debug builds only.</param>
 /// <param name="AllowedBridgeOrigins">Exact <c>scheme://host[:port]</c> origins allowed to use the bridge; empty disables it.</param>
+/// <param name="Ephemeral">When <c>true</c>, uses a non-persistent data store where supported (Apple <c>WKWebsiteDataStore.nonPersistent()</c>).</param>
+/// <param name="CookiePolicy">Cookie policy applied to the web view.</param>
+/// <param name="OcclusionSnapshot">Whether to capture a 1-shot frozen snapshot backdrop on occlusion.</param>
+/// <param name="AssetBundles">Optional local <c>ravia-asset://{packageId}</c> bundles hosted zero-reflection for this view.</param>
 public readonly record struct WebViewOptions(
     bool JavaScriptEnabled = true,
     string? UserAgentSuffix = null,
     bool InspectableInDebug = true,
-    IReadOnlyList<string>? AllowedBridgeOrigins = null)
+    IReadOnlyList<string>? AllowedBridgeOrigins = null,
+    bool Ephemeral = false,
+    WebViewCookiePolicy CookiePolicy = WebViewCookiePolicy.Default,
+    WebViewOcclusionSnapshotMode OcclusionSnapshot = WebViewOcclusionSnapshotMode.Disabled,
+    IReadOnlyList<IWebViewAssetBundle>? AssetBundles = null)
 {
     /// <summary>Creates options with JavaScript enabled, no user-agent suffix, Debug inspection and no bridge.</summary>
     public WebViewOptions()
@@ -139,10 +193,13 @@ public sealed class WebViewNavigatingArgs
 
 /// <summary>
 /// Base class for platform web view surfaces: an interactive <see cref="NativeHostLayer.InteractiveOverlay"/>
-/// <see cref="INativeHostSurface"/> whose <see cref="NodeKey"/> is stamped by <see cref="WebView"/> before rendering.
+/// <see cref="INativeHostSurface"/> whose <see cref="NodeKey"/> is stamped by <see cref="WebView"/> before rendering
+/// and whose occlusion transitions forward zero-GC to <see cref="IWebViewOcclusionSink"/>.
 /// </summary>
-public abstract class WebViewSurfaceBase : INativeHostSurface, INativeHostLayerSurface
+public abstract class WebViewSurfaceBase : INativeHostSurface, INativeHostLayerSurface, INativeOverlayOcclusionListener
 {
+    private IWebViewOcclusionSink? _occlusionSink;
+
     /// <inheritdoc />
     public NativeHostLayer Layer => NativeHostLayer.InteractiveOverlay;
 
@@ -155,18 +212,58 @@ public abstract class WebViewSurfaceBase : INativeHostSurface, INativeHostLayerS
     /// <summary>Last placement reported by the native host manager.</summary>
     public NativeHostPlacement LastPlacement { get; private set; }
 
+    /// <summary>True while an <c>OverlayPortal</c> is currently occluding this surface.</summary>
+    public bool IsOccluded { get; private set; }
+
+    /// <inheritdoc />
+    public bool IsOcclusionSnapshotPending => IsOccluded && (_occlusionSink?.IsOcclusionSnapshotPending ?? false);
+
     /// <summary>Number of <see cref="OnAttached"/> calls (diagnostics/tests).</summary>
     public int AttachCount { get; private set; }
 
     /// <summary>Number of <see cref="OnDetached"/> calls (diagnostics/tests).</summary>
     public int DetachCount { get; private set; }
 
+    /// <summary>Wires the owning <see cref="WebView"/> occlusion sink without delegate allocations (0 B GC).</summary>
+    internal void SetOcclusionSink(IWebViewOcclusionSink? sink) => _occlusionSink = sink;
+
     /// <inheritdoc />
     public virtual void OnAttached(nint parentContainerHandle) => AttachCount++;
 
     /// <inheritdoc />
-    public virtual void OnPlacementUpdated(in NativeHostPlacement placement) => LastPlacement = placement;
+    public virtual void OnPlacementUpdated(in NativeHostPlacement placement)
+    {
+        NativeHostPlacement previous = LastPlacement;
+        LastPlacement = placement;
+        if (IsOccluded &&
+            (previous.Width != placement.Width ||
+             previous.Height != placement.Height ||
+             previous.DpiScale != placement.DpiScale))
+        {
+            _occlusionSink?.OnSurfaceResizedWhileOccluded(in placement);
+        }
+    }
 
     /// <inheritdoc />
-    public virtual void OnDetached() => DetachCount++;
+    public virtual void OnDetached()
+    {
+        DetachCount++;
+        if (IsOccluded)
+        {
+            IsOccluded = false;
+            _occlusionSink?.OnSurfaceOcclusionChanged(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public virtual void OnOcclusionChanged(bool occluded)
+    {
+        if (IsOccluded == occluded)
+        {
+            return;
+        }
+
+        IsOccluded = occluded;
+        _occlusionSink?.OnSurfaceOcclusionChanged(occluded);
+    }
 }

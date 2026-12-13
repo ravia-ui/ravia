@@ -459,7 +459,7 @@ public sealed partial class ImageCacheManager : IDisposable
     /// </summary>
     public int DrainEvictionsOnUiThread(ComponentHost host)
     {
-        if (_disposed || (_handleToKey.Count == 0 && _placeholderHandleToKey.Count == 0 && !host.ImageSlots.HasAnySlots))
+        if (_disposed || (_handleToKey.Count == 0 && _placeholderHandleToKey.Count == 0 && !HasRawImages && !host.ImageSlots.HasAnySlots))
         {
             return 0;
         }
@@ -492,6 +492,7 @@ public sealed partial class ImageCacheManager : IDisposable
                 }
                 else
                 {
+                    OnRawImageHandleEvicted(handle);
                     _ = OnPlaceholderHandleEvicted(handle);
                     host.ImageSlots.InvalidatePlaceholderHandle(handle, host);
                 }
@@ -947,6 +948,7 @@ public sealed partial class ImageCacheManager : IDisposable
 
         DisposeAnimatedStates();
         DisposePlaceholders();
+        DisposeRawImages();
 
         if (fetcherToDispose is IDisposable disposableFetcher)
         {

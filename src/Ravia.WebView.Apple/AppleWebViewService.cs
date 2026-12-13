@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -56,8 +57,11 @@ public sealed class AppleWebViewSurface : WebViewSurfaceBase
 internal sealed unsafe class AppleWebViewInstance : WebViewInstanceBase
 {
     private readonly AppleWebViewSurface _surface = new();
+    private readonly Dictionary<long, (TaskCompletionSource<WebViewSnapshotResult?> Tcs, CancellationTokenRegistration Reg)> _pendingSnapshots = [];
+    private readonly Dictionary<long, (TaskCompletionSource Tcs, CancellationTokenRegistration Reg)> _pendingClears = [];
     private GCHandle _self;
     private ulong _handle;
+    private long _nextAsyncId;
 
     public AppleWebViewInstance(in WebViewOptions options, IWebViewEventSink sink)
         : base(in options, sink)
@@ -65,6 +69,7 @@ internal sealed unsafe class AppleWebViewInstance : WebViewInstanceBase
         _self = GCHandle.Alloc(this);
         string bootstrap = WebViewScript.BuildAppleBootstrapScript(BridgePolicy.Origins);
         bool inspectable = options.InspectableInDebug && IsDebugBuild();
+        bool hasAssetBundles = AssetBundles.Count > 0;
         byte[] ua = Utf8(options.UserAgentSuffix);
         byte[] script = Utf8(bootstrap);
         fixed (byte* uaPtr = ua)
@@ -75,11 +80,19 @@ internal sealed unsafe class AppleWebViewInstance : WebViewInstanceBase
                 uaPtr,
                 ua.Length,
                 inspectable ? 1 : 0,
+                options.Ephemeral ? 1 : 0,
+                (int)options.CookiePolicy,
+                hasAssetBundles ? 1 : 0,
                 scriptPtr,
                 script.Length,
                 (nint)(delegate* unmanaged[Cdecl]<nint, int, byte*, int, double, long, void>)&OnEvent,
                 (nint)(delegate* unmanaged[Cdecl]<nint, byte*, int, int, int, int, int>)&OnNavigation,
                 (nint)(delegate* unmanaged[Cdecl]<nint, byte*, int, byte*, int, int, void>)&OnMessage,
+                hasAssetBundles
+                    ? (nint)(delegate* unmanaged[Cdecl]<nint, ulong, byte*, int, byte*, int, byte*, int, void>)&OnAssetRequest
+                    : 0,
+                (nint)(delegate* unmanaged[Cdecl]<nint, long, byte*, int, int, int, void>)&OnSnapshotCompleted,
+                (nint)(delegate* unmanaged[Cdecl]<nint, long, void>)&OnClearSiteDataCompleted,
                 GCHandle.ToIntPtr(_self));
         }
 
@@ -140,6 +153,60 @@ internal sealed unsafe class AppleWebViewInstance : WebViewInstanceBase
         }
     }
 
+    protected override ValueTask ClearSiteDataCoreAsync(WebViewSiteDataKinds kinds, CancellationToken cancellationToken)
+    {
+        if (_handle == 0 || IsDisposed || cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        long id = ++_nextAsyncId;
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationTokenRegistration reg = cancellationToken.CanBeCanceled
+            ? cancellationToken.Register(static state => _ = ((TaskCompletionSource)state!).TrySetResult(), tcs)
+            : default;
+        _pendingClears[id] = (tcs, reg);
+
+        if (AppleWebViewNativeMethods.ClearSiteData(_handle, id, (int)kinds) != 0)
+        {
+            if (_pendingClears.Remove(id, out (TaskCompletionSource Tcs, CancellationTokenRegistration Reg) entry))
+            {
+                entry.Reg.Dispose();
+                _ = entry.Tcs.TrySetResult();
+            }
+        }
+
+        return new ValueTask(tcs.Task);
+    }
+
+    protected override ValueTask<WebViewSnapshotResult?> CaptureOcclusionSnapshotCoreAsync(
+        int maxEdgePx,
+        CancellationToken cancellationToken)
+    {
+        if (_handle == 0 || IsDisposed || cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+        }
+
+        long id = ++_nextAsyncId;
+        var tcs = new TaskCompletionSource<WebViewSnapshotResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationTokenRegistration reg = cancellationToken.CanBeCanceled
+            ? cancellationToken.Register(static state => _ = ((TaskCompletionSource<WebViewSnapshotResult?>)state!).TrySetResult(null), tcs)
+            : default;
+        _pendingSnapshots[id] = (tcs, reg);
+
+        if (AppleWebViewNativeMethods.TakeSnapshot(_handle, id, maxEdgePx) != 0)
+        {
+            if (_pendingSnapshots.Remove(id, out (TaskCompletionSource<WebViewSnapshotResult?> Tcs, CancellationTokenRegistration Reg) entry))
+            {
+                entry.Reg.Dispose();
+                _ = entry.Tcs.TrySetResult(null);
+            }
+        }
+
+        return new ValueTask<WebViewSnapshotResult?>(tcs.Task);
+    }
+
     protected override void DisposeCore()
     {
         ulong handle = _handle;
@@ -149,6 +216,22 @@ internal sealed unsafe class AppleWebViewInstance : WebViewInstanceBase
         {
             AppleWebViewNativeMethods.Destroy(handle);
         }
+
+        foreach ((TaskCompletionSource<WebViewSnapshotResult?> Tcs, CancellationTokenRegistration Reg) pending in _pendingSnapshots.Values)
+        {
+            pending.Reg.Dispose();
+            _ = pending.Tcs.TrySetResult(null);
+        }
+
+        _pendingSnapshots.Clear();
+
+        foreach ((TaskCompletionSource Tcs, CancellationTokenRegistration Reg) pending in _pendingClears.Values)
+        {
+            pending.Reg.Dispose();
+            _ = pending.Tcs.TrySetResult();
+        }
+
+        _pendingClears.Clear();
 
         if (_self.IsAllocated)
         {
@@ -267,6 +350,196 @@ internal sealed unsafe class AppleWebViewInstance : WebViewInstanceBase
         catch
         {
             // Never unwind managed exceptions across the C ABI boundary (app handlers run inside this callback).
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnAssetRequest(
+        nint userData,
+        ulong taskId,
+        byte* urlUtf8,
+        int urlLength,
+        byte* methodUtf8,
+        int methodLength,
+        byte* secFetchSiteUtf8,
+        int secFetchSiteLength)
+    {
+        try
+        {
+            AppleWebViewInstance? self = From(userData);
+            if (self is null || self.IsDisposed || self._handle == 0)
+            {
+                return;
+            }
+
+            string rawUrl = Decode(urlUtf8, urlLength);
+            string method = Decode(methodUtf8, methodLength);
+            string secFetchSite = Decode(secFetchSiteUtf8, secFetchSiteLength);
+
+            if (!WebViewAssetOrigin.TryParseLogicalUrl(rawUrl, out string pkg, out string rawPath))
+            {
+                SendAssetResponse(self._handle, taskId, 403, "text/plain; charset=utf-8", string.Empty, null, 0, 0);
+                return;
+            }
+
+            string corsOrigin = WebViewAssetOrigin.FormatLogicalOrigin(pkg);
+            WebViewAssetLookupStatus status = self.ResolveAsset(pkg, rawPath, method, secFetchSite, out WebViewAssetResource? resource);
+            if (status != WebViewAssetLookupStatus.Ok || resource is null)
+            {
+                SendAssetResponse(self._handle, taskId, (int)status, "text/plain; charset=utf-8", corsOrigin, null, 0, 0);
+                return;
+            }
+
+            using (resource)
+            {
+                if (string.Equals(method, "HEAD", StringComparison.OrdinalIgnoreCase))
+                {
+                    SendAssetResponse(self._handle, taskId, 200, resource.ContentType, corsOrigin, null, 0, resource.ContentLength);
+                    return;
+                }
+
+                // Zero-copy fast path for assembly embedded resources (UnmanagedMemoryStream) and in-memory streams.
+                if (resource.Content is UnmanagedMemoryStream ums)
+                {
+                    long remaining = ums.Length - ums.Position;
+                    int len = remaining is > 0 and <= int.MaxValue ? (int)remaining : 0;
+                    SendAssetResponse(self._handle, taskId, 200, resource.ContentType, corsOrigin, ums.PositionPointer, len, len);
+                    return;
+                }
+
+                if (resource.Content is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg))
+                {
+                    int offset = seg.Offset + (int)ms.Position;
+                    int len = seg.Count - (int)ms.Position;
+                    fixed (byte* basePtr = seg.Array)
+                    {
+                        SendAssetResponse(self._handle, taskId, 200, resource.ContentType, corsOrigin, basePtr + offset, len, len);
+                    }
+
+                    return;
+                }
+
+                // Fallback: stream into zero-LOH UnmanagedByteBuffer (never allocates LOH byte[]).
+                int initialCap = resource.ContentLength is > 0 and <= 16 * 1024 * 1024 ? (int)resource.ContentLength : 16 * 1024;
+                using var unmanaged = new UnmanagedByteBuffer(initialCap);
+                byte[] chunk = ArrayPool<byte>.Shared.Rent(16 * 1024);
+                try
+                {
+                    int read;
+                    while ((read = resource.Content.Read(chunk, 0, chunk.Length)) > 0)
+                    {
+                        if (!unmanaged.TryAppend(chunk.AsSpan(0, read), 64 * 1024 * 1024))
+                        {
+                            SendAssetResponse(self._handle, taskId, 413, "text/plain; charset=utf-8", corsOrigin, null, 0, 0);
+                            return;
+                        }
+                    }
+
+                    SendAssetResponse(self._handle, taskId, 200, resource.ContentType, corsOrigin, unmanaged.Pointer, unmanaged.Length, unmanaged.Length);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(chunk);
+                }
+            }
+        }
+        catch
+        {
+            // Never unwind managed exceptions across the C ABI boundary; Swift finishes leftover tasks with 500.
+        }
+    }
+
+    private static void SendAssetResponse(
+        ulong handle,
+        ulong taskId,
+        int statusCode,
+        string contentType,
+        string corsOrigin,
+        byte* dataPtr,
+        int dataLength,
+        long declaredLength)
+    {
+        byte[] ctBytes = Utf8(contentType);
+        byte[] corsBytes = Utf8(corsOrigin);
+        fixed (byte* ctPtr = ctBytes)
+        fixed (byte* corsPtr = corsBytes)
+        {
+            _ = AppleWebViewNativeMethods.RespondAsset(
+                handle,
+                taskId,
+                statusCode,
+                ctPtr,
+                ctBytes.Length,
+                corsPtr,
+                corsBytes.Length,
+                dataPtr,
+                dataLength,
+                declaredLength);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnSnapshotCompleted(nint userData, long requestId, byte* rgbaPtr, int byteLength, int width, int height)
+    {
+        try
+        {
+            AppleWebViewInstance? self = From(userData);
+            if (self is null)
+            {
+                return;
+            }
+
+            if (!self._pendingSnapshots.Remove(requestId, out (TaskCompletionSource<WebViewSnapshotResult?> Tcs, CancellationTokenRegistration Reg) entry))
+            {
+                return;
+            }
+
+            entry.Reg.Dispose();
+            TaskCompletionSource<WebViewSnapshotResult?> tcs = entry.Tcs;
+
+            if (self.IsDisposed || rgbaPtr == null || byteLength <= 0 || width <= 0 || height <= 0)
+            {
+                _ = tcs.TrySetResult(null);
+                return;
+            }
+
+            WebViewSnapshotResult? result = WebViewSnapshotHelper.CopyFromNativeRgba8(
+                rgbaPtr,
+                byteLength,
+                (uint)width,
+                (uint)height,
+                isPremultiplied: true);
+            if (!tcs.TrySetResult(result))
+            {
+                result?.Dispose();
+            }
+        }
+        catch
+        {
+            // Never unwind managed exceptions across the C ABI boundary.
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnClearSiteDataCompleted(nint userData, long requestId)
+    {
+        try
+        {
+            AppleWebViewInstance? self = From(userData);
+            if (self is null)
+            {
+                return;
+            }
+
+            if (self._pendingClears.Remove(requestId, out (TaskCompletionSource Tcs, CancellationTokenRegistration Reg) entry))
+            {
+                entry.Reg.Dispose();
+                _ = entry.Tcs.TrySetResult();
+            }
+        }
+        catch
+        {
+            // Never unwind managed exceptions across the C ABI boundary.
         }
     }
 }

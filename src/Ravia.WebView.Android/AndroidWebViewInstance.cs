@@ -1,7 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
+using Android.Graphics;
 using Android.OS;
+using Android.Runtime;
+using Android.Views;
 using Android.Webkit;
 using AndroidX.WebKit;
+using Java.Nio;
 using Ravia.Host.Android;
 using AWebView = Android.Webkit.WebView;
 
@@ -32,10 +36,13 @@ internal sealed partial class AndroidWebViewInstance : WebViewInstanceBase, IAnd
         settings.JavaScriptCanOpenWindowsAutomatically = false;
         settings.MixedContentMode = MixedContentHandling.NeverAllow;
         settings.SetSupportMultipleWindows(true);
+        settings.CacheMode = options.Ephemeral ? CacheModes.NoCache : CacheModes.Default;
         if (!string.IsNullOrEmpty(options.UserAgentSuffix))
         {
             settings.UserAgentString = string.Concat(settings.UserAgentString, " ", options.UserAgentSuffix);
         }
+
+        ApplyCookiePolicy(_view, options.CookiePolicy);
 
 #if DEBUG
         if (options.InspectableInDebug)
@@ -49,7 +56,7 @@ internal sealed partial class AndroidWebViewInstance : WebViewInstanceBase, IAnd
         if (options.JavaScriptEnabled && !BridgePolicy.IsEmpty &&
             WebViewFeature.IsFeatureSupported(WebViewFeature.WebMessageListener))
         {
-            var rules = new List<string>(BridgePolicy.Origins);
+            List<string> rules = BuildAndroidOriginRules(BridgePolicy.Origins);
             WebViewCompat.AddWebMessageListener(_view, WebViewScript.BridgeObjectName, rules, new MessageListener(this));
             _bridgeInstalled = true;
         }
@@ -81,10 +88,18 @@ internal sealed partial class AndroidWebViewInstance : WebViewInstanceBase, IAnd
         }
     }
 
+    protected override string ResolveDomOriginForPostMessage(string logicalOrigin) =>
+        WebViewAssetOrigin.TryTranslateLogicalOriginToAndroid(logicalOrigin, out string androidOrigin)
+            ? androidOrigin
+            : logicalOrigin;
+
     protected override void NavigateCore(string absoluteUrl)
     {
-        NoteMainFrameRequest(absoluteUrl);
-        _view.LoadUrl(absoluteUrl);
+        string targetUrl = WebViewAssetOrigin.TryRewriteLogicalUrlToAndroid(absoluteUrl, out string androidUrl)
+            ? androidUrl
+            : absoluteUrl;
+        NoteMainFrameRequest(targetUrl);
+        _view.LoadUrl(targetUrl);
     }
 
     private void NoteMainFrameRequest(string url) => LastMainFrameRequest = url;
@@ -101,8 +116,14 @@ internal sealed partial class AndroidWebViewInstance : WebViewInstanceBase, IAnd
         }
     }
 
-    protected override void LoadHtmlCore(string html, string? baseUrl) =>
-        _view.LoadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null);
+    protected override void LoadHtmlCore(string html, string? baseUrl)
+    {
+        string? effectiveBase = !string.IsNullOrEmpty(baseUrl) &&
+            WebViewAssetOrigin.TryRewriteLogicalUrlToAndroid(baseUrl, out string androidBase)
+            ? androidBase
+            : baseUrl;
+        _view.LoadDataWithBaseURL(effectiveBase, html, "text/html", "utf-8", null);
+    }
 
     protected override void GoBackCore()
     {
@@ -129,6 +150,112 @@ internal sealed partial class AndroidWebViewInstance : WebViewInstanceBase, IAnd
 
     protected override void RunScriptCore(string script) => _view.EvaluateJavascript(script, null);
 
+    protected override async ValueTask ClearSiteDataCoreAsync(WebViewSiteDataKinds kinds, CancellationToken cancellationToken)
+    {
+        if (IsDisposed || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        // Isolate per-view cache/history clearing from process-wide CookieManager/WebStorage clearing.
+        if ((kinds & WebViewSiteDataKinds.Cache) != 0)
+        {
+            _view.ClearCache(includeDiskFiles: true);
+        }
+
+        if ((kinds & WebViewSiteDataKinds.History) != 0)
+        {
+            _view.ClearHistory();
+        }
+
+        if ((kinds & WebViewSiteDataKinds.Storage) != 0)
+        {
+            WebStorage.Instance?.DeleteAllData();
+        }
+
+        if ((kinds & WebViewSiteDataKinds.Cookies) != 0 && CookieManager.Instance is { } cookieManager)
+        {
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using CancellationTokenRegistration reg = cancellationToken.Register(
+                static state => _ = ((TaskCompletionSource)state!).TrySetResult(),
+                tcs);
+            cookieManager.RemoveAllCookies(new VoidValueCallback(tcs));
+            await tcs.Task;
+            cookieManager.Flush();
+        }
+    }
+
+    protected override unsafe ValueTask<WebViewSnapshotResult?> CaptureOcclusionSnapshotCoreAsync(
+        int maxEdgePx,
+        CancellationToken cancellationToken)
+    {
+        if (IsDisposed || cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+        }
+
+        // Draw the clipping FrameLayout when attached so scroll offset and overlay clipping match the visible viewport.
+        View target = _view.Parent is FrameLayout { Width: > 0, Height: > 0 } clip ? clip : _view;
+        int srcW = target.Width;
+        int srcH = target.Height;
+        if (srcW <= 0 || srcH <= 0)
+        {
+            return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+        }
+
+        (uint dstW, uint dstH) = WebViewSnapshotHelper.ComputeCappedDimensions(srcW, srcH, maxEdgePx);
+        if (dstW == 0 || dstH == 0)
+        {
+            return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+        }
+
+        using Bitmap? bitmap = Bitmap.CreateBitmap((int)dstW, (int)dstH, Bitmap.Config.Argb8888!);
+        if (bitmap is null)
+        {
+            return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+        }
+
+        try
+        {
+            using (var canvas = new Canvas(bitmap))
+            {
+                canvas.Scale((float)dstW / srcW, (float)dstH / srcH);
+                if (ReferenceEquals(target, _view))
+                {
+                    canvas.Translate(-_view.ScrollX, -_view.ScrollY);
+                }
+
+                target.Draw(canvas);
+            }
+
+            int byteCount = checked((int)((ulong)dstW * dstH * 4UL));
+            using ByteBuffer? direct = ByteBuffer.AllocateDirect(byteCount);
+            if (direct is null)
+            {
+                return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+            }
+
+            bitmap.CopyPixelsToBuffer(direct);
+            nint directPtr = JNIEnv.GetDirectBufferAddress(direct.Handle);
+            if (directPtr == 0)
+            {
+                return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+            }
+
+            WebViewSnapshotResult? result = WebViewSnapshotHelper.CopyFromNativeRgba8(
+                (byte*)directPtr,
+                byteCount,
+                dstW,
+                dstH,
+                isPremultiplied: true);
+            return ValueTask.FromResult(result);
+        }
+        finally
+        {
+            bitmap.Recycle();
+        }
+    }
+
     protected override void DisposeCore()
     {
         _lifecycle?.Dispose();
@@ -137,10 +264,16 @@ internal sealed partial class AndroidWebViewInstance : WebViewInstanceBase, IAnd
             WebViewCompat.RemoveWebMessageListener(_view, WebViewScript.BridgeObjectName);
         }
 
+        if (Options.Ephemeral)
+        {
+            _view.ClearCache(includeDiskFiles: true);
+            _view.ClearHistory();
+        }
+
         _view.StopLoading();
         _view.SetWebViewClient(new WebViewClient());
         _view.SetWebChromeClient(null);
-        if (_view.Parent is global::Android.Views.ViewGroup parent)
+        if (_view.Parent is ViewGroup parent)
         {
             parent.RemoveView(_view);
         }
@@ -151,6 +284,45 @@ internal sealed partial class AndroidWebViewInstance : WebViewInstanceBase, IAnd
         {
             ReleasePopup(_popups[i]);
         }
+    }
+
+    private static void ApplyCookiePolicy(AWebView view, WebViewCookiePolicy policy)
+    {
+        CookieManager? cm = CookieManager.Instance;
+        if (cm is null)
+        {
+            return;
+        }
+
+        switch (policy)
+        {
+            case WebViewCookiePolicy.BlockAll:
+                cm.SetAcceptCookie(false);
+                cm.SetAcceptThirdPartyCookies(view, false);
+                break;
+            case WebViewCookiePolicy.BlockThirdParty:
+                cm.SetAcceptCookie(true);
+                cm.SetAcceptThirdPartyCookies(view, false);
+                break;
+            default:
+                cm.SetAcceptCookie(true);
+                cm.SetAcceptThirdPartyCookies(view, true);
+                break;
+        }
+    }
+
+    private static List<string> BuildAndroidOriginRules(IReadOnlyList<string> logicalOrigins)
+    {
+        var rules = new List<string>(logicalOrigins.Count);
+        for (int i = 0; i < logicalOrigins.Count; i++)
+        {
+            string origin = logicalOrigins[i];
+            rules.Add(WebViewAssetOrigin.TryTranslateLogicalOriginToAndroid(origin, out string androidOrigin)
+                ? androidOrigin
+                : origin);
+        }
+
+        return rules;
     }
 
     private void SyncHistory() => OnHistoryChanged(_view.CanGoBack(), _view.CanGoForward());

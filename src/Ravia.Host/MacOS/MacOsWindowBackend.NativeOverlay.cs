@@ -16,9 +16,12 @@ internal sealed unsafe partial class MacOsWindowBackend
         public uint HostId;
         public nint ClipView;
         public nint ChildView;
+        public INativeOverlayOcclusionListener? Listener;
         public NativeHostPlacement Placement;
+        public ushort BlockerMask;
         public bool HasPlacement;
         public bool Occluded;
+        public bool DeferHideForSnapshot;
         public bool AppliedHidden;
     }
 
@@ -44,6 +47,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     private byte _overlayButtons;
 
     private nint _clsNSView;
+    private nint _clsNSEventOverlay;
     private nint _selOverlayAlloc;
     private nint _selInitWithFrame;
     private nint _selSetWantsLayer;
@@ -55,6 +59,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     private nint _selIsDescendantOf;
     private nint _selRespondsToSelectorOverlay;
     private nint _selSendAction;
+    private nint _selPressedMouseButtons;
     private nint _selCopy;
     private nint _selPaste;
     private nint _selCut;
@@ -80,6 +85,7 @@ internal sealed unsafe partial class MacOsWindowBackend
     private void InitializeNativeOverlaySelectors()
     {
         _clsNSView = ObjCRuntime.GetClass("NSView");
+        _clsNSEventOverlay = ObjCRuntime.GetClass("NSEvent");
         _selOverlayAlloc = ObjCRuntime.RegisterSelector("alloc");
         _selInitWithFrame = ObjCRuntime.RegisterSelector("initWithFrame:");
         _selSetWantsLayer = ObjCRuntime.RegisterSelector("setWantsLayer:");
@@ -91,6 +97,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         _selIsDescendantOf = ObjCRuntime.RegisterSelector("isDescendantOf:");
         _selRespondsToSelectorOverlay = ObjCRuntime.RegisterSelector("respondsToSelector:");
         _selSendAction = ObjCRuntime.RegisterSelector("sendAction:to:from:");
+        _selPressedMouseButtons = ObjCRuntime.RegisterSelector("pressedMouseButtons");
         _selCopy = ObjCRuntime.RegisterSelector("copy:");
         _selPaste = ObjCRuntime.RegisterSelector("paste:");
         _selCut = ObjCRuntime.RegisterSelector("cut:");
@@ -111,7 +118,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         return false;
     }
 
-    private void AttachOverlay(uint hostId, nint childView)
+    private void AttachOverlay(uint hostId, nint childView, INativeOverlayOcclusionListener? listener)
     {
         DetachOverlay(hostId);
         nint clip = ObjCRuntime.MsgSend_IntPtr_CGRect(
@@ -141,8 +148,10 @@ internal sealed unsafe partial class MacOsWindowBackend
             HostId = hostId,
             ClipView = clip,
             ChildView = retainedChild,
+            Listener = listener,
             AppliedHidden = true,
         };
+        SyncOverlaySnapshotRects();
     }
 
     private bool TryUpdateOverlay(uint hostId, in NativeHostPlacement placement)
@@ -157,6 +166,7 @@ internal sealed unsafe partial class MacOsWindowBackend
         entry.Placement = placement;
         entry.HasPlacement = true;
         ApplyOverlayFrame(ref entry);
+        SyncOverlaySnapshotRects();
         return true;
     }
 
@@ -168,7 +178,7 @@ internal sealed unsafe partial class MacOsWindowBackend
             containerFlipped: false,
             _metrics.DpiScale,
             out OverlayFrames frames);
-        bool hidden = frames.Hidden || entry.Occluded;
+        bool hidden = frames.Hidden || (entry.Occluded && !entry.DeferHideForSnapshot);
 
         ObjCRuntime.MsgSend_Void(_clsCATransaction, _selBegin);
         try
@@ -214,7 +224,30 @@ internal sealed unsafe partial class MacOsWindowBackend
         }
 
         _overlays[last] = default;
+        if (entry.Occluded)
+        {
+            entry.Listener?.OnOcclusionChanged(false);
+        }
+
         ReleaseOverlayEntry(in entry);
+        if (_overlayCount == 0)
+        {
+            OverlayInputRouter.ResetAllState(ref _overlayRouter, ref _overlayButtons);
+            _overlaySnapshot.Clear();
+            if (_overlayCursorOwner == OverlayTarget.Web)
+            {
+                _overlayCursorOwner = OverlayTarget.Ravia;
+                ApplyCurrentCursor();
+            }
+
+            FocusRaviaViewForOverlay();
+        }
+        else
+        {
+            OverlayInputRouter.ResetTransientCapture(ref _overlayRouter, ref _overlayButtons);
+            SyncOverlaySnapshotRects();
+        }
+
         return true;
     }
 
@@ -237,6 +270,11 @@ internal sealed unsafe partial class MacOsWindowBackend
     {
         for (int i = 0; i < _overlayCount; i++)
         {
+            if (_overlays[i].Occluded)
+            {
+                _overlays[i].Listener?.OnOcclusionChanged(false);
+            }
+
             ReleaseOverlayEntry(in _overlays[i]);
             _overlays[i] = default;
         }
@@ -244,11 +282,47 @@ internal sealed unsafe partial class MacOsWindowBackend
         _overlayCount = 0;
         _underlayVisCount = 0;
         _visibleTrueUnderlays = 0;
+        OverlayInputRouter.ResetAllState(ref _overlayRouter, ref _overlayButtons);
         _overlaySnapshot.Clear();
         if (_overlayController is not null)
         {
             _overlayController.NativeOverlaySink = null;
             _overlayController = null;
+        }
+    }
+
+    private void ResetOverlayInputStateOnResignKey()
+    {
+        OverlayInputRouter.ResetAllState(ref _overlayRouter, ref _overlayButtons);
+        if (_overlayCursorOwner == OverlayTarget.Web)
+        {
+            _overlayCursorOwner = OverlayTarget.Ravia;
+        }
+    }
+
+    /// <summary>
+    /// Incrementally synchronizes visible overlay clip rects into <see cref="_overlaySnapshot"/> on attach/update/detach
+    /// (preserving any active blocker rects) so cold-loaded overlays are immediately interactive before the next
+    /// occlusion pass runs.
+    /// </summary>
+    private void SyncOverlaySnapshotRects()
+    {
+        _overlaySnapshot.OverlayCount = 0;
+        _overlaySnapshot.OccludedMask = 0;
+        for (int i = 0; i < _overlayCount; i++)
+        {
+            ref OverlayEntry entry = ref _overlays[i];
+            if (!entry.HasPlacement || !entry.Placement.IsVisible)
+            {
+                continue;
+            }
+
+            ref readonly NativeHostPlacement p = ref entry.Placement;
+            float l = MathF.Max(p.ClipX, p.X);
+            float t = MathF.Max(p.ClipY, p.Y);
+            float r = MathF.Min(p.ClipX + p.ClipWidth, p.X + p.Width);
+            float b = MathF.Min(p.ClipY + p.ClipHeight, p.Y + p.Height);
+            _ = _overlaySnapshot.TryAddOverlay(new OverlayRect(l, t, r - l, b - t), entry.BlockerMask, entry.Occluded);
         }
     }
 
@@ -344,8 +418,9 @@ internal sealed unsafe partial class MacOsWindowBackend
         ApplyTrueUnderlayHiding(transparentSwapchainActive);
         if (_overlayCount == 0)
         {
-            if (_overlaySnapshot.OverlayCount != 0)
+            if (_overlaySnapshot.OverlayCount != 0 || _overlayRouter.Capture != OverlayCapture.None || _overlayButtons != 0)
             {
+                OverlayInputRouter.ResetAllState(ref _overlayRouter, ref _overlayButtons);
                 _overlaySnapshot.Clear();
                 RefocusRaviaIfNeeded();
             }
@@ -370,13 +445,38 @@ internal sealed unsafe partial class MacOsWindowBackend
             ref OverlayEntry entry = ref _overlays[i];
             int at = NativeOverlayOcclusion.IndexOfHost(found, entry.HostId);
             bool occluded = at >= 0 && found[at].Occluded;
-            if (occluded != entry.Occluded && entry.HasPlacement)
+            if (occluded != entry.Occluded)
             {
                 entry.Occluded = occluded;
-                ApplyOverlayFrame(ref entry);
+                if (occluded)
+                {
+                    try
+                    {
+                        entry.Listener?.OnOcclusionChanged(true);
+                    }
+                    finally
+                    {
+                        entry.DeferHideForSnapshot = entry.Listener?.IsOcclusionSnapshotPending == true;
+                        if (entry.HasPlacement)
+                        {
+                            ApplyOverlayFrame(ref entry);
+                        }
+                    }
+                }
+                else
+                {
+                    entry.DeferHideForSnapshot = false;
+                    if (entry.HasPlacement)
+                    {
+                        ApplyOverlayFrame(ref entry);
+                    }
+
+                    entry.Listener?.OnOcclusionChanged(false);
+                }
             }
 
-            entry.Occluded = occluded;
+            ushort blockerMask = at >= 0 ? found[at].BlockerMask : (ushort)0;
+            entry.BlockerMask = blockerMask;
             if (entry.HasPlacement && entry.Placement.IsVisible)
             {
                 ref readonly NativeHostPlacement p = ref entry.Placement;
@@ -386,12 +486,33 @@ internal sealed unsafe partial class MacOsWindowBackend
                 float b = MathF.Min(p.ClipY + p.ClipHeight, p.Y + p.Height);
                 _ = _overlaySnapshot.TryAddOverlay(
                     new OverlayRect(l, t, r - l, b - t),
-                    at >= 0 ? found[at].BlockerMask : (ushort)0,
+                    blockerMask,
                     occluded);
             }
         }
 
         RefocusRaviaIfNeeded();
+    }
+
+    private void OnOverlayFramePresentedInternal()
+    {
+        if (Volatile.Read(ref _disposedFlag) != 0 || _overlayCount == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _overlayCount; i++)
+        {
+            ref OverlayEntry entry = ref _overlays[i];
+            if (entry.DeferHideForSnapshot && entry.Listener?.IsOcclusionSnapshotPending != true)
+            {
+                entry.DeferHideForSnapshot = false;
+                if (entry.HasPlacement)
+                {
+                    ApplyOverlayFrame(ref entry);
+                }
+            }
+        }
     }
 
     private void RefocusRaviaIfNeeded()
@@ -505,17 +626,35 @@ internal sealed unsafe partial class MacOsWindowBackend
     /// <summary>Routes a pointer event through <see cref="OverlayInputRouter"/>; returns <c>true</c> when the web owns it.</summary>
     private bool RouteOverlayPointer(ulong evType, float x, float y, KeyModifiers mods)
     {
+        if (_overlayCount == 0)
+        {
+            OverlayInputRouter.ResetTransientCapture(ref _overlayRouter, ref _overlayButtons);
+            return false;
+        }
+
         OverlayInputKind kind;
         switch (evType)
         {
             case NsEventTypeLeftMouseDown:
-                _overlayButtons |= 1;
-                kind = OverlayInputKind.Down;
-                break;
+                {
+                    ulong pressed = _clsNSEventOverlay != 0 && _selPressedMouseButtons != 0
+                        ? ObjCRuntime.MsgSend_Ulong(_clsNSEventOverlay, _selPressedMouseButtons)
+                        : 0UL;
+                    OverlayInputRouter.ReconcileBeforeMouseDown(ref _overlayRouter, ref _overlayButtons, 1, pressed);
+                    kind = OverlayInputKind.Down;
+                    break;
+                }
+
             case NsEventTypeRightMouseDown:
-                _overlayButtons |= 2;
-                kind = OverlayInputKind.Down;
-                break;
+                {
+                    ulong pressed = _clsNSEventOverlay != 0 && _selPressedMouseButtons != 0
+                        ? ObjCRuntime.MsgSend_Ulong(_clsNSEventOverlay, _selPressedMouseButtons)
+                        : 0UL;
+                    OverlayInputRouter.ReconcileBeforeMouseDown(ref _overlayRouter, ref _overlayButtons, 2, pressed);
+                    kind = OverlayInputKind.Down;
+                    break;
+                }
+
             case NsEventTypeLeftMouseUp:
                 _overlayButtons &= unchecked((byte)~1);
                 kind = OverlayInputKind.Up;
@@ -532,6 +671,7 @@ internal sealed unsafe partial class MacOsWindowBackend
                 kind = OverlayInputKind.Scroll;
                 break;
             default:
+                OverlayInputRouter.ResetTransientCapture(ref _overlayRouter, ref _overlayButtons);
                 kind = OverlayInputKind.Move;
                 break;
         }

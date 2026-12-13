@@ -19,6 +19,7 @@ public partial class App
     private int _memoPropGeneration = 1;
     private int _cleanTickCount;
     private int _httpCalls;
+    private string _nativeModuleSummary = "Ready (libSystem.B.dylib + 0 B pools)";
 
     private void ToggleAnimate()
     {
@@ -94,6 +95,15 @@ public partial class App
     private void TriggerMemoMiss()
     {
         _memoPropGeneration++;
+        StateHasChanged();
+    }
+
+    private void RunNativeModuleProbe()
+    {
+        M11eNativeModuleSelfCheck.SelfCheckResult res = M11eNativeModuleSelfCheck.Verify();
+        _nativeModuleSummary = res.Passed
+            ? $"PID {res.ProcessId} · Sync {res.SyncAllocBytes} B · Pool {res.PoolAllocBytes} B · Events {res.EventAllocBytes} B"
+            : $"Failed (PID {res.ProcessId}, allocs {res.SyncAllocBytes}/{res.PoolAllocBytes}/{res.EventAllocBytes} B)";
         StateHasChanged();
     }
 

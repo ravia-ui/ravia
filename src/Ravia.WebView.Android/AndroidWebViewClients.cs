@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Android.Graphics;
 using Android.Net.Http;
 using Android.OS;
@@ -15,9 +16,120 @@ namespace Ravia.WebView.Android;
 /// </summary>
 internal sealed partial class AndroidWebViewInstance
 {
+    private WebResourceResponse? TryInterceptVirtualAssetRequest(IWebResourceRequest? request)
+    {
+        try
+        {
+            global::Android.Net.Uri? uri = request?.Url;
+            string? host = uri?.Host;
+            if (uri is null || !WebViewAssetOrigin.IsAndroidVirtualHost(host))
+            {
+                return null;
+            }
+
+            // Always intercept EVERY *.appassets.ravia.local request (never return null) so misses or unregistered
+            // packages never leak to public DNS.
+            string? scheme = uri.Scheme;
+            int port = uri.Port;
+            if (!string.Equals(scheme, "https", StringComparison.OrdinalIgnoreCase) ||
+                (port != -1 && port != 443) ||
+                !WebViewAssetOrigin.TryParseAndroidVirtualHost(host, out string pkg))
+            {
+                return CreateSyntheticAssetResponse(403, "Forbidden", exactOrigin: null);
+            }
+
+            string exactOrigin = WebViewAssetOrigin.FormatAndroidOrigin(pkg);
+            string? method = request!.Method;
+            string? secFetchSite = FindHeaderIgnoreCase(request.RequestHeaders, "Sec-Fetch-Site");
+            string? rawPath = uri.EncodedPath ?? uri.Path;
+            WebViewAssetLookupStatus status = ResolveAsset(pkg, rawPath, method, secFetchSite, out WebViewAssetResource? resource);
+            if (status != WebViewAssetLookupStatus.Ok || resource is null)
+            {
+                return CreateSyntheticAssetResponse((int)status, AssetReasonFor(status), exactOrigin);
+            }
+
+            var headers = new Dictionary<string, string>(5, StringComparer.Ordinal)
+            {
+                ["X-Content-Type-Options"] = "nosniff",
+                ["Cache-Control"] = "no-store",
+                ["Access-Control-Allow-Origin"] = exactOrigin,
+                ["Vary"] = "Origin",
+            };
+            if (resource.ContentLength >= 0)
+            {
+                headers["Content-Length"] = resource.ContentLength.ToString(CultureInfo.InvariantCulture);
+            }
+
+            (string mime, string? encoding) = WebViewMimeTypes.SplitContentType(resource.ContentType);
+            if (string.Equals(method, "HEAD", StringComparison.OrdinalIgnoreCase))
+            {
+                resource.Dispose();
+                return new WebResourceResponse(mime, encoding, 200, "OK", headers, new MemoryStream([], writable: false));
+            }
+
+            return new WebResourceResponse(mime, encoding, 200, "OK", headers, resource.Content);
+        }
+        catch (System.Exception)
+        {
+            return CreateSyntheticAssetResponse(500, "Internal Server Error", exactOrigin: null);
+        }
+    }
+
+    private static WebResourceResponse CreateSyntheticAssetResponse(int statusCode, string reason, string? exactOrigin)
+    {
+        var headers = new Dictionary<string, string>(4, StringComparer.Ordinal)
+        {
+            ["X-Content-Type-Options"] = "nosniff",
+            ["Cache-Control"] = "no-store",
+        };
+        if (!string.IsNullOrEmpty(exactOrigin))
+        {
+            headers["Access-Control-Allow-Origin"] = exactOrigin;
+            headers["Vary"] = "Origin";
+        }
+
+        return new WebResourceResponse(
+            "text/plain",
+            "utf-8",
+            statusCode,
+            reason,
+            headers,
+            new MemoryStream([], writable: false));
+    }
+
+    private static string AssetReasonFor(WebViewAssetLookupStatus status) => status switch
+    {
+        WebViewAssetLookupStatus.Ok => "OK",
+        WebViewAssetLookupStatus.Forbidden => "Forbidden",
+        WebViewAssetLookupStatus.NotFound => "Not Found",
+        WebViewAssetLookupStatus.MethodNotAllowed => "Method Not Allowed",
+        _ => "Error",
+    };
+
+    private static string? FindHeaderIgnoreCase(IDictionary<string, string>? headers, string name)
+    {
+        if (headers is null || headers.Count == 0)
+        {
+            return null;
+        }
+
+        foreach (KeyValuePair<string, string> kvp in headers)
+        {
+            if (string.Equals(kvp.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return kvp.Value;
+            }
+        }
+
+        return null;
+    }
+
     [ExcludeFromCodeCoverage]
     private sealed class Client(AndroidWebViewInstance owner) : WebViewClient
     {
+        public override WebResourceResponse? ShouldInterceptRequest(AWebView? view, IWebResourceRequest? request) =>
+            owner.TryInterceptVirtualAssetRequest(request);
+
         public override bool ShouldOverrideUrlLoading(AWebView? view, IWebResourceRequest? request)
         {
             try
@@ -34,7 +146,14 @@ internal sealed partial class AndroidWebViewInstance
                 bool allowed = owner.OnNavigationRequested(target, type, request.IsForMainFrame);
                 if (allowed && request.IsForMainFrame)
                 {
-                    owner.NoteMainFrameRequest(target);
+                    bool rewritten = WebViewAssetOrigin.TryRewriteLogicalUrlToAndroid(target, out string androidUrl);
+                    string loadTarget = rewritten ? androidUrl : target;
+                    owner.NoteMainFrameRequest(loadTarget);
+                    if (rewritten)
+                    {
+                        view?.LoadUrl(loadTarget);
+                        return true;
+                    }
                 }
 
                 return !allowed;
@@ -202,6 +321,9 @@ internal sealed partial class AndroidWebViewInstance
     {
         private bool _handled;
 
+        public override WebResourceResponse? ShouldInterceptRequest(AWebView? view, IWebResourceRequest? request) =>
+            owner.TryInterceptVirtualAssetRequest(request);
+
         public override bool ShouldOverrideUrlLoading(AWebView? view, IWebResourceRequest? request)
         {
             HandleFirstUrl(request?.Url?.ToString());
@@ -253,8 +375,11 @@ internal sealed partial class AndroidWebViewInstance
             {
                 if (!owner.IsDisposed && owner.OnNavigationRequested(url, WebViewNavigationType.NewWindow, isMainFrame: true))
                 {
-                    owner.NoteMainFrameRequest(url);
-                    parent.LoadUrl(url);
+                    string targetUrl = WebViewAssetOrigin.TryRewriteLogicalUrlToAndroid(url, out string androidUrl)
+                        ? androidUrl
+                        : url;
+                    owner.NoteMainFrameRequest(targetUrl);
+                    parent.LoadUrl(targetUrl);
                 }
             }
             catch (System.Exception)
@@ -309,6 +434,16 @@ internal sealed partial class AndroidWebViewInstance
             {
                 // See the AndroidWebViewInstance client remarks: never unwind into the Java frame.
             }
+        }
+    }
+
+    [ExcludeFromCodeCoverage]
+    private sealed class VoidValueCallback(TaskCompletionSource tcs) : Java.Lang.Object, IValueCallback
+    {
+        public void OnReceiveValue(Java.Lang.Object? value)
+        {
+            _ = value;
+            _ = tcs.TrySetResult();
         }
     }
 }

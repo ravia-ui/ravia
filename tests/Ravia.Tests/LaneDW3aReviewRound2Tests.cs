@@ -148,7 +148,7 @@ public sealed class LaneDW3aReviewRound2Tests
         string androidInstance = File.ReadAllText(Path.Combine(src, "Ravia.WebView.Android", "AndroidWebViewInstance.cs"));
         Assert.Contains("string.Equals(failed, owner.LastMainFrameRequest, StringComparison.Ordinal)", androidWeb, StringComparison.Ordinal);
         Assert.Equal(2, Count(androidWeb, "owner.NoteMainFrameRequest("));
-        Assert.Contains("NoteMainFrameRequest(absoluteUrl);", androidInstance, StringComparison.Ordinal);
+        Assert.Contains("NoteMainFrameRequest(targetUrl);", androidInstance, StringComparison.Ordinal);
         Assert.Contains("owner.TrackPopup(popup);", androidWeb, StringComparison.Ordinal);
         Assert.Contains("settings.JavaScriptEnabled = false;", androidWeb, StringComparison.Ordinal);
         Assert.Contains("settings.DomStorageEnabled = false;", androidWeb, StringComparison.Ordinal);

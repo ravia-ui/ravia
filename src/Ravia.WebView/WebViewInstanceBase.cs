@@ -9,6 +9,7 @@ public abstract class WebViewInstanceBase : IWebViewInstance
 {
     private readonly WebViewNavigatingArgs _navigatingArgs = new();
     private readonly Dictionary<long, TaskCompletionSource<WebViewScriptResult>> _pendingScripts = [];
+    private readonly IWebViewAssetBundle[] _assetBundles;
     private long _nextScriptId;
     private int _navigatingDepth;
     private bool _disposed;
@@ -19,11 +20,15 @@ public abstract class WebViewInstanceBase : IWebViewInstance
         ArgumentNullException.ThrowIfNull(sink);
         Options = options;
         Sink = sink;
+        _assetBundles = SnapshotBundles(options.AssetBundles);
         BridgePolicy = options.JavaScriptEnabled ? new WebViewBridgePolicy(options.AllowedBridgeOrigins) : WebViewBridgePolicy.Disabled;
     }
 
     /// <summary>Creation options.</summary>
     public WebViewOptions Options { get; }
+
+    /// <summary>Registered local <c>ravia-asset://</c> bundles scoped to this instance.</summary>
+    public IReadOnlyList<IWebViewAssetBundle> AssetBundles => _assetBundles;
 
     /// <summary>Event sink (UI thread).</summary>
     protected IWebViewEventSink Sink { get; }
@@ -33,6 +38,16 @@ public abstract class WebViewInstanceBase : IWebViewInstance
 
     /// <summary>True after <see cref="Dispose()"/>.</summary>
     public bool IsDisposed => _disposed;
+
+    /// <summary>True when <see cref="PostMessage"/> can currently dispatch to an allowlisted main-frame origin.</summary>
+    internal bool CanPostMessageNow
+    {
+        get
+        {
+            string? origin = CurrentOrigin;
+            return !_disposed && !BridgePolicy.IsEmpty && origin is not null && BridgePolicy.IsAllowed(origin);
+        }
+    }
 
     /// <inheritdoc />
     public abstract INativeHostSurface Surface { get; }
@@ -59,6 +74,24 @@ public abstract class WebViewInstanceBase : IWebViewInstance
     public string? CurrentOrigin => WebViewBridgePolicy.OriginOf(Url);
 
     /// <summary>
+    /// Translates a normalized logical origin (e.g. <c>ravia-asset://{pkg}</c>) into the DOM <c>location.origin</c>
+    /// checked by <see cref="WebViewScript.BuildPostMessageScript(string, string)"/>. Defaults to identity (Apple);
+    /// Android overrides to map <c>ravia-asset://{pkg}</c> → <c>https://{pkg}.appassets.ravia.local</c>.
+    /// </summary>
+    protected virtual string ResolveDomOriginForPostMessage(string logicalOrigin) => logicalOrigin;
+
+    /// <summary>
+    /// Resolves a local bundle asset request scoped to this instance's <see cref="AssetBundles"/>.
+    /// </summary>
+    public WebViewAssetLookupStatus ResolveAsset(
+        string? packageId,
+        string? rawPath,
+        string? httpMethod,
+        string? secFetchSite,
+        out WebViewAssetResource? resource) =>
+        WebViewAssetPath.ResolveRequest(_assetBundles, packageId, rawPath, httpMethod, secFetchSite, out resource);
+
+    /// <summary>
     /// <c>true</c> when the platform engine itself raises a policy callback (<see cref="OnNavigationRequested"/>) for
     /// programmatic loads (WebKit <c>decidePolicyFor</c> does; Android <c>loadUrl</c> does not). Such adapters only get
     /// the policy-level pre-check in <see cref="Navigate"/>, so the app's <c>OnNavigating</c> is asked exactly once.
@@ -80,12 +113,12 @@ public abstract class WebViewInstanceBase : IWebViewInstance
         }
 
         bool allowed = PlatformRaisesProgrammaticNavigationPolicy
-            ? WebViewNavigationPolicy.Evaluate(url, isMainFrame: true) != WebViewNavigationDecision.Cancel
+            ? WebViewNavigationPolicy.Evaluate(url, isMainFrame: true, _assetBundles) != WebViewNavigationDecision.Cancel
             : OnNavigationRequested(url.AbsoluteUri, WebViewNavigationType.Other, isMainFrame: true);
 
         // Belt and braces: whatever the app handler did (including re-entering Navigate), the URL actually loaded must
         // itself pass the policy.
-        allowed &= WebViewNavigationPolicy.Evaluate(url, isMainFrame: true) != WebViewNavigationDecision.Cancel;
+        allowed &= WebViewNavigationPolicy.Evaluate(url, isMainFrame: true, _assetBundles) != WebViewNavigationDecision.Cancel;
         if (allowed && !_disposed)
         {
             NavigateCore(url.AbsoluteUri);
@@ -96,10 +129,28 @@ public abstract class WebViewInstanceBase : IWebViewInstance
     public void LoadHtml(string html, Uri? baseUrl = null)
     {
         ArgumentNullException.ThrowIfNull(html);
-        if (!_disposed)
+        if (_disposed)
         {
-            LoadHtmlCore(html, baseUrl?.AbsoluteUri);
+            return;
         }
+
+        // Align Url/CurrentOrigin eagerly: clear Url immediately when baseUrl is null or not allowlisted so stale
+        // origins never authorize PostMessage on untrusted HTML, and seed allowlisted baseUrl immediately so cold-load
+        // PostMessage does not race ahead of async platform KVO URL updates.
+        string? baseOrigin = WebViewBridgePolicy.OriginOf(baseUrl);
+        if (baseUrl is not null && baseOrigin is not null && BridgePolicy.IsAllowed(baseOrigin))
+        {
+            Url = WebViewAssetOrigin.TryRewriteAndroidUrlToLogical(baseUrl.AbsoluteUri, out string logical) &&
+                  Uri.TryCreate(logical, UriKind.Absolute, out Uri? logicalUri)
+                ? logicalUri
+                : baseUrl;
+        }
+        else
+        {
+            Url = null;
+        }
+
+        LoadHtmlCore(html, baseUrl?.AbsoluteUri);
     }
 
     /// <inheritdoc />
@@ -179,8 +230,36 @@ public abstract class WebViewInstanceBase : IWebViewInstance
         }
 
         // The script re-checks top frame + location.origin itself: the page may navigate before it runs.
-        RunScriptCore(WebViewScript.BuildPostMessageScript(message, origin));
+        string domOrigin = ResolveDomOriginForPostMessage(origin);
+        RunScriptCore(WebViewScript.BuildPostMessageScript(message, domOrigin));
         return true;
+    }
+
+    /// <inheritdoc />
+    public ValueTask ClearSiteDataAsync(
+        WebViewSiteDataKinds kinds = WebViewSiteDataKinds.All,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed || kinds == WebViewSiteDataKinds.None || cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        return ClearSiteDataCoreAsync(kinds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<WebViewSnapshotResult?> CaptureOcclusionSnapshotAsync(
+        int maxEdgePx = WebViewSnapshotHelper.MaxSnapshotEdgePx,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed || cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+        }
+
+        int clampedMax = Math.Clamp(maxEdgePx, 1, WebViewSnapshotHelper.MaxSnapshotEdgePx);
+        return CaptureOcclusionSnapshotCoreAsync(clampedMax, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -213,12 +292,13 @@ public abstract class WebViewInstanceBase : IWebViewInstance
         // A handler that re-enters navigation (for example calls Navigate from OnNavigating) gets its own args, so the
         // inner request can never overwrite the URL / Cancel the outer decision is evaluated against. The reused
         // instance keeps the common, non-re-entrant path at 0 B.
+        string publicUrl = WebViewAssetOrigin.TryRewriteAndroidUrlToLogical(rawUrl, out string logical) ? logical : rawUrl;
         WebViewNavigatingArgs args = _navigatingDepth == 0 ? _navigatingArgs : new WebViewNavigatingArgs();
         _navigatingDepth++;
         try
         {
-            args.Prepare(rawUrl, type, isMainFrame);
-            return WebViewNavigationPolicy.Resolve(Sink, args);
+            args.Prepare(publicUrl, type, isMainFrame);
+            return WebViewNavigationPolicy.Resolve(Sink, args, _assetBundles);
         }
         finally
         {
@@ -229,7 +309,10 @@ public abstract class WebViewInstanceBase : IWebViewInstance
     /// <summary>Platform hook: main-frame URL changed.</summary>
     protected void OnUrlChanged(string? rawUrl)
     {
-        Uri? next = !string.IsNullOrEmpty(rawUrl) && Uri.TryCreate(rawUrl, UriKind.Absolute, out Uri? parsed) ? parsed : null;
+        string? publicUrl = !string.IsNullOrEmpty(rawUrl) && WebViewAssetOrigin.TryRewriteAndroidUrlToLogical(rawUrl, out string logical)
+            ? logical
+            : rawUrl;
+        Uri? next = !string.IsNullOrEmpty(publicUrl) && Uri.TryCreate(publicUrl, UriKind.Absolute, out Uri? parsed) ? parsed : null;
         if (next == Url)
         {
             return;
@@ -373,8 +456,42 @@ public abstract class WebViewInstanceBase : IWebViewInstance
     /// <summary>Platform: run a fire-and-forget script in the main frame.</summary>
     protected abstract void RunScriptCore(string script);
 
+    /// <summary>Platform: clear requested site data categories.</summary>
+    protected virtual ValueTask ClearSiteDataCoreAsync(WebViewSiteDataKinds kinds, CancellationToken cancellationToken)
+    {
+        _ = kinds;
+        _ = cancellationToken;
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Platform: capture a 1-shot straight-alpha RGBA8 occlusion snapshot capped at <paramref name="maxEdgePx"/>.</summary>
+    protected virtual ValueTask<WebViewSnapshotResult?> CaptureOcclusionSnapshotCoreAsync(
+        int maxEdgePx,
+        CancellationToken cancellationToken)
+    {
+        _ = maxEdgePx;
+        _ = cancellationToken;
+        return ValueTask.FromResult<WebViewSnapshotResult?>(null);
+    }
+
     /// <summary>Platform: release native resources.</summary>
     protected abstract void DisposeCore();
+
+    private static IWebViewAssetBundle[] SnapshotBundles(IReadOnlyList<IWebViewAssetBundle>? bundles)
+    {
+        if (bundles is null || bundles.Count == 0)
+        {
+            return [];
+        }
+
+        var copy = new IWebViewAssetBundle[bundles.Count];
+        for (int i = 0; i < copy.Length; i++)
+        {
+            copy[i] = bundles[i];
+        }
+
+        return copy;
+    }
 
     private void RaiseStateChanged()
     {

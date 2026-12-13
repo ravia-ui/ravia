@@ -25,7 +25,9 @@ public sealed class WebViewBridgePolicy
     public bool IsEmpty => _origins.Length == 0;
 
     /// <summary>
-    /// Normalizes <paramref name="value"/> (an origin or a URL) to <c>scheme://host[:port]</c>. Fails for wildcards,
+    /// Normalizes <paramref name="value"/> (an origin or a URL) to <c>scheme://host[:port]</c> (including portable
+    /// logical <c>ravia-asset://{packageId}</c> origins, and rewriting Android's virtual
+    /// <c>https://{packageId}.appassets.ravia.local</c> back to <c>ravia-asset://{packageId}</c>). Fails for wildcards,
     /// non-network schemes, user info, or origins carrying a path, query, or fragment.
     /// </summary>
     public static bool TryNormalizeOrigin(string? value, out string origin)
@@ -42,6 +44,12 @@ public sealed class WebViewBridgePolicy
             trimmed = trimmed[..^2];
         }
 
+        if (WebViewAssetOrigin.TryParseLogicalOrigin(trimmed, out _, out string logicalOrigin))
+        {
+            origin = logicalOrigin;
+            return true;
+        }
+
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
             string.IsNullOrEmpty(uri.Host) ||
@@ -54,6 +62,19 @@ public sealed class WebViewBridgePolicy
         }
 
         string host = uri.IdnHost.ToLowerInvariant();
+        if (uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort &&
+            WebViewAssetOrigin.TryParseAndroidVirtualHost(host, out string androidPkg))
+        {
+            origin = WebViewAssetOrigin.FormatLogicalOrigin(androidPkg);
+            return true;
+        }
+
+        // Never allow non-HTTPS or malformed subdomains of appassets.ravia.local as bridge origins.
+        if (WebViewAssetOrigin.IsAndroidVirtualHost(host))
+        {
+            return false;
+        }
+
         if (uri.HostNameType == UriHostNameType.IPv6)
         {
             host = "[" + host.Trim('[', ']') + "]";
@@ -65,10 +86,20 @@ public sealed class WebViewBridgePolicy
         return true;
     }
 
-    /// <summary>Returns the normalized origin of an absolute URL (used to gate <c>PostMessage</c>), or <c>null</c>.</summary>
+    /// <summary>Returns the normalized logical origin of an absolute URL (used to gate <c>PostMessage</c>), or <c>null</c>.</summary>
     public static string? OriginOf(Uri? url)
     {
-        if (url is null || !url.IsAbsoluteUri || (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp))
+        if (url is null || !url.IsAbsoluteUri)
+        {
+            return null;
+        }
+
+        if (WebViewAssetOrigin.TryParseLogicalUrl(url, out string pkg, out _))
+        {
+            return WebViewAssetOrigin.FormatLogicalOrigin(pkg);
+        }
+
+        if (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp)
         {
             return null;
         }

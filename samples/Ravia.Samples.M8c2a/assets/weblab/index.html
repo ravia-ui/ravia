@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebLab Local Bundle</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="banner">
+    <div class="title">Ravia WebLab — Local <code>ravia-asset://weblab</code> ES-Module Widget</div>
+    <div class="meta">Origin: <code id="origin">?</code> · Bridge: <b id="bridge">?</b></div>
+  </header>
+  <main class="content">
+    <section class="card">
+      <div class="row">
+        <span id="summary">Loading chart module…</span>
+        <button id="select-next" type="button">Select Next Point</button>
+      </div>
+      <div id="bars" class="bars" role="list" aria-label="Telemetry series"></div>
+    </section>
+    <section class="card">
+      <div class="label">Typed JSON RPC Log (<code>ChartCommand</code> / <code>ChartSelectionEvent</code>)</div>
+      <pre id="rpc-log">Waiting for Ravia JSON RPC…</pre>
+    </section>
+    <section class="card">
+      <div class="row">
+        <a href="myapp://3ds-complete?status=ok&amp;txn=42">Test custom-scheme intercept (myapp://3ds-complete)</a>
+        <a href="file:///etc/hosts">Test blocked file: link</a>
+      </div>
+      <input id="notes" type="text" placeholder="Type inside local WebView (IME / Cmd+C/V)" />
+    </section>
+  </main>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
