@@ -1,0 +1,27 @@
+<Project>
+  <!--
+    In-repo builds of the Ravia.*.Android Kotlin adapters: build the package's release .aar before
+    compiling when it is missing or older than its Kotlin/manifest/resource/Gradle inputs, so apps
+    and samples never run without the native library. Importing projects set RaviaAndroidNativeAar
+    (the output .aar path). Opt out with -p:RaviaSkipAndroidNativeBuild=true (e.g. machines without
+    Android SDK / Gradle). NuGet consumers get the prebuilt .aar from the package; this file is not packed.
+  -->
+  <PropertyGroup>
+    <_RaviaAndroidNativeDir>$(MSBuildProjectDirectory)/native</_RaviaAndroidNativeDir>
+    <_RaviaAndroidNativeEnsureScript>$(MSBuildThisFileDirectory)ensure-android-aar.sh</_RaviaAndroidNativeEnsureScript>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_RaviaAndroidNativeInput Include="$(_RaviaAndroidNativeDir)/build.gradle.kts;$(_RaviaAndroidNativeDir)/settings.gradle.kts;$(_RaviaAndroidNativeDir)/gradle.properties;$(_RaviaAndroidNativeDir)/consumer-rules.pro;$(_RaviaAndroidNativeDir)/build-aar.sh;$(_RaviaAndroidNativeDir)/src/**/*;$(MSBuildThisFileDirectory)build-android-aar.sh" />
+  </ItemGroup>
+
+  <Target Name="_RaviaEnsureAndroidNativeAar"
+          BeforeTargets="DispatchToInnerBuilds;BeforeBuild"
+          Condition="'$(RaviaSkipAndroidNativeBuild)' != 'true' and '$(DesignTimeBuild)' != 'true' and '$(RaviaAndroidNativeAar)' != '' and !$([MSBuild]::IsOSPlatform('Windows'))"
+          Inputs="@(_RaviaAndroidNativeInput)"
+          Outputs="$(RaviaAndroidNativeAar)">
+    <Exec Command="&quot;$(_RaviaAndroidNativeEnsureScript)&quot; &quot;$(_RaviaAndroidNativeDir)&quot; &quot;$(RaviaAndroidNativeAar)&quot; release"
+          EnvironmentVariables="ANDROID_SDK_DIRECTORY=$(AndroidSdkDirectory)"
+          IgnoreStandardErrorWarningFormat="true" />
+  </Target>
+</Project>

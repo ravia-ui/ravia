@@ -1,9 +1,11 @@
 using Ravia.Audio.Apple;
+using Ravia.Billing.Apple;
 using Ravia.Bridge;
 using Ravia.Bridge.MauiEssentials;
 using Ravia.Camera.Apple;
 using Ravia.Host;
 using Ravia.Host.iOS;
+using Ravia.PushNotifications.Apple;
 using Ravia.Samples.M2c.Shared;
 using Ravia.WebView.Apple;
 
@@ -25,6 +27,8 @@ public sealed class AppDelegate : IosRaviaAppDelegate
             _ = services.RegisterAppleWebView();
             _ = services.RegisterAppleCamera();
             _ = services.RegisterAppleAudio(context);
+            _ = services.RegisterAppleBilling(context);
+            _ = services.RegisterApplePushNotifications(context);
         }
 
         return bridge;

@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <!-- In-repo builds: the referenced Ravia.Billing.Apple project builds the .xcframework before this app copies/links it. -->
+    <_RaviaBillingAppleInRepo Condition="'$(RaviaSkipAppleNativeBuild)' != 'true' and Exists('$(MSBuildThisFileDirectory)../native/build-xcframework.sh')">true</_RaviaBillingAppleInRepo>
+    <_RaviaBillingAppleXcFramework>$(MSBuildThisFileDirectory)../native/build/RaviaBillingApple.xcframework</_RaviaBillingAppleXcFramework>
+    <_RaviaBillingAppleMacOsFw>$(_RaviaBillingAppleXcFramework)/macos-arm64/RaviaBillingApple.framework/RaviaBillingApple</_RaviaBillingAppleMacOsFw>
+  </PropertyGroup>
+
+  <!-- iOS: embed and link the dynamic .xcframework via NativeReference (no binding project). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and ('$(_RaviaBillingAppleInRepo)' == 'true' or Exists('$(_RaviaBillingAppleXcFramework)'))">
+    <NativeReference Include="$(_RaviaBillingAppleXcFramework)">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+      <Frameworks>StoreKit Foundation</Frameworks>
+    </NativeReference>
+  </ItemGroup>
+
+  <!-- macOS: copy the framework binary next to the executable; resolved via NativeLibrary.SetDllImportResolver. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '' and $([MSBuild]::IsOSPlatform('OSX')) and ('$(_RaviaBillingAppleInRepo)' == 'true' or Exists('$(_RaviaBillingAppleMacOsFw)'))">
+    <ContentWithTargetPath Include="$(_RaviaBillingAppleMacOsFw)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>RaviaBillingApple.framework/RaviaBillingApple</TargetPath>
+    </ContentWithTargetPath>
+  </ItemGroup>
+</Project>

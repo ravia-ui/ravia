@@ -18,6 +18,14 @@ internal static class NavigationAndHoverHandler
     {
         int offset = document.Positions.GetOffset(position);
         SemanticSnapshot? snapshot = await workspace.GetSemanticSnapshotAsync(document, ct: ct).ConfigureAwait(false);
+
+        // 0. `@page` route parameter (case-insensitive) and custom constraint Go-to-Definition.
+        LspLocation? pageDef = RouteCompletionAndHoverHelper.TryResolvePageDefinition(document, offset, snapshot);
+        if (pageDef is not null)
+        {
+            return pageDef;
+        }
+
         if (snapshot is not null && snapshot.Projected.SpanMap.TryMapRaviaToProjected(offset, out int projOffset))
         {
             ISymbol? symbol = await ResolveSymbolAtProjectedOffsetAsync(snapshot, projOffset, ct).ConfigureAwait(false);
@@ -101,6 +109,13 @@ internal static class NavigationAndHoverHandler
                     },
                 };
             }
+        }
+
+        // 2.5. `@page` directive, route parameter & constraint hover (BEFORE Step 3 so Roslyn symbol hover never shadows rich route docs).
+        LspHover? pageHover = await RouteCompletionAndHoverHelper.TryBuildPageHoverAsync(document, offset, workspace, ct).ConfigureAwait(false);
+        if (pageHover is not null)
+        {
+            return pageHover;
         }
 
         // 3. Roslyn C# symbol hover.

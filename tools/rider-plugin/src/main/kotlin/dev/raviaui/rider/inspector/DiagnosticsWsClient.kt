@@ -90,6 +90,24 @@ internal class DiagnosticsWsClient private constructor(
     fun unsubscribe(events: List<String>? = null): CompletableFuture<DiagnosticsSubscriptionResult> =
         call("diagnostics.unsubscribe", mapOf("events" to events), DiagnosticsSubscriptionResult::class.java)
 
+    fun getProfilerFrames(limit: Int = 120, sinceSequence: Long = 0L): CompletableFuture<DiagnosticsProfilerFramesSnapshot> =
+        call("profiler.getFrames", mapOf("limit" to limit, "sinceSequence" to sinceSequence), DiagnosticsProfilerFramesSnapshot::class.java)
+
+    fun getMemoMisses(limit: Int = 100, sinceSequence: Long = 0L): CompletableFuture<DiagnosticsMemoMissSnapshot> =
+        call("profiler.getMemoMisses", mapOf("limit" to limit, "sinceSequence" to sinceSequence), DiagnosticsMemoMissSnapshot::class.java)
+
+    fun getVramBreakdown(): CompletableFuture<DiagnosticsVramBreakdown> =
+        call("profiler.getVram", null, DiagnosticsVramBreakdown::class.java)
+
+    fun resetProfiler(): CompletableFuture<Unit> =
+        callRaw("profiler.reset", null).thenApply { }
+
+    fun getNetworkRequests(limit: Int = 100, sinceSequence: Long = 0L): CompletableFuture<DiagnosticsNetworkSnapshot> =
+        call("network.getRequests", mapOf("limit" to limit, "sinceSequence" to sinceSequence), DiagnosticsNetworkSnapshot::class.java)
+
+    fun clearNetworkRequests(): CompletableFuture<Unit> =
+        callRaw("network.clear", null).thenApply { }
+
     fun <T> call(method: String, params: Any?, resultClass: Class<T>): CompletableFuture<T> =
         callRaw(method, params).thenApply { el ->
             if (el == null || el.isJsonNull) {

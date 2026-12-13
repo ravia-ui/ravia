@@ -26,8 +26,8 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 | **Wave 3A (`M7d` + `M8b`)** | ✅ Done | **`A3a`+`A3b`** Vector `<Canvas>`, Animated Images & `Ravia.Lottie` (`7a4ac5b`) | **`B3a`+`B3b`** `Ravia.Web` HTML & `Ravia.WebGpu` (`7a4ac5b`) | — | — | — |
 | **Wave 3B.1 (`M8a`/`M8d`)** | ✅ Done | — | — | **`C3a`** Generic Pickers, Trees, Chips, Accordion & Menus (`a7289eb`) | — | **`E3a`** `ravia run --watch` Unified Hot-Reload CLI (`a7289eb`) |
 | **Wave 3B.2 (`M8a`/`M8c`)** | ✅ Done | — | — | **`C3b`** Interactive Lists, `<InteractiveViewer>` & `<DataGrid>` v2 (`a7f9c4b`) | **`D3a`** `Ravia.Audio`, `Ravia.Camera` Capture & `Ravia.WebView` (`a7f9c4b`) | — |
-| **Wave 3B.3 (`M8` Close + `M11a` Start)** | 🎯 **Next** | — | **`B4` (`M11a.1`)** `@page` Typed Router, `Routes.*` & `RAV061` | — | **`D3b`** `Ravia.Billing` + `Push` + Android `.aar` Auto-Build → **`D3c`** `IRestorationState`, `IBackgroundTasks` & `RaviaView` | **`E3b`** IDE Profilers, **On-Device `#if DEBUG` Dev Menu / `0 B GC` Perf Pill**, **`learn/llms.txt`**, `analyze-size` & OS Dialog E2E |
-| **Wave 4A (`M11` Expo DX — Part 1)** | ⬜ Queued | **`A4` (`M11d`)** Zero-GC `<Image ThumbHash BlurHash TransitionMs>` | — | **`C4` (`M11a.2`)** `<Link>`/`<NavLink>` & `UseUniversalLinks()` *(after `B4`)* | **`D4a` (`M11c`)** `Ravia.WebView` v1.1 (`ravia-asset://` + `JsonTypeInfo<T>` RPC) | **`E4a` (`M11b`)** Zero-`Platforms/` CNG & `<RaviaPermission>` / `<RaviaDeepLink>` (`RAV060`) *(run any 3 of A4/C4/D4a/E4a)* |
+| **Wave 3B.3 (`M8` Billing/Push/Profilers + `M11a.1`)** | ✅ Done | — | **`B4` (`M11a.1`)** `@page` Typed Router, `Routes.*` & `RAV061` ✅ | — | **`D3b`** `Ravia.Billing` + `Push` + Android `.aar` Auto-Build ✅ | **`E3b`** IDE Profilers, On-Device `#if DEBUG` Dev Menu / `0 B GC` Perf Pill, `learn/llms.txt`, `analyze-size` & OS Dialog E2E ✅ |
+| **Wave 4A (`M8` Close `D3c` + `M11` Expo DX — Part 1)** | 🎯 **Next** | **`A4` (`M11d`)** Zero-GC `<Image ThumbHash BlurHash TransitionMs>` | — | **`C4` (`M11a.2`)** `<Link>`/`<NavLink>` & `UseUniversalLinks()` *(after `B4`)* | **`D3c`** `IRestorationState`, `IBackgroundTasks`, `RaviaView`, Android `MediaSession` → then **`D4a` (`M11c`)** `Ravia.WebView` v1.1 (`ravia-asset://`, occlusion snapshot & `JsonTypeInfo<T>` RPC) | **`E4a` (`M11b`)** Zero-`Platforms/` CNG & `<RaviaPermission>` / `<RaviaDeepLink>` (`RAV060`) *(run 3 lanes concurrently: e.g. `D3c` + `C4` + `E4a`, or `D3c` + `A4` + `E4a`)* |
 | **Wave 4B (`M11` Expo DX — Part 2)** | ⬜ Queued | — | **`B5` (`M11e`)** `[RaviaNativeModule]` Swift/Kotlin Marshal & Stub Codegen | *(Finishes `C4` if deferred from 4A)* | **`D4b` (`M11e`)** SwiftUI/Compose `NativeViewAdapter<TProps>`, then **`D4c` (`M11g`)** Opt-in `Ravia.Sqlite` & App-Groups | **`E4b` (`M11f`)** `ravia add`, `ravia package ios\|android`, `.well-known` & LAN Wi-Fi QR Pairing |
 | **Wave 5 (`M9`, Hardware-Gated)** | ⬜ Deferred | DirectWrite & Fontconfig Fallback Hooks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 & **`M9b`** Linux Wayland/Vulkan Hosts | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets |
 
@@ -38,15 +38,11 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 Create isolated worktrees inside `.worktrees/` (gitignored, sharing `.git` with `0 B` repo duplication and keeping all files inside this workspace):
 
 ```bash
-# Next up — Spin up Wave 3B.3 (Lanes B, D, and E; 3 concurrent agents):
-make worktree-add LANE=b BRANCH=lane/b-w4
-make worktree-add LANE=d BRANCH=lane/d-w3b
-make worktree-add LANE=e BRANCH=lane/e-w3b
-
-# Followed by Wave 4A — M11 Expo DX Part 1 (pick 3 lanes, e.g. A, D, E, then C):
-make worktree-add LANE=a BRANCH=lane/a-w4
-make worktree-add LANE=d BRANCH=lane/d-w4a
+# Next up — Spin up Wave 4A (pick 3 concurrent lanes, e.g. D3c + E4a + A4 or C4):
+make worktree-add LANE=d BRANCH=lane/d-w3c
 make worktree-add LANE=e BRANCH=lane/e-w4a
+make worktree-add LANE=a BRANCH=lane/a-w4
+# (or LANE=c BRANCH=lane/c-w4 for C4 <Link>/<NavLink> & UseUniversalLinks())
 ```
 
 Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run `/teamwork` assigning one worker per lane) and paste the corresponding **Wave Prompt** from that lane's markdown file:

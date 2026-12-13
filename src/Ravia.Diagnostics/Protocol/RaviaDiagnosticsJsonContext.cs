@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
+using Ravia.Host;
 using Ravia.Testing;
 
 namespace Ravia.Diagnostics;
@@ -31,7 +32,9 @@ namespace Ravia.Diagnostics;
         typeof(JsonStringEnumConverter<JustifyContent>),
         typeof(JsonStringEnumConverter<AlignItems>),
         typeof(JsonStringEnumConverter<FlexWrap>),
-        typeof(JsonStringEnumConverter<PositionMode>)
+        typeof(JsonStringEnumConverter<PositionMode>),
+        typeof(JsonStringEnumConverter<MemoizationMissReason>),
+        typeof(JsonStringEnumConverter<FrameStepKind>)
     ])]
 [JsonSerializable(typeof(JsonRpcRequestEnvelope))]
 [JsonSerializable(typeof(JsonRpcResponseEnvelope))]
@@ -114,4 +117,18 @@ namespace Ravia.Diagnostics;
 [JsonSerializable(typeof(McpTweakStyleArgs))]
 [JsonSerializable(typeof(McpInteractArgs))]
 [JsonSerializable(typeof(McpExportE2eArgs))]
+[JsonSerializable(typeof(DiagnosticsFrameTimingRecord))]
+[JsonSerializable(typeof(DiagnosticsFrameTimingRecord[]))]
+[JsonSerializable(typeof(DiagnosticsVramBreakdown))]
+[JsonSerializable(typeof(DiagnosticsProfilerFramesSnapshot))]
+[JsonSerializable(typeof(DiagnosticsMemoMissRecord))]
+[JsonSerializable(typeof(DiagnosticsMemoMissRecord[]))]
+[JsonSerializable(typeof(DiagnosticsMemoMissSnapshot))]
+[JsonSerializable(typeof(DiagnosticsHttpHeader))]
+[JsonSerializable(typeof(DiagnosticsHttpHeader[]))]
+[JsonSerializable(typeof(DiagnosticsHttpRecord))]
+[JsonSerializable(typeof(DiagnosticsHttpRecord[]))]
+[JsonSerializable(typeof(DiagnosticsNetworkSnapshot))]
+[JsonSerializable(typeof(RpcProfilerQueryParams))]
+[JsonSerializable(typeof(RpcNetworkQueryParams))]
 internal sealed partial class RaviaDiagnosticsJsonContext : JsonSerializerContext;

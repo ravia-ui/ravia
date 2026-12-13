@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- In-repo builds: the referenced Ravia.PushNotifications.Android project builds the .aar before this app packages it. -->
+    <_RaviaPushAndroidInRepo Condition="'$(RaviaSkipAndroidNativeBuild)' != 'true' and !$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(MSBuildThisFileDirectory)../native/build-aar.sh')">true</_RaviaPushAndroidInRepo>
+    <_RaviaPushAndroidAar>$(MSBuildThisFileDirectory)../native/build/outputs/aar/ravia-push-android-release.aar</_RaviaPushAndroidAar>
+  </PropertyGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and ('$(_RaviaPushAndroidInRepo)' == 'true' or Exists('$(_RaviaPushAndroidAar)'))">
+    <AndroidLibrary Include="$(_RaviaPushAndroidAar)" Bind="false" />
+  </ItemGroup>
+</Project>

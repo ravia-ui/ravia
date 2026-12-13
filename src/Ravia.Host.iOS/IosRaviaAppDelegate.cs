@@ -85,6 +85,17 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             _appleHooks.Coordinator.CaptureInitialOpenUrl(parsedLaunchUri);
         }
 
+        if (launchOptions is not null &&
+            launchOptions.TryGetValue(UIApplication.LaunchOptionsRemoteNotificationKey, out NSObject? rawRemote) &&
+            rawRemote is NSDictionary remoteUserInfo)
+        {
+            string? json = SerializeRemoteNotificationPayload(remoteUserInfo, identifier: null, actionIdentifier: null);
+            if (!string.IsNullOrEmpty(json))
+            {
+                _appleHooks.Coordinator.CaptureInitialRemoteNotification(json);
+            }
+        }
+
         // When UIApplicationSceneManifest is declared (required on iOS 27+), UIKit invokes
         // IosRaviaSceneDelegate.WillConnect immediately after FinishedLaunching.
         if (application.ConnectedScenes.AnyObject is UIWindowScene existingScene)
@@ -431,16 +442,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         NSDictionary userInfo,
         Action<UIBackgroundFetchResult> completionHandler)
     {
-        string json = "{}";
-        if (userInfo is not null)
-        {
-            NSData? data = NSJsonSerialization.Serialize(userInfo, 0, out _);
-            if (data is not null)
-            {
-                json = NSString.FromData(data, NSStringEncoding.UTF8)?.ToString() ?? "{}";
-            }
-        }
-
+        string json = userInfo is not null ? SerializeSanitizedDictionary(userInfo) ?? "{}" : "{}";
         _appleHooks.Coordinator.DispatchRemoteNotificationReceived(json);
         completionHandler?.Invoke(UIBackgroundFetchResult.NoData);
     }
@@ -485,6 +487,174 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
                     _appleHooks.Coordinator.CaptureInitialOpenUrl(uri, act.ActivityType);
                 }
             }
+        }
+
+        if (connectionOptions.NotificationResponse is UserNotifications.UNNotificationResponse response &&
+            response.Notification?.Request?.Trigger is UserNotifications.UNPushNotificationTrigger)
+        {
+            string? json = SerializeRemoteNotificationPayload(
+                response.Notification.Request.Content?.UserInfo,
+                response.Notification.Request.Identifier,
+                response.ActionIdentifier?.ToString());
+            if (!string.IsNullOrEmpty(json))
+            {
+                _appleHooks.Coordinator.CaptureInitialRemoteNotification(json);
+            }
+        }
+    }
+
+    private static string? SerializeSanitizedDictionary(NSDictionary dict)
+    {
+        (NSObject sanitized, bool owned) = SanitizeJsonObject(dict);
+        try
+        {
+            if (!NSJsonSerialization.IsValidJSONObject(sanitized))
+            {
+                return null;
+            }
+
+            using NSData? data = NSJsonSerialization.Serialize(sanitized, 0, out _);
+            if (data is null)
+            {
+                return null;
+            }
+
+            using NSString? jsonStr = NSString.FromData(data, NSStringEncoding.UTF8);
+            return jsonStr?.ToString();
+        }
+        finally
+        {
+            if (owned)
+            {
+                sanitized.Dispose();
+            }
+        }
+    }
+
+    private static string? SerializeRemoteNotificationPayload(
+        NSDictionary? userInfo,
+        string? identifier,
+        string? actionIdentifier)
+    {
+        using var wrapper = new NSMutableDictionary();
+        if (!string.IsNullOrEmpty(identifier))
+        {
+            using var k = new NSString("identifier");
+            using var v = new NSString(identifier);
+            wrapper[k] = v;
+        }
+
+        if (!string.IsNullOrEmpty(actionIdentifier))
+        {
+            using var k = new NSString("actionIdentifier");
+            using var v = new NSString(actionIdentifier);
+            wrapper[k] = v;
+        }
+
+        if (userInfo is not null)
+        {
+            using var k = new NSString("userInfo");
+            (NSObject sanitized, bool owned) = SanitizeJsonObject(userInfo);
+            try
+            {
+                wrapper[k] = sanitized;
+            }
+            finally
+            {
+                if (owned)
+                {
+                    sanitized.Dispose();
+                }
+            }
+        }
+
+        if (!NSJsonSerialization.IsValidJSONObject(wrapper))
+        {
+            return null;
+        }
+
+        using NSData? data = NSJsonSerialization.Serialize(wrapper, 0, out _);
+        if (data is null)
+        {
+            return null;
+        }
+
+        using NSString? jsonStr = NSString.FromData(data, NSStringEncoding.UTF8);
+        return jsonStr?.ToString();
+    }
+
+    private static (NSObject Value, bool Owned) SanitizeJsonObject(NSObject value)
+    {
+        switch (value)
+        {
+            case NSString str:
+                return (new NSString(str.ToString()), true);
+            case NSNumber num:
+                double d = num.DoubleValue;
+                if (double.IsNaN(d) || double.IsInfinity(d))
+                {
+                    return (NSNull.Null, false);
+                }
+
+                return (num, false);
+            case NSNull:
+                return (NSNull.Null, false);
+            case NSDate date:
+                double ms = date.SecondsSince1970 * 1000.0;
+                if (double.IsNaN(ms) || double.IsInfinity(ms))
+                {
+                    return (NSNull.Null, false);
+                }
+
+                return (NSNumber.FromInt64((long)ms), false);
+            case NSData rawData:
+                return (new NSString(rawData.GetBase64EncodedString(NSDataBase64EncodingOptions.None)), true);
+            case NSDictionary dict:
+                var sanitizedDict = new NSMutableDictionary();
+                foreach (KeyValuePair<NSObject, NSObject> entry in dict)
+                {
+                    using var keyStr = new NSString(entry.Key?.ToString() ?? string.Empty);
+                    (NSObject valObj, bool valOwned) = entry.Value is not null
+                        ? SanitizeJsonObject(entry.Value)
+                        : (NSNull.Null, false);
+                    try
+                    {
+                        sanitizedDict[keyStr] = valObj;
+                    }
+                    finally
+                    {
+                        if (valOwned)
+                        {
+                            valObj.Dispose();
+                        }
+                    }
+                }
+
+                return (sanitizedDict, true);
+            case NSArray arr:
+                var sanitizedArr = new NSMutableArray(arr.Count);
+                for (nuint i = 0; i < arr.Count; i++)
+                {
+                    NSObject? elem = arr.GetItem<NSObject>(i);
+                    (NSObject valObj, bool valOwned) = elem is not null
+                        ? SanitizeJsonObject(elem)
+                        : (NSNull.Null, false);
+                    try
+                    {
+                        sanitizedArr.Add(valObj);
+                    }
+                    finally
+                    {
+                        if (valOwned)
+                        {
+                            valObj.Dispose();
+                        }
+                    }
+                }
+
+                return (sanitizedArr, true);
+            default:
+                return (new NSString(value.Description ?? string.Empty), true);
         }
     }
 

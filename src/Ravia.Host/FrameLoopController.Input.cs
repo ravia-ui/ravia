@@ -2,9 +2,16 @@ namespace Ravia.Host;
 
 public sealed partial class FrameLoopController
 {
+    private TouchScrollGestureRecognizer? _activeTouchRecognizer;
+
     /// <summary>Cancels active pointer press/hover/capture without firing click or blurring focus.</summary>
     public bool HandlePointerCancel()
     {
+        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null)
+        {
+            _diagnosticsSession.OnPointerCancel();
+        }
+
         SceneInvalidation invalidation = default;
         bool handled = _scene.OnPointerCancel(ref invalidation);
         MergeInvalidation(in invalidation);
@@ -153,7 +160,7 @@ public sealed partial class FrameLoopController
     /// <summary>Dispatches a key-down event with <paramref name="modifiers"/> and repeat state to the scene.</summary>
     public bool HandleKeyDown(KeyCode key, KeyModifiers modifiers, bool isRepeat)
     {
-        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null && _diagnosticsSession.HandleKeyDown(key, modifiers, this))
+        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null && _diagnosticsSession.HandleKeyDown(key, modifiers, isRepeat, this))
         {
             return true;
         }
@@ -262,6 +269,36 @@ public sealed partial class FrameLoopController
         MergeInvalidation(in invalidation);
         SyncCursorForPointerEvent(in e);
         return handled;
+    }
+
+    /// <summary>
+    /// Forwards a raw multi-touch event to the attached diagnostics session when
+    /// <see cref="RaviaDiagnosticsRegistry.IsSupported"/> is <c>true</c> (0 B GC).
+    /// Returns <c>true</c> when a diagnostics gesture triggered and active app touch gestures should reset.
+    /// </summary>
+    public bool HandleTouchEvent(in TouchInputEvent e)
+    {
+        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null)
+        {
+            return _diagnosticsSession.InterceptTouchEvent(in e, this);
+        }
+
+        return false;
+    }
+
+    internal void SetActiveTouchRecognizer(TouchScrollGestureRecognizer recognizer) =>
+        _activeTouchRecognizer = recognizer;
+
+    internal void CancelActiveTouchForDiagnostics()
+    {
+        if (_activeTouchRecognizer is not null)
+        {
+            _activeTouchRecognizer.Reset();
+        }
+        else
+        {
+            _ = HandlePointerCancel();
+        }
     }
 
     /// <summary>Notifies the scene that the host window resigned key focus.</summary>

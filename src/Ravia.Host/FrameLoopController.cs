@@ -95,6 +95,13 @@ public interface IFrameRenderer
         physicalHeight = 0;
     }
 
+    /// <summary>Queries live GPU image cache VRAM telemetry when backed by a native GPU renderer.</summary>
+    bool TryGetImageCacheStats(out RaviaImageCacheStats stats)
+    {
+        stats = default;
+        return false;
+    }
+
     /// <summary>
     /// Captures the most recently rendered scene into <paramref name="rgbaOutput"/> as tightly packed <c>Rgba8Unorm</c>.
     /// </summary>
@@ -555,6 +562,9 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             // Mark layout dirty before _scene.Render drains pending updates so a transient
             // RenderFailed (e.g. occluded/minimized swapchain) preserves dirty state for retry.
             _layoutDirty = true;
+            bool recordPhaseTimings = RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null;
+            long buildTicks = 0L;
+            long layoutTicks = 0L;
             long diagAllocBefore = SampleDiagnosticsThreadAllocBeforeFrame();
 
             if (_themeDirty)
@@ -569,18 +579,27 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                 _metrics.DpiScale,
                 in activeSafeArea,
                 _activeInputModality);
+            long buildStart = recordPhaseTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             _scene.Render(ref builder, _metrics);
+            if (recordPhaseTimings)
+            {
+                buildTicks += System.Diagnostics.Stopwatch.GetTimestamp() - buildStart;
+            }
 
             // Bounded pre-present layout-settle pass (max 2 layout-only passes) gated strictly on
             // initial frame, unsettled waiters, pending scroll settle, or viewport/safe-area changes
             // with active waiters — keeping steady-state hover/typing/animation frames at 1x taffy layout.
-            bool hasFreshLayout = RunPrePresentSettlePassIfNeeded(in activeSafeArea);
+            bool hasFreshLayout = RunPrePresentSettlePassIfNeeded(
+                in activeSafeArea,
+                recordPhaseTimings,
+                ref buildTicks,
+                ref layoutTicks);
 
             if (_scene.HasGpuViewports || _scene.HasVideos || _scene.HasNativeHosts)
             {
                 if (!hasFreshLayout)
                 {
-                    hasFreshLayout = _renderer.ComputeLayoutOnly(_arena);
+                    hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
                 }
 
                 if (_scene.HasGpuViewports)
@@ -624,7 +643,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
             if (_scene.HasCurrentFrameFlipLayoutTargets && !hasFreshLayout)
             {
-                hasFreshLayout = _renderer.ComputeLayoutOnly(_arena);
+                hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
             }
 
             if (_scene.HasAnyFlipLayoutTargets)
@@ -635,7 +654,7 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
             bool hasHeroTargets = _scene.HasCurrentFrameHeroTargets;
             if (hasHeroTargets && !hasFreshLayout)
             {
-                hasFreshLayout = _renderer.ComputeLayoutOnly(_arena);
+                hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks);
             }
 
             if (hasHeroTargets)
@@ -652,6 +671,8 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
                     hasFreshLayout,
                     frameStartTimestamp,
                     diagAllocBefore,
+                    buildTicks,
+                    layoutTicks,
                     out renderedFrameGen,
                     out diagFrameAllocBytes);
             }
@@ -741,6 +762,9 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
             bool cachedOk;
             RaviaRenderStats stats;
+            long cachedGpuStart = RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null
+                ? System.Diagnostics.Stopwatch.GetTimestamp()
+                : 0L;
             try
             {
                 cachedOk = _renderer.TryRedrawCached(_lastRenderedFrameGeneration, in _activePalette, out stats);
@@ -762,19 +786,22 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
 
             if (cachedOk)
             {
+                long cachedGpuTicks = cachedGpuStart != 0L
+                    ? System.Diagnostics.Stopwatch.GetTimestamp() - cachedGpuStart
+                    : 0L;
                 _themeDirty = false;
                 CachedRedrawCount++;
-                RecordCachedFrameTelemetry(frameStartTimestamp, diagAllocBefore, in stats);
-                if (!_suppressAfterRenderSync)
-                {
-                    _afterRenderSync?.Invoke();
-                }
-
                 FrameStepKind stepKind = hadViewportDirty
                     ? FrameStepKind.CachedViewportRedraw
                     : submittedVideo
                         ? FrameStepKind.CachedVideoRedraw
                         : FrameStepKind.CachedThemeRedraw;
+                RecordCachedFrameTelemetry(frameStartTimestamp, diagAllocBefore, cachedGpuTicks, stepKind, in stats);
+                if (!_suppressAfterRenderSync)
+                {
+                    _afterRenderSync?.Invoke();
+                }
+
                 return new FrameStepResult(stepKind, stats);
             }
 
@@ -852,6 +879,11 @@ public sealed partial class FrameLoopController : IImeHostTarget, IAccessibility
         _activePalette = palette;
         _arena.SetActivePalette(in _activePalette);
         _themeDirty = true;
+        if (RaviaDiagnosticsRegistry.IsSupported)
+        {
+            _scene.DiagnosticsComponentHost?.NotifyThemeChanged();
+        }
+
         if (_scene.HasActiveColorAnimations)
         {
             _scene.OnThemePaletteSwapped();

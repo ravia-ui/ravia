@@ -1,0 +1,26 @@
+@page "/learn-notes"
+@page "/learn-notes/{NoteId:int}"
+@attribute [RouteOptions(BranchId = "learn-notes")]
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<Col Class="flex-1 p-4 gap-2">
+    <Text Class="text-lg font-bold text-primary">@($"Learn Note #{NoteId} ({(Mode == LaneBW4ViewMode.Detail ? "Detail" : "Summary")})")</Text>
+    <Text Class="text-sm text-secondary">@($"Tag: {Tag ?? "none"} | Flagged: {(Flagged ? "true" : "false")}")</Text>
+    <Button Class="px-3 py-2 rounded-lg bg-accent" OnClick="OpenNote7">
+        <Text Class="text-sm font-semibold text-primary">Open Note #7</Text>
+    </Button>
+</Col>
+
+@code {
+    [CascadingParameter] public INavigator? Navigator { get; set; }
+    [Parameter] public int NoteId { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Tag { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "mode")] public LaneBW4ViewMode Mode { get; set; } = LaneBW4ViewMode.Summary;
+    [Parameter, SupplyParameterFromQuery] public bool Flagged { get; set; }
+
+    private void OpenNote7()
+    {
+        Navigator?.Push(Routes.LaneBW4NotePage(7, tag: "docs", mode: LaneBW4ViewMode.Detail, flagged: true));
+    }
+}

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
 # Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
-# packs the explicit 28-package suite (+2 each with --include-camera / --include-audio / --include-webview,
-# +5 with --include-three), and verifies every .nupkg.
+# packs the explicit 30-package suite (+2 each with --include-camera / --include-audio / --include-webview /
+# --include-billing / --include-push, +5 with --include-three), and verifies every .nupkg.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -23,6 +23,8 @@ SKIP_RUST_BUILD=0
 INCLUDE_CAMERA=0
 INCLUDE_AUDIO=0
 INCLUDE_WEBVIEW=0
+INCLUDE_BILLING=0
+INCLUDE_PUSH=0
 INCLUDE_THREE=0
 
 while [ $# -gt 0 ]; do
@@ -33,9 +35,11 @@ while [ $# -gt 0 ]; do
     --include-camera) INCLUDE_CAMERA=1; shift ;;
     --include-audio) INCLUDE_AUDIO=1; shift ;;
     --include-webview) INCLUDE_WEBVIEW=1; shift ;;
+    --include-billing) INCLUDE_BILLING=1; shift ;;
+    --include-push) INCLUDE_PUSH=1; shift ;;
     --include-three) INCLUDE_THREE=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--version <semver>] [--output <dir>] [--skip-rust-build] [--include-camera] [--include-audio] [--include-webview] [--include-three]"
+      echo "Usage: $0 [--version <semver>] [--output <dir>] [--skip-rust-build] [--include-camera] [--include-audio] [--include-webview] [--include-billing] [--include-push] [--include-three]"
       exit 0
       ;;
     *)
@@ -193,13 +197,33 @@ if [ "${INCLUDE_WEBVIEW}" -eq 1 ]; then
   fi
 fi
 
+if [ "${INCLUDE_BILLING}" -eq 1 ]; then
+  echo "=== Building opt-in Ravia.Billing native adapters (Swift XCFramework + Kotlin AAR) ==="
+  if [ ! -f "${REPO_ROOT}/src/Ravia.Billing.Apple/native/build/RaviaBillingApple.xcframework/Info.plist" ]; then
+    "${REPO_ROOT}/src/Ravia.Billing.Apple/native/build-xcframework.sh"
+  fi
+  if [ ! -f "${REPO_ROOT}/src/Ravia.Billing.Android/native/build/outputs/aar/ravia-billing-android-release.aar" ]; then
+    "${REPO_ROOT}/src/Ravia.Billing.Android/native/build-aar.sh" release
+  fi
+fi
+
+if [ "${INCLUDE_PUSH}" -eq 1 ]; then
+  echo "=== Building opt-in Ravia.PushNotifications native adapters (Swift XCFramework + Kotlin AAR) ==="
+  if [ ! -f "${REPO_ROOT}/src/Ravia.PushNotifications.Apple/native/build/RaviaPushNotificationsApple.xcframework/Info.plist" ]; then
+    "${REPO_ROOT}/src/Ravia.PushNotifications.Apple/native/build-xcframework.sh"
+  fi
+  if [ ! -f "${REPO_ROOT}/src/Ravia.PushNotifications.Android/native/build/outputs/aar/ravia-push-android-release.aar" ]; then
+    "${REPO_ROOT}/src/Ravia.PushNotifications.Android/native/build-aar.sh" release
+  fi
+fi
+
 echo "=== Building Release Ravia.A2Ui.Generators analyzer (embedded in Ravia.A2Ui) ==="
 dotnet build "${REPO_ROOT}/src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" -c Release -nr:false -p:Version="${VERSION}" -p:NuGetAudit=false
 
 echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
 rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
 
-# Explicit 28-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+# Explicit 30-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
 PROJECTS=(
   "src/Ravia.Bridge/Ravia.Bridge.csproj"
   "src/Ravia/Ravia.csproj"
@@ -227,6 +251,8 @@ PROJECTS=(
   "src/Ravia.Camera/Ravia.Camera.csproj"
   "src/Ravia.Audio/Ravia.Audio.csproj"
   "src/Ravia.WebView/Ravia.WebView.csproj"
+  "src/Ravia.Billing/Ravia.Billing.csproj"
+  "src/Ravia.PushNotifications/Ravia.PushNotifications.csproj"
   "templates/Ravia.Templates/Ravia.Templates.csproj"
   "src/Ravia.Cli/Ravia.Cli.csproj"
 )
@@ -290,6 +316,18 @@ if [ "${INCLUDE_WEBVIEW}" -eq 1 ]; then
     "src/Ravia.WebView.Android/Ravia.WebView.Android.csproj"
 fi
 
+if [ "${INCLUDE_BILLING}" -eq 1 ]; then
+  pack_opt_in Billing RaviaPackBillingNative \
+    "src/Ravia.Billing.Apple/Ravia.Billing.Apple.csproj" \
+    "src/Ravia.Billing.Android/Ravia.Billing.Android.csproj"
+fi
+
+if [ "${INCLUDE_PUSH}" -eq 1 ]; then
+  pack_opt_in PushNotifications RaviaPackPushNotificationsNative \
+    "src/Ravia.PushNotifications.Apple/Ravia.PushNotifications.Apple.csproj" \
+    "src/Ravia.PushNotifications.Android/Ravia.PushNotifications.Android.csproj"
+fi
+
 if [ "${INCLUDE_THREE}" -eq 1 ]; then
   THREE_PROJECTS=(
     "src/Ravia.Native.Three.osx-arm64/Ravia.Native.Three.osx-arm64.csproj"
@@ -312,7 +350,7 @@ if [ "${INCLUDE_THREE}" -eq 1 ]; then
 fi
 
 echo "=== Auditing generated .nupkg manifests and native payloads ==="
-python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" "${INCLUDE_AUDIO}" "${INCLUDE_WEBVIEW}" "${INCLUDE_THREE}" "${NDK_LLVM_BIN:-}" <<'PY'
+python3 - "${OUTPUT_ABS}" "${VERSION}" "${INCLUDE_CAMERA}" "${INCLUDE_AUDIO}" "${INCLUDE_WEBVIEW}" "${INCLUDE_BILLING}" "${INCLUDE_PUSH}" "${INCLUDE_THREE}" "${NDK_LLVM_BIN:-}" <<'PY'
 import sys
 import zipfile
 import xml.etree.ElementTree as ET
@@ -323,8 +361,10 @@ version = sys.argv[2]
 include_camera = sys.argv[3] == "1"
 include_audio = sys.argv[4] == "1"
 include_webview = sys.argv[5] == "1"
-include_three = sys.argv[6] == "1"
-ndk_llvm_bin = sys.argv[7]
+include_billing = sys.argv[6] == "1"
+include_push = sys.argv[7] == "1"
+include_three = sys.argv[8] == "1"
+ndk_llvm_bin = sys.argv[9]
 
 expected_ids = {
     "Ravia.Bridge",
@@ -353,6 +393,8 @@ expected_ids = {
     "Ravia.Camera",
     "Ravia.Audio",
     "Ravia.WebView",
+    "Ravia.Billing",
+    "Ravia.PushNotifications",
     "Ravia.Templates",
     "Ravia.Cli",
 }
@@ -362,6 +404,10 @@ if include_audio:
     expected_ids.update({"Ravia.Audio.Apple", "Ravia.Audio.Android"})
 if include_webview:
     expected_ids.update({"Ravia.WebView.Apple", "Ravia.WebView.Android"})
+if include_billing:
+    expected_ids.update({"Ravia.Billing.Apple", "Ravia.Billing.Android"})
+if include_push:
+    expected_ids.update({"Ravia.PushNotifications.Apple", "Ravia.PushNotifications.Android"})
 if include_three:
     expected_ids.update({
         "Ravia.Three",
@@ -491,6 +537,26 @@ if include_webview:
     _, wv_android_spec = load_pkg("Ravia.WebView.Android")
     wv_groups = get_dep_groups(wv_android_spec)
     assert any(deps.get("Xamarin.AndroidX.WebKit", {}).get("version", "").startswith("1.18.0") for deps in wv_groups.values()), f"Ravia.WebView.Android missing Xamarin.AndroidX.WebKit 1.18.0 dep: {wv_groups}"
+
+if include_billing:
+    bill_apple_names, _ = load_pkg("Ravia.Billing.Apple")
+    assert "buildTransitive/Ravia.Billing.Apple.targets" in bill_apple_names, bill_apple_names
+    assert "native/build/RaviaBillingApple.xcframework/Info.plist" in bill_apple_names, bill_apple_names
+    bill_android_names, bill_android_spec = load_pkg("Ravia.Billing.Android")
+    assert "buildTransitive/Ravia.Billing.Android.targets" in bill_android_names, bill_android_names
+    assert "native/build/outputs/aar/ravia-billing-android-release.aar" in bill_android_names, bill_android_names
+    for deps in get_dep_groups(bill_android_spec).values():
+        assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"Ravia.Billing.Android must not depend on AndroidX: {deps}"
+
+if include_push:
+    push_apple_names, _ = load_pkg("Ravia.PushNotifications.Apple")
+    assert "buildTransitive/Ravia.PushNotifications.Apple.targets" in push_apple_names, push_apple_names
+    assert "native/build/RaviaPushNotificationsApple.xcframework/Info.plist" in push_apple_names, push_apple_names
+    push_android_names, push_android_spec = load_pkg("Ravia.PushNotifications.Android")
+    assert "buildTransitive/Ravia.PushNotifications.Android.targets" in push_android_names, push_android_names
+    assert "native/build/outputs/aar/ravia-push-android-release.aar" in push_android_names, push_android_names
+    for deps in get_dep_groups(push_android_spec).values():
+        assert not any(d.startswith("Xamarin.AndroidX") for d in deps), f"Ravia.PushNotifications.Android must not depend on AndroidX: {deps}"
 
 if include_three:
     import shutil

@@ -39,3 +39,4 @@ RAV046 | Ravia.Razor | Error | Invalid, duplicate, or unsupported @typeparam dir
 RAV047 | Ravia.Razor | Error | Unable to infer or disambiguate generic type argument(s) for component
 RAV048 | Ravia.Razor | Error | Invalid, duplicate, circular, or non-RaviaComponent @inherits base class
 RAV049 | Ravia.Razor | Error | Invalid @ref attribute target or usage on a built-in primitive element
+RAV061 | Ravia.Routing | Error | Invalid @page route template, parameter/option mismatch, duplicate route, cycle, or navigation literal

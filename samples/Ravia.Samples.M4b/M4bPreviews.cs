@@ -10,7 +10,9 @@ public static class M4bPreviews
     [RaviaPreview(Name = "M4bWiredShell", Group = "M4b", Viewports = ["phone", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateWiredShell()
     {
-        RouteRegistry routes = new RouteRegistry().MapModule(new DemoRouteModule());
+        RouteRegistry routes = new RouteRegistry()
+            .MapModule(new DemoRouteModule())
+            .UseGeneratedRoutes();
         var shell = new ShellNavigationController(routes, DemoRouteModule.CreateBranches());
         var overlays = new OverlayController();
         return new M4bDemoShell
@@ -67,4 +69,8 @@ public static class M4bPreviews
     /// <summary>Lists, viewers &amp; grid showcase page (M8a.2b: reorder, swipe, resizable split, color picker).</summary>
     [RaviaPreview(Name = "M8a2bInteractiveListsGrid", Group = "M8a2b", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
     public static RaviaComponent CreateInteractiveListsGridPreview() => new M8a2bInteractiveListsGridPage();
+
+    /// <summary>Compile-time <c>@page</c> typed router, <c>Routes.*</c> builders &amp; query binding showcase (M11a.1).</summary>
+    [RaviaPreview(Name = "M11a1TypedRoutes", Group = "M11a1", Viewports = ["phone", "tablet", "desktop"], Themes = ["light", "dark"])]
+    public static RaviaComponent CreateTypedRoutesPreview() => new M11a1TypedRoutesPage();
 }

@@ -152,8 +152,17 @@ public sealed partial class ComponentHost : IComponentHost
         }
 
         bool textScaleChanged = MathF.Abs(_osTextScale - preferences.OsTextScale) > 1e-4f;
+        bool themeAppearanceChanged =
+            _accessibilityPreferences.SystemColorScheme != preferences.SystemColorScheme ||
+            _accessibilityPreferences.PrefersHighContrast != preferences.PrefersHighContrast ||
+            _accessibilityPreferences.InvertColors != preferences.InvertColors;
         _accessibilityPreferences = preferences;
         _osTextScale = preferences.OsTextScale;
+        if (themeAppearanceChanged)
+        {
+            NotifyThemeChanged();
+        }
+
         _animations.SetReducedMotion(preferences.PrefersReducedMotion, this);
         _flipLayouts.SetReducedMotion(preferences.PrefersReducedMotion, this);
         _heroFlights.SetReducedMotion(preferences.PrefersReducedMotion);
@@ -815,6 +824,7 @@ public sealed partial class ComponentHost : IComponentHost
         public uint CachedViewportEpoch;
         public uint CachedBreakpointEpoch;
         public uint CachedCultureEpoch;
+        public uint CachedThemeEpoch;
         public ulong CachedCascadingFingerprint;
         public ulong CascadingMask;
         public ulong DescendantCascadingMask;
@@ -838,6 +848,7 @@ public sealed partial class ComponentHost : IComponentHost
         public bool DescendantReadsDirection;
         public bool CachedInteractionSuppressed;
         public bool CachedEffectiveRtl;
+        public bool IsSyntheticAttachDirty;
         public TextDirection CachedScopedDirection;
     }
 }

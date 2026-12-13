@@ -1,0 +1,3 @@
+<resources>
+    <bool name="ravia_fcm_service_enabled">false</bool>
+</resources>

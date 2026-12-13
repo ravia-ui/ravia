@@ -85,8 +85,11 @@ internal static class DiagnosticsHandler
             assetPackages,
             customTheme);
 
+        // Surface live compile-time @page route & navigation literal RAV061 diagnostics.
+        RouteCompletionAndHoverHelper.CollectRouteDiagnostics(document, snapshot, diagnostics, ct);
+
         // Skip Roslyn semantic diagnostics when syntax errors already exist so we don't cascade noise.
-        if (snapshot is null || diagnostics.Any(d => d.Severity == 1))
+        if (snapshot is null || diagnostics.Any(d => d.Severity == 1 && !string.Equals(d.Code, "RAV061", StringComparison.Ordinal)))
         {
             return diagnostics;
         }

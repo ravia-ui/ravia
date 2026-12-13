@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Ravia.Diagnostics;
+using Ravia.Testing.Devices;
 
 namespace Ravia.Cli.Commands;
 
@@ -38,6 +39,7 @@ internal static class DevicesCommand
             "tunnel-ios" => await RunTunnelIosAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
             "grant-android" => await RunGrantAndroidAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
             "grant-ios" => await RunGrantIosAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
+            "dialog" => await RunDialogAsync(subArgs, stdout, stderr, runner, ct).ConfigureAwait(false),
             _ => await WriteUnknownSubcommandAsync(subcommand, stderr).ConfigureAwait(false),
         };
     }
@@ -395,6 +397,172 @@ internal static class DevicesCommand
         }
     }
 
+    private static async Task<int> RunDialogAsync(
+        IReadOnlyList<string> args,
+        TextWriter stdout,
+        TextWriter stderr,
+        IProcessCommandRunner runner,
+        CancellationToken ct)
+    {
+        string? platformRaw = null;
+        string? actionRaw = null;
+        string? label = null;
+        string? deviceId = null;
+        string? appId = null;
+        string? permOrService = null;
+        string? xctestrun = null;
+        bool asJson = false;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            switch (args[i])
+            {
+                case "--platform" when i + 1 < args.Count:
+                    platformRaw = args[++i];
+                    break;
+                case "--action" when i + 1 < args.Count:
+                    actionRaw = args[++i];
+                    break;
+                case "--label" when i + 1 < args.Count:
+                    label = args[++i];
+                    break;
+                case "--device" or "--serial" or "--udid" when i + 1 < args.Count:
+                    deviceId = args[++i];
+                    break;
+                case "--bundle" or "--package" when i + 1 < args.Count:
+                    appId = args[++i];
+                    break;
+                case "--service" or "--permission" when i + 1 < args.Count:
+                    permOrService = args[++i];
+                    break;
+                case "--xctestrun" when i + 1 < args.Count:
+                    xctestrun = args[++i];
+                    break;
+                case "--json":
+                    asJson = true;
+                    break;
+                case "-h" or "--help":
+                    WriteHelp(stdout);
+                    return 0;
+                default:
+                    await stderr.WriteLineAsync($"Unknown option '{args[i]}' for 'ravia devices dialog'.").ConfigureAwait(false);
+                    return 2;
+            }
+        }
+
+        if (!TryParseDialogPlatform(platformRaw, out OsDialogPlatform platform))
+        {
+            await stderr.WriteLineAsync("Missing or invalid --platform (expected 'ios' or 'android').").ConfigureAwait(false);
+            return 2;
+        }
+
+        if (!TryParseDialogAction(actionRaw, out OsDialogAction action))
+        {
+            await stderr.WriteLineAsync("Missing or invalid --action (expected 'allow', 'deny', 'dismiss', 'allow-once', or 'while-using').").ConfigureAwait(false);
+            return 2;
+        }
+
+        var request = new OsDialogRequest
+        {
+            Platform = platform,
+            Action = action,
+            ButtonLabel = label,
+            DeviceId = deviceId,
+            AppIdentifier = appId,
+            PermissionOrService = permOrService,
+            XcTestRunPath = xctestrun,
+        };
+
+        IOsDialogCommandRunner? dialogRunner = ReferenceEquals(runner, MobileDiagnosticsHelper.DefaultRunner)
+            ? null
+            : new ProcessRunnerDialogAdapter(runner);
+        var automator = new OsDialogAutomator(dialogRunner);
+        OsDialogResult result;
+        try
+        {
+            result = await automator.HandlePermissionDialogAsync(request, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException ex)
+        {
+            await stderr.WriteLineAsync(ex.Message).ConfigureAwait(false);
+            return 2;
+        }
+
+        if (asJson)
+        {
+            string json = JsonSerializer.Serialize(result, RaviaCliJsonContext.Default.OsDialogResult);
+            await stdout.WriteLineAsync(json).ConfigureAwait(false);
+        }
+        else if (result.Handled)
+        {
+            string tapInfo = result.TapX.HasValue && result.TapY.HasValue ? $" @ ({result.TapX.Value},{result.TapY.Value})" : string.Empty;
+            await stdout.WriteLineAsync($"Handled {result.Platform} dialog ({result.Action}) via {result.Strategy}: {result.MatchedButtonLabel}{tapInfo}").ConfigureAwait(false);
+        }
+        else
+        {
+            await stderr.WriteLineAsync($"Failed to handle {result.Platform} dialog ({result.Action}) via {result.Strategy}: {result.DiagnosticMessage}").ConfigureAwait(false);
+        }
+
+        return result.Handled ? 0 : 1;
+    }
+
+    private static bool TryParseDialogPlatform(string? raw, out OsDialogPlatform platform)
+    {
+        if (string.Equals(raw, "ios", StringComparison.OrdinalIgnoreCase))
+        {
+            platform = OsDialogPlatform.Ios;
+            return true;
+        }
+
+        if (string.Equals(raw, "android", StringComparison.OrdinalIgnoreCase))
+        {
+            platform = OsDialogPlatform.Android;
+            return true;
+        }
+
+        platform = default;
+        return false;
+    }
+
+    private static bool TryParseDialogAction(string? raw, out OsDialogAction action)
+    {
+        switch (raw?.Trim().ToLowerInvariant())
+        {
+            case "allow":
+                action = OsDialogAction.Allow;
+                return true;
+            case "deny":
+                action = OsDialogAction.Deny;
+                return true;
+            case "dismiss":
+                action = OsDialogAction.Dismiss;
+                return true;
+            case "allow-once" or "allowonce":
+                action = OsDialogAction.AllowOnce;
+                return true;
+            case "while-using" or "whileusing":
+                action = OsDialogAction.WhileUsing;
+                return true;
+            default:
+                action = default;
+                return false;
+        }
+    }
+
+    private sealed class ProcessRunnerDialogAdapter(IProcessCommandRunner runner) : IOsDialogCommandRunner
+    {
+        public async Task<OsDialogCommandOutput> RunAsync(
+            string fileName,
+            IReadOnlyList<string> arguments,
+            IReadOnlyDictionary<string, string>? environmentVariables = null,
+            CancellationToken ct = default)
+        {
+            _ = environmentVariables;
+            ProcessCommandResult res = await runner.RunAsync(fileName, arguments, ct).ConfigureAwait(false);
+            return new OsDialogCommandOutput(res.ExitCode, res.StandardOutput, res.StandardError);
+        }
+    }
+
     private static async Task<int> WriteUnknownSubcommandAsync(string subcommand, TextWriter stderr)
     {
         await stderr.WriteLineAsync($"Unknown 'ravia devices' subcommand '{subcommand}'.").ConfigureAwait(false);
@@ -409,5 +577,6 @@ internal static class DevicesCommand
         stdout.WriteLine("  tunnel-ios [--port 5921] [--device-port 5921] [--udid id]          Tunnel a physical iOS USB device diagnostics TCP port via iproxy");
         stdout.WriteLine("  grant-android --package <pkg> --permissions <p1,p2> [--serial id]  Pre-grant Android runtime permissions");
         stdout.WriteLine("  grant-ios --bundle <id> --services <s1,s2> [--udid booted]         Pre-grant iOS Simulator privacy services");
+        stdout.WriteLine("  dialog --platform ios|android --action allow|deny|dismiss|allow-once|while-using [options]  Automate native OS permission dialogs");
     }
 }

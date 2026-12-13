@@ -42,6 +42,7 @@ internal sealed partial class VirtualCSharpProjector
     private readonly int _probeRaviaOffset;
     private readonly string? _probeExpression;
     private readonly ComponentMetadataTable _components;
+    private readonly IReadOnlySet<string>? _resolvedCustomConstraints;
     private readonly StringBuilder _sb = new(2048);
     private readonly List<SpanMapping> _mappings = new(64);
     private int _cursorProbeProjectedOffset = -1;
@@ -53,13 +54,15 @@ internal sealed partial class VirtualCSharpProjector
         string rawSource,
         int probeRaviaOffset,
         string? probeExpression,
-        ComponentMetadataTable components)
+        ComponentMetadataTable components,
+        IReadOnlySet<string>? resolvedCustomConstraints)
     {
         _doc = doc;
         _rawSource = rawSource;
         _probeRaviaOffset = probeRaviaOffset;
         _probeExpression = probeExpression;
         _components = components;
+        _resolvedCustomConstraints = resolvedCustomConstraints;
     }
 
     public static ProjectedDocument Project(
@@ -67,9 +70,10 @@ internal sealed partial class VirtualCSharpProjector
         string rawSource,
         int probeRaviaOffset = -1,
         string? probeExpression = null,
-        ComponentMetadataTable components = default)
+        ComponentMetadataTable components = default,
+        IReadOnlySet<string>? resolvedCustomConstraints = null)
     {
-        var projector = new VirtualCSharpProjector(doc, rawSource, probeRaviaOffset, probeExpression, components);
+        var projector = new VirtualCSharpProjector(doc, rawSource, probeRaviaOffset, probeExpression, components, resolvedCustomConstraints);
         return projector.Build();
     }
 
@@ -150,6 +154,7 @@ internal sealed partial class VirtualCSharpProjector
         }
 
         _sb.AppendLine("    }");
+        EmitPageRoutingBindings();
 
         for (int i = 0; i < _doc.CodeBlocks.Length; i++)
         {

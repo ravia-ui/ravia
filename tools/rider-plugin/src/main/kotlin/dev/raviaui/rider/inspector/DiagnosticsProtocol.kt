@@ -216,7 +216,103 @@ internal data class DiagnosticsOverlayOptions(
     val showSafeAreas: Boolean = false,
     val showMemoizationFlash: Boolean = false,
     val pickMode: Boolean = false,
+    val showPerfPill: Boolean? = null,
+    val showDevMenu: Boolean? = null,
     val inspectedTarget: UiTarget? = null
+)
+
+internal data class DiagnosticsFrameTimingRecord(
+    val sequence: Long = 0L,
+    val frameNumber: Int = 0,
+    val buildMs: Double = 0.0,
+    val layoutMs: Double = 0.0,
+    val gpuMs: Double = 0.0,
+    val totalMs: Double = 0.0,
+    val layoutIncludedInGpu: Boolean = false,
+    val allocBytes: Long = 0L,
+    val drawCalls: Int = 0,
+    val instanceCount: Int = 0,
+    val glyphCount: Int = 0,
+    val nodeCount: Int = 0,
+    val memoHits: Int = 0,
+    val memoMisses: Int = 0,
+    val stepKind: String = "FullRender",
+    val timestampUtcMs: Long = 0L
+)
+
+internal data class DiagnosticsVramBreakdown(
+    val glyphAtlasUsedBytes: Long = 0L,
+    val imageCacheResidentBytes: Long = 0L,
+    val imageCacheBudgetBytes: Long = 0L,
+    val imageAtlasCount: Int = 0,
+    val imageStandaloneCount: Int = 0,
+    val imageAtlasAllocated: Boolean = false,
+    val viewportResidentBytes: Long = 0L,
+    val viewportBudgetBytes: Long = 0L,
+    val activeViewportCount: Int = 0,
+    val videoResidentBytes: Long = 0L,
+    val videoBudgetBytes: Long = 0L,
+    val activeVideoCount: Int = 0,
+    val canvasCommandCount: Int = 0,
+    val canvasPointCount: Int = 0,
+    val canvasStagingBytes: Long = 0L,
+    val swapchainEstimatedBytes: Long = 0L,
+    val totalGpuEstimatedBytes: Long = 0L,
+    val processFootprintBytes: Long = 0L
+)
+
+internal data class DiagnosticsProfilerFramesSnapshot(
+    val latestSequence: Long = 0L,
+    val currentFps: Double = 0.0,
+    val frames: List<DiagnosticsFrameTimingRecord> = emptyList(),
+    val vram: DiagnosticsVramBreakdown = DiagnosticsVramBreakdown()
+)
+
+internal data class DiagnosticsMemoMissRecord(
+    val sequence: Long = 0L,
+    val frameNumber: Int = 0,
+    val componentId: Long = 0L,
+    val parentComponentId: Long = 0L,
+    val componentTypeName: String = "",
+    val reason: String = "None",
+    val nodeCount: Int = 0
+)
+
+internal data class DiagnosticsMemoMissSnapshot(
+    val latestSequence: Long = 0L,
+    val totalMemoMissCount: Long = 0L,
+    val totalMemoHitCount: Long = 0L,
+    val misses: List<DiagnosticsMemoMissRecord> = emptyList()
+)
+
+internal data class DiagnosticsHttpHeader(
+    val name: String = "",
+    val value: String = ""
+)
+
+internal data class DiagnosticsHttpRecord(
+    val sequence: Long = 0L,
+    val method: String = "GET",
+    val url: String = "",
+    val displayPath: String = "/",
+    val statusCode: Int = 0,
+    val isSuccess: Boolean = false,
+    val durationMs: Double = 0.0,
+    val requestBytes: Long = 0L,
+    val responseBytes: Long = 0L,
+    val requestHeaders: List<DiagnosticsHttpHeader> = emptyList(),
+    val responseHeaders: List<DiagnosticsHttpHeader> = emptyList(),
+    val requestBodyPreview: String? = null,
+    val responseBodyPreview: String? = null,
+    val bodyTruncated: Boolean = false,
+    val error: String? = null,
+    val startedAtUtc: String = ""
+)
+
+internal data class DiagnosticsNetworkSnapshot(
+    val latestSequence: Long = 0L,
+    val totalCapturedCount: Long = 0L,
+    val requests: List<DiagnosticsHttpRecord> = emptyList()
 )
 
 internal data class DiagnosticsActiveOverrideInfo(

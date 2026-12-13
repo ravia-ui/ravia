@@ -1,0 +1,165 @@
+package dev.raviaui.rider.inspector
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DiagnosticsProfilerTests {
+
+    @Test
+    fun parsesProfilerFramesMemoMissesVramAndNetworkResponses() {
+        val framesJson = """
+            {
+              "latestSequence": 7,
+              "currentFps": 119.8,
+              "frames": [
+                {
+                  "sequence": 7,
+                  "frameNumber": 12,
+                  "buildMs": 0.45,
+                  "layoutMs": 0.35,
+                  "gpuMs": 1.20,
+                  "totalMs": 2.00,
+                  "layoutIncludedInGpu": false,
+                  "allocBytes": 0,
+                  "drawCalls": 2,
+                  "instanceCount": 24,
+                  "glyphCount": 14,
+                  "nodeCount": 18,
+                  "memoHits": 2,
+                  "memoMisses": 1,
+                  "stepKind": "FullRender",
+                  "timestampUtcMs": 1700000000000
+                }
+              ],
+              "vram": {
+                "glyphAtlasUsedBytes": 98304,
+                "imageCacheResidentBytes": 4194304,
+                "imageCacheBudgetBytes": 16777216,
+                "imageAtlasCount": 3,
+                "imageStandaloneCount": 1,
+                "imageAtlasAllocated": true,
+                "viewportResidentBytes": 2097152,
+                "viewportBudgetBytes": 8388608,
+                "activeViewportCount": 1,
+                "videoResidentBytes": 0,
+                "videoBudgetBytes": 33554432,
+                "activeVideoCount": 0,
+                "canvasCommandCount": 4,
+                "canvasPointCount": 16,
+                "canvasStagingBytes": 384,
+                "swapchainEstimatedBytes": 4194304,
+                "totalGpuEstimatedBytes": 10584448,
+                "processFootprintBytes": 40265318
+              }
+            }
+        """.trimIndent()
+        val frames = DiagnosticsWsClient.gson.fromJson(framesJson, DiagnosticsProfilerFramesSnapshot::class.java)
+        assertEquals(7L, frames.latestSequence)
+        assertEquals(1, frames.frames.size)
+        assertEquals(0L, frames.frames[0].allocBytes)
+        assertEquals(98304L, frames.vram.glyphAtlasUsedBytes)
+
+        val memoJson = """
+            {
+              "latestSequence": 3,
+              "totalMemoMissCount": 3,
+              "totalMemoHitCount": 9,
+              "misses": [
+                {"sequence": 3, "frameNumber": 12, "componentId": 4, "parentComponentId": 1, "componentTypeName": "ProfilerMemoChild", "reason": "PropsChanged", "nodeCount": 5}
+              ]
+            }
+        """.trimIndent()
+        val memo = DiagnosticsWsClient.gson.fromJson(memoJson, DiagnosticsMemoMissSnapshot::class.java)
+        assertEquals(3L, memo.totalMemoMissCount)
+        assertEquals("PropsChanged", memo.misses[0].reason)
+
+        val netJson = """
+            {
+              "latestSequence": 2,
+              "totalCapturedCount": 2,
+              "requests": [
+                {
+                  "sequence": 2,
+                  "method": "POST",
+                  "url": "https://api.example.com/v1/login?api_key=[REDACTED]",
+                  "displayPath": "/v1/login?api_key=[REDACTED]",
+                  "statusCode": 200,
+                  "isSuccess": true,
+                  "durationMs": 22.4,
+                  "requestBytes": 64,
+                  "responseBytes": 128,
+                  "requestHeaders": [{"name": "Authorization", "value": "[REDACTED]"}],
+                  "responseHeaders": [{"name": "Content-Type", "value": "application/json"}],
+                  "responseBodyPreview": "{\"ok\":true}",
+                  "bodyTruncated": false,
+                  "startedAtUtc": "2026-01-01T00:00:00Z"
+                }
+              ]
+            }
+        """.trimIndent()
+        val net = DiagnosticsWsClient.gson.fromJson(netJson, DiagnosticsNetworkSnapshot::class.java)
+        assertEquals(1, net.requests.size)
+        assertEquals("[REDACTED]", net.requests[0].requestHeaders[0].value)
+    }
+
+    @Test
+    fun computesFramePhasePercentagesAndBudgetTiers() {
+        val fast = DiagnosticsFrameTimingRecord(buildMs = 1.0, layoutMs = 1.0, gpuMs = 2.0, totalMs = 4.0)
+        val pctFast = ProfilerMath.computePhasePercentages(fast)
+        assertEquals(25.0, pctFast.buildPct, 0.01)
+        assertEquals(25.0, pctFast.layoutPct, 0.01)
+        assertEquals(50.0, pctFast.gpuPct, 0.01)
+        assertTrue(pctFast.isWithin120Hz)
+        assertTrue(pctFast.isWithin60Hz)
+
+        val slow = DiagnosticsFrameTimingRecord(buildMs = 5.0, layoutMs = 6.0, gpuMs = 9.0, totalMs = 20.0)
+        val pctSlow = ProfilerMath.computePhasePercentages(slow)
+        assertFalse(pctSlow.isWithin120Hz)
+        assertFalse(pctSlow.isWithin60Hz)
+    }
+
+    @Test
+    fun formatsVramBytesUtilizationAndNetworkStatusDetails() {
+        assertEquals("0 B", VramFormatters.formatBytes(0L))
+        assertEquals("512 B", VramFormatters.formatBytes(512L))
+        assertEquals("2.0 KiB", VramFormatters.formatBytes(2048L))
+        assertEquals("4.00 MiB", VramFormatters.formatBytes(4L * 1024L * 1024L))
+        assertEquals(25, VramFormatters.utilizationPercent(4L * 1024L * 1024L, 16L * 1024L * 1024L, 10L * 1024L * 1024L))
+
+        assertEquals("200", NetworkFormatters.formatStatusLabel(200, null))
+        assertEquals("ERR", NetworkFormatters.formatStatusLabel(0, "Connection refused"))
+        val detail = NetworkFormatters.formatDetailText(
+            DiagnosticsHttpRecord(
+                method = "GET",
+                url = "https://api.example.com/v1/items?token=[REDACTED]",
+                statusCode = 200,
+                isSuccess = true,
+                durationMs = 12.3,
+                requestHeaders = listOf(DiagnosticsHttpHeader("Authorization", "[REDACTED]")),
+                responseHeaders = listOf(DiagnosticsHttpHeader("Content-Type", "application/json")),
+                responseBodyPreview = "{\"items\":[]}",
+                bodyTruncated = true
+            )
+        )
+        assertTrue(detail.contains("Authorization: [REDACTED]"))
+        assertTrue(detail.contains("Response Body Preview (truncated)"))
+    }
+
+    @Test
+    fun overlayOptionsOmitNullPerfPillAndDevMenuAndNetworkSelectionPreservesSequence() {
+        val optsJson = DiagnosticsWsClient.gson.toJson(DiagnosticsOverlayOptions(showBoxModel = true, showHud = true))
+        assertFalse(optsJson.contains("showPerfPill"))
+        assertFalse(optsJson.contains("showDevMenu"))
+
+        val records = listOf(
+            DiagnosticsHttpRecord(sequence = 12L, url = "https://api.example.com/c"),
+            DiagnosticsHttpRecord(sequence = 11L, url = "https://api.example.com/b"),
+            DiagnosticsHttpRecord(sequence = 10L, url = "https://api.example.com/a")
+        )
+        assertEquals(1, NetworkFormatters.resolvePreservedSelectionIndex(records, 11L))
+        assertEquals(0, NetworkFormatters.resolvePreservedSelectionIndex(records, 999L))
+        assertEquals(-1, NetworkFormatters.resolvePreservedSelectionIndex(emptyList(), 11L))
+    }
+}

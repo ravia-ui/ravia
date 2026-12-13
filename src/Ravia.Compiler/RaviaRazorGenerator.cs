@@ -8,6 +8,7 @@ using Ravia.Compiler.Emission;
 using Ravia.Compiler.Localization;
 using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Previews;
+using Ravia.Compiler.Routing;
 using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler;
@@ -23,6 +24,31 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        // Emit [Embedded] SupplyParameterFromQueryAttribute & RouteOptionsAttribute only when Ravia.Navigation is referenced,
+        // avoiding unnecessary generated trees in non-navigation compilations.
+        IncrementalValueProvider<(bool HasNavigation, bool NeedsEmbeddedAttr)> routingAttrState = context.CompilationProvider
+            .Select(static (compilation, _) =>
+            {
+                bool hasNav = compilation.GetTypeByMetadataName("Ravia.Navigation.RouteRegistry") is not null;
+                if (!hasNav)
+                {
+                    return (false, false);
+                }
+
+                bool hasEmbedded = compilation.Assembly.GetTypeByMetadataName("Microsoft.CodeAnalysis.EmbeddedAttribute") is not null;
+                return (true, !hasEmbedded);
+            });
+
+        context.RegisterSourceOutput(routingAttrState, static (spc, state) =>
+        {
+            if (state.HasNavigation)
+            {
+                spc.AddSource(
+                    RaviaRoutingAttributesSource.HintName,
+                    RaviaRoutingAttributesSource.BuildSource(state.NeedsEmbeddedAttr));
+            }
+        });
+
         IncrementalValueProvider<ProjectOptionsModel> projectOptions = context.AnalyzerConfigOptionsProvider
             .Select(static (provider, _) =>
             {
@@ -390,6 +416,62 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 spc.AddSource(RaviaPreviewEmitter.HintName, previewSource);
             }
         });
+
+        // Compile-time @page typed router (span-free input so markup edits above @code stay Cached/Unchanged).
+        IncrementalValueProvider<(string? ExplicitRoutesNs, string? RootNs)> routeOptions = context.AnalyzerConfigOptionsProvider
+            .Select(static (provider, _) =>
+            {
+                provider.GlobalOptions.TryGetValue("build_property.RaviaRoutesNamespace", out string? routesNs);
+                provider.GlobalOptions.TryGetValue("build_property.RootNamespace", out string? rootNs);
+                return (routesNs, rootNs);
+            });
+
+        IncrementalValuesProvider<PageComponentInput> pageInputs = mergedComponentFiles
+            .Where(static doc => !doc.Pages.IsEmpty)
+            .Select(static (doc, _) => PageComponentInput.FromDocument(doc));
+
+        IncrementalValueProvider<RouteCompilationModel> routeModel = context.CompilationProvider
+            .Combine(pageInputs.Collect().Combine(routeOptions))
+            .Select(static (pair, ct) => RouteDiscovery.Discover(
+                pair.Left,
+                ToEquatableArray(pair.Right.Left),
+                pair.Right.Right.ExplicitRoutesNs,
+                pair.Right.Right.RootNs,
+                ct))
+            .WithTrackingName("RaviaRouteEmit");
+
+        context.RegisterSourceOutput(routeModel, static (spc, model) =>
+        {
+            string? routeSource = RaviaRouteEmitter.Emit(model);
+            if (routeSource is not null)
+            {
+                spc.AddSource(RaviaRouteEmitter.HintName, routeSource);
+            }
+        });
+
+        IncrementalValuesProvider<PageDocumentSpans> pageSpans = mergedComponentFiles
+            .Where(static doc => !doc.Pages.IsEmpty)
+            .Select(static (doc, _) => PageDocumentSpans.FromDocument(doc));
+
+        context.RegisterSourceOutput(
+            routeModel.Select(static (m, _) => m.Diagnostics).Combine(pageSpans.Collect()),
+            static (spc, pair) =>
+            {
+                EquatableArray<RouteDiagnosticModel> diags = pair.Left;
+                if (diags.IsEmpty)
+                {
+                    return;
+                }
+
+                ImmutableArray<PageDocumentSpans> spanDocs = pair.Right;
+                for (int i = 0; i < diags.Length; i++)
+                {
+                    RouteDiagnosticModel d = diags[i];
+                    Location loc = ResolveRouteDiagnosticLocation(d, spanDocs);
+                    DiagnosticDescriptor desc = RaviaDiagnostics.Resolve(d.DiagnosticId);
+                    spc.ReportDiagnostic(Diagnostic.Create(desc, loc, d.Subject, d.Message));
+                }
+            });
     }
 
     internal static bool IsRaviaMarkupFile(string path) =>
@@ -537,6 +619,121 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             unchecked
             {
                 return (StringComparer.Ordinal.GetHashCode(Path) * 397) ^ StringComparer.Ordinal.GetHashCode(Content);
+            }
+        }
+    }
+
+    private static Location ResolveRouteDiagnosticLocation(
+        RouteDiagnosticModel diag,
+        ImmutableArray<PageDocumentSpans> spanDocs)
+    {
+        if (string.IsNullOrEmpty(diag.FilePath))
+        {
+            return Location.None;
+        }
+
+        if (diag.AnchorKind == RouteDiagnosticAnchorKind.ExplicitSpan && diag.ExplicitSpan.Length > 0)
+        {
+            return diag.ExplicitSpan.ToLocation(diag.FilePath);
+        }
+
+        for (int i = 0; i < spanDocs.Length; i++)
+        {
+            PageDocumentSpans doc = spanDocs[i];
+            if (!string.Equals(doc.FilePath, diag.FilePath, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (diag.AnchorKind == RouteDiagnosticAnchorKind.PageDirective &&
+                (uint)diag.AnchorIndex < (uint)doc.PageSpans.Length)
+            {
+                return doc.PageSpans[diag.AnchorIndex].ToLocation(diag.FilePath);
+            }
+
+            if (diag.AnchorKind == RouteDiagnosticAnchorKind.AttributeDirective &&
+                (uint)diag.AnchorIndex < (uint)doc.AttributeSpans.Length)
+            {
+                return doc.AttributeSpans[diag.AnchorIndex].ToLocation(diag.FilePath);
+            }
+
+            if (diag.AnchorKind == RouteDiagnosticAnchorKind.CodeProperty && !doc.CodeBlockSpans.IsEmpty)
+            {
+                return doc.CodeBlockSpans[0].ToLocation(diag.FilePath);
+            }
+
+            if (!doc.PageSpans.IsEmpty)
+            {
+                return doc.PageSpans[0].ToLocation(diag.FilePath);
+            }
+        }
+
+        return new SourceSpan(0, 1, 1, 1).ToLocation(diag.FilePath);
+    }
+
+    private readonly struct PageDocumentSpans : IEquatable<PageDocumentSpans>
+    {
+        public readonly string FilePath;
+        public readonly EquatableArray<SourceSpan> PageSpans;
+        public readonly EquatableArray<SourceSpan> AttributeSpans;
+        public readonly EquatableArray<SourceSpan> CodeBlockSpans;
+
+        public PageDocumentSpans(
+            string filePath,
+            EquatableArray<SourceSpan> pageSpans,
+            EquatableArray<SourceSpan> attributeSpans,
+            EquatableArray<SourceSpan> codeBlockSpans)
+        {
+            FilePath = filePath;
+            PageSpans = pageSpans;
+            AttributeSpans = attributeSpans;
+            CodeBlockSpans = codeBlockSpans;
+        }
+
+        public static PageDocumentSpans FromDocument(RazorDocumentModel doc)
+        {
+            var pages = new List<SourceSpan>(doc.Pages.Length);
+            for (int i = 0; i < doc.Pages.Length; i++)
+            {
+                pages.Add(doc.Pages[i].TemplateSpan.Length > 0 ? doc.Pages[i].TemplateSpan : doc.Pages[i].Span);
+            }
+
+            var attrs = new List<SourceSpan>(doc.Attributes.Length);
+            for (int i = 0; i < doc.Attributes.Length; i++)
+            {
+                attrs.Add(doc.Attributes[i].Span);
+            }
+
+            var code = new List<SourceSpan>(doc.CodeBlocks.Length);
+            for (int i = 0; i < doc.CodeBlocks.Length; i++)
+            {
+                code.Add(new SourceSpan(doc.CodeBlocks[i].StartOffset, 1, Math.Max(1, doc.CodeBlocks[i].StartLine), 1));
+            }
+
+            return new PageDocumentSpans(
+                doc.FilePath,
+                EquatableArray<SourceSpan>.FromList(pages),
+                EquatableArray<SourceSpan>.FromList(attrs),
+                EquatableArray<SourceSpan>.FromList(code));
+        }
+
+        public bool Equals(PageDocumentSpans other) =>
+            string.Equals(FilePath, other.FilePath, StringComparison.Ordinal) &&
+            PageSpans.Equals(other.PageSpans) &&
+            AttributeSpans.Equals(other.AttributeSpans) &&
+            CodeBlockSpans.Equals(other.CodeBlockSpans);
+
+        public override bool Equals(object? obj) => obj is PageDocumentSpans other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int h = StringComparer.Ordinal.GetHashCode(FilePath);
+                h = (h * 397) ^ PageSpans.GetHashCode();
+                h = (h * 397) ^ AttributeSpans.GetHashCode();
+                h = (h * 397) ^ CodeBlockSpans.GetHashCode();
+                return h;
             }
         }
     }

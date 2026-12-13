@@ -9,8 +9,10 @@
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
   </PropertyGroup>
 
-  <!-- Project references do not flow buildTransitive targets: package the Kotlin camera .aar explicitly. -->
+  <!-- Project references do not flow buildTransitive targets: package the Kotlin .aars explicitly. -->
   <Import Project="../../src/Ravia.Camera.Android/buildTransitive/Ravia.Camera.Android.targets" />
+  <Import Project="../../src/Ravia.Billing.Android/buildTransitive/Ravia.Billing.Android.targets" />
+  <Import Project="../../src/Ravia.PushNotifications.Android/buildTransitive/Ravia.PushNotifications.Android.targets" />
 
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Host.Android/Ravia.Host.Android.csproj" />
@@ -19,5 +21,7 @@
     <ProjectReference Include="../../src/Ravia.WebView.Android/Ravia.WebView.Android.csproj" />
     <ProjectReference Include="../../src/Ravia.Camera.Android/Ravia.Camera.Android.csproj" />
     <ProjectReference Include="../../src/Ravia.Audio.Android/Ravia.Audio.Android.csproj" />
+    <ProjectReference Include="../../src/Ravia.Billing.Android/Ravia.Billing.Android.csproj" />
+    <ProjectReference Include="../../src/Ravia.PushNotifications.Android/Ravia.PushNotifications.Android.csproj" />
   </ItemGroup>
 </Project>

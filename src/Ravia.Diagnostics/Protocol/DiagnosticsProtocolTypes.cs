@@ -260,9 +260,9 @@ public sealed class DiagnosticsElementInspection
 
 /// <summary>
 /// Configuration controlling the in-engine single-pass GPU Box-Model, Safe-Area, Memoization-Flash,
-/// Tap-to-Pick, and Frame/GC HUD overlay.
+/// Tap-to-Pick, Frame/GC HUD, Live Perf Pill, and Mobile Dev Menu overlay layers.
 /// </summary>
-public sealed class DiagnosticsOverlayOptions
+public sealed record DiagnosticsOverlayOptions
 {
     /// <summary>Draws Content (blue), Padding (green), Border (amber), and Margin (coral) bands + source callout badge.</summary>
     public bool ShowBoxModel { get; init; }
@@ -279,13 +279,24 @@ public sealed class DiagnosticsOverlayOptions
     /// <summary>Intercepts pointer hover/click in the live app window to highlight and select any visible element.</summary>
     public bool PickMode { get; init; }
 
+    /// <summary>Draws the floating live <c>FPS · ms · 0 B GC · MiB · draws</c> Perf Pill (1-tap toggles the Dev Menu).</summary>
+    public bool ShowPerfPill { get; init; }
+
+    /// <summary>Draws the interactive on-device Debug Dev Menu drawer (Controls, Errors, Network).</summary>
+    public bool ShowDevMenu { get; init; }
+
     /// <summary>Optional target element to highlight immediately in the Box-Model overlay.</summary>
     public UiTarget? InspectedTarget { get; init; }
 
-    /// <summary><c>true</c> when any visual overlay layer or pick mode is enabled.</summary>
+    /// <summary><c>true</c> when any desktop/inspector overlay layer (Box-Model, HUD, Safe-Areas, Memo-Flash, or Pick Mode) is enabled.</summary>
+    [JsonIgnore]
+    public bool HasInspectorOverlayLayer =>
+        ShowBoxModel || ShowHud || ShowSafeAreas || ShowMemoizationFlash || PickMode;
+
+    /// <summary><c>true</c> when any visual overlay layer, pick mode, Perf Pill, or Dev Menu is enabled.</summary>
     [JsonIgnore]
     public bool HasAnyActiveLayer =>
-        ShowBoxModel || ShowHud || ShowSafeAreas || ShowMemoizationFlash || PickMode;
+        ShowBoxModel || ShowHud || ShowSafeAreas || ShowMemoizationFlash || PickMode || ShowPerfPill || ShowDevMenu;
 }
 
 /// <summary>

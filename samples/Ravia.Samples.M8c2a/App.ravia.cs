@@ -29,11 +29,11 @@ public partial class App
 
     /// <summary>
     /// Creates the lab, optionally starting at <paramref name="startUrl"/> instead of the inline lab page and on tab
-    /// <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab).
+    /// <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab, 3 BillingLab, 4 PushLab).
     /// </summary>
     public App(string? startUrl = null, int startTab = 0)
     {
-        _tab = startTab is >= 0 and <= 2 ? startTab : 0;
+        _tab = startTab is >= 0 and <= 4 ? startTab : 0;
         if (startUrl is null)
         {
             _html = LabHtml;
@@ -68,6 +68,20 @@ public partial class App
     private void ShowAudioLab()
     {
         _tab = 2;
+        _modalOpen = false;
+        StateHasChanged();
+    }
+
+    private void ShowBillingLab()
+    {
+        _tab = 3;
+        _modalOpen = false;
+        StateHasChanged();
+    }
+
+    private void ShowPushLab()
+    {
+        _tab = 4;
         _modalOpen = false;
         StateHasChanged();
     }

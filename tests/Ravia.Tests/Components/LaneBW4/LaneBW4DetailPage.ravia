@@ -1,0 +1,40 @@
+@namespace Ravia.Tests.LaneBW4
+@page "/w4-detail/{NoteId:int}"
+@page "/w4-detail/{NoteId:int}/rev/{RevisionId:guid}"
+@attribute [RouteOptions(ParentPath = "/w4-index", BranchId = "w4-branch")]
+@inject ILaneBW4GreetingService InjectedGreeting
+@using System
+@using Ravia.Navigation
+
+<Col Class="flex-1 p-4 gap-2">
+    <Text Class="text-lg font-bold text-primary">@($"Note={NoteId}|Mode={ModeLabel}|Rev={(RevisionId.HasValue ? "True" : "False")}")</Text>
+    <Text Class="text-sm text-secondary">@($"Ctor={_ctorService.Tag}|Inject={InjectedGreeting.Greeting}|Flag={(Highlight ? "True" : "False")}|Price={(Price.HasValue ? Price.Value : -1m)}|Code={Code?.Number ?? -1}|Q={Tag ?? "none"}")</Text>
+</Col>
+
+@code {
+    private readonly ILaneBW4CtorService _ctorService;
+
+    public LaneBW4DetailPage(ILaneBW4CtorService ctorService)
+    {
+        _ctorService = ctorService;
+    }
+
+    [CascadingParameter] public INavigator? Navigator { get; set; }
+    [Parameter] public int NoteId { get; set; }
+    [Parameter] public Guid? RevisionId { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Tag { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "mode")] public LaneBW4DetailMode Mode { get; set; } = LaneBW4DetailMode.Summary;
+    [Parameter, SupplyParameterFromQuery] public bool Highlight { get; set; }
+    [Parameter, SupplyParameterFromQuery] public decimal? Price { get; set; }
+    [Parameter, SupplyParameterFromQuery] public LaneBW4Code? Code { get; set; }
+
+    private string ModeLabel => Mode switch
+    {
+        LaneBW4DetailMode.Edit => "Edit",
+        LaneBW4DetailMode.Audit => "Audit",
+        _ => "Summary",
+    };
+
+    public string CtorTag => _ctorService.Tag;
+    public string InjectText => InjectedGreeting.Greeting;
+}

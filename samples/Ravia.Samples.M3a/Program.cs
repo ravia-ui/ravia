@@ -22,6 +22,12 @@ if (checkHotReload)
 {
     return await HotReloadSelfCheckHelper.RunAsync().ConfigureAwait(false);
 }
+
+bool checkProfilers = Array.Exists(args, static a => string.Equals(a, "--check-profilers", StringComparison.Ordinal));
+if (checkProfilers)
+{
+    return await ProfilerSelfCheckHelper.RunAsync().ConfigureAwait(false);
+}
 #endif
 
 bool warmupOnly = Array.Exists(args, static a => string.Equals(a, "--warmup-shader-cache", StringComparison.Ordinal));
@@ -106,6 +112,57 @@ file static class HotReloadSelfCheckHelper
     }
 
     private sealed class InlineHotReloadDispatcher : IDiagnosticsHostDispatcher
+    {
+        public bool IsLiveClockHost => false;
+        public bool IsUiThread => true;
+        public bool TryPost(Action callback)
+        {
+            callback();
+            return true;
+        }
+    }
+}
+
+file static class ProfilerSelfCheckHelper
+{
+    public static async Task<int> RunAsync()
+    {
+        RaviaDiagnosticsAgent.EnsureRegistered();
+        var scene = new ComponentScene<App>(new App());
+        using var arena = new FrameArena();
+        var renderer = new NullProfilerRenderer();
+        var metrics = new ViewportMetrics(1024f, 680f, 1f, 1024u, 680u);
+        var controller = new FrameLoopController(scene, arena, renderer, metrics);
+        _ = controller.StepIfDirty();
+
+        using RaviaDiagnosticsAgent agent = RaviaDiagnosticsAgent.Attach(
+            controller,
+            new InlineDispatcher(),
+            new RaviaDiagnosticsHostOptions("Ravia M3a ProfilerCheck", Port: 0));
+
+        await using RaviaRemoteDriver driver = await RaviaRemoteDriver.ConnectAsync(agent.BoundEndpoint).ConfigureAwait(false);
+        controller.MarkDirty();
+        _ = controller.StepIfDirty();
+
+        DiagnosticsProfilerFramesSnapshot frames = await driver.GetProfilerFramesAsync(limit: 16).ConfigureAwait(false);
+        DiagnosticsVramBreakdown vram = await driver.GetVramBreakdownAsync().ConfigureAwait(false);
+        DiagnosticsMemoMissSnapshot misses = await driver.GetMemoMissesAsync(limit: 16).ConfigureAwait(false);
+
+        bool ok = frames.Frames.Length > 0 && vram.ProcessFootprintBytes > 0UL && misses.LatestSequence >= 0L;
+        Console.WriteLine($"profiler-check={(ok ? "ok" : "failed")} frames={frames.Frames.Length} footprintBytes={vram.ProcessFootprintBytes}");
+        return ok ? 0 : 1;
+    }
+
+    private sealed class NullProfilerRenderer : IFrameRenderer
+    {
+        public void Resize(uint physicalWidth, uint physicalHeight) { }
+        public void SetTheme(in ThemePalette palette) { }
+        public RaviaRenderStats RenderFrame(FrameArena arena) => new(2u, 20u, 12u, 4096u);
+        public RaviaRenderStats RedrawCached() => new(2u, 20u, 12u, 4096u);
+        public bool ComputeLayoutOnly(FrameArena arena) => true;
+    }
+
+    private sealed class InlineDispatcher : IDiagnosticsHostDispatcher
     {
         public bool IsLiveClockHost => false;
         public bool IsUiThread => true;

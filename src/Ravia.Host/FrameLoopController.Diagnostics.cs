@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Ravia.Gpu;
+using Ravia.Host.Diagnostics;
 
 namespace Ravia.Host;
 
@@ -13,6 +14,7 @@ public sealed partial class FrameLoopController
     private int _captureScratchCapacity;
     private RaviaRenderStats _lastRenderStats;
     private double _lastFrameCpuMs;
+    private FramePhaseTimings _lastFrameTimings;
     private bool _suppressAfterRenderSync;
 
     /// <summary>Active ping-pong <see cref="FrameArena"/> managed by this controller.</summary>
@@ -26,6 +28,21 @@ public sealed partial class FrameLoopController
 
     /// <summary>Elapsed CPU duration in milliseconds of the most recently executed frame step.</summary>
     public double LastFrameCpuMs => _lastFrameCpuMs;
+
+    /// <summary>Per-frame CPU phase timing breakdown recorded on the most recently executed frame step.</summary>
+    public FramePhaseTimings LastFrameTimings => _lastFrameTimings;
+
+    /// <summary>Queries live GPU image cache VRAM telemetry from the active renderer when supported and attached.</summary>
+    public bool TryGetImageCacheStats(out RaviaImageCacheStats stats)
+    {
+        if (!_surfaceAttached)
+        {
+            stats = default;
+            return false;
+        }
+
+        return _renderer.TryGetImageCacheStats(out stats);
+    }
 
     /// <summary>Currently attached <see cref="IRaviaDiagnosticsSession"/>, or <c>null</c> when detached.</summary>
     public IRaviaDiagnosticsSession? DiagnosticsSession => _diagnosticsSession;
@@ -177,36 +194,53 @@ public sealed partial class FrameLoopController
             ? GC.GetAllocatedBytesForCurrentThread()
             : -1L;
 
+    private bool RunComputeLayoutOnlyTimed(bool recordPhaseTimings, ref long layoutTicks)
+    {
+        long start = recordPhaseTimings ? Stopwatch.GetTimestamp() : 0L;
+        bool ok = _renderer.ComputeLayoutOnly(_arena);
+        if (recordPhaseTimings)
+        {
+            layoutTicks += Stopwatch.GetTimestamp() - start;
+        }
+
+        return ok;
+    }
+
     private RaviaRenderStats RenderFrameWithDiagnosticsOverlayIfActive(
         bool hasFreshLayout,
         long frameStartTimestamp,
         long diagAllocBefore,
+        long buildTicks,
+        long layoutTicks,
         out long renderedFrameGen,
         out long frameAllocBytes)
     {
         RaviaRenderStats stats;
-        if (!RaviaDiagnosticsRegistry.IsSupported || _diagnosticsSession is not { IsOverlayActive: true } session)
+        if (!RaviaDiagnosticsRegistry.IsSupported || _diagnosticsSession is not { } session)
         {
             stats = _renderer.RenderFrame(_arena, in _activePalette, out renderedFrameGen);
             _lastRenderStats = stats;
             _lastFrameCpuMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
-            frameAllocBytes = RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null && diagAllocBefore >= 0L
-                ? Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - diagAllocBefore)
-                : 0L;
-
+            frameAllocBytes = 0L;
             return stats;
         }
 
-        if (!hasFreshLayout)
+        bool overlayActive = session.IsOverlayActive;
+        bool needPreLayout = !hasFreshLayout &&
+            (session.NeedsPreOverlayLayoutBoxes || (session.IsProfilerRecording && !overlayActive));
+        if (needPreLayout)
         {
-            _ = _renderer.ComputeLayoutOnly(_arena);
+            hasFreshLayout = RunComputeLayoutOnlyTimed(recordPhaseTimings: true, ref layoutTicks);
         }
 
-        if (_arena.BeginDiagnosticsOverlayPass(out FrameBuilder overlayBuilder, out ArenaOverlayCheckpoint checkpoint))
+        bool layoutIncludedInGpu = !hasFreshLayout;
+        long gpuStart;
+        if (overlayActive && _arena.BeginDiagnosticsOverlayPass(out FrameBuilder overlayBuilder, out ArenaOverlayCheckpoint checkpoint))
         {
             try
             {
                 session.AppendOverlay(ref overlayBuilder, this, _arena);
+                gpuStart = Stopwatch.GetTimestamp();
                 stats = _renderer.RenderFrame(_arena, in _activePalette, out renderedFrameGen);
             }
             finally
@@ -216,11 +250,24 @@ public sealed partial class FrameLoopController
         }
         else
         {
+            gpuStart = Stopwatch.GetTimestamp();
             stats = _renderer.RenderFrame(_arena, in _activePalette, out renderedFrameGen);
         }
 
+        long gpuTicks = Stopwatch.GetTimestamp() - gpuStart;
+        double totalMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
         _lastRenderStats = stats;
-        _lastFrameCpuMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
+        _lastFrameCpuMs = totalMs;
+        ComponentHost? host = _scene.DiagnosticsComponentHost;
+        _lastFrameTimings = new FramePhaseTimings(
+            TicksToMilliseconds(buildTicks),
+            TicksToMilliseconds(layoutTicks),
+            TicksToMilliseconds(gpuTicks),
+            totalMs,
+            layoutIncludedInGpu,
+            FrameStepKind.FullRender,
+            host?.LastFrameMemoHitCount ?? 0,
+            host?.LastFrameMemoMissCount ?? 0);
         frameAllocBytes = diagAllocBefore >= 0L
             ? Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - diagAllocBefore)
             : 0L;
@@ -235,18 +282,36 @@ public sealed partial class FrameLoopController
         }
     }
 
-    private void RecordCachedFrameTelemetry(long frameStartTimestamp, long diagAllocBefore, in RaviaRenderStats stats)
+    private void RecordCachedFrameTelemetry(
+        long frameStartTimestamp,
+        long diagAllocBefore,
+        long gpuTicks,
+        FrameStepKind stepKind,
+        in RaviaRenderStats stats)
     {
+        double totalMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
         _lastRenderStats = stats;
-        _lastFrameCpuMs = Stopwatch.GetElapsedTime(frameStartTimestamp).TotalMilliseconds;
+        _lastFrameCpuMs = totalMs;
         if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null)
         {
+            _lastFrameTimings = new FramePhaseTimings(
+                buildMs: 0d,
+                layoutMs: 0d,
+                gpuMs: TicksToMilliseconds(gpuTicks),
+                totalMs: totalMs,
+                layoutIncludedInGpu: false,
+                stepKind: stepKind,
+                memoHits: 0,
+                memoMisses: 0);
             long allocBytes = diagAllocBefore >= 0L
                 ? Math.Max(0L, GC.GetAllocatedBytesForCurrentThread() - diagAllocBefore)
                 : 0L;
             _diagnosticsSession.OnAfterFrame(this, in stats, allocBytes);
         }
     }
+
+    private static double TicksToMilliseconds(long ticks) =>
+        ticks <= 0L ? 0d : ticks * (1000.0 / Stopwatch.Frequency);
 
     private unsafe Span<byte> EnsureCaptureScratch(int requiredBytes)
     {

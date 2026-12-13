@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–3 (`B1`–`B3b`) Complete — Ready for Wave 4 (`B4` / `M11a` `@page` Typed Router, runnable immediately as Slot 3 alongside `M8` Wave 3B.3) |
+| **Status** | ✅ Waves 1–4 (`B1`–`B4`) Complete — Ready for Wave 5 (`B5` / `M11e` `[RaviaNativeModule]` Swift/Kotlin Bridge Generator) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.App/buildTransitive/Ravia.App.targets` (for `InvariantGlobalization` default), new `src/Ravia.Web*/` (Wave 3), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -23,7 +23,7 @@
   - Target-neutral `.ravia` compiler mode emitting **`Ravia.Web`** (`net11.0-browser` Blazor WASM + `[JSImport]`, zero `IJSRuntime` in app code, semantic HTML + Tailwind CSS, HTML5 `<video>`, `MapLibre GL JS`, CSS Anchor Positioning popovers/tooltips).
 - [x] **Wave 3b (`B3b` — `M7d.2`): `Ravia.WebGpu` (`wasm32` `<canvas>`) & Browser Bridges *(depends on `B3a`)***
   - Ship **`Ravia.WebGpu`** (`ravia_native` compiled to WASM + WebGPU `<canvas>` for studio/editor apps) and browser bridges (`PushManager` VAPID Web Push, `beforeunload` ↔ `ICanDeactivate`, `history.replaceState` URL scrubbing, `BroadcastChannel` cross-tab sync, browser file download, `window.print()`).
-- [ ] **Wave 4 (`B4` — `M11a`): Compile-Time `@page` Typed Router, `Routes.*` Builders & `RAV061` Route Validation *(runnable immediately alongside `M8` Wave 3B.3)***
+- [x] **Wave 4 (`B4` — `M11a`): Compile-Time `@page` Typed Router, `Routes.*` Builders & `RAV061` Route Validation *(runnable immediately alongside `M8` Wave 3B.3)***
   - Add `@page "/pattern/{Param:type}"` directive parsing + `[SupplyParameterFromQuery]` + `[RouteOptions(ParentPath, BranchId)]` discovery in `Ravia.Compiler`, emitting a zero-reflection `IRouteModule` targeting existing `Ravia.Navigation.RouteRegistry` (Constructor/`[Inject]` DI resolution via `IServiceProvider` + zero-boxing `ISpanParsable<T>` / `Enum.TryParse` parameter binding).
   - Emit strongly-typed static `Routes.*` navigation builder methods (`Routes.NoteInspectorPage(int noteId, string? tag = null)`), compile-time `RAV061` route-literal & duplicate-pattern diagnostics, and `Ravia.LanguageServer` completion/hover.
 - [ ] **Wave 5 (`B5` — `M11e` Compiler Half): `[RaviaNativeModule]` Roslyn C#↔Swift/Kotlin Marshal & Stub Source Generator**

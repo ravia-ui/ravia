@@ -26,6 +26,7 @@ public sealed class DemoRouteModule : IRouteModule
         new ShellBranch("slivers-controls", "/slivers-controls"),
         new ShellBranch("pickers-trees-menus", "/pickers-trees-menus"),
         new ShellBranch("lists-viewers-grid", "/lists-viewers-grid"),
+        new ShellBranch("typed-routes", "/typed-routes"),
     ];
 
     /// <inheritdoc />

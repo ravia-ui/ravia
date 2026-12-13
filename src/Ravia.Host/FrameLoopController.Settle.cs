@@ -22,7 +22,11 @@ public sealed partial class FrameLoopController
         _scene.HasPendingPostLayoutSettle ||
         (_viewportOrSafeAreaChanged && _scene.HasLayoutSettleWaiters);
 
-    private bool RunPrePresentSettlePassIfNeeded(in SafeAreaInsets activeSafeArea)
+    private bool RunPrePresentSettlePassIfNeeded(
+        in SafeAreaInsets activeSafeArea,
+        bool recordPhaseTimings,
+        ref long buildTicks,
+        ref long layoutTicks)
     {
         if (!ShouldRunPrePresentSettlePass())
         {
@@ -33,7 +37,7 @@ public sealed partial class FrameLoopController
         const int MaxInitialSettlePasses = 2;
         for (int settle = 0; settle < MaxInitialSettlePasses; settle++)
         {
-            if (!_renderer.ComputeLayoutOnly(_arena))
+            if (!RunComputeLayoutOnlyTimed(recordPhaseTimings, ref layoutTicks))
             {
                 break;
             }
@@ -51,7 +55,13 @@ public sealed partial class FrameLoopController
                 _metrics.DpiScale,
                 in activeSafeArea,
                 _activeInputModality);
+            long settleBuildStart = recordPhaseTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
             _scene.Render(ref settleBuilder, _metrics);
+            if (recordPhaseTimings)
+            {
+                buildTicks += System.Diagnostics.Stopwatch.GetTimestamp() - settleBuildStart;
+            }
+
             hasFreshLayout = false;
         }
 

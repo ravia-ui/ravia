@@ -1,0 +1,61 @@
+@namespace Ravia.Samples.M8c2a
+@using Ravia
+@using Ravia.Billing
+
+<Col Class="w-full flex-1 min-h-0 gap-3" AriaLabel="BillingLab">
+    <Text Class="shrink-0 text-xs text-secondary truncate">@($"Apple StoreKit 2 live adapter: {_liveStatus} · active mode: {ActiveModeWord} · status: {_statusText.Get(_lastStatus)}")</Text>
+
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@ToggleMode" AriaLabel="Toggle Billing Mode"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">
+            @(_useSimulator ? "Switch to Live" : "Switch to Simulator")
+        </Button>
+        <Button OnClick="@RefreshCatalogAsync" AriaLabel="Query Billing Catalog"
+                Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">Query Catalog</Button>
+        <Button OnClick="@BuyProMonthlyAsync" AriaLabel="Buy Pro Monthly"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Buy Pro Monthly</Button>
+        <Button OnClick="@BuyPendingAsync" AriaLabel="Simulate Pending Purchase"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Buy Pending</Button>
+        <Button OnClick="@ApprovePendingAsync" AriaLabel="Approve Pending Purchase"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Approve Pending</Button>
+        <Button OnClick="@FinishLatestAsync" AriaLabel="Finish Latest Transaction"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Finish Latest</Button>
+        <Button OnClick="@RestoreAsync" AriaLabel="Restore Purchases"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Restore</Button>
+        <Button OnClick="@SimulateRevocation" AriaLabel="Simulate Revocation"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Revoke Pro</Button>
+    </Row>
+
+    <Text Class="shrink-0 text-xs text-primary truncate">@($"Last action: {_lastMessage} · active entitlements: {_entitlements.Length} · unfinished: {_unfinishedCount}")</Text>
+
+    <Row Class="flex-1 min-h-0 w-full gap-3">
+        <Col Class="flex-1 min-w-0 gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+            <Text Class="shrink-0 text-sm font-semibold text-primary">@($"Catalog ({_products.Length} products)")</Text>
+            @for (int i = 0; i < _products.Length; i++)
+            {
+                <Row Class="shrink-0 items-center justify-between gap-2 p-2 rounded-lg bg-app border border-subtle">
+                    <Col Class="flex-1 min-w-0 gap-1">
+                        <Text Class="text-xs font-semibold text-primary truncate">@_products[i].Title</Text>
+                        <Text Class="text-xs text-secondary truncate">@($"{_products[i].ProductId} · {_products[i].Description}")</Text>
+                    </Col>
+                    <Text Class="shrink-0 text-xs font-semibold text-accent">@_products[i].FormattedPrice</Text>
+                </Row>
+            }
+        </Col>
+
+        <Col Class="flex-1 min-w-0 gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+            <Text Class="shrink-0 text-sm font-semibold text-primary">@($"Active Entitlements ({_entitlements.Length})")</Text>
+            @if (_entitlements.Length == 0)
+            {
+                <Text Class="text-xs text-secondary">No active entitlements yet. Purchase a product to unlock.</Text>
+            }
+            @for (int i = 0; i < _entitlements.Length; i++)
+            {
+                <Row Class="shrink-0 items-center justify-between gap-2 p-2 rounded-lg bg-app border border-subtle">
+                    <Text Class="text-xs font-semibold text-primary truncate">@_entitlements[i].ProductId</Text>
+                    <Text Class="text-xs text-secondary truncate">@($"{_entitlements[i].TransactionId} · ack={_entitlements[i].IsAcknowledged}")</Text>
+                </Row>
+            }
+        </Col>
+    </Row>
+</Col>

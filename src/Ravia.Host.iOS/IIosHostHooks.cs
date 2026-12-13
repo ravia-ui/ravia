@@ -54,6 +54,10 @@ internal sealed class IosAppleHostHooks : IIosHostHooks, IDisposable
 
     public Uri? InitialOpenUrl => _coordinator.InitialUri;
 
+    public string? TakeInitialRemoteNotificationPayload() => _coordinator.TakeInitialRemoteNotificationPayload();
+
+    public byte[]? LastRemoteNotificationToken => _coordinator.LastRemoteNotificationToken;
+
     public IDisposable RegisterOpenUrlHandler(Func<Uri, bool> handler) =>
         _coordinator.RegisterOpenUrlHandler(handler);
 

@@ -21,6 +21,8 @@
             "src/Ravia.Camera/Ravia.Camera.csproj",
             "src/Ravia.Audio/Ravia.Audio.csproj",
             "src/Ravia.WebView/Ravia.WebView.csproj",
+            "src/Ravia.Billing/Ravia.Billing.csproj",
+            "src/Ravia.PushNotifications/Ravia.PushNotifications.csproj",
             "src/Ravia.RichText/Ravia.RichText.csproj",
             "src/Ravia.Rust/Ravia.Rust.csproj",
             "src/Ravia.Gpu/Ravia.Gpu.csproj",

@@ -197,8 +197,106 @@ export interface DiagnosticsOverlayOptions {
   showSafeAreas: boolean;
   showMemoizationFlash: boolean;
   pickMode: boolean;
+  showPerfPill?: boolean;
+  showDevMenu?: boolean;
   inspectedTarget?: UiTarget | null;
 }
+
+export interface DiagnosticsFrameTimingRecord {
+  sequence: number;
+  frameNumber: number;
+  buildMs: number;
+  layoutMs: number;
+  gpuMs: number;
+  totalMs: number;
+  layoutIncludedInGpu: boolean;
+  allocBytes: number;
+  drawCalls: number;
+  instanceCount: number;
+  glyphCount: number;
+  nodeCount: number;
+  memoHits: number;
+  memoMisses: number;
+  stepKind: string;
+  timestampUtcMs: number;
+}
+
+export interface DiagnosticsVramBreakdown {
+  glyphAtlasUsedBytes: number;
+  imageCacheResidentBytes: number;
+  imageCacheBudgetBytes: number;
+  imageAtlasCount: number;
+  imageStandaloneCount: number;
+  imageAtlasAllocated: boolean;
+  viewportResidentBytes: number;
+  viewportBudgetBytes: number;
+  activeViewportCount: number;
+  videoResidentBytes: number;
+  videoBudgetBytes: number;
+  activeVideoCount: number;
+  canvasCommandCount: number;
+  canvasPointCount: number;
+  canvasStagingBytes: number;
+  swapchainEstimatedBytes: number;
+  totalGpuEstimatedBytes: number;
+  processFootprintBytes: number;
+}
+
+export interface DiagnosticsProfilerFramesSnapshot {
+  latestSequence: number;
+  currentFps: number;
+  frames: DiagnosticsFrameTimingRecord[];
+  vram: DiagnosticsVramBreakdown;
+}
+
+export interface DiagnosticsMemoMissRecord {
+  sequence: number;
+  frameNumber: number;
+  componentId: number;
+  parentComponentId: number;
+  componentTypeName: string;
+  reason: string;
+  nodeCount: number;
+}
+
+export interface DiagnosticsMemoMissSnapshot {
+  latestSequence: number;
+  totalMemoMissCount: number;
+  totalMemoHitCount: number;
+  misses: DiagnosticsMemoMissRecord[];
+}
+
+export interface DiagnosticsHttpHeader {
+  name: string;
+  value: string;
+}
+
+export interface DiagnosticsHttpRecord {
+  sequence: number;
+  method: string;
+  url: string;
+  displayPath: string;
+  statusCode: number;
+  isSuccess: boolean;
+  durationMs: number;
+  requestBytes: number;
+  responseBytes: number;
+  requestHeaders: DiagnosticsHttpHeader[];
+  responseHeaders: DiagnosticsHttpHeader[];
+  requestBodyPreview?: string | null;
+  responseBodyPreview?: string | null;
+  bodyTruncated: boolean;
+  error?: string | null;
+  startedAtUtc: string;
+}
+
+export interface DiagnosticsNetworkSnapshot {
+  latestSequence: number;
+  totalCapturedCount: number;
+  requests: DiagnosticsHttpRecord[];
+}
+
+export type InspectorTabId = 'inspector' | 'profiler' | 'vram' | 'network';
 
 export interface DiagnosticsActiveOverrideInfo {
   componentId: number;
@@ -293,9 +391,21 @@ export type HostToWebviewMessage =
       themeMode: 'Dark' | 'Light';
       hudText: string;
       error?: string | null;
+      activeTab?: InspectorTabId;
+      profilerFrames?: DiagnosticsProfilerFramesSnapshot | null;
+      memoMisses?: DiagnosticsMemoMissSnapshot | null;
+      vram?: DiagnosticsVramBreakdown | null;
+      network?: DiagnosticsNetworkSnapshot | null;
     }
   | { type: 'hud'; hudText: string }
-  | { type: 'error'; message: string | null };
+  | { type: 'error'; message: string | null }
+  | {
+      type: 'profilerData';
+      profilerFrames?: DiagnosticsProfilerFramesSnapshot | null;
+      memoMisses?: DiagnosticsMemoMissSnapshot | null;
+      vram?: DiagnosticsVramBreakdown | null;
+      network?: DiagnosticsNetworkSnapshot | null;
+    };
 
 // Webview -> Extension Host typed messages
 export type WebviewToHostMessage =
@@ -311,4 +421,8 @@ export type WebviewToHostMessage =
   | { type: 'applyPatch'; identity: NodeIdentity; patch: StyleOverridePatch }
   | { type: 'clearOverride'; identity: NodeIdentity }
   | { type: 'clearAllOverrides' }
-  | { type: 'copyTailwind'; text: string };
+  | { type: 'copyTailwind'; text: string }
+  | { type: 'setActiveTab'; tab: InspectorTabId }
+  | { type: 'refreshActiveTab' }
+  | { type: 'resetProfiler' }
+  | { type: 'clearNetwork' };

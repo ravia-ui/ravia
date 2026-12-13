@@ -13,6 +13,10 @@ public sealed partial class ComponentHost
             throw new InvalidOperationException("Root ComponentId is not mounted on this ComponentHost.");
         }
 
+        _frameMemoHitCount = 0;
+        _frameMemoMissCount = 0;
+        _entries[slot].IsSyntheticAttachDirty = false;
+
         if (builder.Arena is not null)
         {
             builder.SetRootDirection(ResolveEffectiveRootRtl(builder.Arena));
@@ -90,6 +94,7 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
                 _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
                 _entries[slot].CachedCultureEpoch = _cultureEpoch;
+                _entries[slot].CachedThemeEpoch = _themeEpoch;
                 ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
                 _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
@@ -197,9 +202,16 @@ public sealed partial class ComponentHost
                 RebaseControlSlotsForComponent(entry.Id, nodeDelta, in heroRoute);
                 RebaseDescendantCaches(slot, prevGen, activeGen, nodeDelta, utf8Delta, in heroRoute);
                 _memoizedSubtreeHitCount++;
+                _frameMemoHitCount++;
                 return;
             }
         }
+
+        bool suppressSynthetic = entry.IsSyntheticAttachDirty && entry.IsDirty && !paramsChanged && !forceRender;
+        MemoizationMissReason missReason = _isMemoProfilingEnabled && !suppressSynthetic
+            ? ClassifyMemoizationMiss(in entry, ref builder, paramsChanged, forceRender)
+            : MemoizationMissReason.None;
+        entry.IsSyntheticAttachDirty = false;
 
         // Full render path.
         _entries[slot].IsRendering = true;
@@ -248,6 +260,17 @@ public sealed partial class ComponentHost
             uint utf8Start = builder.Utf8ByteCount;
 
             child.Render(ref builder, childId);
+            uint renderedNodeCount = builder.NodeCount - nodeStart;
+            _entries[slot].CachedThemeEpoch = _themeEpoch;
+            if (_isMemoProfilingEnabled && !suppressSynthetic)
+            {
+                int parentSlot = _entries[slot].ParentSlot;
+                ComponentId parentId = parentSlot > 0 && parentSlot <= _allocatedSlots && _entries[parentSlot].IsActive
+                    ? _entries[parentSlot].Id
+                    : ComponentId.None;
+                RecordMemoMissZeroGc(childId, parentId, child.GetType(), missReason, renderedNodeCount);
+            }
+
             _heroFlights.PruneUnvisitedForComponent(childId, _currentFrame);
 
             RecomputeDescendantMetadata(slot);
@@ -258,6 +281,7 @@ public sealed partial class ComponentHost
                 _entries[slot].CachedViewportEpoch = builder.Arena.ViewportEpoch;
                 _entries[slot].CachedBreakpointEpoch = builder.Arena.BreakpointEpoch;
                 _entries[slot].CachedCultureEpoch = _cultureEpoch;
+                _entries[slot].CachedThemeEpoch = _themeEpoch;
                 ulong effectiveCascadingMask = _entries[slot].CascadingMask | _entries[slot].DescendantCascadingMask;
                 _entries[slot].CachedCascadingFingerprint = _cascadingContext.ComputeFingerprint(effectiveCascadingMask);
                 _entries[slot].CachedNodeStart = nodeStart;
@@ -395,6 +419,7 @@ public sealed partial class ComponentHost
     private void MarkSlotDirty(int slot)
     {
         _entries[slot].CachedArenaGeneration = 0;
+        _entries[slot].IsSyntheticAttachDirty = false;
         if (!_entries[slot].IsDirty)
         {
             _entries[slot].IsDirty = true;

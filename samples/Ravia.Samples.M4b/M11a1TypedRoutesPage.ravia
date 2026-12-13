@@ -1,0 +1,76 @@
+@page "/typed-routes"
+@attribute [RouteOptions(BranchId = "typed-routes")]
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<ScrollView Class="flex-1 p-6">
+    <Col Class="gap-4">
+        <Text Class="text-xl font-bold text-primary">M11a.1 Compile-Time @@page Typed Router</Text>
+        <Text Class="text-sm text-secondary">@($"Filter: {Filter ?? "all"} | Generated Routes.* + Zero-Reflection IRouteModule")</Text>
+
+        <Row Class="gap-2">
+            <Button Class="px-3 py-2 rounded-lg bg-accent" OnClick="OpenNote42">
+                <Text Class="text-sm font-semibold text-primary">Open Note #42 (Edit)</Text>
+            </Button>
+            <Button Class="px-3 py-2 rounded-lg bg-surface-elevated" OnClick="OpenNote99Revision">
+                <Text Class="text-sm font-semibold text-primary">Open Note #99 + Revision Guid</Text>
+            </Button>
+            <Button Class="px-3 py-2 rounded-lg bg-surface-elevated" OnClick="ApplyAotFilter">
+                <Text Class="text-sm font-semibold text-primary">Filter: AOT</Text>
+            </Button>
+            <Button Class="px-3 py-2 rounded-lg bg-surface-elevated" OnClick="ClearFilter">
+                <Text Class="text-sm font-semibold text-primary">Clear Filter</Text>
+            </Button>
+        </Row>
+
+        <Box Class="p-4 rounded-lg bg-surface-elevated border border-subtle">
+            <Col Class="gap-2">
+                <Text Class="text-sm font-semibold text-primary">Generated Typed URLs</Text>
+                <Text Class="text-xs text-secondary">@($"Index: {Routes.M11a1TypedRoutesPage()}")</Text>
+                <Text Class="text-xs text-secondary">@($"Filtered: {SampleFilteredUrl}")</Text>
+                <Text Class="text-xs text-secondary">@($"Detail: {SampleDetailUrl}")</Text>
+            </Col>
+        </Box>
+    </Col>
+</ScrollView>
+
+@code {
+    private static readonly Guid SampleRevisionId = new("11111111-2222-3333-4444-555555555555");
+    private static readonly string SampleFilteredUrl = Routes.M11a1TypedRoutesPage(filter: "c# & aot");
+    private static readonly string SampleDetailUrl = Routes.M11a1NoteInspectorPage(42, tag: "aot", viewMode: M11a1NoteViewMode.Edit, highlight: true);
+
+    /// <summary>Cascaded navigator provided by NavHost.</summary>
+    [CascadingParameter] public INavigator? Navigator { get; set; }
+
+    /// <summary>Optional query filter bound via <c>[SupplyParameterFromQuery]</c>.</summary>
+    [Parameter, SupplyParameterFromQuery] public string? Filter { get; set; }
+
+    private void OpenNote42()
+    {
+        Navigator?.Push(Routes.M11a1NoteInspectorPage(
+            noteId: 42,
+            tag: "c# & aot",
+            viewMode: M11a1NoteViewMode.Edit,
+            highlight: true,
+            code: new M11a1ShortCode('N', 42)));
+    }
+
+    private void OpenNote99Revision()
+    {
+        Navigator?.Push(Routes.M11a1NoteInspectorPage(
+            noteId: 99,
+            revisionId: SampleRevisionId,
+            tag: "audit",
+            viewMode: M11a1NoteViewMode.Audit));
+    }
+
+    private void ApplyAotFilter()
+    {
+        Navigator?.Replace(Routes.M11a1TypedRoutesPage(filter: "aot"));
+    }
+
+    private void ClearFilter()
+    {
+        Navigator?.Replace(Routes.M11a1TypedRoutesPage());
+    }
+}

@@ -14,6 +14,7 @@ internal static class CompletionHandler
     private static readonly string[] VariantPrefixes = { "hover:", "focus:", "active:" };
     private static readonly (string Name, string Detail)[] RaviaDirectives =
     {
+        ("page", "Declare a compile-time route template (e.g. @page \"/items/{Id:int}\") for this component"),
         ("using", "Import a C# namespace into this .ravia component"),
         ("inject", "Inject a service from IServiceProvider as a component property"),
         ("namespace", "Override the generated C# namespace for this .ravia component"),
@@ -44,6 +45,7 @@ internal static class CompletionHandler
             CursorContextKind.CSharpMemberAccess => await CompleteCSharpMembersAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
             CursorContextKind.CSharpExpression => await CompleteCSharpSymbolsAsync(document, offset, ctx.Prefix, workspace, ct).ConfigureAwait(false),
             CursorContextKind.Directive => await CompleteDirectivesAndCSharpAsync(document, offset, ctx, workspace, ct).ConfigureAwait(false),
+            CursorContextKind.PageRouteTemplate => await RouteCompletionAndHoverHelper.CompletePageRouteTemplateAsync(document, ctx, workspace, ct).ConfigureAwait(false),
             _ => await TryCompleteProjectedCSharpAsync(document, offset, workspace, ct).ConfigureAwait(false),
         };
     }

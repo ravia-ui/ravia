@@ -106,6 +106,11 @@ internal sealed record RazorInheritsDirective(
     SourceSpan Span,
     SourceSpan TypeSpan);
 
+internal sealed record RazorPageDirective(
+    string RawTemplate,
+    SourceSpan Span,
+    SourceSpan TemplateSpan);
+
 internal sealed record RazorDocumentModel(
     string FilePath,
     string HintName,
@@ -120,4 +125,5 @@ internal sealed record RazorDocumentModel(
     EquatableArray<RazorInjectDirective> Injects = default,
     bool IsImportsFile = false,
     EquatableArray<RazorTypeParamDirective> TypeParams = default,
-    RazorInheritsDirective? Inherits = null);
+    RazorInheritsDirective? Inherits = null,
+    EquatableArray<RazorPageDirective> Pages = default);

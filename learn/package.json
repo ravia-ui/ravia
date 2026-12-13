@@ -5,8 +5,9 @@
   "private": true,
   "scripts": {
     "api:gen": "node scripts/generate-api-docs.mjs",
+    "llms:gen": "node scripts/generate-llms-txt.mjs",
     "dev": "node scripts/generate-api-docs.mjs && ASTRO_TELEMETRY_DISABLED=1 astro dev --port 9099 --host 127.0.0.1",
-    "build": "node scripts/generate-api-docs.mjs && ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "build": "node scripts/generate-api-docs.mjs && ASTRO_TELEMETRY_DISABLED=1 astro build && node scripts/generate-llms-txt.mjs",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview --port 9099 --host 127.0.0.1"
   },
   "dependencies": {

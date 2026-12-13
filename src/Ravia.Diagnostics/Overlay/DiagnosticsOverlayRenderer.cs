@@ -1,4 +1,5 @@
 using Ravia.Host;
+using Ravia.Testing;
 
 namespace Ravia.Diagnostics;
 
@@ -32,7 +33,13 @@ internal static class DiagnosticsOverlayRenderer
         uint inspectedOwnerComponentId,
         uint inspectedOwnerStableKey,
         uint preOverlayNodeCount,
-        long lastFrameAllocatedBytes)
+        long lastFrameAllocatedBytes,
+        MobileDevMenuState? devMenuState = null,
+        DiagnosticsProfilerCollector? profiler = null,
+        int totalErrorCount = 0,
+        ReadOnlySpan<RuntimeErrorRecord?> latestErrors = default,
+        long totalNetworkCount = 0,
+        ReadOnlySpan<DiagnosticsHttpRecord?> latestNetwork = default)
     {
         float vpW = arena.LogicalWidth;
         float vpH = arena.LogicalHeight;
@@ -109,7 +116,7 @@ internal static class DiagnosticsOverlayRenderer
                 inspectedOwnerStableKey);
         }
 
-        if (options.ShowHud)
+        if (options.ShowHud && !options.ShowPerfPill)
         {
             AppendHudPill(
                 ref b,
@@ -119,6 +126,22 @@ internal static class DiagnosticsOverlayRenderer
                 preOverlayNodeCount,
                 memoCount,
                 lastFrameAllocatedBytes);
+        }
+
+        if ((options.ShowPerfPill || options.ShowDevMenu) && devMenuState is not null && profiler is not null)
+        {
+            MobileDevMenuOverlay.AppendOverlay(
+                ref b,
+                sid,
+                controller,
+                arena,
+                options,
+                devMenuState,
+                profiler,
+                totalErrorCount,
+                latestErrors,
+                totalNetworkCount,
+                latestNetwork);
         }
 
         b.CloseOverlay();

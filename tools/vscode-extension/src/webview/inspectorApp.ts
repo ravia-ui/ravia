@@ -1,11 +1,17 @@
 import {
   DiagnosticsElementInspection,
+  DiagnosticsMemoMissSnapshot,
+  DiagnosticsNetworkSnapshot,
+  DiagnosticsProfilerFramesSnapshot,
+  DiagnosticsVramBreakdown,
   HostToWebviewMessage,
+  InspectorTabId,
   NodeIdentity,
   OverlayToggleState,
   StyleOverridePatch,
   WebviewToHostMessage,
 } from '../inspector/protocol';
+import { renderNetworkTab, renderProfilerTab, renderVramTab } from './profilerViews';
 import {
   BoxEdgeKey,
   FilteredTreeNode,
@@ -39,6 +45,12 @@ interface ViewState {
   searchQuery: string;
   customUrl: string;
   draftPatch: StyleOverridePatch;
+  activeTab: InspectorTabId;
+  profilerFrames: DiagnosticsProfilerFramesSnapshot | null;
+  memoMisses: DiagnosticsMemoMissSnapshot | null;
+  vram: DiagnosticsVramBreakdown | null;
+  network: DiagnosticsNetworkSnapshot | null;
+  selectedNetworkSeq: number | null;
 }
 
 const state: ViewState = {
@@ -56,6 +68,12 @@ const state: ViewState = {
   searchQuery: '',
   customUrl: '',
   draftPatch: {},
+  activeTab: 'inspector',
+  profilerFrames: null,
+  memoMisses: null,
+  vram: null,
+  network: null,
+  selectedNetworkSeq: null,
 };
 
 const appRoot = document.getElementById('app')!;
@@ -73,6 +91,11 @@ let themeBtnEl: HTMLButtonElement;
 let clearAllBtnEl: HTMLButtonElement;
 let hudPillEl: HTMLElement;
 let errorBannerEl: HTMLElement;
+let tabButtons: Record<InspectorTabId, HTMLButtonElement>;
+let inspectorSplitEl: HTMLElement;
+let profilerTabPaneEl: HTMLElement;
+let vramTabPaneEl: HTMLElement;
+let networkTabPaneEl: HTMLElement;
 let treeListEl: HTMLElement;
 let inspectorPaneEl: HTMLElement;
 let inspectorEmptyEl: HTMLElement;
@@ -154,7 +177,26 @@ function mountShell(): void {
   errorBannerEl.style.display = 'none';
   shell.appendChild(errorBannerEl);
 
-  const split = el('div', 'split');
+  const tabBar = el('div', 'tab-bar');
+  const mkTab = (id: InspectorTabId, label: string) => {
+    const b = button(label, () => {
+      state.activeTab = id;
+      syncActiveTabVisibility();
+      post({ type: 'setActiveTab', tab: id });
+    }, 'tab-btn');
+    tabBar.appendChild(b);
+    return b;
+  };
+  tabButtons = {
+    inspector: mkTab('inspector', 'Inspector'),
+    profiler: mkTab('profiler', 'Profiler'),
+    vram: mkTab('vram', 'VRAM'),
+    network: mkTab('network', 'Network'),
+  };
+  shell.appendChild(tabBar);
+
+  inspectorSplitEl = el('div', 'split');
+  const split = inspectorSplitEl;
 
   const treePane = el('div', 'pane tree-pane');
   const search = document.createElement('input');
@@ -187,7 +229,16 @@ function mountShell(): void {
   split.appendChild(inspectorPaneEl);
 
   shell.appendChild(split);
+
+  profilerTabPaneEl = el('div', 'tab-pane');
+  vramTabPaneEl = el('div', 'tab-pane');
+  networkTabPaneEl = el('div', 'tab-pane');
+  shell.appendChild(profilerTabPaneEl);
+  shell.appendChild(vramTabPaneEl);
+  shell.appendChild(networkTabPaneEl);
+
   appRoot.appendChild(shell);
+  syncActiveTabVisibility();
 }
 
 window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) => {
@@ -201,6 +252,14 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
   if (msg.type === 'error') {
     state.error = msg.message;
     updateErrorBanner();
+    return;
+  }
+  if (msg.type === 'profilerData') {
+    state.profilerFrames = msg.profilerFrames ?? null;
+    state.memoMisses = msg.memoMisses ?? null;
+    state.vram = msg.vram ?? null;
+    state.network = msg.network ?? null;
+    renderActiveProfilerPane();
     return;
   }
   if (msg.type === 'state') {
@@ -230,12 +289,26 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
     state.themeMode = msg.themeMode;
     state.hudText = msg.hudText;
     state.error = msg.error ?? null;
+    if (msg.activeTab) {
+      state.activeTab = msg.activeTab;
+    }
+    state.profilerFrames = msg.profilerFrames ?? state.profilerFrames;
+    state.memoMisses = msg.memoMisses ?? state.memoMisses;
+    state.vram = msg.vram ?? state.vram;
+    state.network = msg.network ?? state.network;
+    if (!msg.connected) {
+      state.profilerFrames = null;
+      state.memoMisses = null;
+      state.vram = null;
+      state.network = null;
+    }
 
     if (!sameIdentity || !isEditingOverrideText) {
       state.draftPatch = { ...(msg.inspection?.activeStyleOverridePatch ?? {}) };
     }
 
     syncToolbar();
+    syncActiveTabVisibility();
     updateErrorBanner();
     renderTreeList();
 
@@ -248,8 +321,45 @@ window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) =
       preserveBoxModel: isEditingBoxModel,
       preserveOverrideForm: isEditingOverrideText,
     });
+    renderActiveProfilerPane();
   }
 });
+
+function syncActiveTabVisibility(): void {
+  const tabs: InspectorTabId[] = ['inspector', 'profiler', 'vram', 'network'];
+  for (const id of tabs) {
+    tabButtons[id].classList.toggle('active', state.activeTab === id);
+  }
+  inspectorSplitEl.style.display = state.activeTab === 'inspector' ? 'flex' : 'none';
+  profilerTabPaneEl.style.display = state.activeTab === 'profiler' ? 'block' : 'none';
+  vramTabPaneEl.style.display = state.activeTab === 'vram' ? 'block' : 'none';
+  networkTabPaneEl.style.display = state.activeTab === 'network' ? 'block' : 'none';
+}
+
+function renderActiveProfilerPane(): void {
+  const callbacks = {
+    onRefresh: () => post({ type: 'refreshActiveTab' }),
+    onResetProfiler: () => post({ type: 'resetProfiler' }),
+    onClearNetwork: () => post({ type: 'clearNetwork' }),
+  };
+  if (state.activeTab === 'profiler') {
+    renderProfilerTab(profilerTabPaneEl, state.connected, state.profilerFrames, state.memoMisses, callbacks);
+  } else if (state.activeTab === 'vram') {
+    renderVramTab(vramTabPaneEl, state.connected, state.vram, callbacks);
+  } else if (state.activeTab === 'network') {
+    renderNetworkTab(
+      networkTabPaneEl,
+      state.connected,
+      state.network,
+      state.selectedNetworkSeq,
+      (seq) => {
+        state.selectedNetworkSeq = seq;
+        renderActiveProfilerPane();
+      },
+      callbacks,
+    );
+  }
+}
 
 function updateErrorBanner(): void {
   errorBannerEl.textContent = state.error ?? '';

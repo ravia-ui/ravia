@@ -1,0 +1,26 @@
+<Project>
+  <PropertyGroup>
+    <!-- In-repo builds: the referenced Ravia.PushNotifications.Apple project builds the .xcframework before this app copies/links it. -->
+    <_RaviaPushAppleInRepo Condition="'$(RaviaSkipAppleNativeBuild)' != 'true' and Exists('$(MSBuildThisFileDirectory)../native/build-xcframework.sh')">true</_RaviaPushAppleInRepo>
+    <_RaviaPushAppleXcFramework>$(MSBuildThisFileDirectory)../native/build/RaviaPushNotificationsApple.xcframework</_RaviaPushAppleXcFramework>
+    <_RaviaPushAppleMacOsFw>$(_RaviaPushAppleXcFramework)/macos-arm64/RaviaPushNotificationsApple.framework/RaviaPushNotificationsApple</_RaviaPushAppleMacOsFw>
+  </PropertyGroup>
+
+  <!-- iOS: embed and link the dynamic .xcframework via NativeReference (no binding project). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and ('$(_RaviaPushAppleInRepo)' == 'true' or Exists('$(_RaviaPushAppleXcFramework)'))">
+    <NativeReference Include="$(_RaviaPushAppleXcFramework)">
+      <Kind>Framework</Kind>
+      <SmartLink>false</SmartLink>
+      <Frameworks>UserNotifications UIKit Foundation</Frameworks>
+    </NativeReference>
+  </ItemGroup>
+
+  <!-- macOS: copy the framework binary next to the executable; resolved via NativeLibrary.SetDllImportResolver. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == '' and $([MSBuild]::IsOSPlatform('OSX')) and ('$(_RaviaPushAppleInRepo)' == 'true' or Exists('$(_RaviaPushAppleMacOsFw)'))">
+    <ContentWithTargetPath Include="$(_RaviaPushAppleMacOsFw)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>RaviaPushNotificationsApple.framework/RaviaPushNotificationsApple</TargetPath>
+    </ContentWithTargetPath>
+  </ItemGroup>
+</Project>

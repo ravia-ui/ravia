@@ -54,13 +54,19 @@ public sealed partial class ComponentHost
         }
 
         _isDiagnosticsAttached = attached;
+        EnableMemoProfiling(attached);
         if (attached)
         {
             for (int slot = 1; slot <= _allocatedSlots; slot++)
             {
                 if (_entries[slot].IsActive)
                 {
+                    bool wasDirty = _entries[slot].IsDirty;
                     MarkSlotDirty(slot);
+                    if (!wasDirty)
+                    {
+                        _entries[slot].IsSyntheticAttachDirty = true;
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ravia.Diagnostics;
+using Ravia.Testing.Devices;
 
 namespace Ravia.Cli.Commands;
 
@@ -151,7 +152,11 @@ internal sealed record PackageMacOsReport(
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    WriteIndented = true)]
+    WriteIndented = true,
+    Converters = [
+        typeof(JsonStringEnumConverter<OsDialogPlatform>),
+        typeof(JsonStringEnumConverter<OsDialogAction>)
+    ])]
 [JsonSerializable(typeof(RaviaSchemaDocument))]
 [JsonSerializable(typeof(DevicesListReport))]
 [JsonSerializable(typeof(PhysicalIosDeviceInfo))]
@@ -165,4 +170,11 @@ internal sealed record PackageMacOsReport(
 [JsonSerializable(typeof(RunPlannedCommand))]
 [JsonSerializable(typeof(IReadOnlyList<RunPlannedCommand>))]
 [JsonSerializable(typeof(RunExecutionPlanReport))]
+[JsonSerializable(typeof(AnalyzeSizeReport))]
+[JsonSerializable(typeof(AnalyzeSizeSectionEntry))]
+[JsonSerializable(typeof(AnalyzeSizeSymbolEntry))]
+[JsonSerializable(typeof(AnalyzeSizeBucketSummary))]
+[JsonSerializable(typeof(AnalyzeSizeAssetEntry))]
+[JsonSerializable(typeof(AnalyzeSizeMstatSummary))]
+[JsonSerializable(typeof(OsDialogResult))]
 internal sealed partial class RaviaCliJsonContext : JsonSerializerContext;

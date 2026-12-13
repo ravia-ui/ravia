@@ -78,6 +78,11 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         _applicationTitle = applicationTitle;
         _authToken = authToken;
         _currentModality = controller.CurrentMetrics.InitialModality;
+        if (ShouldEnableDefaultPerfPill(controller))
+        {
+            _overlayOptions = _overlayOptions with { ShowPerfPill = true };
+        }
+
         _lastObservedFullRenderCount = controller.FullRenderCount;
         _lastObservedNodeCount = (int)controller.Arena.NodeCount;
         _eventWaitHandles = [_eventSignal, _shutdownSignal];
@@ -105,6 +110,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         if (Interlocked.CompareExchange(ref s_registered, 1, 0) == 0)
         {
             RaviaDiagnosticsRegistry.RegisterFactory(CreateSessionFromRegistry);
+            RaviaDiagnosticsRegistry.RegisterHttpHandlerWrapper(static inner => new RaviaDiagnosticsHttpHandler(inner));
         }
     }
 
@@ -112,6 +118,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
     {
         Volatile.Write(ref s_registered, 0);
         RaviaDiagnosticsRegistry.RegisterFactory(null);
+        RaviaDiagnosticsRegistry.RegisterHttpHandlerWrapper(null);
     }
 
     /// <summary>
@@ -250,9 +257,9 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         }
 
         bool shift = (modifiers & KeyModifiers.Shift) != 0;
-        if (!IsOverlayActive)
+        if (!_overlayOptions.HasInspectorOverlayLayer)
         {
-            _overlayOptions = new DiagnosticsOverlayOptions
+            _overlayOptions = _overlayOptions with
             {
                 ShowBoxModel = true,
                 ShowHud = true,
@@ -263,18 +270,22 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         }
         else if (shift)
         {
-            _overlayOptions = new DiagnosticsOverlayOptions
+            _overlayOptions = _overlayOptions with
             {
-                ShowBoxModel = _overlayOptions.ShowBoxModel,
-                ShowHud = _overlayOptions.ShowHud,
-                ShowSafeAreas = _overlayOptions.ShowSafeAreas,
                 ShowMemoizationFlash = !_overlayOptions.ShowMemoizationFlash,
-                PickMode = _overlayOptions.PickMode,
             };
         }
         else
         {
-            _overlayOptions = new DiagnosticsOverlayOptions();
+            _overlayOptions = _overlayOptions with
+            {
+                ShowBoxModel = false,
+                ShowHud = false,
+                ShowSafeAreas = false,
+                ShowMemoizationFlash = false,
+                PickMode = false,
+                InspectedTarget = null,
+            };
             _inspectedNodeIndex = ElementNode.NoneIndex;
             _inspectedOwnerCompId = 0;
             _inspectedOwnerStableKey = 0;
@@ -289,6 +300,11 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
     /// <inheritdoc />
     public bool InterceptPointerEvent(in PointerInputEvent e, FrameLoopController controller, FrameArena arena)
     {
+        if (TryInterceptDevMenuPointerEvent(in e, controller))
+        {
+            return true;
+        }
+
         if (!_overlayOptions.PickMode)
         {
             return false;
@@ -333,12 +349,9 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
             // Primary click locks selection and exits active pick tracking while keeping Box-Model visible.
             if (e.Kind == PointerEventKind.Up && e.Button == PointerButton.Primary && hit.IsMatch)
             {
-                _overlayOptions = new DiagnosticsOverlayOptions
+                _overlayOptions = _overlayOptions with
                 {
                     ShowBoxModel = true,
-                    ShowHud = _overlayOptions.ShowHud,
-                    ShowSafeAreas = _overlayOptions.ShowSafeAreas,
-                    ShowMemoizationFlash = _overlayOptions.ShowMemoizationFlash,
                     PickMode = false,
                 };
                 controller.MarkDirty();
@@ -357,6 +370,17 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         uint preOverlayNodeCount = builder.NodeCount;
         RefreshInspectedNodeIndexZeroGc(arena, preOverlayNodeCount);
 
+        int totalErrors = 0;
+        int copiedErrors = 0;
+        long totalNet = 0L;
+        int copiedNet = 0;
+        if (_overlayOptions.ShowDevMenu)
+        {
+            copiedErrors = CopyLatestRuntimeErrorsZeroGc(_devMenuState.ErrorScratch, out totalErrors);
+            totalNet = _networkStore.TotalCapturedCount;
+            copiedNet = _networkStore.CopyLatestZeroGc(_devMenuState.NetworkScratch);
+        }
+
         DiagnosticsOverlayRenderer.AppendOverlay(
             ref builder,
             controller,
@@ -366,7 +390,13 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
             _inspectedOwnerCompId,
             _inspectedOwnerStableKey,
             preOverlayNodeCount,
-            _lastFrameAllocBytes);
+            _lastFrameAllocBytes,
+            _devMenuState,
+            _profiler,
+            totalErrors,
+            _devMenuState.ErrorScratch.AsSpan(0, copiedErrors),
+            totalNet,
+            _devMenuState.NetworkScratch.AsSpan(0, copiedNet));
     }
 
     /// <inheritdoc />
@@ -374,6 +404,7 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
     {
         long cleanAlloc = Math.Max(0L, frameAllocatedBytes);
         _lastFrameAllocBytes = cleanAlloc;
+        _profiler.RecordFrameZeroGc(controller, in stats, cleanAlloc);
         RecordFrameForPushZeroGc(controller, in stats, cleanAlloc);
     }
 

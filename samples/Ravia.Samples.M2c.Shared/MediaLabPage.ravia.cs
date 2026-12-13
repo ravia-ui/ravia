@@ -43,6 +43,12 @@ public partial class MediaLabPage
         StateHasChanged();
     }
 
+    private void ShowStore()
+    {
+        _tab = 3;
+        StateHasChanged();
+    }
+
     private void GoBack() => _web.GoBack();
 
     private void Reload() => _web.Reload();

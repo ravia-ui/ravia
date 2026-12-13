@@ -17,6 +17,8 @@
     <CompilerVisibleProperty Include="RaviaLocalizationClassName" />
     <CompilerVisibleProperty Include="RaviaLocalizationNamespace" />
     <CompilerVisibleProperty Include="RaviaEmitWeb" />
+    <CompilerVisibleProperty Include="RaviaRoutesNamespace" />
+    <CompilerVisibleProperty Include="RaviaValidateRouteLiterals" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationClassName" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationNamespace" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="RaviaLocalizationLocale" />
@@ -150,12 +152,13 @@
     and SDK properties have finished evaluating (using '|' so .editorconfig never treats ';' as a comment).
   -->
   <Target Name="_RaviaPrepareCompilerProperties"
-          BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore;CoreCompile">
+          BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun;GenerateMSBuildEditorConfigFileCore;CompileDesignTime;CoreCompile">
     <PropertyGroup>
       <_RaviaPackageId Condition="'$(_RaviaPackageId)' == '' and '$(PackageId)' != ''">$(PackageId)</_RaviaPackageId>
       <_RaviaPackageId Condition="'$(_RaviaPackageId)' == '' and '$(AssemblyName)' != ''">$(AssemblyName)</_RaviaPackageId>
       <_RaviaPackageId Condition="'$(_RaviaPackageId)' == ''">$(MSBuildProjectName)</_RaviaPackageId>
       <_RaviaGlobalUsings Condition="'@(RaviaUsing)' != ''">@(RaviaUsing->'%(Identity)', '|')</_RaviaGlobalUsings>
+      <RaviaValidateRouteLiterals Condition="'$(RaviaValidateRouteLiterals)' == '' and '$(IsTestProject)' == 'true'">false</RaviaValidateRouteLiterals>
     </PropertyGroup>
   </Target>
 </Project>

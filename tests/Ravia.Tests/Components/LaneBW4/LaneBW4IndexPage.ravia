@@ -1,0 +1,14 @@
+@namespace Ravia.Tests.LaneBW4
+@page "/w4-index"
+@attribute [RouteOptions(BranchId = "w4-branch")]
+@using Ravia.Navigation
+
+<Col Class="flex-1 p-4 gap-2">
+    <Text Class="text-lg font-bold text-primary">LaneBW4 Index</Text>
+    <Text Class="text-sm text-secondary">@($"Filter={Filter ?? "none"}")</Text>
+</Col>
+
+@code {
+    [CascadingParameter] public INavigator? Navigator { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Filter { get; set; }
+}

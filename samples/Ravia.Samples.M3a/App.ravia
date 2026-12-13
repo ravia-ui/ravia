@@ -1,5 +1,6 @@
 @namespace Ravia.Samples.M3a
 @using Ravia
+@using Ravia.Host
 
 <Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia M3a GpuViewport Showcase">
     <Row Class="items-center justify-between gap-3">
@@ -21,6 +22,33 @@
             </Button>
         </Row>
     </Row>
+
+    @if (RaviaDiagnosticsRegistry.IsSupported)
+    {
+        <Row Class="items-center justify-between gap-2 px-3 py-2 bg-surface border border-subtle rounded-lg">
+            <Row Class="items-center gap-2">
+                <ProfilerMemoChild Generation="@_memoPropGeneration" />
+                <Text Class="text-xs text-secondary">Ticks: @_cleanTickCount · HTTP: @_httpCalls</Text>
+            </Row>
+            <Row Class="gap-2">
+                <Button OnClick="@TriggerCleanTick"
+                        AriaLabel="Clean Parent Tick"
+                        Class="px-2.5 h-8 bg-surface-elevated border border-subtle rounded-md text-xs text-primary">
+                    Clean Tick
+                </Button>
+                <Button OnClick="@TriggerMemoMiss"
+                        AriaLabel="Trigger Memo Miss"
+                        Class="px-2.5 h-8 bg-surface-elevated border border-subtle rounded-md text-xs text-primary">
+                    Bump Memo Prop
+                </Button>
+                <Button OnClick="@SendSimulatedHttp"
+                        AriaLabel="Send Simulated HTTP"
+                        Class="px-2.5 h-8 bg-accent rounded-md text-xs font-semibold text-white">
+                    Simulated HTTP
+                </Button>
+            </Row>
+        </Row>
+    }
 
     <GpuViewport Viewport="@_shaderViewport"
                  AriaLabel="Interactive Custom WGSL Viewport"

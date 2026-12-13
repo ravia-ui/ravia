@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Ravia.Compiler.Assets;
 using Ravia.Compiler.Localization;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Routing;
 using Ravia.Compiler.Styling;
 using Ravia.LanguageServer.Projection;
 
@@ -16,12 +17,19 @@ namespace Ravia.LanguageServer.Workspace;
 /// </summary>
 internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
 {
+    private const string SyntheticEmbeddedAttrSource =
+        "namespace Microsoft.CodeAnalysis { [global::System.AttributeUsage(global::System.AttributeTargets.All)] internal sealed class EmbeddedAttribute : global::System.Attribute { } }";
+
     private readonly IReadOnlyList<MetadataReference> _extraReferences;
     private readonly IReadOnlyDictionary<string, string>? _inMemoryCsFiles;
     private readonly IReadOnlyDictionary<string, string>? _inMemoryPeerRaviaFiles;
     private readonly IReadOnlyDictionary<string, string>? _inMemoryLocalizationFiles;
     private readonly LocalizationGlobalOptions? _inMemoryLocalizationOptions;
     private readonly ConcurrentDictionary<string, SyntaxTree> _csTreeCache = new(StringComparer.OrdinalIgnoreCase);
+    private Func<IReadOnlyDictionary<string, string>>? _openDocumentTextsProvider;
+
+    public void AttachOpenDocumentProvider(Func<IReadOnlyDictionary<string, string>> provider) =>
+        _openDocumentTextsProvider = provider;
 
     public DirectCompilationWorkspace(
         IReadOnlyList<MetadataReference>? extraReferences = null,
@@ -59,7 +67,9 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         var trees = new List<SyntaxTree> { projectedTree };
         var peerMap = new Dictionary<string, string>(StringComparer.Ordinal);
         var peerDocs = new List<RazorDocumentModel> { document.Parsed };
+        var includedPeerPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { document.FilePath };
         DiscoveredProjectInfo? projectInfo = null;
+        IReadOnlyDictionary<string, string>? liveOpenTexts = _openDocumentTextsProvider?.Invoke();
 
         if (_inMemoryCsFiles is not null)
         {
@@ -92,12 +102,22 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
                     continue;
                 }
 
-                if (File.Exists(peer.Value))
+                if (liveOpenTexts is not null && liveOpenTexts.TryGetValue(peer.Value, out string? openPeerText))
+                {
+                    RazorDocumentModel rawPeer = RazorParser.Parse(peer.Value, openPeerText, projectInfo.RootNamespace, projectInfo.ProjectDirectory);
+                    RazorDocumentModel peerParsed = ProjectDiscovery.MergeImportsForDocument(rawPeer, projectInfo, liveOpenTexts);
+                    peerDocs.Add(peerParsed);
+                    includedPeerPaths.Add(peer.Value);
+                    ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, openPeerText);
+                    trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: peer.Value + ".ide.g.cs", cancellationToken: ct));
+                }
+                else if (File.Exists(peer.Value))
                 {
                     string peerText = File.ReadAllText(peer.Value);
                     RazorDocumentModel rawPeer = RazorParser.Parse(peer.Value, peerText, projectInfo.RootNamespace, projectInfo.ProjectDirectory);
-                    RazorDocumentModel peerParsed = ProjectDiscovery.MergeImportsForDocument(rawPeer, projectInfo);
+                    RazorDocumentModel peerParsed = ProjectDiscovery.MergeImportsForDocument(rawPeer, projectInfo, liveOpenTexts);
                     peerDocs.Add(peerParsed);
+                    includedPeerPaths.Add(peer.Value);
                     ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, peerText);
                     trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: peer.Value + ".ide.g.cs", cancellationToken: ct));
                 }
@@ -120,8 +140,43 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
                     continue;
                 }
 
-                RazorDocumentModel peerParsed = RazorParser.Parse(kvp.Key, kvp.Value, document.Parsed.Namespace, Path.GetDirectoryName(kvp.Key));
+                string peerText = liveOpenTexts is not null && liveOpenTexts.TryGetValue(kvp.Key, out string? openText)
+                    ? openText
+                    : kvp.Value;
+                RazorDocumentModel peerParsed = RazorParser.Parse(kvp.Key, peerText, document.Parsed.Namespace, Path.GetDirectoryName(kvp.Key));
                 peerDocs.Add(peerParsed);
+                includedPeerPaths.Add(kvp.Key);
+                ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, peerText);
+                trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: kvp.Key + ".ide.g.cs", cancellationToken: ct));
+            }
+        }
+
+        // Also include any open peer .ravia tabs from the same project not yet on disk (e.g. unsaved live edits).
+        if (liveOpenTexts is not null)
+        {
+            foreach (KeyValuePair<string, string> kvp in liveOpenTexts)
+            {
+                if (includedPeerPaths.Contains(kvp.Key) || RazorParser.IsImportsFilePath(kvp.Key))
+                {
+                    continue;
+                }
+
+                string peerProjDir = ProjectDiscovery.ResolveProjectDirectory(kvp.Key);
+                if (!string.Equals(peerProjDir, document.ProjectDirectory, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string stem = Path.GetFileNameWithoutExtension(kvp.Key);
+                peerMap[stem] = kvp.Key;
+                RazorDocumentModel peerParsed = RazorParser.Parse(kvp.Key, kvp.Value, document.RootNamespace ?? document.Parsed.Namespace, document.ProjectDirectory);
+                if (projectInfo is not null)
+                {
+                    peerParsed = ProjectDiscovery.MergeImportsForDocument(peerParsed, projectInfo, liveOpenTexts);
+                }
+
+                peerDocs.Add(peerParsed);
+                includedPeerPaths.Add(kvp.Key);
                 ProjectedDocument peerProjected = VirtualCSharpProjector.Project(peerParsed, kvp.Value);
                 trees.Add(CSharpSyntaxTree.ParseText(peerProjected.ProjectedCode, parseOpts, path: kvp.Key + ".ide.g.cs", cancellationToken: ct));
             }
@@ -139,12 +194,48 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             trees.Add(CSharpSyntaxTree.ParseText(sourceCode, parseOpts, path: hintName, cancellationToken: ct));
         }
 
+        // Inject synthetic [Embedded] routing attributes so [SupplyParameterFromQuery] & [RouteOptions] resolve cleanly.
+        trees.Add(CSharpSyntaxTree.ParseText(SyntheticEmbeddedAttrSource, parseOpts, path: "Microsoft.CodeAnalysis.EmbeddedAttribute.g.cs", cancellationToken: ct));
+        trees.Add(CSharpSyntaxTree.ParseText(RaviaRoutingAttributesSource.Text, parseOpts, path: RaviaRoutingAttributesSource.HintName, cancellationToken: ct));
+
         List<MetadataReference> refs = BuildReferences(document.FilePath, projectInfo);
         CSharpCompilation compilation = CSharpCompilation.Create(
             "RaviaIdeVirtual_" + document.Parsed.ComponentName,
             trees,
             refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        // Synthesize in-memory RaviaGeneratedRoutes.g.cs when any peer document declares @page and Ravia.Navigation is referenced.
+        if (compilation.GetTypeByMetadataName("Ravia.Navigation.RouteRegistry") is not null)
+        {
+            var pageInputs = new List<PageComponentInput>();
+            for (int i = 0; i < peerDocs.Count; i++)
+            {
+                if (!peerDocs[i].Pages.IsEmpty)
+                {
+                    pageInputs.Add(PageComponentInput.FromDocument(peerDocs[i]));
+                }
+            }
+
+            if (pageInputs.Count > 0)
+            {
+                string? effectiveRoutesRootNs = projectInfo?.ProjectFilePath is not null && !string.IsNullOrWhiteSpace(projectInfo.RootNamespace)
+                    ? projectInfo.RootNamespace
+                    : document.Parsed.Namespace;
+                RouteCompilationModel routeModel = RouteDiscovery.Discover(
+                    compilation,
+                    EquatableArray<PageComponentInput>.FromList(pageInputs),
+                    explicitRoutesNamespace: null,
+                    rootNamespace: effectiveRoutesRootNs,
+                    ct);
+                string? routeSource = RaviaRouteEmitter.Emit(routeModel);
+                if (routeSource is not null)
+                {
+                    compilation = compilation.AddSyntaxTrees(
+                        CSharpSyntaxTree.ParseText(routeSource, parseOpts, path: RaviaRouteEmitter.HintName, cancellationToken: ct));
+                }
+            }
+        }
 
         ComponentMetadataTable metadata = ComponentMetadataTable.Build(compilation, peerDocs, ct, l10nData.GeneratedCatalogFqns);
         AssetPackageTable assetPackages = AssetPackageTable.Build(
@@ -154,12 +245,13 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             ct);
         CustomThemeModel customTheme = projectInfo?.CustomTheme ?? ProjectDiscovery.GetCustomThemeForFile(document.FilePath);
 
-        if (!metadata.IsEmpty)
+        HashSet<string>? resolvedCustomConstraints = CollectResolvedCustomConstraints(document.Parsed, compilation);
+        if (!metadata.IsEmpty || resolvedCustomConstraints is { Count: > 0 })
         {
-            // Re-project with resolved component metadata so untyped named fragment slots and implicit typed ChildContent project accurately.
+            // Re-project with resolved component metadata & verified custom route constraints.
             ProjectedDocument enriched = probeRaviaOffset >= 0 && probeExpression is not null
-                ? VirtualCSharpProjector.Project(document.Parsed, document.Text, probeRaviaOffset, probeExpression, metadata)
-                : VirtualCSharpProjector.Project(document.Parsed, document.Text, components: metadata);
+                ? VirtualCSharpProjector.Project(document.Parsed, document.Text, probeRaviaOffset, probeExpression, metadata, resolvedCustomConstraints)
+                : VirtualCSharpProjector.Project(document.Parsed, document.Text, components: metadata, resolvedCustomConstraints: resolvedCustomConstraints);
             if (!string.Equals(enriched.ProjectedCode, projected.ProjectedCode, StringComparison.Ordinal))
             {
                 SyntaxTree enrichedTree = CSharpSyntaxTree.ParseText(
@@ -185,6 +277,7 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
             AssetPackages = assetPackages,
             CustomTheme = customTheme,
             LocalizationKeyLocations = l10nData.KeyLocations.Count > 0 ? l10nData.KeyLocations : null,
+            PeerParsedDocuments = peerDocs,
         });
     }
 
@@ -284,5 +377,50 @@ internal sealed class DirectCompilationWorkspace : IRoslynWorkspace
         }
 
         return refs;
+    }
+
+    internal static HashSet<string>? CollectResolvedCustomConstraints(RazorDocumentModel doc, Compilation compilation)
+    {
+        if (doc.Pages.IsEmpty)
+        {
+            return null;
+        }
+
+        HashSet<string>? resolved = null;
+        PageComponentInput input = PageComponentInput.FromDocument(doc);
+        string fullTypeName = string.IsNullOrEmpty(doc.Namespace)
+            ? doc.ComponentName
+            : doc.Namespace + "." + doc.ComponentName;
+        INamedTypeSymbol? compSym = compilation.GetTypeByMetadataName(fullTypeName);
+
+        for (int p = 0; p < doc.Pages.Length; p++)
+        {
+            if (!RouteTemplateParser.TryParse(doc.Pages[p].RawTemplate, out ParsedRouteTemplate? tpl, out _) || tpl is null)
+            {
+                continue;
+            }
+
+            for (int s = 0; s < tpl.Segments.Length; s++)
+            {
+                RouteTemplateSegment seg = tpl.Segments[s];
+                if (!seg.IsParam || string.IsNullOrEmpty(seg.Constraint))
+                {
+                    continue;
+                }
+
+                if (RouteTemplateParser.TryGetBuiltInConstraint(seg.Constraint!, out _))
+                {
+                    continue;
+                }
+
+                if (RouteDiscovery.ResolveTypeSymbol(seg.Constraint!, input, compSym, compilation) is not null)
+                {
+                    resolved ??= new HashSet<string>(StringComparer.Ordinal);
+                    resolved.Add(seg.Constraint!);
+                }
+            }
+        }
+
+        return resolved;
     }
 }

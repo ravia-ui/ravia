@@ -17,6 +17,7 @@ import com.intellij.ui.JBSplitter
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.content.ContentFactory
 import com.intellij.ui.treeStructure.Tree
@@ -99,15 +100,41 @@ internal class RaviaInspectorPanel(
         onResetAll = { clearAllStyleOverrides() }
     )
 
+    private val profilerPanel = ProfilerPanel(
+        onRefresh = { refreshActiveTabAsync() },
+        onReset = { resetProfilerAsync() }
+    )
+    private val vramPanel = VramPanel(onRefresh = { refreshActiveTabAsync() })
+    private val networkPanel = NetworkInspectorPanel(
+        onRefresh = { refreshActiveTabAsync() },
+        onClear = { clearNetworkAsync() }
+    )
+    private val tabbedPane = JBTabbedPane()
+
     private val animatedTreeRefreshTimer = Timer(300) {
         if (!disposed.get()) {
             refreshTreeAsync()
         }
     }.apply { isRepeats = false }
 
+    private val activeTabRefreshTimer = Timer(300) {
+        if (!disposed.get() && tabbedPane.selectedIndex > 0) {
+            refreshActiveTabAsync()
+        }
+    }.apply { isRepeats = false }
+
     init {
         add(buildToolbar(), BorderLayout.NORTH)
-        add(buildSplitPane(), BorderLayout.CENTER)
+        tabbedPane.addTab("Inspector", buildSplitPane())
+        tabbedPane.addTab("Profiler", profilerPanel)
+        tabbedPane.addTab("VRAM", vramPanel)
+        tabbedPane.addTab("Network", networkPanel)
+        tabbedPane.addChangeListener {
+            if (!disposed.get() && tabbedPane.selectedIndex > 0) {
+                refreshActiveTabAsync()
+            }
+        }
+        add(tabbedPane, BorderLayout.CENTER)
         updateConnectedUiState(false)
         refreshTargetsAsync()
     }
@@ -354,6 +381,9 @@ internal class RaviaInspectorPanel(
                 hudStatusLabel.text = "${info.applicationTitle} · ${info.logicalWidth.toInt()}×${info.logicalHeight.toInt()} @${info.dpiScale}x"
                 rebuildSwingTree()
                 syncOverlayToApp()
+                if (tabbedPane.selectedIndex > 0) {
+                    refreshActiveTabAsync()
+                }
             }
         }
     }
@@ -365,6 +395,7 @@ internal class RaviaInspectorPanel(
             connectGeneration.incrementAndGet()
         }
         animatedTreeRefreshTimer.stop()
+        activeTabRefreshTimer.stop()
         val client = activeClient
         val tunnel = activeTunnel
         activeClient = null
@@ -381,6 +412,9 @@ internal class RaviaInspectorPanel(
         rootTreeNode.removeAllChildren()
         swingTreeModel.reload()
         propertyPanel.updateInspection(null)
+        profilerPanel.updateData(null, null)
+        vramPanel.updateVram(null)
+        networkPanel.updateNetwork(null)
     }
 
     private fun updateConnectedUiState(connected: Boolean) {
@@ -549,6 +583,69 @@ internal class RaviaInspectorPanel(
         }
     }
 
+    private fun refreshActiveTabAsync() {
+        val client = activeClient ?: return
+        when (tabbedPane.selectedIndex) {
+            1 -> {
+                val framesFut = client.getProfilerFrames(120, 0L)
+                val missesFut = client.getMemoMisses(100, 0L)
+                CompletableFuture.allOf(framesFut, missesFut).whenComplete { _, err ->
+                    if (err != null) return@whenComplete
+                    val frames = framesFut.getNow(null)
+                    val misses = missesFut.getNow(null)
+                    invokeOnEdt {
+                        if (activeClient !== client) return@invokeOnEdt
+                        profilerPanel.updateData(frames, misses)
+                    }
+                }
+            }
+            2 -> {
+                client.getVramBreakdown().whenComplete { vram, err ->
+                    if (err != null || vram == null) return@whenComplete
+                    invokeOnEdt {
+                        if (activeClient !== client) return@invokeOnEdt
+                        vramPanel.updateVram(vram)
+                    }
+                }
+            }
+            3 -> {
+                client.getNetworkRequests(100, 0L).whenComplete { net, err ->
+                    if (err != null || net == null) return@whenComplete
+                    invokeOnEdt {
+                        if (activeClient !== client) return@invokeOnEdt
+                        networkPanel.updateNetwork(net)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resetProfilerAsync() {
+        val client = activeClient ?: return
+        client.resetProfiler().whenComplete { _, err ->
+            if (err == null) {
+                invokeOnEdt {
+                    if (activeClient === client) {
+                        refreshActiveTabAsync()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearNetworkAsync() {
+        val client = activeClient ?: return
+        client.clearNetworkRequests().whenComplete { _, err ->
+            if (err == null) {
+                invokeOnEdt {
+                    if (activeClient === client) {
+                        refreshActiveTabAsync()
+                    }
+                }
+            }
+        }
+    }
+
     // --- DiagnosticsPushListener (invoked off-EDT) ---
 
     override fun onFrameUpdated(event: DiagnosticsFrameUpdatedEvent) {
@@ -564,6 +661,9 @@ internal class RaviaInspectorPanel(
             event.nodeCount,
             event.lastFrameAllocatedBytes
         )
+        if (tabbedPane.selectedIndex > 0 && !activeTabRefreshTimer.isRunning) {
+            activeTabRefreshTimer.restart()
+        }
         if (event.treeVersion != lastTreeVersion) {
             lastTreeVersion = event.treeVersion
             if (event.hasActiveAnimations) {
@@ -642,6 +742,7 @@ internal class RaviaInspectorPanel(
         if (disposed.compareAndSet(false, true)) {
             connectGeneration.incrementAndGet()
             animatedTreeRefreshTimer.stop()
+            activeTabRefreshTimer.stop()
             val client = activeClient
             val tunnel = activeTunnel
             activeClient = null

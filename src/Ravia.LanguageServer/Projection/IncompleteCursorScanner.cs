@@ -12,6 +12,7 @@ internal enum CursorContextKind : byte
     CSharpMemberAccess = 4,
     CSharpExpression = 5,
     Directive = 6,
+    PageRouteTemplate = 7,
 }
 
 internal readonly record struct CursorContext(
@@ -20,7 +21,8 @@ internal readonly record struct CursorContext(
     string? TargetTagName = null,
     string? ReceiverExpression = null,
     int ReplaceStart = 0,
-    int ReplaceLength = 0);
+    int ReplaceLength = 0,
+    bool IsPageConstraint = false);
 
 /// <summary>
 /// Lexer-tolerant cursor context detector scanning raw <c>.ravia</c> source around the active caret
@@ -37,6 +39,12 @@ internal static class IncompleteCursorScanner
         }
 
         int pos = Math.Clamp(offset, 0, source.Length);
+
+        // 0. Check whether caret is inside `@page "..."` route template string literal.
+        if (TryDetectPageRouteTemplateContext(source, pos, out CursorContext pageCtx))
+        {
+            return pageCtx;
+        }
 
         // 1. Check whether caret is inside an open tag (`<Tag ...`) before any closing `>`.
         if (TryDetectOpenTagContext(source, pos, out CursorContext tagCtx))
@@ -574,5 +582,120 @@ internal static class IncompleteCursorScanner
         }
 
         return false;
+    }
+
+    private static bool TryDetectPageRouteTemplateContext(string source, int pos, out CursorContext ctx)
+    {
+        ctx = default;
+
+        // Find the start of the current line.
+        int lineStart = pos;
+        while (lineStart > 0 && source[lineStart - 1] != '\n' && source[lineStart - 1] != '\r')
+        {
+            lineStart--;
+        }
+
+        int i = lineStart;
+        while (i < pos && (source[i] == ' ' || source[i] == '\t'))
+        {
+            i++;
+        }
+
+        const string PageDirective = "@page";
+        if (i + PageDirective.Length >= pos ||
+            string.Compare(source, i, PageDirective, 0, PageDirective.Length, StringComparison.Ordinal) != 0)
+        {
+            return false;
+        }
+
+        int afterKw = i + PageDirective.Length;
+        if (afterKw >= source.Length || !char.IsWhiteSpace(source[afterKw]))
+        {
+            return false;
+        }
+
+        int quoteStart = afterKw;
+        while (quoteStart < pos && (source[quoteStart] == ' ' || source[quoteStart] == '\t'))
+        {
+            quoteStart++;
+        }
+
+        if (quoteStart < pos && source[quoteStart] == '@')
+        {
+            quoteStart++;
+        }
+
+        if (quoteStart >= pos || source[quoteStart] != '"')
+        {
+            return false;
+        }
+
+        int contentStart = quoteStart + 1;
+        // Verify we haven't already closed the string literal before `pos`.
+        for (int k = contentStart; k < pos; k++)
+        {
+            if (source[k] == '\\' && k + 1 < pos)
+            {
+                k++;
+                continue;
+            }
+
+            if (source[k] == '"')
+            {
+                return false;
+            }
+        }
+
+        // Check whether caret is inside `{Param` or `{Param:constraint`.
+        int openBrace = -1;
+        int colon = -1;
+        for (int k = pos - 1; k >= contentStart; k--)
+        {
+            char ch = source[k];
+            if (ch == '}' || ch == '/')
+            {
+                break;
+            }
+
+            if (ch == ':' && colon < 0)
+            {
+                colon = k;
+            }
+            else if (ch == '{')
+            {
+                openBrace = k;
+                break;
+            }
+        }
+
+        if (openBrace < 0)
+        {
+            return false;
+        }
+
+        if (colon > openBrace)
+        {
+            int tokenStart = colon + 1;
+            string prefix = source.Substring(tokenStart, pos - tokenStart);
+            ctx = new CursorContext(
+                CursorContextKind.PageRouteTemplate,
+                prefix,
+                ReplaceStart: tokenStart,
+                ReplaceLength: pos - tokenStart,
+                IsPageConstraint: true);
+            return true;
+        }
+        else
+        {
+            int tokenStart = openBrace + 1;
+            string prefix = source.Substring(tokenStart, pos - tokenStart);
+            ctx = new CursorContext(
+                CursorContextKind.PageRouteTemplate,
+                prefix,
+                ReplaceStart: tokenStart,
+                ReplaceLength: pos - tokenStart,
+                IsPageConstraint: false);
+            return true;
+        }
     }
 }

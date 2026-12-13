@@ -8,6 +8,8 @@
     <Description>Apple (macOS/iOS) Swift @_cdecl StoreKit 2 .xcframework adapter for Ravia.Billing.</Description>
     <IsPackable Condition="'$(RaviaPackBillingNative)' == 'true'">true</IsPackable>
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <_RaviaBillingAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaBillingApple.xcframework</_RaviaBillingAppleXcframework>
+    <RaviaAppleNativeXcframework>$(_RaviaBillingAppleXcframework)</RaviaAppleNativeXcframework>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
@@ -24,4 +26,26 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Billing.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.Billing.Apple.targets" />
+    <None Include="buildTransitive/Ravia.Billing.Apple.targets" Pack="true" PackagePath="build/Ravia.Billing.Apple.targets" />
+  </ItemGroup>
+
+  <Target Name="_VerifyAndIncludeRaviaBillingAppleArtifacts"
+          BeforeTargets="_GetPackageFiles;GenerateNuspec"
+          DependsOnTargets="_RaviaEnsureAppleNativeXcframework"
+          Condition="'$(RaviaPackBillingNative)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaBillingAppleXcframework)/Info.plist')"
+           Text="Missing RaviaBillingApple.xcframework at '$(_RaviaBillingAppleXcframework)'. Run src/Ravia.Billing.Apple/native/build-xcframework.sh first." />
+    <ItemGroup>
+      <_RaviaBillingApplePackFile Remove="@(_RaviaBillingApplePackFile)" />
+      <_RaviaBillingApplePackFile Include="$(_RaviaBillingAppleXcframework)/**/*" />
+      <None Include="@(_RaviaBillingApplePackFile)"
+            Pack="true"
+            PackagePath="native/build/RaviaBillingApple.xcframework/"
+            Visible="false" />
+    </ItemGroup>
+  </Target>
+  <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
 </Project>

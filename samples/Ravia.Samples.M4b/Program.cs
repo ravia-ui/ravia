@@ -13,7 +13,8 @@ if (warmupOnly)
 
 bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check", StringComparison.Ordinal));
 var routes = new RouteRegistry()
-    .MapModule(new DemoRouteModule());
+    .MapModule(new DemoRouteModule())
+    .UseGeneratedRoutes();
 
 using var shell = new ShellNavigationController(routes, DemoRouteModule.CreateBranches());
 using var overlays = new OverlayController();
@@ -71,6 +72,7 @@ if (smokeCheck && exitCode == 0)
     M8a1SliversAndControlsSelfCheck.RunAotSelfCheck();
     M8a2aPickersTreesMenusSelfCheck.RunAotSelfCheck();
     M8a2bInteractiveListsGridSelfCheck.RunAotSelfCheck();
+    M11a1TypedRoutesSelfCheck.RunAotSelfCheck();
 }
 
 return exitCode;

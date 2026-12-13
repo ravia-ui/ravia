@@ -1,10 +1,12 @@
 using Android.Content.PM;
 using Ravia.Audio.Android;
+using Ravia.Billing.Android;
 using Ravia.Bridge;
 using Ravia.Bridge.MauiEssentials;
 using Ravia.Camera.Android;
 using Ravia.Host;
 using Ravia.Host.Android;
+using Ravia.PushNotifications.Android;
 using Ravia.Samples.M2c.Shared;
 using Ravia.WebView.Android;
 
@@ -49,6 +51,8 @@ public sealed class MainActivity : AndroidRaviaActivity
             _ = services.RegisterAndroidWebView(context);
             _ = services.RegisterAndroidCamera(context);
             _ = services.RegisterAndroidAudio(context);
+            _ = services.RegisterAndroidBilling(context);
+            _ = services.RegisterAndroidPushNotifications(context);
         }
 
         return bridge;

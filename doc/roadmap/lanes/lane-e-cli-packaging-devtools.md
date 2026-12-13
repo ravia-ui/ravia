@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 3a (`E3a` / `M8d.2a`, `a7289eb`) Complete — next: Wave 3b (`E3b`), then `M11` Waves 4a–4b (`E4a`, `E4b`) |
+| **Status** | ✅ Wave 3b (`E3b` / `M8d.2b`) Implemented (awaiting fresh-context review & landing) — next: `M11` Waves 4a–4b (`E4a`, `E4b`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/buildTransitive/` (for `E4a` `M11b` CNG & Config Plugins after `M8`), `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/` (`llms.txt`), `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -22,7 +22,7 @@
   - **`ravia package macos`:** Wrap `dotnet publish -c Release` NativeAOT output into a complete macOS **`<AppName>.app`** bundle (`Contents/MacOS`, `Contents/Resources/*.icns`, `Contents/Frameworks` for `<RaviaRustCrate>` / Swift `.xcframework`s, generated `Info.plist` with `NSHighResolutionCapable`, entitlements, ad-hoc or Developer ID `codesign`, optional `xcrun notarytool` + `stapler`, and `.dmg` / `.pkg` archive creation—fixing unbundled `UNUserNotificationCenter` `RequiresAppBundle` out of the box!).
 - [x] **Wave 3a (`E3a` — `M8d.2a`): `ravia run --watch` Unified Mobile/Desktop Dev & Hot-Reload CLI**
   - Ship `ravia run [-t macos|ios|android|web] [--device <id>] [--watch]` orchestrating 1-command build, simulator/device launch, automatic `adb forward` / `iproxy` diagnostics tunnel, log streaming, and stateful Hot Reload delta push from Terminal or VS Code.
-- [ ] **Wave 3b (`E3b` — `M8d.2b`): IDE Frame/VRAM/HTTP Profilers, On-Device `#if DEBUG` Mobile Dev Menu / `0 B GC` Perf Pill, `learn/llms.txt`, `ravia analyze-size` & OS Dialog E2E Helpers**
+- [x] **Wave 3b (`E3b` — `M8d.2b`): IDE Frame/VRAM/HTTP Profilers, On-Device `#if DEBUG` Mobile Dev Menu / `0 B GC` Perf Pill, `learn/llms.txt`, `ravia analyze-size` & OS Dialog E2E Helpers**
   - Extend `Ravia.Diagnostics` + Rider & VS Code panels with Frame-Phase timing & Memoization-Miss attribution ("Why did this component re-render?"), live GPU VRAM breakdown, Debug-only `HttpClient` `DelegatingHandler` network inspector, `ravia analyze-size` NativeAOT binary attribution, and `XCUITest`/`uiautomator` native OS permission-dialog helpers in `ravia devices`.
   - **Expo-Grade Mobile Debug HUD & `llms.txt` Fold-In:** Add an `#if DEBUG` **On-Device Mobile Dev Menu Gesture (3-finger long-press / `Cmd+Shift+D`) & Floating Live Perf Pill (`120 fps · ms · 0 B GC · MiB · draws`)** rendered via `ArenaOverlayCheckpoint` (`0 B` steady-state GC, stripped to `0 B` in Release via `Ravia.Diagnostics.IsSupported = false`) with 1-tap Box-Model Pick, Light/Dark/High-Contrast, LTR/RTL, Text Scale, and Error/Network drawer for touchscreens without an `F12` key; plus emit **`llms.txt` & `llms-full.txt`** during `make docs` (`learn/`) from compile-checked guides + `ravia schema`.
 - [ ] **Wave 4a (`E4a` — `M11b`): Zero-`Platforms/` CNG Entrypoint Synthesis & `<RaviaPermission>` / `<RaviaDeepLink>` MSBuild Config Plugins**

@@ -310,9 +310,10 @@ public sealed class M6c2aPackagingAndHotReloadTests
             "Ravia.Bridge.MauiEssentials", "Ravia.Testing", "Ravia.Diagnostics", "Ravia.App",
             "Ravia.Video", "Ravia.Maps", "Ravia.MapLibre", "Ravia.A2Ui", "Ravia.A2Ui.Video",
             "Ravia.RichText", "Ravia.Rust", "Ravia.Camera", "Ravia.Audio", "Ravia.WebView",
+            "Ravia.Billing", "Ravia.PushNotifications",
             "Ravia.Templates", "Ravia.Cli",
         ];
-        Assert.Equal(28, expectedIds.Length);
+        Assert.Equal(30, expectedIds.Length);
         foreach (string id in expectedIds)
         {
             Assert.Contains($"\"{id}\"", packScript, StringComparison.Ordinal);

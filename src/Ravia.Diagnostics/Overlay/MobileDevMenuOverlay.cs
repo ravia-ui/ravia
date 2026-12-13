@@ -1,0 +1,529 @@
+using Ravia.Host;
+using Ravia.Testing;
+
+namespace Ravia.Diagnostics;
+
+/// <summary>
+/// Zero-GC (<c>0 B</c> steady-state allocation) in-engine renderer for the floating live Perf Pill
+/// and interactive Mobile Dev Menu drawer inside <see cref="ArenaOverlayCheckpoint"/>.
+/// Pins all chrome to <see cref="TextDirection.Ltr"/>, <see cref="NodeExtFlags.IgnoreTextScale"/>,
+/// and explicit absolute <c>(X, Y, W, H)</c> boxes matching <see cref="MobileDevMenuState"/> hit regions.
+/// </summary>
+internal static class MobileDevMenuOverlay
+{
+    private static readonly ColorToken PillBg = ColorToken.FromRgba(15, 23, 42, 238);
+    private static readonly ColorToken PillBorder = ColorToken.FromRgba(56, 189, 248, 224);
+    private static readonly ColorToken DrawerBg = ColorToken.FromRgba(11, 17, 30, 244);
+    private static readonly ColorToken DrawerBorder = ColorToken.FromRgba(71, 85, 105, 230);
+    private static readonly ColorToken ButtonBg = ColorToken.FromRgba(30, 41, 59, 240);
+    private static readonly ColorToken ButtonActiveBg = ColorToken.FromRgba(2, 132, 199, 235);
+    private static readonly ColorToken ButtonBorder = ColorToken.FromRgba(71, 85, 105, 220);
+    private static readonly ColorToken ButtonActiveBorder = ColorToken.FromRgba(125, 211, 252, 245);
+    private static readonly ColorToken CloseBg = ColorToken.FromRgba(127, 29, 29, 230);
+    private static readonly ColorToken RowBg = ColorToken.FromRgba(22, 30, 46, 224);
+    private static readonly ColorToken TextPrimary = ColorToken.FromRgba(248, 250, 252, 255);
+    private static readonly ColorToken TextMuted = ColorToken.FromRgba(148, 163, 184, 255);
+    private static readonly ColorToken TextSuccess = ColorToken.FromRgba(52, 211, 153, 255);
+    private static readonly ColorToken TextDanger = ColorToken.FromRgba(248, 113, 113, 255);
+
+    public static void AppendOverlay(
+        scoped ref FrameBuilder b,
+        uint sid,
+        FrameLoopController controller,
+        FrameArena arena,
+        DiagnosticsOverlayOptions options,
+        MobileDevMenuState state,
+        DiagnosticsProfilerCollector profiler,
+        int totalErrorCount,
+        ReadOnlySpan<RuntimeErrorRecord?> latestErrors,
+        long totalNetworkCount,
+        ReadOnlySpan<DiagnosticsHttpRecord?> latestNetwork)
+    {
+        state.ResetHitRegions();
+        float vpW = arena.LogicalWidth;
+        float vpH = arena.LogicalHeight;
+        if (vpW <= 1f || vpH <= 1f)
+        {
+            return;
+        }
+
+        SafeAreaInsets safe = controller.CurrentMetrics.SafeArea;
+        NodeExt ignoreScale = new() { Flags = NodeExtFlags.IgnoreTextScale };
+        using DirectionScope ltrScope = b.PushDirection(TextDirection.Ltr);
+
+        if (options.ShowPerfPill)
+        {
+            AppendPerfPill(ref b, sid, vpW, in safe, in ignoreScale, state, profiler);
+        }
+
+        if (options.ShowDevMenu)
+        {
+            AppendDevMenuDrawer(
+                ref b,
+                sid,
+                vpW,
+                vpH,
+                in safe,
+                in ignoreScale,
+                controller,
+                arena,
+                options,
+                state,
+                totalErrorCount,
+                latestErrors,
+                totalNetworkCount,
+                latestNetwork);
+        }
+    }
+
+    private static void AppendPerfPill(
+        scoped ref FrameBuilder b,
+        uint sid,
+        float vpW,
+        in SafeAreaInsets safe,
+        in NodeExt ignoreScale,
+        MobileDevMenuState state,
+        DiagnosticsProfilerCollector profiler)
+    {
+        float pillW = MathF.Min(292f, MathF.Max(150f, vpW - 16f));
+        const float pillH = 26f;
+        float pillX = MathF.Max(8f, vpW - safe.Right - pillW - 8f);
+        float pillY = MathF.Max(8f, safe.Top + 8f);
+
+        state.AddHitRegion(pillX, pillY, pillW, pillH, DevMenuAction.ToggleDevMenu);
+
+        Style boxStyle = Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(pillY, float.NaN, float.NaN, pillX),
+            Width = Dimension.Px(pillW),
+            Height = Dimension.Px(pillH),
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.Center,
+            Padding = new Edges(0f, 8f, 0f, 8f),
+            BorderRadius = Corners.All(13f),
+            BorderWidth = 1f,
+            Background = PillBg,
+            BorderColor = PillBorder,
+        };
+        Style textStyle = Style.Default with
+        {
+            FontSize = 11f,
+            LineHeight = 14f,
+            FontWeight = 600,
+            TextColor = TextPrimary,
+            Flags = StyleFlags.TextNoWrap,
+        };
+
+        int fps = (int)Math.Round(profiler.CurrentFps);
+        double totalMs = profiler.LastTotalMs;
+        long allocBytes = profiler.LastAllocBytes;
+        double mib = profiler.GetOrRefreshFootprintBytesZeroGc() / (1024.0 * 1024.0);
+        uint draws = profiler.LastDrawCalls;
+
+        _ = b.OpenRow(in boxStyle, sid);
+        _ = b.Text(
+            in textStyle,
+            in ignoreScale,
+            $"{fps} fps \u00B7 {totalMs:F1} ms \u00B7 {allocBytes} B GC \u00B7 {mib:F1} MiB \u00B7 {draws}d",
+            sid);
+        b.CloseRow();
+    }
+
+    private static void AppendDevMenuDrawer(
+        scoped ref FrameBuilder b,
+        uint sid,
+        float vpW,
+        float vpH,
+        in SafeAreaInsets safe,
+        in NodeExt ignoreScale,
+        FrameLoopController controller,
+        FrameArena arena,
+        DiagnosticsOverlayOptions options,
+        MobileDevMenuState state,
+        int totalErrorCount,
+        ReadOnlySpan<RuntimeErrorRecord?> latestErrors,
+        long totalNetworkCount,
+        ReadOnlySpan<DiagnosticsHttpRecord?> latestNetwork)
+    {
+        float drawerW = MathF.Min(340f, MathF.Max(220f, vpW - 16f));
+        float drawerH = MathF.Min(296f, MathF.Max(210f, vpH - safe.Top - 52f));
+        float drawerX = MathF.Max(8f, (vpW - drawerW) * 0.5f);
+        float preferredY = safe.Top + 42f;
+        float maxY = MathF.Max(8f, vpH - drawerH - 8f);
+        float drawerY = Math.Clamp(preferredY, 8f, maxY);
+
+        state.SetDrawerBounds(drawerX, drawerY, drawerW, drawerH);
+
+        Style drawerStyle = Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(drawerY, float.NaN, float.NaN, drawerX),
+            Width = Dimension.Px(drawerW),
+            Height = Dimension.Px(drawerH),
+            BorderRadius = Corners.All(10f),
+            BorderWidth = 1f,
+            Background = DrawerBg,
+            BorderColor = DrawerBorder,
+        };
+        _ = b.Box(in drawerStyle, sid);
+
+        // Header tab strip (explicit absolute buttons matching exact hit regions).
+        const float pad = 10f;
+        const float gap = 6f;
+        const float headerH = 28f;
+        const float closeW = 30f;
+        float tabY = drawerY + pad;
+        float availTabW = drawerW - (pad * 2f) - closeW - (gap * 3f);
+        float tabW = MathF.Max(52f, availTabW / 3f);
+
+        float tab0X = drawerX + pad;
+        float tab1X = tab0X + tabW + gap;
+        float tab2X = tab1X + tabW + gap;
+        float closeX = drawerX + drawerW - pad - closeW;
+
+        EmitButton(ref b, sid, in ignoreScale, state, tab0X, tabY, tabW, headerH, DevMenuAction.TabControls, state.ActiveTab == DevMenuTab.Controls, "Controls"u8);
+        EmitTabWithCount(ref b, sid, in ignoreScale, state, tab1X, tabY, tabW, headerH, DevMenuAction.TabErrors, state.ActiveTab == DevMenuTab.Errors, "Err", totalErrorCount);
+        EmitTabWithCount(ref b, sid, in ignoreScale, state, tab2X, tabY, tabW, headerH, DevMenuAction.TabNetwork, state.ActiveTab == DevMenuTab.Network, "Net", (int)Math.Min(999L, totalNetworkCount));
+        EmitCloseButton(ref b, sid, in ignoreScale, state, closeX, tabY, closeW, headerH);
+
+        float bodyY = tabY + headerH + 10f;
+        float bodyX = drawerX + pad;
+        float bodyW = drawerW - (pad * 2f);
+
+        switch (state.ActiveTab)
+        {
+            case DevMenuTab.Controls:
+                AppendControlsTab(ref b, sid, bodyX, bodyY, bodyW, in ignoreScale, controller, arena, options, state);
+                break;
+
+            case DevMenuTab.Errors:
+                AppendErrorsTab(ref b, sid, bodyX, bodyY, bodyW, in ignoreScale, totalErrorCount, latestErrors);
+                break;
+
+            case DevMenuTab.Network:
+                AppendNetworkTab(ref b, sid, bodyX, bodyY, bodyW, in ignoreScale, totalNetworkCount, latestNetwork);
+                break;
+        }
+    }
+
+    private static void AppendControlsTab(
+        scoped ref FrameBuilder b,
+        uint sid,
+        float x,
+        float y,
+        float width,
+        in NodeExt ignoreScale,
+        FrameLoopController controller,
+        FrameArena arena,
+        DiagnosticsOverlayOptions options,
+        MobileDevMenuState state)
+    {
+        const float colGap = 8f;
+        const float rowGap = 8f;
+        const float btnH = 34f;
+        float colW = (width - colGap) * 0.5f;
+        float col1X = x + colW + colGap;
+
+        float row0Y = y;
+        float row1Y = row0Y + btnH + rowGap;
+        float row2Y = row1Y + btnH + rowGap;
+        float row3Y = row2Y + btnH + rowGap;
+
+        EmitButton(ref b, sid, in ignoreScale, state, x, row0Y, colW, btnH, DevMenuAction.ToggleBoxModel, options.ShowBoxModel, options.ShowBoxModel ? "Box Model: On"u8 : "Box Model: Off"u8);
+        EmitButton(ref b, sid, in ignoreScale, state, col1X, row0Y, colW, btnH, DevMenuAction.TogglePickMode, options.PickMode, options.PickMode ? "Tap Pick: On"u8 : "Tap Pick: Off"u8);
+
+        EmitButton(ref b, sid, in ignoreScale, state, x, row1Y, colW, btnH, DevMenuAction.ToggleMemoFlash, options.ShowMemoizationFlash, options.ShowMemoizationFlash ? "Memo Flash: On"u8 : "Memo Flash: Off"u8);
+        EmitButton(ref b, sid, in ignoreScale, state, col1X, row1Y, colW, btnH, DevMenuAction.CycleTheme, state.ThemePreset != DevMenuThemePreset.AppBaseline, FormatThemeLabelUtf8(state.ThemePreset));
+
+        ComponentHost? host = controller.Scene.DiagnosticsComponentHost;
+        bool isRtl = host is not null && host.ResolveEffectiveRootRtl(arena.DefaultRtl);
+        EmitButton(ref b, sid, in ignoreScale, state, x, row2Y, colW, btnH, DevMenuAction.ToggleDirection, isRtl, isRtl ? "Dir: RTL"u8 : "Dir: LTR"u8);
+
+        float textScale = controller.AccessibilityPreferences.OsTextScale;
+        EmitScaleButton(ref b, sid, in ignoreScale, state, col1X, row2Y, colW, btnH, textScale);
+
+        EmitButton(ref b, sid, in ignoreScale, state, x, row3Y, width, btnH, DevMenuAction.TogglePerfPill, options.ShowPerfPill, options.ShowPerfPill ? "Perf Pill: Visible"u8 : "Perf Pill: Hidden"u8);
+    }
+
+    private static void AppendErrorsTab(
+        scoped ref FrameBuilder b,
+        uint sid,
+        float x,
+        float y,
+        float width,
+        in NodeExt ignoreScale,
+        int totalErrorCount,
+        ReadOnlySpan<RuntimeErrorRecord?> latestErrors)
+    {
+        Style headerStyle = Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(y, float.NaN, float.NaN, x),
+            FontSize = 11f,
+            LineHeight = 14f,
+            FontWeight = 600,
+            TextColor = TextMuted,
+            Flags = StyleFlags.TextNoWrap,
+        };
+        _ = b.Text(in headerStyle, in ignoreScale, $"Runtime Errors ({totalErrorCount})", sid);
+
+        if (latestErrors.IsEmpty)
+        {
+            Style emptyStyle = headerStyle with
+            {
+                Inset = new Edges(y + 24f, float.NaN, float.NaN, x),
+                TextColor = TextSuccess,
+            };
+            _ = b.Text(in emptyStyle, in ignoreScale, "No runtime exceptions recorded."u8, sid);
+            return;
+        }
+
+        const float rowH = 34f;
+        const float rowGap = 6f;
+        for (int i = 0; i < latestErrors.Length; i++)
+        {
+            RuntimeErrorRecord? err = latestErrors[i];
+            if (err is null)
+            {
+                continue;
+            }
+
+            float rowY = y + 20f + (i * (rowH + rowGap));
+            EmitListRowBox(ref b, sid, x, rowY, width, rowH);
+
+            Style rowTextStyle = Style.Default with
+            {
+                Position = PositionMode.Absolute,
+                Inset = new Edges(rowY + 9f, float.NaN, float.NaN, x + 8f),
+                FontSize = 11f,
+                LineHeight = 14f,
+                FontWeight = 500,
+                TextColor = TextDanger,
+                Flags = StyleFlags.TextNoWrap,
+            };
+            ReadOnlySpan<char> msgSpan = err.Message.AsSpan();
+            if (msgSpan.Length > 40)
+            {
+                msgSpan = msgSpan[..40];
+            }
+
+            _ = b.Text(in rowTextStyle, in ignoreScale, $"{msgSpan}", sid);
+        }
+    }
+
+    private static void AppendNetworkTab(
+        scoped ref FrameBuilder b,
+        uint sid,
+        float x,
+        float y,
+        float width,
+        in NodeExt ignoreScale,
+        long totalNetworkCount,
+        ReadOnlySpan<DiagnosticsHttpRecord?> latestNetwork)
+    {
+        Style headerStyle = Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(y, float.NaN, float.NaN, x),
+            FontSize = 11f,
+            LineHeight = 14f,
+            FontWeight = 600,
+            TextColor = TextMuted,
+            Flags = StyleFlags.TextNoWrap,
+        };
+        _ = b.Text(in headerStyle, in ignoreScale, $"Recent HTTP Requests ({totalNetworkCount})", sid);
+
+        if (latestNetwork.IsEmpty)
+        {
+            Style emptyStyle = headerStyle with
+            {
+                Inset = new Edges(y + 24f, float.NaN, float.NaN, x),
+                TextColor = TextMuted,
+            };
+            _ = b.Text(in emptyStyle, in ignoreScale, "No HTTP requests captured yet."u8, sid);
+            return;
+        }
+
+        const float rowH = 34f;
+        const float rowGap = 6f;
+        for (int i = 0; i < latestNetwork.Length; i++)
+        {
+            DiagnosticsHttpRecord? req = latestNetwork[i];
+            if (req is null)
+            {
+                continue;
+            }
+
+            float rowY = y + 20f + (i * (rowH + rowGap));
+            EmitListRowBox(ref b, sid, x, rowY, width, rowH);
+
+            Style rowTextStyle = Style.Default with
+            {
+                Position = PositionMode.Absolute,
+                Inset = new Edges(rowY + 9f, float.NaN, float.NaN, x + 8f),
+                FontSize = 11f,
+                LineHeight = 14f,
+                FontWeight = 500,
+                TextColor = req.IsSuccess ? TextSuccess : TextDanger,
+                Flags = StyleFlags.TextNoWrap,
+            };
+            ReadOnlySpan<char> methodSpan = req.Method.AsSpan();
+            ReadOnlySpan<char> pathSpan = req.DisplayPath.AsSpan();
+            if (pathSpan.Length > 26)
+            {
+                pathSpan = pathSpan[..26];
+            }
+
+            _ = b.Text(
+                in rowTextStyle,
+                in ignoreScale,
+                $"{methodSpan} {req.StatusCode} {req.DurationMs:F0}ms {pathSpan}",
+                sid);
+        }
+    }
+
+    private static void EmitListRowBox(scoped ref FrameBuilder b, uint sid, float x, float y, float w, float h)
+    {
+        Style s = Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(y, float.NaN, float.NaN, x),
+            Width = Dimension.Px(w),
+            Height = Dimension.Px(h),
+            BorderRadius = Corners.All(6f),
+            Background = RowBg,
+        };
+        _ = b.Box(in s, sid);
+    }
+
+    private static void EmitButton(
+        scoped ref FrameBuilder b,
+        uint sid,
+        in NodeExt ignoreScale,
+        MobileDevMenuState state,
+        float x,
+        float y,
+        float w,
+        float h,
+        DevMenuAction action,
+        bool active,
+        ReadOnlySpan<byte> labelUtf8)
+    {
+        state.AddHitRegion(x, y, w, h, action);
+        Style boxStyle = BuildButtonBoxStyle(x, y, w, h, active);
+        Style textStyle = BuildButtonTextStyle();
+        _ = b.OpenRow(in boxStyle, sid);
+        _ = b.Text(in textStyle, in ignoreScale, labelUtf8, sid);
+        b.CloseRow();
+    }
+
+    private static void EmitTabWithCount(
+        scoped ref FrameBuilder b,
+        uint sid,
+        in NodeExt ignoreScale,
+        MobileDevMenuState state,
+        float x,
+        float y,
+        float w,
+        float h,
+        DevMenuAction action,
+        bool active,
+        string prefix,
+        int count)
+    {
+        state.AddHitRegion(x, y, w, h, action);
+        Style boxStyle = BuildButtonBoxStyle(x, y, w, h, active);
+        Style textStyle = BuildButtonTextStyle();
+        _ = b.OpenRow(in boxStyle, sid);
+        _ = b.Text(in textStyle, in ignoreScale, $"{prefix} ({count})", sid);
+        b.CloseRow();
+    }
+
+    private static void EmitScaleButton(
+        scoped ref FrameBuilder b,
+        uint sid,
+        in NodeExt ignoreScale,
+        MobileDevMenuState state,
+        float x,
+        float y,
+        float w,
+        float h,
+        float textScale)
+    {
+        state.AddHitRegion(x, y, w, h, DevMenuAction.CycleTextScale);
+        Style boxStyle = BuildButtonBoxStyle(x, y, w, h, MathF.Abs(textScale - 1.0f) > 0.05f);
+        Style textStyle = BuildButtonTextStyle();
+        _ = b.OpenRow(in boxStyle, sid);
+        _ = b.Text(in textStyle, in ignoreScale, $"Scale: {textScale:F2}x", sid);
+        b.CloseRow();
+    }
+
+    private static void EmitCloseButton(
+        scoped ref FrameBuilder b,
+        uint sid,
+        in NodeExt ignoreScale,
+        MobileDevMenuState state,
+        float x,
+        float y,
+        float w,
+        float h)
+    {
+        state.AddHitRegion(x, y, w, h, DevMenuAction.CloseDevMenu);
+        Style boxStyle = Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(y, float.NaN, float.NaN, x),
+            Width = Dimension.Px(w),
+            Height = Dimension.Px(h),
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.Center,
+            BorderRadius = Corners.All(6f),
+            BorderWidth = 1f,
+            Background = CloseBg,
+            BorderColor = TextDanger,
+        };
+        Style textStyle = BuildButtonTextStyle();
+        _ = b.OpenRow(in boxStyle, sid);
+        _ = b.Text(in textStyle, in ignoreScale, "X"u8, sid);
+        b.CloseRow();
+    }
+
+    private static Style BuildButtonBoxStyle(float x, float y, float w, float h, bool active) =>
+        Style.Default with
+        {
+            Position = PositionMode.Absolute,
+            Inset = new Edges(y, float.NaN, float.NaN, x),
+            Width = Dimension.Px(w),
+            Height = Dimension.Px(h),
+            Direction = FlexDirection.Row,
+            AlignItems = AlignItems.Center,
+            JustifyContent = JustifyContent.Center,
+            Padding = new Edges(0f, 6f, 0f, 6f),
+            BorderRadius = Corners.All(6f),
+            BorderWidth = 1f,
+            Background = active ? ButtonActiveBg : ButtonBg,
+            BorderColor = active ? ButtonActiveBorder : ButtonBorder,
+        };
+
+    private static Style BuildButtonTextStyle() =>
+        Style.Default with
+        {
+            FontSize = 11f,
+            LineHeight = 14f,
+            FontWeight = 600,
+            TextColor = TextPrimary,
+            Flags = StyleFlags.TextNoWrap,
+        };
+
+    private static ReadOnlySpan<byte> FormatThemeLabelUtf8(DevMenuThemePreset preset) => preset switch
+    {
+        DevMenuThemePreset.Light => "Theme: Light"u8,
+        DevMenuThemePreset.Dark => "Theme: Dark"u8,
+        DevMenuThemePreset.HighContrastDark => "Theme: HC Dark"u8,
+        DevMenuThemePreset.HighContrastLight => "Theme: HC Light"u8,
+        _ => "Theme: App"u8,
+    };
+}

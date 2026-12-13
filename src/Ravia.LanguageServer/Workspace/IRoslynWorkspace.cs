@@ -18,6 +18,7 @@ internal sealed class SemanticSnapshot
     public AssetPackageTable AssetPackages { get; init; }
     public CustomThemeModel CustomTheme { get; init; }
     public IReadOnlyDictionary<(string TypeFullName, string MemberName), LspLocation>? LocalizationKeyLocations { get; init; }
+    public IReadOnlyList<RazorDocumentModel>? PeerParsedDocuments { get; init; }
 }
 
 /// <summary>
@@ -39,4 +40,7 @@ internal interface IRoslynWorkspace : IDisposable
     /// <paramref name="filePath"/> when available, or <see langword="null"/> if not yet loaded.
     /// </summary>
     IReadOnlySet<string>? TryGetEvaluatedReferencedProjectDirectories(string filePath) => null;
+
+    /// <summary>Attaches a live snapshot provider for unsaved open document texts in the active LSP session.</summary>
+    void AttachOpenDocumentProvider(Func<IReadOnlyDictionary<string, string>> provider) { }
 }

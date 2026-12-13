@@ -1,0 +1,33 @@
+@namespace Ravia.Samples.M2c.Shared
+@using Ravia
+@using Ravia.Billing
+@using Ravia.PushNotifications
+
+<Col Class="w-full flex-1 min-h-0 gap-2" AriaLabel="Mobile Store and Push Lab">
+    <Text Class="shrink-0 text-xs text-secondary truncate">@($"Store: {_billingAdapter} · Push: {_pushAdapter} · perm {_permText.Get(_push.PermissionStatus)}")</Text>
+
+    <Row Class="flex-wrap items-center gap-2">
+        <Button OnClick="@QueryCatalogAsync" AriaLabel="Query Mobile Catalog"
+                Class="shrink-0 px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white">Query Catalog</Button>
+        <Button OnClick="@BuyProAsync" AriaLabel="Buy Mobile Pro"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Buy Pro</Button>
+        <Button OnClick="@RestoreAsync" AriaLabel="Restore Mobile Purchases"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Restore</Button>
+        <Button OnClick="@RegisterPushAsync" AriaLabel="Enable Mobile Push"
+                Class="shrink-0 px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white">Enable Push</Button>
+    </Row>
+
+    <Text Class="shrink-0 text-xs text-primary truncate">@($"Billing [{_billingStatusText.Get(_billingStatus)}]: {_billingNote} · entitlements {_entitlements.Length}")</Text>
+    <Text Class="shrink-0 text-xs text-primary truncate">@($"Push [{_pushStatusText.Get(_pushStatus)}]: token {_redactedToken} · {_pushNote}")</Text>
+
+    <Col Class="flex-1 min-h-0 gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+        <Text Class="shrink-0 text-xs font-semibold text-primary">@($"Products ({_products.Length})")</Text>
+        @for (int i = 0; i < _products.Length; i++)
+        {
+            <Row Class="shrink-0 items-center justify-between gap-2 p-2 rounded-lg bg-app border border-subtle">
+                <Text Class="text-xs font-semibold text-primary truncate">@_products[i].Title</Text>
+                <Text Class="shrink-0 text-xs text-accent">@_products[i].FormattedPrice</Text>
+            </Row>
+        }
+    </Col>
+</Col>

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Ravia.Compiler.Routing;
 using Ravia.LanguageServer.Protocol;
 using Ravia.LanguageServer.Workspace;
 
@@ -30,6 +31,7 @@ internal sealed class RaviaLspServer : IDisposable
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
         _logWriter = logWriter;
+        _workspace.AttachOpenDocumentProvider(SnapshotOpenDocumentTexts);
     }
 
     public async Task<int> RunAsync(CancellationToken ct = default)
@@ -317,6 +319,7 @@ internal sealed class RaviaLspServer : IDisposable
         await _diagPublishLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            OpenDocument? prior = _documents.TryGet(p.TextDocument.Uri, out OpenDocument existing) ? existing : null;
             OpenDocument doc = _documents.Upsert(p.TextDocument.Uri, p.TextDocument.Version, latestText);
             ScheduleDiagnosticsLocked(doc, ct);
             if (doc.Parsed.IsImportsFile)
@@ -329,6 +332,10 @@ internal sealed class RaviaLspServer : IDisposable
                         ScheduleDiagnosticsLocked(affected[i], ct);
                     }
                 }
+            }
+            else if (HavePageDirectivesChanged(prior, doc))
+            {
+                ReschedulePeerPageDiagnosticsLocked(doc, ct);
             }
         }
         finally
@@ -353,9 +360,11 @@ internal sealed class RaviaLspServer : IDisposable
         await _diagPublishLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            OpenDocument? prior = _documents.TryGet(p.TextDocument.Uri, out OpenDocument existingBeforeSave) ? existingBeforeSave : null;
             List<OpenDocument> affectedDocs = _documents.RefreshMetadata(
                 path,
                 filePath => evaluatedRefs.TryGetValue(filePath, out IReadOnlySet<string>? refs) ? refs : null);
+            bool pagesChangedOrPresent = false;
             if (_documents.TryGet(p.TextDocument.Uri, out OpenDocument doc))
             {
                 if (p.Text is not null)
@@ -363,10 +372,11 @@ internal sealed class RaviaLspServer : IDisposable
                     doc = _documents.Upsert(doc.Uri, doc.Version, p.Text);
                 }
 
+                pagesChangedOrPresent = HavePageDirectivesChanged(prior, doc) || !doc.Parsed.Pages.IsEmpty;
                 ScheduleDiagnosticsLocked(doc, ct);
             }
 
-            if (ProjectDiscovery.IsImportsOrThemeFile(path))
+            if (ProjectDiscovery.IsImportsOrThemeFile(path) || pagesChangedOrPresent)
             {
                 for (int i = 0; i < affectedDocs.Count; i++)
                 {
@@ -394,12 +404,17 @@ internal sealed class RaviaLspServer : IDisposable
         await _diagPublishLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            OpenDocument? closedDoc = _documents.TryGet(p.TextDocument.Uri, out OpenDocument existing) ? existing : null;
             CancelDiagnosticsForUri(p.TextDocument.Uri);
             _documents.Remove(p.TextDocument.Uri);
             await _transport.SendNotificationAsync(
                 "textDocument/publishDiagnostics",
                 new PublishDiagnosticsParams { Uri = p.TextDocument.Uri, Diagnostics = new List<LspDiagnostic>() },
                 ct).ConfigureAwait(false);
+            if (closedDoc is not null && !closedDoc.Parsed.Pages.IsEmpty)
+            {
+                ReschedulePeerPageDiagnosticsLocked(closedDoc, ct);
+            }
         }
         finally
         {
@@ -441,6 +456,48 @@ internal sealed class RaviaLspServer : IDisposable
         finally
         {
             _diagPublishLock.Release();
+        }
+    }
+
+    private Dictionary<string, string> SnapshotOpenDocumentTexts()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (OpenDocument d in _documents.AllOpenDocuments)
+        {
+            map[d.FilePath] = d.Text;
+        }
+
+        return map;
+    }
+
+    private static bool HavePageDirectivesChanged(OpenDocument? prior, OpenDocument current)
+    {
+        if (prior is null)
+        {
+            return !current.Parsed.Pages.IsEmpty;
+        }
+
+        if (prior.Parsed.Pages.IsEmpty && current.Parsed.Pages.IsEmpty)
+        {
+            return false;
+        }
+
+        return !PageComponentInput.FromDocument(prior.Parsed).Equals(PageComponentInput.FromDocument(current.Parsed));
+    }
+
+    private void ReschedulePeerPageDiagnosticsLocked(OpenDocument changedDoc, CancellationToken ct)
+    {
+        foreach (OpenDocument peer in _documents.AllOpenDocuments)
+        {
+            if (string.Equals(peer.Uri, changedDoc.Uri, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (string.Equals(peer.ProjectDirectory, changedDoc.ProjectDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                ScheduleDiagnosticsLocked(peer, ct);
+            }
         }
     }
 

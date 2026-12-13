@@ -26,11 +26,37 @@ public static unsafe partial class ProcessMetrics
 
     /// <summary>
     /// Returns the process's physical memory footprint in bytes (<c>TASK_VM_INFO.phys_footprint</c>
-    /// on macOS, or <see cref="Process.WorkingSet64"/> fallback on non-macOS hosts).
+    /// on macOS/iOS/MacCatalyst, or <see cref="Process.WorkingSet64"/> fallback on other hosts).
     /// </summary>
     public static ulong GetPhysicalFootprintBytes()
     {
-        if (OperatingSystem.IsMacOS())
+        if (TryGetApplePhysicalFootprintBytes(out ulong appleBytes))
+        {
+            return appleBytes;
+        }
+
+        using Process current = Process.GetCurrentProcess();
+        return (ulong)Math.Max(0L, current.WorkingSet64);
+    }
+
+    /// <summary>
+    /// Zero-GC (<c>0 B</c> managed allocation) physical memory footprint query for per-frame diagnostics HUD pills
+    /// (<c>TASK_VM_INFO.phys_footprint</c> via <c>stackalloc</c> Mach <c>task_info</c> on macOS/iOS/MacCatalyst,
+    /// and <see cref="Environment.WorkingSet"/> on Android/Linux/Windows).
+    /// </summary>
+    public static ulong GetPhysicalFootprintBytesZeroGc()
+    {
+        if (TryGetApplePhysicalFootprintBytes(out ulong appleBytes))
+        {
+            return appleBytes;
+        }
+
+        return (ulong)Math.Max(0L, Environment.WorkingSet);
+    }
+
+    private static bool TryGetApplePhysicalFootprintBytes(out ulong bytes)
+    {
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst())
         {
             byte* buffer = stackalloc byte[TaskVmInfoBufferBytes];
             uint task = MachTaskSelf();
@@ -44,11 +70,12 @@ public static unsafe partial class ProcessMetrics
 
             if (kr == 0 && count * sizeof(uint) >= PhysFootprintOffsetBytes + sizeof(ulong))
             {
-                return Unsafe.ReadUnaligned<ulong>(buffer + PhysFootprintOffsetBytes);
+                bytes = Unsafe.ReadUnaligned<ulong>(buffer + PhysFootprintOffsetBytes);
+                return true;
             }
         }
 
-        using Process current = Process.GetCurrentProcess();
-        return (ulong)Math.Max(0L, current.WorkingSet64);
+        bytes = 0UL;
+        return false;
     }
 }

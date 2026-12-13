@@ -16,6 +16,8 @@
   <Import Project="../../src/Ravia.WebView.Apple/buildTransitive/Ravia.WebView.Apple.targets" />
   <Import Project="../../src/Ravia.Camera.Apple/buildTransitive/Ravia.Camera.Apple.targets" />
   <Import Project="../../src/Ravia.Audio.Apple/buildTransitive/Ravia.Audio.Apple.targets" />
+  <Import Project="../../src/Ravia.Billing.Apple/buildTransitive/Ravia.Billing.Apple.targets" />
+  <Import Project="../../src/Ravia.PushNotifications.Apple/buildTransitive/Ravia.PushNotifications.Apple.targets" />
 
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
@@ -33,6 +35,10 @@
     <ProjectReference Include="../../src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
     <ProjectReference Include="../../src/Ravia.Audio/Ravia.Audio.csproj" />
     <ProjectReference Include="../../src/Ravia.Audio.Apple/Ravia.Audio.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
+    <ProjectReference Include="../../src/Ravia.Billing/Ravia.Billing.csproj" />
+    <ProjectReference Include="../../src/Ravia.Billing.Apple/Ravia.Billing.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
+    <ProjectReference Include="../../src/Ravia.PushNotifications/Ravia.PushNotifications.csproj" />
+    <ProjectReference Include="../../src/Ravia.PushNotifications.Apple/Ravia.PushNotifications.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 </Project>

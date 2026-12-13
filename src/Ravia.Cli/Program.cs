@@ -138,6 +138,7 @@ internal static class RaviaCliApp
             "schema" => await SchemaCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
             "mcp" => await McpCommand.RunAsync(rest, mcpInput ?? Stream.Null, mcpOutput ?? Stream.Null, stdout, stderr, ct).ConfigureAwait(false),
             "devices" => await DevicesCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
+            "analyze-size" => await AnalyzeSizeCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
             _ => await WriteUnknownCommandAsync(command, stderr).ConfigureAwait(false),
         };
     }
@@ -280,6 +281,7 @@ internal static class RaviaCliApp
         stdout.WriteLine("  assets    Generate or verify iOS, Android, and macOS app icons & launch splash screens from a single SVG");
         stdout.WriteLine("  schema    Dump machine-readable Tailwind tokens, primitives, built-in controls, and project components");
         stdout.WriteLine("  mcp       Start the BOM-free stdio MCP server bridged to a live Ravia.Diagnostics endpoint");
-        stdout.WriteLine("  devices   List desktop/iOS/Android targets and manage adb/simctl port forwarding & permissions");
+        stdout.WriteLine("  devices       List desktop/iOS/Android targets and manage adb/simctl port forwarding, permissions & OS dialogs");
+        stdout.WriteLine("  analyze-size  Inspect NativeAOT Mach-O sections, symbols, .mstat metadata, bundle assets & size-reduction hints");
     }
 }

@@ -6,9 +6,14 @@ import { InspectorSidebarProvider } from './inspectorSidebarProvider';
 import {
   DiagnosticsElementInspection,
   DiagnosticsFrameUpdatedEvent,
+  DiagnosticsMemoMissSnapshot,
+  DiagnosticsNetworkSnapshot,
   DiagnosticsNodePickedEvent,
+  DiagnosticsProfilerFramesSnapshot,
   DiagnosticsServerInfo,
   DiagnosticsStyleOverrideChangedEvent,
+  DiagnosticsVramBreakdown,
+  InspectorTabId,
   InspectorTarget,
   NodeIdentity,
   OverlayToggleState,
@@ -48,6 +53,13 @@ export class InspectorController implements vscode.Disposable {
     showMemoizationFlash: false,
     pickMode: false,
   };
+  private activeTab: InspectorTabId = 'inspector';
+  private profilerFrames: DiagnosticsProfilerFramesSnapshot | null = null;
+  private memoMisses: DiagnosticsMemoMissSnapshot | null = null;
+  private vram: DiagnosticsVramBreakdown | null = null;
+  private network: DiagnosticsNetworkSnapshot | null = null;
+  private tabRefreshTimer: NodeJS.Timeout | undefined;
+  private lastTabRefreshAt = 0;
   private animatedRefreshTimer: NodeJS.Timeout | undefined;
   private connectGen = 0;
   private disposed = false;
@@ -177,6 +189,9 @@ export class InspectorController implements vscode.Disposable {
       this.statusText = `Connected: ${this.serverInfo.applicationTitle}`;
       this.hudText = `${Math.round(this.serverInfo.logicalWidth)}×${Math.round(this.serverInfo.logicalHeight)} @${this.serverInfo.dpiScale}x`;
       await this.syncOverlayToApp();
+      if (this.activeTab !== 'inspector') {
+        await this.refreshActiveTabData(true);
+      }
       this.broadcastState();
     } catch (err) {
       if (client && client !== this.activeClient) {
@@ -206,6 +221,10 @@ export class InspectorController implements vscode.Disposable {
       clearTimeout(this.animatedRefreshTimer);
       this.animatedRefreshTimer = undefined;
     }
+    if (this.tabRefreshTimer) {
+      clearTimeout(this.tabRefreshTimer);
+      this.tabRefreshTimer = undefined;
+    }
     const client = this.activeClient;
     const tunnel = this.activeTunnel;
     this.activeClient = undefined;
@@ -214,6 +233,10 @@ export class InspectorController implements vscode.Disposable {
     this.tree = null;
     this.selectedIdentity = null;
     this.inspection = null;
+    this.profilerFrames = null;
+    this.memoMisses = null;
+    this.vram = null;
+    this.network = null;
     this.activeOverrideKeys.clear();
     this.overlay = { ...this.overlay, pickMode: false };
     this.statusText = 'Disconnected';
@@ -319,6 +342,26 @@ export class InspectorController implements vscode.Disposable {
             vscode.window.showInformationMessage('Copied Tailwind classes to clipboard.');
           }
           break;
+        case 'setActiveTab':
+          this.activeTab = msg.tab;
+          await this.refreshActiveTabData(true);
+          this.broadcastState();
+          break;
+        case 'refreshActiveTab':
+          await this.refreshActiveTabData(true);
+          break;
+        case 'resetProfiler':
+          if (this.activeClient?.isOpen) {
+            await this.activeClient.resetProfiler();
+            await this.refreshActiveTabData(true);
+          }
+          break;
+        case 'clearNetwork':
+          if (this.activeClient?.isOpen) {
+            await this.activeClient.clearNetworkRequests();
+            await this.refreshActiveTabData(true);
+          }
+          break;
       }
     } catch (err) {
       this.lastError = (err as Error).message;
@@ -369,6 +412,10 @@ export class InspectorController implements vscode.Disposable {
   private handleFrameUpdated(evt: DiagnosticsFrameUpdatedEvent): void {
     this.hudText = `F:${evt.totalPresentedFrames} · ${evt.lastFrameCpuMs.toFixed(1)}ms · N:${evt.nodeCount} · GC:${evt.lastFrameAllocatedBytes}B`;
     this.panel.postMessage({ type: 'hud', hudText: this.hudText });
+
+    if (this.activeTab !== 'inspector') {
+      this.scheduleActiveTabRefresh();
+    }
 
     if (evt.treeVersion !== this.lastTreeVersion) {
       this.lastTreeVersion = evt.treeVersion;
@@ -446,6 +493,65 @@ export class InspectorController implements vscode.Disposable {
     this.broadcastState();
   }
 
+  private scheduleActiveTabRefresh(): void {
+    const now = Date.now();
+    const elapsed = now - this.lastTabRefreshAt;
+    if (elapsed >= 300) {
+      this.lastTabRefreshAt = now;
+      void this.refreshActiveTabData(false);
+      return;
+    }
+    if (this.tabRefreshTimer) return;
+    this.tabRefreshTimer = setTimeout(() => {
+      this.tabRefreshTimer = undefined;
+      this.lastTabRefreshAt = Date.now();
+      void this.refreshActiveTabData(false);
+    }, Math.max(300 - elapsed, 50));
+  }
+
+  private async refreshActiveTabData(force: boolean): Promise<void> {
+    const client = this.activeClient;
+    if (!client?.isOpen) return;
+    if (this.activeTab === 'inspector') {
+      if (force) {
+        await this.refreshTreeFromServer();
+      }
+      return;
+    }
+
+    try {
+      if (this.activeTab === 'profiler') {
+        const [frames, misses] = await Promise.all([
+          client.getProfilerFrames(120, 0),
+          client.getMemoMisses(100, 0),
+        ]);
+        if (this.activeClient !== client) return;
+        this.profilerFrames = frames;
+        this.memoMisses = misses;
+        this.vram = frames.vram;
+      } else if (this.activeTab === 'vram') {
+        const vram = await client.getVramBreakdown();
+        if (this.activeClient !== client) return;
+        this.vram = vram;
+      } else if (this.activeTab === 'network') {
+        const network = await client.getNetworkRequests(100, 0);
+        if (this.activeClient !== client) return;
+        this.network = network;
+      }
+
+      if (this.activeClient !== client) return;
+      this.panel.postMessage({
+        type: 'profilerData',
+        profilerFrames: this.profilerFrames,
+        memoMisses: this.memoMisses,
+        vram: this.vram,
+        network: this.network,
+      });
+    } catch {
+      // Ignore disconnect races during tab polling.
+    }
+  }
+
   private broadcastState(): void {
     const connected = Boolean(this.activeClient?.isOpen);
     this.sidebarProvider.update({
@@ -473,6 +579,11 @@ export class InspectorController implements vscode.Disposable {
       themeMode: this.themeMode,
       hudText: this.hudText,
       error: this.lastError,
+      activeTab: this.activeTab,
+      profilerFrames: this.profilerFrames,
+      memoMisses: this.memoMisses,
+      vram: this.vram,
+      network: this.network,
     });
   }
 }

@@ -1,9 +1,14 @@
+using System.Net;
+using System.Text;
+using Ravia.Host;
+
 namespace Ravia.Samples.M3a;
 
 /// <inheritdoc/>
 public partial class App
 {
     private readonly ProceduralShaderViewport _shaderViewport = new();
+    private readonly HttpClient _http = new(RaviaDiagnosticsRegistry.WrapHttpHandler(new SimulatedOfflineHttpHandler()));
     private bool _isAnimating;
     private bool _dragging;
     private float _lastPointerX;
@@ -11,6 +16,9 @@ public partial class App
     private int _modeIndex;
     private int _zoomPercent = 100;
     private string _modeLabel = "Plasma";
+    private int _memoPropGeneration = 1;
+    private int _cleanTickCount;
+    private int _httpCalls;
 
     private void ToggleAnimate()
     {
@@ -74,6 +82,46 @@ public partial class App
         {
             _zoomPercent = nextPct;
             StateHasChanged();
+        }
+    }
+
+    private void TriggerCleanTick()
+    {
+        _cleanTickCount++;
+        StateHasChanged();
+    }
+
+    private void TriggerMemoMiss()
+    {
+        _memoPropGeneration++;
+        StateHasChanged();
+    }
+
+    private void SendSimulatedHttp()
+    {
+        RunAsync(async () =>
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.ravia.local/v1/profile?access_token=demo_secret_token");
+            req.Headers.TryAddWithoutValidation("Authorization", "Bearer demo_secret_bearer");
+            using HttpResponseMessage resp = await _http.SendAsync(req).ConfigureAwait(false);
+            _ = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+            _httpCalls++;
+            StateHasChanged();
+        });
+    }
+
+    private sealed class SimulatedOfflineHttpHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _ = request;
+            _ = cancellationToken;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"status\":\"ok\",\"source\":\"m3a-offline\"}", Encoding.UTF8, "application/json"),
+            };
+            response.Headers.TryAddWithoutValidation("X-Demo-Source", "Ravia.Samples.M3a");
+            return Task.FromResult(response);
         }
     }
 }

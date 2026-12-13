@@ -5,9 +5,11 @@
     <AssemblyName>Ravia.PushNotifications.Apple</AssemblyName>
     <RootNamespace>Ravia.PushNotifications.Apple</RootNamespace>
     <PackageId>Ravia.PushNotifications.Apple</PackageId>
-    <Description>Apple (macOS/iOS) APNs adapter for Ravia.PushNotifications.</Description>
+    <Description>Apple (macOS/iOS) Swift @_cdecl APNs &amp; UNUserNotificationCenter .xcframework adapter for Ravia.PushNotifications.</Description>
     <IsPackable Condition="'$(RaviaPackPushNotificationsNative)' == 'true'">true</IsPackable>
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <_RaviaPushAppleXcframework>$(MSBuildThisFileDirectory)native/build/RaviaPushNotificationsApple.xcframework</_RaviaPushAppleXcframework>
+    <RaviaAppleNativeXcframework>$(_RaviaPushAppleXcframework)</RaviaAppleNativeXcframework>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
@@ -24,4 +26,26 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Ravia.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.PushNotifications.Apple.targets" Pack="true" PackagePath="buildTransitive/Ravia.PushNotifications.Apple.targets" />
+    <None Include="buildTransitive/Ravia.PushNotifications.Apple.targets" Pack="true" PackagePath="build/Ravia.PushNotifications.Apple.targets" />
+  </ItemGroup>
+
+  <Target Name="_VerifyAndIncludeRaviaPushNotificationsAppleArtifacts"
+          BeforeTargets="_GetPackageFiles;GenerateNuspec"
+          DependsOnTargets="_RaviaEnsureAppleNativeXcframework"
+          Condition="'$(RaviaPackPushNotificationsNative)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaPushAppleXcframework)/Info.plist')"
+           Text="Missing RaviaPushNotificationsApple.xcframework at '$(_RaviaPushAppleXcframework)'. Run src/Ravia.PushNotifications.Apple/native/build-xcframework.sh first." />
+    <ItemGroup>
+      <_RaviaPushApplePackFile Remove="@(_RaviaPushApplePackFile)" />
+      <_RaviaPushApplePackFile Include="$(_RaviaPushAppleXcframework)/**/*" />
+      <None Include="@(_RaviaPushApplePackFile)"
+            Pack="true"
+            PackagePath="native/build/RaviaPushNotificationsApple.xcframework/"
+            Visible="false" />
+    </ItemGroup>
+  </Target>
+  <Import Project="../../tools/Ravia.AppleNativeBuild.targets" />
 </Project>

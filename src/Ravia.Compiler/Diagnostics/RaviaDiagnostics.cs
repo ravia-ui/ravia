@@ -11,6 +11,7 @@ internal static class RaviaDiagnostics
     private const string MotionCategory = "Ravia.Motion";
     private const string DiCategory = "Ravia.DI";
     private const string LocalizationCategory = "Ravia.Localization";
+    private const string RoutingCategory = "Ravia.Routing";
 
     public static readonly DiagnosticDescriptor RawHtmlForbidden = new(
         id: "RAV001",
@@ -284,6 +285,14 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor InvalidPageRoute = new(
+        id: "RAV061",
+        title: "Invalid @page route or navigation literal",
+        messageFormat: "Invalid @page route or navigation literal '{0}': {1}",
+        category: RoutingCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public static DiagnosticDescriptor Resolve(string id) => id switch
     {
         "RAV001" => RawHtmlForbidden,
@@ -320,6 +329,7 @@ internal static class RaviaDiagnostics
         "RAV047" => GenericComponentTypeInferenceFailed,
         "RAV048" => InvalidInheritsDirective,
         "RAV049" => InvalidRefAttribute,
+        "RAV061" => InvalidPageRoute,
         _ => SyntaxError,
     };
 }

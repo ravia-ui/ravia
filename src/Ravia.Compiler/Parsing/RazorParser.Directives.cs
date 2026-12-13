@@ -426,6 +426,11 @@ internal sealed partial class RazorParser
             AddDiag("RAV003", _inherits.Span, "Only '@using' and '@inject' directives are allowed in '_Imports.ravia' ('@inherits' is not allowed).");
         }
 
+        for (int i = 0; i < _pages.Count; i++)
+        {
+            AddDiag("RAV003", _pages[i].Span, "Only '@using' and '@inject' directives are allowed in '_Imports.ravia' ('@page' is not allowed).");
+        }
+
         for (int i = 0; i < _codeBlocks.Count; i++)
         {
             AddDiag("RAV003", new SourceSpan(_codeBlocks[i].StartOffset, 1, _codeBlocks[i].StartLine, 1), "Only '@using' and '@inject' directives are allowed in '_Imports.ravia' ('@code' is not allowed).");

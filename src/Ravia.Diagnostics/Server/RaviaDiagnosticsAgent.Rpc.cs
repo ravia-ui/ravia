@@ -55,6 +55,26 @@ public sealed partial class RaviaDiagnosticsAgent
             }
         }
 
+        // Frame timing and network request ring-buffer reads are lock-protected and served directly
+        // off the UI thread so IDE polling never contends with UI frames or long-running driver calls.
+        try
+        {
+            if (TryHandleOffUiProfilerOrNetworkRpc(req.Method, req.Params, out JsonElement offUiResult))
+            {
+                if (isNotification)
+                {
+                    return null;
+                }
+
+                var fastResp = new JsonRpcResponseEnvelope { Id = req.Id, Result = offUiResult };
+                return JsonSerializer.SerializeToUtf8Bytes(fastResp, RaviaDiagnosticsJsonContext.Default.JsonRpcResponseEnvelope);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return isNotification ? null : SerializeErrorResponse(req.Id, DiagnosticsRpcErrorCodes.InvalidParams, ex.Message);
+        }
+
         await _rpcLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -119,7 +139,13 @@ public sealed partial class RaviaDiagnosticsAgent
             case "diagnostics.setOverlay":
                 {
                     DiagnosticsOverlayOptions opts = ReadParams(rawParams, RaviaDiagnosticsJsonContext.Default.DiagnosticsOverlayOptions);
-                    await RunOnUiAsync(() => ApplyOverlayOptionsOnUi(opts), ct).ConfigureAwait(false);
+                    bool preservePerfPill = rawParams is not { ValueKind: JsonValueKind.Object } pObj ||
+                        !pObj.TryGetProperty("showPerfPill", out JsonElement ppEl) ||
+                        ppEl.ValueKind == JsonValueKind.Null;
+                    bool preserveDevMenu = rawParams is not { ValueKind: JsonValueKind.Object } dObj ||
+                        !dObj.TryGetProperty("showDevMenu", out JsonElement dmEl) ||
+                        dmEl.ValueKind == JsonValueKind.Null;
+                    await RunOnUiAsync(() => ApplyOverlayOptionsOnUi(opts, preservePerfPill, preserveDevMenu), ct).ConfigureAwait(false);
                     return ToElement(new RpcAckResult(), RaviaDiagnosticsJsonContext.Default.RpcAckResult);
                 }
 
@@ -165,6 +191,18 @@ public sealed partial class RaviaDiagnosticsAgent
 
             case "diagnostics.applySourceStylePatch":
                 return await HandleApplySourceStylePatchRpcAsync(rawParams, ct).ConfigureAwait(false);
+
+            case "profiler.getMemoMisses":
+                return await HandleGetMemoMissesRpcAsync(rawParams, ct).ConfigureAwait(false);
+
+            case "profiler.getVram":
+                return await HandleGetVramRpcAsync(ct).ConfigureAwait(false);
+
+            case "profiler.reset":
+                return await HandleProfilerResetRpcAsync(ct).ConfigureAwait(false);
+
+            case "network.clear":
+                return HandleNetworkClearRpc();
 
             case "driver.getTree":
                 {
@@ -576,9 +614,16 @@ public sealed partial class RaviaDiagnosticsAgent
     private static bool IsComponentMemoized(ComponentHost host, uint componentId) =>
         componentId != 0 && host.IsComponentSubtreeMemoized(new ComponentId(componentId));
 
-    private void ApplyOverlayOptionsOnUi(DiagnosticsOverlayOptions opts)
+    private void ApplyOverlayOptionsOnUi(
+        DiagnosticsOverlayOptions opts,
+        bool preservePerfPill = false,
+        bool preserveDevMenu = false)
     {
-        _overlayOptions = opts;
+        _overlayOptions = opts with
+        {
+            ShowPerfPill = preservePerfPill ? _overlayOptions.ShowPerfPill : opts.ShowPerfPill,
+            ShowDevMenu = preserveDevMenu ? _overlayOptions.ShowDevMenu : opts.ShowDevMenu,
+        };
         if (opts.InspectedTarget is { } target)
         {
             if (target.Kind == UiTargetKind.Point)

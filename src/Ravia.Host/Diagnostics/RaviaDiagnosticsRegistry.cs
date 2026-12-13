@@ -62,14 +62,60 @@ public interface IRaviaDiagnosticsSession : IDisposable
     bool IsPickModeActive { get; }
 
     /// <summary>
+    /// <c>true</c> while at least one diagnostics client or overlay is actively recording per-frame phase
+    /// and memoization profiling telemetry (<c>false</c> when detached so zero extra layout passes run).
+    /// </summary>
+    bool IsProfilerRecording => false;
+
+    /// <summary>
+    /// <c>true</c> when the active diagnostics overlay requires laid-out app element bounding boxes
+    /// before <see cref="AppendOverlay"/> executes (Box-Model, Tap-to-Pick, or Memoization-Flash).
+    /// </summary>
+    bool NeedsPreOverlayLayoutBoxes => IsOverlayActive;
+
+    /// <summary>
     /// Intercepts host key-down events (e.g., <see cref="KeyCode.F12"/> to toggle overlay / Tap-to-Pick on desktop).
     /// </summary>
     bool HandleKeyDown(KeyCode key, KeyModifiers modifiers, FrameLoopController controller);
 
     /// <summary>
+    /// Intercepts host key-down events with key-repeat awareness (e.g., ignoring key-repeat on <c>Cmd+Shift+D</c>).
+    /// </summary>
+    bool HandleKeyDown(KeyCode key, KeyModifiers modifiers, bool isRepeat, FrameLoopController controller) =>
+        HandleKeyDown(key, modifiers, controller);
+
+    /// <summary>
+    /// Intercepts raw multi-touch events for on-device diagnostics gestures (e.g., 3-finger long-press Dev Menu, 0 B GC).
+    /// Returns <c>true</c> when the diagnostics gesture triggered and active app touch gestures should reset.
+    /// </summary>
+    bool InterceptTouchEvent(in TouchInputEvent e, FrameLoopController controller)
+    {
+        _ = e;
+        _ = controller;
+        return false;
+    }
+
+    /// <summary>
+    /// Advances any active demand-driven diagnostics gesture timer (e.g., 3-finger hold) by <paramref name="deltaTimeSeconds"/> (0 B GC).
+    /// Returns <c>true</c> when the gesture fired and active app touch gestures should reset.
+    /// </summary>
+    bool TickDiagnosticsGesture(float deltaTimeSeconds, FrameLoopController controller)
+    {
+        _ = deltaTimeSeconds;
+        _ = controller;
+        return false;
+    }
+
+    /// <summary>Remaining seconds until the active diagnostics gesture timer fires, or <c>-1</c> when idle (0% idle CPU).</summary>
+    float NextDiagnosticsGestureDelaySeconds => -1f;
+
+    /// <summary>
     /// Intercepts pointer hover/click events while <see cref="IsPickModeActive"/> is <c>true</c> (0 B GC).
     /// </summary>
     bool InterceptPointerEvent(in PointerInputEvent e, FrameLoopController controller, FrameArena arena);
+
+    /// <summary>Notifies the diagnostics session when host pointer interaction is cancelled so overlay latches reset (0 B GC).</summary>
+    void OnPointerCancel() { }
 
     /// <summary>
     /// Appends the single-pass diagnostics <see cref="StyleFlags.OverlayPortal"/> into <paramref name="builder"/>
@@ -97,6 +143,7 @@ public static class RaviaDiagnosticsRegistry
         !AppContext.TryGetSwitch("Ravia.Diagnostics.IsSupported", out bool isEnabled) || isEnabled;
 
     private static Func<FrameLoopController, IDiagnosticsHostDispatcher, RaviaDiagnosticsHostOptions, IRaviaDiagnosticsSession?>? s_factory;
+    private static Func<HttpMessageHandler, HttpMessageHandler>? s_httpHandlerWrapper;
 
     /// <summary>
     /// Compile-time trimmable feature switch (<c>Ravia.Diagnostics.IsSupported</c>). Defaults to <c>true</c> in
@@ -110,6 +157,32 @@ public static class RaviaDiagnosticsRegistry
         Func<FrameLoopController, IDiagnosticsHostDispatcher, RaviaDiagnosticsHostOptions, IRaviaDiagnosticsSession?>? factory)
     {
         Volatile.Write(ref s_factory, factory);
+    }
+
+    /// <summary>
+    /// Registers the optional HTTP inspector handler wrapper supplied by <c>Ravia.Diagnostics</c> in
+    /// <c>Debug</c> / <c>EnableRaviaDiagnostics=true</c> builds.
+    /// </summary>
+    public static void RegisterHttpHandlerWrapper(Func<HttpMessageHandler, HttpMessageHandler>? wrapper)
+    {
+        Volatile.Write(ref s_httpHandlerWrapper, wrapper);
+    }
+
+    /// <summary>
+    /// Wraps <paramref name="inner"/> with the active debug HTTP network inspector handler when
+    /// <see cref="IsSupported"/> is <c>true</c> and a wrapper is registered; constant-folds to
+    /// <c>return inner;</c> with <c>0 B</c> overhead in Release NativeAOT builds.
+    /// </summary>
+    public static HttpMessageHandler WrapHttpHandler(HttpMessageHandler inner)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        if (!IsSupported)
+        {
+            return inner;
+        }
+
+        Func<HttpMessageHandler, HttpMessageHandler>? wrapper = Volatile.Read(ref s_httpHandlerWrapper);
+        return wrapper is null ? inner : wrapper(inner);
     }
 
     /// <summary>

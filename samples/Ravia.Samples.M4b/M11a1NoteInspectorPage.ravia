@@ -1,0 +1,88 @@
+@page "/typed-routes/notes/{NoteId:int}"
+@page "/typed-routes/notes/{NoteId:int}/revisions/{RevisionId:guid}"
+@attribute [RouteOptions(ParentPath = "/typed-routes", BranchId = "typed-routes")]
+@inject IAppInfoService InjectedAppInfo
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<Col Class="flex-1 p-6 gap-3">
+    <Text Class="text-xl font-bold text-primary">@($"Note #{NoteId} — {ModeLabel}")</Text>
+    <Text Class="text-sm text-secondary">@($"Ctor DI: {_ctorAppInfo.AppName} | @inject: {InjectedAppInfo.RuntimeMode}")</Text>
+    <Text Class="text-sm text-secondary">@($"Tag: {Tag ?? "none"} | Highlight: {(Highlight ? "true" : "false")} | HasRev: {(RevisionId.HasValue ? "true" : "false")} | Code: {Code?.Number ?? -1}")</Text>
+
+    <Row Class="gap-2">
+        <Button Class="px-3 py-2 rounded-lg bg-surface-elevated" OnClick="OnBack">
+            <Text Class="text-sm font-semibold text-primary">Back to Typed Routes</Text>
+        </Button>
+        <Button Class="px-3 py-2 rounded-lg bg-accent" OnClick="OnToggleHighlight">
+            <Text Class="text-sm font-semibold text-primary">Toggle Highlight</Text>
+        </Button>
+    </Row>
+</Col>
+
+@code {
+    private readonly IAppInfoService _ctorAppInfo;
+
+    /// <summary>Initializes the note inspector via compile-time zero-reflection Constructor DI.</summary>
+    public M11a1NoteInspectorPage(IAppInfoService appInfo)
+    {
+        _ctorAppInfo = appInfo;
+    }
+
+    /// <summary>Cascaded navigator provided by NavHost.</summary>
+    [CascadingParameter] public INavigator? Navigator { get; set; }
+
+    /// <summary>Required integer path parameter.</summary>
+    [Parameter] public int NoteId { get; set; }
+
+    /// <summary>Optional revision GUID bound on the second <c>@page</c> directive.</summary>
+    [Parameter] public Guid? RevisionId { get; set; }
+
+    /// <summary>Optional tag query parameter.</summary>
+    [Parameter, SupplyParameterFromQuery] public string? Tag { get; set; }
+
+    /// <summary>Optional view mode query parameter with explicit key <c>mode</c>.</summary>
+    [Parameter, SupplyParameterFromQuery(Name = "mode")] public M11a1NoteViewMode ViewMode { get; set; } = M11a1NoteViewMode.Preview;
+
+    /// <summary>Optional boolean highlight query parameter.</summary>
+    [Parameter, SupplyParameterFromQuery] public bool Highlight { get; set; }
+
+    /// <summary>Optional custom <c>ISpanParsable&lt;T&gt;</c> nullable query parameter.</summary>
+    [Parameter, SupplyParameterFromQuery] public M11a1ShortCode? Code { get; set; }
+
+    private string ModeLabel => ViewMode switch
+    {
+        M11a1NoteViewMode.Edit => "Edit",
+        M11a1NoteViewMode.Audit => "Audit",
+        _ => "Preview",
+    };
+
+    /// <summary>Last mounted instance captured during <see cref="OnInitialized"/> for deterministic AOT self-check.</summary>
+    internal static M11a1NoteInspectorPage? LastInitializedInstance { get; set; }
+
+    /// <summary>Exposes constructor-injected service name for deterministic AOT self-check.</summary>
+    internal string CtorAppName => _ctorAppInfo.AppName;
+
+    /// <summary>Exposes <c>@inject</c> runtime mode for deterministic AOT self-check.</summary>
+    internal string InjectedRuntimeMode => InjectedAppInfo.RuntimeMode;
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => LastInitializedInstance = this;
+
+    /// <inheritdoc />
+    public override void OnUnmount()
+    {
+        if (ReferenceEquals(LastInitializedInstance, this))
+        {
+            LastInitializedInstance = null;
+        }
+    }
+
+    private void OnBack() => Navigator?.NavigateBack();
+
+    private void OnToggleHighlight()
+    {
+        Highlight = !Highlight;
+        StateHasChanged();
+    }
+}

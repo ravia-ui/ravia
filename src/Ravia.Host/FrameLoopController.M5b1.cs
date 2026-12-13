@@ -24,7 +24,25 @@ public sealed partial class FrameLoopController
     public bool HasActiveDrag => _scene.HasActiveDrag;
 
     /// <summary>Remaining seconds until the next demand-driven gesture timer fires, or <c>-1</c> when idle.</summary>
-    public float NextGestureTimerDelaySeconds => _scene.NextGestureTimerDelaySeconds;
+    public float NextGestureTimerDelaySeconds
+    {
+        get
+        {
+            float sceneDelay = _scene.NextGestureTimerDelaySeconds;
+            if (!RaviaDiagnosticsRegistry.IsSupported || _diagnosticsSession is null)
+            {
+                return sceneDelay;
+            }
+
+            float diagDelay = _diagnosticsSession.NextDiagnosticsGestureDelaySeconds;
+            if (diagDelay < 0f)
+            {
+                return sceneDelay;
+            }
+
+            return sceneDelay < 0f ? diagDelay : MathF.Min(sceneDelay, diagDelay);
+        }
+    }
 
     /// <summary>Registers a host callback invoked whenever <see cref="CurrentCursor"/> transitions (0 B steady-state GC).</summary>
     public void SetCursorChangedHandler(Action<CursorStyle>? handler) => _onCursorChanged = handler;
@@ -61,9 +79,19 @@ public sealed partial class FrameLoopController
     public bool HasMatchingShortcut(KeyCode key, KeyModifiers modifiers, bool isRepeat = false) =>
         _scene.HasMatchingShortcut(key, modifiers, isRepeat, _arena);
 
-    /// <summary>Advances demand-driven gesture timers (<c>OnLongPress</c>, long-press drag) by <paramref name="deltaTimeSeconds"/>.</summary>
+    /// <summary>Advances demand-driven gesture timers (<c>OnLongPress</c>, long-press drag, diagnostics 3-finger hold) by <paramref name="deltaTimeSeconds"/>.</summary>
     public bool TickGestureTimers(float deltaTimeSeconds)
     {
+        bool diagTriggered = false;
+        if (RaviaDiagnosticsRegistry.IsSupported && _diagnosticsSession is not null)
+        {
+            diagTriggered = _diagnosticsSession.TickDiagnosticsGesture(deltaTimeSeconds, this);
+            if (diagTriggered)
+            {
+                CancelActiveTouchForDiagnostics();
+            }
+        }
+
         SceneInvalidation invalidation = default;
         bool handled = _scene.TickGestureTimers(_arena, deltaTimeSeconds, ref invalidation);
         MergeInvalidation(in invalidation);
@@ -72,7 +100,7 @@ public sealed partial class FrameLoopController
             SyncCursorAt(_lastPointerX, _lastPointerY);
         }
 
-        return handled;
+        return diagTriggered || handled;
     }
 
     /// <summary>Re-evaluates and applies the desktop cursor at (<paramref name="logicalX"/>, <paramref name="logicalY"/>).</summary>

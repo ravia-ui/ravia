@@ -1,9 +1,11 @@
 <Project>
   <PropertyGroup>
+    <!-- In-repo builds: the referenced Ravia.Camera.Android project builds the .aar before this app packages it. -->
+    <_RaviaCameraAndroidInRepo Condition="'$(RaviaSkipAndroidNativeBuild)' != 'true' and !$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(MSBuildThisFileDirectory)../native/build-aar.sh')">true</_RaviaCameraAndroidInRepo>
     <_RaviaCameraAndroidAar>$(MSBuildThisFileDirectory)../native/build/outputs/aar/ravia-camera-android-release.aar</_RaviaCameraAndroidAar>
   </PropertyGroup>
 
-  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and Exists('$(_RaviaCameraAndroidAar)')">
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and ('$(_RaviaCameraAndroidInRepo)' == 'true' or Exists('$(_RaviaCameraAndroidAar)'))">
     <AndroidLibrary Include="$(_RaviaCameraAndroidAar)" Bind="false" />
   </ItemGroup>
 

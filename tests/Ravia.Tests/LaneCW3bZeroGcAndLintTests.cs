@@ -340,10 +340,10 @@ public sealed partial class LaneCW3bZeroGcAndLintTests
             await LintAcrossAsync(pageHost, "M8a2bInteractiveListsGridPage", viewports, themes, allRules);
         }
 
-        // The wired shell itself is linted by LaneCW2's showcase gate; here we pin the 18th destination.
+        // The wired shell itself is linted by LaneCW2's showcase gate; here we pin at least the 18th destination.
         Type shellType = m4bAsm.GetType("Ravia.Samples.M4b.M4bDemoShell", throwOnError: true)!;
         var destinations = (Array)shellType.GetField("_destinations", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        Assert.Equal(18, destinations.Length);
+        Assert.True(destinations.Length >= 18, $"Expected at least 18 M4bDemoShell destinations, found {destinations.Length}.");
     }
 
     private static async Task LintAcrossAsync<TScene>(

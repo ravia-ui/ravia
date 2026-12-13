@@ -10,6 +10,7 @@
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
     <_RaviaCameraAndroidAar>$(MSBuildThisFileDirectory)native/build/outputs/aar/ravia-camera-android-release.aar</_RaviaCameraAndroidAar>
+    <RaviaAndroidNativeAar>$(_RaviaCameraAndroidAar)</RaviaAndroidNativeAar>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,7 +32,7 @@
     <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="buildTransitive/Ravia.Camera.Android.targets" />
     <None Include="buildTransitive/Ravia.Camera.Android.targets" Pack="true" PackagePath="build/Ravia.Camera.Android.targets" />
     <None Include="$(_RaviaCameraAndroidAar)"
-          Condition="'$(RaviaPackCameraNative)' == 'true' and Exists('$(_RaviaCameraAndroidAar)')"
+          Condition="'$(RaviaPackCameraNative)' == 'true'"
           Pack="true"
           PackagePath="native/build/outputs/aar/ravia-camera-android-release.aar"
           Visible="false" />
@@ -43,4 +44,5 @@
     <Error Condition="!Exists('$(_RaviaCameraAndroidAar)')"
            Text="Missing ravia-camera-android-release.aar at '$(_RaviaCameraAndroidAar)'. Run src/Ravia.Camera.Android/native/build-aar.sh release first." />
   </Target>
+  <Import Project="../../tools/Ravia.AndroidNativeBuild.targets" />
 </Project>

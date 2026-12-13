@@ -149,6 +149,12 @@ public interface IAppleHostHooks
 
     /// <summary>Sets or clears <c>NSURLIsExcludedFromBackupKey</c> on <paramref name="path"/>.</summary>
     bool TrySetExcludeFromBackup(string path, bool exclude);
+
+    /// <summary>Returns and clears a cold-launch remote notification JSON payload captured before UI mount, or <c>null</c>.</summary>
+    string? TakeInitialRemoteNotificationPayload() => null;
+
+    /// <summary>Returns a defensive copy of the most recently received APNs device token bytes, or <c>null</c>.</summary>
+    byte[]? LastRemoteNotificationToken => null;
 }
 
 /// <summary>
@@ -164,6 +170,8 @@ public sealed class AppleHostHooksCoordinator : IDeepLinkHostSource, IDisposable
     private readonly List<Func<string, Action, bool>> _backgroundSessionHandlers = new();
     private readonly List<Action<DeepLinkEvent>> _deepLinkObservers = new();
     private Uri? _initialOpenUrl;
+    private string? _initialRemoteNotificationPayload;
+    private byte[]? _lastRemoteNotificationToken;
     private bool _disposed;
 
     /// <inheritdoc />
@@ -175,6 +183,50 @@ public sealed class AppleHostHooksCoordinator : IDeepLinkHostSource, IDisposable
             {
                 return _initialOpenUrl;
             }
+        }
+    }
+
+    /// <summary>Returns a defensive copy of the most recently received APNs device token bytes, or <c>null</c>.</summary>
+    public byte[]? LastRemoteNotificationToken
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _lastRemoteNotificationToken is { Length: > 0 } token
+                    ? (byte[])token.Clone()
+                    : null;
+            }
+        }
+    }
+
+    /// <summary>Captures a cold-launch remote notification JSON payload prior to UI mount without overwriting an earlier payload.</summary>
+    public void CaptureInitialRemoteNotification(string payloadJson)
+    {
+        if (string.IsNullOrWhiteSpace(payloadJson))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _initialRemoteNotificationPayload ??= payloadJson;
+        }
+    }
+
+    /// <summary>Returns and clears any buffered cold-launch remote notification JSON payload.</summary>
+    public string? TakeInitialRemoteNotificationPayload()
+    {
+        lock (_lock)
+        {
+            string? payload = _initialRemoteNotificationPayload;
+            _initialRemoteNotificationPayload = null;
+            return payload;
         }
     }
 
@@ -337,6 +389,18 @@ public sealed class AppleHostHooksCoordinator : IDeepLinkHostSource, IDisposable
     /// <summary>Notifies registered APNs handlers of a device token.</summary>
     public void DispatchRemoteNotificationRegistration(ReadOnlySpan<byte> deviceToken)
     {
+        if (!deviceToken.IsEmpty)
+        {
+            byte[] copy = deviceToken.ToArray();
+            lock (_lock)
+            {
+                if (!_disposed)
+                {
+                    _lastRemoteNotificationToken = copy;
+                }
+            }
+        }
+
         IAppleRemoteNotificationHandler[] handlers = SnapshotHandlers(_remoteNotificationHandlers);
         for (int i = 0; i < handlers.Length; i++)
         {
@@ -395,6 +459,8 @@ public sealed class AppleHostHooksCoordinator : IDeepLinkHostSource, IDisposable
             }
 
             _disposed = true;
+            _initialRemoteNotificationPayload = null;
+            _lastRemoteNotificationToken = null;
             _openUrlHandlers.Clear();
             _userActivityHandlers.Clear();
             _remoteNotificationHandlers.Clear();

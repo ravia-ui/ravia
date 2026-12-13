@@ -4,12 +4,16 @@ import {
   DiagnosticsActiveOverrideInfo,
   DiagnosticsElementInspection,
   DiagnosticsFrameUpdatedEvent,
+  DiagnosticsMemoMissSnapshot,
+  DiagnosticsNetworkSnapshot,
   DiagnosticsNodePickedEvent,
   DiagnosticsOverlayOptions,
+  DiagnosticsProfilerFramesSnapshot,
   DiagnosticsServerInfo,
   DiagnosticsStyleOverrideChangedEvent,
   DiagnosticsSubscribeOptions,
   DiagnosticsSubscriptionResult,
+  DiagnosticsVramBreakdown,
   StyleOverridePatch,
   UiTarget,
   UiTreeSnapshot,
@@ -177,6 +181,30 @@ export class DiagnosticsClient extends EventEmitter {
 
   unsubscribe(events?: string[]): Promise<DiagnosticsSubscriptionResult> {
     return this.call<DiagnosticsSubscriptionResult>('diagnostics.unsubscribe', { events });
+  }
+
+  getProfilerFrames(limit = 120, sinceSequence = 0): Promise<DiagnosticsProfilerFramesSnapshot> {
+    return this.call<DiagnosticsProfilerFramesSnapshot>('profiler.getFrames', { limit, sinceSequence });
+  }
+
+  getMemoMisses(limit = 100, sinceSequence = 0): Promise<DiagnosticsMemoMissSnapshot> {
+    return this.call<DiagnosticsMemoMissSnapshot>('profiler.getMemoMisses', { limit, sinceSequence });
+  }
+
+  getVramBreakdown(): Promise<DiagnosticsVramBreakdown> {
+    return this.call<DiagnosticsVramBreakdown>('profiler.getVram');
+  }
+
+  resetProfiler(): Promise<void> {
+    return this.call<unknown>('profiler.reset').then(() => undefined);
+  }
+
+  getNetworkRequests(limit = 100, sinceSequence = 0): Promise<DiagnosticsNetworkSnapshot> {
+    return this.call<DiagnosticsNetworkSnapshot>('network.getRequests', { limit, sinceSequence });
+  }
+
+  clearNetworkRequests(): Promise<void> {
+    return this.call<unknown>('network.clear').then(() => undefined);
   }
 
   call<T>(method: string, params?: unknown): Promise<T> {

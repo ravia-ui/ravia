@@ -10,7 +10,9 @@
                 Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">Camera</Button>
         <Button OnClick="@ShowAudio" AriaLabel="Media Lab Audio Tab"
                 Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">Audio</Button>
-        <Text Class="text-xs text-secondary truncate">@(_tab == 1 ? "Camera capture" : _tab == 2 ? "Audio" : "WebView overlay")</Text>
+        <Button OnClick="@ShowStore" AriaLabel="Media Lab Store Tab"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">Store</Button>
+        <Text Class="text-xs text-secondary truncate">@(_tab == 1 ? "Camera capture" : _tab == 2 ? "Audio" : _tab == 3 ? "Store & Push" : "WebView overlay")</Text>
     </Row>
     @if (_tab == 1)
     {
@@ -19,6 +21,10 @@
     else if (_tab == 2)
     {
         <MediaLabAudio />
+    }
+    else if (_tab == 3)
+    {
+        <MediaLabStore />
     }
     else
     {

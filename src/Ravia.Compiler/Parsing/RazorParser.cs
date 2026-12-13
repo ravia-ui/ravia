@@ -52,7 +52,8 @@ internal sealed partial class RazorParser
             EquatableArray<RazorInjectDirective>.FromList(parser._injects),
             isImports,
             EquatableArray<RazorTypeParamDirective>.FromList(parser._typeParams),
-            parser._inherits);
+            parser._inherits,
+            EquatableArray<RazorPageDirective>.FromList(parser._pages));
     }
 
     private List<RazorNode> ParseNodes(bool stopOnCloseBrace, string? parentTag)
@@ -201,6 +202,9 @@ internal sealed partial class RazorParser
                 return true;
             case "inherits":
                 ParseInheritsDirective(start, line, col);
+                return true;
+            case "page":
+                ParsePageDirective(start, line, col);
                 return true;
             case "code":
                 ParseCodeBlock(start, line, col);

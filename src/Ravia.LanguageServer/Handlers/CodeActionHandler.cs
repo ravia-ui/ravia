@@ -16,7 +16,9 @@ internal static class CodeActionHandler
         for (int i = 0; i < request.Context.Diagnostics.Count; i++)
         {
             LspDiagnostic diag = request.Context.Diagnostics[i];
-            if (!string.Equals(diag.Code, "RAV010", StringComparison.Ordinal))
+            bool isTailwind = string.Equals(diag.Code, "RAV010", StringComparison.Ordinal);
+            bool isPageRoute = string.Equals(diag.Code, "RAV061", StringComparison.Ordinal);
+            if (!isTailwind && !isPageRoute)
             {
                 continue;
             }
@@ -26,17 +28,24 @@ internal static class CodeActionHandler
                 continue;
             }
 
-            // Preserve any existing variant prefix (e.g. `hover:bg-acccent` -> `hover:bg-accent`).
             int startOff = document.Positions.GetOffset(diag.Range.Start);
             int endOff = document.Positions.GetOffset(diag.Range.End);
             string currentText = endOff > startOff && endOff <= document.Text.Length
                 ? document.Text.Substring(startOff, endOff - startOff)
                 : string.Empty;
             string replacement = suggestedBase;
-            int colonIdx = currentText.IndexOf(':');
-            if (colonIdx > 0 && suggestedBase.IndexOf(':') < 0)
+            if (isTailwind)
             {
-                replacement = currentText.Substring(0, colonIdx + 1) + suggestedBase;
+                // Preserve any existing Tailwind variant prefix (e.g. `hover:bg-acccent` -> `hover:bg-accent`).
+                int colonIdx = currentText.IndexOf(':');
+                if (colonIdx > 0 && suggestedBase.IndexOf(':') < 0)
+                {
+                    replacement = currentText.Substring(0, colonIdx + 1) + suggestedBase;
+                }
+            }
+            else if (isPageRoute)
+            {
+                replacement = FormatRouteQuickFixReplacement(currentText, suggestedBase);
             }
 
             actions.Add(new LspCodeAction
@@ -78,5 +87,37 @@ internal static class CodeActionHandler
 
         suggested = string.Empty;
         return false;
+    }
+
+    internal static string FormatRouteQuickFixReplacement(string currentText, string suggestedRoute)
+    {
+        string prefix = string.Empty;
+        string suffix = string.Empty;
+        string inner = currentText;
+
+        if (inner.Length >= 3 && inner[0] == '@' && inner[1] == '"' && inner[inner.Length - 1] == '"')
+        {
+            prefix = "@\"";
+            suffix = "\"";
+            inner = inner.Substring(2, inner.Length - 3);
+        }
+        else if (inner.Length >= 2 && inner[0] == '"' && inner[inner.Length - 1] == '"')
+        {
+            prefix = "\"";
+            suffix = "\"";
+            inner = inner.Substring(1, inner.Length - 2);
+        }
+
+        // Preserve any existing ?query or #fragment tail on the original route literal.
+        int qIdx = inner.IndexOf('?');
+        int hashIdx = inner.IndexOf('#');
+        int tailIdx = qIdx >= 0 && hashIdx >= 0
+            ? Math.Min(qIdx, hashIdx)
+            : (qIdx >= 0 ? qIdx : hashIdx);
+        string tail = tailIdx >= 0 && suggestedRoute.IndexOf('?') < 0 && suggestedRoute.IndexOf('#') < 0
+            ? inner.Substring(tailIdx)
+            : string.Empty;
+
+        return prefix + suggestedRoute + tail + suffix;
     }
 }

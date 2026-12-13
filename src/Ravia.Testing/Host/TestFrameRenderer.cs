@@ -251,6 +251,18 @@ internal sealed unsafe class TestFrameRenderer : IFrameRenderer, IDisposable
         return ok;
     }
 
+    public bool TryGetImageCacheStats(out RaviaImageCacheStats stats)
+    {
+        if (_disposed || _headless is null)
+        {
+            stats = default;
+            return false;
+        }
+
+        stats = _headless.GetImageCacheStats();
+        return true;
+    }
+
     private void RecreateHeadlessRenderer(uint width, uint height)
     {
         RaviaHeadlessRenderer? old = _headless;

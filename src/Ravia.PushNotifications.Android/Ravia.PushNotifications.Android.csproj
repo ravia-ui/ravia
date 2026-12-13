@@ -5,10 +5,12 @@
     <AssemblyName>Ravia.PushNotifications.Android</AssemblyName>
     <RootNamespace>Ravia.PushNotifications.Android</RootNamespace>
     <PackageId>Ravia.PushNotifications.Android</PackageId>
-    <Description>Bare-Activity Android Firebase Cloud Messaging (firebase-messaging) Kotlin .aar adapter for Ravia.PushNotifications.</Description>
+    <Description>Bare-Activity Android Firebase Cloud Messaging (firebase-messaging) Kotlin .aar adapter for Ravia.PushNotifications (zero AndroidX UI, zero Microsoft.Maui.Controls).</Description>
     <IsPackable Condition="'$(RaviaPackPushNotificationsNative)' == 'true'">true</IsPackable>
     <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
     <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+    <_RaviaPushAndroidAar>$(MSBuildThisFileDirectory)native/build/outputs/aar/ravia-push-android-release.aar</_RaviaPushAndroidAar>
+    <RaviaAndroidNativeAar>$(_RaviaPushAndroidAar)</RaviaAndroidNativeAar>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,4 +19,30 @@
     <ProjectReference Include="../Ravia.PushNotifications/Ravia.PushNotifications.csproj" />
     <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
   </ItemGroup>
+
+  <!-- The Kotlin .aar is consumed by apps via buildTransitive (Bind=false); never auto-bind gradle outputs here. -->
+  <ItemGroup>
+    <AndroidLibrary Remove="native/**" />
+    <AndroidJavaLibrary Remove="native/**" />
+    <AndroidAarLibrary Remove="native/**" />
+    <None Remove="native/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.PushNotifications.Android.targets" Pack="true" PackagePath="buildTransitive/Ravia.PushNotifications.Android.targets" />
+    <None Include="buildTransitive/Ravia.PushNotifications.Android.targets" Pack="true" PackagePath="build/Ravia.PushNotifications.Android.targets" />
+    <None Include="$(_RaviaPushAndroidAar)"
+          Condition="'$(RaviaPackPushNotificationsNative)' == 'true'"
+          Pack="true"
+          PackagePath="native/build/outputs/aar/ravia-push-android-release.aar"
+          Visible="false" />
+  </ItemGroup>
+
+  <Target Name="_VerifyRaviaPushNotificationsAndroidArtifacts"
+          BeforeTargets="GenerateNuspec"
+          Condition="'$(RaviaPackPushNotificationsNative)' == 'true'">
+    <Error Condition="!Exists('$(_RaviaPushAndroidAar)')"
+           Text="Missing ravia-push-android-release.aar at '$(_RaviaPushAndroidAar)'. Run src/Ravia.PushNotifications.Android/native/build-aar.sh release first." />
+  </Target>
+  <Import Project="../../tools/Ravia.AndroidNativeBuild.targets" />
 </Project>
