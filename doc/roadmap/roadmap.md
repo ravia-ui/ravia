@@ -356,7 +356,7 @@ Every slice and milestone must satisfy the repository quality gates from [`AGENT
 
 **Done when:** A freshly scaffolded `dotnet new ravia` app contains **zero `Platforms/` boilerplate**, declares `@page` routes + `<RaviaPermission>` / `<RaviaDeepLink>` items declaratively with compile-time `RAV060`/`RAV061` validation and `Routes.*` helpers, cross-fades `ThumbHash` `<Image>` placeholders at `0 B` GC, embeds a local `ravia-asset://` `<WebView>` widget with typed `JsonTypeInfo<T>` messages, authors a federated Swift/Kotlin plugin via `[RaviaNativeModule]` with zero hand-written `unsafe` C-ABI/JNI glue, and packages across macOS, iOS, and Android via `ravia package`.
 
-*Status: 🟡 **In progress** ([`milestones/m11.md`](milestones/m11.md) & [`lanes/`](lanes/README.md) — `M11a.1` `B4` (`fbe8df2`), `M11b` `E4a` (`e4d1340`), and `M11d` `A4` (`e4d1340`) ✅ shipped on `main`; Wave 4B (`C4` + `D4a` + `B5`/`E4b`) next).*
+*Status: 🟡 **In progress** ([`milestones/m11.md`](milestones/m11.md) & [`lanes/`](lanes/README.md) — `M11a.1` `B4` (`fbe8df2`), `M11b` `E4a` (`e4d1340`), `M11d` `A4` (`e4d1340`), `M11a.2` `C4` (`23cd3cb`), `M11c` `D4a` (`23cd3cb`), and `M11e.1` `B5` (`23cd3cb`) ✅ shipped on `main`; Wave 4C (`D4b` + `E4b`), then `D4c` next).*
 
 ---
 
