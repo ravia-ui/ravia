@@ -1,0 +1,34 @@
+---
+title: Ravia.Three — 3D with the three.js API
+description: "Ravia.Three brings the three.js r186 API to C# and NativeAOT: the same class names, argument order and defaults, a GPU renderer written in Rust, and zero managed allocations per frame."
+---
+
+`Ravia.Three` is Ravia's 3D package. It follows the **three.js r186** API: if you know `THREE.Mesh`, `PerspectiveCamera` or `BoxGeometry`, you already know the Ravia names. Members use C# PascalCase, and arguments keep the three.js order and defaults. Rendering runs in the native `ravia_three` engine (wgpu), so there is no browser or WebView.
+
+## Status
+
+`Ravia.Three` ships in steps. This page tracks what you can use today.
+
+| Area | Status |
+|---|---|
+| Math: vectors, matrices, quaternions, Euler angles, `Color`, `Box3`, `Sphere`, `Ray`, `Plane`, `Frustum`, `Triangle`, `MathUtils` | Available (`F1a`) |
+| Scene graph: `Object3D`, `Group`, `Scene`, `Mesh`, `Layers` | Available (`F1a`) |
+| Cameras: `PerspectiveCamera`, `OrthographicCamera` | Available (`F1a`) |
+| Geometry: `BufferGeometry`, `BufferAttribute`, and 15 primitives from `BoxGeometry` to `DodecahedronGeometry` | Available (`F1a`) |
+| Materials: `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial` (properties only) | Available (`F1a`) |
+| GPU renderer, `<ThreeView>`, frame loop | Coming next (`F1b`) |
+| Declarative `<ThreeCanvas>` (React Three Fiber style) | After the renderer (`F1c`) |
+| Lights, PBR materials, textures, shadows; glTF; raycasting and controls | Later `M10` milestones |
+
+Until the renderer lands, the `ProjectedWireframes` route in the M10 sample shows the API working: it builds each primitive, rotates it, projects its edges with a `PerspectiveCamera`, and draws them on a 2D `<Canvas>`.
+
+## How it is tested
+
+- The three.js r186 unit tests for math, `Object3D`, `Layers`, `BufferAttribute`, `BufferGeometry` and the geometries are ported to xUnit.
+- A Node script runs the real `three@0.186.0` and records reference results: matrix operations, colour parsing, camera projections and frustums, object hierarchies, and the vertex data of every primitive. Ravia's tests compare against those numbers.
+- Frame-path methods are checked to allocate **0 bytes**. One test updates a 1,000-object scene, moves the camera, culls against the frustum and sets colours on every frame without a single managed allocation.
+
+## Next steps
+
+- [Coming from three.js](/three/threejs-to-ravia/) lists the places where C# makes Ravia differ from JavaScript.
+- The full symbol-by-symbol status is in the API coverage matrix (`doc/roadmap/three-api-coverage.md` in the repository).

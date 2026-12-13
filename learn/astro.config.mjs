@@ -100,6 +100,13 @@ export default defineConfig({
           ],
         },
         {
+          label: '3D (Ravia.Three)',
+          items: [
+            { label: 'Ravia.Three overview', slug: 'three' },
+            { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
+          ],
+        },
+        {
           label: 'Fundamentals',
           items: [
             { label: 'Startup & hosting', slug: 'fundamentals/startup-and-hosting' },

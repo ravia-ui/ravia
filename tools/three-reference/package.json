@@ -1,0 +1,14 @@
+{
+  "name": "ravia-three-reference",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Dev-only: pinned three.js r186 used to generate Ravia.Three test fixtures and golden images. Never shipped.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "fixtures": "node dump-fixtures.mjs"
+  },
+  "dependencies": {
+    "three": "0.186.0"
+  }
+}

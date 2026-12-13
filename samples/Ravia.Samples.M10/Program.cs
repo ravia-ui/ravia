@@ -9,7 +9,7 @@ if (warmupOnly)
 
 bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check", StringComparison.Ordinal));
 var options = new WindowOptions(
-    Title: "Ravia UI — M10.0 Ravia.Three pre-wave seams",
+    Title: smokeCheck ? "Ravia UI — M10.0 Ravia.Three pre-wave seams" : "Ravia UI — M10 Ravia.Three samples",
     LogicalWidth: 960f,
     LogicalHeight: 540f,
     SmokeCheckMode: smokeCheck,
@@ -22,5 +22,8 @@ var options = new WindowOptions(
             VerifyAggressiveImageTrim: false)
         : null);
 
-var scene = new ComponentScene<PrewaveSeams>(new PrewaveSeams());
-return RaviaApp.Run(options, scene);
+// The smoke check keeps PrewaveSeams as the rendered root (its MaxExpectedDrawCalls budget is calibrated for it);
+// normal runs mount the route switcher (pre-wave seams / projected wireframes).
+return smokeCheck
+    ? RaviaApp.Run(options, new ComponentScene<PrewaveSeams>(new PrewaveSeams()))
+    : RaviaApp.Run(options, new ComponentScene<M10Routes>(new M10Routes()));

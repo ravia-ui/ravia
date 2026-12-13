@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | 🟡 `F0a` committed on `main` (`48e150d`); `F0b` committed on `main` 2026-12-13 |
+| **Status** | 🟡 `F0a` committed on `main` (`48e150d`); `F0b` committed on `main` as `0802f95` 2026-12-13 |
 | **Owned Paths (Read/Write)** | `native/ravia_three/`, `src/Ravia.Three/`, `src/Ravia.Three.Addons/`, `src/Ravia.Three.Analyzers/`, `src/Ravia.Three.Web/` (`F7`), `src/Ravia.Native.Three.*/`, `tests/Ravia.Three.Tests/`, `samples/Ravia.Samples.M10*/`, `tools/three-reference/`, `learn/src/content/docs/three/`, `learn/snippets/Ravia.Learn.Snippets/LaneF*Snippets.cs`, `.agents/skills/ravia-three/`, `doc/plans/m10*.plan.md` / `.review.md` (**gitignored, local-only: always written to the main checkout**, see §2.2), `doc/roadmap/three-api-coverage.md`, `doc/roadmap/milestones/m10.md`, and this file |
 | **Shared Files (`F0` only, or integrator while landing on `main`)** | `RaviaUi.slnx`, `native/Cargo.toml`, `native/Cargo.lock`, `native/ravia_native/` (`Cargo.toml`, `ffi_three.rs`, `gpu/three_producer.rs`, viewport ABI files), `src/Ravia/Viewports/`, `src/Ravia.Gpu/` (viewport interop), `src/Ravia.Compiler/` (`<GpuViewport>` emitter), `tools/pack-nuget.sh`, `Makefile`, `learn/astro.config.mjs`, docfx config, `doc/roadmap/roadmap.md`, `doc/roadmap/progress.md` — see [architecture §12.2](../ravia-three-3d-roadmap.md#122-shared-files-outside-lane-f-touched-only-in-f0-or-by-the-integrator-at-merge-time) |
 | **Off-Limits (Read-Only)** | Everything else, notably other lanes' owned paths (`src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `src/Ravia.Web*/` outside `F7`) |
@@ -12,7 +12,7 @@
 
 ## 1. Step Queue & Checklist
 
-One step = one worktree + one branch + two operator approvals (worktree result, then manual test on `main`) + one squashed commit on `main` (§2). Steps run in this order: `F0a` → `F0b` → `F1` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
+One step = one worktree + one branch + two operator approvals (worktree result, then manual test on `main`) + one squashed commit on `main` (§2). Steps run in this order: `F0a` → `F0b` → `F1a` → `F1b` → `F1c` → `F2` → (`F3a` ∥ `F3b`) → `F4` → `F5` → `F6` → `F7`.
 
 - [x] **`F0a` — `M10.0a` Pre-Wave sync: ABI & seams** (`lane/f-m10-0`, worktree `.worktrees/lane-f`) — committed on `main` as `48e150d` 2026-12-12 (dual-lens review + `spec-auditor` clear; both approvals)
   - Forks `T1`–`T13` locked 2026-12-12 (`m10.md` §0); `T13` needs no core change.
@@ -20,7 +20,10 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - **Requires** no active Lane A or Lane B worktree (it touches their files).
 - [x] **`F0b` — `M10.0b` Pre-Wave sync: three flavour packaging** (`lane/f-m10-0b`, worktree `.worktrees/lane-f`) — implemented and reviewed 2026-12-12 (dual-lens review + `spec-auditor`, fixes in plan §16–§17); awaiting Approval 1
   - `native/target-three` flavour (`Directory.Build.targets`, Host.iOS/Android csprojs), `Ravia.Native.Three.<rid>`, `pack-nuget.sh --include-three`, M10 iOS/Android heads.
-- [ ] **`F1` — `M10a` Core scene graph, math & first pixels** (`lane/f-m10a`)
+- [ ] **`F1` — `M10a` Core scene graph, math & first pixels** — split into three steps 2026-12-13 (`m10.md` §5, L1); plan `m10a-three-core-scene-graph.plan.md`
+  - [ ] **`F1a`** — math, `Object3D`/`Scene`/`Mesh`, cameras, `BufferGeometry` + 15 primitives, Basic/Normal/Depth materials, ported three.js r186 tests + reference fixtures, `ProjectedWireframes` CPU sample, API coverage matrix (`lane/f-m10a`) — implemented and reviewed 2026-12-13 (dual-lens review rounds 1–2 + `spec-auditor`: 0 critical/high; fixes in `28525c1`); 766 tests, 97.9% line coverage; awaiting Approval 1
+  - [ ] **`F1b`** — native renderer (HDR + MSAA + sRGB, culling, sorting, `Info`), `<ThreeView>`, frame loop, F3 memory budget, goldens, devices, size delta (`lane/f-m10a-b`)
+  - [ ] **`F1c`** — declarative layer (`<ThreeCanvas>`, R3F basic), gallery, Learn snippets (`lane/f-m10a-c`)
 - [ ] **`F2` — `M10b` Lights, PBR, textures, shadows & environment** (`lane/f-m10b`)
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
@@ -53,7 +56,8 @@ Agents never squash onto `main`, commit on `main`, or push without the matching 
 | Step | Worktree path | Branch |
 |---|---|---|
 | `F0a` / `F0b` | `.worktrees/lane-f` | `lane/f-m10-0` / `lane/f-m10-0b` |
-| `F1` / `F2` | `.worktrees/lane-f` | `lane/f-m10a` / `lane/f-m10b` |
+| `F1a` / `F1b` / `F1c` | `.worktrees/lane-f` | `lane/f-m10a` / `lane/f-m10a-b` / `lane/f-m10a-c` |
+| `F2` | `.worktrees/lane-f` | `lane/f-m10b` |
 | `F3a` | `.worktrees/lane-f` | `lane/f-m10c` |
 | `F3b` (parallel) | `.worktrees/lane-f2` | `lane/f-m10d` |
 | `F4` / `F5` / `F6` / `F7` | `.worktrees/lane-f` | `lane/f-m10e` / `lane/f-m10f` / `lane/f-m10g` / `lane/f-m10h` |
@@ -202,6 +206,8 @@ Workflow:
 
 ### `F1` Prompt (`M10a` — Core Scene Graph, Math & First Pixels)
 
+`F1` was split into `F1a`/`F1b`/`F1c` (L1). The prompt below started `F1a` and produced the shared plan; `F1b` and `F1c` each start with a `plan-delta` against that plan (Part II §12/§13), using the `F1b`/`F1c` prompts after it.
+
 ```text
 You are the **Lane F (Ravia.Three 3D)** agent (F0 is committed on main). Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f BRANCH=lane/f-m10a`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2.
 
@@ -210,6 +216,22 @@ Read AGENTS.md, the skills listed in the F0 prompt, doc/roadmap/ravia-three-3d-r
 1. Run `plan-critique-loop` -> `doc/plans/m10a-three-core-scene-graph.plan.md` (contrasting-model plan-critic). Cover: math types (ported three.js test/unit math vectors), Object3D/Group/Scene/Mesh, Perspective/Orthographic cameras, BufferGeometry + Tier-1 primitive geometries, Basic/Normal/Depth materials, native SoA scene store + 1 flush/frame, WebGPURenderer (linear HDR + 4x MSAA + sRGB output, frustum culling, opaque/transparent sorting, Info), <ThreeView>/<ThreeCanvas> + Mesh/geometry/material elements, FrameLoop Demand/Always/Never, Dispose, the golden harness (tools/three-reference + perceptual diff), and `doc/roadmap/three-api-coverage.md`. Pass `implementation-readiness-check` (GO) and STOP for approval.
 2. Implement; ship `samples/Ravia.Samples.M10` routes porting three.js "Creating a scene" and an R3F basic scene, runnable on macOS, iOS Simulator, and Android Emulator. Prove 0 B GC on a 1,000-mesh scene and 0.0% idle CPU in Demand mode, and measure the native binary size delta (T2).
 3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick F1, and report for Approval 1 (lane-f-3d-three.md §2.3). Never land on main without my approvals.
+```
+
+### `F1b` Prompt (`M10a` part 2 — Native Renderer & First Pixels)
+
+```text
+You are the **Lane F (Ravia.Three 3D)** agent (F1a is committed on main). Create your own worktree per lane-f-3d-three.md §2.1 (`make worktree-add LANE=f BRANCH=lane/f-m10a-b`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2. Read AGENTS.md, m10.md (§0 forks, §5 L1–L4), and doc/plans/m10a-three-core-scene-graph.plan.md (Part I as-built, Part II §12).
+
+1. Run `plan-delta` for F1b against the F1 plan (native packed draw list + single flush per frame, WebGPU renderer with HDR + MSAA + sRGB, culling, sorting, Info, <ThreeView>, FrameLoop Demand/Always/Never, Dispose, F3 memory ladder per L4, golden harness via puppeteer-core in-page readback, Learn snippets + csproj grant request). Pass `implementation-readiness-check` (GO) and STOP for approval.
+2. Implement; port three.js "Creating a scene" as an M10 route on macOS, iOS Simulator and Android Emulator. Prove 0 B GC on a 1,000-mesh scene, 0.0% idle CPU in Demand mode, and measure the native size delta (T2).
+3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick F1b, and report for Approval 1. Never land on main without my approvals.
+```
+
+### `F1c` Prompt (`M10a` part 3 — Declarative Layer)
+
+```text
+You are the **Lane F** agent (F1b is committed on main). Worktree `make worktree-add LANE=f BRANCH=lane/f-m10a-c` per §2.1. Read the F1 plan Part II §13. Run `plan-delta` for F1c (compiler spike first, <ThreeCanvas> + mesh/geometry/material elements in Ravia.Three.Components, T13 cascade of Object3D, R3F basic scene route, gallery, Learn pages), pass readiness (GO), STOP for approval, implement, review, rebase, tick F1c and report for Approval 1.
 ```
 
 ### `F2` Prompt (`M10b` — Lights, PBR, Textures, Shadows & Environment)

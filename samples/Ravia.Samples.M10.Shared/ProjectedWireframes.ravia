@@ -1,0 +1,57 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia.Three projected wireframes">
+    <Text Class="text-xl font-bold text-primary">Ravia.Three projected wireframes (M10a)</Text>
+    <Text Class="text-xs text-secondary" TestId="wireframe-summary">@_summary</Text>
+    <Row Class="gap-1.5 flex-wrap">
+        @foreach (int index in WireframeCatalog.Indices)
+        {
+            <Button @key="index"
+                    OnClick="() => Select(index)"
+                    TestId="@WireframeCatalog.TestIds[index]"
+                    Class="@(_selected == index ? "px-2.5 py-1 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-2.5 py-1 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">@WireframeCatalog.Names[index]</Button>
+        }
+    </Row>
+    @if (_model.IsClipped)
+    {
+        <Text Class="text-xs text-accent" TestId="edges-clipped">@_clippedLabel</Text>
+    }
+    <Col Class="flex-1 min-h-0 w-full">
+        <WireframeCanvas Model="@_model" />
+    </Col>
+</Col>
+
+@code {
+    private readonly WireframeModel?[] _models = new WireframeModel?[WireframeCatalog.Count];
+    private WireframeModel _model = null!;
+    private int _selected = -1;
+    private string _summary = string.Empty;
+    private string _clippedLabel = string.Empty;
+
+    /// <summary>The selected catalog index.</summary>
+    public int SelectedIndex => _selected;
+
+    /// <summary>The model of the selected geometry (built once per geometry at selection time).</summary>
+    public WireframeModel Model => _model;
+
+    /// <inheritdoc />
+    protected override void OnInitialized() => Select(0);
+
+    /// <summary>Selects catalog entry <paramref name="index"/>, building its geometry and edge list on first use (setup-time; allocates).</summary>
+    public void Select(int index)
+    {
+        if (index == _selected)
+        {
+            return;
+        }
+
+        _model = _models[index] ??= new WireframeModel(WireframeCatalog.Names[index], WireframeCatalog.Create(index));
+        _selected = index;
+        _summary = $"{_model.Name}: {_model.VertexCount:N0} vertices, {_model.FaceCount:N0} triangles, {_model.EdgeCount:N0} unique edges, projected with a PerspectiveCamera and drawn as Canvas lines.";
+        _clippedLabel = _model.IsClipped
+            ? $"Edges clipped: drawing {WireframeModel.MaxLines:N0} of {_model.EdgeCount:N0}."
+            : string.Empty;
+        StateHasChanged();
+    }
+}

@@ -23,12 +23,17 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
     <ProjectReference Include="../../src/Ravia.Testing/Ravia.Testing.csproj" />
     <ProjectReference Include="../../src/Ravia.Three/Ravia.Three.csproj" />
     <ProjectReference Include="../../src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
+    <ProjectReference Include="../../samples/Ravia.Samples.M10.Shared/Ravia.Samples.M10.Shared.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"

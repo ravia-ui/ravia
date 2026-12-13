@@ -1,0 +1,62 @@
+---
+title: Coming from three.js
+description: How three.js code maps to Ravia.Three in C#, value-type math, ref properties, colours, rotation sync, typed buffers and the JavaScript features that are not ported.
+---
+
+Most three.js code translates line by line: PascalCase the members, add `f` to float literals, and keep the argument order. This page lists the differences you will meet.
+
+## Math types are structs
+
+`Vector3`, `Matrix4`, `Quaternion`, `Euler`, `Color`, `Box3` and the other math types are mutable C# `struct`s, so they live on the stack or inline in their owner and never allocate. In-place methods return the struct by reference, so chaining works as in three.js:
+
+```csharp
+var v = new Vector3(1, 2, 3);
+v.Add(new Vector3(1, 0, 0)).MultiplyScalar(2f).Normalize();
+```
+
+- `clone()` is a plain copy (`var b = a;` or `a.Clone()`), and `equals()` is `a.Equals(b)`.
+- `new Matrix4()` is the identity, `new Quaternion()` is (0, 0, 0, 1) and `new Color()` is white, as in three.js. `default(Matrix4)` is all zeros, so prefer `new`.
+- `identity()` is called `MakeIdentity()`, because `Matrix4.Identity` is a static property.
+- Methods that fill a "target" take it by `ref`: `box.GetCenter(ref center)`.
+- Methods that return "the target or `null`" return `bool`: `if (ray.IntersectBox(box, ref hit)) { … }`.
+- Tuples convert implicitly: `mesh.Position = (0, 1, 0);`.
+
+## Object properties are references
+
+`Position`, `Rotation`, `Quaternion`, `Scale`, `Matrix` and `MatrixWorld` return a reference to the object's own field, so you can change them in place:
+
+```csharp
+mesh.Position.Set(0, 1, 0);
+mesh.Rotation.Y += 0.01f;
+camera.Position = (0, 0, 5);
+```
+
+three.js keeps `rotation` and `quaternion` in sync with change callbacks. Ravia syncs them when you access them instead. Reading either one never changes the other, and the one you wrote last wins. Don't keep a `ref` to `Rotation` across a read of `Quaternion`; get a fresh one each time.
+
+## Colours
+
+Colours accept everything three.js accepts, without allocating: hex integers, `#rgb`, `#rrggbb`, `rgb()`/`rgba()`, `hsl()`/`hsla()` and the 148 CSS names.
+
+```csharp
+material.Color = 0xff8800;
+material.Color = "hotpink";
+material.Color.SetStyle("hsl(30, 100%, 50%)");
+```
+
+`GetHexString(Span<char>)` writes into a buffer you own. The overload that returns a `string` allocates, so call it from setup code only.
+
+## Buffers wrap your arrays
+
+`new Float32BufferAttribute(positions, 3)` uses your `float[]` directly; three.js copies it. Change the array and set `NeedsUpdate = true`, as in three.js. Only `Float32`, `Uint16` and `Uint32` attributes exist so far.
+
+## Materials update themselves
+
+Changing a property that changes how a material renders, such as `Side`, `Transparent`, `Blending`, `DepthTest` or `Wireframe`, marks the material for update automatically. You never need `material.needsUpdate = true`, though setting `NeedsUpdate` still works.
+
+## Not ported
+
+- `isMesh`, `isCamera` and the other `isX` flags: use `obj is Mesh`.
+- `toJSON`/`fromJSON`, and `setValues`: use C# object initializers (`new MeshBasicMaterial { Wireframe = true }`).
+- `EventDispatcher` events (`added`, `removed`, `dispose`).
+- `Object3D.getObjectByProperty`. `GetObjectById` and `GetObjectByName` exist.
+- `Timer` page-visibility handling: call `Reset()` when your app resumes.

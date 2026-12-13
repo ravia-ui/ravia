@@ -36,6 +36,7 @@
     <file src="bin/$configuration$/net11.0/Ravia.Three.dll" target="lib/net11.0-android28.0/Ravia.Three.dll" />
     <file src="bin/$configuration$/net11.0/Ravia.Three.xml" target="lib/net11.0-android28.0/Ravia.Three.xml" />
     <file src="$repoRoot$/README.md" target="README.md" />
+    <file src="THIRD-PARTY-NOTICES.md" target="THIRD-PARTY-NOTICES.md" />
     <file src="$repoRoot$/assets/brand/ravia-nuget-icon-128.png" target="ravia-nuget-icon-128.png" />
   </files>
 </package>

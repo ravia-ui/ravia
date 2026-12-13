@@ -1,0 +1,387 @@
+// Dev-only: dumps three.js r186 reference data for Ravia.Three tests (plan m10a A17).
+// Usage: npm ci && npm run fixtures   (writes tests/Ravia.Three.Tests/Fixtures/three-r186/*.json)
+// three.js is MIT-licensed (see node_modules/three/LICENSE); the generated numbers are test data.
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
+import { SRGBToLinear, LinearToSRGB } from 'three/src/math/ColorManagement.js';
+
+const here = dirname( fileURLToPath( import.meta.url ) );
+const outDir = join( here, '..', '..', 'tests', 'Ravia.Three.Tests', 'Fixtures', 'three-r186' );
+mkdirSync( outDir, { recursive: true } );
+
+if ( THREE.REVISION !== '186' ) throw new Error( `expected three r186, got r${THREE.REVISION}` );
+
+// mulberry32, fixed seed: identical inputs on every run.
+let seed = 0x5eed1234;
+function rand() {
+
+	seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+	let t = Math.imul( seed ^ seed >>> 15, 1 | seed );
+	t = t + Math.imul( t ^ t >>> 7, 61 | t ) ^ t;
+	return ( ( t ^ t >>> 14 ) >>> 0 ) / 4294967296;
+
+}
+
+const r = ( lo = - 5, hi = 5 ) => lo + ( hi - lo ) * rand();
+const f32 = ( x ) => Math.fround( x );
+const ORDERS = [ 'XYZ', 'YXZ', 'ZXY', 'ZYX', 'YZX', 'XZY' ];
+const N = 24;
+
+// Inputs are rounded to float32 so the C# side receives exactly the same values.
+const vec3 = () => new THREE.Vector3( f32( r() ), f32( r() ), f32( r() ) );
+const unitQuat = () => new THREE.Quaternion( f32( r( - 1, 1 ) ), f32( r( - 1, 1 ) ), f32( r( - 1, 1 ) ), f32( r( - 1, 1 ) ) ).normalize();
+const euler = ( order ) => new THREE.Euler( f32( r( - Math.PI, Math.PI ) ), f32( r( - Math.PI, Math.PI ) ), f32( r( - Math.PI, Math.PI ) ), order );
+const v3 = ( v ) => [ v.x, v.y, v.z ];
+const q4 = ( q ) => [ q.x, q.y, q.z, q.w ];
+const e4 = ( e ) => [ e.x, e.y, e.z, e.order ];
+const m16 = ( m ) => Array.from( m.elements );
+const m9 = ( m ) => Array.from( m.elements );
+const f32q = ( q ) => new THREE.Quaternion( f32( q.x ), f32( q.y ), f32( q.z ), f32( q.w ) );
+const randMatrix = () => new THREE.Matrix4().compose( vec3(), f32q( unitQuat() ), new THREE.Vector3( f32( r( 0.2, 3 ) ), f32( r( 0.2, 3 ) ), f32( r( 0.2, 3 ) ) ) );
+
+function write( name, data ) {
+
+	writeFileSync( join( outDir, `${name}.json` ), JSON.stringify( { three: THREE.REVISION, ...data } ) + '\n' );
+
+}
+
+// ---- Math operation vectors -------------------------------------------------------------------
+function mathFixtures() {
+
+	const cases = {};
+	const push = ( op, input, output ) => ( cases[ op ] ??= [] ).push( { in: input, out: output } );
+
+	for ( let i = 0; i < N; i ++ ) {
+
+		const a = vec3(), b = vec3(), m = randMatrix(), q = f32q( unitQuat() );
+		push( 'Vector3.applyMatrix4', { v: v3( a ), m: m16( m ) }, v3( a.clone().applyMatrix4( m ) ) );
+		push( 'Vector3.applyQuaternion', { v: v3( a ), q: q4( q ) }, v3( a.clone().applyQuaternion( q ) ) );
+		push( 'Vector3.cross', { a: v3( a ), b: v3( b ) }, v3( a.clone().cross( b ) ) );
+		push( 'Vector3.angleTo', { a: v3( a ), b: v3( b ) }, a.angleTo( b ) );
+		push( 'Vector3.transformDirection', { v: v3( a ), m: m16( m ) }, v3( a.clone().transformDirection( m ) ) );
+		for ( const order of ORDERS ) {
+
+			const e = euler( order );
+			push( 'Vector3.applyEuler', { v: v3( a ), e: e4( e ) }, v3( a.clone().applyEuler( e ) ) );
+			push( 'Matrix4.makeRotationFromEuler', { e: e4( e ) }, m16( new THREE.Matrix4().makeRotationFromEuler( e ) ) );
+			push( 'Quaternion.setFromEuler', { e: e4( e ) }, q4( new THREE.Quaternion().setFromEuler( e ) ) );
+			push( 'Euler.setFromQuaternion', { q: q4( q ), order }, e4( new THREE.Euler().setFromQuaternion( q, order ) ) );
+			push( 'Euler.setFromRotationMatrix', { m: m16( m ), order }, e4( new THREE.Euler().setFromRotationMatrix( m, order ) ) );
+
+		}
+
+		const m2 = randMatrix();
+		push( 'Matrix4.multiply', { a: m16( m ), b: m16( m2 ) }, m16( m.clone().multiply( m2 ) ) );
+		push( 'Matrix4.invert', { m: m16( m ) }, m16( m.clone().invert() ) );
+		push( 'Matrix4.determinant', { m: m16( m ) }, m.determinant() );
+		const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3();
+		m.decompose( pos, quat, scl );
+		push( 'Matrix4.decompose', { m: m16( m ) }, { position: v3( pos ), quaternion: q4( quat ), scale: v3( scl ) } );
+		push( 'Matrix4.compose', { position: v3( a ), quaternion: q4( q ), scale: v3( b ) }, m16( new THREE.Matrix4().compose( a, q, b ) ) );
+		push( 'Matrix4.lookAt', { eye: v3( a ), target: v3( b ), up: [ 0, 1, 0 ] }, m16( new THREE.Matrix4().lookAt( a, b, new THREE.Vector3( 0, 1, 0 ) ) ) );
+		push( 'Matrix3.getNormalMatrix', { m: m16( m ) }, m9( new THREE.Matrix3().getNormalMatrix( m ) ) );
+		const q2 = f32q( unitQuat() ), t = f32( r( 0, 1 ) );
+		push( 'Quaternion.slerp', { a: q4( q ), b: q4( q2 ), t }, q4( q.clone().slerp( q2, t ) ) );
+		push( 'Quaternion.setFromRotationMatrix', { m: m16( m ) }, q4( new THREE.Quaternion().setFromRotationMatrix( m ) ) );
+		const ua = a.clone().normalize(), ub = b.clone().normalize();
+		push( 'Quaternion.setFromUnitVectors', { a: v3( ua ), b: v3( ub ) }, q4( new THREE.Quaternion().setFromUnitVectors( ua, ub ) ) );
+		push( 'Quaternion.angleTo', { a: q4( q ), b: q4( q2 ) }, q.angleTo( q2 ) );
+
+		// Bounds
+		const pts = [ vec3(), vec3(), vec3(), vec3() ];
+		const box = new THREE.Box3().setFromPoints( pts );
+		push( 'Box3.setFromPoints', { points: pts.map( v3 ) }, { min: v3( box.min ), max: v3( box.max ) } );
+		push( 'Box3.applyMatrix4', { min: v3( box.min ), max: v3( box.max ), m: m16( m ) }, ( ( bx ) => ( { min: v3( bx.min ), max: v3( bx.max ) } ) )( box.clone().applyMatrix4( m ) ) );
+		const sphere = new THREE.Sphere().setFromPoints( pts );
+		push( 'Sphere.setFromPoints', { points: pts.map( v3 ) }, { center: v3( sphere.center ), radius: sphere.radius } );
+		push( 'Sphere.applyMatrix4', { center: v3( sphere.center ), radius: sphere.radius, m: m16( m ) }, ( ( s ) => ( { center: v3( s.center ), radius: s.radius } ) )( sphere.clone().applyMatrix4( m ) ) );
+		const ray = new THREE.Ray( a, b.clone().normalize() );
+		const hit = new THREE.Vector3();
+		push( 'Ray.intersectBox', { origin: v3( ray.origin ), direction: v3( ray.direction ), min: v3( box.min ), max: v3( box.max ) }, ray.intersectBox( box, hit ) ? v3( hit ) : null );
+		push( 'Ray.intersectSphere', { origin: v3( ray.origin ), direction: v3( ray.direction ), center: v3( sphere.center ), radius: sphere.radius }, ray.intersectSphere( sphere, hit ) ? v3( hit ) : null );
+		push( 'Ray.distanceToPoint', { origin: v3( ray.origin ), direction: v3( ray.direction ), point: v3( pts[ 0 ] ) }, ray.distanceToPoint( pts[ 0 ] ) );
+		const tri = new THREE.Triangle( pts[ 0 ], pts[ 1 ], pts[ 2 ] );
+		push( 'Ray.intersectTriangle', { origin: v3( ray.origin ), direction: v3( ray.direction ), a: v3( tri.a ), b: v3( tri.b ), c: v3( tri.c ), backfaceCulling: false }, ray.intersectTriangle( tri.a, tri.b, tri.c, false, hit ) ? v3( hit ) : null );
+		const plane = new THREE.Plane().setFromCoplanarPoints( pts[ 0 ], pts[ 1 ], pts[ 2 ] );
+		push( 'Plane.setFromCoplanarPoints', { a: v3( pts[ 0 ] ), b: v3( pts[ 1 ] ), c: v3( pts[ 2 ] ) }, { normal: v3( plane.normal ), constant: plane.constant } );
+		const pm = plane.clone().applyMatrix4( m );
+		push( 'Plane.applyMatrix4', { normal: v3( plane.normal ), constant: plane.constant, m: m16( m ) }, { normal: v3( pm.normal ), constant: pm.constant } );
+		push( 'Ray.intersectPlane', { origin: v3( ray.origin ), direction: v3( ray.direction ), normal: v3( plane.normal ), constant: plane.constant }, ray.intersectPlane( plane, hit ) ? v3( hit ) : null );
+		push( 'Triangle.getNormal', { a: v3( tri.a ), b: v3( tri.b ), c: v3( tri.c ) }, v3( tri.getNormal( new THREE.Vector3() ) ) );
+		push( 'Triangle.closestPointToPoint', { a: v3( tri.a ), b: v3( tri.b ), c: v3( tri.c ), p: v3( pts[ 3 ] ) }, v3( tri.closestPointToPoint( pts[ 3 ], new THREE.Vector3() ) ) );
+		const bc = new THREE.Vector3();
+		push( 'Triangle.getBarycoord', { a: v3( tri.a ), b: v3( tri.b ), c: v3( tri.c ), p: v3( pts[ 3 ] ) }, THREE.Triangle.getBarycoord( pts[ 3 ], tri.a, tri.b, tri.c, bc ) ? v3( bc ) : null );
+		const sph = new THREE.Spherical().setFromVector3( a );
+		push( 'Spherical.setFromVector3', { v: v3( a ) }, [ sph.radius, sph.phi, sph.theta ] );
+		push( 'Vector3.setFromSpherical', { radius: sph.radius, phi: sph.phi, theta: sph.theta }, v3( new THREE.Vector3().setFromSpherical( sph ) ) );
+
+	}
+
+	write( 'math', { cases } );
+
+}
+
+// ---- Color --------------------------------------------------------------------------------------
+function colorFixtures() {
+
+	const toRec = ( c ) => ( { r: c.r, g: c.g, b: c.b, hex: c.getHex(), hexString: c.getHexString() } );
+	const names = Object.keys( THREE.Color.NAMES ).map( ( name ) => ( { name, ...toRec( new THREE.Color( name ) ) } ) );
+	const hexes = [ 0x000000, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0x123456, 0x808080, 0xff69b4, 0x7f7f7f, 0x010203 ].map( ( hex ) => ( { hex, ...toRec( new THREE.Color( hex ) ) } ) );
+	const styles = [ '#f00', '#ff8800', '#FF8800', 'rgb(255,0,0)', 'rgb( 0, 128, 255 )', 'rgba(255, 0, 0, 0.5)', 'rgb(100%, 50%, 0%)', 'hsl(120, 50%, 50%)', 'hsl( 200, 100%, 25% )', 'hsla(0, 100%, 50%, 0.3)', 'hotpink', 'HotPink', 'transparent' ]
+		.map( ( style ) => {
+
+			const c = new THREE.Color( 0x123456 );
+			c.setStyle( style );
+			return { style, ...toRec( c ) };
+
+		} );
+	const hsl = [];
+	for ( let i = 0; i < N; i ++ ) {
+
+		const h = f32( r( 0, 1 ) ), s = f32( r( 0, 1 ) ), l = f32( r( 0, 1 ) );
+		const c = new THREE.Color().setHSL( h, s, l );
+		const back = c.getHSL( { h: 0, s: 0, l: 0 } );
+		hsl.push( { h, s, l, ...toRec( c ), back: [ back.h, back.s, back.l ] } );
+
+	}
+
+	const transfer = [];
+	for ( let i = 0; i <= 20; i ++ ) {
+
+		const v = i / 20;
+		transfer.push( { v, srgbToLinear: SRGBToLinear( v ), linearToSrgb: LinearToSRGB( v ) } );
+
+	}
+
+	write( 'color', { names, hexes, styles, hsl, transfer } );
+
+}
+
+// ---- Cameras & frustum -------------------------------------------------------------------------
+function cameraFixtures() {
+
+	const out = [];
+	const systems = [ [ 'WebGL', THREE.WebGLCoordinateSystem ], [ 'WebGPU', THREE.WebGPUCoordinateSystem ] ];
+	for ( const [ sysName, sys ] of systems ) {
+
+		const variants = [
+			{ name: 'perspective-default', make: () => new THREE.PerspectiveCamera() },
+			{ name: 'perspective-75', make: () => new THREE.PerspectiveCamera( 75, 16 / 9, 0.1, 1000 ) },
+			{ name: 'perspective-zoom', make: () => {
+
+				const c = new THREE.PerspectiveCamera( 60, 1.5, 0.5, 200 ); c.zoom = 2; return c;
+
+			} },
+			{ name: 'perspective-viewoffset', make: () => {
+
+				const c = new THREE.PerspectiveCamera( 50, 2, 0.1, 100 ); c.setViewOffset( 1920, 1080, 480, 270, 960, 540 ); return c;
+
+			} },
+			{ name: 'orthographic-default', make: () => new THREE.OrthographicCamera() },
+			{ name: 'orthographic-box', make: () => {
+
+				const c = new THREE.OrthographicCamera( - 4, 4, 3, - 3, 0.1, 50 ); c.zoom = 1.5; return c;
+
+			} },
+			{ name: 'orthographic-viewoffset', make: () => {
+
+				const c = new THREE.OrthographicCamera( - 2, 2, 1, - 1, 1, 10 ); c.setViewOffset( 800, 400, 100, 50, 400, 200 ); return c;
+
+			} },
+		];
+		for ( const v of variants ) {
+
+			const cam = v.make();
+			cam.coordinateSystem = sys;
+			cam.position.set( 1, 2, 5 );
+			cam.lookAt( 0, 0.5, 0 );
+			cam.updateProjectionMatrix();
+			cam.updateMatrixWorld();
+			const pv = new THREE.Matrix4().multiplyMatrices( cam.projectionMatrix, cam.matrixWorldInverse );
+			const frustum = new THREE.Frustum().setFromProjectionMatrix( pv, sys );
+			const spheres = [];
+			for ( let i = 0; i < N; i ++ ) {
+
+				const s = new THREE.Sphere( new THREE.Vector3( f32( r( - 8, 8 ) ), f32( r( - 8, 8 ) ), f32( r( - 20, 8 ) ) ), f32( r( 0.1, 2 ) ) );
+				spheres.push( { center: v3( s.center ), radius: s.radius, intersects: frustum.intersectsSphere( s ) } );
+
+			}
+
+			const points = [];
+			for ( let i = 0; i < N; i ++ ) {
+
+				const p = new THREE.Vector3( f32( r( - 6, 6 ) ), f32( r( - 6, 6 ) ), f32( r( - 20, 6 ) ) );
+				const ndc = p.clone().project( cam );
+				points.push( { p: v3( p ), contains: frustum.containsPoint( p ), ndc: v3( ndc ) } );
+
+			}
+
+			out.push( {
+				name: v.name, system: sysName,
+				projection: m16( cam.projectionMatrix ), projectionInverse: m16( cam.projectionMatrixInverse ),
+				matrixWorld: m16( cam.matrixWorld ), matrixWorldInverse: m16( cam.matrixWorldInverse ),
+				planes: frustum.planes.map( ( p ) => ( { normal: v3( p.normal ), constant: p.constant } ) ),
+				spheres, points,
+				effectiveFov: cam.isPerspectiveCamera ? cam.getEffectiveFOV() : null,
+				focalLength: cam.isPerspectiveCamera ? cam.getFocalLength() : null,
+			} );
+
+		}
+
+	}
+
+	write( 'cameras', { cameras: out } );
+
+}
+
+// ---- Object3D hierarchy & rotation sync ---------------------------------------------------------
+function objectFixtures() {
+
+	const objRec = ( o ) => ( { position: v3( o.position ), rotation: e4( o.rotation ), quaternion: q4( o.quaternion ), scale: v3( o.scale ), matrix: m16( o.matrix ), matrixWorld: m16( o.matrixWorld ) } );
+
+	// Hierarchy: root -> a -> b -> c, rotated/scaled at each level.
+	const root = new THREE.Group(), a = new THREE.Object3D(), b = new THREE.Object3D(), c = new THREE.Object3D();
+	root.add( a ); a.add( b ); b.add( c );
+	a.position.set( 1, 2, 3 ); a.rotation.set( 0.3, - 0.2, 0.1 ); a.scale.set( 2, 2, 2 );
+	b.position.set( - 1, 0, 0.5 ); b.quaternion.setFromAxisAngle( new THREE.Vector3( 0, 1, 0 ), 0.7 );
+	c.position.set( 0, 1, 0 ); c.rotation.set( 0.1, 0.2, 0.3, 'ZYX' ); c.scale.set( 1, 0.5, 2 );
+	root.updateMatrixWorld();
+	const worldPos = c.getWorldPosition( new THREE.Vector3() );
+	const worldQuat = c.getWorldQuaternion( new THREE.Quaternion() );
+	const worldScale = c.getWorldScale( new THREE.Vector3() );
+	const localOf = c.worldToLocal( new THREE.Vector3( 1, 1, 1 ) );
+	const worldOf = c.localToWorld( new THREE.Vector3( 1, 1, 1 ) );
+	const hierarchy = { a: objRec( a ), b: objRec( b ), c: objRec( c ), cWorldPosition: v3( worldPos ), cWorldQuaternion: q4( worldQuat ), cWorldScale: v3( worldScale ), cWorldToLocal111: v3( localOf ), cLocalToWorld111: v3( worldOf ) };
+
+	// attach(): move c under root keeping its world transform.
+	root.attach( c );
+	root.updateMatrixWorld();
+	hierarchy.cAfterAttach = objRec( c );
+
+	// lookAt for a non-camera object and for a camera (opposite facing).
+	const looker = new THREE.Object3D(); looker.position.set( 1, 2, 3 ); looker.lookAt( - 2, 0, 1 );
+	const cam = new THREE.PerspectiveCamera(); cam.position.set( 1, 2, 3 ); cam.lookAt( - 2, 0, 1 );
+	hierarchy.objectLookAt = q4( looker.quaternion ); hierarchy.cameraLookAt = q4( cam.quaternion );
+
+	// Rotation sync sequences (three.js keeps rotation/quaternion in sync through onChange).
+	const seq = [];
+	const run = ( name, fn ) => {
+
+		const o = new THREE.Object3D(); fn( o ); o.updateMatrix(); seq.push( { name, ...objRec( o ) } );
+
+	};
+
+	run( 'quaternion-then-euler', ( o ) => {
+
+		o.quaternion.setFromAxisAngle( new THREE.Vector3( 1, 1, 0 ).normalize(), 0.8 ); o.rotation.x += 0.3;
+
+	} );
+	run( 'euler-then-quaternion', ( o ) => {
+
+		o.rotation.set( 0.4, 0.5, 0.6 ); o.quaternion.multiply( new THREE.Quaternion().setFromAxisAngle( new THREE.Vector3( 0, 0, 1 ), 0.25 ) );
+
+	} );
+	run( 'lookat-then-euler', ( o ) => {
+
+		o.position.set( 0, 1, 2 ); o.lookAt( 3, - 1, - 2 ); o.rotation.y += 0.1;
+
+	} );
+	run( 'order-change', ( o ) => {
+
+		o.rotation.set( 0.4, 0.5, 0.6, 'XYZ' ); o.rotation.reorder( 'ZXY' );
+
+	} );
+	run( 'rotate-on-axis', ( o ) => {
+
+		o.rotation.set( 0.2, 0, 0 ); o.rotateOnAxis( new THREE.Vector3( 0, 1, 0 ), 0.5 ); o.rotateZ( 0.3 );
+
+	} );
+	run( 'rotate-on-world-axis', ( o ) => {
+
+		o.rotation.set( 0.2, 0.3, 0 ); o.rotateOnWorldAxis( new THREE.Vector3( 1, 0, 0 ), 0.4 ); o.translateZ( 2 );
+
+	} );
+	run( 'apply-matrix4', ( o ) => {
+
+		o.position.set( 1, 0, 0 ); o.applyMatrix4( new THREE.Matrix4().makeRotationY( 0.9 ).setPosition( 0, 2, 0 ) );
+
+	} );
+
+	write( 'object3d', { hierarchy, sequences: seq } );
+
+}
+
+// ---- Geometries ------------------------------------------------------------------------------
+function geometryFixtures() {
+
+	const g = THREE;
+	const variants = [
+		[ 'BoxGeometry', [], [ 2, 3, 4, 2, 3, 1 ] ],
+		[ 'PlaneGeometry', [], [ 4, 2, 3, 2 ] ],
+		[ 'SphereGeometry', [], [ 2, 8, 6, 0.5, Math.PI, 0.2, 2 ] ],
+		[ 'CylinderGeometry', [], [ 0.5, 1, 2, 7, 2, true, 0.3, 4 ] ],
+		[ 'ConeGeometry', [], [ 1.5, 3, 9, 2, false, 0.1, 5 ] ],
+		[ 'CircleGeometry', [], [ 2, 7, 0.4, 4 ] ],
+		[ 'RingGeometry', [], [ 0.3, 1.2, 9, 2, 0.5, 5 ] ],
+		[ 'TorusGeometry', [], [ 2, 0.5, 6, 12, 5, 0.2, 5.5 ] ],
+		[ 'TorusKnotGeometry', [], [ 1.5, 0.3, 32, 6, 3, 5 ] ],
+		[ 'CapsuleGeometry', [], [ 0.5, 2, 3, 6, 2 ] ],
+		[ 'IcosahedronGeometry', [], [ 2, 2 ] ],
+		[ 'OctahedronGeometry', [], [ 1.5, 1 ] ],
+		[ 'TetrahedronGeometry', [], [ 1, 3 ] ],
+		[ 'DodecahedronGeometry', [], [ 2, 1 ] ],
+	];
+	const geoms = [];
+	const attr = ( geo, name ) => geo.getAttribute( name ) ? Array.from( geo.getAttribute( name ).array ) : null;
+	for ( const [ type, def, alt ] of variants ) {
+
+		for ( const [ label, args ] of [ [ 'default', def ], [ 'custom', alt ] ] ) {
+
+			const geo = new g[ type ]( ...args );
+			geo.computeBoundingSphere();
+			geo.computeBoundingBox();
+			geoms.push( {
+				type, label, args, parameters: geo.parameters,
+				index: geo.index ? Array.from( geo.index.array ) : null,
+				position: attr( geo, 'position' ), normal: attr( geo, 'normal' ), uv: attr( geo, 'uv' ),
+				groups: geo.groups,
+				boundingSphere: { center: v3( geo.boundingSphere.center ), radius: geo.boundingSphere.radius },
+				boundingBox: { min: v3( geo.boundingBox.min ), max: v3( geo.boundingBox.max ) },
+			} );
+
+		}
+
+	}
+
+	// Polyhedron with explicit data (a triangular prism-like custom set).
+	const verts = [ 1, 1, 1, - 1, - 1, 1, - 1, 1, - 1, 1, - 1, - 1 ];
+	const idx = [ 2, 1, 0, 0, 3, 2, 1, 3, 0, 2, 3, 1 ];
+	const poly = new THREE.PolyhedronGeometry( verts, idx, 1.5, 1 );
+	poly.computeBoundingSphere();
+	poly.computeBoundingBox();
+	geoms.push( { type: 'PolyhedronGeometry', label: 'custom', args: [ verts, idx, 1.5, 1 ], parameters: poly.parameters, index: null, position: attr( poly, 'position' ), normal: attr( poly, 'normal' ), uv: attr( poly, 'uv' ), groups: poly.groups, boundingSphere: { center: v3( poly.boundingSphere.center ), radius: poly.boundingSphere.radius }, boundingBox: { min: v3( poly.boundingBox.min ), max: v3( poly.boundingBox.max ) } } );
+
+	// BufferGeometry operations on a box.
+	const box = new THREE.BoxGeometry( 1, 2, 3, 2, 1, 1 );
+	const nonIndexed = box.toNonIndexed();
+	const recomputed = new THREE.BoxGeometry( 1, 2, 3, 2, 1, 1 ); recomputed.deleteAttribute( 'normal' ); recomputed.computeVertexNormals();
+	const centered = new THREE.SphereGeometry( 1, 6, 4 ).translate( 1, 2, 3 ).center();
+	const ops = {
+		toNonIndexedPosition: attr( nonIndexed, 'position' ),
+		computeVertexNormals: attr( recomputed, 'normal' ),
+		centeredPosition: attr( centered, 'position' ),
+	};
+
+	write( 'geometries', { geometries: geoms, ops } );
+
+}
+
+mathFixtures();
+colorFixtures();
+cameraFixtures();
+objectFixtures();
+geometryFixtures();
+console.log( `wrote fixtures to ${outDir}` );

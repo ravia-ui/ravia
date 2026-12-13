@@ -1,0 +1,44 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+
+<Col Class="w-full h-full bg-app" AriaLabel="M10 sample routes">
+    <Row Class="gap-2 px-4 pt-3 items-center">
+        <Button OnClick="ShowSeams"
+                TestId="route-seams"
+                Class="@(_showWireframes ? "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs" : "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold")">Pre-wave seams</Button>
+        <Button OnClick="ShowWireframes"
+                TestId="route-wireframes"
+                Class="@(_showWireframes ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Projected wireframes</Button>
+    </Row>
+    <Col Class="flex-1 min-h-0 w-full">
+        @if (_showWireframes)
+        {
+            <ProjectedWireframes />
+        }
+        else
+        {
+            <PrewaveSeams />
+        }
+    </Col>
+</Col>
+
+@code {
+    private bool _showWireframes;
+
+    /// <summary>True while the projected-wireframes route is shown.</summary>
+    public bool ShowsWireframes => _showWireframes;
+
+    /// <summary>Shows the M10.0 pre-wave seams route.</summary>
+    public void ShowSeams()
+    {
+        _showWireframes = false;
+        StateHasChanged();
+    }
+
+    /// <summary>Shows the M10a projected-wireframes route.</summary>
+    public void ShowWireframes()
+    {
+        _showWireframes = true;
+        StateHasChanged();
+    }
+}
