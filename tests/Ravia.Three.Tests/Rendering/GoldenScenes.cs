@@ -200,6 +200,10 @@ internal static class GoldenScenes
             case "MeshNormal":
                 material = new MeshNormalMaterial { Wireframe = m.Wireframe ?? false, FlatShading = m.FlatShading ?? false };
                 break;
+            case "MeshDepth":
+                // Plan delta Q3: the golden comes from r186 WebGLRenderer (scene "renderer": "webgl").
+                material = new MeshDepthMaterial { Wireframe = m.Wireframe ?? false };
+                break;
             default:
                 throw new NotSupportedException($"golden material {m.Type}");
         }

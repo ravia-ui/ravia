@@ -302,6 +302,14 @@
         "architecture": "metal-3",
         "description": ""
       }
+    },
+    "materials_depth": {
+      "renderer": "webgl",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": null
     }
   }
 }

@@ -22,8 +22,8 @@ public sealed class WebGPURendererParameters
     public bool Depth { get; init; } = true;
 
     /// <summary>
-    /// Per-renderer cap on its scene target bytes (plan L4/B11, applied from F1b-2); <see langword="null"/> uses the
-    /// process-wide default.
+    /// This renderer's own cap on its scene-target bytes (plan L4/B11); <see langword="null"/> applies only the
+    /// process-wide <see cref="WebGPURenderer.MaxTargetBytes"/>. Both caps feed the same quality ladder.
     /// </summary>
     public long? MaxTargetBytes { get; init; }
 }

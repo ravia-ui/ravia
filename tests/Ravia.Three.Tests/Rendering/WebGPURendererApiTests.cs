@@ -15,7 +15,7 @@ public sealed class WebGPURendererApiTests
         Assert.True(renderer.Alpha);
         Assert.Equal(0, renderer.Samples);
         Assert.True(renderer.Depth);
-        Assert.Null(renderer.MaxTargetBytes);
+        Assert.Null(renderer.RendererMaxTargetBytes);
         Assert.Equal(0f, renderer.GetClearAlpha());
         Assert.Equal(1f, renderer.GetPixelRatio());
         Assert.True(renderer.SortObjects);
@@ -30,7 +30,7 @@ public sealed class WebGPURendererApiTests
         using var opaque = new WebGPURenderer(new WebGPURendererParameters { Alpha = false, Samples = 4, MaxTargetBytes = 1024 });
         Assert.Equal(1f, opaque.GetClearAlpha());
         Assert.Equal(4, opaque.Samples);
-        Assert.Equal(1024, opaque.MaxTargetBytes);
+        Assert.Equal(1024, opaque.RendererMaxTargetBytes);
     }
 
     [Fact]
@@ -149,4 +149,10 @@ public sealed class WebGPURendererApiTests
         Assert.NotNull(typeof(WebGLRenderer).GetCustomAttributes(typeof(ObsoleteAttribute), false).SingleOrDefault());
     }
 #pragma warning restore CS0618
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public void NonPositivePerRendererCap_Throws(long cap) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WebGPURenderer(new WebGPURendererParameters { MaxTargetBytes = cap }));
 }

@@ -10,7 +10,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use crate::abi::{MATERIAL_BASIC, SIDE_BACK, SIDE_DOUBLE};
+use crate::abi::{MATERIAL_BASIC, MATERIAL_DEPTH, SIDE_BACK, SIDE_DOUBLE};
 use crate::targets::{DEPTH_FORMAT, HDR_FORMAT};
 
 /// Byte stride of one per-draw uniform slot (dynamic offset granularity).
@@ -73,7 +73,7 @@ pub enum VertexLayout {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[allow(clippy::struct_excessive_bools)] // one flag per independent pipeline state
 pub struct PipelineKey {
-    /// `MATERIAL_BASIC` or `MATERIAL_NORMAL`.
+    /// `MATERIAL_BASIC`, `MATERIAL_NORMAL` or `MATERIAL_DEPTH` (`BasicDepthPacking`).
     pub kind: u32,
     /// Effective side of this pass (`SIDE_*`).
     pub side: u32,
@@ -116,6 +116,8 @@ impl PipelineKey {
                 _ => "vs_basic",
             };
             (vs, "fs_basic")
+        } else if self.kind == MATERIAL_DEPTH {
+            ("vs_depth", "fs_depth")
         } else if self.flat {
             ("vs_normal_missing", "fs_normal_flat")
         } else {
@@ -167,7 +169,8 @@ const fn buffer_layout(
 
 /// Device-bound pipeline state of one renderer.
 pub struct Pipelines {
-    mesh_module: [wgpu::ShaderModule; 2],
+    /// Basic, normal and depth modules (indexed by [`module_index`]).
+    mesh_module: [wgpu::ShaderModule; 3],
     mesh_layout: wgpu::PipelineLayout,
     camera_buffer: wgpu::Buffer,
     pub camera_group: wgpu::BindGroup,
@@ -226,6 +229,11 @@ impl Pipelines {
                 device,
                 "ravia_three_normal",
                 format!("{common}\n{}", include_str!("shaders/normal.wgsl")),
+            ),
+            shader(
+                device,
+                "ravia_three_depth",
+                format!("{common}\n{}", include_str!("shaders/depth.wgsl")),
             ),
         ];
         let camera_size = std::mem::size_of::<CameraUniform>() as u64;
@@ -387,7 +395,7 @@ impl Pipelines {
 
     fn create(&self, device: &wgpu::Device, key: &PipelineKey) -> Option<wgpu::RenderPipeline> {
         let (vs, fs) = key.entry_points();
-        let module = &self.mesh_module[usize::from(key.kind != MATERIAL_BASIC)];
+        let module = &self.mesh_module[module_index(key.kind)];
         let position = buffer_layout(12, &POSITION_ATTR);
         let buffers: &[wgpu::VertexBufferLayout<'_>] = match key.layout {
             VertexLayout::Position => &[position],
@@ -527,6 +535,15 @@ impl Pipelines {
         let pipeline = self.output_cache.get(&format)?;
         let group = &self.output_group.as_ref()?.1;
         Some((pipeline, group))
+    }
+}
+
+/// Shader module of a material kind: 0 basic, 1 normal, 2 depth.
+const fn module_index(kind: u32) -> usize {
+    match kind {
+        MATERIAL_BASIC => 0,
+        MATERIAL_DEPTH => 2,
+        _ => 1,
     }
 }
 

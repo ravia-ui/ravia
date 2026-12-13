@@ -1,6 +1,6 @@
 ---
 title: Coming from three.js
-description: How three.js code maps to Ravia.Three in C#, value-type math, ref properties, colours, rotation sync, typed buffers and the JavaScript features that are not ported.
+description: "How three.js code maps to Ravia.Three in C#: value-type math, ref properties, colours, rotation sync, typed buffers, the renderer and frame loop, GPU memory, and the JavaScript features that are not ported."
 ---
 
 Most three.js code translates line by line: PascalCase the members, add `f` to float literals, and keep the argument order. This page lists the differences you will meet.
@@ -52,6 +52,42 @@ material.Color.SetStyle("hsl(30, 100%, 50%)");
 ## Materials update themselves
 
 Changing a property that changes how a material renders, such as `Side`, `Transparent`, `Blending`, `DepthTest` or `Wireframe`, marks the material for update automatically. You never need `material.needsUpdate = true`, though setting `NeedsUpdate` still works.
+
+## The renderer
+
+`WebGPURenderer` takes the same options as three.js, as a C# object: `new WebGPURenderer(new WebGPURendererParameters { Antialias = true })`. `Render(scene, camera)` follows the r186 order, and `Info`, `SetClearColor`, `OutputColorSpace`, `SortObjects` and `AutoClear` work as in three.js. `ToneMapping` supports `None` and `Linear` so far. `WebGLRenderer` exists so ported code compiles, but it is marked obsolete and draws exactly like `WebGPURenderer`.
+
+- There is no `domElement`. Put the renderer in your layout with `<ThreeView Renderer="@renderer" Camera="@camera" />`. The view sets the size, the pixel ratio and the camera aspect for you. See [Your first scene](/three/first-scene/).
+- `Init()` and `InitAsync()` return at once. The renderer is ready when you create it.
+- `MeshBasicMaterial`, `MeshNormalMaterial` and `MeshDepthMaterial` render. `MeshDepthMaterial` supports only `DepthPacking.Basic` and matches the output of r186 `WebGLRenderer`:
+
+[!code-csharp[LaneF1bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bSnippets.cs#DepthMaterial)]
+
+## The frame loop
+
+three.js's `setAnimationLoop` callback runs on every animation frame for as long as the page is open. In Ravia, the `<ThreeView>` showing the renderer runs it, and only while the view is mounted. Pass state and a `static` lambda so the loop allocates nothing: `renderer.SetAnimationLoop(this, static (self, timeMs) => …)`.
+
+Without an animation loop, the view draws only when something changes, so an idle 3D view uses no CPU. Call `renderer.Render(scene, camera)` after you change the scene, or call `Invalidate()` on the view. The renderer remembers the last scene and camera it rendered and draws them again after a resize or a GPU device change. `<ThreeView FrameLoop="FrameLoop.Always">` draws on every frame instead, and `FrameLoop.Never` never runs the loop.
+
+## Memory and GPU resources
+
+As in three.js, call `Dispose()` on the geometries, materials and renderers you create. The GPU buffers are freed at the renderer's next `Render`, and rendering the object again uploads it again.
+
+[!code-csharp[LaneF1bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bSnippets.cs#Disposal)]
+
+If you forget, three.js leaks the buffers. Ravia frees them: once the garbage collector has collected a geometry or material, the renderer releases its GPU buffers within at most 120 renders. Disposing is still faster and more predictable.
+
+### Scene-target budget
+
+The renderer draws into its own colour and depth targets. With 4× MSAA on a high-density phone screen these can take tens of megabytes, so Ravia caps them. Every renderer in the process shares one budget: 80 MiB on iOS and Android, 256 MiB elsewhere. You can also give a single renderer its own cap:
+
+[!code-csharp[LaneF1bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bSnippets.cs#TargetBudget)]
+
+When the targets don't fit, the renderer lowers quality step by step instead of failing: first 4× MSAA becomes 1×, then the pixel ratio drops by a quarter at a time, down to half the requested ratio. If even that doesn't fit, it draws at that lowest setting anyway and reports it. Renderers that already hold their share keep it; the budget is first come, first served. To keep resizing cheap, target sizes are rounded up to 64-pixel steps, and targets shrink only after the view has stayed smaller for 30 frames.
+
+`Info.Render` shows the result:
+
+[!code-csharp[LaneF1bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bSnippets.cs#ReadBudget)]
 
 ## Not ported
 

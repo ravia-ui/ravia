@@ -23,6 +23,12 @@ internal abstract class RendererSlot
     /// </summary>
     protected abstract RendererSlot? ChainHead { get; set; }
 
+    /// <summary>The release kind of this slot (<see cref="ThreeAbi.ReleaseGeometry"/> or <see cref="ThreeAbi.ReleaseMaterial"/>).</summary>
+    internal abstract uint ReleaseKind { get; }
+
+    /// <summary>Whether the geometry/material holding this slot was garbage-collected without <c>Dispose()</c>.</summary>
+    internal abstract bool IsCollected { get; }
+
     /// <summary>Index of the slot in its tracker's live-slot table (<c>-1</c> once released or unlinked).</summary>
     internal int LiveIndex { get; set; } = -1;
 
@@ -86,6 +92,12 @@ internal sealed class GeometrySlot(ResourceTracker owner, uint id, BufferGeometr
     private readonly WeakReference<BufferGeometry> _geometry = new(geometry);
 
     /// <inheritdoc/>
+    internal override uint ReleaseKind => ThreeAbi.ReleaseGeometry;
+
+    /// <inheritdoc/>
+    internal override bool IsCollected => !_geometry.TryGetTarget(out BufferGeometry? alive) || alive is null;
+
+    /// <inheritdoc/>
     protected override RendererSlot? ChainHead
     {
         get => _geometry.TryGetTarget(out BufferGeometry? g) ? g.RendererSlots : null;
@@ -125,6 +137,12 @@ internal sealed class MaterialSlot(ResourceTracker owner, uint id, Material mate
     private readonly WeakReference<Material> _material = new(material);
 
     /// <inheritdoc/>
+    internal override uint ReleaseKind => ThreeAbi.ReleaseMaterial;
+
+    /// <inheritdoc/>
+    internal override bool IsCollected => !_material.TryGetTarget(out Material? alive) || alive is null;
+
+    /// <inheritdoc/>
     protected override RendererSlot? ChainHead
     {
         get => _material.TryGetTarget(out Material? m) ? m.RendererSlots : null;
@@ -153,8 +171,20 @@ internal sealed class MaterialSlot(ResourceTracker owner, uint id, Material mate
 /// native renderer consumed them (not <see cref="ThreeAbi.InfoUploadsDeferred"/>); a changed resync epoch resets
 /// every uploaded version. Not thread-safe except <see cref="EnqueueRelease"/>.
 /// </summary>
+/// <remarks>
+/// Leak reclaim (plan B7, F1b-2): slots hold their geometry/material weakly, and every <see cref="BeginFrame"/>
+/// checks a bounded, round-robin share of the live slots (at least <see cref="SweepMinimum"/>, enough for one full
+/// pass every <see cref="SweepFrames"/> renders) and releases those whose object was collected without
+/// <c>Dispose()</c> — allocation-free and without finalizers, instead of the plan's finalizable token.
+/// </remarks>
 internal sealed unsafe class ResourceTracker
 {
+    /// <summary>Renders within which every live slot is checked once by the collected-object sweep.</summary>
+    internal const int SweepFrames = 120;
+
+    /// <summary>Minimum number of live slots checked per render.</summary>
+    internal const int SweepMinimum = 32;
+
     private static bool s_warnedAttributeLayout;
 
     private readonly Lock _releaseLock = new();
@@ -175,6 +205,7 @@ internal sealed unsafe class ResourceTracker
     private int _liveCount;
     private uint _nextGeometryId = 1;
     private uint _nextMaterialId = 1;
+    private int _sweepCursor;
     private bool _disposed;
 
     /// <summary>The current frame stamp (incremented by <see cref="BeginFrame"/>).</summary>
@@ -195,6 +226,7 @@ internal sealed unsafe class ResourceTracker
         _pendingSlotReleaseCount = 0;
         lock (_releaseLock)
         {
+            SweepCollectedLocked();
             EnsureCapacity(ref _sentReleases, _pendingReleaseCount);
             for (int i = 0; i < _pendingReleaseCount; i++)
             {
@@ -373,14 +405,7 @@ internal sealed unsafe class ResourceTracker
 
         _pendingUploadCount = 0;
         RecycleSentReleases();
-        if (info.ResyncEpoch != ResyncEpoch)
-        {
-            ResyncEpoch = info.ResyncEpoch;
-            for (int i = 0; i < _geometries.Length; i++)
-            {
-                _geometries[i]?.ResetUploads();
-            }
-        }
+        _ = Resync(info.ResyncEpoch);
     }
 
     /// <summary>
@@ -435,22 +460,82 @@ internal sealed unsafe class ResourceTracker
     {
         lock (_releaseLock)
         {
-            if (_disposed)
+            EnqueueReleaseLocked(kind, slot);
+        }
+    }
+
+    /// <summary>
+    /// Forgets every uploaded version when the native resync epoch moved (device change or reset), so the next
+    /// frame re-sends all geometry. Returns <see langword="true"/> when it changed.
+    /// </summary>
+    internal bool Resync(uint epoch)
+    {
+        if (epoch == ResyncEpoch)
+        {
+            return false;
+        }
+
+        ResyncEpoch = epoch;
+        for (int i = 0; i < _geometries.Length; i++)
+        {
+            _geometries[i]?.ResetUploads();
+        }
+
+        return true;
+    }
+
+    private void EnqueueReleaseLocked(uint kind, RendererSlot slot)
+    {
+        // Already released (swept, disposed or unlinked): a second release would queue the id twice — two live
+        // objects sharing one native slot, or a stale release blanking the slot after its id was reassigned. Weak
+        // references clear before finalizers run, so a finalizer calling Dispose() can arrive after the sweep.
+        if (_disposed || slot.LiveIndex < 0)
+        {
+            return;
+        }
+
+        if (kind == ThreeAbi.ReleaseGeometry && slot.Id < (uint)_geometries.Length &&
+            ReferenceEquals(_geometries[slot.Id], slot))
+        {
+            _geometries[slot.Id] = null;
+            LiveGeometrySlots--;
+        }
+
+        RemoveLive(slot);
+
+        EnsureCapacity(ref _pendingReleases, _pendingReleaseCount + 1);
+        _pendingReleases[_pendingReleaseCount++] = new RaviaThreeRelease { Kind = kind, Slot = slot.Id };
+    }
+
+    /// <summary>
+    /// Releases a bounded, round-robin share of live slots whose geometry/material was collected (caller holds the
+    /// release lock). A released slot is swap-removed, so the cursor re-checks the slot moved into its place.
+    /// </summary>
+    private void SweepCollectedLocked()
+    {
+        int count = _liveCount;
+        if (count == 0 || _disposed)
+        {
+            return;
+        }
+
+        int budget = Math.Min(count, Math.Max(SweepMinimum, (count + SweepFrames - 1) / SweepFrames));
+        for (int n = 0; n < budget && _liveCount > 0; n++)
+        {
+            if (_sweepCursor >= _liveCount)
             {
-                return;
+                _sweepCursor = 0;
             }
 
-            if (kind == ThreeAbi.ReleaseGeometry && slot.Id < (uint)_geometries.Length &&
-                ReferenceEquals(_geometries[slot.Id], slot))
+            RendererSlot slot = _live[_sweepCursor]!;
+            if (slot.IsCollected)
             {
-                _geometries[slot.Id] = null;
-                LiveGeometrySlots--;
+                EnqueueReleaseLocked(slot.ReleaseKind, slot);
             }
-
-            RemoveLive(slot);
-
-            EnsureCapacity(ref _pendingReleases, _pendingReleaseCount + 1);
-            _pendingReleases[_pendingReleaseCount++] = new RaviaThreeRelease { Kind = kind, Slot = slot.Id };
+            else
+            {
+                _sweepCursor++;
+            }
         }
     }
 

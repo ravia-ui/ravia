@@ -23,6 +23,8 @@ pub const MATERIAL_BASIC: u32 = 0;
 pub const MATERIAL_NORMAL: u32 = 1;
 /// [`RaviaThreeMaterialRecord::kind`]: `MeshDepthMaterial` (accepted, not rendered in `F1b-1`).
 pub const MATERIAL_DEPTH: u32 = 2;
+/// three.js `BasicDepthPacking`: the only `MeshDepthMaterial` packing rendered (others are skipped).
+pub const DEPTH_PACKING_BASIC: u32 = 3200;
 
 /// [`RaviaThreeMaterialRecord::side`]: three.js `FrontSide`.
 pub const SIDE_FRONT: u32 = 0;

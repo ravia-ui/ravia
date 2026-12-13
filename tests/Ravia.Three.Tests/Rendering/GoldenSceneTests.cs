@@ -55,10 +55,17 @@ public sealed class GoldenSceneTests(ITestOutputHelper output)
 /// (Apple M-series, Chrome 159 WebGPU/Metal vs wgpu 24/Metal, 4× MSAA): max per-pixel ΔE 0.00–0.51 for every scene
 /// except <c>primitive_torus</c> (1.28); 0 failing pixels at ΔE 2 for all 25 scenes. Margin: ΔE 2 (a just-noticeable
 /// difference) and at most 0.1 % failing pixels — tight enough that the 1-px-shift negative control fails.
+/// <c>materials_depth</c> (WebGL golden, F1b-2) has its own failing-pixel ratio (<c>Overrides</c>).
 /// </summary>
 internal readonly record struct GoldenThreshold(double DeltaE, double FailingRatio)
 {
-    private static readonly Dictionary<string, GoldenThreshold> Overrides = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, GoldenThreshold> Overrides = new(StringComparer.Ordinal)
+    {
+        // r186 WebGLRenderer golden (plan delta Q3). Interior pixels match exactly (p99 ΔE 0.00); WebGL resolves its
+        // 4× MSAA on the unencoded 8-bit output while Ravia resolves linear fp16 before the sRGB output pass, so
+        // silhouette pixels differ (measured 2026-12-13: max ΔE 19.6, 0.268 % failing at ΔE 2, 0.183 % at ΔE 6).
+        ["materials_depth"] = new(2.0, 0.004),
+    };
 
     /// <summary>The default threshold (every scene today).</summary>
     public static GoldenThreshold Default => new(2.0, 0.001);

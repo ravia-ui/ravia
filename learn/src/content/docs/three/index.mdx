@@ -15,20 +15,23 @@ description: "Ravia.Three brings the three.js r186 API to C# and NativeAOT: the 
 | Scene graph: `Object3D`, `Group`, `Scene`, `Mesh`, `Layers` | Available (`F1a`) |
 | Cameras: `PerspectiveCamera`, `OrthographicCamera` | Available (`F1a`) |
 | Geometry: `BufferGeometry`, `BufferAttribute`, and 15 primitives from `BoxGeometry` to `DodecahedronGeometry` | Available (`F1a`) |
-| Materials: `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial` (properties only) | Available (`F1a`) |
-| GPU renderer, `<ThreeView>`, frame loop | Coming next (`F1b`) |
-| Declarative `<ThreeCanvas>` (React Three Fiber style) | After the renderer (`F1c`) |
+| Materials: `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial` (basic depth packing) | Available (`F1a`, rendered since `F1b`) |
+| GPU renderer (`WebGPURenderer`), `<ThreeView>`, demand-driven frame loop, GPU memory budget | Available (`F1b`) |
+| Declarative `<ThreeCanvas>` (React Three Fiber style) | Coming next (`F1c`) |
 | Lights, PBR materials, textures, shadows; glTF; raycasting and controls | Later `M10` milestones |
 
-Until the renderer lands, the `ProjectedWireframes` route in the M10 sample shows the API working: it builds each primitive, rotates it, projects its edges with a `PerspectiveCamera`, and draws them on a 2D `<Canvas>`.
+Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has three scene routes next to its *Pre-wave seams* page: *Creating a scene* (that page's rotating cube), *1,000 meshes* (a stress grid with live renderer statistics) and *Projected wireframes* (each primitive's edges drawn on a 2D `<Canvas>`).
 
 ## How it is tested
 
 - The three.js r186 unit tests for math, `Object3D`, `Layers`, `BufferAttribute`, `BufferGeometry` and the geometries are ported to xUnit.
 - A Node script runs the real `three@0.186.0` and records reference results: matrix operations, colour parsing, camera projections and frustums, object hierarchies, and the vertex data of every primitive. Ravia's tests compare against those numbers.
-- Frame-path methods are checked to allocate **0 bytes**. One test updates a 1,000-object scene, moves the camera, culls against the frustum and sets colours on every frame without a single managed allocation.
+- The renderer is compared pixel by pixel with images rendered by the real three.js r186 in a browser (26 scenes, including `MeshDepthMaterial` against `WebGLRenderer`).
+- Frame-path methods are checked to allocate **0 bytes**. One test renders a 1,000-mesh scene through `<ThreeView>` on every frame, including the statistics overlay, without a single managed allocation.
+- Tests also cover the GPU memory budget, device loss, resizing without blank frames, and freeing resources that were never disposed.
 
 ## Next steps
 
-- [Coming from three.js](/three/threejs-to-ravia/) lists the places where C# makes Ravia differ from JavaScript.
+- [Your first scene](/three/first-scene/) ports the three.js manual's *Creating a scene*.
+- [Coming from three.js](/three/threejs-to-ravia/) lists the places where C# makes Ravia differ from JavaScript, and how the renderer, frame loop and GPU memory work.
 - The full symbol-by-symbol status is in the API coverage matrix (`doc/roadmap/three-api-coverage.md` in the repository).

@@ -1,0 +1,11 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three
+@implements IDisposable
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia.Three 1,000 mesh stress scene">
+    <Text Class="text-xl font-bold text-primary">1,000 meshes (M10a F1b stress)</Text>
+    <Text Class="text-xs text-secondary" TestId="stress-status">@Status</Text>
+    <Text Class="text-xs text-primary" TestId="stress-stats">@($"draw calls {_drawCalls} · culled {_culled} · {_sampleCount}× MSAA · pixel ratio {_pixelRatio:0.##} · targets {_targetMiB:0.0} MiB{BudgetSuffix}")</Text>
+    <ThreeView Renderer="@_renderer" Camera="@_camera" TestId="stress-view" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden" />
+</Col>

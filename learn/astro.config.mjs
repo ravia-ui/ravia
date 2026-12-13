@@ -106,6 +106,7 @@ export default defineConfig({
           label: '3D (Ravia.Three)',
           items: [
             { label: 'Ravia.Three overview', slug: 'three' },
+            { label: 'Your first scene', slug: 'three/first-scene' },
             { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
           ],
         },

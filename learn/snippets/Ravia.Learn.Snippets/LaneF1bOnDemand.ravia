@@ -1,0 +1,10 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three
+@implements IDisposable
+
+<Col Class="w-full h-full bg-app gap-2 p-4">
+    <Button OnClick="Turn" Class="px-3 py-1.5 rounded-lg bg-accent">
+        <Text Class="text-sm text-primary">Turn the cube</Text>
+    </Button>
+    <ThreeView Renderer="@_renderer" Camera="@_camera" FrameLoop="FrameLoop.Demand" Dpr="1.5" Class="flex-1" />
+</Col>

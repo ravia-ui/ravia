@@ -264,7 +264,7 @@ fn releases_and_device_change_drop_resources_and_bump_the_epoch() {
         (1, 2, 0)
     );
 
-    // MeshDepthMaterial is accepted but not drawn in F1b-1.
+    // A MeshDepthMaterial record without BasicDepthPacking (3200) is accepted but not drawn.
     let info = h.submit(&desc, &[item(1, 2, 1, IDENTITY, 0.9)], &[], &[], &[]);
     assert_eq!((info.draw_calls, info.errors), (0, 0));
 
@@ -555,4 +555,18 @@ fn uniform_ring_is_clamped_to_max_buffer_size_and_extra_draws_are_skipped() {
         h.submit(&desc, &items[..100], &materials, &[], &[]).errors,
         0
     );
+}
+
+#[test]
+fn forget_device_then_a_new_device_bumps_the_epoch_once() {
+    let mut h = warmed(16);
+    let epoch = h.renderer.resync_epoch();
+    h.renderer.forget_device();
+    assert_eq!(h.renderer.device_key(), None);
+    assert_eq!(h.renderer.resync_epoch(), epoch.wrapping_add(1));
+    // The replacement device arrives with a new key: cached without a second reset.
+    h.key += 1;
+    h.render().expect("render on the new device");
+    assert_eq!(h.renderer.resync_epoch(), epoch.wrapping_add(1));
+    assert_eq!(h.renderer.device_key(), Some(h.key));
 }

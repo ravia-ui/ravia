@@ -278,7 +278,7 @@ public static class M10WireframePreviews
     [RaviaPreview(Name = "M10ProjectedWireframes", Group = "M10", Viewports = ["phone", "desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateProjectedWireframes() => new ProjectedWireframes();
 
-    /// <summary>Builds the M10 route switcher (pre-wave seams / projected wireframes).</summary>
+    /// <summary>Builds the M10 route switcher (pre-wave seams / projected wireframes / creating a scene / 1,000 meshes).</summary>
     [RaviaPreview(Name = "M10Routes", Group = "M10", Viewports = ["desktop"], Themes = ["dark"])]
     public static RaviaComponent CreateRoutes() => new M10Routes();
 }

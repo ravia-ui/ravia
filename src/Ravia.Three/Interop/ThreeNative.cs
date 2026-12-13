@@ -74,4 +74,26 @@ internal static partial class ThreeNative
     /// <summary>Writes the byte sizes of the native flush structs (ABI parity check).</summary>
     [LibraryImport(LibraryName, EntryPoint = "ravia_three_abi_sizes")]
     internal static unsafe partial ThreeNativeStatus AbiSizes(RaviaThreeAbiSizes* sizes);
+
+    /// <summary>
+    /// Sets the process-wide scene-target budget in bytes, shared first come, first served by every renderer
+    /// (plan F1b B11). <see cref="ThreeNativeStatus.InvalidArgument"/> for 0.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_set_target_budget")]
+    internal static partial ThreeNativeStatus SetTargetBudget(ulong bytes);
+
+    /// <summary>Sets a renderer's own scene-target cap in bytes (0 = none; the process budget still applies).</summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_set_max_target_bytes")]
+    internal static partial ThreeNativeStatus SetMaxTargetBytes(nint renderer, ulong bytes);
+
+    /// <summary>
+    /// Writes a state snapshot (resident counts, target state of the last producer render, resync epoch) without
+    /// submitting. Thread-safe.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_query_info")]
+    internal static unsafe partial ThreeNativeStatus QueryInfo(nint renderer, RaviaThreeInfo* info);
+
+    /// <summary>Drops every GPU object of the renderer and bumps its resync epoch (device lost / tests).</summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_reset_gpu_state")]
+    internal static partial ThreeNativeStatus ResetGpuState(nint renderer);
 }

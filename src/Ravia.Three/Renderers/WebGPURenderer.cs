@@ -21,8 +21,14 @@ namespace Ravia.Three;
 /// </summary>
 public partial class WebGPURenderer : IDisposable
 {
+    private const long MiB = 1024 * 1024;
+
     private static readonly Action<object?, Delegate, double> s_plainLoop =
         static (_, callback, time) => ((Action<double>)callback)(time);
+
+    private static readonly Lock s_budgetLock = new();
+    private static long s_maxTargetBytes = DefaultMaxTargetBytes(IsMobilePlatform);
+    private static bool s_budgetPushed;
 
     private readonly ThreeRenderer? _native;
     private readonly DrawListWriter _writer = new();
@@ -37,21 +43,57 @@ public partial class WebGPURenderer : IDisposable
     private float _clearAlpha;
     private bool _inLoop;
     private bool _disposed;
+    private Object3D? _lastScene;
+    private Camera? _lastCamera;
 
     /// <summary>Creates a renderer (three.js <c>new WebGPURenderer(parameters)</c>; r186 defaults when <see langword="null"/>).</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="WebGPURendererParameters.MaxTargetBytes"/> is not positive.</exception>
     public WebGPURenderer(WebGPURendererParameters? parameters = null)
     {
         parameters ??= new WebGPURendererParameters();
+        if (parameters.MaxTargetBytes is { } requestedCap)
+        {
+            // 0 would read as "no cap" natively and a negative value as a huge one: null is the way to say "none".
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(requestedCap, nameof(parameters));
+        }
+
         Antialias = parameters.Antialias;
         Alpha = parameters.Alpha;
         Samples = parameters.Samples;
         Depth = parameters.Depth;
-        MaxTargetBytes = parameters.MaxTargetBytes;
+        RendererMaxTargetBytes = parameters.MaxTargetBytes;
         _clearColor = new Color(0, 0, 0);
         _clearAlpha = Alpha ? 0 : 1;
         if (ThreeRenderer.TryCreate(out ThreeRenderer? native))
         {
             _native = native;
+            PushProcessBudget(force: false);
+            if (parameters.MaxTargetBytes is { } cap)
+            {
+                _ = native.SetMaxTargetBytes((ulong)cap);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Process-wide cap on the scene-target bytes of all renderers, shared first come, first served (plan F1b B11,
+    /// Ravia addition). Default 80 MiB on iOS/Android, 256 MiB elsewhere. A renderer that does not fit walks its
+    /// own ladder (4× → 1× → pixel ratio × 0.75 steps down to half the requested ratio, then that floor with
+    /// <see cref="RendererRenderInfo.OverBudget"/>); nobody is evicted. Changes apply at each renderer's next frame.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public static long MaxTargetBytes
+    {
+        get => Volatile.Read(ref s_maxTargetBytes);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            lock (s_budgetLock)
+            {
+                s_maxTargetBytes = value;
+            }
+
+            PushProcessBudget(force: true);
         }
     }
 
@@ -67,8 +109,26 @@ public partial class WebGPURenderer : IDisposable
     /// <summary>Whether a depth buffer is used (constructor parameter).</summary>
     public bool Depth { get; }
 
-    /// <summary>Per-renderer scene target cap in bytes (constructor parameter; enforced from F1b-2).</summary>
-    public long? MaxTargetBytes { get; }
+    /// <summary>This renderer's own scene-target cap (constructor parameter <see cref="WebGPURendererParameters.MaxTargetBytes"/>).</summary>
+    internal long? RendererMaxTargetBytes { get; }
+
+    /// <summary>
+    /// Whether the process runs on iOS/Android (mobile defaults: 80 MiB target budget, pixel ratio cap 1.5). Tests
+    /// read the seam through <see cref="DefaultMaxTargetBytes"/> and <see cref="ThreeView.DefaultMaxPixelRatio"/>.
+    /// </summary>
+    internal static bool IsMobilePlatform => OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
+
+    /// <summary>The default process target budget for a mobile or desktop process.</summary>
+    internal static long DefaultMaxTargetBytes(bool mobile) => (mobile ? 80 : 256) * MiB;
+
+    /// <summary>The native resync epoch the uploaded resources belong to (bumped on device change/reset).</summary>
+    internal uint ResyncEpoch => _tracker.ResyncEpoch;
+
+    /// <summary>
+    /// Whether the last submit could not consume its uploads (no device cached yet, e.g. right after a GPU reset):
+    /// the view renders the last scene again on its next frame so the skipped meshes appear.
+    /// </summary>
+    internal bool UploadsPending { get; private set; }
 
     /// <summary>
     /// Whether the native three-flavour engine is loaded (Ravia addition). <see langword="false"/> under JIT with the
@@ -128,7 +188,7 @@ public partial class WebGPURenderer : IDisposable
         _loopCallback = callback;
         _loopState = null;
         _loopInvoker = callback is null ? null : s_plainLoop;
-        View?.Invalidate();
+        View?.RequestFrame();
     }
 
     /// <summary>
@@ -141,7 +201,7 @@ public partial class WebGPURenderer : IDisposable
         _loopCallback = callback;
         _loopState = callback is null ? null : state;
         _loopInvoker = callback is null ? null : LoopInvoker<TState>.Invoke;
-        View?.Invalidate();
+        View?.RequestFrame();
     }
 
     /// <summary>Sets the device pixel ratio used for the scene targets (default 1; a <see cref="ThreeView"/> sets the host ratio).</summary>
@@ -206,7 +266,8 @@ public partial class WebGPURenderer : IDisposable
     /// Renders <paramref name="scene"/> seen through <paramref name="camera"/> (three.js <c>render</c>): updates the
     /// world matrices, switches the camera to <see cref="CoordinateSystem.WebGPU"/>, projects the visible meshes into
     /// one packed draw list and flushes it to the native renderer, which culls, sorts and draws it at the view's next
-    /// frame. Called outside the animation loop it also asks the view to redraw.
+    /// frame. Called outside the animation loop it also asks the view to redraw. The renderer remembers the last
+    /// <c>(scene, camera)</c>: a <see cref="ThreeView"/> re-renders it after a resize, device change or re-attach.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The renderer was disposed.</exception>
     public void Render(Object3D scene, Camera camera)
@@ -217,6 +278,9 @@ public partial class WebGPURenderer : IDisposable
         Info.Calls++;
         Info.Render.Calls++;
         Info.Render.FrameCalls++;
+        _lastScene = scene;
+        _lastCamera = camera;
+        _ = SyncNativeState();
 
         if (scene.MatrixWorldAutoUpdate)
         {
@@ -254,7 +318,7 @@ public partial class WebGPURenderer : IDisposable
         Submit(scene, camera);
         if (!_inLoop)
         {
-            View?.Invalidate();
+            View?.RequestFrame();
         }
     }
 
@@ -273,6 +337,8 @@ public partial class WebGPURenderer : IDisposable
         _loopCallback = null;
         _loopState = null;
         _loopInvoker = null;
+        _lastScene = null;
+        _lastCamera = null;
         _tracker.Dispose();
         _native?.Dispose();
         _writer.Dispose();
@@ -302,6 +368,99 @@ public partial class WebGPURenderer : IDisposable
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Re-renders the last <c>(scene, camera)</c> as if from inside the loop (no extra redraw request). Returns
+    /// <see langword="false"/> when there is none or the renderer was disposed.
+    /// </summary>
+    internal bool RenderLast()
+    {
+        if (_disposed || _lastScene is null || _lastCamera is null)
+        {
+            return false;
+        }
+
+        bool wasInLoop = _inLoop;
+        _inLoop = true;
+        try
+        {
+            Render(_lastScene, _lastCamera);
+        }
+        finally
+        {
+            _inLoop = wasInLoop;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Polls the native state (<c>ravia_three_renderer_query_info</c>): refreshes the target and memory fields of
+    /// <see cref="Info"/> and, when the resync epoch changed (device change or reset), forgets every uploaded
+    /// version so the next <see cref="Render"/> re-sends all resources. Returns <see langword="true"/> on an epoch
+    /// change. Allocation-free.
+    /// </summary>
+    internal unsafe bool SyncNativeState()
+    {
+        if (_native is null || _disposed)
+        {
+            return false;
+        }
+
+        RaviaThreeInfo info = default;
+        if (_native.QueryInfo(&info) != ThreeNativeStatus.Ok)
+        {
+            return false;
+        }
+
+        ApplyState(in info);
+        return _tracker.Resync(info.ResyncEpoch);
+    }
+
+    /// <summary>Drops the native GPU state (device lost, tests): the next frames re-upload everything.</summary>
+    internal void ResetGpuState()
+    {
+        if (_native is not null && !_disposed)
+        {
+            _ = _native.ResetGpuState();
+        }
+    }
+
+    /// <summary>Pushes <see cref="MaxTargetBytes"/> to the native process budget (once, or again after a set).</summary>
+    private static unsafe void PushProcessBudget(bool force)
+    {
+        lock (s_budgetLock)
+        {
+            if (s_budgetPushed && !force)
+            {
+                return;
+            }
+
+            try
+            {
+                s_budgetPushed = ThreeNative.SetTargetBudget((ulong)s_maxTargetBytes) == ThreeNativeStatus.Ok;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // Default engine (JIT only): nothing renders, nothing to budget.
+            }
+            catch (DllNotFoundException)
+            {
+            }
+        }
+    }
+
+    private void ApplyState(in RaviaThreeInfo info)
+    {
+        RendererRenderInfo render = Info.Render;
+        render.SampleCount = (int)info.SampleCount;
+        render.PixelRatio = info.PixelRatio;
+        render.TargetBytes = (long)info.TargetBytes;
+        render.Degraded = (info.Flags & ThreeAbi.InfoDegraded) != 0;
+        render.OverBudget = (info.Flags & ThreeAbi.InfoOverBudget) != 0;
+        Info.Memory.Geometries = info.Geometries;
+        Info.Memory.Materials = info.Materials;
     }
 
     private unsafe void Submit(Object3D scene, Camera camera)
@@ -363,6 +522,7 @@ public partial class WebGPURenderer : IDisposable
         }
 
         _tracker.Commit(in info);
+        UploadsPending = (info.Flags & ThreeAbi.InfoUploadsDeferred) != 0;
         SubmitCount++;
         RendererRenderInfo render = Info.Render;
         render.DrawCalls += info.DrawCalls;
@@ -370,13 +530,7 @@ public partial class WebGPURenderer : IDisposable
         render.Lines += info.Lines;
         render.Culled += info.Culled;
         render.Errors += info.Errors;
-        render.SampleCount = (int)info.SampleCount;
-        render.PixelRatio = info.PixelRatio;
-        render.TargetBytes = (long)info.TargetBytes;
-        render.Degraded = (info.Flags & ThreeAbi.InfoDegraded) != 0;
-        render.OverBudget = (info.Flags & ThreeAbi.InfoOverBudget) != 0;
-        Info.Memory.Geometries = info.Geometries;
-        Info.Memory.Materials = info.Materials;
+        ApplyState(in info);
     }
 
     /// <summary>

@@ -1,0 +1,57 @@
+---
+title: "Your first scene"
+description: "Port the three.js manual's Creating a scene page to Ravia.Three: a Scene, a PerspectiveCamera, a WebGPURenderer shown by <ThreeView>, and a rotating cube that allocates nothing per frame."
+---
+
+This page ports the three.js manual page *Creating a scene* to C#. You build the same objects as in JavaScript: a scene, a camera, a renderer and a cube. The one new piece is `<ThreeView>`, which puts the renderer into your Ravia layout.
+
+## The scene, the camera and the renderer
+
+three.js needs three things to show anything: a **scene**, a **camera** and a **renderer**. In Ravia they have the same names and constructor arguments:
+
+[!code-csharp[LaneF1bFirstScene.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bFirstScene.ravia.cs#FirstScene)]
+
+- `PerspectiveCamera(75, 1, 0.1f, 1000)` takes the field of view, aspect ratio, near plane and far plane, in that order. The aspect ratio here is a placeholder: `<ThreeView>` sets it from the view's size.
+- `WebGPURenderer` draws through Ravia's native GPU engine (wgpu). `Antialias = true` asks for 4× MSAA.
+- `BoxGeometry` holds the cube's vertices and faces, and `MeshBasicMaterial` colours it. A `Mesh` combines the two, and `scene.Add` puts it in the scene.
+- The camera starts inside the cube at the origin, so it moves back to `Z = 5`.
+
+## Showing the renderer
+
+In three.js you append `renderer.domElement` to the page and call `renderer.setSize`. In Ravia you place a `<ThreeView>` in your markup:
+
+[!code-razor[LaneF1bFirstScene.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF1bFirstScene.ravia)]
+
+The view sizes the renderer from layout, so `SetSize` and `SetPixelRatio` happen for you. It uses the host's pixel ratio, capped at `Dpr` (default 2 on desktop, 1.5 on iOS and Android). It also keeps a `PerspectiveCamera`'s `Aspect` in step with the view's size. Set `AutoSize="false"` or `AutoAspect="false"` to manage these yourself.
+
+## The render loop
+
+three.js renders in a `requestAnimationFrame` loop that runs as long as the page is open. Ravia's frame loop is demand-driven: it only draws when something changes. `SetAnimationLoop` keeps the three.js shape, but the mounted `<ThreeView>` runs it, once per display frame, and only while the view is mounted. When you navigate away and the view unmounts, the loop stops ticking, so a scene you left uses no CPU.
+
+Pass the page as the loop's state and use a `static` lambda, as in the example above. The lambda then captures nothing, and each frame allocates **0 bytes** of managed memory.
+
+## Rendering only when something changes
+
+Many 3D views don't animate: a product viewer, a chart, a map overlay. Leave out the animation loop and call `Render` when the scene changes:
+
+[!code-csharp[LaneF1bOnDemand.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bOnDemand.ravia.cs#OnDemand)]
+
+[!code-razor[LaneF1bOnDemand.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF1bOnDemand.ravia)]
+
+A `Render` call outside the loop asks the view for one more frame. The renderer also remembers the last scene and camera it rendered. When the view is resized, re-attached or gets a new GPU device, it renders them again by itself, so the view never goes blank. If you change the scene and want a redraw without calling `Render` yourself, call `Invalidate()` on the view.
+
+`FrameLoop` changes when the view draws:
+
+| `FrameLoop` | Draws |
+|---|---|
+| `Demand` (default) | Every frame while an animation loop is set. Otherwise only after a `Render` call, `Invalidate()`, a resize, a device change or a re-attach |
+| `Always` | Every frame while the view is mounted |
+| `Never` | Never runs the animation loop. Only explicit renders reach the view |
+
+## Cleaning up
+
+Dispose what you create, as in three.js: geometries, materials and the renderer. The `Dispose` method at the end of the first example does this. The view never disposes the renderer, because you might show it again later. See [Coming from three.js](/three/threejs-to-ravia/#memory-and-gpu-resources) for what happens when you forget.
+
+## Run it
+
+The M10 sample (`samples/Ravia.Samples.M10`) has this page as its *Creating a scene* route. Its *1,000 meshes* route draws a grid of boxes and shows the renderer's live statistics: draw calls, culled objects, MSAA samples, pixel ratio and GPU target memory.

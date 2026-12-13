@@ -7,9 +7,9 @@
 use crate::abi::{
     RaviaThreeMaterialRecord, RaviaThreeRelease, RaviaThreeUpload, ATTR_COLOR, ATTR_INDEX,
     ATTR_NORMAL, ATTR_POSITION, ATTR_UV, COMPONENT_F32, COMPONENT_U16, COMPONENT_U32,
-    DRAW_COUNT_ALL, MATERIAL_DEPTH, MAT_DEPTH_TEST, MAT_DEPTH_WRITE, MAT_FLAT_SHADING,
-    MAT_TRANSPARENT, MAT_VERTEX_COLORS, MAT_VISIBLE, MAT_WIREFRAME, RELEASE_GEOMETRY,
-    RELEASE_MATERIAL, SIDE_DOUBLE,
+    DEPTH_PACKING_BASIC, DRAW_COUNT_ALL, MATERIAL_DEPTH, MAT_DEPTH_TEST, MAT_DEPTH_WRITE,
+    MAT_FLAT_SHADING, MAT_TRANSPARENT, MAT_VERTEX_COLORS, MAT_VISIBLE, MAT_WIREFRAME,
+    RELEASE_GEOMETRY, RELEASE_MATERIAL, SIDE_DOUBLE,
 };
 
 /// Highest slot id + 1 accepted for geometries and materials.
@@ -67,6 +67,8 @@ pub struct Material {
     pub flags: u32,
     pub color: [f32; 4],
     pub alpha_test: f32,
+    /// `MeshDepthMaterial` packing (three.js `DepthPacking`); `0` for other kinds.
+    pub depth_packing: u32,
 }
 
 impl Material {
@@ -88,9 +90,11 @@ impl Material {
     pub const fn flat_shading(&self) -> bool {
         self.flags & MAT_FLAT_SHADING != 0
     }
-    /// `visible` and a kind `F1b-1` renders (`MeshDepthMaterial` is skipped until `F1b-2`).
+    /// `visible` and renderable: `MeshDepthMaterial` renders only `BasicDepthPacking` (plan Q3);
+    /// other packings are skipped (C# logs once).
     pub const fn drawable(&self) -> bool {
-        self.flags & MAT_VISIBLE != 0 && self.kind != MATERIAL_DEPTH
+        self.flags & MAT_VISIBLE != 0
+            && (self.kind != MATERIAL_DEPTH || self.depth_packing == DEPTH_PACKING_BASIC)
     }
     /// r186: a transparent `DoubleSide` material draws a back pass then a front pass.
     pub const fn double_pass(&self) -> bool {
@@ -163,6 +167,11 @@ impl Resources {
             flags: rec.flags,
             color: rec.color,
             alpha_test: rec.alpha_test,
+            depth_packing: if rec.kind == MATERIAL_DEPTH {
+                rec.depth_packing
+            } else {
+                0
+            },
         });
         true
     }

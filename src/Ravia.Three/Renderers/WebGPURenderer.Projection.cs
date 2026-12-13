@@ -121,15 +121,21 @@ public partial class WebGPURenderer
                 flags |= normal.FlatShading ? ThreeAbi.MatFlatShading : 0;
                 break;
             case MeshDepthMaterial depth:
+                if (depth.DepthPacking != DepthPacking.Basic)
+                {
+                    // Plan delta Q3: only BasicDepthPacking renders (r186 WebGLRenderer output).
+                    if (!s_warnedDepth)
+                    {
+                        s_warnedDepth = true;
+                        Debug.WriteLine("THREE.WebGPURenderer: MeshDepthMaterial renders only DepthPacking.Basic; meshes with other packings are skipped.");
+                    }
+
+                    return false;
+                }
+
                 record.Kind = ThreeAbi.MaterialDepth;
                 record.DepthPacking = (uint)depth.DepthPacking;
                 flags |= depth.Wireframe ? ThreeAbi.MatWireframe : 0;
-                if (!s_warnedDepth)
-                {
-                    s_warnedDepth = true;
-                    Debug.WriteLine("THREE.WebGPURenderer: MeshDepthMaterial is not rendered yet (planned F1b-2); its meshes are skipped.");
-                }
-
                 break;
             default:
                 if (!s_warnedMaterial)

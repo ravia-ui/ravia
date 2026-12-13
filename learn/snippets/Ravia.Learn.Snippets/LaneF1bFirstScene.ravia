@@ -1,0 +1,7 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three
+@implements IDisposable
+
+<Col Class="w-full h-full bg-app">
+    <ThreeView Renderer="@_renderer" Camera="@_camera" Class="flex-1" />
+</Col>

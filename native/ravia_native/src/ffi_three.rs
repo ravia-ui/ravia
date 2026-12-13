@@ -136,6 +136,81 @@ pub unsafe extern "C" fn ravia_three_renderer_submit(
     }))
 }
 
+/// Sets the process-wide scene-target budget in bytes shared first come, first served by every
+/// renderer in the process (plan F1b B11; default 256 MiB, C# pushes 80 MiB on iOS/Android).
+/// Existing reservations are kept; renderers re-run their quality ladder at their next render.
+/// Returns `InvalidArgument` for `0`.
+#[no_mangle]
+pub extern "C" fn ravia_three_set_target_budget(bytes: u64) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if bytes == 0 {
+            return Err(RaviaStatus::InvalidArgument);
+        }
+        ravia_three::BudgetPool::process().set_budget(bytes);
+        Ok(())
+    }))
+}
+
+/// Sets this renderer's own scene-target cap in bytes (`0` = no per-renderer cap; the process
+/// budget still applies). Takes effect at the next producer render. Thread-safe.
+///
+/// # Safety
+/// `renderer` must be a live handle from [`ravia_three_renderer_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_three_renderer_set_max_target_bytes(
+    renderer: *mut c_void,
+    bytes: u64,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        let shared = shared_from_handle(renderer as u64).map_err(|_| RaviaStatus::NullPointer)?;
+        shared.with_renderer(|r| r.set_max_target_bytes((bytes != 0).then_some(bytes)));
+        Ok(())
+    }))
+}
+
+/// Writes a state snapshot without submitting: resident geometry/material counts, the target
+/// state of the last producer render (effective samples and pixel ratio, reserved bytes,
+/// `degraded`/`over_budget` flags), the total submit count and the resync epoch; the per-frame
+/// counters are zero. C# polls it to detect device resyncs. Thread-safe.
+///
+/// # Safety
+/// `renderer` must be a live handle from [`ravia_three_renderer_create`]; `out` must be null or a
+/// writable, aligned `RaviaThreeInfo`.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_three_renderer_query_info(
+    renderer: *mut c_void,
+    out: *mut RaviaThreeInfo,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if out.is_null() || !out.is_aligned() {
+            return Err(RaviaStatus::NullPointer);
+        }
+        let shared = shared_from_handle(renderer as u64).map_err(|_| RaviaStatus::NullPointer)?;
+        let info = shared.with_renderer(|r| r.query_info());
+        // SAFETY: Non-null aligned writable pointer (checked above, caller contract).
+        unsafe { out.write(info) };
+        Ok(())
+    }))
+}
+
+/// Drops every GPU object of the renderer, forgets its device key and bumps its resync epoch once,
+/// as a device change does (C# calls it on `OnGpuDeviceLost`; tests use it to force a resync).
+/// The next producer render caches the device without a second reset; C# re-sends all uploads.
+/// Thread-safe.
+///
+/// # Safety
+/// `renderer` must be a live handle from [`ravia_three_renderer_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_three_renderer_reset_gpu_state(
+    renderer: *mut c_void,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        let shared = shared_from_handle(renderer as u64).map_err(|_| RaviaStatus::NullPointer)?;
+        shared.with_renderer(ravia_three::Renderer::forget_device);
+        Ok(())
+    }))
+}
+
 /// Writes the byte sizes of the flush structs (C# parity check against its mirrors).
 ///
 /// # Safety
@@ -160,13 +235,15 @@ mod tests {
         RaviaThreeAbiSizes, RaviaThreeDrawItem, RaviaThreeFrameDesc, RaviaThreeInfo,
         RaviaThreeMaterialRecord, RaviaThreeUpload, ABI_VERSION, ATTR_INDEX, ATTR_POSITION,
         COLOR_SPACE_SRGB, COMPONENT_F32, COMPONENT_U16, DRAW_COUNT_ALL, FRAME_ALPHA,
-        FRAME_AUTO_CLEAR, FRAME_SORT_OBJECTS, INFO_UPLOADS_DEFERRED, MATERIAL_BASIC,
-        MAT_DEPTH_TEST, MAT_DEPTH_WRITE, MAT_VISIBLE,
+        FRAME_AUTO_CLEAR, FRAME_MULTISAMPLE, FRAME_SORT_OBJECTS, INFO_DEGRADED, INFO_OVER_BUDGET,
+        INFO_UPLOADS_DEFERRED, MATERIAL_BASIC, MAT_DEPTH_TEST, MAT_DEPTH_WRITE, MAT_VISIBLE,
     };
 
     use super::{
         ravia_three_abi_sizes, ravia_three_renderer_create, ravia_three_renderer_destroy,
-        ravia_three_renderer_submit,
+        ravia_three_renderer_query_info, ravia_three_renderer_reset_gpu_state,
+        ravia_three_renderer_set_max_target_bytes, ravia_three_renderer_submit,
+        ravia_three_set_target_budget,
     };
     use crate::abi::RaviaStatus;
     use crate::abi_viewport::{
@@ -418,5 +495,119 @@ mod tests {
             .render_viewport_producer(vp, 1.0)
             .expect("render after destroy");
         assert_eq!(centre(&mut headless, vp), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn budget_cap_query_and_reset_exports() {
+        // Re-setting the current process budget is harmless for parallel tests; 0 is rejected.
+        let budget = ravia_three::BudgetPool::process().budget();
+        assert_eq!(ravia_three_set_target_budget(budget), RaviaStatus::Ok);
+        assert_eq!(
+            ravia_three_set_target_budget(0),
+            RaviaStatus::InvalidArgument
+        );
+        assert_eq!(ravia_three::BudgetPool::process().budget(), budget);
+
+        let mut renderer = std::ptr::null_mut();
+        // SAFETY: Valid output pointer.
+        assert_eq!(
+            unsafe { ravia_three_renderer_create(&raw mut renderer) },
+            RaviaStatus::Ok
+        );
+        let mut info = RaviaThreeInfo::default();
+        // SAFETY: Live handle and valid pointers; null handles/outputs are rejected.
+        unsafe {
+            assert_eq!(
+                ravia_three_renderer_set_max_target_bytes(renderer, 1),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_three_renderer_set_max_target_bytes(std::ptr::null_mut(), 1),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_renderer_query_info(renderer, std::ptr::null_mut()),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_renderer_query_info(std::ptr::null_mut(), &raw mut info),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_renderer_reset_gpu_state(std::ptr::null_mut()),
+                RaviaStatus::NullPointer
+            );
+        }
+
+        let mut frame = Frame::new();
+        let mut headless = RaviaHeadless::create(SIZE, SIZE).expect("headless");
+        let r = headless.renderer_mut();
+        let vp = r
+            .create_viewport(RaviaViewportOptions {
+                depth_format: VIEWPORT_DEPTH_NONE,
+                sample_count: 1,
+                flags: 0,
+                reserved: 0,
+            })
+            .expect("viewport");
+        r.resize_viewport(vp, SIZE, SIZE).expect("resize");
+        let args = RaviaNativeProducerArgs {
+            clear: [0.0; 4],
+            handle: renderer as u64,
+            flags: 0,
+            reserved: 0,
+        };
+        r.attach_viewport_producer(vp, PRODUCER_KIND_THREE, &args)
+            .expect("attach");
+        r.render_viewport_producer(vp, 1.0).expect("cache device");
+        let desc = RaviaThreeFrameDesc {
+            flags: frame.desc().flags | FRAME_MULTISAMPLE,
+            ..frame.desc()
+        };
+        assert_eq!(submit(renderer, &desc), RaviaStatus::Ok);
+        headless
+            .renderer_mut()
+            .render_viewport_producer(vp, 1.0)
+            .expect("render at the ladder floor");
+        assert_eq!(centre(&mut headless, vp), [255, 0, 0, 255]);
+
+        // SAFETY: Live handle, valid output pointer.
+        unsafe {
+            assert_eq!(
+                ravia_three_renderer_query_info(renderer, &raw mut info),
+                RaviaStatus::Ok
+            );
+        }
+        assert_eq!(info.sample_count, 1);
+        assert_eq!(
+            info.flags & (INFO_DEGRADED | INFO_OVER_BUDGET),
+            INFO_DEGRADED | INFO_OVER_BUDGET
+        );
+        assert_eq!((info.geometries, info.materials, info.calls), (1, 1, 1));
+        let epoch = info.resync_epoch;
+
+        // SAFETY: Live handle, valid output pointer.
+        unsafe {
+            assert_eq!(
+                ravia_three_renderer_set_max_target_bytes(renderer, 0),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_three_renderer_reset_gpu_state(renderer),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_three_renderer_query_info(renderer, &raw mut info),
+                RaviaStatus::Ok
+            );
+        }
+        assert_eq!(info.resync_epoch, epoch.wrapping_add(1));
+        assert_eq!((info.geometries, info.target_bytes), (0, 0));
+
+        // SAFETY: Live handle, not used afterwards.
+        assert_eq!(
+            unsafe { ravia_three_renderer_destroy(renderer) },
+            RaviaStatus::Ok
+        );
     }
 }

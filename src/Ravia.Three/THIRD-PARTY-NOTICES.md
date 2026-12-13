@@ -22,7 +22,8 @@ Ported areas:
 - `src/renderers/webgpu/utils/WebGPUPipelineUtils.js` (blend, cull mode, front face) → `native/ravia_three/src/pipelines.rs`
 - `src/nodes/display/` (RenderOutputNode, ColorSpaceFunctions, ToneMappingFunctions) and `src/materials/nodes/`
   (MeshBasicNodeMaterial, MeshNormalNodeMaterial, NodeMaterial), `src/nodes/accessors/Normal.js`,
-  `src/nodes/utils/Packing.js` → WGSL in `native/ravia_three/src/shaders/` (shipped in `Ravia.Native.Three.<rid>`)
+  `src/nodes/utils/Packing.js`, and `src/renderers/shaders/ShaderLib/depth.glsl.js` (WebGL `MeshDepthMaterial` output,
+  `DepthPacking.Basic`) → WGSL in `native/ravia_three/src/shaders/` (shipped in `Ravia.Native.Three.<rid>`)
 - Golden page and reference scripts (`tools/three-reference/`, repository only)
 - Unit tests from `test/unit/src/{math,core,geometries}/` and `test/unit/utils/` → `tests/Ravia.Three.Tests/`
   (repository only, not packed)

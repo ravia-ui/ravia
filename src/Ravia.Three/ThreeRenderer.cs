@@ -12,7 +12,7 @@ namespace Ravia.Three;
 /// A renderer attaches to one viewport at a time. Disposing it while attached is safe: the viewport keeps
 /// rendering the native renderer until it detaches.
 /// </remarks>
-internal sealed class ThreeRenderer : IDisposable
+internal sealed unsafe class ThreeRenderer : IDisposable
 {
     private readonly ThreeRendererHandle _handle;
 
@@ -139,6 +139,50 @@ internal sealed class ThreeRenderer : IDisposable
         {
             _handle.DangerousAddRef(ref added);
             return ThreeNative.Submit(_handle.DangerousGetHandle(), desc);
+        }
+        catch (ObjectDisposedException)
+        {
+            return ThreeNativeStatus.NullPointer;
+        }
+        finally
+        {
+            if (added)
+            {
+                _handle.DangerousRelease();
+            }
+        }
+    }
+
+    /// <summary>Sets this renderer's own scene-target cap (0 = none). Returns the native status. Allocation-free.</summary>
+    internal ThreeNativeStatus SetMaxTargetBytes(ulong bytes) => Call(bytes, &SetMaxTargetBytesCore);
+
+    /// <summary>Drops the native GPU state and bumps the resync epoch. Returns the native status. Allocation-free.</summary>
+    internal ThreeNativeStatus ResetGpuState() => Call(0, &ResetGpuStateCore);
+
+    /// <summary>Writes the native state snapshot into <paramref name="info"/>. Returns the native status.</summary>
+    internal unsafe ThreeNativeStatus QueryInfo(RaviaThreeInfo* info) => Call((ulong)info, &QueryInfoCore);
+
+    private static ThreeNativeStatus SetMaxTargetBytesCore(nint handle, ulong bytes) =>
+        ThreeNative.SetMaxTargetBytes(handle, bytes);
+
+    private static ThreeNativeStatus ResetGpuStateCore(nint handle, ulong unused) => ThreeNative.ResetGpuState(handle);
+
+    private static unsafe ThreeNativeStatus QueryInfoCore(nint handle, ulong info) =>
+        ThreeNative.QueryInfo(handle, (RaviaThreeInfo*)info);
+
+    /// <summary>Runs a native call with the handle add-ref'd; <see cref="ThreeNativeStatus.NullPointer"/> once disposed.</summary>
+    private unsafe ThreeNativeStatus Call(ulong argument, delegate*<nint, ulong, ThreeNativeStatus> call)
+    {
+        if (_handle.IsClosed)
+        {
+            return ThreeNativeStatus.NullPointer;
+        }
+
+        bool added = false;
+        try
+        {
+            _handle.DangerousAddRef(ref added);
+            return call(_handle.DangerousGetHandle(), argument);
         }
         catch (ObjectDisposedException)
         {

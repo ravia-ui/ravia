@@ -68,19 +68,22 @@ public sealed class RendererRenderInfo
     /// <summary>Invalid records skipped or pipelines that failed since the last reset (Ravia addition).</summary>
     public long Errors { get; internal set; }
 
-    /// <summary>Sample count of the scene targets (1 or 4).</summary>
+    /// <summary>Effective sample count of the scene targets (1 or 4; 1 when the target budget ladder stepped down).</summary>
     public int SampleCount { get; internal set; } = 1;
 
-    /// <summary>Effective pixel ratio of the last render.</summary>
+    /// <summary>Effective pixel ratio of the scene targets (below the requested one when the budget ladder reduced it).</summary>
     public float PixelRatio { get; internal set; } = 1;
 
-    /// <summary>Bytes held by the renderer's scene targets.</summary>
+    /// <summary>Bytes this renderer's scene targets reserve from the process target budget.</summary>
     public long TargetBytes { get; internal set; }
 
-    /// <summary>Whether the scene targets fell back to fewer samples than requested.</summary>
+    /// <summary>Whether the scene targets took any budget ladder step (fewer samples or a lower pixel ratio).</summary>
     public bool Degraded { get; internal set; }
 
-    /// <summary>Whether the target budget floor was hit (never in F1b-1).</summary>
+    /// <summary>
+    /// Whether even the ladder floor (1×, half the requested pixel ratio) exceeds the budget; the scene is still
+    /// rendered at the floor (never omitted).
+    /// </summary>
     public bool OverBudget { get; internal set; }
 
     /// <summary>Whether the animation loop threw and was cleared by its <see cref="ThreeView"/>.</summary>

@@ -1,6 +1,6 @@
 // Dev-only: renders the Ravia.Three golden scenes with three.js r186 in headless Chrome
 // (WebGPU, no fallback) and writes PNGs + manifest.json next to scenes.json.
-// Usage: node render-goldens.mjs [--only name,name] [--chrome /path/to/chrome]
+// Usage: node render-goldens.mjs [--only name,name] [--chrome /path/to/chrome] (--only merges into manifest.json)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -79,5 +79,16 @@ try {
   await browser.close();
   server.close();
 }
-if (!only) fs.writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+const manifestPath = path.join(outDir, 'manifest.json');
+if (!only) {
+  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+} else if (fs.existsSync(manifestPath)) {
+  // --only: merge the re-rendered scenes into the existing manifest (recording the Chrome that rendered them when it
+  // differs from the manifest's).
+  const existing = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  for (const [name, entry] of Object.entries(manifest.scenes)) {
+    existing.scenes[name] = existing.chrome === manifest.chrome ? entry : { ...entry, chrome: manifest.chrome };
+  }
+  fs.writeFileSync(manifestPath, `${JSON.stringify(existing, null, 2)}\n`);
+}
 process.exit(failed ? 1 : 0);

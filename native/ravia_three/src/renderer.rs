@@ -9,16 +9,17 @@ use std::fmt;
 
 use crate::abi::{
     FrameInput, RaviaThreeDrawItem, RaviaThreeInfo, SubmitError, COLOR_SPACE_SRGB, FRAME_ALPHA,
-    FRAME_AUTO_CLEAR, FRAME_MULTISAMPLE, FRAME_SORT_OBJECTS, INFO_DEGRADED, INFO_UPLOADS_DEFERRED,
-    ITEM_FRUSTUM_CULLED, ITEM_NEGATIVE_DETERMINANT, MATERIAL_BASIC, SIDE_BACK, SIDE_FRONT,
-    TONE_MAPPING_LINEAR, TONE_MAPPING_NONE,
+    FRAME_AUTO_CLEAR, FRAME_MULTISAMPLE, FRAME_SORT_OBJECTS, INFO_DEGRADED, INFO_OVER_BUDGET,
+    INFO_UPLOADS_DEFERRED, ITEM_FRUSTUM_CULLED, ITEM_NEGATIVE_DETERMINANT, MATERIAL_BASIC,
+    MATERIAL_DEPTH, MATERIAL_NORMAL, SIDE_BACK, SIDE_FRONT, TONE_MAPPING_LINEAR, TONE_MAPPING_NONE,
 };
+use crate::budget::BudgetPool;
 use crate::pipelines::{
     CameraUniform, DrawUniform, OutputUniform, PipelineKey, Pipelines, VertexLayout, UNIFORM_SLOT,
 };
 use crate::resources::{Geometry, Material, Resources, MAX_SLOTS};
 use crate::scene::{self, Frustum, SortEntry};
-use crate::targets::Targets;
+use crate::targets::{EnsuredTargets, TargetRequest, Targets};
 
 /// Viewport attachments for one frame (mirrors `ravia_native`'s viewport targets; this crate
 /// knows only `wgpu`).
@@ -158,12 +159,19 @@ impl Renderer {
     /// first [`Renderer::submit`]).
     #[must_use]
     pub fn new() -> Self {
+        Self::with_budget_pool(BudgetPool::process())
+    }
+
+    /// Creates a renderer whose scene targets reserve from `pool` instead of the process-wide
+    /// budget (tests and embedders with their own accounting).
+    #[must_use]
+    pub fn with_budget_pool(pool: &'static BudgetPool) -> Self {
         Self {
             clear: wgpu::Color::BLACK,
             device_key: None,
             gpu: None,
             resources: Resources::default(),
-            targets: Targets::default(),
+            targets: Targets::new(pool),
             frame: None,
             items: Vec::new(),
             opaque: Vec::new(),
@@ -222,6 +230,14 @@ impl Renderer {
         self.resources.drop_gpu();
         self.targets.drop_gpu();
         self.resync_epoch = self.resync_epoch.wrapping_add(1);
+    }
+
+    /// [`Renderer::reset_gpu_state`] plus forgetting the cached device key (device lost, FFI reset
+    /// hook): the next render caches whatever device it gets without a second reset, so the resync
+    /// epoch moves exactly once.
+    pub fn forget_device(&mut self) {
+        self.reset_gpu_state();
+        self.device_key = None;
     }
 
     /// Applies one flush: material records, releases, uploads (only when a device is cached —
@@ -339,21 +355,61 @@ impl Renderer {
 
         info.calls = self.calls;
         info.errors = errors;
+        self.fill_state(&mut info, requested_samples(desc.flags), desc.pixel_ratio);
+        Ok(info)
+    }
+
+    /// Writes the resident counts, target state (effective samples/pixel ratio, reserved bytes,
+    /// `degraded`/`over_budget`) and resync epoch into `info`. Before the first target allocation
+    /// the requested samples and pixel ratio are reported.
+    fn fill_state(&self, info: &mut RaviaThreeInfo, requested_samples: u32, requested_ratio: f32) {
         info.geometries = self.resources.geometry_count();
         info.materials = self.resources.material_count();
-        let requested = if desc.flags & FRAME_MULTISAMPLE != 0 {
-            4
-        } else {
-            1
-        };
-        info.sample_count = self.targets.current().map_or(requested, |t| t.samples);
-        info.pixel_ratio = desc.pixel_ratio;
+        info.sample_count = self
+            .targets
+            .current()
+            .map_or(requested_samples, |t| t.samples);
+        info.pixel_ratio = self.targets.effective_ratio().unwrap_or(requested_ratio);
         if self.targets.degraded {
             info.flags |= INFO_DEGRADED;
         }
+        if self.targets.over_budget {
+            info.flags |= INFO_OVER_BUDGET;
+        }
         info.resync_epoch = self.resync_epoch;
         info.target_bytes = self.targets.current().map_or(0, |t| t.bytes);
-        Ok(info)
+    }
+
+    /// State snapshot without a submit (`ravia_three_renderer_query_info`): resident counts,
+    /// target state of the last render and the resync epoch; the per-call counters are zero.
+    #[must_use]
+    pub fn query_info(&self) -> RaviaThreeInfo {
+        let mut info = RaviaThreeInfo {
+            calls: self.calls,
+            ..RaviaThreeInfo::default()
+        };
+        let (samples, ratio) = self
+            .frame
+            .map_or((1, 1.0), |f| (requested_samples(f.flags), f.pixel_ratio));
+        self.fill_state(&mut info, samples, ratio);
+        info
+    }
+
+    /// Sets this renderer's own scene-target cap in bytes (`None` = only the process budget).
+    pub const fn set_max_target_bytes(&mut self, bytes: Option<u64>) {
+        self.targets.set_cap(bytes);
+    }
+
+    /// The scene-target cache (tests: failure hook, failure counters).
+    #[cfg(test)]
+    pub(crate) const fn targets_mut(&mut self) -> &mut Targets {
+        &mut self.targets
+    }
+
+    /// Number of scene-target allocations so far (bucketing tests).
+    #[must_use]
+    pub const fn target_allocations(&self) -> u64 {
+        self.targets.allocations()
     }
 
     /// Turns the sorted lists into draws (opaque, then transparent; transparent `DoubleSide` =
@@ -516,23 +572,22 @@ impl Renderer {
         let device = &gpu.device;
         let queue = &gpu.queue;
 
-        let (used_w, used_h) = used_size(
-            state.width,
-            state.height,
-            state.pixel_ratio,
-            frame.width_px,
-            frame.height_px,
-        );
-        let samples = if state.flags & FRAME_MULTISAMPLE != 0 {
-            4
-        } else {
-            1
+        let request = TargetRequest {
+            width: state.width,
+            height: state.height,
+            pixel_ratio: state.pixel_ratio,
+            samples: requested_samples(state.flags),
+            host_width: frame.width_px,
+            host_height: frame.height_px,
         };
-        let Some(scene_targets) = targets.ensure(device, used_w, used_h, samples) else {
+        let Some(EnsuredTargets {
+            targets: scene_targets,
+            used_width: used_w,
+            used_height: used_h,
+        }) = targets.ensure(device, &request)
+        else {
             return Err(RendererError::RenderFailed);
         };
-        let max = device.limits().max_texture_dimension_2d;
-        let (used_w, used_h) = (used_w.min(max), used_h.min(max));
 
         for draw in draws.iter().filter(|d| d.wireframe) {
             let geometry = items[draw.item as usize].geometry;
@@ -731,6 +786,15 @@ pub fn used_size(
     }
 }
 
+/// Requested scene sample count of a frame (`FRAME_MULTISAMPLE` → 4×).
+const fn requested_samples(flags: u32) -> u32 {
+    if flags & FRAME_MULTISAMPLE != 0 {
+        4
+    } else {
+        1
+    }
+}
+
 /// Builds the pipeline key of one draw (plan B6).
 const fn pipeline_key(
     material: &Material,
@@ -745,6 +809,8 @@ const fn pipeline_key(
             Some(_) if material.vertex_colors() => VertexLayout::PositionColor3,
             _ => VertexLayout::Position,
         }
+    } else if material.kind == MATERIAL_DEPTH {
+        VertexLayout::Position
     } else if !material.flat_shading() && geometry.normal.is_some() {
         VertexLayout::PositionNormal
     } else {
@@ -758,7 +824,7 @@ const fn pipeline_key(
         depth_test: material.depth_test(),
         depth_write: material.depth_write(),
         wireframe: draw.wireframe,
-        flat: material.kind != MATERIAL_BASIC && material.flat_shading(),
+        flat: material.kind == MATERIAL_NORMAL && material.flat_shading(),
         layout,
         samples,
     }

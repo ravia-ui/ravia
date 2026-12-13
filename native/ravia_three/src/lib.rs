@@ -11,6 +11,7 @@
 //! attribution header; see `src/Ravia.Three/THIRD-PARTY-NOTICES.md`.
 
 pub mod abi;
+pub mod budget;
 mod pipelines;
 mod renderer;
 mod resources;
@@ -18,6 +19,7 @@ pub mod scene;
 mod targets;
 
 pub use abi::{FrameInput, SubmitError};
+pub use budget::{BudgetPool, Reservation, DEFAULT_PROCESS_BUDGET};
 pub use pipelines::PipelineKey;
 pub use renderer::{FrameCapacities, RenderFrame, RenderTargets, Renderer, RendererError};
 pub use resources::{wireframe_count, wireframe_indices};
@@ -25,6 +27,10 @@ pub use resources::{wireframe_count, wireframe_indices};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_depth;
+#[cfg(test)]
 mod tests_render;
 #[cfg(test)]
 mod tests_scene;
+#[cfg(test)]
+mod tests_targets;

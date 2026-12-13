@@ -11,10 +11,20 @@ namespace Ravia.Three;
 /// <remarks>
 /// Usage: <c>&lt;ThreeView Renderer="@renderer" Camera="@camera" Class="flex-1" /&gt;</c>. A renderer is shown by one
 /// view at a time. The view never disposes the renderer (apps do). Steady-state frames allocate 0 bytes.
+/// With <see cref="Three.FrameLoop.Demand"/> (default) and no animation loop the view draws only when something
+/// changed: a <c>renderer.Render</c> call, <see cref="Invalidate"/>, a size or pixel-ratio change, a device change
+/// or a re-attach (the last three re-render the renderer's last <c>(scene, camera)</c> so the slot is never blank);
+/// otherwise it records no producer work at all (0 % idle CPU).
 /// </remarks>
 public sealed class ThreeView : RaviaComponent, IGpuViewport
 {
     private const uint ViewportStableKey = 0x5448_5656u; // 'THVV'
+
+    /// <summary>Frames a view retries attaching while the renderer's previous view still holds it (remount).</summary>
+    internal const int MaxAttachRetries = 10;
+
+    /// <summary>Frames a view keeps retrying a throwing re-render while uploads are pending, before going idle.</summary>
+    internal const int MaxRerenderRetries = 3;
 
     private readonly long _startTimestamp = Stopwatch.GetTimestamp();
     private IGpuViewportInvalidationHost? _host;
@@ -25,6 +35,10 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     private float _lastHeight = -1;
     private float _lastDpi = -1;
     private uint _lastEpoch = uint.MaxValue;
+    private uint _lastResyncEpoch;
+    private int _attachRetries;
+    private int _rerenderFailures;
+    private bool _invalidated;
 
     /// <summary>The renderer to show (required).</summary>
     [Parameter]
@@ -43,7 +57,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
 
     /// <summary>
     /// Whether the renderer's size and pixel ratio follow the view's layout size and the host pixel ratio
-    /// (capped at <see cref="Dpr"/>, default 2) (default <see langword="true"/>).
+    /// (capped at <see cref="Dpr"/>, default 2 on desktop and 1.5 on iOS/Android) (default <see langword="true"/>).
     /// </summary>
     [Parameter]
     public bool AutoSize { get; set; } = true;
@@ -52,7 +66,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     [Parameter]
     public FrameLoop FrameLoop { get; set; } = FrameLoop.Demand;
 
-    /// <summary>Maximum pixel ratio applied with <see cref="AutoSize"/> (default 2).</summary>
+    /// <summary>Maximum pixel ratio applied with <see cref="AutoSize"/> (default 2 on desktop, 1.5 on iOS/Android).</summary>
     [Parameter]
     public float? Dpr { get; set; }
 
@@ -81,8 +95,25 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         FrameLoop != FrameLoop.Never &&
         (FrameLoop == FrameLoop.Always || renderer.HasAnimationLoop);
 
-    /// <summary>Asks the host for a redraw of this view (no relayout): renders the last flushed frame again.</summary>
-    public void Invalidate() => _host?.RequestRedraw(this);
+    /// <summary>
+    /// Asks for a redraw of this view (no relayout): without an animation loop submitting this frame, the
+    /// renderer's last <c>(scene, camera)</c> is rendered again (use it after mutating the scene in
+    /// <see cref="Three.FrameLoop.Demand"/> mode without calling <c>renderer.Render</c>).
+    /// </summary>
+    public void Invalidate()
+    {
+        _invalidated = true;
+        _host?.RequestRedraw(this);
+    }
+
+    /// <summary>Number of producer renders this view requested (tests: Demand issues none without changes).</summary>
+    internal long ProducerRenders { get; private set; }
+
+    /// <summary>Default maximum pixel ratio when <see cref="Dpr"/> is <see langword="null"/>: 1.5 on mobile, else 2.</summary>
+    internal static float DefaultMaxPixelRatio(bool mobile) => mobile ? 1.5f : 2f;
+
+    /// <summary>Asks the host for a frame without forcing a re-render (a pending submit or a loop change).</summary>
+    internal void RequestFrame() => _host?.RequestRedraw(this);
 
     /// <inheritdoc />
     protected override void OnParametersSet() => BindRenderer();
@@ -137,7 +168,14 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     }
 
     /// <inheritdoc />
-    void IGpuViewport.OnGpuDeviceLost() => _attachedRenderer = null;
+    void IGpuViewport.OnGpuDeviceLost()
+    {
+        _attachedRenderer = null;
+
+        // Drop the native GPU state now: later submits defer their uploads instead of writing to the lost device,
+        // and the epoch bump makes the next frame re-render the last scene.
+        Renderer?.ResetGpuState();
+    }
 
     /// <inheritdoc />
     void IGpuViewport.Render(ref GpuViewportRenderContext context)
@@ -166,15 +204,23 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
             if (!native.TryAttach(ref context))
             {
                 _attachedRenderer = null;
+                RetryAttachLater();
                 context.Clear(0f, 0f, 0f, 0f);
                 return;
             }
 
             _attachedRenderer = renderer;
+            _attachRetries = 0;
             attachedNow = true;
         }
 
         bool resized = ApplySize(renderer, in context);
+        _ = renderer.SyncNativeState();
+        bool resynced = renderer.ResyncEpoch != _lastResyncEpoch;
+        _lastResyncEpoch = renderer.ResyncEpoch;
+        bool externalChange = _invalidated || renderer.SubmitCount != _producerSubmit;
+        bool invalidated = _invalidated || renderer.UploadsPending;
+        _invalidated = false;
         RendererInfo info = renderer.Info;
         if (info.AutoReset)
         {
@@ -182,6 +228,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         }
 
         info.Frame++;
+        long submitsBefore = renderer.SubmitCount;
         bool faulted = false;
         if (FrameLoop != FrameLoop.Never)
         {
@@ -198,11 +245,76 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
             }
         }
 
+        bool changed = attachedNow || resized || resynced;
+        if (changed || externalChange)
+        {
+            // Every change from outside (Invalidate, renderer.Render, resize, resync, attach) gets the full retries.
+            _rerenderFailures = 0;
+        }
+
+        // Retries exhausted: stay idle (no re-render, no self-requested frame) until an outside change resets the count.
+        bool rerenderFailed = _rerenderFailures > MaxRerenderRetries;
+        if (!faulted && _rerenderFailures <= MaxRerenderRetries && renderer.SubmitCount == submitsBefore && (changed || invalidated))
+        {
+            // Plan B9: a resized, re-attached or resynced slot would otherwise show a stale or blank frame.
+            if (RenderLastSafely(renderer))
+            {
+                _rerenderFailures = 0;
+            }
+            else
+            {
+                rerenderFailed = ++_rerenderFailures > MaxRerenderRetries;
+            }
+        }
+
         bool submitted = renderer.SubmitCount != _producerSubmit;
-        if (!faulted && (submitted || attachedNow || resized || FrameLoop == FrameLoop.Always))
+        if (!faulted && (submitted || changed || FrameLoop == FrameLoop.Always))
         {
             _producerSubmit = renderer.SubmitCount;
+            ProducerRenders++;
             context.RenderNativeProducer();
+        }
+
+        // A re-render that keeps throwing is retried for MaxRerenderRetries frames, not at display rate forever: the
+        // next external change (Render, Invalidate, resize) tries again.
+        if (attachedNow || (renderer.UploadsPending && !rerenderFailed))
+        {
+            // The native renderer notices a new device (and caches it for deferred uploads) only while rendering this
+            // frame: look again next frame, so a resync or deferred upload re-renders instead of leaving the slot blank.
+            _host?.RequestRedraw(this);
+        }
+    }
+
+    /// <summary>Re-renders the last scene; returns <see langword="false"/> when it threw (logged).</summary>
+    private static bool RenderLastSafely(WebGPURenderer renderer)
+    {
+        try
+        {
+            _ = renderer.RenderLast();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"THREE.ThreeView: re-rendering the last scene failed: {ex}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The renderer is still attached to its previous view (remount: the old slot detaches a frame later): retry on
+    /// the next frames, up to <see cref="MaxAttachRetries"/>, then give up with one log line.
+    /// </summary>
+    private void RetryAttachLater()
+    {
+        if (_attachRetries < MaxAttachRetries)
+        {
+            _attachRetries++;
+            _host?.RequestRedraw(this);
+        }
+        else if (_attachRetries == MaxAttachRetries)
+        {
+            _attachRetries++;
+            Debug.WriteLine("THREE.ThreeView: the renderer is attached to another view; this view stays empty.");
         }
     }
 
@@ -223,7 +335,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         if (AutoSize)
         {
             renderer.SetSize(width, height, false);
-            float cap = Dpr is { } dpr && dpr > 0 ? dpr : 2f;
+            float cap = Dpr is { } dpr && dpr > 0 ? dpr : DefaultMaxPixelRatio(WebGPURenderer.IsMobilePlatform);
             renderer.SetPixelRatio(MathF.Min(dpi > 0 ? dpi : 1f, cap));
         }
 
@@ -245,6 +357,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         }
 
         Unbind();
+        _attachRetries = 0;
         if (renderer is not null)
         {
             renderer.View = this;
