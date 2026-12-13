@@ -9,8 +9,27 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 1. **Ensure `main` is clean and committed** (including `0.1.0-alpha.3` and `.worktrees/` in `.gitignore`), and ensure GitHub HTTPS credential helper is active (`gh auth setup-git`).
 2. **Pre-Wave Sync Check (5–15 min on `main` only when needed):**
    - If a wave needs a new `ElementNode` / `Style` C-ABI field or a brand-new `src/Ravia.<Package>/Ravia.<Package>.csproj` project entry in `RaviaUi.slnx`, land that empty header/project stub on `main` *before* branching worktrees so parallel branches never conflict on `RaviaUi.slnx` or C-ABI struct layouts.
-3. **Pick 2–3 Lanes for Concurrent Execution:**
-   - **Recommended hardware cap on 1 Mac:** **2 to 3 simultaneous coding agents** (e.g., `Lane C` + `Lane D` + `Lane E` for `Wave 1` `M6d` stabilization, followed by `Lane A` + `Lane B` for `Wave 1` `M7` start). Running 4–5 full Roslyn + Cargo build trees simultaneously contends for RAM and SSD I/O.
+3. **Pick 2–3 Lanes (`Lanes A–E`) for Concurrent Execution:**
+   - **Recommended hardware cap on 1 Mac:** **2 to 3 simultaneous coding agents across `Lanes A–E`** (e.g., `Lane C` + `Lane D` + `Lane E` for `Wave 1` `M6d` stabilization, followed by `Lane A` + `Lane B` for `Wave 1` `M7` start). Running 4–5 full Roslyn + Cargo build trees simultaneously contends for RAM and SSD I/O.
+   - **Lane F (`M10` `Ravia.Three`) is a non-blocker:** Lane F is isolated inside its own `Ravia.Three*` / `native/ravia_three/` directories and driven independently by a different model track—**do not take Lane F into account or treat it as a blocker when planning parallel implementation waves across `Lanes A–E`.**
+
+---
+
+## 1.4 Live Parallel Wave Roadmap (`Lanes A–E`)
+
+*(Track and execute waves in this order; independent `Lane F` is excluded.)*
+
+| Wave | Status | Lane A (`ravia_native`/Images) | Lane B (`Compiler`/`LSP`/`Web`) | Lane C (`Controls`/`Navigation`) | Lane D (`Hosts`/`Bridges`/Plugins) | Lane E (`Cli`/`Diagnostics`/Templates) |
+| :--- | :---: | :--- | :--- | :--- | :--- | :--- |
+| **Wave 1 (`M6d` + `M7`)** | ✅ Done | **`A1`** OS Font Fallback (`716f3a7`) | **`B1`** CLDR `l10n` Codegen (`ddf6a41`) | **`C1`** Undo/Redo, UAX #29 & `<ErrorBoundary>` (`a2f7fcb`) | **`D1`** Mobile Multiline IME & Android Notifications (`a2f7fcb`) | **`E1`** `<RaviaIcon>`/Splash SVG & Golden Font (`a2f7fcb`) |
+| **Wave 2 (`M7` + `M8`)** | ✅ Done | **`A2`** Unicode BiDi/RTL & Per-Side Borders (`0d57232`) | **`B2`** `@typeparam` Generics & RTL Tokens (`0d57232`) | **`C2`** Slivers, Tabs, Radio, RangeSlider & TimePicker (`f8df7ea`) | **`D2`** Core Bridges, `IBiometrics`, Multi-Window & A11y v2 (`f8df7ea`) | **`E2`** `ravia doctor` & `ravia package macos` (`f8df7ea`) |
+| **Wave 3A (`M7d` + `M8b`)** | ✅ Done | **`A3a`+`A3b`** Vector `<Canvas>`, Animated Images & `Ravia.Lottie` (`7a4ac5b`) | **`B3a`+`B3b`** `Ravia.Web` HTML & `Ravia.WebGpu` (`7a4ac5b`) | — | — | — |
+| **Wave 3B.1 (`M8a`/`M8d`)** | ✅ Done | — | — | **`C3a`** Generic Pickers, Trees, Chips, Accordion & Menus (`a7289eb`) | — | **`E3a`** `ravia run --watch` Unified Hot-Reload CLI (`a7289eb`) |
+| **Wave 3B.2 (`M8a`/`M8c`)** | ✅ Done | — | — | **`C3b`** Interactive Lists, `<InteractiveViewer>` & `<DataGrid>` v2 (`a7f9c4b`) | **`D3a`** `Ravia.Audio`, `Ravia.Camera` Capture & `Ravia.WebView` (`a7f9c4b`) | — |
+| **Wave 3B.3 (`M8` Close + `M11a` Start)** | 🎯 **Next** | — | **`B4` (`M11a.1`)** `@page` Typed Router, `Routes.*` & `RAV061` | — | **`D3b`** `Ravia.Billing` + `Push` + Android `.aar` Auto-Build → **`D3c`** `IRestorationState`, `IBackgroundTasks` & `RaviaView` | **`E3b`** IDE Profilers, **On-Device `#if DEBUG` Dev Menu / `0 B GC` Perf Pill**, **`learn/llms.txt`**, `analyze-size` & OS Dialog E2E |
+| **Wave 4A (`M11` Expo DX — Part 1)** | ⬜ Queued | **`A4` (`M11d`)** Zero-GC `<Image ThumbHash BlurHash TransitionMs>` | — | **`C4` (`M11a.2`)** `<Link>`/`<NavLink>` & `UseUniversalLinks()` *(after `B4`)* | **`D4a` (`M11c`)** `Ravia.WebView` v1.1 (`ravia-asset://` + `JsonTypeInfo<T>` RPC) | **`E4a` (`M11b`)** Zero-`Platforms/` CNG & `<RaviaPermission>` / `<RaviaDeepLink>` (`RAV060`) *(run any 3 of A4/C4/D4a/E4a)* |
+| **Wave 4B (`M11` Expo DX — Part 2)** | ⬜ Queued | — | **`B5` (`M11e`)** `[RaviaNativeModule]` Swift/Kotlin Marshal & Stub Codegen | *(Finishes `C4` if deferred from 4A)* | **`D4b` (`M11e`)** SwiftUI/Compose `NativeViewAdapter<TProps>`, then **`D4c` (`M11g`)** Opt-in `Ravia.Sqlite` & App-Groups | **`E4b` (`M11f`)** `ravia add`, `ravia package ios\|android`, `.well-known` & LAN Wi-Fi QR Pairing |
+| **Wave 5 (`M9`, Hardware-Gated)** | ⬜ Deferred | DirectWrite & Fontconfig Fallback Hooks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 & **`M9b`** Linux Wayland/Vulkan Hosts | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets |
 
 ---
 
@@ -19,20 +38,25 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 Create isolated worktrees inside `.worktrees/` (gitignored, sharing `.git` with `0 B` repo duplication and keeping all files inside this workspace):
 
 ```bash
-# Example: Spin up Wave 1 Batch 1A (Lanes C, D, and E) via Makefile helper or git directly:
-make worktree-add LANE=c BRANCH=lane/c-w1
-make worktree-add LANE=d BRANCH=lane/d-w1
-make worktree-add LANE=e BRANCH=lane/e-w1
+# Next up — Spin up Wave 3B.3 (Lanes B, D, and E; 3 concurrent agents):
+make worktree-add LANE=b BRANCH=lane/b-w4
+make worktree-add LANE=d BRANCH=lane/d-w3b
+make worktree-add LANE=e BRANCH=lane/e-w3b
+
+# Followed by Wave 4A — M11 Expo DX Part 1 (pick 3 lanes, e.g. A, D, E, then C):
+make worktree-add LANE=a BRANCH=lane/a-w4
+make worktree-add LANE=d BRANCH=lane/d-w4a
+make worktree-add LANE=e BRANCH=lane/e-w4a
 ```
 
 Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run `/teamwork` assigning one worker per lane) and paste the corresponding **Wave Prompt** from that lane's markdown file:
 
-- [`lane-a-engine-typography-graphics.md`](lane-a-engine-typography-graphics.md) — `native/ravia_native/`, `Ravia.Gpu`, `Canvas`
-- [`lane-b-compiler-l10n-web.md`](lane-b-compiler-l10n-web.md) — `Ravia.Compiler`, `Ravia.LanguageServer`, `l10n` Source Generator, `Ravia.Web*`
-- [`lane-c-controls-richtext-scroll.md`](lane-c-controls-richtext-scroll.md) — `Ravia.Controls`, `Ravia.RichText`, `Ravia.Navigation`, core text/interaction
-- [`lane-d-hosts-bridges-plugins.md`](lane-d-hosts-bridges-plugins.md) — `Ravia.Host*`, `Ravia.Bridge*`, `Audio`, `Camera`, `Billing`, `Push`, `<WebView>`
-- [`lane-e-cli-packaging-devtools.md`](lane-e-cli-packaging-devtools.md) — `Ravia.Cli`, `Ravia.Diagnostics`, `Ravia.Testing`, `templates/`, IDE plugins
-- [`lane-f-3d-three.md`](lane-f-3d-three.md) — `M10` `Ravia.Three` 3D: `native/ravia_three/`, `src/Ravia.Three*/`, `tests/Ravia.Three.Tests/`, `samples/Ravia.Samples.M10*/` (the step agent creates, names, and removes its own worktree: `.worktrees/lane-f` / `lane/f-<slice>`, plus `lane-f2` for the parallel `F3b`; slices land on `main` uncommitted for operator testing before commit)
+- [`lane-a-engine-typography-graphics.md`](lane-a-engine-typography-graphics.md) — `native/ravia_native/`, `Ravia.Gpu`, `Canvas`, `<Image>` `ThumbHash`/transitions (`A4`)
+- [`lane-b-compiler-l10n-web.md`](lane-b-compiler-l10n-web.md) — `Ravia.Compiler`, `Ravia.LanguageServer`, `l10n`, `Ravia.Web*`, `@page` Typed Router (`B4`), `[RaviaNativeModule]` codegen (`B5`)
+- [`lane-c-controls-richtext-scroll.md`](lane-c-controls-richtext-scroll.md) — `Ravia.Controls`, `Ravia.RichText`, `Ravia.Navigation`, `<Link>`/`<NavLink>` & `UseUniversalLinks()` (`C4`)
+- [`lane-d-hosts-bridges-plugins.md`](lane-d-hosts-bridges-plugins.md) — `Ravia.Host*`, `Ravia.Bridge*`, `Audio`, `Camera`, `Billing`/`Push` (`D3b`), `Restoration`/`RaviaView` (`D3c`), `<WebView>` `ravia-asset://` (`D4a`), SwiftUI/Compose `NativeViewAdapter` (`D4b`), `Ravia.Sqlite` (`D4c`)
+- [`lane-e-cli-packaging-devtools.md`](lane-e-cli-packaging-devtools.md) — `Ravia.Cli`, `Ravia.Diagnostics` + On-Device Dev Menu & `llms.txt` (`E3b`), `Ravia.Testing`, `templates/`, Zero-`Platforms/` CNG & Config Plugins (`E4a`), `ravia add` & mobile `package` (`E4b`)
+- [`lane-f-3d-three.md`](lane-f-3d-three.md) — `M10` `Ravia.Three` 3D *(independent track driven by a separate model; treat as a non-blocker and exclude when planning `Lanes A–E` parallel waves)*: `native/ravia_three/`, `src/Ravia.Three*/`, `tests/Ravia.Three.Tests/`, `samples/Ravia.Samples.M10*/` (the step agent creates, names, and removes its own worktree: `.worktrees/lane-f` / `lane/f-<slice>`, plus `lane-f2` for the parallel `F3b`; slices land on `main` uncommitted for operator testing before commit)
 
 ---
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 3 (`B3a` + `B3b` implemented — pending dual-model review) |
+| **Status** | ✅ Waves 1–3 (`B1`–`B3b`) Complete — Ready for Wave 4 (`B4` / `M11a` `@page` Typed Router, runnable immediately as Slot 3 alongside `M8` Wave 3B.3) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.App/buildTransitive/Ravia.App.targets` (for `InvariantGlobalization` default), new `src/Ravia.Web*/` (Wave 3), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -23,6 +23,11 @@
   - Target-neutral `.ravia` compiler mode emitting **`Ravia.Web`** (`net11.0-browser` Blazor WASM + `[JSImport]`, zero `IJSRuntime` in app code, semantic HTML + Tailwind CSS, HTML5 `<video>`, `MapLibre GL JS`, CSS Anchor Positioning popovers/tooltips).
 - [x] **Wave 3b (`B3b` — `M7d.2`): `Ravia.WebGpu` (`wasm32` `<canvas>`) & Browser Bridges *(depends on `B3a`)***
   - Ship **`Ravia.WebGpu`** (`ravia_native` compiled to WASM + WebGPU `<canvas>` for studio/editor apps) and browser bridges (`PushManager` VAPID Web Push, `beforeunload` ↔ `ICanDeactivate`, `history.replaceState` URL scrubbing, `BroadcastChannel` cross-tab sync, browser file download, `window.print()`).
+- [ ] **Wave 4 (`B4` — `M11a`): Compile-Time `@page` Typed Router, `Routes.*` Builders & `RAV061` Route Validation *(runnable immediately alongside `M8` Wave 3B.3)***
+  - Add `@page "/pattern/{Param:type}"` directive parsing + `[SupplyParameterFromQuery]` + `[RouteOptions(ParentPath, BranchId)]` discovery in `Ravia.Compiler`, emitting a zero-reflection `IRouteModule` targeting existing `Ravia.Navigation.RouteRegistry` (Constructor/`[Inject]` DI resolution via `IServiceProvider` + zero-boxing `ISpanParsable<T>` / `Enum.TryParse` parameter binding).
+  - Emit strongly-typed static `Routes.*` navigation builder methods (`Routes.NoteInspectorPage(int noteId, string? tag = null)`), compile-time `RAV061` route-literal & duplicate-pattern diagnostics, and `Ravia.LanguageServer` completion/hover.
+- [ ] **Wave 5 (`B5` — `M11e` Compiler Half): `[RaviaNativeModule]` Roslyn C#↔Swift/Kotlin Marshal & Stub Source Generator**
+  - Emit NativeAOT-safe `[LibraryImport]` P/Invokes, UTF-8 span marshaling, pooled zero-GC `ManualResetValueTaskSourceCore<T>` `[UnmanagedCallersOnly]` async callback slots, Apple `@rpath` `NativeLibrary.SetDllImportResolver` boilerplate, and cached Android JNI method-ID bindings from safe `[RaviaNativeModule]` partial C# declarations, plus Swift `protocol`/`@_cdecl` & Kotlin `@JvmStatic` stub emitters consumed by `ravia plugin codegen`.
 
 ---
 
@@ -85,4 +90,28 @@ Read `AGENTS.md`, `doc/03-cross-platform-and-mobile.md` (§5), `plan-critique-lo
 Mandatory Multi-Model Workflow (Wave 3b — Slice B3b: `Ravia.WebGpu` & Browser Bridges):
 1. Run `plan-critique-loop` (`doc/plans/lane-b-w3b-webgpu-and-browser-bridges.plan.md`) with a contrasting model for `plan-critic`, covering `Ravia.WebGpu` `<canvas>` + Web bridges (`PushManager` VAPID, `beforeunload` ↔ `ICanDeactivate`, `history.replaceState`, `BroadcastChannel`, file download, `window.print()`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `B3b`, and stop for serial merge.
+```
+
+### Wave 4 Prompt (`B4` — `M11a` Compile-Time `@page` Typed Router & `Routes.*`)
+
+```text
+You are working as the **Lane B (Compiler & LSP)** agent in `.worktrees/lane-b` (`B1`–`B3b` are merged on `main`). Other agents may be running `D3b`/`D3c` (`Lane D`) and `E3b` (`Lane E`) concurrently; independent `Lane F` is a non-blocker.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md` (`X1`), `src/Ravia.Navigation/RouteRegistry.cs` (read-only!), and `doc/roadmap/lanes/lane-b-compiler-l10n-web.md`. Edit ONLY Lane B's owned paths (`src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Tests/LaneBW4*.cs`, `samples/Ravia.Samples.M4b/` typed-routes showcase, Learn guide/snippets, and this file). Do NOT edit `src/Ravia.Navigation/`.
+
+Mandatory Multi-Model Workflow (Wave 4 — Slice B4 / M11a: Compile-Time `@page` Typed Router, `Routes.*` & `RAV061`):
+1. Run `plan-critique-loop` (`doc/plans/lane-b-w4-page-typed-router.plan.md`) with a contrasting model for `plan-critic`, covering `@page "/notes/{NoteId:int}"` & multi-`@page` directives, `[SupplyParameterFromQuery]` & `[RouteOptions(ParentPath, BranchId)]` attributes, zero-reflection `IRouteModule` codegen (`ISpanParsable<T>` / `Enum` / `Guid` / `string` zero-boxing binding + Constructor/`[Inject]` DI), strongly-typed `Routes.*` navigation helpers, `RAV061` malformed/duplicate/unmatched route-literal diagnostics, LSP `VirtualCSharpProjector` & route completion, and `/typed-routes` showcase in `samples/Ravia.Samples.M4b/`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `IsAotCompatible=true`, `<= 1,000` LOC), verify with `make test-lane`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `B4`, and stop for two-approval landing on `main`.
+```
+
+### Wave 5 Prompt (`B5` — `M11e` `[RaviaNativeModule]` Swift/Kotlin Bridge Generator)
+
+```text
+You are working as the **Lane B (Compiler & Native Interop Codegen)** agent in `.worktrees/lane-b` (`B4` is merged on `main`).
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md` (`X6`), `templates/Ravia.Templates/content/ravia-plugin/` (read-only reference), and `doc/roadmap/lanes/lane-b-compiler-l10n-web.md`.
+
+Mandatory Multi-Model Workflow (Wave 5 — Slice B5 / M11e Compiler Half: `[RaviaNativeModule]` Swift/Kotlin Bridge Generator):
+1. Run `plan-critique-loop` (`doc/plans/lane-b-w5-native-module-generator.plan.md`) with a contrasting model for `plan-critic`, covering `[RaviaNativeModule]` partial interface/class syntax, sync + async `ValueTask<T>` + streaming callback generation (pooled zero-GC `ManualResetValueTaskSourceCore<T>` + `[UnmanagedCallersOnly]`), UTF-8/blittable marshaling, Apple `@rpath` `SetDllImportResolver` synthesis, cached Android JNI bindings, and deterministic Swift `protocol`/`@_cdecl` & Kotlin `@JvmStatic` stub emitters. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state callback GC, zero trim/AOT warnings, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `B5`, and stop for two-approval landing on `main`.
 ```

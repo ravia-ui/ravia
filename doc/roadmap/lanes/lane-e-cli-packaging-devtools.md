@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 3a (`E3a` / `M8d.2a`) Implemented — Ready for Wave 3b (`E3b`) |
-| **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
+| **Status** | ✅ Wave 3a (`E3a` / `M8d.2a`, `a7289eb`) Complete — next: Wave 3b (`E3b`), then `M11` Waves 4a–4b (`E4a`, `E4b`) |
+| **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/buildTransitive/` (for `E4a` `M11b` CNG & Config Plugins after `M8`), `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/` (`llms.txt`), `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -22,8 +22,14 @@
   - **`ravia package macos`:** Wrap `dotnet publish -c Release` NativeAOT output into a complete macOS **`<AppName>.app`** bundle (`Contents/MacOS`, `Contents/Resources/*.icns`, `Contents/Frameworks` for `<RaviaRustCrate>` / Swift `.xcframework`s, generated `Info.plist` with `NSHighResolutionCapable`, entitlements, ad-hoc or Developer ID `codesign`, optional `xcrun notarytool` + `stapler`, and `.dmg` / `.pkg` archive creation—fixing unbundled `UNUserNotificationCenter` `RequiresAppBundle` out of the box!).
 - [x] **Wave 3a (`E3a` — `M8d.2a`): `ravia run --watch` Unified Mobile/Desktop Dev & Hot-Reload CLI**
   - Ship `ravia run [-t macos|ios|android|web] [--device <id>] [--watch]` orchestrating 1-command build, simulator/device launch, automatic `adb forward` / `iproxy` diagnostics tunnel, log streaming, and stateful Hot Reload delta push from Terminal or VS Code.
-- [ ] **Wave 3b (`E3b` — `M8d.2b`): IDE Frame/VRAM/HTTP Profilers, `ravia analyze-size` & OS Dialog E2E Helpers**
+- [ ] **Wave 3b (`E3b` — `M8d.2b`): IDE Frame/VRAM/HTTP Profilers, On-Device `#if DEBUG` Mobile Dev Menu / `0 B GC` Perf Pill, `learn/llms.txt`, `ravia analyze-size` & OS Dialog E2E Helpers**
   - Extend `Ravia.Diagnostics` + Rider & VS Code panels with Frame-Phase timing & Memoization-Miss attribution ("Why did this component re-render?"), live GPU VRAM breakdown, Debug-only `HttpClient` `DelegatingHandler` network inspector, `ravia analyze-size` NativeAOT binary attribution, and `XCUITest`/`uiautomator` native OS permission-dialog helpers in `ravia devices`.
+  - **Expo-Grade Mobile Debug HUD & `llms.txt` Fold-In:** Add an `#if DEBUG` **On-Device Mobile Dev Menu Gesture (3-finger long-press / `Cmd+Shift+D`) & Floating Live Perf Pill (`120 fps · ms · 0 B GC · MiB · draws`)** rendered via `ArenaOverlayCheckpoint` (`0 B` steady-state GC, stripped to `0 B` in Release via `Ravia.Diagnostics.IsSupported = false`) with 1-tap Box-Model Pick, Light/Dark/High-Contrast, LTR/RTL, Text Scale, and Error/Network drawer for touchscreens without an `F12` key; plus emit **`llms.txt` & `llms-full.txt`** during `make docs` (`learn/`) from compile-checked guides + `ravia schema`.
+- [ ] **Wave 4a (`E4a` — `M11b`): Zero-`Platforms/` CNG Entrypoint Synthesis & `<RaviaPermission>` / `<RaviaDeepLink>` MSBuild Config Plugins**
+  - Let apps omit `Platforms/{Desktop,iOS,Android}` completely: synthesize `obj/` Desktop/Web `Main`, iOS `AppDelegate`/`Main`, and Android `MainActivity` (auto-wiring `MauiEssentialsBridge.Init` & `OnRequestPermissionsResult`) from a single cross-platform `App.cs` whenever custom `Platforms/*` files are absent (`Platforms/` stays supported as an optional eject override).
+  - Synthesize `obj/.../Info.plist` & `AndroidManifest.xml` from `<RaviaPermission Include="..." UsageDescription="..." />` and `<RaviaDeepLink Scheme="..." Host="..." />`, wire `buildTransitive` `<RaviaRequiredPermission>` contributors across `Ravia.*` plugins with compile-time `RAV060` validation on missing iOS `UsageDescription`s, and update `dotnet new ravia` to the clean `Platforms/`-free layout.
+- [ ] **Wave 4b (`E4b` — `M11f`): `ravia add <feature>`, `ravia package ios|android`, `ravia routes --well-known` & LAN Wi-Fi QR Debug Pairing**
+  - Ship `ravia add <feature>` (installing version-matched `Ravia.*` NuGet packages + scaffolding `Use*()` & `<RaviaPermission>`), `ravia package ios` (signed `.ipa`) & `ravia package android` (signed `.aab`/`.apk`), `ravia routes --well-known` (`apple-app-site-association` + `assetlinks.json`), `ravia plugin codegen` CLI driver (wiring `B5`), and interactive `ravia run --watch` hotkeys (`t`/`i`/`r`/`s`) + ephemeral-token LAN Wi-Fi QR pairing for cable-free physical phone debugging.
 
 ---
 
@@ -83,7 +89,31 @@ You are working as the **Lane E (IDE Profilers & E2E Tooling)** agent in `.workt
 
 Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `fresh-context-review-loop`, `doc/roadmap/flutter-parity-parallel-roadmap.md`, and `doc/roadmap/lanes/lane-e-cli-packaging-devtools.md`.
 
-Mandatory Multi-Model Workflow (Wave 3b — Slice E3b: DevTools Frame/VRAM/Network Profilers, `analyze-size` & OS Dialog E2E):
-1. Run `plan-critique-loop` (`doc/plans/lane-e-w3b-profilers-and-os-e2e.plan.md`) with a contrasting model for `plan-critic`, covering zero-Release-overhead `Ravia.Diagnostics` frame-phase/memoization-miss/VRAM/HTTP telemetry + Rider & VS Code UI tabs, `ravia analyze-size`, and `XCUITest`/`uiautomator` OS permission-dialog helpers. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+Mandatory Multi-Model Workflow (Wave 3b — Slice E3b: DevTools Frame/VRAM/Network Profilers, On-Device `#if DEBUG` Dev Menu / Perf Pill, `learn/llms.txt`, `analyze-size` & OS Dialog E2E):
+1. Run `plan-critique-loop` (`doc/plans/lane-e-w3b-profilers-and-os-e2e.plan.md`) with a contrasting model for `plan-critic`, covering zero-Release-overhead `Ravia.Diagnostics` frame-phase/memoization-miss/VRAM/HTTP telemetry + Rider & VS Code UI tabs, `#if DEBUG` `ArenaOverlayCheckpoint` On-Device Mobile Dev Menu (3-finger long-press / `Cmd+Shift+D`) & Live `0 B GC · FPS · MiB` Perf Pill (`0 B` steady-state GC, `0 B` in Release), `learn/` `llms.txt` + `llms-full.txt` build emission in `make docs`, `ravia analyze-size`, and `XCUITest`/`uiautomator` OS permission-dialog helpers. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement, verify with lane-scoped tests + `make test-ide`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E3b`, and stop for serial merge.
+```
+
+### Wave 4a Prompt (`E4a` — `M11b` Zero-`Platforms/` CNG & MSBuild Config Plugins)
+
+```text
+You are working as the **Lane E (Templates, `Ravia.App` Build Tooling & Config Plugins)** agent in `.worktrees/lane-e` (`E3b` is merged on `main`, and no sibling lane is editing `src/Ravia.App/`). Independent `Lane F` is a non-blocker.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md` (`X2`, `X3`), `src/Ravia.App/buildTransitive/Ravia.App.targets`, `templates/Ravia.Templates/`, and `doc/roadmap/lanes/lane-e-cli-packaging-devtools.md`.
+
+Mandatory Multi-Model Workflow (Wave 4a — Slice E4a / M11b: Zero-`Platforms/` CNG Entrypoints & `<RaviaPermission>` / `<RaviaDeepLink>` Config Plugins):
+1. Run `plan-critique-loop` (`doc/plans/lane-e-w4a-zero-platforms-cng-config-plugins.plan.md`) with a contrasting model for `plan-critic`, covering single `App.cs` cross-platform bootstrap, `obj/`-generated Desktop/Web/iOS/Android entrypoints (`MauiEssentialsBridge.Init` & `OnRequestPermissionsResult` auto-wired) with clean per-file `Platforms/*` eject override, MSBuild `Info.plist` & `AndroidManifest.xml` generation from `<RaviaPermission>` & `<RaviaDeepLink>`, `buildTransitive` `<RaviaRequiredPermission>` contributors + `RAV060` missing-iOS-`UsageDescription` diagnostic, and updating `dotnet new ravia` + `make verify-nuget`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`IsAotCompatible=true`, zero warnings, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E4a`, and stop for two-approval landing on `main`.
+```
+
+### Wave 4b Prompt (`E4b` — `M11f` `ravia add`, Mobile Packaging, `.well-known` & LAN QR Pairing)
+
+```text
+You are working as the **Lane E (`Ravia.Cli` Ecosystem & Mobile Packaging)** agent in `.worktrees/lane-e` (`E4a` and `B5` are merged on `main`).
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md`, `src/Ravia.Cli/`, and `doc/roadmap/lanes/lane-e-cli-packaging-devtools.md`.
+
+Mandatory Multi-Model Workflow (Wave 4b — Slice E4b / M11f: `ravia add`, `ravia package ios|android`, `ravia routes --well-known`, `ravia plugin codegen` & Wi-Fi QR Pairing):
+1. Run `plan-critique-loop` (`doc/plans/lane-e-w4b-cli-add-mobile-package-qr.plan.md`) with a contrasting model for `plan-critic`, covering `ravia add <feature>` (version-aligned NuGet + `Use*()` + `<RaviaPermission>` injection), `ravia package ios` (signed `.ipa`) & `ravia package android` (signed `.aab`/`.apk`), `ravia routes --well-known` (`apple-app-site-association` + `assetlinks.json` from `@page` metadata), `ravia plugin codegen` CLI driver over `B5`, and interactive `ravia run --watch` hotkeys + authenticated LAN Wi-Fi QR pairing in `Ravia.Diagnostics` (`#if DEBUG` only). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`<= 1,000` LOC, injectable process-runner unit tests), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E4b`, and stop for two-approval landing on `main`.
 ```

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ⬜ Ready for Wave 1 |
-| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `tests/Ravia.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
+| **Status** | ✅ Waves 1–3 (`A1`–`A3b`) Complete — Ready for `M11` Wave 1 (`A4` / `M11d`) |
+| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/` & `src/Ravia/Arena/FrameBuilderState.Images.cs` (for `A4` `M11d` `ThumbHash`/`TransitionMs` with `0` `ElementNode` ABI growth), `tests/Ravia.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -24,6 +24,9 @@
   - Add zero-GC `CanvasPath` (`MoveTo`, `LineTo`, `QuadTo`, `CubicTo`, `ArcTo`, `Close`, SVG path data) with GPU tessellation, linear/radial gradient brushes, blend modes, and `DrawText` on `CanvasDrawContext`.
 - [x] **Wave 3b (`A3b` — `M8b.2`): Animated GIF/WebP/APNG, `ASTC`/`BC7` Compressed Assets & `Ravia.Lottie`**
   - Add demand-driven Animated GIF / Animated WebP / APNG decoding (`0.0%` idle CPU when paused/offscreen), AVIF/HEIC decode hooks, build-time `ASTC`/`BC7` GPU texture loading, and opt-in `Ravia.Lottie` vector animation playback (`thorvg` / `velato`).
+- [ ] **Wave 4 (`A4` — `M11d`): Zero-GC `<Image>` `ThumbHash` / `BlurHash` Placeholders & First-Load Cross-Fade (`TransitionMs`)**
+  - Add optional `ThumbHash`, `BlurHash`, and `TransitionMs` parameters to `<Image>` (`src/Ravia/Images/`, `ImageSlotTable`, `FrameBuilderState.Images.cs`) with **`0` `ElementNode` C-ABI struct size growth** (`ElementNode == 256 B` preserved).
+  - Decode 28-byte `ThumbHash` / `BlurHash` strings directly into `stackalloc byte[32 * 32 * 4]` (< 50 µs, `0 B` GC) uploaded once per slot into `ImageCacheManager` via `ravia_image_upload_rgba8`, and drive an `AnimationPool` GPU cross-fade strictly when an async load transitions from `Loading` → `Ready` (skipping fade on synchronous warm LRU cache hits).
 
 ---
 
@@ -86,4 +89,16 @@ Read `AGENTS.md`, `ravia-rust`, `ravia-csharp`, `plan-critique-loop`, `fresh-con
 Mandatory Multi-Model Workflow (Wave 3b — Slice A3b: Animated Images, Compressed GPU Assets & `Ravia.Lottie`):
 1. Run `plan-critique-loop` (`doc/plans/lane-a-w3b-animated-images-lottie.plan.md`) with a contrasting model for `plan-critic`, covering demand-driven Animated GIF/WebP/APNG frame scheduling (`0.0%` idle CPU when paused/offscreen), `ASTC`/`BC7` GPU texture upload, and opt-in `Ravia.Lottie` (`thorvg`/`velato`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` GC, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A3b`, and stop for serial merge.
+```
+
+### Wave 4 Prompt (`A4` — `M11d` Zero-GC `<Image>` ThumbHash/BlurHash & First-Load Cross-Fade)
+
+```text
+You are working as the **Lane A (Images & GPU Animation)** agent in `.worktrees/lane-a` (`A1`–`A3b` are merged on `main`).
+
+Read `AGENTS.md`, `ravia-csharp`, `ravia-rust`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md` (`X5`), and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`. Note: independent Lane F (`M10` `Ravia.Three`) is a non-blocker; stay strictly within Lane A's owned paths (`src/Ravia/Images/`, `src/Ravia/Arena/FrameBuilderState.Images.cs`, `src/Ravia.Gpu/`, and `native/ravia_native/` only if shader mix is needed—keep `ElementNode == 256 B` unchanged!).
+
+Mandatory Multi-Model Workflow (Wave 4 — Slice A4 / M11d: Zero-GC `<Image>` ThumbHash/BlurHash Placeholders & First-Load Cross-Fade):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w4-image-thumbhash-transitions.plan.md`) with a contrasting model for `plan-critic`, covering zero-GC `stackalloc byte[32 * 32 * 4]` ThumbHash & BlurHash decoders uploaded via `ravia_image_upload_rgba8`, `ImageSlotTable` async-vs-warm-hit tracking so synchronous LRU cache hits never flicker, `AnimationPool` GPU cross-fade (`TransitionMs`, respecting `AccessibilityPreferences.PrefersReducedMotion` & `0.0%` idle CPU once settled), and an interactive gallery showcase in `samples/Ravia.Samples.M2a2/`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `0` `ElementNode` size growth, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A4`, and stop for two-approval landing on `main`.
 ```

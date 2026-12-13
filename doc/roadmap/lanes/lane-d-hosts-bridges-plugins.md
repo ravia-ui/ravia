@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 2 (`D2`) Complete; Wave 3a (`D3a`) ✅ gate-verified, landed uncommitted on main (awaiting operator approval/commit) — next: Wave 3b (`D3b`) then 3c (`D3c`) |
-| **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.RichText/RichTextEditor*.cs` (strictly for the mobile IME overlay attachment seam in `D1`), new `src/Ravia.{Audio,Billing,PushNotifications,WebView}/` (Wave 3), `tests/Ravia.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
+| **Status** | ✅ Wave 2 (`D2`) & Wave 3a (`D3a`, `a7f9c4b`) Complete — next: Wave 3b (`D3b`) → Wave 3c (`D3c`), then `M11` Waves 4a–4c (`D4a`–`D4c`) |
+| **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.RichText/RichTextEditor*.cs` (strictly for the mobile IME overlay attachment seam in `D1`), `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/` (`M11g` `D4c`), `tools/Ravia.*NativeBuild.targets` & `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -48,10 +48,18 @@
     - **Tests:** `LaneDW3aAudioTests` (MF #6, MF #7 incl. the audio half of the arbiter) and `LaneDW3aBoundaryAbiAndZeroGcTests.Audio` (MF #8 audio rows: Swift ABI drift, Now Playing layout, package boundaries, 0 B SFX play / PCM dispatch / notifier / meter).
     - **Docs:** Learn guide `guides/audio-sfx-streaming-and-capture.md`.
   - **Wave 3a summary (✅ gate-verified, landed uncommitted on main (awaiting operator approval/commit)):** all 3 passes shipped in one squash with `C3b` (integration branch `wave/w3b-p2`). Plan: [`lane-d-w3a-audio-camera-webview.plan.md`](../../plans/lane-d-w3a-audio-camera-webview.plan.md). Review: 2 rounds dual-model + `spec-auditor` (R2 clear). Tests: `LaneDW3a` `126/126` + Camera/Audio/WebView/VideoAndNativeHost/LaneDW1/LaneDW2 regressions green. Coordinator wiring: `tools/pack-nuget.sh` suite 26→28, `publish-nuget.yml`, Learn sidebar/DocFX. **Deferred:** Android NowPlaying foreground service + `MediaSession` → `D3c`; mic record-to-file; WebView cookie/ephemeral options; multi-physical camera; `AudioUiNotifier` trailing flush. Manual/device checks owed: see [`known-issues-later.md`](../known-issues-later.md).
-- [ ] **Wave 3b (`D3b` — `M8c.2b`): Commercial Store Plugins (`Ravia.Billing` & `Ravia.PushNotifications`)**
+- [ ] **Wave 3b (`D3b` — `M8c.2b`): Commercial Store Plugins (`Ravia.Billing` & `Ravia.PushNotifications`) + Android `.aar` Auto-Build Parity**
   - Ship federated `Ravia.Billing` (Apple `StoreKit 2` Swift `.xcframework` + Google Play Billing `billing-ktx` v7 `.aar`) and `Ravia.PushNotifications` (APNs + `firebase-messaging` `.aar`), with `InMemory*` fakes and `0 B` trim overhead when unreferenced.
+  - Extend `D3a`'s `tools/Ravia.AppleNativeBuild.targets` auto-build pattern to **Android Kotlin `.aar` modules** (`tools/Ravia.AndroidNativeBuild.targets` + `tools/ensure-android-aar.sh` wired to `Ravia.Camera.Android`, `Ravia.Billing.Android`, and `Ravia.PushNotifications.Android` so `csproj` builds produce missing/stale `.aar`s automatically).
 - [ ] **Wave 3c (`D3c` — `M8c.2c`): Mobile `IRestorationState`, `IBackgroundTasks`, NativeAOT `Sentry` Hook & Add-to-App `RaviaView`**
-  - Ship mobile OS process-death **`IRestorationState`** (restoring nav stacks, scroll offsets, and form drafts across iOS/Android background eviction), `IBackgroundTasks` (`BGTaskScheduler`/`WorkManager`), NativeAOT `Sentry` crash-symbolication hook/guide, and brownfield Add-to-App `RaviaView` (`UIView`/`Android.Views.View`/`NSView`).
+  - Ship mobile OS process-death **`IRestorationState`** (restoring nav stacks, scroll offsets, and form drafts across iOS/Android background eviction), `IBackgroundTasks` (`BGTaskScheduler`/`WorkManager`), Android `MediaSession` NowPlaying foreground service (deferred from `D3a`), NativeAOT `Sentry` crash-symbolication hook/guide, and brownfield Add-to-App `RaviaView` (`UIView`/`Android.Views.View`/`NSView`).
+- [ ] **Wave 4a (`D4a` — `M11c`): `Ravia.WebView` v1.1 `"use dom"` Bundle Scheme (`ravia-asset://`) & Typed `JsonTypeInfo<T>` RPC**
+  - Serve multi-file embedded `<RaviaAsset>` web bundles via `WKURLSchemeHandler` (`ravia-asset://{packageId}/...` on Apple) and `WebViewAssetLoader` (`https://{packageId}.appassets.ravia.local/...` on Android) backed zero-reflection by `RaviaAssetPackage` (`M4e`) and normalized in `AllowedBridgeOrigins`.
+  - Add AOT-safe `PostJson<T>(T value, JsonTypeInfo<T> typeInfo)` / `WebViewMessage.TryDeserialize<T>` helpers over `D3a`'s string bridge, and resolve `D3a`'s deferred cookie/ephemeral `WebViewOptions` & macOS cold-load `OverlayInputSnapshot` follow-up *(note: `UseUniversalLinks()` lives in `Lane C` `C4` inside `src/Ravia.Navigation/` for zero cross-lane overlap)*.
+- [ ] **Wave 4b (`D4b` — `M11e` Runtime Half): SwiftUI (`UIHostingController`) & Jetpack Compose (`ComposeView`) `NativeViewAdapter<TProps>` over `InteractiveOverlay`**
+  - Ship a typed, ~20-line declarative `NativeViewAdapter<TProps>` SDK over `D3a`'s `NativeHostLayer.InteractiveOverlay` (`UIHostingController` / `NSView` wrapper on Apple, `ComposeView` / `android.view.View` wrapper on Android) for OS-mandated native controls (`Apple Pay`, `Google Pay`, `Sign in with Apple`, `ARKit`/brownfield widgets).
+- [ ] **Wave 4c (`D4c` — `M11g`): Opt-In NativeAOT `Ravia.Sqlite` & Shared App-Group Storage**
+  - Ship opt-in `IsAotCompatible=true` `src/Ravia.Sqlite` (`e_sqlite3` + compile-time row reader + `IRaviaObservable` table-change invalidation for `Observe(...)`, `0 B` steady-state render GC, `0 B` when unreferenced) plus `IAppDirectories.GetSharedContainerPath(string groupId)` for iOS/macOS App Groups & Android companion `WidgetKit` / `Glance` extensions.
 
 ---
 
@@ -111,8 +119,8 @@ You are working as the **Lane D (Commercial Store Plugins)** agent in `.worktree
 
 Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `fresh-context-review-loop`, `doc/roadmap/flutter-parity-parallel-roadmap.md`, and `doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md`.
 
-Mandatory Multi-Model Workflow (Wave 3b — Slice D3b: `Ravia.Billing` & `Ravia.PushNotifications`):
-1. Run `plan-critique-loop` (`doc/plans/lane-d-w3b-billing-and-push.plan.md`) with a contrasting model for `plan-critic`, wrapping official Apple `StoreKit 2` (Swift `.xcframework`) + Google Play `billing-ktx` v7 (Kotlin `.aar`) and APNs + `firebase-messaging` (`.aar`) with `InMemory*` fakes. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+Mandatory Multi-Model Workflow (Wave 3b — Slice D3b: `Ravia.Billing`, `Ravia.PushNotifications` & Android `.aar` Auto-Build Parity):
+1. Run `plan-critique-loop` (`doc/plans/lane-d-w3b-billing-and-push.plan.md`) with a contrasting model for `plan-critic`, wrapping official Apple `StoreKit 2` (Swift `.xcframework`) + Google Play `billing-ktx` v7 (Kotlin `.aar`) and APNs + `firebase-messaging` (`.aar`) with `InMemory*` fakes, AND extending `tools/Ravia.AppleNativeBuild.targets` with `tools/Ravia.AndroidNativeBuild.targets` (`ensure-android-aar.sh`, opt-out `-p:RaviaSkipAndroidNativeBuild=true`) across `Ravia.Camera.Android`, `Ravia.Billing.Android`, and `Ravia.PushNotifications.Android`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D3b`, and stop for serial merge.
 ```
 
@@ -126,4 +134,40 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `fresh-context-review-lo
 Mandatory Multi-Model Workflow (Wave 3c — Slice D3c: Mobile `IRestorationState`, `IBackgroundTasks`, `Sentry` Hook & Add-to-App `RaviaView`):
 1. Run `plan-critique-loop` (`doc/plans/lane-d-w3c-restoration-background-addtoapp.plan.md`) with a contrasting model for `plan-critic`, covering OS process-death state restoration (`NavigationController`/`ScrollView`/`TextInput`), `BGTaskScheduler`/`WorkManager`, NativeAOT `Sentry` crash hook, and embeddable `RaviaView` (`UIView`/`Android.Views.View`/`NSView`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D3c`, and stop for serial merge.
+```
+
+### Wave 4a Prompt (`D4a` — `M11c` `Ravia.WebView` v1.1 `ravia-asset://` Bundle Scheme & Typed JSON RPC)
+
+```text
+You are working as the **Lane D (WebView v1.1 `"use dom"` Bundle Hosting)** agent in `.worktrees/lane-d` (`D3c` is merged on `main`). Independent `Lane F` is a non-blocker.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md` (`X4`, `F1`), `doc/roadmap/known-issues-later.md`, and `doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md`.
+
+Mandatory Multi-Model Workflow (Wave 4a — Slice D4a / M11c: `Ravia.WebView` v1.1 `ravia-asset://` Bundle Hosting & Typed `JsonTypeInfo<T>` RPC):
+1. Run `plan-critique-loop` (`doc/plans/lane-d-w4a-webview-assets-and-typed-rpc.plan.md`) with a contrasting model for `plan-critic`, covering `WKURLSchemeHandler` (`ravia-asset://{packageId}/...`) on Apple + `WebViewAssetLoader` (`https://{packageId}.appassets.ravia.local/...`) on Android backed zero-reflection by `RaviaAssetPackage`, `AllowedBridgeOrigins` logical origin normalization, `PostJson<T>` / `TryDeserialize<T>` (`JsonTypeInfo<T>`) extensions, `WebViewOptions` ephemeral/cookie policy + macOS cold-load `OverlayInputSnapshot` fix, and an embedded multi-file ES-module widget demo in `samples/Ravia.Samples.M8c2a/`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `0 B` trim overhead when unused, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D4a`, and stop for two-approval landing on `main`.
+```
+
+### Wave 4b Prompt (`D4b` — `M11e` SwiftUI/Compose `NativeViewAdapter<TProps>` over `InteractiveOverlay`)
+
+```text
+You are working as the **Lane D (Declarative Native View Hosting)** agent in `.worktrees/lane-d` (`D4a` is merged on `main`).
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md` (`X6`), and `doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md`.
+
+Mandatory Multi-Model Workflow (Wave 4b — Slice D4b / M11e Runtime Half: SwiftUI & Jetpack Compose `NativeViewAdapter<TProps>`):
+1. Run `plan-critique-loop` (`doc/plans/lane-d-w4b-native-view-adapter.plan.md`) with a contrasting model for `plan-critic`, covering typed `NativeViewAdapter<TProps>` + `<NativeView>` mounting `UIHostingController`/AppKit `NSView` on Apple and `ComposeView`/`android.view.View` on Android over `NativeHostLayer.InteractiveOverlay` (prop diffing without per-frame allocations, popover occlusion, `0.0%` idle CPU, and interactive showcase in `samples/Ravia.Samples.M8c2a/` or `M2c`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D4b`, and stop for two-approval landing on `main`.
+```
+
+### Wave 4c Prompt (`D4c` — `M11g` Opt-In NativeAOT `Ravia.Sqlite` & Shared App-Group Storage)
+
+```text
+You are working as the **Lane D (Local-First Storage & Shared App Containers)** agent in `.worktrees/lane-d` (`D4b` and pre-wave `src/Ravia.Sqlite/Ravia.Sqlite.csproj` stub are merged on `main`).
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md` (`X7`), and `doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md`.
+
+Mandatory Multi-Model Workflow (Wave 4c — Slice D4c / M11g: Opt-In NativeAOT `Ravia.Sqlite` & Shared App-Group Storage):
+1. Run `plan-critique-loop` (`doc/plans/lane-d-w4c-sqlite-and-app-groups.plan.md`) with a contrasting model for `plan-critic`, covering NativeAOT-clean `Ravia.Sqlite` (`IsAotCompatible=true`, zero reflection, parameterized UTF-8 bindings, `[RaviaSqlRow]` or span reader, table-keyed `IRaviaObservable` invalidation for `Observe(...)` at `0 B` render GC), `IAppDirectories.GetSharedContainerPath(string groupId)` across macOS/iOS App Groups & Android, and an offline-first sample + WidgetKit/Glance companion data-sharing Learn guide. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` when unreferenced, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D4c`, and stop for two-approval landing on `main`.
 ```

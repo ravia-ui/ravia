@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | **Approved Architecture & Multi-Agent Plan** (`2026-12-10`, synced with [`roadmap.md`](roadmap.md) `v1.12`) |
+| **Status** | **Approved Architecture & Multi-Agent Plan** (`2026-12-13`, synced with [`roadmap.md`](roadmap.md) `v1.14` — adds `M8` Wave 3B.3 fold-ins & **`M11` Expo-Grade App, Router & Native Plugin DX**) |
 | **Goal** | Reach **Flutter-equivalent production app-development capabilities across all platforms** using Ravia's `.ravia` Razor ergonomics, C# 15 NativeAOT, `~35–48 MiB` RAM footprint, `0 B` steady-state GC, and `0.0%` idle CPU |
 | **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web testable locally through `M8`; Windows & Linux desktop hosts isolated in hardware-gated `M9`) |
 | **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) |
@@ -25,6 +25,7 @@
 flowchart LR
     M6["M6 + M6d: pt_app Parity and Shipped Control/IME Stabilization"] --> M7["M7: Global Fonts, BiDi, CLDR l10n, @typeparam Generics, Multi-Window and Web"]
     M7 --> M8["M8: Controls v2, Slivers, Audio/Camera, Commercial Bridges and ravia CLI Bundler"]
+    M8 --> M11["M11: Expo-Grade DX (Zero-Platforms CNG, @page Typed Router, NativeModule Gen, Image ThumbHash)"]
     M8 --> M9["M9 (Hardware-Gated): Windows (Win32/D3D12) and Linux (Wayland/Vulkan) Hosts"]
 ```
 
@@ -75,10 +76,10 @@ flowchart LR
   - Arbitrary filled/stroked Bezier `CanvasPath` (`MoveTo`/`LineTo`/`QuadTo`/`CubicTo`/`ArcTo` + SVG path data), gradient brushes, blend modes, and `DrawText` on `<Canvas>`; Animated GIF / Animated WebP / APNG + AVIF/HEIC image decoding; build-time `ASTC`/`BC7` compressed GPU asset support; and opt-in `Ravia.Lottie` vector animation playback (`thorvg` / `velato`).
 - **`M8c` — Reuse-Backed Commercial Bridges, `Audio`, `Camera` Capture, `a11y` v2 & State Restoration (`Lane D` — `D2b`, `D3`):**
   - **Thin `Maui.Essentials` + macOS/Web Bridges (`D2b`):** `ILauncher`, `IPreferences`, `IConnectivity`, `IAppInfo`/`IDeviceInfo`, `IPermissions`, `IGeolocation`, `ISensors`, `IWakelock`, and `IBiometrics` (`LAContext` Face ID/Touch ID, Android API 28+ `BiometricPrompt`, WebAuthn), plus `IAccessibilityAnnouncer` live announcements, `Heading`/`Link`/`Table`/`Dialog` roles, 2D arrow/D-pad spatial `FocusScope`, and Android API 34 continuous predictive-back animation.
-  - **Media & Commercial Store Packages (`D3`):** `Ravia.Audio` (UI SFX, streaming playback, lock-screen `MPNowPlayingInfoCenter`/`MediaSession`, microphone capture), `Ravia.Camera` still photo capture + video recording + real multi-lens enumeration, `Ravia.Billing` (Apple `StoreKit 2` Swift `.xcframework` + Google Play Billing `billing-ktx` v7 `.aar`), `Ravia.PushNotifications` (APNs + `firebase-messaging` + Web Push), `Ravia.WebView` (OS `WKWebView` / Android `WebView` over `<NativeHost>` for 3-D Secure checkout & legacy SSO), `IBackgroundTasks` (`BGTaskScheduler`/`WorkManager`), NativeAOT `Sentry` crash-reporting integration guide/hook, Add-to-App `RaviaView` brownfield embedding (`UIView`/`Android.Views.View`/`NSView`), and mobile OS process-death **`IRestorationState`** (restoring navigation stacks, scroll offsets, and form drafts).
+  - **Media & Commercial Store Packages (`D3`):** `Ravia.Audio` (UI SFX, streaming playback, lock-screen `MPNowPlayingInfoCenter`/`MediaSession`, microphone capture), `Ravia.Camera` still photo capture + video recording + real multi-lens enumeration, `Ravia.Billing` (Apple `StoreKit 2` Swift `.xcframework` + Google Play Billing `billing-ktx` v7 `.aar` + MSBuild Android `.aar` auto-build parity with `Ravia.AppleNativeBuild.targets`), `Ravia.PushNotifications` (APNs + `firebase-messaging` + Web Push), `Ravia.WebView` (OS `WKWebView` / Android `WebView` over `<NativeHost>` for 3-D Secure checkout & legacy SSO), `IBackgroundTasks` (`BGTaskScheduler`/`WorkManager`), NativeAOT `Sentry` crash-reporting integration guide/hook, Add-to-App `RaviaView` brownfield embedding (`UIView`/`Android.Views.View`/`NSView`), and mobile OS process-death **`IRestorationState`** (restoring navigation stacks, scroll offsets, and form drafts).
 - **`M8d` — `ravia` CLI (`doctor`, `run --watch`, `package`) & DevTools Profilers (`Lane E` — `E2`, `E3`):**
   - **`ravia doctor` & `ravia package` (`E2`):** Environment health checker (.NET 11 workloads, Xcode, Android SDK/NDK/JDK/Vulkan AVD, `adb`/`iproxy`, Rust/`uniffi`) and macOS NativeAOT `.app` bundle + `.icns` + `Info.plist` + entitlements + `codesign` + `notarytool` + `.dmg`/`.pkg` packager.
-  - **`ravia run --watch` & DevTools Profilers (`E3`):** 1-command build + deploy + port-forward + stateful Hot Reload across macOS, iOS Simulator/USB, Android Emulator/USB, and Web; Rider & VS Code panels for **Frame-Phase & Memoization-Miss Profiling**, **Live GPU VRAM Atlas Breakdown**, **Debug HTTP Network Inspector**, and `ravia analyze-size`; plus `XCUITest`/`UiAutomator` native OS permission-dialog tap helpers in `ravia devices`.
+  - **`ravia run --watch`, On-Device Debug HUD & DevTools Profilers (`E3`):** 1-command build + deploy + port-forward + stateful Hot Reload across macOS, iOS Simulator/USB, Android Emulator/USB, and Web; **`#if DEBUG` On-Device Mobile Dev Menu Gesture (3-finger long-press / shake) & Live `0 B GC · FPS · MiB` Perf Pill** (`ArenaOverlayCheckpoint`, `0 B` in Release); **`learn/llms.txt` & `llms-full.txt` generation in `make docs`**; Rider & VS Code panels for **Frame-Phase & Memoization-Miss Profiling**, **Live GPU VRAM Atlas Breakdown**, **Debug HTTP Network Inspector**, and `ravia analyze-size`; plus `XCUITest`/`UiAutomator` native OS permission-dialog tap helpers in `ravia devices`.
 
 **Done when:** Commercial consumer & enterprise apps (`pt_app`, `Spotgide`, `gastro-support`) build, hot-reload via `ravia run --watch`, monetize/authenticate/notify via first-party `Ravia.*` packages, survive mobile background process eviction with state restored, and package into signed macOS `.app`/`.dmg`, iOS `.ipa`, Android `.aab`, and Web bundles.
 
@@ -96,9 +97,30 @@ flowchart LR
 
 ---
 
+### `M11` — Expo-Grade App, Router & Native Plugin DX (`Lanes A–E`, [`milestones/m11.md`](milestones/m11.md)) · L
+
+- **`M11a` — Compile-Time `@page` Typed Router & `Routes.*` (`Lane B` — `B4`, runnable alongside `M8` Wave 3B Part 3):**
+  - `@page "/notes/{NoteId:int}"`, `[SupplyParameterFromQuery]`, and `[RouteOptions(ParentPath, BranchId)]` in `.ravia` compiled into a zero-reflection `IRouteModule` (`ISpanParsable<T>` zero-boxing route binding + Constructor/`[Inject]` DI), strongly-typed `Routes.*` navigation builders, `RAV061` literal link validation, and LSP completion.
+- **`M11b` — Zero-`Platforms/` CNG Entrypoints & MSBuild Config Plugins (`Lane E` + `Ravia.App` — `E4a`):**
+  - Single `App.cs` (`RaviaAppBuilder`) bootstrapper + `obj/`-generated Desktop/Web/iOS/Android heads (`Platforms/` becomes optional eject-only), MSBuild `Info.plist` & `AndroidManifest.xml` synthesis from `<RaviaPermission>` / `<RaviaDeepLink>`, plugin `buildTransitive` permission contributors + `RAV060` missing-`UsageDescription` compile diagnostic, and clean `Platforms/`-free `dotnet new ravia`.
+- **`M11c` — `Ravia.WebView` v1.1 `"use dom"` Bundle Scheme (`ravia-asset://`), Typed `JsonTypeInfo<T>` RPC & `UseUniversalLinks()` (`Lane D` — `D4a`):**
+  - `WKURLSchemeHandler` (`ravia-asset://{PackageId}/...`) & `WebViewAssetLoader` (`https://appassets.ravia.local/{PackageId}/...`) serving multi-file `<RaviaAsset>` web components into `AllowedBridgeOrigins`, zero-reflection `PostJson<T>` / `TryReadJson<T>` (`JsonTypeInfo<T>`) helpers, `D3a` cookie/ephemeral & macOS cold-load follow-ups, plus 1-line `builder.UseUniversalLinks()` (`IDeepLinkService` → `ShellNavigationController.NavigateDeepLinkAsync`).
+- **`M11d` — Zero-GC `<Image ThumbHash="..." BlurHash="..." TransitionMs="180">` (`Lane A` — `A4`):**
+  - `stackalloc` 32×32 RGBA `ThumbHash`/`BlurHash` shelf-atlas placeholder upload (< 50 µs, `0 B` GC, `0` `ElementNode` ABI growth) + `AnimationPool` GPU cross-fade on async load completion.
+- **`M11e` — `[RaviaNativeModule]` Swift/Kotlin Bridge Generator & SwiftUI/Compose `NativeViewAdapter<TProps>` (`Lane B` + `Lane D` — `B5`, `D4b`):**
+  - Roslyn `[RaviaNativeModule]` C#↔Swift/Kotlin marshaling generator + `ravia plugin codegen` Swift `protocol`/`@_cdecl` & Kotlin `@JvmStatic` stubs (zero hand-written `unsafe` C-ABI/JNI boilerplate in `dotnet new raviaplugin`), plus typed SwiftUI (`UIHostingController`) & Jetpack Compose (`ComposeView`) `NativeViewAdapter<TProps>` helpers over `NativeHostLayer.InteractiveOverlay`.
+- **`M11f` — `ravia add <feature>`, Mobile `ravia package ios|android`, `.well-known` Generator & Wi-Fi QR Pairing (`Lane E` — `E4b`):**
+  - 1-command `ravia add <feature>`, signed `.ipa` / `.aab` CLI bundlers, `ravia routes --well-known` (`apple-app-site-association` + `assetlinks.json`), and interactive `ravia run --watch` hotkeys + LAN QR pairing for physical mobile devices.
+- **`M11g` — Opt-In NativeAOT `Ravia.Sqlite` & Shared App-Group Storage (`Lane D` — `D4c`):**
+  - `IsAotCompatible=true` `Ravia.Sqlite` (`e_sqlite3` + compile-time row mapper + `IRaviaObservable` table invalidation for `Observe(...)`) + `IAppDirectories.GetSharedContainerPath(groupId)` for iOS `WidgetKit` / Live Activities & Android `Glance` extensions.
+
+**Done when:** `dotnet new ravia` scaffolds a `Platforms/`-free app with `@page` typed routes, `<RaviaPermission>`/`<RaviaDeepLink>` manifest synthesis, `ThumbHash` cross-fading `<Image>`s, typed `ravia-asset://` `<WebView>` widgets, zero-`unsafe` `[RaviaNativeModule]` plugins, and 1-command `ravia add` + `ravia package macos|ios|android` builds—passing `make ci`, `make aot-check`, and `make docs` at `0 B` steady-state GC.
+
+---
+
 ## 3. Single-Mac Multi-Agent Execution Protocol (5 Swimlanes)
 
-To run **2–3 autonomous agents simultaneously on one Mac** without corrupting build outputs, triggering merge conflicts, or tripping memory-sensitive NativeAOT gates:
+To run **2–3 autonomous agents simultaneously across `Lanes A–E` on one Mac** without corrupting build outputs, triggering merge conflicts, or tripping memory-sensitive NativeAOT gates *(note: opt-in **Lane F** / `M10` `Ravia.Three` is completely independent and driven by a separate model—treat Lane F as a non-blocker and exclude it when planning parallel `Lanes A–E` waves)*:
 
 ### A. Directory Ownership Matrix (Zero Code Overlap)
 
@@ -136,8 +158,10 @@ Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verif
 | **Wave 1** | `M6d` + `M7` Start | **`A1`** Lazy OS Font Fallback (`CoreText` + Android NDK) | **`B1`** `.arb`/`.l10n.json` CLDR Plural Generator + ICU fix | **`C1`** `<TextInput>` Undo/Redo, >2 KB Paste, UAX #29 & `<ErrorBoundary>` | **`D1`** Mobile Multiline `<TextArea>` & `<RichTextEditor>` IME + Android `INotifications` | **`E1`** `<RaviaIcon>` / `<RaviaSplashScreen>` SVG Gen + CI Golden Font |
 | **Wave 2** | `M7` Core + `M8` Prep | **`A2`** Unicode BiDi/RTL Shaping & Caret/Selection *(after `A1` + ABI sync)* | **`B2`** `@typeparam T` Generics, `@ref`/`@inherits`, RTL & Per-Side Border Tokens *(after ABI sync)* | **`C2`** Sliver Multi-Section Scroll + `Tabs`, `Radio`, `RangeSlider`, `TimePicker` | **`D2`** `Maui.Essentials` Bridges + `IBiometrics` + macOS Multi-Window/File-Drop + `a11y` v2 | **`E2`** `ravia doctor` + `ravia package` (macOS `.app`/`.dmg`/notarize) |
 | **Wave 3a** | `M7d` HTML Web + `M8` Part 1 | **`A3a`** Bezier `CanvasPath`, Gradient Brushes & `DrawText` | **`B3a`** Phase-2 `Ravia.Web` (Semantic HTML + Tailwind + `MapLibre GL JS`) *(after `B2`)* | **`C3a`** Generic Pickers, Trees & Menus (`Autocomplete<T>`, multi-`Select`, `TreeView<T>`, nested `Menu`, `Chip`, `Accordion`, `Drawer`) *(after `B2`)* | **`D3a`** `Ravia.Audio`, `Ravia.Camera` Photo/Video Capture & `Ravia.WebView` (`<NativeHost>`) | **`E3a`** `ravia run --watch` Unified Mobile/Desktop Hot-Reload CLI |
-| **Wave 3b** | `M7d` WebGPU + `M8` Part 2 | **`A3b`** Animated GIF/WebP/APNG, `ASTC`/`BC7` & `Ravia.Lottie` | **`B3b`** `Ravia.WebGpu` (`wasm32` `<canvas>`) & Browser Bridges (`PushManager`, `beforeunload`, `BroadcastChannel`) | **`C3b`** Interactive Lists, Viewports & Grid v2 (`ReorderableList<T>`, `SwipeableRow`, `InteractiveViewer`, draggable `SplitView`, `ColorPicker`, `DataGrid` v2) | **`D3b`** `Ravia.Billing` (`StoreKit 2` + Play Billing v7) & `Ravia.PushNotifications` (APNs + FCM), then **`D3c`** `IRestorationState`, `IBackgroundTasks` & Add-to-App `RaviaView` | **`E3b`** IDE Frame/Memo-Miss/VRAM/HTTP Profilers, `ravia analyze-size` & OS Dialog E2E Helpers |
+| **Wave 3b** | `M7d` WebGPU + `M8` Part 2–3 + `M11a` Start | **`A3b`** Animated GIF/WebP/APNG, `ASTC`/`BC7` & `Ravia.Lottie` ✅ | **`B3b`** `Ravia.WebGpu` & Browser Bridges ✅, then **`B4` (`M11a`)** `@page` Typed Router & `Routes.*` *(Slot 3 alongside `D3b`/`D3c` + `E3b`)* | **`C3b`** Interactive Lists, Viewports & Grid v2 ✅ | **`D3b`** `Ravia.Billing` + `Ravia.PushNotifications` + Android `.aar` Auto-Build, then **`D3c`** `IRestorationState`, `IBackgroundTasks` & Add-to-App `RaviaView` | **`E3b`** IDE Frame/Memo-Miss/VRAM/HTTP Profilers, **On-Device `#if DEBUG` Dev Menu / `0 B GC` Perf Pill**, **`learn/llms.txt`**, `ravia analyze-size` & OS Dialog E2E |
 | **Wave 4** | `M9` *(Hardware-Gated)* | DirectWrite & Fontconfig Fallback Hooks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 Host/Bridge + **`M9b`** Linux Wayland/Vulkan Host/Bridge | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets |
+| **Wave 5a** | `M11` Part 1 *(Right after `M8` Wave 3B.3; ignores independent `Lane F`)* | **`A4` (`M11d`)** Zero-GC `<Image ThumbHash BlurHash TransitionMs>` Placeholders & Cross-Fade | *(Free or finishes `B4`)* | **`C4` (`M11a.2`)** `<Link>`/`<NavLink>` & `UseUniversalLinks()` *(after `B4`)* | **`D4a` (`M11c`)** `Ravia.WebView` v1.1 (`ravia-asset://` + `JsonTypeInfo<T>` RPC) | **`E4a` (`M11b`)** Zero-`Platforms/` CNG Entrypoints & `<RaviaPermission>` / `<RaviaDeepLink>` Config Plugins (`RAV060`) |
+| **Wave 5b** | `M11` Part 2 *(Plugin, CLI & Local-First DX)* | — | **`B5` (`M11e`)** `[RaviaNativeModule]` Roslyn Marshal & Swift/Kotlin Stub Codegen | *(Finishes `C4` if deferred from 5a)* | **`D4b` (`M11e`)** SwiftUI/Compose `NativeViewAdapter<TProps>`, then **`D4c` (`M11g`)** Opt-in NativeAOT `Ravia.Sqlite` & App-Group Storage | **`E4b` (`M11f`)** `ravia add <feature>`, `ravia package ios\|android`, `ravia routes --well-known` & LAN Wi-Fi QR Pairing |
 
 ---
 
@@ -150,4 +174,4 @@ To keep concurrent single-Mac development friction-free:
    - `make worktree-add LANE=c BRANCH=lane/c-w1` → creates `.worktrees/lane-c` on branch `lane/c-w1` from `main`.
    - `make worktree-list` / `make worktree-remove LANE=c` → lists or removes `.worktrees/lane-c`.
    - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests (`-nr:false` so parallel worktrees do not leave idle `PPID=1` MSBuild worker nodes) without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
-3. **`doc/roadmap/roadmap.md` (`v1.12`) & `known-issues-later.md`:** Synced with this `M6d`–`M9` sequence and [`lanes/README.md`](lanes/README.md).
+3. **`doc/roadmap/roadmap.md` (`v1.14`), `milestones/m11.md` & `known-issues-later.md`:** Synced with this `M6d`–`M11` sequence and [`lanes/README.md`](lanes/README.md).

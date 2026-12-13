@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 3a (`C3a`) Complete; Wave 3b (`C3b`) ✅ gate-verified, landed uncommitted on main (awaiting operator approval/commit) — next: none queued in Lane C |
+| **Status** | ✅ Waves 1–3 (`C1`–`C3b`, `a7f9c4b`) Complete — Ready for `M11` Wave 4 (`C4` / `M11a.2` `<Link>`/`<NavLink>` & `UseUniversalLinks()`, after `B4`) |
 | **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs` (new), `tests/Ravia.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -23,7 +23,10 @@
   - Ship generic `.ravia` controls: `Autocomplete<T>` / `ComboBox<T>` / `SearchBar` (async typeahead + virtualized popup), multi-select `<Virtualize>`-backed `<Select>`, `Chip` / `FilterChip` / `TagInput`, `Accordion` / `Expander`, virtualized `TreeView<T>`, modal `NavigationDrawer`, and cascading nested `<Menu>` submenus.
 - [x] **Wave 3b (`C3b` — `M8a.2b`): Interactive Lists, 2D Viewports & `<DataGrid>` v2 *(depends on `C3a`)***
   - Ship `ReorderableList<T>`, `SwipeableRow` (`Dismissible` swipe-to-action), `<InteractiveViewer>` (clamped 2D pan + pinch-zoom + double-tap-zoom), user-draggable `<SplitView>` dividers, `ColorPicker`, and `<DataGrid>` interactive column resize/reorder, sorting, variable row heights, and inline cell editing.
-  - **Shipped (✅ gate-verified, landed uncommitted on main (awaiting operator approval/commit)):** `ReorderableList<T>` (virtualized drag, keep-alive, keyboard reorder, edge auto-scroll), `SwipeableRow`/`Dismissible` (thresholds, fling, RTL, collapse), resizable `SplitView` H+V, `ColorPicker` (exact RGB↔HSV, compact popover), `<InteractiveViewer>` (GPU-only transform, inertia + clamp, reduced motion), `<DataGrid>` v2 (column resize/auto-fit/reorder, tri-state multi-sort via zero-alloc introsort, Provided/Measured variable row heights via Fenwick tree, inline editing incl. template editors, Alt+S keyboard sort), core seams `GestureCapabilities.DoubleTapBackgroundOnly` + `IOverlayTabHandler`; `M4b` `/lists-viewers-grid` showcase + `[RaviaPreview("M8a2bInteractiveListsGrid")]` + `M8a2bInteractiveListsGridSelfCheck` (`0 B`), Learn guide `guides/interactive-lists-viewers-and-grid`. Plan: [`lane-c-w3b-interactive-lists-datagrid-v2.plan.md`](../../plans/lane-c-w3b-interactive-lists-datagrid-v2.plan.md). Review: 2 rounds dual-model + `spec-auditor` (R2 clear, `0` C/H). Tests: `LaneCW3b` `52/52`.
+  - **Shipped (`a7f9c4b`):** `ReorderableList<T>` (virtualized drag, keep-alive, keyboard reorder, edge auto-scroll), `SwipeableRow`/`Dismissible` (thresholds, fling, RTL, collapse), resizable `SplitView` H+V, `ColorPicker` (exact RGB↔HSV, compact popover), `<InteractiveViewer>` (GPU-only transform, inertia + clamp, reduced motion), `<DataGrid>` v2 (column resize/auto-fit/reorder, tri-state multi-sort via zero-alloc introsort, Provided/Measured variable row heights via Fenwick tree, inline editing incl. template editors, Alt+S keyboard sort), core seams `GestureCapabilities.DoubleTapBackgroundOnly` + `IOverlayTabHandler`; `M4b` `/lists-viewers-grid` showcase + `[RaviaPreview("M8a2bInteractiveListsGrid")]` + `M8a2bInteractiveListsGridSelfCheck` (`0 B`), Learn guide `guides/interactive-lists-viewers-and-grid`. Plan: [`lane-c-w3b-interactive-lists-datagrid-v2.plan.md`](../../plans/lane-c-w3b-interactive-lists-datagrid-v2.plan.md). Review: 2 rounds dual-model + `spec-auditor` (R2 clear, `0` C/H). Tests: `LaneCW3b` `52/52`.
+- [ ] **Wave 4 (`C4` — `M11a.2`): Declarative `<Link>` / `<NavLink>`, Typed Route Overloads & `UseUniversalLinks()` *(depends on Lane B `B4`)***
+  - Ship declarative `<Link>` / `<NavLink>` components in `Ravia.Navigation` / `Ravia.Controls` supporting both string paths and `B4`-generated typed routes (`To`, `Replace`, `ActiveClass`/`ExactMatch`, keyboard `Enter`/`Space` + `SemanticRole.Link` accessibility, and semantic `<a href>` rendering compatibility on `Ravia.Web`).
+  - Add 1-line `UniversalLinkCoordinator` / `UseUniversalLinks()` in `Ravia.Navigation` auto-subscribing to `Ravia.Bridge.IDeepLinkService` (cold-start initial URI + live foreground deep links) and forwarding into `ShellNavigationController.NavigateDeepLinkAsync` / `NavigationController` with zero manual boilerplate.
 
 ---
 
@@ -86,4 +89,16 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `fresh-context-review-lo
 Mandatory Multi-Model Workflow (Wave 3b — Slice C3b: Interactive Lists, `<InteractiveViewer>` & `<DataGrid>` v2):
 1. Run `plan-critique-loop` (`doc/plans/lane-c-w3b-interactive-lists-datagrid-v2.plan.md`) with a contrasting model for `plan-critic`, covering `ReorderableList<T>`, `SwipeableRow`, `<InteractiveViewer>`, user-draggable `<SplitView>` splitters, `ColorPicker`, and `<DataGrid>` column resize/reorder/sorting/variable-height/inline-edit. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` GC, `0` `VisualLinter` issues, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `C3b`, and stop for serial merge.
+```
+
+### Wave 4 Prompt (`C4` — `M11a.2` Declarative `<Link>` / `<NavLink>` & `UseUniversalLinks()`)
+
+```text
+You are working as the **Lane C (Navigation Ergonomics & Universal Links)** agent in `.worktrees/lane-c` (Lane B's `B4` `@page` Typed Router and `C3b` are merged on `main`). Independent `Lane F` is a non-blocker.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m11.md`, `src/Ravia.Navigation/`, `src/Ravia.Bridge/IDeepLinkService.cs` (read-only!), and `doc/roadmap/lanes/lane-c-controls-richtext-scroll.md`. Edit ONLY Lane C's owned paths (`src/Ravia.Navigation/`, `src/Ravia.Controls/`, `tests/Ravia.Tests/LaneCW4*.cs`, `samples/Ravia.Samples.M4b/`, Learn guide/snippets, and this file). Do NOT edit `src/Ravia.Bridge*/` or `src/Ravia.Compiler/`.
+
+Mandatory Multi-Model Workflow (Wave 4 — Slice C4 / M11a.2: Declarative `<Link>` / `<NavLink>`, Typed Route Overloads & `UseUniversalLinks()`):
+1. Run `plan-critique-loop` (`doc/plans/lane-c-w4-navlink-and-universal-links.plan.md`) with a contrasting model for `plan-critic`, covering `<Link>` / `<NavLink>` (`To`, `Replace`, `ActiveClass`, `Exact`, `SemanticRole.Link`, keyboard activation, `ICanDeactivate` leave-guard respect, `0 B` steady-state GC), typed route overloads on `NavigationController` & `ShellNavigationController` matching `B4`'s generated `Routes.*` output, `UniversalLinkCoordinator` / `UseUniversalLinks` auto-binding `IDeepLinkService` (cold-start + foreground events) to `ShellNavigationController.NavigateDeepLinkAsync`, and an interactive showcase in `samples/Ravia.Samples.M4b/`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `0` `VisualLinter` issues, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `C4`, and stop for two-approval landing on `main`.
 ```
