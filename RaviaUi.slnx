@@ -50,6 +50,16 @@
     <Project Path="src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" />
     <Project Path="src/Ravia.WebView.Android/Ravia.WebView.Android.csproj" />
   </Folder>
+  <Folder Name="/src/Billing/">
+    <Project Path="src/Ravia.Billing/Ravia.Billing.csproj" />
+    <Project Path="src/Ravia.Billing.Apple/Ravia.Billing.Apple.csproj" />
+    <Project Path="src/Ravia.Billing.Android/Ravia.Billing.Android.csproj" />
+  </Folder>
+  <Folder Name="/src/PushNotifications/">
+    <Project Path="src/Ravia.PushNotifications/Ravia.PushNotifications.csproj" />
+    <Project Path="src/Ravia.PushNotifications.Apple/Ravia.PushNotifications.Apple.csproj" />
+    <Project Path="src/Ravia.PushNotifications.Android/Ravia.PushNotifications.Android.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Ravia.Samples.M0/Ravia.Samples.M0.csproj" />
     <Project Path="samples/Ravia.Samples.M1/Ravia.Samples.M1.csproj" />

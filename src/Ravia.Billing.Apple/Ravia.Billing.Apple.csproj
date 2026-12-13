@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework />
+    <TargetFrameworks>net11.0;net11.0-ios</TargetFrameworks>
+    <AssemblyName>Ravia.Billing.Apple</AssemblyName>
+    <RootNamespace>Ravia.Billing.Apple</RootNamespace>
+    <PackageId>Ravia.Billing.Apple</PackageId>
+    <Description>Apple (macOS/iOS) Swift @_cdecl StoreKit 2 .xcframework adapter for Ravia.Billing.</Description>
+    <IsPackable Condition="'$(RaviaPackBillingNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Billing/Ravia.Billing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

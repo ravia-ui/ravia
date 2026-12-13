@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.Billing.Android</AssemblyName>
+    <RootNamespace>Ravia.Billing.Android</RootNamespace>
+    <PackageId>Ravia.Billing.Android</PackageId>
+    <Description>Bare-Activity Android Google Play Billing (billing-ktx v7) Kotlin .aar adapter for Ravia.Billing.</Description>
+    <IsPackable Condition="'$(RaviaPackBillingNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Billing/Ravia.Billing.csproj" />
+    <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
+  </ItemGroup>
+</Project>

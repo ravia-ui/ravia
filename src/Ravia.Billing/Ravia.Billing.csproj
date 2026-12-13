@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Billing</AssemblyName>
+    <RootNamespace>Ravia.Billing</RootNamespace>
+    <PackageId>Ravia.Billing</PackageId>
+    <Description>Opt-in Ravia UI in-app purchases &amp; subscriptions with InMemory test doubles (platform adapters: Ravia.Billing.Apple StoreKit 2 / Ravia.Billing.Android Google Play Billing).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

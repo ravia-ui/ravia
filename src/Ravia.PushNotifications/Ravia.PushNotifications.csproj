@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.PushNotifications</AssemblyName>
+    <RootNamespace>Ravia.PushNotifications</RootNamespace>
+    <PackageId>Ravia.PushNotifications</PackageId>
+    <Description>Opt-in Ravia UI remote push notifications with InMemory test doubles (platform adapters: Ravia.PushNotifications.Apple APNs / Ravia.PushNotifications.Android Firebase Cloud Messaging).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+</Project>

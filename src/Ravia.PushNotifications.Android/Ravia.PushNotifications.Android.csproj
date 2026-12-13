@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+    <AssemblyName>Ravia.PushNotifications.Android</AssemblyName>
+    <RootNamespace>Ravia.PushNotifications.Android</RootNamespace>
+    <PackageId>Ravia.PushNotifications.Android</PackageId>
+    <Description>Bare-Activity Android Firebase Cloud Messaging (firebase-messaging) Kotlin .aar adapter for Ravia.PushNotifications.</Description>
+    <IsPackable Condition="'$(RaviaPackPushNotificationsNative)' == 'true'">true</IsPackable>
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+    <RaviaExcludeDesktopNativeLib>true</RaviaExcludeDesktopNativeLib>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.PushNotifications/Ravia.PushNotifications.csproj" />
+    <ProjectReference Include="../Ravia.Host.Android/Ravia.Host.Android.csproj" />
+  </ItemGroup>
+</Project>
