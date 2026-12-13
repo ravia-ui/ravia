@@ -1,0 +1,159 @@
+---
+title: "Coming from React Three Fiber"
+description: "Write Ravia.Three scenes the React Three Fiber way: <ThreeCanvas>, <Mesh>, geometry and material elements, OnFrame instead of useFrame, and an on-demand frame loop that idles at 0 % CPU."
+---
+
+React Three Fiber (R3F) lets you describe a three.js scene as components. `Ravia.Three` has the same model in `.ravia` files: `<ThreeCanvas>` plays the part of R3F's `<Canvas>`, and each three.js class you use is an element with the same name. This page maps R3F code to Ravia, one concept at a time.
+
+Here is R3F's *basic* example (one box, without pointer events) written in Ravia:
+
+[!code-razor[LaneF1cDeclarativeScene.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF1cDeclarativeScene.ravia)]
+
+[!code-csharp[LaneF1cDeclarativeScene.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1cDeclarativeScene.ravia.cs#DeclarativeCode)]
+
+The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has the full example, with two boxes, as its *R3F basic* route.
+
+## Imports
+
+The elements live in `Ravia.Three.Components`. The three.js classes they create (the imperative API) live in `Ravia.Three`. Both have a `Mesh`, a `Group`, a `BoxGeometry` and so on, so a page imports the elements and reaches the three.js classes through an alias:
+
+```razor
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+```
+
+This is the same `THREE.` prefix you write in JavaScript. If a page imports both namespaces, the compiler can't tell which `Mesh` you mean and stops with error CS0104. Pages that use only the imperative API (`<ThreeView>`, `new Mesh(...)`) keep importing `Ravia.Three`.
+
+## The canvas
+
+`<ThreeCanvas>` creates a `WebGPURenderer`, a `Scene` and a camera, and shows them in your layout like any other element. Size it with `Class`, as you would a `<Box>`.
+
+| R3F `<Canvas>` | `<ThreeCanvas>` | Default |
+|---|---|---|
+| `camera={{ position: [0, 0, 5], fov: 75 }}` | `Camera="@(new() { Position = (0, 0, 5), Fov = 75 })"` | position (0, 0, 5), fov 75, near 0.1, far 1000 |
+| `orthographic` | `Camera="@(new() { Orthographic = true, Zoom = 50 })"` | perspective |
+| `frameloop="always"` | `FrameLoop="Always"` | **`Demand`** (R3F: `always`) |
+| `dpr={[1, 2]}` | `Dpr="2"` | 2 on desktop, 1.5 on iOS and Android |
+| `gl={{ antialias, alpha }}` | `Antialias`, `Alpha` | both `true` |
+| `scene={{ background }}` or `<color attach="background">` | `Background="#101010"` | none (transparent) |
+| `onCreated={(state) => …}` | `OnCreated="Created"` with `void Created(ThreeState state)` | |
+
+`Camera`, `Antialias` and `Alpha` are read once, when the canvas is created, as in R3F. Changing them later has no effect (Debug builds log a warning). To switch cameras at run time, use a camera element with `MakeDefault` (see [Cameras](#cameras)).
+
+The canvas's `FrameLoop` defaults to `Demand`, not R3F's `always`. A Ravia app should use no CPU while nothing changes, so a canvas only draws when you ask it to. Set `FrameLoop="Always"` for scenes that animate all the time.
+
+## Elements and attributes
+
+Each three.js object, geometry and material you use becomes an element with the class's name: `<Mesh>`, `<Group>`, `<BoxGeometry>`, `<MeshBasicMaterial>`. Geometry and material elements attach to the `<Mesh>` they sit in, and object elements attach to the closest object element or the scene. Elements take no space in your layout.
+
+Attributes follow C# rules, so values that aren't strings, numbers or names need an `@`:
+
+| R3F | Ravia |
+|---|---|
+| `args={[1, 1, 1]}` | `Args="@(1, 1, 1)"` |
+| `position={[1, 2, 3]}` | `Position="@((1, 2, 3))"` |
+| `rotation={[0, Math.PI / 4, 0]}` | `Rotation="@(new THREE.Euler(0, MathF.PI / 4, 0))"` |
+| `scale={1.5}` | `Scale="@((1.5f, 1.5f, 1.5f))"` |
+| `color="orange"`, `color="#ff8800"` | `Color="orange"`, `Color="#ff8800"` |
+| `color={0xff8800}` | `Color="@0xff8800"` |
+| `transparent opacity={0.5}` | `Transparent="true" Opacity="0.5"` |
+| `side={THREE.DoubleSide}` | `Side="Double"` |
+| `visible={false}` | `Visible="false"` |
+
+`Position` takes two sets of parentheses: the outer pair is the `@(…)` expression and the inner pair is a C# tuple. The tuple converts to a `Vector3`. Inside `@(…)` the C# rules apply, so decimal numbers need an `f`: `Args="@(0.5f, 32, 16)"`, not `@(0.5, 32, 16)`. `Args` takes the geometry's constructor arguments in three.js order, and you can stop after any of them, as in JavaScript:
+
+[!code-csharp[LaneF1cSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1cSnippets.cs#Conversions)]
+
+An attribute you leave out keeps the three.js default. When you change an attribute, Ravia sets only that property on the object. Removing an attribute later (or setting it to `null`) leaves the last value in place, where R3F would reset the property to its default. To bind "no colour" conditionally, write `(THREE.Color?)null`: a `null` string converts to white. A re-render that changes nothing writes nothing, so a value you set from code (for example in `OnFrame`) stays until the attribute itself changes. Changing `Args` builds a new geometry, as in R3F, and disposes the old one.
+
+You can also pass objects you made yourself: `<Mesh Geometry="@_shared" Material="@_material" />`. A geometry or material element inside the mesh takes precedence over these attributes while it's mounted.
+
+## useFrame becomes OnFrame
+
+R3F's `useFrame` hook runs code before every frame. In Ravia, object elements have an `OnFrame` attribute. Point it at a method that takes a `FrameState`:
+
+```razor
+<Mesh OnFrame="Spin">…</Mesh>
+
+@code {
+    private void Spin(FrameState frame) => frame.Object.Rotation.X += frame.Delta;
+}
+```
+
+| R3F | `FrameState` |
+|---|---|
+| `ref.current` (the object) | `frame.Object` |
+| `delta` | `frame.Delta`, seconds since the last frame (0 on the first) |
+| `state.clock.elapsedTime` | `frame.Elapsed`, seconds since the first frame |
+| `state` (`gl`, `scene`, `camera`, `size`, `invalidate`) | `frame.State`: `Renderer`, `Scene`, `Camera`, `Size`, `Invalidate()` |
+
+Bind a method by name, as above. The compiler then creates the callback once, and frames allocate **0 bytes** of managed memory, however many elements subscribe. Callbacks run in mount order. If one throws, Ravia removes that callback (Debug builds log the exception) and still renders the frame. The callback is added again the next time one of the element's attributes changes.
+
+## Refs
+
+`@ref` gives you the element, and its `Object` property is the three.js object:
+
+```razor
+<Mesh @ref="_box" />
+
+@code {
+    private Mesh? _box;                 // the element
+    private void Reset() => _box!.Object.Rotation.Set(0, 0, 0); // the three.js object
+}
+```
+
+## The frame loop
+
+| `FrameLoop` | When the canvas draws |
+|---|---|
+| `Always` | Every display frame while the canvas is mounted |
+| `Demand` (default) | Once after anything changes: an attribute, an element mounting or unmounting, a resize, or a call to `Invalidate()` |
+| `Never` | Only when you call `Advance` |
+
+In `Demand` mode several changes in the same frame produce one frame, and after that frame the canvas asks the host for nothing more, so an idle canvas uses 0 % CPU. If you change a three.js object directly, rather than through an attribute, ask for a frame yourself, as R3F's `invalidate()` does:
+
+[!code-razor[LaneF1cOnDemand.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF1cOnDemand.ravia)]
+
+An `OnFrame` callback that calls `frame.State.Invalidate()` gets one more frame, which is how R3F runs short animations on demand. With `FrameLoop="Never"`, `Advance` renders one frame (R3F's `advance`):
+
+[!code-csharp[LaneF1cSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1cSnippets.cs#Advance)]
+
+When the canvas is resized or gets a new GPU device, it draws the last frame again without running `OnFrame`. In `Demand` mode the first `Delta` after a pause covers the whole pause, as `Clock.getDelta` does in R3F.
+
+## Objects you already have
+
+`<Primitive Object="@_loaded" />` adds an existing object to the scene, like R3F's `<primitive object={…} />`. Elements inside it attach to that object, and when you pass a different object they move to the new one. While `Object` is `null` (a model still loading, for example), the elements inside it aren't created. Ravia never disposes an object you passed in, or the geometries and materials it holds: you made them, so you dispose them.
+
+## Cameras
+
+`<PerspectiveCamera>` and `<OrthographicCamera>` elements create cameras. Add `MakeDefault="true"` to render through one instead of the canvas's camera. If several cameras are marked as default, the last one mounted wins. When it unmounts, the previous one takes over again. The canvas keeps a perspective camera's aspect ratio in step with its size, and sets an orthographic camera's frustum to the canvas size in logical pixels (±width/2, ±height/2), unless you set `Manual="true"` and its `Left`, `Right`, `Top` and `Bottom` yourself.
+
+## Lists of elements
+
+A `@for` loop variable can't be used inside an element's child content, because that content is compiled into a separate method. To render a list of meshes, put the loop in its own component and place that component in the canvas:
+
+```razor
+@* Boxes.ravia *@
+@for (int i = 0; i < Count; i++)
+{
+    <Mesh @key="i" Position="@((i * 2f, 0f, 0f))">
+        <BoxGeometry />
+    </Mesh>
+}
+```
+
+## Cleaning up
+
+Elements dispose what they create: the default geometry and material of a `<Mesh>`, every geometry and material element, and, when the canvas unmounts, the renderer. Nothing you passed in is disposed (see [Objects you already have](#objects-you-already-have)). An element placed outside any `<ThreeCanvas>` does nothing (Debug builds log a warning).
+
+## Not available yet
+
+| R3F feature | In Ravia |
+|---|---|
+| Pointer events (`onClick`, `onPointerOver`, …) | Raycasting and events arrive in a later `M10` milestone. Use buttons or app state until then |
+| Lights and `meshStandardMaterial` | Later `M10` milestone |
+| `useThree` | `OnCreated` and `FrameState.State` give you the same `ThreeState` |
+| `attach`, dashed props (`position-x`), extending with `extend` | Not planned; set properties in `OnFrame` or on `.Object` |
+| drei helpers, `useLoader`, `<Suspense>` | Not ported |
+
+See also [Your first scene](/three/first-scene/) for the imperative API the elements are built on, and [Coming from three.js](/three/threejs-to-ravia/) for how the renderer and GPU memory work.

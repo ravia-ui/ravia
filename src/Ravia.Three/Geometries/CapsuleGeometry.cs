@@ -13,7 +13,7 @@ namespace Ravia.Three;
 /// <param name="CapSegments">The number of curve segments used to build each cap.</param>
 /// <param name="RadialSegments">The number of segmented faces around the circumference.</param>
 /// <param name="HeightSegments">The number of rows of faces along the height of the middle section.</param>
-public readonly record struct CapsuleGeometryParameters(float Radius, float Height, int CapSegments, int RadialSegments, int HeightSegments);
+public readonly partial record struct CapsuleGeometryParameters(float Radius, float Height, int CapSegments, int RadialSegments, int HeightSegments);
 
 /// <summary>A geometry class for representing a capsule (three.js <c>CapsuleGeometry</c>).</summary>
 public class CapsuleGeometry : BufferGeometry

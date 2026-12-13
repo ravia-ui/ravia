@@ -1,0 +1,15 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full bg-app gap-2 p-4">
+    <Button OnClick="ToggleHot" Class="px-3 py-1.5 rounded-lg bg-accent">
+        <Text Class="text-sm text-primary">Change colour</Text>
+    </Button>
+    <ThreeCanvas Camera="@(new() { Position = (0, 0, 5), Fov = 75 })" FrameLoop="Always" Class="flex-1">
+        <Mesh Position="@((0, 0, 0))" OnFrame="Spin">
+            <BoxGeometry Args="@(1, 1, 1)" />
+            <MeshBasicMaterial Color="@(_hot ? "hotpink" : "orange")" />
+        </Mesh>
+    </ThreeCanvas>
+</Col>

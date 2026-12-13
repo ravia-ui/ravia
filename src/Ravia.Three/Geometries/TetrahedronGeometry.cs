@@ -9,7 +9,7 @@ namespace Ravia.Three;
 /// <summary>The constructor parameters of a <see cref="TetrahedronGeometry"/> (three.js <c>parameters</c>).</summary>
 /// <param name="Radius">The radius of the shape.</param>
 /// <param name="Detail">How many levels to subdivide the geometry.</param>
-public readonly record struct TetrahedronGeometryParameters(float Radius, int Detail);
+public readonly partial record struct TetrahedronGeometryParameters(float Radius, int Detail);
 
 /// <summary>A tetrahedron: a polyhedron with four triangular faces (three.js <c>TetrahedronGeometry</c>).</summary>
 public class TetrahedronGeometry : PolyhedronGeometry

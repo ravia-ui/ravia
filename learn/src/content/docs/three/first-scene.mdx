@@ -52,6 +52,16 @@ A `Render` call outside the loop asks the view for one more frame. The renderer 
 
 Dispose what you create, as in three.js: geometries, materials and the renderer. The `Dispose` method at the end of the first example does this. The view never disposes the renderer, because you might show it again later. See [Coming from three.js](/three/threejs-to-ravia/#memory-and-gpu-resources) for what happens when you forget.
 
+## Declarative version
+
+You can also write the same scene as markup, the way React Three Fiber does. `<ThreeCanvas>` creates the renderer, the scene and the camera for you, and `<Mesh>`, `<BoxGeometry>` and `<MeshBasicMaterial>` create the cube:
+
+[!code-razor[LaneF1cDeclarativeScene.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF1cDeclarativeScene.ravia)]
+
+[!code-csharp[LaneF1cDeclarativeScene.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1cDeclarativeScene.ravia.cs#DeclarativeCode)]
+
+`OnFrame` replaces the animation loop: the canvas calls `Spin` before every frame. The elements dispose the geometry, the material and the renderer when they unmount, so there is no `Dispose` method to write. The page imports `Ravia.Three.Components` for the elements and `THREE = Ravia.Three` for the three.js classes. [Coming from React Three Fiber](/three/r3f-to-ravia/) explains the elements, attributes and frame loop in detail.
+
 ## Run it
 
-The M10 sample (`samples/Ravia.Samples.M10`) has this page as its *Creating a scene* route. Its *1,000 meshes* route draws a grid of boxes and shows the renderer's live statistics: draw calls, culled objects, MSAA samples, pixel ratio and GPU target memory.
+The M10 sample (`samples/Ravia.Samples.M10`) has this page as its *Creating a scene* route. Its *R3F basic* route is the declarative version with two boxes. Its *1,000 meshes* route draws a grid of boxes and shows the renderer's live statistics: draw calls, culled objects, MSAA samples, pixel ratio and GPU target memory.

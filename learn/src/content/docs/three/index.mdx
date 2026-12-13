@@ -17,10 +17,10 @@ description: "Ravia.Three brings the three.js r186 API to C# and NativeAOT: the 
 | Geometry: `BufferGeometry`, `BufferAttribute`, and 15 primitives from `BoxGeometry` to `DodecahedronGeometry` | Available (`F1a`) |
 | Materials: `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial` (basic depth packing) | Available (`F1a`, rendered since `F1b`) |
 | GPU renderer (`WebGPURenderer`), `<ThreeView>`, demand-driven frame loop, GPU memory budget | Available (`F1b`) |
-| Declarative `<ThreeCanvas>` (React Three Fiber style) | Coming next (`F1c`) |
+| Declarative `<ThreeCanvas>` and elements (React Three Fiber style), `OnFrame`, on-demand frame loop | Available (`F1c`) |
 | Lights, PBR materials, textures, shadows; glTF; raycasting and controls | Later `M10` milestones |
 
-Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has three scene routes next to its *Pre-wave seams* page: *Creating a scene* (that page's rotating cube), *1,000 meshes* (a stress grid with live renderer statistics) and *Projected wireframes* (each primitive's edges drawn on a 2D `<Canvas>`).
+Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has four scene routes next to its *Pre-wave seams* page: *Creating a scene* (that page's rotating cube), *1,000 meshes* (a stress grid with live renderer statistics), *Projected wireframes* (each primitive's edges drawn on a 2D `<Canvas>`) and *R3F basic* (React Three Fiber's basic example, written with `<ThreeCanvas>`).
 
 ## How it is tested
 
@@ -33,5 +33,6 @@ Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Rav
 ## Next steps
 
 - [Your first scene](/three/first-scene/) ports the three.js manual's *Creating a scene*.
+- [Coming from React Three Fiber](/three/r3f-to-ravia/) maps R3F's `<Canvas>`, elements and `useFrame` to `.ravia`.
 - [Coming from three.js](/three/threejs-to-ravia/) lists the places where C# makes Ravia differ from JavaScript, and how the renderer, frame loop and GPU memory work.
 - The full symbol-by-symbol status is in the API coverage matrix (`doc/roadmap/three-api-coverage.md` in the repository).

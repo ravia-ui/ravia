@@ -1,0 +1,25 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* F1c must-fail #4: 100 declarative meshes (rendered by a child component); unchanged re-renders and Always frames allocate nothing. *@
+<ThreeCanvas @ref="Canvas" Camera="@(new() { Position = (0, 0, 40), Fov = 60 })" FrameLoop="@Loop">
+    <HundredMeshes @ref="Meshes" Count="@Count" />
+</ThreeCanvas>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public HundredMeshes? Meshes;
+    public int Count { get; set; } = 100;
+    public THREE.FrameLoop Loop { get; set; } = THREE.FrameLoop.Demand;
+
+    public long Spins => Meshes?.Spins ?? 0;
+
+    // Re-renders the page and the meshes component, so all 100 elements re-run their parameter comparisons.
+    public void Rerender()
+    {
+        StateHasChanged();
+        Meshes?.Rerender();
+    }
+}

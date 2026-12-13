@@ -192,6 +192,17 @@ public partial class WebGPURenderer : IDisposable
     }
 
     /// <summary>
+    /// Clears the animation loop without asking the view for another frame (unlike <c>SetAnimationLoop(null)</c>):
+    /// <c>&lt;ThreeCanvas&gt;</c> disarms its one-shot <see cref="FrameLoop.Demand"/> loop this way (F1c C4).
+    /// </summary>
+    internal void ClearAnimationLoopQuiet()
+    {
+        _loopCallback = null;
+        _loopState = null;
+        _loopInvoker = null;
+    }
+
+    /// <summary>
     /// Sets an animation loop that receives <paramref name="state"/> (use a <c>static</c> lambda: 0 B per frame), or
     /// clears it with a <see langword="null"/> callback.
     /// </summary>

@@ -1,0 +1,95 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* F1c spike S1–S3, S6–S8 and the declarative must-fail fixture; its namespace sits under Ravia.Three. *@
+<Col Class="w-full h-full">
+    @if (ShowCanvas)
+    {
+        <ThreeCanvas @ref="Canvas" Camera="@(new() { Position = (0, 0, 5), Fov = 75 })" FrameLoop="@Loop" Background="@0x101010" OnCreated="Created" TestId="spike-canvas">
+            @if (ShowBox)
+            {
+                <Mesh @ref="MeshElement" Position="@BoxPosition" Rotation="@Tilt" Visible="@ShowMesh" OnFrame="Spin">
+                    <BoxGeometry Args="@BoxArgs" />
+                    <MeshBasicMaterial Color="@(Hot ? "hotpink" : "orange")" Opacity="0.5" Transparent="true" />
+                </Mesh>
+            }
+            <Group @ref="GroupElement" Position="@((0, 1, 0))">
+                <SpikeBox Size="@Size" />
+            </Group>
+            @if (ShowShared)
+            {
+                <Mesh @ref="SharedElement" Geometry="@SharedGeometry" Material="@SharedMaterial">
+                    @if (SharedChild)
+                    {
+                        <SphereGeometry Args="@(2f, 8, 6)" />
+                        <MeshNormalMaterial />
+                    }
+                </Mesh>
+            }
+            @if (ShowPrimitive)
+            {
+                <Primitive Object="@MaybeLoaded">
+                    <Mesh @ref="LeafElement" Name="leaf" />
+                </Primitive>
+            }
+            @if (UseCamera)
+            {
+                <PerspectiveCamera @ref="CameraElement" MakeDefault="true" Fov="40" Position="@((0, 0, 10))" />
+            }
+        </ThreeCanvas>
+    }
+</Col>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public Mesh? MeshElement;
+    public Group? GroupElement;
+    public Mesh? SharedElement;
+    public Mesh? LeafElement;
+    public PerspectiveCamera? CameraElement;
+    public bool ShowCanvas { get; set; } = true;
+    public bool ShowBox { get; set; } = true;
+    public THREE.FrameLoop Loop { get; set; } = THREE.FrameLoop.Demand;
+    public THREE.Vector3? BoxPosition { get; set; } = (1, 2, 3);
+    public THREE.BoxGeometryParameters? BoxArgs { get; set; } = (1, 2, 3);
+    public THREE.Euler? Tilt { get; set; }
+    public bool? ShowMesh { get; set; }
+    public bool Hot { get; set; }
+    public float Size { get; set; } = 1;
+    public bool ShowShared { get; set; }
+    public bool SharedChild { get; set; }
+    public THREE.BufferGeometry SharedGeometry { get; } = new THREE.BoxGeometry();
+    public THREE.Material SharedMaterial { get; } = new THREE.MeshBasicMaterial();
+    public bool ShowPrimitive { get; set; }
+    public THREE.Object3D Loaded { get; set; } = new THREE.Group();
+    public bool Loading { get; set; }
+    public THREE.Object3D? MaybeLoaded => Loading ? null : Loaded;
+    public bool UseCamera { get; set; }
+    public int Frames;
+    public int CreatedCount;
+    public int ChildrenAtCreation = -1;
+    public long FramesAtCreation = -1;
+
+    public void Set(Action<SpikeScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    public void Rerender() => StateHasChanged();
+
+    private void Spin(FrameState s)
+    {
+        Frames++;
+        s.Object.Rotation.X += s.Delta;
+    }
+
+    private void Created(ThreeState state)
+    {
+        CreatedCount++;
+        ChildrenAtCreation = state.Scene.Children.Count;
+        FramesAtCreation = state.FrameCount;
+    }
+}

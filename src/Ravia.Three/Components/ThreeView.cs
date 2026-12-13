@@ -87,12 +87,14 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
 
     /// <summary>
     /// Ticks while mounted with a native renderer and either <see cref="Three.FrameLoop.Always"/> or an animation
-    /// loop is set (never with <see cref="Three.FrameLoop.Never"/>): 0 % idle CPU otherwise.
+    /// loop is set (never with <see cref="Three.FrameLoop.Never"/>, nor in <see cref="Three.FrameLoop.Demand"/> after
+    /// attaching failed): 0 % idle CPU otherwise.
     /// </summary>
     bool IGpuViewport.WantsAnimationTick =>
         _host is not null &&
         Renderer is { IsAvailable: true, IsDisposed: false } renderer &&
         FrameLoop != FrameLoop.Never &&
+        !(AttachFailed && FrameLoop != FrameLoop.Always) &&
         (FrameLoop == FrameLoop.Always || renderer.HasAnimationLoop);
 
     /// <summary>
@@ -102,9 +104,27 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     /// </summary>
     public void Invalidate()
     {
+        if (AttachFailed)
+        {
+            // An explicit change gives a view that gave up attaching another round of retries.
+            _attachRetries = 0;
+        }
+
         _invalidated = true;
         _host?.RequestRedraw(this);
     }
+
+    /// <summary>The canvas state owning this view (internal <c>&lt;ThreeCanvas&gt;</c> view only).</summary>
+    internal Components.ThreeState? OwnerState { get; set; }
+
+    /// <summary>
+    /// True once attaching failed <see cref="MaxAttachRetries"/> times (the renderer stays attached to another view).
+    /// With <see cref="Three.FrameLoop.Demand"/> the view then stops ticking, so a pending animation loop doesn't
+    /// request frames forever (F1c C4); <see cref="Three.FrameLoop.Always"/> keeps ticking and retrying, as in F1b, so
+    /// the view attaches as soon as the other view releases the renderer. <see cref="Invalidate"/> or a new
+    /// host/renderer starts another round.
+    /// </summary>
+    internal bool AttachFailed => _attachRetries > MaxAttachRetries;
 
     /// <summary>Number of producer renders this view requested (tests: Demand issues none without changes).</summary>
     internal long ProducerRenders { get; private set; }
@@ -156,6 +176,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         }
         else
         {
+            _attachRetries = 0;
             BindRenderer();
         }
     }
@@ -215,6 +236,12 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         }
 
         bool resized = ApplySize(renderer, in context);
+        if ((resized || attachedNow) && OwnerState is { IsDisposed: false } owner)
+        {
+            // <ThreeCanvas> (AutoAspect=false): the camera follows the new drawing size even when no OnFrame frame runs.
+            owner.SyncCameraToSize();
+        }
+
         _ = renderer.SyncNativeState();
         bool resynced = renderer.ResyncEpoch != _lastResyncEpoch;
         _lastResyncEpoch = renderer.ResyncEpoch;

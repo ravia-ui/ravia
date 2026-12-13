@@ -11,7 +11,7 @@ namespace Ravia.Three;
 /// <param name="Height">The height along the Y axis.</param>
 /// <param name="WidthSegments">The number of segments along the X axis.</param>
 /// <param name="HeightSegments">The number of segments along the Y axis.</param>
-public readonly record struct PlaneGeometryParameters(float Width, float Height, int WidthSegments, int HeightSegments);
+public readonly partial record struct PlaneGeometryParameters(float Width, float Height, int WidthSegments, int HeightSegments);
 
 /// <summary>A geometry for generating plane geometries in the XY plane, facing +Z (three.js <c>PlaneGeometry</c>).</summary>
 public class PlaneGeometry : BufferGeometry

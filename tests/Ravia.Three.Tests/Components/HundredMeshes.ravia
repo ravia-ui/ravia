@@ -1,0 +1,24 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+
+@for (int i = 0; i < Count; i++)
+{
+    <Mesh @key="i" Position="@(((i % 10) - 5) * 2f, ((i / 10) - 5) * 2f, 0f)" OnFrame="Spin">
+        <BoxGeometry Args="@(1, 1, 1)" />
+        <MeshBasicMaterial Color="orange" />
+    </Mesh>
+}
+
+@code {
+    [Parameter] public int Count { get; set; } = 100;
+    public long Spins;
+
+    public void Rerender() => StateHasChanged();
+
+    private void Spin(FrameState s)
+    {
+        Spins++;
+        s.Object.Rotation.Y += s.Delta;
+    }
+}

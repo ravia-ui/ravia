@@ -13,7 +13,7 @@ namespace Ravia.Three;
 /// <param name="RadialSegments">The number of radial segments.</param>
 /// <param name="P">How many times the geometry winds around its axis of rotational symmetry.</param>
 /// <param name="Q">How many times the geometry winds around a circle in the interior of the torus.</param>
-public readonly record struct TorusKnotGeometryParameters(float Radius, float Tube, int TubularSegments, int RadialSegments, float P, float Q);
+public readonly partial record struct TorusKnotGeometryParameters(float Radius, float Tube, int TubularSegments, int RadialSegments, float P, float Q);
 
 /// <summary>Creates a torus knot, the particular shape of which is defined by a pair of coprime integers p and q (three.js <c>TorusKnotGeometry</c>).</summary>
 public class TorusKnotGeometry : BufferGeometry

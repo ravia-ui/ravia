@@ -14,7 +14,23 @@ namespace Ravia.Three;
 /// <param name="Indices">A flat array of indices describing the base shape (referenced, not copied).</param>
 /// <param name="Radius">The radius of the shape.</param>
 /// <param name="Detail">How many levels to subdivide the geometry; the more detail, the smoother the shape.</param>
-public readonly record struct PolyhedronGeometryParameters(float[] Vertices, int[] Indices, float Radius, int Detail);
+public readonly partial record struct PolyhedronGeometryParameters(float[] Vertices, int[] Indices, float Radius, int Detail)
+{
+    /// <summary>
+    /// Compares the vertex and index arrays by content, so a declarative <c>Args="@(new float[] { … }, new int[] { … })"</c>
+    /// written inline does not rebuild the geometry on every render.
+    /// </summary>
+    /// <param name="other">The parameters to compare with.</param>
+    /// <returns><see langword="true"/> when every value matches.</returns>
+    public bool Equals(PolyhedronGeometryParameters other) =>
+        Radius.Equals(other.Radius) &&
+        Detail == other.Detail &&
+        ((ReadOnlySpan<float>)Vertices).SequenceEqual(other.Vertices) &&
+        ((ReadOnlySpan<int>)Indices).SequenceEqual(other.Indices);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Radius, Detail, Vertices?.Length ?? 0, Indices?.Length ?? 0);
+}
 
 /// <summary>
 /// A polyhedron: a solid in three dimensions with flat faces, built from base vertices/indices projected onto a sphere

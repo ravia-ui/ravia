@@ -15,7 +15,7 @@ namespace Ravia.Three;
 /// <param name="OpenEnded">Whether the base of the cone is open.</param>
 /// <param name="ThetaStart">The start angle for the first segment.</param>
 /// <param name="ThetaLength">The central angle of the circular sector.</param>
-public readonly record struct ConeGeometryParameters(float Radius, float Height, int RadialSegments, int HeightSegments, bool OpenEnded, float ThetaStart, float ThetaLength);
+public readonly partial record struct ConeGeometryParameters(float Radius, float Height, int RadialSegments, int HeightSegments, bool OpenEnded, float ThetaStart, float ThetaLength);
 
 /// <summary>A geometry for generating a cone (three.js <c>ConeGeometry</c>).</summary>
 public class ConeGeometry : CylinderGeometry

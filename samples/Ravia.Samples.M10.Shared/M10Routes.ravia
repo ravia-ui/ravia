@@ -15,6 +15,9 @@
         <Button OnClick="ShowStress"
                 TestId="route-stress"
                 Class="@(_route == StressRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">1,000 meshes</Button>
+        <Button OnClick="ShowR3fBasic"
+                TestId="route-r3f-basic"
+                Class="@(_route == R3fBasicRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">R3F basic</Button>
     </Row>
     <Col Class="flex-1 min-h-0 w-full">
         @if (_route == WireframesRoute)
@@ -29,6 +32,10 @@
         {
             <StressThousandMeshes />
         }
+        else if (_route == R3fBasicRoute)
+        {
+            <R3fBasic />
+        }
         else
         {
             <PrewaveSeams />
@@ -41,6 +48,7 @@
     private const int WireframesRoute = 1;
     private const int CreatingASceneRoute = 2;
     private const int StressRoute = 3;
+    private const int R3fBasicRoute = 4;
     private int _route;
 
     /// <summary>True while the projected-wireframes route is shown.</summary>
@@ -51,6 +59,9 @@
 
     /// <summary>True while the 1,000-mesh stress route is shown.</summary>
     public bool ShowsStress => _route == StressRoute;
+
+    /// <summary>True while the R3F basic route is shown.</summary>
+    public bool ShowsR3fBasic => _route == R3fBasicRoute;
 
     /// <summary>Shows the M10.0 pre-wave seams route.</summary>
     public void ShowSeams() => Show(SeamsRoute);
@@ -63,6 +74,9 @@
 
     /// <summary>Shows the M10a F1b 1,000-mesh stress route (draw calls, culling and the target budget live).</summary>
     public void ShowStress() => Show(StressRoute);
+
+    /// <summary>Shows the M10a F1c R3F basic route (declarative ThreeCanvas).</summary>
+    public void ShowR3fBasic() => Show(R3fBasicRoute);
 
     private void Show(int route)
     {

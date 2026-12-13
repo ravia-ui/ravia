@@ -1,0 +1,13 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+
+@* F1c spike S7: elements inside a user component placed in the canvas content. *@
+<Mesh Name="spike-box">
+    <BoxGeometry Args="@(Size, Size, Size)" />
+    <MeshNormalMaterial />
+</Mesh>
+
+@code {
+    [Parameter] public float Size { get; set; } = 1;
+}

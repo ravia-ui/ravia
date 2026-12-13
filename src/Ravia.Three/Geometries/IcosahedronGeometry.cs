@@ -11,7 +11,7 @@ namespace Ravia.Three;
 /// <summary>The constructor parameters of a <see cref="IcosahedronGeometry"/> (three.js <c>parameters</c>).</summary>
 /// <param name="Radius">The radius of the shape.</param>
 /// <param name="Detail">How many levels to subdivide the geometry.</param>
-public readonly record struct IcosahedronGeometryParameters(float Radius, int Detail);
+public readonly partial record struct IcosahedronGeometryParameters(float Radius, int Detail);
 
 /// <summary>An icosahedron: a convex polyhedron with 20 triangular faces (detail > 1 makes it effectively a sphere) (three.js <c>IcosahedronGeometry</c>).</summary>
 public class IcosahedronGeometry : PolyhedronGeometry

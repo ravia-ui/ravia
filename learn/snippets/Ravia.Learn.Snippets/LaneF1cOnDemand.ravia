@@ -1,0 +1,35 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<ThreeCanvas FrameLoop="Demand" Background="#101010" OnCreated="Created" Class="w-full h-full">
+    <Group Rotation="@_tilt">
+        <Mesh>
+            <TorusKnotGeometry Args="@(1f, 0.3f, 128, 16)" />
+            <MeshNormalMaterial Side="Double" />
+        </Mesh>
+    </Group>
+    <Primitive Object="@_loaded" />
+    <PerspectiveCamera MakeDefault="true" Fov="50" Position="@((0, 0, 8))" />
+</ThreeCanvas>
+
+@code {
+    private THREE.Euler? _tilt = new THREE.Euler(0.3f, 0, 0);
+    private readonly THREE.Object3D _loaded = new THREE.Group();
+    private ThreeState? _state;
+
+    private void Created(ThreeState state) => _state = state;
+
+    public void Tilt(float x)
+    {
+        _tilt = new THREE.Euler(x, 0, 0);
+        StateHasChanged();
+    }
+
+    // Changing a three.js object directly: ask the canvas for one frame.
+    public void MoveLoaded()
+    {
+        _loaded.Position.Y += 0.5f;
+        _state?.Invalidate();
+    }
+}

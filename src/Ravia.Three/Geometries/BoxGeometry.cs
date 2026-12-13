@@ -13,7 +13,7 @@ namespace Ravia.Three;
 /// <param name="WidthSegments">The number of segmented rectangular faces along the width.</param>
 /// <param name="HeightSegments">The number of segmented rectangular faces along the height.</param>
 /// <param name="DepthSegments">The number of segmented rectangular faces along the depth.</param>
-public readonly record struct BoxGeometryParameters(float Width, float Height, float Depth, int WidthSegments, int HeightSegments, int DepthSegments);
+public readonly partial record struct BoxGeometryParameters(float Width, float Height, float Depth, int WidthSegments, int HeightSegments, int DepthSegments);
 
 /// <summary>
 /// A rectangular cuboid geometry with six groups (material indices 0..5 for +X, −X, +Y, −Y, +Z, −Z) (three.js <c>BoxGeometry</c>).

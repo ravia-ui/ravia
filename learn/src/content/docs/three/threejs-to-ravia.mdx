@@ -5,6 +5,8 @@ description: "How three.js code maps to Ravia.Three in C#: value-type math, ref 
 
 Most three.js code translates line by line: PascalCase the members, add `f` to float literals, and keep the argument order. This page lists the differences you will meet.
 
+If you write scenes with React Three Fiber, see [Coming from React Three Fiber](/three/r3f-to-ravia/) for the declarative `<ThreeCanvas>` elements.
+
 ## Math types are structs
 
 `Vector3`, `Matrix4`, `Quaternion`, `Euler`, `Color`, `Box3` and the other math types are mutable C# `struct`s, so they live on the stack or inline in their owner and never allocate. In-place methods return the struct by reference, so chaining works as in three.js:

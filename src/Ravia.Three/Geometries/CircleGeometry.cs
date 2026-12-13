@@ -11,7 +11,7 @@ namespace Ravia.Three;
 /// <param name="Segments">The number of segments (triangles).</param>
 /// <param name="ThetaStart">The start angle for the first segment.</param>
 /// <param name="ThetaLength">The central angle of the circular sector.</param>
-public readonly record struct CircleGeometryParameters(float Radius, int Segments, float ThetaStart, float ThetaLength);
+public readonly partial record struct CircleGeometryParameters(float Radius, int Segments, float ThetaStart, float ThetaLength);
 
 /// <summary>A simple circle (or circular sector) geometry in the XY plane (three.js <c>CircleGeometry</c>).</summary>
 public class CircleGeometry : BufferGeometry

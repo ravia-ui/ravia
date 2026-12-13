@@ -1,0 +1,20 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia.Three R3F basic example">
+    <Text Class="text-xl font-bold text-primary">R3F basic (declarative, M10a F1c)</Text>
+    <Row Class="gap-2 flex-wrap">
+        <Button OnClick="ToggleLeftActive" TestId="r3f-left-active" Class="@(_leftActive ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Left: active</Button>
+        <Button OnClick="ToggleLeftHovered" TestId="r3f-left-hover" Class="@(_leftHovered ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Left: hover</Button>
+        <Button OnClick="ToggleRightActive" TestId="r3f-right-active" Class="@(_rightActive ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Right: active</Button>
+        <Button OnClick="ToggleRightHovered" TestId="r3f-right-hover" Class="@(_rightHovered ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Right: hover</Button>
+        <Button OnClick="TogglePaused" TestId="r3f-pause" Class="@(_paused ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">@(_paused ? "Resume" : "Pause")</Button>
+    </Row>
+    <Text Class="text-xs text-secondary" TestId="r3f-status">@Status</Text>
+    <ThreeCanvas @ref="Canvas" Camera="@(new() { Position = (0, 0, 5), Fov = 75 })" FrameLoop="@Loop" OnCreated="Created" TestId="r3f-canvas" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden">
+        <SpinningBox @ref="Left" Position="@((-1.2f, 0, 0))" Active="@_leftActive" Hovered="@_leftHovered" />
+        <SpinningBox @ref="Right" Position="@((1.2f, 0, 0))" Active="@_rightActive" Hovered="@_rightHovered" />
+    </ThreeCanvas>
+</Col>

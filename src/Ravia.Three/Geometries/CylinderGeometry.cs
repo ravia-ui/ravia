@@ -15,7 +15,7 @@ namespace Ravia.Three;
 /// <param name="OpenEnded">Whether the ends of the cylinder are open (no caps).</param>
 /// <param name="ThetaStart">The start angle for the first segment.</param>
 /// <param name="ThetaLength">The central angle of the circular sector.</param>
-public readonly record struct CylinderGeometryParameters(float RadiusTop, float RadiusBottom, float Height, int RadialSegments, int HeightSegments, bool OpenEnded, float ThetaStart, float ThetaLength);
+public readonly partial record struct CylinderGeometryParameters(float RadiusTop, float RadiusBottom, float Height, int RadialSegments, int HeightSegments, bool OpenEnded, float ThetaStart, float ThetaLength);
 
 /// <summary>A geometry for generating a cylinder (three.js <c>CylinderGeometry</c>).</summary>
 public class CylinderGeometry : BufferGeometry

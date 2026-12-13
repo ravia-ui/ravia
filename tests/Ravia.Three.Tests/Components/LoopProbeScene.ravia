@@ -1,0 +1,47 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* F1c must-fail #5/#6: frame-loop probes (re-invalidating and throwing OnFrame subscribers, Never + Advance). *@
+<ThreeCanvas @ref="Canvas" FrameLoop="@Loop">
+    <Mesh OnFrame="First" Name="@FirstName">
+        <BoxGeometry />
+    </Mesh>
+    <Mesh OnFrame="Second">
+        <BoxGeometry />
+    </Mesh>
+</ThreeCanvas>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public THREE.FrameLoop Loop { get; set; } = THREE.FrameLoop.Demand;
+    public int FirstCalls;
+    public int SecondCalls;
+    public int ReinvalidateFrames;
+    public bool ThrowInFirst;
+    public string FirstName { get; set; } = "first";
+
+    public void Set(Action<LoopProbeScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+
+    private void First(FrameState s)
+    {
+        FirstCalls++;
+        if (ThrowInFirst)
+        {
+            throw new InvalidOperationException("probe");
+        }
+
+        if (ReinvalidateFrames > 0)
+        {
+            ReinvalidateFrames--;
+            s.State.Invalidate();
+        }
+    }
+
+    private void Second(FrameState s) => SecondCalls++;
+}

@@ -11,7 +11,7 @@ namespace Ravia.Three;
 /// <summary>The constructor parameters of a <see cref="DodecahedronGeometry"/> (three.js <c>parameters</c>).</summary>
 /// <param name="Radius">The radius of the shape.</param>
 /// <param name="Detail">How many levels to subdivide the geometry.</param>
-public readonly record struct DodecahedronGeometryParameters(float Radius, int Detail);
+public readonly partial record struct DodecahedronGeometryParameters(float Radius, int Detail);
 
 /// <summary>A dodecahedron: a polyhedron with twelve pentagonal faces (triangulated) (three.js <c>DodecahedronGeometry</c>).</summary>
 public class DodecahedronGeometry : PolyhedronGeometry

@@ -1,0 +1,24 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+
+@* F1c must-fail #2: two canvases on one page, and an element outside any canvas. *@
+<Row Class="w-full h-full">
+    <ThreeCanvas @ref="Left" Class="flex-1" FrameLoop="Demand">
+        <Mesh @ref="LeftMesh" Name="left" />
+    </ThreeCanvas>
+    <ThreeCanvas @ref="Right" Class="flex-1">
+        <Mesh @ref="RightMesh" Name="right" />
+    </ThreeCanvas>
+    <Mesh @ref="Orphan" Name="orphan">
+        <BoxGeometry />
+    </Mesh>
+</Row>
+
+@code {
+    public ThreeCanvas? Left;
+    public ThreeCanvas? Right;
+    public Mesh? LeftMesh;
+    public Mesh? RightMesh;
+    public Mesh? Orphan;
+}

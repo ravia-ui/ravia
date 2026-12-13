@@ -1,0 +1,34 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* The R3F "basic" example's Box component: a spinning cube that grows when active and turns pink when hovered. *@
+<Mesh Position="@Position" Scale="@(Active ? Big : One)" OnFrame="Spin">
+    <BoxGeometry Args="@(1, 1, 1)" />
+    <MeshBasicMaterial Color="@(Hovered ? "hotpink" : "orange")" />
+</Mesh>
+
+@code {
+    private static readonly THREE.Vector3 Big = (1.5f, 1.5f, 1.5f);
+    private static readonly THREE.Vector3 One = (1, 1, 1);
+
+    /// <summary>Where the box sits (R3F <c>position</c>).</summary>
+    [Parameter] public THREE.Vector3 Position { get; set; }
+
+    /// <summary>Scaled 1.5× while active (R3F: toggled by a click; here by a button until pointer events land in M10d).</summary>
+    [Parameter] public bool Active { get; set; }
+
+    /// <summary>Pink while hovered (R3F: pointer over/out; here a button).</summary>
+    [Parameter] public bool Hovered { get; set; }
+
+    /// <summary>Number of frames this box has spun (tests).</summary>
+    public long Spins { get; private set; }
+
+    // R3F: useFrame((state, delta) => (ref.current.rotation.x += delta))
+    private void Spin(FrameState s)
+    {
+        Spins++;
+        s.Object.Rotation.X += s.Delta;
+    }
+}

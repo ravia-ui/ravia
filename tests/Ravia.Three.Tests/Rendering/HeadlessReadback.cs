@@ -28,6 +28,7 @@ internal sealed class HeadlessHarness : IDisposable
         Width = width;
         Height = height;
         var scene = new ComponentScene<RaviaComponent>(root);
+        Scene = scene;
         scene.AttachViewportManager(Manager);
         Controller = new FrameLoopController(
             scene,
@@ -37,6 +38,12 @@ internal sealed class HeadlessHarness : IDisposable
     }
 
     public RaviaHeadlessRenderer Headless { get; }
+
+    /// <summary>The component scene (tests unmount it to exercise a full host teardown).</summary>
+    public ComponentScene<RaviaComponent> Scene { get; }
+
+    /// <summary>The frame arena (tests read <see cref="FrameArena.NodeCount"/>).</summary>
+    public FrameArena Arena => _arena;
 
     public GpuViewportManager Manager { get; }
 

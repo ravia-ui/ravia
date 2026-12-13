@@ -1,0 +1,55 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* F1c coverage fixture: every geometry and material element and both camera elements, with every parameter set. *@
+<ThreeCanvas @ref="Canvas">
+    <Mesh Name="box"><BoxGeometry Args="@(2f, 2f, 2f)" /><MeshBasicMaterial Color="@Tint" Wireframe="@Wire" Side="Double" Transparent="true" Opacity="@Opacity" DepthTest="false" DepthWrite="false" Visible="true" AlphaTest="0.25" VertexColors="true" Name="basic" /></Mesh>
+    <Mesh Name="capsule"><CapsuleGeometry Args="@(0.5f, 1f)" /><MeshNormalMaterial FlatShading="@Wire" Wireframe="@Wire" /></Mesh>
+    <Mesh Name="circle"><CircleGeometry Args="@(1f, Segments)" /><MeshDepthMaterial DepthPacking="Basic" Wireframe="@Wire" /></Mesh>
+    <Mesh Name="cone"><ConeGeometry Args="@(1f, 2f, Segments)" /></Mesh>
+    <Mesh Name="cylinder"><CylinderGeometry Args="@(1f, 1f, 2f, Segments)" /></Mesh>
+    <Mesh Name="dodecahedron"><DodecahedronGeometry Args="@(1f, Detail)" /></Mesh>
+    <Mesh Name="icosahedron"><IcosahedronGeometry Args="@(1f, Detail)" /></Mesh>
+    <Mesh Name="octahedron"><OctahedronGeometry Args="@(1f, Detail)" /></Mesh>
+    <Mesh Name="plane"><PlaneGeometry Args="@(1f, 1f, Segments)" /></Mesh>
+    <Mesh Name="polyhedron"><PolyhedronGeometry Args="@(Vertices, Indices, 1f, Detail)" /></Mesh>
+    <Mesh Name="ring"><RingGeometry Args="@(0.5f, 1f, Segments)" /></Mesh>
+    <Mesh Name="sphere"><SphereGeometry Args="@(1f, Segments, 8)" /></Mesh>
+    <Mesh Name="tetrahedron"><TetrahedronGeometry Args="@(1f, Detail)" /></Mesh>
+    <Mesh Name="torus"><TorusGeometry Args="@(1f, 0.3f, 8, Segments)" /></Mesh>
+    <Mesh Name="torusknot"><TorusKnotGeometry Args="@(1f, 0.3f, Segments, 8)" /></Mesh>
+    @if (UsePerspective)
+    {
+        <PerspectiveCamera @ref="Perspective" MakeDefault="true" Fov="@Fov" Near="0.5" Far="50" Zoom="2" />
+    }
+    @if (UseOrthographic)
+    {
+        <OrthographicCamera @ref="Orthographic" MakeDefault="true" Manual="@Manual" Left="-4" Right="4" Top="3" Bottom="-3" Near="0.5" Far="50" Zoom="@Zoom" />
+    }
+</ThreeCanvas>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public PerspectiveCamera? Perspective;
+    public OrthographicCamera? Orthographic;
+    public THREE.Color? Tint { get; set; } = "orange";
+    public bool? Wire { get; set; } = true;
+    public float? Opacity { get; set; } = 0.5f;
+    public int Segments { get; set; } = 12;
+    public int Detail { get; set; }
+    public float[] Vertices { get; } = [1, 1, 1, -1, -1, 1, -1, 1, -1, 1, -1, -1];
+    public int[] Indices { get; } = [2, 1, 0, 0, 3, 2, 1, 3, 0, 2, 3, 1];
+    public bool UsePerspective { get; set; }
+    public bool UseOrthographic { get; set; }
+    public bool Manual { get; set; }
+    public float? Fov { get; set; } = 40;
+    public float? Zoom { get; set; } = 1;
+
+    public void Set(Action<AllElementsScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+}

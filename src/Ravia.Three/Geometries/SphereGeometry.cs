@@ -16,7 +16,7 @@ namespace Ravia.Three;
 /// <param name="PhiLength">The horizontal sweep angle size.</param>
 /// <param name="ThetaStart">The vertical starting angle in radians.</param>
 /// <param name="ThetaLength">The vertical sweep angle size.</param>
-public readonly record struct SphereGeometryParameters(float Radius, int WidthSegments, int HeightSegments, float PhiStart, float PhiLength, float ThetaStart, float ThetaLength);
+public readonly partial record struct SphereGeometryParameters(float Radius, int WidthSegments, int HeightSegments, float PhiStart, float PhiLength, float ThetaStart, float ThetaLength);
 
 /// <summary>A geometry for generating a sphere (or a sphere slice) (three.js <c>SphereGeometry</c>).</summary>
 public class SphereGeometry : BufferGeometry

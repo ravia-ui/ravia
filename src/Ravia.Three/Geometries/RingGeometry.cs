@@ -13,7 +13,7 @@ namespace Ravia.Three;
 /// <param name="PhiSegments">The number of segments across the ring width.</param>
 /// <param name="ThetaStart">The starting angle in radians.</param>
 /// <param name="ThetaLength">The central angle in radians.</param>
-public readonly record struct RingGeometryParameters(float InnerRadius, float OuterRadius, int ThetaSegments, int PhiSegments, float ThetaStart, float ThetaLength);
+public readonly partial record struct RingGeometryParameters(float InnerRadius, float OuterRadius, int ThetaSegments, int PhiSegments, float ThetaStart, float ThetaLength);
 
 /// <summary>A class for generating a two-dimensional ring geometry in the XY plane (three.js <c>RingGeometry</c>).</summary>
 public class RingGeometry : BufferGeometry

@@ -14,7 +14,7 @@ namespace Ravia.Three;
 /// <param name="Arc">The central angle in radians.</param>
 /// <param name="ThetaStart">The start angle of the tube cross-section in radians.</param>
 /// <param name="ThetaLength">The angle length of the tube cross-section in radians.</param>
-public readonly record struct TorusGeometryParameters(float Radius, float Tube, int RadialSegments, int TubularSegments, float Arc, float ThetaStart, float ThetaLength);
+public readonly partial record struct TorusGeometryParameters(float Radius, float Tube, int RadialSegments, int TubularSegments, float Arc, float ThetaStart, float ThetaLength);
 
 /// <summary>A geometry class for representing a torus (three.js <c>TorusGeometry</c>).</summary>
 public class TorusGeometry : BufferGeometry
