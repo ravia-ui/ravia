@@ -81,7 +81,9 @@ Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run
 
 ## 4. Serial Merge Gate (Run One Completed Lane at a Time on `main`)
 
-When a lane finishes its slice and commits on its `lane/<x>-w<N>` branch:
+> **Mandatory Operator Gate Before Touching `main`:** When parallel lane worktrees finish implementation and dual-model fresh-context review, **STOP and ask the user whether it is safe to land/merge onto `main`** before merging, cherry-picking, or copying any changes into the root `main` working tree (an independent worker such as Lane F / `M10` may be actively landing onto `main` at the same time).
+
+When a lane finishes its slice, commits on its `lane/<x>-w<N>` branch, **and the user confirms it is safe to land onto `main`**:
 
 ```bash
 # 1. From root /Users/pawelr/work/RaviaUi (main branch, with no other heavy builds running):

@@ -18,7 +18,7 @@ Rules:
 |---|---|
 | **Updated** | 2026-12-15 (Shipped **`M12` Production Web Wave 5A** — `A5a` `Ravia.WebGpu` glyph/emoji/image atlas & layout/shader parity ∥ `B6a` zero-Node tree-shaken Web CSS, built-in `<Icon>`s, `<Image>` crop parity & SPA `<Link>`/`<NavLink>` ∥ `D5a` full `Ravia.Bridge` browser parity + pure-.NET auto-opening `Ravia.Web.DevHost` + roadmap `v1.16`/`v1.17` adding dedicated on-demand `M12p` Web ↔ WebGPU Parity Suite & `M13` Visual Effects/Liquid Glass) |
 | **Branch** | `main` |
-| **Last commit** | `M12` Wave 5A commit on `main` *(local commit atop `6b9f4e2`, not pushed)* |
+| **Last commit** | `0d05e70` (`feat(m12): ship Wave 5A (A5a WebGPU atlas/layout + B6a Web CSS/SPA links + D5a browser bridges + Ravia.Web.DevHost)`) |
 | **Uncommitted** | Pre-existing user `.agents/skills/fresh-context-review*` edits only (`git worktree list` keeps untouched independent `.worktrees/lane-f` on `lane/f-m10b-c`). |
 | **Current milestone** | **M12 🟡 In progress** (**Wave 5A ✅ Shipped** on `main`; next: **Wave 5B** `A5b` ∥ `B6b` ∥ `C5a` → **Wave 5C** `C5b` ∥ `D5b` ∥ `E5a` → **Wave 5D** `M12p` On-Demand Parity Suite & Hardening → `E5b` Browser E2E & NuGet; queued after `M12`: `M13`); also active: **`M6c.2b`** (`pt_app` rewrite) & independent `Lane F` (`M10` `Ravia.Three` in `.worktrees/lane-f`). |
 | **Next step** | Launch **`M12` Wave 5B** in parallel across 3 isolated worktrees (`A5b` `Ravia.WebGpu` shared `InteractionController` + `<Canvas>` + IME ∥ `B6b` `Ravia.Web` full DOM/Top-Layer/responsive/virtualization parity ∥ `C5a` `Ravia.Controls` v1+v2 semantic HTML/ARIA & `BrowserHistoryBridge` sync — [`milestones/m12.md`](milestones/m12.md)), locking fork `W3`. |
@@ -155,7 +155,7 @@ Start by reading, in this order:
 3. doc/roadmap/roadmap.md (unified M0–M13 scope and done-when, v1.17)
 4. doc/roadmap/milestones/m12.md (M12 Production Web Waves 5A–5D + dedicated M12p on-demand parity suite) and doc/roadmap/lanes/README.md
 
-State: branch main, M12 Production Web Wave 5A (A5a WebGPU atlas/layout + B6a tree-shaken Web CSS/built-in icons/image crop/SPA links + D5a 23 browser bridges + pure-.NET auto-opening Ravia.Web.DevHost + roadmap v1.16/v1.17 adding dedicated on-demand M12p Web↔WebGPU Parity Suite & M13 Visual Effects/Liquid Glass) is committed locally on main (not pushed yet). All quality gates passed (make fmt-check, make lint, Rust >= 90%, C# 2,792/2,792 @ 90.04% merged line coverage, make docs 1,744 pages 0 warnings). Check git status --short, git log -n 5 --oneline, and git worktree list FIRST:
+State: branch main, last commit 0d05e70 (feat(m12): ship Wave 5A — A5a WebGPU atlas/layout + B6a tree-shaken Web CSS/built-in icons/image crop/SPA links + D5a 23 browser bridges + pure-.NET auto-opening Ravia.Web.DevHost + roadmap v1.16/v1.17 adding dedicated on-demand M12p Web↔WebGPU Parity Suite & M13 Visual Effects/Liquid Glass). All Wave 5A quality gates passed (make fmt-check, make lint, Rust >= 90%, C# 2,792/2,792 @ 90.04% merged line coverage, make docs 1,744 pages 0 warnings). Check git status --short, git log -n 5 --oneline, and git worktree list FIRST:
 - Independent **Lane F (M10 Ravia.Three)** runs autonomously on a separate model track (.worktrees/lane-f on lane/f-m10b-c): NEVER touch .worktrees/lane-f* or revert staged Ravia.Three*/M10 files.
 - Leave pre-existing user `.agents/skills/fresh-context-review*` edits untouched unless explicitly asked.
 
@@ -164,5 +164,8 @@ Next task (confirm priority with me before starting):
 - Option B: Continue `M6c.2b` (`pt_app` production rewrite in `~/work/perfecttimeline/code/rust/pt-app/dotnet/` against `pt-engine`, upgrading onto `0.1.0-alpha.4`).
 - Note: `M12p` (`make verify-web-parity [SCENARIO=<name>]`, headless `WebGpuFlexLayout` ↔ `taffy` differential checks + 6-group live Chromium HTML ↔ WebGPU scenario catalog) is scheduled right after Wave 5B/5C so scroll/input/controls exist before running the systematic parity & hardening pass; `M13` is queued after `M12`; `M9` (Windows/Linux) stays on its separate dedicated-machine track.
 
-Rules: follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, <= 1,000 LOC per non-test file); never commit or push main without my explicit confirmation; use `Co-Authored-By: Gemini 4 Neon <noreply@google.com>` / `Co-Authored-By: Gemini 4 Carbon <noreply@google.com>` on commits when asked; use `session-handoff` when wrapping up.
+Rules:
+- Follow all AGENTS.md invariants (0 B steady-state GC, NativeAOT with zero trim/AOT warnings, 0.0% idle CPU, zero Microsoft.Maui.Controls, <= 1,000 LOC per non-test file).
+- **MANDATORY pre-merge gate:** When parallel lane worktrees finish implementation and dual-model fresh-context review, **STOP and ask me whether it is safe to merge/move worktree changes onto `main`** before touching the root `main` working tree — another concurrent worker (e.g. Lane F / M10) may be landing onto `main` at the same time.
+- Never commit or push `main` without my explicit confirmation; use `Co-Authored-By: Gemini 4 Neon <noreply@google.com>` / `Co-Authored-By: Gemini 4 Carbon <noreply@google.com>` on commits when asked; use `session-handoff` when wrapping up.
 ```

@@ -1,22 +1,23 @@
 ---
 name: fresh-context-review
 description: >-
-  Run an independent, fresh-context, read-only code review using an isolated
-  swarm worker (optionally pinned to a specific model such as gemini-4-carbon-high),
-  validate each finding against the codebase, apply valid fixes with regression
-  tests, delta re-verify with the same reviewer until clear, and run make ci.
+  Run an independent, read-only code review with a fresh reviewer in Codex or
+  Antigravity. Validate findings, apply fixes with regression tests, verify the
+  changes with the same reviewer, and run the Ravia quality gates.
 ---
 
 # Fresh-context code review (`RaviaUi`)
 
-Use this skill when you want a **zero-bias, fresh-eyes review** from an agent that has seen none of the current conversation's reasoning or assumptions — optionally pinned to a specific model (for example `gemini-4-carbon-high`, `gemini-4-argon-high`, `gemini-4-hydrogen-high`, or `gemini-4-neon-high`) — and then fix every valid finding cleanly through `make ci`.
+Use this skill to review a Ravia diff with an independent reviewer who starts without the parent conversation, then fix verified findings and run the quality gates.
+
+Read [Review runners](references/review-runners.md) to select the runner and model for this session. Use the runner for setup, starting a reviewer, collecting reports, requesting follow-ups, and releasing the reviewer.
 
 ## Rules
 
-- **Strictly fresh context:** Spawn the reviewer without `fork` so it reads only the repository, docs, skills, and current diff — never the parent conversation.
+- **Strictly fresh context:** Start the reviewer with the runner's fresh context option. Give it only the repository, grounding references, and review scope.
 - **Strictly read-only reviewer:** The reviewer must never edit files, run formatters, or mutate git state. All fixes, tests, and gates are owned by the parent/coordinator.
 - **Verify before fixing:** Validate every reported finding directly against source files, `AGENTS.md`, and active plan **Closed decisions** (if any). Fix all valid `critical`, `high`, and `medium` findings (plus trivial in-hunk `low` findings); reject invalid findings explicitly with `path:line` evidence.
-- **Reuse the sleeping reviewer for delta checks:** Keep the worker in `waiting` state (zero token cost) while applying fixes, then ping it for delta re-verification instead of killing and respawning it. Kill it only after `verdict: clear` (or user stop).
+- **Reuse the reviewer for delta checks:** Keep the reviewer available while applying fixes and request follow-up on the same agent. Release it when the review clears, the round limit is reached, or the user stops the review.
 - **Enforce ≤ 1,000-line non-test file modularity:** Non-test source files exceeding **1,000 lines** (excluding test files/modules) indicate monolithic design and must be flagged at `medium`+ severity and split into smaller cohesive files.
 - **One build/test process at a time:** Never run overlapping `dotnet`, `cargo`, or `make` invocations on one checkout.
 
@@ -24,47 +25,38 @@ Use this skill when you want a **zero-bias, fresh-eyes review** from an agent th
 
 ```text
 Fresh-context review:
-- [ ] 1. Resolve model & set up Swarm UI (title + plan.json)
-- [ ] 2. Spawn fresh, read-only `code-reviewer` worker (no `fork`, `workspace: "inherit"`)
+- [ ] 1. Select the runner and resolve the reviewer model
+- [ ] 2. Start a fresh read-only reviewer
 - [ ] 3. Read full report, validate every finding against source & docs
 - [ ] 4. Fix valid findings + regression tests
-- [ ] 5. Delta re-verify on the same worker until `verdict: clear` (max 2 rounds), then kill worker
+- [ ] 5. Delta re-verify on the same worker until `verdict: clear` (max 2 rounds), then release the reviewer
 - [ ] 6. Run `make ci` (and `make aot-check` if AOT/FFI/host paths changed)
 - [ ] 7. Report findings table, verdicts, and gate results to the user
 ```
 
 ## Procedure
 
-### Step 1 — Resolve model & prepare Swarm UI (Antigravity)
+### Step 1 — Resolve the runner and model
 
-1. If the user named a model (e.g. `"carbon"`, `"argon"`, `"neon"`, `"hydrogen"`), call `swarm(action: "models", all: true)` and pick the matching model ID (preferring the `-high` variant when the user does not specify an effort tier; omit `model` to inherit your own model when none is requested).
-2. Load the `swarm_pane` skill rules:
-   - Call `swarm(action: "title", title: "<Short review title>")`.
-   - Write `<appDataDir>/brain/<conversation-id>/.system_generated/swarm/plan.json` with `goal`, `tasks`, and `threads` after spawning the worker.
+Use the single review defaults in [Review runners](references/review-runners.md) and apply any user override for the selected runner.
 
-### Step 2 — Spawn the fresh, read-only reviewer
+### Step 2 — Start the fresh reviewer
 
-Call `swarm(action: "add", ...)` with:
-- `name`: `"code-reviewer"`
-- `model`: resolved model ID (if specified)
-- `workspace`: `"inherit"` (read-only audit; no share/branch needed)
-- `fork`: **omit** (fresh context!)
-- `brief`: self-contained instructions covering:
-  1. **Role & constraint:** Strictly read-only `ravia-code-review` auditor; do not edit files, run formatters, or mutate git state.
-  2. **Grounding (read first):** `AGENTS.md`, `.agents/roles/ravia-code-review.md`, `.agents/skills/ravia-csharp/SKILL.md`, `.agents/skills/ravia-rust/SKILL.md` (when `native/` Rust code is touched), relevant design docs in `doc/01..05`, and active `doc/plans/<name>.plan.md` (if any).
-  3. **Scope:** Exact diff or target surface (e.g. uncommitted working tree via `git status --short` and `git diff HEAD`, or specific projects/crates under `src/`, `native/`, `tests/`, `samples/`).
-  4. **What to hunt for:** Per-frame GC heap allocations, value-type boxing / C# 15 shorthand `union` misuse on hot paths, runtime reflection / `IL2026`/`IL3050` trim issues, Hot Reload traps (`static readonly` style fields, anonymous closures), idle CPU spinning, `Maui.Controls`/WinUI 3/raw HTML leakage, HiDPI edge-snapping seams, unbounded texture caches, C#↔Rust FFI `#[repr(C)]` mismatches or panics across `extern "C"`, **non-test source files exceeding 1,000 lines** (excluding test files/modules — flag as at least `medium` design smell requiring decomposition into smaller cohesive files), zero `#[allow(dead_code)]`, `///` docs, and test/allocation-gate quality.
-  5. **Done condition:** Post the complete `# ravia-code-review` report to `@coordinator` ordered highest severity first (`critical | high | medium | low`) with exact `path:line`, concrete failure scenario, and fix suggestion (or `verdict: clear`).
+Start one reviewer with a self-contained brief. Include the absolute checkout path and these instructions:
 
-End your turn (including the `open_board` link returned by `swarm`) so you wake reactively when `code-reviewer` posts its report.
+1. **Role & constraint:** Strictly read-only `ravia-code-review` auditor; do not edit files, run formatters, or mutate git state.
+2. **Grounding (read first):** `AGENTS.md`, `.agents/roles/ravia-code-review.md`, `.agents/skills/ravia-csharp/SKILL.md`, `.agents/skills/ravia-rust/SKILL.md` (when `native/` Rust code is touched), relevant design docs in `doc/01..05`, and active `doc/plans/<name>.plan.md` (if any).
+3. **Scope:** Exact diff or target surface (e.g. uncommitted working tree via `git status --short` and `git diff HEAD`, or specific projects/crates under `src/`, `native/`, `tests/`, `samples/`).
+4. **What to hunt for:** Per-frame GC heap allocations, value-type boxing / C# 15 shorthand `union` misuse on hot paths, runtime reflection / `IL2026`/`IL3050` trim issues, Hot Reload traps (`static readonly` style fields, anonymous closures), idle CPU spinning, `Maui.Controls`/WinUI 3/raw HTML leakage, HiDPI edge-snapping seams, unbounded texture caches, C#↔Rust FFI `#[repr(C)]` mismatches or panics across `extern "C"`, **non-test source files exceeding 1,000 lines** (excluding test files/modules — flag as at least `medium` design smell requiring decomposition into smaller cohesive files), zero `#[allow(dead_code)]`, `///` docs, and test/allocation-gate quality.
+5. **Done condition:** Return the complete `# ravia-code-review` report using the runner's reporting channel ordered highest severity first (`critical | high | medium | low`) with exact `path:line`, concrete failure scenario, and fix suggestion (or `verdict: clear`).
 
 ### Step 3 — Read & validate the report
 
-1. Call `read_board(since: <last_seq>)`. If the output is truncated, read the full saved output file so no finding is missed.
+1. Collect the full report using the selected runner.
 2. Inspect each finding directly in the referenced files:
    - Confirm whether the failure scenario is real and does not contradict an `Accepted` decision or `doc/01..05` invariant.
    - Classify each finding as **valid** (must fix if `critical`/`high`/`medium`, or trivial in-hunk `low`) or **invalid / deferred** (record concrete `path:line` reason).
-3. If `code-reviewer` reported `verdict: clear` with zero valid findings, kill the worker (`swarm(action: "kill", name: "code-reviewer")`) and present the report directly to the user — no edits or re-run needed.
+3. If the reviewer reports `verdict: clear` with zero valid findings, release it and present the report directly.
 
 ### Step 4 — Apply valid fixes & regression tests
 
@@ -76,9 +68,9 @@ End your turn (including the `open_board` link returned by `swarm`) so you wake 
 
 ### Step 5 — Delta re-verification on the same worker (max 2 rounds)
 
-1. Post a concise bulleted list of the applied fixes (file paths + regression tests) to `@code-reviewer` via `post_message`, then call `swarm_wait(since: <last_seq>)`.
+1. Send the same reviewer a concise summary of the fixes with file paths and regression tests, then collect its delta report.
 2. If the reviewer catches a remaining issue or regression in the fix, fix it, re-run fast tests, and re-verify (max 2 delta rounds).
-3. Once `code-reviewer` posts **`verdict: clear`**, terminate it with `swarm(action: "kill", name: "code-reviewer")`.
+3. Release the reviewer after `verdict: clear` or at the round limit. Report any remaining findings or fixes without a subsequent review as such.
 
 ### Step 6 — Final quality gates
 
@@ -89,6 +81,6 @@ Run from the repository root:
 ### Step 7 — Final report to the user
 
 Present:
-- A concise table of the reviewer's findings (severity, issue, fix applied or rejection rationale) with clickable `file://` links.
+- A concise table of the reviewer's findings (severity, issue, fix applied or rejection rationale) with clickable file links.
 - Final verdict (`ravia-code-review` with model name).
 - Exact gate numbers (`make ci` test count, line coverage %, zero warnings, and AOT/allocation gate results).
