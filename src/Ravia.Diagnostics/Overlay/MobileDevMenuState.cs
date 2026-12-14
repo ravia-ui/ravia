@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Ravia.Host;
 using Ravia.Testing;
 
@@ -116,6 +118,29 @@ internal sealed class MobileDevMenuState
     private bool _hasBaselineTheme;
     private ThemePalette _baselinePalette;
     private AccessibilityPreferences _baselineA11y;
+    private bool _lanEnabled;
+    private byte[] _lanLabelUtf8 = Array.Empty<byte>();
+
+    /// <summary><c>true</c> when LAN diagnostics pairing is active on this session.</summary>
+    public bool IsLanEnabled => _lanEnabled;
+
+    /// <summary>Pre-encoded non-secret UTF-8 <c>LAN: &lt;host&gt;:&lt;port&gt;</c> badge bytes (0 B steady-state GC).</summary>
+    public ReadOnlySpan<byte> LanLabelUtf8 => _lanLabelUtf8;
+
+    /// <summary>Pre-encodes the non-secret LAN status badge once at listener bind so overlay frames allocate 0 B.</summary>
+    public void SetLanStatus(bool enabled, string? host, int port)
+    {
+        _lanEnabled = enabled;
+        if (enabled && !string.IsNullOrWhiteSpace(host) && port > 0)
+        {
+            string formattedHost = RaviaLanPairingUri.FormatHostForUri(host);
+            _lanLabelUtf8 = Encoding.UTF8.GetBytes($"LAN: {formattedHost}:{port.ToString(CultureInfo.InvariantCulture)}");
+        }
+        else
+        {
+            _lanLabelUtf8 = Array.Empty<byte>();
+        }
+    }
 
     public DevMenuTab ActiveTab
     {

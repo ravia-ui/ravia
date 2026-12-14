@@ -22,6 +22,28 @@
       "identifier": "replace",
       "pattern": "[^A-Za-z0-9_]",
       "replacement": ""
+    },
+    "snakeSplit1": {
+      "identifier": "replace",
+      "pattern": "([a-z0-9])([A-Z])",
+      "replacement": "$1_$2"
+    },
+    "snakeSplit2": {
+      "identifier": "replace",
+      "pattern": "([A-Z]+)([A-Z][a-z])",
+      "replacement": "$1_$2"
+    },
+    "lowerCase": {
+      "identifier": "lowerCaseInvariant"
+    },
+    "toSnakeCase": {
+      "identifier": "chain",
+      "steps": [
+        "stripNonIdent",
+        "snakeSplit1",
+        "snakeSplit2",
+        "lowerCase"
+      ]
     }
   },
   "symbols": {
@@ -31,6 +53,13 @@
       "valueTransform": "stripNonIdent",
       "replaces": "PluginIdent",
       "fileRename": "PluginIdent"
+    },
+    "pluginSnakeId": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "toSnakeCase",
+      "replaces": "plugin_ident",
+      "fileRename": "plugin_ident"
     },
     "package-id": {
       "type": "parameter",

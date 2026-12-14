@@ -147,8 +147,13 @@ internal static class MobileDevMenuOverlay
         long totalNetworkCount,
         ReadOnlySpan<DiagnosticsHttpRecord?> latestNetwork)
     {
+        bool showLanStrip = state.IsLanEnabled && !state.LanLabelUtf8.IsEmpty;
+        float minDrawerH = showLanStrip ? 238f : 210f;
+        float maxDrawerH = showLanStrip ? 324f : 296f;
         float drawerW = MathF.Min(340f, MathF.Max(220f, vpW - 16f));
-        float drawerH = MathF.Min(296f, MathF.Max(210f, vpH - safe.Top - 52f));
+        float availableVpH = MathF.Max(180f, vpH - 16f);
+        float targetDrawerH = MathF.Min(maxDrawerH, MathF.Max(minDrawerH, vpH - safe.Top - 52f));
+        float drawerH = MathF.Min(availableVpH, targetDrawerH);
         float drawerX = MathF.Max(8f, (vpW - drawerW) * 0.5f);
         float preferredY = safe.Top + 42f;
         float maxY = MathF.Max(8f, vpH - drawerH - 8f);
@@ -188,14 +193,46 @@ internal static class MobileDevMenuOverlay
         EmitTabWithCount(ref b, sid, in ignoreScale, state, tab2X, tabY, tabW, headerH, DevMenuAction.TabNetwork, state.ActiveTab == DevMenuTab.Network, "Net", (int)Math.Min(999L, totalNetworkCount));
         EmitCloseButton(ref b, sid, in ignoreScale, state, closeX, tabY, closeW, headerH);
 
-        float bodyY = tabY + headerH + 10f;
         float bodyX = drawerX + pad;
         float bodyW = drawerW - (pad * 2f);
+        float bodyY = tabY + headerH + 10f;
+
+        if (showLanStrip)
+        {
+            const float lanH = 18f;
+            float lanY = tabY + headerH + 4f;
+            Style lanRowStyle = Style.Default with
+            {
+                Position = PositionMode.Absolute,
+                Inset = new Edges(lanY, float.NaN, float.NaN, bodyX),
+                Width = Dimension.Px(bodyW),
+                Height = Dimension.Px(lanH),
+                Direction = FlexDirection.Row,
+                AlignItems = AlignItems.Center,
+                Padding = new Edges(0f, 6f, 0f, 6f),
+                BorderRadius = Corners.All(4f),
+                Background = RowBg,
+            };
+            Style lanTextStyle = Style.Default with
+            {
+                FontSize = 10f,
+                LineHeight = 13f,
+                FontWeight = 600,
+                TextColor = TextSuccess,
+                Flags = StyleFlags.TextNoWrap,
+            };
+            _ = b.OpenRow(in lanRowStyle, sid);
+            _ = b.Text(in lanTextStyle, in ignoreScale, state.LanLabelUtf8, sid);
+            b.CloseRow();
+            bodyY = lanY + lanH + 6f;
+        }
+
+        float bodyMaxH = MathF.Max(80f, (drawerY + drawerH - 6f) - bodyY);
 
         switch (state.ActiveTab)
         {
             case DevMenuTab.Controls:
-                AppendControlsTab(ref b, sid, bodyX, bodyY, bodyW, in ignoreScale, controller, arena, options, state);
+                AppendControlsTab(ref b, sid, bodyX, bodyY, bodyW, bodyMaxH, in ignoreScale, controller, arena, options, state);
                 break;
 
             case DevMenuTab.Errors:
@@ -214,6 +251,7 @@ internal static class MobileDevMenuOverlay
         float x,
         float y,
         float width,
+        float availableHeight,
         in NodeExt ignoreScale,
         FrameLoopController controller,
         FrameArena arena,
@@ -221,8 +259,8 @@ internal static class MobileDevMenuOverlay
         MobileDevMenuState state)
     {
         const float colGap = 8f;
-        const float rowGap = 8f;
-        const float btnH = 34f;
+        float rowGap = availableHeight >= 160f ? 8f : 4f;
+        float btnH = MathF.Min(34f, MathF.Max(20f, MathF.Floor((availableHeight - (rowGap * 3f)) / 4f)));
         float colW = (width - colGap) * 0.5f;
         float col1X = x + colW + colGap;
 

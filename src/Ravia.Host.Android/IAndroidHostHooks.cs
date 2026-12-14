@@ -84,6 +84,12 @@ public interface IAndroidHostHooks
     /// <summary>Owning bare Android <see cref="Activity"/>.</summary>
     Activity CurrentActivity { get; }
 
+    /// <summary><c>true</c> while the owning <see cref="Activity"/> is in the started state (<c>OnStart</c> .. <c>OnStop</c>).</summary>
+    bool IsStarted => CurrentActivity is { IsDestroyed: false, IsFinishing: false };
+
+    /// <summary><c>true</c> while the owning <see cref="Activity"/> is in the resumed state (<c>OnResume</c> .. <c>OnPause</c>).</summary>
+    bool IsResumed => IsStarted;
+
     /// <summary>Initial <see cref="Intent"/> that launched this Activity, or <c>null</c>.</summary>
     Intent? LaunchIntent { get; }
 
@@ -133,6 +139,8 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
     private readonly List<Action<object>> _resumeObjectHandlers = new();
     private readonly List<Action<object>> _newIntentObjectHandlers = new();
     private readonly List<Action<int, string[], int[]>> _permissionResultObservers = new();
+    private bool _isStarted;
+    private bool _isResumed;
     private bool _disposed;
 
     public AndroidHostHooks(Activity activity, Bundle? savedInstanceState)
@@ -145,6 +153,10 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
     internal AndroidActivityRequestCoordinator Coordinator => _coordinator;
 
     public Activity CurrentActivity => _activity;
+
+    public bool IsStarted => _isStarted;
+
+    public bool IsResumed => _isResumed;
 
     public Intent? LaunchIntent => _activity.Intent;
 
@@ -343,6 +355,7 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
 
     internal void DispatchStart()
     {
+        _isStarted = true;
         IAndroidLifecycleObserver[] observers = Snapshot(_lifecycleObservers);
         for (int i = 0; i < observers.Length; i++)
         {
@@ -352,6 +365,8 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
 
     internal void DispatchResume()
     {
+        _isStarted = true;
+        _isResumed = true;
         IAndroidLifecycleObserver[] observers = Snapshot(_lifecycleObservers);
         for (int i = 0; i < observers.Length; i++)
         {
@@ -367,6 +382,7 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
 
     internal void DispatchPause()
     {
+        _isResumed = false;
         IAndroidLifecycleObserver[] observers = Snapshot(_lifecycleObservers);
         for (int i = 0; i < observers.Length; i++)
         {
@@ -376,6 +392,8 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
 
     internal void DispatchStop()
     {
+        _isResumed = false;
+        _isStarted = false;
         IAndroidLifecycleObserver[] observers = Snapshot(_lifecycleObservers);
         for (int i = 0; i < observers.Length; i++)
         {
@@ -385,6 +403,8 @@ internal sealed class AndroidHostHooks : IAndroidHostHooks, IAndroidPlatformLife
 
     internal void DispatchDestroy()
     {
+        _isResumed = false;
+        _isStarted = false;
         IAndroidLifecycleObserver[] observers = Snapshot(_lifecycleObservers);
         for (int i = 0; i < observers.Length; i++)
         {

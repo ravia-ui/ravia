@@ -1,0 +1,587 @@
+using System.Text.Json;
+using Ravia.Cli;
+using Ravia.Cli.Commands;
+using Ravia.Diagnostics;
+using Xunit;
+
+namespace Ravia.Tests;
+
+public sealed class LaneEW4bCliAddAndRoutesTests
+{
+    private const string SampleSha256Lower = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99";
+    private const string SampleSha256Upper = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+
+    // MF-1: ravia add camera wires multi-TFM .Apple/.Android, paired RaviaRepoRoot ProjectReferences,
+    // <RaviaPermission>, real platform-conditional App.cs wiring, and is 100% idempotent.
+    [Fact]
+    public async Task Mf1_AddCamera_MultiTfmWithRepoRoot_WiresHardwareAndIsIdempotent()
+    {
+        using var temp = new TempDir();
+        string csprojPath = Path.Combine(temp.Path, "MyApp.csproj");
+        string appCsPath = Path.Combine(temp.Path, "App.cs");
+
+        File.WriteAllText(csprojPath, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0;net11.0-ios;net11.0-android</TargetFrameworks>
+                <OutputType>Exe</OutputType>
+                <ApplicationTitle>MyApp</ApplicationTitle>
+                <RaviaVersion>0.1.0-alpha.3</RaviaVersion>
+                <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">/repo/ravia</RaviaRepoRoot>
+              </PropertyGroup>
+
+              <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+                <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        File.WriteAllText(appCsPath, """
+            using Ravia;
+
+            namespace MyApp;
+
+            public static class App
+            {
+                public static void Configure(RaviaAppBuilder builder)
+                {
+                    builder
+                        .UseWindowTitle("MyApp");
+                }
+            }
+            """);
+
+        // First run: installs core + platform refs + local repo ProjectReferences + permission + App.cs wiring.
+        using var out1 = new StringWriter();
+        using var err1 = new StringWriter();
+        int exit1 = await RaviaCliApp.RunAsync(
+            ["add", "camera", "--project", csprojPath, "--json"],
+            out1,
+            err1);
+
+        Assert.Equal(0, exit1);
+        Assert.Equal(string.Empty, err1.ToString());
+
+        using (JsonDocument doc = JsonDocument.Parse(out1.ToString()))
+        {
+            Assert.True(doc.RootElement.GetProperty("modified").GetBoolean());
+            Assert.Equal("camera", doc.RootElement.GetProperty("feature").GetString());
+            Assert.Equal("Ravia.Camera", doc.RootElement.GetProperty("corePackage").GetString());
+            Assert.Equal("Ravia.Camera.Apple", doc.RootElement.GetProperty("applePackage").GetString());
+            Assert.Equal("Ravia.Camera.Android", doc.RootElement.GetProperty("androidPackage").GetString());
+        }
+
+        string csprojAfter1 = File.ReadAllText(csprojPath);
+        Assert.Contains("Include=\"Ravia.Camera\"", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.Camera.Apple\"", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.Camera.Android\"", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios' or '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == ''", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("GetTargetPlatformIdentifier($(TargetFramework)))' == 'android'", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Camera/Ravia.Camera.csproj", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Camera.Apple/Ravia.Camera.Apple.csproj", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Camera.Android/Ravia.Camera.Android.csproj", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Camera.Apple/buildTransitive/Ravia.Camera.Apple.targets", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Camera.Android/buildTransitive/Ravia.Camera.Android.targets", csprojAfter1, StringComparison.Ordinal);
+        Assert.Contains("<RaviaPermission Include=\"Camera\" UsageDescription=\"MyApp uses the camera to capture photos and scan codes.\" />", csprojAfter1, StringComparison.Ordinal);
+
+        string appAfter1 = File.ReadAllText(appCsPath);
+        Assert.Contains("using Ravia.Camera;", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("using Ravia.Camera.Android;", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("using Ravia.Camera.Apple;", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("#if ANDROID", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("builder.UseAndroidCamera();", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("#elif IOS", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("builder.UseAppleCamera();", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("OperatingSystem.IsMacOS()", appAfter1, StringComparison.Ordinal);
+        Assert.Contains("builder.UseCamera();", appAfter1, StringComparison.Ordinal);
+
+        // Second run: 100% idempotent (zero edits, identical file contents).
+        using var out2 = new StringWriter();
+        using var err2 = new StringWriter();
+        int exit2 = await RaviaCliApp.RunAsync(
+            ["add", "camera", "--project", csprojPath, "--json"],
+            out2,
+            err2);
+
+        Assert.Equal(0, exit2);
+        using (JsonDocument doc2 = JsonDocument.Parse(out2.ToString()))
+        {
+            Assert.False(doc2.RootElement.GetProperty("modified").GetBoolean());
+            Assert.Equal(0, doc2.RootElement.GetProperty("edits").GetArrayLength());
+        }
+
+        Assert.Equal(csprojAfter1, File.ReadAllText(csprojPath));
+        Assert.Equal(appAfter1, File.ReadAllText(appCsPath));
+
+        // Regression #1: Sequential second feature (`ravia add audio`) must NOT nest usings inside camera's #else block!
+        using var out3 = new StringWriter();
+        using var err3 = new StringWriter();
+        int exit3 = await RaviaCliApp.RunAsync(["add", "audio", "--project", csprojPath], out3, err3);
+        Assert.Equal(0, exit3);
+        string appAfter2 = File.ReadAllText(appCsPath);
+        int firstEndif = appAfter2.IndexOf("#endif", StringComparison.Ordinal);
+        int audioUsing = appAfter2.IndexOf("using Ravia.Audio;", StringComparison.Ordinal);
+        Assert.True(firstEndif > 0 && audioUsing > firstEndif, $"Expected 'using Ravia.Audio;' after first #endif:\n{appAfter2}");
+
+        // Regression #2: `ravia add rust` sets <EnableRaviaRust>true</EnableRaviaRust> and imports Ravia.Rust.targets.
+        using var out4 = new StringWriter();
+        using var err4 = new StringWriter();
+        int exit4 = await RaviaCliApp.RunAsync(["add", "rust", "--project", csprojPath], out4, err4);
+        Assert.Equal(0, exit4);
+        string csprojAfterRust = File.ReadAllText(csprojPath);
+        Assert.Contains("<EnableRaviaRust>true</EnableRaviaRust>", csprojAfterRust, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Rust/buildTransitive/Ravia.Rust.targets", csprojAfterRust, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Mf1_AddCamera_SplitWorkspace_PlacesPermissionsOnHeadsAndCoreInShared()
+    {
+        using var temp = new TempDir();
+        string sharedDir = Path.Combine(temp.Path, "Demo.Shared");
+        string iosDir = Path.Combine(temp.Path, "Demo.iOS");
+        string androidDir = Path.Combine(temp.Path, "Demo.Android");
+        string desktopDir = Path.Combine(temp.Path, "Demo.Desktop");
+        Directory.CreateDirectory(sharedDir);
+        Directory.CreateDirectory(iosDir);
+        Directory.CreateDirectory(androidDir);
+        Directory.CreateDirectory(desktopDir);
+
+        string sharedProj = Path.Combine(sharedDir, "Demo.Shared.csproj");
+        string sharedAppCs = Path.Combine(sharedDir, "App.cs");
+        string iosProj = Path.Combine(iosDir, "Demo.iOS.csproj");
+        string androidProj = Path.Combine(androidDir, "Demo.Android.csproj");
+        string desktopProj = Path.Combine(desktopDir, "Demo.Desktop.csproj");
+
+        File.WriteAllText(sharedAppCs, """
+            using Ravia;
+            namespace Demo.Shared;
+            public static class App
+            {
+                public static void Configure(RaviaAppBuilder builder)
+                {
+                    builder.UseWindowTitle("Demo");
+                }
+            }
+            """);
+
+        File.WriteAllText(sharedProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <RaviaVersion>0.1.0-alpha.3</RaviaVersion>
+                <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">/repo/ravia</RaviaRepoRoot>
+              </PropertyGroup>
+              <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+                <PackageReference Include="Ravia" Version="$(RaviaVersion)" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(iosProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0-ios</TargetFramework>
+                <ApplicationTitle>Demo</ApplicationTitle>
+                <RaviaVersion>0.1.0-alpha.3</RaviaVersion>
+                <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">/repo/ravia</RaviaRepoRoot>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../Demo.Shared/Demo.Shared.csproj" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+                <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(androidProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0-android</TargetFramework>
+                <RaviaVersion>0.1.0-alpha.3</RaviaVersion>
+                <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">/repo/ravia</RaviaRepoRoot>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../Demo.Shared/Demo.Shared.csproj" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+                <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(desktopProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <RaviaVersion>0.1.0-alpha.3</RaviaVersion>
+                <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">/repo/ravia</RaviaRepoRoot>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../Demo.Shared/Demo.Shared.csproj" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+                <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        int exit = await RaviaCliApp.RunAsync(["add", "camera", "--project", iosProj], stdout, stderr);
+
+        Assert.Equal(0, exit);
+        string sharedXml = File.ReadAllText(sharedProj);
+        string iosXml = File.ReadAllText(iosProj);
+        string androidXml = File.ReadAllText(androidProj);
+        string desktopXml = File.ReadAllText(desktopProj);
+
+        Assert.Contains("Include=\"Ravia.Camera\"", sharedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("RaviaPermission", sharedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ravia.Camera.Apple", sharedXml, StringComparison.Ordinal);
+
+        // Regression #2: Shared App.cs must NOT receive platform .Apple/.Android usings in --split workspaces.
+        string sharedAppAfter = File.ReadAllText(sharedAppCs);
+        Assert.DoesNotContain("Ravia.Camera.Apple", sharedAppAfter, StringComparison.Ordinal);
+        Assert.DoesNotContain("UseAppleCamera", sharedAppAfter, StringComparison.Ordinal);
+
+        Assert.Contains("Include=\"Ravia.Camera.Apple\"", iosXml, StringComparison.Ordinal);
+        Assert.Contains("<RaviaPermission Include=\"Camera\"", iosXml, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.Camera.Apple\"", desktopXml, StringComparison.Ordinal);
+        Assert.Contains("<RaviaPermission Include=\"Camera\"", desktopXml, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Ravia.Camera.Android\"", androidXml, StringComparison.Ordinal);
+        Assert.Contains("<RaviaPermission Include=\"Camera\"", androidXml, StringComparison.Ordinal);
+
+        // Regression #2b: `ravia add three` in --split mode wires Ravia.Three + <RaviaNativeFlavor>three</RaviaNativeFlavor> onto head .csproj files.
+        using var threeOut = new StringWriter();
+        using var threeErr = new StringWriter();
+        int threeExit = await RaviaCliApp.RunAsync(["add", "three", "--project", iosProj], threeOut, threeErr);
+        Assert.Equal(0, threeExit);
+        Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", File.ReadAllText(iosProj), StringComparison.Ordinal);
+        Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", File.ReadAllText(androidProj), StringComparison.Ordinal);
+        Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", File.ReadAllText(desktopProj), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Mf1_AddFeatureGuards_RejectUnpackagedLottieAndWeb_ThreeFlavorAndTestOnlyGuard()
+    {
+        using var temp = new TempDir();
+        string csprojPath = Path.Combine(temp.Path, "App.csproj");
+        File.WriteAllText(csprojPath, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <RaviaVersion>0.1.0-alpha.3</RaviaVersion>
+                <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">/repo/ravia</RaviaRepoRoot>
+              </PropertyGroup>
+              <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+                <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        // Unpackaged / Phase-2 features must exit 2.
+        foreach (string forbidden in new[] { "lottie", "web", "unknown-pkg" })
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = await RaviaCliApp.RunAsync(["add", forbidden, "--project", csprojPath], stdout, stderr);
+            Assert.Equal(2, exit);
+            Assert.Contains("Unknown or unpackaged feature", stderr.ToString(), StringComparison.Ordinal);
+        }
+
+        // Test-only feature rejected on non-test app unless --force.
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = await RaviaCliApp.RunAsync(["add", "testing", "--project", csprojPath], stdout, stderr);
+            Assert.Equal(2, exit);
+            Assert.Contains("--force", stderr.ToString(), StringComparison.Ordinal);
+        }
+
+        // three adds Ravia.Three + <RaviaNativeFlavor>three</RaviaNativeFlavor> without App.cs wiring.
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = await RaviaCliApp.RunAsync(["add", "three", "--project", csprojPath], stdout, stderr);
+            Assert.Equal(0, exit);
+            string xml = File.ReadAllText(csprojPath);
+            Assert.Contains("Include=\"Ravia.Three\"", xml, StringComparison.Ordinal);
+            Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", xml, StringComparison.Ordinal);
+        }
+
+        // --list --json exposes exactly the 13 curated packaged features.
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = await RaviaCliApp.RunAsync(["add", "--list", "--json"], stdout, stderr);
+            Assert.Equal(0, exit);
+            using JsonDocument doc = JsonDocument.Parse(stdout.ToString());
+            JsonElement features = doc.RootElement.GetProperty("features");
+            Assert.Equal(13, features.GetArrayLength());
+            string[] keys = features.EnumerateArray().Select(static e => e.GetProperty("key").GetString()!).ToArray();
+            Assert.DoesNotContain("lottie", keys);
+            Assert.DoesNotContain("web", keys);
+            Assert.Contains("three", keys);
+        }
+    }
+
+    // MF-3: ravia routes --well-known scans <ProjectReference> @page directives, preserves raw Apple ApplicationId,
+    // normalizes hyphenated Android package name, scopes AASA by --host, and extracts keystore SHA-256 zero-argv.
+    [Fact]
+    public async Task Mf3_RoutesWellKnown_SplitProjectAndAndroidNormalizationAndZeroArgvKeytool()
+    {
+        using var temp = new TempDir();
+        string sharedDir = Path.Combine(temp.Path, "Notes.Shared");
+        string androidDir = Path.Combine(temp.Path, "Notes.Android");
+        Directory.CreateDirectory(sharedDir);
+        Directory.CreateDirectory(androidDir);
+
+        string sharedProj = Path.Combine(sharedDir, "Notes.Shared.csproj");
+        string androidProj = Path.Combine(androidDir, "Notes.Android.csproj");
+
+        File.WriteAllText(sharedProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <RootNamespace>Notes.Shared</RootNamespace>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        File.WriteAllText(Path.Combine(sharedDir, "NoteDetailPage.ravia"), """
+            @page "/notes/{Id:int}"
+            <Box><Text>Note</Text></Box>
+            """);
+
+        File.WriteAllText(Path.Combine(sharedDir, "SettingsPage.ravia"), """
+            @page "/settings"
+            <Box><Text>Settings</Text></Box>
+            """);
+
+        File.WriteAllText(androidProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0-android</TargetFramework>
+                <ApplicationId>com.acme.my-app</ApplicationId>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../Notes.Shared/Notes.Shared.csproj" />
+                <RaviaDeepLink Include="https" Host="app.example.com" PathPrefix="/notes" AutoVerify="true" />
+                <RaviaDeepLink Include="https" Host="admin.example.com" PathPrefix="/settings" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        string outDir = Path.Combine(temp.Path, "dist", ".well-known");
+
+        // 1. Multiple hosts without --host or --all-hosts must exit 2.
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = await RaviaCliApp.RunAsync(
+                ["routes", "--project", androidProj, "--well-known", "--team-id", "ABCDE12345", "--sha256", SampleSha256Lower, "--output", outDir],
+                stdout,
+                stderr);
+            Assert.Equal(2, exit);
+            Assert.Contains("--host", stderr.ToString(), StringComparison.Ordinal);
+        }
+
+        // 2. Scoped --host emits AASA with raw hyphenated Apple ID + /notes/* and assetlinks with normalized Android package.
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = await RaviaCliApp.RunAsync(
+                [
+                    "routes", "--project", androidProj, "--well-known",
+                    "--host", "app.example.com",
+                    "--team-id", "abcde12345",
+                    "--sha256", SampleSha256Lower,
+                    "--output", outDir,
+                    "--json",
+                ],
+                stdout,
+                stderr);
+
+            Assert.Equal(0, exit);
+            Assert.Equal(string.Empty, stderr.ToString());
+
+            string aasaPath = Path.Combine(outDir, "apple-app-site-association");
+            string assetLinksPath = Path.Combine(outDir, "assetlinks.json");
+            Assert.True(File.Exists(aasaPath));
+            Assert.True(File.Exists(assetLinksPath));
+
+            using JsonDocument aasa = JsonDocument.Parse(File.ReadAllText(aasaPath));
+            JsonElement detail = aasa.RootElement.GetProperty("applinks").GetProperty("details")[0];
+            Assert.Equal("ABCDE12345.com.acme.my-app", detail.GetProperty("appIDs")[0].GetString());
+            string[] components = detail.GetProperty("components").EnumerateArray()
+                .Select(static c => c.GetProperty("/").GetString()!)
+                .ToArray();
+            Assert.Contains("/notes/*", components);
+            Assert.DoesNotContain("/settings", components);
+
+            using JsonDocument links = JsonDocument.Parse(File.ReadAllText(assetLinksPath));
+            JsonElement target = links.RootElement[0].GetProperty("target");
+            Assert.Equal("com.acme.my_app", target.GetProperty("package_name").GetString());
+            Assert.Equal(SampleSha256Upper, target.GetProperty("sha256_cert_fingerprints")[0].GetString());
+        }
+
+        // 3. Zero-argv keytool extraction via -storepass:env (never raw -storepass <secret>).
+        {
+            string fakeKeystore = Path.Combine(temp.Path, "upload.keystore");
+            File.WriteAllText(fakeKeystore, "stub");
+            var runner = new RecordingCommandRunner((file, args) =>
+            {
+                Assert.Equal("keytool", file);
+                Assert.Contains("-storepass:env", args);
+                Assert.DoesNotContain("-storepass", args);
+                Assert.DoesNotContain("super-secret-pass", args);
+                return new ProcessCommandResult(0, $"Certificate fingerprints:\n\t SHA256: {SampleSha256Lower}\n", string.Empty);
+            });
+            var env = new FakeDoctorEnv(new Dictionary<string, string> { ["MY_KS_PASS"] = "super-secret-pass" });
+            string ksOutDir = Path.Combine(temp.Path, "dist-ks");
+
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = await RaviaCliApp.RunAsync(
+                [
+                    "routes", "--project", androidProj, "--well-known",
+                    "--host", "app.example.com",
+                    "--keystore", fakeKeystore,
+                    "--key-alias", "upload",
+                    "--keystore-pass-env", "MY_KS_PASS",
+                    "--output", ksOutDir,
+                ],
+                stdout,
+                stderr,
+                mcpInput: null,
+                mcpOutput: null,
+                runner: runner,
+                doctorEnvironment: env,
+                rasterizerFactory: null);
+
+            Assert.Equal(0, exit);
+            string linksText = File.ReadAllText(Path.Combine(ksOutDir, "assetlinks.json"));
+            Assert.Contains(SampleSha256Upper, linksText, StringComparison.Ordinal);
+        }
+
+        // 4. Raw --keystore-pass (space & '=' forms), invalid --team-id, and invalid --sha256 must exit 2 without echoing secrets.
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int rawPassExit = await RaviaCliApp.RunAsync(
+                ["routes", "--project", androidProj, "--well-known", "--keystore-pass", "leaked"],
+                stdout,
+                stderr);
+            Assert.Equal(2, rawPassExit);
+
+            using var inlineErr = new StringWriter();
+            int inlinePassExit = await RaviaCliApp.RunAsync(
+                ["routes", "--project", androidProj, "--well-known", "--keystore-pass=SuperSecretInline"],
+                stdout,
+                inlineErr);
+            Assert.Equal(2, inlinePassExit);
+            Assert.DoesNotContain("SuperSecretInline", inlineErr.ToString(), StringComparison.Ordinal);
+
+            int badTeamExit = await RaviaCliApp.RunAsync(
+                ["routes", "--project", androidProj, "--well-known", "--host", "app.example.com", "--team-id", "BAD"],
+                stdout,
+                stderr);
+            Assert.Equal(2, badTeamExit);
+
+            int badShaExit = await RaviaCliApp.RunAsync(
+                ["routes", "--project", androidProj, "--well-known", "--host", "app.example.com", "--sha256", "NOT_HEX"],
+                stdout,
+                stderr);
+            Assert.Equal(2, badShaExit);
+        }
+    }
+
+    [Fact]
+    public async Task AddAndRoutes_HelpListDryRunAndMultiHostValidation_BehaveCleanly()
+    {
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "--help"], stdout, stderr));
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "--list"], stdout, stderr));
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "--list", "--json"], stdout, stderr));
+        Assert.Equal(2, await RaviaCliApp.RunAsync(["add"], stdout, stderr));
+        Assert.Equal(2, await RaviaCliApp.RunAsync(["add", "--unknown-flag"], stdout, stderr));
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["routes", "--help"], stdout, stderr));
+        Assert.Equal(2, await RaviaCliApp.RunAsync(["routes", "--unknown-flag"], stdout, stderr));
+
+        using var temp = new TempDir();
+        string appProj = Path.Combine(temp.Path, "MultiHostApp.csproj");
+        File.WriteAllText(appProj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0;net11.0-ios;net11.0-android</TargetFrameworks>
+                <ApplicationId>com.acme.multi</ApplicationId>
+                <RaviaVersion>0.1.0-alpha.3</RaviaVersion>
+              </PropertyGroup>
+              <ItemGroup>
+                <RaviaDeepLink Include="https" Scheme="https" Host="a.example.com" PathPrefix="/a" AutoVerify="true" />
+                <RaviaDeepLink Include="https" Scheme="https" Host="b.example.com" PathPrefix="/b" AutoVerify="true" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(temp.Path, "Pages.ravia"), "@page \"/a/{Id:int}\"\n@page \"/b/home\"\n<Col />");
+
+        // Dry-run ravia add leaves .csproj unchanged
+        string beforeXml = File.ReadAllText(appProj);
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["add", "video", "--project", appProj, "--dry-run", "--no-wire", "--json"], stdout, stderr));
+        Assert.Equal(beforeXml, File.ReadAllText(appProj));
+
+        // Plain `ravia routes` listing (human + JSON)
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["routes", "--project", appProj], stdout, stderr));
+        Assert.Equal(0, await RaviaCliApp.RunAsync(["routes", "--project", appProj, "--json"], stdout, stderr));
+
+        // Multi-host without --host/--all-hosts fails with exit 2; --all-hosts succeeds emitting per-host dirs
+        string wkOut = Path.Combine(temp.Path, "wk-all");
+        Assert.Equal(2, await RaviaCliApp.RunAsync(["routes", "--project", appProj, "--well-known", "--team-id", "ABCDE12345", "--output", wkOut], stdout, stderr));
+        int allHostsExit = await RaviaCliApp.RunAsync(
+            ["routes", "--project", appProj, "--well-known", "--all-hosts", "--team-id", "ABCDE12345", "--sha256", "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99", "--output", wkOut, "--json"],
+            stdout,
+            stderr);
+        Assert.Equal(0, allHostsExit);
+        Assert.True(File.Exists(Path.Combine(wkOut, "a.example.com", "apple-app-site-association")));
+        Assert.True(File.Exists(Path.Combine(wkOut, "b.example.com", "apple-app-site-association")));
+    }
+
+    private sealed class TempDir : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"ravia-e4b-add-routes-{Guid.NewGuid():N}");
+
+        public TempDir() => Directory.CreateDirectory(Path);
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Path))
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+        }
+    }
+
+    private sealed class RecordingCommandRunner(Func<string, IReadOnlyList<string>, ProcessCommandResult> handler) : IProcessCommandRunner
+    {
+        public Task<ProcessCommandResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken ct = default) =>
+            Task.FromResult(handler(fileName, arguments));
+    }
+
+    private sealed class FakeDoctorEnv(IReadOnlyDictionary<string, string> envVars) : IDoctorEnvironment
+    {
+        public bool IsMacOS => true;
+        public bool IsLinux => false;
+        public bool IsWindows => false;
+        public string OsDisplayName => "macOS";
+        public System.Runtime.InteropServices.Architecture ProcessArchitecture => System.Runtime.InteropServices.Architecture.Arm64;
+        public string HomeDirectory => System.IO.Path.GetTempPath();
+        public string? GetEnvironmentVariable(string name) => envVars.TryGetValue(name, out string? v) ? v : null;
+        public bool FileExists(string path) => File.Exists(path);
+        public bool DirectoryExists(string path) => Directory.Exists(path);
+        public IReadOnlyList<string> EnumerateDirectories(string path) => Directory.Exists(path) ? Directory.GetDirectories(path) : Array.Empty<string>();
+        public string? TryReadAllText(string path) => File.Exists(path) ? File.ReadAllText(path) : null;
+        public string? FindExecutableOnPath(string toolName) => null;
+    }
+}

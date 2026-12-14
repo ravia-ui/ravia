@@ -18,6 +18,19 @@ public interface IAndroidNativeHostSurface : INativeHostSurface
 }
 
 /// <summary>
+/// Additive extension of <see cref="IAndroidNativeHostSurface"/> allowing interactive overlay adapters
+/// (such as <see cref="AndroidNativeViewAdapter{TProps}"/>) to lazily create their Android <see cref="View"/>
+/// using the host container's <see cref="global::Android.Content.Context"/> — supporting both
+/// <see cref="AndroidRaviaActivity"/> and Add-to-App <see cref="RaviaView"/> even when
+/// <see cref="IAndroidHostHooks"/> is unavailable.
+/// </summary>
+public interface IAndroidContextNativeHostSurface : IAndroidNativeHostSurface
+{
+    /// <summary>Resolves or lazily creates the Android <see cref="View"/> using <paramref name="context"/>.</summary>
+    View? ResolveNativeView(global::Android.Content.Context context);
+}
+
+/// <summary>
 /// Sibling <see cref="FrameLayout"/> underlay backend for Android <c>&lt;NativeHost&gt;</c>
 /// and <c>&lt;Video DrmProtected="true"&gt;</c>, plus interactive overlays (always available, D23). True underlays
 /// are only mounted when <see cref="AndroidRaviaActivity.EnableNativeHostUnderlay"/> is opted in.

@@ -8,5 +8,8 @@ internal static class __RaviaDiagnosticsModuleBootstrap
     internal static void Initialize()
     {
         global::Ravia.Diagnostics.RaviaDiagnosticsAgent.EnsureRegistered();
+#if DEBUG
+        global::Ravia.Diagnostics.RaviaDiagnosticsAgent.EnableLanCapability();
+#endif
     }
 }

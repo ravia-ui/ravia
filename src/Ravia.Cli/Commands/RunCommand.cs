@@ -65,7 +65,7 @@ internal static class RunCommand
             return deviceExit;
         }
 
-        if (!RunTargetAdapters.TryBuildPlan(project, device, options, env, portProbe, out RunTargetPlan? plan, out string? planError, out int planExit))
+        if (!RunTargetAdapters.TryBuildPlan(project, device, options, env, portProbe, out RunTargetPlan? plan, out string? planError, out int planExit, deps.LanAddressProvider))
         {
             await stderr.WriteLineAsync(planError).ConfigureAwait(false);
             return planExit;
@@ -110,6 +110,11 @@ internal static class RunCommand
         TaskCompletionSource<bool> idleWakeSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
         RunWatchCoordinator? watchCoordinator = null;
         Task keyLoopTask = Task.CompletedTask;
+        var lanPairingState = new LanPairingState(
+            plan.LanEnabled,
+            plan.LanHost,
+            plan.DeviceDiagnosticsPort ?? plan.HostDiagnosticsPort,
+            plan.DiagnosticsAuthToken);
 
         async Task InvalidateDiagnosticsClientAsync()
         {
@@ -152,12 +157,33 @@ internal static class RunCommand
                 connectGen = diagClientGeneration;
             }
 
-            if (plan.HostDiagnosticsPort is not { } port || string.Equals(plan.TunnelMode, "none", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(plan.TunnelMode, "none", StringComparison.OrdinalIgnoreCase))
             {
                 return null;
             }
 
-            var endpoint = new Uri($"ws://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}/");
+            Uri endpoint;
+            if (string.Equals(plan.TunnelMode, "lan", StringComparison.OrdinalIgnoreCase))
+            {
+                int? lanPort = plan.DeviceDiagnosticsPort ?? plan.HostDiagnosticsPort;
+                if (lanPort is null || string.IsNullOrWhiteSpace(plan.LanHost))
+                {
+                    return null;
+                }
+
+                string authorityHost = RaviaLanPairingUri.FormatHostForUri(plan.LanHost);
+                endpoint = new Uri($"ws://{authorityHost}:{lanPort.Value.ToString(CultureInfo.InvariantCulture)}/");
+            }
+            else
+            {
+                if (plan.HostDiagnosticsPort is not { } port)
+                {
+                    return null;
+                }
+
+                endpoint = new Uri($"ws://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}/");
+            }
+
             try
             {
                 IRunDiagnosticsClient created;
@@ -169,9 +195,27 @@ internal static class RunCommand
                 {
                     TimeSpan timeout = deps.DiagnosticsConnectTimeout ?? TimeSpan.FromSeconds(3);
                     RaviaRemoteDriver driver = await RaviaRemoteDriver.ConnectAsync(
-                        new RaviaRemoteDriverOptions { Endpoint = endpoint, ConnectTimeout = timeout },
+                        new RaviaRemoteDriverOptions
+                        {
+                            Endpoint = endpoint,
+                            AuthToken = plan.DiagnosticsAuthToken,
+                            ConnectTimeout = timeout,
+                        },
                         token).ConfigureAwait(false);
                     created = new RemoteDriverRunDiagnosticsClient(driver);
+                }
+
+                if (plan.LanEnabled)
+                {
+                    try
+                    {
+                        DiagnosticsServerInfo info = await created.GetServerInfoAsync(token).ConfigureAwait(false);
+                        lanPairingState.UpdateFromServerInfo(info);
+                    }
+                    catch
+                    {
+                        // Non-fatal: keep initial LAN host/port if server info probe fails.
+                    }
                 }
 
                 IRunDiagnosticsClient? duplicateToDispose = null;
@@ -262,7 +306,8 @@ internal static class RunCommand
                                 throw new InvalidOperationException(err ?? "iOS build/deploy failed.");
                             }
 
-                            if (plan.Device.IosKind == IosLaunchKind.PhysicalUsb &&
+                            if (string.Equals(plan.TunnelMode, "iproxy", StringComparison.OrdinalIgnoreCase) &&
+                                plan.Device.IosKind == IosLaunchKind.PhysicalUsb &&
                                 plan.HostDiagnosticsPort is { } hp &&
                                 plan.DeviceDiagnosticsPort is { } dp &&
                                 (iosUsbTunnel is null || iosUsbTunnel.HasExited))
@@ -300,7 +345,8 @@ internal static class RunCommand
                                 throw new InvalidOperationException(err ?? "Android build/install failed.");
                             }
 
-                            if (plan.HostDiagnosticsPort is { } hp &&
+                            if (string.Equals(plan.TunnelMode, "adb-forward", StringComparison.OrdinalIgnoreCase) &&
+                                plan.HostDiagnosticsPort is { } hp &&
                                 plan.DeviceDiagnosticsPort is { } dp)
                             {
                                 await MobileDiagnosticsHelper.ForwardAndroidPortAsync(
@@ -310,6 +356,16 @@ internal static class RunCommand
                                     runner,
                                     token).ConfigureAwait(false);
                                 androidForwardEstablished = true;
+                            }
+
+                            if (plan.LanEnabled)
+                            {
+                                (bool staged, string? stageErr) =
+                                    await RunTargetAdapters.StageAndroidLanConfigAsync(plan, runner, streamingRunner, token).ConfigureAwait(false);
+                                if (!staged)
+                                {
+                                    throw new InvalidOperationException(stageErr ?? "Android LAN config staging failed.");
+                                }
                             }
 
                             (bool launched, string? launchErr) =
@@ -374,6 +430,13 @@ internal static class RunCommand
         {
             await StartOrRestartPrimaryAsync(sessionToken).ConfigureAwait(false);
 
+            if (plan.LanEnabled)
+            {
+                // Refresh QR endpoint from live diagnostics server info when reachable immediately.
+                _ = await GetOrConnectDiagnosticsAsync(sessionToken).ConfigureAwait(false);
+                await RunLanQrPairing.WriteQrPairingPanelAsync(stdout, lanPairingState, useAnsi: !plan.Options.NonInteractive).ConfigureAwait(false);
+            }
+
             IInteractiveKeySource keySource = deps.KeySource ?? ConsoleInteractiveKeySource.Instance;
             bool enableMobileWatch = plan.Options.Watch && plan.Project.Target is RunTarget.Ios or RunTarget.Android;
             bool enableKeys = !plan.Options.NonInteractive && keySource.IsInteractive;
@@ -390,7 +453,9 @@ internal static class RunCommand
                     stdout,
                     stderr,
                     plan.TunnelMode,
-                    plan.HotReloadEnabled);
+                    plan.HotReloadEnabled,
+                    lanPairingState,
+                    defaultShowPerfPill: plan.Project.Target is RunTarget.Ios or RunTarget.Android);
 
                 if (enableMobileWatch)
                 {
@@ -549,7 +614,9 @@ internal static class RunCommand
                 await iosUsbTunnel.DisposeAsync().ConfigureAwait(false);
             }
 
-            if (androidForwardEstablished && plan.HostDiagnosticsPort is { } hostPort)
+            if (androidForwardEstablished &&
+                string.Equals(plan.TunnelMode, "adb-forward", StringComparison.OrdinalIgnoreCase) &&
+                plan.HostDiagnosticsPort is { } hostPort)
             {
                 using var cleanupCts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
                 try
@@ -617,7 +684,10 @@ internal static class RunCommand
         stdout.WriteLine("  --no-tunnel                                Disable diagnostics loopback/adb/iproxy tunnel");
         stdout.WriteLine("  --no-logs                                  Disable streaming console/logcat output");
         stdout.WriteLine("  --no-hot-reload                            Disable stateful Hot Reload & fast style patching");
-        stdout.WriteLine("  --non-interactive                          Disable interactive terminal keys (r/R/t/o/s/q)");
+        stdout.WriteLine("  --non-interactive                          Disable interactive terminal keys (r/R/t/i/o/s/w/q)");
+        stdout.WriteLine("  --lan                                      Enable Debug-only authenticated LAN diagnostics + QR pairing");
+        stdout.WriteLine("  --qr                                       Alias for --lan showing the Wi-Fi pairing QR code");
+        stdout.WriteLine("  --lan-host <ip>                            Explicit device LAN IP for direct LAN RPC & QR pairing");
         stdout.WriteLine("  --dry-run                                  Print the resolved execution plan without spawning build/launch tools");
         stdout.WriteLine("  --json                                     Emit camelCase JSON plan with --dry-run");
         stdout.WriteLine("  -h, --help                                 Show this help message");

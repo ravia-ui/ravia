@@ -33,6 +33,138 @@ internal interface IStreamingProcessRunner
         Action<string>? onStdErr = null);
 }
 
+/// <summary>
+/// Optional internal extension of <see cref="IProcessCommandRunner"/> allowing child-process environment overrides
+/// (e.g., <c>API_PRIVATE_KEYS_DIR</c> for <c>altool</c>) without modifying the public <see cref="IProcessCommandRunner"/> contract.
+/// </summary>
+internal interface IEnvProcessCommandRunner
+{
+    Task<ProcessCommandResult> RunWithEnvironmentAsync(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment,
+        CancellationToken ct = default);
+}
+
+/// <summary>
+/// Optional internal extension allowing zero-argv secret piping over standard input
+/// (e.g., <c>adb shell run-as &lt;pkg&gt; sh -c "umask 077 &amp;&amp; cat &gt; files/.ravia-diagnostics-lan"</c>).
+/// </summary>
+internal interface IStdinProcessCommandRunner
+{
+    Task<ProcessCommandResult> RunWithStdinAsync(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        string stdinContent,
+        CancellationToken ct = default);
+}
+
+/// <summary>Shared zero-shell helpers for environment-scoped and stdin-piped subprocess execution.</summary>
+internal static class ProcessCommandExtensions
+{
+    public static Task<ProcessCommandResult> RunWithEnvironmentAsync(
+        IProcessCommandRunner runner,
+        string fileName,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment,
+        CancellationToken ct = default)
+    {
+        if (runner is IEnvProcessCommandRunner envRunner)
+        {
+            return envRunner.RunWithEnvironmentAsync(fileName, arguments, environment, ct);
+        }
+
+        if (environment is null || environment.Count == 0 || !ReferenceEquals(runner, MobileDiagnosticsHelper.DefaultRunner))
+        {
+            return runner.RunAsync(fileName, arguments, ct);
+        }
+
+        return ExecuteDirectAsync(fileName, arguments, environment, stdinContent: null, ct);
+    }
+
+    public static Task<ProcessCommandResult> RunWithStdinAsync(
+        IProcessCommandRunner runner,
+        IStreamingProcessRunner? streamingRunner,
+        string fileName,
+        IReadOnlyList<string> arguments,
+        string stdinContent,
+        CancellationToken ct = default)
+    {
+        if (streamingRunner is IStdinProcessCommandRunner streamStdin)
+        {
+            return streamStdin.RunWithStdinAsync(fileName, arguments, stdinContent, ct);
+        }
+
+        if (runner is IStdinProcessCommandRunner cmdStdin)
+        {
+            return cmdStdin.RunWithStdinAsync(fileName, arguments, stdinContent, ct);
+        }
+
+        if (!ReferenceEquals(runner, MobileDiagnosticsHelper.DefaultRunner))
+        {
+            return runner.RunAsync(fileName, arguments, ct);
+        }
+
+        return ExecuteDirectAsync(fileName, arguments, environment: null, stdinContent, ct);
+    }
+
+    [ExcludeFromCodeCoverage]
+    private static async Task<ProcessCommandResult> ExecuteDirectAsync(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment,
+        string? stdinContent,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(fileName)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = stdinContent is not null,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+
+        for (int i = 0; i < arguments.Count; i++)
+        {
+            psi.ArgumentList.Add(arguments[i]);
+        }
+
+        if (environment is not null)
+        {
+            foreach (KeyValuePair<string, string> kv in environment)
+            {
+                psi.Environment[kv.Key] = kv.Value;
+            }
+        }
+
+        using var proc = new Process { StartInfo = psi };
+        try
+        {
+            if (!proc.Start())
+            {
+                return new ProcessCommandResult(-1, string.Empty, $"Failed to start '{fileName}'.");
+            }
+        }
+        catch (Win32Exception ex)
+        {
+            return new ProcessCommandResult(-1, string.Empty, ex.Message);
+        }
+
+        if (stdinContent is not null)
+        {
+            await proc.StandardInput.WriteAsync(stdinContent.AsMemory(), ct).ConfigureAwait(false);
+            await proc.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+            proc.StandardInput.Close();
+        }
+
+        Task<string> outTask = proc.StandardOutput.ReadToEndAsync(ct);
+        Task<string> errTask = proc.StandardError.ReadToEndAsync(ct);
+        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+        return new ProcessCommandResult(proc.ExitCode, await outTask.ConfigureAwait(false), await errTask.ConfigureAwait(false));
+    }
+}
+
 /// <summary>Injectable loopback TCP port availability probe preventing <c>RAVIA_DIAGNOSTICS_PORT</c> collisions.</summary>
 internal interface ILoopbackPortProbe
 {

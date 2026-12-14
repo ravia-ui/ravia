@@ -35,6 +35,9 @@ internal sealed class RunCommandOptions
     public bool NoLogs { get; init; }
     public bool NoHotReload { get; init; }
     public bool NonInteractive { get; init; }
+    public bool Lan { get; init; }
+    public bool Qr { get; init; }
+    public string? LanHost { get; init; }
     public bool DryRun { get; init; }
     public bool Json { get; init; }
     public bool ShowHelp { get; init; }
@@ -58,7 +61,8 @@ internal sealed record RunCommandDependencies(
     Func<int, int, string?, IProcessCommandRunner?, CancellationToken, Task<IosUsbTunnelHandle>>? IosUsbTunnelStarter = null,
     TimeSpan? WatchDebounceWindow = null,
     TimeSpan? DiagnosticsConnectTimeout = null,
-    string? WorkingDirectory = null);
+    string? WorkingDirectory = null,
+    ILanAddressProvider? LanAddressProvider = null);
 
 /// <summary>Planned external subprocess invocation serialized in <see cref="RunExecutionPlanReport"/>.</summary>
 internal sealed record RunPlannedCommand(
@@ -85,7 +89,9 @@ internal sealed record RunExecutionPlanReport(
     IReadOnlyList<string> WatchRoots,
     IReadOnlyList<string> AppArgs,
     IReadOnlyList<RunPlannedCommand> Commands,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    bool LanEnabled = false,
+    string? LanHost = null);
 
 /// <summary>Parser and validator for <c>ravia run</c> command-line arguments.</summary>
 internal static class RunOptionsParser
@@ -110,6 +116,9 @@ internal static class RunOptionsParser
         bool noLogs = false;
         bool noHotReload = false;
         bool nonInteractive = false;
+        bool lan = false;
+        bool qr = false;
+        string? lanHost = null;
         bool dryRun = false;
         bool json = false;
         bool showHelp = false;
@@ -229,6 +238,31 @@ internal static class RunOptionsParser
                     nonInteractive = true;
                     break;
 
+                case "--lan":
+                    lan = true;
+                    break;
+
+                case "--qr":
+                    qr = true;
+                    lan = true;
+                    break;
+
+                case "--lan-host":
+                    if (!TryReadValue(args, ref i, arg, out string? rawLanHost, out error))
+                    {
+                        return false;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(rawLanHost) || rawLanHost.Trim().StartsWith('-'))
+                    {
+                        error = $"Invalid --lan-host '{rawLanHost}'.";
+                        return false;
+                    }
+
+                    lanHost = rawLanHost.Trim();
+                    lan = true;
+                    break;
+
                 case "--dry-run":
                     dryRun = true;
                     break;
@@ -267,6 +301,9 @@ internal static class RunOptionsParser
             NoLogs = noLogs,
             NoHotReload = noHotReload,
             NonInteractive = nonInteractive,
+            Lan = lan,
+            Qr = qr,
+            LanHost = lanHost,
             DryRun = dryRun,
             Json = json,
             ShowHelp = showHelp,

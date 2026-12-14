@@ -18,7 +18,10 @@ internal sealed record RunTargetPlan(
     string? ApplicationId,
     string? SimulatorRid,
     IReadOnlyList<RunPlannedCommand> Commands,
-    IReadOnlyList<string> Warnings)
+    IReadOnlyList<string> Warnings,
+    bool LanEnabled = false,
+    string? LanHost = null,
+    string? DiagnosticsAuthToken = null)
 {
     public RunExecutionPlanReport ToReport() => new(
         SchemaVersion: "1.0",
@@ -42,15 +45,17 @@ internal sealed record RunTargetPlan(
         ApplicationId: ApplicationId,
         WatchRoots: Project.WatchRoots,
         AppArgs: Options.AppArgs,
-        Commands: Commands,
-        Warnings: Warnings);
+        Commands: RunLanQrPairing.RedactPlannedCommands(Commands),
+        Warnings: Warnings,
+        LanEnabled: LanEnabled,
+        LanHost: LanHost);
 }
 
 /// <summary>
 /// Builds exact, shell-free <c>ArgumentList</c> command plans and executes target-specific build,
 /// boot, install, tunnel, launch, and log-streaming pipelines for macOS, iOS, Android, and Web.
 /// </summary>
-internal static class RunTargetAdapters
+internal static partial class RunTargetAdapters
 {
     public static bool TryBuildPlan(
         ResolvedRunProject project,
@@ -60,7 +65,8 @@ internal static class RunTargetAdapters
         ILoopbackPortProbe portProbe,
         out RunTargetPlan? plan,
         out string? error,
-        out int exitCode)
+        out int exitCode,
+        ILanAddressProvider? lanAddressProvider = null)
     {
         plan = null;
         error = null;
@@ -146,15 +152,31 @@ internal static class RunTargetAdapters
             ? ResolveIosSimulatorRid(env)
             : null;
 
+        ResolveLanConfiguration(
+            project,
+            device,
+            options,
+            lanAddressProvider ?? SystemLanAddressProvider.Instance,
+            warnings,
+            ref tunnelMode,
+            ref hostPort,
+            ref devicePort,
+            out bool lanEnabled,
+            out string? lanHost,
+            out string? authToken);
+
         IReadOnlyList<RunPlannedCommand> commands = BuildPlannedCommands(
             project,
             device,
             options,
+            tunnelMode,
             hostPort,
             devicePort,
             appId,
             simRid,
-            hotReloadEnabled);
+            hotReloadEnabled,
+            lanEnabled,
+            authToken);
 
         plan = new RunTargetPlan(
             Project: project,
@@ -167,7 +189,10 @@ internal static class RunTargetAdapters
             ApplicationId: appId,
             SimulatorRid: simRid,
             Commands: commands,
-            Warnings: warnings);
+            Warnings: warnings,
+            LanEnabled: lanEnabled,
+            LanHost: lanHost,
+            DiagnosticsAuthToken: authToken);
         return true;
     }
 
@@ -290,10 +315,12 @@ internal static class RunTargetAdapters
                 args.AddRange(plan.Options.AppArgs);
             }
 
-            if (plan.HostDiagnosticsPort is { } hostPort)
+            if ((plan.DeviceDiagnosticsPort ?? plan.HostDiagnosticsPort) is { } simPort)
             {
-                env["SIMCTL_CHILD_RAVIA_DIAGNOSTICS_PORT"] = hostPort.ToString(CultureInfo.InvariantCulture);
+                env["SIMCTL_CHILD_RAVIA_DIAGNOSTICS_PORT"] = simPort.ToString(CultureInfo.InvariantCulture);
             }
+
+            AppendLanEnvironment(plan.LanEnabled, plan.DiagnosticsAuthToken, "SIMCTL_CHILD_", env);
         }
         else
         {
@@ -320,6 +347,8 @@ internal static class RunTargetAdapters
             {
                 env["DEVICECTL_CHILD_RAVIA_DIAGNOSTICS_PORT"] = devicePort.ToString(CultureInfo.InvariantCulture);
             }
+
+            AppendLanEnvironment(plan.LanEnabled, plan.DiagnosticsAuthToken, "DEVICECTL_CHILD_", env);
         }
 
         return new StreamingProcessStartInfo(
@@ -710,11 +739,14 @@ internal static class RunTargetAdapters
         ResolvedRunProject project,
         SelectedRunDevice device,
         RunCommandOptions options,
+        string tunnelMode,
         int? hostPort,
         int? devicePort,
         string? appId,
         string? simRid,
-        bool hotReloadEnabled)
+        bool hotReloadEnabled,
+        bool lanEnabled,
+        string? authToken)
     {
         var cmds = new List<RunPlannedCommand>();
         string tfm = project.TargetFramework ?? "net11.0";
@@ -741,10 +773,12 @@ internal static class RunTargetAdapters
                         args.AddRange(options.AppArgs);
                     }
 
-                    if (hostPort is { } hp)
+                    if ((hostPort ?? devicePort) is { } hp)
                     {
                         env["RAVIA_DIAGNOSTICS_PORT"] = hp.ToString(CultureInfo.InvariantCulture);
                     }
+
+                    AppendLanEnvironment(lanEnabled, authToken, string.Empty, env);
 
                     cmds.Add(new RunPlannedCommand("dotnet", args, env.Count > 0 ? env : null));
                     break;
@@ -799,13 +833,14 @@ internal static class RunTargetAdapters
                         launchArgs.AddRange(options.AppArgs);
                     }
 
-                    Dictionary<string, string>? launchEnv = hostPort is { } hp
-                        ? new Dictionary<string, string>(StringComparer.Ordinal)
-                        {
-                            ["SIMCTL_CHILD_RAVIA_DIAGNOSTICS_PORT"] = hp.ToString(CultureInfo.InvariantCulture),
-                        }
-                        : null;
-                    cmds.Add(new RunPlannedCommand("xcrun", launchArgs, launchEnv));
+                    var launchEnv = new Dictionary<string, string>(StringComparer.Ordinal);
+                    if ((hostPort ?? devicePort) is { } hp)
+                    {
+                        launchEnv["SIMCTL_CHILD_RAVIA_DIAGNOSTICS_PORT"] = hp.ToString(CultureInfo.InvariantCulture);
+                    }
+
+                    AppendLanEnvironment(lanEnabled, authToken, "SIMCTL_CHILD_", launchEnv);
+                    cmds.Add(new RunPlannedCommand("xcrun", launchArgs, launchEnv.Count > 0 ? launchEnv : null));
                     break;
                 }
 
@@ -817,7 +852,9 @@ internal static class RunTargetAdapters
                     cmds.Add(new RunPlannedCommand("dotnet", ["build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-r", "ios-arm64"]));
                     cmds.Add(new RunPlannedCommand("xcrun", ["devicectl", "device", "install", "app", "--device", device.DeviceId, bundlePath]));
 
-                    if (hostPort is { } hp && devicePort is { } dp)
+                    if (string.Equals(tunnelMode, "iproxy", StringComparison.OrdinalIgnoreCase) &&
+                        hostPort is { } hp &&
+                        devicePort is { } dp)
                     {
                         cmds.Add(new RunPlannedCommand("iproxy", [$"{hp.ToString(CultureInfo.InvariantCulture)}:{dp.ToString(CultureInfo.InvariantCulture)}", "-u", device.DeviceId]));
                     }
@@ -835,13 +872,14 @@ internal static class RunTargetAdapters
                         launchArgs.AddRange(options.AppArgs);
                     }
 
-                    Dictionary<string, string>? launchEnv = devicePort is { } devPort
-                        ? new Dictionary<string, string>(StringComparer.Ordinal)
-                        {
-                            ["DEVICECTL_CHILD_RAVIA_DIAGNOSTICS_PORT"] = devPort.ToString(CultureInfo.InvariantCulture),
-                        }
-                        : null;
-                    cmds.Add(new RunPlannedCommand("xcrun", launchArgs, launchEnv));
+                    var launchEnv = new Dictionary<string, string>(StringComparer.Ordinal);
+                    if (devicePort is { } devPort)
+                    {
+                        launchEnv["DEVICECTL_CHILD_RAVIA_DIAGNOSTICS_PORT"] = devPort.ToString(CultureInfo.InvariantCulture);
+                    }
+
+                    AppendLanEnvironment(lanEnabled, authToken, "DEVICECTL_CHILD_", launchEnv);
+                    cmds.Add(new RunPlannedCommand("xcrun", launchArgs, launchEnv.Count > 0 ? launchEnv : null));
                     break;
                 }
 
@@ -849,9 +887,16 @@ internal static class RunTargetAdapters
                 {
                     string packageId = appId ?? project.AssemblyName;
                     cmds.Add(new RunPlannedCommand("dotnet", ["build", project.ProjectPath, "-f", tfm, "-c", options.Configuration, "-t:Install", $"-p:AdbTarget=-s {device.DeviceId}"]));
-                    if (hostPort is { } hp && devicePort is { } dp)
+                    if (string.Equals(tunnelMode, "adb-forward", StringComparison.OrdinalIgnoreCase) &&
+                        hostPort is { } hp &&
+                        devicePort is { } dp)
                     {
                         cmds.Add(new RunPlannedCommand("adb", ["-s", device.DeviceId, "forward", $"tcp:{hp.ToString(CultureInfo.InvariantCulture)}", $"tcp:{dp.ToString(CultureInfo.InvariantCulture)}"]));
+                    }
+
+                    if (lanEnabled)
+                    {
+                        cmds.Add(BuildAndroidLanStagingPlannedCommand(device, packageId));
                     }
 
                     cmds.Add(new RunPlannedCommand("adb", ["-s", device.DeviceId, "shell", "monkey", "-p", packageId, "-c", "android.intent.category.LAUNCHER", "1"]));

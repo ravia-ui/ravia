@@ -1,18 +1,25 @@
 using System.Diagnostics.CodeAnalysis;
-using Android.Runtime;
 using Ravia;
 using Ravia.Host.Android;
 
 namespace RaviaNativePlugin.Android;
 
+[RaviaNativeModule(Name = "PluginIdent", AndroidClass = "dev/raviaui/plugin/PluginIdentFacade", Target = NativeModuleTarget.Android)]
+internal sealed partial class PluginIdentAndroidNativeModule
+{
+    [RaviaNativeMethod]
+    internal partial int Ping(int seed);
+}
+
 /// <summary>
-/// Android federated adapter wiring a Kotlin <c>@JvmStatic</c> <c>.aar</c> facade to bare-Activity
-/// <see cref="IAndroidHostHooks"/> via <see cref="JNIEnv"/> with explicit local-ref cleanup.
+/// Android federated adapter calling a Kotlin <c>@JvmStatic</c> <c>.aar</c> facade via Roslyn-generated
+/// <c>[RaviaNativeModule]</c> JNI interop wired to bare-Activity <see cref="IAndroidHostHooks"/>
+/// with zero hand-written JNI or <see langword="unsafe"/> code.
 /// </summary>
 [ExcludeFromCodeCoverage]
 public sealed class AndroidPluginIdentService : IPluginIdentService
 {
-    private const string FacadeClassName = "dev/raviaui/plugin/PluginIdentFacade";
+    private readonly PluginIdentAndroidNativeModule _native = new();
     private readonly IAndroidHostHooks? _hostHooks;
 
     /// <summary>Creates an <see cref="AndroidPluginIdentService"/> attached to optional <paramref name="hostHooks"/>.</summary>
@@ -28,39 +35,7 @@ public sealed class AndroidPluginIdentService : IPluginIdentService
     public ValueTask<int> PingAsync(int seed, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        global::Java.Interop.JniObjectReference cls = TryFindClass(FacadeClassName);
-        if (!cls.IsValid)
-        {
-            return ValueTask.FromResult(unchecked(seed + 1));
-        }
-
-        try
-        {
-            nint method = JNIEnv.GetStaticMethodID(cls.Handle, "ping", "(I)I");
-            if (method == 0)
-            {
-                return ValueTask.FromResult(unchecked(seed + 1));
-            }
-
-            int result = JNIEnv.CallStaticIntMethod(cls.Handle, method, new JValue(seed));
-            return ValueTask.FromResult(result);
-        }
-        finally
-        {
-            global::Java.Interop.JniObjectReference.Dispose(ref cls);
-        }
-    }
-
-    private static global::Java.Interop.JniObjectReference TryFindClass(string className)
-    {
-        try
-        {
-            return global::Java.Interop.JniEnvironment.Types.FindClass(className);
-        }
-        catch (Java.Lang.Throwable)
-        {
-            return default;
-        }
+        return ValueTask.FromResult(_native.Ping(seed));
     }
 }
 

@@ -491,12 +491,23 @@ public sealed class LaneCW4NavLinkAndUniversalLinksTests
         Assert.Equal(2, navigatedLog.Count);
 
         // 3. Burst during async leave guard: user clicks "Stay" (false) -> queued burst URI MUST be dropped!
+        var cancelDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action<Uri, DeepLinkRejectionReason>? prevOnRej = options.OnRejected;
+        options.OnRejected = (uri, reason) =>
+        {
+            prevOnRej?.Invoke(uri, reason);
+            if (reason == DeepLinkRejectionReason.CancelledByLeaveGuard)
+            {
+                cancelDone.TrySetResult(true);
+            }
+        };
         deepLinks.SimulateUri(new Uri("myapp://settings"));
         Assert.Equal(1, guard.InvocationCount);
         Assert.True(shell.IsTransitionPending);
         deepLinks.SimulateUri(new Uri("https://app.example.com/notes/99")); // queued while pending
         guard.CompleteCurrent(allow: false); // user clicks "Stay"
-        await Task.Yield();
+        await cancelDone.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        options.OnRejected = prevOnRej;
         Assert.Equal("notes", shell.ActiveBranch.Id);
         Assert.Equal("/notes/42", shell.ActiveController.CurrentPath);
         Assert.Equal(1, guard.InvocationCount); // queued /notes/99 was dropped, NOT re-prompted!
@@ -531,7 +542,19 @@ public sealed class LaneCW4NavLinkAndUniversalLinksTests
         Assert.Equal("/notes/99", shell.ActiveController.CurrentPath);
 
         // 5. Unmatched route reports UnmatchedRoute without throwing.
+        var unmatchedDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Action<Uri, DeepLinkRejectionReason>? prevUnmatchedOnRej = options.OnRejected;
+        options.OnRejected = (uri, reason) =>
+        {
+            prevUnmatchedOnRej?.Invoke(uri, reason);
+            if (reason == DeepLinkRejectionReason.UnmatchedRoute)
+            {
+                unmatchedDone.TrySetResult(true);
+            }
+        };
         deepLinks.SimulateUri(new Uri("https://app.example.com/does-not-exist"));
+        await unmatchedDone.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        options.OnRejected = prevUnmatchedOnRej;
         Assert.Equal(DeepLinkRejectionReason.UnmatchedRoute, rejectedLog[^1]);
 
         // 6. Dispose unsubscribes so further warm URIs are ignored.

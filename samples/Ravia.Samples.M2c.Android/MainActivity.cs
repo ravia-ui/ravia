@@ -85,6 +85,14 @@ public sealed class MainActivity : AndroidRaviaActivity
             _ = services.RegisterAndroidBilling(context);
             _ = services.RegisterAndroidPushNotifications(context);
             _ = services.RegisterAndroidRestoration(context);
+            _ = services.RegisterNativeView<NativeShowcaseProps>(
+                NativeShowcaseProps.ViewKey,
+                context,
+                static ctx =>
+                {
+                    _ = ctx.TryGetHostExtension<IAndroidHostHooks>(out IAndroidHostHooks? hooks);
+                    return new AndroidNativeShowcaseAdapter(hooks);
+                });
         }
 
         return bridge;

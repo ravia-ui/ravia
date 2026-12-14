@@ -108,7 +108,7 @@ internal sealed unsafe partial class MacOsWindowBackend
 
     private static bool IsInteractiveOverlay(INativeHostSurface surface, out nint viewHandle)
     {
-        if (surface is INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay } layered && layered.NativeViewHandle != 0)
+        if (surface is INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay } layered)
         {
             viewHandle = layered.NativeViewHandle;
             return true;
@@ -229,6 +229,20 @@ internal sealed unsafe partial class MacOsWindowBackend
             entry.Listener?.OnOcclusionChanged(false);
         }
 
+        // D9: Check descendant responder ownership BEFORE ReleaseOverlayEntry removes/releases ClipView.
+        bool detachedOwnedFocus = false;
+        if (entry.ClipView != 0 && _selFirstResponder != 0)
+        {
+            nint responder = ObjCRuntime.MsgSend_IntPtr(_window, _selFirstResponder);
+            if (responder != 0 &&
+                responder != _view &&
+                ObjCRuntime.MsgSend_Bool_IntPtr(responder, _selRespondsToSelectorOverlay, _selIsDescendantOf) &&
+                ObjCRuntime.MsgSend_Bool_IntPtr(responder, _selIsDescendantOf, entry.ClipView))
+            {
+                detachedOwnedFocus = true;
+            }
+        }
+
         ReleaseOverlayEntry(in entry);
         if (_overlayCount == 0)
         {
@@ -246,6 +260,10 @@ internal sealed unsafe partial class MacOsWindowBackend
         {
             OverlayInputRouter.ResetTransientCapture(ref _overlayRouter, ref _overlayButtons);
             SyncOverlaySnapshotRects();
+            if (detachedOwnedFocus)
+            {
+                FocusRaviaViewForOverlay();
+            }
         }
 
         return true;
@@ -597,6 +615,17 @@ internal sealed unsafe partial class MacOsWindowBackend
 
             if (visibleIndex++ == hit)
             {
+                // D9: Preserve child NSTextField Field Editor or any descendant already owning firstResponder.
+                nint currentResponder = _selFirstResponder != 0
+                    ? ObjCRuntime.MsgSend_IntPtr(_window, _selFirstResponder)
+                    : 0;
+                if (currentResponder != 0 &&
+                    ObjCRuntime.MsgSend_Bool_IntPtr(currentResponder, _selRespondsToSelectorOverlay, _selIsDescendantOf) &&
+                    ObjCRuntime.MsgSend_Bool_IntPtr(currentResponder, _selIsDescendantOf, entry.ClipView))
+                {
+                    return;
+                }
+
                 _ = ObjCRuntime.MsgSend_IntPtr_IntPtr(_window, _selMakeFirstResponder, entry.ChildView);
                 return;
             }

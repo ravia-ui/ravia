@@ -55,6 +55,12 @@ public partial class MediaLabPage
         StateHasChanged();
     }
 
+    private void ShowNativeView()
+    {
+        _tab = 5;
+        StateHasChanged();
+    }
+
     private void GoBack() => _web.GoBack();
 
     private void Reload() => _web.Reload();

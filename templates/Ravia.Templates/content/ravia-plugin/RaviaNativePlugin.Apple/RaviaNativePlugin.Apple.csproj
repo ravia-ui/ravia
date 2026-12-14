@@ -16,7 +16,10 @@
     <Description>Apple (macOS/iOS) Swift @_cdecl .xcframework adapter for RaviaNativePlugin.</Description>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+    <RaviaNativeModuleTarget>Apple</RaviaNativeModuleTarget>
   </PropertyGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" Condition="'$(RaviaRepoRoot)' != ''" />
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-ios'">
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
@@ -25,6 +28,19 @@
 
   <ItemGroup>
     <ProjectReference Include="../RaviaNativePlugin.Abstractions/RaviaNativePlugin.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != ''">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Compiler/Ravia.Compiler.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+    <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

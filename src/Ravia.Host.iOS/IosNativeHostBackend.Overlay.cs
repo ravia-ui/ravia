@@ -16,6 +16,8 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         public uint HostId;
         public UIView? Clip;
         public UIView? Child;
+        public UIViewController? ChildViewController;
+        public UIViewController? ParentViewController;
         public INativeOverlayOcclusionListener? Listener;
         public NativeHostPlacement Placement;
         public bool HasPlacement;
@@ -47,6 +49,11 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         for (int i = 0; i < _overlayCount; i++)
         {
             ref OverlayEntry entry = ref _overlays[i];
+            if (entry.ChildViewController is not null && entry.ParentViewController is null)
+            {
+                EnsureChildViewControllerAttached(ref entry);
+            }
+
             int at = NativeOverlayOcclusion.IndexOfHost(entries, entry.HostId);
             bool occluded = at >= 0 && entries[at].Occluded;
             if (occluded != entry.Occluded)
@@ -87,21 +94,81 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         }
     }
 
-    private static bool IsInteractiveOverlay(INativeHostSurface surface, out nint viewHandle)
+    private static bool IsInteractiveOverlay(INativeHostSurface surface, out nint viewHandle, out nint viewControllerHandle)
     {
-        if (surface is INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay } layered && layered.NativeViewHandle != 0)
+        if (surface is INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay } layered)
         {
             viewHandle = layered.NativeViewHandle;
+            viewControllerHandle = layered.NativeViewControllerHandle;
             return true;
         }
 
         viewHandle = 0;
+        viewControllerHandle = 0;
         return false;
+    }
+
+    private UIViewController? FindParentViewController()
+    {
+        for (UIResponder? responder = _metalView.NextResponder; responder is not null; responder = responder.NextResponder)
+        {
+            if (responder is UIViewController vc)
+            {
+                return vc;
+            }
+        }
+
+        return _metalView.Window?.RootViewController;
+    }
+
+    private void EnsureChildViewControllerAttached(ref OverlayEntry entry)
+    {
+        if (entry.ChildViewController is not { } childVc || entry.ParentViewController is not null)
+        {
+            return;
+        }
+
+        UIViewController? parentVc = FindParentViewController();
+        if (parentVc is null)
+        {
+            return;
+        }
+
+        parentVc.AddChildViewController(childVc);
+        childVc.DidMoveToParentViewController(parentVc);
+        entry.ParentViewController = parentVc;
+    }
+
+    private static void DetachOverlayViewsAndController(in OverlayEntry entry)
+    {
+        if (entry.Clip is { } clip)
+        {
+            _ = clip.EndEditing(true);
+        }
+
+        if (entry.Child is { IsFirstResponder: true } child)
+        {
+            _ = child.ResignFirstResponder();
+        }
+
+        if (entry.ChildViewController is { } childVc && entry.ParentViewController is not null)
+        {
+            childVc.WillMoveToParentViewController(null);
+            entry.Child?.RemoveFromSuperview();
+            childVc.RemoveFromParentViewController();
+        }
+        else
+        {
+            entry.Child?.RemoveFromSuperview();
+        }
+
+        entry.Clip?.RemoveFromSuperview();
+        entry.Clip?.Dispose();
     }
 
     private bool TryAttachOverlay(uint hostId, INativeHostSurface surface)
     {
-        if (!IsInteractiveOverlay(surface, out nint viewHandle))
+        if (!IsInteractiveOverlay(surface, out nint viewHandle, out nint viewControllerHandle))
         {
             return false;
         }
@@ -111,16 +178,39 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
             return true;
         }
 
-        UIView? child = Runtime.GetNSObject<UIView>(viewHandle);
+        if (viewHandle == 0 && viewControllerHandle == 0)
+        {
+            // Deferred creation: consume without falling through to the true-underlay path or firing OnAttached.
+            return true;
+        }
+
+        UIViewController? childVc = viewControllerHandle != 0
+            ? Runtime.GetNSObject<UIViewController>(viewControllerHandle)
+            : null;
+        UIView? child = viewHandle != 0
+            ? Runtime.GetNSObject<UIView>(viewHandle)
+            : childVc?.View;
         UIView? root = _metalView.Superview;
         if (child is null || root is null)
         {
             return true;
         }
 
+        UIViewController? parentVc = childVc is not null ? FindParentViewController() : null;
+        if (childVc is not null && parentVc is not null)
+        {
+            parentVc.AddChildViewController(childVc);
+        }
+
         var clip = new UIView { ClipsToBounds = true, Hidden = true, BackgroundColor = UIColor.Clear };
         clip.AddSubview(child);
         root.InsertSubviewAbove(clip, _metalView);
+
+        if (childVc is not null && parentVc is not null)
+        {
+            childVc.DidMoveToParentViewController(parentVc);
+        }
+
         if (_overlayCount == _overlays.Length)
         {
             Array.Resize(ref _overlays, _overlays.Length * 2);
@@ -131,6 +221,8 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
             HostId = hostId,
             Clip = clip,
             Child = child,
+            ChildViewController = childVc,
+            ParentViewController = parentVc,
             Listener = surface as INativeOverlayOcclusionListener,
         };
         surface.OnAttached(root.Handle.Handle);
@@ -155,6 +247,11 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
         }
 
         ref OverlayEntry entry = ref _overlays[index];
+        if (entry.ChildViewController is not null && entry.ParentViewController is null)
+        {
+            EnsureChildViewControllerAttached(ref entry);
+        }
+
         entry.Placement = bounds;
         entry.HasPlacement = true;
         ApplyOverlay(ref entry);
@@ -182,14 +279,7 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
             entry.Listener?.OnOcclusionChanged(false);
         }
 
-        if (entry.Child is { IsFirstResponder: true } child)
-        {
-            _ = child.ResignFirstResponder();
-        }
-
-        entry.Child?.RemoveFromSuperview();
-        entry.Clip?.RemoveFromSuperview();
-        entry.Clip?.Dispose();
+        DetachOverlayViewsAndController(in entry);
         surface.OnDetached();
         return true;
     }
@@ -202,9 +292,14 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
 
     private void ApplyOverlay(ref OverlayEntry entry)
     {
-        if (entry.Clip is null || !entry.HasPlacement)
+        if (entry.Clip is not { } clip || !entry.HasPlacement)
         {
             return;
+        }
+
+        if (entry.ChildViewController is not null && entry.ParentViewController is null)
+        {
+            EnsureChildViewControllerAttached(ref entry);
         }
 
         float scale = (float)(_metalView.ContentScaleFactor > 0 ? _metalView.ContentScaleFactor : 1);
@@ -217,22 +312,23 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
             CATransaction.DisableActions = true;
             if (hidden)
             {
+                _ = clip.EndEditing(true);
                 if (entry.Child is { IsFirstResponder: true } focused)
                 {
                     _ = focused.ResignFirstResponder();
                 }
 
-                entry.Clip.Hidden = true;
+                clip.Hidden = true;
                 return;
             }
 
-            entry.Clip.Frame = new CGRect(f.ClipX, f.ClipY, f.ClipWidth, f.ClipHeight);
+            clip.Frame = new CGRect(f.ClipX, f.ClipY, f.ClipWidth, f.ClipHeight);
             if (entry.Child is not null)
             {
                 entry.Child.Frame = new CGRect(f.ChildX, f.ChildY, f.ChildWidth, f.ChildHeight);
             }
 
-            entry.Clip.Hidden = false;
+            clip.Hidden = false;
         }
         finally
         {
@@ -249,9 +345,7 @@ internal sealed partial class IosNativeHostBackend : INativeOverlayFrameSink
                 _overlays[i].Listener?.OnOcclusionChanged(false);
             }
 
-            _overlays[i].Child?.RemoveFromSuperview();
-            _overlays[i].Clip?.RemoveFromSuperview();
-            _overlays[i].Clip?.Dispose();
+            DetachOverlayViewsAndController(in _overlays[i]);
             _overlays[i] = default;
         }
 

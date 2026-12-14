@@ -300,8 +300,8 @@ public sealed partial class LaneDW4aWebViewAssetsAndRpcTests
         Assert.Equal(1, imageCache.RawImageCount);
         Assert.True(fx.Web.ActiveSnapshotHandle.IsValid);
 
-        // Warm up occluded render with ImageSource.FromHandle, then assert 0 B GC across 120 dirty frames
-        for (int i = 0; i < 8; i++)
+        // Warm up occluded render with ImageSource.FromHandle past Tier-1 JIT threshold, then assert 0 B GC across 120 dirty frames
+        for (int i = 0; i < 32; i++)
         {
             fx.Host.Touch();
             _ = fx.Loop.StepIfDirty();

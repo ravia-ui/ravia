@@ -30,9 +30,9 @@ public sealed class VideoZeroGcTests
         var renderer = new RaviaApp.HeadlessFrameRenderer(ctx, headless);
         var loop = new FrameLoopController(scene, arena, renderer, ViewportMetrics.FromLogical(W, H, 1f));
 
-        // Warmup initial render + several playback frames so JIT and native buffers are steady-state.
+        // Warmup initial render + playback/full frames past tiered-JIT promotion so JIT and native buffers are steady-state.
         _ = loop.StepIfDirty();
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < 32; i++)
         {
             _ = loop.TickAnimations(1f / 30f);
             _ = loop.StepIfDirty();

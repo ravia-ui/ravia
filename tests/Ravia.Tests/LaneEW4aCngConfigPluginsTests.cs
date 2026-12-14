@@ -20,6 +20,7 @@ namespace Ravia.Tests;
 /// Wave 4A — Slice E4a (<c>M11b</c>) Zero-<c>Platforms/</c> CNG Entrypoints &amp; MSBuild Config Plugins
 /// unit and MSBuild E2E tests covering Must-Fail scenarios <c>MF1</c>–<c>MF8</c>.
 /// </summary>
+[Collection("M4d1DiagnosticsNonParallel")]
 public sealed class LaneEW4aCngConfigPluginsTests
 {
     // ── MF1: RAV060 ProjectReference (1-hop & 2-hop) + RaviaPermission / root-dict-only Info.plist ──

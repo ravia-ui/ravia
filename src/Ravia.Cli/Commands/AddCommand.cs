@@ -1,0 +1,823 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using Ravia.Cli.Cng;
+
+namespace Ravia.Cli.Commands;
+
+/// <summary>Single file edit summary emitted by <c>ravia add --json</c>.</summary>
+internal sealed record AddFileEditEntry(
+    string Path,
+    string Kind,
+    IReadOnlyList<string> Actions);
+
+/// <summary>Machine-readable output emitted by <c>ravia add &lt;feature&gt; --json</c>.</summary>
+internal sealed record AddCommandReport(
+    string SchemaVersion,
+    string Feature,
+    string CorePackage,
+    string? ApplePackage,
+    string? AndroidPackage,
+    bool DryRun,
+    bool Modified,
+    IReadOnlyList<AddFileEditEntry> Edits,
+    IReadOnlyList<string> Notes);
+
+/// <summary>Catalog entry emitted by <c>ravia add --list --json</c>.</summary>
+internal sealed record AddCatalogEntryDto(
+    string Key,
+    IReadOnlyList<string> Aliases,
+    string Description,
+    string CorePackage,
+    string? ApplePackage,
+    string? AndroidPackage,
+    bool IsTestOnly);
+
+/// <summary>Catalog list report emitted by <c>ravia add --list --json</c>.</summary>
+internal sealed record AddCatalogReport(
+    string SchemaVersion,
+    IReadOnlyList<AddCatalogEntryDto> Features);
+
+/// <summary>
+/// Implements <c>ravia add &lt;feature&gt;</c> for single-project multi-TFM and <c>--split</c> Ravia workspaces:
+/// injects core and TFM-conditioned <c>.Apple</c>/<c>.Android</c> packages (plus paired <c>RaviaRepoRoot</c>
+/// <c>ProjectReference</c>s when dogfooding), adds <c>&lt;RaviaPermission&gt;</c> items on head projects,
+/// and wires real platform-conditional <c>UseApple*()</c>/<c>UseAndroid*()</c> extensions in <c>App.cs</c>.
+/// </summary>
+internal static partial class AddCommand
+{
+    private const string AppleTfmCondition =
+        "'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'ios' or '$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == ''";
+
+    private const string AndroidTfmCondition =
+        "'$([MSBuild]::GetTargetPlatformIdentifier($(TargetFramework)))' == 'android'";
+
+    private const string RepoNuGetCondition = "'$(RaviaRepoRoot)' == ''";
+    private const string RepoLocalCondition = "'$(RaviaRepoRoot)' != ''";
+    private const string DefaultFallbackVersion = "0.1.0-alpha.3";
+
+    [GeneratedRegex(@"public\s+static\s+void\s+Configure\s*\(\s*(?:global::)?(?:Ravia\.)?RaviaAppBuilder\s+(?<param>[A-Za-z_][A-Za-z0-9_]*)\s*\)", RegexOptions.CultureInvariant)]
+    private static partial Regex ConfigureMethodRegex();
+
+    public static async Task<int> RunAsync(
+        IReadOnlyList<string> args,
+        TextWriter stdout,
+        TextWriter stderr,
+        string? workingDirectory = null,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        if (!TryParseArgs(
+            args,
+            out string? featureName,
+            out string? projectArg,
+            out string? usageDescriptionOverride,
+            out bool dryRun,
+            out bool noWire,
+            out bool force,
+            out bool asJson,
+            out bool listOnly,
+            out bool showHelp,
+            out string? parseError))
+        {
+            await stderr.WriteLineAsync(parseError).ConfigureAwait(false);
+            return 2;
+        }
+
+        if (showHelp)
+        {
+            WriteHelp(stdout);
+            return 0;
+        }
+
+        if (listOnly)
+        {
+            return await WriteCatalogListAsync(asJson, stdout).ConfigureAwait(false);
+        }
+
+        if (string.IsNullOrWhiteSpace(featureName))
+        {
+            await stderr.WriteLineAsync($"Specify a feature to add (supported: {AddFeatureCatalog.FormatSupportedKeys()}). Run 'ravia add --help' for usage.").ConfigureAwait(false);
+            return 2;
+        }
+
+        if (!AddFeatureCatalog.TryGet(featureName, out AddFeatureSpec? feature))
+        {
+            await stderr.WriteLineAsync($"Unknown or unpackaged feature '{featureName}'. Supported features: {AddFeatureCatalog.FormatSupportedKeys()}.").ConfigureAwait(false);
+            return 2;
+        }
+
+        string baseDir = string.IsNullOrWhiteSpace(workingDirectory)
+            ? Environment.CurrentDirectory
+            : Path.GetFullPath(workingDirectory);
+
+        if (!TryResolveWorkspace(projectArg, baseDir, out AddWorkspace? workspace, out string? resolveError))
+        {
+            await stderr.WriteLineAsync(resolveError).ConfigureAwait(false);
+            return 2;
+        }
+
+        AddWorkspace ws = workspace!;
+        if (feature.IsTestOnly && !ws.IsTestProject && !force)
+        {
+            await stderr.WriteLineAsync(
+                $"Feature '{feature.Key}' ({feature.CorePackageId}) is intended for test projects (<IsTestProject>true</IsTestProject>). Target '{Path.GetFileName(ws.CoreProjectPath)}' is not a test project; pass --force to add it anyway.")
+                .ConfigureAwait(false);
+            return 2;
+        }
+
+        var edits = new List<AddFileEditEntry>();
+        var notes = new List<string>();
+        bool anyModified = false;
+
+        // 1. Apply csproj edits (core, platform heads, permissions, repo flavor).
+        if (ws.IsSplit)
+        {
+            bool wireCoreOnHeads = !string.IsNullOrEmpty(feature.RepoNativeFlavor);
+
+            ApplyCsprojEdit(
+                ws.CoreProjectPath,
+                feature,
+                addCore: true,
+                addApple: false,
+                addAndroid: false,
+                addPermissions: false,
+                ws.ApplicationTitle,
+                usageDescriptionOverride,
+                dryRun,
+                edits,
+                ref anyModified);
+
+            if (ws.IosProjectPath is not null)
+            {
+                ApplyCsprojEdit(
+                    ws.IosProjectPath,
+                    feature,
+                    addCore: wireCoreOnHeads,
+                    addApple: feature.ApplePackageId is not null,
+                    addAndroid: false,
+                    addPermissions: feature.Permissions.Count > 0,
+                    ws.ApplicationTitle,
+                    usageDescriptionOverride,
+                    dryRun,
+                    edits,
+                    ref anyModified,
+                    useExplicitPlatformTfmCondition: false);
+            }
+
+            if (ws.DesktopProjectPath is not null)
+            {
+                ApplyCsprojEdit(
+                    ws.DesktopProjectPath,
+                    feature,
+                    addCore: wireCoreOnHeads,
+                    addApple: feature.ApplePackageId is not null,
+                    addAndroid: false,
+                    addPermissions: feature.Permissions.Count > 0,
+                    ws.ApplicationTitle,
+                    usageDescriptionOverride,
+                    dryRun,
+                    edits,
+                    ref anyModified,
+                    useExplicitPlatformTfmCondition: false);
+            }
+
+            if (ws.AndroidProjectPath is not null)
+            {
+                ApplyCsprojEdit(
+                    ws.AndroidProjectPath,
+                    feature,
+                    addCore: wireCoreOnHeads,
+                    addApple: false,
+                    addAndroid: feature.AndroidPackageId is not null,
+                    addPermissions: feature.Permissions.Count > 0,
+                    ws.ApplicationTitle,
+                    usageDescriptionOverride,
+                    dryRun,
+                    edits,
+                    ref anyModified,
+                    useExplicitPlatformTfmCondition: false);
+            }
+        }
+        else
+        {
+            ApplyCsprojEdit(
+                ws.CoreProjectPath,
+                feature,
+                addCore: true,
+                addApple: feature.ApplePackageId is not null,
+                addAndroid: feature.AndroidPackageId is not null,
+                addPermissions: feature.Permissions.Count > 0,
+                ws.ApplicationTitle,
+                usageDescriptionOverride,
+                dryRun,
+                edits,
+                ref anyModified,
+                useExplicitPlatformTfmCondition: true);
+        }
+
+        // 2. Wire App.cs when applicable.
+        if (!noWire && feature.HasAppBuilderWiring)
+        {
+            if (ws.IsSplit && feature.IsFederatedHardware)
+            {
+                notes.Add(
+                    $"Split workspace detected: wire {feature.AppleUseMethod}() / {feature.AndroidUseMethod}() in your .iOS, .Android, and .Desktop head entrypoints (skipped platform adapter wiring in {Path.GetFileName(ws.CoreProjectPath)}'s Shared App.cs).");
+            }
+            else
+            {
+                string? appCsPath = ws.AppCsPath;
+                if (appCsPath is not null && File.Exists(appCsPath))
+                {
+                    ApplyAppCsEdit(appCsPath, feature, dryRun, edits, notes, ref anyModified);
+                }
+                else
+                {
+                    notes.Add($"App.cs was not found alongside '{Path.GetFileName(ws.CoreProjectPath)}'; skipped builder wiring.");
+                }
+            }
+        }
+
+        var report = new AddCommandReport(
+            SchemaVersion: "1.0",
+            Feature: feature.Key,
+            CorePackage: feature.CorePackageId,
+            ApplePackage: feature.ApplePackageId,
+            AndroidPackage: feature.AndroidPackageId,
+            DryRun: dryRun,
+            Modified: anyModified,
+            Edits: edits,
+            Notes: notes);
+
+        if (asJson)
+        {
+            string json = JsonSerializer.Serialize(report, RaviaCliJsonContext.Default.AddCommandReport);
+            await stdout.WriteLineAsync(json).ConfigureAwait(false);
+        }
+        else
+        {
+            await WriteHumanOutputAsync(report, stdout).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private static void ApplyCsprojEdit(
+        string csprojPath,
+        AddFeatureSpec feature,
+        bool addCore,
+        bool addApple,
+        bool addAndroid,
+        bool addPermissions,
+        string appTitle,
+        string? usageDescriptionOverride,
+        bool dryRun,
+        List<AddFileEditEntry> edits,
+        ref bool anyModified,
+        bool useExplicitPlatformTfmCondition = true)
+    {
+        if (!addCore && !addApple && !addAndroid && !addPermissions)
+        {
+            return;
+        }
+
+        XDocument doc = LoadXmlPreservingWhitespace(csprojPath);
+        XElement root = doc.Root ?? throw new InvalidOperationException($"Project file '{csprojPath}' has no root element.");
+        XNamespace ns = root.Name.Namespace;
+
+        bool repoGated = UsesRaviaRepoRootGate(root);
+        string versionExpr = ResolveVersionExpression(root, csprojPath);
+        var actions = new List<string>();
+
+        if (addCore)
+        {
+            AddPackageAndOptionalRepoRef(
+                root,
+                ns,
+                feature.CorePackageId,
+                versionExpr,
+                repoGated,
+                tfmCondition: null,
+                actions);
+
+            if (repoGated && !string.IsNullOrEmpty(feature.RepoNativeFlavor))
+            {
+                EnsureProperty(root, ns, "RaviaNativeFlavor", feature.RepoNativeFlavor, actions);
+            }
+
+            if (string.Equals(feature.Key, "rust", StringComparison.OrdinalIgnoreCase))
+            {
+                EnsureProperty(root, ns, "EnableRaviaRust", "true", actions);
+            }
+        }
+
+        if (addApple && feature.ApplePackageId is not null)
+        {
+            AddPackageAndOptionalRepoRef(
+                root,
+                ns,
+                feature.ApplePackageId,
+                versionExpr,
+                repoGated,
+                tfmCondition: useExplicitPlatformTfmCondition ? AppleTfmCondition : null,
+                actions);
+        }
+
+        if (addAndroid && feature.AndroidPackageId is not null)
+        {
+            AddPackageAndOptionalRepoRef(
+                root,
+                ns,
+                feature.AndroidPackageId,
+                versionExpr,
+                repoGated,
+                tfmCondition: useExplicitPlatformTfmCondition ? AndroidTfmCondition : null,
+                actions);
+        }
+
+        if (addPermissions)
+        {
+            for (int i = 0; i < feature.Permissions.Count; i++)
+            {
+                AddFeaturePermission perm = feature.Permissions[i];
+                if (HasItem(root, "RaviaPermission", perm.Name))
+                {
+                    continue;
+                }
+
+                bool requiresUsage = RaviaPermissionCatalog.TryGetStandard(perm.Name, out RaviaPermissionDefinition? def)
+                    && def.RequiresAppleUsageDescription;
+
+                var elem = new XElement(ns + "RaviaPermission", new XAttribute("Include", perm.Name));
+                if (requiresUsage)
+                {
+                    string usage = !string.IsNullOrWhiteSpace(usageDescriptionOverride)
+                        ? usageDescriptionOverride.Trim()
+                        : (perm.DefaultUsageDescriptionTemplate ?? "{AppTitle} requires this permission.")
+                            .Replace("{AppTitle}", appTitle, StringComparison.Ordinal);
+                    elem.Add(new XAttribute("UsageDescription", usage));
+                }
+
+                XElement targetGroup = FindOrCreateItemGroup(root, ns, condition: null, preferExistingChild: "RaviaPermission");
+                AppendElementIndented(targetGroup, elem);
+                actions.Add($"Added <RaviaPermission Include=\"{perm.Name}\" />");
+            }
+        }
+
+        if (actions.Count > 0)
+        {
+            anyModified = true;
+            if (!dryRun)
+            {
+                SaveXmlPreservingFormatting(doc, csprojPath);
+            }
+
+            edits.Add(new AddFileEditEntry(csprojPath, "csproj", actions));
+        }
+    }
+
+    private static void AddPackageAndOptionalRepoRef(
+        XElement root,
+        XNamespace ns,
+        string packageId,
+        string versionExpr,
+        bool repoGated,
+        string? tfmCondition,
+        List<string> actions)
+    {
+        if (!HasItem(root, "PackageReference", packageId))
+        {
+            string? pkgGroupCond = CombineConditions(repoGated ? RepoNuGetCondition : null, tfmCondition);
+            XElement pkgGroup = FindOrCreateItemGroup(root, ns, pkgGroupCond, preferExistingChild: "PackageReference");
+            var pkgEl = new XElement(
+                ns + "PackageReference",
+                new XAttribute("Include", packageId),
+                new XAttribute("Version", versionExpr));
+            AppendElementIndented(pkgGroup, pkgEl);
+            actions.Add(tfmCondition is null
+                ? $"Added PackageReference {packageId} ({versionExpr})"
+                : $"Added conditional PackageReference {packageId} ({versionExpr})");
+        }
+
+        if (repoGated)
+        {
+            string projInclude = $"$(RaviaRepoRoot)/src/{packageId}/{packageId}.csproj";
+            string? projGroupCond = CombineConditions(RepoLocalCondition, tfmCondition);
+            if (!HasProjectReference(root, packageId))
+            {
+                XElement projGroup = FindOrCreateItemGroup(root, ns, projGroupCond, preferExistingChild: "ProjectReference");
+                var projEl = new XElement(ns + "ProjectReference", new XAttribute("Include", projInclude));
+                AppendElementIndented(projGroup, projEl);
+                actions.Add($"Added local ProjectReference {projInclude}");
+            }
+
+            if (PackageHasBuildTransitiveTargets(packageId))
+            {
+                string targetsPath = $"$(RaviaRepoRoot)/src/{packageId}/buildTransitive/{packageId}.targets";
+                if (!HasImport(root, targetsPath))
+                {
+                    string importCond = $"{projGroupCond} and Exists('{targetsPath}')";
+                    var importEl = new XElement(
+                        ns + "Import",
+                        new XAttribute("Project", targetsPath),
+                        new XAttribute("Condition", importCond));
+                    root.Add(new XText("\n  "), importEl, new XText("\n"));
+                    actions.Add($"Added local targets Import {targetsPath}");
+                }
+            }
+        }
+    }
+
+    private static void EnsureProperty(
+        XElement root,
+        XNamespace ns,
+        string propertyName,
+        string value,
+        List<string> actions)
+    {
+        XElement? existing = root.Elements()
+            .Where(static e => e.Name.LocalName == "PropertyGroup")
+            .SelectMany(static pg => pg.Elements())
+            .FirstOrDefault(e => string.Equals(e.Name.LocalName, propertyName, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+        {
+            if (string.Equals(existing.Value.Trim(), value, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            existing.Value = value;
+            actions.Add($"Updated <{propertyName}>{value}</{propertyName}>");
+            return;
+        }
+
+        XElement? pg = root.Elements().FirstOrDefault(static e => e.Name.LocalName == "PropertyGroup" && e.Attribute("Condition") is null);
+        if (pg is null)
+        {
+            pg = new XElement(ns + "PropertyGroup");
+            root.AddFirst(new XText("\n  "), pg, new XText("\n"));
+        }
+
+        AppendElementIndented(pg, new XElement(ns + propertyName, value));
+        actions.Add($"Added <{propertyName}>{value}</{propertyName}>");
+    }
+
+    private static void ApplyAppCsEdit(
+        string appCsPath,
+        AddFeatureSpec feature,
+        bool dryRun,
+        List<AddFileEditEntry> edits,
+        List<string> notes,
+        ref bool anyModified)
+    {
+        string original = File.ReadAllText(appCsPath);
+        string newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+
+        // Idempotency check: skip if any of this feature's Use* methods are already invoked.
+        if ((feature.UseMethod is not null && ContainsMethodInvocation(original, feature.UseMethod)) ||
+            (feature.AppleUseMethod is not null && ContainsMethodInvocation(original, feature.AppleUseMethod)) ||
+            (feature.AndroidUseMethod is not null && ContainsMethodInvocation(original, feature.AndroidUseMethod)))
+        {
+            return;
+        }
+
+        Match match = ConfigureMethodRegex().Match(original);
+        if (!match.Success)
+        {
+            notes.Add($"Could not locate 'public static void Configure(RaviaAppBuilder ...)' in '{appCsPath}'; skipped builder wiring.");
+            return;
+        }
+
+        string paramName = match.Groups["param"].Value;
+        int braceIdx = original.IndexOf('{', match.Index + match.Length);
+        if (braceIdx < 0)
+        {
+            notes.Add($"Could not locate opening brace of Configure(...) in '{appCsPath}'; skipped builder wiring.");
+            return;
+        }
+
+        string wiringBlock = BuildAppCsWiringBlock(feature, paramName, newline);
+        string updated = original.Insert(braceIdx + 1, newline + wiringBlock);
+
+        // Insert missing using directives at the top of App.cs.
+        string usingsBlock = BuildMissingUsingsBlock(updated, feature, newline);
+        if (usingsBlock.Length > 0)
+        {
+            int insertPos = FindUsingInsertOffset(updated);
+            updated = updated.Insert(insertPos, usingsBlock);
+        }
+
+        if (!string.Equals(updated, original, StringComparison.Ordinal))
+        {
+            anyModified = true;
+            if (!dryRun)
+            {
+                File.WriteAllText(appCsPath, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            }
+
+            string actionLabel = feature.IsFederatedHardware
+                ? $"Wired platform-conditional {feature.AndroidUseMethod}() / {feature.AppleUseMethod}() / {feature.UseMethod}() in App.cs"
+                : $"Wired {feature.UseMethod}() in App.cs";
+            edits.Add(new AddFileEditEntry(appCsPath, "app.cs", [actionLabel]));
+        }
+    }
+
+    private static string BuildAppCsWiringBlock(AddFeatureSpec feature, string paramName, string nl)
+    {
+        if (feature.IsFederatedHardware)
+        {
+            string androidCall = feature.AndroidUseMethod ?? feature.UseMethod!;
+            string appleCall = feature.AppleUseMethod ?? feature.UseMethod!;
+            string fallbackCall = feature.UseMethod ?? appleCall;
+
+            var sb = new StringBuilder();
+            sb.Append("#if ANDROID").Append(nl);
+            sb.Append("        ").Append(paramName).Append('.').Append(androidCall).Append("();").Append(nl);
+            sb.Append("#elif IOS").Append(nl);
+            sb.Append("        ").Append(paramName).Append('.').Append(appleCall).Append("();").Append(nl);
+            sb.Append("#else").Append(nl);
+            sb.Append("        if (OperatingSystem.IsMacOS())").Append(nl);
+            sb.Append("        {").Append(nl);
+            sb.Append("            ").Append(paramName).Append('.').Append(appleCall).Append("();").Append(nl);
+            sb.Append("        }").Append(nl);
+            sb.Append("        else").Append(nl);
+            sb.Append("        {").Append(nl);
+            sb.Append("            ").Append(paramName).Append('.').Append(fallbackCall).Append("();").Append(nl);
+            sb.Append("        }").Append(nl);
+            sb.Append("#endif").Append(nl);
+            return sb.ToString();
+        }
+
+        return $"        {paramName}.{feature.UseMethod}();{nl}";
+    }
+
+    private static string BuildMissingUsingsBlock(string source, AddFeatureSpec feature, string nl)
+    {
+        var sb = new StringBuilder();
+        if (feature.CoreNamespace is not null && !ContainsUsing(source, feature.CoreNamespace))
+        {
+            sb.Append("using ").Append(feature.CoreNamespace).Append(';').Append(nl);
+        }
+
+        if (feature.IsFederatedHardware)
+        {
+            bool needAndroid = feature.AndroidNamespace is not null && !ContainsUsing(source, feature.AndroidNamespace);
+            bool needApple = feature.AppleNamespace is not null && !ContainsUsing(source, feature.AppleNamespace);
+            if (needAndroid || needApple)
+            {
+                sb.Append("#if ANDROID").Append(nl);
+                if (feature.AndroidNamespace is not null)
+                {
+                    sb.Append("using ").Append(feature.AndroidNamespace).Append(';').Append(nl);
+                }
+
+                sb.Append("#elif IOS").Append(nl);
+                if (feature.AppleNamespace is not null)
+                {
+                    sb.Append("using ").Append(feature.AppleNamespace).Append(';').Append(nl);
+                }
+
+                sb.Append("#else").Append(nl);
+                if (feature.AppleNamespace is not null)
+                {
+                    sb.Append("using ").Append(feature.AppleNamespace).Append(';').Append(nl);
+                }
+
+                sb.Append("#endif").Append(nl);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static int FindUsingInsertOffset(string source)
+    {
+        int offset = 0;
+        int lastUsingEnd = -1;
+        int preprocessorDepth = 0;
+        bool blockHadUsing = false;
+
+        while (offset < source.Length)
+        {
+            int lineEnd = source.IndexOf('\n', offset);
+            int end = lineEnd >= 0 ? lineEnd + 1 : source.Length;
+            string line = source[offset..end].Trim();
+
+            if (line.StartsWith("#if", StringComparison.Ordinal))
+            {
+                if (preprocessorDepth == 0)
+                {
+                    blockHadUsing = false;
+                }
+
+                preprocessorDepth++;
+            }
+            else if (line.StartsWith("#endif", StringComparison.Ordinal))
+            {
+                if (preprocessorDepth > 0)
+                {
+                    preprocessorDepth--;
+                    if (preprocessorDepth == 0 && blockHadUsing)
+                    {
+                        lastUsingEnd = end;
+                        blockHadUsing = false;
+                    }
+                }
+            }
+            else if (line.StartsWith("using ", StringComparison.Ordinal) && line.EndsWith(';'))
+            {
+                if (preprocessorDepth == 0)
+                {
+                    lastUsingEnd = end;
+                }
+                else
+                {
+                    blockHadUsing = true;
+                }
+            }
+            else if (preprocessorDepth == 0 &&
+                     (line.StartsWith("namespace ", StringComparison.Ordinal) ||
+                      line.StartsWith("public ", StringComparison.Ordinal) ||
+                      line.StartsWith("internal ", StringComparison.Ordinal)))
+            {
+                break;
+            }
+
+            offset = end;
+        }
+
+        return lastUsingEnd >= 0 ? lastUsingEnd : 0;
+    }
+
+    private static bool ContainsUsing(string source, string ns) =>
+        source.Contains($"using {ns};", StringComparison.Ordinal);
+
+    private static bool ContainsMethodInvocation(string source, string methodName) =>
+        source.Contains($".{methodName}(", StringComparison.Ordinal);
+
+    private static async Task<int> WriteCatalogListAsync(bool asJson, TextWriter stdout)
+    {
+        if (asJson)
+        {
+            var entries = AddFeatureCatalog.All
+                .Select(static f => new AddCatalogEntryDto(
+                    f.Key,
+                    f.Aliases,
+                    f.Description,
+                    f.CorePackageId,
+                    f.ApplePackageId,
+                    f.AndroidPackageId,
+                    f.IsTestOnly))
+                .ToArray();
+            var report = new AddCatalogReport("1.0", entries);
+            string json = JsonSerializer.Serialize(report, RaviaCliJsonContext.Default.AddCatalogReport);
+            await stdout.WriteLineAsync(json).ConfigureAwait(false);
+            return 0;
+        }
+
+        await stdout.WriteLineAsync("Available Ravia UI features (ravia add <feature>):").ConfigureAwait(false);
+        for (int i = 0; i < AddFeatureCatalog.All.Count; i++)
+        {
+            AddFeatureSpec f = AddFeatureCatalog.All[i];
+            string suffix = f.IsTestOnly ? " [test-only]" : string.Empty;
+            await stdout.WriteLineAsync($"  {f.Key,-12} {f.CorePackageId,-26} {f.Description}{suffix}").ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private static async Task WriteHumanOutputAsync(AddCommandReport report, TextWriter stdout)
+    {
+        string prefix = report.DryRun ? "[dry-run] " : string.Empty;
+        if (!report.Modified)
+        {
+            await stdout.WriteLineAsync($"{prefix}Feature '{report.Feature}' ({report.CorePackage}) is already installed and wired (no changes made).").ConfigureAwait(false);
+        }
+        else
+        {
+            for (int i = 0; i < report.Edits.Count; i++)
+            {
+                AddFileEditEntry edit = report.Edits[i];
+                for (int a = 0; a < edit.Actions.Count; a++)
+                {
+                    await stdout.WriteLineAsync($"{prefix}{edit.Actions[a]} ({Path.GetFileName(edit.Path)})").ConfigureAwait(false);
+                }
+            }
+        }
+
+        for (int i = 0; i < report.Notes.Count; i++)
+        {
+            await stdout.WriteLineAsync($"Note: {report.Notes[i]}").ConfigureAwait(false);
+        }
+    }
+
+    private static bool TryParseArgs(
+        IReadOnlyList<string> args,
+        out string? featureName,
+        out string? projectArg,
+        out string? usageDescription,
+        out bool dryRun,
+        out bool noWire,
+        out bool force,
+        out bool asJson,
+        out bool listOnly,
+        out bool showHelp,
+        out string? error)
+    {
+        featureName = null;
+        projectArg = null;
+        usageDescription = null;
+        dryRun = false;
+        noWire = false;
+        force = false;
+        asJson = false;
+        listOnly = false;
+        showHelp = false;
+        error = null;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            string arg = args[i];
+            switch (arg)
+            {
+                case "-h":
+                case "--help":
+                    showHelp = true;
+                    return true;
+                case "--list":
+                    listOnly = true;
+                    break;
+                case "--dry-run":
+                    dryRun = true;
+                    break;
+                case "--no-wire":
+                    noWire = true;
+                    break;
+                case "--force":
+                    force = true;
+                    break;
+                case "--json":
+                    asJson = true;
+                    break;
+                case "-p":
+                case "--project":
+                    if (i + 1 >= args.Count)
+                    {
+                        error = $"Missing value for '{arg}'.";
+                        return false;
+                    }
+
+                    projectArg = args[++i];
+                    break;
+                case "--usage-description":
+                    if (i + 1 >= args.Count)
+                    {
+                        error = $"Missing value for '{arg}'.";
+                        return false;
+                    }
+
+                    usageDescription = args[++i];
+                    break;
+                default:
+                    if (arg.StartsWith("-", StringComparison.Ordinal))
+                    {
+                        error = $"Unknown option '{arg}'. Run 'ravia add --help' for usage.";
+                        return false;
+                    }
+
+                    if (featureName is not null)
+                    {
+                        error = $"Unexpected extra argument '{arg}'. Specify a single feature name.";
+                        return false;
+                    }
+
+                    featureName = arg;
+                    break;
+            }
+        }
+
+        return true;
+    }
+
+    private static void WriteHelp(TextWriter stdout)
+    {
+        stdout.WriteLine("Usage: ravia add <feature> [options]");
+        stdout.WriteLine();
+        stdout.WriteLine("Add an optional Ravia UI capability package, platform adapters, <RaviaPermission> items, and App.cs wiring.");
+        stdout.WriteLine();
+        stdout.WriteLine($"Features: {AddFeatureCatalog.FormatSupportedKeys()}");
+        stdout.WriteLine();
+        stdout.WriteLine("Options:");
+        stdout.WriteLine("  -p, --project <path>             Target .csproj, .slnx, or directory (default: current directory)");
+        stdout.WriteLine("  --usage-description <text>       Custom Apple TCC UsageDescription for injected <RaviaPermission>");
+        stdout.WriteLine("  --no-wire                        Skip wiring builder.Use*() in App.cs");
+        stdout.WriteLine("  --dry-run                        Preview edits without modifying files");
+        stdout.WriteLine("  --force                          Allow adding test-only features to non-test projects");
+        stdout.WriteLine("  --list                           List all supported features");
+        stdout.WriteLine("  --json                           Emit camelCase JSON output");
+        stdout.WriteLine("  -h, --help                       Show this help message");
+    }
+}

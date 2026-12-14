@@ -14,7 +14,9 @@
                 Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">Store</Button>
         <Button OnClick="@ShowLifecycle" AriaLabel="Media Lab Lifecycle Tab"
                 Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">Lifecycle</Button>
-        <Text Class="text-xs text-secondary truncate">@(_tab == 1 ? "Camera capture" : _tab == 2 ? "Audio" : _tab == 3 ? "Store & Push" : _tab == 4 ? "Lifecycle & Background" : "WebView overlay")</Text>
+        <Button OnClick="@ShowNativeView" AriaLabel="Media Lab NativeView Tab"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs font-semibold text-primary">NativeView</Button>
+        <Text Class="text-xs text-secondary truncate">@(_tab == 1 ? "Camera capture" : _tab == 2 ? "Audio" : _tab == 3 ? "Store & Push" : _tab == 4 ? "Lifecycle & Background" : _tab == 5 ? "NativeView Adapter" : "WebView overlay")</Text>
     </Row>
     @if (_tab == 1)
     {
@@ -31,6 +33,10 @@
     else if (_tab == 4)
     {
         <MediaLabLifecycle />
+    }
+    else if (_tab == 5)
+    {
+        <MediaLabNativeView />
     }
     else
     {

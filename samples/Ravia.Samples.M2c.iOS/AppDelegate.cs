@@ -46,6 +46,9 @@ public sealed class AppDelegate : IosRaviaAppDelegate
             _ = services.RegisterApplePushNotifications(context);
             _ = services.RegisterIosRestoration(context);
             _ = services.RegisterIosBackgroundTasks();
+            _ = services.RegisterNativeView<NativeShowcaseProps>(
+                NativeShowcaseProps.ViewKey,
+                static () => new IosNativeShowcaseAdapter());
         }
 
         return bridge;

@@ -18,12 +18,28 @@
     <Description>Android Kotlin @JvmStatic .aar adapter for RaviaNativePlugin (zero Microsoft.Maui.Controls, zero AppCompat).</Description>
     <RaviaVersion>__RAVIA_VERSION__</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">__RAVIA_REPO_ROOT__</RaviaRepoRoot>
+    <RaviaNativeModuleTarget>Android</RaviaNativeModuleTarget>
   </PropertyGroup>
+
+  <Import Project="$(RaviaRepoRoot)/src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" Condition="'$(RaviaRepoRoot)' != ''" />
 
   <ItemGroup>
     <ProjectReference Include="../RaviaNativePlugin.Abstractions/RaviaNativePlugin.Abstractions.csproj" />
     <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Host.Android/Ravia.Host.Android.csproj" Condition="'$(RaviaRepoRoot)' != ''" />
     <PackageReference Include="Ravia.Host.Android" Version="$(RaviaVersion)" Condition="'$(RaviaRepoRoot)' == ''" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' != ''">
+    <ProjectReference Include="$(RaviaRepoRoot)/src/Ravia.Compiler/Ravia.Compiler.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+    <PackageReference Include="Ravia.Compiler" Version="$(RaviaVersion)" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

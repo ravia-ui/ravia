@@ -130,9 +130,12 @@ internal static class RaviaCliApp
 
         return command switch
         {
+            "add" => await AddCommand.RunAsync(rest, stdout, stderr, runDependencies?.WorkingDirectory, ct).ConfigureAwait(false),
             "doctor" => await DoctorCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, ct).ConfigureAwait(false),
             "run" => await RunCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, runDependencies, ct).ConfigureAwait(false),
             "package" => await PackageCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, rasterizerFactory, ct).ConfigureAwait(false),
+            "routes" => await RoutesCommand.RunAsync(rest, stdout, stderr, effectiveRunner, doctorEnvironment, runDependencies?.WorkingDirectory, ct).ConfigureAwait(false),
+            "plugin" => await PluginCommand.RunAsync(rest, stdout, stderr, runDependencies?.WorkingDirectory, ct).ConfigureAwait(false),
             "preview" => await PreviewCommand.RunAsync(rest, stdout, stderr, effectiveRunner, ct).ConfigureAwait(false),
             "assets" => await AssetsCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
             "schema" => await SchemaCommand.RunAsync(rest, stdout, stderr, ct).ConfigureAwait(false),
@@ -274,13 +277,16 @@ internal static class RaviaCliApp
         stdout.WriteLine("Usage: ravia <command> [options]");
         stdout.WriteLine();
         stdout.WriteLine("Commands:");
-        stdout.WriteLine("  doctor    Validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and Rust/UniFFI prerequisites");
-        stdout.WriteLine("  run       Build, deploy, tunnel diagnostics, stream logs, and Hot Reload across macOS, iOS, Android, and Web");
-        stdout.WriteLine("  package   Bundle NativeAOT apps into signed/notarized platform packages (ravia package macos)");
-        stdout.WriteLine("  preview   Render [RaviaPreview] components across viewports & themes (PNG, redline, Layout JSON, Lint JSON)");
-        stdout.WriteLine("  assets    Generate or verify iOS, Android, and macOS app icons & launch splash screens from a single SVG");
-        stdout.WriteLine("  schema    Dump machine-readable Tailwind tokens, primitives, built-in controls, and project components");
-        stdout.WriteLine("  mcp       Start the BOM-free stdio MCP server bridged to a live Ravia.Diagnostics endpoint");
+        stdout.WriteLine("  add           Add optional Ravia.* packages, platform adapters, <RaviaPermission> items, and App.cs wiring");
+        stdout.WriteLine("  doctor        Validate .NET 11, Xcode/iOS/macOS, Android SDK/NDK/JDK/Vulkan AVD, and Rust/UniFFI prerequisites");
+        stdout.WriteLine("  run           Build, deploy, tunnel diagnostics, stream logs, LAN QR pair, and Hot Reload across targets");
+        stdout.WriteLine("  package       Bundle NativeAOT apps into signed platform packages (ravia package macos|ios|android)");
+        stdout.WriteLine("  routes        Inspect @page routes and export Apple AASA & Android assetlinks.json well-known manifests");
+        stdout.WriteLine("  plugin        Generate or verify Swift 6, Kotlin, and ProGuard stubs from [RaviaNativeModule] (ravia plugin codegen)");
+        stdout.WriteLine("  preview       Render [RaviaPreview] components across viewports & themes (PNG, redline, Layout JSON, Lint JSON)");
+        stdout.WriteLine("  assets        Generate or verify iOS, Android, and macOS app icons & launch splash screens from a single SVG");
+        stdout.WriteLine("  schema        Dump machine-readable Tailwind tokens, primitives, built-in controls, and project components");
+        stdout.WriteLine("  mcp           Start the BOM-free stdio MCP server bridged to a live Ravia.Diagnostics endpoint");
         stdout.WriteLine("  devices       List desktop/iOS/Android targets and manage adb/simctl port forwarding, permissions & OS dialogs");
         stdout.WriteLine("  analyze-size  Inspect NativeAOT Mach-O sections, symbols, .mstat metadata, bundle assets & size-reduction hints");
     }

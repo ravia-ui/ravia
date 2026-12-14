@@ -140,6 +140,7 @@ export default defineConfig({
             { label: 'App Icons, Launch Splash & Golden Font', slug: 'fundamentals/app-icons-splash-and-golden-font' },
             { label: 'ravia doctor & macOS Packaging', slug: 'guides/doctor-and-macos-packaging' },
             { label: 'ravia run & Live Hot Reload (--watch)', slug: 'guides/run-and-hot-reload' },
+            { label: 'ravia add, Mobile Packaging, .well-known & LAN QR Pairing', slug: 'guides/cli-add-mobile-packaging-and-lan-qr' },
             { label: 'Portable Component Libraries (ravialib)', slug: 'fundamentals/component-libraries' },
             { label: 'Custom @theme, Constructor DI & ILocalization', slug: 'fundamentals/theming-di-localization' },
             { label: 'Compile-Time Localization (CLDR l10n)', slug: 'fundamentals/compile-time-localization' },
@@ -155,6 +156,7 @@ export default defineConfig({
             { label: 'Tier-2: GPU, Canvas & NativeHost Controls', slug: 'authoring/tier2-gpu-canvas-controls' },
             { label: 'Tier-3: Federated Native Plugins (Swift/Kotlin/Rust)', slug: 'authoring/tier3-native-plugins' },
             { label: '[RaviaNativeModule] Swift & Kotlin Codegen', slug: 'guides/native-module-codegen' },
+            { label: 'NativeViewAdapter<TProps> (SwiftUI & Compose)', slug: 'guides/native-view-adapters-swiftui-compose' },
           ],
         },
         {

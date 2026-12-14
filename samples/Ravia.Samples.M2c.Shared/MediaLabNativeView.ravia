@@ -1,0 +1,58 @@
+@namespace Ravia.Samples.M2c.Shared
+@using Ravia
+
+<Col Class="w-full flex-1 min-h-0 gap-2" AriaLabel="Mobile NativeView Lab">
+    <Row Class="shrink-0 items-center justify-between gap-2">
+        <Text Class="text-sm font-semibold text-primary">NativeView Adapter (UIViewController / Android View)</Text>
+        <Box Class="relative">
+            <Button OnClick="@ToggleModal" AriaLabel="Toggle Mobile NativeView Modal"
+                    Class="shrink-0 px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white">
+                @(_modalOpen ? "Close Modal" : "Open Modal")
+            </Button>
+            <Popover Open="@_modalOpen" Placement="@OverlayPlacement.BottomEnd" CloseOnOutsideClick="false">
+                <Col Class="w-[300px] p-4 gap-3 rounded-xl bg-surface-elevated border border-subtle shadow-md">
+                    <Text Class="text-base font-semibold text-primary">Ravia Modal over NativeView</Text>
+                    <Text Class="text-xs text-secondary">The native iOS/Android overlay hides cleanly and renders OccludedFallback while this modal is open.</Text>
+                    <Button OnClick="@ToggleModal" AriaLabel="Dismiss Mobile NativeView Modal"
+                            Class="px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white">Dismiss</Button>
+                </Col>
+            </Popover>
+        </Box>
+    </Row>
+
+    <Row Class="flex-wrap items-center gap-2">
+        <Button OnClick="@IncrementProgress" AriaLabel="Increment Native Progress"
+                Class="shrink-0 px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white">Progress +10</Button>
+        <Button OnClick="@CycleLabel" AriaLabel="Cycle Native Label"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Cycle Label</Button>
+        <Button OnClick="@ToggleEnabled" AriaLabel="Toggle Native Enabled"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">
+            @(_props.Enabled ? "Disable" : "Enable")
+        </Button>
+        <Button OnClick="@ToggleHidden" AriaLabel="Toggle Native Hidden"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">
+            @(_hidden ? "Show" : "Hide")
+        </Button>
+    </Row>
+
+    <Text Class="text-xs text-secondary truncate">@($"label={_props.Label} · progress={_props.Progress}% · enabled={_props.Enabled} · occluded={_occluded}")</Text>
+
+    <NativeView TProps="NativeShowcaseProps"
+                ViewKey="@NativeShowcaseProps.ViewKey"
+                Props="@_props"
+                Hidden="@_hidden"
+                AccessibilityLabel="Mobile native view adapter showcase"
+                Class="w-full flex-1 min-h-0 rounded-xl border border-subtle"
+                OnOccludedChanged="HandleOcclusion">
+        <OccludedFallback>
+            <Box Class="w-full h-full items-center justify-center rounded-xl bg-surface-elevated border border-subtle p-4">
+                <Text Class="text-xs text-secondary">Native view paused while Ravia modal is open</Text>
+            </Box>
+        </OccludedFallback>
+        <UnsupportedFallback>
+            <Box Class="w-full h-full items-center justify-center rounded-xl bg-surface-elevated border border-subtle p-4">
+                <Text Class="text-xs text-secondary">NativeViewAdapter is not registered on this host</Text>
+            </Box>
+        </UnsupportedFallback>
+    </NativeView>
+</Col>

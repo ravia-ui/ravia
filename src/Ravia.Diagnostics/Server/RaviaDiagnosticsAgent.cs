@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Globalization;
-using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -68,7 +67,10 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         TcpListener listener,
         Uri boundEndpoint,
         string applicationTitle,
-        string? authToken)
+        string? authToken,
+        bool lanEnabled = false,
+        string? lanHost = null,
+        int boundPort = 0)
     {
         _controller = controller;
         _dispatcher = dispatcher;
@@ -77,6 +79,10 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         _boundEndpoint = boundEndpoint;
         _applicationTitle = applicationTitle;
         _authToken = authToken;
+        _lanEnabled = lanEnabled;
+        _lanHost = lanHost;
+        _boundPort = boundPort > 0 ? boundPort : boundEndpoint.Port;
+        _devMenuState.SetLanStatus(lanEnabled, lanHost, _boundPort);
         _currentModality = controller.CurrentMetrics.InitialModality;
         if (ShouldEnableDefaultPerfPill(controller))
         {
@@ -134,17 +140,14 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
         ArgumentNullException.ThrowIfNull(dispatcher);
 
         string title = string.IsNullOrWhiteSpace(options.ApplicationTitle) ? "RaviaApp" : options.ApplicationTitle;
-        string? token = options.AuthToken ?? Environment.GetEnvironmentVariable("RAVIA_DIAGNOSTICS_TOKEN");
-        ResolveRequestedPort(options.Port, out int requestedPort, out bool explicitPort);
-
-        TcpListener listener = BindLoopbackListener(requestedPort, explicitPort, out int actualPort, out bool fellBackToEphemeral);
-        var endpoint = new Uri($"ws://127.0.0.1:{actualPort.ToString(CultureInfo.InvariantCulture)}/");
+        (TcpListener listener, Uri endpoint, string? token, bool lanEnabled, string? lanHost, int actualPort, bool fellBackToEphemeral) =
+            ResolveBindOptionsAndListener(options);
         if (fellBackToEphemeral)
         {
             Console.Error.WriteLine($"[Ravia.Diagnostics] Default port {DefaultPort} is already in use; bound diagnostics agent to {endpoint}");
         }
 
-        var agent = new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token);
+        var agent = new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort);
         controller.AttachDiagnosticsSession(agent);
         return agent;
     }
@@ -161,17 +164,15 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
             return null;
         }
 
-        ResolveRequestedPort(options.Port, out int requestedPort, out bool explicitPort);
         string title = string.IsNullOrWhiteSpace(options.ApplicationTitle) ? "RaviaApp" : options.ApplicationTitle;
-        string? token = options.AuthToken ?? Environment.GetEnvironmentVariable("RAVIA_DIAGNOSTICS_TOKEN");
-        TcpListener listener = BindLoopbackListener(requestedPort, explicitPort, out int actualPort, out bool fellBack);
-        var endpoint = new Uri($"ws://127.0.0.1:{actualPort.ToString(CultureInfo.InvariantCulture)}/");
+        (TcpListener listener, Uri endpoint, string? token, bool lanEnabled, string? lanHost, int actualPort, bool fellBack) =
+            ResolveBindOptionsAndListener(options);
         if (fellBack)
         {
             Console.Error.WriteLine($"[Ravia.Diagnostics] Default port {DefaultPort} is already in use; bound diagnostics agent to {endpoint}");
         }
 
-        return new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token);
+        return new RaviaDiagnosticsAgent(controller, dispatcher, listener, endpoint, title, token, lanEnabled, lanHost, actualPort);
     }
 
     private static void ResolveRequestedPort(int? optionPort, out int port, out bool isExplicit)
@@ -200,52 +201,6 @@ public sealed partial class RaviaDiagnosticsAgent : IRaviaDiagnosticsSession
 
         port = DefaultPort;
         isExplicit = false;
-    }
-
-    private static TcpListener BindLoopbackListener(
-        int requestedPort,
-        bool isExplicit,
-        out int actualPort,
-        out bool fellBackToEphemeral)
-    {
-        fellBackToEphemeral = false;
-        var primary = new TcpListener(IPAddress.Loopback, requestedPort);
-        try
-        {
-            primary.Start();
-            actualPort = ((IPEndPoint)primary.LocalEndpoint).Port;
-            return primary;
-        }
-        catch (SocketException) when (!isExplicit && requestedPort != 0)
-        {
-            primary.Stop();
-            // Try sequential discovery ports 5922..5925 first so simultaneous Desktop + iOS Simulator apps
-            // are auto-discovered by IDE inspector panels before falling back to an OS-assigned ephemeral port.
-            if (requestedPort == DefaultPort)
-            {
-                for (int candidatePort = DefaultPort + 1; candidatePort <= DefaultPort + 4; candidatePort++)
-                {
-                    var candidate = new TcpListener(IPAddress.Loopback, candidatePort);
-                    try
-                    {
-                        candidate.Start();
-                        actualPort = ((IPEndPoint)candidate.LocalEndpoint).Port;
-                        fellBackToEphemeral = true;
-                        return candidate;
-                    }
-                    catch (SocketException)
-                    {
-                        candidate.Stop();
-                    }
-                }
-            }
-
-            var fallback = new TcpListener(IPAddress.Loopback, 0);
-            fallback.Start();
-            actualPort = ((IPEndPoint)fallback.LocalEndpoint).Port;
-            fellBackToEphemeral = true;
-            return fallback;
-        }
     }
 
     /// <inheritdoc />

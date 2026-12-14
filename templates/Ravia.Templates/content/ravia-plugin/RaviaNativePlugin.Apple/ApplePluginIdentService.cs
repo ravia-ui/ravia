@@ -1,25 +1,22 @@
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Ravia;
 
 namespace RaviaNativePlugin.Apple;
 
-/// <summary>
-/// Apple (macOS &amp; iOS) federated native adapter calling a Swift <c>@_cdecl</c> dynamic
-/// <c>.framework</c> via <see cref="LibraryImportAttribute"/> and zero-GC
-/// <see cref="UnmanagedCallersOnlyAttribute"/> callbacks.
-/// </summary>
-public sealed unsafe partial class ApplePluginIdentService : IPluginIdentService
+[RaviaNativeModule(Name = "PluginIdent", AppleLibrary = "PluginIdentApple", Target = NativeModuleTarget.Apple)]
+internal sealed partial class PluginIdentAppleNativeModule
 {
-    private const string NativeLibName = "PluginIdentApple";
-    private static int s_resolverRegistered;
+    [RaviaNativeMethod]
+    internal partial int Ping(int seed);
+}
 
-    /// <summary>Registers the custom <see cref="NativeLibrary"/> resolver for <c>PluginIdentApple.framework</c>.</summary>
-    public ApplePluginIdentService()
-    {
-        EnsureResolverRegistered();
-    }
+/// <summary>
+/// Apple (macOS &amp; iOS) federated native adapter calling a Swift 6 <c>@_cdecl</c> dynamic
+/// <c>.framework</c> via Roslyn-generated <c>[RaviaNativeModule]</c> interop with zero hand-written
+/// <see langword="unsafe"/> code.
+/// </summary>
+public sealed class ApplePluginIdentService : IPluginIdentService
+{
+    private readonly PluginIdentAppleNativeModule _native = new();
 
     /// <inheritdoc />
     public bool IsSupported => OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
@@ -28,57 +25,7 @@ public sealed unsafe partial class ApplePluginIdentService : IPluginIdentService
     public ValueTask<int> PingAsync(int seed, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        int result = seed;
-        nint cb = (nint)(delegate* unmanaged[Cdecl]<nint, int, void>)&OnNativePingResult;
-        NativePing(seed, cb, (nint)(&result));
-        return ValueTask.FromResult(result);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnNativePingResult(nint userData, int value)
-    {
-        if (userData != 0)
-        {
-            *(int*)userData = value;
-        }
-    }
-
-    [LibraryImport(NativeLibName, EntryPoint = "ravia_native_plugin_ping")]
-    private static partial void NativePing(int seed, nint callback, nint userData);
-
-    private static void EnsureResolverRegistered()
-    {
-        if (Interlocked.Exchange(ref s_resolverRegistered, 1) == 0)
-        {
-            NativeLibrary.SetDllImportResolver(typeof(ApplePluginIdentService).Assembly, ResolveNativeLibrary);
-        }
-    }
-
-    private static nint ResolveNativeLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-    {
-        if (!string.Equals(libraryName, NativeLibName, StringComparison.Ordinal))
-        {
-            return 0;
-        }
-
-        string baseDir = AppContext.BaseDirectory;
-        string[] candidates =
-        [
-            $"@rpath/{NativeLibName}.framework/{NativeLibName}",
-            Path.Combine(baseDir, $"{NativeLibName}.framework", NativeLibName),
-            Path.Combine(baseDir, $"lib{NativeLibName}.dylib"),
-            $"lib{NativeLibName}.dylib",
-        ];
-
-        for (int i = 0; i < candidates.Length; i++)
-        {
-            if (NativeLibrary.TryLoad(candidates[i], assembly, searchPath, out nint handle))
-            {
-                return handle;
-            }
-        }
-
-        return 0;
+        return ValueTask.FromResult(_native.Ping(seed));
     }
 }
 

@@ -51,6 +51,12 @@ public sealed record DiagnosticsServerInfo(
 {
     /// <summary>Number of currently active live <see cref="StyleOverride"/> entries across mounted components.</summary>
     public int ActiveOverrideCount { get; init; }
+
+    /// <summary><c>true</c> when the diagnostics agent is listening on a non-loopback LAN interface (Debug-only).</summary>
+    public bool LanEnabled { get; init; }
+
+    /// <summary>Non-secret detected LAN IP address of the running app when <see cref="LanEnabled"/> is <c>true</c>.</summary>
+    public string? LanHost { get; init; }
 }
 
 /// <summary>

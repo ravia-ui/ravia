@@ -21,7 +21,7 @@ xcrun --sdk macosx swiftc -emit-library -parse-as-library -O \
   -sdk "${SDK_PATH}" \
   -Xlinker -install_name -Xlinker "@rpath/PluginIdentApple.framework/PluginIdentApple" \
   -o "${FW_DIR}/PluginIdentApple" \
-  "${SCRIPT_DIR}/Sources/PluginIdentApple/Bridge.swift"
+  "${SCRIPT_DIR}/Sources/PluginIdentApple"/*.swift
 rm -rf "${OUT_XCFW}"
 mkdir -p "$(dirname "${OUT_XCFW}")"
 xcodebuild -create-xcframework -framework "${FW_DIR}" -output "${OUT_XCFW}"

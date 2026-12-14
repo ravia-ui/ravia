@@ -89,11 +89,18 @@ internal sealed partial class AndroidNativeHostBackend : INativeOverlayFrameSink
         }
     }
 
-    private static View? ResolveOverlayView(INativeHostSurface surface)
+    private View? ResolveOverlayView(INativeHostSurface surface)
     {
         if (surface is not INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay } layered)
         {
             return null;
+        }
+
+        if (surface is IAndroidContextNativeHostSurface contextSurface &&
+            _rootLayout.Context is { } rootContext &&
+            contextSurface.ResolveNativeView(rootContext) is { } resolvedView)
+        {
+            return resolvedView;
         }
 
         if (surface is IAndroidNativeHostSurface { NativeView: { } view })

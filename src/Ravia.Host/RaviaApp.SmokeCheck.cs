@@ -150,6 +150,10 @@ public static partial class RaviaApp
             scene.AttachWakeup(backend.PostWakeup);
             var controller = new FrameLoopController(scene, arena, renderer, metrics);
             backend.SetAccessibilityTarget(controller);
+            if (ReferenceEquals(nativeHostBackend, backend.NativeHostBackend))
+            {
+                backend.AttachNativeOverlayController(controller);
+            }
             FrameStepResult firstStep;
             using (backend.EnterAutoreleasePool())
             {

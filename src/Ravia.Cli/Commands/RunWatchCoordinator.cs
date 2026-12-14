@@ -172,6 +172,7 @@ internal sealed class RunWatchCoordinator : IAsyncDisposable
     private readonly TextWriter _stderr;
     private readonly string _tunnelMode;
     private readonly bool _hotReloadEnabled;
+    private readonly LanPairingState? _lanPairingState;
 
     private readonly Lock _pendingLock = new();
     private readonly HashSet<string> _pendingFiles = new(StringComparer.OrdinalIgnoreCase);
@@ -186,6 +187,10 @@ internal sealed class RunWatchCoordinator : IAsyncDisposable
     private Task _inFlightExecutionTask = Task.CompletedTask;
     private RaviaThemeMode _currentTheme = RaviaThemeMode.Dark;
     private bool _overlayEnabled;
+    private bool _pickModeEnabled;
+    private bool _showBoxModel;
+    private bool _showHud;
+    private bool _showPerfPill;
     private int _disposed;
 
     public RunWatchCoordinator(
@@ -222,7 +227,9 @@ internal sealed class RunWatchCoordinator : IAsyncDisposable
         TextWriter stdout,
         TextWriter stderr,
         string tunnelMode,
-        bool hotReloadEnabled)
+        bool hotReloadEnabled,
+        LanPairingState? lanPairingState = null,
+        bool defaultShowPerfPill = false)
     {
         _watchRoots = watchRoots;
         _watcherFactory = watcherFactory;
@@ -234,6 +241,16 @@ internal sealed class RunWatchCoordinator : IAsyncDisposable
         _stderr = stderr;
         _tunnelMode = tunnelMode;
         _hotReloadEnabled = hotReloadEnabled;
+        _lanPairingState = lanPairingState;
+        _showPerfPill = defaultShowPerfPill;
+    }
+
+    internal void SeedOverlayStateForTests(bool showBoxModel, bool showHud, bool showPerfPill, bool overlayEnabled)
+    {
+        _showBoxModel = showBoxModel;
+        _showHud = showHud;
+        _showPerfPill = showPerfPill;
+        _overlayEnabled = overlayEnabled;
     }
 
     public int FastStylePatchCount { get; private set; }
@@ -316,7 +333,7 @@ internal sealed class RunWatchCoordinator : IAsyncDisposable
             return;
         }
 
-        await _stdout.WriteLineAsync("[ravia run] Keys: [r] hot reload  [R] full rebuild  [t] theme  [o] overlay  [s] stats  [q] quit").ConfigureAwait(false);
+        await _stdout.WriteLineAsync(RunLanQrPairing.InteractiveKeysBanner).ConfigureAwait(false);
         CancellationToken ct = sessionCts.Token;
         while (!ct.IsCancellationRequested)
         {
@@ -368,6 +385,22 @@ internal sealed class RunWatchCoordinator : IAsyncDisposable
                 }, ct).ConfigureAwait(false);
                 return false;
 
+            case 'i':
+                await ExecuteWithDiagnosticsAsync("inspector/pick toggle", async client =>
+                {
+                    bool nextPick = !_pickModeEnabled;
+                    DiagnosticsOverlayOptions nextOpts = RunLanQrPairing.BuildInspectorToggleOptions(
+                        nextPick,
+                        _overlayEnabled,
+                        _showBoxModel,
+                        _showHud,
+                        _showPerfPill);
+                    await client.SetOverlayOptionsAsync(nextOpts, ct).ConfigureAwait(false);
+                    _pickModeEnabled = nextPick;
+                    await _stdout.WriteLineAsync($"[ravia run] Inspector Tap-to-Pick {(_pickModeEnabled ? "enabled" : "disabled")}.").ConfigureAwait(false);
+                }, ct).ConfigureAwait(false);
+                return false;
+
             case 'o':
                 await ExecuteWithDiagnosticsAsync("overlay toggle", async client =>
                 {
@@ -375,13 +408,38 @@ internal sealed class RunWatchCoordinator : IAsyncDisposable
                     await client.SetOverlayOptionsAsync(
                         new DiagnosticsOverlayOptions
                         {
-                            ShowBoxModel = nextOverlay,
+                            ShowBoxModel = nextOverlay || _pickModeEnabled,
                             ShowHud = nextOverlay,
+                            ShowPerfPill = _showPerfPill,
+                            PickMode = _pickModeEnabled,
                         },
                         ct).ConfigureAwait(false);
                     _overlayEnabled = nextOverlay;
+                    _showBoxModel = nextOverlay;
+                    _showHud = nextOverlay;
                     await _stdout.WriteLineAsync($"[ravia run] Diagnostics overlay {(_overlayEnabled ? "enabled" : "disabled")}.").ConfigureAwait(false);
                 }, ct).ConfigureAwait(false);
+                return false;
+
+            case 'w':
+                if (_lanPairingState is { IsEnabled: true } && !_lanPairingState.TryBuildPairingUri(out _))
+                {
+                    IRunDiagnosticsClient? qrClient = await _getDiagnosticsClientAsync(ct).ConfigureAwait(false);
+                    if (qrClient is not null)
+                    {
+                        try
+                        {
+                            DiagnosticsServerInfo info = await qrClient.GetServerInfoAsync(ct).ConfigureAwait(false);
+                            _lanPairingState.UpdateFromServerInfo(info);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            // Keep existing pairing state if probe fails.
+                        }
+                    }
+                }
+
+                await RunLanQrPairing.WriteQrPairingPanelAsync(_stdout, _lanPairingState).ConfigureAwait(false);
                 return false;
 
             case 's':

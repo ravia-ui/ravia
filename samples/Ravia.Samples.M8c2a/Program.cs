@@ -1,3 +1,4 @@
+using Ravia;
 using Ravia.Audio.Apple;
 using Ravia.Billing.Apple;
 using Ravia.Bridge;
@@ -22,19 +23,30 @@ if (embeddedDemo)
 bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check", StringComparison.Ordinal));
 string? startUrl = Array.Find(args, static a => a.StartsWith("http", StringComparison.Ordinal));
 
-// --tab=camera / --tab=audio / --tab=billing / --tab=push / --tab=lifecycle opens that tab first.
+// --tab=camera / --tab=audio / --tab=billing / --tab=push / --tab=lifecycle / --tab=nativeview opens that tab first.
 int startTab = Array.Exists(args, static a => string.Equals(a, "--tab=camera", StringComparison.Ordinal)) ? 1
     : Array.Exists(args, static a => string.Equals(a, "--tab=audio", StringComparison.Ordinal)) ? 2
     : Array.Exists(args, static a => string.Equals(a, "--tab=billing", StringComparison.Ordinal)) ? 3
     : Array.Exists(args, static a => string.Equals(a, "--tab=push", StringComparison.Ordinal)) ? 4
     : Array.Exists(args, static a => string.Equals(a, "--tab=lifecycle", StringComparison.Ordinal)) ? 5
+    : Array.Exists(args, static a => string.Equals(a, "--tab=nativeview", StringComparison.Ordinal)) ? 6
     : 0;
 var options = new WindowOptions(
     Title: "Ravia UI — M8c2 Media, Store & Lifecycle Lab",
     LogicalWidth: 960f,
     LogicalHeight: 720f,
     SmokeCheckMode: smokeCheck,
-    BridgeFactory: smokeCheck ? null : ComposeBridge);
+    SmokeCheckOptions: smokeCheck && startTab == 6
+        ? new SmokeCheckOptions(
+            AwaitInitialImages: false,
+            MaxExpectedDrawCalls: 3,
+            MaxIdleFootprintMiB: 52.0,
+            MaxActiveFootprintMiB: 56.0,
+            VerifyAggressiveImageTrim: false)
+        : null,
+    BridgeFactory: smokeCheck
+        ? (startTab == 6 ? ComposeNativeViewSmokeBridge : null)
+        : ComposeBridge);
 
 var scene = new ComponentScene<App>(new App(startUrl, startTab));
 return RaviaApp.Run(options, scene);
@@ -51,8 +63,23 @@ static IRaviaBridge ComposeBridge(IBridgeHostContext context)
         _ = services.RegisterAppleAudio(context);
         _ = services.RegisterAppleBilling(context);
         _ = services.RegisterApplePushNotifications(context);
+        _ = services.RegisterNativeView<NativeControlProps>(
+            MacOsNativeControlAdapter.ViewKey,
+            static () => new MacOsNativeControlAdapter());
         services.RegisterOrUpdateDefault<IRaviaCrashReporter>(new InMemoryCrashReporter(), ownsLifetime: false);
     }
 
     return bridge;
+}
+
+// D6: Minimal smoke-check bridge registering ONLY MacOsNativeControlAdapter when --tab=nativeview --smoke-check runs
+// (leaving Tab 0 WebLab smoke checks with BridgeFactory=null so WKWebView is never spawned during smoke checks).
+static IRaviaBridge ComposeNativeViewSmokeBridge(IBridgeHostContext context)
+{
+    _ = context;
+    var services = RaviaBridgeServices.WithClipboard(new InMemoryClipboard());
+    _ = services.RegisterNativeView<NativeControlProps>(
+        MacOsNativeControlAdapter.ViewKey,
+        static () => new MacOsNativeControlAdapter());
+    return services;
 }

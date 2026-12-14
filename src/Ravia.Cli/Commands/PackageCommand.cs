@@ -3,8 +3,8 @@ using Ravia.Diagnostics;
 namespace Ravia.Cli.Commands;
 
 /// <summary>
-/// Implements <c>ravia package &lt;target&gt; [options]</c>, routing <c>macos</c> to
-/// <see cref="PackageMacOsCommand"/> and reporting actionable M9 status for future desktop targets.
+/// Implements <c>ravia package &lt;target&gt; [options]</c>, routing <c>macos</c>, <c>ios</c>, and <c>android</c>
+/// and reporting actionable M9 status for future desktop targets.
 /// </summary>
 internal static class PackageCommand
 {
@@ -20,7 +20,7 @@ internal static class PackageCommand
         if (args.Count == 0)
         {
             WriteHelp(stdout);
-            await stderr.WriteLineAsync("Specify a packaging target (e.g., 'ravia package macos --project <path>').").ConfigureAwait(false);
+            await stderr.WriteLineAsync("Specify a packaging target (e.g., 'ravia package macos|ios|android --project <path>').").ConfigureAwait(false);
             return 2;
         }
 
@@ -39,15 +39,21 @@ internal static class PackageCommand
             case "osx":
                 return await PackageMacOsCommand.RunAsync(rest, stdout, stderr, runner, environment, rasterizerFactory, ct).ConfigureAwait(false);
 
+            case "ios":
+                return await PackageIosCommand.RunAsync(rest, stdout, stderr, runner, environment, ct).ConfigureAwait(false);
+
+            case "android":
+                return await PackageAndroidCommand.RunAsync(rest, stdout, stderr, runner, environment, ct).ConfigureAwait(false);
+
             case "windows":
             case "linux":
                 await stderr.WriteLineAsync(
-                    $"Target 'ravia package {target}' is scheduled for hardware-gated milestone M9 (Windows .msix/.exe Authenticode and Linux AppImage/.deb/.desktop). Currently supported: 'ravia package macos'.").ConfigureAwait(false);
+                    $"Target 'ravia package {target}' is scheduled for hardware-gated milestone M9 (Windows .msix/.exe Authenticode and Linux AppImage/.deb/.desktop). Currently supported: macos, ios, android.").ConfigureAwait(false);
                 return 2;
 
             default:
                 await stderr.WriteLineAsync(
-                    $"Unknown package target '{target}'. Supported targets: macos (windows/linux planned for M9). Run 'ravia package --help' for usage.").ConfigureAwait(false);
+                    $"Unknown package target '{target}'. Supported targets: macos, ios, android (windows/linux planned for M9). Run 'ravia package --help' for usage.").ConfigureAwait(false);
                 return 2;
         }
     }
@@ -60,9 +66,11 @@ internal static class PackageCommand
         stdout.WriteLine();
         stdout.WriteLine("Targets:");
         stdout.WriteLine("  macos     Assemble a signed/notarized macOS .app bundle with optional .dmg and .pkg archives");
+        stdout.WriteLine("  ios       Build, sign, and verify an iOS .ipa archive (Microsoft.iOS.Sdk BuildIpa + codesign)");
+        stdout.WriteLine("  android   Build, sign, and verify Android .aab / .apk packages with zero-argv secrets");
         stdout.WriteLine("  windows   Planned for hardware-gated milestone M9 (.msix / .exe Authenticode)");
         stdout.WriteLine("  linux     Planned for hardware-gated milestone M9 (AppImage / .deb / .desktop)");
         stdout.WriteLine();
-        stdout.WriteLine("Run 'ravia package macos --help' for macOS packaging options.");
+        stdout.WriteLine("Run 'ravia package macos --help', 'ravia package ios --help', or 'ravia package android --help' for options.");
     }
 }

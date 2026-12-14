@@ -37,6 +37,13 @@ public interface INativeHostLayerSurface
     nint NativeViewHandle => 0;
 
     /// <summary>
+    /// Optional native view-controller handle to attach as a child view controller on iOS
+    /// (e.g., a SwiftUI <c>UIHostingController*</c> or custom <c>UIViewController*</c>), or <c>0</c>
+    /// when mounting a plain view directly.
+    /// </summary>
+    nint NativeViewControllerHandle => 0;
+
+    /// <summary>
     /// Arena node key (<see cref="NativeHostNodeKey.Compose"/> of the owning <c>ComponentId</c> and stable key) used by the
     /// overlay occlusion scan to map arena nodes to backend entries.
     /// </summary>

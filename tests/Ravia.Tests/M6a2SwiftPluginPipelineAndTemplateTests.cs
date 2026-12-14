@@ -12,6 +12,7 @@ using Xunit;
 
 namespace Ravia.Tests;
 
+[Collection("M4d1DiagnosticsNonParallel")]
 public sealed unsafe partial class M6a2SwiftPluginPipelineAndTemplateTests
 {
     private const string LiveTestLibraryName = "RaviaCameraAppleLiveTest";
@@ -266,8 +267,12 @@ public sealed unsafe partial class M6a2SwiftPluginPipelineAndTemplateTests
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Abstractions", "IAcmeBiometricsService.cs")));
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Apple", "Acme.Biometrics.Apple.csproj")));
             Assert.True(Directory.Exists(Path.Combine(outDir, "Acme.Biometrics.Apple", "native", "Sources", "AcmeBiometricsApple")));
+            Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Apple", "native", "Sources", "AcmeBiometricsApple", "AcmeBiometricsBridge.generated.swift")));
+            Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Apple", "native", "Sources", "AcmeBiometricsApple", "AcmeBiometricsImpl.swift")));
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Android", "Acme.Biometrics.Android.csproj")));
-            Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Android", "native", "src", "main", "kotlin", "dev", "raviaui", "plugin", "AcmeBiometricsFacade.kt")));
+            Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Android", "native", "src", "main", "kotlin", "dev", "raviaui", "plugin", "AcmeBiometricsFacade.generated.kt")));
+            Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Android", "native", "src", "main", "kotlin", "dev", "raviaui", "plugin", "DefaultAcmeBiometricsImpl.kt")));
+            Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Android", "native", "consumer-rules-acme_biometrics.generated.pro")));
             Assert.True(File.Exists(Path.Combine(outDir, "Acme.Biometrics.Tests", "Acme.Biometrics.Tests.csproj")));
 
             foreach (string file in Directory.EnumerateFiles(outDir, "*.*", SearchOption.AllDirectories))

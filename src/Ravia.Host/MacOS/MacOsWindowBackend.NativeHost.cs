@@ -123,8 +123,14 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         if (IsInteractiveOverlay(surface, out nint overlayView))
         {
-            AttachOverlay(hostId, overlayView, surface as INativeOverlayOcclusionListener);
-            surface.OnAttached(_view);
+            // Consume all InteractiveOverlay surfaces (including deferred 0-handle creation) without
+            // falling through to the true-underlay path or breaking D10b opaque swapchain mode.
+            if (overlayView != 0)
+            {
+                AttachOverlay(hostId, overlayView, surface as INativeOverlayOcclusionListener);
+                surface.OnAttached(_view);
+            }
+
             return;
         }
 
@@ -180,6 +186,13 @@ internal sealed unsafe partial class MacOsWindowBackend
 
         if (TryUpdateOverlay(hostId, in bounds))
         {
+            return;
+        }
+
+        if (surface is INativeHostLayerSurface { Layer: NativeHostLayer.InteractiveOverlay })
+        {
+            AttachUnderlayInternal(hostId, surface);
+            _ = TryUpdateOverlay(hostId, in bounds);
             return;
         }
 

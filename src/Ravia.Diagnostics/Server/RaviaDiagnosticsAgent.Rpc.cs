@@ -461,6 +461,8 @@ public sealed partial class RaviaDiagnosticsAgent
             m.DpiScale)
         {
             ActiveOverrideCount = _activeOverridePatches.Count,
+            LanEnabled = _lanEnabled,
+            LanHost = _lanEnabled ? _lanHost : null,
         };
     }
 
