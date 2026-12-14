@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Wave 4b (`E4b` / `M11f`) Implemented — awaiting fresh-context review & serial landing |
-| **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/buildTransitive/` (for `E4a` `M11b` CNG & Config Plugins after `M8`), `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/` (`llms.txt`), `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
-| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
+| **Status** | ✅ Waves 1–4B (`E1`–`E4b`, `c38e345` + `ravia add sqlite` `f160fcb`) Complete — next: **`M12` Production Web Wave 5C (`E5a`) & Wave 5D (`E5b`)** |
+| **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
+| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
 ---
@@ -29,7 +29,12 @@
   - Let apps omit `Platforms/{Desktop,iOS,Android}` completely: synthesize `obj/` Desktop/Web `Main`, iOS `AppDelegate`/`Main`, and Android `MainActivity` (auto-wiring `MauiEssentialsBridge.Init` & `OnRequestPermissionsResult`) from a single cross-platform `App.cs` whenever custom `Platforms/*` files are absent (`Platforms/` stays supported as an optional eject override).
   - Synthesize `obj/.../Info.plist` & `AndroidManifest.xml` from `<RaviaPermission Include="..." UsageDescription="..." />` and `<RaviaDeepLink Scheme="..." Host="..." />`, wire `buildTransitive` `<RaviaRequiredPermission>` contributors across `Ravia.*` plugins with compile-time `RAV060` validation on missing iOS `UsageDescription`s, and update `dotnet new ravia` to the clean `Platforms/`-free layout.
 - [x] **Wave 4b (`E4b` — `M11f`): `ravia add <feature>`, `ravia package ios|android`, `ravia routes --well-known` & LAN Wi-Fi QR Debug Pairing**
-  - Ship `ravia add <feature>` (installing version-matched `Ravia.*` NuGet packages + scaffolding `Use*()` & `<RaviaPermission>`), `ravia package ios` (signed `.ipa`) & `ravia package android` (signed `.aab`/`.apk`), `ravia routes --well-known` (`apple-app-site-association` + `assetlinks.json`), `ravia plugin codegen` CLI driver (wiring `B5`), and interactive `ravia run --watch` hotkeys (`t`/`i`/`r`/`s`) + ephemeral-token LAN Wi-Fi QR pairing for cable-free physical phone debugging.
+  - Ship `ravia add <feature>` (installing version-matched `Ravia.*` NuGet packages + scaffolding `Use*()` & `<RaviaPermission>`, plus `sqlite` added in `f160fcb`), `ravia package ios` (signed `.ipa`) & `ravia package android` (signed `.aab`/`.apk`), `ravia routes --well-known` (`apple-app-site-association` + `assetlinks.json`), `ravia plugin codegen` CLI driver (wiring `B5`), and interactive `ravia run --watch` hotkeys (`t`/`i`/`r`/`s`) + ephemeral-token LAN Wi-Fi QR pairing for cable-free physical phone debugging.
+- [ ] **Wave 5C (`E5a` — `M12e.1`): `dotnet new ravia --web`, `ravia add web|webgpu`, `ravia run -t web --watch` & `ravia package web`**
+  - Add `--web` option to `dotnet new ravia` (single-project & `--split` `.Web` head using `Ravia.App` CNG `Program.g.cs` + `wwwroot/index.html`), unlock `ravia add web` & `ravia add webgpu` in `AddFeatureCatalog`, polish `ravia run -t web --watch` (HTML/WebGPU renderer toggle + live diagnostics bridge), and ship `ravia package web` (trimmed WASM dist + Brotli/Gzip + optional PWA `manifest.webmanifest`/service worker + `COOP`/`COEP` headers + `ravia analyze-size --web`).
+- [ ] **Wave 5D (`E5b` — `M12e.2`): Live Chromium/Playwright Browser E2E (`make verify-web`), `Ravia.Web*` NuGet Packaging (`31 → 33+`) & Web Learn Guides *(closes `M12`)***
+  - Ship automated Playwright/Chromium browser E2E suite (`make verify-web`, runnable on macOS Metal WebGPU & Linux CI) verifying live `Ravia.Web` DOM/a11y/routing and `Ravia.WebGpu` canvas pixel output + `0 B` GC + `0%` idle CPU.
+  - Wire `Ravia.Web` & `Ravia.WebGpu` (plus any opt-in Web media/map packages from `D5b`) into `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh`, and publish production Web deployment Learn guides.
 
 ---
 
@@ -116,4 +121,29 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Mandatory Multi-Model Workflow (Wave 4b — Slice E4b / M11f: `ravia add`, `ravia package ios|android`, `ravia routes --well-known`, `ravia plugin codegen` & Wi-Fi QR Pairing):
 1. Run `plan-critique-loop` (`doc/plans/lane-e-w4b-cli-add-mobile-package-qr.plan.md`) with a contrasting model for `plan-critic`, covering `ravia add <feature>` (version-aligned NuGet + `Use*()` + `<RaviaPermission>` injection), `ravia package ios` (signed `.ipa`) & `ravia package android` (signed `.aab`/`.apk`), `ravia routes --well-known` (`apple-app-site-association` + `assetlinks.json` from `@page` metadata), `ravia plugin codegen` CLI driver over `B5`, and interactive `ravia run --watch` hotkeys + authenticated LAN Wi-Fi QR pairing in `Ravia.Diagnostics` (`#if DEBUG` only). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`<= 1,000` LOC, injectable process-runner unit tests), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E4b`, and stop for two-approval landing on `main`.
+```
+
+### Wave 5C Prompt (`E5a` — `M12e.1` `--web` Templates, `ravia add web|webgpu`, `ravia run -t web` & `ravia package web`)
+
+```text
+You are working as the **Lane E (Web CLI, Templates & Packaging)** agent in `.worktrees/lane-e` (Waves 5A–5B are merged on `main`). Sibling lanes `C5b` (`Ravia.RichText`/`Ravia.A2Ui`) and `D5b` (Web media/map adapters) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W5`), `src/Ravia.Cli/`, `templates/Ravia.Templates/`, and `doc/roadmap/lanes/lane-e-cli-packaging-devtools.md`.
+Strict Boundaries: edit ONLY `src/Ravia.Cli/`, `src/Ravia.App/`, `src/Ravia.Diagnostics/`, `templates/Ravia.Templates/`, `tests/Ravia.Tests/LaneEW5a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneEW5aSnippets.cs`, and this file.
+
+Mandatory Multi-Model Workflow (Wave 5C — Slice E5a / M12e.1: `--web` Templates, `ravia add web|webgpu`, `ravia run -t web` & `ravia package web`):
+1. Run `plan-critique-loop` (`doc/plans/lane-e-w5a-web-cli-templates-package.plan.md`) with a contrasting model for `plan-critic`, locking fork `W5` (`dotnet new ravia --web` for single-project & `--split`, unlocking `ravia add web` & `ravia add webgpu`, `ravia run -t web --watch` HTML/WebGPU modes + live diagnostics bridge, and `ravia package web` trimmed WASM dist + Brotli/Gzip + PWA manifest/SW + `COOP`/`COEP` headers + `ravia analyze-size --web`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`<= 1,000` LOC, zero warnings), verify with `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneEW5a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E5a`, and stop for serial landing on `main`.
+```
+
+### Wave 5D Prompt (`E5b` — `M12e.2` Live Browser E2E Suite, `Ravia.Web*` NuGet Packaging & Web Learn Guides)
+
+```text
+You are working as the **Lane E (Browser E2E & Web NuGet Close-Out)** agent in `.worktrees/lane-e` (Waves 5A–5C are merged on `main`).
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W6`), `tools/pack-nuget.sh`, `tools/verify-nuget-feed.sh`, and `doc/roadmap/lanes/lane-e-cli-packaging-devtools.md`.
+
+Mandatory Multi-Model Workflow (Wave 5D — Slice E5b / M12e.2: Live Browser E2E Suite, `Ravia.Web*` NuGet Packaging & Learn Guides — Closes `M12`):
+1. Run `plan-critique-loop` (`doc/plans/lane-e-w5b-web-e2e-and-nuget.plan.md`) with a contrasting model for `plan-critic`, locking fork `W6` (Playwright/Chromium browser E2E harness `make verify-web` testing live `Ravia.Web` DOM/a11y/routing + `Ravia.WebGpu` canvas pixel rendering + `0 B` GC + `0%` idle CPU, expanding `tools/pack-nuget.sh` / `publish-nuget.yml` / `tools/verify-nuget-feed.sh` for `Ravia.Web` + `Ravia.WebGpu` + any `D5b` Web packages, and production Web deployment Learn guides). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement, verify `make verify-web`, `make ci`, `make docs`, `make pack`, and `make verify-nuget`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E5b`, and stop for final landing on `main`.
 ```

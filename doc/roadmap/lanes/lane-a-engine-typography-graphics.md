@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–4 (`A1`–`A4` / `M11d`) Complete — landed on `main` |
-| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/` & `src/Ravia/Arena/FrameBuilderState.Images.cs` (for `A4` `M11d` `ThumbHash`/`TransitionMs` with `0` `ElementNode` ABI growth), `tests/Ravia.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
-| **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
+| **Status** | ✅ Waves 1–4 (`A1`–`A4` / `M11d`) Complete — next: **`M12` Production Web Wave 5A (`A5a`) & Wave 5B (`A5b`)** |
+| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
+| **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
 ---
@@ -27,6 +27,12 @@
 - [x] **Wave 4 (`A4` — `M11d`): Zero-GC `<Image>` `ThumbHash` / `BlurHash` Placeholders & First-Load Cross-Fade (`TransitionMs`)**
   - Add optional `ThumbHash`, `BlurHash`, and `TransitionMs` parameters to `<Image>` (`src/Ravia/Images/`, `ImageSlotTable`, `FrameBuilderState.Images.cs`) with **`0` `ElementNode` C-ABI struct size growth** (`ElementNode == 256 B` preserved).
   - Decode 28-byte `ThumbHash` / `BlurHash` strings directly into `stackalloc byte[32 * 32 * 4]` (< 50 µs, `0 B` GC) uploaded once per slot into `ImageCacheManager` via `ravia_image_upload_rgba8`, and drive an `AnimationPool` GPU cross-fade strictly when an async load transitions from `Loading` → `Ready` (skipping fade on synchronous warm LRU cache hits).
+- [ ] **Wave 5A (`A5a` — `M12a.1`): `Ravia.WebGpu` Real Glyph/Emoji Atlas, `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` Upload & Full Layout/Shader Parity**
+  - Replace the 1×1 fallback textures bound to `binding(2)` (glyph atlas), `binding(4)` (image shelf), `binding(6)` (emoji atlas), and `group(1) binding(0)` (standalone image) in `src/Ravia.WebGpu/` (`ravia-webgpu.js`, `IWebGpuBackend.cs`, `WebGpuInstanceEmitter.cs`) with real `OffscreenCanvas` OS-shaped HiDPI glyph/emoji rasterization and `createImageBitmap` → `copyExternalImageToTexture` bounded LRU image slots (`0 B` steady-state C# GC).
+  - Expand `WebGpuFlexLayout` & `WebGpuInstanceEmitter` for CSS Grid (`grid-cols-*`), `FlexWrap`, `ScrollView` clipping/offsets, `AspectRatio`, gradients, transforms, opacity, and reduced-transparency `BackdropFilter` degradation.
+- [ ] **Wave 5B (`A5b` — `M12a.2`): `Ravia.WebGpu` 2D `<Canvas>` Vector Draw-List, Full `<canvas>` Input/IME & Lifecycle Recovery**
+  - Render 2D `<Canvas>` draw-list commands (`CanvasPath`, strokes, fills, gradients, `DrawText`) in `Ravia.WebGpu`.
+  - Wire wheel/touch scroll physics, pointer capture/drag/pinch, keyboard focus + hidden `<input>`/`<textarea>` browser IME overlay for `<TextInput>`/`<TextArea>`, CSS cursors, `device.lost` recovery, and `document.visibilitychange` background VRAM purge (`0.0%` idle CPU).
 
 ---
 
@@ -101,4 +107,29 @@ Read `AGENTS.md`, `ravia-csharp`, `ravia-rust`, `plan-critique-loop`, `implement
 Mandatory Multi-Model Workflow (Wave 4 — Slice A4 / M11d: Zero-GC `<Image>` ThumbHash/BlurHash Placeholders & First-Load Cross-Fade):
 1. Run `plan-critique-loop` (`doc/plans/lane-a-w4-image-thumbhash-transitions.plan.md`) with a contrasting model for `plan-critic`, covering zero-GC `stackalloc byte[32 * 32 * 4]` ThumbHash & BlurHash decoders uploaded via `ravia_image_upload_rgba8`, `ImageSlotTable` async-vs-warm-hit tracking so synchronous LRU cache hits never flicker, `AnimationPool` GPU cross-fade (`TransitionMs`, respecting `AccessibilityPreferences.PrefersReducedMotion` & `0.0%` idle CPU once settled), and an interactive gallery showcase in `samples/Ravia.Samples.M2a2/`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC, `0` `ElementNode` size growth, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A4`, and stop for two-approval landing on `main`.
+```
+
+### Wave 5A Prompt (`A5a` — `M12a.1` `Ravia.WebGpu` Glyph/Emoji Atlas, Images & Full Layout/Shader Parity)
+
+```text
+You are working as the **Lane A (WebGPU Engine & Graphics)** agent in `.worktrees/lane-a` (`A1`–`A4` are merged on `main`). Sibling lanes `B6a` (`src/Ravia.Compiler/`, `src/Ravia.Web/Rendering/`) and `D5a` (`src/Ravia.Web/Bridges/`) may run concurrently; independent `Lane F` (`M10`) and separate `M9` (Windows/Linux) are non-blockers.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W1`), `src/Ravia.WebGpu/`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
+Strict Boundaries: edit ONLY `src/Ravia.WebGpu/`, `tests/Ravia.Web.Tests/LaneAW5a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW5aSnippets.cs`, and this file. Do NOT edit `src/Ravia.Web/`, `src/Ravia.Compiler/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
+
+Mandatory Multi-Model Workflow (Wave 5A — Slice A5a / M12a.1: `Ravia.WebGpu` Glyph/Emoji Atlas, Images & Layout/Shader Parity):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w5a-webgpu-atlas-images-layout.plan.md`) with a contrasting model for `plan-critic`, locking fork `W1` (`OffscreenCanvas` OS-shaped HiDPI glyph & color-emoji shelf atlas on `binding(2)`/`binding(6)` + `createImageBitmap` `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` upload on `binding(4)`/`group(1)` with bounded VRAM LRU) and full `WebGpuFlexLayout` / `WebGpuInstanceEmitter` parity (CSS Grid, `FlexWrap`, `ScrollView`, gradients, clips, transforms, opacity). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state C# GC, `<= 1,000` LOC per non-test file), verify with `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneAW5a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A5a`, and stop for serial landing on `main`.
+```
+
+### Wave 5B Prompt (`A5b` — `M12a.2` `Ravia.WebGpu` 2D `<Canvas>`, Full Input/IME & Lifecycle Recovery)
+
+```text
+You are working as the **Lane A (WebGPU Engine & Input)** agent in `.worktrees/lane-a` (`A5a` is merged on `main`). Sibling lanes `B6b` (`src/Ravia.Web/Rendering/`) and `C5a` (`src/Ravia.Controls/`, `src/Ravia.Navigation/`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md`, `src/Ravia.WebGpu/`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
+
+Mandatory Multi-Model Workflow (Wave 5B — Slice A5b / M12a.2: `Ravia.WebGpu` 2D `<Canvas>`, Full Input/IME & Lifecycle Recovery):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w5b-webgpu-canvas-input-ime.plan.md`) with a contrasting model for `plan-critic`, covering 2D `<Canvas>` vector draw-list rendering, wheel/touch scroll physics, pointer capture/drag/pinch, keyboard focus + hidden `<input>`/`<textarea>` browser IME overlay for `<TextInput>`/`<TextArea>`, CSS cursors, `device.lost` recovery, and `document.visibilitychange` background VRAM purge (`0.0%` idle CPU). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), verify with `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneAW5b`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A5b`, and stop for serial landing on `main`.
 ```

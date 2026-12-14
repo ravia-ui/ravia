@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–3 (`C1`–`C3b`, `a7f9c4b`) Complete — Ready for `M11` Wave 4 (`C4` / `M11a.2` `<Link>`/`<NavLink>` & `UseUniversalLinks()`, after `B4`) |
-| **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs` (new), `tests/Ravia.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
-| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
+| **Status** | ✅ Waves 1–4 (`C1`–`C4`, `23cd3cb`) Complete — next: **`M12` Production Web Wave 5B (`C5a`) & Wave 5C (`C5b`)** |
+| **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `src/Ravia.RichText/`, `src/Ravia.A2Ui/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs`, `tests/Ravia.Tests/LaneC*.cs`, `tests/Ravia.Web.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
+| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web*/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
 ---
@@ -28,6 +28,11 @@
   - Ship declarative `<Link>` / `<NavLink>` components in `Ravia.Navigation` / `Ravia.Controls` supporting both string paths and `B4`-generated typed routes (`To`, `Replace`, `ActiveClass`/`ExactMatch`, keyboard `Enter`/`Space` + `SemanticRole.Link` accessibility, and semantic `<a href>` rendering compatibility on `Ravia.Web`).
   - Add 1-line `UniversalLinkCoordinator` / `UseUniversalLinks()` in `Ravia.Navigation` auto-subscribing to `Ravia.Bridge.IDeepLinkService` (cold-start initial URI + live foreground deep links) and forwarding into `ShellNavigationController.NavigateDeepLinkAsync` / `NavigationController` with zero manual boilerplate.
   - **Converged (`lane/c-w4`):** `RouteTarget`, query-aware `0 B` `NavLinkPathMatcher`, `<Link>`/`<NavLink>` (`Text`/`Icon`/`ChildContent`/`ActiveContent`, WCAG-AA `Badge*` defaults, `44×44` touch targets, `CursorStyle.Pointer`, `AccessibilityRole.Link`, `ICanDeactivate`, `PreserveBranchStack`, `PreventDuplicatePush`), `NavigationController`/`ShellNavigationController` typed & deep-link overloads, `ShellNavHost` cascading `ShellNavigationController`, `DeepLinkRouteResolver`, `UniversalLinkCoordinator` + `inRegister`-guarded `UseUniversalLinks()`, `M4b` `/links-and-universal-links` showcase + `[RaviaPreview("M11a2LinksAndUniversalLinks")]` + `M11a2LinksAndUniversalLinksSelfCheck`, Learn guide & snippets. Plan: [`lane-c-w4-navlink-and-universal-links.plan.md`](../../plans/lane-c-w4-navlink-and-universal-links.plan.md). Review: 2 rounds dual-model + `spec-auditor` (`verdict: clear` / `spec_verdict: met`). Tests: `LaneCW4` + `Navigation` + `M11a` `39/39` PASS (`0 B` GC).
+- [ ] **Wave 5B (`C5a` — `M12c.1`): `Ravia.Controls` v1+v2 Semantic HTML/ARIA & `NavigationController` ↔ `BrowserHistoryBridge` Sync *(depends on `B6a`)***
+  - Deliver semantic HTML/ARIA (`role="grid"`, `tablist`, `combobox`, `slider`, `switch`, `dialog`) and keyboard navigation across `Ravia.Controls` (`<AdaptiveScaffold>`, `<SplitView>`, `<Tabs>`, `<DataGrid>`, `<SliverScrollView>`, pickers, menus, forms).
+  - Sync `NavigationController` / `ShellNavigationController` + `ICanDeactivate` cleanly with `BrowserHistoryBridge` (`pushState`/`replaceState`/`popstate`/`beforeunload`) and `<Link>`/`<NavLink>` on Web.
+- [ ] **Wave 5C (`C5b` — `M12c.2`): `Ravia.RichText` & `Ravia.A2Ui` Web Parity + Unified Web Showcase *(depends on `C5a` + `B6b`)***
+  - Bring `<RichTextEditor>` (`Ravia.RichText`) and `<A2UiSurface>` (`Ravia.A2Ui`) to full Web parity (semantic ARIA, keyboard/IME, `0 B` steady-state GC) and ship a unified interactive Web showcase (`samples/Ravia.Samples.M12.Web/` or upgraded `M7d.Web.Browser`) covering controls, routing, `<DataGrid>`, `<RichTextEditor>`, and `<A2UiSurface>`.
 
 ---
 
@@ -102,4 +107,29 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Mandatory Multi-Model Workflow (Wave 4 — Slice C4 / M11a.2: Declarative `<Link>` / `<NavLink>`, Typed Route Overloads & `UseUniversalLinks()`):
 1. Run `plan-critique-loop` (`doc/plans/lane-c-w4-navlink-and-universal-links.plan.md`) with a contrasting model for `plan-critic`, covering `<Link>` / `<NavLink>` (`To`, `Replace`, `ActiveClass`, `Exact`, `SemanticRole.Link`, keyboard activation, `ICanDeactivate` leave-guard respect, `0 B` steady-state GC), typed route overloads on `NavigationController` & `ShellNavigationController` matching `B4`'s generated `Routes.*` output, `UniversalLinkCoordinator` / `UseUniversalLinks` auto-binding `IDeepLinkService` (cold-start + foreground events) to `ShellNavigationController.NavigateDeepLinkAsync`, and an interactive showcase in `samples/Ravia.Samples.M4b/`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC, `0` `VisualLinter` issues, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `C4`, and stop for two-approval landing on `main`.
+```
+
+### Wave 5B Prompt (`C5a` — `M12c.1` `Ravia.Controls` v1+v2 Semantic HTML/ARIA & Navigation History Sync)
+
+```text
+You are working as the **Lane C (Web Controls & Navigation Parity)** agent in `.worktrees/lane-c` (Wave 5A `A5a`/`B6a`/`D5a` are merged on `main`). Sibling lanes `A5b` (`src/Ravia.WebGpu/`) and `B6b` (`src/Ravia.Web/Rendering/`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W3`), `src/Ravia.Controls/`, `src/Ravia.Navigation/`, and `doc/roadmap/lanes/lane-c-controls-richtext-scroll.md`.
+Strict Boundaries: edit ONLY `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `tests/Ravia.Tests/LaneCW5a*.cs`, `tests/Ravia.Web.Tests/LaneCW5a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneCW5aSnippets.cs`, and this file. Do NOT edit `src/Ravia.Web*/`, `src/Ravia.Compiler/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
+
+Mandatory Multi-Model Workflow (Wave 5B — Slice C5a / M12c.1: `Ravia.Controls` v1+v2 Semantic HTML/ARIA & Navigation History Sync):
+1. Run `plan-critique-loop` (`doc/plans/lane-c-w5a-web-controls-and-nav.plan.md`) with a contrasting model for `plan-critic`, locking fork `W3` (semantic HTML + ARIA roles & keyboard nav across `Ravia.Controls` v1+v2 including `<AdaptiveScaffold>`, `<SplitView>`, `<Tabs>`, `<DataGrid>`, `<SliverScrollView>`, pickers/forms/menus, plus `NavigationController`/`ShellNavigationController` + `ICanDeactivate` synced cleanly to `BrowserHistoryBridge` and `<Link>`/`<NavLink>`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), verify with `make test-lane`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `C5a`, and stop for serial landing on `main`.
+```
+
+### Wave 5C Prompt (`C5b` — `M12c.2` `Ravia.RichText` & `Ravia.A2Ui` Web Parity + Unified Web Showcase)
+
+```text
+You are working as the **Lane C (Web RichText, A2UI & Showcase)** agent in `.worktrees/lane-c` (`C5a` and Wave 5B are merged on `main`). Sibling lanes `D5b` (Web media/map adapters) and `E5a` (`--web` templates & `ravia package web`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md`, `src/Ravia.RichText/`, `src/Ravia.A2Ui/`, and `doc/roadmap/lanes/lane-c-controls-richtext-scroll.md`.
+
+Mandatory Multi-Model Workflow (Wave 5C — Slice C5b / M12c.2: `Ravia.RichText` & `Ravia.A2Ui` Web Parity + Unified Showcase):
+1. Run `plan-critique-loop` (`doc/plans/lane-c-w5b-web-richtext-a2ui-showcase.plan.md`) with a contrasting model for `plan-critic`, covering `<RichTextEditor>` and `<A2UiSurface>` full Web parity (`0 B` steady-state GC, ARIA) plus a unified interactive Web showcase combining controls, `@page` routing, `<DataGrid>`, `<RichTextEditor>`, `<A2UiSurface>`, and HTML vs WebGPU toggle. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `C5b`, and stop for serial landing on `main`.
 ```

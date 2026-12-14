@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–3 (`D1`–`D3c` / closes `M8`) Complete — next: `M11` Waves 4a–4c (`D4a`–`D4c`) |
-| **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.RichText/RichTextEditor*.cs` (strictly for the mobile IME overlay attachment seam in `D1`), `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/` (`M11g` `D4c`), `tools/Ravia.*NativeBuild.targets` & `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
-| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
+| **Status** | ✅ Waves 1–4D (`D1`–`D4c`, `c722866` — closes `M8` & `M11`) Complete — next: **`M12` Production Web Wave 5A (`D5a`) & Wave 5C (`D5b`)** |
+| **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, **`src/Ravia.Web/Bridges/`**, **`src/Ravia.Web/wwwroot/ravia-bridges.js`**, Web media/map adapters *(for `M12` Waves `5A`/`5C`)*, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.Maps/`, `src/Ravia.MapLibre/`, `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/`, `tools/Ravia.*NativeBuild.targets`, `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `tests/Ravia.Web.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
+| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.WebGpu/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.*`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
 ---
@@ -64,6 +64,10 @@
 - [x] **Wave 4c (`D4c` — `M11g`): Opt-In NativeAOT `Ravia.Sqlite` & Shared App-Group Storage**
   - Ship opt-in `IsAotCompatible=true` `src/Ravia.Sqlite` (`e_sqlite3` + compile-time row reader + `IRaviaObservable` table-change invalidation for `Observe(...)`, `0 B` steady-state render GC, `0 B` when unreferenced) plus `IAppDirectories.GetSharedContainerPath(string groupId)` for iOS/macOS App Groups & Android companion `WidgetKit` / `Glance` extensions.
   - **Converged (`lane/d-w4c`):** Opt-in `src/Ravia.Sqlite/` + `src/Ravia.Sqlite.Generators/` (`SourceGear.sqlite3 3.55.0` native-assets-only + `buildTransitive/Ravia.Sqlite.targets` pruning Apple `e_sqlite3` to `0 B`; pure `[LibraryImport]` + `[assembly: DisableRuntimeMarshalling]`; inline tagged union `SqliteParam` + `ISqlRowReader<TSelf>`; commit-consistent `[UnmanagedCallersOnly]` hooks + `SqliteLiveQuery<T>` `Sync()` + latched `ReadOnlySpan<T>` `0 B` steady-state render GC; `RSQL001`–`RSQL006` + Roslyn-tokenized `.ravia` `@code` scanner), `IAppDirectories.GetSharedContainerPath` + `RegisterDefaultIfMissing<TService>` across `Ravia.Bridge`, macOS, iOS (`IosAppDirectories`), Android (`AndroidAppDirectories`), and `MauiEssentials`, `M8c2a` Tab 7 `SqliteLab` (`--tab=sqlite --smoke-check` `0 B` GC / `0` idle frames / `39.92 MiB`), `M2c.Shared` Tab 6 `MediaLabSqlite` (`M2c.iOS` `0 B` `e_sqlite3.a` & `M2c.Android` `.apk` `libe_sqlite3.so` `0x4000` 16 KB ELF), Learn guide & snippets. Plan: [`lane-d-w4c-sqlite-and-app-groups.plan.md`](../../plans/lane-d-w4c-sqlite-and-app-groups.plan.md). Review: 2 rounds dual-model (`neon-r2` + `carbon-r2` 0 critical/high) + `spec-auditor` (`spec_verdict: met`).
+- [ ] **Wave 5A (`D5a` — `M12d.1`): Full `Ravia.Bridge` Browser Parity & Browser Persistence (`src/Ravia.Web/Bridges/`)**
+  - Implement zero-`IJSRuntime` `[JSImport]` browser adapters for `IWebAuthenticator` (OIDC PKCE popup/redirect + `history.replaceState` URL scrubber), `IBiometrics` (WebAuthn `navigator.credentials`), `IFileDialog` (File System Access API + `<input type="file">` fallback), `IShare`, `IGeolocation`, `IPreferences` (`localStorage`), `ISecureStore` & `IRestorationState` (`sessionStorage`/IndexedDB), `IConnectivity`, `IWakelock`, `INotifications`, `IDeepLinkService`, and `IAppDirectories` (plus `Ravia.Sqlite` OPFS/WASM guidance).
+- [ ] **Wave 5C (`D5b` — `M12d.2`): Opt-In Production Web Media & Map Adapters (`Video`, `MapLibre`, `Audio`, `Camera`)**
+  - Ship trim-safe opt-in Web adapters (`UseWebVideo`, `UseWebMapLibre`, `UseWebAudio`, `UseWebCamera`): HTML5 `<video>` + HLS/PiP/`MediaSession`, `Ravia.MapLibre` (`maplibre-gl` JS bridge matching `M5c.3` camera/GeoJSON/clustering/popups/events), `Ravia.Audio` Web Audio `AudioContext` SFX pools + `MediaRecorder` mic, and `Ravia.Camera` `getUserMedia` + `BarcodeDetector` (`0 B` when unused).
 
 ---
 
@@ -174,4 +178,29 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Mandatory Multi-Model Workflow (Wave 4c — Slice D4c / M11g: Opt-In NativeAOT `Ravia.Sqlite` & Shared App-Group Storage):
 1. Run `plan-critique-loop` (`doc/plans/lane-d-w4c-sqlite-and-app-groups.plan.md`) with a contrasting model for `plan-critic`, covering NativeAOT-clean `Ravia.Sqlite` (`IsAotCompatible=true`, zero reflection, parameterized UTF-8 bindings, `[RaviaSqlRow]` or span reader, table-keyed `IRaviaObservable` invalidation for `Observe(...)` at `0 B` render GC), `IAppDirectories.GetSharedContainerPath(string groupId)` across macOS/iOS App Groups & Android, and an offline-first sample + WidgetKit/Glance companion data-sharing Learn guide. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` when unreferenced, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D4c`, and stop for two-approval landing on `main`.
+```
+
+### Wave 5A Prompt (`D5a` — `M12d.1` Full `Ravia.Bridge` Browser Parity & Storage)
+
+```text
+You are working as the **Lane D (Browser Platform Bridges & Storage)** agent in `.worktrees/lane-d` (`D1`–`D4c` are merged on `main`). Sibling lanes `A5a` (`src/Ravia.WebGpu/`) and `B6a` (`src/Ravia.Compiler/`, `src/Ravia.Web/Rendering/`) may run concurrently; independent `Lane F` (`M10`) and separate `M9` (Windows/Linux) are non-blockers.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W7`), `src/Ravia.Web/Bridges/`, `src/Ravia.Web/wwwroot/ravia-bridges.js`, and `doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md`.
+Strict Boundaries: edit ONLY `src/Ravia.Web/Bridges/`, `src/Ravia.Web/wwwroot/ravia-bridges.js`, `tests/Ravia.Web.Tests/LaneDW5a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneDW5aSnippets.cs`, and this file. Do NOT edit `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.WebGpu/`, `src/Ravia.Compiler/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
+
+Mandatory Multi-Model Workflow (Wave 5A — Slice D5a / M12d.1: Full `Ravia.Bridge` Browser Parity & Storage):
+1. Run `plan-critique-loop` (`doc/plans/lane-d-w5a-web-bridges-parity.plan.md`) with a contrasting model for `plan-critic`, locking fork `W7` (`[JSImport]` browser adapters for `IWebAuthenticator` OIDC PKCE + URL scrubber, WebAuthn `IBiometrics`, `IFileDialog`, `IShare`, `IGeolocation`, `IPreferences`/`ISecureStore`/`IRestorationState`, `IConnectivity`, `IWakelock`, `INotifications`, `IDeepLinkService`, `IAppDirectories` with full headless mockability and `0 B` trim overhead when unused). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), verify with `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneDW5a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D5a`, and stop for serial landing on `main`.
+```
+
+### Wave 5C Prompt (`D5b` — `M12d.2` Opt-In Web Media & Map Adapters)
+
+```text
+You are working as the **Lane D (Web Media & MapLibre Adapters)** agent in `.worktrees/lane-d` (Waves 5A–5B are merged on `main`). Sibling lanes `C5b` (`Ravia.RichText`/`Ravia.A2Ui`) and `E5a` (`Ravia.Cli`/`templates/`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W4`), `samples/Ravia.Samples.M7d.Web/WebMediaAdapters.cs`, and `doc/roadmap/lanes/lane-d-hosts-bridges-plugins.md`.
+
+Mandatory Multi-Model Workflow (Wave 5C — Slice D5b / M12d.2: Opt-In Web `<Video>`, `Ravia.MapLibre`, `Ravia.Audio` & `Ravia.Camera` Adapters):
+1. Run `plan-critique-loop` (`doc/plans/lane-d-w5b-web-media-and-maplibre.plan.md`) with a contrasting model for `plan-critic`, locking fork `W4` (trim-safe opt-in `UseWebVideo`, `UseWebMapLibre` over `maplibre-gl` matching `M5c.3`, `UseWebAudio` over Web Audio `AudioContext` + `MediaRecorder`, and `UseWebCamera` over `getUserMedia` + `BarcodeDetector`, keeping unused stacks at `0 B` WASM overhead). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D5b`, and stop for serial landing on `main`.
 ```

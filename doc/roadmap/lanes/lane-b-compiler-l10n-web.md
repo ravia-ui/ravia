@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–5 (`B1`–`B5`) Complete |
-| **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.App/buildTransitive/Ravia.App.targets` (for `InvariantGlobalization` default), new `src/Ravia.Web*/` (Wave 3), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
-| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
+| **Status** | ✅ Waves 1–5 (`B1`–`B5`) Complete — next: **`M12` Production Web Wave 5A (`B6a`) & Wave 5B (`B6b`)** |
+| **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.{js,css}`, `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Web.Tests/LaneB*.cs`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
+| **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.WebGpu/` *(owned by Lane A in `M12`)*, `src/Ravia.Web/Bridges/` & `ravia-bridges.js` *(owned by Lane D in `M12`)*, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
 ---
@@ -28,6 +28,11 @@
   - Emit strongly-typed static `Routes.*` navigation builder methods (`Routes.NoteInspectorPage(int noteId, string? tag = null)`), compile-time `RAV061` route-literal & duplicate-pattern diagnostics, and `Ravia.LanguageServer` completion/hover.
 - [x] **Wave 5 (`B5` — `M11e` Compiler Half): `[RaviaNativeModule]` Roslyn C#↔Swift/Kotlin Marshal & Stub Source Generator**
   - Emit NativeAOT-safe `[LibraryImport]` P/Invokes, UTF-8 span marshaling, pooled zero-GC `ManualResetValueTaskSourceCore<T>` `[UnmanagedCallersOnly]` async callback slots, Apple `@rpath` `NativeLibrary.SetDllImportResolver` boilerplate, and cached Android JNI method-ID bindings from safe `[RaviaNativeModule]` partial C# declarations, plus Swift `protocol`/`@_cdecl` & Kotlin `@JvmStatic` stub emitters consumed by `ravia plugin codegen`.
+- [ ] **Wave 5A (`B6a` — `M12b.1`): `Ravia.Compiler` Compile-Time Tree-Shaken Web CSS Emitter, `@theme`/`<RaviaFont>` & SPA `<Link>`/`<NavLink>`**
+  - Emit deterministic, zero-Node tree-shaken `ravia-generated.css` from `Ravia.Compiler` when `Ravia.Web` is referenced—covering every used Tailwind token (`sm:`–`xl:` `@media`, custom `@theme` variables from `ravia.theme.json`, `/opacity`, `bg-[#...]`, RTL logical `ps-*`/`pe-*`/`ms-*`/`me-*`, per-side borders, `grid-cols-*`, gradients, `rotate-*`, `blur-*`, `animate-*`, and `<RaviaFont>` `@font-face`).
+  - Resolve `asset://{PackageId}/...` static web asset URLs zero-reflection and emit `<a href>` SPA interception for `<Link>`/`<NavLink>` wired to `IBrowserHistory` without full page reloads.
+- [ ] **Wave 5B (`B6b` — `M12b.2`): `Ravia.Web` Full DOM Parity (`ViewportInfo`, `AccessibilityPreferences`, Top-Layer, `<RichText>` & `<Virtualize>`)**
+  - Wire `ResizeObserver` → cascaded `ViewportInfo` / `BreakpointEpoch`, `matchMedia` (`prefers-color-scheme`/`reduced-motion`/`reduced-transparency`/`contrast`) → `AccessibilityPreferences` (`O(1)` theme updates), native Top-Layer / CSS Anchor Positioning for `<Popover>`/`<Tooltip>`/`<Dialog>`/`<BottomSheet>`, `<RichText>`/`<SelectionArea>`, DOM `<Virtualize>` scroll windowing, and wheel/contextmenu/pointer/focus/drag-and-drop event delegation.
 
 ---
 
@@ -114,4 +119,29 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Mandatory Multi-Model Workflow (Wave 5 — Slice B5 / M11e Compiler Half: `[RaviaNativeModule]` Swift/Kotlin Bridge Generator):
 1. Run `plan-critique-loop` (`doc/plans/lane-b-w5-native-module-generator.plan.md`) with a contrasting model for `plan-critic`, covering `[RaviaNativeModule]` partial interface/class syntax, sync + async `ValueTask<T>` + streaming callback generation (pooled zero-GC `ManualResetValueTaskSourceCore<T>` + `[UnmanagedCallersOnly]`), UTF-8/blittable marshaling, Apple `@rpath` `SetDllImportResolver` synthesis, cached Android JNI bindings, and deterministic Swift `protocol`/`@_cdecl` & Kotlin `@JvmStatic` stub emitters. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state callback GC, zero trim/AOT warnings, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `B5`, and stop for two-approval landing on `main`.
+```
+
+### Wave 5A Prompt (`B6a` — `M12b.1` Compile-Time Tree-Shaken Web CSS Emitter, `@theme`/`<RaviaFont>` & SPA `<Link>`/`<NavLink>`)
+
+```text
+You are working as the **Lane B (Compiler & `Ravia.Web` Core)** agent in `.worktrees/lane-b` (`B1`–`B5` are merged on `main`). Sibling lanes `A5a` (`src/Ravia.WebGpu/`) and `D5a` (`src/Ravia.Web/Bridges/`, `ravia-bridges.js`) may run concurrently; independent `Lane F` (`M10`) and separate `M9` (Windows/Linux) are non-blockers.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W2`), `src/Ravia.Compiler/`, `src/Ravia.Web/Rendering/`, and `doc/roadmap/lanes/lane-b-compiler-l10n-web.md`.
+Strict Boundaries: edit ONLY `src/Ravia.Compiler/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.{js,css}`, `tests/Ravia.Compiler.Tests/`, `tests/Ravia.Web.Tests/LaneBW6a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneBW6aSnippets.cs`, and this file. Do NOT edit `src/Ravia.WebGpu/`, `src/Ravia.Web/Bridges/`, `src/Ravia.Web/wwwroot/ravia-bridges.js`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
+
+Mandatory Multi-Model Workflow (Wave 5A — Slice B6a / M12b.1: Compile-Time Tree-Shaken Web CSS, `@theme`/`<RaviaFont>` & SPA `<Link>`/`<NavLink>`):
+1. Run `plan-critique-loop` (`doc/plans/lane-b-w6a-web-css-and-spa-links.plan.md`) with a contrasting model for `plan-critic`, locking fork `W2` (zero-Node compile-time tree-shaken `ravia-generated.css` covering every used Tailwind token, `sm:`–`xl:`, custom `@theme` tokens, `/opacity`, `bg-[#...]`, RTL logical utilities, per-side borders, `grid-cols-*`, gradients, transitions, `<RaviaFont>` `@font-face`), `asset://{PackageId}/...` static web asset resolution, and `<Link>`/`<NavLink>` `<a href>` SPA History interception. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC per non-test file), verify with `make test-lane PROJECT=tests/Ravia.Compiler.Tests/Ravia.Compiler.Tests.csproj` & `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneBW6a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `B6a`, and stop for serial landing on `main`.
+```
+
+### Wave 5B Prompt (`B6b` — `M12b.2` `Ravia.Web` Full DOM Parity)
+
+```text
+You are working as the **Lane B (`Ravia.Web` DOM Runtime)** agent in `.worktrees/lane-b` (`B6a` is merged on `main`). Sibling lanes `A5b` (`src/Ravia.WebGpu/`) and `C5a` (`src/Ravia.Controls/`, `src/Ravia.Navigation/`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/wwwroot/ravia-web.js`, and `doc/roadmap/lanes/lane-b-compiler-l10n-web.md`.
+
+Mandatory Multi-Model Workflow (Wave 5B — Slice B6b / M12b.2: `Ravia.Web` Full DOM, Responsive, Top-Layer & Virtualization Parity):
+1. Run `plan-critique-loop` (`doc/plans/lane-b-w6b-web-dom-parity.plan.md`) with a contrasting model for `plan-critic`, covering `ResizeObserver` → `ViewportInfo`/`BreakpointEpoch`, `matchMedia` → `AccessibilityPreferences`/`SystemColorScheme`, Top-Layer & CSS Anchor Positioning for `<Popover>`/`<Tooltip>`/`<Dialog>`/`<BottomSheet>`, `<RichText>`/`<SelectionArea>`, DOM `<Virtualize>` scroll windowing, and wheel/contextmenu/pointer/focus/drag-drop delegation (`0 B` steady-state GC). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), verify with `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneBW6b`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `B6b`, and stop for serial landing on `main`.
 ```
