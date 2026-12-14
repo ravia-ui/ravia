@@ -155,6 +155,7 @@ public abstract partial class AndroidRaviaActivity : Activity
         {
             RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
             RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
@@ -173,6 +174,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             {
                 rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
                 rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+                rbs.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
                 RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
             }
         }
@@ -181,6 +183,7 @@ public abstract partial class AndroidRaviaActivity : Activity
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, this));
+            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(this));
             RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
             _bridge = bridgeServices;
         }

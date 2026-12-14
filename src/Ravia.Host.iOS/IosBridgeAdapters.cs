@@ -407,6 +407,7 @@ public static class IosAppBuilderExtensions
             services.RegisterOrUpdateDefault<IPrintService>(() => new IosPrintService(hostContext));
             services.RegisterOrUpdateDefault<IBiometrics>(() => new IosBiometrics(hostContext));
             services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+            services.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
             services.RegisterIosRestoration(hostContext);
             services.RegisterIosBackgroundTasks();
             if (hostContext.TryGetHostExtension<IDeepLinkHostSource>(out IDeepLinkHostSource? deepLinkSource))

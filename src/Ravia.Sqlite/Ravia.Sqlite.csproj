@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ravia.Sqlite</AssemblyName>
+    <RootNamespace>Ravia.Sqlite</RootNamespace>
+    <PackageId>Ravia.Sqlite</PackageId>
+    <Description>Opt-in, NativeAOT-first, zero-reflection SQLite persistence for Ravia UI with compile-time [RaviaSqlRow] readers and commit-consistent IRaviaObservable table invalidation.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Ravia/Ravia.csproj" />
+    <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
+    <!-- Native-assets-only SQLite 3.55.0 (zero managed DLLs, zero ILLink warnings, 16 KB ELF aligned on android-arm64; Apple hosts load OS /usr/lib/libsqlite3.dylib). -->
+    <PackageReference Include="SourceGear.sqlite3" PrivateAssets="none" />
+    <ProjectReference Include="../Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+    <InternalsVisibleTo Include="Ravia.Tests" />
+  </ItemGroup>
+
+  <Import Project="buildTransitive/Ravia.Sqlite.targets" />
+
+  <ItemGroup>
+    <None Include="buildTransitive/Ravia.Sqlite.targets" Pack="true" PackagePath="buildTransitive" />
+    <None Include="buildTransitive/Ravia.Sqlite.targets" Pack="true" PackagePath="build" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RaviaSkipAnalyzers)' != 'true'">
+    <None Include="../Ravia.Sqlite.Generators/bin/$(Configuration)/netstandard2.0/Ravia.Sqlite.Generators.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
+  </ItemGroup>
+</Project>

@@ -53,6 +53,10 @@ internal sealed class MacOsAppDirectories : IAppDirectories
     public bool TrySetExcludeFromBackup(string path, bool exclude) =>
         MacOsWindowBackend.TrySetExcludeFromBackupCore(path, exclude);
 
+    [ExcludeFromCodeCoverage]
+    public string? GetSharedContainerPath(string groupId) =>
+        MacOsWindowBackend.TryGetSharedContainerPathCore(groupId);
+
     internal static string SanitizeFolderSegment(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))

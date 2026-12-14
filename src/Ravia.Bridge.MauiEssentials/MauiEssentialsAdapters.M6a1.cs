@@ -47,6 +47,33 @@ internal sealed class MauiEssentialsAppDirectories : IAppDirectories
         return false;
 #endif
     }
+
+    public string? GetSharedContainerPath(string groupId)
+    {
+        if (!AppDirectoryGroupId.TryValidate(groupId, out string normalized))
+        {
+            return null;
+        }
+
+#if IOS
+        using Foundation.NSUrl? url = Foundation.NSFileManager.DefaultManager.GetContainerUrl(normalized);
+        string? path = url?.Path;
+        return string.IsNullOrWhiteSpace(path) ? null : path;
+#elif ANDROID
+        string? baseDir = global::Android.App.Application.Context.NoBackupFilesDir?.AbsolutePath
+            ?? FileSystem.AppDataDirectory;
+        if (string.IsNullOrWhiteSpace(baseDir))
+        {
+            return null;
+        }
+
+        string sharedPath = Path.Combine(baseDir, "ravia-shared", normalized);
+        Directory.CreateDirectory(sharedPath);
+        return sharedPath;
+#else
+        return null;
+#endif
+    }
 }
 
 internal sealed class MauiEssentialsWebAuthenticator : IWebAuthenticator

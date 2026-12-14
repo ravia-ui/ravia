@@ -1,0 +1,35 @@
+<Project>
+  <!--
+    Apple hosts (macOS, iOS, MacCatalyst) load the OS-shipped /usr/lib/libsqlite3.dylib
+    directly from the dyld shared cache (0 B bundle overhead, SQLite 3.54+, WAL/FTS5/JSON1).
+    Prune SourceGear.sqlite3's unused Apple binaries (libe_sqlite3.dylib and ios/iossimulator
+    e_sqlite3.a) so Apple builds and NativeAOT bundles carry 0 B of third-party SQLite binaries
+    while Android (16 KB ELF libe_sqlite3.so), Linux, and Windows retain bundled e_sqlite3.
+  -->
+  <Target Name="_RaviaSqlitePruneAppleNativeAssets"
+          AfterTargets="ResolvePackageAssets"
+          BeforeTargets="ResolveAssemblyReferences;AssignTargetPaths;GetCopyToOutputDirectoryItems">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)"
+                            Condition="('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'libe_sqlite3.dylib') or ('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'e_sqlite3.a' and !$([System.String]::Copy('%(NativeCopyLocalItems.FullPath)').Contains('browser-wasm')))" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="('%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'libe_sqlite3.dylib') or ('%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'e_sqlite3.a' and !$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.FullPath)').Contains('browser-wasm')))" />
+      <RuntimeCopyLocalItems Remove="@(RuntimeCopyLocalItems)"
+                             Condition="('%(RuntimeCopyLocalItems.Filename)%(RuntimeCopyLocalItems.Extension)' == 'libe_sqlite3.dylib') or ('%(RuntimeCopyLocalItems.Filename)%(RuntimeCopyLocalItems.Extension)' == 'e_sqlite3.a' and !$([System.String]::Copy('%(RuntimeCopyLocalItems.FullPath)').Contains('browser-wasm')))" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="('%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)' == 'libe_sqlite3.dylib') or ('%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)' == 'e_sqlite3.a' and !$([System.String]::Copy('%(ReferenceCopyLocalPaths.FullPath)').Contains('browser-wasm')))" />
+      <NativeReference Remove="@(NativeReference)"
+                       Condition="('%(NativeReference.Filename)%(NativeReference.Extension)' == 'libe_sqlite3.dylib') or ('%(NativeReference.Filename)%(NativeReference.Extension)' == 'e_sqlite3.a' and !$([System.String]::Copy('%(NativeReference.FullPath)').Contains('browser-wasm')))" />
+      <_NativeLibrary Remove="@(_NativeLibrary)"
+                      Condition="('%(_NativeLibrary.Filename)%(_NativeLibrary.Extension)' == 'libe_sqlite3.dylib') or ('%(_NativeLibrary.Filename)%(_NativeLibrary.Extension)' == 'e_sqlite3.a' and !$([System.String]::Copy('%(_NativeLibrary.FullPath)').Contains('browser-wasm')))" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_RaviaSqlitePruneApplePublishedAssets"
+          AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="('%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libe_sqlite3.dylib') or ('%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'e_sqlite3.a' and !$([System.String]::Copy('%(ResolvedFileToPublish.FullPath)').Contains('browser-wasm')))" />
+    </ItemGroup>
+  </Target>
+</Project>

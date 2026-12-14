@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Deterministic multi-RID NuGet packager and .nupkg manifest/payload auditor for Ravia UI.
 # Builds Release ravia_native binaries (osx-arm64, iOS dual-slice static XCFramework, Android arm64-v8a),
-# packs the explicit 30-package suite (+2 each with --include-camera / --include-audio / --include-webview /
+# packs the explicit 31-package suite (+2 each with --include-camera / --include-audio / --include-webview /
 # --include-billing / --include-push, +5 with --include-three), and verifies every .nupkg.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -220,10 +220,13 @@ fi
 echo "=== Building Release Ravia.A2Ui.Generators analyzer (embedded in Ravia.A2Ui) ==="
 dotnet build "${REPO_ROOT}/src/Ravia.A2Ui.Generators/Ravia.A2Ui.Generators.csproj" -c Release -nr:false -p:Version="${VERSION}" -p:NuGetAudit=false
 
+echo "=== Building Release Ravia.Sqlite.Generators analyzer (embedded in Ravia.Sqlite) ==="
+dotnet build "${REPO_ROOT}/src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj" -c Release -nr:false -p:Version="${VERSION}" -p:NuGetAudit=false
+
 echo "=== Cleaning output directory ${OUTPUT_ABS} ==="
 rm -f "${OUTPUT_ABS}"/*.nupkg "${OUTPUT_ABS}"/*.snupkg
 
-# Explicit 30-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
+# Explicit 31-package default manifest (never dotnet pack RaviaUi.slnx, avoiding samples).
 PROJECTS=(
   "src/Ravia.Bridge/Ravia.Bridge.csproj"
   "src/Ravia/Ravia.csproj"
@@ -247,6 +250,7 @@ PROJECTS=(
   "src/Ravia.A2Ui/Ravia.A2Ui.csproj"
   "src/Ravia.A2Ui.Video/Ravia.A2Ui.Video.csproj"
   "src/Ravia.RichText/Ravia.RichText.csproj"
+  "src/Ravia.Sqlite/Ravia.Sqlite.csproj"
   "src/Ravia.Rust/Ravia.Rust.csproj"
   "src/Ravia.Camera/Ravia.Camera.csproj"
   "src/Ravia.Audio/Ravia.Audio.csproj"
@@ -389,6 +393,7 @@ expected_ids = {
     "Ravia.A2Ui",
     "Ravia.A2Ui.Video",
     "Ravia.RichText",
+    "Ravia.Sqlite",
     "Ravia.Rust",
     "Ravia.Camera",
     "Ravia.Audio",
@@ -509,6 +514,10 @@ assert "buildTransitive/Ravia.MapLibre.targets" in ml_names, ml_names
 
 a2ui_names, _ = load_pkg("Ravia.A2Ui")
 assert "analyzers/dotnet/cs/Ravia.A2Ui.Generators.dll" in a2ui_names, a2ui_names
+
+sqlite_names, _ = load_pkg("Ravia.Sqlite")
+assert "analyzers/dotnet/cs/Ravia.Sqlite.Generators.dll" in sqlite_names, sqlite_names
+assert "buildTransitive/Ravia.Sqlite.targets" in sqlite_names, sqlite_names
 
 cli_names, _ = load_pkg("Ravia.Cli")
 cli_dylibs = [n for n in cli_names if n.endswith("libravia_native.dylib")]

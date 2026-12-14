@@ -1,0 +1,25 @@
+@namespace Ravia.Samples.M2c.Shared
+@using Ravia
+@using Ravia.Sqlite
+
+<Col Class="w-full flex-1 min-h-0 gap-2" AriaLabel="Mobile SQLite Lab">
+    <Text Class="text-xs font-semibold text-primary truncate">@($"Ravia.Sqlite {_version} · notes={SyncNoteCount()} · notifies={NotifyCount}")</Text>
+    <Text Class="text-xs text-secondary truncate">@($"Shared container: {_containerStatus}")</Text>
+    <Row Class="shrink-0 items-center gap-2">
+        <Button OnClick="@AddNote" AriaLabel="Add Mobile SQLite Note"
+                Class="shrink-0 px-3 h-11 bg-accent rounded-lg text-xs font-semibold text-white">Add note</Button>
+        <Button OnClick="@ClearNotes" AriaLabel="Clear Mobile SQLite Notes"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Clear</Button>
+        <Button OnClick="@SimulateExternalRefresh" AriaLabel="Refresh External WAL"
+                Class="shrink-0 px-3 h-11 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Sync WAL</Button>
+    </Row>
+    <Col Class="flex-1 min-h-0 gap-2 p-2 rounded-xl bg-surface-elevated border border-subtle">
+        @foreach (MobileSqliteNote note in NoteRows)
+        {
+            <Row @key="@note.Id" Class="h-9 shrink-0 items-center justify-between px-3 rounded-lg bg-surface border border-subtle">
+                <Text Class="text-xs text-primary truncate">@($"#{note.Id} · {note.Body}")</Text>
+                <Text Class="text-xs text-secondary shrink-0">@(note.Pinned ? "Pinned" : "Note")</Text>
+            </Row>
+        }
+    </Col>
+</Col>

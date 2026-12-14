@@ -76,6 +76,28 @@ public sealed partial class RaviaBridgeServices
     }
 
     /// <summary>
+    /// Registers a concrete fallback default <paramref name="instance"/> for <typeparamref name="TService"/>
+    /// only if no default, service, or override is already registered for <typeparamref name="TService"/>.
+    /// </summary>
+    public void RegisterDefaultIfMissing<TService>(TService instance, bool ownsLifetime = true)
+        where TService : class
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        SetSlot(ServiceSlot<TService>.Index, typeof(TService), instance, factory: null, ownsLifetime, mode: RegistrationMode.DefaultIfMissing);
+    }
+
+    /// <summary>
+    /// Registers a strictly lazy fallback default <paramref name="factory"/> for <typeparamref name="TService"/>
+    /// only if no default, service, or override is already registered for <typeparamref name="TService"/>.
+    /// </summary>
+    public void RegisterDefaultIfMissing<TService>(Func<TService> factory, bool ownsLifetime = true)
+        where TService : class
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        SetSlot(ServiceSlot<TService>.Index, typeof(TService), instance: null, factory, ownsLifetime, mode: RegistrationMode.DefaultIfMissing);
+    }
+
+    /// <summary>
     /// Explicitly overrides <typeparamref name="TService"/> with <paramref name="instance"/> (<c>IsOverride = true</c>),
     /// taking precedence over host defaults and user DI container registrations (e.g., for deterministic E2E test fakes).
     /// Disposes any previously instantiated owned <see cref="IDisposable"/> service when replacing.
@@ -402,6 +424,7 @@ public sealed partial class RaviaBridgeServices
         StrictNew = 0,
         DefaultLayer = 1,
         ExplicitOverride = 2,
+        DefaultIfMissing = 3,
     }
 
     private void SetSlot(
@@ -426,6 +449,11 @@ public sealed partial class RaviaBridgeServices
                 {
                     throw new InvalidOperationException(
                         $"Service '{serviceType.FullName}' is already registered on this RaviaBridgeServices. Use ReplaceService or RegisterOrUpdateDefault instead.");
+                }
+
+                if (mode == RegistrationMode.DefaultIfMissing)
+                {
+                    return;
                 }
 
                 if (mode == RegistrationMode.DefaultLayer && meta.IsOverride)

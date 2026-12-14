@@ -15,6 +15,7 @@
   <Import Project="../../src/Ravia.Audio.Apple/buildTransitive/Ravia.Audio.Apple.targets" />
   <Import Project="../../src/Ravia.Billing.Apple/buildTransitive/Ravia.Billing.Apple.targets" />
   <Import Project="../../src/Ravia.PushNotifications.Apple/buildTransitive/Ravia.PushNotifications.Apple.targets" />
+  <Import Project="../../src/Ravia.Sqlite/buildTransitive/Ravia.Sqlite.targets" />
 
   <ItemGroup>
     <ProjectReference Include="../../src/Ravia.Host.iOS/Ravia.Host.iOS.csproj" />

@@ -61,6 +61,12 @@ public partial class MediaLabPage
         StateHasChanged();
     }
 
+    private void ShowSqlite()
+    {
+        _tab = 6;
+        StateHasChanged();
+    }
+
     private void GoBack() => _web.GoBack();
 
     private void Reload() => _web.Reload();

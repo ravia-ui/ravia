@@ -34,6 +34,13 @@ public sealed class UnsupportedAppDirectories : IAppDirectories
         _ = exclude;
         return false;
     }
+
+    /// <inheritdoc />
+    public string? GetSharedContainerPath(string groupId)
+    {
+        _ = groupId;
+        return null;
+    }
 }
 
 /// <summary>Allocation-free fallback <see cref="IWebAuthenticator"/> for unsupported or headless hosts.</summary>

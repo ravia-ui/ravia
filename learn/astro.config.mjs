@@ -123,6 +123,7 @@ export default defineConfig({
             { label: 'Phase-2 Web (Ravia.Web & Ravia.WebGpu)', slug: 'guides/web-and-webgpu' },
             { label: 'Platform bridge (Ravia.Bridge)', slug: 'fundamentals/platform-bridge' },
             { label: 'Core OS Bridges, Multi-Window & A11y v2', slug: 'guides/core-bridges-multiwindow-and-a11y' },
+            { label: 'SQLite & Shared App-Group Containers', slug: 'guides/sqlite-and-shared-containers' },
             { label: 'Plugins, App Builder & Host Hooks', slug: 'fundamentals/plugins-and-app-builder' },
             { label: 'Federated Native Plugins, Camera & RichText', slug: 'fundamentals/federated-native-plugins' },
             { label: 'Rust FFI & MSBuild-Cargo (Ravia.Rust)', slug: 'fundamentals/rust-ffi' },

@@ -380,6 +380,7 @@ public static class AndroidAppBuilderExtensions
                 services.RegisterOrUpdateDefault<INotifications>(() => new AndroidNotifications(hostContext, androidHooks));
                 services.RegisterOrUpdateDefault<IBiometrics>(() => new AndroidBiometrics(hostContext, () => androidHooks.CurrentActivity));
                 services.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new AndroidAccessibilityAnnouncer(hostContext, androidHooks.CurrentActivity));
+                services.RegisterDefaultIfMissing<IAppDirectories>(() => new AndroidAppDirectories(androidHooks.CurrentActivity));
                 services.RegisterAndroidBackgroundTasks(androidHooks.CurrentActivity);
             }
 

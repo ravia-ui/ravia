@@ -325,6 +325,67 @@ internal sealed unsafe partial class MacOsWindowBackend
     }
 
     [ExcludeFromCodeCoverage]
+    internal static string? TryGetSharedContainerPathCore(string groupId)
+    {
+        if (!OperatingSystem.IsMacOS() || !AppDirectoryGroupId.TryValidate(groupId, out string normalized))
+        {
+            return null;
+        }
+
+        ObjCRuntime.EnsureFrameworksLoaded();
+        nint pool = ObjCRuntime.AutoreleasePoolPush();
+        try
+        {
+            nint fmCls = ObjCRuntime.GetClass("NSFileManager");
+            nint fm = ObjCRuntime.MsgSend_IntPtr(fmCls, ObjCRuntime.RegisterSelector("defaultManager"));
+            if (fm == 0)
+            {
+                return null;
+            }
+
+            nint nsGroup = ObjCRuntime.CreateNSString(normalized);
+            nint url = ObjCRuntime.MsgSend_IntPtr_IntPtr(
+                fm,
+                ObjCRuntime.RegisterSelector("containerURLForSecurityApplicationGroupIdentifier:"),
+                nsGroup);
+            if (url == 0)
+            {
+                return null;
+            }
+
+            nint nsPath = ObjCRuntime.MsgSend_IntPtr(url, ObjCRuntime.RegisterSelector("path"));
+            string? path = ObjCRuntime.ReadNSString(nsPath);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return null;
+            }
+
+            // macOS 15+ returns ~/Library/Group Containers/<groupId> even for unsigned/unentitled processes,
+            // where TCC denies directory creation and enumeration with EPERM. Verify actual accessibility
+            // so unentitled hosts honestly return null per IAppDirectories.GetSharedContainerPath contract.
+            try
+            {
+                if (!Directory.Exists(path))
+                {
+                    Directory.CreateDirectory(path);
+                }
+
+                using IEnumerator<string> probe = Directory.EnumerateFileSystemEntries(path).GetEnumerator();
+                _ = probe.MoveNext();
+                return path;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                return null;
+            }
+        }
+        finally
+        {
+            ObjCRuntime.AutoreleasePoolPop(pool);
+        }
+    }
+
+    [ExcludeFromCodeCoverage]
     private static nint CreateFileUrl(string path)
     {
         nint nsUrlCls = ObjCRuntime.GetClass("NSURL");

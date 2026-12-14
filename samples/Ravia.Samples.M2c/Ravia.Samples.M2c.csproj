@@ -11,6 +11,9 @@
     <MetricsSupport>false</MetricsSupport>
   </PropertyGroup>
 
+  <Import Project="../../src/Ravia.WebView.Apple/buildTransitive/Ravia.WebView.Apple.targets" />
+  <Import Project="../../src/Ravia.Sqlite/buildTransitive/Ravia.Sqlite.targets" />
+
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
     <RuntimeHostConfigurationOption Include="System.GC.Concurrent" Value="false" />
@@ -21,6 +24,8 @@
     <ProjectReference Include="../../src/Ravia/Ravia.csproj" />
     <ProjectReference Include="../../src/Ravia.Gpu/Ravia.Gpu.csproj" />
     <ProjectReference Include="../../src/Ravia.Host/Ravia.Host.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView/Ravia.WebView.csproj" />
+    <ProjectReference Include="../../src/Ravia.WebView.Apple/Ravia.WebView.Apple.csproj" SetTargetFramework="TargetFramework=net11.0" />
     <ProjectReference Include="../Ravia.Samples.M2c.Shared/Ravia.Samples.M2c.Shared.csproj" />
   </ItemGroup>
 </Project>

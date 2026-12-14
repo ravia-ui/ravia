@@ -16,6 +16,13 @@
     <ProjectReference Include="../../src/Ravia.Audio/Ravia.Audio.csproj" />
     <ProjectReference Include="../../src/Ravia.Billing/Ravia.Billing.csproj" />
     <ProjectReference Include="../../src/Ravia.PushNotifications/Ravia.PushNotifications.csproj" />
+    <ProjectReference Include="../../src/Ravia.Sqlite/Ravia.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj"
+                      Condition="'$(RaviaSkipAnalyzers)' != 'true'"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      SetTargetFramework="TargetFramework=netstandard2.0"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
 </Project>

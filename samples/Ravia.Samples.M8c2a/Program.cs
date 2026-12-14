@@ -23,20 +23,21 @@ if (embeddedDemo)
 bool smokeCheck = Array.Exists(args, static a => string.Equals(a, "--smoke-check", StringComparison.Ordinal));
 string? startUrl = Array.Find(args, static a => a.StartsWith("http", StringComparison.Ordinal));
 
-// --tab=camera / --tab=audio / --tab=billing / --tab=push / --tab=lifecycle / --tab=nativeview opens that tab first.
+// --tab=camera / --tab=audio / --tab=billing / --tab=push / --tab=lifecycle / --tab=nativeview / --tab=sqlite opens that tab first.
 int startTab = Array.Exists(args, static a => string.Equals(a, "--tab=camera", StringComparison.Ordinal)) ? 1
     : Array.Exists(args, static a => string.Equals(a, "--tab=audio", StringComparison.Ordinal)) ? 2
     : Array.Exists(args, static a => string.Equals(a, "--tab=billing", StringComparison.Ordinal)) ? 3
     : Array.Exists(args, static a => string.Equals(a, "--tab=push", StringComparison.Ordinal)) ? 4
     : Array.Exists(args, static a => string.Equals(a, "--tab=lifecycle", StringComparison.Ordinal)) ? 5
     : Array.Exists(args, static a => string.Equals(a, "--tab=nativeview", StringComparison.Ordinal)) ? 6
+    : Array.Exists(args, static a => string.Equals(a, "--tab=sqlite", StringComparison.Ordinal)) ? 7
     : 0;
 var options = new WindowOptions(
     Title: "Ravia UI — M8c2 Media, Store & Lifecycle Lab",
     LogicalWidth: 960f,
     LogicalHeight: 720f,
     SmokeCheckMode: smokeCheck,
-    SmokeCheckOptions: smokeCheck && startTab == 6
+    SmokeCheckOptions: smokeCheck && (startTab == 6 || startTab == 7)
         ? new SmokeCheckOptions(
             AwaitInitialImages: false,
             MaxExpectedDrawCalls: 3,

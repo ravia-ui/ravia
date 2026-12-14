@@ -24,6 +24,7 @@
             "src/Ravia.Billing/Ravia.Billing.csproj",
             "src/Ravia.PushNotifications/Ravia.PushNotifications.csproj",
             "src/Ravia.RichText/Ravia.RichText.csproj",
+            "src/Ravia.Sqlite/Ravia.Sqlite.csproj",
             "src/Ravia.Rust/Ravia.Rust.csproj",
             "src/Ravia.Gpu/Ravia.Gpu.csproj",
             "src/Ravia.Host/Ravia.Host.csproj",

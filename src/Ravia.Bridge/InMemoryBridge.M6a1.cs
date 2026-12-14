@@ -6,7 +6,9 @@ namespace Ravia.Bridge;
 public sealed class InMemoryAppDirectories : IAppDirectories
 {
     private readonly Dictionary<string, bool> _backupExclusions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> _sharedContainers = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    private readonly string _root;
 
     /// <summary>Creates an <see cref="InMemoryAppDirectories"/> with deterministic temp-scoped paths.</summary>
     public InMemoryAppDirectories(
@@ -15,12 +17,18 @@ public sealed class InMemoryAppDirectories : IAppDirectories
         string? tempDirectory = null,
         string? documentsDirectory = null)
     {
-        string root = Path.Combine(Path.GetTempPath(), "ravia-inmemory");
-        AppDataDirectory = appDataDirectory ?? Path.Combine(root, "data");
-        CacheDirectory = cacheDirectory ?? Path.Combine(root, "cache");
-        TempDirectory = tempDirectory ?? Path.Combine(root, "tmp");
-        DocumentsDirectory = documentsDirectory ?? Path.Combine(root, "docs");
+        _root = Path.Combine(Path.GetTempPath(), "ravia-inmemory");
+        AppDataDirectory = appDataDirectory ?? Path.Combine(_root, "data");
+        CacheDirectory = cacheDirectory ?? Path.Combine(_root, "cache");
+        TempDirectory = tempDirectory ?? Path.Combine(_root, "tmp");
+        DocumentsDirectory = documentsDirectory ?? Path.Combine(_root, "docs");
     }
+
+    /// <summary>
+    /// When <c>true</c> (default), valid group IDs without an explicit mapping in
+    /// <see cref="SetSharedContainerPath"/> resolve deterministically under a temp-scoped <c>shared</c> folder.
+    /// </summary>
+    public bool AutoResolveSharedContainers { get; set; } = true;
 
     /// <inheritdoc />
     public bool IsSupported => true;
@@ -60,6 +68,44 @@ public sealed class InMemoryAppDirectories : IAppDirectories
         {
             return _backupExclusions.TryGetValue(path, out bool excluded) && excluded;
         }
+    }
+
+    /// <summary>
+    /// Configures an explicit shared container path (or <c>null</c> to simulate an unentitled App Group)
+    /// for <paramref name="groupId"/>.
+    /// </summary>
+    public void SetSharedContainerPath(string groupId, string? path)
+    {
+        if (!AppDirectoryGroupId.TryValidate(groupId, out string normalized))
+        {
+            throw new ArgumentException("Invalid shared container group identifier.", nameof(groupId));
+        }
+
+        lock (_lock)
+        {
+            _sharedContainers[normalized] = string.IsNullOrWhiteSpace(path) ? null : path;
+        }
+    }
+
+    /// <inheritdoc />
+    public string? GetSharedContainerPath(string groupId)
+    {
+        if (!AppDirectoryGroupId.TryValidate(groupId, out string normalized))
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            if (_sharedContainers.TryGetValue(normalized, out string? explicitPath))
+            {
+                return explicitPath;
+            }
+        }
+
+        return AutoResolveSharedContainers
+            ? Path.Combine(_root, "shared", normalized)
+            : null;
     }
 }
 

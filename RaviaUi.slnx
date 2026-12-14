@@ -17,6 +17,8 @@
     <Project Path="src/Ravia.Three.Addons/Ravia.Three.Addons.csproj" />
     <Project Path="src/Ravia.Video/Ravia.Video.csproj" />
     <Project Path="src/Ravia.RichText/Ravia.RichText.csproj" />
+    <Project Path="src/Ravia.Sqlite/Ravia.Sqlite.csproj" />
+    <Project Path="src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj" />
     <Project Path="src/Ravia.Rust/Ravia.Rust.csproj" />
     <Project Path="src/Ravia.Compiler/Ravia.Compiler.csproj" />
     <Project Path="src/Ravia.LanguageServer/Ravia.LanguageServer.csproj" />

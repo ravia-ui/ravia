@@ -201,6 +201,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
         {
             RaviaBridgeServices bridgeServices = RaviaAppConfiguration.ResolveBridgeServices(BridgeFactory, hostContext);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
             RegisterDefaultD3cBridgeServices(bridgeServices, appConfig);
             RaviaPluginContext pluginContext = appConfig.ApplyToHost(
                 hostContext,
@@ -219,6 +220,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             {
                 rbs.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
                 rbs.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+                rbs.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
                 RegisterDefaultD3cBridgeServices(rbs, appConfig: null);
             }
         }
@@ -227,6 +229,7 @@ public abstract partial class IosRaviaAppDelegate : UIApplicationDelegate
             var bridgeServices = new RaviaBridgeServices();
             bridgeServices.RegisterOrUpdateDefault<IExternalTextureHost>(_externalTextures, ownsLifetime: false);
             bridgeServices.RegisterOrUpdateDefault<IAccessibilityAnnouncer>(() => new IosAccessibilityAnnouncer(hostContext));
+            bridgeServices.RegisterDefaultIfMissing<IAppDirectories>(static () => new IosAppDirectories());
             RegisterDefaultD3cBridgeServices(bridgeServices, appConfig: null);
             _bridge = bridgeServices;
         }

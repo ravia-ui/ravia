@@ -40,11 +40,11 @@ public partial class App
 
     /// <summary>
     /// Creates the lab, optionally starting at <paramref name="startUrl"/> instead of the embedded <c>weblab</c> bundle
-    /// and on tab <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab, 3 BillingLab, 4 PushLab, 5 LifecycleLab, 6 NativeViewLab).
+    /// and on tab <paramref name="startTab"/> (0 WebLab, 1 CameraLab, 2 AudioLab, 3 BillingLab, 4 PushLab, 5 LifecycleLab, 6 NativeViewLab, 7 SqliteLab).
     /// </summary>
     public App(string? startUrl = null, int startTab = 0)
     {
-        _tab = startTab is >= 0 and <= 6 ? startTab : 0;
+        _tab = startTab is >= 0 and <= 7 ? startTab : 0;
         _source = startUrl ?? LocalBundleUrl;
     }
 
@@ -100,6 +100,13 @@ public partial class App
     private void ShowNativeViewLab()
     {
         _tab = 6;
+        _modalOpen = false;
+        StateHasChanged();
+    }
+
+    private void ShowSqliteLab()
+    {
+        _tab = 7;
         _modalOpen = false;
         StateHasChanged();
     }

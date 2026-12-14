@@ -1,0 +1,37 @@
+@namespace Ravia.Samples.M8c2a
+@using Ravia
+@using Ravia.Sqlite
+
+<Col Class="w-full flex-1 min-h-0 gap-3" AriaLabel="SQLite Local-First Lab">
+    <Col Class="gap-1 shrink-0">
+        <Text Class="text-xl font-bold text-primary">SqliteLab — Opt-in NativeAOT Ravia.Sqlite &amp; Shared App-Group Storage (M11g)</Text>
+        <Text Class="text-xs text-secondary truncate">@($"SQLite {_sqliteVersion} · tasks={SyncTaskCount()} · notifies={NotifyCount} · mode={_storageMode} · last={_lastAction}")</Text>
+        <Text Class="text-xs text-secondary truncate">@($"Shared container (group.dev.ravia.m8c2a): {_sharedContainerStatus}")</Text>
+    </Col>
+
+    <Row Class="h-9 shrink-0 items-center gap-2">
+        <Button OnClick="@AddTask" AriaLabel="Add SQLite Task"
+                Class="px-3 h-9 bg-accent rounded-lg text-xs font-semibold text-white">Add task</Button>
+        <Button OnClick="@ToggleFirst" AriaLabel="Toggle First Task"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Toggle first</Button>
+        <Button OnClick="@CommitBatch" AriaLabel="Commit 3-Row Batch"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Batch +3 (commit)</Button>
+        <Button OnClick="@RollbackBatch" AriaLabel="Rollback 2-Row Batch"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Batch +2 (rollback)</Button>
+        <Button OnClick="@TruncateTasks" AriaLabel="Delete All Tasks"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">DELETE all</Button>
+        <Button OnClick="@ReseedTasks" AriaLabel="Reseed Demo Tasks"
+                Class="px-3 h-9 bg-surface-elevated border border-subtle rounded-lg text-xs text-primary">Reseed</Button>
+    </Row>
+
+    <Col Class="flex-1 min-h-0 gap-2 p-3 rounded-xl bg-surface-elevated border border-subtle">
+        <Text Class="text-xs font-semibold text-primary">Live [RaviaSqlRow] query (ReadOnlySpan&lt;SqliteLabTask&gt;, 0 B steady-state render GC)</Text>
+        @foreach (SqliteLabTask task in TaskRows)
+        {
+            <Row @key="@task.Id" Class="h-9 shrink-0 items-center justify-between px-3 rounded-lg bg-surface border border-subtle">
+                <Text Class="text-xs text-primary truncate">@($"#{task.Id} · {task.Title}")</Text>
+                <Text Class="text-xs text-secondary shrink-0">@(task.Done ? "Done" : "Open")</Text>
+            </Row>
+        }
+    </Col>
+</Col>
