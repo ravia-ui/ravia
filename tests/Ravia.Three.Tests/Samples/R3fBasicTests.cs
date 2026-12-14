@@ -19,10 +19,10 @@ public sealed class R3fBasicTests
         }
 
         global::Ravia.Three.Components.ThreeState state = page.Canvas!.State!;
-        Assert.Equal(2, state.Scene.Children.Count);
+        Assert.Equal(5, state.Scene.Children.Count);
         Assert.True(page.Left!.Spins >= 3);
         Assert.Equal(page.Left.Spins, page.Right!.Spins);
-        Assert.True(state.Scene.Children[0].Rotation.X > 0);
+        Assert.True(state.Scene.Children[3].Rotation.X > 0);
         Assert.Equal(2, state.Renderer.Info.Render.DrawCalls);
 
         int orange = 0;
@@ -49,13 +49,13 @@ public sealed class R3fBasicTests
         var page = new R3fBasic();
         using var rig = new CanvasTestRig<R3fBasic>(page, 800, 600);
         _ = rig.Frame();
-        var left = (Mesh)page.Canvas!.State!.Scene.Children[0];
+        var left = (Mesh)page.Canvas!.State!.Scene.Children[3];
         page.ToggleLeftActive();
         page.ToggleLeftHovered();
         _ = rig.Frame();
         _ = rig.Frame();
         Assert.Equal(new Vector3(1.5f, 1.5f, 1.5f), left.Scale);
-        Assert.Equal(new Color("hotpink"), ((MeshBasicMaterial)left.Material).Color);
+        Assert.Equal(new Color("hotpink"), ((MeshStandardMaterial)left.Material).Color);
         page.ToggleLeftActive();
         _ = rig.Frame();
         Assert.Equal(new Vector3(1, 1, 1), left.Scale);

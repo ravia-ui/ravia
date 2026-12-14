@@ -5,19 +5,20 @@ using Xunit;
 
 namespace Ravia.Three.Tests.Rendering;
 
-/// <summary>Must-fail #1 (plan F1b §6.1): the C# flush mirrors match the plan table and the native library.</summary>
+/// <summary>Must-fail #1 (plan F1b §6.1) / m10b row 3 (ABI v2, §6): the C# flush mirrors match the plan table and the native library.</summary>
 public sealed class DrawListAbiTests
 {
     [Fact]
     public void Sizes_MatchPlanTable()
     {
         Assert.Equal(112, Unsafe.SizeOf<RaviaThreeDrawItem>());
-        Assert.Equal(48, Unsafe.SizeOf<RaviaThreeMaterialRecord>());
+        Assert.Equal(192, Unsafe.SizeOf<RaviaThreeMaterialRecord>());
+        Assert.Equal(96, Unsafe.SizeOf<RaviaThreeLight>());
         Assert.Equal(40, Unsafe.SizeOf<RaviaThreeUpload>());
         Assert.Equal(8, Unsafe.SizeOf<RaviaThreeRelease>());
         Assert.Equal(56, Unsafe.SizeOf<RaviaThreeInfo>());
-        Assert.Equal(240, Unsafe.SizeOf<RaviaThreeFrameDesc>());
-        Assert.Equal(24, Unsafe.SizeOf<RaviaThreeAbiSizes>());
+        Assert.Equal(304, Unsafe.SizeOf<RaviaThreeFrameDesc>());
+        Assert.Equal(28, Unsafe.SizeOf<RaviaThreeAbiSizes>());
     }
 
     [Theory]
@@ -43,7 +44,20 @@ public sealed class DrawListAbiTests
     [InlineData(nameof(RaviaThreeMaterialRecord.DepthPacking), 36)]
     [InlineData(nameof(RaviaThreeMaterialRecord.Version), 40)]
     [InlineData(nameof(RaviaThreeMaterialRecord.Reserved), 44)]
+    [InlineData(nameof(RaviaThreeMaterialRecord.Params), 48)]
     public void MaterialRecord_Offsets(string field, int offset) => Assert.Equal(offset, (int)Marshal.OffsetOf<RaviaThreeMaterialRecord>(field));
+
+    [Theory]
+    [InlineData(nameof(RaviaThreeLight.Kind), 0)]
+    [InlineData(nameof(RaviaThreeLight.Flags), 4)]
+    [InlineData(nameof(RaviaThreeLight.Shadow), 8)]
+    [InlineData(nameof(RaviaThreeLight.Reserved), 12)]
+    [InlineData(nameof(RaviaThreeLight.Color), 16)]
+    [InlineData(nameof(RaviaThreeLight.Position), 32)]
+    [InlineData(nameof(RaviaThreeLight.Direction), 48)]
+    [InlineData(nameof(RaviaThreeLight.Cone), 64)]
+    [InlineData(nameof(RaviaThreeLight.Ground), 80)]
+    public void Light_Offsets(string field, int offset) => Assert.Equal(offset, (int)Marshal.OffsetOf<RaviaThreeLight>(field));
 
     [Theory]
     [InlineData(nameof(RaviaThreeUpload.Geometry), 0)]
@@ -100,6 +114,12 @@ public sealed class DrawListAbiTests
     [InlineData(nameof(RaviaThreeFrameDesc.ReleaseCount), 220)]
     [InlineData(nameof(RaviaThreeFrameDesc.Releases), 224)]
     [InlineData(nameof(RaviaThreeFrameDesc.InfoOut), 232)]
+    [InlineData(nameof(RaviaThreeFrameDesc.Lights), 240)]
+    [InlineData(nameof(RaviaThreeFrameDesc.LightCount), 248)]
+    [InlineData(nameof(RaviaThreeFrameDesc.FogKind), 252)]
+    [InlineData(nameof(RaviaThreeFrameDesc.FogColor), 256)]
+    [InlineData(nameof(RaviaThreeFrameDesc.FogParams), 272)]
+    [InlineData(nameof(RaviaThreeFrameDesc.Reserved2), 288)]
     public void FrameDesc_Offsets(string field, int offset) => Assert.Equal(offset, (int)Marshal.OffsetOf<RaviaThreeFrameDesc>(field));
 
     [Fact]
@@ -113,6 +133,7 @@ public sealed class DrawListAbiTests
         Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeRelease>(), sizes.Release);
         Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeInfo>(), sizes.Info);
         Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeFrameDesc>(), sizes.FrameDesc);
+        Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeLight>(), sizes.Light);
         Assert.Equal(ThreeNativeStatus.NullPointer, ThreeNative.AbiSizes(null));
     }
 
@@ -128,8 +149,24 @@ public sealed class DrawListAbiTests
             desc.Exposure = 1;
             desc.PixelRatio = 1;
             Assert.Equal(ThreeNativeStatus.Ok, renderer.Submit(&desc));
-            desc.AbiVersion = 2;
+            desc.AbiVersion = ThreeAbi.AbiVersion + 1;
             Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
+            desc.AbiVersion = 1;
+            Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
+            desc.AbiVersion = ThreeAbi.AbiVersion;
+            desc.StructSize = 240;
+            Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
+            desc.StructSize = (uint)sizeof(RaviaThreeFrameDesc);
+            desc.Reserved2[1] = 1;
+            Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
+            desc.Reserved2[1] = 0;
+            desc.FogKind = 3;
+            Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
+            desc.FogKind = ThreeAbi.FogLinear;
+            desc.FogParams[0] = float.NaN;
+            Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
+            desc.FogKind = ThreeAbi.FogNone;
+            desc.FogParams[0] = 0;
             desc.AbiVersion = ThreeAbi.AbiVersion;
             desc.StructSize = 8;
             Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));

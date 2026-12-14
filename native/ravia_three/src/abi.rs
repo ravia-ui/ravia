@@ -1,4 +1,5 @@
-//! `#[repr(C)]` flush ABI shared with C# `Ravia.Three` (plan `m10a` F1b §6.1, `abi_version` 1).
+//! `#[repr(C)]` flush ABI shared with C# `Ravia.Three` (plan `m10a` F1b §6.1; `abi_version` 2 adds lights,
+//! fog and lit material parameters, plan `m10b` §6).
 //!
 //! Every struct is little-endian, blittable, and mirrored field-for-field by
 //! `src/Ravia.Three/Interop/ThreeAbi.cs`. Sizes and offsets are pinned by `const` assertions below;
@@ -8,7 +9,7 @@
 use std::mem::{align_of, offset_of, size_of};
 
 /// ABI version carried in [`RaviaThreeFrameDesc::abi_version`].
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// [`RaviaThreeDrawItem::flags`]: the object is frustum culled (`Object3D.frustumCulled`).
 pub const ITEM_FRUSTUM_CULLED: u32 = 1 << 0;
@@ -23,6 +24,18 @@ pub const MATERIAL_BASIC: u32 = 0;
 pub const MATERIAL_NORMAL: u32 = 1;
 /// [`RaviaThreeMaterialRecord::kind`]: `MeshDepthMaterial` (accepted, not rendered in `F1b-1`).
 pub const MATERIAL_DEPTH: u32 = 2;
+/// [`RaviaThreeMaterialRecord::kind`]: `MeshLambertMaterial`.
+pub const MATERIAL_LAMBERT: u32 = 3;
+/// [`RaviaThreeMaterialRecord::kind`]: `MeshPhongMaterial`.
+pub const MATERIAL_PHONG: u32 = 4;
+/// [`RaviaThreeMaterialRecord::kind`]: `MeshStandardMaterial`.
+pub const MATERIAL_STANDARD: u32 = 5;
+/// [`RaviaThreeMaterialRecord::kind`]: `MeshPhysicalMaterial`.
+pub const MATERIAL_PHYSICAL: u32 = 6;
+/// [`RaviaThreeMaterialRecord::kind`]: `MeshToonMaterial`.
+pub const MATERIAL_TOON: u32 = 7;
+/// [`RaviaThreeMaterialRecord::kind`]: `MeshMatcapMaterial`.
+pub const MATERIAL_MATCAP: u32 = 8;
 /// three.js `BasicDepthPacking`: the only `MeshDepthMaterial` packing rendered (others are skipped).
 pub const DEPTH_PACKING_BASIC: u32 = 3200;
 
@@ -47,6 +60,33 @@ pub const MAT_VERTEX_COLORS: u32 = 1 << 4;
 pub const MAT_FLAT_SHADING: u32 = 1 << 5;
 /// [`RaviaThreeMaterialRecord::flags`]: `material.visible`.
 pub const MAT_VISIBLE: u32 = 1 << 6;
+/// [`RaviaThreeMaterialRecord::flags`]: `material.fog` (scene fog applies).
+pub const MAT_FOG: u32 = 1 << 7;
+
+/// Number of `params` floats copied into the per-draw uniform (7 × `vec4`).
+pub const MATERIAL_PARAMS_USED: usize = 28;
+/// First `params` float that must be 0 in `F2a` (plan m10b §6.2: indices 25–35 are reserved).
+pub const MATERIAL_PARAMS_RESERVED_FROM: usize = 25;
+
+/// [`RaviaThreeLight::kind`]: `AmbientLight`.
+pub const LIGHT_AMBIENT: u32 = 0;
+/// [`RaviaThreeLight::kind`]: `HemisphereLight`.
+pub const LIGHT_HEMISPHERE: u32 = 1;
+/// [`RaviaThreeLight::kind`]: `DirectionalLight`.
+pub const LIGHT_DIRECTIONAL: u32 = 2;
+/// [`RaviaThreeLight::kind`]: `PointLight`.
+pub const LIGHT_POINT: u32 = 3;
+/// [`RaviaThreeLight::kind`]: `SpotLight`.
+pub const LIGHT_SPOT: u32 = 4;
+/// Most non-ambient lights drawn per frame (plan m10b L5); later lights are skipped and counted once.
+pub const MAX_LIGHTS: usize = 128;
+
+/// [`RaviaThreeFrameDesc::fog_kind`]: no fog.
+pub const FOG_NONE: u32 = 0;
+/// [`RaviaThreeFrameDesc::fog_kind`]: `Fog` (linear).
+pub const FOG_LINEAR: u32 = 1;
+/// [`RaviaThreeFrameDesc::fog_kind`]: `FogExp2`.
+pub const FOG_EXP2: u32 = 2;
 
 /// [`RaviaThreeUpload::attribute`]: `position` (`f32` × 3).
 pub const ATTR_POSITION: u32 = 0;
@@ -93,6 +133,18 @@ pub const FRAME_MULTISAMPLE: u32 = 1 << 3;
 pub const TONE_MAPPING_NONE: u32 = 0;
 /// [`RaviaThreeFrameDesc::tone_mapping`]: three.js `LinearToneMapping`.
 pub const TONE_MAPPING_LINEAR: u32 = 1;
+/// [`RaviaThreeFrameDesc::tone_mapping`]: three.js `ReinhardToneMapping`.
+pub const TONE_MAPPING_REINHARD: u32 = 2;
+/// [`RaviaThreeFrameDesc::tone_mapping`]: three.js `CineonToneMapping`.
+pub const TONE_MAPPING_CINEON: u32 = 3;
+/// [`RaviaThreeFrameDesc::tone_mapping`]: three.js `ACESFilmicToneMapping`.
+pub const TONE_MAPPING_ACES_FILMIC: u32 = 4;
+/// [`RaviaThreeFrameDesc::tone_mapping`]: three.js `CustomToneMapping` (rendered as none, counted as an error).
+pub const TONE_MAPPING_CUSTOM: u32 = 5;
+/// [`RaviaThreeFrameDesc::tone_mapping`]: three.js `AgXToneMapping`.
+pub const TONE_MAPPING_AGX: u32 = 6;
+/// [`RaviaThreeFrameDesc::tone_mapping`]: three.js `NeutralToneMapping`.
+pub const TONE_MAPPING_NEUTRAL: u32 = 7;
 
 /// [`RaviaThreeFrameDesc::output_color_space`]: three.js `NoColorSpace`.
 pub const COLOR_SPACE_NONE: u32 = 0;
@@ -100,6 +152,31 @@ pub const COLOR_SPACE_NONE: u32 = 0;
 pub const COLOR_SPACE_SRGB: u32 = 1;
 /// [`RaviaThreeFrameDesc::output_color_space`]: three.js `LinearSRGBColorSpace`.
 pub const COLOR_SPACE_LINEAR_SRGB: u32 = 2;
+
+/// One light collected by C# `_projectObject` (plan m10b §6.3). 96 B.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct RaviaThreeLight {
+    /// `LIGHT_*`.
+    pub kind: u32,
+    /// Reserved for shadows (`F2c`); 0.
+    pub flags: u32,
+    /// Shadow index (`F2c`); −1.
+    pub shadow: i32,
+    /// Must be 0.
+    pub reserved: u32,
+    /// Linear RGB × intensity; w unused.
+    pub color: [f32; 4],
+    /// World position (point, spot); w = distance.
+    pub position: [f32; 4],
+    /// Normalised world direction towards the light (directional, spot: position − target; hemisphere:
+    /// normalised world position); w = decay (point, spot).
+    pub direction: [f32; 4],
+    /// Spot: x = cos(angle), y = cos(angle · (1 − penumbra)).
+    pub cone: [f32; 4],
+    /// Hemisphere ground colour × intensity.
+    pub ground: [f32; 4],
+}
 
 /// One mesh to draw (written by C# `_projectObject`). 112 B.
 #[repr(C)]
@@ -127,7 +204,7 @@ pub struct RaviaThreeDrawItem {
     pub draw_count: u32,
 }
 
-/// A material's render state (sent when first seen or `material.version` changed). 48 B.
+/// A material's render state (sent by C# whenever any byte differs from the last record it sent). 192 B.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct RaviaThreeMaterialRecord {
@@ -149,6 +226,8 @@ pub struct RaviaThreeMaterialRecord {
     pub version: u32,
     /// Must be zero.
     pub reserved: u32,
+    /// Lit parameters, layout per kind (plan m10b §6.2); floats 25–35 must be 0.
+    pub params: [[f32; 4]; 9],
 }
 
 /// A whole-attribute upload (data pointer valid only during `submit`). 40 B.
@@ -268,15 +347,27 @@ pub struct RaviaThreeFrameDesc {
     pub releases: u64,
     /// `*mut RaviaThreeInfo` (may be null).
     pub info_out: u64,
+    /// `*const RaviaThreeLight` (v2).
+    pub lights: u64,
+    /// Number of light records.
+    pub light_count: u32,
+    /// `FOG_*`.
+    pub fog_kind: u32,
+    /// Linear fog colour; w unused.
+    pub fog_color: [f32; 4],
+    /// Linear fog: near, far; exp2: density in z.
+    pub fog_params: [f32; 4],
+    /// Must be 0.
+    pub reserved2: [u32; 4],
 }
 
-/// Sizes of the flush structs, for C# parity checks (`ravia_three_abi_sizes`). 24 B.
+/// Sizes of the flush structs, for C# parity checks (`ravia_three_abi_sizes`). 28 B.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct RaviaThreeAbiSizes {
     /// `size_of::<RaviaThreeDrawItem>()` (112).
     pub draw_item: u32,
-    /// `size_of::<RaviaThreeMaterialRecord>()` (48).
+    /// `size_of::<RaviaThreeMaterialRecord>()` (192).
     pub material_record: u32,
     /// `size_of::<RaviaThreeUpload>()` (40).
     pub upload: u32,
@@ -284,8 +375,10 @@ pub struct RaviaThreeAbiSizes {
     pub release: u32,
     /// `size_of::<RaviaThreeInfo>()` (56).
     pub info: u32,
-    /// `size_of::<RaviaThreeFrameDesc>()` (240).
+    /// `size_of::<RaviaThreeFrameDesc>()` (304).
     pub frame_desc: u32,
+    /// `size_of::<RaviaThreeLight>()` (96).
+    pub light: u32,
 }
 
 impl RaviaThreeAbiSizes {
@@ -297,6 +390,7 @@ impl RaviaThreeAbiSizes {
         release: size_of::<RaviaThreeRelease>() as u32,
         info: size_of::<RaviaThreeInfo>() as u32,
         frame_desc: size_of::<RaviaThreeFrameDesc>() as u32,
+        light: size_of::<RaviaThreeLight>() as u32,
     };
 }
 
@@ -311,9 +405,12 @@ macro_rules! assert_layout {
 assert_layout!(RaviaThreeDrawItem, 112, 4;
     world @ 0, sphere @ 64, geometry @ 80, material @ 84, object_id @ 88, render_order @ 92,
     group_order @ 96, flags @ 100, draw_start @ 104, draw_count @ 108);
-assert_layout!(RaviaThreeMaterialRecord, 48, 4;
+assert_layout!(RaviaThreeMaterialRecord, 192, 4;
     slot @ 0, kind @ 4, side @ 8, flags @ 12, color @ 16, alpha_test @ 32, depth_packing @ 36,
-    version @ 40, reserved @ 44);
+    version @ 40, reserved @ 44, params @ 48);
+assert_layout!(RaviaThreeLight, 96, 4;
+    kind @ 0, flags @ 4, shadow @ 8, reserved @ 12, color @ 16, position @ 32, direction @ 48,
+    cone @ 64, ground @ 80);
 assert_layout!(RaviaThreeUpload, 40, 8;
     geometry @ 0, attribute @ 4, component @ 8, item_size @ 12, count @ 16, version @ 20,
     data @ 24, byte_len @ 32);
@@ -322,14 +419,16 @@ assert_layout!(RaviaThreeInfo, 56, 8;
     calls @ 0, draw_calls @ 4, triangles @ 8, lines @ 12, culled @ 16, errors @ 20,
     geometries @ 24, materials @ 28, sample_count @ 32, pixel_ratio @ 36, flags @ 40,
     resync_epoch @ 44, target_bytes @ 48);
-assert_layout!(RaviaThreeFrameDesc, 240, 8;
+assert_layout!(RaviaThreeFrameDesc, 304, 8;
     abi_version @ 0, struct_size @ 4, view @ 8, projection @ 72, clear @ 136, flags @ 152,
     tone_mapping @ 156, exposure @ 160, output_color_space @ 164, pixel_ratio @ 168, width @ 172,
     height @ 176, reserved @ 180, items @ 184, item_count @ 192, material_count @ 196,
     materials @ 200, uploads @ 208, upload_count @ 216, release_count @ 220, releases @ 224,
-    info_out @ 232);
-assert_layout!(RaviaThreeAbiSizes, 24, 4;
-    draw_item @ 0, material_record @ 4, upload @ 8, release @ 12, info @ 16, frame_desc @ 20);
+    info_out @ 232, lights @ 240, light_count @ 248, fog_kind @ 252, fog_color @ 256,
+    fog_params @ 272, reserved2 @ 288);
+assert_layout!(RaviaThreeAbiSizes, 28, 4;
+    draw_item @ 0, material_record @ 4, upload @ 8, release @ 12, info @ 16, frame_desc @ 20,
+    light @ 24);
 
 /// Errors returned by `Renderer::submit` and [`FrameInput::from_raw`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -362,6 +461,7 @@ pub struct FrameInput<'a> {
     pub(crate) materials: &'a [RaviaThreeMaterialRecord],
     pub(crate) uploads: &'a [RaviaThreeUpload],
     pub(crate) releases: &'a [RaviaThreeRelease],
+    pub(crate) lights: &'a [RaviaThreeLight],
 }
 
 impl<'a> FrameInput<'a> {
@@ -384,6 +484,7 @@ impl<'a> FrameInput<'a> {
                 materials: slice(desc.materials, desc.material_count)?,
                 uploads: slice(desc.uploads, desc.upload_count)?,
                 releases: slice(desc.releases, desc.release_count)?,
+                lights: slice(desc.lights, desc.light_count)?,
             })
         }
     }
@@ -410,7 +511,15 @@ impl<'a> FrameInput<'a> {
             materials,
             uploads,
             releases,
+            lights: &[],
         })
+    }
+
+    /// Returns this input with `lights` as its light records (tests and in-process callers).
+    #[must_use]
+    pub const fn with_lights(mut self, lights: &'a [RaviaThreeLight]) -> Self {
+        self.lights = lights;
+        self
     }
 
     /// Returns the bytes of `upload` (`None` when the pointer is null with a non-zero length).
@@ -442,6 +551,10 @@ fn validate_header(desc: &RaviaThreeFrameDesc) -> Result<(), SubmitError> {
     let ok = desc.abi_version == ABI_VERSION
         && desc.struct_size as usize == size_of::<RaviaThreeFrameDesc>()
         && desc.reserved == 0
+        && desc.reserved2 == [0; 4]
+        && desc.fog_kind <= FOG_EXP2
+        && finite(&desc.fog_color)
+        && finite(&desc.fog_params)
         && finite(&desc.view)
         && finite(&desc.projection)
         && finite(&desc.clear)

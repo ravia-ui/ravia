@@ -7,9 +7,12 @@
         <Text Class="text-sm text-primary">Change colour</Text>
     </Button>
     <ThreeCanvas Camera="@(new() { Position = (0, 0, 5), Fov = 75 })" FrameLoop="Always" Class="flex-1">
+        <AmbientLight Intensity="@(MathF.PI / 2)" />
+        <SpotLight Position="@((10, 10, 10))" Angle="0.15" Penumbra="1" Decay="0" Intensity="@MathF.PI" />
+        <PointLight Position="@((-10, -10, -10))" Decay="0" Intensity="@MathF.PI" />
         <Mesh Position="@((0, 0, 0))" OnFrame="Spin">
             <BoxGeometry Args="@(1, 1, 1)" />
-            <MeshBasicMaterial Color="@(_hot ? "hotpink" : "orange")" />
+            <MeshStandardMaterial Color="@(_hot ? "hotpink" : "orange")" />
         </Mesh>
     </ThreeCanvas>
 </Col>

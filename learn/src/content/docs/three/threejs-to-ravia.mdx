@@ -57,11 +57,11 @@ Changing a property that changes how a material renders, such as `Side`, `Transp
 
 ## The renderer
 
-`WebGPURenderer` takes the same options as three.js, as a C# object: `new WebGPURenderer(new WebGPURendererParameters { Antialias = true })`. `Render(scene, camera)` follows the r186 order, and `Info`, `SetClearColor`, `OutputColorSpace`, `SortObjects` and `AutoClear` work as in three.js. `ToneMapping` supports `None` and `Linear` so far. `WebGLRenderer` exists so ported code compiles, but it is marked obsolete and draws exactly like `WebGPURenderer`.
+`WebGPURenderer` takes the same options as three.js, as a C# object: `new WebGPURenderer(new WebGPURendererParameters { Antialias = true })`. `Render(scene, camera)` follows the r186 order, and `Info`, `SetClearColor`, `OutputColorSpace`, `SortObjects` and `AutoClear` work as in three.js. `ToneMapping` supports every r186 operator (see [Lights and materials](/three/lights-and-materials/#tone-mapping)). `WebGLRenderer` exists so ported code compiles, but it is marked obsolete and draws exactly like `WebGPURenderer`.
 
 - There is no `domElement`. Put the renderer in your layout with `<ThreeView Renderer="@renderer" Camera="@camera" />`. The view sets the size, the pixel ratio and the camera aspect for you. See [Your first scene](/three/first-scene/).
 - `Init()` and `InitAsync()` return at once. The renderer is ready when you create it.
-- `MeshBasicMaterial`, `MeshNormalMaterial` and `MeshDepthMaterial` render. `MeshDepthMaterial` supports only `DepthPacking.Basic` and matches the output of r186 `WebGLRenderer`:
+- `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial`, the lit materials and every light render (see [Lights and materials](/three/lights-and-materials/)); textures don't yet. `MeshDepthMaterial` supports only `DepthPacking.Basic` and matches the output of r186 `WebGLRenderer`:
 
 [!code-csharp[LaneF1bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bSnippets.cs#DepthMaterial)]
 

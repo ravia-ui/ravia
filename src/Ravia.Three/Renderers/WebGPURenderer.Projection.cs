@@ -3,17 +3,14 @@
 //
 // Ravia shape (plan F1b B3/B4): the CPU walk only gathers visible meshes into packed draw items (world matrix, world
 // bounding sphere, slots, orders, flags); the native renderer does the frustum test, clip-space z and the painter
-// sorts. Only Mesh renders in F1b (Sprite/Line/Points/LOD/lights later). A Mesh's single Material ignores geometry
+// sorts. Lights are collected as packed light records (plan m10b A4). Sprite/Line/Points/LOD come later. A Mesh's single Material ignores geometry
 // groups, as r186 does for non-array materials.
-using System.Diagnostics;
 using Ravia.Three.Interop;
 
 namespace Ravia.Three;
 
 public partial class WebGPURenderer
 {
-    private static bool s_warnedMaterial;
-    private static bool s_warnedDepth;
 
     /// <summary>r186 <c>_projectObject</c>: visible prunes the subtree, layers gate the object only, groups set the order.</summary>
     private void ProjectObject(Object3D obj, in Layers cameraLayers, int groupOrder)
@@ -33,6 +30,10 @@ public partial class WebGPURenderer
             {
                 PushMesh(mesh, groupOrder);
             }
+            else if (obj is Light light)
+            {
+                PushLight(light);
+            }
         }
 
         List<Object3D> children = obj.Children.Items;
@@ -46,7 +47,7 @@ public partial class WebGPURenderer
     {
         Material material = mesh.Material;
         BufferGeometry geometry = mesh.Geometry;
-        if (!material.Visible || !TryBuildMaterialRecord(material, out RaviaThreeMaterialRecord record))
+        if (!material.Visible || !MaterialRecordBuilder.TryBuild(material, out RaviaThreeMaterialRecord record))
         {
             return;
         }
@@ -98,67 +99,82 @@ public partial class WebGPURenderer
         item->DrawCount = range.Count == int.MaxValue ? ThreeAbi.DrawCountAll : (uint)Math.Max(range.Count, 0);
     }
 
-    /// <summary>Builds the render state of a supported material (slot filled by the caller).</summary>
-    private static unsafe bool TryBuildMaterialRecord(Material material, out RaviaThreeMaterialRecord record)
+    /// <summary>
+    /// r186 <c>renderList.pushLight</c>: writes one <see cref="RaviaThreeLight"/> (plan m10b §6.3). Positions and directions
+    /// come from <c>matrixWorld</c> (targets are read as-is, as in r186); native applies the 128-light cap and view space.
+    /// </summary>
+    private unsafe void PushLight(Light light)
     {
-        record = default;
-        uint flags = ThreeAbi.MatVisible;
-        float r = 1;
-        float g = 1;
-        float b = 1;
-        switch (material)
+        if (light is not (AmbientLight or HemisphereLight or DirectionalLight or PointLight or SpotLight))
         {
-            case MeshBasicMaterial basic:
-                record.Kind = ThreeAbi.MaterialBasic;
-                r = basic.Color.R;
-                g = basic.Color.G;
-                b = basic.Color.B;
-                flags |= basic.Wireframe ? ThreeAbi.MatWireframe : 0;
-                break;
-            case MeshNormalMaterial normal:
-                record.Kind = ThreeAbi.MaterialNormal;
-                flags |= normal.Wireframe ? ThreeAbi.MatWireframe : 0;
-                flags |= normal.FlatShading ? ThreeAbi.MatFlatShading : 0;
-                break;
-            case MeshDepthMaterial depth:
-                if (depth.DepthPacking != DepthPacking.Basic)
-                {
-                    // Plan delta Q3: only BasicDepthPacking renders (r186 WebGLRenderer output).
-                    if (!s_warnedDepth)
-                    {
-                        s_warnedDepth = true;
-                        Debug.WriteLine("THREE.WebGPURenderer: MeshDepthMaterial renders only DepthPacking.Basic; meshes with other packings are skipped.");
-                    }
-
-                    return false;
-                }
-
-                record.Kind = ThreeAbi.MaterialDepth;
-                record.DepthPacking = (uint)depth.DepthPacking;
-                flags |= depth.Wireframe ? ThreeAbi.MatWireframe : 0;
-                break;
-            default:
-                if (!s_warnedMaterial)
-                {
-                    s_warnedMaterial = true;
-                    Debug.WriteLine("THREE.WebGPURenderer: only MeshBasicMaterial, MeshNormalMaterial and MeshDepthMaterial render; other meshes are skipped.");
-                }
-
-                return false;
+            // Other Light subclasses (e.g. a future RectAreaLight) contribute nothing yet.
+            return;
         }
 
-        record.Side = (uint)material.Side;
-        flags |= material.Transparent ? ThreeAbi.MatTransparent : 0;
-        flags |= material.DepthTest ? ThreeAbi.MatDepthTest : 0;
-        flags |= material.DepthWrite ? ThreeAbi.MatDepthWrite : 0;
-        flags |= material.VertexColors ? ThreeAbi.MatVertexColors : 0;
-        record.Flags = flags;
-        record.Color[0] = r;
-        record.Color[1] = g;
-        record.Color[2] = b;
-        record.Color[3] = material.Opacity;
-        record.AlphaTest = material.AlphaTest;
-        record.Version = (uint)material.Version;
-        return true;
+        RaviaThreeLight* rec = _writer.AddLight();
+        rec->Shadow = -1;
+        float intensity = light.Intensity;
+        rec->Color[0] = light.Color.R * intensity;
+        rec->Color[1] = light.Color.G * intensity;
+        rec->Color[2] = light.Color.B * intensity;
+        Vector3 world = default;
+        world.SetFromMatrixPosition(light.MatrixWorld);
+        switch (light)
+        {
+            case AmbientLight:
+                rec->Kind = ThreeAbi.LightAmbient;
+                break;
+            case HemisphereLight hemisphere:
+                rec->Kind = ThreeAbi.LightHemisphere;
+                WriteDirection(rec, world);
+                rec->Ground[0] = hemisphere.GroundColor.R * intensity;
+                rec->Ground[1] = hemisphere.GroundColor.G * intensity;
+                rec->Ground[2] = hemisphere.GroundColor.B * intensity;
+                break;
+            case DirectionalLight directional:
+                rec->Kind = ThreeAbi.LightDirectional;
+                WriteDirection(rec, TowardsLight(world, directional.Target));
+                break;
+            case PointLight point:
+                rec->Kind = ThreeAbi.LightPoint;
+                WritePosition(rec, world, point.Distance);
+                rec->Direction[3] = point.Decay;
+                break;
+            default:
+                SpotLight spot = (SpotLight)light;
+                rec->Kind = ThreeAbi.LightSpot;
+                WritePosition(rec, world, spot.Distance);
+                WriteDirection(rec, TowardsLight(world, spot.Target));
+                rec->Direction[3] = spot.Decay;
+                rec->Cone[0] = MathF.Cos(spot.Angle);
+                rec->Cone[1] = MathF.Cos(spot.Angle * (1 - spot.Penumbra));
+                break;
+        }
+    }
+
+    private static Vector3 TowardsLight(in Vector3 world, Object3D target)
+    {
+        Vector3 t = default;
+        t.SetFromMatrixPosition(target.MatrixWorld);
+        Vector3 d = world;
+        d.Sub(t);
+        return d;
+    }
+
+    private static unsafe void WriteDirection(RaviaThreeLight* rec, Vector3 direction)
+    {
+        // A zero vector stays zero (three.js Vector3.normalize); native skips it like r186's NaN.
+        direction.Normalize();
+        rec->Direction[0] = direction.X;
+        rec->Direction[1] = direction.Y;
+        rec->Direction[2] = direction.Z;
+    }
+
+    private static unsafe void WritePosition(RaviaThreeLight* rec, in Vector3 world, float distance)
+    {
+        rec->Position[0] = world.X;
+        rec->Position[1] = world.Y;
+        rec->Position[2] = world.Z;
+        rec->Position[3] = distance;
     }
 }

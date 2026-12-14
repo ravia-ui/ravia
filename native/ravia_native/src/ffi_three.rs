@@ -390,7 +390,10 @@ mod tests {
             );
         }
         assert_eq!(sizes, RaviaThreeAbiSizes::CURRENT);
-        assert_eq!(sizes.frame_desc, 240);
+        assert_eq!(
+            sizes.frame_desc as usize,
+            std::mem::size_of::<RaviaThreeFrameDesc>()
+        );
     }
 
     #[test]
@@ -404,7 +407,7 @@ mod tests {
         let mut frame = Frame::new();
 
         let bad_version = RaviaThreeFrameDesc {
-            abi_version: 2,
+            abi_version: ABI_VERSION + 1,
             ..frame.desc()
         };
         assert_eq!(submit(renderer, &bad_version), RaviaStatus::InvalidArgument);

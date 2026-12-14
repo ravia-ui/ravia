@@ -18,6 +18,9 @@
         <Button OnClick="ShowR3fBasic"
                 TestId="route-r3f-basic"
                 Class="@(_route == R3fBasicRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">R3F basic</Button>
+        <Button OnClick="ShowLightsMaterials"
+                TestId="route-lights-materials"
+                Class="@(_route == LightsMaterialsRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Lights &amp; materials</Button>
     </Row>
     <Col Class="flex-1 min-h-0 w-full">
         @if (_route == WireframesRoute)
@@ -36,6 +39,10 @@
         {
             <R3fBasic />
         }
+        else if (_route == LightsMaterialsRoute)
+        {
+            <LightsMaterials />
+        }
         else
         {
             <PrewaveSeams />
@@ -49,6 +56,7 @@
     private const int CreatingASceneRoute = 2;
     private const int StressRoute = 3;
     private const int R3fBasicRoute = 4;
+    private const int LightsMaterialsRoute = 5;
     private int _route;
 
     /// <summary>True while the projected-wireframes route is shown.</summary>
@@ -74,6 +82,12 @@
 
     /// <summary>Shows the M10a F1b 1,000-mesh stress route (draw calls, culling and the target budget live).</summary>
     public void ShowStress() => Show(StressRoute);
+
+    /// <summary>True while the lights &amp; materials route is shown.</summary>
+    public bool ShowsLightsMaterials => _route == LightsMaterialsRoute;
+
+    /// <summary>Shows the M10b F2a lights &amp; materials route.</summary>
+    public void ShowLightsMaterials() => Show(LightsMaterialsRoute);
 
     /// <summary>Shows the M10a F1c R3F basic route (declarative ThreeCanvas).</summary>
     public void ShowR3fBasic() => Show(R3fBasicRoute);

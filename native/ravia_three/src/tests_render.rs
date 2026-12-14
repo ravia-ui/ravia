@@ -372,11 +372,14 @@ fn invalid_records_are_skipped_and_counted() {
     h.render().expect("render");
     assert_eq!(h.centre(), [0, 255, 0, 255]);
 
-    // Unsupported tone mappings render as None and are counted once.
+    // Every r186 operator renders; Custom (5) renders as None and is counted once.
     let mut aces = desc;
     aces.tone_mapping = 4;
-    assert_eq!(h.submit(&aces, &[], &[], &[], &[]).errors, 1);
     assert_eq!(h.submit(&aces, &[], &[], &[], &[]).errors, 0);
+    let mut custom = desc;
+    custom.tone_mapping = 5;
+    assert_eq!(h.submit(&custom, &[], &[], &[], &[]).errors, 1);
+    assert_eq!(h.submit(&custom, &[], &[], &[], &[]).errors, 0);
 }
 
 #[test]

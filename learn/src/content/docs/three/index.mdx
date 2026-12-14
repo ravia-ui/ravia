@@ -18,15 +18,16 @@ description: "Ravia.Three brings the three.js r186 API to C# and NativeAOT: the 
 | Materials: `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial` (basic depth packing) | Available (`F1a`, rendered since `F1b`) |
 | GPU renderer (`WebGPURenderer`), `<ThreeView>`, demand-driven frame loop, GPU memory budget | Available (`F1b`) |
 | Declarative `<ThreeCanvas>` and elements (React Three Fiber style), `OnFrame`, on-demand frame loop | Available (`F1c`) |
-| Lights, PBR materials, textures, shadows; glTF; raycasting and controls | Later `M10` milestones |
+| Lights, lit materials (Lambert, Phong, Standard, Physical, Toon, Matcap), fog, every tone mapping | Available (`F2a`); see [Lights and materials](/three/lights-and-materials/) |
+| Textures, shadows, environments; glTF; raycasting and controls | Later `M10` milestones |
 
-Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has four scene routes next to its *Pre-wave seams* page: *Creating a scene* (that page's rotating cube), *1,000 meshes* (a stress grid with live renderer statistics), *Projected wireframes* (each primitive's edges drawn on a 2D `<Canvas>`) and *R3F basic* (React Three Fiber's basic example, written with `<ThreeCanvas>`).
+Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has five scene routes next to its *Pre-wave seams* page: *Creating a scene* (that page's rotating cube), *1,000 meshes* (a stress grid with live renderer statistics), *Projected wireframes* (each primitive's edges drawn on a 2D `<Canvas>`), *R3F basic* (React Three Fiber's basic example, written with `<ThreeCanvas>`) and *Lights & materials* (every lit material under moving lights, with tone-mapping and fog buttons).
 
 ## How it is tested
 
 - The three.js r186 unit tests for math, `Object3D`, `Layers`, `BufferAttribute`, `BufferGeometry` and the geometries are ported to xUnit.
 - A Node script runs the real `three@0.186.0` and records reference results: matrix operations, colour parsing, camera projections and frustums, object hierarchies, and the vertex data of every primitive. Ravia's tests compare against those numbers.
-- The renderer is compared pixel by pixel with images rendered by the real three.js r186 in a browser (26 scenes, including `MeshDepthMaterial` against `WebGLRenderer`).
+- The renderer is compared pixel by pixel with images rendered by the real three.js r186 in a browser (44 scenes, including every light, lit material, fog and tone mapping, and `MeshDepthMaterial` against `WebGLRenderer`).
 - Frame-path methods are checked to allocate **0 bytes**. One test renders a 1,000-mesh scene through `<ThreeView>` on every frame, including the statistics overlay, without a single managed allocation.
 - Tests also cover the GPU memory budget, device loss, resizing without blank frames, and freeing resources that were never disposed.
 

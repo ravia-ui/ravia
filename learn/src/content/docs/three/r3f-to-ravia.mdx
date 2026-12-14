@@ -5,7 +5,7 @@ description: "Write Ravia.Three scenes the React Three Fiber way: <ThreeCanvas>,
 
 React Three Fiber (R3F) lets you describe a three.js scene as components. `Ravia.Three` has the same model in `.ravia` files: `<ThreeCanvas>` plays the part of R3F's `<Canvas>`, and each three.js class you use is an element with the same name. This page maps R3F code to Ravia, one concept at a time.
 
-Here is R3F's *basic* example (one box, without pointer events) written in Ravia:
+Here is R3F's *basic* example (one box with its lights and `meshStandardMaterial`, without pointer events) written in Ravia:
 
 [!code-razor[LaneF1cDeclarativeScene.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF1cDeclarativeScene.ravia)]
 
@@ -37,6 +37,8 @@ This is the same `THREE.` prefix you write in JavaScript. If a page imports both
 | `gl={{ antialias, alpha }}` | `Antialias`, `Alpha` | both `true` |
 | `scene={{ background }}` or `<color attach="background">` | `Background="#101010"` | none (transparent) |
 | `onCreated={(state) => …}` | `OnCreated="Created"` with `void Created(ThreeState state)` | |
+| `gl={{ toneMapping }}` | `ToneMapping="AgX"` | `ACESFilmic`, as in R3F |
+| `flat` | `Flat="true"` (no tone mapping) | `false` |
 
 `Camera`, `Antialias` and `Alpha` are read once, when the canvas is created, as in R3F. Changing them later has no effect (Debug builds log a warning). To switch cameras at run time, use a camera element with `MakeDefault` (see [Cameras](#cameras)).
 
@@ -44,7 +46,7 @@ The canvas's `FrameLoop` defaults to `Demand`, not R3F's `always`. A Ravia app s
 
 ## Elements and attributes
 
-Each three.js object, geometry and material you use becomes an element with the class's name: `<Mesh>`, `<Group>`, `<BoxGeometry>`, `<MeshBasicMaterial>`. Geometry and material elements attach to the `<Mesh>` they sit in, and object elements attach to the closest object element or the scene. Elements take no space in your layout.
+Each three.js object, light, geometry and material you use becomes an element with the class's name: `<Mesh>`, `<Group>`, `<PointLight>`, `<BoxGeometry>`, `<MeshStandardMaterial>`. R3F's `<fog attach="fog" args={[color, near, far]} />` is `<Fog Color="…" Near="…" Far="…" />`; see [Lights and materials](/three/lights-and-materials/). Geometry and material elements attach to the `<Mesh>` they sit in, and object elements attach to the closest object element or the scene. Elements take no space in your layout.
 
 Attributes follow C# rules, so values that aren't strings, numbers or names need an `@`:
 
@@ -151,9 +153,9 @@ Elements dispose what they create: the default geometry and material of a `<Mesh
 | R3F feature | In Ravia |
 |---|---|
 | Pointer events (`onClick`, `onPointerOver`, …) | Raycasting and events arrive in a later `M10` milestone. Use buttons or app state until then |
-| Lights and `meshStandardMaterial` | Later `M10` milestone |
 | `useThree` | `OnCreated` and `FrameState.State` give you the same `ThreeState` |
 | `attach`, dashed props (`position-x`), extending with `extend` | Not planned; set properties in `OnFrame` or on `.Object` |
-| drei helpers, `useLoader`, `<Suspense>` | Not ported |
+| Textures, `useLoader`, environment maps, shadows | Later `M10b` steps |
+| drei helpers, `<Suspense>` | Not ported |
 
 See also [Your first scene](/three/first-scene/) for the imperative API the elements are built on, and [Coming from three.js](/three/threejs-to-ravia/) for how the renderer and GPU memory work.

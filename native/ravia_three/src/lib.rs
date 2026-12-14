@@ -12,6 +12,9 @@
 
 pub mod abi;
 pub mod budget;
+mod dfg_lut;
+mod frame;
+mod lights;
 mod pipelines;
 mod renderer;
 mod resources;
@@ -28,6 +31,8 @@ pub use resources::{wireframe_count, wireframe_indices};
 mod tests;
 #[cfg(test)]
 mod tests_depth;
+#[cfg(test)]
+mod tests_lit;
 #[cfg(test)]
 mod tests_render;
 #[cfg(test)]

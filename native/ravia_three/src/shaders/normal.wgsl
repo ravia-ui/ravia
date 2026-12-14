@@ -31,15 +31,16 @@ fn vs_normal_missing(@location(0) position: vec3<f32>) -> NormalOut {
     return normal_vertex(position, vec3<f32>(0.0, 1.0, 0.0));
 }
 
-fn normal_color(n: vec3<f32>) -> vec4<f32> {
+// r186 node materials fog MeshNormalMaterial too (NodeMaterial.fog = true, plan m10b A9).
+fn normal_color(n: vec3<f32>, position_view: vec3<f32>) -> vec4<f32> {
     let rgb = srgb_transfer_eotf(n * 0.5 + vec3<f32>(0.5));
-    return max(vec4<f32>(rgb, draw.color.a), vec4<f32>(0.0));
+    return apply_fog(max(vec4<f32>(rgb, draw.color.a), vec4<f32>(0.0)), position_view);
 }
 
 @fragment
 fn fs_normal(in: NormalOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let n = negate_on_back_side(normalize(in.normal_view), front_facing);
-    return normal_color(n);
+    return normal_color(n, in.position_view);
 }
 
 // r186 normalFlat: positionView.dFdx().cross(positionView.dFdy()).normalize(), with the WGSL
@@ -47,5 +48,5 @@ fn fs_normal(in: NormalOut, @builtin(front_facing) front_facing: bool) -> @locat
 @fragment
 fn fs_normal_flat(in: NormalOut) -> @location(0) vec4<f32> {
     let n = normalize(cross(dpdx(in.position_view), -dpdy(in.position_view)));
-    return normal_color(n);
+    return normal_color(n, in.position_view);
 }

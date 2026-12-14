@@ -7,8 +7,9 @@
 use crate::abi::{
     RaviaThreeMaterialRecord, RaviaThreeRelease, RaviaThreeUpload, ATTR_COLOR, ATTR_INDEX,
     ATTR_NORMAL, ATTR_POSITION, ATTR_UV, COMPONENT_F32, COMPONENT_U16, COMPONENT_U32,
-    DEPTH_PACKING_BASIC, DRAW_COUNT_ALL, MATERIAL_DEPTH, MAT_DEPTH_TEST, MAT_DEPTH_WRITE,
-    MAT_FLAT_SHADING, MAT_TRANSPARENT, MAT_VERTEX_COLORS, MAT_VISIBLE, MAT_WIREFRAME,
+    DEPTH_PACKING_BASIC, DRAW_COUNT_ALL, MATERIAL_DEPTH, MATERIAL_MATCAP,
+    MATERIAL_PARAMS_RESERVED_FROM, MATERIAL_PARAMS_USED, MAT_DEPTH_TEST, MAT_DEPTH_WRITE,
+    MAT_FLAT_SHADING, MAT_FOG, MAT_TRANSPARENT, MAT_VERTEX_COLORS, MAT_VISIBLE, MAT_WIREFRAME,
     RELEASE_GEOMETRY, RELEASE_MATERIAL, SIDE_DOUBLE,
 };
 
@@ -69,6 +70,8 @@ pub struct Material {
     pub alpha_test: f32,
     /// `MeshDepthMaterial` packing (three.js `DepthPacking`); `0` for other kinds.
     pub depth_packing: u32,
+    /// Lit parameters copied into `DrawUniform.pad` (plan m10b §6.2, floats 0–27).
+    pub params: [f32; MATERIAL_PARAMS_USED],
 }
 
 impl Material {
@@ -89,6 +92,10 @@ impl Material {
     }
     pub const fn flat_shading(&self) -> bool {
         self.flags & MAT_FLAT_SHADING != 0
+    }
+    /// `material.fog`: scene fog applies to this material.
+    pub const fn fog(&self) -> bool {
+        self.flags & MAT_FOG != 0
     }
     /// `visible` and renderable: `MeshDepthMaterial` renders only `BasicDepthPacking` (plan Q3);
     /// other packings are skipped (C# logs once).
@@ -143,10 +150,24 @@ impl Resources {
         self.geometry_count = 0;
     }
 
-    /// Applies one material record. Returns `false` (error) for invalid records.
+    /// Applies one material record. Returns `false` (error) for invalid records; a record whose
+    /// `params` are non-finite or use floats 25–35 also clears its slot (plan m10b §6.2).
     pub fn apply_material(&mut self, rec: &RaviaThreeMaterialRecord) -> bool {
+        let params = rec.params.as_flattened();
+        let params_ok = params.iter().all(|v| v.is_finite())
+            && params[MATERIAL_PARAMS_RESERVED_FROM..]
+                .iter()
+                .all(|v| *v == 0.0);
+        if !params_ok {
+            if let Some(slot) = self.materials.get_mut(rec.slot as usize) {
+                if slot.take().is_some() {
+                    self.material_count -= 1;
+                }
+            }
+            return false;
+        }
         let valid = rec.slot < MAX_SLOTS
-            && rec.kind <= MATERIAL_DEPTH
+            && rec.kind <= MATERIAL_MATCAP
             && rec.side <= SIDE_DOUBLE
             && rec.reserved == 0
             && rec.color.iter().all(|c| c.is_finite())
@@ -172,6 +193,9 @@ impl Resources {
             } else {
                 0
             },
+            params: params[..MATERIAL_PARAMS_USED]
+                .try_into()
+                .unwrap_or([0.0; MATERIAL_PARAMS_USED]),
         });
         true
     }

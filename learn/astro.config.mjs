@@ -109,6 +109,7 @@ export default defineConfig({
           items: [
             { label: 'Ravia.Three overview', slug: 'three' },
             { label: 'Your first scene', slug: 'three/first-scene' },
+            { label: 'Lights and materials', slug: 'three/lights-and-materials' },
             { label: 'Coming from React Three Fiber', slug: 'three/r3f-to-ravia' },
             { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
           ],

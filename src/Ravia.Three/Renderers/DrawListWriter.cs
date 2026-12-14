@@ -5,7 +5,7 @@ namespace Ravia.Three;
 
 /// <summary>
 /// Reused unmanaged buffers for one <c>ravia_three_renderer_submit</c> flush (plan F1b B3): draw items, material
-/// records, uploads, releases and the upload staging bytes. Each buffer grows geometrically and never shrinks, so
+/// records, uploads, releases, lights (plan m10b §6.3) and the upload staging bytes. Each buffer grows geometrically and never shrinks, so
 /// steady-state frames allocate nothing; everything is freed in <see cref="Dispose"/>.
 /// </summary>
 internal sealed unsafe class DrawListWriter : IDisposable
@@ -14,6 +14,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
     private NativeList<RaviaThreeMaterialRecord> _materials;
     private NativeList<RaviaThreeUpload> _uploads;
     private NativeList<RaviaThreeRelease> _releases;
+    private NativeList<RaviaThreeLight> _lights;
     private byte* _staging;
     private nuint _stagingCapacity;
     private nuint _stagingLength;
@@ -30,9 +31,12 @@ internal sealed unsafe class DrawListWriter : IDisposable
     /// <summary>Number of releases written this frame.</summary>
     public int ReleaseCount => _releases.Count;
 
+    /// <summary>Number of light records written this frame.</summary>
+    public int LightCount => _lights.Count;
+
     /// <summary>Total capacity in bytes of every buffer (steady-state growth checks).</summary>
     public nuint CapacityBytes =>
-        _items.CapacityBytes + _materials.CapacityBytes + _uploads.CapacityBytes + _releases.CapacityBytes + _stagingCapacity;
+        _items.CapacityBytes + _materials.CapacityBytes + _uploads.CapacityBytes + _releases.CapacityBytes + _lights.CapacityBytes + _stagingCapacity;
 
     /// <summary>Clears every buffer for a new frame (capacity kept).</summary>
     public void Reset()
@@ -41,6 +45,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _materials.Count = 0;
         _uploads.Count = 0;
         _releases.Count = 0;
+        _lights.Count = 0;
         _stagingLength = 0;
     }
 
@@ -52,6 +57,9 @@ internal sealed unsafe class DrawListWriter : IDisposable
 
     /// <summary>Appends a zeroed upload record and returns a pointer to it (valid until the next append).</summary>
     public RaviaThreeUpload* AddUpload() => _uploads.Add();
+
+    /// <summary>Appends a zeroed light record and returns a pointer to it (valid until the next append).</summary>
+    public RaviaThreeLight* AddLight() => _lights.Add();
 
     /// <summary>Appends a release record.</summary>
     public void AddRelease(uint kind, uint slot)
@@ -100,6 +108,9 @@ internal sealed unsafe class DrawListWriter : IDisposable
     /// <summary>Base pointer of the releases.</summary>
     public RaviaThreeRelease* Releases => _releases.Pointer;
 
+    /// <summary>Base pointer of the light records.</summary>
+    public RaviaThreeLight* Lights => _lights.Pointer;
+
     /// <summary>Frees every buffer.</summary>
     public void Dispose()
     {
@@ -107,6 +118,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _materials.Free();
         _uploads.Free();
         _releases.Free();
+        _lights.Free();
         NativeMemory.Free(_staging);
         _staging = null;
         _stagingCapacity = 0;

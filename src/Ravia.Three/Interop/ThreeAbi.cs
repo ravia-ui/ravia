@@ -3,13 +3,13 @@ using System.Runtime.InteropServices;
 namespace Ravia.Three.Interop;
 
 /// <summary>
-/// Constants of the <c>ravia_three</c> flush ABI (plan <c>m10a</c> F1b §6.1, <c>abi_version</c> 1), mirroring
+/// Constants of the <c>ravia_three</c> flush ABI (plan <c>m10a</c> F1b §6.1; <c>abi_version</c> 2 adds lights, fog and lit parameters, plan <c>m10b</c> §6), mirroring
 /// <c>native/ravia_three/src/abi.rs</c> bit for bit.
 /// </summary>
 internal static class ThreeAbi
 {
     /// <summary>ABI version carried in <see cref="RaviaThreeFrameDesc.AbiVersion"/>.</summary>
-    internal const uint AbiVersion = 1;
+    internal const uint AbiVersion = 2;
 
     /// <summary>Draw item flag: the object is frustum culled.</summary>
     internal const uint ItemFrustumCulled = 1u << 0;
@@ -28,6 +28,24 @@ internal static class ThreeAbi
 
     /// <summary>Material kind: <c>MeshDepthMaterial</c> (accepted, not rendered in F1b-1).</summary>
     internal const uint MaterialDepth = 2;
+
+    /// <summary>Material kind: <see cref="MeshLambertMaterial"/>.</summary>
+    internal const uint MaterialLambert = 3;
+
+    /// <summary>Material kind: <see cref="MeshPhongMaterial"/>.</summary>
+    internal const uint MaterialPhong = 4;
+
+    /// <summary>Material kind: <see cref="MeshStandardMaterial"/>.</summary>
+    internal const uint MaterialStandard = 5;
+
+    /// <summary>Material kind: <see cref="MeshPhysicalMaterial"/>.</summary>
+    internal const uint MaterialPhysical = 6;
+
+    /// <summary>Material kind: <see cref="MeshToonMaterial"/>.</summary>
+    internal const uint MaterialToon = 7;
+
+    /// <summary>Material kind: <see cref="MeshMatcapMaterial"/>.</summary>
+    internal const uint MaterialMatcap = 8;
 
     /// <summary>Material flag: <c>transparent</c>.</summary>
     internal const uint MatTransparent = 1u << 0;
@@ -49,6 +67,33 @@ internal static class ThreeAbi
 
     /// <summary>Material flag: <c>visible</c>.</summary>
     internal const uint MatVisible = 1u << 6;
+
+    /// <summary>Material flag: <c>material.fog</c>.</summary>
+    internal const uint MatFog = 1u << 7;
+
+    /// <summary>Light kind: <see cref="AmbientLight"/>.</summary>
+    internal const uint LightAmbient = 0;
+
+    /// <summary>Light kind: <see cref="HemisphereLight"/>.</summary>
+    internal const uint LightHemisphere = 1;
+
+    /// <summary>Light kind: <see cref="DirectionalLight"/>.</summary>
+    internal const uint LightDirectional = 2;
+
+    /// <summary>Light kind: <see cref="PointLight"/>.</summary>
+    internal const uint LightPoint = 3;
+
+    /// <summary>Light kind: <see cref="SpotLight"/>.</summary>
+    internal const uint LightSpot = 4;
+
+    /// <summary>Fog kind: none.</summary>
+    internal const uint FogNone = 0;
+
+    /// <summary>Fog kind: <see cref="Fog"/> (linear).</summary>
+    internal const uint FogLinear = 1;
+
+    /// <summary>Fog kind: <see cref="FogExp2"/>.</summary>
+    internal const uint FogExp2 = 2;
 
     /// <summary>Upload attribute: <c>position</c>.</summary>
     internal const uint AttrPosition = 0;
@@ -137,7 +182,7 @@ internal unsafe struct RaviaThreeDrawItem
     public uint DrawCount;
 }
 
-/// <summary>A material's render state (<c>RaviaThreeMaterialRecord</c>, 48 B).</summary>
+/// <summary>A material's render state (<c>RaviaThreeMaterialRecord</c>, 192 B).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct RaviaThreeMaterialRecord
 {
@@ -167,6 +212,41 @@ internal unsafe struct RaviaThreeMaterialRecord
 
     /// <summary>Must be zero.</summary>
     public uint Reserved;
+
+    /// <summary>Lit parameters (36 floats, layout per kind, plan m10b §6.2; floats 25–35 must be 0).</summary>
+    public fixed float Params[36];
+}
+
+/// <summary>One light (<c>RaviaThreeLight</c>, 96 B, plan m10b §6.3).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct RaviaThreeLight
+{
+    /// <summary><c>LIGHT_*</c>.</summary>
+    public uint Kind;
+
+    /// <summary>Reserved for shadows; 0.</summary>
+    public uint Flags;
+
+    /// <summary>Shadow index; −1.</summary>
+    public int Shadow;
+
+    /// <summary>Must be zero.</summary>
+    public uint Reserved;
+
+    /// <summary>Linear RGB × intensity.</summary>
+    public fixed float Color[4];
+
+    /// <summary>World position; w = distance.</summary>
+    public fixed float Position[4];
+
+    /// <summary>Normalised world direction towards the light; w = decay.</summary>
+    public fixed float Direction[4];
+
+    /// <summary>Spot cone: x = cos(angle), y = cos(angle·(1 − penumbra)).</summary>
+    public fixed float Cone[4];
+
+    /// <summary>Hemisphere ground colour × intensity.</summary>
+    public fixed float Ground[4];
 }
 
 /// <summary>A whole-attribute upload (<c>RaviaThreeUpload</c>, 40 B).</summary>
@@ -253,14 +333,14 @@ internal struct RaviaThreeInfo
     public ulong TargetBytes;
 }
 
-/// <summary>One <c>renderer.render(scene, camera)</c> flush (<c>RaviaThreeFrameDesc</c>, 240 B).</summary>
+/// <summary>One <c>renderer.render(scene, camera)</c> flush (<c>RaviaThreeFrameDesc</c>, 304 B).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct RaviaThreeFrameDesc
 {
     /// <summary>Must be <see cref="ThreeAbi.AbiVersion"/>.</summary>
     public uint AbiVersion;
 
-    /// <summary>Must be the size of this struct (240).</summary>
+    /// <summary>Must be the size of this struct (304).</summary>
     public uint StructSize;
 
     /// <summary><c>camera.matrixWorldInverse</c>, column-major.</summary>
@@ -322,9 +402,27 @@ internal unsafe struct RaviaThreeFrameDesc
 
     /// <summary><c>*mut RaviaThreeInfo</c> (may be null).</summary>
     public ulong InfoOut;
+
+    /// <summary><c>*const RaviaThreeLight</c>.</summary>
+    public ulong Lights;
+
+    /// <summary>Number of light records.</summary>
+    public uint LightCount;
+
+    /// <summary><c>FOG_*</c>.</summary>
+    public uint FogKind;
+
+    /// <summary>Linear fog colour.</summary>
+    public fixed float FogColor[4];
+
+    /// <summary>Linear: near, far; exp2: density in z.</summary>
+    public fixed float FogParams[4];
+
+    /// <summary>Must be zero.</summary>
+    public fixed uint Reserved2[4];
 }
 
-/// <summary>Sizes of the flush structs reported by <c>ravia_three_abi_sizes</c> (24 B).</summary>
+/// <summary>Sizes of the flush structs reported by <c>ravia_three_abi_sizes</c> (28 B).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct RaviaThreeAbiSizes
 {
@@ -345,4 +443,7 @@ internal struct RaviaThreeAbiSizes
 
     /// <summary>Size of <see cref="RaviaThreeFrameDesc"/>.</summary>
     public uint FrameDesc;
+
+    /// <summary>Size of <see cref="RaviaThreeLight"/>.</summary>
+    public uint Light;
 }

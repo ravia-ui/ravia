@@ -1,0 +1,83 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* F2a row 8 fixture: every light, lit material and fog element. *@
+<ThreeCanvas @ref="Canvas" ToneMapping="@ToneMapping" Flat="@Flat">
+    @if (ShowLights)
+    {
+        <AmbientLight @ref="Ambient" Intensity="@AmbientIntensity" Color="@LightColor" />
+        <HemisphereLight @ref="Hemisphere" Color="@LightColor" GroundColor="@Ground" Intensity="0.6" />
+        <DirectionalLight @ref="Directional" Position="@((5, 10, 7))" Target="@SunTarget" Intensity="2" />
+        <PointLight @ref="Point" Position="@((-2, 1, 2))" Distance="@Distance" Decay="0" Intensity="3" />
+        <SpotLight @ref="Spot" Position="@((10, 10, 10))" Target="@SpotTarget" Angle="0.3" Penumbra="@Penumbra" Distance="50" Decay="1" Intensity="@MathF.PI" />
+    }
+    @if (FogMode == 1)
+    {
+        <Fog @ref="LinearFog" Color="@FogColor" Near="@Near" Far="20" />
+    }
+    else if (FogMode == 2)
+    {
+        <FogExp2 @ref="ExpFog" Color="@FogColor" Density="@Density" />
+    }
+    <Mesh Name="lambert" Position="@((-2.5f, 1, 0))"><BoxGeometry /><MeshLambertMaterial @ref="Lambert" Color="@Tint" Emissive="@Emissive" EmissiveIntensity="0.5" Wireframe="false" Fog="@Fogged" FlatShading="@Flatness" /></Mesh>
+    <Mesh Name="phong" Position="@((0, 1, 0))"><BoxGeometry /><MeshPhongMaterial @ref="Phong" Color="@Tint" Specular="@Specular" Shininess="@Shininess" Emissive="@Emissive" EmissiveIntensity="0.5" Wireframe="false" Fog="@Fogged" FlatShading="@Flatness" /></Mesh>
+    <Mesh Name="standard" Position="@((2.5f, 1, 0))"><BoxGeometry /><MeshStandardMaterial @ref="Standard" Color="@Tint" Roughness="@Roughness" Metalness="0.5" EnvMapIntensity="0.75" Emissive="@Emissive" EmissiveIntensity="0.5" Wireframe="false" Fog="@Fogged" FlatShading="@Flatness" /></Mesh>
+    <Mesh Name="physical" Position="@((-2.5f, -1, 0))"><SphereGeometry /><MeshPhysicalMaterial @ref="Physical" Color="@Tint" Roughness="@Roughness" Metalness="0" Clearcoat="@Clearcoat" ClearcoatRoughness="0.2" Ior="1.6" Sheen="0.5" SheenRoughness="0.4" SheenColor="@Specular" SpecularIntensity="0.8" SpecularColor="@Specular" Transmission="0.1" Thickness="0.2" AttenuationDistance="3" AttenuationColor="@Specular" Iridescence="0.3" IridescenceIOR="1.4" Anisotropy="0.2" AnisotropyRotation="0.1" Dispersion="0.05" /></Mesh>
+    <Mesh Name="reflective" Position="@((0, -1, 0))"><SphereGeometry /><MeshPhysicalMaterial @ref="Reflective" Reflectivity="@Reflectivity" /></Mesh>
+    <Mesh Name="toon" Position="@((2.5f, -1, 0))"><SphereGeometry /><MeshToonMaterial @ref="Toon" Color="@Tint" Emissive="@Emissive" EmissiveIntensity="0.5" Wireframe="false" Fog="@Fogged" /></Mesh>
+    <Mesh Name="matcap" Position="@((0, -3, 0))"><SphereGeometry /><MeshMatcapMaterial @ref="Matcap" Color="@Tint" Wireframe="false" Fog="@Fogged" FlatShading="@Flatness" /></Mesh>
+    <Mesh Name="basic" Position="@((-2.5f, -3, 0))"><BoxGeometry /><MeshBasicMaterial @ref="Basic" Fog="@Fogged" /></Mesh>
+    <Mesh Name="normal" Position="@((2.5f, -3, 0))"><BoxGeometry /><MeshNormalMaterial @ref="Normal" Fog="@Fogged" /></Mesh>
+</ThreeCanvas>
+
+@code {
+    public ThreeCanvas? Canvas;
+    public AmbientLight? Ambient;
+    public HemisphereLight? Hemisphere;
+    public DirectionalLight? Directional;
+    public PointLight? Point;
+    public SpotLight? Spot;
+    public Fog? LinearFog;
+    public FogExp2? ExpFog;
+    public MeshLambertMaterial? Lambert;
+    public MeshPhongMaterial? Phong;
+    public MeshStandardMaterial? Standard;
+    public MeshPhysicalMaterial? Physical;
+    public MeshPhysicalMaterial? Reflective;
+    public MeshToonMaterial? Toon;
+    public MeshMatcapMaterial? Matcap;
+    public MeshBasicMaterial? Basic;
+    public MeshNormalMaterial? Normal;
+
+    public THREE.ToneMapping ToneMapping { get; set; } = THREE.ToneMapping.ACESFilmic;
+    public bool Flat { get; set; }
+    public bool ShowLights { get; set; } = true;
+    public int FogMode { get; set; } = 1;
+    public float? AmbientIntensity { get; set; } = 0.25f;
+    public THREE.Color? LightColor { get; set; } = 0xffeedd;
+    public THREE.Color? Ground { get; set; } = 0x404020;
+    public THREE.Vector3? SunTarget { get; set; } = (1, 0, 0);
+    public THREE.Vector3? SpotTarget { get; set; } = (0, -1, 0);
+    public float? Distance { get; set; } = 30;
+    public float? Penumbra { get; set; } = 0.5f;
+    public THREE.Color? FogColor { get; set; } = 0x202020;
+    public float? Near { get; set; } = 2;
+    public float? Density { get; set; } = 0.05f;
+    public THREE.Color? Tint { get; set; } = "orange";
+    public THREE.Color? Emissive { get; set; } = 0x101010;
+    public THREE.Color? Specular { get; set; } = 0x333333;
+    public float? Shininess { get; set; } = 60;
+    public float? Roughness { get; set; } = 0.4f;
+    public float? Clearcoat { get; set; } = 0.7f;
+    public float? Reflectivity { get; set; } = 0.8f;
+    public bool? Fogged { get; set; } = true;
+    public bool? Flatness { get; set; } = false;
+
+    public void Set(Action<LitScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+}

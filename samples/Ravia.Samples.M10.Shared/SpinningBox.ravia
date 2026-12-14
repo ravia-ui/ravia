@@ -6,7 +6,7 @@
 @* The R3F "basic" example's Box component: a spinning cube that grows when active and turns pink when hovered. *@
 <Mesh Position="@Position" Scale="@(Active ? Big : One)" OnFrame="Spin">
     <BoxGeometry Args="@(1, 1, 1)" />
-    <MeshBasicMaterial Color="@(Hovered ? "hotpink" : "orange")" />
+    <MeshStandardMaterial Color="@(Hovered ? "hotpink" : "orange")" />
 </Mesh>
 
 @code {

@@ -11,9 +11,11 @@ use crate::abi::{
     FrameInput, RaviaThreeDrawItem, RaviaThreeInfo, SubmitError, COLOR_SPACE_SRGB, FRAME_ALPHA,
     FRAME_AUTO_CLEAR, FRAME_MULTISAMPLE, FRAME_SORT_OBJECTS, INFO_DEGRADED, INFO_OVER_BUDGET,
     INFO_UPLOADS_DEFERRED, ITEM_FRUSTUM_CULLED, ITEM_NEGATIVE_DETERMINANT, MATERIAL_BASIC,
-    MATERIAL_DEPTH, MATERIAL_NORMAL, SIDE_BACK, SIDE_FRONT, TONE_MAPPING_LINEAR, TONE_MAPPING_NONE,
+    MATERIAL_DEPTH, MATERIAL_NORMAL, SIDE_BACK, SIDE_FRONT, TONE_MAPPING_CUSTOM,
+    TONE_MAPPING_NEUTRAL,
 };
 use crate::budget::BudgetPool;
+use crate::lights::LightSet;
 use crate::pipelines::{
     CameraUniform, DrawUniform, OutputUniform, PipelineKey, Pipelines, VertexLayout, UNIFORM_SLOT,
 };
@@ -124,6 +126,8 @@ pub struct FrameCapacities {
     pub pipelines: usize,
     /// Per-draw uniform ring slots.
     pub uniform_ring: u64,
+    /// Light packing vectors.
+    pub lights: usize,
 }
 
 /// Native 3D renderer instance (one per `WebGPURenderer`).
@@ -142,6 +146,7 @@ pub struct Renderer {
     transparent: Vec<SortEntry>,
     draws: Vec<Draw>,
     uniforms: Vec<DrawUniform>,
+    lights: LightSet,
     calls: u32,
     resync_epoch: u32,
     pending_errors: u32,
@@ -178,6 +183,7 @@ impl Renderer {
             transparent: Vec::new(),
             draws: Vec::new(),
             uniforms: Vec::new(),
+            lights: LightSet::default(),
             calls: 0,
             resync_epoch: 0,
             pending_errors: 0,
@@ -218,6 +224,7 @@ impl Renderer {
             transparent: self.transparent.capacity(),
             draws: self.draws.capacity(),
             uniforms: self.uniforms.capacity(),
+            lights: self.lights.capacity(),
             pipelines: pipelines.map_or(0, Pipelines::cached),
             uniform_ring: pipelines.map_or(0, Pipelines::draw_capacity),
         }
@@ -330,11 +337,17 @@ impl Renderer {
         }
         self.record_draws(&desc.view, &mut info);
 
-        if desc.tone_mapping != TONE_MAPPING_NONE
-            && desc.tone_mapping != TONE_MAPPING_LINEAR
+        errors += self.lights.build(
+            input.lights,
+            &desc.view,
+            desc.fog_kind,
+            desc.fog_color,
+            desc.fog_params,
+        );
+        if (desc.tone_mapping == TONE_MAPPING_CUSTOM || desc.tone_mapping > TONE_MAPPING_NEUTRAL)
             && !self.tone_mapping_warned
         {
-            // Other tone mappings render as `NoToneMapping` (planned M10b); counted once.
+            // `CustomToneMapping` (and unknown values) render as `NoToneMapping`; counted once.
             self.tone_mapping_warned = true;
             errors += 1;
         }
@@ -453,9 +466,9 @@ impl Renderer {
                         material.alpha_test,
                         side as f32,
                         if material.transparent() { 0.0 } else { 1.0 },
-                        0.0,
+                        f32::from(u8::from(material.fog())),
                     ],
-                    pad: [0.0; 28],
+                    pad: material.params,
                 });
                 draws.push(Draw {
                     item: entry.item,
@@ -558,13 +571,15 @@ impl Renderer {
             draws,
             uniforms,
             pending_errors,
+            lights,
             ..
         } = self;
         let Some(gpu) = gpu.as_mut() else {
             return Err(RendererError::RenderFailed);
         };
         if gpu.pipelines.is_none() {
-            gpu.pipelines = Some(Pipelines::new(&gpu.device).ok_or(RendererError::Unsupported)?);
+            gpu.pipelines =
+                Some(Pipelines::new(&gpu.device, &gpu.queue).ok_or(RendererError::Unsupported)?);
         }
         let Some(pipelines) = gpu.pipelines.as_mut() else {
             return Err(RendererError::Unsupported);
@@ -593,7 +608,12 @@ impl Renderer {
             let geometry = items[draw.item as usize].geometry;
             *pending_errors += resources.ensure_wire(device, queue, geometry);
         }
-        let usable_slots = pipelines.write_uniforms(device, queue, &state.camera, uniforms);
+        let usable_slots = pipelines.write_uniforms(
+            device,
+            queue,
+            (&state.camera, &lights.uniform, &lights.lights),
+            uniforms,
+        );
         if (uniforms.len() as u64) > usable_slots {
             // The per-draw ring is clamped to `max_buffer_size`: draws past it are skipped.
             *pending_errors += 1;
@@ -646,7 +666,7 @@ impl Renderer {
                 });
             pass.set_viewport(0.0, 0.0, used_w as f32, used_h as f32, 0.0, 1.0);
             pass.set_scissor_rect(0, 0, used_w, used_h);
-            pass.set_bind_group(0, &pipelines.camera_group, &[]);
+            pass.set_bind_group(0, &pipelines.frame.group, &[]);
             for (slot, draw) in draws.iter().enumerate() {
                 if slot as u64 >= usable_slots {
                     break;
@@ -680,15 +700,17 @@ impl Renderer {
                     &[(slot as u64 * UNIFORM_SLOT) as u32],
                 );
                 pass.set_vertex_buffer(0, position.buffer.slice(..));
-                let second = match key.layout {
-                    VertexLayout::Position => None,
-                    VertexLayout::PositionNormal => geometry.normal.as_ref(),
-                    VertexLayout::PositionColor3 | VertexLayout::PositionColor4 => {
-                        geometry.color.as_ref()
+                let mut slot_index = 1;
+                if key.layout.normal() {
+                    if let Some(attr) = geometry.normal.as_ref() {
+                        pass.set_vertex_buffer(slot_index, attr.buffer.slice(..));
                     }
-                };
-                if let Some(attr) = second {
-                    pass.set_vertex_buffer(1, attr.buffer.slice(..));
+                    slot_index += 1;
+                }
+                if key.layout.color() != 0 {
+                    if let Some(attr) = geometry.color.as_ref() {
+                        pass.set_vertex_buffer(slot_index, attr.buffer.slice(..));
+                    }
                 }
                 let span = range.first..range.first + range.count;
                 if draw.wireframe {
@@ -716,7 +738,11 @@ impl Renderer {
             ],
             mode: [
                 u32::from(exact),
-                u32::from(state.tone_mapping == TONE_MAPPING_LINEAR),
+                if state.tone_mapping == TONE_MAPPING_CUSTOM {
+                    0
+                } else {
+                    state.tone_mapping
+                },
                 u32::from(state.output_color_space == COLOR_SPACE_SRGB),
                 u32::from(state.flags & FRAME_ALPHA == 0),
             ],
@@ -803,18 +829,25 @@ const fn pipeline_key(
     draw: &Draw,
     samples: u32,
 ) -> PipelineKey {
-    let layout = if material.kind == MATERIAL_BASIC {
-        match geometry.color.as_ref() {
-            Some(c) if material.vertex_colors() && c.item_size == 4 => VertexLayout::PositionColor4,
-            Some(_) if material.vertex_colors() => VertexLayout::PositionColor3,
-            _ => VertexLayout::Position,
-        }
-    } else if material.kind == MATERIAL_DEPTH {
-        VertexLayout::Position
-    } else if !material.flat_shading() && geometry.normal.is_some() {
-        VertexLayout::PositionNormal
+    let color = match geometry.color.as_ref() {
+        Some(c) if material.vertex_colors() && c.item_size == 4 => VertexLayout::COLOR4,
+        Some(_) if material.vertex_colors() => VertexLayout::COLOR3,
+        _ => 0,
+    };
+    let normal = if geometry.normal.is_some() {
+        VertexLayout::NORMAL
     } else {
-        VertexLayout::Position
+        0
+    };
+    let layout = match material.kind {
+        MATERIAL_BASIC => VertexLayout(color),
+        MATERIAL_DEPTH => VertexLayout::POSITION,
+        // MeshNormalMaterial ignores vertex colours; flat shading derives its normals.
+        MATERIAL_NORMAL if material.flat_shading() => VertexLayout::POSITION,
+        MATERIAL_NORMAL => VertexLayout(normal),
+        // Lit kinds keep the normal attribute under flat shading: r186 getGeometryRoughness
+        // still tests for it, and the matcap/lit stages read it when not flat.
+        _ => VertexLayout(normal | color),
     };
     PipelineKey {
         kind: material.kind,
@@ -824,7 +857,9 @@ const fn pipeline_key(
         depth_test: material.depth_test(),
         depth_write: material.depth_write(),
         wireframe: draw.wireframe,
-        flat: material.kind == MATERIAL_NORMAL && material.flat_shading(),
+        flat: material.kind != MATERIAL_BASIC
+            && material.kind != MATERIAL_DEPTH
+            && material.flat_shading(),
         layout,
         samples,
     }

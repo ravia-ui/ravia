@@ -3,14 +3,19 @@
 // See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 
 //! Pipeline keys and cache, bind group layouts, the per-draw uniform ring and the output pass
-//! (plan B5, B6).
+//! (plan B5, B6; group 0 = [`FrameBindings`], plan m10b A6).
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use crate::abi::{MATERIAL_BASIC, MATERIAL_DEPTH, SIDE_BACK, SIDE_DOUBLE};
+use crate::abi::{
+    MATERIAL_BASIC, MATERIAL_DEPTH, MATERIAL_LAMBERT, MATERIAL_MATCAP, MATERIAL_NORMAL,
+    MATERIAL_PHONG, MATERIAL_PHYSICAL, MATERIAL_STANDARD, MATERIAL_TOON, SIDE_BACK, SIDE_DOUBLE,
+};
+use crate::frame::FrameBindings;
+use crate::lights::{FrameUniform, GpuLight};
 use crate::targets::{DEPTH_FORMAT, HDR_FORMAT};
 
 /// Byte stride of one per-draw uniform slot (dynamic offset granularity).
@@ -24,20 +29,21 @@ pub fn pop_error_scope(device: &wgpu::Device) -> bool {
     matches!(future.as_mut().poll(&mut cx), Poll::Ready(Some(_)))
 }
 
-/// Per-draw uniform (WGSL `Draw` in `common.wgsl`), 144 B inside a 256-B slot.
+/// Per-draw uniform (WGSL `Draw` in `common.wgsl`), one full 256-B slot.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct DrawUniform {
     pub model_view: [f32; 16],
     pub normal_matrix: [[f32; 4]; 3],
     pub color: [f32; 4],
-    /// x: alphaTest, y: side, z: opaque (alpha forced to 1).
+    /// x: alphaTest, y: side, z: opaque (alpha forced to 1), w: `material.fog`.
     pub params: [f32; 4],
+    /// Lit material parameters (plan m10b §6.2, floats 0–27; WGSL `lit`).
     pub pad: [f32; 28],
 }
 
 const _: () = assert!(std::mem::size_of::<DrawUniform>() as u64 == UNIFORM_SLOT);
-const DRAW_BINDING_SIZE: u64 = 144;
+const DRAW_BINDING_SIZE: u64 = 256;
 
 /// Camera uniform (WGSL `Camera`).
 #[repr(C)]
@@ -56,24 +62,45 @@ pub struct OutputUniform {
     pub params: [f32; 4],
 }
 
-/// Vertex buffer layout variant of a draw.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum VertexLayout {
+/// Vertex buffers of a draw beyond `position` (slot 0): a bit set (plan m10b A6). Buffers are bound
+/// in bit order (`normal`, then `color`); `UV`/`UV1`/`TANGENT` are reserved for `F2b`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct VertexLayout(pub u8);
+
+impl VertexLayout {
     /// `position` only.
-    Position,
-    /// `position` + `normal`.
-    PositionNormal,
-    /// `position` + `color` (3 components).
-    PositionColor3,
-    /// `position` + `color` (4 components).
-    PositionColor4,
+    pub const POSITION: Self = Self(0);
+    /// A `normal` buffer (location 1).
+    pub const NORMAL: u8 = 1 << 0;
+    /// A 3-component `color` buffer (location 2).
+    pub const COLOR3: u8 = 1 << 1;
+    /// A 4-component `color` buffer (location 2).
+    pub const COLOR4: u8 = 1 << 2;
+
+    /// Whether a `normal` buffer is bound.
+    #[must_use]
+    pub const fn normal(self) -> bool {
+        self.0 & Self::NORMAL != 0
+    }
+
+    /// Components of the bound `color` buffer (0 when none).
+    #[must_use]
+    pub const fn color(self) -> u32 {
+        if self.0 & Self::COLOR4 != 0 {
+            4
+        } else if self.0 & Self::COLOR3 != 0 {
+            3
+        } else {
+            0
+        }
+    }
 }
 
 /// Everything that selects a render pipeline (plan B6).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[allow(clippy::struct_excessive_bools)] // one flag per independent pipeline state
 pub struct PipelineKey {
-    /// `MATERIAL_BASIC`, `MATERIAL_NORMAL` or `MATERIAL_DEPTH` (`BasicDepthPacking`).
+    /// `MATERIAL_*` (depth only with `BasicDepthPacking`).
     pub kind: u32,
     /// Effective side of this pass (`SIDE_*`).
     pub side: u32,
@@ -84,6 +111,7 @@ pub struct PipelineKey {
     pub depth_test: bool,
     pub depth_write: bool,
     pub wireframe: bool,
+    /// Derivative normals (r186 `normalFlat`) for Normal and the lit kinds.
     pub flat: bool,
     pub layout: VertexLayout,
     pub samples: u32,
@@ -109,23 +137,58 @@ impl PipelineKey {
     }
 
     const fn entry_points(&self) -> (&'static str, &'static str) {
-        if self.kind == MATERIAL_BASIC {
-            let vs = match self.layout {
-                VertexLayout::PositionColor3 => "vs_basic_color3",
-                VertexLayout::PositionColor4 => "vs_basic_color4",
-                _ => "vs_basic",
-            };
-            (vs, "fs_basic")
-        } else if self.kind == MATERIAL_DEPTH {
-            ("vs_depth", "fs_depth")
-        } else if self.flat {
-            ("vs_normal_missing", "fs_normal_flat")
-        } else {
-            match self.layout {
-                VertexLayout::PositionNormal => ("vs_normal", "fs_normal"),
-                _ => ("vs_normal_missing", "fs_normal"),
+        match self.kind {
+            MATERIAL_BASIC => {
+                let vs = match self.layout.color() {
+                    3 => "vs_basic_color3",
+                    4 => "vs_basic_color4",
+                    _ => "vs_basic",
+                };
+                (vs, "fs_basic")
+            }
+            MATERIAL_DEPTH => ("vs_depth", "fs_depth"),
+            MATERIAL_NORMAL => {
+                if self.flat {
+                    ("vs_normal_missing", "fs_normal_flat")
+                } else if self.layout.normal() {
+                    ("vs_normal", "fs_normal")
+                } else {
+                    ("vs_normal_missing", "fs_normal")
+                }
+            }
+            _ => {
+                let vs = match (self.layout.normal(), self.layout.color()) {
+                    (true, 3) => "vs_lit_normal_color3",
+                    (true, 4) => "vs_lit_normal_color4",
+                    (true, _) => "vs_lit",
+                    (false, 3) => "vs_lit_color3",
+                    (false, 4) => "vs_lit_color4",
+                    (false, _) => "vs_lit_missing",
+                };
+                let fs = match self.kind {
+                    MATERIAL_LAMBERT => "fs_lambert",
+                    MATERIAL_PHONG => "fs_phong",
+                    MATERIAL_STANDARD => "fs_standard",
+                    MATERIAL_PHYSICAL => "fs_physical",
+                    MATERIAL_TOON => "fs_toon",
+                    _ => "fs_matcap",
+                };
+                (vs, fs)
             }
         }
+    }
+
+    /// Whether the key uses the lit module (with its override constants).
+    const fn lit(&self) -> bool {
+        matches!(
+            self.kind,
+            MATERIAL_LAMBERT
+                | MATERIAL_PHONG
+                | MATERIAL_STANDARD
+                | MATERIAL_PHYSICAL
+                | MATERIAL_TOON
+                | MATERIAL_MATCAP
+        )
     }
 }
 
@@ -169,11 +232,11 @@ const fn buffer_layout(
 
 /// Device-bound pipeline state of one renderer.
 pub struct Pipelines {
-    /// Basic, normal and depth modules (indexed by [`module_index`]).
-    mesh_module: [wgpu::ShaderModule; 3],
+    /// Basic, normal, depth and lit modules (indexed by [`module_index`]).
+    mesh_module: [wgpu::ShaderModule; 4],
     mesh_layout: wgpu::PipelineLayout,
-    camera_buffer: wgpu::Buffer,
-    pub camera_group: wgpu::BindGroup,
+    /// Group 0: camera, frame uniform, lights, DFG LUT.
+    pub frame: FrameBindings,
     draw_layout: wgpu::BindGroupLayout,
     draw_buffer: wgpu::Buffer,
     pub draw_group: wgpu::BindGroup,
@@ -214,7 +277,7 @@ impl Pipelines {
     /// `min_uniform_buffer_offset_alignment` exceeds the 256-B slot (unsupported).
     #[must_use]
     #[allow(clippy::too_many_lines)] // linear resource setup
-    pub fn new(device: &wgpu::Device) -> Option<Self> {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
         if u64::from(device.limits().min_uniform_buffer_offset_alignment) > UNIFORM_SLOT {
             return None;
         }
@@ -235,29 +298,26 @@ impl Pipelines {
                 "ravia_three_depth",
                 format!("{common}\n{}", include_str!("shaders/depth.wgsl")),
             ),
+            shader(
+                device,
+                "ravia_three_lit",
+                format!(
+                    "{common}\n{}\n{}\n{}",
+                    include_str!("shaders/lights.wgsl"),
+                    include_str!("shaders/phong.wgsl"),
+                    include_str!("shaders/physical.wgsl")
+                ),
+            ),
         ];
-        let camera_size = std::mem::size_of::<CameraUniform>() as u64;
-        let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("ravia_three_camera_layout"),
-            entries: &[uniform_entry(0, false, camera_size)],
-        });
+        let frame = FrameBindings::new(device, queue);
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ravia_three_draw_layout"),
             entries: &[uniform_entry(0, true, DRAW_BINDING_SIZE)],
         });
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ravia_three_mesh_layout"),
-            bind_group_layouts: &[&camera_layout, &draw_layout],
+            bind_group_layouts: &[&frame.layout, &draw_layout],
             push_constant_ranges: &[],
-        });
-        let camera_buffer = uniform_buffer(device, "ravia_three_camera", camera_size);
-        let camera_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ravia_three_camera_group"),
-            layout: &camera_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: camera_buffer.as_entire_binding(),
-            }],
         });
         let draw_capacity = 64;
         let draw_buffer = uniform_buffer(device, "ravia_three_draws", draw_capacity * UNIFORM_SLOT);
@@ -310,8 +370,7 @@ impl Pipelines {
         Some(Self {
             mesh_module,
             mesh_layout,
-            camera_buffer,
-            camera_group,
+            frame,
             draw_layout,
             draw_buffer,
             draw_group,
@@ -327,17 +386,17 @@ impl Pipelines {
         })
     }
 
-    /// Writes the camera and per-draw uniforms, growing the draw ring geometrically (never
-    /// shrinking, clamped to `max_buffer_size`) when `draws` exceeds it. Returns the number of
-    /// ring slots written; draws past it must be skipped.
+    /// Writes the group-0 uniforms and the per-draw uniforms, growing the draw ring geometrically
+    /// (never shrinking, clamped to `max_buffer_size`) when `draws` exceeds it. Returns the number
+    /// of ring slots written; draws past it must be skipped.
     pub fn write_uniforms(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        camera: &CameraUniform,
+        frame: (&CameraUniform, &FrameUniform, &[GpuLight]),
         draws: &[DrawUniform],
     ) -> u64 {
-        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(camera));
+        self.frame.write(queue, frame.0, frame.1, frame.2);
         let needed = draws.len() as u64;
         if needed > self.draw_capacity {
             // Dynamic offsets are `u32`: `slot × UNIFORM_SLOT` must not overflow either.
@@ -396,12 +455,35 @@ impl Pipelines {
     fn create(&self, device: &wgpu::Device, key: &PipelineKey) -> Option<wgpu::RenderPipeline> {
         let (vs, fs) = key.entry_points();
         let module = &self.mesh_module[module_index(key.kind)];
-        let position = buffer_layout(12, &POSITION_ATTR);
-        let buffers: &[wgpu::VertexBufferLayout<'_>] = match key.layout {
-            VertexLayout::Position => &[position],
-            VertexLayout::PositionNormal => &[position, buffer_layout(12, &NORMAL_ATTR)],
-            VertexLayout::PositionColor3 => &[position, buffer_layout(12, &COLOR3_ATTR)],
-            VertexLayout::PositionColor4 => &[position, buffer_layout(16, &COLOR4_ATTR)],
+        let mut buffers = [const { buffer_layout(12, &POSITION_ATTR) }; 3];
+        let mut count = 1;
+        if key.layout.normal() {
+            buffers[count] = buffer_layout(12, &NORMAL_ATTR);
+            count += 1;
+        }
+        match key.layout.color() {
+            3 => {
+                buffers[count] = buffer_layout(12, &COLOR3_ATTR);
+                count += 1;
+            }
+            4 => {
+                buffers[count] = buffer_layout(16, &COLOR4_ATTR);
+                count += 1;
+            }
+            _ => {}
+        }
+        let buffers = &buffers[..count];
+        let mut constants = HashMap::new();
+        if key.lit() {
+            constants.insert("FLAT_SHADING".to_owned(), f64::from(u8::from(key.flat)));
+            constants.insert(
+                "HAS_NORMAL".to_owned(),
+                f64::from(u8::from(key.layout.normal())),
+            );
+        }
+        let options = wgpu::PipelineCompilationOptions {
+            constants: &constants,
+            zero_initialize_workgroup_memory: true,
         };
         let (cull_mode, front_face) = key.primitive();
         device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -411,7 +493,7 @@ impl Pipelines {
             vertex: wgpu::VertexState {
                 module,
                 entry_point: Some(vs),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: options.clone(),
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
@@ -446,7 +528,7 @@ impl Pipelines {
             fragment: Some(wgpu::FragmentState {
                 module,
                 entry_point: Some(fs),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: options,
                 targets: &[Some(wgpu::ColorTargetState {
                     format: HDR_FORMAT,
                     blend: key.blend.then_some(NORMAL_BLEND),
@@ -538,12 +620,13 @@ impl Pipelines {
     }
 }
 
-/// Shader module of a material kind: 0 basic, 1 normal, 2 depth.
+/// Shader module of a material kind: 0 basic, 1 normal, 2 depth, 3 lit.
 const fn module_index(kind: u32) -> usize {
     match kind {
         MATERIAL_BASIC => 0,
+        MATERIAL_NORMAL => 1,
         MATERIAL_DEPTH => 2,
-        _ => 1,
+        _ => 3,
     }
 }
 

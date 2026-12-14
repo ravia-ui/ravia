@@ -310,6 +310,222 @@
         512
       ],
       "adapter": null
+    },
+    "light_ambient_hemisphere": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "light_hemisphere_moved": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "light_directional": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "light_point_decay": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "light_spot_penumbra": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "materials_lambert_phong": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "materials_standard_grid": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "materials_physical": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "materials_toon_matcap_default": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "fog_linear": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "fog_exp2": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "lit_vertex_colors_flat": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "tone_mapping_linear": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "tone_mapping_reinhard": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "tone_mapping_cineon": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "tone_mapping_aces": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "tone_mapping_agx": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "tone_mapping_neutral": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
     }
   }
 }

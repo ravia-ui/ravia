@@ -23,9 +23,10 @@ fn abi_sizes_match_the_plan_tables() {
             sizes.upload,
             sizes.release,
             sizes.info,
-            sizes.frame_desc
+            sizes.frame_desc,
+            sizes.light
         ],
-        [112, 48, 40, 8, 56, 240]
+        [112, 192, 40, 8, 56, 304, 96]
     );
 }
 
@@ -313,7 +314,7 @@ fn side_maps_to_cull_mode_and_front_face_like_r186() {
         depth_write: true,
         wireframe: false,
         flat: false,
-        layout: VertexLayout::PositionNormal,
+        layout: VertexLayout(VertexLayout::NORMAL),
         samples: 1,
     };
     let expected = [

@@ -1,6 +1,6 @@
-// Ported from the React Three Fiber "basic" example (MIT License, Copyright (c) Poimandres). Lights and
-// meshStandardMaterial arrive in M10b and pointer events in M10d, so the boxes use meshBasicMaterial and buttons stand
-// in for click/hover. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
+// Ported from the React Three Fiber "basic" example (MIT License, Copyright (c) Poimandres): its lights and
+// meshStandardMaterial as written; pointer events arrive in M10d, so buttons stand in for click/hover. See
+// src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 using Ravia.Three.Components;
 using THREE = Ravia.Three;
 

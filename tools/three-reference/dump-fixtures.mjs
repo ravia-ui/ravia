@@ -426,10 +426,142 @@ function sortingFixtures() {
 
 }
 
+// F2a (plan m10b A1/A2/§6.3): light defaults, power and the world-space values a light record carries.
+function lightFixtures() {
+
+	const rgb = ( c ) => [ c.r, c.g, c.b ];
+	const defaults = {
+		ambient: new THREE.AmbientLight(),
+		hemisphere: new THREE.HemisphereLight(),
+		directional: new THREE.DirectionalLight(),
+		point: new THREE.PointLight(),
+		spot: new THREE.SpotLight(),
+	};
+	const defaultsOut = {};
+	for ( const [ k, l ] of Object.entries( defaults ) ) {
+
+		defaultsOut[ k ] = {
+			type: l.type, color: rgb( l.color ), intensity: l.intensity, position: v3( l.position ),
+			groundColor: l.groundColor ? rgb( l.groundColor ) : null,
+			distance: l.distance ?? null, decay: l.decay ?? null, angle: l.angle ?? null, penumbra: l.penumbra ?? null,
+			power: l.power ?? null, castShadow: l.castShadow,
+		};
+
+	}
+
+	const cases = [];
+	const kinds = [ 'Ambient', 'Hemisphere', 'Directional', 'Point', 'Spot' ];
+	for ( let i = 0; i < 40; i ++ ) {
+
+		const kind = kinds[ i % kinds.length ];
+		const hex = Math.floor( rand() * 0xffffff );
+		const intensity = f32( r( 0.1, 10 ) );
+		const ground = Math.floor( rand() * 0xffffff );
+		const distance = rand() < 0.5 ? 0 : f32( r( 1, 20 ) );
+		const decay = f32( r( 0, 3 ) );
+		const angle = f32( r( 0.05, 1.5 ) );
+		const penumbra = f32( r( 0, 1 ) );
+		let light;
+		switch ( kind ) {
+
+			case 'Ambient': light = new THREE.AmbientLight( hex, intensity ); break;
+			case 'Hemisphere': light = new THREE.HemisphereLight( hex, ground, intensity ); break;
+			case 'Directional': light = new THREE.DirectionalLight( hex, intensity ); break;
+			case 'Point': light = new THREE.PointLight( hex, intensity, distance, decay ); break;
+			default: light = new THREE.SpotLight( hex, intensity, distance, angle, penumbra, decay );
+
+		}
+
+		const parentPosition = vec3();
+		const parentRotation = euler( 'XYZ' );
+		const position = vec3();
+		const target = vec3();
+		const targetInScene = i % 4 !== 3;
+		const scene = new THREE.Scene();
+		const parent = new THREE.Group();
+		parent.position.copy( parentPosition );
+		parent.rotation.copy( parentRotation );
+		scene.add( parent );
+		light.position.copy( position );
+		parent.add( light );
+		if ( light.target ) {
+
+			light.target.position.copy( target );
+			if ( targetInScene ) scene.add( light.target );
+
+		}
+
+		scene.updateMatrixWorld();
+		const world = new THREE.Vector3().setFromMatrixPosition( light.matrixWorld );
+		const targetWorld = light.target ? new THREE.Vector3().setFromMatrixPosition( light.target.matrixWorld ) : null;
+		const scaled = light.color.clone().multiplyScalar( light.intensity );
+		const direction = kind === 'Hemisphere' ? world.clone().normalize()
+			: targetWorld ? world.clone().sub( targetWorld ).normalize() : null;
+		cases.push( {
+			kind, hex, intensity, ground, distance, decay, angle, penumbra,
+			parentPosition: v3( parentPosition ), parentRotation: e4( parentRotation ), position: v3( position ),
+			target: v3( target ), targetInScene,
+			expected: {
+				color: rgb( scaled ),
+				ground: kind === 'Hemisphere' ? rgb( light.groundColor.clone().multiplyScalar( light.intensity ) ) : null,
+				world: v3( world ),
+				direction: direction ? v3( direction ) : null,
+				coneCos: kind === 'Spot' ? Math.cos( light.angle ) : null,
+				penumbraCos: kind === 'Spot' ? Math.cos( light.angle * ( 1 - light.penumbra ) ) : null,
+				power: light.power ?? null,
+			},
+		} );
+
+	}
+
+	write( 'lights', { defaults: defaultsOut, cases } );
+
+}
+
+// F2a (plan m10b A2): defaults of the six lit materials, reflectivity <-> ior.
+function materialFixtures() {
+
+	const rgb = ( c ) => c ? [ c.r, c.g, c.b ] : null;
+	const pick = ( m ) => ( {
+		type: m.type, color: rgb( m.color ), emissive: rgb( m.emissive ), emissiveIntensity: m.emissiveIntensity ?? null,
+		specular: rgb( m.specular ), shininess: m.shininess ?? null, roughness: m.roughness ?? null, metalness: m.metalness ?? null,
+		envMapIntensity: m.envMapIntensity ?? null, clearcoat: m.clearcoat ?? null, clearcoatRoughness: m.clearcoatRoughness ?? null,
+		sheen: m.sheen ?? null, sheenRoughness: m.sheenRoughness ?? null, sheenColor: rgb( m.sheenColor ),
+		specularIntensity: m.specularIntensity ?? null, specularColor: rgb( m.specularColor ), ior: m.ior ?? null,
+		reflectivity: m.reflectivity ?? null, transmission: m.transmission ?? null, fog: m.fog ?? null,
+		flatShading: m.flatShading ?? null, wireframe: m.wireframe ?? null, lights: m.lights ?? null,
+	} );
+	const defaults = {};
+	for ( const C of [ THREE.MeshLambertMaterial, THREE.MeshPhongMaterial, THREE.MeshStandardMaterial, THREE.MeshPhysicalMaterial, THREE.MeshToonMaterial, THREE.MeshMatcapMaterial, THREE.MeshBasicMaterial, THREE.MeshNormalMaterial ] ) {
+
+		const m = new C();
+		defaults[ m.type ] = pick( m );
+
+	}
+
+	const ior = [];
+	for ( let i = 0; i < 16; i ++ ) {
+
+		const m = new THREE.MeshPhysicalMaterial();
+		const value = f32( r( 1, 2.333 ) );
+		m.ior = value;
+		const fromIor = m.reflectivity;
+		const refl = f32( r( 0, 1 ) );
+		m.reflectivity = refl;
+		ior.push( { ior: value, reflectivity: fromIor, setReflectivity: refl, iorFromReflectivity: m.ior } );
+
+	}
+
+	write( 'materials', { defaults, ior } );
+
+}
+
 mathFixtures();
 colorFixtures();
 cameraFixtures();
 objectFixtures();
 geometryFixtures();
 sortingFixtures();
+lightFixtures();
+materialFixtures();
 console.log( `wrote fixtures to ${outDir}` );

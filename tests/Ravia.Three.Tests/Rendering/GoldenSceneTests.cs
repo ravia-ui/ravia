@@ -55,7 +55,9 @@ public sealed class GoldenSceneTests(ITestOutputHelper output)
 /// (Apple M-series, Chrome 159 WebGPU/Metal vs wgpu 24/Metal, 4× MSAA): max per-pixel ΔE 0.00–0.51 for every scene
 /// except <c>primitive_torus</c> (1.28); 0 failing pixels at ΔE 2 for all 25 scenes. Margin: ΔE 2 (a just-noticeable
 /// difference) and at most 0.1 % failing pixels — tight enough that the 1-px-shift negative control fails.
-/// <c>materials_depth</c> (WebGL golden, F1b-2) has its own failing-pixel ratio (<c>Overrides</c>).
+/// <c>materials_depth</c> (WebGL golden, F1b-2) has its own failing-pixel ratio (<c>Overrides</c>). The 18 m10b (F2a)
+/// lit / fog / tone-mapping scenes, measured 2026-12-13 on the same setup: p99 ΔE 0.00–0.03, max per-pixel ΔE 0.00–6.66
+/// (MSAA silhouette pixels only), at most 0.019 % failing at ΔE 2 (<c>materials_standard_grid</c>), so the default holds.
 /// </summary>
 internal readonly record struct GoldenThreshold(double DeltaE, double FailingRatio)
 {
@@ -125,6 +127,9 @@ internal static class GoldenRender
         {
             renderer.SetClearColor(new Color(clear.Color), clear.Alpha);
         }
+
+        renderer.ToneMapping = (ToneMapping)(desc.ToneMapping ?? 0);
+        renderer.ToneMappingExposure = desc.Exposure ?? 1;
 
         var view = new ThreeView { Renderer = renderer, Camera = camera };
         using var harness = new HeadlessHarness((RaviaComponent)view, desc.Size[0], desc.Size[1]);

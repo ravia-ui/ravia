@@ -20,13 +20,17 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - **Requires** no active Lane A or Lane B worktree (it touches their files).
 - [x] **`F0b` — `M10.0b` Pre-Wave sync: three flavour packaging** (`lane/f-m10-0b`, worktree `.worktrees/lane-f`) — implemented and reviewed 2026-12-12 (dual-lens review + `spec-auditor`, fixes in plan §16–§17); awaiting Approval 1
   - `native/target-three` flavour (`Directory.Build.targets`, Host.iOS/Android csprojs), `Ravia.Native.Three.<rid>`, `pack-nuget.sh --include-three`, M10 iOS/Android heads.
-- [ ] **`F1` — `M10a` Core scene graph, math & first pixels** — split into three steps 2026-12-13 (`m10.md` §5, L1); plan `m10a-three-core-scene-graph.plan.md`
+- [x] **`F1` — `M10a` Core scene graph, math & first pixels** — split into three steps 2026-12-13 (`m10.md` §5, L1); plan `m10a-three-core-scene-graph.plan.md`
   - [x] **`F1a`** — math, `Object3D`/`Scene`/`Mesh`, cameras, `BufferGeometry` + 15 primitives, Basic/Normal/Depth materials, ported three.js r186 tests + reference fixtures, `ProjectedWireframes` CPU sample, API coverage matrix (`lane/f-m10a`) — committed on `main` as `75f028d` 2026-12-13
   - [x] **`F1b`** — split (Q4, `m10a-three-core-scene-graph-delta-f1b.plan.md`):
     - [x] **`F1b-1`** — packed draw list + `submit`, HDR/MSAA targets + output pass, Basic/Normal materials, cull/sort, `WebGPURenderer` + `Info`, minimal `<ThreeView>`, r186 goldens, `CreatingAScene` macOS (`lane/f-m10a-b`) — committed on `main` as `f1a96a5` 2026-12-13
     - [x] **`F1b-2`** — Demand frame loop, F3 ladder, lifetime, `MeshDepthMaterial`, stress sample, iOS/Android, T2 size, idle CPU, Learn snippets + docfx (`lane/f-m10a-b2`) — committed on `main` as `214323b` 2026-12-13
-  - [ ] **`F1c`** — declarative layer (`<ThreeCanvas>`, R3F basic), gallery, Learn snippets (`lane/f-m10a-c`)
-- [ ] **`F2` — `M10b` Lights, PBR, textures, shadows & environment** (`lane/f-m10b`)
+  - [x] **`F1c`** — declarative layer (`<ThreeCanvas>`, R3F basic), gallery, Learn snippets (`lane/f-m10a-c`) — committed on `main` as `5b31c9d` 2026-12-13
+- [ ] **`F2` — `M10b` Lights, PBR, textures, shadows & environment** (`lane/f-m10b`) — split into four steps (L1); plan `m10b-three-lights-pbr-shadows.plan.md`
+  - [ ] **`F2a`** — lights, lit materials, fog, tone mapping, declarative elements, `LightsMaterials` route, Learn page — implemented and reviewed 2026-12-14; awaiting Approval 1
+  - [ ] **`F2b`** — textures, UVs, Tier-1 maps, loaders, bounded texture cache
+  - [ ] **`F2c`** — shadow maps, physical Android perf gate
+  - [ ] **`F2d`** — PMREM/HDR environments, `CanvasTexture`/`VideoTexture`, M10b close-out
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)

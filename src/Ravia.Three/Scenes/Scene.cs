@@ -19,6 +19,9 @@ public class Scene : Object3D
     /// <summary>The background colour, or <see langword="null"/> (default) for the renderer's clear colour.</summary>
     public Color? Background { get; set; }
 
+    /// <summary>The fog applied to every material with <c>Fog</c> enabled (<see cref="Ravia.Three.Fog"/> or <see cref="FogExp2"/>), or <see langword="null"/> (default).</summary>
+    public FogBase? Fog { get; set; }
+
     /// <summary>The blurriness of a texture background in [0, 1] (default 0; textures arrive in M10b).</summary>
     public float BackgroundBlurriness { get; set; }
 
@@ -43,6 +46,11 @@ public class Scene : Object3D
             if (scene.Background is not null)
             {
                 Background = scene.Background;
+            }
+
+            if (scene.Fog is not null)
+            {
+                Fog = scene.Fog.Clone();
             }
 
             BackgroundBlurriness = scene.BackgroundBlurriness;

@@ -260,6 +260,7 @@ public abstract class MaterialElement<TMaterial> : RaviaComponent
 /// <summary><c>&lt;MeshBasicMaterial&gt;</c> (R3F <c>&lt;meshBasicMaterial&gt;</c>): an unlit <see cref="THREE.MeshBasicMaterial"/>.</summary>
 public sealed class MeshBasicMaterial : MaterialElement<THREE.MeshBasicMaterial>
 {
+    private bool? _fog;
     private Color? _color;
     private bool? _wireframe;
 
@@ -270,6 +271,10 @@ public sealed class MeshBasicMaterial : MaterialElement<THREE.MeshBasicMaterial>
     /// <summary><c>material.wireframe</c>; <see langword="null"/> keeps the value.</summary>
     [Parameter]
     public bool? Wireframe { get; set; }
+
+    /// <summary><c>material.fog</c> (scene fog applies); <see langword="null"/> keeps the value (true).</summary>
+    [Parameter]
+    public bool? Fog { get; set; }
 
     /// <inheritdoc />
     private protected override bool ApplyOwn(bool fresh)
@@ -287,6 +292,12 @@ public sealed class MeshBasicMaterial : MaterialElement<THREE.MeshBasicMaterial>
             changed = true;
         }
 
+        if (Changed(ref _fog, Fog, fresh))
+        {
+            Object.Fog = _fog!.Value;
+            changed = true;
+        }
+
         return changed;
     }
 }
@@ -294,6 +305,7 @@ public sealed class MeshBasicMaterial : MaterialElement<THREE.MeshBasicMaterial>
 /// <summary><c>&lt;MeshNormalMaterial&gt;</c> (R3F <c>&lt;meshNormalMaterial&gt;</c>): colours faces by their normals.</summary>
 public sealed class MeshNormalMaterial : MaterialElement<THREE.MeshNormalMaterial>
 {
+    private bool? _fog;
     private bool? _flatShading;
     private bool? _wireframe;
 
@@ -304,6 +316,10 @@ public sealed class MeshNormalMaterial : MaterialElement<THREE.MeshNormalMateria
     /// <summary><c>material.wireframe</c>; <see langword="null"/> keeps the value.</summary>
     [Parameter]
     public bool? Wireframe { get; set; }
+
+    /// <summary><c>material.fog</c> (scene fog applies); <see langword="null"/> keeps the value (true).</summary>
+    [Parameter]
+    public bool? Fog { get; set; }
 
     /// <inheritdoc />
     private protected override bool ApplyOwn(bool fresh)
@@ -318,6 +334,12 @@ public sealed class MeshNormalMaterial : MaterialElement<THREE.MeshNormalMateria
         if (Changed(ref _wireframe, Wireframe, fresh))
         {
             Object.Wireframe = _wireframe!.Value;
+            changed = true;
+        }
+
+        if (Changed(ref _fog, Fog, fresh))
+        {
+            Object.Fog = _fog!.Value;
             changed = true;
         }
 

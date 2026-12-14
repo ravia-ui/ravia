@@ -1,0 +1,66 @@
+// Ported from three.js r186 (src/lights/SpotLight.js), MIT License,
+// Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
+//
+// Shadows arrive in M10b F2c; map (projected texture) with textures in F2b.
+
+namespace Ravia.Three;
+
+/// <summary>A light emitted from a point in one direction along a cone (three.js <c>SpotLight</c>). Intensity is in candela.</summary>
+public class SpotLight : Light
+{
+    /// <summary>Creates a spot light (default white, intensity 1, infinite range, cone π/3, hard edge, decay 2) at <see cref="Object3D.DefaultUp"/>.</summary>
+    public SpotLight(Color? color = null, float intensity = 1, float distance = 0, float angle = MathF.PI / 3, float penumbra = 0, float decay = 2)
+        : base(color, intensity)
+    {
+        Position.Copy(DefaultUp);
+        UpdateMatrix();
+        Distance = distance;
+        Angle = angle;
+        Penumbra = penumbra;
+        Decay = decay;
+    }
+
+    /// <inheritdoc />
+    public override string Type => "SpotLight";
+
+    /// <summary>The object the light points at (default at the origin); see <see cref="DirectionalLight.Target"/>.</summary>
+    public Object3D Target { get; set; } = new();
+
+    /// <summary>Maximum range of the light; 0 means no limit (default 0).</summary>
+    public float Distance { get; set; }
+
+    /// <summary>Maximum extent of the cone in radians, at most π/2 (default π/3).</summary>
+    public float Angle { get; set; }
+
+    /// <summary>Fraction of the cone attenuated by the penumbra, in [0, 1] (default 0).</summary>
+    public float Penumbra { get; set; }
+
+    /// <summary>How the light dims along the distance (default 2, physically correct).</summary>
+    public float Decay { get; set; }
+
+    /// <summary>The luminous power in lumens: <c>Intensity × π</c>.</summary>
+    public float Power
+    {
+        get => Intensity * MathF.PI;
+        set => Intensity = value / MathF.PI;
+    }
+
+    /// <inheritdoc />
+    public override Object3D Copy(Object3D source, bool recursive = true)
+    {
+        base.Copy(source, recursive);
+        if (source is SpotLight light)
+        {
+            Distance = light.Distance;
+            Angle = light.Angle;
+            Penumbra = light.Penumbra;
+            Decay = light.Decay;
+            Target = light.Target.Clone();
+        }
+
+        return this;
+    }
+
+    /// <inheritdoc />
+    public override SpotLight Clone(bool recursive = true) => (SpotLight)new SpotLight().Copy(this, recursive);
+}

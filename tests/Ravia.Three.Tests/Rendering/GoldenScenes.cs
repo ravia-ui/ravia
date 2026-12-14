@@ -11,7 +11,27 @@ internal sealed record GoldenScene(
     GoldenCamera Camera,
     List<GoldenObject> Objects,
     int? Background = null,
-    GoldenClear? Clear = null);
+    GoldenClear? Clear = null,
+    List<GoldenLight>? Lights = null,
+    GoldenFog? Fog = null,
+    int? ToneMapping = null,
+    float? Exposure = null);
+
+/// <summary>A light (plan m10b A14): <c>type</c> Ambient/Hemisphere/Directional/Point/Spot and its constructor values.</summary>
+internal sealed record GoldenLight(
+    string Type,
+    int? Color = null,
+    float? Intensity = null,
+    int? GroundColor = null,
+    float? Distance = null,
+    float? Decay = null,
+    float? Angle = null,
+    float? Penumbra = null,
+    float[]? Position = null,
+    float[]? Target = null);
+
+/// <summary><c>scene.fog</c>: <c>linear</c> (near/far) or <c>exp2</c> (density).</summary>
+internal sealed record GoldenFog(string Type, int Color, float? Near = null, float? Far = null, float? Density = null);
 
 /// <summary>The scene camera (<c>Perspective</c> params fov/aspect/near/far, <c>Orthographic</c> left/right/top/bottom/near/far).</summary>
 internal sealed record GoldenCamera(string Type, float[]? Params = null, float[]? Position = null, float[]? LookAt = null);
@@ -28,8 +48,11 @@ internal sealed record GoldenObject(
     float[]? Scale = null,
     int? RenderOrder = null);
 
-/// <summary>A geometry type and its positional constructor parameters (Polyhedron takes arrays).</summary>
-internal sealed record GoldenGeometry(string Type, JsonElement[]? Params = null);
+/// <summary>
+/// A geometry type and its positional constructor parameters (Polyhedron takes arrays); <c>vertexColors: "normal"</c>
+/// adds a colour attribute equal to <c>normal × 0.5 + 0.5</c>.
+/// </summary>
+internal sealed record GoldenGeometry(string Type, JsonElement[]? Params = null, string? VertexColors = null);
 
 /// <summary>Material type and the properties the golden page passes to the three.js constructor.</summary>
 internal sealed record GoldenMaterial(
@@ -39,7 +62,22 @@ internal sealed record GoldenMaterial(
     float? Opacity = null,
     string? Side = null,
     bool? Wireframe = null,
-    bool? FlatShading = null);
+    bool? FlatShading = null,
+    bool? VertexColors = null,
+    int? Emissive = null,
+    float? EmissiveIntensity = null,
+    int? Specular = null,
+    float? Shininess = null,
+    float? Roughness = null,
+    float? Metalness = null,
+    float? Clearcoat = null,
+    float? ClearcoatRoughness = null,
+    float? Sheen = null,
+    float? SheenRoughness = null,
+    int? SheenColor = null,
+    float? SpecularIntensity = null,
+    int? SpecularColor = null,
+    float? Ior = null);
 
 /// <summary><c>renderer.setClearColor(color, alpha)</c>.</summary>
 internal sealed record GoldenClear(int Color, float Alpha);
@@ -85,6 +123,31 @@ internal static class GoldenScenes
         if (desc.Background is { } bg)
         {
             scene.Background = new Color(bg);
+        }
+
+        if (desc.Fog is { } fog)
+        {
+            scene.Fog = fog.Type == "exp2"
+                ? new FogExp2(new Color(fog.Color), fog.Density ?? 0.00025f)
+                : new Fog(new Color(fog.Color), fog.Near ?? 1, fog.Far ?? 1000);
+        }
+
+        foreach (GoldenLight l in desc.Lights ?? [])
+        {
+            Light light = LightOf(l);
+            scene.Add(light);
+            Object3D? target = light switch
+            {
+                DirectionalLight d => d.Target,
+                SpotLight sp => sp.Target,
+                _ => null,
+            };
+            if (l.Target is { } t && target is not null)
+            {
+                // Targets join the scene so their matrixWorld follows the position (as golden.js does).
+                target.Position.Set(t[0], t[1], t[2]);
+                scene.Add(target);
+            }
         }
 
         var byName = new Dictionary<string, Object3D>(StringComparer.Ordinal);
@@ -153,7 +216,49 @@ internal static class GoldenScenes
         return camera;
     }
 
+    private static Light LightOf(GoldenLight l)
+    {
+        var color = new Color(l.Color ?? 0xffffff);
+        float intensity = l.Intensity ?? 1;
+        Light light = l.Type switch
+        {
+            "Ambient" => new AmbientLight(color, intensity),
+            "Hemisphere" => new HemisphereLight(color, new Color(l.GroundColor ?? 0xffffff), intensity),
+            "Directional" => new DirectionalLight(color, intensity),
+            "Point" => new PointLight(color, intensity, l.Distance ?? 0, l.Decay ?? 2),
+            "Spot" => new SpotLight(color, intensity, l.Distance ?? 0, l.Angle ?? MathF.PI / 3, l.Penumbra ?? 0, l.Decay ?? 2),
+            _ => throw new NotSupportedException($"golden light {l.Type}"),
+        };
+        if (l.Position is { } p)
+        {
+            light.Position.Set(p[0], p[1], p[2]);
+        }
+
+        return light;
+    }
+
     private static BufferGeometry GeometryOf(GoldenGeometry g)
+    {
+        BufferGeometry geometry = BaseGeometryOf(g);
+        if (g.VertexColors == "normal")
+        {
+            // Shared with golden.js: colour = normal × 0.5 + 0.5.
+            BufferAttribute n = geometry.GetAttribute("normal")!;
+            float[] c = new float[n.Count * 3];
+            for (int i = 0; i < n.Count; i++)
+            {
+                c[i * 3] = n.GetX(i) * 0.5f + 0.5f;
+                c[i * 3 + 1] = n.GetY(i) * 0.5f + 0.5f;
+                c[i * 3 + 2] = n.GetZ(i) * 0.5f + 0.5f;
+            }
+
+            geometry.SetAttribute("color", new Float32BufferAttribute(c, 3));
+        }
+
+        return geometry;
+    }
+
+    private static BufferGeometry BaseGeometryOf(GoldenGeometry g)
     {
         JsonElement[] p = g.Params ?? [];
         float F(int i, float d) => i < p.Length ? p[i].GetSingle() : d;
@@ -204,10 +309,54 @@ internal static class GoldenScenes
                 // Plan delta Q3: the golden comes from r186 WebGLRenderer (scene "renderer": "webgl").
                 material = new MeshDepthMaterial { Wireframe = m.Wireframe ?? false };
                 break;
+            case "MeshLambert":
+                var lambert = new MeshLambertMaterial { Wireframe = m.Wireframe ?? false, FlatShading = m.FlatShading ?? false };
+                SetColor(ref lambert.Color, m.Color);
+                SetColor(ref lambert.Emissive, m.Emissive);
+                lambert.EmissiveIntensity = m.EmissiveIntensity ?? 1;
+                material = lambert;
+                break;
+            case "MeshPhong":
+                var phong = new MeshPhongMaterial { Wireframe = m.Wireframe ?? false, FlatShading = m.FlatShading ?? false };
+                SetColor(ref phong.Color, m.Color);
+                SetColor(ref phong.Emissive, m.Emissive);
+                SetColor(ref phong.Specular, m.Specular);
+                phong.EmissiveIntensity = m.EmissiveIntensity ?? 1;
+                phong.Shininess = m.Shininess ?? 30;
+                material = phong;
+                break;
+            case "MeshStandard":
+                material = Standard(new MeshStandardMaterial(), m);
+                break;
+            case "MeshPhysical":
+                var physical = Standard(new MeshPhysicalMaterial(), m);
+                physical.Clearcoat = m.Clearcoat ?? 0;
+                physical.ClearcoatRoughness = m.ClearcoatRoughness ?? 0;
+                physical.Sheen = m.Sheen ?? 0;
+                physical.SheenRoughness = m.SheenRoughness ?? 1;
+                SetColor(ref physical.SheenColor, m.SheenColor);
+                physical.SpecularIntensity = m.SpecularIntensity ?? 1;
+                SetColor(ref physical.SpecularColor, m.SpecularColor);
+                physical.Ior = m.Ior ?? 1.5f;
+                material = physical;
+                break;
+            case "MeshToon":
+                var toon = new MeshToonMaterial { Wireframe = m.Wireframe ?? false };
+                SetColor(ref toon.Color, m.Color);
+                SetColor(ref toon.Emissive, m.Emissive);
+                toon.EmissiveIntensity = m.EmissiveIntensity ?? 1;
+                material = toon;
+                break;
+            case "MeshMatcap":
+                var matcap = new MeshMatcapMaterial { Wireframe = m.Wireframe ?? false, FlatShading = m.FlatShading ?? false };
+                SetColor(ref matcap.Color, m.Color);
+                material = matcap;
+                break;
             default:
                 throw new NotSupportedException($"golden material {m.Type}");
         }
 
+        material.VertexColors = m.VertexColors ?? false;
         material.Transparent = m.Transparent ?? false;
         material.Opacity = m.Opacity ?? 1;
         material.Side = m.Side switch
@@ -217,5 +366,26 @@ internal static class GoldenScenes
             _ => Side.Front,
         };
         return material;
+    }
+
+    private static T Standard<T>(T s, GoldenMaterial m)
+        where T : MeshStandardMaterial
+    {
+        s.Wireframe = m.Wireframe ?? false;
+        s.FlatShading = m.FlatShading ?? false;
+        SetColor(ref s.Color, m.Color);
+        SetColor(ref s.Emissive, m.Emissive);
+        s.EmissiveIntensity = m.EmissiveIntensity ?? 1;
+        s.Roughness = m.Roughness ?? 1;
+        s.Metalness = m.Metalness ?? 0;
+        return s;
+    }
+
+    private static void SetColor(ref Color target, int? hex)
+    {
+        if (hex is { } h)
+        {
+            target = new Color(h);
+        }
     }
 }

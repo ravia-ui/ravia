@@ -25,6 +25,7 @@ public sealed class ThreeCanvas : RaviaComponent
     private CanvasCamera? _camera;
     private Color? _appliedBackground;
     private bool _backgroundApplied;
+    private ToneMapping? _appliedToneMapping;
 
     /// <summary>The default camera (R3F <c>camera</c>); <see langword="null"/> uses <c>new CanvasCamera()</c>. Read once.</summary>
     [Parameter]
@@ -49,6 +50,17 @@ public sealed class ThreeCanvas : RaviaComponent
     /// <summary>Scene background colour (<c>scene.background</c>); <see langword="null"/> keeps it clear.</summary>
     [Parameter]
     public Color? Background { get; set; }
+
+    /// <summary>
+    /// Output tone mapping (R3F v9 default <see cref="THREE.ToneMapping.ACESFilmic"/>). As in r186 the whole HDR image is
+    /// tone-mapped, so a <see cref="Background"/> colour shifts too; use <see cref="Flat"/> for exact colours.
+    /// </summary>
+    [Parameter]
+    public ToneMapping ToneMapping { get; set; } = ToneMapping.ACESFilmic;
+
+    /// <summary>R3F <c>flat</c>: turns tone mapping off (<see cref="THREE.ToneMapping.None"/>), overriding <see cref="ToneMapping"/>.</summary>
+    [Parameter]
+    public bool Flat { get; set; }
 
     /// <summary>Called once at the end of the first render, after the content's elements attached (R3F <c>onCreated</c>).</summary>
     [Parameter]
@@ -96,6 +108,7 @@ public sealed class ThreeCanvas : RaviaComponent
         }
 
         changed |= ApplyBackground(_state);
+        changed |= ApplyToneMapping(_state);
         if (changed)
         {
             _state.Invalidate();
@@ -233,7 +246,21 @@ public sealed class ThreeCanvas : RaviaComponent
         var state = new ThreeState(renderer, new Scene(), camera, defaultManual: false, FrameLoop.Never);
         _created = true;
         _ = ApplyBackground(state);
+        _ = ApplyToneMapping(state);
         return state;
+    }
+
+    private bool ApplyToneMapping(ThreeState state)
+    {
+        ToneMapping effective = Flat ? ToneMapping.None : ToneMapping;
+        if (_appliedToneMapping == effective)
+        {
+            return false;
+        }
+
+        _appliedToneMapping = effective;
+        state.Renderer.ToneMapping = effective;
+        return true;
     }
 
     private bool ApplyBackground(ThreeState state)

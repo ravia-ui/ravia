@@ -5,6 +5,22 @@ import * as THREE from 'three/webgpu';
 import * as THREEGL from 'three-webgl';
 
 function geometryOf(T, g) {
+  const geometry = baseGeometryOf(T, g);
+  if (g.vertexColors === 'normal') {
+    // Deterministic colour attribute shared with the C# builder: colour = normal * 0.5 + 0.5.
+    const n = geometry.getAttribute('normal');
+    const c = new Float32Array(n.count * 3);
+    for (let i = 0; i < n.count; i++) {
+      c[i * 3] = n.getX(i) * 0.5 + 0.5;
+      c[i * 3 + 1] = n.getY(i) * 0.5 + 0.5;
+      c[i * 3 + 2] = n.getZ(i) * 0.5 + 0.5;
+    }
+    geometry.setAttribute('color', new T.BufferAttribute(c, 3));
+  }
+  return geometry;
+}
+
+function baseGeometryOf(T, g) {
   const p = g.params ?? [];
   switch (g.type) {
     case 'Box': return new T.BoxGeometry(...p);
@@ -38,6 +54,12 @@ function materialOf(T, m) {
     case 'MeshBasic': return new T.MeshBasicMaterial(props);
     case 'MeshNormal': return new T.MeshNormalMaterial(props);
     case 'MeshDepth': return new T.MeshDepthMaterial(props);
+    case 'MeshLambert': return new T.MeshLambertMaterial(props);
+    case 'MeshPhong': return new T.MeshPhongMaterial(props);
+    case 'MeshStandard': return new T.MeshStandardMaterial(props);
+    case 'MeshPhysical': return new T.MeshPhysicalMaterial(props);
+    case 'MeshToon': return new T.MeshToonMaterial(props);
+    case 'MeshMatcap': return new T.MeshMatcapMaterial(props);
     default: throw new Error(`unknown material ${m.type}`);
   }
 }
@@ -52,9 +74,37 @@ function cameraOf(T, c, aspect) {
   return cam;
 }
 
+function lightOf(T, l) {
+  let light;
+  switch (l.type) {
+    case 'Ambient': light = new T.AmbientLight(l.color ?? 0xffffff, l.intensity ?? 1); break;
+    case 'Hemisphere': light = new T.HemisphereLight(l.color ?? 0xffffff, l.groundColor ?? 0xffffff, l.intensity ?? 1); break;
+    case 'Directional': light = new T.DirectionalLight(l.color ?? 0xffffff, l.intensity ?? 1); break;
+    case 'Point': light = new T.PointLight(l.color ?? 0xffffff, l.intensity ?? 1, l.distance ?? 0, l.decay ?? 2); break;
+    case 'Spot': light = new T.SpotLight(l.color ?? 0xffffff, l.intensity ?? 1, l.distance ?? 0, l.angle ?? Math.PI / 3, l.penumbra ?? 0, l.decay ?? 2); break;
+    default: throw new Error(`unknown light ${l.type}`);
+  }
+  if (l.position) light.position.fromArray(l.position);
+  return light;
+}
+
 function buildScene(T, desc) {
   const scene = new T.Scene();
   if (desc.background != null) scene.background = new T.Color(desc.background);
+  if (desc.fog) {
+    scene.fog = desc.fog.type === 'exp2'
+      ? new T.FogExp2(desc.fog.color, desc.fog.density)
+      : new T.Fog(desc.fog.color, desc.fog.near, desc.fog.far);
+  }
+  for (const l of desc.lights ?? []) {
+    const light = lightOf(T, l);
+    scene.add(light);
+    if (l.target) {
+      // Targets join the scene so their matrixWorld follows the position (the C# builder does the same).
+      light.target.position.fromArray(l.target);
+      scene.add(light.target);
+    }
+  }
   const byName = new Map();
   for (const o of desc.objects ?? []) {
     let obj;
@@ -104,6 +154,8 @@ window.renderScene = async (desc) => {
     if (!renderer.backend.isWebGPUBackend) throw new Error('WebGPURenderer fell back to WebGL2 (no fallback allowed)');
   }
   if (desc.clear) renderer.setClearColor(new T.Color(desc.clear.color), desc.clear.alpha);
+  if (desc.toneMapping != null) renderer.toneMapping = desc.toneMapping;
+  if (desc.exposure != null) renderer.toneMappingExposure = desc.exposure;
   const scene = buildScene(T, desc);
   const camera = cameraOf(T, desc.camera, w / h);
   renderer.render(scene, camera);           // synchronous submit; read back in the same task

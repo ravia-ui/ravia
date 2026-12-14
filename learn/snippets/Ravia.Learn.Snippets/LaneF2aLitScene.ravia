@@ -1,0 +1,15 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<ThreeCanvas Camera="@(new() { Position = (0, 2, 8), Fov = 50 })" ToneMapping="@_toneMapping" Background="#202020" Class="flex-1">
+    <AmbientLight Intensity="0.3" />
+    <HemisphereLight Color="#87ceeb" GroundColor="#404020" Intensity="0.6" />
+    <DirectionalLight Position="@((5, 10, 7))" Target="@((0, 0, 0))" Intensity="2" />
+    <PointLight Position="@((-2, 1, 2))" Color="#ff8040" Intensity="40" Decay="2" OnFrame="Swing" />
+    <Fog Color="#202020" Near="10" Far="40" />
+    <Mesh>
+        <SphereGeometry Args="@(1f, 64, 32)" />
+        <MeshStandardMaterial Color="#2194ce" Roughness="0.35" Metalness="0.6" />
+    </Mesh>
+</ThreeCanvas>

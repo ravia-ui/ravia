@@ -142,7 +142,7 @@ public partial class WebGPURenderer : IDisposable
     /// <summary>Whether the output is cleared before rendering (default <see langword="true"/>).</summary>
     public bool AutoClear { get; set; } = true;
 
-    /// <summary>The tone mapping of the output pass (default <see cref="Three.ToneMapping.None"/>; None/Linear supported).</summary>
+    /// <summary>The tone mapping of the output pass (default <see cref="Three.ToneMapping.None"/>; every r186 operator renders, <see cref="Three.ToneMapping.Custom"/> renders as none).</summary>
     public ToneMapping ToneMapping { get; set; } = ToneMapping.None;
 
     /// <summary>The tone mapping exposure (default 1).</summary>
@@ -522,6 +522,9 @@ public partial class WebGPURenderer : IDisposable
         desc.Releases = (ulong)_writer.Releases;
         desc.ReleaseCount = (uint)_writer.ReleaseCount;
         desc.InfoOut = (ulong)&info;
+        desc.Lights = (ulong)_writer.Lights;
+        desc.LightCount = (uint)_writer.LightCount;
+        WriteFog(scene, ref desc);
 
         ThreeNativeStatus status = _native!.Submit(&desc);
         if (status != ThreeNativeStatus.Ok)
@@ -542,6 +545,33 @@ public partial class WebGPURenderer : IDisposable
         render.Culled += info.Culled;
         render.Errors += info.Errors;
         ApplyState(in info);
+    }
+
+    /// <summary>Writes <see cref="Scene.Fog"/> into the frame (plan m10b A9; linear colour, r186 <c>Fog.js</c>).</summary>
+    private static unsafe void WriteFog(Object3D scene, ref RaviaThreeFrameDesc desc)
+    {
+        switch (scene)
+        {
+            case Scene { Fog: Fog linear }:
+                desc.FogKind = ThreeAbi.FogLinear;
+                desc.FogParams[0] = linear.Near;
+                desc.FogParams[1] = linear.Far;
+                WriteFogColor(ref desc, linear.Color);
+                break;
+            case Scene { Fog: FogExp2 exp2 }:
+                desc.FogKind = ThreeAbi.FogExp2;
+                desc.FogParams[2] = exp2.Density;
+                WriteFogColor(ref desc, exp2.Color);
+                break;
+        }
+    }
+
+    private static unsafe void WriteFogColor(ref RaviaThreeFrameDesc desc, in Color color)
+    {
+        desc.FogColor[0] = color.R;
+        desc.FogColor[1] = color.G;
+        desc.FogColor[2] = color.B;
+        desc.FogColor[3] = 1;
     }
 
     /// <summary>

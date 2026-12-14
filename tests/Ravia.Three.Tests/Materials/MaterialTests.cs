@@ -71,7 +71,7 @@ public sealed class MaterialTests
         Assert.False(m.Wireframe);
         Assert.Equal(1, m.WireframeLinewidth);
         Assert.False(m.FlatShading);
-        Assert.False(m.Fog);
+        Assert.True(m.Fog); // r186 node materials default fog to true (plan m10b A9)
     }
 
     [Fact]

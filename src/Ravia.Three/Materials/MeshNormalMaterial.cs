@@ -3,7 +3,8 @@
 //
 // Maps arrive in M10b and are omitted: bumpMap/bumpScale, normalMap/normalMapType/normalScale,
 // displacementMap/displacementScale/displacementBias. Not ported: isMeshNormalMaterial, setValues.
-// Fog is false for this material in three.js (it has no fog property); exposed read-only for symmetry.
+// The classic three.js class has no fog property, but r186 WebGPURenderer node materials default fog to true, so
+// normal materials are fogged there (plan m10b A9); Ravia follows WebGPURenderer.
 
 namespace Ravia.Three;
 
@@ -33,8 +34,8 @@ public class MeshNormalMaterial : Material
         set => SetPipelineKey(ref _flatShading, value);
     }
 
-    /// <summary>Always <see langword="false"/>: normal materials are not affected by fog.</summary>
-    public bool Fog => false;
+    /// <summary>Whether the material is affected by fog (default <see langword="true"/>, as r186 <c>WebGPURenderer</c> node materials).</summary>
+    public bool Fog { get; set; } = true;
 
     /// <inheritdoc />
     public override Material Copy(Material source)
@@ -45,6 +46,7 @@ public class MeshNormalMaterial : Material
             Wireframe = m.Wireframe;
             WireframeLinewidth = m.WireframeLinewidth;
             FlatShading = m.FlatShading;
+            Fog = m.Fog;
         }
 
         return this;

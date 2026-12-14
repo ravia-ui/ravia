@@ -1,0 +1,49 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* One sphere of the "Lights & materials" grid: row = material kind, Sweep (0–1) = roughness or shininess. *@
+<Mesh Position="@Position">
+    <SphereGeometry Args="@(0.42f, 48, 24)" />
+    @if (Kind == 0)
+    {
+        <MeshLambertMaterial Color="@Tint" />
+    }
+    else if (Kind == 1)
+    {
+        <MeshPhongMaterial Color="@Tint" Shininess="@(4 + (Sweep * Sweep * 196))" Specular="@Grey" />
+    }
+    else if (Kind == 2)
+    {
+        <MeshStandardMaterial Color="@Tint" Roughness="@(1 - (Sweep * 0.9f))" Metalness="0.1" />
+    }
+    else if (Kind == 3)
+    {
+        <MeshStandardMaterial Color="@Tint" Roughness="@(1 - (Sweep * 0.9f))" Metalness="1" />
+    }
+    else if (Kind == 4)
+    {
+        <MeshPhysicalMaterial Color="@Tint" Roughness="0.6" Clearcoat="@Sweep" ClearcoatRoughness="0.05" Sheen="@(1 - Sweep)" SheenColor="@Grey" />
+    }
+    else
+    {
+        <MeshToonMaterial Color="@Tint" />
+    }
+</Mesh>
+
+@code {
+    private static readonly THREE.Color Grey = 0x777777;
+
+    /// <summary>Grid row: 0 Lambert, 1 Phong, 2 Standard (dielectric), 3 Standard (metal), 4 Physical, 5 Toon.</summary>
+    [Parameter] public int Kind { get; set; }
+
+    /// <summary>Column sweep, 0 (rough / dull) to 1 (smooth / shiny).</summary>
+    [Parameter] public float Sweep { get; set; }
+
+    /// <summary>Base colour.</summary>
+    [Parameter] public THREE.Color Tint { get; set; }
+
+    /// <summary>Where the sphere sits.</summary>
+    [Parameter] public THREE.Vector3 Position { get; set; }
+}

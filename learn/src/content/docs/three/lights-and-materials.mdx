@@ -1,0 +1,90 @@
+---
+title: "Lights and materials"
+description: "Light Ravia.Three scenes with three.js r186 lights and lit materials (Lambert, Phong, Standard, Physical, Toon, Matcap), add fog, and choose a tone-mapping operator, declaratively or with the imperative API."
+---
+
+`Ravia.Three` ports the lights and lit materials of three.js r186, with the same physically based model. The shading matches three.js's `WebGPURenderer` closely enough that the same scene looks the same in both (the r186 golden scenes differ by a ΔE of at most 0.03 at the 99th percentile). This page covers lights, the six lit materials, fog and tone mapping.
+
+## A lit scene
+
+Declaratively, lights are elements like `<Mesh>`, and `<Fog>` sits directly inside the canvas:
+
+[!code-razor[LaneF2aLitScene.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF2aLitScene.ravia)]
+
+[!code-csharp[LaneF2aLitScene.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2aLitScene.ravia.cs#LitSceneCode)]
+
+A similar scene with the imperative API, shown with `<ThreeView Renderer="@renderer" Camera="@camera" />`:
+
+[!code-csharp[LaneF2aSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2aSnippets.cs#ImperativeLights)]
+
+The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has a *Lights & materials* route: a grid of spheres, one row per lit material, with buttons for the tone-mapping operator, exposure and fog.
+
+## Lights
+
+| three.js / R3F | Element | Parameters | Notes |
+|---|---|---|---|
+| `AmbientLight` / `<ambientLight>` | `<AmbientLight>` | `Color`, `Intensity` | Lights every surface equally |
+| `HemisphereLight` / `<hemisphereLight>` | `<HemisphereLight>` | `Color` (sky), `GroundColor`, `Intensity` | Blends sky and ground by surface direction; points along the light's position |
+| `DirectionalLight` / `<directionalLight>` | `<DirectionalLight>` | `Color`, `Intensity`, `Position`, `Target` | Parallel rays from `Position` towards the target |
+| `PointLight` / `<pointLight>` | `<PointLight>` | `Color`, `Intensity`, `Distance`, `Decay` | `Intensity` in candela; `Decay` 2 (physical) by default; `Distance` 0 means no cutoff |
+| `SpotLight` / `<spotLight>` | `<SpotLight>` | `Color`, `Intensity`, `Distance`, `Decay`, `Angle`, `Penumbra`, `Target` | `Angle` in radians (default π/3), `Penumbra` 0 to 1 |
+
+Intensities use three.js's physical units, so values from three.js examples carry over unchanged. Lights are objects: you can put them inside a `<Group>` or a `<Mesh>` to move them with it, and `OnFrame` animates them like any other element.
+
+A directional or spot light points at its `Target`, an `Object3D` at the origin by default. three.js reads the target's world matrix as it is, so a target that is not in the scene only moves after you update its matrix. The elements' `Target` attribute takes a position and updates the matrix for you. With the imperative API, add the target to the scene or update it yourself:
+
+[!code-csharp[LaneF2aSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2aSnippets.cs#MovingTarget)]
+
+A scene can hold up to **128** hemisphere, directional, point and spot lights in total; ambient lights are added together and don't count. Lights past the 128th are skipped, and the frame counts one error in `renderer.Info.Render.Errors`. Adding or removing lights doesn't compile new shaders, so a scene can switch lights on and off without a hitch.
+
+## Materials
+
+| Material | Shading | Parameters (besides `Color`, `Opacity`, `Side`, …) |
+|---|---|---|
+| `MeshLambertMaterial` | Diffuse only, per pixel | `Emissive`, `EmissiveIntensity`, `FlatShading`, `Fog` |
+| `MeshPhongMaterial` | Blinn-Phong highlights | as Lambert, plus `Specular`, `Shininess` (default 30) |
+| `MeshStandardMaterial` | Physically based (metalness/roughness) | as Lambert, plus `Roughness` (default 1), `Metalness` (default 0), `EnvMapIntensity` |
+| `MeshPhysicalMaterial` | Standard plus extra layers | as Standard, plus `Clearcoat`, `ClearcoatRoughness`, `Sheen`, `SheenRoughness`, `SheenColor`, `SpecularIntensity`, `SpecularColor`, `Ior`, `Reflectivity` |
+| `MeshToonMaterial` | Cel shading in two tones | `Emissive`, `EmissiveIntensity`, `Fog` |
+| `MeshMatcapMaterial` | Unlit, shaded by the view-space normal | `FlatShading`, `Fog` |
+
+Every material has an element with the same name (`<MeshStandardMaterial Roughness="0.35" />`) and works with vertex colours (`VertexColors`). The defaults are three.js's. A clear-coated car paint, for example:
+
+[!code-csharp[LaneF2aSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2aSnippets.cs#Physical)]
+
+Some parameters are stored but not drawn yet:
+
+- **Texture maps** (`Map`, `NormalMap`, `RoughnessMap`, the matcap and gradient textures, …) arrive in the next `M10b` step.
+- **Environment lighting** (`EnvMap`, `Scene.Environment`): without it, metals look dark, as they do in three.js. It arrives with the HDR environments step.
+- `MeshPhysicalMaterial`'s `Transmission`, `Thickness`, `Attenuation*`, `Iridescence*`, `Anisotropy*` and `Dispersion` keep their values but don't change the image yet.
+
+## Fog
+
+`Scene.Fog` takes a `Fog` (linear between `Near` and `Far`) or a `FogExp2` (exponential, set by `Density`), as in three.js. Declaratively, put `<Fog>` or `<FogExp2>` directly inside `<ThreeCanvas>`. When it unmounts, the scene goes back to the fog it had before. Every material except `MeshDepthMaterial` has a `Fog` flag (default `true`); set it to `false` to keep an object clear of the fog. The fog colour isn't tone-mapped separately: like everything else, it passes through the output tone mapping.
+
+## Tone mapping
+
+Lit scenes produce colours brighter than the screen can show. Tone mapping compresses them into the visible range. `WebGPURenderer.ToneMapping` supports every r186 operator:
+
+| `ToneMapping` | Look |
+|---|---|
+| `None` | No compression; bright areas clip |
+| `Linear` | Exposure only |
+| `Reinhard` | Soft, low contrast |
+| `Cineon` | Filmic, slightly warm |
+| `ACESFilmic` | Filmic, high contrast (R3F's default) |
+| `AgX` | Filmic, keeps saturated colours from turning white |
+| `Neutral` | Close to the original colours, compresses only the highlights |
+
+`ToneMappingExposure` (default 1) scales the image before the operator. `Custom` draws like `None` and counts one error.
+
+The defaults differ, as they do between three.js and R3F:
+
+- `new WebGPURenderer()` starts with `ToneMapping.None`, as in three.js.
+- `<ThreeCanvas>` starts with `ACESFilmic`, as R3F's `<Canvas>` does. Set `ToneMapping` to pick another operator, or `Flat="true"` (R3F's `flat`) to turn tone mapping off.
+
+As in three.js, the whole image is tone-mapped, including the canvas `Background` colour and unlit `MeshBasicMaterial` objects. `Material.ToneMapped = false` has no effect yet. If you need an exact colour (a brand colour on an unlit material, for example), use `Flat="true"`.
+
+Changing a light, a material, the fog or the tone mapping on a canvas with `FrameLoop="Demand"` draws exactly one frame. The frame allocates nothing on the managed heap, however many lights move.
+
+See also [Coming from React Three Fiber](/three/r3f-to-ravia/) and [Coming from three.js](/three/threejs-to-ravia/).

@@ -1,0 +1,32 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia.Three lights and materials">
+    <Text Class="text-xl font-bold text-primary">Lights &amp; materials (M10b F2a)</Text>
+    <Row Class="gap-2 flex-wrap">
+        <Button OnClick="NextToneMapping" TestId="lm-tone" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"Tone: {ToneMappingName}")</Button>
+        <Button OnClick="NextExposure" TestId="lm-exposure" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"Exposure {Exposure:0.0}")</Button>
+        <Button OnClick="NextFog" TestId="lm-fog" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"Fog: {FogName}")</Button>
+        <Button OnClick="TogglePaused" TestId="lm-pause" Class="@(_paused ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">@(_paused ? "Resume" : "Pause")</Button>
+    </Row>
+    <Text Class="text-xs text-secondary" TestId="lm-status">@Status</Text>
+    <ThreeCanvas @ref="Canvas" Camera="@(new() { Position = (0, 0, 9), Fov = 45 })" FrameLoop="@Loop" ToneMapping="@ToneMapping" OnCreated="Created" Background="@Backdrop" TestId="lm-canvas" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden">
+        <HemisphereLight Color="@Sky" GroundColor="@Ground" Intensity="0.8" />
+        <PointLight Position="@((0, 0, 3))" Color="@Warm" Intensity="12" Decay="2" OnFrame="Orbit" />
+        <SpotLight Position="@((0, 6, 4))" Color="@Cool" Intensity="60" Angle="0.6" Penumbra="0.6" Decay="2" OnFrame="Sweep" />
+        @if (_fog == 1)
+        {
+            <Fog Color="@Backdrop" Near="7" Far="14" />
+        }
+        else if (_fog == 2)
+        {
+            <FogExp2 Color="@Backdrop" Density="0.09" />
+        }
+        @for (int i = 0; i < Rows * Columns; i++)
+        {
+            <LitSphere @key="@i" Kind="@(i / Columns)" Sweep="@SweepOf(i)" Tint="@Tints[i / Columns]" Position="@PositionOf(i)" />
+        }
+    </ThreeCanvas>
+</Col>

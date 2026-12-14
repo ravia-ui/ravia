@@ -4,7 +4,7 @@
 @using THREE = Ravia.Three
 
 <Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia.Three R3F basic example">
-    <Text Class="text-xl font-bold text-primary">R3F basic (declarative, M10a F1c)</Text>
+    <Text Class="text-xl font-bold text-primary">R3F basic (declarative, M10b F2a)</Text>
     <Row Class="gap-2 flex-wrap">
         <Button OnClick="ToggleLeftActive" TestId="r3f-left-active" Class="@(_leftActive ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Left: active</Button>
         <Button OnClick="ToggleLeftHovered" TestId="r3f-left-hover" Class="@(_leftHovered ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Left: hover</Button>
@@ -14,6 +14,9 @@
     </Row>
     <Text Class="text-xs text-secondary" TestId="r3f-status">@Status</Text>
     <ThreeCanvas @ref="Canvas" Camera="@(new() { Position = (0, 0, 5), Fov = 75 })" FrameLoop="@Loop" OnCreated="Created" TestId="r3f-canvas" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden">
+        <AmbientLight Intensity="@(MathF.PI / 2)" />
+        <SpotLight Position="@((10, 10, 10))" Angle="0.15" Penumbra="1" Decay="0" Intensity="@MathF.PI" />
+        <PointLight Position="@((-10, -10, -10))" Decay="0" Intensity="@MathF.PI" />
         <SpinningBox @ref="Left" Position="@((-1.2f, 0, 0))" Active="@_leftActive" Hovered="@_leftHovered" />
         <SpinningBox @ref="Right" Position="@((1.2f, 0, 0))" Active="@_rightActive" Hovered="@_rightHovered" />
     </ThreeCanvas>
