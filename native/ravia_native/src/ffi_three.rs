@@ -13,6 +13,7 @@ use ravia_three::FrameInput;
 
 use crate::abi::{ffi_catch, RaviaStatus};
 use crate::gpu::three_producer::ThreeRendererShared;
+use crate::image_decode::RaviaDecodedImage;
 
 type RendererBox = Arc<ThreeRendererShared>;
 
@@ -211,6 +212,65 @@ pub unsafe extern "C" fn ravia_three_renderer_reset_gpu_state(
     }))
 }
 
+/// Writes a read-only view of a decoded image's straight-alpha RGBA8 pixels (plan F2b D9): the
+/// pointer to its first byte in `out_ptr` and its byte length (`decoded_width × decoded_height × 4`)
+/// in `out_len`, for a `RaviaThreeTexture` record. Ownership is not transferred: the view is valid
+/// only while `decoded` lives (until [`crate::ravia_decoded_image_free`]); C# holds a reference on
+/// the image's handle until the `submit` that reads the view returns.
+///
+/// # Errors
+/// [`RaviaStatus::NullPointer`] when any pointer is null or misaligned.
+///
+/// # Safety
+/// `decoded` must be null or a live image from `ravia_image_decode_fit` / `ravia_image_decode`
+/// (not freed, not staged); `out_ptr` and `out_len` must be null or writable, aligned `u64`s.
+#[no_mangle]
+pub unsafe extern "C" fn ravia_three_decoded_image_pixels(
+    decoded: *const RaviaDecodedImage,
+    out_ptr: *mut u64,
+    out_len: *mut u64,
+) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        if decoded.is_null()
+            || !decoded.is_aligned()
+            || out_ptr.is_null()
+            || !out_ptr.is_aligned()
+            || out_len.is_null()
+            || !out_len.is_aligned()
+        {
+            return Err(RaviaStatus::NullPointer);
+        }
+        // SAFETY: Non-null aligned pointer to a live decoded image (caller contract); only a
+        // shared borrow is taken and no pointer into it is retained.
+        let image = unsafe { &*decoded };
+        // SAFETY: Non-null aligned writable outputs (checked above, caller contract).
+        unsafe {
+            out_ptr.write(image.rgba8.as_ptr() as u64);
+            out_len.write(image.rgba8.len() as u64);
+        }
+        Ok(())
+    }))
+}
+
+/// Drops every GPU texture, texture-bearing bind group and sampler of the renderer and returns
+/// their bytes (plan F2b D9/D10: C# calls it when the app is backgrounded or memory is critical,
+/// then marks its textures non-resident and re-uploads them lazily). Thread-safe (locks the
+/// renderer); call it while no frame of this renderer is being produced.
+///
+/// # Errors
+/// [`RaviaStatus::NullPointer`] when `renderer` is null or misaligned.
+///
+/// # Safety
+/// `renderer` must be a live handle from [`ravia_three_renderer_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ravia_three_renderer_purge_textures(renderer: *mut c_void) -> RaviaStatus {
+    ffi_catch(AssertUnwindSafe(|| {
+        let shared = shared_from_handle(renderer as u64).map_err(|_| RaviaStatus::NullPointer)?;
+        shared.with_renderer(ravia_three::Renderer::purge_textures);
+        Ok(())
+    }))
+}
+
 /// Writes the byte sizes of the flush structs (C# parity check against its mirrors).
 ///
 /// # Safety
@@ -240,7 +300,8 @@ mod tests {
     };
 
     use super::{
-        ravia_three_abi_sizes, ravia_three_renderer_create, ravia_three_renderer_destroy,
+        ravia_three_abi_sizes, ravia_three_decoded_image_pixels, ravia_three_renderer_create,
+        ravia_three_renderer_destroy, ravia_three_renderer_purge_textures,
         ravia_three_renderer_query_info, ravia_three_renderer_reset_gpu_state,
         ravia_three_renderer_set_max_target_bytes, ravia_three_renderer_submit,
         ravia_three_set_target_budget,
@@ -250,6 +311,7 @@ mod tests {
         RaviaNativeProducerArgs, RaviaViewportOptions, PRODUCER_KIND_THREE, VIEWPORT_DEPTH_NONE,
     };
     use crate::gpu::RaviaHeadless;
+    use crate::image_decode::RaviaDecodedImage;
     use crate::layout::RaviaContext;
     use crate::tests_viewport::{make_box_style, make_viewport_node, render_single_viewport_scene};
 
@@ -394,6 +456,106 @@ mod tests {
             sizes.frame_desc as usize,
             std::mem::size_of::<RaviaThreeFrameDesc>()
         );
+        // ABI v3 (plan F2b §6): 344-byte descriptor, 72-byte info, 64-byte texture record and
+        // 704-byte material-maps record.
+        assert_eq!(ABI_VERSION, 3);
+        assert_eq!(
+            [
+                sizes.frame_desc,
+                sizes.info,
+                sizes.texture,
+                sizes.material_maps
+            ],
+            [344, 72, 64, 704]
+        );
+    }
+
+    #[test]
+    fn decoded_image_pixels_exposes_a_borrowed_view() {
+        let image = RaviaDecodedImage {
+            natural_width: 2,
+            natural_height: 1,
+            decoded_width: 2,
+            decoded_height: 1,
+            rgba8: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        };
+        let (mut ptr, mut len) = (0u64, 0u64);
+        // SAFETY: Live image and writable outputs; null and misaligned pointers are rejected
+        // before any access.
+        unsafe {
+            assert_eq!(
+                ravia_three_decoded_image_pixels(&raw const image, &raw mut ptr, &raw mut len),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_three_decoded_image_pixels(std::ptr::null(), &raw mut ptr, &raw mut len),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_decoded_image_pixels(
+                    &raw const image,
+                    std::ptr::null_mut(),
+                    &raw mut len
+                ),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_decoded_image_pixels(
+                    &raw const image,
+                    &raw mut ptr,
+                    std::ptr::null_mut()
+                ),
+                RaviaStatus::NullPointer
+            );
+            let misaligned = std::ptr::without_provenance_mut::<u64>(1);
+            assert_eq!(
+                ravia_three_decoded_image_pixels(&raw const image, misaligned, &raw mut len),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_decoded_image_pixels(&raw const image, &raw mut ptr, misaligned),
+                RaviaStatus::NullPointer
+            );
+            let misaligned_image = std::ptr::without_provenance::<RaviaDecodedImage>(1);
+            assert_eq!(
+                ravia_three_decoded_image_pixels(misaligned_image, &raw mut ptr, &raw mut len),
+                RaviaStatus::NullPointer
+            );
+        }
+        assert_eq!(ptr, image.rgba8.as_ptr() as u64);
+        assert_eq!(len, 8);
+    }
+
+    #[test]
+    fn purge_textures_export_checks_the_handle() {
+        let mut renderer = std::ptr::null_mut();
+        // SAFETY: Valid output pointer; live handle afterwards; null and misaligned handles are
+        // rejected before any access.
+        unsafe {
+            assert_eq!(
+                ravia_three_renderer_create(&raw mut renderer),
+                RaviaStatus::Ok
+            );
+            assert_eq!(
+                ravia_three_renderer_purge_textures(std::ptr::null_mut()),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_renderer_purge_textures(std::ptr::without_provenance_mut(1)),
+                RaviaStatus::NullPointer
+            );
+            assert_eq!(
+                ravia_three_renderer_purge_textures(renderer),
+                RaviaStatus::Ok
+            );
+            let mut info = RaviaThreeInfo::default();
+            assert_eq!(
+                ravia_three_renderer_query_info(renderer, &raw mut info),
+                RaviaStatus::Ok
+            );
+            assert_eq!((info.textures, info.texture_bytes), (0, 0));
+            assert_eq!(ravia_three_renderer_destroy(renderer), RaviaStatus::Ok);
+        }
     }
 
     #[test]

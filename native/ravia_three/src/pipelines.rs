@@ -16,6 +16,7 @@ use crate::abi::{
 };
 use crate::frame::FrameBindings;
 use crate::lights::{FrameUniform, GpuLight};
+use crate::map_shader::{module_source, MeshModule};
 use crate::targets::{DEPTH_FORMAT, HDR_FORMAT};
 
 /// Byte stride of one per-draw uniform slot (dynamic offset granularity).
@@ -63,7 +64,8 @@ pub struct OutputUniform {
 }
 
 /// Vertex buffers of a draw beyond `position` (slot 0): a bit set (plan m10b A6). Buffers are bound
-/// in bit order (`normal`, then `color`); `UV`/`UV1`/`TANGENT` are reserved for `F2b`.
+/// in order `normal`, `color`, `uv`, `uv1`, each only when present (plan F2b D5); `TANGENT` stays
+/// reserved.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct VertexLayout(pub u8);
 
@@ -76,11 +78,27 @@ impl VertexLayout {
     pub const COLOR3: u8 = 1 << 1;
     /// A 4-component `color` buffer (location 2).
     pub const COLOR4: u8 = 1 << 2;
+    /// A `uv` buffer (location 3).
+    pub const UV: u8 = 1 << 3;
+    /// A `uv1` buffer (location 4).
+    pub const UV1: u8 = 1 << 4;
 
     /// Whether a `normal` buffer is bound.
     #[must_use]
     pub const fn normal(self) -> bool {
         self.0 & Self::NORMAL != 0
+    }
+
+    /// Whether a `uv` buffer is bound.
+    #[must_use]
+    pub const fn uv(self) -> bool {
+        self.0 & Self::UV != 0
+    }
+
+    /// Whether a `uv1` buffer is bound.
+    #[must_use]
+    pub const fn uv1(self) -> bool {
+        self.0 & Self::UV1 != 0
     }
 
     /// Components of the bound `color` buffer (0 when none).
@@ -115,6 +133,9 @@ pub struct PipelineKey {
     pub flat: bool,
     pub layout: VertexLayout,
     pub samples: u32,
+    /// Post-D12 material-maps mask (plan F2b B1): selects the group-2 layout and the generated
+    /// map functions; 0 = no group 2.
+    pub maps: u32,
 }
 
 impl PipelineKey {
@@ -138,14 +159,7 @@ impl PipelineKey {
 
     const fn entry_points(&self) -> (&'static str, &'static str) {
         match self.kind {
-            MATERIAL_BASIC => {
-                let vs = match self.layout.color() {
-                    3 => "vs_basic_color3",
-                    4 => "vs_basic_color4",
-                    _ => "vs_basic",
-                };
-                (vs, "fs_basic")
-            }
+            MATERIAL_BASIC => ("vs_main", "fs_basic"),
             MATERIAL_DEPTH => ("vs_depth", "fs_depth"),
             MATERIAL_NORMAL => {
                 if self.flat {
@@ -157,14 +171,6 @@ impl PipelineKey {
                 }
             }
             _ => {
-                let vs = match (self.layout.normal(), self.layout.color()) {
-                    (true, 3) => "vs_lit_normal_color3",
-                    (true, 4) => "vs_lit_normal_color4",
-                    (true, _) => "vs_lit",
-                    (false, 3) => "vs_lit_color3",
-                    (false, 4) => "vs_lit_color4",
-                    (false, _) => "vs_lit_missing",
-                };
                 let fs = match self.kind {
                     MATERIAL_LAMBERT => "fs_lambert",
                     MATERIAL_PHONG => "fs_phong",
@@ -173,7 +179,7 @@ impl PipelineKey {
                     MATERIAL_TOON => "fs_toon",
                     _ => "fs_matcap",
                 };
-                (vs, fs)
+                ("vs_main", fs)
             }
         }
     }
@@ -218,6 +224,8 @@ const POSITION_ATTR: [wgpu::VertexAttribute; 1] = attr(0, wgpu::VertexFormat::Fl
 const NORMAL_ATTR: [wgpu::VertexAttribute; 1] = attr(1, wgpu::VertexFormat::Float32x3);
 const COLOR3_ATTR: [wgpu::VertexAttribute; 1] = attr(2, wgpu::VertexFormat::Float32x3);
 const COLOR4_ATTR: [wgpu::VertexAttribute; 1] = attr(2, wgpu::VertexFormat::Float32x4);
+const UV_ATTR: [wgpu::VertexAttribute; 1] = attr(3, wgpu::VertexFormat::Float32x2);
+const UV1_ATTR: [wgpu::VertexAttribute; 1] = attr(4, wgpu::VertexFormat::Float32x2);
 
 const fn buffer_layout(
     stride: u64,
@@ -232,8 +240,9 @@ const fn buffer_layout(
 
 /// Device-bound pipeline state of one renderer.
 pub struct Pipelines {
-    /// Basic, normal, depth and lit modules (indexed by [`module_index`]).
-    mesh_module: [wgpu::ShaderModule; 4],
+    /// Normal and depth modules; Basic and lit modules are generated per (maps mask, layout).
+    mesh_module: [wgpu::ShaderModule; 2],
+    generated: HashMap<(MeshModule, u32, VertexLayout), wgpu::ShaderModule>,
     mesh_layout: wgpu::PipelineLayout,
     /// Group 0: camera, frame uniform, lights, DFG LUT.
     pub frame: FrameBindings,
@@ -285,11 +294,6 @@ impl Pipelines {
         let mesh_module = [
             shader(
                 device,
-                "ravia_three_basic",
-                format!("{common}\n{}", include_str!("shaders/basic.wgsl")),
-            ),
-            shader(
-                device,
                 "ravia_three_normal",
                 format!("{common}\n{}", include_str!("shaders/normal.wgsl")),
             ),
@@ -297,16 +301,6 @@ impl Pipelines {
                 device,
                 "ravia_three_depth",
                 format!("{common}\n{}", include_str!("shaders/depth.wgsl")),
-            ),
-            shader(
-                device,
-                "ravia_three_lit",
-                format!(
-                    "{common}\n{}\n{}\n{}",
-                    include_str!("shaders/lights.wgsl"),
-                    include_str!("shaders/phong.wgsl"),
-                    include_str!("shaders/physical.wgsl")
-                ),
             ),
         ];
         let frame = FrameBindings::new(device, queue);
@@ -369,6 +363,7 @@ impl Pipelines {
         });
         Some(Self {
             mesh_module,
+            generated: HashMap::new(),
             mesh_layout,
             frame,
             draw_layout,
@@ -430,18 +425,20 @@ impl Pipelines {
         self.draw_capacity
     }
 
-    /// Returns the pipeline for `key`, creating it on first use inside a validation error scope.
+    /// Returns the pipeline for `key`, creating it on first use inside a validation error scope
+    /// (`maps_layout` = the group-2 layout of `key.maps`, required when it is non-zero).
     /// A key whose creation failed stays failed (`None`) until the GPU state is dropped; the
     /// second tuple field is `true` when this call created (or failed to create) it.
     pub fn get(
         &mut self,
         device: &wgpu::Device,
         key: &PipelineKey,
+        maps_layout: Option<&wgpu::BindGroupLayout>,
     ) -> (Option<&wgpu::RenderPipeline>, bool) {
         let mut created = false;
         if !self.cache.contains_key(key) {
             created = true;
-            let pipeline = self.create(device, key);
+            let pipeline = self.create(device, key, maps_layout);
             self.cache.insert(*key, pipeline);
         }
         (self.cache.get(key).and_then(Option::as_ref), created)
@@ -452,10 +449,82 @@ impl Pipelines {
         self.cache.len()
     }
 
-    fn create(&self, device: &wgpu::Device, key: &PipelineKey) -> Option<wgpu::RenderPipeline> {
+    /// Number of generated shader modules kept (tests: a failed key keeps none).
+    #[cfg(test)]
+    pub fn generated_count(&self) -> usize {
+        self.generated.len()
+    }
+
+    fn create(
+        &mut self,
+        device: &wgpu::Device,
+        key: &PipelineKey,
+        maps_layout: Option<&wgpu::BindGroupLayout>,
+    ) -> Option<wgpu::RenderPipeline> {
         let (vs, fs) = key.entry_points();
-        let module = &self.mesh_module[module_index(key.kind)];
-        let mut buffers = [const { buffer_layout(12, &POSITION_ATTR) }; 3];
+        let generated = match key.kind {
+            MATERIAL_NORMAL | MATERIAL_DEPTH => None,
+            MATERIAL_BASIC => Some(MeshModule::Basic),
+            _ => Some(MeshModule::Lit),
+        };
+        if key.maps != 0 && maps_layout.is_none() {
+            return None;
+        }
+        // The scope covers the generated module and the pipeline layout too, so a WGSL or layout
+        // error fails this key instead of leaking to the device's uncaptured-error handler.
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let module_key = generated.map(|m| (m, key.maps, key.layout));
+        let mut new_module = None;
+        if let Some(k) = module_key {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.generated.entry(k) {
+                e.insert(shader(
+                    device,
+                    "ravia_three_mesh",
+                    module_source(k.0, k.1, k.2),
+                ));
+                new_module = Some(k);
+            }
+        }
+        let pipeline = self.build(device, key, maps_layout, module_key, vs, fs);
+        if pop_error_scope(device) {
+            // A broken generated module is not kept: the failed key stays cached as `None`.
+            if let Some(k) = new_module {
+                self.generated.remove(&k);
+            }
+            None
+        } else {
+            Some(pipeline)
+        }
+    }
+
+    /// Creates the pipeline of `key` (inside the caller's validation error scope).
+    #[allow(clippy::too_many_lines)] // one linear pipeline descriptor
+    fn build(
+        &self,
+        device: &wgpu::Device,
+        key: &PipelineKey,
+        maps_layout: Option<&wgpu::BindGroupLayout>,
+        module_key: Option<(MeshModule, u32, VertexLayout)>,
+        vs: &str,
+        fs: &str,
+    ) -> wgpu::RenderPipeline {
+        let module = module_key
+            .and_then(|k| self.generated.get(&k))
+            .unwrap_or_else(|| &self.mesh_module[usize::from(key.kind == MATERIAL_DEPTH)]);
+        let maps_pipeline_layout;
+        let layout = match maps_layout {
+            Some(maps) if key.maps != 0 => {
+                maps_pipeline_layout =
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("ravia_three_maps_pipeline_layout"),
+                        bind_group_layouts: &[&self.frame.layout, &self.draw_layout, maps],
+                        push_constant_ranges: &[],
+                    });
+                &maps_pipeline_layout
+            }
+            _ => &self.mesh_layout,
+        };
+        let mut buffers = [const { buffer_layout(12, &POSITION_ATTR) }; 5];
         let mut count = 1;
         if key.layout.normal() {
             buffers[count] = buffer_layout(12, &NORMAL_ATTR);
@@ -472,6 +541,12 @@ impl Pipelines {
             }
             _ => {}
         }
+        for (present, attr) in [(key.layout.uv(), &UV_ATTR), (key.layout.uv1(), &UV1_ATTR)] {
+            if present {
+                buffers[count] = buffer_layout(8, attr);
+                count += 1;
+            }
+        }
         let buffers = &buffers[..count];
         let mut constants = HashMap::new();
         if key.lit() {
@@ -480,16 +555,16 @@ impl Pipelines {
                 "HAS_NORMAL".to_owned(),
                 f64::from(u8::from(key.layout.normal())),
             );
+            constants.insert("WIREFRAME".to_owned(), f64::from(u8::from(key.wireframe)));
         }
         let options = wgpu::PipelineCompilationOptions {
             constants: &constants,
             zero_initialize_workgroup_memory: true,
         };
         let (cull_mode, front_face) = key.primitive();
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ravia_three_mesh_pipeline"),
-            layout: Some(&self.mesh_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
                 module,
                 entry_point: Some(vs),
@@ -537,12 +612,7 @@ impl Pipelines {
             }),
             multiview: None,
             cache: None,
-        });
-        if pop_error_scope(device) {
-            None
-        } else {
-            Some(pipeline)
-        }
+        })
     }
 
     /// Writes the output uniform and returns the output pipeline for `format` plus the bind group
@@ -617,16 +687,6 @@ impl Pipelines {
         let pipeline = self.output_cache.get(&format)?;
         let group = &self.output_group.as_ref()?.1;
         Some((pipeline, group))
-    }
-}
-
-/// Shader module of a material kind: 0 basic, 1 normal, 2 depth, 3 lit.
-const fn module_index(kind: u32) -> usize {
-    match kind {
-        MATERIAL_BASIC => 0,
-        MATERIAL_NORMAL => 1,
-        MATERIAL_DEPTH => 2,
-        _ => 3,
     }
 }
 

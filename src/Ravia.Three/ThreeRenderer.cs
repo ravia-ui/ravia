@@ -159,6 +159,12 @@ internal sealed unsafe class ThreeRenderer : IDisposable
     /// <summary>Drops the native GPU state and bumps the resync epoch. Returns the native status. Allocation-free.</summary>
     internal ThreeNativeStatus ResetGpuState() => Call(0, &ResetGpuStateCore);
 
+    /// <summary>
+    /// Drops every native GPU texture, texture bind group and sampler of this renderer (plan F2b D9/D10). Returns the
+    /// native status. Allocation-free.
+    /// </summary>
+    internal ThreeNativeStatus PurgeTextures() => Call(0, &PurgeTexturesCore);
+
     /// <summary>Writes the native state snapshot into <paramref name="info"/>. Returns the native status.</summary>
     internal unsafe ThreeNativeStatus QueryInfo(RaviaThreeInfo* info) => Call((ulong)info, &QueryInfoCore);
 
@@ -166,6 +172,8 @@ internal sealed unsafe class ThreeRenderer : IDisposable
         ThreeNative.SetMaxTargetBytes(handle, bytes);
 
     private static ThreeNativeStatus ResetGpuStateCore(nint handle, ulong unused) => ThreeNative.ResetGpuState(handle);
+
+    private static ThreeNativeStatus PurgeTexturesCore(nint handle, ulong unused) => ThreeNative.PurgeTextures(handle);
 
     private static unsafe ThreeNativeStatus QueryInfoCore(nint handle, ulong info) =>
         ThreeNative.QueryInfo(handle, (RaviaThreeInfo*)info);

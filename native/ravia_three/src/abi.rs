@@ -1,5 +1,7 @@
-//! `#[repr(C)]` flush ABI shared with C# `Ravia.Three` (plan `m10a` F1b §6.1; `abi_version` 2 adds lights,
-//! fog and lit material parameters, plan `m10b` §6).
+//! `#[repr(C)]` flush ABI shared with C# `Ravia.Three` (plan `m10a` F1b §6.1).
+//!
+//! `abi_version` 2 adds lights, fog and lit material parameters (plan `m10b` §6); `abi_version` 3
+//! adds textures, material maps and the `uv1` attribute (plan `m10b` F2b delta §6).
 //!
 //! Every struct is little-endian, blittable, and mirrored field-for-field by
 //! `src/Ravia.Three/Interop/ThreeAbi.cs`. Sizes and offsets are pinned by `const` assertions below;
@@ -9,7 +11,7 @@
 use std::mem::{align_of, offset_of, size_of};
 
 /// ABI version carried in [`RaviaThreeFrameDesc::abi_version`].
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// [`RaviaThreeDrawItem::flags`]: the object is frustum culled (`Object3D.frustumCulled`).
 pub const ITEM_FRUSTUM_CULLED: u32 = 1 << 0;
@@ -98,6 +100,8 @@ pub const ATTR_UV: u32 = 2;
 pub const ATTR_COLOR: u32 = 3;
 /// [`RaviaThreeUpload::attribute`]: the index (`u16` or `u32` × 1).
 pub const ATTR_INDEX: u32 = 4;
+/// [`RaviaThreeUpload::attribute`]: `uv1` (`f32` × 2), the second UV channel (v3).
+pub const ATTR_UV1: u32 = 5;
 
 /// [`RaviaThreeUpload::component`]: `f32`.
 pub const COMPONENT_F32: u32 = 0;
@@ -108,8 +112,10 @@ pub const COMPONENT_U32: u32 = 2;
 
 /// [`RaviaThreeRelease::kind`]: a geometry slot.
 pub const RELEASE_GEOMETRY: u32 = 0;
-/// [`RaviaThreeRelease::kind`]: a material slot.
+/// [`RaviaThreeRelease::kind`]: a material slot (also drops its material maps, v3).
 pub const RELEASE_MATERIAL: u32 = 1;
+/// [`RaviaThreeRelease::kind`]: a texture slot (v3).
+pub const RELEASE_TEXTURE: u32 = 2;
 
 /// [`RaviaThreeInfo::flags`]: targets were degraded (MSAA fell back to 1×).
 pub const INFO_DEGRADED: u32 = 1 << 0;
@@ -118,6 +124,9 @@ pub const INFO_OVER_BUDGET: u32 = 1 << 1;
 /// [`RaviaThreeInfo::flags`]: no device is cached yet, so this submit's uploads were not consumed;
 /// C# keeps them dirty and re-sends them on the next submit.
 pub const INFO_UPLOADS_DEFERRED: u32 = 1 << 2;
+/// [`RaviaThreeInfo::flags`]: the C# texture budget skipped an upload (plan F2b D10). Native never
+/// sets it: C# ORs it in after reading the info; the constant is here for parity with `ThreeAbi.cs`.
+pub const INFO_TEXTURES_OVER_BUDGET: u32 = 1 << 3;
 
 /// [`RaviaThreeFrameDesc::flags`]: `renderer.autoClear`.
 pub const FRAME_AUTO_CLEAR: u32 = 1 << 0;
@@ -152,6 +161,99 @@ pub const COLOR_SPACE_NONE: u32 = 0;
 pub const COLOR_SPACE_SRGB: u32 = 1;
 /// [`RaviaThreeFrameDesc::output_color_space`]: three.js `LinearSRGBColorSpace`.
 pub const COLOR_SPACE_LINEAR_SRGB: u32 = 2;
+
+/// [`RaviaThreeTexture::format`]: RGBA, `u8` × 4 (`RGBAFormat` + `UnsignedByteType`).
+pub const TEX_RGBA8: u32 = 0;
+/// [`RaviaThreeTexture::format`]: red, `u8` (`RedFormat` + `UnsignedByteType`).
+pub const TEX_R8: u32 = 1;
+/// [`RaviaThreeTexture::format`]: red-green, `u8` × 2 (`RGFormat` + `UnsignedByteType`).
+pub const TEX_RG8: u32 = 2;
+/// [`RaviaThreeTexture::format`]: RGBA, IEEE half × 4 (`RGBAFormat` + `HalfFloatType`).
+pub const TEX_RGBA16F: u32 = 3;
+/// [`RaviaThreeTexture::format`]: RGBA, `f32` × 4 (`RGBAFormat` + `FloatType`); converted to
+/// `Rgba16Float` at upload (plan F2b D3, Partial).
+pub const TEX_RGBA32F: u32 = 4;
+/// [`RaviaThreeTexture::format`]: red, `f32` (`RedFormat` + `FloatType`); converted to `R16Float`.
+pub const TEX_R32F: u32 = 5;
+/// [`RaviaThreeTexture::format`]: red, IEEE half (`RedFormat` + `HalfFloatType`).
+pub const TEX_R16F: u32 = 6;
+
+/// [`RaviaThreeTexture::color_space`]: `NoColorSpace` / `LinearSRGBColorSpace` (unorm format).
+pub const TEX_COLOR_SPACE_LINEAR: u32 = 0;
+/// [`RaviaThreeTexture::color_space`]: `SRGBColorSpace` (`Rgba8UnormSrgb`; RGBA8 only).
+pub const TEX_COLOR_SPACE_SRGB: u32 = 1;
+
+/// [`RaviaThreeTexture::flags`]: `texture.flipY` (rows are written bottom-up).
+pub const TEXF_FLIP_Y: u32 = 1 << 0;
+/// [`RaviaThreeTexture::flags`]: `texture.generateMipmaps` (full mip chain, generated natively).
+pub const TEXF_GENERATE_MIPMAPS: u32 = 1 << 1;
+/// [`RaviaThreeTexture::flags`]: `texture.premultiplyAlpha` (RGBA8 only, as r186 premultiplies
+/// images but not buffer data).
+pub const TEXF_PREMULTIPLY_ALPHA: u32 = 1 << 2;
+
+/// three.js `RepeatWrapping`.
+pub const WRAP_REPEAT: u32 = 1000;
+/// three.js `ClampToEdgeWrapping`.
+pub const WRAP_CLAMP_TO_EDGE: u32 = 1001;
+/// three.js `MirroredRepeatWrapping`.
+pub const WRAP_MIRRORED_REPEAT: u32 = 1002;
+/// three.js `NearestFilter`.
+pub const FILTER_NEAREST: u32 = 1003;
+/// three.js `NearestMipmapNearestFilter`.
+pub const FILTER_NEAREST_MIPMAP_NEAREST: u32 = 1004;
+/// three.js `NearestMipmapLinearFilter`.
+pub const FILTER_NEAREST_MIPMAP_LINEAR: u32 = 1005;
+/// three.js `LinearFilter`.
+pub const FILTER_LINEAR: u32 = 1006;
+/// three.js `LinearMipmapNearestFilter`.
+pub const FILTER_LINEAR_MIPMAP_NEAREST: u32 = 1007;
+/// three.js `LinearMipmapLinearFilter`.
+pub const FILTER_LINEAR_MIPMAP_LINEAR: u32 = 1008;
+
+/// [`RaviaThreeMaterialMaps::mask`] bit / [`RaviaThreeMaterialMaps::maps`] index: `map`.
+pub const MAP_MAP: u32 = 0;
+/// Map index: `alphaMap`.
+pub const MAP_ALPHA: u32 = 1;
+/// Map index: `aoMap`.
+pub const MAP_AO: u32 = 2;
+/// Map index: `lightMap`.
+pub const MAP_LIGHT: u32 = 3;
+/// Map index: `emissiveMap`.
+pub const MAP_EMISSIVE: u32 = 4;
+/// Map index: `normalMap`.
+pub const MAP_NORMAL: u32 = 5;
+/// Map index: `bumpMap`.
+pub const MAP_BUMP: u32 = 6;
+/// Map index: `displacementMap` (vertex stage).
+pub const MAP_DISPLACEMENT: u32 = 7;
+/// Map index: `roughnessMap`.
+pub const MAP_ROUGHNESS: u32 = 8;
+/// Map index: `metalnessMap`.
+pub const MAP_METALNESS: u32 = 9;
+/// Map index: `specularMap`.
+pub const MAP_SPECULAR: u32 = 10;
+/// Map index: `gradientMap`.
+pub const MAP_GRADIENT: u32 = 11;
+/// Map index: `matcap`.
+pub const MAP_MATCAP: u32 = 12;
+/// Map index: `clearcoatMap`.
+pub const MAP_CLEARCOAT: u32 = 13;
+/// Map index: `clearcoatRoughnessMap`.
+pub const MAP_CLEARCOAT_ROUGHNESS: u32 = 14;
+/// Map index: `clearcoatNormalMap`.
+pub const MAP_CLEARCOAT_NORMAL: u32 = 15;
+/// Map index: `sheenColorMap`.
+pub const MAP_SHEEN_COLOR: u32 = 16;
+/// Map index: `sheenRoughnessMap`.
+pub const MAP_SHEEN_ROUGHNESS: u32 = 17;
+/// Map index: `specularIntensityMap`.
+pub const MAP_SPECULAR_INTENSITY: u32 = 18;
+/// Map index: `specularColorMap`.
+pub const MAP_SPECULAR_COLOR: u32 = 19;
+/// Number of map entries in [`RaviaThreeMaterialMaps::maps`].
+pub const MAP_COUNT: usize = 20;
+/// [`RaviaThreeMapEntry::texture`] value meaning "no texture".
+pub const MAP_NO_TEXTURE: u32 = u32::MAX;
 
 /// One light collected by C# `_projectObject` (plan m10b §6.3). 96 B.
 #[repr(C)]
@@ -262,7 +364,95 @@ pub struct RaviaThreeRelease {
     pub slot: u32,
 }
 
-/// Per-submit statistics written to [`RaviaThreeFrameDesc::info_out`]. 56 B.
+/// A texture upload or state-only record (plan F2b §6.2). 64 B.
+///
+/// `data` is valid only during `submit` (a pinned `DataTexture` array or the decoded-image view of
+/// `ravia_three_decoded_image_pixels`); `data == 0` with `byte_len == 0` is a state-only record
+/// (sampler state of a resident texture of the same size and format).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct RaviaThreeTexture {
+    /// Texture slot (`< MAX_SLOTS`).
+    pub slot: u32,
+    /// C# `texture.version`.
+    pub version: u32,
+    /// Width in texels (≥ 1, ≤ `max_texture_dimension_2d`).
+    pub width: u32,
+    /// Height in texels (≥ 1, ≤ `max_texture_dimension_2d`).
+    pub height: u32,
+    /// `TEX_*` input format.
+    pub format: u32,
+    /// `TEX_COLOR_SPACE_*` (sRGB only with [`TEX_RGBA8`]).
+    pub color_space: u32,
+    /// `TEXF_*` bits.
+    pub flags: u32,
+    /// `texture.wrapS` (`WRAP_*`).
+    pub wrap_s: u32,
+    /// `texture.wrapT` (`WRAP_*`).
+    pub wrap_t: u32,
+    /// `texture.magFilter` (`FILTER_*`).
+    pub mag_filter: u32,
+    /// `texture.minFilter` (`FILTER_*`).
+    pub min_filter: u32,
+    /// `texture.anisotropy` (clamped to 1–16).
+    pub anisotropy: u32,
+    /// Pixel pointer, or 0 for a state-only record.
+    pub data: u64,
+    /// Byte length of `data`: `width × height × bpp(format)`, or 0 for a state-only record.
+    pub byte_len: u64,
+}
+
+/// One map of a [`RaviaThreeMaterialMaps`] record (WGSL `MapEntry`). 32 B.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct RaviaThreeMapEntry {
+    /// Texture slot, or [`MAP_NO_TEXTURE`]. Read natively only (resolves the bound view).
+    pub texture: u32,
+    /// `texture.channel` (UV channel 0 or 1).
+    pub channel: u32,
+    /// `texture.matrix` rows 0–1 as WGSL `mat3x2` columns: `(e[0], e[1]), (e[3], e[4]), (e[6], e[7])`.
+    pub uv_matrix: [f32; 6],
+}
+
+/// A material's maps (plan F2b §6.3): the group-2 uniform verbatim. 704 B.
+///
+/// Sent when it differs from the last record sent for the material slot.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct RaviaThreeMaterialMaps {
+    /// Material slot.
+    pub material: u32,
+    /// Bit `i` = map `i` present (`MAP_*` order).
+    pub mask: u32,
+    /// `material.normalScale`.
+    pub normal_scale: [f32; 2],
+    /// `material.clearcoatNormalScale`.
+    pub clearcoat_normal_scale: [f32; 2],
+    /// `material.bumpScale`.
+    pub bump_scale: f32,
+    /// `material.displacementScale`.
+    pub displacement_scale: f32,
+    /// `material.displacementBias`.
+    pub displacement_bias: f32,
+    /// `material.aoMapIntensity`.
+    pub ao_map_intensity: f32,
+    /// `material.lightMapIntensity`.
+    pub light_map_intensity: f32,
+    /// Must be 0.
+    pub reserved_f: [f32; 3],
+    /// Must be 0 (natively, the GPU copy uses `reserved[0]` for internal flags).
+    pub reserved: [u32; 2],
+    /// One entry per `MAP_*` index.
+    pub maps: [RaviaThreeMapEntry; MAP_COUNT],
+}
+
+impl Default for RaviaThreeMaterialMaps {
+    fn default() -> Self {
+        bytemuck::Zeroable::zeroed()
+    }
+}
+
+/// Per-submit statistics written to [`RaviaThreeFrameDesc::info_out`]. 72 B.
 ///
 /// `draw_calls`, `triangles`, `lines`, `culled` and `errors` describe this submit; `calls` counts
 /// all submits of the renderer; `geometries`/`materials` are resident counts.
@@ -297,9 +487,15 @@ pub struct RaviaThreeInfo {
     pub resync_epoch: u32,
     /// Bytes of the renderer-owned scene targets.
     pub target_bytes: u64,
+    /// Resident texture slots (v3).
+    pub textures: u32,
+    /// Texture records rejected by validation in this submit (also counted in `errors`) (v3).
+    pub textures_rejected: u32,
+    /// Bytes of the resident textures: Σ levels `max(1, w >> l) · max(1, h >> l) · bpp` (v3).
+    pub texture_bytes: u64,
 }
 
-/// One `renderer.render(scene, camera)` flush. 240 B.
+/// One `renderer.render(scene, camera)` flush. 344 B.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct RaviaThreeFrameDesc {
@@ -359,9 +555,19 @@ pub struct RaviaThreeFrameDesc {
     pub fog_params: [f32; 4],
     /// Must be 0.
     pub reserved2: [u32; 4],
+    /// `*const RaviaThreeTexture` (v3).
+    pub textures: u64,
+    /// Number of texture records.
+    pub texture_count: u32,
+    /// Number of material-maps records.
+    pub material_map_count: u32,
+    /// `*const RaviaThreeMaterialMaps` (v3).
+    pub material_maps: u64,
+    /// Must be 0 (`F2c`/`F2d` growth).
+    pub reserved3: [u32; 4],
 }
 
-/// Sizes of the flush structs, for C# parity checks (`ravia_three_abi_sizes`). 28 B.
+/// Sizes of the flush structs, for C# parity checks (`ravia_three_abi_sizes`). 36 B.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct RaviaThreeAbiSizes {
@@ -373,12 +579,16 @@ pub struct RaviaThreeAbiSizes {
     pub upload: u32,
     /// `size_of::<RaviaThreeRelease>()` (8).
     pub release: u32,
-    /// `size_of::<RaviaThreeInfo>()` (56).
+    /// `size_of::<RaviaThreeInfo>()` (72).
     pub info: u32,
-    /// `size_of::<RaviaThreeFrameDesc>()` (304).
+    /// `size_of::<RaviaThreeFrameDesc>()` (344).
     pub frame_desc: u32,
     /// `size_of::<RaviaThreeLight>()` (96).
     pub light: u32,
+    /// `size_of::<RaviaThreeTexture>()` (64).
+    pub texture: u32,
+    /// `size_of::<RaviaThreeMaterialMaps>()` (704).
+    pub material_maps: u32,
 }
 
 impl RaviaThreeAbiSizes {
@@ -391,6 +601,8 @@ impl RaviaThreeAbiSizes {
         info: size_of::<RaviaThreeInfo>() as u32,
         frame_desc: size_of::<RaviaThreeFrameDesc>() as u32,
         light: size_of::<RaviaThreeLight>() as u32,
+        texture: size_of::<RaviaThreeTexture>() as u32,
+        material_maps: size_of::<RaviaThreeMaterialMaps>() as u32,
     };
 }
 
@@ -415,20 +627,31 @@ assert_layout!(RaviaThreeUpload, 40, 8;
     geometry @ 0, attribute @ 4, component @ 8, item_size @ 12, count @ 16, version @ 20,
     data @ 24, byte_len @ 32);
 assert_layout!(RaviaThreeRelease, 8, 4; kind @ 0, slot @ 4);
-assert_layout!(RaviaThreeInfo, 56, 8;
+assert_layout!(RaviaThreeInfo, 72, 8;
     calls @ 0, draw_calls @ 4, triangles @ 8, lines @ 12, culled @ 16, errors @ 20,
     geometries @ 24, materials @ 28, sample_count @ 32, pixel_ratio @ 36, flags @ 40,
-    resync_epoch @ 44, target_bytes @ 48);
-assert_layout!(RaviaThreeFrameDesc, 304, 8;
+    resync_epoch @ 44, target_bytes @ 48, textures @ 56, textures_rejected @ 60,
+    texture_bytes @ 64);
+assert_layout!(RaviaThreeTexture, 64, 8;
+    slot @ 0, version @ 4, width @ 8, height @ 12, format @ 16, color_space @ 20, flags @ 24,
+    wrap_s @ 28, wrap_t @ 32, mag_filter @ 36, min_filter @ 40, anisotropy @ 44, data @ 48,
+    byte_len @ 56);
+assert_layout!(RaviaThreeMapEntry, 32, 4; texture @ 0, channel @ 4, uv_matrix @ 8);
+assert_layout!(RaviaThreeMaterialMaps, 704, 4;
+    material @ 0, mask @ 4, normal_scale @ 8, clearcoat_normal_scale @ 16, bump_scale @ 24,
+    displacement_scale @ 28, displacement_bias @ 32, ao_map_intensity @ 36,
+    light_map_intensity @ 40, reserved_f @ 44, reserved @ 56, maps @ 64);
+assert_layout!(RaviaThreeFrameDesc, 344, 8;
     abi_version @ 0, struct_size @ 4, view @ 8, projection @ 72, clear @ 136, flags @ 152,
     tone_mapping @ 156, exposure @ 160, output_color_space @ 164, pixel_ratio @ 168, width @ 172,
     height @ 176, reserved @ 180, items @ 184, item_count @ 192, material_count @ 196,
     materials @ 200, uploads @ 208, upload_count @ 216, release_count @ 220, releases @ 224,
     info_out @ 232, lights @ 240, light_count @ 248, fog_kind @ 252, fog_color @ 256,
-    fog_params @ 272, reserved2 @ 288);
-assert_layout!(RaviaThreeAbiSizes, 28, 4;
+    fog_params @ 272, reserved2 @ 288, textures @ 304, texture_count @ 312,
+    material_map_count @ 316, material_maps @ 320, reserved3 @ 328);
+assert_layout!(RaviaThreeAbiSizes, 36, 4;
     draw_item @ 0, material_record @ 4, upload @ 8, release @ 12, info @ 16, frame_desc @ 20,
-    light @ 24);
+    light @ 24, texture @ 28, material_maps @ 32);
 
 /// Errors returned by `Renderer::submit` and [`FrameInput::from_raw`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -462,6 +685,8 @@ pub struct FrameInput<'a> {
     pub(crate) uploads: &'a [RaviaThreeUpload],
     pub(crate) releases: &'a [RaviaThreeRelease],
     pub(crate) lights: &'a [RaviaThreeLight],
+    pub(crate) textures: &'a [RaviaThreeTexture],
+    pub(crate) material_maps: &'a [RaviaThreeMaterialMaps],
 }
 
 impl<'a> FrameInput<'a> {
@@ -470,7 +695,8 @@ impl<'a> FrameInput<'a> {
     ///
     /// # Safety
     /// Every non-null array pointer in `desc` must reference `count` initialised records, and every
-    /// upload's `data` must reference `byte_len` readable bytes, all valid and unmodified for `'a`.
+    /// upload's and texture's `data` must reference `byte_len` readable bytes, all valid and
+    /// unmodified for `'a`.
     ///
     /// # Errors
     /// [`SubmitError::InvalidArgument`] when validation fails.
@@ -485,6 +711,8 @@ impl<'a> FrameInput<'a> {
                 uploads: slice(desc.uploads, desc.upload_count)?,
                 releases: slice(desc.releases, desc.release_count)?,
                 lights: slice(desc.lights, desc.light_count)?,
+                textures: slice(desc.textures, desc.texture_count)?,
+                material_maps: slice(desc.material_maps, desc.material_map_count)?,
             })
         }
     }
@@ -512,6 +740,8 @@ impl<'a> FrameInput<'a> {
             uploads,
             releases,
             lights: &[],
+            textures: &[],
+            material_maps: &[],
         })
     }
 
@@ -519,6 +749,22 @@ impl<'a> FrameInput<'a> {
     #[must_use]
     pub const fn with_lights(mut self, lights: &'a [RaviaThreeLight]) -> Self {
         self.lights = lights;
+        self
+    }
+
+    /// Returns this input with `textures` and `material_maps` records (tests and in-process
+    /// callers).
+    ///
+    /// # Safety
+    /// Every texture's `data` must reference `byte_len` readable bytes valid for `'a`.
+    #[must_use]
+    pub const unsafe fn with_textures(
+        mut self,
+        textures: &'a [RaviaThreeTexture],
+        material_maps: &'a [RaviaThreeMaterialMaps],
+    ) -> Self {
+        self.textures = textures;
+        self.material_maps = material_maps;
         self
     }
 
@@ -532,18 +778,40 @@ impl<'a> FrameInput<'a> {
         {
             return None;
         }
-        let len = usize::try_from(upload.byte_len).ok()?;
-        if len == 0 {
-            return Some(&[]);
-        }
-        let ptr = usize::try_from(upload.data).ok()? as *const u8;
-        if ptr.is_null() || isize::try_from(len).is_err() {
+        // SAFETY: `upload` is a record of this input (checked above).
+        unsafe { record_bytes(upload.data, upload.byte_len) }
+    }
+
+    /// Returns the pixel bytes of `texture` (`Some(&[])` for a state-only record, `None` when the
+    /// pointer is null with a non-zero length or the record is not part of this input).
+    pub(crate) fn texture_bytes(&self, texture: &RaviaThreeTexture) -> Option<&'a [u8]> {
+        if !self
+            .textures
+            .as_ptr_range()
+            .contains(&std::ptr::from_ref(texture))
+        {
             return None;
         }
-        // SAFETY: Construction contract of `FrameInput` (`from_raw`/`new` are unsafe and require
-        // every upload's `data` to reference `byte_len` live bytes for `'a`).
-        Some(unsafe { std::slice::from_raw_parts(ptr, len) })
+        // SAFETY: `texture` is a record of this input (checked above).
+        unsafe { record_bytes(texture.data, texture.byte_len) }
     }
+}
+
+/// # Safety
+/// `data` must reference `byte_len` readable bytes valid for `'a` (the construction contract of
+/// [`FrameInput`] for its upload and texture records).
+unsafe fn record_bytes<'a>(data: u64, byte_len: u64) -> Option<&'a [u8]> {
+    let len = usize::try_from(byte_len).ok()?;
+    if len == 0 {
+        return Some(&[]);
+    }
+    let ptr = usize::try_from(data).ok()? as *const u8;
+    if ptr.is_null() || isize::try_from(len).is_err() {
+        return None;
+    }
+    // SAFETY: Caller contract (`FrameInput::from_raw`/`new`/`with_textures` are unsafe and require
+    // every record's `data` to reference `byte_len` live bytes for `'a`).
+    Some(unsafe { std::slice::from_raw_parts(ptr, len) })
 }
 
 fn validate_header(desc: &RaviaThreeFrameDesc) -> Result<(), SubmitError> {
@@ -552,6 +820,7 @@ fn validate_header(desc: &RaviaThreeFrameDesc) -> Result<(), SubmitError> {
         && desc.struct_size as usize == size_of::<RaviaThreeFrameDesc>()
         && desc.reserved == 0
         && desc.reserved2 == [0; 4]
+        && desc.reserved3 == [0; 4]
         && desc.fog_kind <= FOG_EXP2
         && finite(&desc.fog_color)
         && finite(&desc.fog_params)

@@ -13,6 +13,12 @@ public sealed class RendererInfo
     {
     }
 
+    /// <summary>
+    /// The info flags of the last submit (native <c>INFO_*</c> bits, plus <see cref="Interop.ThreeAbi.InfoTexturesOverBudget"/>
+    /// OR'ed in by C#, plan F2b D10).
+    /// </summary>
+    internal uint Flags { get; set; }
+
     /// <summary>Whether <see cref="Reset"/> runs automatically at the start of every view frame (default <see langword="true"/>).</summary>
     public bool AutoReset { get; set; } = true;
 
@@ -102,4 +108,16 @@ public sealed class RendererMemoryInfo
 
     /// <summary>Materials known to the native renderer.</summary>
     public long Materials { get; internal set; }
+
+    /// <summary>Textures resident in the native renderer (three.js <c>info.memory.textures</c>).</summary>
+    public long Textures { get; internal set; }
+
+    /// <summary>GPU bytes of this renderer's resident textures (mip chains included, plan F2b D10 formula).</summary>
+    public long TextureBytes { get; internal set; }
+
+    /// <summary>
+    /// Whether a texture drawn by the last render was skipped by the process texture budget (it samples a 1 × 1 default
+    /// until bytes are freed; <see cref="WebGPURenderer.MaxTextureBytes"/>).
+    /// </summary>
+    public bool TexturesOverBudget { get; internal set; }
 }

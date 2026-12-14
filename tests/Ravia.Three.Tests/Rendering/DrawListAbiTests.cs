@@ -16,9 +16,11 @@ public sealed class DrawListAbiTests
         Assert.Equal(96, Unsafe.SizeOf<RaviaThreeLight>());
         Assert.Equal(40, Unsafe.SizeOf<RaviaThreeUpload>());
         Assert.Equal(8, Unsafe.SizeOf<RaviaThreeRelease>());
-        Assert.Equal(56, Unsafe.SizeOf<RaviaThreeInfo>());
-        Assert.Equal(304, Unsafe.SizeOf<RaviaThreeFrameDesc>());
-        Assert.Equal(28, Unsafe.SizeOf<RaviaThreeAbiSizes>());
+        Assert.Equal(72, Unsafe.SizeOf<RaviaThreeInfo>());
+        Assert.Equal(344, Unsafe.SizeOf<RaviaThreeFrameDesc>());
+        Assert.Equal(36, Unsafe.SizeOf<RaviaThreeAbiSizes>());
+        Assert.Equal(64, Unsafe.SizeOf<RaviaThreeTexture>());
+        Assert.Equal(704, Unsafe.SizeOf<RaviaThreeMaterialMaps>());
     }
 
     [Theory]
@@ -89,6 +91,9 @@ public sealed class DrawListAbiTests
     [InlineData(nameof(RaviaThreeInfo.Flags), 40)]
     [InlineData(nameof(RaviaThreeInfo.ResyncEpoch), 44)]
     [InlineData(nameof(RaviaThreeInfo.TargetBytes), 48)]
+    [InlineData(nameof(RaviaThreeInfo.Textures), 56)]
+    [InlineData(nameof(RaviaThreeInfo.TexturesRejected), 60)]
+    [InlineData(nameof(RaviaThreeInfo.TextureBytes), 64)]
     public void Info_Offsets(string field, int offset) => Assert.Equal(offset, (int)Marshal.OffsetOf<RaviaThreeInfo>(field));
 
     [Theory]
@@ -120,6 +125,11 @@ public sealed class DrawListAbiTests
     [InlineData(nameof(RaviaThreeFrameDesc.FogColor), 256)]
     [InlineData(nameof(RaviaThreeFrameDesc.FogParams), 272)]
     [InlineData(nameof(RaviaThreeFrameDesc.Reserved2), 288)]
+    [InlineData(nameof(RaviaThreeFrameDesc.Textures), 304)]
+    [InlineData(nameof(RaviaThreeFrameDesc.TextureCount), 312)]
+    [InlineData(nameof(RaviaThreeFrameDesc.MaterialMapCount), 316)]
+    [InlineData(nameof(RaviaThreeFrameDesc.MaterialMaps), 320)]
+    [InlineData(nameof(RaviaThreeFrameDesc.Reserved3), 328)]
     public void FrameDesc_Offsets(string field, int offset) => Assert.Equal(offset, (int)Marshal.OffsetOf<RaviaThreeFrameDesc>(field));
 
     [Fact]
@@ -134,6 +144,8 @@ public sealed class DrawListAbiTests
         Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeInfo>(), sizes.Info);
         Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeFrameDesc>(), sizes.FrameDesc);
         Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeLight>(), sizes.Light);
+        Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeTexture>(), sizes.Texture);
+        Assert.Equal((uint)Unsafe.SizeOf<RaviaThreeMaterialMaps>(), sizes.MaterialMaps);
         Assert.Equal(ThreeNativeStatus.NullPointer, ThreeNative.AbiSizes(null));
     }
 

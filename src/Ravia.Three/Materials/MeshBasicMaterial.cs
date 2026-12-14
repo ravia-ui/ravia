@@ -1,8 +1,9 @@
 // Ported from three.js r186 (src/materials/MeshBasicMaterial.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
-// Maps arrive in M10b and are omitted: map, lightMap/lightMapIntensity, aoMap/aoMapIntensity, specularMap,
-// alphaMap, envMap/envMapRotation, combine. Not ported: isMeshBasicMaterial, setValues (use object initializers).
+// Maps (M10b F2b): map, lightMap/lightMapIntensity, aoMap/aoMapIntensity, specularMap (environment only: stored),
+// alphaMap. Map presence bumps Version (pipeline key). envMap/envMapRotation and combine arrive in F2d.
+// Not ported: isMeshBasicMaterial, setValues (use object initializers).
 
 namespace Ravia.Three;
 
@@ -11,6 +12,11 @@ public class MeshBasicMaterial : Material
 {
     private Color _color = new();
     private bool _wireframe;
+    private Texture? _map;
+    private Texture? _lightMap;
+    private Texture? _aoMap;
+    private Texture? _specularMap;
+    private Texture? _alphaMap;
 
     /// <inheritdoc />
     public override string Type => "MeshBasicMaterial";
@@ -43,6 +49,62 @@ public class MeshBasicMaterial : Material
     /// <summary>The index of refraction of air divided by the material's (default 0.98).</summary>
     public float RefractionRatio { get; set; } = 0.98f;
 
+    /// <summary>
+    /// The colour map (colour data: assign <see cref="ColorSpace.SRGB"/>); multiplied by the material colour (three.js <c>map</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? Map
+    {
+        get => _map;
+        set => SetMap(ref _map, value);
+    }
+
+    /// <summary>
+    /// The light map: pre-baked illuminance added to the indirect diffuse light; requires a second UV set (<see cref="Texture.Channel"/> 1) (three.js <c>lightMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? LightMap
+    {
+        get => _lightMap;
+        set => SetMap(ref _lightMap, value);
+    }
+
+    /// <summary>Intensity of the baked light (default 1).</summary>
+    public float LightMapIntensity { get; set; } = 1;
+
+    /// <summary>
+    /// The ambient occlusion map; its red channel occludes indirect light (non-colour data) (three.js <c>aoMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? AoMap
+    {
+        get => _aoMap;
+        set => SetMap(ref _aoMap, value);
+    }
+
+    /// <summary>Intensity of the ambient occlusion effect: 0 is none, 1 is full (default 1).</summary>
+    public float AoMapIntensity { get; set; } = 1;
+
+    /// <summary>
+    /// The specular map; its red channel scales the specular highlight (Phong) or the environment reflection (Basic, Lambert: stored until F2d) (three.js <c>specularMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? SpecularMap
+    {
+        get => _specularMap;
+        set => SetMap(ref _specularMap, value);
+    }
+
+    /// <summary>
+    /// The alpha map: its first channel scales the opacity (non-colour data) (three.js <c>alphaMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? AlphaMap
+    {
+        get => _alphaMap;
+        set => SetMap(ref _alphaMap, value);
+    }
+
     /// <inheritdoc />
     public override Material Copy(Material source)
     {
@@ -57,6 +119,13 @@ public class MeshBasicMaterial : Material
             WireframeLinecap = m.WireframeLinecap;
             WireframeLinejoin = m.WireframeLinejoin;
             Fog = m.Fog;
+            Map = m.Map;
+            LightMap = m.LightMap;
+            LightMapIntensity = m.LightMapIntensity;
+            AoMap = m.AoMap;
+            AoMapIntensity = m.AoMapIntensity;
+            SpecularMap = m.SpecularMap;
+            AlphaMap = m.AlphaMap;
         }
 
         return this;

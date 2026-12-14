@@ -21,6 +21,9 @@
         <Button OnClick="ShowLightsMaterials"
                 TestId="route-lights-materials"
                 Class="@(_route == LightsMaterialsRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Lights &amp; materials</Button>
+        <Button OnClick="ShowTextures"
+                TestId="route-textures"
+                Class="@(_route == TexturesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Textures</Button>
     </Row>
     <Col Class="flex-1 min-h-0 w-full">
         @if (_route == WireframesRoute)
@@ -43,6 +46,10 @@
         {
             <LightsMaterials />
         }
+        else if (_route == TexturesRoute)
+        {
+            <Textures />
+        }
         else
         {
             <PrewaveSeams />
@@ -57,6 +64,7 @@
     private const int StressRoute = 3;
     private const int R3fBasicRoute = 4;
     private const int LightsMaterialsRoute = 5;
+    private const int TexturesRoute = 6;
     private int _route;
 
     /// <summary>True while the projected-wireframes route is shown.</summary>
@@ -88,6 +96,12 @@
 
     /// <summary>Shows the M10b F2a lights &amp; materials route.</summary>
     public void ShowLightsMaterials() => Show(LightsMaterialsRoute);
+
+    /// <summary>True while the textures route is shown.</summary>
+    public bool ShowsTextures => _route == TexturesRoute;
+
+    /// <summary>Shows the M10b F2b textures route.</summary>
+    public void ShowTextures() => Show(TexturesRoute);
 
     /// <summary>Shows the M10a F1c R3F basic route (declarative ThreeCanvas).</summary>
     public void ShowR3fBasic() => Show(R3fBasicRoute);

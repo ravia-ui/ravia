@@ -3,13 +3,14 @@ using System.Runtime.InteropServices;
 namespace Ravia.Three.Interop;
 
 /// <summary>
-/// Constants of the <c>ravia_three</c> flush ABI (plan <c>m10a</c> F1b §6.1; <c>abi_version</c> 2 adds lights, fog and lit parameters, plan <c>m10b</c> §6), mirroring
-/// <c>native/ravia_three/src/abi.rs</c> bit for bit.
+/// Constants of the <c>ravia_three</c> flush ABI (plan <c>m10a</c> F1b §6.1; <c>abi_version</c> 2 adds lights, fog and lit parameters, plan <c>m10b</c> §6;
+/// <c>abi_version</c> 3 adds textures, material maps and <c>uv1</c>, plan <c>m10b</c> F2b §6), mirroring <c>native/ravia_three/src/abi.rs</c> bit for bit.
+/// The texture and material-maps constants live in <c>ThreeAbi.Textures.cs</c>.
 /// </summary>
-internal static class ThreeAbi
+internal static partial class ThreeAbi
 {
     /// <summary>ABI version carried in <see cref="RaviaThreeFrameDesc.AbiVersion"/>.</summary>
-    internal const uint AbiVersion = 2;
+    internal const uint AbiVersion = 3;
 
     /// <summary>Draw item flag: the object is frustum culled.</summary>
     internal const uint ItemFrustumCulled = 1u << 0;
@@ -110,6 +111,12 @@ internal static class ThreeAbi
     /// <summary>Upload attribute: the index.</summary>
     internal const uint AttrIndex = 4;
 
+    /// <summary>Upload attribute: <c>uv1</c>, the second UV channel (v3).</summary>
+    internal const uint AttrUv1 = 5;
+
+    /// <summary>Number of attribute ids (<see cref="AttrPosition"/> … <see cref="AttrUv1"/>).</summary>
+    internal const int AttrCount = 6;
+
     /// <summary>Upload component: <c>f32</c>.</summary>
     internal const uint ComponentF32 = 0;
 
@@ -122,8 +129,11 @@ internal static class ThreeAbi
     /// <summary>Release kind: a geometry slot.</summary>
     internal const uint ReleaseGeometry = 0;
 
-    /// <summary>Release kind: a material slot.</summary>
+    /// <summary>Release kind: a material slot (also drops its material maps, v3).</summary>
     internal const uint ReleaseMaterial = 1;
+
+    /// <summary>Release kind: a texture slot (v3).</summary>
+    internal const uint ReleaseTexture = 2;
 
     /// <summary>Info flag: targets were degraded (MSAA fell back to 1×).</summary>
     internal const uint InfoDegraded = 1u << 0;
@@ -133,6 +143,12 @@ internal static class ThreeAbi
 
     /// <summary>Info flag: no device is cached yet, so this submit's uploads were not consumed.</summary>
     internal const uint InfoUploadsDeferred = 1u << 2;
+
+    /// <summary>
+    /// Info flag: the C# texture budget skipped an upload (plan F2b D10). Native never sets it: C# ORs it into
+    /// <see cref="RendererInfo.Flags"/> after reading the native info.
+    /// </summary>
+    internal const uint InfoTexturesOverBudget = 1u << 3;
 
     /// <summary>Frame flag: <c>renderer.autoClear</c>.</summary>
     internal const uint FrameAutoClear = 1u << 0;
@@ -289,7 +305,7 @@ internal struct RaviaThreeRelease
     public uint Slot;
 }
 
-/// <summary>Per-submit statistics (<c>RaviaThreeInfo</c>, 56 B).</summary>
+/// <summary>Per-submit statistics (<c>RaviaThreeInfo</c>, 72 B).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct RaviaThreeInfo
 {
@@ -331,16 +347,25 @@ internal struct RaviaThreeInfo
 
     /// <summary>Bytes of the renderer-owned scene targets.</summary>
     public ulong TargetBytes;
+
+    /// <summary>Resident texture slots (v3).</summary>
+    public uint Textures;
+
+    /// <summary>Texture records rejected by validation in this submit (also counted in <see cref="Errors"/>) (v3).</summary>
+    public uint TexturesRejected;
+
+    /// <summary>Bytes of the resident textures: Σ levels <c>max(1, w &gt;&gt; l) · max(1, h &gt;&gt; l) · bpp</c> (v3).</summary>
+    public ulong TextureBytes;
 }
 
-/// <summary>One <c>renderer.render(scene, camera)</c> flush (<c>RaviaThreeFrameDesc</c>, 304 B).</summary>
+/// <summary>One <c>renderer.render(scene, camera)</c> flush (<c>RaviaThreeFrameDesc</c>, 344 B).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct RaviaThreeFrameDesc
 {
     /// <summary>Must be <see cref="ThreeAbi.AbiVersion"/>.</summary>
     public uint AbiVersion;
 
-    /// <summary>Must be the size of this struct (304).</summary>
+    /// <summary>Must be the size of this struct (344).</summary>
     public uint StructSize;
 
     /// <summary><c>camera.matrixWorldInverse</c>, column-major.</summary>
@@ -420,9 +445,24 @@ internal unsafe struct RaviaThreeFrameDesc
 
     /// <summary>Must be zero.</summary>
     public fixed uint Reserved2[4];
+
+    /// <summary><c>*const RaviaThreeTexture</c> (v3).</summary>
+    public ulong Textures;
+
+    /// <summary>Number of texture records.</summary>
+    public uint TextureCount;
+
+    /// <summary>Number of material-maps records.</summary>
+    public uint MaterialMapCount;
+
+    /// <summary><c>*const RaviaThreeMaterialMaps</c> (v3).</summary>
+    public ulong MaterialMaps;
+
+    /// <summary>Must be zero (<c>F2c</c>/<c>F2d</c> growth).</summary>
+    public fixed uint Reserved3[4];
 }
 
-/// <summary>Sizes of the flush structs reported by <c>ravia_three_abi_sizes</c> (28 B).</summary>
+/// <summary>Sizes of the flush structs reported by <c>ravia_three_abi_sizes</c> (36 B).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct RaviaThreeAbiSizes
 {
@@ -446,4 +486,10 @@ internal struct RaviaThreeAbiSizes
 
     /// <summary>Size of <see cref="RaviaThreeLight"/>.</summary>
     public uint Light;
+
+    /// <summary>Size of <see cref="RaviaThreeTexture"/> (v3).</summary>
+    public uint Texture;
+
+    /// <summary>Size of <see cref="RaviaThreeMaterialMaps"/> (v3).</summary>
+    public uint MaterialMaps;
 }

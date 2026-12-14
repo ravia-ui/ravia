@@ -24,10 +24,13 @@ fn abi_sizes_match_the_plan_tables() {
             sizes.release,
             sizes.info,
             sizes.frame_desc,
-            sizes.light
+            sizes.light,
+            sizes.texture,
+            sizes.material_maps
         ],
-        [112, 192, 40, 8, 56, 304, 96]
+        [112, 192, 40, 8, 72, 344, 96, 64, 704]
     );
+    assert_eq!(std::mem::size_of::<RaviaThreeAbiSizes>(), 36);
 }
 
 #[test]
@@ -51,6 +54,31 @@ fn frame_input_rejects_bad_headers_and_pointers() {
     let mut nan_view = good;
     nan_view.view[3] = f32::NAN;
     cases.push(nan_view);
+    // A v2 descriptor (304 B, previous version) is rejected (plan F2b D1), as are non-zero
+    // `reserved3` and null texture / material-maps arrays with counts.
+    cases.extend([
+        RaviaThreeFrameDesc {
+            abi_version: 2,
+            ..good
+        },
+        RaviaThreeFrameDesc {
+            abi_version: 2,
+            struct_size: 304,
+            ..good
+        },
+        RaviaThreeFrameDesc {
+            reserved3: [0, 0, 1, 0],
+            ..good
+        },
+        RaviaThreeFrameDesc {
+            texture_count: 1,
+            ..good
+        },
+        RaviaThreeFrameDesc {
+            material_map_count: 1,
+            ..good
+        },
+    ]);
     cases.push(RaviaThreeFrameDesc {
         item_count: 1,
         ..good
@@ -316,6 +344,7 @@ fn side_maps_to_cull_mode_and_front_face_like_r186() {
         flat: false,
         layout: VertexLayout(VertexLayout::NORMAL),
         samples: 1,
+        maps: 0,
     };
     let expected = [
         (SIDE_FRONT, false, Some(Face::Back), FrontFace::Ccw),

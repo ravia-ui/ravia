@@ -5,9 +5,9 @@
 
 @* F1c coverage fixture: every geometry and material element and both camera elements, with every parameter set. *@
 <ThreeCanvas @ref="Canvas">
-    <Mesh Name="box"><BoxGeometry Args="@(2f, 2f, 2f)" /><MeshBasicMaterial Color="@Tint" Wireframe="@Wire" Side="Double" Transparent="true" Opacity="@Opacity" DepthTest="false" DepthWrite="false" Visible="true" AlphaTest="0.25" VertexColors="true" Name="basic" /></Mesh>
-    <Mesh Name="capsule"><CapsuleGeometry Args="@(0.5f, 1f)" /><MeshNormalMaterial FlatShading="@Wire" Wireframe="@Wire" /></Mesh>
-    <Mesh Name="circle"><CircleGeometry Args="@(1f, Segments)" /><MeshDepthMaterial DepthPacking="Basic" Wireframe="@Wire" /></Mesh>
+    <Mesh Name="box"><BoxGeometry Args="@(2f, 2f, 2f)" /><MeshBasicMaterial Color="@Tint" Wireframe="@Wire" Side="Double" Transparent="true" Opacity="@Opacity" DepthTest="false" DepthWrite="false" Visible="true" AlphaTest="0.25" VertexColors="true" Name="basic" Map="@Tex" AlphaMap="@Tex" AoMap="@Tex" AoMapIntensity="0.5" LightMap="@Tex" LightMapIntensity="2" SpecularMap="@Tex" /></Mesh>
+    <Mesh Name="capsule"><CapsuleGeometry Args="@(0.5f, 1f)" /><MeshNormalMaterial FlatShading="@Wire" Wireframe="@Wire" BumpMap="@Tex" BumpScale="2" NormalMap="@Tex" NormalMapType="ObjectSpace" NormalScale="@(new THREE.Vector2(0.5f, -1))" DisplacementMap="@Tex" DisplacementScale="3" DisplacementBias="-1" /></Mesh>
+    <Mesh Name="circle"><CircleGeometry Args="@(1f, Segments)" /><MeshDepthMaterial DepthPacking="Basic" Wireframe="@Wire" Map="@Tex" AlphaMap="@Tex" DisplacementMap="@Tex" DisplacementScale="2" DisplacementBias="0.5" /></Mesh>
     <Mesh Name="cone"><ConeGeometry Args="@(1f, 2f, Segments)" /></Mesh>
     <Mesh Name="cylinder"><CylinderGeometry Args="@(1f, 1f, 2f, Segments)" /></Mesh>
     <Mesh Name="dodecahedron"><DodecahedronGeometry Args="@(1f, Detail)" /></Mesh>
@@ -35,6 +35,7 @@
     public PerspectiveCamera? Perspective;
     public OrthographicCamera? Orthographic;
     public THREE.Color? Tint { get; set; } = "orange";
+    public THREE.Texture? Tex { get; set; } = new THREE.DataTexture([255, 255, 255, 255], 1, 1);
     public bool? Wire { get; set; } = true;
     public float? Opacity { get; set; } = 0.5f;
     public int Segments { get; set; } = 12;

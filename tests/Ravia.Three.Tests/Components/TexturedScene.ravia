@@ -1,0 +1,43 @@
+@namespace Ravia.Three.Tests.Components
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+@* F2b row 1 (elements half) fixture: every map parameter on every material element, and ThreeHooks.UseTexture. *@
+<ThreeCanvas @ref="Canvas">
+    <Mesh Name="basic"><PlaneGeometry /><MeshBasicMaterial Map="@Tex" AlphaMap="@Tex" AoMap="@Tex" AoMapIntensity="0.5" LightMap="@Tex" LightMapIntensity="2" SpecularMap="@Tex" /></Mesh>
+    <Mesh Name="normal"><PlaneGeometry /><MeshNormalMaterial BumpMap="@Tex" BumpScale="3" NormalMap="@Tex" NormalMapType="TangentSpace" NormalScale="@(new THREE.Vector2(0.25f, 0.75f))" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" /></Mesh>
+    <Mesh Name="depth"><PlaneGeometry /><MeshDepthMaterial Map="@Tex" AlphaMap="@Tex" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" /></Mesh>
+    <Mesh Name="lambert"><PlaneGeometry /><MeshLambertMaterial Map="@Tex" AlphaMap="@Tex" AoMap="@Tex" AoMapIntensity="0.5" LightMap="@Tex" LightMapIntensity="2" EmissiveMap="@Tex" BumpMap="@Tex" BumpScale="3" NormalMap="@Tex" NormalMapType="TangentSpace" NormalScale="@(new THREE.Vector2(0.25f, 0.75f))" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" SpecularMap="@Tex" /></Mesh>
+    <Mesh Name="phong"><PlaneGeometry /><MeshPhongMaterial Map="@Tex" AlphaMap="@Tex" AoMap="@Tex" AoMapIntensity="0.5" LightMap="@Tex" LightMapIntensity="2" EmissiveMap="@Tex" BumpMap="@Tex" BumpScale="3" NormalMap="@Tex" NormalMapType="TangentSpace" NormalScale="@(new THREE.Vector2(0.25f, 0.75f))" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" SpecularMap="@Tex" /></Mesh>
+    <Mesh Name="toon"><PlaneGeometry /><MeshToonMaterial Map="@Tex" AlphaMap="@Tex" AoMap="@Tex" AoMapIntensity="0.5" LightMap="@Tex" LightMapIntensity="2" EmissiveMap="@Tex" BumpMap="@Tex" BumpScale="3" NormalMap="@Tex" NormalMapType="TangentSpace" NormalScale="@(new THREE.Vector2(0.25f, 0.75f))" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" GradientMap="@Tex" /></Mesh>
+    <Mesh Name="matcap"><PlaneGeometry /><MeshMatcapMaterial Map="@Tex" AlphaMap="@Tex" Matcap="@Tex" BumpMap="@Tex" BumpScale="3" NormalMap="@Tex" NormalMapType="TangentSpace" NormalScale="@(new THREE.Vector2(0.25f, 0.75f))" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" /></Mesh>
+    <Mesh Name="standard"><PlaneGeometry /><MeshStandardMaterial Map="@Tex" AlphaMap="@Tex" AoMap="@Tex" AoMapIntensity="0.5" LightMap="@Tex" LightMapIntensity="2" EmissiveMap="@Tex" BumpMap="@Tex" BumpScale="3" NormalMap="@Tex" NormalMapType="TangentSpace" NormalScale="@(new THREE.Vector2(0.25f, 0.75f))" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" RoughnessMap="@Tex" MetalnessMap="@Tex" /></Mesh>
+    <Mesh Name="physical"><PlaneGeometry /><MeshPhysicalMaterial Map="@Tex" AlphaMap="@Tex" AoMap="@Tex" AoMapIntensity="0.5" LightMap="@Tex" LightMapIntensity="2" EmissiveMap="@Tex" BumpMap="@Tex" BumpScale="3" NormalMap="@Tex" NormalMapType="TangentSpace" NormalScale="@(new THREE.Vector2(0.25f, 0.75f))" DisplacementMap="@Tex" DisplacementScale="4" DisplacementBias="-0.5" RoughnessMap="@Tex" MetalnessMap="@Tex" ClearcoatMap="@Tex" ClearcoatRoughnessMap="@Tex" ClearcoatNormalMap="@Tex" ClearcoatNormalScale="@(new THREE.Vector2(0.6f, 0.4f))" SheenColorMap="@Tex" SheenRoughnessMap="@Tex" SpecularIntensityMap="@Tex" SpecularColorMap="@Tex" /></Mesh>
+    @if (ShowHooked)
+    {
+        <Mesh Name="hooked-a"><PlaneGeometry /><MeshBasicMaterial Map="@ThreeHooks.UseTexture(Source, s_configure)" /></Mesh>
+        <Mesh Name="hooked-b"><PlaneGeometry /><MeshStandardMaterial Map="@ThreeHooks.UseTexture(Source, s_configure)" /></Mesh>
+    }
+</ThreeCanvas>
+
+@code {
+    private static readonly Action<THREE.Texture> s_configure = static t =>
+    {
+        Configured++;
+        t.ColorSpace = THREE.ColorSpace.SRGB;
+    };
+
+    public static int Configured;
+
+    public ThreeCanvas? Canvas;
+    public THREE.Texture? Tex { get; set; } = new THREE.DataTexture([255, 255, 255, 255], 1, 1);
+    public ImageSource Source { get; set; } = ImageSource.FromUri("https://example.invalid/hooked.png");
+    public bool ShowHooked { get; set; } = true;
+
+    public void Set(Action<TexturedScene> change)
+    {
+        change(this);
+        StateHasChanged();
+    }
+}

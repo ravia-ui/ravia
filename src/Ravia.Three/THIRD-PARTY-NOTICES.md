@@ -38,6 +38,36 @@ Ported areas:
 - Unit tests from `test/unit/src/{math,core,geometries}/` and `test/unit/utils/` → `tests/Ravia.Three.Tests/`
   (repository only, not packed)
 
+F2b (textures) — C# CPU API:
+
+- `src/textures/Texture.js`, `src/textures/TextureSource.js` (r186's renamed `Source.js`), `src/textures/DataTexture.js`
+  → `Textures/Texture.cs`, `Texture.Transform.cs`, `Source.cs`, `DataTexture.cs`
+- `src/constants.js` (mapping, wrapping, filter, type, format, normal-map-type constants) → `ThreeConstants` and
+  `NormalMapType` in `Constants.cs`
+- The map properties and map scalars of `src/materials/` (MeshBasic/Lambert/Phong/Toon/Matcap/Standard/Physical/
+  Depth/Normal Material: declarations, defaults and `copy`) → `Materials/`
+
+F2b (textures) — native renderer (shipped in `Ravia.Native.Three.<rid>`):
+
+- `src/renderers/webgpu/utils/WebGPUTextureUtils.js` (sampler mapping, anisotropy rule),
+  `src/renderers/common/Textures.js` (mip level count) and `src/renderers/webgpu/utils/WebGPUTexturePassUtils.js`
+  (mipmap blit) → `native/ravia_three/src/{textures,mipmaps}.rs`
+- `src/materials/nodes/NodeMaterial.js` (displacement), `src/nodes/core/MaterialNode.js` (map channels),
+  `src/nodes/accessors/{TextureNode,TangentUtils,AccessorsUtils,Tangent,Bitangent,Normal}.js`,
+  `src/nodes/display/{NormalMapNode,BumpMapNode,FrontFacingNode}.js`, `src/nodes/utils/MatcapUV.js`,
+  `src/nodes/lighting/{BasicLightMapNode,AONode,IrradianceNode}.js`, `src/nodes/functions/{BasicLightingModel,PhongLightingModel,
+  PhysicalLightingModel,ToonLightingModel}.js` and `src/materials/nodes/MeshMatcapNodeMaterial.js` → `maps.wgsl`,
+  `basic.wgsl`, `lights.wgsl`, `phong.wgsl`, `physical.wgsl` and the generated map functions of
+  `native/ravia_three/src/map_shader.rs`
+
+F2b (textures) — C# renderer flow and loaders:
+
+- `src/loaders/{Loader,TextureLoader,ImageLoader}.js` → `Loaders/Loader.cs`, `Loaders/TextureLoader.cs`
+- `src/renderers/common/Textures.js` (`updateTexture`, `needsMipmaps`, `getMipLevels`) and
+  `src/renderers/common/Sampler.js` → `Renderers/ResourceTracker.Textures.cs`, `Renderers/TextureBudget.cs`
+- `src/nodes/accessors/MaterialProperties.js` / `src/materials/nodes/NodeMaterial.js` (which maps a material samples)
+  and `src/nodes/accessors/TextureNode.js` (`updateMatrix` → the UV matrix) → `Renderers/MaterialMapsBuilder.cs`
+
 ---
 
 The MIT License

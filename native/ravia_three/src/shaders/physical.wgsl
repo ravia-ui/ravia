@@ -1,13 +1,16 @@
 // Ported from three.js r186 (src/nodes/functions/PhysicalLightingModel.js, src/nodes/functions/BSDF/BRDF_GGX.js,
 // D_GGX.js, V_GGX_SmithCorrelated.js, BRDF_Sheen.js, DFGLUT.js, src/materials/nodes/MeshStandardNodeMaterial.js,
-// src/materials/nodes/MeshPhysicalNodeMaterial.js, src/nodes/functions/material/getRoughness.js), MIT License,
+// src/materials/nodes/MeshPhysicalNodeMaterial.js, src/nodes/functions/material/getRoughness.js,
+// src/nodes/accessors/MaterialNode.js map channels), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 
 // MeshStandardMaterial / MeshPhysicalMaterial (clearcoat, sheen, specular, ior) with analytic lights
 // and no environment (indirectSpecular is 0). Params (plan m10b §6.2): lit[0].rgb emissive,
 // lit[2].x roughness, lit[2].y metalness, lit[3] clearcoat / clearcoatRoughness / sheen /
 // sheenRoughness, lit[4].rgb sheenColor, lit[5].x specularIntensity, lit[5].yzw specularColor,
-// lit[6].x ior.
+// lit[6].x ior. Each parameter is multiplied by its map channel (Surface); the light map adds to the
+// indirect irradiance and AO scales the indirect diffuse and sheen terms
+// (PhysicalLightingModel.ambientOcclusion; indirect specular is 0 without an environment).
 
 fn d_ggx(alpha: f32, dot_nh: f32) -> f32 {
     let a2 = alpha * alpha;
@@ -59,8 +62,8 @@ fn max3(v: vec3<f32>) -> f32 {
 }
 
 fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
-    let metalness = draw.lit[2].y;
-    let roughness = get_roughness(draw.lit[2].x, s);
+    let metalness = draw.lit[2].y * s.metalness;
+    let roughness = get_roughness(draw.lit[2].x * s.roughness, s);
     let diffuse_contribution = s.diffuse.rgb * (1.0 - metalness);
     var specular_color = vec3<f32>(0.04);
     var specular_f90 = 1.0;
@@ -70,14 +73,14 @@ fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
     var sheen_roughness = 1.0;
     if physical {
         let ior = draw.lit[6].x;
-        let specular_intensity = draw.lit[5].x;
+        let specular_intensity = draw.lit[5].x * s.specular_intensity;
         let r = (ior - 1.0) / (ior + 1.0);
-        specular_color = min(r * r * draw.lit[5].yzw, vec3<f32>(1.0)) * specular_intensity;
+        specular_color = min(r * r * draw.lit[5].yzw * s.specular_color, vec3<f32>(1.0)) * specular_intensity;
         specular_f90 = mix(specular_intensity, 1.0, metalness);
-        clearcoat = draw.lit[3].x;
-        clearcoat_roughness = get_roughness(draw.lit[3].y, s);
-        sheen = draw.lit[4].rgb * draw.lit[3].z;
-        sheen_roughness = clamp(draw.lit[3].w, 0.0001, 1.0); // r186 MaterialNode clamp
+        clearcoat = draw.lit[3].x * s.clearcoat;
+        clearcoat_roughness = get_roughness(draw.lit[3].y * s.clearcoat_roughness, s);
+        sheen = draw.lit[4].rgb * draw.lit[3].z * s.sheen_color;
+        sheen_roughness = clamp(draw.lit[3].w * s.sheen_roughness, 0.0001, 1.0); // r186 MaterialNode clamp
     }
     let specular_blended = mix(specular_color, s.diffuse.rgb, metalness);
     let use_clearcoat = clearcoat > 0.0;
@@ -108,8 +111,8 @@ fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
             irradiance *= 1.0 - max3(sheen) * max(sheen_albedo_v, albedo_l);
         }
         if use_clearcoat {
-            let cc_irradiance = clamp(dot(s.n, l), 0.0, 1.0) * light.color;
-            clearcoat_direct += cc_irradiance * brdf_ggx(l, s.v, s.n, vec3<f32>(0.04), 1.0, clearcoat_roughness);
+            let cc_irradiance = clamp(dot(s.clearcoat_n, l), 0.0, 1.0) * light.color;
+            clearcoat_direct += cc_irradiance * brdf_ggx(l, s.v, s.clearcoat_n, vec3<f32>(0.04), 1.0, clearcoat_roughness);
         }
         let h = normalize(l + s.v);
         let dot_vh = clamp(dot(s.v, h), 0.0, 1.0);
@@ -118,8 +121,8 @@ fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
         direct_specular += irradiance * brdf_ggx(l, s.v, s.n, specular_blended, 1.0, roughness) * ms_comp;
     }
 
-    // indirectDiffuse(): ambient + hemisphere irradiance with computeMultiscattering
-    let irradiance = indirect_irradiance(s.n);
+    // indirectDiffuse(): ambient + hemisphere irradiance (+ light map) with computeMultiscattering
+    let irradiance = indirect_irradiance(s.n) + s.light_map;
     let fss_ess = specular_color * dfg.x + vec3<f32>(specular_f90 * dfg.y);
     let ems = 1.0 - ess;
     let f_avg = specular_color + (vec3<f32>(1.0) - specular_color) * 0.047619;
@@ -131,11 +134,14 @@ fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
         sheen_indirect = irradiance * sheen * sheen_albedo_v * RECIPROCAL_PI;
         indirect_diffuse *= 1.0 - max3(sheen) * sheen_albedo_v;
     }
+    // ambientOcclusion(): indirect diffuse and indirect sheen × AO
+    indirect_diffuse *= s.ao;
+    sheen_indirect *= s.ao;
 
     // finish(): clearcoat layering, then sheen (indirectSpecular is 0 without an environment)
     var outgoing = direct_diffuse + indirect_diffuse + direct_specular;
     if use_clearcoat {
-        let fcc = f_schlick(vec3<f32>(0.04), 1.0, dot_nv);
+        let fcc = f_schlick(vec3<f32>(0.04), 1.0, clamp(dot(s.clearcoat_n, s.v), 0.0, 1.0));
         outgoing = outgoing * (vec3<f32>(1.0) - clearcoat * fcc) + clearcoat_direct * clearcoat;
     }
     return outgoing + sheen_direct + sheen_indirect;
@@ -144,11 +150,11 @@ fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
 @fragment
 fn fs_standard(in: LitOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let s = lit_surface(in, front_facing);
-    return lit_output(physical_shade(s, false) + draw.lit[0].rgb, s);
+    return lit_output(physical_shade(s, false) + draw.lit[0].rgb * s.emissive, s);
 }
 
 @fragment
 fn fs_physical(in: LitOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
     let s = lit_surface(in, front_facing);
-    return lit_output(physical_shade(s, true) + draw.lit[0].rgb, s);
+    return lit_output(physical_shade(s, true) + draw.lit[0].rgb * s.emissive, s);
 }

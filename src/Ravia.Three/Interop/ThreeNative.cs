@@ -96,4 +96,55 @@ internal static partial class ThreeNative
     /// <summary>Drops every GPU object of the renderer and bumps its resync epoch (device lost / tests).</summary>
     [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_reset_gpu_state")]
     internal static partial ThreeNativeStatus ResetGpuState(nint renderer);
+
+    /// <summary>
+    /// Drops every GPU texture, texture-bearing bind group and sampler of the renderer and returns their bytes (plan
+    /// F2b D9/D10). Thread-safe; call it while no frame of this renderer is being produced.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_renderer_purge_textures")]
+    internal static partial ThreeNativeStatus PurgeTextures(nint renderer);
+
+    /// <summary>
+    /// Statelessly decodes compressed image bytes (PNG/JPEG/WebP/SVG, HEIC/AVIF on Apple) into an owned straight-alpha
+    /// RGBA8 <c>RaviaDecodedImage*</c>, fitted within the pixel ceilings (0 = unconstrained). Safe on a worker thread
+    /// (existing engine export, reused by plan F2b D9). Free the result with <see cref="DecodedImageFree"/>.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_image_decode_fit")]
+    internal static unsafe partial ThreeNativeStatus ImageDecodeFit(
+        byte* encodedPtr,
+        nuint encodedLen,
+        uint maxWidthPx,
+        uint maxHeightPx,
+        uint maxEdgePx,
+        uint decoderMode,
+        nint* outDecoded,
+        RaviaThreeDecodedImageInfo* outInfo);
+
+    /// <summary>Frees a decoded image returned by <see cref="ImageDecodeFit"/> (null is ignored).</summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_decoded_image_free")]
+    internal static partial ThreeNativeStatus DecodedImageFree(nint decoded);
+
+    /// <summary>
+    /// Writes a read-only view of a live decoded image's RGBA8 bytes (plan F2b D9): valid only while the image lives;
+    /// ownership is not transferred. <see cref="ThreeNativeStatus.NullPointer"/> for null or misaligned arguments.
+    /// </summary>
+    [LibraryImport(LibraryName, EntryPoint = "ravia_three_decoded_image_pixels")]
+    internal static unsafe partial ThreeNativeStatus DecodedImagePixels(nint decoded, ulong* outPtr, ulong* outLen);
+}
+
+/// <summary>Metadata of a decoded image (<c>RaviaDecodedImageInfo</c>, 16 B).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct RaviaThreeDecodedImageInfo
+{
+    /// <summary>EXIF-oriented width of the encoded image.</summary>
+    public uint NaturalWidth;
+
+    /// <summary>EXIF-oriented height of the encoded image.</summary>
+    public uint NaturalHeight;
+
+    /// <summary>Decoded width (after the edge cap).</summary>
+    public uint DecodedWidth;
+
+    /// <summary>Decoded height (after the edge cap).</summary>
+    public uint DecodedHeight;
 }

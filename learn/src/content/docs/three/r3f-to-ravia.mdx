@@ -148,6 +148,31 @@ A `@for` loop variable can't be used inside an element's child content, because 
 
 Elements dispose what they create: the default geometry and material of a `<Mesh>`, every geometry and material element, and, when the canvas unmounts, the renderer. Nothing you passed in is disposed (see [Objects you already have](#objects-you-already-have)). An element placed outside any `<ThreeCanvas>` does nothing (Debug builds log a warning).
 
+## Textures and useLoader
+
+`useTexture` (drei) and `useLoader(TextureLoader, url)` become `ThreeHooks.UseTexture(source)`. It returns the same texture for the same source everywhere in the app, loads it once, and redraws a `Demand` canvas once when the image is ready. Pass the texture to a map attribute with the three.js name:
+
+```razor
+<MeshStandardMaterial Map="@_color" NormalMap="@_normal" RoughnessMap="@_orm" />
+
+@code {
+    private readonly THREE.Texture _color = ThreeHooks.UseTexture(Assets.Color, static t => t.ColorSpace = THREE.ColorSpace.SRGB);
+    private readonly THREE.Texture _normal = ThreeHooks.UseTexture(Assets.Normal);
+    private readonly THREE.Texture _orm = ThreeHooks.UseTexture(Assets.Orm);
+}
+```
+
+| R3F / drei | Ravia |
+|---|---|
+| `useTexture(url)`, `useLoader(TextureLoader, url)` | `ThreeHooks.UseTexture(ImageSource)`, usually in a field initializer |
+| `useTexture(url, (t) => …)` | `UseTexture(source, static t => …)`: runs once, when the texture is created |
+| `useLoader.clear(TextureLoader, url)` | `ThreeHooks.ClearTexture(source)` (also disposes the texture) |
+| `useTexture.preload(url)` | Call `UseTexture` early on the UI thread, for example in a parent component's field initializer (not a static field, whose initializer may run before the UI thread is set up) |
+| `<Suspense fallback>` | Not needed: the mesh draws with a neutral placeholder until the image is ready |
+| `map={texture}` | `Map="@texture"`; setting it to `null` removes the map |
+
+Sources are `ImageSource` values, such as `ImageSource.FromEmbedded(typeof(App).Assembly, "assets/color.png")`, not URL strings. The material element never disposes a texture you pass in. See [Textures](/three/textures/) for colour spaces, UV transforms and GPU memory.
+
 ## Not available yet
 
 | R3F feature | In Ravia |
@@ -155,7 +180,7 @@ Elements dispose what they create: the default geometry and material of a `<Mesh
 | Pointer events (`onClick`, `onPointerOver`, …) | Raycasting and events arrive in a later `M10` milestone. Use buttons or app state until then |
 | `useThree` | `OnCreated` and `FrameState.State` give you the same `ThreeState` |
 | `attach`, dashed props (`position-x`), extending with `extend` | Not planned; set properties in `OnFrame` or on `.Object` |
-| Textures, `useLoader`, environment maps, shadows | Later `M10b` steps |
-| drei helpers, `<Suspense>` | Not ported |
+| Environment maps, shadows | Later `M10b` steps |
+| Other drei helpers, `<Suspense>` | Not ported |
 
 See also [Your first scene](/three/first-scene/) for the imperative API the elements are built on, and [Coming from three.js](/three/threejs-to-ravia/) for how the renderer and GPU memory work.

@@ -5,9 +5,15 @@ namespace Ravia.Three;
 
 /// <summary>
 /// Reused unmanaged buffers for one <c>ravia_three_renderer_submit</c> flush (plan F1b B3): draw items, material
-/// records, uploads, releases, lights (plan m10b §6.3) and the upload staging bytes. Each buffer grows geometrically and never shrinks, so
-/// steady-state frames allocate nothing; everything is freed in <see cref="Dispose"/>.
+/// records, uploads, releases, lights (plan m10b §6.3), texture and material-maps records (F2b §6.2–§6.3) and the
+/// upload staging bytes. Each buffer grows geometrically and never shrinks, so steady-state frames allocate nothing;
+/// everything is freed in <see cref="Dispose"/>.
 /// </summary>
+/// <remarks>
+/// Texture pixels are never staged here (plan F2b R13): a <see cref="DataTexture"/> array is pinned for the submit
+/// (<see cref="AddPin"/>) and a decoded image is borrowed with a <see cref="SafeHandle.DangerousAddRef"/>
+/// (<see cref="AddDecodedRef"/>); <see cref="ReleasePins"/> undoes both after the submit (and on every abandon path).
+/// </remarks>
 internal sealed unsafe class DrawListWriter : IDisposable
 {
     private NativeList<RaviaThreeDrawItem> _items;
@@ -15,6 +21,12 @@ internal sealed unsafe class DrawListWriter : IDisposable
     private NativeList<RaviaThreeUpload> _uploads;
     private NativeList<RaviaThreeRelease> _releases;
     private NativeList<RaviaThreeLight> _lights;
+    private NativeList<RaviaThreeTexture> _textures;
+    private NativeList<RaviaThreeMaterialMaps> _materialMaps;
+    private GCHandle[] _pins = [];
+    private int _pinCount;
+    private DecodedImageHandle?[] _decodedRefs = [];
+    private int _decodedRefCount;
     private byte* _staging;
     private nuint _stagingCapacity;
     private nuint _stagingLength;
@@ -34,9 +46,22 @@ internal sealed unsafe class DrawListWriter : IDisposable
     /// <summary>Number of light records written this frame.</summary>
     public int LightCount => _lights.Count;
 
+    /// <summary>Number of texture records written this frame.</summary>
+    public int TextureCount => _textures.Count;
+
+    /// <summary>Number of material-maps records written this frame.</summary>
+    public int MaterialMapCount => _materialMaps.Count;
+
+    /// <summary>Number of arrays pinned for this frame's submit.</summary>
+    public int PinCount => _pinCount;
+
+    /// <summary>Number of decoded images borrowed for this frame's submit.</summary>
+    public int DecodedRefCount => _decodedRefCount;
+
     /// <summary>Total capacity in bytes of every buffer (steady-state growth checks).</summary>
     public nuint CapacityBytes =>
-        _items.CapacityBytes + _materials.CapacityBytes + _uploads.CapacityBytes + _releases.CapacityBytes + _lights.CapacityBytes + _stagingCapacity;
+        _items.CapacityBytes + _materials.CapacityBytes + _uploads.CapacityBytes + _releases.CapacityBytes + _lights.CapacityBytes +
+        _textures.CapacityBytes + _materialMaps.CapacityBytes + _stagingCapacity;
 
     /// <summary>Clears every buffer for a new frame (capacity kept).</summary>
     public void Reset()
@@ -46,7 +71,10 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _uploads.Count = 0;
         _releases.Count = 0;
         _lights.Count = 0;
+        _textures.Count = 0;
+        _materialMaps.Count = 0;
         _stagingLength = 0;
+        ReleasePins();
     }
 
     /// <summary>Appends a zeroed draw item and returns a pointer to it (valid until the next append).</summary>
@@ -60,6 +88,55 @@ internal sealed unsafe class DrawListWriter : IDisposable
 
     /// <summary>Appends a zeroed light record and returns a pointer to it (valid until the next append).</summary>
     public RaviaThreeLight* AddLight() => _lights.Add();
+
+    /// <summary>Appends a zeroed texture record and returns a pointer to it (valid until the next append).</summary>
+    public RaviaThreeTexture* AddTexture() => _textures.Add();
+
+    /// <summary>Appends a zeroed material-maps record and returns a pointer to it (valid until the next append).</summary>
+    public RaviaThreeMaterialMaps* AddMaterialMaps() => _materialMaps.Add();
+
+    /// <summary>Pins <paramref name="array"/> until <see cref="ReleasePins"/> and returns the address of its first element.</summary>
+    public nint AddPin(Array array)
+    {
+        if (_pinCount == _pins.Length)
+        {
+            Array.Resize(ref _pins, Math.Max(4, _pins.Length * 2));
+        }
+
+        GCHandle pin = GCHandle.Alloc(array, GCHandleType.Pinned);
+        _pins[_pinCount++] = pin;
+        return pin.AddrOfPinnedObject();
+    }
+
+    /// <summary>Records a decoded image whose <see cref="SafeHandle.DangerousAddRef"/> is released by <see cref="ReleasePins"/>.</summary>
+    public void AddDecodedRef(DecodedImageHandle handle)
+    {
+        if (_decodedRefCount == _decodedRefs.Length)
+        {
+            Array.Resize(ref _decodedRefs, Math.Max(4, _decodedRefs.Length * 2));
+        }
+
+        _decodedRefs[_decodedRefCount++] = handle;
+    }
+
+    /// <summary>Frees the pins and releases the decoded-image references of this frame (idempotent).</summary>
+    public void ReleasePins()
+    {
+        for (int i = 0; i < _pinCount; i++)
+        {
+            _pins[i].Free();
+            _pins[i] = default;
+        }
+
+        _pinCount = 0;
+        for (int i = 0; i < _decodedRefCount; i++)
+        {
+            _decodedRefs[i]!.DangerousRelease();
+            _decodedRefs[i] = null;
+        }
+
+        _decodedRefCount = 0;
+    }
 
     /// <summary>Appends a release record.</summary>
     public void AddRelease(uint kind, uint slot)
@@ -111,6 +188,12 @@ internal sealed unsafe class DrawListWriter : IDisposable
     /// <summary>Base pointer of the light records.</summary>
     public RaviaThreeLight* Lights => _lights.Pointer;
 
+    /// <summary>Base pointer of the texture records.</summary>
+    public RaviaThreeTexture* Textures => _textures.Pointer;
+
+    /// <summary>Base pointer of the material-maps records.</summary>
+    public RaviaThreeMaterialMaps* MaterialMaps => _materialMaps.Pointer;
+
     /// <summary>Frees every buffer.</summary>
     public void Dispose()
     {
@@ -119,6 +202,9 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _uploads.Free();
         _releases.Free();
         _lights.Free();
+        _textures.Free();
+        _materialMaps.Free();
+        ReleasePins();
         NativeMemory.Free(_staging);
         _staging = null;
         _stagingCapacity = 0;

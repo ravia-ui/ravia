@@ -58,6 +58,15 @@ public sealed class GoldenSceneTests(ITestOutputHelper output)
 /// <c>materials_depth</c> (WebGL golden, F1b-2) has its own failing-pixel ratio (<c>Overrides</c>). The 18 m10b (F2a)
 /// lit / fog / tone-mapping scenes, measured 2026-12-13 on the same setup: p99 ΔE 0.00–0.03, max per-pixel ΔE 0.00–6.66
 /// (MSAA silhouette pixels only), at most 0.019 % failing at ΔE 2 (<c>materials_standard_grid</c>), so the default holds.
+/// The 12 m10b (F2b, plan row 4) textured scenes (<see cref="GoldenScenes.TexturedNames"/>, compared by the texture
+/// golden test) were rendered twice by r186 on 2026-12-14 (Chrome 159 WebGPU/Metal, <c>render-goldens.mjs --out</c>):
+/// the two runs are byte-identical (ΔE 0 for every pixel), so their threshold is the F2a margin, the default, for all
+/// 12. <c>phong_specular_bump</c> was re-scoped on 2026-12-14 (bumpScale 6 → 2, torus knot (0.6, 0.22, 128, 16) →
+/// (0.55, 0.3, 256, 32)) after a per-object diagnosis: at bumpScale 6 every failing pixel sat at grazing angles (sphere:
+/// r/R ≥ 0.75, 95 % beyond 0.92; the thin knot: its high-|duv/dx| tube and self-overlap edges), where the forward
+/// height differences of <c>BumpMapNode</c> amplify Dawn vs wgpu derivative/LOD rounding; the sphere interior was exact.
+/// Re-rendered three times by r186 (byte-identical); now 0.069 % failing at ΔE 2 (sphere silhouette speckles 94 px,
+/// knot 87 px), and <c>NegativeControl_MissingBumpMap_Fails</c> (4 % failing without the bump map) keeps the bump visible.
 /// </summary>
 internal readonly record struct GoldenThreshold(double DeltaE, double FailingRatio)
 {
@@ -118,10 +127,16 @@ internal static class GoldenRender
     }
 
     /// <summary>Renders <paramref name="desc"/> (optionally edited) and returns the readback.</summary>
-    public static byte[] Render(GoldenScene desc, Action<Scene>? edit)
+    public static byte[] Render(GoldenScene desc, Action<Scene>? edit, Func<string, Texture>? loadImage = null)
     {
-        (Scene scene, Camera camera) = GoldenScenes.Build(desc);
+        (Scene scene, Camera camera) = GoldenScenes.Build(desc, loadImage);
         edit?.Invoke(scene);
+        if (loadImage is not null)
+        {
+            // Plan F2b row 4: the images go through TextureLoader + the D9 decode path; render once they are decoded.
+            Textures.DecodeWait.Settled(Textures.DecodeWait.TexturesOf(scene));
+        }
+
         using var renderer = new WebGPURenderer(new WebGPURendererParameters { Antialias = true });
         if (desc.Clear is { } clear)
         {

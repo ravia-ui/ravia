@@ -23,7 +23,7 @@ internal abstract class RendererSlot
     /// </summary>
     protected abstract RendererSlot? ChainHead { get; set; }
 
-    /// <summary>The release kind of this slot (<see cref="ThreeAbi.ReleaseGeometry"/> or <see cref="ThreeAbi.ReleaseMaterial"/>).</summary>
+    /// <summary>The release kind of this slot (<see cref="ThreeAbi.ReleaseGeometry"/>, <see cref="ThreeAbi.ReleaseMaterial"/> or <see cref="ThreeAbi.ReleaseTexture"/>).</summary>
     internal abstract uint ReleaseKind { get; }
 
     /// <summary>Whether the geometry/material holding this slot was garbage-collected without <c>Dispose()</c>.</summary>
@@ -116,11 +116,11 @@ internal sealed class GeometrySlot(ResourceTracker owner, uint id, BufferGeometr
     /// </summary>
     internal bool ReleasePending { get; set; }
 
-    /// <summary>Uploaded attribute ids (<c>-1</c> = none), indexed by <see cref="ThreeAbi"/> <c>Attr*</c>.</summary>
-    internal readonly int[] AttributeIds = [-1, -1, -1, -1, -1];
+    /// <summary>Uploaded attribute ids (<c>-1</c> = none), indexed by <see cref="ThreeAbi"/> <c>Attr*</c> (6 ids, v3 adds <c>uv1</c>).</summary>
+    internal readonly int[] AttributeIds = [-1, -1, -1, -1, -1, -1];
 
     /// <summary>Uploaded attribute versions, indexed like <see cref="AttributeIds"/>.</summary>
-    internal readonly int[] AttributeVersions = [-1, -1, -1, -1, -1];
+    internal readonly int[] AttributeVersions = [-1, -1, -1, -1, -1, -1];
 
     /// <summary>Forgets every uploaded version so the next frame re-sends all attributes.</summary>
     internal void ResetUploads()
@@ -163,6 +163,18 @@ internal sealed class MaterialSlot(ResourceTracker owner, uint id, Material mate
 
     /// <summary>The record written this frame, committed to <see cref="Record"/> only by a successful submit.</summary>
     internal RaviaThreeMaterialRecord Staged;
+
+    /// <summary>Whether a material-maps record was ever accepted for this slot (plan F2b §6.3).</summary>
+    internal bool MapsSent { get; set; }
+
+    /// <summary>The tracker frame whose material-maps record was built (once per frame per material).</summary>
+    internal long MapsFrameStamp { get; set; } = -1;
+
+    /// <summary>The last material-maps record a successful submit accepted.</summary>
+    internal RaviaThreeMaterialMaps Maps;
+
+    /// <summary>The material-maps record written this frame, committed to <see cref="Maps"/> by a successful submit.</summary>
+    internal RaviaThreeMaterialMaps StagedMaps;
 }
 
 /// <summary>
@@ -172,12 +184,13 @@ internal sealed class MaterialSlot(ResourceTracker owner, uint id, Material mate
 /// every uploaded version. Not thread-safe except <see cref="EnqueueRelease"/>.
 /// </summary>
 /// <remarks>
-/// Leak reclaim (plan B7, F1b-2): slots hold their geometry/material weakly, and every <see cref="BeginFrame"/>
+/// Textures (plan m10b F2b) live in the <c>ResourceTracker.Textures.cs</c> partial: texture slots, residency, the
+/// texture budget and decoded-image claims. Leak reclaim (plan B7, F1b-2): slots hold their geometry/material weakly, and every <see cref="BeginFrame"/>
 /// checks a bounded, round-robin share of the live slots (at least <see cref="SweepMinimum"/>, enough for one full
 /// pass every <see cref="SweepFrames"/> renders) and releases those whose object was collected without
 /// <c>Dispose()</c> — allocation-free and without finalizers, instead of the plan's finalizable token.
 /// </remarks>
-internal sealed unsafe class ResourceTracker
+internal sealed unsafe partial class ResourceTracker
 {
     /// <summary>Renders within which every live slot is checked once by the collected-object sweep.</summary>
     internal const int SweepFrames = 120;
@@ -190,9 +203,9 @@ internal sealed unsafe class ResourceTracker
     private readonly Lock _releaseLock = new();
     private readonly Stack<uint> _freeGeometryIds = new();
     private readonly Stack<uint> _freeMaterialIds = new();
-    private RaviaThreeRelease[] _pendingReleases = new RaviaThreeRelease[16];
+    private QueuedRelease[] _pendingReleases = new QueuedRelease[16];
     private int _pendingReleaseCount;
-    private RaviaThreeRelease[] _sentReleases = new RaviaThreeRelease[16];
+    private QueuedRelease[] _sentReleases = new QueuedRelease[16];
     private int _sentReleaseCount;
     private GeometrySlot?[] _geometries = new GeometrySlot?[16];
     private PendingUpload[] _pendingUploads = new PendingUpload[16];
@@ -224,15 +237,18 @@ internal sealed unsafe class ResourceTracker
         _pendingUploadCount = 0;
         _pendingMaterialCount = 0;
         _pendingSlotReleaseCount = 0;
+        _pendingMapCount = 0;
+        BeginTextures();
         lock (_releaseLock)
         {
             SweepCollectedLocked();
             EnsureCapacity(ref _sentReleases, _pendingReleaseCount);
             for (int i = 0; i < _pendingReleaseCount; i++)
             {
-                RaviaThreeRelease r = _pendingReleases[i];
+                QueuedRelease r = _pendingReleases[i];
                 writer.AddRelease(r.Kind, r.Slot);
                 _sentReleases[i] = r;
+                _pendingReleases[i] = default;
             }
 
             _sentReleaseCount = _pendingReleaseCount;
@@ -300,8 +316,21 @@ internal sealed unsafe class ResourceTracker
         slot.FrameStamp = Frame;
         BufferAttribute? normal = geometry.GetAttribute("normal");
         BufferAttribute? color = geometry.GetAttribute("color");
+        BufferAttribute? uv = geometry.GetAttribute("uv");
+        BufferAttribute? uv1 = geometry.GetAttribute("uv1");
         BufferAttribute? index = geometry.Index;
+        if (uv is { ItemSize: not 2 })
+        {
+            uv = null;
+        }
+
+        if (uv1 is { ItemSize: not 2 })
+        {
+            uv1 = null;
+        }
+
         if (Removed(slot, ThreeAbi.AttrNormal, normal) || Removed(slot, ThreeAbi.AttrColor, color) ||
+            Removed(slot, ThreeAbi.AttrUv, uv) || Removed(slot, ThreeAbi.AttrUv1, uv1) ||
             Removed(slot, ThreeAbi.AttrIndex, index))
         {
             // An attribute disappeared: the ABI can't delete one, so drop the native slot and re-send everything
@@ -327,6 +356,17 @@ internal sealed unsafe class ResourceTracker
         if (color is not null && color.ItemSize is 3 or 4)
         {
             Stage(slot, ThreeAbi.AttrColor, color, writer);
+        }
+
+        // Plan F2b D5: both UV channels are staged (TANGENT stays reserved; r186 derives the frame).
+        if (uv is not null)
+        {
+            Stage(slot, ThreeAbi.AttrUv, uv, writer);
+        }
+
+        if (uv1 is not null)
+        {
+            Stage(slot, ThreeAbi.AttrUv1, uv1, writer);
         }
 
         if (index is not null)
@@ -385,6 +425,8 @@ internal sealed unsafe class ResourceTracker
         }
 
         _pendingMaterialCount = 0;
+        CommitMaps();
+        CommitTextures((info.Flags & ThreeAbi.InfoUploadsDeferred) != 0, info.TexturesRejected);
         for (int i = 0; i < _pendingSlotReleaseCount; i++)
         {
             _pendingSlotReleases[i]!.ReleasePending = false;
@@ -442,6 +484,8 @@ internal sealed unsafe class ResourceTracker
         _pendingMaterialCount = 0;
         _pendingUploadCount = 0;
         _pendingSlotReleaseCount = 0;
+        AbandonMaps(requeueReleases);
+        AbandonTextures();
         if (requeueReleases)
         {
             RequeueSentReleases();
@@ -481,6 +525,8 @@ internal sealed unsafe class ResourceTracker
             _geometries[i]?.ResetUploads();
         }
 
+        ResetTextureResidency();
+        MaxTextureDimension = DefaultMaxTextureDimension; // a new device: re-learn its limit
         return true;
     }
 
@@ -500,11 +546,15 @@ internal sealed unsafe class ResourceTracker
             _geometries[slot.Id] = null;
             LiveGeometrySlots--;
         }
+        else if (slot is TextureSlot texture)
+        {
+            ForgetTextureSlot(texture);
+        }
 
         RemoveLive(slot);
 
         EnsureCapacity(ref _pendingReleases, _pendingReleaseCount + 1);
-        _pendingReleases[_pendingReleaseCount++] = new RaviaThreeRelease { Kind = kind, Slot = slot.Id };
+        _pendingReleases[_pendingReleaseCount++] = new QueuedRelease(kind, slot.Id, slot as TextureSlot);
     }
 
     /// <summary>
@@ -549,9 +599,11 @@ internal sealed unsafe class ResourceTracker
     /// </summary>
     internal void Dispose()
     {
+        DisposeTextures();
         lock (_releaseLock)
         {
             _disposed = true;
+            Array.Clear(_pendingReleases, 0, _pendingReleaseCount);
             _pendingReleaseCount = 0;
             for (int i = 0; i < _liveCount; i++)
             {
@@ -628,6 +680,14 @@ internal sealed unsafe class ResourceTracker
             return;
         }
 
+        for (int i = 0; i < _sentReleaseCount; i++)
+        {
+            if (_sentReleases[i].Texture is { } texture)
+            {
+                RequeuedTexture(texture);
+            }
+        }
+
         lock (_releaseLock)
         {
             if (!_disposed)
@@ -639,6 +699,7 @@ internal sealed unsafe class ResourceTracker
             }
         }
 
+        Array.Clear(_sentReleases, 0, _sentReleaseCount);
         _sentReleaseCount = 0;
     }
 
@@ -646,8 +707,21 @@ internal sealed unsafe class ResourceTracker
     {
         for (int i = 0; i < _sentReleaseCount; i++)
         {
-            RaviaThreeRelease r = _sentReleases[i];
-            (r.Kind == ThreeAbi.ReleaseGeometry ? _freeGeometryIds : _freeMaterialIds).Push(r.Slot);
+            QueuedRelease r = _sentReleases[i];
+            switch (r.Kind)
+            {
+                case ThreeAbi.ReleaseGeometry:
+                    _freeGeometryIds.Push(r.Slot);
+                    break;
+                case ThreeAbi.ReleaseMaterial:
+                    _freeMaterialIds.Push(r.Slot);
+                    break;
+                default:
+                    ReleasedTexture(r);
+                    break;
+            }
+
+            _sentReleases[i] = default;
         }
 
         _sentReleaseCount = 0;
@@ -752,6 +826,10 @@ internal sealed unsafe class ResourceTracker
             Debug.WriteLine("THREE.WebGPURenderer: an index attribute with itemSize != 1 is not supported; the mesh is drawn non-indexed.");
         }
     }
+
+    /// <summary>A queued slot release; texture releases carry their slot so the budget bytes are returned when applied.</summary>
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct QueuedRelease(uint Kind, uint Slot, TextureSlot? Texture);
 
     /// <summary>An upload whose version is committed after the submit consumed it.</summary>
     [StructLayout(LayoutKind.Auto)]

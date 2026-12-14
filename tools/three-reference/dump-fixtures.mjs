@@ -556,6 +556,157 @@ function materialFixtures() {
 
 }
 
+// F2b (plan m10b D7): Texture / DataTexture defaults, updateMatrix, transformUv per wrap mode, copy/clone and the
+// material map properties. Runs last so the earlier fixtures keep their random sequence.
+function textureFixtures() {
+
+	const cs = ( c ) => ( { '': 0, srgb: 1, 'srgb-linear': 2 } )[ c ];
+	const v2 = ( v ) => [ v.x, v.y ];
+	const state = ( t ) => ( {
+		mapping: t.mapping, channel: t.channel, wrapS: t.wrapS, wrapT: t.wrapT, magFilter: t.magFilter, minFilter: t.minFilter,
+		anisotropy: t.anisotropy, format: t.format, internalFormat: t.internalFormat, type: t.type, offset: v2( t.offset ),
+		repeat: v2( t.repeat ), center: v2( t.center ), rotation: t.rotation, matrixAutoUpdate: t.matrixAutoUpdate,
+		matrix: m9( t.matrix ), generateMipmaps: t.generateMipmaps, premultiplyAlpha: t.premultiplyAlpha, flipY: t.flipY,
+		unpackAlignment: t.unpackAlignment, colorSpace: cs( t.colorSpace ), version: t.version, sourceVersion: t.source.version,
+		width: t.width, height: t.height, mipmaps: t.mipmaps.length, name: t.name,
+	} );
+
+	const defaults = {
+		Texture: state( new THREE.Texture() ),
+		DataTexture: state( new THREE.DataTexture( new Uint8Array( 4 * 3 * 2 ), 3, 2 ) ),
+		DataTextureRed: state( new THREE.DataTexture( new Uint8Array( 3 ), 3, 1, THREE.RedFormat ) ),
+		DataTextureNoData: state( new THREE.DataTexture() ),
+		constants: {
+			UVMapping: THREE.UVMapping, RepeatWrapping: THREE.RepeatWrapping, ClampToEdgeWrapping: THREE.ClampToEdgeWrapping,
+			MirroredRepeatWrapping: THREE.MirroredRepeatWrapping, NearestFilter: THREE.NearestFilter,
+			NearestMipmapNearestFilter: THREE.NearestMipmapNearestFilter, NearestMipmapLinearFilter: THREE.NearestMipmapLinearFilter,
+			LinearFilter: THREE.LinearFilter, LinearMipmapNearestFilter: THREE.LinearMipmapNearestFilter,
+			LinearMipmapLinearFilter: THREE.LinearMipmapLinearFilter, UnsignedByteType: THREE.UnsignedByteType,
+			FloatType: THREE.FloatType, HalfFloatType: THREE.HalfFloatType, RGBAFormat: THREE.RGBAFormat,
+			RedFormat: THREE.RedFormat, RGFormat: THREE.RGFormat, TangentSpaceNormalMap: THREE.TangentSpaceNormalMap,
+			ObjectSpaceNormalMap: THREE.ObjectSpaceNormalMap,
+		},
+	};
+
+	// updateMatrix: hand-picked combinations, then random ones.
+	const transforms = [
+		{ offset: [ 0, 0 ], repeat: [ 1, 1 ], rotation: 0, center: [ 0, 0 ] },
+		{ offset: [ 0.25, - 0.5 ], repeat: [ 1, 1 ], rotation: 0, center: [ 0, 0 ] },
+		{ offset: [ 0, 0 ], repeat: [ 2, 3 ], rotation: 0, center: [ 0, 0 ] },
+		{ offset: [ 0, 0 ], repeat: [ 1, 1 ], rotation: f32( Math.PI / 4 ), center: [ 0, 0 ] },
+		{ offset: [ 0, 0 ], repeat: [ 1, 1 ], rotation: f32( Math.PI / 4 ), center: [ 0.5, 0.5 ] },
+		{ offset: [ 0.1, 0.2 ], repeat: [ 2, 2 ], rotation: f32( 0.3 ), center: [ 0.5, 0.5 ] },
+		{ offset: [ - 0.3, 0.7 ], repeat: [ - 1, 2.5 ], rotation: f32( - 1.2 ), center: [ 0.25, 0.75 ] },
+	];
+	for ( let i = 0; i < 12; i ++ ) {
+
+		transforms.push( {
+			offset: [ f32( r( - 2, 2 ) ), f32( r( - 2, 2 ) ) ], repeat: [ f32( r( - 4, 4 ) ), f32( r( - 4, 4 ) ) ],
+			rotation: f32( r( - Math.PI, Math.PI ) ), center: [ f32( r( 0, 1 ) ), f32( r( 0, 1 ) ) ],
+		} );
+
+	}
+
+	const matrices = transforms.map( ( c ) => {
+
+		const t = new THREE.Texture();
+		t.offset.fromArray( c.offset ); t.repeat.fromArray( c.repeat ); t.rotation = c.rotation; t.center.fromArray( c.center );
+		t.updateMatrix();
+		return { ...c, matrix: m9( t.matrix ) };
+
+	} );
+
+	// transformUv for every wrap mode × flipY, a non-identity transform and uvs inside and outside [0, 1].
+	const uvs = [ [ 0.25, 0.75 ], [ 0, 1 ], [ 1.25, - 0.5 ], [ - 1.75, 2.25 ], [ - 0.5, - 1.5 ], [ 3.3, 2.6 ] ];
+	for ( let i = 0; i < 6; i ++ ) uvs.push( [ f32( r( - 3, 3 ) ), f32( r( - 3, 3 ) ) ] );
+	const transformUv = [];
+	for ( const wrap of [ THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping ] ) {
+
+		for ( const flipY of [ true, false ] ) {
+
+			for ( const c of [ transforms[ 0 ], transforms[ 5 ], transforms[ 6 ] ] ) {
+
+				const t = new THREE.Texture();
+				t.wrapS = t.wrapT = wrap; t.flipY = flipY;
+				t.offset.fromArray( c.offset ); t.repeat.fromArray( c.repeat ); t.rotation = c.rotation; t.center.fromArray( c.center );
+				t.updateMatrix();
+				transformUv.push( { wrapS: wrap, wrapT: wrap, flipY, ...c, mapping: t.mapping, uvs: uvs.map( ( u ) => v2( t.transformUv( new THREE.Vector2( ...u ) ) ) ) } );
+
+			}
+
+		}
+
+	}
+
+	{
+
+		// Mixed wraps, and a non-UV mapping (returns the uv unchanged).
+		const t = new THREE.Texture();
+		t.wrapS = THREE.MirroredRepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+		transformUv.push( { wrapS: t.wrapS, wrapT: t.wrapT, flipY: true, ...transforms[ 0 ], mapping: t.mapping, uvs: uvs.map( ( u ) => v2( t.transformUv( new THREE.Vector2( ...u ) ) ) ) } );
+		const e = new THREE.Texture( null, THREE.EquirectangularReflectionMapping );
+		e.wrapS = e.wrapT = THREE.RepeatWrapping;
+		transformUv.push( { wrapS: e.wrapS, wrapT: e.wrapT, flipY: true, ...transforms[ 0 ], mapping: e.mapping, uvs: uvs.map( ( u ) => v2( e.transformUv( new THREE.Vector2( ...u ) ) ) ) } );
+
+	}
+
+	// copy / clone: every copied property, the shared source, version bumps.
+	const src = new THREE.Texture();
+	src.name = 'src'; src.channel = 1; src.wrapS = THREE.RepeatWrapping; src.wrapT = THREE.MirroredRepeatWrapping;
+	src.magFilter = THREE.NearestFilter; src.minFilter = THREE.LinearFilter; src.anisotropy = 8; src.format = THREE.RedFormat;
+	src.type = THREE.HalfFloatType; src.offset.set( 0.25, 0.5 ); src.repeat.set( 2, 3 ); src.center.set( 0.5, 0.5 ); src.rotation = f32( 0.5 );
+	src.matrixAutoUpdate = false; src.updateMatrix(); src.generateMipmaps = false; src.premultiplyAlpha = true; src.flipY = false;
+	src.unpackAlignment = 2; src.colorSpace = THREE.SRGBColorSpace; src.needsUpdate = true; src.needsUpdate = true;
+	const before = state( src );
+	const clone = src.clone();
+	const copyTarget = new THREE.Texture();
+	copyTarget.needsUpdate = true;
+	copyTarget.copy( src );
+	const copy = {
+		source: before, clone: state( clone ), copied: state( copyTarget ), sourceAfter: state( src ),
+		cloneSharesSource: clone.source === src.source, copySharesSource: copyTarget.source === src.source,
+		cloneSameId: clone.id === src.id, cloneSameUuid: clone.uuid === src.uuid,
+	};
+
+	// needsUpdate: version and source.version.
+	const nu = new THREE.Texture();
+	nu.needsUpdate = true; nu.needsUpdate = false; nu.needsUpdate = true;
+	const needsUpdate = { version: nu.version, sourceVersion: nu.source.version };
+
+	// Material map properties (name → null default) and map scalars per material type.
+	const mapKeys = ( m ) => Object.keys( m ).filter( ( k ) => k === 'map' || k === 'matcap' || /Map$/.test( k ) ).sort();
+	const scalar = ( m, k ) => ( m[ k ] === undefined ? undefined : ( m[ k ]?.isVector2 ? v2( m[ k ] ) : m[ k ] ) );
+	const materialMaps = {};
+	for ( const C of [ THREE.MeshBasicMaterial, THREE.MeshLambertMaterial, THREE.MeshPhongMaterial, THREE.MeshToonMaterial, THREE.MeshMatcapMaterial, THREE.MeshStandardMaterial, THREE.MeshPhysicalMaterial, THREE.MeshDepthMaterial, THREE.MeshNormalMaterial ] ) {
+
+		const m = new C();
+		const entry = { maps: mapKeys( m ), nonNull: mapKeys( m ).filter( ( k ) => m[ k ] !== null ) };
+		for ( const k of [ 'normalScale', 'clearcoatNormalScale', 'bumpScale', 'displacementScale', 'displacementBias', 'aoMapIntensity', 'lightMapIntensity', 'normalMapType' ] ) {
+
+			const v = scalar( m, k );
+			if ( v !== undefined ) entry[ k ] = v;
+
+		}
+
+		// copy shares textures by reference.
+		const tex = new THREE.Texture();
+		const a = new C();
+		for ( const k of entry.maps ) a[ k ] = tex;
+		const b = new C().copy( a );
+		entry.copySharesTextures = entry.maps.every( ( k ) => b[ k ] === tex );
+		// dispose does not dispose textures.
+		let disposed = 0;
+		tex.addEventListener( 'dispose', () => disposed ++ );
+		a.dispose();
+		entry.disposeDisposesTextures = disposed > 0;
+		materialMaps[ m.type ] = entry;
+
+	}
+
+	write( 'textures', { defaults, matrices, uvInputs: uvs, transformUv, copy, needsUpdate, materialMaps } );
+
+}
+
 mathFixtures();
 colorFixtures();
 cameraFixtures();
@@ -564,4 +715,5 @@ geometryFixtures();
 sortingFixtures();
 lightFixtures();
 materialFixtures();
+textureFixtures();
 console.log( `wrote fixtures to ${outDir}` );

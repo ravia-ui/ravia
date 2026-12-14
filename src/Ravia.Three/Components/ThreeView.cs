@@ -39,6 +39,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
     private int _attachRetries;
     private int _rerenderFailures;
     private bool _invalidated;
+    private int _remoteInvalidated;
 
     /// <summary>The renderer to show (required).</summary>
     [Parameter]
@@ -114,6 +115,16 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         _host?.RequestRedraw(this);
     }
 
+    /// <summary>
+    /// <see cref="Invalidate"/> for any thread (a decode finished on a worker): sets an atomic flag read by the next
+    /// frame and wakes the host (its redraw request is thread-safe).
+    /// </summary>
+    internal void InvalidateFromAnyThread()
+    {
+        Volatile.Write(ref _remoteInvalidated, 1);
+        Volatile.Read(ref _host)?.RequestRedraw(this);
+    }
+
     /// <summary>The canvas state owning this view (internal <c>&lt;ThreeCanvas&gt;</c> view only).</summary>
     internal Components.ThreeState? OwnerState { get; set; }
 
@@ -137,6 +148,20 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
 
     /// <inheritdoc />
     protected override void OnParametersSet() => BindRenderer();
+
+    /// <summary>
+    /// Plan F2b D10: <see cref="AppLifecycleState.Background"/> purges the renderer's GPU textures (they re-upload lazily);
+    /// <see cref="AppLifecycleState.Active"/> lets textures whose re-fetch failed retry once.
+    /// </summary>
+    /// <param name="state">The new lifecycle state.</param>
+    protected override void OnLifecycleChanged(AppLifecycleState state) => TextureLifecycle.OnLifecycleChanged(Renderer, state);
+
+    /// <summary>
+    /// Plan F2b D9/D10: <see cref="MemoryPressureLevel.Critical"/> purges the renderer's GPU textures;
+    /// <see cref="MemoryPressureLevel.Warning"/> releases textures not drawn for 120 renders. Both free unclaimed decoded images.
+    /// </summary>
+    /// <param name="level">The memory pressure level.</param>
+    protected override void OnMemoryPressure(MemoryPressureLevel level) => TextureLifecycle.OnMemoryPressure(Renderer, level);
 
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
@@ -245,6 +270,7 @@ public sealed class ThreeView : RaviaComponent, IGpuViewport
         _ = renderer.SyncNativeState();
         bool resynced = renderer.ResyncEpoch != _lastResyncEpoch;
         _lastResyncEpoch = renderer.ResyncEpoch;
+        _invalidated |= Interlocked.Exchange(ref _remoteInvalidated, 0) != 0;
         bool externalChange = _invalidated || renderer.SubmitCount != _producerSubmit;
         bool invalidated = _invalidated || renderer.UploadsPending;
         _invalidated = false;

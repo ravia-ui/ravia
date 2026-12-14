@@ -50,11 +50,14 @@ internal sealed record GoldenObject(
 
 /// <summary>
 /// A geometry type and its positional constructor parameters (Polyhedron takes arrays); <c>vertexColors: "normal"</c>
-/// adds a colour attribute equal to <c>normal × 0.5 + 0.5</c>.
+/// adds a colour attribute equal to <c>normal × 0.5 + 0.5</c>; <c>uv1: true</c> (schema 2) adds <c>uv1</c> = <c>uv</c>.
 /// </summary>
-internal sealed record GoldenGeometry(string Type, JsonElement[]? Params = null, string? VertexColors = null);
+internal sealed record GoldenGeometry(string Type, JsonElement[]? Params = null, string? VertexColors = null, bool? Uv1 = null);
 
-/// <summary>Material type and the properties the golden page passes to the three.js constructor.</summary>
+/// <summary>
+/// Material type and the properties the golden page passes to the three.js constructor. Schema 2 (plan m10b F2b):
+/// map properties name an entry of the file-level <see cref="GoldenFile.Textures"/> dictionary.
+/// </summary>
 internal sealed record GoldenMaterial(
     string Type,
     int? Color = null,
@@ -77,13 +80,78 @@ internal sealed record GoldenMaterial(
     int? SheenColor = null,
     float? SpecularIntensity = null,
     int? SpecularColor = null,
-    float? Ior = null);
+    float? Ior = null,
+    float? AlphaTest = null,
+    string? Map = null,
+    string? AlphaMap = null,
+    string? AoMap = null,
+    string? LightMap = null,
+    string? EmissiveMap = null,
+    string? NormalMap = null,
+    string? BumpMap = null,
+    string? DisplacementMap = null,
+    string? RoughnessMap = null,
+    string? MetalnessMap = null,
+    string? SpecularMap = null,
+    string? GradientMap = null,
+    string? Matcap = null,
+    string? ClearcoatMap = null,
+    string? ClearcoatRoughnessMap = null,
+    string? ClearcoatNormalMap = null,
+    string? SheenColorMap = null,
+    string? SheenRoughnessMap = null,
+    string? SpecularIntensityMap = null,
+    string? SpecularColorMap = null,
+    float[]? NormalScale = null,
+    float[]? ClearcoatNormalScale = null,
+    float? BumpScale = null,
+    float? DisplacementScale = null,
+    float? DisplacementBias = null,
+    float? AoMapIntensity = null,
+    float? LightMapIntensity = null)
+{
+    /// <summary>The texture names this material references (schema 2 map properties).</summary>
+    public IEnumerable<string> TextureNames() =>
+        new[]
+        {
+            Map, AlphaMap, AoMap, LightMap, EmissiveMap, NormalMap, BumpMap, DisplacementMap, RoughnessMap, MetalnessMap,
+            SpecularMap, GradientMap, Matcap, ClearcoatMap, ClearcoatRoughnessMap, ClearcoatNormalMap, SheenColorMap,
+            SheenRoughnessMap, SpecularIntensityMap, SpecularColorMap,
+        }.OfType<string>();
+}
+
+/// <summary>
+/// A schema-2 texture (plan m10b F2b): an image file (<c>src</c>, relative to the goldens folder) or inline
+/// <c>DataTexture</c> texels (<c>data</c>/<c>width</c>/<c>height</c>/<c>format</c>/<c>type</c>), plus r186 texture
+/// properties with three.js numeric constants (<c>colorSpace</c> is <c>''</c>, <c>'srgb'</c> or <c>'srgb-linear'</c>).
+/// </summary>
+internal sealed record GoldenTexture(
+    string? Src = null,
+    float[]? Data = null,
+    int? Width = null,
+    int? Height = null,
+    int? Format = null,
+    int? Type = null,
+    string? ColorSpace = null,
+    int? WrapS = null,
+    int? WrapT = null,
+    int? MagFilter = null,
+    int? MinFilter = null,
+    bool? GenerateMipmaps = null,
+    bool? FlipY = null,
+    bool? PremultiplyAlpha = null,
+    float[]? Repeat = null,
+    float[]? Offset = null,
+    float[]? Center = null,
+    float? Rotation = null,
+    int? Channel = null,
+    int? Anisotropy = null);
 
 /// <summary><c>renderer.setClearColor(color, alpha)</c>.</summary>
 internal sealed record GoldenClear(int Color, float Alpha);
 
-/// <summary>Root of <c>scenes.json</c>.</summary>
-internal sealed record GoldenFile(int Schema, List<GoldenScene> Scenes);
+/// <summary>Root of <c>scenes.json</c>; schema 2 adds the shared <see cref="Textures"/> dictionary.</summary>
+internal sealed record GoldenFile(int Schema, List<GoldenScene> Scenes, Dictionary<string, GoldenTexture>? Textures = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(GoldenFile))]
@@ -104,11 +172,24 @@ internal static class GoldenScenes
     /// <summary>Returns the scene named <paramref name="name"/>.</summary>
     public static GoldenScene Get(string name) => All.First(s => s.Name == name);
 
-    /// <summary>Scene names as xUnit theory data.</summary>
-    public static TheoryData<string> Names()
+    /// <summary>The schema-2 texture dictionary (empty for schema 1).</summary>
+    public static IReadOnlyDictionary<string, GoldenTexture> Textures =>
+        File.Value.Textures ?? new Dictionary<string, GoldenTexture>(StringComparer.Ordinal);
+
+    /// <summary>Whether <paramref name="scene"/> references textures (plan m10b F2b row 4, <c>TextureGoldenSceneTests</c>).</summary>
+    public static bool IsTextured(GoldenScene scene) =>
+        scene.Objects.Any(o => o.Material is { } m && m.TextureNames().Any());
+
+    /// <summary>Names of the untextured scenes (F1b/F2a goldens) as xUnit theory data.</summary>
+    public static TheoryData<string> Names() => NamesWhere(s => !IsTextured(s));
+
+    /// <summary>Names of the textured scenes (F2b row 4) as xUnit theory data.</summary>
+    public static TheoryData<string> TexturedNames() => NamesWhere(IsTextured);
+
+    private static TheoryData<string> NamesWhere(Func<GoldenScene, bool> predicate)
     {
         var data = new TheoryData<string>();
-        foreach (GoldenScene s in All)
+        foreach (GoldenScene s in All.Where(predicate))
         {
             data.Add(s.Name);
         }
@@ -116,9 +197,30 @@ internal static class GoldenScenes
         return data;
     }
 
-    /// <summary>Builds the scene graph and camera of <paramref name="desc"/>.</summary>
-    public static (Scene Scene, Camera Camera) Build(GoldenScene desc)
+    /// <summary>
+    /// Builds the scene graph and camera of <paramref name="desc"/>. Image textures (schema 2 <c>src</c>) are created
+    /// by <paramref name="loadImage"/> (given the absolute file path) and then configured from their description;
+    /// inline data textures are built here. Each texture name yields one <see cref="Texture"/> per build.
+    /// </summary>
+    public static (Scene Scene, Camera Camera) Build(GoldenScene desc, Func<string, Texture>? loadImage = null)
     {
+        var textures = new Dictionary<string, Texture>(StringComparer.Ordinal);
+        Texture? Tex(string? name)
+        {
+            if (name is null)
+            {
+                return null;
+            }
+
+            if (!textures.TryGetValue(name, out Texture? texture))
+            {
+                texture = TextureOf(Textures[name], loadImage);
+                textures[name] = texture;
+            }
+
+            return texture;
+        }
+
         var scene = new Scene();
         if (desc.Background is { } bg)
         {
@@ -155,7 +257,7 @@ internal static class GoldenScenes
         {
             Object3D obj = o.Kind == "Group"
                 ? new Group()
-                : new Mesh(GeometryOf(o.Geometry!), MaterialOf(o.Material!));
+                : new Mesh(GeometryOf(o.Geometry!), MaterialOf(o.Material!, Tex));
             if (o.Name is not null)
             {
                 byName[o.Name] = obj;
@@ -255,6 +357,12 @@ internal static class GoldenScenes
             geometry.SetAttribute("color", new Float32BufferAttribute(c, 3));
         }
 
+        if (g.Uv1 == true)
+        {
+            // Shared with golden.js: uv1 = a copy of uv.
+            geometry.SetAttribute("uv1", geometry.GetAttribute("uv")!.Clone());
+        }
+
         return geometry;
     }
 
@@ -288,7 +396,7 @@ internal static class GoldenScenes
         };
     }
 
-    private static Material MaterialOf(GoldenMaterial m)
+    private static Material MaterialOf(GoldenMaterial m, Func<string?, Texture?> tex)
     {
         Material material;
         switch (m.Type)
@@ -300,6 +408,13 @@ internal static class GoldenScenes
                     basic.Color = new Color(color);
                 }
 
+                basic.Map = tex(m.Map);
+                basic.AlphaMap = tex(m.AlphaMap);
+                basic.AoMap = tex(m.AoMap);
+                basic.AoMapIntensity = m.AoMapIntensity ?? 1;
+                basic.LightMap = tex(m.LightMap);
+                basic.LightMapIntensity = m.LightMapIntensity ?? 1;
+                basic.SpecularMap = tex(m.SpecularMap);
                 material = basic;
                 break;
             case "MeshNormal":
@@ -314,6 +429,21 @@ internal static class GoldenScenes
                 SetColor(ref lambert.Color, m.Color);
                 SetColor(ref lambert.Emissive, m.Emissive);
                 lambert.EmissiveIntensity = m.EmissiveIntensity ?? 1;
+                lambert.Map = tex(m.Map);
+                lambert.AlphaMap = tex(m.AlphaMap);
+                lambert.AoMap = tex(m.AoMap);
+                lambert.AoMapIntensity = m.AoMapIntensity ?? 1;
+                lambert.LightMap = tex(m.LightMap);
+                lambert.LightMapIntensity = m.LightMapIntensity ?? 1;
+                lambert.EmissiveMap = tex(m.EmissiveMap);
+                lambert.SpecularMap = tex(m.SpecularMap);
+                lambert.NormalMap = tex(m.NormalMap);
+                SetVector(ref lambert.NormalScale, m.NormalScale);
+                lambert.BumpMap = tex(m.BumpMap);
+                lambert.BumpScale = m.BumpScale ?? 1;
+                lambert.DisplacementMap = tex(m.DisplacementMap);
+                lambert.DisplacementScale = m.DisplacementScale ?? 1;
+                lambert.DisplacementBias = m.DisplacementBias ?? 0;
                 material = lambert;
                 break;
             case "MeshPhong":
@@ -323,13 +453,28 @@ internal static class GoldenScenes
                 SetColor(ref phong.Specular, m.Specular);
                 phong.EmissiveIntensity = m.EmissiveIntensity ?? 1;
                 phong.Shininess = m.Shininess ?? 30;
+                phong.Map = tex(m.Map);
+                phong.AlphaMap = tex(m.AlphaMap);
+                phong.AoMap = tex(m.AoMap);
+                phong.AoMapIntensity = m.AoMapIntensity ?? 1;
+                phong.LightMap = tex(m.LightMap);
+                phong.LightMapIntensity = m.LightMapIntensity ?? 1;
+                phong.EmissiveMap = tex(m.EmissiveMap);
+                phong.SpecularMap = tex(m.SpecularMap);
+                phong.NormalMap = tex(m.NormalMap);
+                SetVector(ref phong.NormalScale, m.NormalScale);
+                phong.BumpMap = tex(m.BumpMap);
+                phong.BumpScale = m.BumpScale ?? 1;
+                phong.DisplacementMap = tex(m.DisplacementMap);
+                phong.DisplacementScale = m.DisplacementScale ?? 1;
+                phong.DisplacementBias = m.DisplacementBias ?? 0;
                 material = phong;
                 break;
             case "MeshStandard":
-                material = Standard(new MeshStandardMaterial(), m);
+                material = Standard(new MeshStandardMaterial(), m, tex);
                 break;
             case "MeshPhysical":
-                var physical = Standard(new MeshPhysicalMaterial(), m);
+                var physical = Standard(new MeshPhysicalMaterial(), m, tex);
                 physical.Clearcoat = m.Clearcoat ?? 0;
                 physical.ClearcoatRoughness = m.ClearcoatRoughness ?? 0;
                 physical.Sheen = m.Sheen ?? 0;
@@ -338,6 +483,14 @@ internal static class GoldenScenes
                 physical.SpecularIntensity = m.SpecularIntensity ?? 1;
                 SetColor(ref physical.SpecularColor, m.SpecularColor);
                 physical.Ior = m.Ior ?? 1.5f;
+                physical.ClearcoatMap = tex(m.ClearcoatMap);
+                physical.ClearcoatRoughnessMap = tex(m.ClearcoatRoughnessMap);
+                physical.ClearcoatNormalMap = tex(m.ClearcoatNormalMap);
+                SetVector(ref physical.ClearcoatNormalScale, m.ClearcoatNormalScale);
+                physical.SheenColorMap = tex(m.SheenColorMap);
+                physical.SheenRoughnessMap = tex(m.SheenRoughnessMap);
+                physical.SpecularIntensityMap = tex(m.SpecularIntensityMap);
+                physical.SpecularColorMap = tex(m.SpecularColorMap);
                 material = physical;
                 break;
             case "MeshToon":
@@ -345,11 +498,36 @@ internal static class GoldenScenes
                 SetColor(ref toon.Color, m.Color);
                 SetColor(ref toon.Emissive, m.Emissive);
                 toon.EmissiveIntensity = m.EmissiveIntensity ?? 1;
+                toon.Map = tex(m.Map);
+                toon.GradientMap = tex(m.GradientMap);
+                toon.AlphaMap = tex(m.AlphaMap);
+                toon.AoMap = tex(m.AoMap);
+                toon.AoMapIntensity = m.AoMapIntensity ?? 1;
+                toon.LightMap = tex(m.LightMap);
+                toon.LightMapIntensity = m.LightMapIntensity ?? 1;
+                toon.EmissiveMap = tex(m.EmissiveMap);
+                toon.NormalMap = tex(m.NormalMap);
+                SetVector(ref toon.NormalScale, m.NormalScale);
+                toon.BumpMap = tex(m.BumpMap);
+                toon.BumpScale = m.BumpScale ?? 1;
+                toon.DisplacementMap = tex(m.DisplacementMap);
+                toon.DisplacementScale = m.DisplacementScale ?? 1;
+                toon.DisplacementBias = m.DisplacementBias ?? 0;
                 material = toon;
                 break;
             case "MeshMatcap":
                 var matcap = new MeshMatcapMaterial { Wireframe = m.Wireframe ?? false, FlatShading = m.FlatShading ?? false };
                 SetColor(ref matcap.Color, m.Color);
+                matcap.Matcap = tex(m.Matcap);
+                matcap.Map = tex(m.Map);
+                matcap.AlphaMap = tex(m.AlphaMap);
+                matcap.NormalMap = tex(m.NormalMap);
+                SetVector(ref matcap.NormalScale, m.NormalScale);
+                matcap.BumpMap = tex(m.BumpMap);
+                matcap.BumpScale = m.BumpScale ?? 1;
+                matcap.DisplacementMap = tex(m.DisplacementMap);
+                matcap.DisplacementScale = m.DisplacementScale ?? 1;
+                matcap.DisplacementBias = m.DisplacementBias ?? 0;
                 material = matcap;
                 break;
             default:
@@ -359,6 +537,7 @@ internal static class GoldenScenes
         material.VertexColors = m.VertexColors ?? false;
         material.Transparent = m.Transparent ?? false;
         material.Opacity = m.Opacity ?? 1;
+        material.AlphaTest = m.AlphaTest ?? 0;
         material.Side = m.Side switch
         {
             "back" => Side.Back,
@@ -368,7 +547,7 @@ internal static class GoldenScenes
         return material;
     }
 
-    private static T Standard<T>(T s, GoldenMaterial m)
+    private static T Standard<T>(T s, GoldenMaterial m, Func<string?, Texture?> tex)
         where T : MeshStandardMaterial
     {
         s.Wireframe = m.Wireframe ?? false;
@@ -378,7 +557,79 @@ internal static class GoldenScenes
         s.EmissiveIntensity = m.EmissiveIntensity ?? 1;
         s.Roughness = m.Roughness ?? 1;
         s.Metalness = m.Metalness ?? 0;
+        s.Map = tex(m.Map);
+        s.AlphaMap = tex(m.AlphaMap);
+        s.AoMap = tex(m.AoMap);
+        s.AoMapIntensity = m.AoMapIntensity ?? 1;
+        s.LightMap = tex(m.LightMap);
+        s.LightMapIntensity = m.LightMapIntensity ?? 1;
+        s.EmissiveMap = tex(m.EmissiveMap);
+        s.RoughnessMap = tex(m.RoughnessMap);
+        s.MetalnessMap = tex(m.MetalnessMap);
+        s.NormalMap = tex(m.NormalMap);
+        SetVector(ref s.NormalScale, m.NormalScale);
+        s.BumpMap = tex(m.BumpMap);
+        s.BumpScale = m.BumpScale ?? 1;
+        s.DisplacementMap = tex(m.DisplacementMap);
+        s.DisplacementScale = m.DisplacementScale ?? 1;
+        s.DisplacementBias = m.DisplacementBias ?? 0;
         return s;
+    }
+
+    /// <summary>Creates and configures the texture <paramref name="t"/> describes (as <c>golden.js texturesOf</c>).</summary>
+    internal static Texture TextureOf(GoldenTexture t, Func<string, Texture>? loadImage)
+    {
+        Texture texture;
+        if (t.Data is { } data)
+        {
+            int format = t.Format ?? ThreeConstants.RGBAFormat;
+            int w = t.Width ?? 1, h = t.Height ?? 1;
+            texture = (t.Type ?? ThreeConstants.UnsignedByteType) switch
+            {
+                ThreeConstants.FloatType => new DataTexture(data, w, h, format),
+                ThreeConstants.HalfFloatType => new DataTexture(data.Select(v => (Half)v).ToArray(), w, h, format),
+                _ => new DataTexture(data.Select(v => (byte)v).ToArray(), w, h, format),
+            };
+        }
+        else
+        {
+            if (loadImage is null)
+            {
+                throw new NotSupportedException($"golden texture {t.Src} needs an image loader");
+            }
+
+            texture = loadImage(Path.Combine(Directory, t.Src!));
+        }
+
+        texture.ColorSpace = t.ColorSpace switch
+        {
+            "srgb" => ColorSpace.SRGB,
+            "srgb-linear" => ColorSpace.LinearSRGB,
+            _ => texture.ColorSpace,
+        };
+        texture.WrapS = t.WrapS ?? texture.WrapS;
+        texture.WrapT = t.WrapT ?? texture.WrapT;
+        texture.MagFilter = t.MagFilter ?? texture.MagFilter;
+        texture.MinFilter = t.MinFilter ?? texture.MinFilter;
+        texture.GenerateMipmaps = t.GenerateMipmaps ?? texture.GenerateMipmaps;
+        texture.FlipY = t.FlipY ?? texture.FlipY;
+        texture.PremultiplyAlpha = t.PremultiplyAlpha ?? texture.PremultiplyAlpha;
+        texture.Rotation = t.Rotation ?? texture.Rotation;
+        texture.Channel = t.Channel ?? texture.Channel;
+        texture.Anisotropy = t.Anisotropy ?? texture.Anisotropy;
+        SetVector(ref texture.Repeat, t.Repeat);
+        SetVector(ref texture.Offset, t.Offset);
+        SetVector(ref texture.Center, t.Center);
+        texture.NeedsUpdate = true;
+        return texture;
+    }
+
+    private static void SetVector(ref Vector2 target, float[]? v)
+    {
+        if (v is { } xy)
+        {
+            target.Set(xy[0], xy[1]);
+        }
     }
 
     private static void SetColor(ref Color target, int? hex)

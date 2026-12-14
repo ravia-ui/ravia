@@ -526,6 +526,150 @@
         "architecture": "metal-3",
         "description": ""
       }
+    },
+    "map_basic_uv_grid": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "wrap_modes": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "filters_nearest_mip": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "alpha_map_test": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "standard_orm_normal": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "phong_specular_bump": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "toon_gradient_3tone": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "matcap_clay": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "lambert_light_emissive": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "physical_clearcoat_sheen_maps": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "displacement_plane": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
+    },
+    "normal_map_double_side": {
+      "renderer": "webgpu",
+      "size": [
+        512,
+        512
+      ],
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "description": ""
+      }
     }
   }
 }

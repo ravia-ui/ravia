@@ -43,6 +43,8 @@ public sealed class ThreeState
         _defaultManual = defaultManual;
         Camera = defaultCamera;
         FrameLoop = frameLoop;
+        renderer.TextureReady += OnTextureReady;
+        renderer.RedrawRequested += OnTextureReady;
     }
 
     /// <summary>The renderer the canvas created.</summary>
@@ -240,12 +242,24 @@ public sealed class ThreeState
     /// <summary>Marks the canvas unmounted and stops its loop (the canvas disposes the renderer).</summary>
     internal void MarkDisposed()
     {
+        Renderer.TextureReady -= OnTextureReady;
+        Renderer.RedrawRequested -= OnTextureReady;
         IsDisposed = true;
         _armed = false;
         Renderer.ClearAnimationLoopQuiet();
         Array.Clear(_subscribers, 0, _subscriberCount);
         _subscriberCount = 0;
         _cameraCount = 0;
+    }
+
+    /// <summary>
+    /// A texture drawn while loading is ready, or the renderer needs a frame for its textures (plan F2b D7/D10): one
+    /// frame, so a Demand canvas redraws exactly once.
+    /// </summary>
+    private void OnTextureReady(WebGPURenderer renderer)
+    {
+        _ = renderer;
+        Invalidate();
     }
 
     /// <summary>One canvas frame: disarm (Demand), size the camera, run the subscribers, render.</summary>

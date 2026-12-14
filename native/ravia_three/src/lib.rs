@@ -7,7 +7,8 @@
 //!
 //! C# flushes one packed frame per `renderer.render(scene, camera)` ([`abi`], plan F1b §6.1);
 //! [`Renderer::submit`] validates, culls and sorts it, and [`Renderer::render`] draws it into a
-//! viewport target. Modules containing code ported from three.js (MIT License) carry its
+//! viewport target. Textures and material maps (plan m10b F2b) are applied by `submit` and bound
+//! as group 2 of the Basic and lit pipelines. Modules containing code ported from three.js (MIT License) carry its
 //! attribution header; see `src/Ravia.Three/THIRD-PARTY-NOTICES.md`.
 
 pub mod abi;
@@ -15,11 +16,16 @@ pub mod budget;
 mod dfg_lut;
 mod frame;
 mod lights;
+mod map_shader;
+mod material_maps;
+mod mipmaps;
 mod pipelines;
 mod renderer;
 mod resources;
 pub mod scene;
+mod submit;
 mod targets;
+mod textures;
 
 pub use abi::{FrameInput, SubmitError};
 pub use budget::{BudgetPool, Reservation, DEFAULT_PROCESS_BUDGET};
@@ -34,8 +40,12 @@ mod tests_depth;
 #[cfg(test)]
 mod tests_lit;
 #[cfg(test)]
+mod tests_maps;
+#[cfg(test)]
 mod tests_render;
 #[cfg(test)]
 mod tests_scene;
 #[cfg(test)]
 mod tests_targets;
+#[cfg(test)]
+mod tests_textures;

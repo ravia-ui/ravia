@@ -2,26 +2,26 @@
 // order, transparent DoubleSide back/front passes; src/renderers/common/Info.js counters),
 // MIT License, Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 
-//! The native 3D renderer: `submit` (flush ABI → validated, culled, sorted draw list) and
-//! `render` (HDR scene pass + output pass into a viewport target).
+//! The native 3D renderer: `submit` (flush ABI → validated, culled, sorted draw list, in
+//! `submit.rs`) and `render` (HDR scene pass + output pass into a viewport target).
 
 use std::fmt;
 
 use crate::abi::{
-    FrameInput, RaviaThreeDrawItem, RaviaThreeInfo, SubmitError, COLOR_SPACE_SRGB, FRAME_ALPHA,
-    FRAME_AUTO_CLEAR, FRAME_MULTISAMPLE, FRAME_SORT_OBJECTS, INFO_DEGRADED, INFO_OVER_BUDGET,
-    INFO_UPLOADS_DEFERRED, ITEM_FRUSTUM_CULLED, ITEM_NEGATIVE_DETERMINANT, MATERIAL_BASIC,
+    RaviaThreeDrawItem, RaviaThreeInfo, COLOR_SPACE_SRGB, FRAME_ALPHA, FRAME_AUTO_CLEAR,
+    FRAME_MULTISAMPLE, INFO_DEGRADED, INFO_OVER_BUDGET, ITEM_NEGATIVE_DETERMINANT, MATERIAL_BASIC,
     MATERIAL_DEPTH, MATERIAL_NORMAL, SIDE_BACK, SIDE_FRONT, TONE_MAPPING_CUSTOM,
-    TONE_MAPPING_NEUTRAL,
 };
 use crate::budget::BudgetPool;
 use crate::lights::LightSet;
+use crate::material_maps::{DrawMaps, MaterialMaps};
 use crate::pipelines::{
     CameraUniform, DrawUniform, OutputUniform, PipelineKey, Pipelines, VertexLayout, UNIFORM_SLOT,
 };
-use crate::resources::{Geometry, Material, Resources, MAX_SLOTS};
-use crate::scene::{self, Frustum, SortEntry};
+use crate::resources::{Geometry, Material, Resources};
+use crate::scene::{self, SortEntry};
 use crate::targets::{EnsuredTargets, TargetRequest, Targets};
+use crate::textures::Textures;
 
 /// Viewport attachments for one frame (mirrors `ravia_native`'s viewport targets; this crate
 /// knows only `wgpu`).
@@ -82,16 +82,25 @@ impl std::error::Error for RendererError {}
 
 /// Camera, clear and output state of the last submit.
 #[derive(Copy, Clone, Debug)]
-struct FrameState {
-    camera: CameraUniform,
-    clear: [f32; 4],
-    flags: u32,
-    tone_mapping: u32,
-    exposure: f32,
-    output_color_space: u32,
-    pixel_ratio: f32,
-    width: f32,
-    height: f32,
+pub struct FrameState {
+    /// Camera view and projection matrices of the frame.
+    pub camera: CameraUniform,
+    /// Clear colour, premultiplied linear RGBA (as received).
+    pub clear: [f32; 4],
+    /// `FRAME_*` flags of the frame description.
+    pub flags: u32,
+    /// `TONE_MAPPING_*` operator.
+    pub tone_mapping: u32,
+    /// Tone-mapping exposure.
+    pub exposure: f32,
+    /// Output colour space (`COLOR_SPACE_*`).
+    pub output_color_space: u32,
+    /// Effective pixel ratio.
+    pub pixel_ratio: f32,
+    /// Logical width (`renderer.setSize`); `<= 0` → the output size.
+    pub width: f32,
+    /// Logical height (`renderer.setSize`); `<= 0` → the output size.
+    pub height: f32,
 }
 
 /// One recorded draw: an item, the side of this pass and its uniform slot.
@@ -103,9 +112,11 @@ struct Draw {
 }
 
 /// Cached device + device-bound state.
-struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+pub struct Gpu {
+    /// The cached device (textures, buffers and pipelines are created on it).
+    pub device: wgpu::Device,
+    /// The device's queue (uploads and submissions).
+    pub queue: wgpu::Queue,
     pipelines: Option<Pipelines>,
 }
 
@@ -128,6 +139,10 @@ pub struct FrameCapacities {
     pub uniform_ring: u64,
     /// Light packing vectors.
     pub lights: usize,
+    /// Group-2 (material maps) bind groups.
+    pub map_groups: usize,
+    /// Cached map samplers.
+    pub samplers: usize,
 }
 
 /// Native 3D renderer instance (one per `WebGPURenderer`).
@@ -137,20 +152,22 @@ pub struct FrameCapacities {
 pub struct Renderer {
     clear: wgpu::Color,
     device_key: Option<u64>,
-    gpu: Option<Gpu>,
-    resources: Resources,
+    pub(crate) gpu: Option<Gpu>,
+    pub(crate) resources: Resources,
+    pub(crate) textures: Textures,
+    pub(crate) maps: MaterialMaps,
     targets: Targets,
-    frame: Option<FrameState>,
-    items: Vec<RaviaThreeDrawItem>,
-    opaque: Vec<SortEntry>,
-    transparent: Vec<SortEntry>,
+    pub(crate) frame: Option<FrameState>,
+    pub(crate) items: Vec<RaviaThreeDrawItem>,
+    pub(crate) opaque: Vec<SortEntry>,
+    pub(crate) transparent: Vec<SortEntry>,
     draws: Vec<Draw>,
     uniforms: Vec<DrawUniform>,
-    lights: LightSet,
-    calls: u32,
+    pub(crate) lights: LightSet,
+    pub(crate) calls: u32,
     resync_epoch: u32,
-    pending_errors: u32,
-    tone_mapping_warned: bool,
+    pub(crate) pending_errors: u32,
+    pub(crate) tone_mapping_warned: bool,
 }
 
 impl Default for Renderer {
@@ -176,6 +193,8 @@ impl Renderer {
             device_key: None,
             gpu: None,
             resources: Resources::default(),
+            textures: Textures::default(),
+            maps: MaterialMaps::default(),
             targets: Targets::new(pool),
             frame: None,
             items: Vec::new(),
@@ -227,6 +246,8 @@ impl Renderer {
             lights: self.lights.capacity(),
             pipelines: pipelines.map_or(0, Pipelines::cached),
             uniform_ring: pipelines.map_or(0, Pipelines::draw_capacity),
+            map_groups: self.maps.bind_group_count(),
+            samplers: self.maps.sampler_count(),
         }
     }
 
@@ -235,6 +256,8 @@ impl Renderer {
     pub fn reset_gpu_state(&mut self) {
         self.gpu = None;
         self.resources.drop_gpu();
+        self.textures.drop_gpu();
+        self.maps.drop_gpu();
         self.targets.drop_gpu();
         self.resync_epoch = self.resync_epoch.wrapping_add(1);
     }
@@ -247,137 +270,19 @@ impl Renderer {
         self.device_key = None;
     }
 
-    /// Applies one flush: material records, releases, uploads (only when a device is cached —
-    /// otherwise `INFO_UPLOADS_DEFERRED` and nothing is consumed), then validates, culls and sorts
-    /// the items into the draw list rendered by the next [`Renderer::render`]. No pointer from
-    /// `input` is kept.
-    ///
-    /// # Errors
-    /// None today beyond those of [`FrameInput`] construction; invalid records are skipped and
-    /// counted in [`RaviaThreeInfo::errors`].
-    #[allow(clippy::too_many_lines)] // one linear flush; helpers would only move state around
-    pub fn submit(&mut self, input: &FrameInput<'_>) -> Result<RaviaThreeInfo, SubmitError> {
-        let desc = input.desc;
-        let mut info = RaviaThreeInfo::default();
-        let mut errors = std::mem::take(&mut self.pending_errors);
-        self.calls = self.calls.wrapping_add(1);
-
-        for record in input.materials {
-            errors += u32::from(!self.resources.apply_material(record));
-        }
-        for release in input.releases {
-            errors += u32::from(!self.resources.apply_release(*release));
-        }
-        if let Some(gpu) = &self.gpu {
-            for upload in input.uploads {
-                let data = input.upload_bytes(upload);
-                errors += u32::from(!self.resources.upload(&gpu.device, &gpu.queue, upload, data));
-            }
-        } else if !input.uploads.is_empty() {
-            info.flags |= INFO_UPLOADS_DEFERRED;
-        }
-
-        let proj_view = scene::mul(&desc.projection, &desc.view);
-        let frustum = Frustum::from_projection(&proj_view);
-        let sort = desc.flags & FRAME_SORT_OBJECTS != 0;
-        self.items.clear();
-        self.opaque.clear();
-        self.transparent.clear();
-        for (seq, item) in input.items.iter().enumerate() {
-            let finite = item.world.iter().chain(&item.sphere).all(|v| v.is_finite());
-            if item.geometry >= MAX_SLOTS || item.material >= MAX_SLOTS || !finite {
-                errors += 1;
-                continue;
-            }
-            let Some(material) = self.resources.material(item.material) else {
-                continue;
-            };
-            if !material.drawable() {
-                continue;
-            }
-            if item.flags & ITEM_FRUSTUM_CULLED != 0 && !frustum.intersects_sphere(item.sphere) {
-                info.culled += 1;
-                continue;
-            }
-            let Some(geometry) = self.resources.geometry(item.geometry) else {
-                continue;
-            };
-            if !geometry.drawable() {
-                continue;
-            }
-            if geometry
-                .draw_range(item.draw_start, item.draw_count, material.wireframe())
-                .is_none()
-            {
-                errors += 1;
-                continue;
-            }
-            let entry = SortEntry {
-                group_order: item.group_order,
-                render_order: item.render_order,
-                z: if sort {
-                    scene::clip_z(&proj_view, [item.sphere[0], item.sphere[1], item.sphere[2]])
-                } else {
-                    0.0
-                },
-                id: item.object_id,
-                seq: seq as u32,
-                item: self.items.len() as u32,
-            };
-            self.items.push(*item);
-            if material.transparent() {
-                self.transparent.push(entry);
-            } else {
-                self.opaque.push(entry);
-            }
-        }
-        if sort {
-            scene::painter_sort_stable(&mut self.opaque);
-            scene::reverse_painter_sort_stable(&mut self.transparent);
-        }
-        self.record_draws(&desc.view, &mut info);
-
-        errors += self.lights.build(
-            input.lights,
-            &desc.view,
-            desc.fog_kind,
-            desc.fog_color,
-            desc.fog_params,
-        );
-        if (desc.tone_mapping == TONE_MAPPING_CUSTOM || desc.tone_mapping > TONE_MAPPING_NEUTRAL)
-            && !self.tone_mapping_warned
-        {
-            // `CustomToneMapping` (and unknown values) render as `NoToneMapping`; counted once.
-            self.tone_mapping_warned = true;
-            errors += 1;
-        }
-        self.frame = Some(FrameState {
-            camera: CameraUniform {
-                view: desc.view,
-                projection: desc.projection,
-            },
-            clear: desc.clear,
-            flags: desc.flags,
-            tone_mapping: desc.tone_mapping,
-            exposure: desc.exposure,
-            output_color_space: desc.output_color_space,
-            pixel_ratio: desc.pixel_ratio,
-            width: desc.width,
-            height: desc.height,
-        });
-
-        info.calls = self.calls;
-        info.errors = errors;
-        self.fill_state(&mut info, requested_samples(desc.flags), desc.pixel_ratio);
-        Ok(info)
-    }
-
     /// Writes the resident counts, target state (effective samples/pixel ratio, reserved bytes,
     /// `degraded`/`over_budget`) and resync epoch into `info`. Before the first target allocation
     /// the requested samples and pixel ratio are reported.
-    fn fill_state(&self, info: &mut RaviaThreeInfo, requested_samples: u32, requested_ratio: f32) {
+    pub(crate) fn fill_state(
+        &self,
+        info: &mut RaviaThreeInfo,
+        requested_samples: u32,
+        requested_ratio: f32,
+    ) {
         info.geometries = self.resources.geometry_count();
         info.materials = self.resources.material_count();
+        info.textures = self.textures.count();
+        info.texture_bytes = self.textures.bytes();
         info.sample_count = self
             .targets
             .current()
@@ -427,7 +332,7 @@ impl Renderer {
 
     /// Turns the sorted lists into draws (opaque, then transparent; transparent `DoubleSide` =
     /// back pass then front pass) with their uniforms, and counts draws/triangles (r186 `Info`).
-    fn record_draws(&mut self, view: &scene::Mat4, info: &mut RaviaThreeInfo) {
+    pub(crate) fn record_draws(&mut self, view: &scene::Mat4, info: &mut RaviaThreeInfo) {
         self.draws.clear();
         self.uniforms.clear();
         let Self {
@@ -566,6 +471,8 @@ impl Renderer {
         let Self {
             gpu,
             resources,
+            textures,
+            maps,
             targets,
             items,
             draws,
@@ -686,13 +593,24 @@ impl Renderer {
                 else {
                     continue;
                 };
-                let key = pipeline_key(material, geometry, item, draw, target_samples);
-                match pipelines.get(device, &key) {
+                let draw_maps = maps.draw_maps(item.material, material.kind);
+                let key = pipeline_key(material, geometry, item, draw, target_samples, draw_maps);
+                let maps_layout = (key.maps != 0).then(|| maps.layout(device, key.maps));
+                match pipelines.get(device, &key, maps_layout) {
                     (Some(pipeline), _) => pass.set_pipeline(pipeline),
                     (None, created) => {
                         *pending_errors += u32::from(created);
                         continue;
                     }
+                }
+                if key.maps != 0 {
+                    // Group 2: the material's maps uniform + textures (material_maps.rs).
+                    let Some(group) =
+                        maps.bind(device, queue, textures, item.material, material.kind)
+                    else {
+                        continue;
+                    };
+                    pass.set_bind_group(2, group, &[]);
                 }
                 pass.set_bind_group(
                     1,
@@ -700,16 +618,20 @@ impl Renderer {
                     &[(slot as u64 * UNIFORM_SLOT) as u32],
                 );
                 pass.set_vertex_buffer(0, position.buffer.slice(..));
+                // Slots: position 0, then normal, colour, uv, uv1, each only when its layout bit is
+                // set (plan F2b D5).
                 let mut slot_index = 1;
-                if key.layout.normal() {
-                    if let Some(attr) = geometry.normal.as_ref() {
-                        pass.set_vertex_buffer(slot_index, attr.buffer.slice(..));
-                    }
-                    slot_index += 1;
-                }
-                if key.layout.color() != 0 {
-                    if let Some(attr) = geometry.color.as_ref() {
-                        pass.set_vertex_buffer(slot_index, attr.buffer.slice(..));
+                for (bound, attr) in [
+                    (key.layout.normal(), &geometry.normal),
+                    (key.layout.color() != 0, &geometry.color),
+                    (key.layout.uv(), &geometry.uv),
+                    (key.layout.uv1(), &geometry.uv1),
+                ] {
+                    if bound {
+                        if let Some(attr) = attr.as_ref() {
+                            pass.set_vertex_buffer(slot_index, attr.buffer.slice(..));
+                        }
+                        slot_index += 1;
                     }
                 }
                 let span = range.first..range.first + range.count;
@@ -813,7 +735,7 @@ pub fn used_size(
 }
 
 /// Requested scene sample count of a frame (`FRAME_MULTISAMPLE` → 4×).
-const fn requested_samples(flags: u32) -> u32 {
+pub const fn requested_samples(flags: u32) -> u32 {
     if flags & FRAME_MULTISAMPLE != 0 {
         4
     } else {
@@ -821,13 +743,15 @@ const fn requested_samples(flags: u32) -> u32 {
     }
 }
 
-/// Builds the pipeline key of one draw (plan B6).
+/// Builds the pipeline key of one draw (plan B6; F2b D5: `uv`/`uv1` are bound only when a map
+/// reads them).
 const fn pipeline_key(
     material: &Material,
     geometry: &Geometry,
     item: &RaviaThreeDrawItem,
     draw: &Draw,
     samples: u32,
+    maps: DrawMaps,
 ) -> PipelineKey {
     let color = match geometry.color.as_ref() {
         Some(c) if material.vertex_colors() && c.item_size == 4 => VertexLayout::COLOR4,
@@ -839,15 +763,22 @@ const fn pipeline_key(
     } else {
         0
     };
+    let mut uv = 0;
+    if geometry.uv.is_some() && maps.uv0 {
+        uv |= VertexLayout::UV;
+    }
+    if geometry.uv1.is_some() && maps.uv1 {
+        uv |= VertexLayout::UV1;
+    }
     let layout = match material.kind {
-        MATERIAL_BASIC => VertexLayout(color),
+        MATERIAL_BASIC => VertexLayout(color | uv),
         MATERIAL_DEPTH => VertexLayout::POSITION,
         // MeshNormalMaterial ignores vertex colours; flat shading derives its normals.
         MATERIAL_NORMAL if material.flat_shading() => VertexLayout::POSITION,
         MATERIAL_NORMAL => VertexLayout(normal),
         // Lit kinds keep the normal attribute under flat shading: r186 getGeometryRoughness
         // still tests for it, and the matcap/lit stages read it when not flat.
-        _ => VertexLayout(normal | color),
+        _ => VertexLayout(normal | color | uv),
     };
     PipelineKey {
         kind: material.kind,
@@ -862,5 +793,6 @@ const fn pipeline_key(
             && material.flat_shading(),
         layout,
         samples,
+        maps: maps.mask,
     }
 }

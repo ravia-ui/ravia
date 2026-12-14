@@ -1,10 +1,11 @@
 //! Headless GPU test helpers plus the F0 clear-only path tests.
 
 use crate::abi::{
-    FrameInput, RaviaThreeDrawItem, RaviaThreeFrameDesc, RaviaThreeInfo, RaviaThreeMaterialRecord,
-    RaviaThreeRelease, RaviaThreeUpload, ABI_VERSION, ATTR_INDEX, ATTR_NORMAL, ATTR_POSITION,
-    COLOR_SPACE_SRGB, COMPONENT_F32, COMPONENT_U16, DRAW_COUNT_ALL, FRAME_ALPHA, FRAME_AUTO_CLEAR,
-    FRAME_SORT_OBJECTS, ITEM_FRUSTUM_CULLED, MAT_DEPTH_TEST, MAT_DEPTH_WRITE, MAT_VISIBLE,
+    FrameInput, RaviaThreeDrawItem, RaviaThreeFrameDesc, RaviaThreeInfo, RaviaThreeMaterialMaps,
+    RaviaThreeMaterialRecord, RaviaThreeRelease, RaviaThreeTexture, RaviaThreeUpload, ABI_VERSION,
+    ATTR_INDEX, ATTR_NORMAL, ATTR_POSITION, COLOR_SPACE_SRGB, COMPONENT_F32, COMPONENT_U16,
+    DRAW_COUNT_ALL, FRAME_ALPHA, FRAME_AUTO_CLEAR, FRAME_SORT_OBJECTS, ITEM_FRUSTUM_CULLED,
+    MAT_DEPTH_TEST, MAT_DEPTH_WRITE, MAT_VISIBLE,
 };
 use crate::scene::Mat4;
 use crate::{RenderFrame, RenderTargets, Renderer, RendererError};
@@ -326,6 +327,27 @@ impl Harness {
         // SAFETY: Upload pointers reference live test buffers for the duration of the call.
         let input = unsafe { FrameInput::new(desc, items, materials, uploads, releases) }
             .expect("valid frame");
+        self.renderer.submit(&input).expect("submit")
+    }
+
+    /// [`Harness::submit`] with texture and material-maps records (ABI v3).
+    #[allow(clippy::too_many_arguments)]
+    pub fn submit_textured(
+        &mut self,
+        desc: &RaviaThreeFrameDesc,
+        items: &[RaviaThreeDrawItem],
+        materials: &[RaviaThreeMaterialRecord],
+        uploads: &[RaviaThreeUpload],
+        releases: &[RaviaThreeRelease],
+        textures: &[RaviaThreeTexture],
+        maps: &[RaviaThreeMaterialMaps],
+    ) -> RaviaThreeInfo {
+        // SAFETY: Upload and texture pointers reference live test buffers for the call.
+        let input = unsafe {
+            FrameInput::new(desc, items, materials, uploads, releases)
+                .expect("valid frame")
+                .with_textures(textures, maps)
+        };
         self.renderer.submit(&input).expect("submit")
     }
 

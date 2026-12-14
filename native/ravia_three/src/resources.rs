@@ -6,7 +6,7 @@
 
 use crate::abi::{
     RaviaThreeMaterialRecord, RaviaThreeRelease, RaviaThreeUpload, ATTR_COLOR, ATTR_INDEX,
-    ATTR_NORMAL, ATTR_POSITION, ATTR_UV, COMPONENT_F32, COMPONENT_U16, COMPONENT_U32,
+    ATTR_NORMAL, ATTR_POSITION, ATTR_UV, ATTR_UV1, COMPONENT_F32, COMPONENT_U16, COMPONENT_U32,
     DEPTH_PACKING_BASIC, DRAW_COUNT_ALL, MATERIAL_DEPTH, MATERIAL_MATCAP,
     MATERIAL_PARAMS_RESERVED_FROM, MATERIAL_PARAMS_USED, MAT_DEPTH_TEST, MAT_DEPTH_WRITE,
     MAT_FLAT_SHADING, MAT_FOG, MAT_TRANSPARENT, MAT_VERTEX_COLORS, MAT_VISIBLE, MAT_WIREFRAME,
@@ -48,6 +48,8 @@ pub struct Geometry {
     pub position: Option<VertexAttr>,
     pub normal: Option<VertexAttr>,
     pub uv: Option<VertexAttr>,
+    /// Second UV channel (`uv1`, plan F2b D5).
+    pub uv1: Option<VertexAttr>,
     pub color: Option<VertexAttr>,
     pub index: Option<IndexAttr>,
     pub wire: Option<WireIndex>,
@@ -267,6 +269,7 @@ impl Resources {
                 ATTR_POSITION => geometry.position = None,
                 ATTR_NORMAL => geometry.normal = None,
                 ATTR_UV => geometry.uv = None,
+                ATTR_UV1 => geometry.uv1 = None,
                 ATTR_INDEX => geometry.index = None,
                 _ => geometry.color = None,
             }
@@ -312,6 +315,7 @@ impl Resources {
             ATTR_POSITION => &mut geometry.position,
             ATTR_NORMAL => &mut geometry.normal,
             ATTR_UV => &mut geometry.uv,
+            ATTR_UV1 => &mut geometry.uv1,
             _ => &mut geometry.color,
         };
         let buffer = ensure_buffer(
@@ -488,7 +492,7 @@ fn validate_upload(rec: &RaviaThreeUpload) -> Option<u64> {
     };
     let ok = match rec.attribute {
         ATTR_POSITION | ATTR_NORMAL => rec.component == COMPONENT_F32 && rec.item_size == 3,
-        ATTR_UV => rec.component == COMPONENT_F32 && rec.item_size == 2,
+        ATTR_UV | ATTR_UV1 => rec.component == COMPONENT_F32 && rec.item_size == 2,
         ATTR_COLOR => rec.component == COMPONENT_F32 && matches!(rec.item_size, 3 | 4),
         ATTR_INDEX => rec.component != COMPONENT_F32 && rec.item_size == 1,
         _ => false,

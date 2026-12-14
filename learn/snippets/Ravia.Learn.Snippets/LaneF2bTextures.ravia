@@ -1,0 +1,13 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<ThreeCanvas Camera="@(new() { Position = (0, 0, 4) })" Class="flex-1">
+    <AmbientLight Intensity="0.4" />
+    <DirectionalLight Position="@((3, 3, 3))" Intensity="2" />
+    <Mesh>
+        <SphereGeometry Args="@(1f, 64, 32)" />
+        <MeshStandardMaterial Map="@_color" NormalMap="@_normal" NormalScale="@((0.8f, 0.8f))"
+                              RoughnessMap="@_orm" MetalnessMap="@_orm" AoMap="@_orm" AoMapIntensity="1" />
+    </Mesh>
+</ThreeCanvas>

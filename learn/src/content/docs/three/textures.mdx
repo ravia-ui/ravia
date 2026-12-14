@@ -1,0 +1,183 @@
+---
+title: "Textures"
+description: "Load images into Ravia.Three textures with TextureLoader or ThreeHooks.UseTexture, build DataTextures, apply every three.js r186 Tier-1 material map, transform UVs, choose filters and mipmaps, and keep GPU texture memory inside its budget."
+---
+
+`Ravia.Three` ports the textures of three.js r186: `Texture`, `DataTexture`, `TextureLoader` and every Tier-1 material map, with the same names, defaults and shading. Images are decoded by Ravia's native image decoder on a worker thread and uploaded straight to the GPU, so their pixels never enter the managed heap. Drawing textured meshes allocates nothing per frame.
+
+## A textured sphere
+
+Declaratively, pass textures to the material element's map attributes. `ThreeHooks.UseTexture` is drei's `useTexture`: it loads an image once and caches the texture for the whole process.
+
+[!code-razor[LaneF2bTextures.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF2bTextures.ravia)]
+
+[!code-csharp[LaneF2bTextures.ravia.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bTextures.ravia.cs#TexturesCode)]
+
+The same with the imperative API, as in three.js:
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#ImperativeLoad)]
+
+The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has a *Textures* route: a Standard sphere with colour, normal and packed ORM maps, a Phong box with specular, bump and emissive maps, a Toon torus with a `DataTexture` gradient, a Matcap knot, a plane whose wrap modes, minification filter and repeat you switch with buttons, and an alpha-mapped plane. A *Purge textures* button drops every GPU texture and shows them coming back.
+
+## Loading images
+
+`TextureLoader.Load` returns the texture at once and fills it when the image is ready. Until then the texture samples a 1 × 1 placeholder (see [Placeholders](#placeholders)), and a `<ThreeCanvas>` with `FrameLoop="Demand"` draws exactly one more frame when the image arrives. `onLoad` and `onError` run on the UI thread:
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#Callbacks)]
+
+`LoadAsync` completes when the image is decoded and attached to the texture. A failed load keeps the placeholder, calls `onError` or faults the task, and doesn't count as a renderer error.
+
+`TextureLoader` takes a Ravia `ImageSource`:
+
+| Source | How it is read |
+|---|---|
+| `ImageSource.FromEmbedded(assembly, "assets/…")` | An assembly resource. `<RaviaAsset Include="assets/**" />` embeds files under their project-relative path |
+| `ImageSource.FromFile(path)` | A local file |
+| `ImageSource.FromBytes(key, bytes)` | Encoded image bytes in memory |
+| `ImageSource.FromSvgMarkup(key, markup)` | SVG, rasterised at its own size |
+| `ImageSource.FromUri(url)` | Needs a fetcher: `new TextureLoader(fetcher)`, for example `Ravia.Host`'s `HttpImageFetcher`. Without one the load fails through `onError` |
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#LoadAsync)]
+
+`Load(string)` accepts `http(s)://` URLs, `file://` URLs and absolute paths; a relative path is combined with `loader.Path`. `asset://` strings throw an `ArgumentException`: use `ImageSource.FromEmbedded`. A source with no image, a native handle or a custom source also throws.
+
+PNG, JPEG, WebP and SVG decode everywhere; HEIC and AVIF on Apple platforms. Images larger than 4096 pixels on a side (2048 on iOS and Android) are scaled down while decoding. `Image.Width` and `Image.Height` give the decoded size and `Image.NaturalWidth`/`NaturalHeight` the original. At most two images decode at a time.
+
+## Colour spaces
+
+As in three.js, a new texture has `ColorSpace.NoColorSpace`, and the renderer treats its values as linear. Images that hold colours should use `ColorSpace.SRGB`: the colour map (`Map`), `EmissiveMap`, `SheenColorMap`, `SpecularColorMap` and the matcap. Data maps (normal, bump, roughness, metalness, ambient occlusion, alpha, …) keep `NoColorSpace`.
+
+An sRGB texture is uploaded as an sRGB GPU format, so filtering and mipmaps happen in linear space, as in three.js. Set `ColorSpace` right after `Load`, or in `UseTexture`'s `configure` callback; once the texture has been drawn, changing it needs `NeedsUpdate = true` and uploads the texture again.
+
+## DataTexture
+
+`DataTexture` wraps an array you own. Edit the array in place and set `NeedsUpdate = true` to upload it again:
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#DataTexture)]
+
+The constructor takes a `byte[]`, `Half[]` or `float[]`; the type follows the array. As in r186, data textures default to `NearestFilter`, no mipmaps and no vertical flip. These combinations upload:
+
+| `Format` | Array | GPU format |
+|---|---|---|
+| `RGBAFormat` | `byte[]` | RGBA 8-bit (sRGB when `ColorSpace` is `SRGB`) |
+| `RGFormat` | `byte[]` | RG 8-bit |
+| `RedFormat` | `byte[]` | R 8-bit |
+| `RGBAFormat` | `Half[]` | RGBA 16-bit float |
+| `RedFormat` | `Half[]` | R 16-bit float |
+| `RGBAFormat` | `float[]` | RGBA 16-bit float (converted while uploading) |
+| `RedFormat` | `float[]` | R 16-bit float (converted while uploading) |
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#FloatData)]
+
+A wrong array length, an array that doesn't match `Format` and `Type`, or a combination outside the table (such as `RGFormat` with `Half[]` or `float[]`) throws an `ArgumentException` in the constructor. If you later change `Format` or `Type` to a combination outside the table, the texture draws as the placeholder and counts one error in `renderer.Info.Render.Errors`. Only sRGB on RGBA 8-bit data is supported.
+
+## Material maps
+
+Every map is a nullable `Texture` property with the three.js name, and an attribute of the same name on the material element. Setting it to `null` removes the map. Elements never dispose a texture you pass in, and as in three.js `material.Dispose()` doesn't dispose its textures.
+
+| Material | Maps |
+|---|---|
+| `MeshBasicMaterial` | `Map`, `AlphaMap`, `AoMap`, `LightMap`, `SpecularMap` (stored; it only affects environment maps) |
+| `MeshLambertMaterial` | `Map`, `AlphaMap`, `AoMap`, `LightMap`, `EmissiveMap`, `BumpMap`, `NormalMap`, `DisplacementMap` |
+| `MeshPhongMaterial` | as Lambert, plus `SpecularMap` |
+| `MeshToonMaterial` | as Lambert, plus `GradientMap` |
+| `MeshStandardMaterial` | as Lambert, plus `RoughnessMap`, `MetalnessMap` |
+| `MeshPhysicalMaterial` | as Standard, plus `ClearcoatMap`, `ClearcoatRoughnessMap`, `ClearcoatNormalMap`, `SheenColorMap`, `SheenRoughnessMap`, `SpecularIntensityMap`, `SpecularColorMap` |
+| `MeshMatcapMaterial` | `Matcap`, `Map`, `AlphaMap`, `BumpMap`, `NormalMap`, `DisplacementMap` |
+| `MeshDepthMaterial`, `MeshNormalMaterial` | Stored, not drawn yet (see [Partial support](#partial-support)) |
+
+Each map reads the channels three.js's `WebGPURenderer` reads:
+
+| Map | Channel read | Scaled by |
+|---|---|---|
+| `Map` | RGBA | multiplies `Color` and `Opacity` |
+| `EmissiveMap` | RGB | multiplies `Emissive` |
+| `LightMap` | RGB | `LightMapIntensity` |
+| `AlphaMap` | R | multiplies `Opacity` |
+| `AoMap` | R | `AoMapIntensity` |
+| `RoughnessMap` | G | multiplies `Roughness` |
+| `MetalnessMap` | B | multiplies `Metalness` |
+| `SpecularMap` (Phong) | R | multiplies the specular highlight |
+| `BumpMap` | R | `BumpScale` |
+| `NormalMap` | RGB, tangent space | `NormalScale` |
+| `DisplacementMap` | R, in the vertex shader | `DisplacementScale`, `DisplacementBias` |
+| `GradientMap` (Toon) | R | |
+| `Matcap` | RGB, at the view-space normal | |
+| `ClearcoatMap`, `ClearcoatRoughnessMap` | R | multiply `Clearcoat`, `ClearcoatRoughness` |
+| `ClearcoatNormalMap` | RGB, tangent space | `ClearcoatNormalScale` |
+| `SheenColorMap`, `SpecularColorMap` | RGB | multiply `SheenColor`, `SpecularColor` |
+| `SheenRoughnessMap`, `SpecularIntensityMap` | A | multiply `SheenRoughness`, `SpecularIntensity` |
+
+Because roughness reads G, metalness B and ambient occlusion R, one packed glTF-style *ORM* image can serve all three, as in the sphere above.
+
+Notes:
+
+- Normal maps follow r186: the tangent frame comes from the screen-space derivatives of the first UV set, so geometries need no `tangent` attribute. `NormalMapType.ObjectSpace` draws as tangent space and counts one error.
+- A bump map is ignored when the material also has a normal map, as in three.js.
+- `GradientMap` should use `NearestFilter` for hard toon bands (the `DataTexture` default). Without a gradient map, Toon uses three.js's built-in two-tone ramp.
+- `AlphaMap` combined with `AlphaTest` cuts holes without blending or sorting:
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#AlphaTest)]
+
+A `MeshPhysicalMaterial` can bind at most 11 maps at once. If you set more, the renderer drops the least important (sheen roughness first, `Map` last) and counts one error per dropped map per frame (per material drawn).
+
+### Placeholders
+
+While its image loads, or when it isn't on the GPU, a map samples a 1 × 1 default that leaves the surface as if the map weren't there: white for most maps, black for light, emissive and displacement maps, a flat normal for normal maps and mid-grey for bump maps. The shader doesn't change when the image arrives, so nothing compiles on that frame.
+
+## UV transforms and channels
+
+`Offset`, `Repeat`, `Rotation` (radians, around `Center`) build `Texture.Matrix`, which the renderer reads every frame: changing them needs no `NeedsUpdate` and no re-upload, and allocates 0 B of managed memory (one maps record per animated material per frame). Set `MatrixAutoUpdate = false` to write `Matrix` yourself. Only affine matrices are supported; a projective matrix is applied without its last row. Matcap and gradient maps apply their matrix too, as in three.js.
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#UvTransform)]
+
+`Texture.Channel` picks the UV set: 0 reads the geometry's `uv` attribute, 1 reads `uv1` (for example baked ambient occlusion or light maps). A map whose UV set is missing reads (0, 0), as in three.js. Other channel numbers count one error and use 0.
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#SecondUv)]
+
+## Wrapping, filters, mipmaps and anisotropy
+
+`WrapS`/`WrapT` take `RepeatWrapping`, `ClampToEdgeWrapping` (default) or `MirroredRepeatWrapping`. `MagFilter` takes `NearestFilter` or `LinearFilter` (default); `MinFilter` also takes the four mipmap filters (default `LinearMipmapLinearFilter`). All constants live in `ThreeConstants`, with the three.js values.
+
+As in r186, a texture with `GenerateMipmaps = true` (the default for images) gets a full mip chain whatever its `MinFilter`, so switching filters later never uploads it again. A mip chain adds about a third to the texture's memory.
+
+`Anisotropy` sharpens textures seen at a grazing angle. `renderer.GetMaxAnisotropy()` returns 16, and values above it are clamped. As WebGPU requires, anisotropy applies only when the mag, min and mipmap filters are all linear; otherwise it is 1.
+
+After changing a texture property, set `NeedsUpdate = true`, as in three.js:
+
+- Changing a **sampler property** (`WrapS`, `WrapT`, `MagFilter`, `MinFilter`, `Anisotropy`) updates the sampler; the pixels stay on the GPU.
+- Changing a **pixel property** (`ColorSpace`, `FlipY`, `PremultiplyAlpha`, `GenerateMipmaps`, `Format`, `Type`, `Image`) uploads the texture again. A loaded image whose decoded pixels were already freed is read and decoded again; the old copy is drawn until the new one is ready.
+- A `DataTexture` with `NeedsUpdate` always uploads its array again.
+
+## `ThreeHooks.UseTexture`
+
+`ThreeHooks.UseTexture(source, configure)` returns the same `Texture` for the same source everywhere in the app (drei `useTexture`, R3F `useLoader(TextureLoader, url)`). Call it on the UI thread, for example in a field initializer. `configure` runs once, when the texture is created; use a `static` lambda. Sources are matched by kind and location (and assembly for embedded resources); in-memory sources by the identity of their byte buffer.
+
+Cached textures live until you clear them, so the cache holds one entry per distinct image your app uses. GPU memory stays bounded by the budget below.
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#ClearTexture)]
+
+## GPU memory
+
+Every renderer in the process shares one texture budget: **256 MiB**, or **96 MiB** on iOS and Android. A texture's cost is its pixels times its bytes per texel, mip levels included. A texture drawn by two canvases, and every clone of a texture, is uploaded and counted once per renderer.
+
+[!code-csharp[LaneF2bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2bSnippets.cs#Budget)]
+
+When an upload would go over the budget, the renderer first releases the least recently used textures that haven't been drawn for 120 renders, in any renderer. If that's not enough, it skips the upload: the texture draws as its placeholder and `Info.Memory.TexturesOverBudget` is set until memory frees up.
+
+`<ThreeCanvas>` and `<ThreeView>` purge their renderer's textures when the app moves to the background or memory runs critically low, and evict idle textures when the system warns of memory pressure. Purged textures come back on their own the next time a material that uses them is drawn: a `DataTexture` uploads its array again, and a loaded texture reads and decodes its image again. If that read fails (a URL while offline, for example), the texture keeps its placeholder and is retried once when the app becomes active again.
+
+`renderer.PurgeTextures()` asks for a frame itself, so a `Demand` canvas renders again and the textures come back right away. The automatic purges (background, critical memory) don't: the textures return at the next frame, or when the app becomes active again.
+
+`texture.Dispose()` frees the texture's GPU copies at each renderer's next `Render`; drawing it again uploads it again.
+
+## Partial support
+
+- **`float[]` data** is uploaded as 16-bit float, so it stays filterable on every GPU. Values beyond ±65504 become infinity, and precision drops to about three decimal digits.
+- **Apple platforms** decode images with premultiplied alpha, which can change the colour of nearly transparent pixels. Keep packed data maps (ORM, for example) fully opaque.
+- **`MeshDepthMaterial` and `MeshNormalMaterial` maps** (`Map`, `AlphaMap`, `NormalMap`, `BumpMap`, `DisplacementMap`) are stored but not drawn yet; each drawn material with one counts one error.
+- **Projective UV matrices** aren't supported (see [UV transforms](#uv-transforms-and-channels)).
+- `Texture.Mapping` other than `UVMapping`, user-supplied `Mipmaps`, `UnpackAlignment` and `InternalFormat` are stored only. Tier-2 maps (transmission, thickness, iridescence, anisotropy) are stored but not drawn.
+- **Coming later:** environment maps, `Scene.Background` textures, `CubeTexture` and `CubeTextureLoader`, HDR loaders, `CanvasTexture` and `VideoTexture` arrive with the environments step; `SpotLight.Map` with shadows; compressed textures (KTX2) and glTF in `M10c`.
+
+See also [Lights and materials](/three/lights-and-materials/), [Coming from React Three Fiber](/three/r3f-to-ravia/) and [Coming from three.js](/three/threejs-to-ravia/).

@@ -107,6 +107,38 @@ public sealed class AllElementsTests
         var depth = (MeshDepthMaterial)Find(page, "circle").Material;
         Assert.Equal(DepthPacking.Basic, depth.DepthPacking);
         Assert.True(depth.Wireframe);
+
+        // F2b D7: every map parameter reaches the material (by reference).
+        Texture tex = page.Tex!;
+        Assert.All(new[] { basic.Map, basic.AlphaMap, basic.AoMap, basic.LightMap, basic.SpecularMap }, m => Assert.Same(tex, m));
+        Assert.Equal((0.5f, 2f), (basic.AoMapIntensity, basic.LightMapIntensity));
+        Assert.All(new[] { normal.BumpMap, normal.NormalMap, normal.DisplacementMap }, m => Assert.Same(tex, m));
+        Assert.Equal((2f, 3f, -1f), (normal.BumpScale, normal.DisplacementScale, normal.DisplacementBias));
+        Assert.Equal(NormalMapType.ObjectSpace, normal.NormalMapType);
+        Assert.Equal(new Vector2(0.5f, -1), normal.NormalScale);
+        Assert.All(new[] { depth.Map, depth.AlphaMap, depth.DisplacementMap }, m => Assert.Same(tex, m));
+        Assert.Equal((2f, 0.5f), (depth.DisplacementScale, depth.DisplacementBias));
+    }
+
+    [Fact]
+    public void MapParameters_NullRemovesTheMap_AndUnmountNeverDisposesIt()
+    {
+        CanvasTestRig<AllElementsScene> rig = Mount();
+        AllElementsScene page = rig.Page;
+        var basic = (MeshBasicMaterial)Find(page, "box").Material;
+        Texture tex = page.Tex!;
+        page.Set(p => p.Tex = null);
+        _ = rig.RunUntilIdle();
+        Assert.Null(basic.Map);
+        Assert.Null(basic.AlphaMap);
+        Assert.Equal(0.5f, basic.AoMapIntensity);
+        page.Set(p => p.Tex = tex);
+        _ = rig.RunUntilIdle();
+        Assert.Same(tex, basic.Map);
+        rig.Harness.Scene.UnmountScene();
+        Assert.True(basic.IsDisposed);
+        Assert.False(tex.IsDisposed);
+        rig.Dispose();
     }
 
     [Fact]

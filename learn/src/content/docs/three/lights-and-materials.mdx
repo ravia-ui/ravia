@@ -45,16 +45,17 @@ A scene can hold up to **128** hemisphere, directional, point and spot lights in
 | `MeshPhongMaterial` | Blinn-Phong highlights | as Lambert, plus `Specular`, `Shininess` (default 30) |
 | `MeshStandardMaterial` | Physically based (metalness/roughness) | as Lambert, plus `Roughness` (default 1), `Metalness` (default 0), `EnvMapIntensity` |
 | `MeshPhysicalMaterial` | Standard plus extra layers | as Standard, plus `Clearcoat`, `ClearcoatRoughness`, `Sheen`, `SheenRoughness`, `SheenColor`, `SpecularIntensity`, `SpecularColor`, `Ior`, `Reflectivity` |
-| `MeshToonMaterial` | Cel shading in two tones | `Emissive`, `EmissiveIntensity`, `Fog` |
-| `MeshMatcapMaterial` | Unlit, shaded by the view-space normal | `FlatShading`, `Fog` |
+| `MeshToonMaterial` | Cel shading in two tones, or in the bands of its `GradientMap` | `Emissive`, `EmissiveIntensity`, `Fog` |
+| `MeshMatcapMaterial` | Unlit, coloured by its `Matcap` image at the view-space normal | `FlatShading`, `Fog` |
 
 Every material has an element with the same name (`<MeshStandardMaterial Roughness="0.35" />`) and works with vertex colours (`VertexColors`). The defaults are three.js's. A clear-coated car paint, for example:
 
 [!code-csharp[LaneF2aSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2aSnippets.cs#Physical)]
 
+Every material also takes texture maps (`Map`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `AoMap`, the Toon `GradientMap`, the `Matcap` image, …); see [Textures](/three/textures/).
+
 Some parameters are stored but not drawn yet:
 
-- **Texture maps** (`Map`, `NormalMap`, `RoughnessMap`, the matcap and gradient textures, …) arrive in the next `M10b` step.
 - **Environment lighting** (`EnvMap`, `Scene.Environment`): without it, metals look dark, as they do in three.js. It arrives with the HDR environments step.
 - `MeshPhysicalMaterial`'s `Transmission`, `Thickness`, `Attenuation*`, `Iridescence*`, `Anisotropy*` and `Dispersion` keep their values but don't change the image yet.
 
@@ -87,4 +88,4 @@ As in three.js, the whole image is tone-mapped, including the canvas `Background
 
 Changing a light, a material, the fog or the tone mapping on a canvas with `FrameLoop="Demand"` draws exactly one frame. The frame allocates nothing on the managed heap, however many lights move.
 
-See also [Coming from React Three Fiber](/three/r3f-to-ravia/) and [Coming from three.js](/three/threejs-to-ravia/).
+See also [Textures](/three/textures/), [Coming from React Three Fiber](/three/r3f-to-ravia/) and [Coming from three.js](/three/threejs-to-ravia/).

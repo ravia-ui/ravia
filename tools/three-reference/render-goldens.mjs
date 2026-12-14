@@ -1,6 +1,8 @@
 // Dev-only: renders the Ravia.Three golden scenes with three.js r186 in headless Chrome
 // (WebGPU, no fallback) and writes PNGs + manifest.json next to scenes.json.
-// Usage: node render-goldens.mjs [--only name,name] [--chrome /path/to/chrome] (--only merges into manifest.json)
+// Usage: node render-goldens.mjs [--only name,name] [--chrome /path/to/chrome] [--out dir]
+// (--only merges into manifest.json; --out writes the PNGs to another folder and leaves manifest.json alone, for
+// self-comparisons such as the plan m10b F2b two-run threshold check).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,15 +16,20 @@ const outDir = path.join(repo, 'tests/Ravia.Three.Tests/Goldens/three-r186');
 const args = process.argv.slice(2);
 const arg = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const only = arg('--only')?.split(',');
+const pngDir = arg('--out') ? path.resolve(arg('--out')) : outDir;
 const chromePath = arg('--chrome') ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-const scenes = JSON.parse(fs.readFileSync(path.join(outDir, 'scenes.json'), 'utf8')).scenes
-  .filter((s) => !only || only.includes(s.name));
+const file = JSON.parse(fs.readFileSync(path.join(outDir, 'scenes.json'), 'utf8'));
+// Schema 2: every scene receives the file-level texture dictionary (golden.js loads only the ones it references).
+const scenes = file.scenes.filter((s) => !only || only.includes(s.name)).map((s) => ({ ...s, textures: file.textures ?? {} }));
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
-  const p = path.join(here, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (!p.startsWith(here) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
+  // /goldens/<path> serves the goldens folder (schema-2 scene textures); everything else the harness folder.
+  const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const root = pathname.startsWith('/goldens/') ? outDir : here;
+  const p = path.join(root, root === outDir ? pathname.slice('/goldens/'.length) : pathname);
+  if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': types[path.extname(p)] ?? 'application/octet-stream' });
   fs.createReadStream(p).pipe(res);
 });
@@ -67,7 +74,8 @@ try {
     try {
       const r = await page.evaluate((d) => window.renderScene(d), scene);
       const rgba = Buffer.from(r.pixels, 'base64');
-      fs.writeFileSync(path.join(outDir, `${scene.name}.png`), encodePng(r.width, r.height, rgba));
+      fs.mkdirSync(pngDir, { recursive: true });
+      fs.writeFileSync(path.join(pngDir, `${scene.name}.png`), encodePng(r.width, r.height, rgba));
       manifest.scenes[scene.name] = { renderer: scene.renderer ?? 'webgpu', size: [r.width, r.height], adapter: r.adapterInfo };
       console.log(`ok   ${scene.name} ${r.width}x${r.height} ${JSON.stringify(r.adapterInfo)}`);
     } catch (e) {
@@ -80,9 +88,10 @@ try {
   server.close();
 }
 const manifestPath = path.join(outDir, 'manifest.json');
-if (!only) {
+// --out is a scratch render: manifest.json describes the committed goldens only.
+if (pngDir === outDir && !only) {
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-} else if (fs.existsSync(manifestPath)) {
+} else if (pngDir === outDir && fs.existsSync(manifestPath)) {
   // --only: merge the re-rendered scenes into the existing manifest (recording the Chrome that rendered them when it
   // differs from the manifest's).
   const existing = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));

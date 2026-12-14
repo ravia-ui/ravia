@@ -1,6 +1,9 @@
 // Dev-only: builds a scene described by scenes.json with three.js r186 and returns its pixels.
 // WebGPU scenes use WebGPURenderer (antialias, dpr 1) and fail loudly without real WebGPU.
 // Scenes with "renderer": "webgl" (only MeshDepthMaterial, plan delta Q3) use WebGLRenderer.
+// Schema 2 (plan m10b F2b): the file-level "textures" dictionary (image files relative to the goldens folder, served
+// at /goldens/, or inline DataTexture data; render-goldens.mjs passes it with every scene) that material map
+// properties reference by name; geometry "uv1": true adds a uv1 attribute equal to uv.
 import * as THREE from 'three/webgpu';
 import * as THREEGL from 'three-webgl';
 
@@ -17,6 +20,7 @@ function geometryOf(T, g) {
     }
     geometry.setAttribute('color', new T.BufferAttribute(c, 3));
   }
+  if (g.uv1) geometry.setAttribute('uv1', geometry.getAttribute('uv').clone());
   return geometry;
 }
 
@@ -44,11 +48,19 @@ function baseGeometryOf(T, g) {
 
 const SIDES = { front: 0, back: 1, double: 2 };
 
-function materialOf(T, m) {
+const isMapKey = (k) => k === 'map' || k === 'matcap' || k.endsWith('Map');
+const VECTOR2_KEYS = new Set(['normalScale', 'clearcoatNormalScale']);
+
+function materialOf(T, m, textures) {
   const props = {};
   for (const [k, v] of Object.entries(m)) {
     if (k === 'type') continue;
-    props[k] = k === 'side' ? SIDES[v] : v;
+    if (k === 'side') props[k] = SIDES[v];
+    else if (isMapKey(k)) {
+      if (!textures.has(v)) throw new Error(`unknown texture ${v}`);
+      props[k] = textures.get(v);
+    } else if (VECTOR2_KEYS.has(k)) props[k] = new T.Vector2(v[0], v[1]);
+    else props[k] = v;
   }
   switch (m.type) {
     case 'MeshBasic': return new T.MeshBasicMaterial(props);
@@ -88,7 +100,38 @@ function lightOf(T, l) {
   return light;
 }
 
-function buildScene(T, desc) {
+// Texture properties a scene may set (r186 names and numeric constants; colorSpace '', 'srgb' or 'srgb-linear').
+const TEXTURE_SCALARS = ['colorSpace', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'generateMipmaps', 'flipY',
+  'premultiplyAlpha', 'rotation', 'channel', 'anisotropy'];
+const TEXTURE_VECTORS = ['repeat', 'offset', 'center'];
+
+async function texturesOf(T, desc) {
+  const out = new Map();
+  const loader = new T.TextureLoader();
+  const used = new Set();
+  for (const o of desc.objects ?? []) {
+    for (const [k, v] of Object.entries(o.material ?? {})) if (isMapKey(k)) used.add(v);
+  }
+  for (const name of used) {
+    const t = desc.textures?.[name];
+    if (!t) throw new Error(`unknown texture ${name}`);
+    let texture;
+    if (t.data) {
+      const type = t.type ?? T.UnsignedByteType;
+      const Arr = type === T.FloatType ? Float32Array : type === T.HalfFloatType ? Uint16Array : Uint8Array;
+      texture = new T.DataTexture(new Arr(t.data), t.width, t.height, t.format ?? T.RGBAFormat, type);
+    } else {
+      texture = await loader.loadAsync(`/goldens/${t.src}`);
+    }
+    for (const k of TEXTURE_SCALARS) if (t[k] !== undefined) texture[k] = t[k];
+    for (const k of TEXTURE_VECTORS) if (t[k] !== undefined) texture[k].fromArray(t[k]);
+    texture.needsUpdate = true;
+    out.set(name, texture);
+  }
+  return out;
+}
+
+function buildScene(T, desc, textures) {
   const scene = new T.Scene();
   if (desc.background != null) scene.background = new T.Color(desc.background);
   if (desc.fog) {
@@ -109,7 +152,7 @@ function buildScene(T, desc) {
   for (const o of desc.objects ?? []) {
     let obj;
     if (o.kind === 'Group') obj = new T.Group();
-    else obj = new T.Mesh(geometryOf(T, o.geometry), materialOf(T, o.material));
+    else obj = new T.Mesh(geometryOf(T, o.geometry), materialOf(T, o.material, textures));
     if (o.name) byName.set(o.name, obj);
     if (o.position) obj.position.fromArray(o.position);
     if (o.rotation) obj.rotation.fromArray(o.rotation);
@@ -156,10 +199,12 @@ window.renderScene = async (desc) => {
   if (desc.clear) renderer.setClearColor(new T.Color(desc.clear.color), desc.clear.alpha);
   if (desc.toneMapping != null) renderer.toneMapping = desc.toneMapping;
   if (desc.exposure != null) renderer.toneMappingExposure = desc.exposure;
-  const scene = buildScene(T, desc);
+  const textures = await texturesOf(T, desc);
+  const scene = buildScene(T, desc, textures);
   const camera = cameraOf(T, desc.camera, w / h);
   renderer.render(scene, camera);           // synchronous submit; read back in the same task
   const pixels = readPixels(renderer.domElement, w, h);
+  for (const t of textures.values()) t.dispose();
   renderer.dispose();
   renderer.domElement.remove();
   return { width: w, height: h, pixels, adapterInfo };

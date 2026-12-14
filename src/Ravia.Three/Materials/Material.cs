@@ -214,11 +214,27 @@ public class Material
     /// <summary>
     /// Frees the material: sets <see cref="IsDisposed"/> and queues the release of its render state in every renderer
     /// that used it (applied at that renderer's next <c>Render</c>). Rendering it again re-sends it, like three.js.
+    /// Its maps are not disposed (r186 <c>Material.dispose</c>): textures may be shared, dispose them yourself.
     /// </summary>
     public virtual void Dispose()
     {
         IsDisposed = true;
         RendererSlots = RendererSlot.ReleaseChain(RendererSlots, Interop.ThreeAbi.ReleaseMaterial);
+    }
+
+    /// <summary>
+    /// Assigns a map (plan m10b F2b): the texture is held by reference, never disposed by the material, and
+    /// <see cref="Version"/> is bumped only when the map appears or disappears (map presence is part of the pipeline
+    /// key; swapping one texture for another reaches the GPU through the per-frame material maps record).
+    /// </summary>
+    private protected void SetMap(ref Texture? field, Texture? value)
+    {
+        if (field is null != value is null)
+        {
+            Version++;
+        }
+
+        field = value;
     }
 
     /// <summary>Assigns a pipeline-key field and bumps <see cref="Version"/> when the value changes.</summary>

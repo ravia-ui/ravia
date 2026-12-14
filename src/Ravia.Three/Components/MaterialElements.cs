@@ -10,7 +10,7 @@ namespace Ravia.Three.Components;
 /// recreating the material, and disposes it on unmount.
 /// </summary>
 /// <typeparam name="TMaterial">The material class.</typeparam>
-public abstract class MaterialElement<TMaterial> : RaviaComponent
+public abstract partial class MaterialElement<TMaterial> : RaviaComponent
     where TMaterial : Material, new()
 {
     private THREE.Mesh? _target;
@@ -93,7 +93,7 @@ public abstract class MaterialElement<TMaterial> : RaviaComponent
     {
         bool fresh = !_applied;
         _applied = true;
-        bool changed = ApplyBase(fresh) | ApplyOwn(fresh);
+        bool changed = ApplyBase(fresh) | ApplyOwn(fresh) | ApplyMaps(fresh);
         changed |= SyncTarget();
         if (changed && _state is { IsDisposed: false } state)
         {
@@ -258,7 +258,7 @@ public abstract class MaterialElement<TMaterial> : RaviaComponent
 }
 
 /// <summary><c>&lt;MeshBasicMaterial&gt;</c> (R3F <c>&lt;meshBasicMaterial&gt;</c>): an unlit <see cref="THREE.MeshBasicMaterial"/>.</summary>
-public sealed class MeshBasicMaterial : MaterialElement<THREE.MeshBasicMaterial>
+public sealed partial class MeshBasicMaterial : MaterialElement<THREE.MeshBasicMaterial>
 {
     private bool? _fog;
     private Color? _color;
@@ -303,7 +303,7 @@ public sealed class MeshBasicMaterial : MaterialElement<THREE.MeshBasicMaterial>
 }
 
 /// <summary><c>&lt;MeshNormalMaterial&gt;</c> (R3F <c>&lt;meshNormalMaterial&gt;</c>): colours faces by their normals.</summary>
-public sealed class MeshNormalMaterial : MaterialElement<THREE.MeshNormalMaterial>
+public sealed partial class MeshNormalMaterial : MaterialElement<THREE.MeshNormalMaterial>
 {
     private bool? _fog;
     private bool? _flatShading;
@@ -348,7 +348,7 @@ public sealed class MeshNormalMaterial : MaterialElement<THREE.MeshNormalMateria
 }
 
 /// <summary><c>&lt;MeshDepthMaterial&gt;</c> (R3F <c>&lt;meshDepthMaterial&gt;</c>): shades by depth (<see cref="DepthPacking.Basic"/>).</summary>
-public sealed class MeshDepthMaterial : MaterialElement<THREE.MeshDepthMaterial>
+public sealed partial class MeshDepthMaterial : MaterialElement<THREE.MeshDepthMaterial>
 {
     private bool? _wireframe;
     private DepthPacking? _depthPacking;

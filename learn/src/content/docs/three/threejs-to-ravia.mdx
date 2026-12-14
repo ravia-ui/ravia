@@ -61,9 +61,19 @@ Changing a property that changes how a material renders, such as `Side`, `Transp
 
 - There is no `domElement`. Put the renderer in your layout with `<ThreeView Renderer="@renderer" Camera="@camera" />`. The view sets the size, the pixel ratio and the camera aspect for you. See [Your first scene](/three/first-scene/).
 - `Init()` and `InitAsync()` return at once. The renderer is ready when you create it.
-- `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial`, the lit materials and every light render (see [Lights and materials](/three/lights-and-materials/)); textures don't yet. `MeshDepthMaterial` supports only `DepthPacking.Basic` and matches the output of r186 `WebGLRenderer`:
+- `MeshBasicMaterial`, `MeshNormalMaterial`, `MeshDepthMaterial`, the lit materials, every light and textures render (see [Lights and materials](/three/lights-and-materials/) and [Textures](/three/textures/)). `MeshDepthMaterial` supports only `DepthPacking.Basic` and matches the output of r186 `WebGLRenderer`:
 
 [!code-csharp[LaneF1bSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF1bSnippets.cs#DepthMaterial)]
+
+## Textures
+
+`TextureLoader`, `Texture` and `DataTexture` keep the three.js names and defaults; [Textures](/three/textures/) covers them in detail. The differences:
+
+- `TextureLoader.Load` takes a Ravia `ImageSource` (an embedded resource, a file, bytes in memory, SVG markup or a URL). A string works for `http(s)://`, `file://` and absolute paths; URLs need a fetcher passed to the loader.
+- Images are decoded natively on a worker thread and never become a managed array, so `texture.Image` has a size but no pixel data. `DataTexture` takes your `byte[]`, `Half[]` or `float[]` and uses it directly; `float[]` data is uploaded as 16-bit float.
+- `ColorSpace` is an enum: `texture.ColorSpace = ColorSpace.SRGB` replaces `THREE.SRGBColorSpace`. Wrapping, filter, format and type constants are in `ThreeConstants` (`ThreeConstants.RepeatWrapping`).
+- `Offset`, `Repeat` and `Center` are `ref` properties like `Position`: `map.Repeat.Set(2, 2)` changes the texture.
+- GPU texture memory has a process-wide budget, and textures are dropped when the app goes to the background and re-uploaded when they are next drawn.
 
 ## The frame loop
 

@@ -32,7 +32,7 @@ public partial class WebGPURenderer : IDisposable
 
     private readonly ThreeRenderer? _native;
     private readonly DrawListWriter _writer = new();
-    private readonly ResourceTracker _tracker = new();
+    private readonly ResourceTracker _tracker;
     private Delegate? _loopCallback;
     private object? _loopState;
     private Action<object?, Delegate, double>? _loopInvoker;
@@ -51,6 +51,7 @@ public partial class WebGPURenderer : IDisposable
     public WebGPURenderer(WebGPURendererParameters? parameters = null)
     {
         parameters ??= new WebGPURendererParameters();
+        _tracker = new ResourceTracker { Renderer = this };
         if (parameters.MaxTargetBytes is { } requestedCap)
         {
             // 0 would read as "no cap" natively and a negative value as a huge one: null is the way to say "none".
@@ -291,6 +292,8 @@ public partial class WebGPURenderer : IDisposable
         Info.Render.FrameCalls++;
         _lastScene = scene;
         _lastCamera = camera;
+        TextureBudget.Tick();
+        DecodeScheduler.OnRender();
         _ = SyncNativeState();
 
         if (scene.MatrixWorldAutoUpdate)
@@ -319,10 +322,23 @@ public partial class WebGPURenderer : IDisposable
 
         _writer.Reset();
         _tracker.BeginFrame(_writer);
-        ProjectObject(scene, camera.Layers, 0);
+        try
+        {
+            ProjectObject(scene, camera.Layers, 0);
+        }
+        catch
+        {
+            // A callback threw between staging and the submit: undo pins, reserved texture bytes and records, and
+            // put the releases already moved into the writer back in the queue.
+            AbandonFrame();
+            throw;
+        }
+
         if (_native is null)
         {
+            _writer.ReleasePins();
             _tracker.Abandon(requeueReleases: false);
+            Info.Render.Errors += _tracker.FrameErrors;
             return;
         }
 
@@ -353,6 +369,8 @@ public partial class WebGPURenderer : IDisposable
         _tracker.Dispose();
         _native?.Dispose();
         _writer.Dispose();
+        TextureReady = null;
+        RedrawRequested = null;
         GC.SuppressFinalize(this);
     }
 
@@ -472,11 +490,29 @@ public partial class WebGPURenderer : IDisposable
         render.OverBudget = (info.Flags & ThreeAbi.InfoOverBudget) != 0;
         Info.Memory.Geometries = info.Geometries;
         Info.Memory.Materials = info.Materials;
+        Info.Memory.Textures = info.Textures;
+        Info.Memory.TextureBytes = (long)info.TextureBytes;
+    }
+
+    /// <summary>Undoes a frame that will not reach the native renderer because something threw before the submit.</summary>
+    private void AbandonFrame()
+    {
+        _writer.ReleasePins();
+        _tracker.Abandon(requeueReleases: true);
     }
 
     private unsafe void Submit(Object3D scene, Camera camera)
     {
-        TestBeforeSubmit?.Invoke(_writer);
+        try
+        {
+            TestBeforeSubmit?.Invoke(_writer);
+        }
+        catch
+        {
+            AbandonFrame();
+            throw;
+        }
+
         ResourceTracker.ResolveUploadPointers(_writer);
         RaviaThreeInfo info = default;
         RaviaThreeFrameDesc desc = default;
@@ -524,9 +560,24 @@ public partial class WebGPURenderer : IDisposable
         desc.InfoOut = (ulong)&info;
         desc.Lights = (ulong)_writer.Lights;
         desc.LightCount = (uint)_writer.LightCount;
+        desc.Textures = (ulong)_writer.Textures;
+        desc.TextureCount = (uint)_writer.TextureCount;
+        desc.MaterialMaps = (ulong)_writer.MaterialMaps;
+        desc.MaterialMapCount = (uint)_writer.MaterialMapCount;
         WriteFog(scene, ref desc);
 
-        ThreeNativeStatus status = _native!.Submit(&desc);
+        ThreeNativeStatus status;
+        try
+        {
+            status = _native!.Submit(&desc);
+        }
+        finally
+        {
+            // Pinned DataTexture arrays and borrowed decoded images are read during the submit only (plan D9).
+            _writer.ReleasePins();
+        }
+
+        Info.Render.Errors += _tracker.FrameErrors;
         if (status != ThreeNativeStatus.Ok)
         {
             _tracker.Abandon(requeueReleases: true);
@@ -545,6 +596,7 @@ public partial class WebGPURenderer : IDisposable
         render.Culled += info.Culled;
         render.Errors += info.Errors;
         ApplyState(in info);
+        ApplyTextureState(in info);
     }
 
     /// <summary>Writes <see cref="Scene.Fog"/> into the frame (plan m10b A9; linear colour, r186 <c>Fog.js</c>).</summary>

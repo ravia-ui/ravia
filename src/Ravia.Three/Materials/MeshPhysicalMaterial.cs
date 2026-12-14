@@ -2,8 +2,10 @@
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
 // Tier-1 subset renders (clearcoat, sheen, specular intensity/colour, ior). Transmission, thickness, attenuation,
-// iridescence, anisotropy and dispersion are stored (Tier 2) but do not render; maps arrive in M10b F2b.
-// Not ported: isMeshPhysicalMaterial, setValues, defines, the *Map / *NormalScale properties.
+// iridescence, anisotropy and dispersion are stored (Tier 2) but do not render. Maps (M10b F2b): clearcoat,
+// clearcoat roughness/normal, sheen colour/roughness, specular intensity/colour render; the Tier-2 maps
+// (anisotropy, iridescence, iridescence thickness, transmission, thickness) are stored only.
+// Not ported: isMeshPhysicalMaterial, setValues, defines.
 
 namespace Ravia.Three;
 
@@ -19,6 +21,19 @@ public class MeshPhysicalMaterial : MeshStandardMaterial
     private float _iridescence;
     private float _anisotropy;
     private float _dispersion;
+    private Texture? _anisotropyMap;
+    private Texture? _clearcoatMap;
+    private Texture? _clearcoatRoughnessMap;
+    private Vector2 _clearcoatNormalScale = new(1, 1);
+    private Texture? _clearcoatNormalMap;
+    private Texture? _iridescenceMap;
+    private Texture? _iridescenceThicknessMap;
+    private Texture? _sheenColorMap;
+    private Texture? _sheenRoughnessMap;
+    private Texture? _transmissionMap;
+    private Texture? _thicknessMap;
+    private Texture? _specularIntensityMap;
+    private Texture? _specularColorMap;
 
     /// <inheritdoc />
     public override string Type => "MeshPhysicalMaterial";
@@ -105,6 +120,129 @@ public class MeshPhysicalMaterial : MeshStandardMaterial
         set => SetFeature(ref _dispersion, value);
     }
 
+    /// <summary>
+    /// Anisotropy map (Tier 2: stored, not sampled) (three.js <c>anisotropyMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? AnisotropyMap
+    {
+        get => _anisotropyMap;
+        set => SetMap(ref _anisotropyMap, value);
+    }
+
+    /// <summary>
+    /// Red channel multiplies the clear coat intensity (non-colour data) (three.js <c>clearcoatMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? ClearcoatMap
+    {
+        get => _clearcoatMap;
+        set => SetMap(ref _clearcoatMap, value);
+    }
+
+    /// <summary>
+    /// Red channel multiplies the clear coat roughness (non-colour data) (three.js <c>clearcoatRoughnessMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? ClearcoatRoughnessMap
+    {
+        get => _clearcoatRoughnessMap;
+        set => SetMap(ref _clearcoatRoughnessMap, value);
+    }
+
+    /// <summary>How much the clear coat normal map affects the clear coat layer, per axis (default (1, 1)). Returned by reference.</summary>
+    public ref Vector2 ClearcoatNormalScale => ref _clearcoatNormalScale;
+
+    /// <summary>
+    /// Tangent-space normal map of the clear coat layer (non-colour data) (three.js <c>clearcoatNormalMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? ClearcoatNormalMap
+    {
+        get => _clearcoatNormalMap;
+        set => SetMap(ref _clearcoatNormalMap, value);
+    }
+
+    /// <summary>
+    /// Iridescence intensity map (Tier 2: stored, not sampled) (three.js <c>iridescenceMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? IridescenceMap
+    {
+        get => _iridescenceMap;
+        set => SetMap(ref _iridescenceMap, value);
+    }
+
+    /// <summary>
+    /// Iridescence thickness map (Tier 2: stored, not sampled) (three.js <c>iridescenceThicknessMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? IridescenceThicknessMap
+    {
+        get => _iridescenceThicknessMap;
+        set => SetMap(ref _iridescenceThicknessMap, value);
+    }
+
+    /// <summary>
+    /// RGB channels multiply the sheen colour (colour data: assign <see cref="ColorSpace.SRGB"/>) (three.js <c>sheenColorMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? SheenColorMap
+    {
+        get => _sheenColorMap;
+        set => SetMap(ref _sheenColorMap, value);
+    }
+
+    /// <summary>
+    /// Alpha channel multiplies the sheen roughness (non-colour data) (three.js <c>sheenRoughnessMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? SheenRoughnessMap
+    {
+        get => _sheenRoughnessMap;
+        set => SetMap(ref _sheenRoughnessMap, value);
+    }
+
+    /// <summary>
+    /// Transmission map (Tier 2: stored, not sampled) (three.js <c>transmissionMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? TransmissionMap
+    {
+        get => _transmissionMap;
+        set => SetMap(ref _transmissionMap, value);
+    }
+
+    /// <summary>
+    /// Thickness map (Tier 2: stored, not sampled) (three.js <c>thicknessMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? ThicknessMap
+    {
+        get => _thicknessMap;
+        set => SetMap(ref _thicknessMap, value);
+    }
+
+    /// <summary>
+    /// Alpha channel multiplies the specular intensity (non-colour data) (three.js <c>specularIntensityMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? SpecularIntensityMap
+    {
+        get => _specularIntensityMap;
+        set => SetMap(ref _specularIntensityMap, value);
+    }
+
+    /// <summary>
+    /// RGB channels multiply the specular colour (colour data: assign <see cref="ColorSpace.SRGB"/>) (three.js <c>specularColorMap</c>; default <see langword="null"/>). Copied by reference; the material never
+    /// disposes it. Setting or clearing it bumps <see cref="Material.Version"/>.
+    /// </summary>
+    public Texture? SpecularColorMap
+    {
+        get => _specularColorMap;
+        set => SetMap(ref _specularColorMap, value);
+    }
+
     /// <inheritdoc />
     public override Material Copy(Material source)
     {
@@ -128,6 +266,19 @@ public class MeshPhysicalMaterial : MeshStandardMaterial
             Anisotropy = m.Anisotropy;
             AnisotropyRotation = m.AnisotropyRotation;
             Dispersion = m.Dispersion;
+            AnisotropyMap = m.AnisotropyMap;
+            ClearcoatMap = m.ClearcoatMap;
+            ClearcoatRoughnessMap = m.ClearcoatRoughnessMap;
+            _clearcoatNormalScale = m._clearcoatNormalScale;
+            ClearcoatNormalMap = m.ClearcoatNormalMap;
+            IridescenceMap = m.IridescenceMap;
+            IridescenceThicknessMap = m.IridescenceThicknessMap;
+            SheenColorMap = m.SheenColorMap;
+            SheenRoughnessMap = m.SheenRoughnessMap;
+            TransmissionMap = m.TransmissionMap;
+            ThicknessMap = m.ThicknessMap;
+            SpecularIntensityMap = m.SpecularIntensityMap;
+            SpecularColorMap = m.SpecularColorMap;
         }
 
         return this;

@@ -27,8 +27,8 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
     - [x] **`F1b-2`** — Demand frame loop, F3 ladder, lifetime, `MeshDepthMaterial`, stress sample, iOS/Android, T2 size, idle CPU, Learn snippets + docfx (`lane/f-m10a-b2`) — committed on `main` as `214323b` 2026-12-13
   - [x] **`F1c`** — declarative layer (`<ThreeCanvas>`, R3F basic), gallery, Learn snippets (`lane/f-m10a-c`) — committed on `main` as `5b31c9d` 2026-12-13
 - [ ] **`F2` — `M10b` Lights, PBR, textures, shadows & environment** (`lane/f-m10b`) — split into four steps (L1); plan `m10b-three-lights-pbr-shadows.plan.md`
-  - [ ] **`F2a`** — lights, lit materials, fog, tone mapping, declarative elements, `LightsMaterials` route, Learn page — implemented and reviewed 2026-12-14; awaiting Approval 1
-  - [ ] **`F2b`** — textures, UVs, Tier-1 maps, loaders, bounded texture cache
+  - [x] **`F2a`** — lights, lit materials, fog, tone mapping, declarative elements, `LightsMaterials` route, Learn page (`lane/f-m10b`) — committed on `main` as `47f9919` 2026-12-14 (both approvals)
+  - [ ] **`F2b`** — textures, UVs, Tier-1 maps, loaders, bounded texture cache (`lane/f-m10b-b`) — implemented 2026-12-14 (delta Revision 5): lane gates green, macOS/iOS Sim/Android Emu runs done, review clear; awaiting landing approval
   - [ ] **`F2c`** — shadow maps, physical Android perf gate
   - [ ] **`F2d`** — PMREM/HDR environments, `CanvasTexture`/`VideoTexture`, M10b close-out
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
@@ -63,7 +63,7 @@ Agents never squash onto `main`, commit on `main`, or push without the matching 
 |---|---|---|
 | `F0a` / `F0b` | `.worktrees/lane-f` | `lane/f-m10-0` / `lane/f-m10-0b` |
 | `F1a` / `F1b-1` / `F1b-2` / `F1c` | `.worktrees/lane-f` | `lane/f-m10a` / `lane/f-m10a-b` / `lane/f-m10a-b2` / `lane/f-m10a-c` |
-| `F2` | `.worktrees/lane-f` | `lane/f-m10b` |
+| `F2a` / `F2b` / `F2c` / `F2d` | `.worktrees/lane-f` | `lane/f-m10b` / `lane/f-m10b-b` / `lane/f-m10b-c` / `lane/f-m10b-d` |
 | `F3a` | `.worktrees/lane-f` | `lane/f-m10c` |
 | `F3b` (parallel) | `.worktrees/lane-f2` | `lane/f-m10d` |
 | `F4` / `F5` / `F6` / `F7` | `.worktrees/lane-f` | `lane/f-m10e` / `lane/f-m10f` / `lane/f-m10g` / `lane/f-m10h` |

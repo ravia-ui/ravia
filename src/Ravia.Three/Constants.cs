@@ -142,3 +142,142 @@ public enum BufferUsage
     /// <summary>Specified once by reading from the API, used a few times for drawing (three.js <c>StreamCopyUsage = 35042</c>).</summary>
     StreamCopy = 35042,
 }
+
+/// <summary>The type of a normal map (three.js <c>TangentSpaceNormalMap</c>/<c>ObjectSpaceNormalMap</c>).</summary>
+public enum NormalMapType
+{
+    /// <summary>Tangent-space normal map, the default (three.js <c>TangentSpaceNormalMap = 0</c>).</summary>
+    TangentSpace = 0,
+
+    /// <summary>
+    /// Object-space normal map (three.js <c>ObjectSpaceNormalMap = 1</c>). Stored; renders as tangent space and counts
+    /// one error (plan m10b F2b non-goal).
+    /// </summary>
+    ObjectSpace = 1,
+}
+
+/// <summary>
+/// three.js r186 numeric texture constants (<c>src/constants.js</c>) under their three.js names, for
+/// <see cref="Texture"/> mapping, wrapping, filter, format and type properties (which are <see cref="int"/>, like
+/// three.js), plus aliases of the colour-space and normal-map-type enums. Values are identical to three.js, so
+/// scenes ported from JavaScript keep their numbers.
+/// </summary>
+public static class ThreeConstants
+{
+    /// <summary>Standard UV mapping, the default (three.js <c>UVMapping = 300</c>).</summary>
+    public const int UVMapping = 300;
+
+    /// <summary>Cube reflection mapping (three.js <c>CubeReflectionMapping = 301</c>; stored, environment maps arrive in F2d).</summary>
+    public const int CubeReflectionMapping = 301;
+
+    /// <summary>Cube refraction mapping (three.js <c>CubeRefractionMapping = 302</c>; stored).</summary>
+    public const int CubeRefractionMapping = 302;
+
+    /// <summary>Equirectangular reflection mapping (three.js <c>EquirectangularReflectionMapping = 303</c>; stored).</summary>
+    public const int EquirectangularReflectionMapping = 303;
+
+    /// <summary>Equirectangular refraction mapping (three.js <c>EquirectangularRefractionMapping = 304</c>; stored).</summary>
+    public const int EquirectangularRefractionMapping = 304;
+
+    /// <summary>PMREM cube-UV reflection mapping (three.js <c>CubeUVReflectionMapping = 306</c>; stored).</summary>
+    public const int CubeUVReflectionMapping = 306;
+
+    /// <summary>The texture repeats to infinity (three.js <c>RepeatWrapping = 1000</c>).</summary>
+    public const int RepeatWrapping = 1000;
+
+    /// <summary>The last texel stretches to the edge of the mesh, the default (three.js <c>ClampToEdgeWrapping = 1001</c>).</summary>
+    public const int ClampToEdgeWrapping = 1001;
+
+    /// <summary>The texture repeats, mirrored on every repeat (three.js <c>MirroredRepeatWrapping = 1002</c>).</summary>
+    public const int MirroredRepeatWrapping = 1002;
+
+    /// <summary>Nearest-texel sampling (three.js <c>NearestFilter = 1003</c>).</summary>
+    public const int NearestFilter = 1003;
+
+    /// <summary>Nearest texel of the nearest mip level (three.js <c>NearestMipmapNearestFilter = 1004</c>).</summary>
+    public const int NearestMipmapNearestFilter = 1004;
+
+    /// <summary>Nearest texel, blended between the two nearest mip levels (three.js <c>NearestMipmapLinearFilter = 1005</c>).</summary>
+    public const int NearestMipmapLinearFilter = 1005;
+
+    /// <summary>Bilinear sampling (three.js <c>LinearFilter = 1006</c>).</summary>
+    public const int LinearFilter = 1006;
+
+    /// <summary>Bilinear sampling of the nearest mip level (three.js <c>LinearMipmapNearestFilter = 1007</c>).</summary>
+    public const int LinearMipmapNearestFilter = 1007;
+
+    /// <summary>Trilinear sampling, the default minification filter (three.js <c>LinearMipmapLinearFilter = 1008</c>).</summary>
+    public const int LinearMipmapLinearFilter = 1008;
+
+    /// <summary>8-bit unsigned texel components (three.js <c>UnsignedByteType = 1009</c>).</summary>
+    public const int UnsignedByteType = 1009;
+
+    /// <summary>8-bit signed components (three.js <c>ByteType = 1010</c>; not supported by the renderer).</summary>
+    public const int ByteType = 1010;
+
+    /// <summary>16-bit signed components (three.js <c>ShortType = 1011</c>; not supported by the renderer).</summary>
+    public const int ShortType = 1011;
+
+    /// <summary>16-bit unsigned components (three.js <c>UnsignedShortType = 1012</c>; not supported by the renderer).</summary>
+    public const int UnsignedShortType = 1012;
+
+    /// <summary>32-bit signed components (three.js <c>IntType = 1013</c>; not supported by the renderer).</summary>
+    public const int IntType = 1013;
+
+    /// <summary>32-bit unsigned components (three.js <c>UnsignedIntType = 1014</c>; not supported by the renderer).</summary>
+    public const int UnsignedIntType = 1014;
+
+    /// <summary>32-bit float components (three.js <c>FloatType = 1015</c>; uploaded as 16-bit float, plan m10b F2b D3).</summary>
+    public const int FloatType = 1015;
+
+    /// <summary>16-bit float components (three.js <c>HalfFloatType = 1016</c>).</summary>
+    public const int HalfFloatType = 1016;
+
+    /// <summary>Alpha-only format (three.js <c>AlphaFormat = 1021</c>; not supported by the renderer).</summary>
+    public const int AlphaFormat = 1021;
+
+    /// <summary>RGB format (three.js <c>RGBFormat = 1022</c>; not supported by the renderer).</summary>
+    public const int RGBFormat = 1022;
+
+    /// <summary>RGBA format, the default (three.js <c>RGBAFormat = 1023</c>).</summary>
+    public const int RGBAFormat = 1023;
+
+    /// <summary>Depth format (three.js <c>DepthFormat = 1026</c>; depth textures arrive in F2c).</summary>
+    public const int DepthFormat = 1026;
+
+    /// <summary>Depth-stencil format (three.js <c>DepthStencilFormat = 1027</c>).</summary>
+    public const int DepthStencilFormat = 1027;
+
+    /// <summary>Single red channel (three.js <c>RedFormat = 1028</c>).</summary>
+    public const int RedFormat = 1028;
+
+    /// <summary>Single red integer channel (three.js <c>RedIntegerFormat = 1029</c>; not supported by the renderer).</summary>
+    public const int RedIntegerFormat = 1029;
+
+    /// <summary>Red and green channels (three.js <c>RGFormat = 1030</c>).</summary>
+    public const int RGFormat = 1030;
+
+    /// <summary>Red and green integer channels (three.js <c>RGIntegerFormat = 1031</c>; not supported by the renderer).</summary>
+    public const int RGIntegerFormat = 1031;
+
+    /// <summary>RGB integer channels (three.js <c>RGBIntegerFormat = 1032</c>; not supported by the renderer).</summary>
+    public const int RGBIntegerFormat = 1032;
+
+    /// <summary>RGBA integer channels (three.js <c>RGBAIntegerFormat = 1033</c>; not supported by the renderer).</summary>
+    public const int RGBAIntegerFormat = 1033;
+
+    /// <summary>No colour space: data is used as is, the <see cref="Texture"/> default (three.js <c>NoColorSpace = ''</c>).</summary>
+    public const ColorSpace NoColorSpace = ColorSpace.NoColorSpace;
+
+    /// <summary>sRGB: colour textures are decoded to linear when sampled (three.js <c>SRGBColorSpace = 'srgb'</c>).</summary>
+    public const ColorSpace SRGBColorSpace = ColorSpace.SRGB;
+
+    /// <summary>Linear sRGB (three.js <c>LinearSRGBColorSpace = 'srgb-linear'</c>).</summary>
+    public const ColorSpace LinearSRGBColorSpace = ColorSpace.LinearSRGB;
+
+    /// <summary>Tangent-space normal map (three.js <c>TangentSpaceNormalMap = 0</c>).</summary>
+    public const NormalMapType TangentSpaceNormalMap = NormalMapType.TangentSpace;
+
+    /// <summary>Object-space normal map (three.js <c>ObjectSpaceNormalMap = 1</c>).</summary>
+    public const NormalMapType ObjectSpaceNormalMap = NormalMapType.ObjectSpace;
+}

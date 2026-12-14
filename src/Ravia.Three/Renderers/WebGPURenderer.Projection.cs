@@ -61,6 +61,7 @@ public partial class WebGPURenderer
         MaterialSlot materialSlot = _tracker.GetMaterialSlot(material);
         record.Slot = materialSlot.Id;
         _tracker.PrepareMaterial(materialSlot, in record, _writer);
+        MaterialMapsBuilder.Prepare(material, materialSlot, _tracker, _writer);
 
         if (geometry.BoundingSphere is null)
         {

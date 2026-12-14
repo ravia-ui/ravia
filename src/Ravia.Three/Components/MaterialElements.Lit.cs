@@ -7,7 +7,7 @@ namespace Ravia.Three.Components;
 /// materials, r186 <c>PhysicalLightingModel</c>).
 /// </summary>
 /// <typeparam name="TMaterial">The material class.</typeparam>
-public abstract class StandardMaterialElement<TMaterial> : MaterialElement<TMaterial>
+public abstract partial class StandardMaterialElement<TMaterial> : MaterialElement<TMaterial>
     where TMaterial : THREE.MeshStandardMaterial, new()
 {
     private Color? _color;
@@ -121,7 +121,7 @@ public abstract class StandardMaterialElement<TMaterial> : MaterialElement<TMate
 }
 
 /// <summary><c>&lt;MeshLambertMaterial&gt;</c> (R3F <c>&lt;meshLambertMaterial&gt;</c>): diffuse-only lighting, per fragment.</summary>
-public sealed class MeshLambertMaterial : MaterialElement<THREE.MeshLambertMaterial>
+public sealed partial class MeshLambertMaterial : MaterialElement<THREE.MeshLambertMaterial>
 {
     private Color? _color;
     private Color? _emissive;
@@ -198,7 +198,7 @@ public sealed class MeshLambertMaterial : MaterialElement<THREE.MeshLambertMater
 }
 
 /// <summary><c>&lt;MeshPhongMaterial&gt;</c> (R3F <c>&lt;meshPhongMaterial&gt;</c>): Blinn-Phong specular highlights.</summary>
-public sealed class MeshPhongMaterial : MaterialElement<THREE.MeshPhongMaterial>
+public sealed partial class MeshPhongMaterial : MaterialElement<THREE.MeshPhongMaterial>
 {
     private Color? _color;
     private Color? _emissive;
@@ -297,7 +297,7 @@ public sealed class MeshPhongMaterial : MaterialElement<THREE.MeshPhongMaterial>
 }
 
 /// <summary><c>&lt;MeshStandardMaterial&gt;</c> (R3F <c>&lt;meshStandardMaterial&gt;</c>): metalness/roughness physically based shading.</summary>
-public sealed class MeshStandardMaterial : StandardMaterialElement<THREE.MeshStandardMaterial>
+public sealed partial class MeshStandardMaterial : StandardMaterialElement<THREE.MeshStandardMaterial>
 {
 }
 
@@ -305,7 +305,7 @@ public sealed class MeshStandardMaterial : StandardMaterialElement<THREE.MeshSta
 /// <c>&lt;MeshPhysicalMaterial&gt;</c> (R3F <c>&lt;meshPhysicalMaterial&gt;</c>): standard plus clearcoat, sheen, specular and
 /// ior; transmission, iridescence, anisotropy and dispersion are stored but not rendered yet.
 /// </summary>
-public sealed class MeshPhysicalMaterial : StandardMaterialElement<THREE.MeshPhysicalMaterial>
+public sealed partial class MeshPhysicalMaterial : StandardMaterialElement<THREE.MeshPhysicalMaterial>
 {
     private float? _clearcoat;
     private float? _clearcoatRoughness;
@@ -514,7 +514,7 @@ public sealed class MeshPhysicalMaterial : StandardMaterialElement<THREE.MeshPhy
 }
 
 /// <summary><c>&lt;MeshToonMaterial&gt;</c> (R3F <c>&lt;meshToonMaterial&gt;</c>): two-tone cel shading.</summary>
-public sealed class MeshToonMaterial : MaterialElement<THREE.MeshToonMaterial>
+public sealed partial class MeshToonMaterial : MaterialElement<THREE.MeshToonMaterial>
 {
     private Color? _color;
     private Color? _emissive;
@@ -580,7 +580,7 @@ public sealed class MeshToonMaterial : MaterialElement<THREE.MeshToonMaterial>
 }
 
 /// <summary><c>&lt;MeshMatcapMaterial&gt;</c> (R3F <c>&lt;meshMatcapMaterial&gt;</c>): unlit, shaded by the view-space normal (no matcap texture until <c>F2b</c>).</summary>
-public sealed class MeshMatcapMaterial : MaterialElement<THREE.MeshMatcapMaterial>
+public sealed partial class MeshMatcapMaterial : MaterialElement<THREE.MeshMatcapMaterial>
 {
     private Color? _color;
     private bool? _wireframe;

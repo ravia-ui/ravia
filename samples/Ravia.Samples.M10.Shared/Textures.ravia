@@ -1,0 +1,62 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<Col Class="w-full h-full bg-app p-4 gap-3" AriaLabel="Ravia.Three textures">
+    <Text Class="text-xl font-bold text-primary">Textures (M10b F2b)</Text>
+    <Row Class="gap-2 flex-wrap">
+        <Button OnClick="ToggleAnimate" TestId="tex-animate" Class="@(_animate ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">@(_animate ? "Stop" : "Animate")</Button>
+        <Button OnClick="NextWrapS" TestId="tex-wrap-s" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"WrapS: {WrapNames[_wrapS]}")</Button>
+        <Button OnClick="NextWrapT" TestId="tex-wrap-t" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"WrapT: {WrapNames[_wrapT]}")</Button>
+        <Button OnClick="NextMinFilter" TestId="tex-min-filter" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"MinFilter: {FilterNames[_minFilter]}")</Button>
+        <Button OnClick="NextRepeat" TestId="tex-repeat" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"Repeat {Repeat:0}×")</Button>
+        <Button OnClick="NextAlphaTest" TestId="tex-alpha-test" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@($"AlphaTest {AlphaTest:0.00}")</Button>
+        <Button OnClick="Purge" TestId="tex-purge" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">Purge textures</Button>
+    </Row>
+    <Text Class="text-xs text-secondary" TestId="tex-status">@Status</Text>
+    <Text Class="text-xs text-primary" TestId="tex-stats">@Stats</Text>
+    <ThreeCanvas @ref="Canvas" Camera="@(new() { Position = (0, 0, 8.5f), Fov = 45 })" FrameLoop="@Loop" OnCreated="Created" Background="@Backdrop" TestId="tex-canvas" Class="flex-1 min-h-[160px] rounded-lg overflow-hidden">
+        <AmbientLight Intensity="0.35" />
+        <HemisphereLight Color="@Sky" GroundColor="@Ground" Intensity="0.6" />
+        <DirectionalLight Position="@((3, 4, 5))" Intensity="2.5" />
+
+        @* Standard: sRGB colour map + tangent-space normal map + packed ORM (R ao, G roughness, B metalness). *@
+        <Mesh Position="@((-2.6f, 1.15f, 0))" OnFrame="Spin">
+            <SphereGeometry Args="@(0.9f, 64, 32)" />
+            <MeshStandardMaterial Map="@_grid" NormalMap="@_normal" NormalScale="@((0.8f, 0.8f))"
+                                  RoughnessMap="@_orm" MetalnessMap="@_orm" Metalness="0.5" AoMap="@_orm" AoMapIntensity="1" />
+        </Mesh>
+
+        @* Phong: specular map (red channel) + bump map, with an emissive map lighting the dots. *@
+        <Mesh Position="@((0, 1.15f, 0))" OnFrame="Spin">
+            <BoxGeometry Args="@(1.3f, 1.3f, 1.3f)" />
+            <MeshPhongMaterial Map="@_grid" SpecularMap="@_rings" Specular="@Grey" Shininess="60"
+                               BumpMap="@_height" BumpScale="4" EmissiveMap="@_dots" Emissive="@Glow" />
+        </Mesh>
+
+        @* Toon: a 3-texel DataTexture as the gradient (NearestFilter, so the bands stay hard). *@
+        <Mesh Position="@((2.6f, 1.15f, 0))" OnFrame="Spin">
+            <TorusGeometry Args="@(0.6f, 0.25f, 24, 64)" />
+            <MeshToonMaterial Color="@ToonBlue" GradientMap="@_gradient" />
+        </Mesh>
+
+        @* Matcap: lit entirely by the sRGB matcap image. *@
+        <Mesh Position="@((-2.6f, -1.25f, 0))" OnFrame="Spin">
+            <TorusKnotGeometry Args="@(0.5f, 0.18f, 128, 16)" />
+            <MeshMatcapMaterial Matcap="@_matcap" />
+        </Mesh>
+
+        @* UV transform, wrap and filter demo: its own texture (the buttons change WrapS/T, MinFilter, Repeat). *@
+        <Mesh Position="@((0, -1.25f, 0))" Rotation="@((-1.05f, 0, 0))" OnFrame="Scroll">
+            <PlaneGeometry Args="@(2.2f, 2.2f)" />
+            <MeshBasicMaterial Map="@_uvDemo" Side="@THREE.Side.Double" />
+        </Mesh>
+
+        @* Alpha map (the grey levels of a checker) cut by AlphaTest. *@
+        <Mesh Position="@((2.6f, -1.25f, 0))" Rotation="@((0, -0.4f, 0))">
+            <PlaneGeometry Args="@(1.8f, 1.8f)" />
+            <MeshLambertMaterial Color="@Orange" AlphaMap="@_checker" AlphaTest="@AlphaTest" Side="@THREE.Side.Double" />
+        </Mesh>
+    </ThreeCanvas>
+</Col>

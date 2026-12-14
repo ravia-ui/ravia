@@ -7,7 +7,9 @@
   "type": "module",
   "scripts": {
     "fixtures": "node dump-fixtures.mjs",
-    "goldens": "node render-goldens.mjs"
+    "goldens": "node render-goldens.mjs",
+    "textures": "node make-textures.mjs",
+    "textures:check": "node make-textures.mjs --check"
   },
   "dependencies": {
     "puppeteer-core": "26.1.0",
