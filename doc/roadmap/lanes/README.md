@@ -29,7 +29,8 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 | **Wave 3B.3 (`M8` Billing/Push/Profilers + `M11a.1`)** | ✅ Done | — | **`B4` (`M11a.1`)** `@page` Typed Router, `Routes.*` & `RAV061` (`fbe8df2`) ✅ | — | **`D3b`** `Ravia.Billing` + `Push` + Android `.aar` Auto-Build (`fbe8df2`) ✅ | **`E3b`** IDE Profilers, On-Device `#if DEBUG` Dev Menu / `0 B GC` Perf Pill, `learn/llms.txt`, `analyze-size` & OS Dialog E2E (`fbe8df2`) ✅ |
 | **Wave 4A (`M8` Close `D3c` + `M11` Expo DX — Part 1)** | ✅ Done | **`A4` (`M11d`)** Zero-GC `<Image ThumbHash BlurHash TransitionMs>` (`e4d1340`) ✅ | — | — | **`D3c`** `IRestorationState`, `IBackgroundTasks`, `RaviaView`, Android `MediaSession`, Sentry hook (`e4d1340`, closes `M8`) ✅ | **`E4a` (`M11b`)** Zero-`Platforms/` CNG & `<RaviaPermission>` / `<RaviaDeepLink>` (`RAV060`) (`e4d1340`) ✅ |
 | **Wave 4B (`M11` Expo DX — Part 2)** | ✅ Done | — | **`B5` (`M11e.1`)** `[RaviaNativeModule]` Swift/Kotlin Marshal & Stub Codegen (`23cd3cb`) ✅ | **`C4` (`M11a.2`)** `<Link>`/`<NavLink>` & `UseUniversalLinks()` (`23cd3cb`) ✅ | **`D4a` (`M11c`)** `Ravia.WebView` v1.1 (`ravia-asset://`, 1-shot occlusion snapshot & `JsonTypeInfo<T>` RPC, `23cd3cb`) ✅ | — |
-| **Wave 4C (`M11` Expo DX — Part 3)** | 🎯 **Next** | — | — | — | **`D4b` (`M11e.2`)** SwiftUI/Compose `NativeViewAdapter<TProps>` → then **`D4c` (`M11g`)** Opt-in `Ravia.Sqlite` & App-Groups | **`E4b` (`M11f`)** `ravia add`, `ravia package ios\|android`, `.well-known`, `ravia plugin codegen` & LAN Wi-Fi QR Pairing |
+| **Wave 4C (`M11` Expo DX — Part 3)** | ✅ Done | — | — | — | **`D4b` (`M11e.2`)** SwiftUI/Compose `NativeViewAdapter<TProps>` (`c38e345`) ✅ | **`E4b` (`M11f`)** `ravia add`, `ravia package ios\|android`, `.well-known`, `ravia plugin codegen` & LAN Wi-Fi QR Pairing (`c38e345`) ✅ |
+| **Wave 4D (`M11` Close-Out)** | ✅ Done | — | — | — | **`D4c` (`M11g`)** Opt-in NativeAOT `Ravia.Sqlite` (`[RaviaSqlRow]` + `IRaviaObservable`) & `IAppDirectories.GetSharedContainerPath` (`c722866`, closes `M11`) ✅ | — |
 | **Wave 5 (`M9`, Hardware-Gated)** | ⬜ Deferred | DirectWrite & Fontconfig Fallback Hooks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 & **`M9b`** Linux Wayland/Vulkan Hosts | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets |
 
 ---
@@ -39,9 +40,9 @@ This directory coordinates **2–3 concurrent AI agents working simultaneously o
 Create isolated worktrees inside `.worktrees/` (gitignored, sharing `.git` with `0 B` repo duplication and keeping all files inside this workspace):
 
 ```bash
-# Next up — Spin up Wave 4C (D4b + E4b in parallel, then D4c to close M11):
-make worktree-add LANE=d BRANCH=lane/d-w4b
-make worktree-add LANE=e BRANCH=lane/e-w4b
+# All Lanes A–E Waves 1–4D (M6d, M7, M8, M11) are complete!
+# Example when launching future waves (e.g., Wave 5 M9 Windows/Linux hosts once hardware is ready):
+make worktree-add LANE=d BRANCH=lane/d-w5
 ```
 
 Open a separate Antigravity session in each `.worktrees/lane-<x>` folder (or run `/teamwork` assigning one worker per lane) and paste the corresponding **Wave Prompt** from that lane's markdown file:
