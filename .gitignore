@@ -61,6 +61,7 @@ temp/
 .worktrees/
 .nuget/
 .local/
+/Library/
 
 doc/plans
 doc/plans/**/*
