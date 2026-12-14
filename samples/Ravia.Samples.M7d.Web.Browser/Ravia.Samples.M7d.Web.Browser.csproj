@@ -10,9 +10,14 @@
   </PropertyGroup>
 
   <Import Project="../../src/Ravia.Compiler/buildTransitive/Ravia.Compiler.props" />
+  <Import Project="../../src/Ravia.Web/buildTransitive/Ravia.Web.props" />
+  <Import Project="../../src/Ravia.Web/buildTransitive/Ravia.Web.targets" />
+  <Import Project="../../src/Ravia.WebGpu/buildTransitive/Ravia.WebGpu.targets" />
 
   <ItemGroup>
     <Compile Include="../Ravia.Samples.M7d.Web/WebMediaAdapters.cs" Link="WebMediaAdapters.cs" />
+    <Compile Include="../Ravia.Samples.M7d.Web/Showcases/*.ravia.cs" Link="Showcases/%(Filename)%(Extension)" />
+    <AdditionalFiles Include="../Ravia.Samples.M7d.Web/Showcases/*.ravia" Link="Showcases/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,56 +33,4 @@
                       ReferenceOutputAssembly="false"
                       GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
   </ItemGroup>
-
-  <ItemGroup>
-    <StaticWebAssetContentTypeMapping Include="text/plain" Pattern="*.wgsl" Priority="0" />
-  </ItemGroup>
-
-  <Target Name="_AddRaviaWebStaticAssets"
-          BeforeTargets="ResolveProjectStaticWebAssets"
-          DependsOnTargets="ResolveStaticWebAssetsConfiguration">
-    <PropertyGroup>
-      <_RaviaWebWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../src/Ravia.Web/wwwroot/'))</_RaviaWebWwwroot>
-      <_RaviaWebGpuWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../src/Ravia.WebGpu/wwwroot/'))</_RaviaWebGpuWwwroot>
-    </PropertyGroup>
-    <ItemGroup>
-      <_RaviaWebFiles Include="$(_RaviaWebWwwroot)ravia-web.js" RelativePath="_content/Ravia.Web/ravia-web.js" />
-      <_RaviaWebFiles Include="$(_RaviaWebWwwroot)ravia-web.css" RelativePath="_content/Ravia.Web/ravia-web.css" />
-      <_RaviaWebFiles Include="$(_RaviaWebWwwroot)ravia-bridges.js" RelativePath="_content/Ravia.Web/ravia-bridges.js" />
-      <_RaviaWebGpuFiles Include="$(_RaviaWebGpuWwwroot)ravia-webgpu.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu.js" />
-      <_RaviaWebGpuFiles Include="$(_RaviaWebGpuWwwroot)ravia-primitives.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-primitives.wgsl" />
-    </ItemGroup>
-
-    <DefineStaticWebAssets
-      CandidateAssets="@(_RaviaWebFiles)"
-      FingerprintCandidates="false"
-      SourceType="Computed"
-      SourceId="$(PackageId)"
-      AssetKind="All"
-      AssetMode="All"
-      AssetRole="Primary"
-      CopyToOutputDirectory="Never"
-      CopyToPublishDirectory="PreserveNewest"
-      ContentRoot="$(_RaviaWebWwwroot)"
-      BasePath="$(StaticWebAssetBasePath)">
-      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
-      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
-    </DefineStaticWebAssets>
-
-    <DefineStaticWebAssets
-      CandidateAssets="@(_RaviaWebGpuFiles)"
-      FingerprintCandidates="false"
-      SourceType="Computed"
-      SourceId="$(PackageId)"
-      AssetKind="All"
-      AssetMode="All"
-      AssetRole="Primary"
-      CopyToOutputDirectory="Never"
-      CopyToPublishDirectory="PreserveNewest"
-      ContentRoot="$(_RaviaWebGpuWwwroot)"
-      BasePath="$(StaticWebAssetBasePath)">
-      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
-      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
-    </DefineStaticWebAssets>
-  </Target>
 </Project>

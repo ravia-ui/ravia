@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–4 (`A1`–`A4` / `M11d`) Complete — next: **`M12` Production Web Wave 5A (`A5a`) & Wave 5B (`A5b`)** |
-| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, and this file |
-| **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
+| **Status** | ✅ Waves 1–5A (`A1`–`A5a` / `M12a.1`) Complete — next: **`M12` Production Web Wave 5B (`A5b`)** |
+| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, and this file |
+| **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
 ---
@@ -27,12 +27,19 @@
 - [x] **Wave 4 (`A4` — `M11d`): Zero-GC `<Image>` `ThumbHash` / `BlurHash` Placeholders & First-Load Cross-Fade (`TransitionMs`)**
   - Add optional `ThumbHash`, `BlurHash`, and `TransitionMs` parameters to `<Image>` (`src/Ravia/Images/`, `ImageSlotTable`, `FrameBuilderState.Images.cs`) with **`0` `ElementNode` C-ABI struct size growth** (`ElementNode == 256 B` preserved).
   - Decode 28-byte `ThumbHash` / `BlurHash` strings directly into `stackalloc byte[32 * 32 * 4]` (< 50 µs, `0 B` GC) uploaded once per slot into `ImageCacheManager` via `ravia_image_upload_rgba8`, and drive an `AnimationPool` GPU cross-fade strictly when an async load transitions from `Loading` → `Ready` (skipping fade on synchronous warm LRU cache hits).
-- [ ] **Wave 5A (`A5a` — `M12a.1`): `Ravia.WebGpu` Real Glyph/Emoji Atlas, `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` Upload & Full Layout/Shader Parity**
+- [x] **Wave 5A (`A5a` — `M12a.1`): `Ravia.WebGpu` Real Glyph/Emoji Atlas, `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` Upload & Full Layout/Shader Parity**
   - Replace the 1×1 fallback textures bound to `binding(2)` (glyph atlas), `binding(4)` (image shelf), `binding(6)` (emoji atlas), and `group(1) binding(0)` (standalone image) in `src/Ravia.WebGpu/` (`ravia-webgpu.js`, `IWebGpuBackend.cs`, `WebGpuInstanceEmitter.cs`) with real `OffscreenCanvas` OS-shaped HiDPI glyph/emoji rasterization and `createImageBitmap` → `copyExternalImageToTexture` bounded LRU image slots (`0 B` steady-state C# GC).
   - Expand `WebGpuFlexLayout` & `WebGpuInstanceEmitter` for CSS Grid (`grid-cols-*`), `FlexWrap`, `ScrollView` clipping/offsets, `AspectRatio`, gradients, transforms, opacity, and reduced-transparency `BackdropFilter` degradation.
 - [ ] **Wave 5B (`A5b` — `M12a.2`): `Ravia.WebGpu` 2D `<Canvas>` Vector Draw-List, Full `<canvas>` Input/IME & Lifecycle Recovery**
   - Render 2D `<Canvas>` draw-list commands (`CanvasPath`, strokes, fills, gradients, `DrawText`) in `Ravia.WebGpu`.
   - Wire wheel/touch scroll physics, pointer capture/drag/pinch, keyboard focus + hidden `<input>`/`<textarea>` browser IME overlay for `<TextInput>`/`<TextArea>`, CSS cursors, `device.lost` recovery, and `document.visibilitychange` background VRAM purge (`0.0%` idle CPU).
+- [ ] **Wave 6A (`A6a` — `M13a.1`): Native WGSL Liquid/Fluted Glass Refraction, Mesh Gradients, Procedural FX, 2.5D SDF Light Pass, `<GpuViewport>` Compute & Apple EDR *(after `M12` + `Pre-Wave-6 Sync`)***
+  - Upgrade `blur_kawase.wgsl` (`fs_backdrop_composite`) with analytical rounded-box SDF bezel refraction (`∇sd_rounded_box`), optional 3-tap chromatic dispersion, 1D sinusoidal fluted-glass displacement, Fresnel bevel rim speculars, and IGN/blue-noise grain (`0` extra passes/VRAM beyond `BackdropBlur`; degrades cleanly under `FramePacketFlags.ReducedTransparency`).
+  - Add 2D Coons/bilinear Mesh Gradients (`O(1)` theme-aware), 8-bit anti-banding Dither & Film Grain, analytic Gaussian Inner Shadows, and instanced Shimmer / SDF Border-Beam to `primitives.wgsl` (`0` `ElementNode`/`NodeEffectExt` ABI growth).
+  - Add deterministic `(TimeSeconds, Seed)` `rune-fx`-class procedural WGSL shaders (`fx_pass.rs`: *Liquid Metal*, *Aurora*, *Metaballs*, *Voronoi*, *Swirl*, *Waves*, *Halftone*, *Plastic*, *Neon Heat Glow*, *Pulses*, *Electric*, *Fire*, *Sparkles*) and scoped 2.5D SDF sphere-tracing (`light_pass.rs`, up to `64`–`128` occluder slabs & `8` lights).
+  - Add `<GpuViewport>` WGSL Compute (`CreateComputePipeline`, `GpuBufferUsage.Storage`, `DispatchCompute`) in `ravia_native` + `Ravia.Gpu` (`GpuViewportRenderContext`) and opt-in Apple Metal `Rgba16Float` EDR surface support (`surface.rs`), showcased in `samples/Ravia.Samples.M3a/`.
+- [ ] **Wave 6B (`A6b` — `M13a.2`): `Ravia.WebGpu` Liquid Glass, Procedural FX, `<LightScene>` & Compute WGSL Parity *(depends on `A6a`)***
+  - Port segmented Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, `Ravia.Fx` procedural WGSL passes, scoped 2.5D SDF `<LightScene>`, and WebGPU compute viewport dispatch into `src/Ravia.WebGpu/`, and add a `visual-fx-glass-light` scenario group to `make verify-web-parity`.
 
 ---
 
@@ -115,7 +122,7 @@ Mandatory Multi-Model Workflow (Wave 4 — Slice A4 / M11d: Zero-GC `<Image>` Th
 You are working as the **Lane A (WebGPU Engine & Graphics)** agent in `.worktrees/lane-a` (`A1`–`A4` are merged on `main`). Sibling lanes `B6a` (`src/Ravia.Compiler/`, `src/Ravia.Web/Rendering/`) and `D5a` (`src/Ravia.Web/Bridges/`) may run concurrently; independent `Lane F` (`M10`) and separate `M9` (Windows/Linux) are non-blockers.
 
 Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m12.md` (`W1`), `src/Ravia.WebGpu/`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
-Strict Boundaries: edit ONLY `src/Ravia.WebGpu/`, `tests/Ravia.Web.Tests/LaneAW5a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW5aSnippets.cs`, and this file. Do NOT edit `src/Ravia.Web/`, `src/Ravia.Compiler/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
+Strict Boundaries: edit ONLY `src/Ravia.WebGpu/`, `tests/Ravia.Web.Tests/LaneAW5a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW5aSnippets.cs`, `samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`, isolated showcase per Option 0A — do NOT touch `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`), and this file. Do NOT edit `src/Ravia.Web/`, `src/Ravia.Compiler/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
 
 Mandatory Multi-Model Workflow (Wave 5A — Slice A5a / M12a.1: `Ravia.WebGpu` Glyph/Emoji Atlas, Images & Layout/Shader Parity):
 1. Run `plan-critique-loop` (`doc/plans/lane-a-w5a-webgpu-atlas-images-layout.plan.md`) with a contrasting model for `plan-critic`, locking fork `W1` (`OffscreenCanvas` OS-shaped HiDPI glyph & color-emoji shelf atlas on `binding(2)`/`binding(6)` + `createImageBitmap` `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` upload on `binding(4)`/`group(1)` with bounded VRAM LRU) and full `WebGpuFlexLayout` / `WebGpuInstanceEmitter` parity (CSS Grid, `FlexWrap`, `ScrollView`, gradients, clips, transforms, opacity). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
@@ -132,4 +139,30 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Mandatory Multi-Model Workflow (Wave 5B — Slice A5b / M12a.2: `Ravia.WebGpu` 2D `<Canvas>`, Full Input/IME & Lifecycle Recovery):
 1. Run `plan-critique-loop` (`doc/plans/lane-a-w5b-webgpu-canvas-input-ime.plan.md`) with a contrasting model for `plan-critic`, covering 2D `<Canvas>` vector draw-list rendering, wheel/touch scroll physics, pointer capture/drag/pinch, keyboard focus + hidden `<input>`/`<textarea>` browser IME overlay for `<TextInput>`/`<TextArea>`, CSS cursors, `device.lost` recovery, and `document.visibilitychange` background VRAM purge (`0.0%` idle CPU). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), verify with `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneAW5b`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A5b`, and stop for serial landing on `main`.
+```
+
+### Wave 6A Prompt (`A6a` — `M13a.1` Native WGSL Liquid/Fluted Glass, Mesh Gradients, Procedural FX, 2.5D Light Pass, Compute & EDR)
+
+```text
+You are working as the **Lane A (Native GPU Visual Effects, Lighting & Compute)** agent in `.worktrees/lane-a` (`M12` Waves 5A–5D and the `Pre-Wave-6` `NodeEffectExt`/`GpuFxDescriptor`/compute ABI header sync are merged on `main`). Sibling lanes `B7a` (`src/Ravia.Compiler/`, `src/Ravia.Web/Rendering/`) and `D6a` (`src/Ravia.Host*/`, `src/Ravia.Bridge*/`) may run concurrently; independent `Lane F` (`M10`) and separate `M9` (Windows/Linux) are non-blockers.
+
+Read `AGENTS.md`, `ravia-rust`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m13.md` (`FX1`–`FX4`, `FX6`), `native/ravia_native/src/gpu/blur_pass.rs`, `native/ravia_native/src/shaders/{primitives,blur_kawase}.wgsl`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
+Strict Boundaries: edit ONLY `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Viewports/`, `samples/Ravia.Samples.M3a/`, `tests/Ravia.Tests/LaneAW6a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW6aSnippets.cs`, and this file. Keep `ElementNode == 256 B` and `NodeEffectExt == 32 B` unchanged!
+
+Mandatory Multi-Model Workflow (Wave 6A — Slice A6a / M13a.1: Native WGSL Liquid/Fluted Glass, Mesh Gradients, Procedural FX, 2.5D Light Pass, Compute & EDR):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w6a-native-fx-glass-light-compute.plan.md`) with a contrasting model for `plan-critic`, locking forks `FX2`/`FX4`/`FX6` (analytical SDF bezel refraction, dispersion, fluted glass, Fresnel bevel rim & grain in `blur_kawase.wgsl`; 2D Mesh Gradients, Dither/Grain, Inner Shadows & Shimmer/Border-Beam in `primitives.wgsl`; deterministic `(TimeSeconds, Seed)` procedural WGSL shaders `fx_pass.rs`; scoped 2.5D SDF sphere-traced light pass `light_pass.rs`; `<GpuViewport>` WGSL Compute dispatch & opt-in Apple Metal `Rgba16Float` EDR; plus an interactive compute/FX/EDR showcase in `samples/Ravia.Samples.M3a/`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `0.0%` idle CPU when static/settled or under `ReducedMotion`, `<= 1,000` LOC per non-test file), verify with `cargo test --manifest-path native/Cargo.toml`, `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`, `make check-rust-mobile`, and `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneAW6a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A6a`, and stop for serial landing on `main`.
+```
+
+### Wave 6B Prompt (`A6b` — `M13a.2` `Ravia.WebGpu` Visual FX, `<LightScene>` & Compute Parity)
+
+```text
+You are working as the **Lane A (`Ravia.WebGpu` Visual FX & Compute Parity)** agent in `.worktrees/lane-a` (`A6a`, `B7a`, and `D6a` are merged on `main`). Sibling lanes `C6a` (`src/Ravia.Fx/`, `samples/Ravia.Samples.M4b/`) and `E6a` (`src/Ravia.Cli/`, `src/Ravia.Testing/`, `src/Ravia.Diagnostics/`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m13.md` (`FX7`), `src/Ravia.WebGpu/`, and `doc/roadmap/lanes/lane-a-engine-typography-graphics.md`.
+Strict Boundaries: edit ONLY `src/Ravia.WebGpu/`, `tests/Ravia.Web.Tests/LaneAW6b*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW6bSnippets.cs`, and this file.
+
+Mandatory Multi-Model Workflow (Wave 6B — Slice A6b / M13a.2: `Ravia.WebGpu` Liquid Glass, Procedural FX, `<LightScene>` & Compute WGSL Parity):
+1. Run `plan-critique-loop` (`doc/plans/lane-a-w6b-webgpu-fx-glass-light-compute.plan.md`) with a contrasting model for `plan-critic`, porting `A6a`'s segmented Dual-Kawase + Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, procedural WGSL passes, scoped 2.5D SDF `<LightScene>`, and WebGPU compute viewport dispatch into `src/Ravia.WebGpu/`, plus a `visual-fx-glass-light` scenario group for `make verify-web-parity`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state C# GC, `<= 1,000` LOC), verify with `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneAW6b`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A6b`, and stop for serial landing on `main`.
 ```

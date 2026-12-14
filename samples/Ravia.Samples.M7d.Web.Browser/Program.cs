@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using Ravia.Bridge;
+using Ravia.Navigation;
 using Ravia.Web;
 using Ravia.Web.Bridges;
 using Ravia.WebGpu;
@@ -34,14 +35,21 @@ public static partial class BrowserEntry
         var bridges = new RaviaBridgeServices();
         bridges.RegisterBrowserBridges(interop);
 
+        var routes = new RouteRegistry();
+        routes.Map("/", static _ => new RoutePlaceholderView());
+        routes.Map("/docs", static _ => new RoutePlaceholderView());
+        routes.Map("/settings", static _ => new RoutePlaceholderView());
+        routes.Map("/locked", static _ => new RoutePlaceholderView());
+        var navigationController = new NavigationController(routes, initialPath: "/");
+
         var domBackend = new BrowserWebDomBackend();
-        var htmlHost = new RaviaWebHost(domBackend, bridges);
+        var htmlHost = new RaviaWebHost(domBackend, bridges, navigationController);
         domBackend.AttachHost(htmlHost);
         RaviaWebMediaAdapters.Register(htmlHost);
         htmlHost.MountRoot<BrowserShowcaseApp>("ravia-html-root");
 
         var gpuBackend = new BrowserWebGpuBackend();
-        var gpuHost = new RaviaWebGpuHost(gpuBackend, bridges);
+        var gpuHost = new RaviaWebGpuHost(gpuBackend, bridges, navigationController: navigationController);
         gpuBackend.AttachHost(gpuHost);
         bool gpuReady = await gpuHost.InitializeAsync("ravia-webgpu-canvas", width: 640f, height: 520f, dpiScale: 2f).ConfigureAwait(false);
         if (gpuReady)
@@ -124,4 +132,13 @@ public static partial class BrowserEntry
 
     [JSExport]
     public static bool IsWebGpuReady() => s_gpuReady;
+
+    private sealed class RoutePlaceholderView : RaviaComponent
+    {
+        public override void Render(scoped ref FrameBuilder b, ComponentId self)
+        {
+            _ = b;
+            _ = self;
+        }
+    }
 }

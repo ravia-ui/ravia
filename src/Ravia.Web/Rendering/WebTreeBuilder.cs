@@ -15,6 +15,8 @@ public ref partial struct WebTreeBuilder
     private readonly WebFragmentTable _fragments;
     private FrameBuilder _scratchFrameBuilder;
     private readonly LayoutBox _viewportBox;
+    private WebUtf8Slice _nextChildClassHint;
+    private WebUtf8Slice _currentChildClassHint;
 
     internal WebTreeBuilder(
         RaviaWebHost webHost,
@@ -559,28 +561,21 @@ public ref partial struct WebTreeBuilder
     /// <summary>Closes the currently open overlay node.</summary>
     public void CloseOverlay() => _tree.PopParent();
 
-    /// <summary>Emits a semantic <c>&lt;img&gt;</c> element.</summary>
+    /// <summary>Emits a semantic <c>&lt;img&gt;</c> element (resolving <c>asset://</c> URIs with 0 B steady-state GC).</summary>
     public void Image(
         uint componentId,
         uint stableKey,
         ReadOnlySpan<byte> cssClass,
         string? source,
         string? alt,
-        ushort eventSlotId = 0)
+        ushort eventSlotId = 0,
+        float focalX = 0.5f,
+        float focalY = 0.5f,
+        float zoom = 1f)
     {
         WebUtf8Slice classSlice = _tree.AppendUtf8(cssClass);
-        var node = new WebNode
-        {
-            Kind = WebNodeKind.Image,
-            EventSlotId = eventSlotId,
-            ComponentId = componentId,
-            StableKey = stableKey,
-            ClassUtf8 = classSlice,
-            InlineStyleUtf8 = ExtractBracketDimensionStyle(cssClass),
-            PrimaryPayloadUtf8 = _tree.AppendString(source),
-            SecondaryPayloadUtf8 = _tree.AppendString(alt),
-        };
-        _ = _tree.AddNode(in node);
+        WebUtf8Slice srcSlice = source is null ? WebUtf8Slice.Empty : RaviaWebAssetRegistry.ResolveToUtf8Slice(_tree, source.AsSpan());
+        EmitImageCore(componentId, stableKey, classSlice, srcSlice, alt, eventSlotId, focalX, focalY, zoom);
     }
 
     /// <summary>Emits a semantic <c>&lt;img&gt;</c> element with a zero-GC interpolated class.</summary>
@@ -590,21 +585,13 @@ public ref partial struct WebTreeBuilder
         [InterpolatedStringHandlerArgument("")] scoped WebInterpolatedStringHandler cssClass,
         string? source,
         string? alt,
-        ushort eventSlotId = 0)
+        ushort eventSlotId = 0,
+        float focalX = 0.5f,
+        float focalY = 0.5f,
+        float zoom = 1f)
     {
-        WebUtf8Slice classSlice = cssClass.Slice;
-        var node = new WebNode
-        {
-            Kind = WebNodeKind.Image,
-            EventSlotId = eventSlotId,
-            ComponentId = componentId,
-            StableKey = stableKey,
-            ClassUtf8 = classSlice,
-            InlineStyleUtf8 = ExtractBracketDimensionStyle(_tree.GetSlice(classSlice)),
-            PrimaryPayloadUtf8 = _tree.AppendString(source),
-            SecondaryPayloadUtf8 = _tree.AppendString(alt),
-        };
-        _ = _tree.AddNode(in node);
+        WebUtf8Slice srcSlice = source is null ? WebUtf8Slice.Empty : RaviaWebAssetRegistry.ResolveToUtf8Slice(_tree, source.AsSpan());
+        EmitImageCore(componentId, stableKey, cssClass.Slice, srcSlice, alt, eventSlotId, focalX, focalY, zoom);
     }
 
     /// <summary>Emits a semantic <c>&lt;img&gt;</c> element with a dynamic class expression.</summary>
@@ -614,61 +601,79 @@ public ref partial struct WebTreeBuilder
         string? cssClass,
         string? source,
         string? alt,
-        ushort eventSlotId = 0)
+        ushort eventSlotId = 0,
+        float focalX = 0.5f,
+        float focalY = 0.5f,
+        float zoom = 1f)
     {
         WebUtf8Slice classSlice = _tree.AppendString(cssClass);
+        WebUtf8Slice srcSlice = source is null ? WebUtf8Slice.Empty : RaviaWebAssetRegistry.ResolveToUtf8Slice(_tree, source.AsSpan());
+        EmitImageCore(componentId, stableKey, classSlice, srcSlice, alt, eventSlotId, focalX, focalY, zoom);
+    }
+
+    /// <summary>Emits a built-in monochrome SVG mask icon from <see cref="RaviaIcon"/> (<c>0 B</c> steady-state GC).</summary>
+    public void Icon(
+        uint componentId,
+        uint stableKey,
+        ReadOnlySpan<byte> cssClass,
+        RaviaIcon icon,
+        ushort eventSlotId = 0,
+        string? ariaLabel = null,
+        string? testId = null)
+    {
+        EmitBuiltinIconCore(componentId, stableKey, _tree.AppendUtf8(cssClass), icon, eventSlotId, ariaLabel, testId);
+    }
+
+    /// <summary>Emits a built-in monochrome SVG mask icon with a zero-GC interpolated class.</summary>
+    public void Icon(
+        uint componentId,
+        uint stableKey,
+        [InterpolatedStringHandlerArgument("")] scoped WebInterpolatedStringHandler cssClass,
+        RaviaIcon icon,
+        ushort eventSlotId = 0,
+        string? ariaLabel = null,
+        string? testId = null)
+    {
+        EmitBuiltinIconCore(componentId, stableKey, cssClass.Slice, icon, eventSlotId, ariaLabel, testId);
+    }
+
+    /// <summary>Emits a built-in monochrome SVG mask icon with a dynamic class expression.</summary>
+    public void Icon(
+        uint componentId,
+        uint stableKey,
+        string? cssClass,
+        RaviaIcon icon,
+        ushort eventSlotId = 0,
+        string? ariaLabel = null,
+        string? testId = null)
+    {
+        EmitBuiltinIconCore(componentId, stableKey, _tree.AppendString(cssClass), icon, eventSlotId, ariaLabel, testId);
+    }
+
+    private void EmitBuiltinIconCore(
+        uint componentId,
+        uint stableKey,
+        WebUtf8Slice classSlice,
+        RaviaIcon icon,
+        ushort eventSlotId,
+        string? ariaLabel,
+        string? testId)
+    {
+        WebUtf8Slice srcSlice = RaviaWebBuiltinIcons.TryGetBuiltinIcon(icon, out ReadOnlySpan<byte> pathUtf8, out float strokeWidth)
+            ? RaviaWebAssetRegistry.EncodeIconPathToDataUrlSlice(_tree, pathUtf8, 24f, strokeWidth)
+            : WebUtf8Slice.Empty;
         var node = new WebNode
         {
-            Kind = WebNodeKind.Image,
+            Kind = WebNodeKind.Icon,
             EventSlotId = eventSlotId,
             ComponentId = componentId,
             StableKey = stableKey,
             ClassUtf8 = classSlice,
             InlineStyleUtf8 = ExtractBracketDimensionStyle(_tree.GetSlice(classSlice)),
-            PrimaryPayloadUtf8 = _tree.AppendString(source),
-            SecondaryPayloadUtf8 = _tree.AppendString(alt),
-        };
-        _ = _tree.AddNode(in node);
-    }
-
-    /// <summary>Emits an icon placeholder span.</summary>
-    public void Icon(uint componentId, uint stableKey, ReadOnlySpan<byte> cssClass, RaviaIcon icon)
-    {
-        var node = new WebNode
-        {
-            Kind = WebNodeKind.Icon,
-            ComponentId = componentId,
-            StableKey = stableKey,
-            ClassUtf8 = _tree.AppendUtf8(cssClass),
+            PrimaryPayloadUtf8 = srcSlice,
             IconId = icon,
-        };
-        _ = _tree.AddNode(in node);
-    }
-
-    /// <summary>Emits an icon placeholder span with a zero-GC interpolated class.</summary>
-    public void Icon(uint componentId, uint stableKey, [InterpolatedStringHandlerArgument("")] scoped WebInterpolatedStringHandler cssClass, RaviaIcon icon)
-    {
-        var node = new WebNode
-        {
-            Kind = WebNodeKind.Icon,
-            ComponentId = componentId,
-            StableKey = stableKey,
-            ClassUtf8 = cssClass.Slice,
-            IconId = icon,
-        };
-        _ = _tree.AddNode(in node);
-    }
-
-    /// <summary>Emits an icon placeholder span with a dynamic class expression.</summary>
-    public void Icon(uint componentId, uint stableKey, string? cssClass, RaviaIcon icon)
-    {
-        var node = new WebNode
-        {
-            Kind = WebNodeKind.Icon,
-            ComponentId = componentId,
-            StableKey = stableKey,
-            ClassUtf8 = _tree.AppendString(cssClass),
-            IconId = icon,
+            AriaLabelUtf8 = _tree.AppendString(ariaLabel),
+            TestIdUtf8 = _tree.AppendString(testId),
         };
         _ = _tree.AddNode(in node);
     }

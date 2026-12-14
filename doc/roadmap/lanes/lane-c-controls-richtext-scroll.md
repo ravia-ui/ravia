@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | ✅ Waves 1–4 (`C1`–`C4`, `23cd3cb`) Complete — next: **`M12` Production Web Wave 5B (`C5a`) & Wave 5C (`C5b`)** |
-| **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Navigation/`, `src/Ravia.RichText/`, `src/Ravia.A2Ui/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs`, `tests/Ravia.Tests/LaneC*.cs`, `tests/Ravia.Web.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
+| **Owned Paths (Read/Write)** | `src/Ravia.Controls/`, `src/Ravia.Fx/` *(for `M13` Wave `6B`, after `Pre-Wave-6` stub)*, `src/Ravia.Navigation/`, `src/Ravia.RichText/`, `src/Ravia.A2Ui/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/`, `src/Ravia/Components/ErrorBoundary.cs`, `tests/Ravia.Tests/LaneC*.cs`, `tests/Ravia.Web.Tests/LaneC*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneC*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web*/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -33,6 +33,8 @@
   - Sync `NavigationController` / `ShellNavigationController` + `ICanDeactivate` cleanly with `BrowserHistoryBridge` (`pushState`/`replaceState`/`popstate`/`beforeunload`) and `<Link>`/`<NavLink>` on Web.
 - [ ] **Wave 5C (`C5b` — `M12c.2`): `Ravia.RichText` & `Ravia.A2Ui` Web Parity + Unified Web Showcase *(depends on `C5a` + `B6b`)***
   - Bring `<RichTextEditor>` (`Ravia.RichText`) and `<A2UiSurface>` (`Ravia.A2Ui`) to full Web parity (semantic ARIA, keyboard/IME, `0 B` steady-state GC) and ship a unified interactive Web showcase (`samples/Ravia.Samples.M12.Web/` or upgraded `M7d.Web.Browser`) covering controls, routing, `<DataGrid>`, `<RichTextEditor>`, and `<A2UiSurface>`.
+- [ ] **Wave 6B (`C6a` — `M13c`): Opt-In `Ravia.Fx` Declarative Controls (`<FxFill>`, `<FxLayer>`, `<GlassCard>`, `<Shimmer>`, Scoped `<LightScene>`) & Interactive Gallery *(depends on Wave `6A` `A6a`/`B7a`/`D6a`)***
+  - Build the zero-GC, NativeAOT-clean opt-in `src/Ravia.Fx/` package (`0 B` overhead when unreferenced): typed blittable FX builders (*Liquid Metal*, *Aurora*, *Metaballs*, *Voronoi*, *Swirl*, *Waves*, *Halftone*, *Plastic*, *Neon Heat Glow* with exponential cooling, *Electric*, *Fire*, *Sparkles*, *Pulses*), `<FxFill>`, `<FxLayer>`, `<GlassCard>`, `<Shimmer>`, and scoped 2.5D SDF `<LightScene MaxOccluders="64" FollowPointer="true">` + `<LightSource>` (`0.0%` idle CPU when static/settled; auto-throttled on `ReducedMotion` / OS Low Power Mode), graceful `Ravia.Web` HTML `RenderWeb` degradation, and interactive `/fx-gallery` & `/light-lab` showcases + `[RaviaPreview("M13FxAndLightGallery")]` in `samples/Ravia.Samples.M4b/`.
 
 ---
 
@@ -132,4 +134,17 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Mandatory Multi-Model Workflow (Wave 5C — Slice C5b / M12c.2: `Ravia.RichText` & `Ravia.A2Ui` Web Parity + Unified Showcase):
 1. Run `plan-critique-loop` (`doc/plans/lane-c-w5b-web-richtext-a2ui-showcase.plan.md`) with a contrasting model for `plan-critic`, covering `<RichTextEditor>` and `<A2UiSurface>` full Web parity (`0 B` steady-state GC, ARIA) plus a unified interactive Web showcase combining controls, `@page` routing, `<DataGrid>`, `<RichTextEditor>`, `<A2UiSurface>`, and HTML vs WebGPU toggle. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC, `<= 1,000` LOC), converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `C5b`, and stop for serial landing on `main`.
+```
+
+### Wave 6B Prompt (`C6a` — `M13c` Opt-In `Ravia.Fx` Declarative Controls, Scoped `<LightScene>` & Gallery Showcase)
+
+```text
+You are working as the **Lane C (`Ravia.Fx` Declarative Shader Controls & 2.5D `<LightScene>`)** agent in `.worktrees/lane-c` (`M13` Wave 6A `A6a`/`B7a`/`D6a` and the `Pre-Wave-6` `src/Ravia.Fx/Ravia.Fx.csproj` stub are merged on `main`). Sibling lanes `A6b` (`src/Ravia.WebGpu/`) and `E6a` (`src/Ravia.Cli/`, `src/Ravia.Testing/`, `src/Ravia.Diagnostics/`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m13.md` (`FX3`, `FX4`, `FX7`), `src/Ravia.Fx/`, and `doc/roadmap/lanes/lane-c-controls-richtext-scroll.md`.
+Strict Boundaries: edit ONLY `src/Ravia.Fx/`, `src/Ravia.Controls/` (only if optional glass/shimmer control integration is needed), `samples/Ravia.Samples.M4b/`, `tests/Ravia.Tests/LaneCW6a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneCW6aSnippets.cs`, and this file. Do NOT edit `native/ravia_native/`, `src/Ravia.WebGpu/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, or `doc/roadmap/progress.md`.
+
+Mandatory Multi-Model Workflow (Wave 6B — Slice C6a / M13c: Opt-In `Ravia.Fx` Package, Scoped 2.5D `<LightScene>` & `M4b` Gallery):
+1. Run `plan-critique-loop` (`doc/plans/lane-c-w6a-ravia-fx-and-light-scene.plan.md`) with a contrasting model for `plan-critic`, locking forks `FX3`/`FX4` (`IsAotCompatible=true` `src/Ravia.Fx/` with `0 B` overhead when unreferenced, typed blittable FX specs for *Liquid Metal*, *Aurora*, *Metaballs*, *Voronoi*, *Swirl*, *Waves*, *Halftone*, *Plastic*, *Neon Heat Glow* with exponential cooling, *Electric*, *Fire*, *Sparkles*, and *Pulses*; `<FxFill>`, `<FxLayer>`, `<GlassCard>`, `<Shimmer>`, and scoped `<LightScene MaxOccluders="64" FollowPointer="true">` + `<LightSource>` sleeping at `0.0%` idle CPU when settled and auto-throttling on `PrefersReducedMotion` / OS Low Power Mode; graceful `RenderWeb` HTML degradation; plus `/fx-gallery` & `/light-lab` routes and `[RaviaPreview("M13FxAndLightGallery")]` in `samples/Ravia.Samples.M4b/`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC, `0` `VisualLinter` issues, `<= 1,000` LOC per non-test file), verify with `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW6a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `C6a`, and stop for serial landing on `main`.
 ```

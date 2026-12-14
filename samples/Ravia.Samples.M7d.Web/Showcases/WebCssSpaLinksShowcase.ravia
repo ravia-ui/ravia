@@ -1,0 +1,64 @@
+@namespace Ravia.Samples.M7d.Web.Showcases
+@using Ravia.Navigation
+@using Ravia.Web.Bridges
+@inject IBrowserHistory? History
+
+<Col Class="p-4 lg:p-6 gap-4 bg-surface text-primary rounded-xl border border-subtle">
+    <Row Class="flex-col sm:flex-row items-center justify-between gap-3 pb-3 border-b-2 border-accent">
+        <Row Class="items-center gap-2">
+            <SvgImage Svg="@BadgeSvg" CacheKey="b6a-badge" Alt="Ravia badge" Class="w-6 h-6 rounded" />
+            <Text Class="text-lg font-bold text-primary">Web CSS, Assets &amp; SPA Links</Text>
+        </Row>
+        <Row Class="flex-wrap items-center gap-2" TestId="b6a-nav-bar">
+            <NavLink To="/"
+                     Text="Overview"
+                     Exact="true"
+                     Class="px-3 py-1.5 rounded-lg text-sm text-secondary"
+                     ActiveClass="bg-accent text-white font-semibold"
+                     TestId="b6a-link-home" />
+            <NavLink To="/docs"
+                     Text="Docs"
+                     Class="px-3 py-1.5 rounded-lg text-sm text-secondary"
+                     TestId="b6a-link-docs" />
+            <Link To="/settings"
+                  Text="Settings (Replace)"
+                  Replace="true"
+                  Class="px-3 py-1.5 rounded-lg text-sm text-secondary"
+                  TestId="b6a-link-settings" />
+            <Link To="/locked"
+                  Text="Locked"
+                  Disabled="true"
+                  Class="px-3 py-1.5 rounded-lg text-sm text-muted"
+                  TestId="b6a-link-disabled" />
+            <Link To="https://ravia.dev"
+                  Text="External"
+                  Class="px-3 py-1.5 rounded-lg text-sm text-accent"
+                  TestId="b6a-link-external" />
+        </Row>
+    </Row>
+
+    <Box Class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Col Class="ps-4 pe-3 py-3 rounded-s-lg bg-[#1E293B]/80 border border-subtle shadow-md shadow-accent gap-2">
+            <Row Class="items-center gap-2">
+                <Icon Path="M12 2L19 21L12 17L5 21Z" Class="w-4 h-4 text-accent" AriaLabel="Compass icon" />
+                <Text Class="font-semibold text-start dir-auto">Tree-Shaken CSS &amp; Logical RTL</Text>
+            </Row>
+            <Text Class="text-sm text-secondary text-start dir-auto">
+                Responsive breakpoints, arbitrary hex opacity, and logical spacing compiled with zero Node.js.
+            </Text>
+        </Col>
+
+        <Col Class="p-4 rounded-xl bg-gradient-to-r from-accent via-surface to-surface-elevated ring-2 ring-focus-ring gap-2">
+            <Row Class="items-center justify-between gap-2">
+                <Text Class="font-semibold text-primary">SPA History Sync</Text>
+                <Button Class="px-3 py-1 rounded-lg bg-accent text-white text-sm hover:scale-105 sm:hover:-rotate-1 transition duration-200 ease-out"
+                        OnClick="@BumpClicks">
+                    Ping (@_clicks)
+                </Button>
+            </Row>
+            <Text Class="text-sm text-secondary" TestId="b6a-active-path">
+                Active URL: @CurrentUrl
+            </Text>
+        </Col>
+    </Box>
+</Col>

@@ -10,10 +10,30 @@
     <ProjectReference Include="../Ravia/Ravia.csproj" />
     <ProjectReference Include="../Ravia.Bridge/Ravia.Bridge.csproj" />
     <ProjectReference Include="../Ravia.Navigation/Ravia.Navigation.csproj" />
+    <ProjectReference Include="../../tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all"
+                      GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;PublishAot;SelfContained" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="buildTransitive\Ravia.Web.props" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\Ravia.Web.targets" Pack="true" PackagePath="buildTransitive\" />
     <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
+    <None Include="..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.dll"
+          Condition="Exists('..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.dll')"
+          Pack="true"
+          PackagePath="tools\devhost\"
+          Visible="false" />
+    <None Include="..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.runtimeconfig.json"
+          Condition="Exists('..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.runtimeconfig.json')"
+          Pack="true"
+          PackagePath="tools\devhost\"
+          Visible="false" />
+    <None Include="..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.deps.json"
+          Condition="Exists('..\..\tools\Ravia.Web.DevHost\bin\$(Configuration)\net11.0\Ravia.Web.DevHost.deps.json')"
+          Pack="true"
+          PackagePath="tools\devhost\"
+          Visible="false" />
   </ItemGroup>
 </Project>

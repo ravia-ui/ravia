@@ -7,10 +7,10 @@ namespace Ravia.Web.Bridges;
 /// <summary>Browser <see cref="IPrintService"/> delegating to <c>window.print()</c>.</summary>
 public sealed class BrowserPrintService : IPrintService
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly IBrowserCoreInterop _interop;
 
     /// <summary>Creates a <see cref="BrowserPrintService"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserPrintService(IBrowserInteropBridge interop)
+    public BrowserPrintService(IBrowserCoreInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
@@ -45,12 +45,12 @@ public sealed class BrowserPrintService : IPrintService
 /// <summary>Browser <see cref="IClipboard"/> backed by <c>navigator.clipboard</c> with a zero-GC UTF-8 cache.</summary>
 public sealed class BrowserClipboard : IClipboard
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly IBrowserCoreInterop _interop;
     private byte[] _cache = new byte[512];
     private int _cacheLen;
 
     /// <summary>Creates a <see cref="BrowserClipboard"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserClipboard(IBrowserInteropBridge interop)
+    public BrowserClipboard(IBrowserCoreInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
@@ -138,24 +138,39 @@ public sealed class BrowserClipboard : IClipboard
     }
 }
 
-/// <summary>Browser <see cref="IPreferences"/> backed by <c>window.localStorage</c>.</summary>
+/// <summary>
+/// Browser <see cref="IPreferences"/> backed by <c>window.localStorage</c> with isolated default vs. named
+/// suites, key validation, and graceful quota/private-mode handling.
+/// </summary>
 public sealed class BrowserPreferences : IPreferences
 {
-    private const string Prefix = "ravia.pref.";
-    private readonly IBrowserInteropBridge _interop;
+    private const string DefaultSuitePrefix = "ravia.pref.default.";
+    private const string NamedSuitePrefix = "ravia.pref.suite.";
+    private readonly IBrowserStorageInterop _interop;
 
     /// <summary>Creates a <see cref="BrowserPreferences"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserPreferences(IBrowserInteropBridge interop)
+    public BrowserPreferences(IBrowserStorageInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
     }
 
     /// <inheritdoc />
-    public bool IsSupported => _interop.IsSupported;
+    public bool IsSupported => _interop.IsSupported && _interop.IsLocalStorageAvailable();
 
-    private static string BuildKey(string key, string? sharedName) =>
-        string.IsNullOrEmpty(sharedName) ? Prefix + key : Prefix + sharedName + "." + key;
+    /// <summary>True when the most recent preference write succeeded without quota or private-mode rejection.</summary>
+    public bool LastWriteSucceeded { get; private set; } = true;
+
+    private static string BuildSuitePrefix(string? sharedName) =>
+        string.IsNullOrEmpty(sharedName)
+            ? DefaultSuitePrefix
+            : string.Concat(NamedSuitePrefix, Uri.EscapeDataString(sharedName), ":");
+
+    private static string BuildKey(string key, string? sharedName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        return BuildSuitePrefix(sharedName) + key;
+    }
 
     /// <inheritdoc />
     public bool ContainsKey(string key, string? sharedName = null) =>
@@ -167,7 +182,7 @@ public sealed class BrowserPreferences : IPreferences
 
     /// <inheritdoc />
     public void Clear(string? sharedName = null) =>
-        _interop.StorageClearPrefix(string.IsNullOrEmpty(sharedName) ? Prefix : Prefix + sharedName + ".");
+        _interop.StorageClearPrefix(BuildSuitePrefix(sharedName));
 
     /// <inheritdoc />
     public string? GetString(string key, string? defaultValue = null, string? sharedName = null) =>
@@ -177,7 +192,7 @@ public sealed class BrowserPreferences : IPreferences
     public void SetString(string key, string value, string? sharedName = null)
     {
         ArgumentNullException.ThrowIfNull(value);
-        _interop.StorageSetItem(BuildKey(key, sharedName), value);
+        LastWriteSucceeded = _interop.TryStorageSetItem(BuildKey(key, sharedName), value);
     }
 
     /// <inheritdoc />
@@ -189,7 +204,7 @@ public sealed class BrowserPreferences : IPreferences
 
     /// <inheritdoc />
     public void SetBool(string key, bool value, string? sharedName = null) =>
-        _interop.StorageSetItem(BuildKey(key, sharedName), value ? "true" : "false");
+        LastWriteSucceeded = _interop.TryStorageSetItem(BuildKey(key, sharedName), value ? "true" : "false");
 
     /// <inheritdoc />
     public int GetInt(string key, int defaultValue = 0, string? sharedName = null)
@@ -200,7 +215,7 @@ public sealed class BrowserPreferences : IPreferences
 
     /// <inheritdoc />
     public void SetInt(string key, int value, string? sharedName = null) =>
-        _interop.StorageSetItem(BuildKey(key, sharedName), value.ToString(CultureInfo.InvariantCulture));
+        LastWriteSucceeded = _interop.TryStorageSetItem(BuildKey(key, sharedName), value.ToString(CultureInfo.InvariantCulture));
 
     /// <inheritdoc />
     public double GetDouble(string key, double defaultValue = 0.0, string? sharedName = null)
@@ -211,23 +226,31 @@ public sealed class BrowserPreferences : IPreferences
 
     /// <inheritdoc />
     public void SetDouble(string key, double value, string? sharedName = null) =>
-        _interop.StorageSetItem(BuildKey(key, sharedName), value.ToString("R", CultureInfo.InvariantCulture));
+        LastWriteSucceeded = _interop.TryStorageSetItem(BuildKey(key, sharedName), value.ToString("R", CultureInfo.InvariantCulture));
 }
 
-/// <summary>Browser <see cref="IConnectivity"/> backed by <c>navigator.onLine</c> and <c>online</c>/<c>offline</c> events.</summary>
-public sealed class BrowserConnectivity : IConnectivity
+/// <summary>
+/// Browser <see cref="IConnectivity"/> backed by <c>navigator.onLine</c>, <c>navigator.connection</c>,
+/// and on-demand <c>online</c>/<c>offline</c>/<c>change</c> listeners (0% idle CPU when unsubscribed,
+/// 0 B GC on <see cref="CurrentState"/>).
+/// </summary>
+public sealed class BrowserConnectivity : IConnectivity, IDisposable
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly Lock _lock = new();
+    private readonly IBrowserDeviceInterop _interop;
+    private readonly Action<bool, int, bool> _onChangedCallback;
+    private Action<ConnectivityState>? _handlers;
+    private IDisposable? _observerRegistration;
     private ConnectivityState _state;
+    private bool _disposed;
 
     /// <summary>Creates a <see cref="BrowserConnectivity"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserConnectivity(IBrowserInteropBridge interop)
+    public BrowserConnectivity(IBrowserDeviceInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
-        _state = interop.IsOnline()
-            ? new ConnectivityState(NetworkAccess.Internet, ConnectionProfiles.Unknown)
-            : ConnectivityState.Offline;
+        _onChangedCallback = OnInteropConnectivityChanged;
+        _state = ReadCurrentState(interop);
     }
 
     /// <inheritdoc />
@@ -237,31 +260,145 @@ public sealed class BrowserConnectivity : IConnectivity
     public ConnectivityState CurrentState => _state;
 
     /// <inheritdoc />
-    public event Action<ConnectivityState>? ConnectivityChanged;
+    public event Action<ConnectivityState>? ConnectivityChanged
+    {
+        add
+        {
+            if (value is null)
+            {
+                return;
+            }
 
-    /// <summary>Notifies observers when the browser fires <c>online</c> or <c>offline</c>.</summary>
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                bool wasEmpty = _handlers is null;
+                _handlers += value;
+                if (wasEmpty && _handlers is not null && _observerRegistration is null)
+                {
+                    _observerRegistration = _interop.RegisterConnectivityObserver(_onChangedCallback);
+                }
+            }
+        }
+        remove
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            IDisposable? toDispose = null;
+            lock (_lock)
+            {
+                _handlers -= value;
+                if (_handlers is null && _observerRegistration is not null)
+                {
+                    toDispose = _observerRegistration;
+                    _observerRegistration = null;
+                }
+            }
+
+            toDispose?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Notifies observers when the browser fires <c>online</c> or <c>offline</c>, preserving
+    /// <c>navigator.connection</c> transport profiles when online.
+    /// </summary>
     public void NotifyOnlineChanged(bool isOnline)
     {
-        ConnectivityState next = isOnline
-            ? new ConnectivityState(NetworkAccess.Internet, ConnectionProfiles.Unknown)
-            : ConnectivityState.Offline;
-        if (next == _state)
+        if (!isOnline)
         {
+            NotifyConnectivityChanged(false, ConnectionProfiles.None, isConstrained: false);
             return;
         }
 
-        _state = next;
-        ConnectivityChanged?.Invoke(next);
+        _interop.GetConnectivityInfo(out int profileMask, out bool isConstrained);
+        ConnectionProfiles profiles = NormalizeProfiles(profileMask);
+        NotifyConnectivityChanged(true, profiles, isConstrained);
+    }
+
+    /// <summary>Notifies observers of an explicit browser connectivity and transport profile transition.</summary>
+    public void NotifyConnectivityChanged(bool isOnline, ConnectionProfiles profiles, bool isConstrained = false)
+    {
+        ConnectivityState next = BuildState(isOnline, profiles, isConstrained);
+        Action<ConnectivityState>? snapshot;
+        lock (_lock)
+        {
+            if (_disposed || next == _state)
+            {
+                return;
+            }
+
+            _state = next;
+            snapshot = _handlers;
+        }
+
+        snapshot?.Invoke(next);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        IDisposable? toDispose;
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _handlers = null;
+            toDispose = _observerRegistration;
+            _observerRegistration = null;
+        }
+
+        toDispose?.Dispose();
+    }
+
+    private void OnInteropConnectivityChanged(bool isOnline, int profileMask, bool isConstrained) =>
+        NotifyConnectivityChanged(isOnline, NormalizeProfiles(profileMask), isConstrained);
+
+    private static ConnectivityState ReadCurrentState(IBrowserDeviceInterop interop)
+    {
+        if (!interop.IsOnline())
+        {
+            return ConnectivityState.Offline;
+        }
+
+        interop.GetConnectivityInfo(out int profileMask, out bool isConstrained);
+        return BuildState(true, NormalizeProfiles(profileMask), isConstrained);
+    }
+
+    private static ConnectionProfiles NormalizeProfiles(int profileMask) =>
+        profileMask == 0 ? ConnectionProfiles.Unknown : (ConnectionProfiles)profileMask;
+
+    private static ConnectivityState BuildState(bool isOnline, ConnectionProfiles profiles, bool isConstrained)
+    {
+        if (!isOnline)
+        {
+            return ConnectivityState.Offline;
+        }
+
+        NetworkAccess access = isConstrained ? NetworkAccess.ConstrainedInternet : NetworkAccess.Internet;
+        ConnectionProfiles effective = profiles == ConnectionProfiles.None ? ConnectionProfiles.Unknown : profiles;
+        return new ConnectivityState(access, effective);
     }
 }
 
-/// <summary>Browser <see cref="ILauncher"/> delegating external URIs to <c>window.open</c>.</summary>
+/// <summary>Browser <see cref="ILauncher"/> delegating external URIs to <c>window.open</c> or anchor activation for <c>mailto:</c>/<c>tel:</c>.</summary>
 public sealed class BrowserLauncher : ILauncher
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly IBrowserCoreInterop _interop;
 
     /// <summary>Creates a <see cref="BrowserLauncher"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserLauncher(IBrowserInteropBridge interop)
+    public BrowserLauncher(IBrowserCoreInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
@@ -310,16 +447,37 @@ public sealed class BrowserLauncher : ILauncher
     }
 }
 
-/// <summary>Browser <see cref="IShare"/> backed by Web Share API (<c>navigator.share</c>).</summary>
+/// <summary>Configuration options for <see cref="BrowserShare"/>.</summary>
+/// <param name="FallbackToClipboard">
+/// When <c>true</c> (default), copies shareable text/URL payloads to the clipboard when <c>navigator.share</c> is unavailable.
+/// </param>
+public readonly record struct BrowserShareOptions(bool FallbackToClipboard = true)
+{
+    /// <summary>Creates default share options with clipboard fallback enabled.</summary>
+    public BrowserShareOptions()
+        : this(FallbackToClipboard: true)
+    {
+    }
+}
+
+/// <summary>Browser <see cref="IShare"/> backed by Web Share API (<c>navigator.share</c>) with optional clipboard fallback.</summary>
 public sealed class BrowserShare : IShare
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly IBrowserCoreInterop _interop;
+    private readonly BrowserShareOptions _options;
 
     /// <summary>Creates a <see cref="BrowserShare"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserShare(IBrowserInteropBridge interop)
+    public BrowserShare(IBrowserCoreInterop interop)
+        : this(interop, new BrowserShareOptions(FallbackToClipboard: true))
+    {
+    }
+
+    /// <summary>Creates a <see cref="BrowserShare"/> backed by <paramref name="interop"/> and <paramref name="options"/>.</summary>
+    public BrowserShare(IBrowserCoreInterop interop, BrowserShareOptions options)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
+        _options = options;
     }
 
     /// <inheritdoc />
@@ -338,7 +496,18 @@ public sealed class BrowserShare : IShare
             return new ShareResult(ShareStatus.InvalidRequest);
         }
 
-        string outcome = await _interop.ShareAsync(request.Text, request.Url?.AbsoluteUri).ConfigureAwait(false);
+        string? urlText = request.Url is { IsAbsoluteUri: true } ? request.Url.AbsoluteUri : null;
+        string outcome = await _interop.ShareAsync(request.Text, urlText).ConfigureAwait(false);
+        if (string.Equals(outcome, "unavailable", StringComparison.Ordinal) && _options.FallbackToClipboard)
+        {
+            string? fallbackPayload = BuildClipboardPayload(request.Text, urlText);
+            if (!string.IsNullOrEmpty(fallbackPayload))
+            {
+                _interop.ClipboardWriteText(fallbackPayload);
+                return new ShareResult(ShareStatus.Presented, "Copied to clipboard (Web Share API unavailable).");
+            }
+        }
+
         return outcome switch
         {
             "presented" => new ShareResult(ShareStatus.Presented),
@@ -347,121 +516,14 @@ public sealed class BrowserShare : IShare
             _ => new ShareResult(ShareStatus.Error, outcome),
         };
     }
-}
 
-/// <summary>Browser <see cref="IFileDialog"/> backed by <c>&lt;input type="file"&gt;</c>.</summary>
-public sealed class BrowserFileDialog : IFileDialog
-{
-    private readonly IBrowserInteropBridge _interop;
-
-    /// <summary>Creates a <see cref="BrowserFileDialog"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserFileDialog(IBrowserInteropBridge interop)
+    private static string? BuildClipboardPayload(string? text, string? url)
     {
-        ArgumentNullException.ThrowIfNull(interop);
-        _interop = interop;
-    }
-
-    /// <inheritdoc />
-    public bool IsSupported => _interop.IsSupported;
-
-    /// <inheritdoc />
-    public bool CanSave => false;
-
-    /// <inheritdoc />
-    public async ValueTask<FileDialogResult> OpenAsync(OpenFileDialogOptions options = default, CancellationToken cancellationToken = default)
-    {
-        if (cancellationToken.IsCancellationRequested)
+        if (!string.IsNullOrEmpty(text) && !string.IsNullOrEmpty(url))
         {
-            return FileDialogResult.Cancelled;
+            return string.Concat(text, "\n", url);
         }
 
-        string? accept = BuildAcceptString(options.Filters);
-        string[] files = await _interop.OpenFilePickerAsync(options.AllowMultiple, accept).ConfigureAwait(false);
-        return files.Length == 0 ? FileDialogResult.Cancelled : FileDialogResult.Selected(files);
-    }
-
-    /// <inheritdoc />
-    public ValueTask<FileDialogResult> SaveAsync(SaveFileDialogOptions options = default, CancellationToken cancellationToken = default)
-    {
-        _ = options;
-        _ = cancellationToken;
-        return ValueTask.FromResult(FileDialogResult.Cancelled);
-    }
-
-    private static string? BuildAcceptString(FileFilter[]? filters)
-    {
-        if (filters is null || filters.Length == 0)
-        {
-            return null;
-        }
-
-        var sb = new StringBuilder();
-        for (int i = 0; i < filters.Length; i++)
-        {
-            string[] exts = filters[i].Extensions;
-            if (exts is null) continue;
-            for (int j = 0; j < exts.Length; j++)
-            {
-                if (sb.Length > 0) sb.Append(',');
-                if (!exts[j].StartsWith('.')) sb.Append('.');
-                sb.Append(exts[j]);
-            }
-        }
-
-        return sb.Length == 0 ? null : sb.ToString();
-    }
-}
-
-/// <summary>Browser <see cref="IBiometrics"/> backed by WebAuthn platform authenticators.</summary>
-public sealed class BrowserWebAuthnBiometrics : IBiometrics
-{
-    private readonly IBrowserInteropBridge _interop;
-
-    /// <summary>Creates a <see cref="BrowserWebAuthnBiometrics"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserWebAuthnBiometrics(IBrowserInteropBridge interop)
-    {
-        ArgumentNullException.ThrowIfNull(interop);
-        _interop = interop;
-    }
-
-    /// <inheritdoc />
-    public bool IsSupported => _interop.IsSupported;
-
-    /// <inheritdoc />
-    public async ValueTask<BiometricCapability> GetCapabilityAsync(CancellationToken cancellationToken = default)
-    {
-        if (cancellationToken.IsCancellationRequested || !_interop.IsSupported)
-        {
-            return new BiometricCapability(BiometricAvailability.Unavailable, BiometricKind.None, false);
-        }
-
-        bool available = await _interop.IsWebAuthnAvailableAsync().ConfigureAwait(false);
-        return available
-            ? new BiometricCapability(BiometricAvailability.Available, BiometricKind.StrongBiometric, true)
-            : new BiometricCapability(BiometricAvailability.NotEnrolled, BiometricKind.None, false);
-    }
-
-    /// <inheritdoc />
-    public async ValueTask<BiometricAuthResult> AuthenticateAsync(BiometricAuthRequest request, CancellationToken cancellationToken = default)
-    {
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return new BiometricAuthResult(BiometricAuthStatus.UserCancelled);
-        }
-
-        if (!request.IsValid)
-        {
-            return new BiometricAuthResult(BiometricAuthStatus.InvalidRequest, "Reason is required.");
-        }
-
-        string outcome = await _interop.AuthenticateWebAuthnAsync(request.Reason).ConfigureAwait(false);
-        return outcome switch
-        {
-            "succeeded" => BiometricAuthResult.Succeeded,
-            "cancelled" => new BiometricAuthResult(BiometricAuthStatus.UserCancelled),
-            "unavailable" => new BiometricAuthResult(BiometricAuthStatus.Unavailable),
-            "failed" => new BiometricAuthResult(BiometricAuthStatus.Failed),
-            _ => new BiometricAuthResult(BiometricAuthStatus.Error, outcome),
-        };
+        return !string.IsNullOrEmpty(text) ? text : url;
     }
 }

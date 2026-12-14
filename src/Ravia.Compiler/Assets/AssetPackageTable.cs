@@ -270,6 +270,62 @@ internal readonly struct AssetPackageTable : IEquatable<AssetPackageTable>
         return false;
     }
 
+    public bool TryResolveAssetPackageAndPath(
+        string normalizedWithoutScheme,
+        string? defaultPackageId,
+        out string? packageId,
+        out string? logicalName)
+    {
+        packageId = null;
+        logicalName = null;
+
+        int slash = normalizedWithoutScheme.IndexOf('/');
+        if (slash > 0 && slash + 1 < normalizedWithoutScheme.Length)
+        {
+            string firstSeg = normalizedWithoutScheme.Substring(0, slash);
+            string remainder = normalizedWithoutScheme.Substring(slash + 1);
+            for (int i = 0; i < Packages.Length; i++)
+            {
+                AssetPackageEntry pkg = Packages[i];
+                if (!string.Equals(pkg.PackageId, firstSeg, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (pkg.ContainsAsset(remainder))
+                {
+                    packageId = pkg.PackageId;
+                    logicalName = remainder;
+                    return true;
+                }
+
+                return false;
+            }
+        }
+
+        if (HasLocalAsset(normalizedWithoutScheme))
+        {
+            for (int i = 0; i < Packages.Length; i++)
+            {
+                if (Packages[i].IsCurrentProject)
+                {
+                    packageId = Packages[i].PackageId;
+                    logicalName = normalizedWithoutScheme;
+                    return true;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(defaultPackageId))
+            {
+                packageId = defaultPackageId!.Trim();
+                logicalName = normalizedWithoutScheme;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public bool Equals(AssetPackageTable other) =>
         LocalAssets.Equals(other.LocalAssets) &&
         Packages.Equals(other.Packages);

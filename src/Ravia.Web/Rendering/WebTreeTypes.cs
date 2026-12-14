@@ -92,6 +92,9 @@ public enum WebNodeKind : byte
 
     /// <summary>Native host escape-hatch container (<c>&lt;div data-ravia-native-host="..."&gt;</c>).</summary>
     NativeHost = 18,
+
+    /// <summary>Semantic hyperlink anchor (<c>&lt;a href="..."&gt;</c>).</summary>
+    Anchor = 19,
 }
 
 /// <summary>UTF-8 byte slice offset and length inside a <see cref="WebNodeTree"/> slab.</summary>
@@ -159,6 +162,18 @@ public enum WebNodeFlags : ushort
 
     /// <summary>Overlay node is a pure-CSS hover/focus tooltip.</summary>
     OverlayTooltip = 1 << 8,
+
+    /// <summary>Anchor replaces active history entry (<c>data-ravia-replace="1"</c>).</summary>
+    AnchorReplace = 1 << 9,
+
+    /// <summary>Anchor represents the active page (<c>aria-current="page"</c>).</summary>
+    AnchorActive = 1 << 10,
+
+    /// <summary>Anchor is disabled (<c>aria-disabled="true"</c> and <c>tabindex="-1"</c>).</summary>
+    AnchorDisabled = 1 << 11,
+
+    /// <summary>Anchor participates in same-origin SPA History interception (<c>data-ravia-link="1"</c>).</summary>
+    AnchorSpaLink = 1 << 12,
 }
 
 /// <summary>Flat value-type node stored in <see cref="WebNodeTree"/> (zero managed references).</summary>
@@ -272,6 +287,9 @@ public enum WebDomPatchOp : byte
 
     /// <summary>Updates <c>data-ravia-slot</c> when a matched node's <see cref="WebNode.EventSlotId"/> changes.</summary>
     SetEventSlot = 12,
+
+    /// <summary>Removes a named DOM attribute (e.g., <c>aria-current</c>, <c>aria-disabled</c>, <c>tabindex</c>).</summary>
+    RemoveAttr = 13,
 }
 
 /// <summary>Decoded view of a single DOM patch emitted by <see cref="WebTreeDiffer"/>.</summary>

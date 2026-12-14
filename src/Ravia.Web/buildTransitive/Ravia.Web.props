@@ -2,4 +2,50 @@
   <PropertyGroup>
     <RaviaEmitWeb Condition="'$(RaviaEmitWeb)' == ''">true</RaviaEmitWeb>
   </PropertyGroup>
+
+  <!--
+    Projects project-local <RaviaAsset> and <RaviaFont> items into browser Static Web Assets
+    at _content/$(_RaviaPackageId)/%(_RaviaLogicalName) so compile-time asset:// URLs and
+    @font-face rules resolve identically in dev server and published WASM bundles.
+  -->
+  <Target Name="_RaviaWebProjectStaticAssets"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="_RaviaPrepareAssets;_RaviaPrepareFonts;_RaviaPrepareCompilerProperties;ResolveStaticWebAssetsConfiguration"
+          Condition="('$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(StaticWebAssetsEnabled)' == 'true') and (('$(_RaviaRazorExcludes)' != '' and ('@(RaviaAsset)' != '' or '@(RaviaFont)' != '')) or '@(_RaviaAssetResolved)' != '' or '@(_RaviaFontResolved)' != '')">
+    <PropertyGroup>
+      <_RaviaWebEffectivePackageId Condition="'$(_RaviaPackageId)' != ''">$(_RaviaPackageId)</_RaviaWebEffectivePackageId>
+      <_RaviaWebEffectivePackageId Condition="'$(_RaviaWebEffectivePackageId)' == '' and '$(PackageId)' != ''">$(PackageId)</_RaviaWebEffectivePackageId>
+      <_RaviaWebEffectivePackageId Condition="'$(_RaviaWebEffectivePackageId)' == ''">$(AssemblyName)</_RaviaWebEffectivePackageId>
+      <_RaviaWebContentRoot>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))</_RaviaWebContentRoot>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_RaviaWebStaticCandidate Remove="@(_RaviaWebStaticCandidate)" />
+      <_RaviaWebStaticCandidate Include="%(_RaviaAssetResolved.FullPath)"
+                                Condition="'@(_RaviaAssetResolved)' != ''">
+        <RelativePath>_content/$(_RaviaWebEffectivePackageId)/%(_RaviaLogicalName)</RelativePath>
+      </_RaviaWebStaticCandidate>
+      <_RaviaWebStaticCandidate Include="%(_RaviaFontResolved.FullPath)"
+                                Condition="'@(_RaviaFontResolved)' != ''">
+        <RelativePath>_content/$(_RaviaWebEffectivePackageId)/%(_RaviaLogicalName)</RelativePath>
+      </_RaviaWebStaticCandidate>
+    </ItemGroup>
+
+    <DefineStaticWebAssets
+      Condition="'@(_RaviaWebStaticCandidate)' != ''"
+      CandidateAssets="@(_RaviaWebStaticCandidate)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="$(_RaviaWebEffectivePackageId)"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="$(_RaviaWebContentRoot)"
+      BasePath="/">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
+  </Target>
 </Project>

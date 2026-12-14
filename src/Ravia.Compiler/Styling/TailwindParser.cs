@@ -717,7 +717,7 @@ internal static partial class TailwindParser
         return false;
     }
 
-    private static bool TryParseConditionalLiterals(
+    internal static bool TryParseConditionalLiterals(
         string expr,
         out string condition,
         out string trueTokens,

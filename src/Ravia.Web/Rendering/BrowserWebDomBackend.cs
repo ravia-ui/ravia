@@ -16,6 +16,7 @@ namespace Ravia.Web;
 public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
 {
     private const string ModuleName = "ravia-web";
+    private const byte SpaLinkClickEventKind = 250;
     private RaviaWebHost? _attachedHost;
     private byte[] _eventUtf8Scratch = new byte[1024];
     private bool _disposed;
@@ -54,10 +55,32 @@ public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
             return;
         }
 
-        if (!TryParseEventMeta(meta.AsSpan(), out uint compId, out uint stableKey, out ushort slotId, out UiEventKind eventKind))
+        if (!TryParseEventMeta(meta.AsSpan(), out uint compId, out uint stableKey, out ushort slotId, out byte kindByte))
         {
             return;
         }
+
+        if (kindByte == SpaLinkClickEventKind)
+        {
+            ReadOnlySpan<char> valSpan = (value ?? string.Empty).AsSpan();
+            int sep = valSpan.LastIndexOf('|');
+            string targetPath;
+            bool replace = false;
+            if (sep >= 0)
+            {
+                targetPath = valSpan.Slice(0, sep).ToString();
+                replace = sep + 1 < valSpan.Length && valSpan[sep + 1] == '1';
+            }
+            else
+            {
+                targetPath = value ?? string.Empty;
+            }
+
+            _ = _attachedHost.DispatchLinkClick(compId, stableKey, slotId, targetPath, replace);
+            return;
+        }
+
+        UiEventKind eventKind = (UiEventKind)kindByte;
 
         if (eventKind is UiEventKind.Input or UiEventKind.Change or UiEventKind.Submit)
         {
@@ -86,12 +109,12 @@ public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
         out uint compId,
         out uint stableKey,
         out ushort slotId,
-        out UiEventKind kind)
+        out byte kindByte)
     {
         compId = 0u;
         stableKey = 0u;
         slotId = 0;
-        kind = UiEventKind.None;
+        kindByte = 0;
 
         int p1 = span.IndexOf('|');
         if (p1 <= 0) return false;
@@ -105,12 +128,11 @@ public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
         if (!uint.TryParse(span.Slice(0, p1), out compId) ||
             !uint.TryParse(rest1.Slice(0, p2), out stableKey) ||
             !ushort.TryParse(rest2.Slice(0, p3), out slotId) ||
-            !byte.TryParse(rest2.Slice(p3 + 1), out byte kindByte))
+            !byte.TryParse(rest2.Slice(p3 + 1), out kindByte))
         {
             return false;
         }
 
-        kind = (UiEventKind)kindByte;
         return true;
     }
 
@@ -164,6 +186,15 @@ public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
     }
 
     /// <inheritdoc />
+    public void SetGeneratedCss(string css)
+    {
+        if (!_disposed)
+        {
+            SetGeneratedCssJs(css ?? string.Empty);
+        }
+    }
+
+    /// <inheritdoc />
     public void Dispose()
     {
         if (!_disposed)
@@ -201,4 +232,7 @@ public sealed partial class BrowserWebDomBackend : IRaviaWebDomBackend
 
     [JSImport("disposeRoot", ModuleName)]
     private static partial void DisposeRootJs();
+
+    [JSImport("setGeneratedCss", ModuleName)]
+    private static partial void SetGeneratedCssJs(string css);
 }

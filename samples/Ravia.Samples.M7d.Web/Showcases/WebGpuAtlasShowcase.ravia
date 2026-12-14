@@ -1,0 +1,77 @@
+@namespace Ravia.Samples.M7d.Web.Showcases
+@using Ravia
+
+<Col Class="w-full p-6 gap-4 bg-app text-primary">
+    <Row Class="items-center justify-between gap-3">
+        <Row Class="items-center gap-2">
+            <Icon Name="RaviaIcon.Grid" Class="w-5 h-5 text-accent" />
+            <Text Class="text-2xl font-bold">WebGPU Atlas &amp; Layout Parity 🚀</Text>
+        </Row>
+        <Row Class="items-center gap-2">
+            <Button Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-sm" OnClick="@ToggleCompactGrid">
+                @(_compactGrid ? "3-Col Grid" : "Auto-Fit Grid")
+            </Button>
+            <Button Class="px-3 py-1.5 rounded-lg bg-accent text-white text-sm" OnClick="@IncrementClicks">
+                Clicks: @_clicks
+            </Button>
+        </Row>
+    </Row>
+
+    <Box Class="@(_compactGrid ? "grid grid-cols-3 gap-3 w-full" : "grid grid-auto-fit-[180px] gap-3 w-full")">
+        <Col Class="p-3 rounded-xl bg-gradient-to-br from-[#2563eb] to-[#7c3aed] text-white gap-2 shadow-md">
+            <Row Class="items-center gap-2">
+                <Icon Name="RaviaIcon.Star" Class="w-4 h-4 text-white" />
+                <Text Class="text-sm font-semibold">Glyph &amp; Emoji Atlas</Text>
+            </Row>
+            <Text Class="text-xs opacity-90">Latin, 日本語, العربية, and color emoji 👨‍👩‍👧‍👦 ✨</Text>
+        </Col>
+
+        <Col Class="p-3 rounded-xl bg-surface-elevated border-t-2 border-l-4 border-accent gap-2">
+            <Row Class="items-center gap-2">
+                <SvgImage Svg="@BadgeSvg" CacheKey="a5a:badge-svg" Class="w-8 h-8 rounded" Alt="Ravia WebGPU badge" />
+                <Text Class="text-sm font-semibold">Inline SVG &amp; Borders</Text>
+            </Row>
+            <Text Class="text-xs text-secondary">Asymmetric border SDF + synchronous SVG upload</Text>
+        </Col>
+
+        <Col Class="p-3 rounded-xl overflow-hidden bg-surface-elevated/70 backdrop-blur-md border border-subtle gap-2">
+            <Row Class="items-center gap-2">
+                <Icon Name="RaviaIcon.Play" Class="w-4 h-4 text-accent" />
+                <Text Class="text-sm font-semibold">Backdrop &amp; Transforms</Text>
+            </Row>
+            <Box Class="px-2 py-1 rounded bg-surface rotate-6">
+                <Text Class="text-xs">Rotated pill + reduced-transparency fallback</Text>
+            </Box>
+        </Col>
+    </Box>
+
+    <Row Class="flex-wrap gap-2 w-full">
+        @for (int i = 0; i < 6; i++)
+        {
+            <Box @key="@((uint)(100 + i))" Class="px-3 py-1 rounded-full bg-surface-elevated border border-subtle">
+                <Text Class="text-xs">Tag #@(i + 1)</Text>
+            </Box>
+        }
+    </Row>
+
+    <Box Class="w-full h-40 rounded-xl border border-subtle overflow-hidden">
+        <Image Src="@_heroSource"
+               ThumbHash="@HeroThumbHash"
+               TransitionMs="250"
+               Fit="ImageFit.Cover"
+               FocalX="0.35"
+               FocalY="0.4"
+               Zoom="1.2"
+               Alt="WebGPU bounded LRU hero"
+               Class="w-full h-full object-cover" />
+    </Box>
+
+    <ScrollView Class="w-full h-24 rounded-lg bg-surface-elevated p-2 border border-subtle">
+        <Col Class="gap-1">
+            @for (int r = 0; r < 8; r++)
+            {
+                <Text @key="@((uint)(200 + r))" Class="text-xs text-secondary">ScrollView row #@(r + 1) — clipped strictly to viewport</Text>
+            }
+        </Col>
+    </ScrollView>
+</Col>

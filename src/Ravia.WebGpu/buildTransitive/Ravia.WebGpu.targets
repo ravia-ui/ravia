@@ -1,0 +1,44 @@
+<Project>
+  <ItemGroup Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(StaticWebAssetsEnabled)' == 'true'">
+    <StaticWebAssetContentTypeMapping Include="text/plain" Pattern="*.wgsl" Priority="0" />
+  </ItemGroup>
+
+  <!--
+    Automatically wires Ravia.WebGpu's JS & WGSL static web assets (_content/Ravia.WebGpu/*) into
+    Microsoft.NET.Sdk.WebAssembly consumer projects (works for both NuGet packages and in-repo ProjectReference).
+  -->
+  <Target Name="_RaviaWebGpuLibraryStaticAssets"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="ResolveStaticWebAssetsConfiguration"
+          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(StaticWebAssetsEnabled)' == 'true'">
+    <PropertyGroup>
+      <_RaviaWebGpuPackagedWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../staticwebassets/'))</_RaviaWebGpuPackagedWwwroot>
+      <_RaviaWebGpuRepoWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../wwwroot/'))</_RaviaWebGpuRepoWwwroot>
+      <_RaviaWebGpuAssetRoot Condition="Exists('$(_RaviaWebGpuPackagedWwwroot)ravia-webgpu.js')">$(_RaviaWebGpuPackagedWwwroot)</_RaviaWebGpuAssetRoot>
+      <_RaviaWebGpuAssetRoot Condition="'$(_RaviaWebGpuAssetRoot)' == '' and Exists('$(_RaviaWebGpuRepoWwwroot)ravia-webgpu.js')">$(_RaviaWebGpuRepoWwwroot)</_RaviaWebGpuAssetRoot>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_RaviaWebGpuAssetRoot)' != ''">
+      <_RaviaWebGpuLibraryFiles Remove="@(_RaviaWebGpuLibraryFiles)" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu.js" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-primitives.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-primitives.wgsl" />
+    </ItemGroup>
+
+    <DefineStaticWebAssets
+      Condition="'@(_RaviaWebGpuLibraryFiles)' != ''"
+      CandidateAssets="@(_RaviaWebGpuLibraryFiles)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="Ravia.WebGpu"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="$(_RaviaWebGpuAssetRoot)"
+      BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
+  </Target>
+</Project>

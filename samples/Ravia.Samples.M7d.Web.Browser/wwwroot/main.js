@@ -2,7 +2,21 @@ import { dotnet } from './_framework/dotnet.js';
 
 const statusEl = document.getElementById('wasm-status');
 const toggleBtn = document.getElementById('theme-toggle');
+const htmlRootEl = document.getElementById('ravia-html-root');
 const canvasEl = document.getElementById('ravia-webgpu-canvas');
+
+function syncCanvasHeightToContent() {
+    if (!htmlRootEl || !canvasEl) return;
+    const targetH = Math.max(580, Math.ceil(htmlRootEl.scrollHeight));
+    const next = `${targetH}px`;
+    if (canvasEl.style.height !== next) {
+        canvasEl.style.height = next;
+    }
+}
+
+if (typeof ResizeObserver !== 'undefined' && htmlRootEl && canvasEl) {
+    new ResizeObserver(syncCanvasHeightToContent).observe(htmlRootEl);
+}
 
 try {
     const { getAssemblyExports, getConfig, runMain } = await dotnet
@@ -14,6 +28,7 @@ try {
     const entry = exports.Ravia.Samples.M7d.Web.Browser.BrowserEntry;
 
     await runMain();
+    syncCanvasHeightToContent();
 
     const gpuOk = entry.IsWebGpuReady() ? 'WebGPU Active' : 'WebGPU Adapter Unavailable (HTML Active)';
     statusEl.textContent = `.NET 11 WASM Live · ${gpuOk}`;

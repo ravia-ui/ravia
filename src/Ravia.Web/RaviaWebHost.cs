@@ -38,6 +38,29 @@ public sealed class RaviaWebHost : IDisposable
         }
     }
 
+    private sealed class WebNavigationObserver : IRaviaObserver
+    {
+        private readonly RaviaWebHost _owner;
+
+        public WebNavigationObserver(RaviaWebHost owner) => _owner = owner;
+
+        public void OnObservableChanged() => _owner.OnObservedNavigatorChanged();
+    }
+
+    private struct ObservedNavigatorEntry
+    {
+        public IRaviaObservable Observable;
+        public ShellNavigationController? Shell;
+        public NavigationController? Controller;
+    }
+
+    private struct RenderedLinkNavigatorEntry
+    {
+        public uint ComponentId;
+        public ShellNavigationController? Shell;
+        public INavigator? Navigator;
+    }
+
     private readonly IRaviaWebDomBackend _backend;
     private readonly ComponentHost _componentHost;
     private readonly FrameArena _scratchArena;
@@ -48,7 +71,13 @@ public sealed class RaviaWebHost : IDisposable
     private readonly Dictionary<Type, IAdapterSlot> _adapters = new();
     private readonly NavigationController? _navigationController;
     private readonly BeforeUnloadGuardBridge? _beforeUnloadGuard;
+    private readonly IBrowserHistory? _browserHistory;
+    private readonly WebNavigationObserver _navigationObserver;
 
+    private ObservedNavigatorEntry[] _observedNavigators = new ObservedNavigatorEntry[4];
+    private int _observedNavigatorCount;
+    private RenderedLinkNavigatorEntry[] _renderedLinkNavigators = new RenderedLinkNavigatorEntry[16];
+    private int _renderedLinkNavigatorCount;
     private WebNodeTree _previousTree;
     private WebNodeTree _currentTree;
     private bool _hasMountedRoot;
@@ -56,6 +85,13 @@ public sealed class RaviaWebHost : IDisposable
     private bool _themeDirty;
     private bool _forceNextFrame;
     private bool _disposed;
+    private bool _inPopStateSync;
+    private bool _inLinkClickDispatch;
+    private string? _pendingAsyncHistoryReplacePath;
+    private string? _lastSyncedHistoryUrl;
+    private long _appliedCssRegVersion = -1;
+    private long _appliedHotReloadCount = -1;
+    private string _lastAppliedCss = string.Empty;
     private Action? _wakeupCallback;
     private byte[] _inputSyncScratch = new byte[512];
 
@@ -75,6 +111,7 @@ public sealed class RaviaWebHost : IDisposable
         _componentHost = new ComponentHost();
         _scratchArena = new FrameArena();
         _navigationController = navigationController;
+        _navigationObserver = new WebNavigationObserver(this);
 
         if (bridge is not null)
         {
@@ -82,6 +119,22 @@ public sealed class RaviaWebHost : IDisposable
             if (bridge.TryGetService<BeforeUnloadGuardBridge>(out BeforeUnloadGuardBridge? guardBridge))
             {
                 _beforeUnloadGuard = guardBridge;
+            }
+
+            if (bridge.TryGetService<IBrowserHistory>(out IBrowserHistory? history))
+            {
+                _browserHistory = history;
+                _browserHistory.LocationChanged += OnBrowserLocationChanged;
+                _lastSyncedHistoryUrl = _browserHistory.CurrentUrl;
+            }
+        }
+
+        if (_navigationController is not null)
+        {
+            EnsureObservingNavigator(_navigationController, shell: null, _navigationController);
+            if (!string.IsNullOrEmpty(_navigationController.CurrentPath))
+            {
+                _lastSyncedHistoryUrl = _navigationController.CurrentPath;
             }
         }
 
@@ -93,6 +146,9 @@ public sealed class RaviaWebHost : IDisposable
         _previousTree = _treeA;
         _currentTree = _treeB;
 
+        RegisterAdapter<Link>(WebLinkAdapters.RenderLink);
+        RegisterAdapter<NavLink>(WebLinkAdapters.RenderNavLink);
+
         RaviaHotReloadRegistry.Register(_componentHost, NotifyWakeup);
         _componentHost.SetCrossThreadWakeup(NotifyWakeup);
     }
@@ -103,11 +159,20 @@ public sealed class RaviaWebHost : IDisposable
     /// <summary>Target DOM transport backend.</summary>
     public IRaviaWebDomBackend Backend => _backend;
 
-    /// <summary>True when at least one dirty component, pending external update, or theme toggle requires a render pass.</summary>
+    /// <summary>True when at least one dirty component, pending external update, CSS registry update, or theme toggle requires a render pass.</summary>
     public bool NeedsFrame =>
         !_disposed &&
         _hasMountedRoot &&
-        (_forceNextFrame || _themeDirty || _componentHost.HasDirtyComponents || _componentHost.Animations.HasActiveAnimations);
+        (_forceNextFrame ||
+         _themeDirty ||
+         _appliedCssRegVersion != RaviaWebCssRegistry.RegistrationVersion ||
+         _appliedHotReloadCount != RaviaHotReloadRegistry.UpdateCount ||
+         _componentHost.HasDirtyComponents ||
+         _componentHost.Animations.HasActiveAnimations);
+
+    internal NavigationController? NavigationController => _navigationController;
+
+    internal IBrowserHistory? BrowserHistory => _browserHistory;
 
     /// <summary>True when Dark theme CSS custom properties are active.</summary>
     public bool IsDarkTheme => _isDarkTheme;
@@ -137,6 +202,7 @@ public sealed class RaviaWebHost : IDisposable
         ArgumentNullException.ThrowIfNull(root);
 
         _backend.MountRootElement(rootElementId);
+        SyncGeneratedCssIfChanged();
         ComponentId id = _componentHost.MountRoot(root);
         _hasMountedRoot = true;
         _forceNextFrame = true;
@@ -179,6 +245,8 @@ public sealed class RaviaWebHost : IDisposable
 
         int totalPatches = 0;
 
+        SyncGeneratedCssIfChanged();
+
         if (_themeDirty)
         {
             _themeDirty = false;
@@ -199,6 +267,12 @@ public sealed class RaviaWebHost : IDisposable
         }
 
         _forceNextFrame = false;
+        _renderedLinkNavigatorCount = 0;
+        if (_pendingAsyncHistoryReplacePath is not null && !HasAnyPendingLeaveGuard())
+        {
+            _pendingAsyncHistoryReplacePath = null;
+        }
+
         _componentHost.BeginRenderFrame();
 
         LayoutBox viewport = _backend.GetViewportBounds();
@@ -213,30 +287,48 @@ public sealed class RaviaWebHost : IDisposable
         _currentTree.Reset();
         _fragments.Reset();
 
-        RaviaComponent rootInstance = _componentHost.BeginCustomRenderRoot(
-            _componentHost.RootId,
-            ref scratchBuilder,
-            out ComponentHost.CustomRenderRootScope rootScope);
+        INavigator? rootNav = _navigationController;
+        CascadingValueScope<INavigator> rootNavScope = rootNav is not null
+            ? _componentHost.PushCascadingValue(
+                ComponentId.None,
+                0u,
+                3u,
+                in rootNav,
+                name: null,
+                isFixed: true)
+            : default;
+
         try
         {
-            var webBuilder = new WebTreeBuilder(this, _componentHost, _currentTree, _fragments, scratchBuilder, viewport);
-            if (rootInstance is IRaviaWebRenderable webRenderable)
+            RaviaComponent rootInstance = _componentHost.BeginCustomRenderRoot(
+                _componentHost.RootId,
+                ref scratchBuilder,
+                out ComponentHost.CustomRenderRootScope rootScope);
+            try
             {
-                webRenderable.RenderWeb(ref webBuilder, _componentHost.RootId);
-            }
-            else if (!TryInvokeAdapter(rootInstance, ref webBuilder, _componentHost.RootId))
-            {
-                uint start = scratchBuilder.NodeCount;
-                rootInstance.Render(ref scratchBuilder, _componentHost.RootId);
-                if (scratchBuilder.NodeCount > start)
+                var webBuilder = new WebTreeBuilder(this, _componentHost, _currentTree, _fragments, scratchBuilder, viewport);
+                if (rootInstance is IRaviaWebRenderable webRenderable)
                 {
-                    WebFrameArenaTranslator.TranslateRange(_scratchArena, start, scratchBuilder.NodeCount, ref webBuilder);
+                    webRenderable.RenderWeb(ref webBuilder, _componentHost.RootId);
                 }
+                else if (!TryInvokeAdapter(rootInstance, ref webBuilder, _componentHost.RootId))
+                {
+                    uint start = scratchBuilder.NodeCount;
+                    rootInstance.Render(ref scratchBuilder, _componentHost.RootId);
+                    if (scratchBuilder.NodeCount > start)
+                    {
+                        WebFrameArenaTranslator.TranslateRange(_scratchArena, start, scratchBuilder.NodeCount, ref webBuilder);
+                    }
+                }
+            }
+            finally
+            {
+                _componentHost.EndCustomRenderRoot(ref rootScope);
             }
         }
         finally
         {
-            _componentHost.EndCustomRenderRoot(ref rootScope);
+            rootNavScope.Dispose();
             scratchBuilder.CloseBox();
         }
 
@@ -325,6 +417,199 @@ public sealed class RaviaWebHost : IDisposable
         return DispatchTextInputEvent(componentIdValue, stableKey, eventSlotId, _inputSyncScratch.AsSpan(0, written), kind);
     }
 
+    /// <summary>
+    /// Dispatches an intercepted same-origin SPA <c>&lt;a href&gt;</c> click into the owning <see cref="Link"/>
+    /// or <see cref="NavLink"/> and synchronizes <see cref="IBrowserHistory"/> (<c>pushState</c>/<c>replaceState</c>)
+    /// only when navigation actually commits (Path B1: unmatched same-origin paths stay a no-op).
+    /// </summary>
+    public bool DispatchLinkClick(
+        uint componentId,
+        uint stableKey,
+        ushort eventSlotId,
+        string targetPath,
+        bool replace = false)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var compId = new ComponentId(componentId);
+        bool isKnownLinkComponent = false;
+        bool isDisabled = false;
+        bool effectiveReplace = replace;
+        bool preventDuplicatePush = true;
+        bool hasExplicitNavigator = false;
+        ShellNavigationController? governingShell = null;
+        INavigator? governingNav = null;
+        RaviaCallback onClick = default;
+        string effectiveTargetPath = targetPath ?? string.Empty;
+
+        if (_componentHost.TryGetComponent(compId, out RaviaComponent? comp))
+        {
+            if (comp is Link link)
+            {
+                isKnownLinkComponent = true;
+                isDisabled = link.Disabled;
+                effectiveReplace = replace || link.Replace || link.To.Replace;
+                preventDuplicatePush = link.PreventDuplicatePush;
+                hasExplicitNavigator = link.Navigator is not null;
+                governingShell = link.Shell;
+                governingNav = link.Navigator;
+                onClick = link.OnClick;
+                if (string.IsNullOrWhiteSpace(effectiveTargetPath))
+                {
+                    effectiveTargetPath = link.To.Path;
+                }
+            }
+            else if (comp is NavLink navLink)
+            {
+                isKnownLinkComponent = true;
+                isDisabled = navLink.Disabled;
+                effectiveReplace = replace || navLink.Replace || navLink.To.Replace;
+                preventDuplicatePush = navLink.PreventDuplicatePush;
+                hasExplicitNavigator = navLink.Navigator is not null;
+                governingShell = navLink.Shell;
+                governingNav = navLink.Navigator;
+                onClick = navLink.OnClick;
+                if (string.IsNullOrWhiteSpace(effectiveTargetPath))
+                {
+                    effectiveTargetPath = navLink.To.Path;
+                }
+            }
+        }
+
+        if (isDisabled)
+        {
+            return false;
+        }
+
+        if (!hasExplicitNavigator && (governingShell is null || governingNav is null))
+        {
+            TryGetRenderedLinkNavigator(componentId, out ShellNavigationController? capturedShell, out INavigator? capturedNav);
+            governingShell ??= capturedShell;
+            governingNav ??= capturedNav;
+        }
+
+        governingNav ??= governingShell?.ActiveController ?? _navigationController;
+
+        if (governingShell is not null || governingNav is not null)
+        {
+            string pathBefore = hasExplicitNavigator
+                ? governingNav!.CurrentPath
+                : governingShell is not null
+                    ? governingShell.ActiveController.CurrentPath
+                    : governingNav?.CurrentPath ?? string.Empty;
+
+            var uiEvent = new UiEvent(kind: UiEventKind.Click, stableKey: stableKey);
+            bool handled;
+            _pendingAsyncHistoryReplacePath = effectiveReplace ? StripFragment(effectiveTargetPath) : null;
+            _inLinkClickDispatch = true;
+            try
+            {
+                handled = _componentHost.DispatchEvent(compId, eventSlotId, in uiEvent);
+            }
+            finally
+            {
+                _inLinkClickDispatch = false;
+            }
+
+            string pathAfter = hasExplicitNavigator
+                ? governingNav!.CurrentPath
+                : governingShell is not null
+                    ? governingShell.ActiveController.CurrentPath
+                    : governingNav?.CurrentPath ?? string.Empty;
+
+            SyncBeforeUnloadGuard();
+
+            bool routeChanged = !string.IsNullOrEmpty(pathAfter) &&
+                !string.Equals(pathAfter, pathBefore, StringComparison.Ordinal);
+
+            if (routeChanged)
+            {
+                _pendingAsyncHistoryReplacePath = null;
+                if (_browserHistory is not null && !_inPopStateSync)
+                {
+                    _lastSyncedHistoryUrl = pathAfter;
+                    if (effectiveReplace)
+                    {
+                        _browserHistory.ReplaceState(pathAfter);
+                    }
+                    else
+                    {
+                        _browserHistory.PushState(pathAfter);
+                    }
+                }
+
+                _forceNextFrame = true;
+            }
+            else if (governingNav?.IsLeaveGuardPending != true && governingShell?.IsTransitionPending != true)
+            {
+                _pendingAsyncHistoryReplacePath = null;
+            }
+
+            if (NeedsFrame)
+            {
+                NotifyWakeup();
+            }
+
+            return handled;
+        }
+
+        if (_browserHistory is not null)
+        {
+            if (!WebLinkAdapters.IsSafeHref(effectiveTargetPath) || WebLinkAdapters.IsExternalHref(effectiveTargetPath))
+            {
+                return false;
+            }
+
+            SyncBeforeUnloadGuard();
+            if (_beforeUnloadGuard is not null && _beforeUnloadGuard.IsGuardAttached)
+            {
+                return false;
+            }
+
+            if (!effectiveReplace && preventDuplicatePush &&
+                IsSamePathAndQuery(_browserHistory.CurrentUrl.AsSpan(), effectiveTargetPath.AsSpan()))
+            {
+                return false;
+            }
+
+            if (isKnownLinkComponent)
+            {
+                onClick.Invoke();
+            }
+            else if (eventSlotId != 0)
+            {
+                var uiEvent = new UiEvent(kind: UiEventKind.Click, stableKey: stableKey);
+                _ = _componentHost.DispatchEvent(compId, eventSlotId, in uiEvent);
+            }
+
+            SyncBeforeUnloadGuard();
+            if (_beforeUnloadGuard is not null && _beforeUnloadGuard.IsGuardAttached)
+            {
+                return false;
+            }
+
+            if (effectiveReplace)
+            {
+                _browserHistory.ReplaceState(effectiveTargetPath);
+            }
+            else
+            {
+                _browserHistory.PushState(effectiveTargetPath);
+            }
+
+            _lastSyncedHistoryUrl = _browserHistory.CurrentUrl;
+            _forceNextFrame = true;
+            if (NeedsFrame)
+            {
+                NotifyWakeup();
+            }
+
+            return true;
+        }
+
+        return DispatchWebEvent(new WebInputEvent(componentId, stableKey, eventSlotId, UiEventKind.Click));
+    }
+
     /// <summary>Forces a synchronization of <see cref="BeforeUnloadGuardBridge"/> against active navigation and root guards.</summary>
     public void SyncBeforeUnloadGuard()
     {
@@ -339,7 +624,237 @@ public sealed class RaviaWebHost : IDisposable
             _ = _componentHost.TryGetRootComponent(out root);
         }
 
-        _beforeUnloadGuard.Sync(_navigationController, root);
+        _beforeUnloadGuard.Sync(ResolvePrimaryNavigationController(), root);
+    }
+
+    internal void RecordRenderedLinkNavigator(ComponentId componentId, ShellNavigationController? shell, INavigator? navigator)
+    {
+        uint id = componentId.Value;
+        for (int i = 0; i < _renderedLinkNavigatorCount; i++)
+        {
+            if (_renderedLinkNavigators[i].ComponentId == id)
+            {
+                _renderedLinkNavigators[i].Shell = shell;
+                _renderedLinkNavigators[i].Navigator = navigator;
+                return;
+            }
+        }
+
+        if (_renderedLinkNavigatorCount == _renderedLinkNavigators.Length)
+        {
+            Array.Resize(ref _renderedLinkNavigators, _renderedLinkNavigators.Length * 2);
+        }
+
+        _renderedLinkNavigators[_renderedLinkNavigatorCount++] = new RenderedLinkNavigatorEntry
+        {
+            ComponentId = id,
+            Shell = shell,
+            Navigator = navigator,
+        };
+    }
+
+    internal void EnsureObservingNavigator(
+        IRaviaObservable observable,
+        ShellNavigationController? shell,
+        NavigationController? controller)
+    {
+        for (int i = 0; i < _observedNavigatorCount; i++)
+        {
+            if (ReferenceEquals(_observedNavigators[i].Observable, observable))
+            {
+                if (shell is not null) _observedNavigators[i].Shell = shell;
+                if (controller is not null) _observedNavigators[i].Controller = controller;
+                return;
+            }
+        }
+
+        if (_observedNavigatorCount == _observedNavigators.Length)
+        {
+            Array.Resize(ref _observedNavigators, _observedNavigators.Length * 2);
+        }
+
+        _observedNavigators[_observedNavigatorCount++] = new ObservedNavigatorEntry
+        {
+            Observable = observable,
+            Shell = shell,
+            Controller = controller,
+        };
+        observable.Subscribe(_navigationObserver);
+    }
+
+    private void SyncGeneratedCssIfChanged()
+    {
+        long regVer = RaviaWebCssRegistry.RegistrationVersion;
+        long hrCount = RaviaHotReloadRegistry.UpdateCount;
+        if (_appliedCssRegVersion == regVer && _appliedHotReloadCount == hrCount)
+        {
+            return;
+        }
+
+        _appliedCssRegVersion = regVer;
+        _appliedHotReloadCount = hrCount;
+        string combined = RaviaWebCssRegistry.GetCombinedStylesheet();
+        if (!string.Equals(combined, _lastAppliedCss, StringComparison.Ordinal))
+        {
+            _lastAppliedCss = combined;
+            _backend.SetGeneratedCss(combined);
+        }
+    }
+
+    private void TryGetRenderedLinkNavigator(
+        uint componentId,
+        out ShellNavigationController? shell,
+        out INavigator? navigator)
+    {
+        for (int i = 0; i < _renderedLinkNavigatorCount; i++)
+        {
+            if (_renderedLinkNavigators[i].ComponentId == componentId)
+            {
+                shell = _renderedLinkNavigators[i].Shell;
+                navigator = _renderedLinkNavigators[i].Navigator;
+                return;
+            }
+        }
+
+        shell = null;
+        navigator = null;
+    }
+
+    private NavigationController? ResolvePrimaryNavigationController()
+    {
+        if (_navigationController is not null)
+        {
+            return _navigationController;
+        }
+
+        for (int i = 0; i < _observedNavigatorCount; i++)
+        {
+            if (_observedNavigators[i].Shell is not null)
+            {
+                return _observedNavigators[i].Shell!.ActiveController;
+            }
+
+            if (_observedNavigators[i].Controller is not null)
+            {
+                return _observedNavigators[i].Controller;
+            }
+        }
+
+        return null;
+    }
+
+    private void OnBrowserLocationChanged(string url)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        _inPopStateSync = true;
+        try
+        {
+            string cleanUrl = StripFragment(url);
+            NavigationController? controller = ResolvePrimaryNavigationController();
+            if (controller is not null)
+            {
+                if (!IsSamePathAndQuery(controller.CurrentPath.AsSpan(), cleanUrl.AsSpan()))
+                {
+                    if (controller.Depth >= 2 &&
+                        IsSamePathAndQuery(controller.Entries[controller.Depth - 2].Path.AsSpan(), cleanUrl.AsSpan()))
+                    {
+                        _ = controller.Pop();
+                    }
+                    else if (controller.CanMatch(cleanUrl))
+                    {
+                        controller.Replace(cleanUrl);
+                    }
+                }
+            }
+
+            _pendingAsyncHistoryReplacePath = null;
+            _lastSyncedHistoryUrl = controller is not null && !string.IsNullOrEmpty(controller.CurrentPath)
+                ? controller.CurrentPath
+                : cleanUrl;
+            _forceNextFrame = true;
+            SyncBeforeUnloadGuard();
+        }
+        finally
+        {
+            _inPopStateSync = false;
+        }
+
+        if (NeedsFrame)
+        {
+            NotifyWakeup();
+        }
+    }
+
+    private void OnObservedNavigatorChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _forceNextFrame = true;
+        SyncBeforeUnloadGuard();
+
+        if (!_inPopStateSync && !_inLinkClickDispatch && _browserHistory is not null)
+        {
+            NavigationController? controller = ResolvePrimaryNavigationController();
+            if (controller is not null)
+            {
+                string current = controller.CurrentPath;
+                if (!string.IsNullOrEmpty(current) &&
+                    !string.Equals(current, _lastSyncedHistoryUrl, StringComparison.Ordinal))
+                {
+                    bool replace = _pendingAsyncHistoryReplacePath is not null &&
+                        IsSamePathAndQuery(current.AsSpan(), _pendingAsyncHistoryReplacePath.AsSpan());
+                    _pendingAsyncHistoryReplacePath = null;
+                    _lastSyncedHistoryUrl = current;
+                    if (replace)
+                    {
+                        _browserHistory.ReplaceState(current);
+                    }
+                    else
+                    {
+                        _browserHistory.PushState(current);
+                    }
+                }
+                else if (!HasAnyPendingLeaveGuard())
+                {
+                    _pendingAsyncHistoryReplacePath = null;
+                }
+            }
+            else if (!HasAnyPendingLeaveGuard())
+            {
+                _pendingAsyncHistoryReplacePath = null;
+            }
+        }
+
+        if (NeedsFrame)
+        {
+            NotifyWakeup();
+        }
+    }
+
+    private bool HasAnyPendingLeaveGuard()
+    {
+        if (_navigationController?.IsLeaveGuardPending == true)
+        {
+            return true;
+        }
+
+        for (int i = 0; i < _observedNavigatorCount; i++)
+        {
+            if (_observedNavigators[i].Shell?.IsTransitionPending == true ||
+                _observedNavigators[i].Controller?.IsLeaveGuardPending == true)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal bool TryInvokeAdapter(RaviaComponent component, scoped ref WebTreeBuilder b, ComponentId selfId)
@@ -355,6 +870,16 @@ public sealed class RaviaWebHost : IDisposable
         }
 
         return false;
+    }
+
+    private static bool IsSamePathAndQuery(ReadOnlySpan<char> a, ReadOnlySpan<char> b) =>
+        NavLinkPathMatcher.IsMatch(a, b, NavLinkMatch.Exact) &&
+        NavLinkPathMatcher.IsMatch(b, a, NavLinkMatch.Exact);
+
+    private static string StripFragment(string url)
+    {
+        int hash = url.IndexOf('#');
+        return hash >= 0 ? url.Substring(0, hash) : url;
     }
 
     private void NotifyWakeup()
@@ -374,6 +899,20 @@ public sealed class RaviaWebHost : IDisposable
         }
 
         _disposed = true;
+        if (_browserHistory is not null)
+        {
+            _browserHistory.LocationChanged -= OnBrowserLocationChanged;
+        }
+
+        for (int i = 0; i < _observedNavigatorCount; i++)
+        {
+            _observedNavigators[i].Observable?.Unsubscribe(_navigationObserver);
+        }
+
+        Array.Clear(_observedNavigators, 0, _observedNavigatorCount);
+        _observedNavigatorCount = 0;
+        Array.Clear(_renderedLinkNavigators, 0, _renderedLinkNavigatorCount);
+        _renderedLinkNavigatorCount = 0;
         RaviaHotReloadRegistry.Unregister(_componentHost);
         _componentHost.SetCrossThreadWakeup(null);
         _componentHost.Clear();

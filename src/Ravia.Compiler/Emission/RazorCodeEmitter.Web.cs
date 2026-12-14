@@ -1,12 +1,90 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Ravia.Compiler.Assets;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler.Emission;
 
+/// <summary>
+/// Value-equatable feature probe of the referenced <c>Ravia.Web</c> assembly so generated
+/// <c>RenderWeb</c>, CSS bootstrap, and asset bootstrap stay compatible with minimal test stubs.
+/// </summary>
+internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabilities>
+{
+    public static WebEmissionCapabilities Disabled => default;
+
+    public readonly bool EmitWeb;
+    public readonly bool HasCssRegistry;
+    public readonly bool HasAssetRegistry;
+    public readonly bool HasChildClassHint;
+    public readonly bool HasIconAssetApi;
+    public readonly bool HasImageFocalZoomApi;
+
+    public WebEmissionCapabilities(
+        bool emitWeb,
+        bool hasCssRegistry,
+        bool hasAssetRegistry,
+        bool hasChildClassHint,
+        bool hasIconAssetApi,
+        bool hasImageFocalZoomApi = false)
+    {
+        EmitWeb = emitWeb;
+        HasCssRegistry = hasCssRegistry;
+        HasAssetRegistry = hasAssetRegistry;
+        HasChildClassHint = hasChildClassHint;
+        HasIconAssetApi = hasIconAssetApi;
+        HasImageFocalZoomApi = hasImageFocalZoomApi;
+    }
+
+    public bool Equals(WebEmissionCapabilities other) =>
+        EmitWeb == other.EmitWeb &&
+        HasCssRegistry == other.HasCssRegistry &&
+        HasAssetRegistry == other.HasAssetRegistry &&
+        HasChildClassHint == other.HasChildClassHint &&
+        HasIconAssetApi == other.HasIconAssetApi &&
+        HasImageFocalZoomApi == other.HasImageFocalZoomApi;
+
+    public override bool Equals(object? obj) => obj is WebEmissionCapabilities other && Equals(other);
+
+    public override int GetHashCode() =>
+        (EmitWeb ? 1 : 0) |
+        (HasCssRegistry ? 2 : 0) |
+        (HasAssetRegistry ? 4 : 0) |
+        (HasChildClassHint ? 8 : 0) |
+        (HasIconAssetApi ? 16 : 0) |
+        (HasImageFocalZoomApi ? 32 : 0);
+}
+
 internal sealed partial class RazorCodeEmitter
 {
+    private WebEmissionCapabilities _webCapabilities;
+    private string? _webDefaultPackageId;
+
+    public static GeneratedRazorResult Emit(
+        RazorDocumentModel doc,
+        EquatableArray<string> assets,
+        EquatableArray<PartialMethodSignature> partialMethods,
+        ComponentMetadataTable components,
+        AssetPackageTable assetPackages,
+        CustomThemeModel customTheme,
+        WebEmissionCapabilities webCapabilities,
+        string? defaultPackageId = null)
+    {
+        var emitter = new RazorCodeEmitter(doc, assets, partialMethods, components, assetPackages, customTheme, webCapabilities.EmitWeb)
+        {
+            _webCapabilities = webCapabilities,
+            _webDefaultPackageId = defaultPackageId,
+        };
+        string? source = emitter.BuildSource();
+        return new GeneratedRazorResult(
+            doc.FilePath,
+            doc.HintName,
+            source,
+            EquatableArray<RazorDiagnosticInfo>.FromList(emitter._diagnostics));
+    }
+
     private Dictionary<RazorElementNode, WebElementRecord>? _webElementRecords;
     private Dictionary<RazorElementNode, WebChildRecord>? _webChildRecords;
     private StringBuilder _webBody = new();

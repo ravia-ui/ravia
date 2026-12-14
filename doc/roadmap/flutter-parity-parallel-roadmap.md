@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | **Approved Architecture & Multi-Agent Plan** (`2026-12-14`, synced with [`roadmap.md`](roadmap.md) `v1.15` — promotes **`M12` Production Web** to the next parallel `Lanes A–E` milestone [Waves `5A`–`5D`], moves **`M9` Windows & Linux** into a separate dedicated-machine track, and keeps **`M10` Lane F** independent) |
+| **Status** | **Approved Architecture & Multi-Agent Plan** (`2026-12-15`, synced with [`roadmap.md`](roadmap.md) `v1.17` — schedules **`M12` Production Web** [Waves `5A`–`5D`] followed by **`M13` GPU Visual Effects, Liquid Glass, `Ravia.Fx`, 2.5D SDF Lighting & System Materials** [Waves `6A`–`6B`] across `Lanes A–E` **before** the separate **`M9` Windows & Linux** hardware track, keeping **`M10` Lane F** independent) |
 | **Goal** | Reach **Flutter-equivalent production app-development capabilities across all platforms** using Ravia's `.ravia` Razor ergonomics, C# 15 NativeAOT, `~35–48 MiB` RAM footprint, `0 B` steady-state GC, and `0.0%` idle CPU |
-| **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web fully buildable & browser-testable locally through `M12`; Windows & Linux desktop hosts isolated on a separate `M9` track for dedicated Windows/Linux machines) |
+| **Execution Constraint** | Designed for **concurrent multi-agent sessions on a single Apple Silicon Mac** (macOS + iOS + Android + Web fully buildable & browser-testable locally through `M12`–`M13`; Windows & Linux desktop hosts isolated on a separate `M9` track for dedicated Windows/Linux machines) |
 | **Lane Trackers & Prompts** | [`lanes/README.md`](lanes/README.md) · [`Lane A`](lanes/lane-a-engine-typography-graphics.md) · [`Lane B`](lanes/lane-b-compiler-l10n-web.md) · [`Lane C`](lanes/lane-c-controls-richtext-scroll.md) · [`Lane D`](lanes/lane-d-hosts-bridges-plugins.md) · [`Lane E`](lanes/lane-e-cli-packaging-devtools.md) |
 
 ---
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. Milestone Roadmap (`M6d` → `M12` + Separate `M9` / `M10` Tracks)
+## 2. Milestone Roadmap (`M6d` → `M13` + Separate `M9` / `M10` Tracks)
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,8 @@ flowchart LR
     M7 --> M8["M8: Controls v2, Slivers, Audio/Camera, Commercial Bridges and ravia CLI Bundler"]
     M8 --> M11["M11: Expo-Grade DX (Zero-Platforms CNG, @page Typed Router, NativeModule Gen, Image ThumbHash)"]
     M11 --> M12["M12: Production Web (Ravia.Web + Ravia.WebGpu, Parity, Packaging and Browser E2E)"]
-    M11 -.-> M9["Separate Track — M9: Windows (Win32/D3D12) and Linux (Wayland/Vulkan) on Dedicated Machines"]
+    M12 --> M13["M13: GPU Visual FX, Liquid Glass, Ravia.Fx, 2.5D SDF Lighting and System Materials"]
+    M13 -.-> M9["Separate Track — M9: Windows (Win32/D3D12) and Linux (Wayland/Vulkan) on Dedicated Machines"]
 ```
 
 ### `M6d` — Shipped Control, Mobile IME & Notification Stabilization · S–M
@@ -91,9 +92,9 @@ flowchart LR
 *(Scheduled once dedicated Windows and Linux test machines are available.)*
 
 - **`M9a` — Windows Desktop Host (`win-x64`, `win-arm64`):**
-  - Thin Win32 `HWND` `INativeWindowBackend` + `wgpu` `Direct3D 12` swapchain (multi-window, per-monitor `WM_DPICHANGED`, custom titlebar hit-testing, Explorer OLE file-drop), TSF/`IMM32` IME, DirectWrite `IDWriteFontFallback` lazy font fallback, Windows UI Automation (`UIA`) accessibility, Media Foundation DXGI zero-copy `<Video>`, `WebView2` `<WebView>` host, Windows Hello `IBiometrics`, Win32 `Ravia.Bridge` (COM dialogs, Credential Manager, Jump Lists/tray/menu), `ravia package` `.msix`/Velopack bundler, and Visual Studio 2022/2026 `.ravia` LSP + Live Inspector extension.
+  - Thin Win32 `HWND` `INativeWindowBackend` + `wgpu` `Direct3D 12` swapchain (multi-window, per-monitor `WM_DPICHANGED`, custom titlebar hit-testing, Explorer OLE file-drop, Windows 11 `DWMWA_SYSTEMBACKDROP_TYPE` Mica/Acrylic `<SystemMaterial>` & DXGI `Rgba16Float` HDR from `M13`), TSF/`IMM32` IME, DirectWrite `IDWriteFontFallback` lazy font fallback, Windows UI Automation (`UIA`) accessibility, Media Foundation DXGI zero-copy `<Video>`, `WebView2` `<WebView>` host, Windows Hello `IBiometrics`, Win32 `Ravia.Bridge` (COM dialogs, Credential Manager, Jump Lists/tray/menu), `ravia package` `.msix`/Velopack bundler, and Visual Studio 2022/2026 `.ravia` LSP + Live Inspector extension.
 - **`M9b` — Linux Desktop Host (`linux-x64`, `linux-arm64`) & Secondary x64 RIDs:**
-  - Thin Wayland (`xdg-shell`) / X11 `INativeWindowBackend` + `wgpu` `Vulkan` swapchain, IBus/Fcitx IME, Fontconfig lazy system-font fallback, `AT-SPI` accessibility, `VA-API`/DMA-BUF `<Video>`, `WebKitGTK` `<WebView>`, XDG Desktop Portals `Ravia.Bridge` (DBus file chooser, Secret Service, notifications, `StatusNotifierItem` tray), `ravia package` `.desktop` + `AppImage`/Flatpak bundler, plus `Ravia.Native.android-x64` (x86_64 Android CI emulators) and `Ravia.Native.osx-x64` RIDs.
+  - Thin Wayland (`xdg-shell`) / X11 `INativeWindowBackend` + `wgpu` `Vulkan` swapchain (including Wayland `ext-background-effect-v1` / compositor blur for `M13` `<SystemMaterial>`), IBus/Fcitx IME, Fontconfig lazy system-font fallback, `AT-SPI` accessibility, `VA-API`/DMA-BUF `<Video>`, `WebKitGTK` `<WebView>`, XDG Desktop Portals `Ravia.Bridge` (DBus file chooser, Secret Service, notifications, `StatusNotifierItem` tray), `ravia package` `.desktop` + `AppImage`/Flatpak bundler, plus `Ravia.Native.android-x64` (x86_64 Android CI emulators) and `Ravia.Native.osx-x64` RIDs.
 
 **Done when:** Shared `.ravia` applications build, pass `make ci` + `make aot-check` (`< 45 MiB` idle, `0 B` steady-state GC, `0.0%` idle CPU), and package cleanly across all **6 targets: macOS, Windows, Linux, iOS, Android, and Web**.
 
@@ -137,6 +138,23 @@ flowchart LR
 
 ---
 
+### `M13` — Advanced GPU Visual Effects, Liquid Glass, Procedural Shaders (`Ravia.Fx`), 2.5D SDF Lighting & System Materials (`Lanes A–E`, [`milestones/m13.md`](milestones/m13.md)) · L
+
+- **`M13a` — Native & WebGPU WGSL Glass Refraction, Mesh Gradients, Procedural FX, 2.5D Light Pass, Compute & EDR (`Lane A` — `A6a`, `A6b`):**
+  - Rounded-box SDF bezel refraction (`∇sd_rounded_box`), chromatic dispersion, fluted glass, Fresnel bevel speculars, and IGN/blue-noise grain inside `blur_kawase.wgsl` (`0` extra passes/VRAM); 2D Coons/bilinear Mesh Gradients, anti-banding Dither/Grain, Inner Shadows, and Shimmer/Border-Beam in `primitives.wgsl`; deterministic `(time, seed)` `rune-fx`-inspired procedural WGSL shaders (`fx_pass.rs`) & scoped 2.5D SDF sphere-traced light pass (`light_pass.rs`); `<GpuViewport>` WGSL Compute (`CreateComputePipeline`, `GpuBufferUsage.Storage`, `DispatchCompute`) & opt-in Apple Metal `Rgba16Float` EDR; plus full `Ravia.WebGpu` WGSL parity (`A6b`).
+- **`M13b` — `.ravia` Visual-FX Tailwind Tokens, `<SystemMaterial>` Lowering, LSP & `Ravia.Web` CSS Fallbacks (`Lane B` — `B7a`):**
+  - Compile-time Tailwind tokens (`backdrop-glass*`, `backdrop-fluted`, `shadow-inner*`, `bg-dither`, `bg-grain`, `animate-shimmer`, `ring-glow`) + `RAV069` diagnostics + LSP docs, `<SystemMaterial>` primitive lowering, and zero-Node progressive CSS fallbacks in `ravia-generated.css` on `Ravia.Web`.
+- **`M13c` — Opt-In `Ravia.Fx` Declarative Controls & Scoped 2.5D `<LightScene>` (`Lane C` — `C6a`, `src/Ravia.Fx/`):**
+  - Zero-GC opt-in `Ravia.Fx` library (`0 B` when unreferenced): typed blittable FX builders (*Liquid Metal*, *Aurora*, *Metaballs*, *Voronoi*, *Swirl*, *Waves*, *Halftone*, *Plastic*, *Neon Heat Glow* with exponential cooling, *Electric*, *Fire*, *Sparkles*, *Pulses*), `<FxFill>`, `<FxLayer>`, `<GlassCard>`, `<Shimmer>`, and scoped `<LightScene MaxOccluders="64" FollowPointer="true">` + `<LightSource>` (`0.0%` idle CPU when static/settled; auto-throttled on `ReducedMotion` / OS Low Power Mode), with `/fx-gallery` & `/light-lab` showcases in `samples/Ravia.Samples.M4b/`.
+- **`M13d` — Desktop `<SystemMaterial>` Window Vibrancy (`NSGlassEffectView` / `NSVisualEffectView`), EDR Host & Low-Power Policy (`Lane D` — `D6a`):**
+  - `WindowOptions.Material` & `<SystemMaterial>` (`Glass`, `Sidebar`, `Header`, `Popover`, `HudWindow`, `UnderWindowBackground`) wired to macOS `CATransaction` `_underlayLayer` + transparent `CAMetalLayer` + `hole_punch.wgsl` (macOS 26+ `NSGlassEffectView` with `NSVisualEffectView` fallback, headless/`ReducedTransparency` flat-tint fallback, opaque-fill idle bypass), Apple EDR headroom & `wantsExtendedDynamicRangeContent`, OS Low Power Mode signal, and cross-OS `INativeWindowBackend` hooks ready for `M9` Windows 11 Mica/Acrylic & Wayland blur.
+- **`M13e` — `ravia add fx`, Multi-Frame Golden Strip Testing, Diagnostics FX Telemetry & NuGet/Docs (`Lane E` — `E6a`):**
+  - `ravia add fx`, `RaviaTestHost` deterministic `(frameTime, seed)` multi-frame golden strip PNG assertions + `ReducedMotion`/`ReducedTransparency`/`0`-idle-tick checks, live FX/blur/light/compute telemetry in `Ravia.Diagnostics`, `Ravia.Fx` NuGet packaging, and Learn guide.
+
+**Done when:** Core `Ravia` and opt-in `Ravia.Fx` (`ravia add fx`) deliver Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, `<SystemMaterial>` window vibrancy, `<GpuViewport>` Compute, Apple EDR, procedural WGSL shaders, and scoped 2.5D SDF `<LightScene>` lighting across macOS, iOS, Android, and Web (`Ravia.Web` CSS fallback + `Ravia.WebGpu` WGSL parity) with `0` `ElementNode` ABI growth, `0 B` steady-state GC, and `0.0%` idle CPU.
+
+---
+
 ## 3. Single-Mac Multi-Agent Execution Protocol (5 Swimlanes)
 
 To run **2–3 autonomous agents simultaneously across `Lanes A–E` on one Mac** without corrupting build outputs, triggering merge conflicts, or tripping memory-sensitive NativeAOT gates *(note: opt-in **Lane F** / `M10` `Ravia.Three` is completely independent and driven by a separate model—treat Lane F as a non-blocker and exclude it when planning parallel `Lanes A–E` waves)*:
@@ -145,9 +163,9 @@ To run **2–3 autonomous agents simultaneously across `Lanes A–E` on one Mac*
 
 | Lane | Tracker & Prompts | Owned Paths (Read/Write) | Read-Only / Off-Limits |
 | :--- | :--- | :--- | :--- |
-| **Lane A** | [`lane-a-engine-typography-graphics.md`](lanes/lane-a-engine-typography-graphics.md) | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia.WebGpu/` *(for `M12` Waves `5A`–`5B`)* | `Ravia.Compiler`, `Ravia.Web`, `Ravia.Controls`, `Ravia.Host*`, `Ravia.Cli` |
-| **Lane B** | [`lane-b-compiler-l10n-web.md`](lanes/lane-b-compiler-l10n-web.md) | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Localization*`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.*` | `native/ravia_native/`, `Ravia.WebGpu`, `Ravia.Web/Bridges/`, `Ravia.Controls`, `Ravia.Host*`, `Ravia.Cli` |
-| **Lane C** | [`lane-c-controls-richtext-scroll.md`](lanes/lane-c-controls-richtext-scroll.md) | `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Navigation/`, `src/Ravia.A2Ui/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/` | `native/ravia_native/`, `Ravia.Compiler`, `Ravia.Web*`, `Ravia.Host*`, `Ravia.Cli` |
+| **Lane A** | [`lane-a-engine-typography-graphics.md`](lanes/lane-a-engine-typography-graphics.md) | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Viewports/` *(for `M13` `A6a`)*, `src/Ravia.WebGpu/` *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)* | `Ravia.Compiler`, `Ravia.Web`, `Ravia.Controls`, `Ravia.Fx`, `Ravia.Host*`, `Ravia.Cli` |
+| **Lane B** | [`lane-b-compiler-l10n-web.md`](lanes/lane-b-compiler-l10n-web.md) | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Localization*`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.*` | `native/ravia_native/`, `Ravia.WebGpu`, `Ravia.Web/Bridges/`, `Ravia.Controls`, `Ravia.Fx`, `Ravia.Host*`, `Ravia.Cli` |
+| **Lane C** | [`lane-c-controls-richtext-scroll.md`](lanes/lane-c-controls-richtext-scroll.md) | `src/Ravia.Controls/`, `src/Ravia.Fx/` *(for `M13` Wave `6B`)*, `src/Ravia.RichText/`, `src/Ravia.Navigation/`, `src/Ravia.A2Ui/`, `src/Ravia/Controls/`, `src/Ravia/Interaction/` | `native/ravia_native/`, `Ravia.Compiler`, `Ravia.Web*`, `Ravia.Host*`, `Ravia.Cli` |
 | **Lane D** | [`lane-d-hosts-bridges-plugins.md`](lanes/lane-d-hosts-bridges-plugins.md) | `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web/Bridges/`, `src/Ravia.Web/wwwroot/ravia-bridges.js`, Web media/map adapters, `src/Ravia.{Camera,Video,Audio,Billing,PushNotifications,WebView,Sqlite}*/` | `native/ravia_native/`, `Ravia.Compiler`, `Ravia.WebGpu`, `Ravia.Web/Rendering/`, `Ravia.Controls`, `Ravia.Cli` |
 | **Lane E** | [`lane-e-cli-packaging-devtools.md`](lanes/lane-e-cli-packaging-devtools.md) | `src/Ravia.Cli/`, `src/Ravia.App/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, Web Playwright E2E harness | `native/ravia_native/`, `Ravia.Compiler`, `Ravia.Controls`, `Ravia.Host*`, `Ravia.Web*` |
 
@@ -182,8 +200,10 @@ Every slice across Lanes A–E must follow Ravia's two-stage **cross-model verif
 | **Wave 5A** | `M12` Production Web — Foundations | **`A5a` (`M12a.1`)** `Ravia.WebGpu` Glyph/Emoji Atlas, Images & Layout/Shader Parity (`src/Ravia.WebGpu/`) | **`B6a` (`M12b.1`)** Compile-Time Tree-Shaken Web CSS (`ravia-generated.css`), `@theme`/`<RaviaFont>` & SPA `<Link>`/`<NavLink>` | — | **`D5a` (`M12d.1`)** Full `Ravia.Bridge` Browser Parity & Storage (`src/Ravia.Web/Bridges/`) | — |
 | **Wave 5B** | `M12` Production Web — Interaction & Controls | **`A5b` (`M12a.2`)** `Ravia.WebGpu` 2D `<Canvas>`, Scroll/Pinch/IME Input, Cursors & `device.lost` Recovery | **`B6b` (`M12b.2`)** `Ravia.Web` Full DOM Parity (`ViewportInfo`, `AccessibilityPreferences`, Top-Layer, `<RichText>`, `<Virtualize>`, Events) | **`C5a` (`M12c.1`)** `Ravia.Controls` v1+v2 Semantic HTML/ARIA & `NavigationController` ↔ `BrowserHistoryBridge` Sync | — | — |
 | **Wave 5C** | `M12` Production Web — Rich Media & CLI | — | — | **`C5b` (`M12c.2`)** `Ravia.RichText` & `Ravia.A2Ui` Web Parity + `samples/Ravia.Samples.M12.Web/` Showcase | **`D5b` (`M12d.2`)** Opt-In Web `<Video>`, `Ravia.MapLibre` (`maplibre-gl`), `Ravia.Audio` & `Ravia.Camera` Adapters | **`E5a` (`M12e.1`)** `dotnet new ravia --web`, `ravia add web\|webgpu`, `ravia run -t web --watch` & `ravia package web` |
-| **Wave 5D** | `M12` Close-Out — Browser E2E & NuGet | — | — | — | — | **`E5b` (`M12e.2`)** Live Chromium/Playwright E2E (`make verify-web`), `Ravia.Web*` NuGet (`31 → 33+`) & Web Learn Guides |
-| **Separate Track** | `M9` *(Dedicated Win/Linux Machines)* | DirectWrite & Fontconfig Fallback Hooks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 Host/Bridge + **`M9b`** Linux Wayland/Vulkan Host/Bridge | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets |
+| **Wave 5D** | `M12` Close-Out — Browser E2E & NuGet | **`P5a` (`M12p`)** On-Demand Side-by-Side Parity Suite *(shared A/B/E)* | *(shared `P5a`)* | — | — | **`E5b` (`M12e.2`)** Live Chromium/Playwright E2E (`make verify-web`), `Ravia.Web*` NuGet (`31 → 33+`) & Web Learn Guides |
+| **Wave 6A** | `M13` GPU Visual FX, Glass & Materials — Foundations *(after `Pre-Wave-6 Sync`)* | **`A6a` (`M13a.1`)** Native WGSL Liquid/Fluted Glass Refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, Procedural FX, 2.5D Light Pass, `<GpuViewport>` Compute & Apple EDR | **`B7a` (`M13b`)** Visual-FX Tailwind Tokens, `<SystemMaterial>` Lowering, LSP & `Ravia.Web` CSS Fallbacks | — | **`D6a` (`M13d`)** macOS `<SystemMaterial>` (`NSGlassEffectView`/`NSVisualEffectView`), EDR Host & OS Low-Power Throttling | — |
+| **Wave 6B** | `M13` `Ravia.Fx`, `<LightScene>`, `WebGpu` Parity & Tooling Close-Out | **`A6b` (`M13a.2`)** `Ravia.WebGpu` Liquid Glass, Procedural FX, `<LightScene>` & Compute WGSL Parity (`src/Ravia.WebGpu/`) | — | **`C6a` (`M13c`)** Opt-In `Ravia.Fx` (`<FxFill>`, `<FxLayer>`, `<GlassCard>`, `<Shimmer>`, Scoped `<LightScene>`) & `M4b` Gallery (`src/Ravia.Fx/`) | — | **`E6a` (`M13e`)** `ravia add fx`, Frame-Strip Golden Harness (`RaviaTestHost`), Diagnostics FX Telemetry, `Ravia.Fx` NuGet & Learn Guide |
+| **Separate Track** | `M9` *(Dedicated Win/Linux Machines)* | DirectWrite & Fontconfig Fallback Hooks | Visual Studio 2022/2026 `.ravia` Extension | — | **`M9a`** Win32+D3D12 (+ Mica/Acrylic & HDR) + **`M9b`** Linux Wayland/Vulkan (+ Wayland Blur) | `.msix`/Velopack & `AppImage`/Flatpak `ravia package` Targets |
 
 ---
 
@@ -196,4 +216,4 @@ To keep concurrent single-Mac development friction-free:
    - `make worktree-add LANE=c BRANCH=lane/c-w1` → creates `.worktrees/lane-c` on branch `lane/c-w1` from `main`.
    - `make worktree-list` / `make worktree-remove LANE=c` → lists or removes `.worktrees/lane-c`.
    - `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneCW1` → runs fast single-project tests (`-nr:false` so parallel worktrees do not leave idle `PPID=1` MSBuild worker nodes) without deleting `tests/*/TestResults` or rebuilding mobile/Rust targets across the whole solution.
-3. **`doc/roadmap/roadmap.md` (`v1.15`), `milestones/m11.md`, `milestones/m12.md` & `known-issues-later.md`:** Synced with this `M6d`–`M12` + Separate `M9`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).
+3. **`doc/roadmap/roadmap.md` (`v1.17`), `milestones/m11.md`, `milestones/m12.md`, `milestones/m13.md` & `known-issues-later.md`:** Synced with this `M6d`–`M13` + Separate `M9`/`M10` Tracks sequence and [`lanes/README.md`](lanes/README.md).

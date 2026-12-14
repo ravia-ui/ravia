@@ -29,6 +29,7 @@
     <ProjectReference Include="../../src/Ravia.Web/Ravia.Web.csproj" />
     <ProjectReference Include="../../src/Ravia.WebGpu/Ravia.WebGpu.csproj" />
     <ProjectReference Include="../../samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj" />
+    <ProjectReference Include="../../tools/Ravia.Web.DevHost/Ravia.Web.DevHost.csproj" />
     <ProjectReference Include="../../src/Ravia.Compiler/Ravia.Compiler.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false"

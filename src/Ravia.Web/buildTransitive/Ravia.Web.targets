@@ -1,0 +1,73 @@
+<Project>
+  <!--
+    Automatically wires Ravia.Web's JS/CSS static web assets (_content/Ravia.Web/*) into
+    Microsoft.NET.Sdk.WebAssembly consumer projects (works for both NuGet packages and in-repo ProjectReference).
+  -->
+  <Target Name="_RaviaWebLibraryStaticAssets"
+          BeforeTargets="ResolveProjectStaticWebAssets"
+          DependsOnTargets="ResolveStaticWebAssetsConfiguration"
+          Condition="'$(UsingMicrosoftNETSdkWebAssembly)' == 'true' or '$(StaticWebAssetsEnabled)' == 'true'">
+    <PropertyGroup>
+      <_RaviaWebPackagedWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../staticwebassets/'))</_RaviaWebPackagedWwwroot>
+      <_RaviaWebRepoWwwroot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../wwwroot/'))</_RaviaWebRepoWwwroot>
+      <_RaviaWebAssetRoot Condition="Exists('$(_RaviaWebPackagedWwwroot)ravia-web.js')">$(_RaviaWebPackagedWwwroot)</_RaviaWebAssetRoot>
+      <_RaviaWebAssetRoot Condition="'$(_RaviaWebAssetRoot)' == '' and Exists('$(_RaviaWebRepoWwwroot)ravia-web.js')">$(_RaviaWebRepoWwwroot)</_RaviaWebAssetRoot>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_RaviaWebAssetRoot)' != ''">
+      <_RaviaWebLibraryFiles Remove="@(_RaviaWebLibraryFiles)" />
+      <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-web.js" RelativePath="_content/Ravia.Web/ravia-web.js" />
+      <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-web.css" RelativePath="_content/Ravia.Web/ravia-web.css" />
+      <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-bridges.js" RelativePath="_content/Ravia.Web/ravia-bridges.js" />
+    </ItemGroup>
+
+    <DefineStaticWebAssets
+      Condition="'@(_RaviaWebLibraryFiles)' != ''"
+      CandidateAssets="@(_RaviaWebLibraryFiles)"
+      FingerprintCandidates="false"
+      SourceType="Computed"
+      SourceId="Ravia.Web"
+      AssetKind="All"
+      AssetMode="All"
+      AssetRole="Primary"
+      CopyToOutputDirectory="Never"
+      CopyToPublishDirectory="PreserveNewest"
+      ContentRoot="$(_RaviaWebAssetRoot)"
+      BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="StaticWebAsset" />
+      <Output TaskParameter="Assets" ItemName="_CurrentProjectStaticWebAsset" />
+    </DefineStaticWebAssets>
+  </Target>
+
+  <!--
+    Pure-.NET dev host launcher for browser-wasm projects (zero Node.js):
+    wraps the .NET SDK's WasmAppHost.dll so direct `dotnet run` auto-opens the OS default browser,
+    and re-emits `Now listening on: <url>` so `dotnet watch`, Rider, and Visual Studio F5 work identically to Blazor.
+    Opt out via <RaviaLaunchBrowser>false</RaviaLaunchBrowser>, launchSettings.json `"launchBrowser": false`,
+    RAVIA_NO_BROWSER=1, or <RaviaWebUseDevHost>false</RaviaWebUseDevHost>.
+  -->
+  <Target Name="_RaviaConfigureWebDevHost"
+          BeforeTargets="ComputeRunArguments"
+          Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(RaviaWebUseDevHost)' != 'false' and '$(_UseBlazorDevServer)' != 'true' and '$(WasmAppHostDir)' != ''">
+    <PropertyGroup>
+      <_RaviaWebDevHostPackagedDll>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../tools/devhost/Ravia.Web.DevHost.dll'))</_RaviaWebDevHostPackagedDll>
+      <_RaviaWebDevHostRepoConfigDll>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../tools/Ravia.Web.DevHost/bin/$(Configuration)/net11.0/Ravia.Web.DevHost.dll'))</_RaviaWebDevHostRepoConfigDll>
+      <_RaviaWebDevHostRepoDebugDll>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../tools/Ravia.Web.DevHost/bin/Debug/net11.0/Ravia.Web.DevHost.dll'))</_RaviaWebDevHostRepoDebugDll>
+      <_RaviaWebDevHostRepoReleaseDll>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../tools/Ravia.Web.DevHost/bin/Release/net11.0/Ravia.Web.DevHost.dll'))</_RaviaWebDevHostRepoReleaseDll>
+
+      <_RaviaWebDevHostDll Condition="Exists('$(_RaviaWebDevHostPackagedDll)')">$(_RaviaWebDevHostPackagedDll)</_RaviaWebDevHostDll>
+      <_RaviaWebDevHostDll Condition="'$(_RaviaWebDevHostDll)' == '' and Exists('$(_RaviaWebDevHostRepoConfigDll)')">$(_RaviaWebDevHostRepoConfigDll)</_RaviaWebDevHostDll>
+      <_RaviaWebDevHostDll Condition="'$(_RaviaWebDevHostDll)' == '' and Exists('$(_RaviaWebDevHostRepoDebugDll)')">$(_RaviaWebDevHostRepoDebugDll)</_RaviaWebDevHostDll>
+      <_RaviaWebDevHostDll Condition="'$(_RaviaWebDevHostDll)' == '' and Exists('$(_RaviaWebDevHostRepoReleaseDll)')">$(_RaviaWebDevHostRepoReleaseDll)</_RaviaWebDevHostDll>
+
+      <_RaviaWasmAppHostDll>$([MSBuild]::NormalizePath($(WasmAppHostDir), 'WasmAppHost.dll'))</_RaviaWasmAppHostDll>
+      <_RaviaLaunchBrowserArg Condition="'$(RaviaLaunchBrowser)' != ''">$(RaviaLaunchBrowser)</_RaviaLaunchBrowserArg>
+      <_RaviaLaunchBrowserArg Condition="'$(_RaviaLaunchBrowserArg)' == ''">auto</_RaviaLaunchBrowserArg>
+      <_RaviaWasmCopArg Condition="'$(WasmEnableThreads)' == 'true'">--apply-cop-headers</_RaviaWasmCopArg>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(_RaviaWebDevHostDll)' != '' and Exists('$(_RaviaWasmAppHostDll)')">
+      <RunArguments>exec &quot;$(_RaviaWebDevHostDll)&quot; --wasm-app-host &quot;$(_RaviaWasmAppHostDll)&quot; --dotnet-host &quot;$(RunCommand)&quot; --project-dir &quot;$(MSBuildProjectDirectory)&quot; --launch-browser $(_RaviaLaunchBrowserArg) -- --use-staticwebassets --runtime-config &quot;$(_RuntimeConfigJsonPath)&quot; $(_RaviaWasmCopArg) $(WasmHostArguments)</RunArguments>
+    </PropertyGroup>
+  </Target>
+</Project>

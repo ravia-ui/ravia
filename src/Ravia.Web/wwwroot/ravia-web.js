@@ -23,6 +23,7 @@ const OP_SYNC_VIDEO = 9;
 const OP_SET_THEME = 10;
 const OP_MOVE = 11;
 const OP_SET_EVENT_SLOT = 12;
+const OP_REMOVE_ATTR = 13;
 
 const KIND_TEXT = 4;
 const KIND_BUTTON = 5;
@@ -37,6 +38,31 @@ const KIND_MAP_VIEW = 14;
 const KIND_CANVAS = 15;
 const KIND_RICH_TEXT = 16;
 const KIND_GPU_VIEWPORT = 17;
+const KIND_ANCHOR = 19;
+
+const EVENT_SPA_LINK_CLICK = 250;
+const FLAG_ANCHOR_REPLACE = 0x0200;
+const FLAG_ANCHOR_ACTIVE = 0x0400;
+const FLAG_ANCHOR_DISABLED = 0x0800;
+const FLAG_ANCHOR_SPA_LINK = 0x1000;
+
+let generatedStyleEl = null;
+
+export function setGeneratedCss(cssText) {
+    if (typeof document === 'undefined' || !document.head) return;
+    if (!generatedStyleEl || !generatedStyleEl.isConnected) {
+        generatedStyleEl = document.getElementById('ravia-generated-css');
+        if (!generatedStyleEl) {
+            generatedStyleEl = document.createElement('style');
+            generatedStyleEl.id = 'ravia-generated-css';
+        }
+    }
+    // Always keep generated CSS after ravia-web.css at the end of <head>.
+    if (document.head.lastElementChild !== generatedStyleEl) {
+        document.head.appendChild(generatedStyleEl);
+    }
+    generatedStyleEl.textContent = cssText || '';
+}
 
 export function setEventCallback(cb) {
     eventHandler = cb;
@@ -202,19 +228,41 @@ function applyPatch(op, domId, parentId, beforeDomId, kind, componentId, stableK
 
         case OP_SET_CLASS: {
             const el = nodes.get(domId);
-            if (el) el.className = p1;
+            if (el) {
+                el.className = p1;
+                syncIconMaskStyle(el);
+            }
             return;
         }
 
         case OP_SET_STYLE: {
             const el = nodes.get(domId);
-            if (el) el.style.cssText = p1;
+            if (el) {
+                el.style.cssText = p1;
+                syncIconMaskStyle(el);
+            }
             return;
         }
 
         case OP_SET_ATTR: {
             const el = nodes.get(domId);
-            if (el && p1) el.setAttribute(p1, p2);
+            if (el && p1) {
+                el.setAttribute(p1, p2);
+                if (p1 === 'data-ravia-icon-src') {
+                    syncIconMaskStyle(el);
+                }
+            }
+            return;
+        }
+
+        case OP_REMOVE_ATTR: {
+            const el = nodes.get(domId);
+            if (el && p1) {
+                el.removeAttribute(p1);
+                if (p1 === 'data-ravia-icon-src') {
+                    syncIconMaskStyle(el);
+                }
+            }
             return;
         }
 
@@ -292,8 +340,56 @@ function createDomElement(kind, flags) {
             return document.createElement('canvas');
         case KIND_RICH_TEXT:
             return document.createElement('p');
+        case KIND_ANCHOR: {
+            const a = document.createElement('a');
+            if ((flags & FLAG_ANCHOR_SPA_LINK) !== 0) a.dataset.raviaLink = '1';
+            if ((flags & FLAG_ANCHOR_REPLACE) !== 0) a.dataset.raviaReplace = '1';
+            if ((flags & FLAG_ANCHOR_ACTIVE) !== 0) a.setAttribute('aria-current', 'page');
+            if ((flags & FLAG_ANCHOR_DISABLED) !== 0) {
+                a.setAttribute('aria-disabled', 'true');
+                a.setAttribute('tabindex', '-1');
+            }
+            return a;
+        }
         default:
             return document.createElement('div');
+    }
+}
+
+function isSafeIconUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith('javascript:') || lower.startsWith('vbscript:')) return false;
+    if (lower.startsWith('data:')) {
+        let payload = null;
+        if (lower.startsWith('data:image/svg+xml;utf8,')) {
+            payload = trimmed.slice('data:image/svg+xml;utf8,'.length);
+        } else if (lower.startsWith('data:image/svg+xml;base64,')) {
+            payload = trimmed.slice('data:image/svg+xml;base64,'.length);
+        } else if (lower.startsWith('data:image/svg+xml,')) {
+            payload = trimmed.slice('data:image/svg+xml,'.length);
+        } else {
+            return false;
+        }
+        if (!payload || /[\u0000-\u001f"'\\);]/.test(payload)) return false;
+        return true;
+    }
+    if (/[\u0000-\u001f"'\\);]/.test(trimmed)) return false;
+    return true;
+}
+
+function syncIconMaskStyle(el) {
+    if (!el || !el.getAttribute) return;
+    const iconSrc = el.getAttribute('data-ravia-icon-src');
+    const trimmed = typeof iconSrc === 'string' ? iconSrc.trim() : '';
+    if (trimmed && isSafeIconUrl(trimmed)) {
+        el.style.setProperty('--ravia-icon-url', `url("${trimmed}")`);
+        el.classList.add('ravia-icon-mask');
+    } else {
+        el.style.removeProperty('--ravia-icon-url');
+        el.classList.remove('ravia-icon-mask');
     }
 }
 
@@ -380,7 +476,50 @@ function emitDelegatedEvent(el, kind, value) {
 }
 
 function onDelegatedClick(e) {
-    const el = findRaviaTarget(e.target);
+    const targetEl = e.target instanceof Element
+        ? e.target
+        : (e.target && e.target.parentElement ? e.target.parentElement : null);
+
+    if (targetEl && rootEl) {
+        const anchor = targetEl.closest('a[href]');
+        if (anchor && rootEl.contains(anchor) && anchor.dataset.raviaLink === '1') {
+            const nestedInteractive = targetEl.closest('button, input, textarea, select');
+            if (!nestedInteractive || !anchor.contains(nestedInteractive)) {
+                if (anchor.getAttribute('aria-disabled') === 'true') {
+                    e.preventDefault();
+                    return;
+                }
+
+                if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || anchor.hasAttribute('download')) {
+                    return;
+                }
+
+                const targetAttr = (anchor.getAttribute('target') || '').toLowerCase();
+                if (targetAttr && targetAttr !== '_self') {
+                    return;
+                }
+
+                let resolved;
+                try {
+                    resolved = new URL(anchor.getAttribute('href'), window.location.href);
+                } catch {
+                    return;
+                }
+
+                if (resolved.origin !== window.location.origin) {
+                    return;
+                }
+
+                e.preventDefault();
+                const replaceBit = anchor.dataset.raviaReplace === '1' ? '1' : '0';
+                const targetPath = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+                emitDelegatedEvent(anchor, EVENT_SPA_LINK_CLICK, `${targetPath}|${replaceBit}`);
+                return;
+            }
+        }
+    }
+
+    const el = findRaviaTarget(targetEl || e.target);
     if (el) emitDelegatedEvent(el, 1, '');
 }
 

@@ -1,4 +1,3 @@
-using Ravia.Bridge;
 using Ravia.Navigation;
 
 namespace Ravia.Web.Bridges;
@@ -6,10 +5,10 @@ namespace Ravia.Web.Bridges;
 /// <summary>Browser <see cref="IWebPushService"/> backed by <c>PushManager</c> VAPID subscriptions.</summary>
 public sealed class BrowserWebPushService : IWebPushService
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly IBrowserNavigationInterop _interop;
 
     /// <summary>Creates a <see cref="BrowserWebPushService"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserWebPushService(IBrowserInteropBridge interop)
+    public BrowserWebPushService(IBrowserNavigationInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
@@ -60,19 +59,25 @@ public sealed class BrowserWebPushService : IWebPushService
 /// Browser <see cref="IBrowserHistory"/> supporting <c>pushState</c>, <c>replaceState</c> URL scrubbing,
 /// and loop-safe guarded <c>popstate</c> restoration when a <see cref="BeforeUnloadGuardBridge"/> is dirty.
 /// </summary>
-public sealed class BrowserHistoryBridge : IBrowserHistory
+public sealed class BrowserHistoryBridge : IBrowserHistory, IDisposable
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly Lock _lock = new();
+    private readonly IBrowserNavigationInterop _interop;
+    private readonly Action<string, int> _onPopStateCallback;
+    private Action<string>? _locationHandlers;
+    private IDisposable? _popStateRegistration;
     private string _currentUrl;
     private int _currentIndex;
     private bool _suppressNextPopState;
     private Func<bool>? _canLeavePredicate;
+    private bool _disposed;
 
     /// <summary>Creates a <see cref="BrowserHistoryBridge"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserHistoryBridge(IBrowserInteropBridge interop)
+    public BrowserHistoryBridge(IBrowserNavigationInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
+        _onPopStateCallback = OnInteropPopState;
         _currentUrl = interop.HistoryGetCurrentUrl();
     }
 
@@ -83,10 +88,68 @@ public sealed class BrowserHistoryBridge : IBrowserHistory
     public int CurrentIndex => _currentIndex;
 
     /// <inheritdoc />
-    public event Action<string>? LocationChanged;
+    public event Action<string>? LocationChanged
+    {
+        add
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _locationHandlers += value;
+                EnsurePopStateAttachedLocked();
+            }
+        }
+        remove
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            IDisposable? toDispose;
+            lock (_lock)
+            {
+                _locationHandlers -= value;
+                toDispose = DetachPopStateIfUnusedLocked();
+            }
+
+            toDispose?.Dispose();
+        }
+    }
 
     /// <summary>Attaches a synchronous leave-guard check invoked on browser <c>popstate</c>.</summary>
-    public void SetCanLeavePredicate(Func<bool>? predicate) => _canLeavePredicate = predicate;
+    public void SetCanLeavePredicate(Func<bool>? predicate)
+    {
+        IDisposable? toDispose = null;
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _canLeavePredicate = predicate;
+            if (predicate is not null)
+            {
+                EnsurePopStateAttachedLocked();
+            }
+            else
+            {
+                toDispose = DetachPopStateIfUnusedLocked();
+            }
+        }
+
+        toDispose?.Dispose();
+    }
 
     /// <inheritdoc />
     public void PushState(string url, string? title = null)
@@ -136,31 +199,126 @@ public sealed class BrowserHistoryBridge : IBrowserHistory
 
         _currentUrl = targetUrl;
         _currentIndex = targetIndex;
-        LocationChanged?.Invoke(targetUrl);
+        Action<string>? handlers;
+        lock (_lock)
+        {
+            handlers = _locationHandlers;
+        }
+
+        handlers?.Invoke(targetUrl);
         return true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        IDisposable? toDispose;
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _locationHandlers = null;
+            _canLeavePredicate = null;
+            toDispose = _popStateRegistration;
+            _popStateRegistration = null;
+        }
+
+        toDispose?.Dispose();
+    }
+
+    private void OnInteropPopState(string url, int index) => _ = HandlePopState(url, index);
+
+    private void EnsurePopStateAttachedLocked()
+    {
+        _popStateRegistration ??= _interop.RegisterPopStateObserver(_onPopStateCallback);
+    }
+
+    private IDisposable? DetachPopStateIfUnusedLocked()
+    {
+        if (_locationHandlers is null && _canLeavePredicate is null && _popStateRegistration is not null)
+        {
+            IDisposable reg = _popStateRegistration;
+            _popStateRegistration = null;
+            return reg;
+        }
+
+        return null;
     }
 }
 
 /// <summary>Cross-tab messaging bridge backed by browser <c>BroadcastChannel</c>.</summary>
 public sealed class BrowserBroadcastChannel : IBroadcastChannel
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly Lock _lock = new();
+    private readonly IBrowserNavigationInterop _interop;
+    private readonly Action<string> _onMessageCallback;
+    private Action<string>? _handlers;
+    private IDisposable? _observerRegistration;
     private bool _disposed;
 
     /// <summary>Creates a <see cref="BrowserBroadcastChannel"/> for <paramref name="channelName"/>.</summary>
-    public BrowserBroadcastChannel(IBrowserInteropBridge interop, string channelName = "ravia-sync")
+    public BrowserBroadcastChannel(IBrowserNavigationInterop interop, string channelName = "ravia-sync")
     {
         ArgumentNullException.ThrowIfNull(interop);
         ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
         _interop = interop;
         ChannelName = channelName;
+        _onMessageCallback = ReceiveFromPeer;
     }
 
     /// <inheritdoc />
     public string ChannelName { get; }
 
     /// <inheritdoc />
-    public event Action<string>? MessageReceived;
+    public event Action<string>? MessageReceived
+    {
+        add
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            lock (_lock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                bool wasEmpty = _handlers is null;
+                _handlers += value;
+                if (wasEmpty && _handlers is not null && _observerRegistration is null)
+                {
+                    _observerRegistration = _interop.RegisterBroadcastObserver(ChannelName, _onMessageCallback);
+                }
+            }
+        }
+        remove
+        {
+            if (value is null)
+            {
+                return;
+            }
+
+            IDisposable? toDispose = null;
+            lock (_lock)
+            {
+                _handlers -= value;
+                if (_handlers is null && _observerRegistration is not null)
+                {
+                    toDispose = _observerRegistration;
+                    _observerRegistration = null;
+                }
+            }
+
+            toDispose?.Dispose();
+        }
+    }
 
     /// <inheritdoc />
     public void PostMessage(string message)
@@ -173,30 +331,49 @@ public sealed class BrowserBroadcastChannel : IBroadcastChannel
     /// <summary>Delivers an incoming message posted by a sibling browser tab.</summary>
     public void ReceiveFromPeer(string message)
     {
-        if (!_disposed)
+        Action<string>? snapshot;
+        lock (_lock)
         {
-            MessageReceived?.Invoke(message);
+            if (_disposed)
+            {
+                return;
+            }
+
+            snapshot = _handlers;
         }
+
+        snapshot?.Invoke(message);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        if (!_disposed)
+        IDisposable? toDispose;
+        lock (_lock)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             _disposed = true;
-            _interop.BroadcastClose(ChannelName);
+            _handlers = null;
+            toDispose = _observerRegistration;
+            _observerRegistration = null;
         }
+
+        toDispose?.Dispose();
+        _interop.BroadcastClose(ChannelName);
     }
 }
 
 /// <summary>Browser <see cref="IBrowserFileDownload"/> delegating to <c>Blob</c> + <c>URL.createObjectURL</c>.</summary>
 public sealed class BrowserFileDownloadBridge : IBrowserFileDownload
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly IBrowserCoreInterop _interop;
 
     /// <summary>Creates a <see cref="BrowserFileDownloadBridge"/> backed by <paramref name="interop"/>.</summary>
-    public BrowserFileDownloadBridge(IBrowserInteropBridge interop)
+    public BrowserFileDownloadBridge(IBrowserCoreInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
@@ -227,13 +404,13 @@ public sealed class BrowserFileDownloadBridge : IBrowserFileDownload
 /// </summary>
 public sealed class BeforeUnloadGuardBridge : IDisposable
 {
-    private readonly IBrowserInteropBridge _interop;
+    private readonly IBrowserNavigationInterop _interop;
     private readonly List<ICanDeactivate> _explicitGuards = new(4);
     private bool _isDirtyAttached;
     private bool _disposed;
 
     /// <summary>Creates a <see cref="BeforeUnloadGuardBridge"/> backed by <paramref name="interop"/>.</summary>
-    public BeforeUnloadGuardBridge(IBrowserInteropBridge interop)
+    public BeforeUnloadGuardBridge(IBrowserNavigationInterop interop)
     {
         ArgumentNullException.ThrowIfNull(interop);
         _interop = interop;
@@ -256,7 +433,7 @@ public sealed class BeforeUnloadGuardBridge : IDisposable
     public void UnregisterGuard(ICanDeactivate guard)
     {
         ArgumentNullException.ThrowIfNull(guard);
-        _explicitGuards.Remove(guard);
+        _ = _explicitGuards.Remove(guard);
     }
 
     /// <summary>
@@ -313,61 +490,5 @@ public sealed class BeforeUnloadGuardBridge : IDisposable
 
             _explicitGuards.Clear();
         }
-    }
-}
-
-/// <summary>
-/// Registers all Phase-2 browser bridges (both core <see cref="Ravia.Bridge"/> interfaces and
-/// web-specific <c>Ravia.Web.Bridges</c> services) into <see cref="RaviaBridgeServices"/> with zero reflection.
-/// </summary>
-public static class RaviaWebBridgeRegistration
-{
-    /// <summary>
-    /// Registers browser implementations for <see cref="IPrintService"/>, <see cref="IClipboard"/>,
-    /// <see cref="IPreferences"/>, <see cref="IConnectivity"/>, <see cref="ILauncher"/>, <see cref="IShare"/>,
-    /// <see cref="IFileDialog"/>, <see cref="IBiometrics"/>, <see cref="IWebPushService"/>,
-    /// <see cref="IBrowserHistory"/>, <see cref="IBroadcastChannel"/>, <see cref="IBrowserFileDownload"/>,
-    /// and <see cref="BeforeUnloadGuardBridge"/>.
-    /// </summary>
-    public static RaviaBridgeServices RegisterBrowserBridges(
-        this RaviaBridgeServices services,
-        IBrowserInteropBridge interop,
-        string broadcastChannelName = "ravia-sync")
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(interop);
-
-        var print = new BrowserPrintService(interop);
-        var clipboard = new BrowserClipboard(interop);
-        var preferences = new BrowserPreferences(interop);
-        var connectivity = new BrowserConnectivity(interop);
-        var launcher = new BrowserLauncher(interop);
-        var share = new BrowserShare(interop);
-        var fileDialog = new BrowserFileDialog(interop);
-        var biometrics = new BrowserWebAuthnBiometrics(interop);
-        var webPush = new BrowserWebPushService(interop);
-        var history = new BrowserHistoryBridge(interop);
-        var broadcast = new BrowserBroadcastChannel(interop, broadcastChannelName);
-        var fileDownload = new BrowserFileDownloadBridge(interop);
-        var beforeUnload = new BeforeUnloadGuardBridge(interop);
-
-        history.SetCanLeavePredicate(() => !beforeUnload.IsGuardAttached);
-
-        services.RegisterOrUpdateDefault<IBrowserInteropBridge>(interop, ownsLifetime: false);
-        services.RegisterOrUpdateDefault<IPrintService>(print);
-        services.RegisterOrUpdateDefault<IClipboard>(clipboard);
-        services.RegisterOrUpdateDefault<IPreferences>(preferences);
-        services.RegisterOrUpdateDefault<IConnectivity>(connectivity);
-        services.RegisterOrUpdateDefault<ILauncher>(launcher);
-        services.RegisterOrUpdateDefault<IShare>(share);
-        services.RegisterOrUpdateDefault<IFileDialog>(fileDialog);
-        services.RegisterOrUpdateDefault<IBiometrics>(biometrics);
-        services.RegisterOrUpdateDefault<IWebPushService>(webPush);
-        services.RegisterOrUpdateDefault<IBrowserHistory>(history);
-        services.RegisterOrUpdateDefault(history);
-        services.RegisterOrUpdateDefault<IBroadcastChannel>(broadcast);
-        services.RegisterOrUpdateDefault<IBrowserFileDownload>(fileDownload);
-        services.RegisterOrUpdateDefault(beforeUnload);
-        return services;
     }
 }

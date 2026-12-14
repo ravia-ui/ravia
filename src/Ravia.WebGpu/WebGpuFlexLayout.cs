@@ -1,19 +1,28 @@
 namespace Ravia.WebGpu;
 
 /// <summary>
-/// Zero-GC pure-C# Flexbox/Box layout solver for <c>Ravia.WebGpu</c> writing computed
+/// Zero-GC pure-C# Flexbox &amp; CSS Grid layout solver for <c>Ravia.WebGpu</c> writing computed
 /// <see cref="LayoutBox"/> bounds directly into <see cref="FrameArena"/>'s <see cref="FramePacket.LayoutBoxesOut"/>.
-/// Supports <see cref="StyleFlags.DisplayNone"/>, <see cref="PositionMode.Absolute"/>,
-/// <see cref="FlexDirection"/>, <see cref="JustifyContent"/>, <see cref="AlignItems"/>,
-/// <c>Padding</c>/<c>Margin</c>/<c>Gap</c>/<c>FlexGrow</c>, and <see cref="StyleFlags.OverlayPortal"/>
-/// anchor placement with viewport clamping.
+/// Supports <see cref="StyleFlags.DisplayNone"/>, CSS Grid (<see cref="WebGpuGridLayout"/>),
+/// <see cref="FlexWrap"/> (<c>NoWrap</c>/<c>Wrap</c>/<c>WrapReverse</c>), <c>FlexBasis</c>/<c>FlexGrow</c>/<c>FlexShrink</c>,
+/// <see cref="AspectRatioPreset"/> + <see cref="NodeExt.CustomAspectRatio"/>, unconstrained scroll axes,
+/// OS-shaped text measurement (<see cref="WebGpuTextMeasure"/>), natural <c>&lt;Image&gt;</c> intrinsic dimensions,
+/// RTL row mirroring, <see cref="PositionMode.Absolute"/>, and <see cref="StyleFlags.OverlayPortal"/> anchoring.
 /// </summary>
-public sealed unsafe class WebGpuFlexLayout
+public sealed unsafe partial class WebGpuFlexLayout
 {
+    private readonly WebGpuGridLayout _gridLayout = new();
     private uint[] _overlayQueue = new uint[256];
     private uint[] _stackIndices = new uint[512];
     private float[] _stackMain = new float[512];
     private float[] _stackCross = new float[512];
+    private float[] _stackMarginMain = new float[512];
+    private float[] _stackMarginCross = new float[512];
+    private int[] _lineStarts = new int[64];
+    private int[] _lineCounts = new int[64];
+    private float[] _lineCross = new float[64];
+    private float[] _lineUsedMain = new float[64];
+    private float[] _lineTotalGrow = new float[64];
     private float[] _intrinsicW = new float[512];
     private float[] _intrinsicH = new float[512];
     private float[] _intrinsicAvailW = new float[512];
@@ -21,11 +30,28 @@ public sealed unsafe class WebGpuFlexLayout
     private uint[] _intrinsicStamp = new uint[512];
     private uint _frameStamp;
 
+    private WebGpuGlyphCache? _activeGlyphs;
+    private WebGpuTextMeasure? _activeTextMeasure;
+    private WebGpuImageTable? _activeImages;
+    private uint _activeFrame;
+
     /// <summary>
     /// Computes layout for every active node in <paramref name="arena"/> and writes global logical
     /// <see cref="LayoutBox"/> coordinates into <c>packet.LayoutBoxesOut</c> (0 B steady-state GC).
     /// </summary>
-    public void ComputeLayout(FrameArena arena)
+    public void ComputeLayout(FrameArena arena) =>
+        ComputeLayout(arena, glyphs: null, textMeasure: null, images: null, currentFrame: 0u);
+
+    /// <summary>
+    /// Computes layout using real OS-shaped text metrics (<paramref name="textMeasure"/>) and
+    /// resident natural <c>&lt;Image&gt;</c> dimensions (<paramref name="images"/>) (0 B steady-state GC).
+    /// </summary>
+    public void ComputeLayout(
+        FrameArena arena,
+        WebGpuGlyphCache? glyphs,
+        WebGpuTextMeasure? textMeasure,
+        WebGpuImageTable? images,
+        uint currentFrame)
     {
         ArgumentNullException.ThrowIfNull(arena);
         FramePacket packet = arena.BuildPacket();
@@ -33,6 +59,11 @@ public sealed unsafe class WebGpuFlexLayout
         {
             return;
         }
+
+        _activeGlyphs = glyphs;
+        _activeTextMeasure = textMeasure;
+        _activeImages = images;
+        _activeFrame = currentFrame;
 
         EnsureIntrinsicCapacity((int)packet.NodeCount);
         _frameStamp++;
@@ -42,12 +73,12 @@ public sealed unsafe class WebGpuFlexLayout
             _frameStamp = 1;
         }
 
-        // Clear all output boxes deterministically.
         for (uint i = 0; i < packet.NodeCount; i++)
         {
             packet.LayoutBoxesOut[i] = default;
         }
 
+        bool rootRtl = (packet.FrameFlags & FramePacketFlags.DefaultRtl) != 0;
         int overlayCount = 0;
         LayoutNode(
             in packet,
@@ -59,16 +90,45 @@ public sealed unsafe class WebGpuFlexLayout
             isRoot: true,
             forceWidth: false,
             forceHeight: false,
+            ambientRtl: rootRtl,
             scratchTop: 0,
+            lineTop: 0,
             ref overlayCount);
 
-        // Pass 2: Position hoisted OverlayPortal subtrees anchored to OverlayAnchorIndex (including nested overlays).
         for (int i = 0; i < overlayCount; i++)
         {
-            uint overlayIdx = _overlayQueue[i];
-            LayoutOverlay(in packet, overlayIdx, ref overlayCount);
+            LayoutOverlay(in packet, _overlayQueue[i], rootRtl, ref overlayCount);
         }
     }
+
+    internal void EnqueueOverlay(uint nodeIndex, ref int overlayCount)
+    {
+        if (overlayCount == _overlayQueue.Length)
+        {
+            Array.Resize(ref _overlayQueue, _overlayQueue.Length * 2);
+        }
+
+        _overlayQueue[overlayCount++] = nodeIndex;
+    }
+
+    internal void LayoutChildNode(
+        in FramePacket packet,
+        uint nodeIndex,
+        float originX,
+        float originY,
+        float availW,
+        float availH,
+        bool forceWidth,
+        bool forceHeight,
+        bool ambientRtl,
+        int scratchTop,
+        ref int overlayCount) =>
+        LayoutNode(in packet, nodeIndex, originX, originY, availW, availH, isRoot: false, forceWidth, forceHeight, ambientRtl, scratchTop, lineTop: _activeLineTop, ref overlayCount);
+
+    private int _activeLineTop;
+
+    internal void MeasureChildIntrinsic(in FramePacket packet, uint nodeIndex, float availW, float availH, bool ambientRtl, out float w, out float h) =>
+        MeasureIntrinsic(in packet, nodeIndex, availW, availH, ambientRtl, out w, out h);
 
     private void LayoutNode(
         in FramePacket packet,
@@ -80,8 +140,12 @@ public sealed unsafe class WebGpuFlexLayout
         bool isRoot,
         bool forceWidth,
         bool forceHeight,
+        bool ambientRtl,
         int scratchTop,
-        ref int overlayCount)
+        int lineTop,
+        ref int overlayCount,
+        bool overrideWidth = false,
+        bool overrideHeight = false)
     {
         if (nodeIndex >= packet.NodeCount)
         {
@@ -95,6 +159,17 @@ public sealed unsafe class WebGpuFlexLayout
             return;
         }
 
+        bool isRtl = ResolveContainerRtl(in packet, nodeIndex, ambientRtl);
+
+        if (node->Style.IsGrid)
+        {
+            int prevLineTop = _activeLineTop;
+            _activeLineTop = lineTop;
+            _gridLayout.LayoutGrid(this, in packet, nodeIndex, originX, originY, availW, availH, isRoot, forceWidth || overrideWidth, forceHeight || overrideHeight, isRtl, scratchTop, ref overlayCount);
+            _activeLineTop = prevLineTop;
+            return;
+        }
+
         float padL = ResolveEdge(node->Style.Padding.Left);
         float padR = ResolveEdge(node->Style.Padding.Right);
         float padT = ResolveEdge(node->Style.Padding.Top);
@@ -103,39 +178,22 @@ public sealed unsafe class WebGpuFlexLayout
         float width = ResolveExplicitSize(node->Style.Width, availW, out bool hasWidth);
         float height = ResolveExplicitSize(node->Style.Height, availH, out bool hasHeight);
 
-        if (forceWidth && !hasWidth)
+        if (float.IsFinite(availW) && (overrideWidth || ((forceWidth || isRoot) && !hasWidth)))
         {
             width = availW;
             hasWidth = true;
         }
 
-        if (forceHeight && !hasHeight)
+        if (float.IsFinite(availH) && (overrideHeight || ((forceHeight || isRoot) && !hasHeight)))
         {
             height = availH;
             hasHeight = true;
         }
 
-        if (isRoot)
+        if (node->Kind is ElementKind.Text or ElementKind.RichText)
         {
-            if (!hasWidth)
-            {
-                width = availW;
-                hasWidth = true;
-            }
-
-            if (!hasHeight)
-            {
-                height = availH;
-                hasHeight = true;
-            }
-        }
-
-        if (node->Kind == ElementKind.Text)
-        {
-            float fontSize = node->Style.FontSize > 0f ? node->Style.FontSize : 14f;
-            float lineHeight = node->Style.LineHeight > 0f ? node->Style.LineHeight : fontSize * 1.35f;
-            float estW = MathF.Min(availW, MathF.Max(8f, node->TextUtf8Length * fontSize * 0.56f));
-            float estH = lineHeight;
+            float measureAvailW = hasWidth ? width : availW;
+            MeasureLeafText(in packet, nodeIndex, measureAvailW, isRtl, out float estW, out float estH);
             if (!hasWidth) width = estW;
             if (!hasHeight) height = estH;
             width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, availW);
@@ -144,18 +202,37 @@ public sealed unsafe class WebGpuFlexLayout
             return;
         }
 
+        if (node->Kind is ElementKind.Image or ElementKind.Icon)
+        {
+            ResolveMediaLeafSize(in packet, nodeIndex, availW, availH, ref width, ref height, ref hasWidth, ref hasHeight);
+            width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, availW);
+            height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, availH);
+            packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(originX, originY, width, height, width, height);
+            return;
+        }
+
+        ApplyAspectRatio(in packet, nodeIndex, ref width, ref height, hasWidth, hasHeight);
+        if (hasWidth && !hasHeight && TryGetAspectRatio(in packet, nodeIndex, out float arW) && arW > 0f) hasHeight = true;
+        else if (!hasWidth && hasHeight && TryGetAspectRatio(in packet, nodeIndex, out float arH) && arH > 0f) hasWidth = true;
+
         bool isRow = node->Style.Direction is FlexDirection.Row or FlexDirection.RowReverse;
         float mainGap = isRow ? node->Style.GapColumn : node->Style.GapRow;
+        float crossGap = isRow ? node->Style.GapRow : node->Style.GapColumn;
+        bool scrollX = node->Style.EffectiveOverflowX == OverflowMode.Scroll;
+        bool scrollY = node->Style.EffectiveOverflowY == OverflowMode.Scroll;
 
-        // Collect flow children into flat reusable stack frame (0 B steady-state GC, no sibling cap).
+        float innerAvailW = scrollX
+            ? float.PositiveInfinity
+            : MathF.Max(0f, (hasWidth ? width : (float.IsFinite(availW) ? availW : 0f)) - padL - padR);
+        float innerAvailH = scrollY
+            ? float.PositiveInfinity
+            : MathF.Max(0f, (hasHeight ? height : (float.IsFinite(availH) ? availH : 0f)) - padT - padB);
+
+        if (!hasWidth && !float.IsFinite(availW)) innerAvailW = float.PositiveInfinity;
+        if (!hasHeight && !float.IsFinite(availH)) innerAvailH = float.PositiveInfinity;
+
         int frameStart = scratchTop;
         int flowCount = 0;
-        float totalFixedMain = 0f;
-        float totalGrow = 0f;
-        float maxCross = 0f;
-
-        float innerAvailW = MathF.Max(0f, (hasWidth ? width : availW) - padL - padR);
-        float innerAvailH = MathF.Max(0f, (hasHeight ? height : availH) - padT - padB);
 
         uint child = node->FirstChildIndex;
         int guard = 0;
@@ -170,12 +247,7 @@ public sealed unsafe class WebGpuFlexLayout
 
             if ((c->Style.Flags & StyleFlags.OverlayPortal) != 0)
             {
-                if (overlayCount == _overlayQueue.Length)
-                {
-                    Array.Resize(ref _overlayQueue, _overlayQueue.Length * 2);
-                }
-
-                _overlayQueue[overlayCount++] = child;
+                EnqueueOverlay(child, ref overlayCount);
                 child = c->NextSiblingIndex;
                 continue;
             }
@@ -186,8 +258,15 @@ public sealed unsafe class WebGpuFlexLayout
                 continue;
             }
 
-            MeasureIntrinsic(in packet, child, innerAvailW, innerAvailH, out float cw, out float ch);
+            MeasureIntrinsic(in packet, child, innerAvailW, innerAvailH, isRtl, out float cw, out float ch);
+            float mainBasisLimit = isRow ? innerAvailW : innerAvailH;
             float mainSize = isRow ? cw : ch;
+            if ((c->Style.Flags & StyleFlags.GridItemSpan) == 0 && c->Style.FlexBasis.Unit != DimensionUnit.Auto)
+            {
+                float basisVal = ResolveExplicitSize(c->Style.FlexBasis, mainBasisLimit, out bool hasBasis);
+                if (hasBasis) mainSize = basisVal;
+            }
+
             float crossSize = isRow ? ch : cw;
             float marginMain = isRow
                 ? ResolveEdge(c->Style.Margin.Left) + ResolveEdge(c->Style.Margin.Right)
@@ -201,21 +280,21 @@ public sealed unsafe class WebGpuFlexLayout
             _stackIndices[slot] = child;
             _stackMain[slot] = mainSize;
             _stackCross[slot] = crossSize;
-            totalFixedMain += mainSize + marginMain;
-            if (c->Style.FlexGrow > 0f)
-            {
-                totalGrow += c->Style.FlexGrow;
-            }
-
-            maxCross = MathF.Max(maxCross, crossSize + marginCross);
+            _stackMarginMain[slot] = marginMain;
+            _stackMarginCross[slot] = marginCross;
             flowCount++;
             child = c->NextSiblingIndex;
         }
 
         int childScratchTop = frameStart + flowCount;
-        float totalGaps = flowCount > 1 ? mainGap * (flowCount - 1) : 0f;
-        float contentW = isRow ? totalFixedMain + totalGaps : maxCross;
-        float contentH = isRow ? maxCross : totalFixedMain + totalGaps;
+        bool wrapEnabled = node->Style.FlexWrap is FlexWrap.Wrap or FlexWrap.WrapReverse;
+        float wrapMainLimit = isRow ? innerAvailW : innerAvailH;
+        int lineCount = PartitionFlexLines(in packet, frameStart, flowCount, lineTop, mainGap, wrapEnabled, wrapMainLimit, out float maxLineMain, out float totalLinesCross);
+        int childLineTop = lineTop + lineCount;
+
+        float totalCrossGaps = lineCount > 1 ? crossGap * (lineCount - 1) : 0f;
+        float contentW = isRow ? maxLineMain : totalLinesCross + totalCrossGaps;
+        float contentH = isRow ? totalLinesCross + totalCrossGaps : maxLineMain;
 
         if (!hasWidth)
         {
@@ -227,137 +306,300 @@ public sealed unsafe class WebGpuFlexLayout
             height = contentH + padT + padB;
         }
 
+        ApplyAspectRatio(in packet, nodeIndex, ref width, ref height, hasWidth, hasHeight);
         width = ClampMinMax(width, node->Style.MinWidth, node->Style.MaxWidth, availW);
         height = ClampMinMax(height, node->Style.MinHeight, node->Style.MaxHeight, availH);
 
-        packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(originX, originY, width, height, contentW, contentH);
+        packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
+            originX,
+            originY,
+            width,
+            height,
+            contentW + padL + padR,
+            contentH + padT + padB);
 
         float finalInnerW = MathF.Max(0f, width - padL - padR);
         float finalInnerH = MathF.Max(0f, height - padT - padB);
         float finalMain = isRow ? finalInnerW : finalInnerH;
         float finalCross = isRow ? finalInnerH : finalInnerW;
 
-        float freeMain = MathF.Max(0f, finalMain - totalFixedMain - totalGaps);
-        bool distributedGrow = totalGrow > 0f && freeMain > 0f;
-        if (distributedGrow)
+        bool reverseMain = node->Style.Direction is FlexDirection.RowReverse or FlexDirection.ColumnReverse;
+        if (isRow && isRtl) reverseMain = !reverseMain;
+        bool wrapReverse = node->Style.FlexWrap == FlexWrap.WrapReverse;
+
+        float cursorCross = 0f;
+        for (int lineIdx = 0; lineIdx < lineCount; lineIdx++)
         {
-            for (int i = 0; i < flowCount; i++)
+            int li = lineTop + (wrapReverse ? (lineCount - 1 - lineIdx) : lineIdx);
+            int lineStart = _lineStarts[li];
+            int count = _lineCounts[li];
+            float lineCrossSize = lineCount == 1 ? finalCross : _lineCross[li];
+            float lineGaps = count > 1 ? mainGap * (count - 1) : 0f;
+            float usedMain = _lineUsedMain[li] + lineGaps;
+            float freeMain = finalMain - usedMain;
+
+            bool distributedGrow = false;
+            bool distributedShrink = false;
+            if (freeMain > 0f && _lineTotalGrow[li] > 0f)
             {
-                int slot = frameStart + i;
-                float grow = packet.Nodes[_stackIndices[slot]].Style.FlexGrow;
-                if (grow > 0f)
+                float totalGrow = _lineTotalGrow[li];
+                for (int i = 0; i < count; i++)
                 {
-                    _stackMain[slot] += freeMain * (grow / totalGrow);
+                    int slot = lineStart + i;
+                    float grow = packet.Nodes[_stackIndices[slot]].Style.FlexGrow;
+                    if (grow > 0f)
+                    {
+                        _stackMain[slot] += freeMain * (grow / totalGrow);
+                    }
+                }
+
+                distributedGrow = true;
+                freeMain = 0f;
+            }
+            else if (freeMain < 0f && !wrapEnabled && !((isRow && scrollX) || (!isRow && scrollY)))
+            {
+                float deficit = -freeMain;
+                float totalShrinkWeight = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    int slot = lineStart + i;
+                    ElementNode* c = packet.Nodes + _stackIndices[slot];
+                    float shrink = c->Style.FlexShrink;
+                    float minDim = ComputeFlexShrinkMinDim(c, isRow, finalMain, _stackMain[slot]);
+                    if (shrink > 0f && _stackMain[slot] > minDim)
+                    {
+                        totalShrinkWeight += shrink * _stackMain[slot];
+                    }
+                }
+
+                if (totalShrinkWeight > 0f)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        int slot = lineStart + i;
+                        ElementNode* c = packet.Nodes + _stackIndices[slot];
+                        float shrink = c->Style.FlexShrink;
+                        float minDim = ComputeFlexShrinkMinDim(c, isRow, finalMain, _stackMain[slot]);
+                        if (shrink > 0f && _stackMain[slot] > minDim)
+                        {
+                            float delta = deficit * ((shrink * _stackMain[slot]) / totalShrinkWeight);
+                            float newMain = MathF.Max(minDim, _stackMain[slot] - delta);
+                            _stackMain[slot] = newMain;
+
+                            // Re-measure cross-axis height when a horizontal row child shrinks (e.g., wrapped titles/buttons).
+                            if (isRow && c->Style.Height.Unit == DimensionUnit.Auto)
+                            {
+                                MeasureIntrinsic(in packet, _stackIndices[slot], newMain, finalCross, isRtl, out _, out float newCrossH);
+                                _stackCross[slot] = newCrossH;
+                                float crossWithMargin = newCrossH + _stackMarginCross[slot];
+                                if (crossWithMargin > lineCrossSize)
+                                {
+                                    lineCrossSize = crossWithMargin;
+                                }
+                            }
+                        }
+                    }
+
+                    distributedShrink = true;
+                    if (isRow && !hasHeight && lineCount == 1 && lineCrossSize + padT + padB > height)
+                    {
+                        height = ClampMinMax(lineCrossSize + padT + padB, node->Style.MinHeight, node->Style.MaxHeight, availH);
+                        finalInnerH = MathF.Max(0f, height - padT - padB);
+                        finalCross = finalInnerH;
+                        packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
+                            originX,
+                            originY,
+                            width,
+                            height,
+                            contentW + padL + padR,
+                            height);
+                    }
+                }
+
+                freeMain = 0f;
+            }
+            else if (freeMain < 0f)
+            {
+                freeMain = 0f;
+            }
+
+            float cursorMain = 0f;
+            float extraBetween = 0f;
+            switch (node->Style.JustifyContent)
+            {
+                case JustifyContent.FlexEnd:
+                    cursorMain = freeMain;
+                    break;
+                case JustifyContent.Center:
+                    cursorMain = freeMain * 0.5f;
+                    break;
+                case JustifyContent.SpaceBetween:
+                    extraBetween = count > 1 ? freeMain / (count - 1) : 0f;
+                    break;
+                case JustifyContent.SpaceAround:
+                    if (count > 0)
+                    {
+                        extraBetween = freeMain / count;
+                        cursorMain = extraBetween * 0.5f;
+                    }
+
+                    break;
+                case JustifyContent.SpaceEvenly:
+                    extraBetween = freeMain / (count + 1);
+                    cursorMain = extraBetween;
+                    break;
+            }
+
+            for (int idx = 0; idx < count; idx++)
+            {
+                int i = reverseMain ? (count - 1 - idx) : idx;
+                int slot = lineStart + i;
+                uint cIdx = _stackIndices[slot];
+                ElementNode* c = packet.Nodes + cIdx;
+                float mL = ResolveEdge(c->Style.Margin.Left);
+                float mR = ResolveEdge(c->Style.Margin.Right);
+                float mT = ResolveEdge(c->Style.Margin.Top);
+                float mB = ResolveEdge(c->Style.Margin.Bottom);
+
+                float cMain = _stackMain[slot];
+                float cCross = _stackCross[slot];
+                bool hasExplicitCross = isRow
+                    ? c->Style.Height.Unit != DimensionUnit.Auto
+                    : c->Style.Width.Unit != DimensionUnit.Auto;
+                bool stretchedCross = node->Style.AlignItems == AlignItems.Stretch && !hasExplicitCross;
+                if (stretchedCross)
+                {
+                    cCross = MathF.Max(0f, lineCrossSize - (isRow ? (mT + mB) : (mL + mR)));
+                }
+
+                float crossOffset = node->Style.AlignItems switch
+                {
+                    AlignItems.Center => MathF.Max(0f, (lineCrossSize - cCross) * 0.5f),
+                    AlignItems.FlexEnd => MathF.Max(0f, lineCrossSize - cCross),
+                    _ => 0f,
+                };
+
+                float cx = isRow
+                    ? originX + padL + cursorMain + mL - node->ScrollOffsetX
+                    : originX + padL + cursorCross + crossOffset + mL - node->ScrollOffsetX;
+                float cy = isRow
+                    ? originY + padT + cursorCross + crossOffset + mT - node->ScrollOffsetY
+                    : originY + padT + cursorMain + mT - node->ScrollOffsetY;
+                float cw = isRow ? cMain : cCross;
+                float ch = isRow ? cCross : cMain;
+
+                bool hasFlexBasis = (c->Style.Flags & StyleFlags.GridItemSpan) == 0 && c->Style.FlexBasis.Unit != DimensionUnit.Auto;
+                bool overrideMain = (distributedGrow && c->Style.FlexGrow > 0f) ||
+                                    (distributedShrink && c->Style.FlexShrink > 0f) ||
+                                    hasFlexBasis;
+                bool forceChildW = isRow ? overrideMain : stretchedCross;
+                bool forceChildH = isRow ? stretchedCross : overrideMain;
+                bool overrideChildW = isRow && overrideMain;
+                bool overrideChildH = !isRow && overrideMain;
+
+                LayoutNode(in packet, cIdx, cx, cy, cw, ch, isRoot: false, forceChildW, forceChildH, isRtl, childScratchTop, childLineTop, ref overlayCount, overrideChildW, overrideChildH);
+                float actualMain = cMain;
+                if (!isRow && !overrideChildH && c->Style.Height.Unit == DimensionUnit.Auto)
+                {
+                    float laidOutH = packet.LayoutBoxesOut[cIdx].Height;
+                    if (laidOutH > actualMain)
+                    {
+                        actualMain = laidOutH;
+                    }
+                }
+                else if (isRow && !hasHeight && c->Style.Height.Unit == DimensionUnit.Auto)
+                {
+                    float laidOutCross = packet.LayoutBoxesOut[cIdx].Height + mT + mB;
+                    if (laidOutCross > lineCrossSize)
+                    {
+                        lineCrossSize = laidOutCross;
+                    }
+                }
+
+                cursorMain += actualMain + (isRow ? mL + mR : mT + mB) + mainGap + extraBetween;
+            }
+
+            if (!isRow && !hasHeight && count > 0)
+            {
+                float actualTotalH = MathF.Max(0f, cursorMain - mainGap - extraBetween) + padT + padB;
+                if (actualTotalH > height)
+                {
+                    height = ClampMinMax(actualTotalH, node->Style.MinHeight, node->Style.MaxHeight, availH);
+                    packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
+                        originX,
+                        originY,
+                        width,
+                        height,
+                        contentW + padL + padR,
+                        actualTotalH);
+                }
+            }
+            else if (isRow && !hasHeight && count > 0)
+            {
+                float actualTotalH = cursorCross + lineCrossSize + padT + padB;
+                if (actualTotalH > height)
+                {
+                    height = ClampMinMax(actualTotalH, node->Style.MinHeight, node->Style.MaxHeight, availH);
+                    packet.LayoutBoxesOut[nodeIndex] = new LayoutBox(
+                        originX,
+                        originY,
+                        width,
+                        height,
+                        contentW + padL + padR,
+                        actualTotalH);
                 }
             }
 
-            freeMain = 0f;
+            cursorCross += lineCrossSize + crossGap;
         }
 
-        float cursorMain = 0f;
-        float extraBetween = 0f;
-        switch (node->Style.JustifyContent)
-        {
-            case JustifyContent.FlexEnd:
-                cursorMain = freeMain;
-                break;
-            case JustifyContent.Center:
-                cursorMain = freeMain * 0.5f;
-                break;
-            case JustifyContent.SpaceBetween:
-                extraBetween = flowCount > 1 ? freeMain / (flowCount - 1) : 0f;
-                break;
-            case JustifyContent.SpaceAround:
-                if (flowCount > 0)
-                {
-                    extraBetween = freeMain / flowCount;
-                    cursorMain = extraBetween * 0.5f;
-                }
+        int prevActiveLine = _activeLineTop;
+        _activeLineTop = childLineTop;
+        LayoutAbsoluteChildren(in packet, node, originX, originY, width, height, isRtl, childScratchTop, ref overlayCount);
+        _activeLineTop = prevActiveLine;
+    }
 
-                break;
-            case JustifyContent.SpaceEvenly:
-                extraBetween = freeMain / (flowCount + 1);
-                cursorMain = extraBetween;
-                break;
-        }
-
-        bool reverse = node->Style.Direction is FlexDirection.RowReverse or FlexDirection.ColumnReverse;
-        for (int idx = 0; idx < flowCount; idx++)
-        {
-            int i = reverse ? (flowCount - 1 - idx) : idx;
-            int slot = frameStart + i;
-            uint cIdx = _stackIndices[slot];
-            ElementNode* c = packet.Nodes + cIdx;
-            float mL = ResolveEdge(c->Style.Margin.Left);
-            float mR = ResolveEdge(c->Style.Margin.Right);
-            float mT = ResolveEdge(c->Style.Margin.Top);
-            float mB = ResolveEdge(c->Style.Margin.Bottom);
-
-            float cMain = _stackMain[slot];
-            float cCross = _stackCross[slot];
-            bool hasExplicitCross = isRow
-                ? c->Style.Height.Unit != DimensionUnit.Auto
-                : c->Style.Width.Unit != DimensionUnit.Auto;
-            bool stretchedCross = node->Style.AlignItems == AlignItems.Stretch && !hasExplicitCross;
-            if (stretchedCross)
-            {
-                cCross = MathF.Max(cCross, finalCross - (isRow ? (mT + mB) : (mL + mR)));
-            }
-
-            float crossOffset = node->Style.AlignItems switch
-            {
-                AlignItems.Center => MathF.Max(0f, (finalCross - cCross) * 0.5f),
-                AlignItems.FlexEnd => MathF.Max(0f, finalCross - cCross),
-                _ => 0f,
-            };
-
-            float cx = isRow
-                ? originX + padL + cursorMain + mL - node->ScrollOffsetX
-                : originX + padL + crossOffset + mL - node->ScrollOffsetX;
-            float cy = isRow
-                ? originY + padT + crossOffset + mT - node->ScrollOffsetY
-                : originY + padT + cursorMain + mT - node->ScrollOffsetY;
-            float cw = isRow ? cMain : cCross;
-            float ch = isRow ? cCross : cMain;
-
-            bool grewMain = distributedGrow && c->Style.FlexGrow > 0f;
-            bool forceChildW = isRow ? grewMain : stretchedCross;
-            bool forceChildH = isRow ? stretchedCross : grewMain;
-
-            LayoutNode(in packet, cIdx, cx, cy, cw, ch, isRoot: false, forceWidth: forceChildW, forceHeight: forceChildH, childScratchTop, ref overlayCount);
-            cursorMain += cMain + (isRow ? mL + mR : mT + mB) + mainGap + extraBetween;
-        }
-
-        // Layout PositionMode.Absolute children against this container's padding box.
-        child = node->FirstChildIndex;
-        guard = 0;
+    internal void LayoutAbsoluteChildren(
+        in FramePacket packet,
+        ElementNode* node,
+        float originX,
+        float originY,
+        float width,
+        float height,
+        bool isRtl,
+        int childScratchTop,
+        ref int overlayCount)
+    {
+        uint child = node->FirstChildIndex;
+        int guard = 0;
         while (child != ElementNode.NoneIndex && child < packet.NodeCount && guard++ < FrameArena.MaxNodes)
         {
             ElementNode* c = packet.Nodes + child;
             if ((c->Style.Flags & (StyleFlags.DisplayNone | StyleFlags.OverlayPortal)) == 0 &&
                 c->Style.Position == PositionMode.Absolute)
             {
-                float ax = originX + ResolveEdge(c->Style.Inset.Left);
-                float ay = originY + ResolveEdge(c->Style.Inset.Top);
-                MeasureIntrinsic(in packet, child, width, height, out float aw, out float ah);
-                LayoutNode(in packet, child, ax, ay, aw, ah, isRoot: false, forceWidth: false, forceHeight: false, childScratchTop, ref overlayCount);
+                MeasureIntrinsic(in packet, child, width, height, isRtl, out float aw, out float ah);
+                float ax = float.IsFinite(c->Style.Inset.Left)
+                    ? originX + c->Style.Inset.Left
+                    : (float.IsFinite(c->Style.Inset.Right) ? originX + width - c->Style.Inset.Right - aw : originX);
+                float ay = float.IsFinite(c->Style.Inset.Top)
+                    ? originY + c->Style.Inset.Top
+                    : (float.IsFinite(c->Style.Inset.Bottom) ? originY + height - c->Style.Inset.Bottom - ah : originY);
+                LayoutNode(in packet, child, ax, ay, aw, ah, isRoot: false, forceWidth: false, forceHeight: false, isRtl, childScratchTop, _activeLineTop, ref overlayCount);
             }
 
             child = c->NextSiblingIndex;
         }
     }
 
-    private void LayoutOverlay(in FramePacket packet, uint overlayIdx, ref int overlayCount)
+    private void LayoutOverlay(in FramePacket packet, uint overlayIdx, bool rootRtl, ref int overlayCount)
     {
-        if (overlayIdx >= packet.NodeCount)
-        {
-            return;
-        }
+        if (overlayIdx >= packet.NodeCount) return;
 
         ElementNode* ov = packet.Nodes + overlayIdx;
-        MeasureIntrinsic(in packet, overlayIdx, packet.LogicalWidth, packet.LogicalHeight, out float ow, out float oh);
-        float ox = 0f;
-        float oy = 0f;
+        MeasureIntrinsic(in packet, overlayIdx, packet.LogicalWidth, packet.LogicalHeight, rootRtl, out float ow, out float oh);
+        float ox;
+        float oy;
         float offset = ov->Style.OverlayOffsetPx;
 
         LayoutBox anchor = ov->OverlayAnchorIndex < packet.NodeCount
@@ -398,7 +640,15 @@ public sealed unsafe class WebGpuFlexLayout
                 ox = (packet.LogicalWidth - ow) * 0.5f;
                 oy = (packet.LogicalHeight - oh) * 0.5f;
                 break;
-            default: // BottomStart / None
+            case OverlayPlacement.ViewportBottom:
+                ox = (packet.LogicalWidth - ow) * 0.5f;
+                oy = packet.LogicalHeight - oh - offset;
+                break;
+            case OverlayPlacement.ViewportPoint:
+                ox = ResolveEdge(ov->Style.Inset.Left);
+                oy = ResolveEdge(ov->Style.Inset.Top);
+                break;
+            default:
                 ox = anchor.X;
                 oy = anchor.Y + anchor.Height + offset;
                 break;
@@ -406,140 +656,31 @@ public sealed unsafe class WebGpuFlexLayout
 
         ox = Math.Clamp(ox, 0f, MathF.Max(0f, packet.LogicalWidth - ow));
         oy = Math.Clamp(oy, 0f, MathF.Max(0f, packet.LogicalHeight - oh));
-        LayoutNode(in packet, overlayIdx, ox, oy, ow, oh, isRoot: false, forceWidth: false, forceHeight: false, scratchTop: 0, ref overlayCount);
+        LayoutNode(in packet, overlayIdx, ox, oy, ow, oh, isRoot: false, forceWidth: false, forceHeight: false, rootRtl, scratchTop: 0, lineTop: 0, ref overlayCount);
     }
 
-    private void MeasureIntrinsic(in FramePacket packet, uint nodeIndex, float availW, float availH, out float w, out float h)
+    private static float ComputeFlexShrinkMinDim(ElementNode* c, bool isRow, float finalMain, float currentMain)
     {
-        if (_intrinsicStamp[nodeIndex] == _frameStamp &&
-            MathF.Abs(_intrinsicAvailW[nodeIndex] - availW) < 0.01f &&
-            MathF.Abs(_intrinsicAvailH[nodeIndex] - availH) < 0.01f)
+        if (isRow)
         {
-            w = _intrinsicW[nodeIndex];
-            h = _intrinsicH[nodeIndex];
-            return;
+            return ResolveDim(c->Style.MinWidth, finalMain, 0f);
         }
 
-        ElementNode* n = packet.Nodes + nodeIndex;
-        w = ResolveExplicitSize(n->Style.Width, availW, out bool hasW);
-        h = ResolveExplicitSize(n->Style.Height, availH, out bool hasH);
-
-        if (n->Kind == ElementKind.Text)
+        if (c->Style.MinHeight.Unit != DimensionUnit.Auto)
         {
-            float fontSize = n->Style.FontSize > 0f ? n->Style.FontSize : 14f;
-            float lineH = n->Style.LineHeight > 0f ? n->Style.LineHeight : fontSize * 1.35f;
-            if (!hasW) w = MathF.Min(availW, MathF.Max(8f, n->TextUtf8Length * fontSize * 0.56f));
-            if (!hasH) h = lineH;
-        }
-        else if (!hasW || !hasH)
-        {
-            float padW = ResolveEdge(n->Style.Padding.Left) + ResolveEdge(n->Style.Padding.Right);
-            float padH = ResolveEdge(n->Style.Padding.Top) + ResolveEdge(n->Style.Padding.Bottom);
-            bool isRow = n->Style.Direction is FlexDirection.Row or FlexDirection.RowReverse;
-            float gap = isRow ? n->Style.GapColumn : n->Style.GapRow;
-            float sumMain = 0f;
-            float maxCross = 0f;
-            int count = 0;
-            uint c = n->FirstChildIndex;
-            int guard = 0;
-            while (c != ElementNode.NoneIndex && c < packet.NodeCount && guard++ < FrameArena.MaxNodes)
-            {
-                ElementNode* cn = packet.Nodes + c;
-                if ((cn->Style.Flags & (StyleFlags.DisplayNone | StyleFlags.OverlayPortal)) == 0 &&
-                    cn->Style.Position != PositionMode.Absolute)
-                {
-                    MeasureIntrinsic(in packet, c, MathF.Max(0f, availW - padW), MathF.Max(0f, availH - padH), out float cw, out float ch);
-                    if (isRow)
-                    {
-                        sumMain += cw;
-                        maxCross = MathF.Max(maxCross, ch);
-                    }
-                    else
-                    {
-                        sumMain += ch;
-                        maxCross = MathF.Max(maxCross, cw);
-                    }
-
-                    count++;
-                }
-
-                c = cn->NextSiblingIndex;
-            }
-
-            if (count > 1) sumMain += gap * (count - 1);
-            if (!hasW) w = MathF.Max(padW + (isRow ? sumMain : maxCross), n->Kind == ElementKind.Canvas ? availW : 0f);
-            if (!hasH) h = MathF.Max(padH + (isRow ? maxCross : sumMain), n->Kind is ElementKind.Canvas or ElementKind.Video ? 200f : 0f);
+            return ResolveDim(c->Style.MinHeight, finalMain, 0f);
         }
 
-        w = ClampMinMax(w, n->Style.MinWidth, n->Style.MaxWidth, availW);
-        h = ClampMinMax(h, n->Style.MinHeight, n->Style.MaxHeight, availH);
-
-        _intrinsicStamp[nodeIndex] = _frameStamp;
-        _intrinsicAvailW[nodeIndex] = availW;
-        _intrinsicAvailH[nodeIndex] = availH;
-        _intrinsicW[nodeIndex] = w;
-        _intrinsicH[nodeIndex] = h;
-    }
-
-    private void EnsureStackCapacity(int required)
-    {
-        if (required <= _stackIndices.Length) return;
-        int next = _stackIndices.Length * 2;
-        while (next < required) next *= 2;
-        Array.Resize(ref _stackIndices, next);
-        Array.Resize(ref _stackMain, next);
-        Array.Resize(ref _stackCross, next);
-    }
-
-    private void EnsureIntrinsicCapacity(int required)
-    {
-        if (required <= _intrinsicStamp.Length) return;
-        int next = _intrinsicStamp.Length * 2;
-        while (next < required) next *= 2;
-        Array.Resize(ref _intrinsicW, next);
-        Array.Resize(ref _intrinsicH, next);
-        Array.Resize(ref _intrinsicAvailW, next);
-        Array.Resize(ref _intrinsicAvailH, next);
-        Array.Resize(ref _intrinsicStamp, next);
-    }
-
-    private static float ResolveExplicitSize(Dimension dim, float basis, out bool isExplicit)
-    {
-        switch (dim.Unit)
+        // CSS Flexbox §4.5 automatic minimum height: non-overflow-clipped items with content
+        // (grids, text, images, or child subtrees) never crush smaller than their intrinsic height
+        // and overlap subsequent column siblings.
+        bool hasContent = c->FirstChildIndex != ElementNode.NoneIndex ||
+                          c->Kind is ElementKind.Text or ElementKind.RichText or ElementKind.Image or ElementKind.Icon;
+        if (hasContent && c->Style.EffectiveOverflowY == OverflowMode.Visible)
         {
-            case DimensionUnit.Pixels:
-                isExplicit = true;
-                return MathF.Max(0f, dim.Value);
-            case DimensionUnit.Percent:
-                isExplicit = true;
-                return MathF.Max(0f, basis * (dim.Value * 0.01f));
-            default:
-                isExplicit = false;
-                return 0f;
-        }
-    }
-
-    private static float ResolveEdge(float value) => float.IsFinite(value) ? value : 0f;
-
-    private static float ResolveDim(Dimension dim, float basis, float fallback) => dim.Unit switch
-    {
-        DimensionUnit.Pixels => dim.Value,
-        DimensionUnit.Percent => basis * (dim.Value * 0.01f),
-        _ => fallback,
-    };
-
-    private static float ClampMinMax(float val, Dimension minDim, Dimension maxDim, float basis)
-    {
-        if (minDim.Unit != DimensionUnit.Auto)
-        {
-            val = MathF.Max(val, ResolveDim(minDim, basis, 0f));
+            return currentMain;
         }
 
-        if (maxDim.Unit != DimensionUnit.Auto)
-        {
-            val = MathF.Min(val, ResolveDim(maxDim, basis, val));
-        }
-
-        return MathF.Max(0f, val);
+        return 0f;
     }
 }

@@ -1,61 +1,52 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using Ravia.Bridge;
 
 namespace Ravia.Web.Bridges;
 
 /// <summary>
-/// Browser <c>[JSImport]</c> implementation of <see cref="IBrowserInteropBridge"/> targeting
-/// <c>wwwroot/ravia-bridges.js</c>. Guarded with <see cref="SupportedOSPlatformAttribute"/>(<c>"browser"</c>)
-/// so desktop and mobile NativeAOT builds emit zero <c>CA1416</c> warnings.
+/// Composite browser <c>[JSImport]</c> implementation of <see cref="IBrowserInteropBridge"/> targeting
+/// <c>wwwroot/ravia-bridges.js</c> by delegating to the 6 trim-isolated slice adapters.
+/// Guarded with <see cref="SupportedOSPlatformAttribute"/>(<c>"browser"</c>) so desktop and mobile
+/// NativeAOT builds emit zero <c>CA1416</c> warnings.
 /// </summary>
 [SupportedOSPlatform("browser")]
 [ExcludeFromCodeCoverage]
-public sealed partial class BrowserJsInteropBridge : IBrowserInteropBridge
+public sealed class BrowserJsInteropBridge : IBrowserInteropBridge
 {
-    private const string ModuleName = "ravia-bridges";
-    private byte[] _downloadScratch = new byte[4096];
-    private BrowserHistoryBridge? _historyBridge;
-    private BrowserBroadcastChannel? _broadcastChannel;
+    private readonly BrowserCoreJsInterop _core = new();
+    private readonly BrowserStorageJsInterop _storage = new();
+    private readonly BrowserAuthJsInterop _auth = new();
+    private readonly BrowserFileJsInterop _file = new();
+    private readonly BrowserDeviceJsInterop _device = new();
+    private readonly BrowserNavigationJsInterop _nav = new();
+
     private BrowserConnectivity? _connectivity;
     private Action? _onAfterEvent;
 
     /// <summary>Loads the <c>ravia-bridges.js</c> ES module on browser WASM hosts.</summary>
     public static Task EnsureModuleLoadedAsync(string moduleUrl = "../_content/Ravia.Web/ravia-bridges.js") =>
-        JSHost.ImportAsync(ModuleName, moduleUrl);
+        BrowserBridgesModule.EnsureLoadedAsync(moduleUrl);
 
     /// <summary>
-    /// Connects browser <c>popstate</c>, <c>BroadcastChannel.onmessage</c>, and <c>online</c>/<c>offline</c>
-    /// JS listeners to the registered browser bridges in <paramref name="services"/>.
+    /// Connects demand-frame <paramref name="onAfterEvent"/> wakeup callbacks and browser <c>online</c>/<c>offline</c>
+    /// sync across all registered browser bridges (<c>popstate</c> and <c>BroadcastChannel</c> are registered per-capability
+    /// on <see cref="BrowserHistoryBridge"/> and <see cref="BrowserBroadcastChannel"/> to prevent duplicate delivery).
     /// </summary>
     public void AttachBridges(RaviaBridgeServices services, Action? onAfterEvent = null)
     {
         ArgumentNullException.ThrowIfNull(services);
-        _historyBridge = services.TryGetService<BrowserHistoryBridge>(out BrowserHistoryBridge? hist) ? hist : null;
-        _broadcastChannel = services.TryGetService<IBroadcastChannel>(out IBroadcastChannel? bc) ? bc as BrowserBroadcastChannel : null;
         _connectivity = services.TryGetService<IConnectivity>(out IConnectivity? conn) ? conn as BrowserConnectivity : null;
+        SetAfterEventCallback(onAfterEvent);
+        _nav.SetOnlineFallbackCallback(OnOnlineChanged);
+    }
+
+    /// <inheritdoc />
+    public void SetAfterEventCallback(Action? onAfterEvent)
+    {
         _onAfterEvent = onAfterEvent;
-        SetBridgeCallbacksJs(OnPopState, OnBroadcastMessage, OnOnlineChanged);
-        if (_broadcastChannel is not null)
-        {
-            BroadcastListenJs(_broadcastChannel.ChannelName);
-        }
-    }
-
-    private void OnPopState(string url, int index)
-    {
-        _historyBridge?.HandlePopState(url, index);
-        _onAfterEvent?.Invoke();
-    }
-
-    private void OnBroadcastMessage(string channelName, string message)
-    {
-        if (_broadcastChannel is not null && string.Equals(_broadcastChannel.ChannelName, channelName, StringComparison.Ordinal))
-        {
-            _broadcastChannel.ReceiveFromPeer(message);
-            _onAfterEvent?.Invoke();
-        }
+        _device.SetAfterEventCallback(onAfterEvent);
+        _nav.SetAfterEventCallback(onAfterEvent);
     }
 
     private void OnOnlineChanged(bool online)
@@ -68,436 +59,244 @@ public sealed partial class BrowserJsInteropBridge : IBrowserInteropBridge
     public bool IsSupported => true;
 
     /// <inheritdoc />
-    public bool PrintDocument(string jobName, string? textContent, bool landscape) =>
-        PrintDocumentJs(jobName, textContent ?? string.Empty, landscape);
+    public void CancelPendingOperation(int operationId) => BrowserBridgesModule.CancelPendingOp(operationId);
 
     /// <inheritdoc />
-    public void ClipboardWriteText(string text) => ClipboardWriteJs(text);
+    public bool PrintDocument(string jobName, string? textContent, bool landscape) => _core.PrintDocument(jobName, textContent, landscape);
 
     /// <inheritdoc />
-    public string? ClipboardReadText() => ClipboardReadJs();
+    public void ClipboardWriteText(string text) => _core.ClipboardWriteText(text);
 
     /// <inheritdoc />
-    public string? StorageGetItem(string key) => StorageGetJs(key);
+    public string? ClipboardReadText() => _core.ClipboardReadText();
 
     /// <inheritdoc />
-    public void StorageSetItem(string key, string value) => StorageSetJs(key, value);
+    public bool OpenUrl(string url) => _core.OpenUrl(url);
 
     /// <inheritdoc />
-    public void StorageRemoveItem(string key) => StorageRemoveJs(key);
+    public ValueTask<string> ShareAsync(string? text, string? url) => _core.ShareAsync(text, url);
 
     /// <inheritdoc />
-    public void StorageClearPrefix(string prefix) => StorageClearPrefixJs(prefix);
+    public bool DownloadBlob(string fileName, ReadOnlySpan<byte> content, string mimeType) => _core.DownloadBlob(fileName, content, mimeType);
 
     /// <inheritdoc />
-    public bool IsOnline() => IsOnlineJs();
+    public bool IsVibrationSupported() => _core.IsVibrationSupported();
 
     /// <inheritdoc />
-    public bool OpenUrl(string url) => OpenUrlJs(url);
+    public bool Vibrate(int patternKind) => _core.Vibrate(patternKind);
 
     /// <inheritdoc />
-    public async ValueTask<string> ShareAsync(string? text, string? url) =>
-        await ShareJs(text ?? string.Empty, url ?? string.Empty).ConfigureAwait(false);
+    public bool IsLocalStorageAvailable() => _storage.IsLocalStorageAvailable();
 
     /// <inheritdoc />
-    public async ValueTask<string[]> OpenFilePickerAsync(bool allowMultiple, string? accept)
-    {
-        string raw = await OpenFilePickerJs(allowMultiple, accept ?? string.Empty).ConfigureAwait(false);
-        return string.IsNullOrEmpty(raw) ? Array.Empty<string>() : raw.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-    }
+    public string? StorageGetItem(string key) => _storage.StorageGetItem(key);
 
     /// <inheritdoc />
-    public bool DownloadBlob(string fileName, ReadOnlySpan<byte> content, string mimeType)
-    {
-        if (_downloadScratch.Length < content.Length)
-        {
-            _downloadScratch = new byte[Math.Max(content.Length, _downloadScratch.Length * 2)];
-        }
-
-        Span<byte> slice = _downloadScratch.AsSpan(0, content.Length);
-        content.CopyTo(slice);
-        return DownloadBlobJs(fileName, slice, mimeType);
-    }
+    public void StorageSetItem(string key, string value) => _storage.StorageSetItem(key, value);
 
     /// <inheritdoc />
-    public async ValueTask<bool> IsWebAuthnAvailableAsync() =>
-        await IsWebAuthnAvailableJs().ConfigureAwait(false);
+    public bool TryStorageSetItem(string key, string value) => _storage.TryStorageSetItem(key, value);
 
     /// <inheritdoc />
-    public async ValueTask<string> AuthenticateWebAuthnAsync(string reason) =>
-        await AuthenticateWebAuthnJs(reason).ConfigureAwait(false);
+    public void StorageRemoveItem(string key) => _storage.StorageRemoveItem(key);
 
     /// <inheritdoc />
-    public async ValueTask<string> PushSubscribeAsync(string vapidPublicKey) =>
-        await PushSubscribeJs(vapidPublicKey).ConfigureAwait(false);
+    public void StorageClearPrefix(string prefix) => _storage.StorageClearPrefix(prefix);
 
     /// <inheritdoc />
-    public async ValueTask<bool> PushUnsubscribeAsync() =>
-        await PushUnsubscribeJs().ConfigureAwait(false);
+    public bool IsSessionStorageAvailable() => _storage.IsSessionStorageAvailable();
 
     /// <inheritdoc />
-    public void HistoryPushState(string url, string title, int index) => HistoryPushStateJs(url, title, index);
+    public string? SessionStorageGetItem(string key) => _storage.SessionStorageGetItem(key);
 
     /// <inheritdoc />
-    public void HistoryReplaceState(string url, string title, int index) => HistoryReplaceStateJs(url, title, index);
+    public bool TrySessionStorageSetItem(string key, string value) => _storage.TrySessionStorageSetItem(key, value);
 
     /// <inheritdoc />
-    public void HistoryGo(int delta) => HistoryGoJs(delta);
+    public void SessionStorageRemoveItem(string key) => _storage.SessionStorageRemoveItem(key);
 
     /// <inheritdoc />
-    public string HistoryGetCurrentUrl() => HistoryGetCurrentUrlJs();
+    public bool IsSecureCryptoAvailable() => _storage.IsSecureCryptoAvailable();
 
     /// <inheritdoc />
-    public void SetBeforeUnloadAttached(bool attached) => SetBeforeUnloadAttachedJs(attached);
+    public ValueTask<string> SecureStoreGetAsync(string mode, string service, string account) => _storage.SecureStoreGetAsync(mode, service, account);
 
     /// <inheritdoc />
-    public void BroadcastPost(string channelName, string message) => BroadcastPostJs(channelName, message);
+    public ValueTask<string> SecureStoreSetAsync(string mode, string service, string account, string secret) => _storage.SecureStoreSetAsync(mode, service, account, secret);
 
     /// <inheritdoc />
-    public void BroadcastClose(string channelName) => BroadcastCloseJs(channelName);
-
-    [JSImport("printDocument", ModuleName)]
-    private static partial bool PrintDocumentJs(string jobName, string textContent, bool landscape);
-
-    [JSImport("clipboardWrite", ModuleName)]
-    private static partial void ClipboardWriteJs(string text);
-
-    [JSImport("clipboardRead", ModuleName)]
-    private static partial string? ClipboardReadJs();
-
-    [JSImport("storageGet", ModuleName)]
-    private static partial string? StorageGetJs(string key);
-
-    [JSImport("storageSet", ModuleName)]
-    private static partial void StorageSetJs(string key, string value);
-
-    [JSImport("storageRemove", ModuleName)]
-    private static partial void StorageRemoveJs(string key);
-
-    [JSImport("storageClearPrefix", ModuleName)]
-    private static partial void StorageClearPrefixJs(string prefix);
-
-    [JSImport("isOnline", ModuleName)]
-    private static partial bool IsOnlineJs();
-
-    [JSImport("openUrl", ModuleName)]
-    private static partial bool OpenUrlJs(string url);
-
-    [JSImport("shareAsync", ModuleName)]
-    private static partial Task<string> ShareJs(string text, string url);
-
-    [JSImport("openFilePickerAsync", ModuleName)]
-    private static partial Task<string> OpenFilePickerJs(bool allowMultiple, string accept);
-
-    [JSImport("downloadBlob", ModuleName)]
-    private static partial bool DownloadBlobJs(string fileName, [JSMarshalAs<JSType.MemoryView>] Span<byte> bytes, string mimeType);
-
-    [JSImport("isWebAuthnAvailableAsync", ModuleName)]
-    private static partial Task<bool> IsWebAuthnAvailableJs();
-
-    [JSImport("authenticateWebAuthnAsync", ModuleName)]
-    private static partial Task<string> AuthenticateWebAuthnJs(string reason);
-
-    [JSImport("pushSubscribeAsync", ModuleName)]
-    private static partial Task<string> PushSubscribeJs(string vapidPublicKey);
-
-    [JSImport("pushUnsubscribeAsync", ModuleName)]
-    private static partial Task<bool> PushUnsubscribeJs();
-
-    [JSImport("historyPushState", ModuleName)]
-    private static partial void HistoryPushStateJs(string url, string title, int index);
-
-    [JSImport("historyReplaceState", ModuleName)]
-    private static partial void HistoryReplaceStateJs(string url, string title, int index);
-
-    [JSImport("historyGo", ModuleName)]
-    private static partial void HistoryGoJs(int delta);
-
-    [JSImport("historyGetCurrentUrl", ModuleName)]
-    private static partial string HistoryGetCurrentUrlJs();
-
-    [JSImport("setBeforeUnloadAttached", ModuleName)]
-    private static partial void SetBeforeUnloadAttachedJs(bool attached);
-
-    [JSImport("broadcastPost", ModuleName)]
-    private static partial void BroadcastPostJs(string channelName, string message);
-
-    [JSImport("setBridgeCallbacks", ModuleName)]
-    private static partial void SetBridgeCallbacksJs(
-        [JSMarshalAs<JSType.Function<JSType.String, JSType.Number>>] Action<string, int> onPopState,
-        [JSMarshalAs<JSType.Function<JSType.String, JSType.String>>] Action<string, string> onBroadcast,
-        [JSMarshalAs<JSType.Function<JSType.Boolean>>] Action<bool> onOnline);
-
-    [JSImport("broadcastListen", ModuleName)]
-    private static partial void BroadcastListenJs(string channelName);
-
-    [JSImport("broadcastClose", ModuleName)]
-    private static partial void BroadcastCloseJs(string channelName);
-}
-
-/// <summary>
-/// Deterministic in-memory <see cref="IBrowserInteropBridge"/> for headless tests and <c>--self-check</c>,
-/// tracking <c>beforeunload</c> listener attach/detach counts (<c>bfcache</c> verification), history stack,
-/// <c>BroadcastChannel</c> messages, <c>localStorage</c>, clipboard, print, download, and WebAuthn.
-/// </summary>
-public sealed class InMemoryBrowserInteropBridge : IBrowserInteropBridge
-{
-    private readonly Dictionary<string, string> _storage = new(StringComparer.Ordinal);
-    private readonly List<string> _history = new() { "/" };
-    private readonly List<(string Channel, string Message)> _broadcastMessages = new();
-    private readonly List<(string FileName, int ByteCount, string MimeType)> _downloads = new();
-    private readonly List<string> _printedJobs = new();
-    private readonly List<string> _openedUrls = new();
-
-    private string? _clipboard;
-    private int _historyIndex;
-    private bool _beforeUnloadAttached;
-    private int _beforeUnloadAttachCount;
-    private int _beforeUnloadDetachCount;
-    private int _historyGoCount;
-    private bool _online = true;
-    private bool _webAuthnAvailable = true;
-    private string _webAuthnAuthOutcome = "succeeded";
-    private string _shareOutcome = "presented";
-    private string[] _pickerResult = Array.Empty<string>();
-    private string? _lastVapidKey;
-    private bool _pushSubscribed;
-
-    /// <summary>True when the JS <c>beforeunload</c> listener is currently attached.</summary>
-    public bool IsBeforeUnloadAttached => _beforeUnloadAttached;
-
-    /// <summary>Count of transitions attaching <c>beforeunload</c>.</summary>
-    public int BeforeUnloadAttachCount => _beforeUnloadAttachCount;
-
-    /// <summary>Count of transitions detaching <c>beforeunload</c>.</summary>
-    public int BeforeUnloadDetachCount => _beforeUnloadDetachCount;
-
-    /// <summary>Count of <c>history.go(delta)</c> invocations.</summary>
-    public int HistoryGoCount => _historyGoCount;
-
-    /// <summary>Recorded <c>window.print()</c> job names.</summary>
-    public IReadOnlyList<string> PrintedJobs => _printedJobs;
-
-    /// <summary>Recorded Blob downloads.</summary>
-    public IReadOnlyList<(string FileName, int ByteCount, string MimeType)> Downloads => _downloads;
-
-    /// <summary>Recorded BroadcastChannel messages.</summary>
-    public IReadOnlyList<(string Channel, string Message)> BroadcastMessages => _broadcastMessages;
-
-    /// <summary>Recorded launched URLs.</summary>
-    public IReadOnlyList<string> OpenedUrls => _openedUrls;
-
-    /// <summary>Last VAPID public key passed to <see cref="PushSubscribeAsync"/>.</summary>
-    public string? LastVapidKey => _lastVapidKey;
-
-    /// <summary>True when a browser push subscription is active.</summary>
-    public bool IsPushSubscribed => _pushSubscribed;
-
-    /// <summary>Simulated network online status.</summary>
-    public bool Online
-    {
-        get => _online;
-        set => _online = value;
-    }
-
-    /// <summary>Controls simulated WebAuthn availability.</summary>
-    public bool WebAuthnAvailable
-    {
-        get => _webAuthnAvailable;
-        set => _webAuthnAvailable = value;
-    }
-
-    /// <summary>Controls simulated WebAuthn outcome (<c>"succeeded"</c>, <c>"cancelled"</c>, <c>"failed"</c>).</summary>
-    public string WebAuthnOutcome
-    {
-        get => _webAuthnAuthOutcome;
-        set => _webAuthnAuthOutcome = value;
-    }
-
-    /// <summary>Controls simulated file picker return paths.</summary>
-    public string[] PickerResult
-    {
-        get => _pickerResult;
-        set => _pickerResult = value;
-    }
+    public ValueTask<string> SecureStoreRemoveAsync(string mode, string service, string account) => _storage.SecureStoreRemoveAsync(mode, service, account);
 
     /// <inheritdoc />
-    public bool IsSupported => true;
+    public IDisposable RegisterPageLifecycleSave(Action onPageHideOrHidden) => _storage.RegisterPageLifecycleSave(onPageHideOrHidden);
 
     /// <inheritdoc />
-    public bool PrintDocument(string jobName, string? textContent, bool landscape)
-    {
-        _ = textContent;
-        _ = landscape;
-        _printedJobs.Add(jobName);
-        return true;
-    }
+    public bool IsOpfsAvailable() => _storage.IsOpfsAvailable();
 
     /// <inheritdoc />
-    public void ClipboardWriteText(string text) => _clipboard = text;
+    public ValueTask<bool> IsWebAuthnAvailableAsync() => _auth.IsWebAuthnAvailableAsync();
 
     /// <inheritdoc />
-    public string? ClipboardReadText() => _clipboard;
+    public ValueTask<string> AuthenticateWebAuthnAsync(string reason) => _auth.AuthenticateWebAuthnAsync(reason);
 
     /// <inheritdoc />
-    public string? StorageGetItem(string key) =>
-        _storage.TryGetValue(key, out string? val) ? val : null;
+    public ValueTask<string> AuthenticateWebAuthnExAsync(
+        int operationId,
+        string reason,
+        string? rpId,
+        string? rpName,
+        string? challengeBase64Url,
+        string? allowCredentialIdsCsv,
+        bool allowDeviceFallback,
+        bool allowLocalEnrollment) =>
+        _auth.AuthenticateWebAuthnExAsync(operationId, reason, rpId, rpName, challengeBase64Url, allowCredentialIdsCsv, allowDeviceFallback, allowLocalEnrollment);
 
     /// <inheritdoc />
-    public void StorageSetItem(string key, string value) => _storage[key] = value;
+    public ValueTask<string> StartOAuthPopupAsync(int operationId, string authorizeUrl, string expectedCallbackOrigin, string callbackPathPrefix, int timeoutMs) =>
+        _auth.StartOAuthPopupAsync(operationId, authorizeUrl, expectedCallbackOrigin, callbackPathPrefix, timeoutMs);
 
     /// <inheritdoc />
-    public void StorageRemoveItem(string key) => _storage.Remove(key);
+    public void NavigateSameTab(string url) => _auth.NavigateSameTab(url);
 
     /// <inheritdoc />
-    public void StorageClearPrefix(string prefix)
-    {
-        var toRemove = new List<string>();
-        foreach (string k in _storage.Keys)
-        {
-            if (k.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                toRemove.Add(k);
-            }
-        }
-
-        for (int i = 0; i < toRemove.Count; i++)
-        {
-            _storage.Remove(toRemove[i]);
-        }
-    }
+    public bool CanSaveFile => _file.CanSaveFile;
 
     /// <inheritdoc />
-    public bool IsOnline() => _online;
+    public bool SupportsDirectoryPicker => _file.SupportsDirectoryPicker;
 
     /// <inheritdoc />
-    public bool OpenUrl(string url)
-    {
-        _openedUrls.Add(url);
-        return true;
-    }
+    public ValueTask<string[]> OpenFilePickerAsync(bool allowMultiple, string? accept) => _file.OpenFilePickerAsync(allowMultiple, accept);
 
     /// <inheritdoc />
-    public ValueTask<string> ShareAsync(string? text, string? url)
-    {
-        _ = text;
-        _ = url;
-        return ValueTask.FromResult(_shareOutcome);
-    }
+    public ValueTask<string[]> OpenFilePickerExAsync(int operationId, bool allowMultiple, bool chooseDirectories, bool chooseFiles, string? accept) =>
+        _file.OpenFilePickerExAsync(operationId, allowMultiple, chooseDirectories, chooseFiles, accept);
 
     /// <inheritdoc />
-    public ValueTask<string[]> OpenFilePickerAsync(bool allowMultiple, string? accept)
-    {
-        _ = allowMultiple;
-        _ = accept;
-        return ValueTask.FromResult(_pickerResult);
-    }
+    public ValueTask<string?> SaveFilePickerAsync(int operationId, string? defaultFileName, string? accept, bool allowBlobFallback) =>
+        _file.SaveFilePickerAsync(operationId, defaultFileName, accept, allowBlobFallback);
 
     /// <inheritdoc />
-    public bool DownloadBlob(string fileName, ReadOnlySpan<byte> content, string mimeType)
-    {
-        _downloads.Add((fileName, content.Length, mimeType));
-        return true;
-    }
+    public ValueTask<byte[]?> ReadVirtualFileAsync(string virtualPath) => _file.ReadVirtualFileAsync(virtualPath);
 
     /// <inheritdoc />
-    public ValueTask<bool> IsWebAuthnAvailableAsync() => ValueTask.FromResult(_webAuthnAvailable);
+    public ValueTask<bool> WriteVirtualFileAsync(string virtualPath, ReadOnlyMemory<byte> content, string mimeType) =>
+        _file.WriteVirtualFileAsync(virtualPath, content, mimeType);
 
     /// <inheritdoc />
-    public ValueTask<string> AuthenticateWebAuthnAsync(string reason)
-    {
-        _ = reason;
-        return ValueTask.FromResult(_webAuthnAvailable ? _webAuthnAuthOutcome : "unavailable");
-    }
+    public void ReleaseVirtualFile(string virtualPath) => _file.ReleaseVirtualFile(virtualPath);
 
     /// <inheritdoc />
-    public ValueTask<string> PushSubscribeAsync(string vapidPublicKey)
-    {
-        if (string.IsNullOrWhiteSpace(vapidPublicKey))
-        {
-            return ValueTask.FromResult(string.Empty);
-        }
-
-        _lastVapidKey = vapidPublicKey;
-        _pushSubscribed = true;
-        return ValueTask.FromResult($"https://push.ravia.example/sub/{vapidPublicKey.Length}|BEl62iUYgUivxIkv69yViEuiBIa|tBHItJI5svbpez7KI4CCXg");
-    }
+    public bool IsOnline() => _device.IsOnline();
 
     /// <inheritdoc />
-    public ValueTask<bool> PushUnsubscribeAsync()
-    {
-        bool was = _pushSubscribed;
-        _pushSubscribed = false;
-        return ValueTask.FromResult(was);
-    }
+    public void GetConnectivityInfo(out int profileMask, out bool isConstrained) => _device.GetConnectivityInfo(out profileMask, out isConstrained);
 
     /// <inheritdoc />
-    public void HistoryPushState(string url, string title, int index)
-    {
-        _ = title;
-        if (_historyIndex + 1 < _history.Count)
-        {
-            _history.RemoveRange(_historyIndex + 1, _history.Count - (_historyIndex + 1));
-        }
-
-        _history.Add(url);
-        _historyIndex = index;
-    }
+    public IDisposable RegisterConnectivityObserver(Action<bool, int, bool> onChanged) => _device.RegisterConnectivityObserver(onChanged);
 
     /// <inheritdoc />
-    public void HistoryReplaceState(string url, string title, int index)
-    {
-        _ = title;
-        if (_historyIndex >= 0 && _historyIndex < _history.Count)
-        {
-            _history[_historyIndex] = url;
-        }
-        else
-        {
-            _history.Add(url);
-            _historyIndex = _history.Count - 1;
-        }
-
-        _ = index;
-    }
+    public bool IsGeolocationSupported() => _device.IsGeolocationSupported();
 
     /// <inheritdoc />
-    public void HistoryGo(int delta)
-    {
-        _historyGoCount++;
-        _historyIndex = Math.Clamp(_historyIndex + delta, 0, _history.Count - 1);
-    }
+    public ValueTask<string> GetCurrentPositionAsync(int operationId, bool highAccuracy, int timeoutMs, int maxAgeMs) =>
+        _device.GetCurrentPositionAsync(operationId, highAccuracy, timeoutMs, maxAgeMs);
 
     /// <inheritdoc />
-    public string HistoryGetCurrentUrl() =>
-        _historyIndex >= 0 && _historyIndex < _history.Count ? _history[_historyIndex] : "/";
+    public int StartGeolocationWatch(bool highAccuracy, int timeoutMs, Action<int, int> onFixOrError) =>
+        _device.StartGeolocationWatch(highAccuracy, timeoutMs, onFixOrError);
 
     /// <inheritdoc />
-    public void SetBeforeUnloadAttached(bool attached)
-    {
-        if (_beforeUnloadAttached == attached)
-        {
-            return;
-        }
-
-        _beforeUnloadAttached = attached;
-        if (attached)
-        {
-            _beforeUnloadAttachCount++;
-        }
-        else
-        {
-            _beforeUnloadDetachCount++;
-        }
-    }
+    public bool ReadGeolocationFix(int watchId, Span<double> destination) => _device.ReadGeolocationFix(watchId, destination);
 
     /// <inheritdoc />
-    public void BroadcastPost(string channelName, string message) =>
-        _broadcastMessages.Add((channelName, message));
+    public void StopGeolocationWatch(int watchId) => _device.StopGeolocationWatch(watchId);
 
     /// <inheritdoc />
-    public void BroadcastClose(string channelName)
-    {
-        _ = channelName;
-    }
+    public bool IsWakelockSupported() => _device.IsWakelockSupported();
+
+    /// <inheritdoc />
+    public void RequestWakelock(Action<bool>? onStateChanged) => _device.RequestWakelock(onStateChanged);
+
+    /// <inheritdoc />
+    public void ReleaseWakelock() => _device.ReleaseWakelock();
+
+    /// <inheritdoc />
+    public bool IsNotificationsSupported() => _device.IsNotificationsSupported();
+
+    /// <inheritdoc />
+    public string GetNotificationPermission() => _device.GetNotificationPermission();
+
+    /// <inheritdoc />
+    public ValueTask<string> RequestNotificationPermissionAsync() => _device.RequestNotificationPermissionAsync();
+
+    /// <inheritdoc />
+    public string ShowNotification(string id, string title, string body, bool silent) => _device.ShowNotification(id, title, body, silent);
+
+    /// <inheritdoc />
+    public bool CancelNotification(string id) => _device.CancelNotification(id);
+
+    /// <inheritdoc />
+    public BrowserAppInfoSnapshot GetAppInfoSnapshot() => _device.GetAppInfoSnapshot();
+
+    /// <inheritdoc />
+    public BrowserDeviceInfoSnapshot GetDeviceInfoSnapshot() => _device.GetDeviceInfoSnapshot();
+
+    /// <inheritdoc />
+    public ValueTask<string> QueryPermissionAsync(string permissionName) => _device.QueryPermissionAsync(permissionName);
+
+    /// <inheritdoc />
+    public ValueTask<string> RequestMediaPermissionAsync(bool audio, bool video) => _device.RequestMediaPermissionAsync(audio, video);
+
+    /// <inheritdoc />
+    public ValueTask<string> RequestMotionSensorPermissionAsync() => _device.RequestMotionSensorPermissionAsync();
+
+    /// <inheritdoc />
+    public bool IsSensorApiSupported(int sensorKind) => _device.IsSensorApiSupported(sensorKind);
+
+    /// <inheritdoc />
+    public bool StartSensorStream(int sensorKind, int minIntervalMs, Action<int, double, double, double> onSample) =>
+        _device.StartSensorStream(sensorKind, minIntervalMs, onSample);
+
+    /// <inheritdoc />
+    public void StopSensorStream(int sensorKind) => _device.StopSensorStream(sensorKind);
+
+    /// <inheritdoc />
+    public ValueTask<string> PushSubscribeAsync(string vapidPublicKey) => _nav.PushSubscribeAsync(vapidPublicKey);
+
+    /// <inheritdoc />
+    public ValueTask<bool> PushUnsubscribeAsync() => _nav.PushUnsubscribeAsync();
+
+    /// <inheritdoc />
+    public void HistoryPushState(string url, string title, int index) => _nav.HistoryPushState(url, title, index);
+
+    /// <inheritdoc />
+    public void HistoryReplaceState(string url, string title, int index) => _nav.HistoryReplaceState(url, title, index);
+
+    /// <inheritdoc />
+    public void HistoryGo(int delta) => _nav.HistoryGo(delta);
+
+    /// <inheritdoc />
+    public string HistoryGetCurrentUrl() => _nav.HistoryGetCurrentUrl();
+
+    /// <inheritdoc />
+    public string GetFullLocationHref() => _nav.GetFullLocationHref();
+
+    /// <inheritdoc />
+    public void SetBeforeUnloadAttached(bool attached) => _nav.SetBeforeUnloadAttached(attached);
+
+    /// <inheritdoc />
+    public void BroadcastPost(string channelName, string message) => _nav.BroadcastPost(channelName, message);
+
+    /// <inheritdoc />
+    public void BroadcastClose(string channelName) => _nav.BroadcastClose(channelName);
+
+    /// <inheritdoc />
+    public IDisposable RegisterPopStateObserver(Action<string, int> onPopState) => _nav.RegisterPopStateObserver(onPopState);
+
+    /// <inheritdoc />
+    public IDisposable RegisterBroadcastObserver(string channelName, Action<string> onMessage) => _nav.RegisterBroadcastObserver(channelName, onMessage);
+
+    /// <inheritdoc />
+    public IDisposable RegisterDeepLinkObserver(string? broadcastChannelName, Action<string, string?> onUrl) =>
+        _nav.RegisterDeepLinkObserver(broadcastChannelName, onUrl);
 }

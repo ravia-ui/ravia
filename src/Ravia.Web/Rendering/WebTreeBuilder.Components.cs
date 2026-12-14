@@ -114,21 +114,33 @@ public ref partial struct WebTreeBuilder
             return;
         }
 
-        if (_fragments.TryGet(in fragment, out WebRenderFragmentDelegate? webThunk))
+        WebUtf8Slice prevCurrent = _currentChildClassHint;
+        WebUtf8Slice prevNext = _nextChildClassHint;
+        _currentChildClassHint = WebUtf8Slice.Empty;
+        _nextChildClassHint = WebUtf8Slice.Empty;
+        try
         {
-            uint effectiveScope = itemKey == 0u ? fragment.ScopeKey : RaviaKeys.Combine(fragment.ScopeKey, itemKey);
-            if (_componentHost.TryGetComponent(fragment.OwnerId, out RaviaComponent? owner))
+            if (_fragments.TryGet(in fragment, out WebRenderFragmentDelegate? webThunk))
             {
-                webThunk(owner, ref this, fragment.OwnerId, effectiveScope);
-                return;
+                uint effectiveScope = itemKey == 0u ? fragment.ScopeKey : RaviaKeys.Combine(fragment.ScopeKey, itemKey);
+                if (_componentHost.TryGetComponent(fragment.OwnerId, out RaviaComponent? owner))
+                {
+                    webThunk(owner, ref this, fragment.OwnerId, effectiveScope);
+                    return;
+                }
+            }
+
+            uint nodeStart = _scratchFrameBuilder.NodeCount;
+            fragment.Invoke(ref _scratchFrameBuilder, itemKey);
+            if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
+            {
+                WebFrameArenaTranslator.TranslateRange(arena, nodeStart, _scratchFrameBuilder.NodeCount, ref this);
             }
         }
-
-        uint nodeStart = _scratchFrameBuilder.NodeCount;
-        fragment.Invoke(ref _scratchFrameBuilder, itemKey);
-        if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
+        finally
         {
-            WebFrameArenaTranslator.TranslateRange(arena, nodeStart, _scratchFrameBuilder.NodeCount, ref this);
+            _currentChildClassHint = prevCurrent;
+            _nextChildClassHint = prevNext;
         }
     }
 
@@ -140,21 +152,33 @@ public ref partial struct WebTreeBuilder
             return;
         }
 
-        if (_fragments.TryGet(in fragment, out WebRenderFragmentDelegate<TContext>? webThunk))
+        WebUtf8Slice prevCurrent = _currentChildClassHint;
+        WebUtf8Slice prevNext = _nextChildClassHint;
+        _currentChildClassHint = WebUtf8Slice.Empty;
+        _nextChildClassHint = WebUtf8Slice.Empty;
+        try
         {
-            uint effectiveScope = itemKey == 0u ? fragment.ScopeKey : RaviaKeys.Combine(fragment.ScopeKey, itemKey);
-            if (_componentHost.TryGetComponent(fragment.OwnerId, out RaviaComponent? owner))
+            if (_fragments.TryGet(in fragment, out WebRenderFragmentDelegate<TContext>? webThunk))
             {
-                webThunk(owner, ref this, fragment.OwnerId, effectiveScope, in context);
-                return;
+                uint effectiveScope = itemKey == 0u ? fragment.ScopeKey : RaviaKeys.Combine(fragment.ScopeKey, itemKey);
+                if (_componentHost.TryGetComponent(fragment.OwnerId, out RaviaComponent? owner))
+                {
+                    webThunk(owner, ref this, fragment.OwnerId, effectiveScope, in context);
+                    return;
+                }
+            }
+
+            uint nodeStart = _scratchFrameBuilder.NodeCount;
+            fragment.Invoke(ref _scratchFrameBuilder, in context, itemKey);
+            if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
+            {
+                WebFrameArenaTranslator.TranslateRange(arena, nodeStart, _scratchFrameBuilder.NodeCount, ref this);
             }
         }
-
-        uint nodeStart = _scratchFrameBuilder.NodeCount;
-        fragment.Invoke(ref _scratchFrameBuilder, in context, itemKey);
-        if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
+        finally
         {
-            WebFrameArenaTranslator.TranslateRange(arena, nodeStart, _scratchFrameBuilder.NodeCount, ref this);
+            _currentChildClassHint = prevCurrent;
+            _nextChildClassHint = prevNext;
         }
     }
 
@@ -171,6 +195,10 @@ public ref partial struct WebTreeBuilder
         bool forceRender = false)
     {
         _ = forceRender;
+        WebUtf8Slice prevCurrentHint = _currentChildClassHint;
+        _currentChildClassHint = _nextChildClassHint;
+        _nextChildClassHint = WebUtf8Slice.Empty;
+
         _componentHost.BeginCustomRenderChild(child, childId, paramsChanged, ref _scratchFrameBuilder, out ComponentHost.CustomRenderChildScope scope);
         try
         {
@@ -180,7 +208,7 @@ public ref partial struct WebTreeBuilder
             }
             else if (_webHost.TryInvokeAdapter(child, ref this, childId))
             {
-                // Rendered by registered zero-reflection adapter (e.g., Video, MapView).
+                // Rendered by registered zero-reflection adapter (e.g., Link, NavLink, Video, MapView).
             }
             else
             {
@@ -195,6 +223,7 @@ public ref partial struct WebTreeBuilder
         finally
         {
             _componentHost.EndCustomRenderChild(in scope);
+            _currentChildClassHint = prevCurrentHint;
         }
     }
 
@@ -209,7 +238,12 @@ public ref partial struct WebTreeBuilder
 
     private WebUtf8Slice ExtractBracketDimensionStyle(ReadOnlySpan<byte> cssClass)
     {
-        if (cssClass.IsEmpty || cssClass.IndexOf((byte)'[') < 0)
+        // When compile-time generated CSS is active (or responsive/state ':' variants are present),
+        // let stylesheet rules win instead of emitting inline styles with specificity (1,0,0,0).
+        if (cssClass.IsEmpty ||
+            cssClass.IndexOf((byte)'[') < 0 ||
+            RaviaWebCssRegistry.HasRegisteredCss ||
+            cssClass.IndexOf((byte)':') >= 0)
         {
             return WebUtf8Slice.Empty;
         }

@@ -350,6 +350,24 @@ public sealed class WebTreeDiffer
                     EmitIconAttr(curr.DomNodeId, parentDomId, in curr);
                 }
 
+                if (!primary.IsEmpty)
+                {
+                    WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-ravia-icon-src"u8, primary);
+                }
+
+                break;
+
+            case WebNodeKind.Anchor:
+                if (!primary.IsEmpty)
+                {
+                    WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "href"u8, primary);
+                }
+
+                if (!secondary.IsEmpty)
+                {
+                    WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "target"u8, secondary);
+                }
+
                 break;
 
             case WebNodeKind.Video:
@@ -444,6 +462,22 @@ public sealed class WebTreeDiffer
                     EmitIconAttr(curr.DomNodeId, parentDomId, in curr);
                 }
 
+                if (!prevPrimary.SequenceEqual(currPrimary))
+                {
+                    if (currPrimary.IsEmpty)
+                    {
+                        WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-ravia-icon-src"u8, ReadOnlySpan<byte>.Empty);
+                    }
+                    else
+                    {
+                        WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-ravia-icon-src"u8, currPrimary);
+                    }
+                }
+
+                break;
+
+            case WebNodeKind.Anchor:
+                EmitAnchorUpdates(parentDomId, in prev, in curr, prevPrimary, currPrimary, prevSecondary, currSecondary);
                 break;
 
             case WebNodeKind.Video:
@@ -475,6 +509,91 @@ public sealed class WebTreeDiffer
         if (!prevTestId.SequenceEqual(currTestId))
         {
             WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-testid"u8, currTestId);
+        }
+    }
+
+    private void EmitAnchorUpdates(
+        uint parentDomId,
+        in WebNode prev,
+        in WebNode curr,
+        ReadOnlySpan<byte> prevHref,
+        ReadOnlySpan<byte> currHref,
+        ReadOnlySpan<byte> prevTarget,
+        ReadOnlySpan<byte> currTarget)
+    {
+        if (!prevHref.SequenceEqual(currHref))
+        {
+            if (currHref.IsEmpty)
+            {
+                WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "href"u8, ReadOnlySpan<byte>.Empty);
+            }
+            else
+            {
+                WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "href"u8, currHref);
+            }
+        }
+
+        if (!prevTarget.SequenceEqual(currTarget))
+        {
+            if (currTarget.IsEmpty)
+            {
+                WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "target"u8, ReadOnlySpan<byte>.Empty);
+            }
+            else
+            {
+                WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "target"u8, currTarget);
+            }
+        }
+
+        WebNodeFlags diffFlags = prev.NodeFlags ^ curr.NodeFlags;
+        if ((diffFlags & WebNodeFlags.AnchorActive) != 0)
+        {
+            if ((curr.NodeFlags & WebNodeFlags.AnchorActive) != 0)
+            {
+                WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "aria-current"u8, "page"u8);
+            }
+            else
+            {
+                WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "aria-current"u8, ReadOnlySpan<byte>.Empty);
+            }
+        }
+
+        if ((diffFlags & WebNodeFlags.AnchorDisabled) != 0)
+        {
+            if ((curr.NodeFlags & WebNodeFlags.AnchorDisabled) != 0)
+            {
+                WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "aria-disabled"u8, "true"u8);
+                WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "tabindex"u8, "-1"u8);
+            }
+            else
+            {
+                WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "aria-disabled"u8, ReadOnlySpan<byte>.Empty);
+                WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "tabindex"u8, ReadOnlySpan<byte>.Empty);
+            }
+        }
+
+        if ((diffFlags & WebNodeFlags.AnchorReplace) != 0)
+        {
+            if ((curr.NodeFlags & WebNodeFlags.AnchorReplace) != 0)
+            {
+                WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "data-ravia-replace"u8, "1"u8);
+            }
+            else
+            {
+                WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "data-ravia-replace"u8, ReadOnlySpan<byte>.Empty);
+            }
+        }
+
+        if ((diffFlags & WebNodeFlags.AnchorSpaLink) != 0)
+        {
+            if ((curr.NodeFlags & WebNodeFlags.AnchorSpaLink) != 0)
+            {
+                WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "data-ravia-link"u8, "1"u8);
+            }
+            else
+            {
+                WritePatch(WebDomPatchOp.RemoveAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, (ushort)curr.NodeFlags, "data-ravia-link"u8, ReadOnlySpan<byte>.Empty);
+            }
         }
     }
 

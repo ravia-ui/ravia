@@ -14,6 +14,24 @@ public struct WebGpuPrimitiveInstance
     /// <summary>Exact binary ABI size in bytes (<c>80</c>).</summary>
     public const int SizeBytes = 80;
 
+    /// <summary>Primitive kind: analytic Gaussian drop shadow (<c>0</c>).</summary>
+    public const uint KindShadow = 0u;
+
+    /// <summary>Primitive kind: rounded SDF quad with optional uniform border and gradient (<c>1</c>).</summary>
+    public const uint KindQuad = 1u;
+
+    /// <summary>Primitive kind: glyph, color-emoji, or monochrome icon sprite (<c>2</c>).</summary>
+    public const uint KindGlyph = 2u;
+
+    /// <summary>Primitive kind: rounded image/video/viewport quad (<c>3</c>).</summary>
+    public const uint KindImage = 3u;
+
+    /// <summary>Primitive kind: rounded SDF quad with asymmetric CSS Level 3 per-side borders in <c>Param0..3</c> (<c>8</c>).</summary>
+    public const uint KindQuadAsymmetric = 8u;
+
+    /// <summary>7-bit literal/unused palette sentinel (<c>0x7F</c>) avoiding collision with <c>rclip_slot</c> bits 15 and 23.</summary>
+    public const uint LiteralPaletteSentinel = 0x7Fu;
+
     // @location(0) rect_px: vec4<f32> (offset 0, 16 B)
     /// <summary>Physical pixel X coordinate.</summary>
     public float RectX;
@@ -79,13 +97,36 @@ public struct WebGpuPrimitiveInstance
     /// <summary>Inverted 16-bit opacity [0..15] + 15-bit rigid rotation / affine slot [16..31].</summary>
     public uint PackedEffects;
 
-    /// <summary>Packs <see cref="PackedMeta"/> from kind, fill/border palette slots, and optional 1-based gradient slot.</summary>
+    /// <summary>
+    /// Packs <see cref="PackedMeta"/> from kind, 7-bit fill/border palette slots (<c>0..63</c> or
+    /// <see cref="LiteralPaletteSentinel"/>), and optional 1-based gradient slot or texture tier.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint PackMeta(uint kind, uint fillPaletteIdx, uint borderPaletteIdx, uint gradientSlot = 0u) =>
-        (kind & 0x0Fu) |
-        ((fillPaletteIdx & 0xFFu) << 8) |
-        ((borderPaletteIdx & 0xFFu) << 16) |
-        ((gradientSlot & 0xFFu) << 24);
+        PackMetaWithClip(kind, fillPaletteIdx, borderPaletteIdx, gradientSlot, roundedClipSlot: 0u);
+
+    /// <summary>
+    /// Packs <see cref="PackedMeta"/> from kind, 7-bit fill/border palette slots, optional gradient
+    /// slot / texture tier, and 6-bit rounded clip slot (<c>0..63</c>) spread across bits
+    /// <c>[4..7]</c>, bit <c>15</c>, and bit <c>23</c> matching <c>native/ravia_native</c>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint PackMetaWithClip(
+        uint kind,
+        uint fillPaletteIdx,
+        uint borderPaletteIdx,
+        uint tierOrGradSlot = 0u,
+        uint roundedClipSlot = 0u)
+    {
+        uint clip = roundedClipSlot & 0x3Fu;
+        return (kind & 0x0Fu) |
+               ((clip & 0x0Fu) << 4) |
+               ((fillPaletteIdx & 0x7Fu) << 8) |
+               (((clip >> 4) & 1u) << 15) |
+               ((borderPaletteIdx & 0x7Fu) << 16) |
+               (((clip >> 5) & 1u) << 23) |
+               ((tierOrGradSlot & 0xFFu) << 24);
+    }
 
     /// <summary>Packs <see cref="PackedEffects"/> from opacity in <c>[0, 1]</c> and optional rigid rotation radians.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -102,6 +143,19 @@ public struct WebGpuPrimitiveInstance
         }
 
         return (invOpacity & 0xFFFFu) | (rotU15 << 16);
+    }
+
+    /// <summary>
+    /// Packs <see cref="PackedEffects"/> from opacity in <c>[0, 1]</c> and a 1-based 2×2 affine matrix
+    /// slot (<c>1..255</c> into <see cref="FrameExtrasUniform.Affines"/>) with bit <c>31</c> set.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static uint PackAffineEffects(float opacity, uint oneBasedAffineSlot)
+    {
+        float clampedOpacity = float.IsFinite(opacity) ? Math.Clamp(opacity, 0f, 1f) : 1f;
+        uint invOpacity = (uint)MathF.Round((1f - clampedOpacity) * 65535f);
+        uint slot = Math.Clamp(oneBasedAffineSlot, 1u, (uint)FrameExtrasUniform.MaxAffines);
+        return (invOpacity & 0xFFFFu) | ((slot & 0x7FFFu) << 16) | 0x8000_0000u;
     }
 }
 

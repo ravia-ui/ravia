@@ -1,5 +1,6 @@
 @using Ravia.Maps
 @using Ravia.Navigation
+@using Ravia.Samples.M7d.Web.Showcases
 @using Ravia.Video
 @using Ravia.Web
 @using Ravia.Web.Bridges
@@ -7,37 +8,73 @@
 @inject IBrowserHistory? History
 @inject IBroadcastChannel? SyncChannel
 
-<Col Class="p-6 gap-4 bg-surface text-primary">
-    <Row Class="items-center justify-between gap-3">
-        <Text Class="text-2xl font-bold">Ravia Web Showcase</Text>
-        <Row Class="items-center gap-2">
-            <Box Class="relative">
-                <Button Class="px-4 py-2 rounded-lg bg-accent text-white" OnClick="@Increment">
-                    Clicks: @_count
-                </Button>
-                <Tooltip Placement="@OverlayPlacement.BottomStart">
-                    <Text>Anchored with CSS Anchor Positioning (0 JS layout measurements)</Text>
-                </Tooltip>
-            </Box>
-            <Button Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary" OnClick="@TogglePopover">
-                Toggle Popover
-            </Button>
-        </Row>
+<Col Class="p-4 gap-4 bg-surface text-primary">
+    <Row Class="flex-wrap items-center gap-2 pb-2 border-b border-subtle">
+        <Button Class="@(_activeTab == 0 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectOverviewTab">
+            Overview
+        </Button>
+        <Button Class="@(_activeTab == 1 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectAtlasTab">
+            WebGPU Atlas (A5a)
+        </Button>
+        <Button Class="@(_activeTab == 2 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectCssSpaTab">
+            CSS &amp; SPA Links (B6a)
+        </Button>
+        <Button Class="@(_activeTab == 3 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectBridgesTab">
+            Browser Bridges (D5a)
+        </Button>
     </Row>
 
-    <Box Class="relative">
-        <TextInput @bind-Value="_note" Placeholder="Type to dirty form (guards beforeunload)..." Class="p-2 rounded border" />
-        <Popover Open="@_popoverOpen" Placement="@OverlayPlacement.BottomStart">
-            <Box Class="p-3 rounded-xl bg-surface-elevated shadow-md">
-                <Text>Anchored popover — zero 1-frame flicker!</Text>
-            </Box>
-        </Popover>
-    </Box>
+    @if (_activeTab == 0)
+    {
+        <Col Class="gap-4">
+            <Row Class="items-center justify-between gap-3">
+                <Text Class="text-2xl font-bold">Ravia Web Showcase</Text>
+                <Row Class="items-center gap-2">
+                    <Box Class="relative">
+                        <Button Class="px-4 py-2 rounded-lg bg-accent text-white" OnClick="@Increment">
+                            Clicks: @_count
+                        </Button>
+                        <Tooltip Placement="@OverlayPlacement.BottomStart">
+                            <Text>Anchored with CSS Anchor Positioning (0 JS layout measurements)</Text>
+                        </Tooltip>
+                    </Box>
+                    <Button Class="px-3 py-2 rounded-lg bg-surface-elevated text-primary" OnClick="@TogglePopover">
+                        Toggle Popover
+                    </Button>
+                </Row>
+            </Row>
 
-    <Video Source="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" ShowControls="true" Class="w-full h-[220px] rounded-xl" />
-    <MapView Controller="@_mapController" Class="w-full h-[220px] rounded-xl">
-        <MapMarker Latitude="52.2297" Longitude="21.0122" AriaLabel="Warsaw HQ">
-            <Text>Warsaw HQ</Text>
-        </MapMarker>
-    </MapView>
+            <Box Class="relative">
+                <TextInput @bind-Value="_note" Placeholder="Type to dirty form (guards beforeunload)..." Class="p-2 rounded border" />
+                <Popover Open="@_popoverOpen" Placement="@OverlayPlacement.BottomStart">
+                    <Box Class="p-3 rounded-xl bg-surface-elevated shadow-md">
+                        <Text>Anchored popover — zero 1-frame flicker!</Text>
+                    </Box>
+                </Popover>
+            </Box>
+
+            <Video Source="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" ShowControls="true" Class="w-full h-[220px] rounded-xl" />
+            <MapView Controller="@_mapController" Class="w-full h-[220px] rounded-xl">
+                <MapMarker Latitude="52.2297" Longitude="21.0122" AriaLabel="Warsaw HQ">
+                    <Text>Warsaw HQ</Text>
+                </MapMarker>
+            </MapView>
+        </Col>
+    }
+    else if (_activeTab == 1)
+    {
+        <WebGpuAtlasShowcase />
+    }
+    else if (_activeTab == 2)
+    {
+        <WebCssSpaLinksShowcase />
+    }
+    else
+    {
+        <WebBridgesShowcase />
+    }
 </Col>

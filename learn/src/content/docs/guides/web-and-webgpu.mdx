@@ -63,8 +63,11 @@ webGpuHost.MountRoot<WebShowcaseApp>();
 # Desktop headless self-check verifying both Ravia.Web and Ravia.WebGpu at 0 B steady-state GC
 dotnet run --project samples/Ravia.Samples.M7d.Web/Ravia.Samples.M7d.Web.csproj -- --self-check
 
-# Serve the side-by-side HTML + WebGPU browser showcase
-node samples/Ravia.Samples.M7d.Web/serve.mjs
+# Launch the side-by-side HTML + WebGPU browser showcase (pure .NET 11, auto-opens your browser)
+dotnet run --project samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj
+
+# Or run with file watching + Hot Reload (Blazor-style)
+dotnet watch --project samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj
 ```
 
 ## 6. Compile-Checked Snippets

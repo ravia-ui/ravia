@@ -35,6 +35,10 @@
 - [ ] **Wave 5D (`E5b` — `M12e.2`): Live Chromium/Playwright Browser E2E (`make verify-web`), `Ravia.Web*` NuGet Packaging (`31 → 33+`) & Web Learn Guides *(closes `M12`)***
   - Ship automated Playwright/Chromium browser E2E suite (`make verify-web`, runnable on macOS Metal WebGPU & Linux CI) verifying live `Ravia.Web` DOM/a11y/routing and `Ravia.WebGpu` canvas pixel output + `0 B` GC + `0%` idle CPU.
   - Wire `Ravia.Web` & `Ravia.WebGpu` (plus any opt-in Web media/map packages from `D5b`) into `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh`, and publish production Web deployment Learn guides.
+- [ ] **Wave 6B (`E6a` — `M13e`): `ravia add fx`, Multi-Frame FX Golden Strip Harness (`Ravia.Testing`), Diagnostics FX Telemetry & `Ravia.Fx` NuGet/Learn Close-Out *(closes `M13`, depends on Wave `6A`)***
+  - Add `ravia add fx` (alias `effects`) to `AddFeatureCatalog` (`src/Ravia.Cli/`).
+  - Extend `Ravia.Testing` (`RaviaTestHost`) with deterministic `(frameTimeSeconds, seed)` multi-frame golden strip PNG capture (`CaptureFrameStripPng`), `ReducedMotion` static-phase snapshot checks, `ReducedTransparency` fallback checks, and `0`-idle-tick decay assertions.
+  - Surface live Backdrop/FX/Light pass & `<GpuViewport>` compute counters in `Ravia.Diagnostics` (On-Device Perf Pill & IDE Frame-Phase/VRAM panels), wire `Ravia.Fx` into `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh`, audit `THIRD_PARTY_NOTICES.md` if any MIT `anomalyco/rune` shader snippets were adapted, and publish the Learn *Visual Effects, Liquid Glass & `Ravia.Fx`* guide.
 
 ---
 
@@ -146,4 +150,17 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Mandatory Multi-Model Workflow (Wave 5D — Slice E5b / M12e.2: Live Browser E2E Suite, `Ravia.Web*` NuGet Packaging & Learn Guides — Closes `M12`):
 1. Run `plan-critique-loop` (`doc/plans/lane-e-w5b-web-e2e-and-nuget.plan.md`) with a contrasting model for `plan-critic`, locking fork `W6` (Playwright/Chromium browser E2E harness `make verify-web` testing live `Ravia.Web` DOM/a11y/routing + `Ravia.WebGpu` canvas pixel rendering + `0 B` GC + `0%` idle CPU, expanding `tools/pack-nuget.sh` / `publish-nuget.yml` / `tools/verify-nuget-feed.sh` for `Ravia.Web` + `Ravia.WebGpu` + any `D5b` Web packages, and production Web deployment Learn guides). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement, verify `make verify-web`, `make ci`, `make docs`, `make pack`, and `make verify-nuget`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E5b`, and stop for final landing on `main`.
+```
+
+### Wave 6B Prompt (`E6a` — `M13e` `ravia add fx`, Multi-Frame FX Golden Strip Harness, Diagnostics FX Telemetry & `Ravia.Fx` NuGet/Learn Close-Out)
+
+```text
+You are working as the **Lane E (`ravia add fx`, FX Golden Strip Testing, Diagnostics & Packaging)** agent in `.worktrees/lane-e` (`M13` Wave 6A `A6a`/`B7a`/`D6a` are merged on `main`). Sibling lanes `A6b` (`src/Ravia.WebGpu/`) and `C6a` (`src/Ravia.Fx/`, `samples/Ravia.Samples.M4b/`) may run concurrently.
+
+Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readiness-check`, `fresh-context-review-loop`, `doc/roadmap/milestones/m13.md`, `src/Ravia.Cli/Commands/AddFeatureCatalog.cs`, `src/Ravia.Testing/`, `src/Ravia.Diagnostics/`, and `doc/roadmap/lanes/lane-e-cli-packaging-devtools.md`.
+Strict Boundaries: edit ONLY `src/Ravia.Cli/`, `src/Ravia.Testing/`, `src/Ravia.Diagnostics/`, `tools/rider-plugin/` & `tools/vscode-extension/` (only if adding FX/compute profiler counter rows), `tests/Ravia.Tests/LaneEW6a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneEW6aSnippets.cs`, and this file (Coordinator wires `tools/pack-nuget.sh` / `publish-nuget.yml` / `learn/astro.config.mjs` at serial merge).
+
+Mandatory Multi-Model Workflow (Wave 6B — Slice E6a / M13e: `ravia add fx`, Multi-Frame FX Golden Strip Harness, Diagnostics Telemetry & `Ravia.Fx` Close-Out — Closes `M13`):
+1. Run `plan-critique-loop` (`doc/plans/lane-e-w6a-fx-cli-testing-diagnostics.plan.md`) with a contrasting model for `plan-critic`, covering `ravia add fx` (`effects` alias), `RaviaTestHost` deterministic `(frameTimeSeconds, seed)` multi-frame golden strip PNG capture + `ReducedMotion` static-phase / `ReducedTransparency` fallback / `0`-idle-tick decay assertions, live FX/blur/light/compute pass counters in `Ravia.Diagnostics`, `Ravia.Fx` NuGet packaging & local-feed audit plan, and the Learn *Visual Effects, Liquid Glass & `Ravia.Fx`* guide. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
+2. Implement (`0 B` steady-state GC on diagnostics/testing hot paths, `<= 1,000` LOC per non-test file), verify with `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneEW6a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E6a`, and stop for final `M13` landing on `main`.
 ```

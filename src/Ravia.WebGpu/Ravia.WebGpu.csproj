@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="buildTransitive\Ravia.WebGpu.targets" Pack="true" PackagePath="buildTransitive\" />
     <None Include="wwwroot\**" Pack="true" PackagePath="staticwebassets\" />
   </ItemGroup>
 </Project>

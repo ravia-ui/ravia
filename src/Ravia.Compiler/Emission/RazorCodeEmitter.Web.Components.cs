@@ -32,7 +32,7 @@ internal sealed partial class RazorCodeEmitter
 
         if (childRec.PureDataGeneric is not null)
         {
-            EmitWebPureDataGenericChild(childRec, idSuffix, keyVar, inner);
+            EmitWebPureDataGenericChild(el, childRec, idSuffix, keyVar, inner);
             AppendWebIndent(indent);
             _webBody.AppendLine("}");
             return;
@@ -185,6 +185,12 @@ internal sealed partial class RazorCodeEmitter
                 AppendWebIndent(inner);
                 _webBody.AppendLine("}");
             }
+        }
+
+        if (_webCapabilities.HasChildClassHint && FindWebAttrValue(el, "Class") is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("b.SetNextChildClassHint(").Append(BuildWebClassArg(el, basePrefix: null)).AppendLine(");");
         }
 
         AppendWebIndent(inner);
@@ -419,7 +425,7 @@ internal sealed partial class RazorCodeEmitter
         return thunkName;
     }
 
-    private void EmitWebPureDataGenericChild(WebChildRecord childRec, string idSuffix, string keyVar, int innerIndent)
+    private void EmitWebPureDataGenericChild(RazorElementNode el, WebChildRecord childRec, string idSuffix, string keyVar, int innerIndent)
     {
         WebPureDataGenericRecord pdg = childRec.PureDataGeneric!;
         string helperName = "__RenderWebGenericChild_" + pdg.HelperId.ToString(CultureInfo.InvariantCulture);
@@ -427,6 +433,12 @@ internal sealed partial class RazorCodeEmitter
         if (!string.IsNullOrEmpty(childRec.StyleSetupCode))
         {
             _webBody.Append(childRec.StyleSetupCode);
+        }
+
+        if (_webCapabilities.HasChildClassHint && FindWebAttrValue(el, "Class") is not null)
+        {
+            AppendWebIndent(innerIndent);
+            _webBody.Append("b.SetNextChildClassHint(").Append(BuildWebClassArg(el, basePrefix: null)).AppendLine(");");
         }
 
         AppendWebIndent(innerIndent);

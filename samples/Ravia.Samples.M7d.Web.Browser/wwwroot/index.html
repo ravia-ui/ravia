@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
     <title>Ravia UI — Live .NET 11 WebAssembly Showcase (Ravia.Web + Ravia.WebGpu)</title>
     <link rel="stylesheet" href="./_content/Ravia.Web/ravia-web.css" />
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.2.0/dist/maplibre-gl.css" crossorigin="anonymous" />
@@ -41,18 +42,20 @@
         }
         main {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            align-items: stretch;
             gap: 16px;
             padding: 16px;
             flex: 1;
         }
         @media (max-width: 960px) {
-            main { grid-template-columns: 1fr; }
+            main { grid-template-columns: minmax(0, 1fr); }
         }
         .pane {
             background: var(--ravia-surface);
             border: 1px solid var(--ravia-border-subtle);
             border-radius: 12px;
+            min-width: 0;
             overflow: hidden;
             display: flex;
             flex-direction: column;
@@ -64,9 +67,14 @@
             border-bottom: 1px solid var(--ravia-border-subtle);
             background: var(--ravia-surface-elevated);
         }
+        #ravia-html-root {
+            width: 100%;
+            min-width: 0;
+        }
         #ravia-webgpu-canvas {
             width: 100%;
-            height: 520px;
+            min-height: 640px;
+            flex: 1;
             display: block;
             cursor: pointer;
         }

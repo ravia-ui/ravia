@@ -33,7 +33,7 @@ public static class Program
             return await RunSelfCheckAsync().ConfigureAwait(false);
         }
 
-        Console.WriteLine("Ravia.Samples.M7d.Web — pass '--self-check' on desktop or run via 'node samples/Ravia.Samples.M7d.Web/serve.mjs' in a browser.");
+        Console.WriteLine("Ravia.Samples.M7d.Web — pass '--self-check' on desktop or run 'dotnet run --project samples/Ravia.Samples.M7d.Web.Browser/Ravia.Samples.M7d.Web.Browser.csproj' to open in a browser.");
         return await RunSelfCheckAsync().ConfigureAwait(false);
     }
 

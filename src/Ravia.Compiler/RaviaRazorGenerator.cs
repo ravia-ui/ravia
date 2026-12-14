@@ -10,6 +10,7 @@ using Ravia.Compiler.Parsing;
 using Ravia.Compiler.Previews;
 using Ravia.Compiler.Routing;
 using Ravia.Compiler.Styling;
+using Ravia.Compiler.WebCss;
 
 namespace Ravia.Compiler;
 
@@ -320,33 +321,72 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             .Combine(mergedComponentFiles.Collect().Combine(generatedLocalizationTypes))
             .Select(static (pair, ct) => ComponentMetadataTable.Build(pair.Left, pair.Right.Left, ct, pair.Right.Right));
 
-        IncrementalValueProvider<bool> emitWeb = context.AnalyzerConfigOptionsProvider
+        IncrementalValueProvider<WebEmissionCapabilities> webCapabilities = context.AnalyzerConfigOptionsProvider
             .Combine(context.CompilationProvider)
             .Select(static (pair, _) =>
             {
+                bool shouldEmitWeb;
                 pair.Left.GlobalOptions.TryGetValue("build_property.RaviaEmitWeb", out string? rawEmitWeb);
                 if (!string.IsNullOrWhiteSpace(rawEmitWeb))
                 {
                     if (string.Equals(rawEmitWeb!.Trim(), "false", StringComparison.OrdinalIgnoreCase))
                     {
-                        return false;
+                        shouldEmitWeb = false;
                     }
-
-                    if (string.Equals(rawEmitWeb.Trim(), "true", StringComparison.OrdinalIgnoreCase))
+                    else if (string.Equals(rawEmitWeb.Trim(), "true", StringComparison.OrdinalIgnoreCase))
                     {
-                        return true;
+                        shouldEmitWeb = true;
+                    }
+                    else
+                    {
+                        shouldEmitWeb = pair.Right.GetTypeByMetadataName("Ravia.Web.IRaviaWebRenderable") is not null;
+                    }
+                }
+                else
+                {
+                    shouldEmitWeb = pair.Right.GetTypeByMetadataName("Ravia.Web.IRaviaWebRenderable") is not null;
+                }
+
+                if (!shouldEmitWeb)
+                {
+                    return WebEmissionCapabilities.Disabled;
+                }
+
+                bool hasCssReg = pair.Right.GetTypeByMetadataName("Ravia.Web.RaviaWebCssRegistry") is not null;
+                bool hasAssetReg = pair.Right.GetTypeByMetadataName("Ravia.Web.RaviaWebAssetRegistry") is not null;
+                INamedTypeSymbol? builderSym = pair.Right.GetTypeByMetadataName("Ravia.Web.WebTreeBuilder");
+                bool hasChildClassHint = builderSym is not null && !builderSym.GetMembers("SetNextChildClassHint").IsEmpty;
+                bool hasIconAssetApi = builderSym is not null &&
+                    !builderSym.GetMembers("IconSrc").IsEmpty &&
+                    !builderSym.GetMembers("IconAsset").IsEmpty;
+                bool hasImageFocalZoomApi = false;
+                if (builderSym is not null)
+                {
+                    foreach (ISymbol member in builderSym.GetMembers("Image"))
+                    {
+                        if (member is IMethodSymbol method && method.Parameters.Length >= 9)
+                        {
+                            hasImageFocalZoomApi = true;
+                            break;
+                        }
                     }
                 }
 
-                return pair.Right.GetTypeByMetadataName("Ravia.Web.IRaviaWebRenderable") is not null;
+                return new WebEmissionCapabilities(true, hasCssReg, hasAssetReg, hasChildClassHint, hasIconAssetApi, hasImageFocalZoomApi);
             });
+
+        IncrementalValueProvider<(string? RootNamespace, string? EffectivePackageId)> webProjectIdentity = projectOptions
+            .Combine(assemblyNameProvider)
+            .Select(static (pair, _) => (
+                pair.Left.RootNamespace,
+                pair.Left.PackageId ?? pair.Right));
 
         IncrementalValuesProvider<GeneratedRazorResult> generated = mergedComponentFiles
             .Combine(projectOptions
                 .Combine(partialMethods)
                 .Combine(componentMetadata)
                 .Combine(assetPackages.Combine(customTheme))
-                .Combine(emitWeb))
+                .Combine(webCapabilities.Combine(assemblyNameProvider)))
             .Select(static (pair, _) =>
             {
                 RazorDocumentModel parsed = pair.Left;
@@ -355,8 +395,9 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 ComponentMetadataTable metadata = pair.Right.Left.Left.Right;
                 AssetPackageTable pkgs = pair.Right.Left.Right.Left;
                 CustomThemeModel theme = pair.Right.Left.Right.Right;
-                bool shouldEmitWeb = pair.Right.Right;
-                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme, shouldEmitWeb);
+                WebEmissionCapabilities caps = pair.Right.Right.Left;
+                string? effectivePkg = opts.PackageId ?? pair.Right.Right.Right;
+                return RazorCodeEmitter.Emit(parsed, opts.Assets, methods, metadata, pkgs, theme, caps, effectivePkg);
             })
             .WithTrackingName("RaviaRazorEmit");
 
@@ -376,6 +417,69 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
             if (result.SourceText is not null)
             {
                 spc.AddSource(result.HintName, result.SourceText);
+            }
+        });
+
+        // Compile-time zero-Node tree-shaken Web CSS emission (span-free folded EquatableArray for Roslyn caching).
+        IncrementalValueProvider<EquatableArray<string>> foldedWebCssTokens = mergedComponentFiles
+            .Select(static (doc, _) => WebCssTokenCollector.CollectFromDocument(doc))
+            .Collect()
+            .Select(static (docs, _) => WebCssTokenCollector.MergeProjectTokens(docs));
+
+        IncrementalValueProvider<string?> generatedWebCssSource = foldedWebCssTokens
+            .Combine(customTheme)
+            .Combine(fontPackages)
+            .Combine(webProjectIdentity)
+            .Combine(webCapabilities)
+            .Select(static (pair, _) =>
+            {
+                WebEmissionCapabilities caps = pair.Right;
+                if (!caps.EmitWeb)
+                {
+                    return null;
+                }
+
+                EquatableArray<string> tokens = pair.Left.Left.Left.Left;
+                CustomThemeModel theme = pair.Left.Left.Left.Right;
+                FontPackageTable fonts = pair.Left.Left.Right;
+                (string? rootNs, string? effectivePkg) = pair.Left.Right;
+                return WebCssStylesheetEmitter.EmitSource(rootNs, effectivePkg, caps.HasCssRegistry, tokens, theme, fonts);
+            })
+            .WithTrackingName("RaviaWebCssEmit");
+
+        context.RegisterSourceOutput(generatedWebCssSource, static (spc, cssSource) =>
+        {
+            if (cssSource is not null)
+            {
+                spc.AddSource(WebCssStylesheetEmitter.HintName, cssSource);
+            }
+        });
+
+        // Compile-time zero-reflection Web asset/font registry bootstrap (0 files emitted when Ravia.Web unreferenced).
+        IncrementalValueProvider<string?> generatedWebAssetBootstrap = assetPackages
+            .Combine(fontPackages)
+            .Combine(webProjectIdentity)
+            .Combine(webCapabilities)
+            .Select(static (pair, _) =>
+            {
+                WebEmissionCapabilities caps = pair.Right;
+                if (!caps.EmitWeb || !caps.HasAssetRegistry)
+                {
+                    return null;
+                }
+
+                AssetPackageTable assets = pair.Left.Left.Left;
+                FontPackageTable fonts = pair.Left.Left.Right;
+                string? effectivePkg = pair.Left.Right.EffectivePackageId;
+                return WebAssetBootstrapEmitter.Emit(effectivePkg, assets, fonts);
+            })
+            .WithTrackingName("RaviaWebAssetEmit");
+
+        context.RegisterSourceOutput(generatedWebAssetBootstrap, static (spc, bootstrapSource) =>
+        {
+            if (bootstrapSource is not null)
+            {
+                spc.AddSource(WebAssetBootstrapEmitter.HintName, bootstrapSource);
             }
         });
 

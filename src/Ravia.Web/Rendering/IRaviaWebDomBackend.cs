@@ -18,6 +18,11 @@ public interface IRaviaWebDomBackend : IDisposable
 
     /// <summary>Gets the current logical viewport bounds reported by the browser or test harness.</summary>
     LayoutBox GetViewportBounds();
+
+    /// <summary>Injects or replaces the compile-time generated Web CSS stylesheet (<c>&lt;style id="ravia-generated-css"&gt;</c>).</summary>
+    void SetGeneratedCss(string css)
+    {
+    }
 }
 
 /// <summary>
@@ -59,6 +64,12 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
         public int AltLen;
         public int IconOff;
         public int IconLen;
+        public int IconSrcOff;
+        public int IconSrcLen;
+        public int HrefOff;
+        public int HrefLen;
+        public int TargetOff;
+        public int TargetLen;
         public int MapPayloadOff;
         public int MapPayloadLen;
     }
@@ -71,6 +82,8 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
     private int _utf8Cursor;
 
     private string _rootElementId = "app";
+    private string _generatedCss = string.Empty;
+    private int _generatedCssUpdateCount;
     private bool _isDarkTheme = true;
     private int _totalPatchBatches;
     private int _totalPatchesApplied;
@@ -82,6 +95,12 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
 
     /// <summary>Target root DOM element identifier passed to <see cref="MountRootElement"/>.</summary>
     public string RootElementId => _rootElementId;
+
+    /// <summary>Latest compile-time generated CSS stylesheet injected via <see cref="SetGeneratedCss"/>.</summary>
+    public string GeneratedCss => _generatedCss;
+
+    /// <summary>Total number of <see cref="SetGeneratedCss"/> updates applied.</summary>
+    public int GeneratedCssUpdateCount => _generatedCssUpdateCount;
 
     /// <summary>True when <c>data-ravia-theme="dark"</c> is active.</summary>
     public bool IsDarkTheme => _isDarkTheme;
@@ -120,6 +139,13 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
 
     /// <inheritdoc />
     public LayoutBox GetViewportBounds() => _viewport;
+
+    /// <inheritdoc />
+    public void SetGeneratedCss(string css)
+    {
+        _generatedCss = css ?? string.Empty;
+        _generatedCssUpdateCount++;
+    }
 
     /// <inheritdoc />
     public void ApplyBinaryPatches(ReadOnlySpan<byte> commandBuffer)
@@ -295,6 +321,50 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                     else if (p1.SequenceEqual("src"u8)) StoreSlice(p2, out _nodes[idx].SrcOff, out _nodes[idx].SrcLen);
                     else if (p1.SequenceEqual("alt"u8)) StoreSlice(p2, out _nodes[idx].AltOff, out _nodes[idx].AltLen);
                     else if (p1.SequenceEqual("data-ravia-icon"u8)) StoreSlice(p2, out _nodes[idx].IconOff, out _nodes[idx].IconLen);
+                    else if (p1.SequenceEqual("data-ravia-icon-src"u8)) StoreSlice(p2, out _nodes[idx].IconSrcOff, out _nodes[idx].IconSrcLen);
+                    else if (p1.SequenceEqual("href"u8)) StoreSlice(p2, out _nodes[idx].HrefOff, out _nodes[idx].HrefLen);
+                    else if (p1.SequenceEqual("target"u8)) StoreSlice(p2, out _nodes[idx].TargetOff, out _nodes[idx].TargetLen);
+                    else if (p1.SequenceEqual("aria-current"u8))
+                    {
+                        if (p2.SequenceEqual("page"u8)) _nodes[idx].Flags |= (ushort)WebNodeFlags.AnchorActive;
+                        else _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorActive);
+                    }
+                    else if (p1.SequenceEqual("aria-disabled"u8))
+                    {
+                        if (p2.SequenceEqual("true"u8)) _nodes[idx].Flags |= (ushort)WebNodeFlags.AnchorDisabled;
+                        else _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorDisabled);
+                    }
+                    else if (p1.SequenceEqual("data-ravia-replace"u8))
+                    {
+                        if (p2.SequenceEqual("1"u8)) _nodes[idx].Flags |= (ushort)WebNodeFlags.AnchorReplace;
+                        else _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorReplace);
+                    }
+                    else if (p1.SequenceEqual("data-ravia-link"u8))
+                    {
+                        if (p2.SequenceEqual("1"u8)) _nodes[idx].Flags |= (ushort)WebNodeFlags.AnchorSpaLink;
+                        else _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorSpaLink);
+                    }
+
+                    return;
+                }
+
+            case WebDomPatchOp.RemoveAttr:
+                {
+                    int idx = FindSlot(domNodeId);
+                    if (idx < 0) return;
+                    if (p1.SequenceEqual("placeholder"u8)) { _nodes[idx].PlaceholderOff = 0; _nodes[idx].PlaceholderLen = 0; }
+                    else if (p1.SequenceEqual("aria-label"u8)) { _nodes[idx].AriaOff = 0; _nodes[idx].AriaLen = 0; }
+                    else if (p1.SequenceEqual("data-testid"u8)) { _nodes[idx].TestIdOff = 0; _nodes[idx].TestIdLen = 0; }
+                    else if (p1.SequenceEqual("src"u8)) { _nodes[idx].SrcOff = 0; _nodes[idx].SrcLen = 0; }
+                    else if (p1.SequenceEqual("alt"u8)) { _nodes[idx].AltOff = 0; _nodes[idx].AltLen = 0; }
+                    else if (p1.SequenceEqual("data-ravia-icon"u8)) { _nodes[idx].IconOff = 0; _nodes[idx].IconLen = 0; }
+                    else if (p1.SequenceEqual("data-ravia-icon-src"u8)) { _nodes[idx].IconSrcOff = 0; _nodes[idx].IconSrcLen = 0; }
+                    else if (p1.SequenceEqual("href"u8)) { _nodes[idx].HrefOff = 0; _nodes[idx].HrefLen = 0; }
+                    else if (p1.SequenceEqual("target"u8)) { _nodes[idx].TargetOff = 0; _nodes[idx].TargetLen = 0; }
+                    else if (p1.SequenceEqual("aria-current"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorActive);
+                    else if (p1.SequenceEqual("aria-disabled"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorDisabled);
+                    else if (p1.SequenceEqual("data-ravia-replace"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorReplace);
+                    else if (p1.SequenceEqual("data-ravia-link"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorSpaLink);
                     return;
                 }
 
@@ -436,6 +506,41 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
         return false;
     }
 
+    /// <summary>Finds the first active semantic <c>&lt;a&gt;</c> anchor matching <paramref name="href"/> and returns its routing metadata.</summary>
+    public bool TryFindAnchorByHref(
+        string href,
+        out uint componentId,
+        out uint stableKey,
+        out ushort eventSlotId,
+        out bool isSpaLink,
+        out bool replace,
+        out bool disabled)
+    {
+        for (int i = 0; i < _nodeCount; i++)
+        {
+            ref readonly StoredNode n = ref _nodes[i];
+            if (!n.Active || n.Kind != WebNodeKind.Anchor) continue;
+            if (string.Equals(Decode(n.HrefOff, n.HrefLen), href, StringComparison.Ordinal))
+            {
+                componentId = n.ComponentId;
+                stableKey = n.StableKey;
+                eventSlotId = n.EventSlotId;
+                isSpaLink = (n.Flags & (ushort)WebNodeFlags.AnchorSpaLink) != 0;
+                replace = (n.Flags & (ushort)WebNodeFlags.AnchorReplace) != 0;
+                disabled = (n.Flags & (ushort)WebNodeFlags.AnchorDisabled) != 0;
+                return true;
+            }
+        }
+
+        componentId = 0u;
+        stableKey = 0u;
+        eventSlotId = 0;
+        isSpaLink = false;
+        replace = false;
+        disabled = false;
+        return false;
+    }
+
     private bool NodeOrChildContainsText(int slot, string needle)
     {
         ref readonly StoredNode node = ref _nodes[slot];
@@ -481,6 +586,7 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                 WebNodeKind.Video => "video",
                 WebNodeKind.Canvas or WebNodeKind.GpuViewport => "canvas",
                 WebNodeKind.RichText => "p",
+                WebNodeKind.Anchor => "a",
                 _ => "div",
             };
 
@@ -489,11 +595,22 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
             if (n.Kind == WebNodeKind.Tooltip) sb.Append(" role=\"tooltip\"");
             if (n.Kind == WebNodeKind.Popover) sb.Append(" popover=\"manual\"");
             if (n.Kind == WebNodeKind.MapView) sb.Append(" data-ravia-map=\"1\"");
+            if (n.Kind == WebNodeKind.Anchor)
+            {
+                if (n.HrefLen > 0) sb.Append(" href=\"").Append(Decode(n.HrefOff, n.HrefLen)).Append('"');
+                if (n.TargetLen > 0) sb.Append(" target=\"").Append(Decode(n.TargetOff, n.TargetLen)).Append('"');
+                if ((n.Flags & (ushort)WebNodeFlags.AnchorSpaLink) != 0) sb.Append(" data-ravia-link=\"1\"");
+                if ((n.Flags & (ushort)WebNodeFlags.AnchorReplace) != 0) sb.Append(" data-ravia-replace=\"1\"");
+                if ((n.Flags & (ushort)WebNodeFlags.AnchorActive) != 0) sb.Append(" aria-current=\"page\"");
+                if ((n.Flags & (ushort)WebNodeFlags.AnchorDisabled) != 0) sb.Append(" aria-disabled=\"true\" tabindex=\"-1\"");
+            }
+
             if (n.ClassLen > 0) sb.Append(" class=\"").Append(Decode(n.ClassOff, n.ClassLen)).Append('"');
             if (n.StyleLen > 0) sb.Append(" style=\"").Append(Decode(n.StyleOff, n.StyleLen)).Append('"');
             if (n.AriaLen > 0) sb.Append(" aria-label=\"").Append(Decode(n.AriaOff, n.AriaLen)).Append('"');
             if (n.TestIdLen > 0) sb.Append(" data-testid=\"").Append(Decode(n.TestIdOff, n.TestIdLen)).Append('"');
             if (n.IconLen > 0) sb.Append(" data-ravia-icon=\"").Append(Decode(n.IconOff, n.IconLen)).Append('"');
+            if (n.IconSrcLen > 0) sb.Append(" data-ravia-icon-src=\"").Append(Decode(n.IconSrcOff, n.IconSrcLen)).Append('"');
             if (n.PlaceholderLen > 0) sb.Append(" placeholder=\"").Append(Decode(n.PlaceholderOff, n.PlaceholderLen)).Append('"');
             if (n.Kind == WebNodeKind.TextInput && n.ValueLen > 0) sb.Append(" value=\"").Append(Decode(n.ValueOff, n.ValueLen)).Append('"');
             if (n.Kind == WebNodeKind.Image)
@@ -608,6 +725,9 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
             CopySlice(ref n.SrcOff, n.SrcLen, ref dstCursor);
             CopySlice(ref n.AltOff, n.AltLen, ref dstCursor);
             CopySlice(ref n.IconOff, n.IconLen, ref dstCursor);
+            CopySlice(ref n.IconSrcOff, n.IconSrcLen, ref dstCursor);
+            CopySlice(ref n.HrefOff, n.HrefLen, ref dstCursor);
+            CopySlice(ref n.TargetOff, n.TargetLen, ref dstCursor);
             CopySlice(ref n.MapPayloadOff, n.MapPayloadLen, ref dstCursor);
         }
 
