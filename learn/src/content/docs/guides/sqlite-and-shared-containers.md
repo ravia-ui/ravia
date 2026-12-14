@@ -5,6 +5,12 @@ description: "Opt-in NativeAOT Ravia.Sqlite with compile-time [RaviaSqlRow] read
 
 `Ravia.Sqlite` is an **opt-in**, `IsAotCompatible=true`, zero-reflection SQLite persistence library for Ravia UI. Apps that do not reference `Ravia.Sqlite` pay **0 B** in binary size and RAM.
 
+Install it into any Ravia project in one command:
+
+```bash
+ravia add sqlite
+```
+
 ## Native SQLite Engine by Platform
 
 `Ravia.Sqlite` uses pure C# 15 `[LibraryImport("ravia_sqlite3")]` P/Invokes with `[assembly: DisableRuntimeMarshalling]` and a lazy `NativeLibrary.SetDllImportResolver`:

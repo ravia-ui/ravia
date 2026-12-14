@@ -7,7 +7,7 @@ Ravia CLI (`ravia`) streamlines day-to-day mobile and native plugin workflows fr
 
 ## 1. One-Command Feature Installation (`ravia add`)
 
-Install any of Ravia's 13 packaged optional features (`camera`, `audio`, `webview`, `billing`, `push`, `video`, `maps`, `maplibre`, `richtext`, `a2ui`, `rust`, `three`, `testing`) into single-project multi-TFM or `--split` workspaces:
+Install any of Ravia's 14 packaged optional features (`camera`, `audio`, `webview`, `billing`, `push`, `video`, `maps`, `maplibre`, `richtext`, `a2ui`, `sqlite`, `rust`, `three`, `testing`) into single-project multi-TFM or `--split` workspaces:
 
 ```bash
 ravia add camera --project MyApp/MyApp.csproj

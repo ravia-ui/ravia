@@ -124,6 +124,7 @@ internal static partial class AddCommand
         "Ravia.PushNotifications.Android",
         "Ravia.MapLibre",
         "Ravia.Rust",
+        "Ravia.Sqlite",
         "Ravia.Testing",
     };
 

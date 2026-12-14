@@ -27,7 +27,8 @@ internal sealed record AddFeatureSpec(
     string? AndroidUseMethod,
     IReadOnlyList<AddFeaturePermission> Permissions,
     bool IsTestOnly = false,
-    string? RepoNativeFlavor = null)
+    string? RepoNativeFlavor = null,
+    string? RepoAnalyzerProjectId = null)
 {
     /// <summary>True when this feature ships separate Apple and Android native adapter packages.</summary>
     public bool IsFederatedHardware => ApplePackageId is not null || AndroidPackageId is not null;
@@ -38,7 +39,7 @@ internal sealed record AddFeatureSpec(
 }
 
 /// <summary>
-/// Curated 13-feature catalog matching packaged <c>tools/pack-nuget.sh</c> capabilities
+/// Curated 14-feature catalog matching packaged <c>tools/pack-nuget.sh</c> capabilities
 /// (strictly excluding unpackaged <c>lottie</c> and Phase-2 <c>web</c>).
 /// </summary>
 internal static class AddFeatureCatalog
@@ -195,6 +196,21 @@ internal static class AddFeatureCatalog
             AndroidUseMethod: null,
             Permissions: []),
         new(
+            Key: "sqlite",
+            Aliases: ["db"],
+            Description: "Opt-in NativeAOT SQLite persistence with [RaviaSqlRow] source generation and commit-consistent IRaviaObservable table invalidation.",
+            CorePackageId: "Ravia.Sqlite",
+            ApplePackageId: null,
+            AndroidPackageId: null,
+            CoreNamespace: "Ravia.Sqlite",
+            AppleNamespace: null,
+            AndroidNamespace: null,
+            UseMethod: null,
+            AppleUseMethod: null,
+            AndroidUseMethod: null,
+            Permissions: [],
+            RepoAnalyzerProjectId: "Ravia.Sqlite.Generators"),
+        new(
             Key: "rust",
             Aliases: [],
             Description: "Zero-copy Rust FFI / UniFFI native library integration helpers.",
@@ -243,7 +259,7 @@ internal static class AddFeatureCatalog
 
     private static readonly Dictionary<string, AddFeatureSpec> s_lookup = BuildLookup();
 
-    /// <summary>Gets all 13 packaged optional features supported by <c>ravia add</c>.</summary>
+    /// <summary>Gets all 14 packaged optional features supported by <c>ravia add</c>.</summary>
     public static IReadOnlyList<AddFeatureSpec> All => s_features;
 
     /// <summary>Looks up a feature by canonical key or alias (case-insensitive).</summary>

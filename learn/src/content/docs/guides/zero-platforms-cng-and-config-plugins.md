@@ -27,8 +27,8 @@ Your `.csproj` declares your target frameworks, application metadata, optional p
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Ravia.App" Version="0.1.0-alpha.3" />
-    <PackageReference Include="Ravia.Camera" Version="0.1.0-alpha.3" />
+    <PackageReference Include="Ravia.App" Version="0.1.0-alpha.4" />
+    <PackageReference Include="Ravia.Camera" Version="0.1.0-alpha.4" />
   </ItemGroup>
 
   <ItemGroup>

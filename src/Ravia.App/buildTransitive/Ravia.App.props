@@ -17,9 +17,11 @@
     <HttpActivityPropagationSupport Condition="'$(HttpActivityPropagationSupport)' == '' and '$(Configuration)' == 'Release'">false</HttpActivityPropagationSupport>
     <MetricsSupport Condition="'$(MetricsSupport)' == '' and '$(Configuration)' == 'Release'">false</MetricsSupport>
 
-    <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.1.0-alpha.3</RaviaVersion>
+    <RaviaVersion Condition="'$(RaviaVersion)' == ''">0.1.0-alpha.4</RaviaVersion>
     <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == '' and '$(RAVIA_REPO_ROOT)' != ''">$(RAVIA_REPO_ROOT)</RaviaRepoRoot>
     <RaviaTargetPlatform Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))</RaviaTargetPlatform>
+    <!-- Set PublishAot before Sdk.targets for NuGet-mode multi-TFM desktop Release inner builds so RuntimeIdentifierInference and ILCompiler run cleanly. -->
+    <PublishAot Condition="'$(PublishAot)' == '' and '$(RaviaRepoRoot)' == '' and '$(Configuration)' == 'Release' and '$(TargetFramework)' != '' and '$(RaviaTargetPlatform)' == '' and '$(RuntimeIdentifier)' != 'browser-wasm' and '$(UsingMicrosoftNETSdkWebAssembly)' != 'true' and '$(IsTestProject)' != 'true'">true</PublishAot>
 
     <!-- Early Continuous Native Generation (CNG) defaults. -->
     <RaviaValidatePermissions Condition="'$(RaviaValidatePermissions)' == ''">true</RaviaValidatePermissions>

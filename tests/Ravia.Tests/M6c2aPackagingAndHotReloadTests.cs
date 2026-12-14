@@ -222,10 +222,10 @@ public sealed class M6c2aPackagingAndHotReloadTests
     {
         string repoRoot = LocateRepoRoot();
 
-        // 1. Directory.Build.props version is 0.1.0-alpha.3.
+        // 1. Directory.Build.props version is 0.1.0-alpha.4.
         XDocument buildProps = XDocument.Load(Path.Combine(repoRoot, "Directory.Build.props"));
         string? version = buildProps.Descendants("Version").FirstOrDefault()?.Value.Trim();
-        Assert.Equal("0.1.0-alpha.3", version);
+        Assert.Equal("0.1.0-alpha.4", version);
 
         // 2. Ravia.App.nuspec declares all 3 TFMs with Ravia.Compiler Analyzers+Build+BuildTransitive and no macOS native on mobile.
         XDocument appNuspec = XDocument.Load(Path.Combine(repoRoot, "src", "Ravia.App", "Ravia.App.nuspec"));
@@ -283,7 +283,11 @@ public sealed class M6c2aPackagingAndHotReloadTests
             .Attribute("Condition")!.Value;
         Assert.DoesNotContain("OutputType", verifyCondition, StringComparison.Ordinal);
 
-        // 6. Ravia.App.targets gates local macOS Apple LinkerArgs on macOS target RID.
+        // 6. Ravia.App.props enables PublishAot before Sdk.targets for NuGet-mode Release desktop builds (avoiding NETSDK1191),
+        //    and Ravia.App.targets gates local macOS Apple LinkerArgs on macOS target RID.
+        string appProps = File.ReadAllText(Path.Combine(
+            repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.props"));
+        Assert.Contains("<PublishAot Condition=\"'$(PublishAot)' == '' and '$(RaviaRepoRoot)' == '' and '$(Configuration)' == 'Release'", appProps, StringComparison.Ordinal);
         string appTargets = File.ReadAllText(Path.Combine(
             repoRoot, "src", "Ravia.App", "buildTransitive", "Ravia.App.targets"));
         Assert.Contains("'$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx'))", appTargets, StringComparison.Ordinal);

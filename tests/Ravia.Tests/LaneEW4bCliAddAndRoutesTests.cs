@@ -307,7 +307,7 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Contains("<RaviaNativeFlavor>three</RaviaNativeFlavor>", xml, StringComparison.Ordinal);
         }
 
-        // --list --json exposes exactly the 13 curated packaged features.
+        // --list --json exposes exactly the 14 curated packaged features.
         {
             using var stdout = new StringWriter();
             using var stderr = new StringWriter();
@@ -315,12 +315,109 @@ public sealed class LaneEW4bCliAddAndRoutesTests
             Assert.Equal(0, exit);
             using JsonDocument doc = JsonDocument.Parse(stdout.ToString());
             JsonElement features = doc.RootElement.GetProperty("features");
-            Assert.Equal(13, features.GetArrayLength());
+            Assert.Equal(14, features.GetArrayLength());
             string[] keys = features.EnumerateArray().Select(static e => e.GetProperty("key").GetString()!).ToArray();
             Assert.DoesNotContain("lottie", keys);
             Assert.DoesNotContain("web", keys);
             Assert.Contains("three", keys);
+            Assert.Contains("sqlite", keys);
         }
+    }
+
+    [Fact]
+    public async Task Mf1_AddSqlite_RepoGatedAndPureNuGet_WiresPackageAnalyzerTargetsAndIsIdempotent()
+    {
+        using var temp = new TempDir();
+
+        // 1. Repo-gated multi-TFM project: wires PackageReference, local ProjectReference,
+        //    Ravia.Sqlite.Generators analyzer ProjectReference, and buildTransitive targets Import.
+        string repoCsproj = Path.Combine(temp.Path, "RepoApp.csproj");
+        string repoAppCs = Path.Combine(temp.Path, "App.cs");
+        File.WriteAllText(repoCsproj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0;net11.0-ios;net11.0-android</TargetFrameworks>
+                <OutputType>Exe</OutputType>
+                <RaviaVersion>0.1.0-alpha.4</RaviaVersion>
+                <RaviaRepoRoot Condition="'$(RaviaRepoRoot)' == ''">/repo/ravia</RaviaRepoRoot>
+              </PropertyGroup>
+              <ItemGroup Condition="'$(RaviaRepoRoot)' == ''">
+                <PackageReference Include="Ravia.App" Version="$(RaviaVersion)" />
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(repoAppCs, """
+            using Ravia;
+            namespace RepoApp;
+            public static class App
+            {
+                public static void Configure(RaviaAppBuilder builder)
+                {
+                    builder.UseWindowTitle("RepoApp");
+                }
+            }
+            """);
+        string appCsBefore = File.ReadAllText(repoAppCs);
+
+        using (var stdout = new StringWriter())
+        using (var stderr = new StringWriter())
+        {
+            int exit = await RaviaCliApp.RunAsync(["add", "sqlite", "--project", repoCsproj, "--json"], stdout, stderr);
+            Assert.Equal(0, exit);
+            Assert.Equal(string.Empty, stderr.ToString());
+            using JsonDocument doc = JsonDocument.Parse(stdout.ToString());
+            Assert.True(doc.RootElement.GetProperty("modified").GetBoolean());
+            Assert.Equal("sqlite", doc.RootElement.GetProperty("feature").GetString());
+            Assert.Equal("Ravia.Sqlite", doc.RootElement.GetProperty("corePackage").GetString());
+            Assert.False(doc.RootElement.TryGetProperty("applePackage", out _));
+            Assert.False(doc.RootElement.TryGetProperty("androidPackage", out _));
+        }
+
+        string repoXmlAfter = File.ReadAllText(repoCsproj);
+        Assert.Contains("Include=\"Ravia.Sqlite\"", repoXmlAfter, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Sqlite/Ravia.Sqlite.csproj", repoXmlAfter, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Sqlite.Generators/Ravia.Sqlite.Generators.csproj", repoXmlAfter, StringComparison.Ordinal);
+        Assert.Contains("OutputItemType=\"Analyzer\"", repoXmlAfter, StringComparison.Ordinal);
+        Assert.Contains("$(RaviaRepoRoot)/src/Ravia.Sqlite/buildTransitive/Ravia.Sqlite.targets", repoXmlAfter, StringComparison.Ordinal);
+        Assert.DoesNotContain("RaviaPermission", repoXmlAfter, StringComparison.Ordinal);
+        Assert.Equal(appCsBefore, File.ReadAllText(repoAppCs));
+
+        // Re-running via alias 'db' is 100% idempotent.
+        using (var stdout = new StringWriter())
+        using (var stderr = new StringWriter())
+        {
+            int exit = await RaviaCliApp.RunAsync(["add", "db", "--project", repoCsproj, "--json"], stdout, stderr);
+            Assert.Equal(0, exit);
+            using JsonDocument doc = JsonDocument.Parse(stdout.ToString());
+            Assert.False(doc.RootElement.GetProperty("modified").GetBoolean());
+            Assert.Equal(0, doc.RootElement.GetProperty("edits").GetArrayLength());
+        }
+
+        Assert.Equal(repoXmlAfter, File.ReadAllText(repoCsproj));
+
+        // 2. Pure NuGet project with no <RaviaVersion> uses DefaultFallbackVersion (0.1.0-alpha.4).
+        string nugetDir = Path.Combine(temp.Path, "NuGetApp");
+        Directory.CreateDirectory(nugetDir);
+        string nugetCsproj = Path.Combine(nugetDir, "NuGetApp.csproj");
+        File.WriteAllText(nugetCsproj, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        using (var stdout = new StringWriter())
+        using (var stderr = new StringWriter())
+        {
+            int exit = await RaviaCliApp.RunAsync(["add", "sqlite", "--project", nugetCsproj], stdout, stderr);
+            Assert.Equal(0, exit);
+            Assert.Equal(string.Empty, stderr.ToString());
+        }
+
+        string nugetXml = File.ReadAllText(nugetCsproj);
+        Assert.Contains("<PackageReference Include=\"Ravia.Sqlite\" Version=\"0.1.0-alpha.4\" />", nugetXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("RaviaRepoRoot", nugetXml, StringComparison.Ordinal);
     }
 
     // MF-3: ravia routes --well-known scans <ProjectReference> @page directives, preserves raw Apple ApplicationId,

@@ -55,7 +55,7 @@ internal static partial class AddCommand
 
     private const string RepoNuGetCondition = "'$(RaviaRepoRoot)' == ''";
     private const string RepoLocalCondition = "'$(RaviaRepoRoot)' != ''";
-    private const string DefaultFallbackVersion = "0.1.0-alpha.3";
+    private const string DefaultFallbackVersion = "0.1.0-alpha.4";
 
     [GeneratedRegex(@"public\s+static\s+void\s+Configure\s*\(\s*(?:global::)?(?:Ravia\.)?RaviaAppBuilder\s+(?<param>[A-Za-z_][A-Za-z0-9_]*)\s*\)", RegexOptions.CultureInvariant)]
     private static partial Regex ConfigureMethodRegex();
@@ -302,6 +302,11 @@ internal static partial class AddCommand
                 tfmCondition: null,
                 actions);
 
+            if (repoGated && !string.IsNullOrEmpty(feature.RepoAnalyzerProjectId))
+            {
+                AddRepoAnalyzerProjectReference(root, ns, feature.RepoAnalyzerProjectId, actions);
+            }
+
             if (repoGated && !string.IsNullOrEmpty(feature.RepoNativeFlavor))
             {
                 EnsureProperty(root, ns, "RaviaNativeFlavor", feature.RepoNativeFlavor, actions);
@@ -428,6 +433,31 @@ internal static partial class AddCommand
                 }
             }
         }
+    }
+
+    private static void AddRepoAnalyzerProjectReference(
+        XElement root,
+        XNamespace ns,
+        string analyzerProjectId,
+        List<string> actions)
+    {
+        if (HasProjectReference(root, analyzerProjectId))
+        {
+            return;
+        }
+
+        string projInclude = $"$(RaviaRepoRoot)/src/{analyzerProjectId}/{analyzerProjectId}.csproj";
+        XElement projGroup = FindOrCreateItemGroup(root, ns, RepoLocalCondition, preferExistingChild: "ProjectReference");
+        var projEl = new XElement(
+            ns + "ProjectReference",
+            new XAttribute("Include", projInclude),
+            new XAttribute("Condition", "'$(RaviaSkipAnalyzers)' != 'true'"),
+            new XAttribute("OutputItemType", "Analyzer"),
+            new XAttribute("ReferenceOutputAssembly", "false"),
+            new XAttribute("SetTargetFramework", "TargetFramework=netstandard2.0"),
+            new XAttribute("GlobalPropertiesToRemove", "TargetFramework;PublishAot;RuntimeIdentifier;SelfContained"));
+        AppendElementIndented(projGroup, projEl);
+        actions.Add($"Added local analyzer ProjectReference {projInclude}");
     }
 
     private static void EnsureProperty(
