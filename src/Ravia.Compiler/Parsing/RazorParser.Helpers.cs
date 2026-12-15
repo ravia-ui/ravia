@@ -35,7 +35,7 @@ internal sealed partial class RazorParser
 
     private static readonly Dictionary<string, string> ReservedPrimitives = new(StringComparer.Ordinal);
 
-    private static void NormalizeNodeList(List<RazorNode> children, bool preserveBoundaryWhitespace = false)
+    private static void NormalizeNodeList(List<RazorNode> children, bool preserveBoundaryWhitespace = false, bool preserveLineBreaks = false)
     {
         var normalized = new List<RazorNode>(children.Count);
         var run = new List<RazorNode>();
@@ -49,18 +49,18 @@ internal sealed partial class RazorParser
             }
             else
             {
-                FlushInlineRun(run, normalized, preserveBoundaryWhitespace);
+                FlushInlineRun(run, normalized, preserveBoundaryWhitespace, preserveLineBreaks);
                 normalized.Add(node);
             }
         }
 
-        FlushInlineRun(run, normalized, preserveBoundaryWhitespace);
+        FlushInlineRun(run, normalized, preserveBoundaryWhitespace, preserveLineBreaks);
 
         children.Clear();
         children.AddRange(normalized);
     }
 
-    private static void FlushInlineRun(List<RazorNode> run, List<RazorNode> output, bool preserveBoundaryWhitespace = false)
+    private static void FlushInlineRun(List<RazorNode> run, List<RazorNode> output, bool preserveBoundaryWhitespace = false, bool preserveLineBreaks = false)
     {
         if (run.Count == 0)
         {
@@ -125,8 +125,23 @@ internal sealed partial class RazorParser
         }
 
         // Standalone <Br /> / <br /> run between block elements: 1 break = 1 line height (" "), N breaks = N line heights.
+        // Inside inline <RichText>/<Span>, preserve explicit RazorLineBreakNode instances so both native and web emit real breaks.
         if (!hasTextOrExpr)
         {
+            if (preserveLineBreaks)
+            {
+                for (int i = 0; i < run.Count; i++)
+                {
+                    if (run[i] is RazorLineBreakNode lb)
+                    {
+                        output.Add(lb);
+                    }
+                }
+
+                run.Clear();
+                return;
+            }
+
             string spacer = lineBreakCount == 1 ? " " : new string('\n', lineBreakCount - 1);
             output.Add(new RazorTextNode(spacer, firstLineBreakSpan));
             run.Clear();

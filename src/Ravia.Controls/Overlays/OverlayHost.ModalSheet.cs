@@ -98,7 +98,19 @@ public sealed partial class OverlayHost
             b.AttachVisualEffect(ref panelStyle, in fx);
         }
 
-        _ = b.OpenBox(in panelStyle);
+        uint panelKey = RaviaKeys.Combine(PanelKeySalt, entry.Id);
+        uint panelIdx = b.OpenBox(in panelStyle, selfId.Value, panelKey);
+        b.SetAccessibilityRole(panelIdx, selfId.Value, panelKey, AccessibilityRole.Dialog);
+        b.SetAccessibilityLabel(
+            panelIdx,
+            selfId.Value,
+            panelKey,
+            !string.IsNullOrEmpty(entry.Title) ? entry.Title : "Dialog");
+        b.SetAccessibilityState(
+            panelIdx,
+            selfId.Value,
+            panelKey,
+            isClosing ? AccessibilityStates.None : AccessibilityStates.Modal);
 
         if (entry.SheetOptions.ShowDragHandle && entry.Dismissible)
         {

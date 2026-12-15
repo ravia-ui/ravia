@@ -130,6 +130,7 @@ public ref partial struct WebTreeBuilder
                 }
             }
 
+            _webHost.MarkFrameReadRawViewportSize();
             uint nodeStart = _scratchFrameBuilder.NodeCount;
             fragment.Invoke(ref _scratchFrameBuilder, itemKey);
             if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
@@ -168,6 +169,7 @@ public ref partial struct WebTreeBuilder
                 }
             }
 
+            _webHost.MarkFrameReadRawViewportSize();
             uint nodeStart = _scratchFrameBuilder.NodeCount;
             fragment.Invoke(ref _scratchFrameBuilder, in context, itemKey);
             if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
@@ -212,6 +214,7 @@ public ref partial struct WebTreeBuilder
             }
             else
             {
+                _webHost.MarkFrameReadRawViewportSize();
                 uint nodeStart = _scratchFrameBuilder.NodeCount;
                 child.Render(ref _scratchFrameBuilder, childId);
                 if (_scratchFrameBuilder.Arena is { } arena && _scratchFrameBuilder.NodeCount > nodeStart)
@@ -384,5 +387,216 @@ public ref partial struct WebTreeBuilder
         }
 
         return hash;
+    }
+
+    /// <summary>
+    /// Attaches WAI-ARIA v2 semantic role, states, heading level, UTF-8 value, table cell metadata,
+    /// and explicit <c>tabindex</c> to <paramref name="nodeIndex"/> with <c>0 B</c> GC allocation.
+    /// </summary>
+    public void SetNodeSemantics(
+        int nodeIndex,
+        AccessibilityRole role,
+        AccessibilityStates states = AccessibilityStates.None,
+        byte headingLevel = 0,
+        ReadOnlySpan<byte> valueUtf8 = default,
+        bool hasTableInfo = false,
+        in AccessibilityTableCellInfo tableInfo = default,
+        short tabIndex = WebNode.DefaultTabIndex,
+        ReadOnlySpan<byte> customRoleUtf8 = default)
+    {
+        if ((uint)nodeIndex >= (uint)_tree.NodeCount)
+        {
+            return;
+        }
+
+        ref WebNode node = ref _tree.GetNodeRef(nodeIndex);
+        node.HasSemanticRole = true;
+        node.SemanticRole = role;
+        node.SemanticStates |= states;
+        node.HeadingLevel = headingLevel <= 6 ? headingLevel : (byte)6;
+        if (!valueUtf8.IsEmpty)
+        {
+            node.AriaValueUtf8 = _tree.AppendUtf8(valueUtf8);
+        }
+
+        if (hasTableInfo)
+        {
+            node.HasTableInfo = true;
+            node.TableInfo = tableInfo;
+        }
+
+        if (tabIndex != WebNode.DefaultTabIndex)
+        {
+            node.HasTabIndex = true;
+            node.TabIndex = tabIndex;
+        }
+
+        if (!customRoleUtf8.IsEmpty)
+        {
+            node.CustomRoleUtf8 = _tree.AppendUtf8(customRoleUtf8);
+        }
+    }
+
+    /// <summary>
+    /// Attaches numeric WAI-ARIA range attributes (<c>aria-valuemin</c>, <c>aria-valuemax</c>, and
+    /// <c>aria-valuenow</c> when <paramref name="valueNow"/> is finite) to <paramref name="nodeIndex"/> (<c>0 B</c> GC).
+    /// </summary>
+    public void SetNodeAriaRange(int nodeIndex, float valueMin, float valueMax, float valueNow = float.NaN)
+    {
+        if ((uint)nodeIndex >= (uint)_tree.NodeCount)
+        {
+            return;
+        }
+
+        ref WebNode node = ref _tree.GetNodeRef(nodeIndex);
+        node.HasAriaRange = true;
+        node.AriaValueMin = valueMin;
+        node.AriaValueMax = valueMax;
+        node.AriaValueNow = valueNow;
+    }
+
+    /// <summary>
+    /// Attaches <c>aria-orientation</c> (<c>1</c>=horizontal, <c>2</c>=vertical), <c>aria-haspopup</c>,
+    /// and <c>aria-controls</c> to <paramref name="nodeIndex"/> with <c>0 B</c> GC allocation.
+    /// </summary>
+    public void SetNodeAriaExtras(
+        int nodeIndex,
+        byte orientation = 0,
+        ReadOnlySpan<byte> hasPopupUtf8 = default,
+        ReadOnlySpan<byte> controlsUtf8 = default)
+    {
+        if ((uint)nodeIndex >= (uint)_tree.NodeCount)
+        {
+            return;
+        }
+
+        ref WebNode node = ref _tree.GetNodeRef(nodeIndex);
+        if (orientation != 0)
+        {
+            node.AriaOrientation = orientation;
+        }
+
+        if (!hasPopupUtf8.IsEmpty)
+        {
+            node.AriaHasPopupUtf8 = _tree.AppendUtf8(hasPopupUtf8);
+        }
+
+        if (!controlsUtf8.IsEmpty)
+        {
+            node.AriaControlsUtf8 = _tree.AppendUtf8(controlsUtf8);
+        }
+    }
+
+    /// <summary>Merges explicit browser event-delegation flags onto <paramref name="nodeIndex"/> (<c>0 B</c> GC).</summary>
+    public void SetNodeEventMask(int nodeIndex, WebEventMask mask)
+    {
+        if ((uint)nodeIndex >= (uint)_tree.NodeCount)
+        {
+            return;
+        }
+
+        ref WebNode node = ref _tree.GetNodeRef(nodeIndex);
+        node.HasEventMask = true;
+        node.EventMask |= mask;
+    }
+
+    /// <summary>Appends an inline CSS declaration slice onto <paramref name="nodeIndex"/> without clobbering existing inline styles (<c>0 B</c> GC).</summary>
+    public void AppendNodeInlineStyle(int nodeIndex, WebUtf8Slice styleSlice) =>
+        _tree.AppendNodeInlineStyle(nodeIndex, styleSlice);
+
+    /// <summary>Appends raw UTF-8 inline CSS declarations onto <paramref name="nodeIndex"/> without clobbering existing inline styles (<c>0 B</c> GC).</summary>
+    public void AppendNodeInlineStyle(int nodeIndex, ReadOnlySpan<byte> styleUtf8)
+    {
+        if (!styleUtf8.IsEmpty)
+        {
+            _tree.AppendNodeInlineStyle(nodeIndex, _tree.AppendUtf8(styleUtf8));
+        }
+    }
+
+    private static readonly Style s_defaultCanvasStyle = Style.Default;
+
+    /// <summary>
+    /// Opens a scratch zero-GC <see cref="CanvasDrawContext"/> for a semantic HTML <c>&lt;Canvas&gt;</c>
+    /// element so <c>OnPaint</c> draw lists replay crisply onto native HTML <c>&lt;canvas&gt;</c> at HiDPI.
+    /// </summary>
+    public CanvasDrawContext BeginCanvas2D(
+        out uint scratchNodeIndex,
+        out float logicalWidth,
+        out float logicalHeight,
+        uint componentId = 0,
+        uint stableKey = 0)
+    {
+        return _scratchFrameBuilder.BeginCanvas(
+            in s_defaultCanvasStyle,
+            out scratchNodeIndex,
+            out logicalWidth,
+            out logicalHeight,
+            componentId,
+            stableKey);
+    }
+
+    /// <summary>
+    /// Commits <paramref name="ctx"/>'s draw commands and attaches the encoded v1 binary 2D canvas
+    /// stream + content hash onto <paramref name="canvasWebNodeIndex"/> with <c>0 B</c> steady-state GC.
+    /// </summary>
+    public void CommitCanvas2D(int canvasWebNodeIndex, uint scratchNodeIndex, scoped CanvasDrawContext ctx)
+    {
+        _scratchFrameBuilder.CommitCanvasCommands(scratchNodeIndex, ctx);
+        _scratchFrameBuilder.EndCanvas();
+        if (_scratchFrameBuilder.Arena is { } arena)
+        {
+            AttachCanvasCommandsFromArena(canvasWebNodeIndex, arena, scratchNodeIndex);
+        }
+    }
+
+    internal unsafe void AttachCanvasCommandsFromArena(int canvasWebNodeIndex, FrameArena arena, uint arenaNodeIndex)
+    {
+        if ((uint)canvasWebNodeIndex >= (uint)_tree.NodeCount || arenaNodeIndex == ElementNode.NoneIndex)
+        {
+            return;
+        }
+
+        FramePacket packet = arena.BuildPacket();
+        if (arenaNodeIndex >= packet.NodeCount || packet.NodeExtIndices == null || packet.NodeExts == null)
+        {
+            return;
+        }
+
+        uint extIdx = packet.NodeExtIndices[arenaNodeIndex];
+        if (extIdx == 0 || extIdx > packet.NodeExtCount)
+        {
+            return;
+        }
+
+        NodeExt* ext = packet.NodeExts + (extIdx - 1);
+        if (ext->CanvasCmdCount == 0)
+        {
+            return;
+        }
+
+        uint cmdStart = ext->CanvasCmdStart;
+        uint cmdEnd = Math.Min(cmdStart + ext->CanvasCmdCount, packet.CanvasCommandCount);
+        ThemePalette palette = _webHost.IsDarkTheme ? ThemePalettes.Dark : ThemePalettes.Light;
+        float osTextScale = _webHost.AccessibilityPreferences.OsTextScale;
+        WebCanvas2DEncoder encoder = _webHost.CanvasEncoder;
+        if (!encoder.Encode(in packet, cmdStart, cmdEnd, in palette, osTextScale, out ulong contentHash, out bool usedThemeColor))
+        {
+            return;
+        }
+
+        if (usedThemeColor)
+        {
+            _webHost.MarkFrameHasThemeDependentCanvas();
+        }
+
+        ReadOnlySpan<byte> encoded = encoder.EncodedBytes;
+        if (encoded.Length > ushort.MaxValue)
+        {
+            return;
+        }
+
+        ref WebNode node = ref _tree.GetNodeRef(canvasWebNodeIndex);
+        node.SecondaryPayloadUtf8 = _tree.AppendUtf8(encoded);
+        node.DeclarativeHash = contentHash;
     }
 }

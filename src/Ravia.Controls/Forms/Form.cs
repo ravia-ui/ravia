@@ -9,6 +9,7 @@ namespace Ravia.Controls;
 public sealed class Form : RaviaComponent
 {
     private const uint CascadingFormCallSiteId = 1u;
+    private const uint RootKey = 0x4652_4D52u; // 'FRMR'
 
     private FormContext? _ownedContext;
     private FormContext? _attachedContext;
@@ -33,6 +34,10 @@ public sealed class Form : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional accessible name for the form container.</summary>
+    [Parameter]
+    public string? AriaLabel { get; set; }
 
     /// <summary>Active <see cref="FormContext"/> (caller-supplied <see cref="Context"/> or internal fallback).</summary>
     public FormContext ActiveContext => Context ?? (_ownedContext ??= new FormContext());
@@ -69,7 +74,12 @@ public sealed class Form : RaviaComponent
         };
         Style.ApplyTo(ref rootStyle);
 
-        _ = b.OpenBox(in rootStyle);
+        uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
+        b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Group);
+        if (!string.IsNullOrEmpty(AriaLabel))
+        {
+            b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);
+        }
         using (b.PushCascadingValue(selfId, CascadingFormCallSiteId, 0u, in effective, name: null, isFixed: false))
         {
             if (ChildContent.HasValue)

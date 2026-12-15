@@ -603,7 +603,17 @@ internal sealed partial class RazorCodeEmitter
         }
 
         parsedClass ??= new ParsedClassAttribute(new CompiledStyleSpec());
-        ushort linkSlotId = RegisterBoundEvents(boundEvents, el.Span);
+        RazorElementNode? prevPrimary = _currentPrimaryElement;
+        _currentPrimaryElement = el;
+        ushort linkSlotId;
+        try
+        {
+            linkSlotId = RegisterBoundEvents(boundEvents, el.Span);
+        }
+        finally
+        {
+            _currentPrimaryElement = prevPrimary;
+        }
         BoundEvent? keyedClick = null;
         for (int i = 0; i < boundEvents.Count; i++)
         {

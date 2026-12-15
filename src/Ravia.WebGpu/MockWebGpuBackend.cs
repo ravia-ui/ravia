@@ -8,7 +8,7 @@ namespace Ravia.WebGpu;
 /// of 80-byte instances, 10-binding uniform uploads, synthetic glyph/emoji/icon shelf growth &amp;
 /// overflow eviction, bounded image shelf/standalone VRAM LRU, batched theme replay, and HiDPI sizing.
 /// </summary>
-public sealed class MockWebGpuBackend : IWebGpuBackend
+public sealed partial class MockWebGpuBackend : IWebGpuBackend
 {
     private struct ShelfPacker
     {
@@ -693,6 +693,7 @@ public sealed class MockWebGpuBackend : IWebGpuBackend
         _activeFrame = 1u;
         _pendingAsyncDecodes.Clear();
         _asyncImageGenerations.Clear();
+        DisposeInteractiveState();
     }
 
     private bool AllocateImageSlot(uint imageId, uint width, uint height, uint currentFrame, out WebGpuImageUploadResult result)

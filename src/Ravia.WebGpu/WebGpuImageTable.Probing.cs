@@ -7,6 +7,100 @@ namespace Ravia.WebGpu;
 
 public sealed unsafe partial class WebGpuImageTable
 {
+    private ImageHandle[] _pendingForcedEvictions = new ImageHandle[32];
+    private int _pendingForcedEvictionCount;
+
+    /// <summary>
+    /// Returns <c>true</c> when <paramref name="handle"/> matches an active (resident or pending-async)
+    /// slot allocated by this table (0 B GC). Used by <see cref="WebGpuInstanceEmitter"/> to distinguish
+    /// tracked pending async handles from unallocated mock handles.
+    /// </summary>
+    public bool ContainsHandle(ImageHandle handle)
+    {
+        if (!handle.IsValid)
+        {
+            return false;
+        }
+
+        lock (_slotLock)
+        {
+            if (handle.Id < (uint)_slots.Length)
+            {
+                ref readonly SlotRecord slot = ref _slots[handle.Id];
+                return slot.Active && slot.Generation == handle.Generation;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Invalidates every active resident or pending-async slot (e.g., on <c>GPUDevice.lost</c> or
+    /// <c>visibilitychange: hidden</c> VRAM purge), queuing exact generational <see cref="ImageHandle"/>s
+    /// for <see cref="DrainEvictedImages"/> and purging backend textures + raw eviction queues so
+    /// reallocated slot IDs can never suffer use-after-reallocate evictions.
+    /// </summary>
+    public int InvalidateAllResidentTextures()
+    {
+        int invalidated = 0;
+        int clearedPending = 0;
+        lock (_slotLock)
+        {
+            for (int i = 1; i < _nextSlot; i++)
+            {
+                ref SlotRecord slot = ref _slots[i];
+                if (!slot.Active)
+                {
+                    continue;
+                }
+
+                var handle = new ImageHandle((uint)i, slot.Generation);
+                if (slot.HasPendingAsyncUpload)
+                {
+                    clearedPending++;
+                }
+
+                if (_pendingForcedEvictionCount == _pendingForcedEvictions.Length)
+                {
+                    Array.Resize(ref _pendingForcedEvictions, _pendingForcedEvictions.Length * 2);
+                }
+
+                _pendingForcedEvictions[_pendingForcedEvictionCount++] = handle;
+                slot = default;
+                PushFreeSlot(i);
+                _totalEvictions++;
+                invalidated++;
+            }
+        }
+
+        if (clearedPending > 0)
+        {
+            _ = Interlocked.Add(ref _pendingAsyncUploadCount, -clearedPending);
+        }
+
+        _backend.PurgeEvictableImages(aggressive: true);
+        return invalidated;
+    }
+
+    private int DrainForcedEvictions(Span<ImageHandle> destination)
+    {
+        if (destination.IsEmpty)
+        {
+            return 0;
+        }
+
+        int written = 0;
+        lock (_slotLock)
+        {
+            while (written < destination.Length && _pendingForcedEvictionCount > 0)
+            {
+                destination[written++] = _pendingForcedEvictions[--_pendingForcedEvictionCount];
+            }
+        }
+
+        return written;
+    }
+
     /// <inheritdoc />
     public bool IsAnimatedImage(ReadOnlySpan<byte> encodedBytes) => false;
 

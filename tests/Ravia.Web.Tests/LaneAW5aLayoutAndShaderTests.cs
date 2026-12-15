@@ -15,6 +15,7 @@ namespace Ravia.Web.Tests;
 /// non-unit-scale <c>use_affine</c>, rotated clipping + unscaled rounded clips, inverse hit-testing,
 /// reduced-transparency <c>DegradedBackdropCount</c> toggle, RTL ellipsis/fade, and C#/JS/WGSL ABI parity.
 /// </summary>
+[Collection("WebZeroGc")]
 public sealed class LaneAW5aLayoutAndShaderTests
 {
     private const string SimpleSvg =

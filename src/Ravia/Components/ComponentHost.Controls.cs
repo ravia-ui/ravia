@@ -236,6 +236,17 @@ public sealed partial class ComponentHost
     public bool TryGetSettledLayoutBox(ComponentId ownerId, out LayoutBox box, uint stableKey = 0u) =>
         _layoutSettleWaiters.TryGetActualBox(ownerId, out box, stableKey);
 
+    /// <summary>Returns <c>true</c> when <paramref name="nodeIndex"/> registered a layout settle waiter in the current frame.</summary>
+    public bool HasLayoutSettleWaiterForNode(uint nodeIndex) =>
+        _layoutSettleWaiters.HasWaiterForNode(nodeIndex, _currentFrame);
+
+    /// <summary>
+    /// Feeds a browser-measured DOM <see cref="LayoutBox"/> into a registered layout settle waiter,
+    /// marking <paramref name="ownerId"/> dirty when position or size changed beyond the settle epsilon (0 B GC).
+    /// </summary>
+    public bool UpdateSettledLayoutBox(ComponentId ownerId, uint stableKey, in LayoutBox box) =>
+        _layoutSettleWaiters.UpdateActualBox(ownerId, stableKey, in box, this);
+
     /// <inheritdoc />
     public ImageCacheManager? Images => _images;
 

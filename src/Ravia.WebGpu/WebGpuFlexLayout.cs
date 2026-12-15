@@ -570,6 +570,8 @@ public sealed unsafe partial class WebGpuFlexLayout
         int childScratchTop,
         ref int overlayCount)
     {
+        float scrollX = float.IsFinite(node->ScrollOffsetX) ? node->ScrollOffsetX : 0f;
+        float scrollY = float.IsFinite(node->ScrollOffsetY) ? node->ScrollOffsetY : 0f;
         uint child = node->FirstChildIndex;
         int guard = 0;
         while (child != ElementNode.NoneIndex && child < packet.NodeCount && guard++ < FrameArena.MaxNodes)
@@ -579,12 +581,12 @@ public sealed unsafe partial class WebGpuFlexLayout
                 c->Style.Position == PositionMode.Absolute)
             {
                 MeasureIntrinsic(in packet, child, width, height, isRtl, out float aw, out float ah);
-                float ax = float.IsFinite(c->Style.Inset.Left)
+                float ax = (float.IsFinite(c->Style.Inset.Left)
                     ? originX + c->Style.Inset.Left
-                    : (float.IsFinite(c->Style.Inset.Right) ? originX + width - c->Style.Inset.Right - aw : originX);
-                float ay = float.IsFinite(c->Style.Inset.Top)
+                    : (float.IsFinite(c->Style.Inset.Right) ? originX + width - c->Style.Inset.Right - aw : originX)) - scrollX;
+                float ay = (float.IsFinite(c->Style.Inset.Top)
                     ? originY + c->Style.Inset.Top
-                    : (float.IsFinite(c->Style.Inset.Bottom) ? originY + height - c->Style.Inset.Bottom - ah : originY);
+                    : (float.IsFinite(c->Style.Inset.Bottom) ? originY + height - c->Style.Inset.Bottom - ah : originY)) - scrollY;
                 LayoutNode(in packet, child, ax, ay, aw, ah, isRoot: false, forceWidth: false, forceHeight: false, isRtl, childScratchTop, _activeLineTop, ref overlayCount);
             }
 

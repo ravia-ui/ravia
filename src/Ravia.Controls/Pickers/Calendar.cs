@@ -17,6 +17,9 @@ public sealed partial class Calendar : RaviaComponent
     private const uint ModeBtnKey = 0x4341_4C4Du; // 'CALM'
     private const uint DayKeySalt = 0x434C_4459u; // 'CLDY'
     private const uint MonthKeySalt = 0x434C_4D4Eu; // 'CLMN'
+    private const uint WeekdayRowKey = 0x4341_4C57u; // 'CALW'
+    private const uint DayGridKey = 0x4341_4C47u; // 'CALG'
+    private const uint WeekdayCellSalt = 0x434C_5744u; // 'CLWD'
 
     private const ushort PrevSlotId = 1;
     private const ushort NextSlotId = 2;
@@ -42,6 +45,19 @@ public sealed partial class Calendar : RaviaComponent
     [
         "Su"u8.ToArray(), "Mo"u8.ToArray(), "Tu"u8.ToArray(), "We"u8.ToArray(),
         "Th"u8.ToArray(), "Fr"u8.ToArray(), "Sa"u8.ToArray(),
+    ];
+
+    private static readonly string[] WeekdayFullLabels =
+    [
+        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+    ];
+
+    private static readonly string[] DayLabels =
+    [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+        "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
+        "21", "22", "23", "24", "25", "26", "27", "28", "29", "30",
+        "31",
     ];
 
     private static readonly byte[][] DayNumbersUtf8 =
@@ -196,7 +212,7 @@ public sealed partial class Calendar : RaviaComponent
         }
         else
         {
-            RenderWeekdayHeaders(ref b);
+            RenderWeekdayHeaders(ref b, selfId);
             RenderDayGrid(ref b, selfId, today, cellSize);
         }
 
@@ -326,7 +342,7 @@ public sealed partial class Calendar : RaviaComponent
         b.CloseBox();
     }
 
-    private void RenderWeekdayHeaders(scoped ref FrameBuilder b)
+    private void RenderWeekdayHeaders(scoped ref FrameBuilder b, ComponentId selfId)
     {
         Style grid = global::Ravia.Style.Default with
         {
@@ -334,7 +350,9 @@ public sealed partial class Calendar : RaviaComponent
             GapColumn = 2f,
         };
         grid.GridColumns = 7;
-        _ = b.OpenBox(in grid);
+        uint headerIdx = b.OpenBox(in grid, selfId.Value, WeekdayRowKey);
+        b.SetAccessibilityRole(headerIdx, selfId.Value, WeekdayRowKey, AccessibilityRole.Group);
+        b.SetAccessibilityLabel(headerIdx, selfId.Value, WeekdayRowKey, "Weekdays");
 
         int firstDow = NormalizeFirstDayOfWeek(FirstDayOfWeek);
         for (int col = 0; col < 7; col++)
@@ -354,7 +372,9 @@ public sealed partial class Calendar : RaviaComponent
                 TextColor = ColorToken.FromTheme(ThemeColorId.TextSecondary),
                 Flags = StyleFlags.TextNoWrap,
             };
-            _ = b.Text(in txt, WeekdayShortUtf8[dow]);
+            uint weekdayKey = WeekdayCellSalt ^ (uint)col;
+            uint txtIdx = b.Text(in txt, WeekdayShortUtf8[dow], selfId.Value, weekdayKey);
+            b.SetAccessibilityLabel(txtIdx, selfId.Value, weekdayKey, WeekdayFullLabels[dow]);
             b.CloseBox();
         }
 
@@ -370,7 +390,9 @@ public sealed partial class Calendar : RaviaComponent
             GapColumn = 2f,
         };
         grid.GridColumns = 7;
-        _ = b.OpenBox(in grid);
+        uint gridIdx = b.OpenBox(in grid, selfId.Value, DayGridKey);
+        b.SetAccessibilityRole(gridIdx, selfId.Value, DayGridKey, AccessibilityRole.Group);
+        b.SetAccessibilityLabel(gridIdx, selfId.Value, DayGridKey, "Calendar days");
 
         var firstOfMonth = new DateOnly(_visibleYear, _visibleMonth, 1);
         int leadDays = ((int)firstOfMonth.DayOfWeek - NormalizeFirstDayOfWeek(FirstDayOfWeek) + 7) % 7;
@@ -442,10 +464,24 @@ public sealed partial class Calendar : RaviaComponent
                 : InteractionFlags.None;
 
             uint dayIdx = b.OpenBox(in dayStyle, selfId.Value, cellKey, flags, isAllowed ? DaySlotId : ElementNode.NoEventSlot);
+            b.SetAccessibilityLabel(dayIdx, selfId.Value, cellKey, DayLabels[Math.Clamp(date.Day - 1, 0, 30)]);
             if (date.TryFormat(isoBuf, out int isoLen, "yyyy-MM-dd".AsSpan(), CultureInfo.InvariantCulture))
             {
                 b.SetAccessibilityValue(dayIdx, selfId.Value, cellKey, isoBuf[..isoLen]);
             }
+
+            AccessibilityStates dayStates = AccessibilityStates.None;
+            if (isSelected)
+            {
+                dayStates |= AccessibilityStates.Selected;
+            }
+
+            if (!isAllowed)
+            {
+                dayStates |= AccessibilityStates.Disabled;
+            }
+
+            b.SetAccessibilityState(dayIdx, selfId.Value, cellKey, dayStates);
 
             Style numTxt = global::Ravia.Style.Default with
             {

@@ -12,7 +12,7 @@ namespace Ravia.Web;
 /// <c>@bind-Value</c> sync, reflection-free typed component adapters, <see cref="RaviaHotReloadRegistry"/>
 /// lifecycle cleanup, and <c>bfcache</c>-safe <see cref="BeforeUnloadGuardBridge"/> integration.
 /// </summary>
-public sealed class RaviaWebHost : IDisposable
+public sealed partial class RaviaWebHost : IDisposable
 {
     private interface IAdapterSlot
     {
@@ -61,6 +61,36 @@ public sealed class RaviaWebHost : IDisposable
         public INavigator? Navigator;
     }
 
+    internal struct WebScrollSlotRecord
+    {
+        public bool Active;
+        public uint ComponentId;
+        public uint StableKey;
+        public int ScrollSlotIndex;
+        public uint ViewportNodeIndex;
+        public uint ContentNodeIndex;
+        public int WebNodeIndex;
+        public float ViewportWidth;
+        public float ViewportHeight;
+        public float ContentWidth;
+        public float ContentHeight;
+        public float OffsetX;
+        public float OffsetY;
+        public bool HasDomMeasurement;
+        public uint VisitedFrame;
+    }
+
+    private struct ActiveWebDragBox
+    {
+        public bool Active;
+        public uint ComponentId;
+        public uint StableKey;
+        public float X;
+        public float Y;
+        public float Width;
+        public float Height;
+    }
+
     private readonly IRaviaWebDomBackend _backend;
     private readonly ComponentHost _componentHost;
     private readonly FrameArena _scratchArena;
@@ -68,6 +98,7 @@ public sealed class RaviaWebHost : IDisposable
     private readonly WebNodeTree _treeB = new();
     private readonly WebFragmentTable _fragments = new();
     private readonly WebTreeDiffer _differ = new();
+    private readonly WebCanvas2DEncoder _canvasEncoder = new();
     private readonly Dictionary<Type, IAdapterSlot> _adapters = new();
     private readonly NavigationController? _navigationController;
     private readonly BeforeUnloadGuardBridge? _beforeUnloadGuard;
@@ -80,9 +111,25 @@ public sealed class RaviaWebHost : IDisposable
     private int _renderedLinkNavigatorCount;
     private WebNodeTree _previousTree;
     private WebNodeTree _currentTree;
+    private WebScrollSlotRecord[] _webScrollSlots = new WebScrollSlotRecord[16];
+    private int _webScrollSlotCount;
+    private ActiveWebDragBox _activeWebDragSource;
+    private ActiveWebDragBox _activeWebDropTarget;
+    private WebViewportSnapshot _viewportSnapshot = WebViewportSnapshot.Default;
+    private ViewportInfo _lastViewportInfo = WebViewportSnapshot.Default.ToViewportInfo();
+    private uint _lastBreakpointEpochMask = ViewportInfo.ComputeBreakpointEpochMask(
+        WebViewportSnapshot.Default.LogicalWidth,
+        WebViewportSnapshot.Default.LogicalHeight);
+    private bool _hasExplicitViewportUpdate;
+    private bool _frameReadRawViewportSize;
+    private AccessibilityPreferences _environmentPrefs = AccessibilityPreferences.Default;
+    private ThemeFollowMode _themeFollowMode = ThemeFollowMode.System;
+    private bool _hasManualThemeOverride;
+    private bool _envPrefsDirty;
     private bool _hasMountedRoot;
     private bool _isDarkTheme = true;
     private bool _themeDirty;
+    private bool _hasThemeDependentCanvas;
     private bool _forceNextFrame;
     private bool _disposed;
     private bool _inPopStateSync;
@@ -159,12 +206,13 @@ public sealed class RaviaWebHost : IDisposable
     /// <summary>Target DOM transport backend.</summary>
     public IRaviaWebDomBackend Backend => _backend;
 
-    /// <summary>True when at least one dirty component, pending external update, CSS registry update, or theme toggle requires a render pass.</summary>
+    /// <summary>True when at least one dirty component, pending external update, CSS registry update, or theme/media toggle requires a render pass.</summary>
     public bool NeedsFrame =>
         !_disposed &&
         _hasMountedRoot &&
         (_forceNextFrame ||
          _themeDirty ||
+         _envPrefsDirty ||
          _appliedCssRegVersion != RaviaWebCssRegistry.RegistrationVersion ||
          _appliedHotReloadCount != RaviaHotReloadRegistry.UpdateCount ||
          _componentHost.HasDirtyComponents ||
@@ -176,6 +224,10 @@ public sealed class RaviaWebHost : IDisposable
 
     /// <summary>True when Dark theme CSS custom properties are active.</summary>
     public bool IsDarkTheme => _isDarkTheme;
+
+    internal WebCanvas2DEncoder CanvasEncoder => _canvasEncoder;
+
+    internal void MarkFrameHasThemeDependentCanvas() => _hasThemeDependentCanvas = true;
 
     /// <summary>Optional wakeup callback signaled when Hot Reload or cross-thread dirtying requests a frame.</summary>
     public void SetWakeupCallback(Action? wakeup) => _wakeupCallback = wakeup;
@@ -202,6 +254,15 @@ public sealed class RaviaWebHost : IDisposable
         ArgumentNullException.ThrowIfNull(root);
 
         _backend.MountRootElement(rootElementId);
+        if (!_hasExplicitViewportUpdate)
+        {
+            _viewportSnapshot = _backend.GetViewportSnapshot();
+            _lastViewportInfo = _viewportSnapshot.ToViewportInfo();
+            _lastBreakpointEpochMask = ViewportInfo.ComputeBreakpointEpochMask(
+                _viewportSnapshot.LogicalWidth,
+                _viewportSnapshot.LogicalHeight);
+        }
+
         SyncGeneratedCssIfChanged();
         ComponentId id = _componentHost.MountRoot(root);
         _hasMountedRoot = true;
@@ -213,19 +274,6 @@ public sealed class RaviaWebHost : IDisposable
         }
 
         return id;
-    }
-
-    /// <summary>Swaps the root CSS theme (<c>data-ravia-theme="light"|"dark"</c>) in O(1) without relayout.</summary>
-    public void SetDarkTheme(bool isDark)
-    {
-        if (_isDarkTheme == isDark)
-        {
-            return;
-        }
-
-        _isDarkTheme = isDark;
-        _themeDirty = true;
-        NotifyWakeup();
     }
 
     /// <summary>
@@ -247,12 +295,18 @@ public sealed class RaviaWebHost : IDisposable
 
         SyncGeneratedCssIfChanged();
 
-        if (_themeDirty)
+        if (_themeDirty || _envPrefsDirty)
         {
+            bool themeWasDirty = _themeDirty;
             _themeDirty = false;
-            ReadOnlySpan<byte> themeCmd = _differ.EncodeThemePatch(_isDarkTheme);
-            _backend.ApplyBinaryPatches(themeCmd);
+            _envPrefsDirty = false;
+            ReadOnlySpan<byte> envCmd = _differ.EncodeEnvironmentPrefsPatch(_isDarkTheme, in _environmentPrefs);
+            _backend.ApplyBinaryPatches(envCmd);
             totalPatches++;
+            if (themeWasDirty && _hasThemeDependentCanvas)
+            {
+                _forceNextFrame = true;
+            }
         }
 
         if (_componentHost.Animations.HasActiveAnimations)
@@ -267,21 +321,39 @@ public sealed class RaviaWebHost : IDisposable
         }
 
         _forceNextFrame = false;
+        _frameReadRawViewportSize = false;
+        _hasThemeDependentCanvas = false;
         _renderedLinkNavigatorCount = 0;
         if (_pendingAsyncHistoryReplacePath is not null && !HasAnyPendingLeaveGuard())
         {
             _pendingAsyncHistoryReplacePath = null;
         }
 
+        if (!_hasExplicitViewportUpdate)
+        {
+            _viewportSnapshot = _backend.GetViewportSnapshot();
+            _lastViewportInfo = _viewportSnapshot.ToViewportInfo();
+            _lastBreakpointEpochMask = ViewportInfo.ComputeBreakpointEpochMask(
+                _viewportSnapshot.LogicalWidth,
+                _viewportSnapshot.LogicalHeight);
+        }
+
         _componentHost.BeginRenderFrame();
 
-        LayoutBox viewport = _backend.GetViewportBounds();
+        LayoutBox viewport = _viewportSnapshot.ToLayoutBox();
         InteractionSnapshot emptyInteraction = default;
-        SafeAreaInsets zeroSafeArea = SafeAreaInsets.Zero;
-        FrameBuilder scratchBuilder = _scratchArena.BeginFrame(viewport.Width, viewport.Height, 1f, in emptyInteraction, _componentHost, in zeroSafeArea);
+        SafeAreaInsets safeArea = _viewportSnapshot.SafeArea;
+        FrameBuilder scratchBuilder = _scratchArena.BeginFrame(
+            _viewportSnapshot.LogicalWidth,
+            _viewportSnapshot.LogicalHeight,
+            _viewportSnapshot.DpiScale,
+            in emptyInteraction,
+            _componentHost,
+            in safeArea,
+            _viewportSnapshot.InputModality);
 
-        // Wrap scratchBuilder in a synthetic root box so _depth >= 1 for multiple Tier-3 fallback components
-        // and multi-root fallback RenderFragments without hitting FrameBuilder's single-root guard.
+        // Wrap scratchBuilder in a synthetic root box so node 0 is always RootNodeIndex and _depth >= 1
+        // for synthetic scroll/drag nodes, multiple Tier-3 fallback components, and multi-root fragments.
         _ = scratchBuilder.OpenBox(Style.Default);
 
         _currentTree.Reset();
@@ -313,6 +385,7 @@ public sealed class RaviaWebHost : IDisposable
                 }
                 else if (!TryInvokeAdapter(rootInstance, ref webBuilder, _componentHost.RootId))
                 {
+                    MarkFrameReadRawViewportSize();
                     uint start = scratchBuilder.NodeCount;
                     rootInstance.Render(ref scratchBuilder, _componentHost.RootId);
                     if (scratchBuilder.NodeCount > start)
@@ -333,6 +406,8 @@ public sealed class RaviaWebHost : IDisposable
         }
 
         _componentHost.PruneUnvisitedChildren();
+        SeedScratchArenaLayoutBoxes(in viewport);
+        ApplyPostRenderScrollSettleIfNeeded();
 
         int diffPatches = _differ.Diff(_previousTree, _currentTree);
         if (diffPatches > 0)
@@ -346,29 +421,6 @@ public sealed class RaviaWebHost : IDisposable
 
         SyncBeforeUnloadGuard();
         return totalPatches;
-    }
-
-    /// <summary>
-    /// Dispatches a DOM event (click, keydown, etc.) directly into the owning <see cref="RaviaComponent"/>.
-    /// </summary>
-    public bool DispatchWebEvent(in WebInputEvent e)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var uiEvent = new UiEvent(
-            kind: e.Kind,
-            pointerX: e.PointerX,
-            pointerY: e.PointerY,
-            keyCode: e.KeyCode,
-            modifiers: e.Modifiers,
-            stableKey: e.StableKey);
-        bool handled = _componentHost.DispatchEvent(new ComponentId(e.ComponentId), e.EventSlotId, in uiEvent);
-        SyncBeforeUnloadGuard();
-        if (NeedsFrame)
-        {
-            NotifyWakeup();
-        }
-
-        return handled;
     }
 
     /// <summary>

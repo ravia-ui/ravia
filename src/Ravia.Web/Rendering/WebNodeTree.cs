@@ -1,9 +1,25 @@
+using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Ravia.Web;
+
+internal struct WebScrollScope
+{
+    public int ScrollSlotIndex;
+    public uint ComponentId;
+    public uint StableKey;
+    public int ScrollNodeIndex;
+    public float OffsetX;
+    public float OffsetY;
+    public float ViewportWidth;
+    public float ViewportHeight;
+    public float GapRow;
+    public float GapColumn;
+    public ScrollDirection Direction;
+}
 
 /// <summary>
 /// Pre-allocated, reusable flat node array and UTF-8 byte slab storing one frame's semantic HTML tree
@@ -14,9 +30,11 @@ public sealed class WebNodeTree
     private WebNode[] _nodes = new WebNode[256];
     private byte[] _utf8Slab = new byte[16 * 1024];
     private int[] _parentStack = new int[64];
+    private WebScrollScope[] _scrollStack = new WebScrollScope[16];
     private int _nodeCount;
     private int _utf8Length;
     private int _stackDepth;
+    private int _scrollStackDepth;
 
     /// <summary>Number of recorded nodes in this tree.</summary>
     public int NodeCount => _nodeCount;
@@ -42,6 +60,112 @@ public sealed class WebNodeTree
         _nodeCount = 0;
         _utf8Length = 0;
         _stackDepth = 0;
+        _scrollStackDepth = 0;
+    }
+
+    internal int ScrollScopeDepth => _scrollStackDepth;
+
+    internal void PushScrollScope(in WebScrollScope scope)
+    {
+        if (_scrollStackDepth == _scrollStack.Length)
+        {
+            Array.Resize(ref _scrollStack, _scrollStack.Length * 2);
+        }
+
+        _scrollStack[_scrollStackDepth++] = scope;
+    }
+
+    internal void PopScrollScope()
+    {
+        if (_scrollStackDepth > 0)
+        {
+            _scrollStackDepth--;
+        }
+    }
+
+    internal bool TryPeekScrollScope(out WebScrollScope scope)
+    {
+        if (_scrollStackDepth > 0)
+        {
+            scope = _scrollStack[_scrollStackDepth - 1];
+            return true;
+        }
+
+        scope = default;
+        return false;
+    }
+
+    internal void AppendNodeInlineStyle(int nodeIndex, WebUtf8Slice styleSlice)
+    {
+        if ((uint)nodeIndex >= (uint)_nodeCount || styleSlice.Length <= 0)
+        {
+            return;
+        }
+
+        WebUtf8Slice existing = _nodes[nodeIndex].InlineStyleUtf8;
+        if (existing.Length <= 0)
+        {
+            _nodes[nodeIndex].InlineStyleUtf8 = styleSlice;
+            return;
+        }
+
+        int existingOffset = existing.Offset;
+        int existingLen = existing.Length;
+        int appendOffset = styleSlice.Offset;
+        int appendLen = styleSlice.Length;
+        bool needSemi = _utf8Slab[existingOffset + existingLen - 1] != (byte)';';
+        int totalLen = existingLen + (needSemi ? 1 : 0) + appendLen;
+
+        EnsureUtf8Capacity(_utf8Length + totalLen);
+        int startOffset = _utf8Length;
+        _utf8Slab.AsSpan(existingOffset, existingLen).CopyTo(_utf8Slab.AsSpan(startOffset));
+        int cursor = startOffset + existingLen;
+        if (needSemi)
+        {
+            _utf8Slab[cursor++] = (byte)';';
+        }
+
+        _utf8Slab.AsSpan(appendOffset, appendLen).CopyTo(_utf8Slab.AsSpan(cursor));
+        _utf8Length = startOffset + totalLen;
+        _nodes[nodeIndex].InlineStyleUtf8 = new WebUtf8Slice(startOffset, totalLen);
+    }
+
+    internal void AppendIntUtf8(int value)
+    {
+        EnsureUtf8Capacity(_utf8Length + 16);
+        if (Utf8Formatter.TryFormat(value, _utf8Slab.AsSpan(_utf8Length), out int written))
+        {
+            _utf8Length += written;
+        }
+    }
+
+    internal void AppendUIntUtf8(uint value)
+    {
+        EnsureUtf8Capacity(_utf8Length + 16);
+        if (Utf8Formatter.TryFormat(value, _utf8Slab.AsSpan(_utf8Length), out int written))
+        {
+            _utf8Length += written;
+        }
+    }
+
+    internal void AppendFloatUtf8(float value)
+    {
+        if (!float.IsFinite(value))
+        {
+            value = 0f;
+        }
+
+        float rounded = MathF.Round(value, 2);
+        if (rounded == 0f)
+        {
+            rounded = 0f;
+        }
+
+        EnsureUtf8Capacity(_utf8Length + 32);
+        if (Utf8Formatter.TryFormat(rounded, _utf8Slab.AsSpan(_utf8Length), out int written))
+        {
+            _utf8Length += written;
+        }
     }
 
     /// <summary>Resolves a <see cref="WebUtf8Slice"/> into a <see cref="ReadOnlySpan{T}"/> of UTF-8 bytes.</summary>

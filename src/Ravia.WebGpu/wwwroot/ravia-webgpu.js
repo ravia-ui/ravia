@@ -1,9 +1,42 @@
-// Ravia UI Phase-2 WebGPU Canvas Renderer (navigator.gpu) — Lane A5a (M12a.1)
+// Ravia UI Phase-2 WebGPU Canvas Renderer (navigator.gpu) — Lane A5a + A5b (M12a.1–M12a.2)
 // Exact 10-binding WGSL ABI (9 @group(0) + 1 @group(1) @binding(0)), real OS-shaped
 // R8Unorm glyph/icon shelf atlas, premultiplied RGBA8 color-emoji shelf atlas,
-// bounded RGBA8 image shelf + standalone LRU textures, batched draw submission,
-// O(1) theme replay, HiDPI ResizeObserver, and demand-driven rAF.
+// bounded RGBA8 image shelf + standalone LRU textures, 2D <Canvas> surface cache,
+// full DOM pointer/wheel/touch/pinch/key/IME/clipboard bridge, and device.lost + visibility lifecycle.
 
+import {
+    getCanvasSurfaceEntry,
+    rasterizeCanvas2D as rasterizeCanvas2DCore,
+    releaseCanvasSurface as releaseCanvasSurfaceCore,
+    purgeCanvasSurfaces as purgeCanvasSurfacesCore,
+    decodeSvgBlobAsync,
+    tryRenderSimpleSvgToCanvas,
+} from './ravia-webgpu-canvas2d.js';
+import {
+    attachCanvasInput,
+    detachCanvasInput,
+    setCanvasCursor,
+    scheduleGestureTimer as scheduleGestureTimerCore,
+    cancelGestureTimer,
+} from './ravia-webgpu-input.js';
+import {
+    attachImeProxy,
+    detachImeProxy,
+    isImeProxyActive,
+    ensureImeProxyFocused,
+    readPendingInputUtf8 as readPendingInputUtf8Core,
+    writeClipboardOutputUtf8 as writeClipboardOutputUtf8Core,
+    pullClipboardTextFromHost,
+    syncImeOverlay as syncImeOverlayCore,
+    discardImeComposition as discardImeCompositionCore,
+} from './ravia-webgpu-ime.js';
+import {
+    attachLifecycle,
+    attachDeviceLostHandler,
+    disposeLifecycle,
+} from './ravia-webgpu-lifecycle.js';
+
+const CANVAS_SURFACE_MASK = 0x80000000;
 const textDecoder = new TextDecoder('utf-8');
 const ATLAS_USAGE =
     GPUTextureUsage.TEXTURE_BINDING |
@@ -18,7 +51,20 @@ let viewportBuffer = null, themeBuffer = null, extrasBuffer = null, clipsBuffer 
 let instanceBuffer = null, instanceCapacityBytes = 0;
 let lastInstanceCount = 0, lastBatches = [], activeFrame = 1;
 let canvasEl = null, resizeObserver = null, resizeCallback = null, frameCallback = null;
-let imageAsyncCallback = null, rafScheduled = false;
+let imageAsyncCallback = null, rafScheduled = false, rafHandle = 0;
+let lastCanvasElementId = '', lastLogicalW = 960, lastLogicalH = 640, lastDpiScale = 1;
+
+const interactiveCallbacks = {
+    onPointer: null,
+    onWheel: null,
+    onTouchOrPinch: null,
+    onKeyOrTimer: null,
+    onIme: null,
+    onClipboard: null,
+    onLifecycle: null,
+};
+const pendingEventScratch = new Uint8Array(48);
+const pendingEventView = new DataView(pendingEventScratch.buffer);
 
 const cfg = {
     initialGlyphDim: 1024, maxGlyphDim: 2048,
@@ -38,7 +84,7 @@ let nextStagingBitmapId = 1;
 const fontFamilies = new Map();
 
 // Reusable module-scoped scratch buffers (zero per-glyph / per-frame JS allocations).
-const canvases = { raster: null, rasterCtx: null, svg: null, svgCtx: null };
+const canvases = { raster: null, rasterCtx: null };
 let alphaScratch = new Uint8Array(64 * 64);
 let rgbaScratch = new Uint8Array(64 * 64 * 4);
 let uniformScratch = new Uint8Array(16320);
@@ -58,6 +104,63 @@ export function setCallbacks(onResize, onFrame) {
 
 export function setImageAsyncCallback(onImageCompleted) {
     imageAsyncCallback = onImageCompleted;
+}
+
+export function setInteractiveCallbacks(onPointer, onWheel, onTouchOrPinch, onKeyOrTimer, onIme, onClipboard, onLifecycle) {
+    Object.assign(interactiveCallbacks, { onPointer, onWheel, onTouchOrPinch, onKeyOrTimer, onIme, onClipboard, onLifecycle });
+    if (canvasEl) {
+        attachCanvasInput(canvasEl, interactiveCallbacks, pendingEventScratch, pendingEventView, isImeProxyActive, ensureImeProxyFocused, pullClipboardTextFromHost);
+        attachImeProxy(canvasEl, interactiveCallbacks, pendingEventView);
+    }
+}
+
+export function readPendingEventData(outView, byteLen) {
+    const n = Math.min(pendingEventScratch.length, byteLen | 0);
+    if (n <= 0) return 0;
+    writeToMemoryView(outView, pendingEventScratch.subarray(0, n));
+    return n;
+}
+
+export const readPendingInputUtf8 = readPendingInputUtf8Core;
+export const writeClipboardOutputUtf8 = writeClipboardOutputUtf8Core;
+export const releaseCanvasSurface = (surfaceTextureId) => releaseCanvasSurfaceCore(surfaceTextureId >>> 0);
+export const purgeCanvasSurfaces = purgeCanvasSurfacesCore;
+export const setCursor = (cursorStyle) => setCanvasCursor(cursorStyle | 0);
+export const syncImeOverlay = syncImeOverlayCore;
+export const discardImeComposition = discardImeCompositionCore;
+export const scheduleGestureTimer = scheduleGestureTimerCore;
+
+export function rasterizeCanvas2D(surfaceTextureId, physWidth, physHeight, dpiScale, encodedView, byteLen, currentFrame, outResultView) {
+    if (!gpuDevice || !group1Layout || byteLen <= 0) return false;
+    activeFrame = Math.max(activeFrame, (currentFrame >>> 0) || 1);
+    const res = rasterizeCanvas2DCore(gpuDevice, group1Layout, fontFamilies, surfaceTextureId >>> 0, physWidth | 0, physHeight | 0, dpiScale, copyFromMemoryView(encodedView, byteLen), activeFrame);
+    if (!res) return false;
+    writeImageUploadResult(outResultView, res);
+    return true;
+}
+
+export function purgeEvictableImages(aggressive) {
+    if (aggressive) {
+        for (const st of standaloneTextures.values()) st.tex.destroy();
+        standaloneTextures.clear();
+        standaloneVramBytes = 0;
+        imageShelfEntries.clear();
+        for (const s of stagedBitmaps.values()) { if (s.bitmap?.close) s.bitmap.close(); }
+        stagedBitmaps.clear();
+        imageGenerations.clear();
+        evictedImageIds.length = 0;
+        if (gpuDevice && imageShelf) resetShelfAtlas(imageShelf);
+        return;
+    }
+
+    for (const [id, entry] of standaloneTextures.entries()) {
+        if (entry.lastFrame !== activeFrame) {
+            standaloneTextures.delete(id);
+            standaloneVramBytes = Math.max(0, standaloneVramBytes - entry.bytes);
+            entry.tex.destroy();
+            evictedImageIds.push(id);
+        }
+    }
 }
 
 export function readLastAsyncImageResult(resultView) {
@@ -83,13 +186,42 @@ export function configureAtlasOptions(
 export function requestDemandFrame() {
     if (rafScheduled || !frameCallback) return;
     rafScheduled = true;
-    requestAnimationFrame(() => {
+    rafHandle = requestAnimationFrame(() => {
         rafScheduled = false;
+        rafHandle = 0;
         if (frameCallback) frameCallback();
     });
 }
 
+function cancelPendingRaf() {
+    if (rafScheduled && rafHandle) {
+        cancelAnimationFrame(rafHandle);
+    }
+    rafScheduled = false;
+    rafHandle = 0;
+}
+
 export async function initWebGpu(canvasElementId, logicalWidth, logicalHeight, dpiScale) {
+    lastCanvasElementId = canvasElementId;
+    lastLogicalW = logicalWidth;
+    lastLogicalH = logicalHeight;
+    lastDpiScale = dpiScale;
+    const ok = await initWebGpuDevice(canvasElementId, logicalWidth, logicalHeight, dpiScale);
+    if (!ok) return false;
+
+    attachCanvasInput(canvasEl, interactiveCallbacks, pendingEventScratch, pendingEventView, isImeProxyActive, ensureImeProxyFocused, pullClipboardTextFromHost);
+    attachImeProxy(canvasEl, interactiveCallbacks, pendingEventView);
+    attachLifecycle({
+        cancelRaf: cancelPendingRaf,
+        cancelGestureTimer,
+        teardownDeviceResources,
+        reinitializeDevice: () => initWebGpuDevice(lastCanvasElementId, lastLogicalW, lastLogicalH, lastDpiScale),
+        notifyLifecycle: (kind, reason) => { if (interactiveCallbacks.onLifecycle) interactiveCallbacks.onLifecycle(kind, reason); },
+    });
+    return true;
+}
+
+async function initWebGpuDevice(canvasElementId, logicalWidth, logicalHeight, dpiScale) {
     if (!navigator.gpu) { console.warn('[Ravia WebGPU] navigator.gpu unavailable.'); return false; }
     canvasEl = document.getElementById(canvasElementId);
     if (!canvasEl) { console.warn('[Ravia WebGPU] Canvas not found:', canvasElementId); return false; }
@@ -98,6 +230,7 @@ export async function initWebGpu(canvasElementId, logicalWidth, logicalHeight, d
     if (!adapter) { console.warn('[Ravia WebGPU] requestAdapter() returned null.'); return false; }
     gpuDevice = await adapter.requestDevice();
     gpuDevice.addEventListener('uncapturederror', (e) => console.error('[Ravia WebGPU]', e.error?.message || e.error));
+    attachDeviceLostHandler(gpuDevice);
 
     gpuContext = canvasEl.getContext('webgpu');
     if (!gpuContext) { console.warn('[Ravia WebGPU] webgpu context unavailable.'); return false; }
@@ -185,12 +318,15 @@ export async function initWebGpu(canvasElementId, logicalWidth, logicalHeight, d
         entries: [{ binding: 0, resource: fallbackStandaloneTex.createView() }],
     });
 
-    if (typeof ResizeObserver !== 'undefined') {
+    if (typeof ResizeObserver !== 'undefined' && !resizeObserver) {
         resizeObserver = new ResizeObserver((entries) => {
             for (const entry of entries) {
                 const dpr = window.devicePixelRatio || 1;
                 const cssW = Math.max(1, entry.contentRect.width);
                 const cssH = Math.max(1, entry.contentRect.height);
+                lastLogicalW = cssW;
+                lastLogicalH = cssH;
+                lastDpiScale = dpr;
                 resizeWebGpu(cssW, cssH, dpr);
                 if (resizeCallback) resizeCallback(cssW, cssH, dpr);
             }
@@ -506,7 +642,19 @@ export function submitFrameBatched(viewportView, themeView, extrasView, clipsVie
 }
 
 export function disposeWebGpu() {
+    disposeLifecycle();
+    cancelPendingRaf();
+    detachCanvasInput();
+    detachImeProxy();
     if (resizeObserver) { resizeObserver.disconnect(); resizeObserver = null; }
+    teardownDeviceResources();
+    resizeCallback = frameCallback = imageAsyncCallback = null;
+    interactiveCallbacks.onPointer = interactiveCallbacks.onWheel = interactiveCallbacks.onTouchOrPinch = null;
+    interactiveCallbacks.onKeyOrTimer = interactiveCallbacks.onIme = interactiveCallbacks.onClipboard = interactiveCallbacks.onLifecycle = null;
+}
+
+function teardownDeviceResources() {
+    purgeCanvasSurfacesCore();
     for (const st of standaloneTextures.values()) st.tex.destroy();
     for (const s of stagedBitmaps.values()) { if (s.bitmap?.close) s.bitmap.close(); }
     standaloneTextures.clear(); imageShelfEntries.clear(); stagedBitmaps.clear(); imageGenerations.clear();
@@ -517,8 +665,8 @@ export function disposeWebGpu() {
     glyphAtlas = emojiAtlas = imageShelf = fallbackStandaloneTex = null;
     instanceBuffer = viewportBuffer = themeBuffer = extrasBuffer = clipsBuffer = null;
     bindGroup0 = fallbackStandaloneBindGroup = gpuDevice = gpuContext = gpuPipeline = null;
+    group0Layout = group1Layout = linearSampler = null;
     lastInstanceCount = 0; lastBatches = [];
-    resizeCallback = frameCallback = imageAsyncCallback = null; rafScheduled = false;
 }
 
 // --- Internal helpers ---
@@ -567,7 +715,11 @@ function encodeAndSubmitBatchedPass(batches, totalInstances, stampFrame) {
             if (b.instanceCount === 0) continue;
             if (b.standaloneImageId !== activeStandalone) {
                 activeStandalone = b.standaloneImageId;
-                const st = activeStandalone > 0 ? standaloneTextures.get(activeStandalone) : null;
+                const st = activeStandalone > 0
+                    ? ((activeStandalone & CANVAS_SURFACE_MASK) !== 0
+                        ? getCanvasSurfaceEntry(activeStandalone)
+                        : standaloneTextures.get(activeStandalone))
+                    : null;
                 if (stampFrame && st) st.lastFrame = activeFrame;
                 pass.setBindGroup(1, st ? st.bindGroup : fallbackStandaloneBindGroup);
             }
@@ -733,100 +885,6 @@ async function decodeRasterBlobAsync(bytes) {
     const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none' }).catch(() => createImageBitmap(blob));
     return { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
 }
-
-function decodeSvgBlobAsync(bytes, targetW, targetH) {
-    return new Promise((resolve) => {
-        const url = URL.createObjectURL(new Blob([bytes], { type: 'image/svg+xml;charset=utf-8' }));
-        const img = new Image();
-        img.onload = () => {
-            URL.revokeObjectURL(url);
-            const w = Math.max(1, targetW || img.naturalWidth || 128);
-            const h = Math.max(1, targetH || img.naturalHeight || 128);
-            const ctx = ensureCanvas2d('svg', w, h, true);
-            ctx.clearRect(0, 0, w, h);
-            ctx.drawImage(img, 0, 0, w, h);
-            resolve({ source: canvases.svg, width: w, height: h, close: null });
-        };
-        img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
-        img.src = url;
-    });
-}
-
-function tryRenderSimpleSvgToCanvas(svgText, targetW, targetH) {
-    if (typeof Path2D === 'undefined') return null;
-    if (/<(defs|linearGradient|radialGradient|filter|mask|clipPath|text|image|use|style|g)\b/i.test(svgText)) return null;
-    if (/(?:^|[\s"'])(?:transform|fill-rule)\s*=/i.test(svgText)) return null;
-    let vbX = 0, vbY = 0, vbW = targetW, vbH = targetH;
-    const vbMatch = /viewBox\s*=\s*["']\s*([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)[,\s]+([-\d.]+)\s*["']/i.exec(svgText);
-    if (vbMatch) { vbX = +vbMatch[1] || 0; vbY = +vbMatch[2] || 0; vbW = +vbMatch[3] || targetW; vbH = +vbMatch[4] || targetH; }
-    if (!(vbW > 0 && vbH > 0)) return null;
-
-    const rootMatch = /<svg\b([^>]*)>/i.exec(svgText);
-    const rootAttrs = rootMatch ? rootMatch[1] : '';
-    const defaultFill = svgAttr(rootAttrs, 'fill') || '#000000';
-    const defaultStroke = svgAttr(rootAttrs, 'stroke') || 'none';
-    const defaultSw = parseFloat(svgAttr(rootAttrs, 'stroke-width') || '1') || 1;
-
-    const ctx = ensureCanvas2d('svg', targetW, targetH, true);
-    ctx.save();
-    ctx.clearRect(0, 0, targetW, targetH);
-    ctx.scale(targetW / vbW, targetH / vbH);
-    ctx.translate(-vbX, -vbY);
-
-    let drewAny = false;
-    const tagRe = /<(path|rect|circle|ellipse|line|polygon|polyline)\b([^>]*?)\/?>/gi;
-    let match;
-    while ((match = tagRe.exec(svgText)) !== null) {
-        const tag = match[1].toLowerCase(), a = match[2];
-        const fill = svgAttr(a, 'fill') || defaultFill, stroke = svgAttr(a, 'stroke') || defaultStroke;
-        const sw = parseFloat(svgAttr(a, 'stroke-width') || String(defaultSw)) || defaultSw;
-        const op = parseFloat(svgAttr(a, 'opacity') || '1');
-        ctx.globalAlpha = Number.isFinite(op) ? Math.max(0, Math.min(1, op)) : 1;
-        ctx.lineCap = svgAttr(a, 'stroke-linecap') || 'butt';
-        ctx.lineJoin = svgAttr(a, 'stroke-linejoin') || 'miter';
-
-        if (tag === 'path') {
-            const d = svgAttr(a, 'd');
-            if (d) { paintSvgShape(ctx, fill, stroke, sw, new Path2D(d)); drewAny = true; }
-        } else if (tag === 'rect') {
-            const x = svgNum(a, 'x'), y = svgNum(a, 'y'), w = svgNum(a, 'width'), h = svgNum(a, 'height'), rx = svgNum(a, 'rx');
-            ctx.beginPath();
-            if (rx > 0 && typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, rx); else ctx.rect(x, y, w, h);
-            paintSvgShape(ctx, fill, stroke, sw, null); drewAny = true;
-        } else if (tag === 'circle') {
-            ctx.beginPath(); ctx.arc(svgNum(a, 'cx'), svgNum(a, 'cy'), svgNum(a, 'r'), 0, Math.PI * 2);
-            paintSvgShape(ctx, fill, stroke, sw, null); drewAny = true;
-        } else if (tag === 'ellipse') {
-            ctx.beginPath(); ctx.ellipse(svgNum(a, 'cx'), svgNum(a, 'cy'), svgNum(a, 'rx'), svgNum(a, 'ry'), 0, 0, Math.PI * 2);
-            paintSvgShape(ctx, fill, stroke, sw, null); drewAny = true;
-        } else if (tag === 'line') {
-            ctx.beginPath(); ctx.moveTo(svgNum(a, 'x1'), svgNum(a, 'y1')); ctx.lineTo(svgNum(a, 'x2'), svgNum(a, 'y2'));
-            paintSvgShape(ctx, 'none', stroke, sw, null); drewAny = true;
-        } else if (tag === 'polygon' || tag === 'polyline') {
-            const pts = (svgAttr(a, 'points') || '').trim().split(/[\s,]+/).map(Number);
-            if (pts.length >= 4) {
-                ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
-                for (let i = 2; i + 1 < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
-                if (tag === 'polygon') ctx.closePath();
-                paintSvgShape(ctx, fill, stroke, sw, null); drewAny = true;
-            }
-        }
-    }
-    ctx.restore();
-    return drewAny ? canvases.svg : null;
-}
-
-function paintSvgShape(ctx, fill, stroke, sw, p2d) {
-    if (fill !== 'none') { ctx.fillStyle = fill; if (p2d) ctx.fill(p2d); else ctx.fill(); }
-    if (stroke !== 'none') { ctx.strokeStyle = stroke; ctx.lineWidth = sw; if (p2d) ctx.stroke(p2d); else ctx.stroke(); }
-}
-
-function svgAttr(attrs, name) {
-    const m = new RegExp(`(?:^|[\\s"'])${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(attrs);
-    return m ? m[1] : null;
-}
-
-function svgNum(attrs, name) { return parseFloat(svgAttr(attrs, name) || '0') || 0; }
 
 function applyTextCanvasSettings(ctx, fontCss, isRtl, isTabularNums) {
     ctx.font = fontCss;

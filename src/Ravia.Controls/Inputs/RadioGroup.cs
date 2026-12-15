@@ -110,6 +110,8 @@ public sealed class RadioGroup<TValue> : RaviaComponent
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, GroupKey);
         _coordinator.SetGroupRoot(rootIdx);
         b.SetAccessibilityRole(rootIdx, selfId.Value, GroupKey, AccessibilityRole.Group);
+        b.SetAccessibilityState(rootIdx, selfId.Value, GroupKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
+        b.SetFocusScope(rootIdx, selfId.Value, GroupKey, FocusScopeMode.Directional2D | FocusScopeMode.Wrap);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(rootIdx, selfId.Value, GroupKey, AriaLabel);

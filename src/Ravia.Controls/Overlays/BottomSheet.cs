@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Diagnostics;
 
 namespace Ravia.Controls;
@@ -87,6 +88,10 @@ public sealed class BottomSheet : RaviaComponent
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
     public StyleOverride Style { get; set; }
+
+    /// <summary>Optional accessible name for the bottom sheet dialog (default <c>"Bottom sheet"</c>).</summary>
+    [Parameter]
+    public string? AriaLabel { get; set; }
 
     /// <summary>Optional explicit <c>TestId</c> lookup key attached to the sheet overlay portal.</summary>
     [Parameter]
@@ -209,8 +214,15 @@ public sealed class BottomSheet : RaviaComponent
             componentId: selfId.Value,
             stableKey: PortalKey,
             interaction: InteractionFlags.None,
-            eventSlotId: ElementNode.NoEventSlot);
+            eventSlotId: Dismissible ? CloseSheetSlotId : ElementNode.NoEventSlot);
         b.RegisterLayoutSettleWaiter(selfId, portalIdx, _settledFullWidth, _settledFullHeight, PortalKey);
+        b.SetAccessibilityRole(portalIdx, selfId.Value, PortalKey, AccessibilityRole.Dialog);
+        b.SetAccessibilityLabel(
+            portalIdx,
+            selfId.Value,
+            PortalKey,
+            !string.IsNullOrEmpty(AriaLabel) ? AriaLabel : "Bottom sheet");
+        EmitDetentAccessibilityValue(ref b, portalIdx, selfId.Value, clampedIndex + 1, detents.Length);
         b.SetTestId(portalIdx, selfId.Value, PortalKey, TestId);
 
         RenderHandleBar(ref b, selfId, clampedIndex, detents.Length);
@@ -236,7 +248,7 @@ public sealed class BottomSheet : RaviaComponent
     /// <inheritdoc />
     public override void DispatchEvent(int slotId, in UiEvent e)
     {
-        if (slotId == CloseSheetSlotId && e.Kind == UiEventKind.Click)
+        if (slotId == CloseSheetSlotId && e.Kind is UiEventKind.Click or UiEventKind.Close)
         {
             if (Dismissible)
             {
@@ -358,6 +370,45 @@ public sealed class BottomSheet : RaviaComponent
                 StateHasChanged();
                 break;
 
+            case UiEventKind.KeyDown:
+                KeyCode key = (KeyCode)e.KeyCode;
+                if (key == KeyCode.Up)
+                {
+                    int cur = Math.Clamp(DetentIndex, 0, d.Length - 1);
+                    if (cur + 1 < d.Length)
+                    {
+                        DetentIndexChanged.Invoke(cur + 1);
+                        StateHasChanged();
+                    }
+                }
+                else if (key == KeyCode.Down)
+                {
+                    int cur = Math.Clamp(DetentIndex, 0, d.Length - 1);
+                    if (cur > 0)
+                    {
+                        DetentIndexChanged.Invoke(cur - 1);
+                        StateHasChanged();
+                    }
+                    else if (Dismissible)
+                    {
+                        _springInitialized = false;
+                        _isDragging = false;
+                        _justReleasedDrag = false;
+                        IsVisibleChanged.Invoke(false);
+                        StateHasChanged();
+                    }
+                }
+                else if (key == KeyCode.Escape && Dismissible)
+                {
+                    _springInitialized = false;
+                    _isDragging = false;
+                    _justReleasedDrag = false;
+                    IsVisibleChanged.Invoke(false);
+                    StateHasChanged();
+                }
+
+                break;
+
             case UiEventKind.PointerCancel:
                 if (!_isDragging)
                 {
@@ -371,6 +422,41 @@ public sealed class BottomSheet : RaviaComponent
                 StateHasChanged();
                 break;
         }
+    }
+
+    private static void EmitDetentAccessibilityValue(
+        scoped ref FrameBuilder b,
+        uint portalIdx,
+        uint componentId,
+        int oneBasedDetent,
+        int totalDetents)
+    {
+        Span<byte> buf = stackalloc byte[32];
+        int pos = 0;
+        ReadOnlySpan<byte> prefix = "Detent "u8;
+        prefix.CopyTo(buf);
+        pos += prefix.Length;
+        if (!Utf8Formatter.TryFormat(oneBasedDetent, buf[pos..], out int written))
+        {
+            return;
+        }
+
+        pos += written;
+        ReadOnlySpan<byte> sep = " of "u8;
+        if (pos + sep.Length > buf.Length)
+        {
+            return;
+        }
+
+        sep.CopyTo(buf[pos..]);
+        pos += sep.Length;
+        if (!Utf8Formatter.TryFormat(totalDetents, buf[pos..], out written))
+        {
+            return;
+        }
+
+        pos += written;
+        b.SetAccessibilityValue(portalIdx, componentId, PortalKey, buf[..pos]);
     }
 
     private void RenderHandleBar(scoped ref FrameBuilder b, ComponentId selfId, int currentIndex, int detentCount)
@@ -390,7 +476,7 @@ public sealed class BottomSheet : RaviaComponent
             in barStyle,
             selfId.Value,
             HandleKey,
-            InteractionFlags.PointerCapture | InteractionFlags.PointerMove | InteractionFlags.Hoverable,
+            InteractionFlags.PointerCapture | InteractionFlags.PointerMove | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.KeyInput,
             DragSlotId);
         b.SetAccessibilityLabel(handleIdx, selfId.Value, HandleKey, "Sheet drag handle");
 

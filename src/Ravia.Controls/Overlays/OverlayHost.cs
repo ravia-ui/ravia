@@ -17,6 +17,8 @@ public sealed partial class OverlayHost : RaviaComponent
     private const uint BackdropKeySalt = 0x4F56_4244u; // 'OVBD'
     private const uint CloseBtnKeySalt = 0x4F56_434Cu; // 'OVCL'
     private const uint SheetDragKeySalt = 0x4F56_5344u; // 'OVSD'
+    private const uint PanelKeySalt = 0x4F56_504Eu; // 'OVPN'
+    private const uint TitleKeySalt = 0x4F56_544Cu; // 'OVTL'
 
     private const ushort ModalCloseSlotId = 1;
     private const ushort BackdropClickSlotId = 2;
@@ -323,13 +325,13 @@ public sealed partial class OverlayHost : RaviaComponent
         }
         else
         {
-            RenderCenteredDialogPanel(ref b, selfId, entry);
+            RenderCenteredDialogPanel(ref b, selfId, entry, isClosing);
         }
 
         b.CloseBox();
     }
 
-    private void RenderCenteredDialogPanel(scoped ref FrameBuilder b, ComponentId selfId, OverlayEntry entry)
+    private void RenderCenteredDialogPanel(scoped ref FrameBuilder b, ComponentId selfId, OverlayEntry entry, bool isClosing)
     {
         float maxW = entry.IsSheet
             ? (float.IsFinite(entry.SheetOptions.MaxDialogWidth) && entry.SheetOptions.MaxDialogWidth > 200f ? entry.SheetOptions.MaxDialogWidth : 520f)
@@ -361,7 +363,19 @@ public sealed partial class OverlayHost : RaviaComponent
             }
         }
 
-        _ = b.OpenBox(in panelStyle);
+        uint panelKey = RaviaKeys.Combine(PanelKeySalt, entry.Id);
+        uint panelIdx = b.OpenBox(in panelStyle, selfId.Value, panelKey);
+        b.SetAccessibilityRole(panelIdx, selfId.Value, panelKey, AccessibilityRole.Dialog);
+        b.SetAccessibilityLabel(
+            panelIdx,
+            selfId.Value,
+            panelKey,
+            !string.IsNullOrEmpty(entry.Title) ? entry.Title : "Dialog");
+        b.SetAccessibilityState(
+            panelIdx,
+            selfId.Value,
+            panelKey,
+            isClosing ? AccessibilityStates.None : AccessibilityStates.Modal);
 
         bool showClose = entry.Dismissible && (entry.IsSheet || entry.DialogOptions.ShowCloseButton);
         if (!string.IsNullOrEmpty(entry.Title))
@@ -399,7 +413,11 @@ public sealed partial class OverlayHost : RaviaComponent
             FlexShrink = 1f,
             MinWidth = Dimension.Px(0f),
         };
-        _ = b.Text(in titleStyle, $"{title}");
+        uint titleKey = RaviaKeys.Combine(TitleKeySalt, entry.Id);
+        uint titleIdx = b.Text(in titleStyle, $"{title}", selfId.Value, titleKey);
+        b.SetAccessibilityRole(titleIdx, selfId.Value, titleKey, AccessibilityRole.Heading);
+        b.SetAccessibilityState(titleIdx, selfId.Value, titleKey, AccessibilityStates.None, headingLevel: 2);
+        b.SetAccessibilityLabel(titleIdx, selfId.Value, titleKey, title);
 
         if (showCloseButton)
         {

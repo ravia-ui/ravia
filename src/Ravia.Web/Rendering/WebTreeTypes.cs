@@ -95,6 +95,15 @@ public enum WebNodeKind : byte
 
     /// <summary>Semantic hyperlink anchor (<c>&lt;a href="..."&gt;</c>).</summary>
     Anchor = 19,
+
+    /// <summary>Native Top-Layer modal or non-modal dialog (<c>&lt;dialog&gt;</c>).</summary>
+    Dialog = 20,
+
+    /// <summary>Native Top-Layer bottom sheet dialog (<c>&lt;dialog class="ravia-bottom-sheet ..."&gt;</c>).</summary>
+    BottomSheet = 21,
+
+    /// <summary>Explicit inline line break (<c>&lt;br /&gt;</c>) inside <c>&lt;RichText&gt;</c>.</summary>
+    LineBreak = 22,
 }
 
 /// <summary>UTF-8 byte slice offset and length inside a <see cref="WebNodeTree"/> slab.</summary>
@@ -174,6 +183,168 @@ public enum WebNodeFlags : ushort
 
     /// <summary>Anchor participates in same-origin SPA History interception (<c>data-ravia-link="1"</c>).</summary>
     AnchorSpaLink = 1 << 12,
+
+    /// <summary>Overlay dismisses on outside click / light-dismiss (<c>popover="auto"</c> or backdrop click).</summary>
+    OverlayDismissOnOutsideClick = 1 << 13,
+
+    /// <summary>Overlay renders as a modal Top-Layer dialog (<c>&lt;dialog&gt;.showModal()</c>, <c>aria-modal="true"</c>).</summary>
+    OverlayModal = 1 << 14,
+
+    /// <summary>Overlay or focus-scope traps keyboard <c>Tab</c> traversal inside its subtree.</summary>
+    OverlayTrapFocus = 1 << 15,
+}
+
+/// <summary>
+/// Explicit browser event-listener opt-in bitmask encoded onto <c>data-ravia-ev</c> so idle pages
+/// maintain 0.0% idle CPU and 120 Hz passive compositor scrolling until a handler is mounted.
+/// </summary>
+[Flags]
+public enum WebEventMask : ushort
+{
+    /// <summary>No explicit event listeners requested.</summary>
+    None = 0,
+
+    /// <summary>Click activation listener.</summary>
+    Click = 1 << 0,
+
+    /// <summary>Pointer press listener (<c>pointerdown</c>).</summary>
+    PointerDown = 1 << 1,
+
+    /// <summary>Pointer move listener (<c>pointermove</c>, ref-counted on root).</summary>
+    PointerMove = 1 << 2,
+
+    /// <summary>Pointer release listener (<c>pointerup</c>).</summary>
+    PointerUp = 1 << 3,
+
+    /// <summary>Pointer cancellation listener (<c>pointercancel</c>).</summary>
+    PointerCancel = 1 << 4,
+
+    /// <summary>Focus-in listener (<c>focusin</c>).</summary>
+    Focus = 1 << 5,
+
+    /// <summary>Focus-out / blur listener (<c>focusout</c>).</summary>
+    Blur = 1 << 6,
+
+    /// <summary>Key-down listener (<c>keydown</c>).</summary>
+    KeyDown = 1 << 7,
+
+    /// <summary>Key-up listener (<c>keyup</c>).</summary>
+    KeyUp = 1 << 8,
+
+    /// <summary>Wheel listener (<c>wheel</c>, ref-counted non-passive on root).</summary>
+    Wheel = 1 << 9,
+
+    /// <summary>Context-menu listener (<c>contextmenu</c>).</summary>
+    ContextMenu = 1 << 10,
+
+    /// <summary>Overlay dismissal listener (<see cref="UiEventKind.Close"/>).</summary>
+    Close = 1 << 11,
+
+    /// <summary>HTML5 draggable source (<c>draggable="true"</c>, <c>data-ravia-draggable="1"</c>).</summary>
+    Draggable = 1 << 12,
+
+    /// <summary>HTML5 drop target (<c>data-ravia-droptarget="1"</c>).</summary>
+    DropTarget = 1 << 13,
+
+    /// <summary>DOM scroll container synchronized with <see cref="ScrollStateTable"/> (<c>data-ravia-scroll="1"</c>).</summary>
+    ScrollSync = 1 << 14,
+
+    /// <summary>DOM element whose measured bounding box feeds a <see cref="ComponentHost"/> layout settle waiter (<c>data-ravia-measure="1"</c>).</summary>
+    LayoutMeasure = 1 << 15,
+}
+
+/// <summary>
+/// Zero-GC live browser viewport snapshot pushed from <c>ResizeObserver</c>, DPR <c>matchMedia</c>,
+/// pointer modality queries, and CSS safe-area probes into <see cref="RaviaWebHost.UpdateViewport(in WebViewportSnapshot)"/>.
+/// </summary>
+public readonly struct WebViewportSnapshot : IEquatable<WebViewportSnapshot>
+{
+    /// <summary>Default desktop logical viewport (<c>1280×720 @ 1.0x</c>, pointer modality, zero safe area).</summary>
+    public static readonly WebViewportSnapshot Default = new(1280f, 720f, 1f, InputModality.Pointer, SafeAreaInsets.Zero);
+
+    /// <summary>Logical viewport width in CSS pixels (&gt;= 1).</summary>
+    public readonly float LogicalWidth;
+
+    /// <summary>Logical viewport height in CSS pixels (&gt;= 1).</summary>
+    public readonly float LogicalHeight;
+
+    /// <summary>Browser <c>window.devicePixelRatio</c> backing scale factor (&gt; 0).</summary>
+    public readonly float DpiScale;
+
+    /// <summary>Active primary input modality (<see cref="InputModality.Pointer"/> or <see cref="InputModality.Touch"/>).</summary>
+    public readonly InputModality InputModality;
+
+    /// <summary>Resolved logical CSS <c>env(safe-area-inset-*)</c> insets.</summary>
+    public readonly SafeAreaInsets SafeArea;
+
+    /// <summary>Creates a sanitized <see cref="WebViewportSnapshot"/> (0 B GC).</summary>
+    public WebViewportSnapshot(
+        float logicalWidth,
+        float logicalHeight,
+        float dpiScale = 1f,
+        InputModality inputModality = InputModality.Pointer,
+        SafeAreaInsets safeArea = default)
+    {
+        LogicalWidth = float.IsFinite(logicalWidth) && logicalWidth >= 1f ? logicalWidth : 1f;
+        LogicalHeight = float.IsFinite(logicalHeight) && logicalHeight >= 1f ? logicalHeight : 1f;
+        DpiScale = float.IsFinite(dpiScale) && dpiScale > 0f ? dpiScale : 1f;
+        InputModality = inputModality;
+        SafeArea = SafeAreaInsets.Sanitize(safeArea.Top, safeArea.Right, safeArea.Bottom, safeArea.Left, safeArea.KeyboardBottom);
+    }
+
+    /// <summary>Converts this snapshot's logical dimensions into a root <see cref="LayoutBox"/>.</summary>
+    public LayoutBox ToLayoutBox() => new(0f, 0f, LogicalWidth, LogicalHeight, LogicalWidth, LogicalHeight);
+
+    /// <summary>Computes the cascaded <see cref="ViewportInfo"/> for this snapshot (0 B GC).</summary>
+    public ViewportInfo ToViewportInfo() =>
+        ViewportInfo.Create(LogicalWidth, LogicalHeight, DpiScale, in SafeArea, InputModality);
+
+    /// <inheritdoc />
+    public bool Equals(WebViewportSnapshot other) =>
+        MathF.Abs(LogicalWidth - other.LogicalWidth) <= 0.01f &&
+        MathF.Abs(LogicalHeight - other.LogicalHeight) <= 0.01f &&
+        MathF.Round(DpiScale * 1000f).Equals(MathF.Round(other.DpiScale * 1000f)) &&
+        InputModality == other.InputModality &&
+        SafeArea.ApproximatelyEquals(in other.SafeArea);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is WebViewportSnapshot other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(
+        MathF.Round(LogicalWidth * 100f),
+        MathF.Round(LogicalHeight * 100f),
+        MathF.Round(DpiScale * 1000f),
+        InputModality,
+        SafeArea);
+
+    /// <summary>Equality operator.</summary>
+    public static bool operator ==(WebViewportSnapshot left, WebViewportSnapshot right) => left.Equals(right);
+
+    /// <summary>Inequality operator.</summary>
+    public static bool operator !=(WebViewportSnapshot left, WebViewportSnapshot right) => !left.Equals(right);
+}
+
+/// <summary>HTML5 drag-and-drop lifecycle event kind routed into <see cref="RaviaWebHost.DispatchDragEvent"/>.</summary>
+public enum WebDragEventKind : byte
+{
+    /// <summary>HTML5 <c>dragstart</c> fired on a <c>&lt;Draggable&gt;</c> element.</summary>
+    DragStart = 0,
+
+    /// <summary>HTML5 <c>dragover</c> fired over a <c>&lt;DropTarget&gt;</c> element.</summary>
+    DragOver = 1,
+
+    /// <summary>HTML5 <c>dragleave</c> fired leaving a <c>&lt;DropTarget&gt;</c> element.</summary>
+    DragLeave = 2,
+
+    /// <summary>HTML5 <c>drop</c> fired onto an accepting <c>&lt;DropTarget&gt;</c> element.</summary>
+    Drop = 3,
+
+    /// <summary>HTML5 <c>dragend</c> fired on the <c>&lt;Draggable&gt;</c> source element.</summary>
+    DragEnd = 4,
+
+    /// <summary>Cancelled drag session (e.g., <c>Escape</c> or lost window focus).</summary>
+    DragCancel = 5,
 }
 
 /// <summary>Flat value-type node stored in <see cref="WebNodeTree"/> (zero managed references).</summary>
@@ -181,6 +352,9 @@ public struct WebNode
 {
     /// <summary>Sentinel index denoting no parent, child, or sibling.</summary>
     public const int NoneIndex = -1;
+
+    /// <summary>Sentinel <see cref="TabIndex"/> value indicating the <c>tabindex</c> attribute should be omitted.</summary>
+    public const short DefaultTabIndex = -2;
 
     /// <summary>Semantic HTML node kind.</summary>
     public WebNodeKind Kind;
@@ -247,6 +421,75 @@ public struct WebNode
 
     /// <summary>64-bit content hash for declarative media/map change detection (e.g. <c>SyncMap</c>).</summary>
     public ulong DeclarativeHash;
+
+    /// <summary>Explicit browser event delegation mask encoded on <c>data-ravia-ev</c>.</summary>
+    public WebEventMask EventMask;
+
+    /// <summary>True when <see cref="SemanticRole"/> was explicitly assigned on this node.</summary>
+    public bool HasSemanticRole;
+
+    /// <summary>Explicit Accessibility v2 role override projected to WAI-ARIA <c>role</c>.</summary>
+    public AccessibilityRole SemanticRole;
+
+    /// <summary>Explicit Accessibility v2 state flags projected to WAI-ARIA <c>aria-*</c> attributes.</summary>
+    public AccessibilityStates SemanticStates;
+
+    /// <summary>Explicit heading level (<c>1..6</c>) for <see cref="AccessibilityRole.Heading"/> (<c>0</c> = none).</summary>
+    public byte HeadingLevel;
+
+    /// <summary>True when <see cref="TabIndex"/> should be emitted as an explicit HTML <c>tabindex</c> attribute.</summary>
+    public bool HasTabIndex;
+
+    /// <summary>Explicit HTML <c>tabindex</c> value when <see cref="HasTabIndex"/> is <c>true</c>.</summary>
+    public short TabIndex;
+
+    /// <summary>Optional custom WAI-ARIA <c>role</c> UTF-8 slice overriding <see cref="SemanticRole"/>.</summary>
+    public WebUtf8Slice CustomRoleUtf8;
+
+    /// <summary>Optional WAI-ARIA <c>aria-valuetext</c> / numeric fallback UTF-8 slice.</summary>
+    public WebUtf8Slice AriaValueUtf8;
+
+    /// <summary>True when numeric ARIA range attributes (<c>aria-valuemin</c>/<c>max</c>/<c>now</c>) are attached.</summary>
+    public bool HasAriaRange;
+
+    /// <summary>Minimum value for <c>aria-valuemin</c> when <see cref="HasAriaRange"/> is <c>true</c>.</summary>
+    public float AriaValueMin;
+
+    /// <summary>Maximum value for <c>aria-valuemax</c> when <see cref="HasAriaRange"/> is <c>true</c>.</summary>
+    public float AriaValueMax;
+
+    /// <summary>Current value for <c>aria-valuenow</c> (<see cref="float.NaN"/> = indeterminate / omit attribute).</summary>
+    public float AriaValueNow;
+
+    /// <summary>Explicit <c>aria-orientation</c> (<c>0</c>=none, <c>1</c>=horizontal, <c>2</c>=vertical).</summary>
+    public byte AriaOrientation;
+
+    /// <summary>Optional <c>aria-haspopup</c> UTF-8 token (e.g., <c>"menu"</c>, <c>"listbox"</c>, <c>"dialog"</c>).</summary>
+    public WebUtf8Slice AriaHasPopupUtf8;
+
+    /// <summary>Optional <c>aria-controls</c> UTF-8 element identifier.</summary>
+    public WebUtf8Slice AriaControlsUtf8;
+
+    /// <summary>True when <see cref="TableInfo"/> carries table/cell WAI-ARIA metadata.</summary>
+    public bool HasTableInfo;
+
+    /// <summary>Table/cell metadata projected to 1-based <c>aria-rowindex</c>/<c>colindex</c>/<c>rowcount</c>/<c>colcount</c>/<c>rowspan</c>/<c>colspan</c>.</summary>
+    public AccessibilityTableCellInfo TableInfo;
+
+    /// <summary>True when a programmatic scroll offset should be pushed to the browser via <see cref="WebDomPatchOp.SetScrollOffset"/>.</summary>
+    public bool HasProgrammaticScroll;
+
+    /// <summary>Target programmatic horizontal scroll offset in logical pixels.</summary>
+    public float ProgrammaticScrollX;
+
+    /// <summary>Target programmatic vertical scroll offset in logical pixels.</summary>
+    public float ProgrammaticScrollY;
+
+    /// <summary>True when the element should carry <c>aria-hidden="true"</c> (e.g., virtualization spacers).</summary>
+    public bool AriaHidden;
+
+    /// <summary>True when <see cref="EventMask"/> was explicitly assigned (including <see cref="WebEventMask.None"/> -> <c>data-ravia-ev="0"</c>).</summary>
+    public bool HasEventMask;
 }
 
 /// <summary>Binary DOM patch opcode transmitted across the zero-GC <c>MemoryView</c> boundary.</summary>
@@ -290,6 +533,29 @@ public enum WebDomPatchOp : byte
 
     /// <summary>Removes a named DOM attribute (e.g., <c>aria-current</c>, <c>aria-disabled</c>, <c>tabindex</c>).</summary>
     RemoveAttr = 13,
+
+    /// <summary>
+    /// Updates root <c>data-ravia-theme</c>, <c>data-ravia-reduced-motion</c>, <c>data-ravia-reduced-transparency</c>,
+    /// <c>data-ravia-high-contrast</c>, and <c>data-ravia-invert-colors</c> in O(1) via 5-bit <c>flags</c>.
+    /// </summary>
+    SetEnvironmentPrefs = 14,
+
+    /// <summary>
+    /// Synchronizes Top-Layer overlay open/modal/dismissible/trap-focus state and anchor metadata
+    /// (<c>p1</c> = anchor CSS variable or empty, <c>p2</c> = <c>placement|offsetPx</c> ASCII bytes).
+    /// </summary>
+    SyncOverlay = 15,
+
+    /// <summary>
+    /// Synchronizes a programmatic scroll offset on a DOM scroll container (<c>p1</c> = ASCII <c>"scrollLeft|scrollTop"</c>).
+    /// </summary>
+    SetScrollOffset = 16,
+
+    /// <summary>
+    /// Synchronizes a binary v1 2D <c>&lt;Canvas&gt;</c> draw-list command stream onto a native HTML <c>&lt;canvas&gt;</c>
+    /// (<c>p1</c> = raw binary bytes, emitted strictly when content hash changes).
+    /// </summary>
+    SyncCanvas = 17,
 }
 
 /// <summary>Decoded view of a single DOM patch emitted by <see cref="WebTreeDiffer"/>.</summary>
@@ -331,6 +597,21 @@ public readonly struct WebInputEvent
     /// <summary>Optional modifier flags.</summary>
     public readonly byte Modifiers;
 
+    /// <summary>Optional horizontal wheel/scroll delta in logical pixels.</summary>
+    public readonly float ScrollDeltaX;
+
+    /// <summary>Optional vertical wheel/scroll delta in logical pixels.</summary>
+    public readonly float ScrollDeltaY;
+
+    /// <summary>Optional horizontal incremental movement delta in logical pixels.</summary>
+    public readonly float DeltaX;
+
+    /// <summary>Optional vertical incremental movement delta in logical pixels.</summary>
+    public readonly float DeltaY;
+
+    /// <summary>True when a key-down originated from OS key repeat (or a drag/gesture ended cancelled).</summary>
+    public readonly bool IsRepeat;
+
     /// <summary>Creates a <see cref="WebInputEvent"/>.</summary>
     public WebInputEvent(
         uint componentId,
@@ -340,7 +621,12 @@ public readonly struct WebInputEvent
         float pointerX = 0f,
         float pointerY = 0f,
         ushort keyCode = 0,
-        byte modifiers = 0)
+        byte modifiers = 0,
+        float scrollDeltaX = 0f,
+        float scrollDeltaY = 0f,
+        float deltaX = 0f,
+        float deltaY = 0f,
+        bool isRepeat = false)
     {
         ComponentId = componentId;
         StableKey = stableKey;
@@ -350,6 +636,11 @@ public readonly struct WebInputEvent
         PointerY = pointerY;
         KeyCode = keyCode;
         Modifiers = modifiers;
+        ScrollDeltaX = scrollDeltaX;
+        ScrollDeltaY = scrollDeltaY;
+        DeltaX = deltaX;
+        DeltaY = deltaY;
+        IsRepeat = isRepeat;
     }
 }
 

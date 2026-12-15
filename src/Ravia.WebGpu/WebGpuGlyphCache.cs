@@ -289,7 +289,7 @@ public sealed class WebGpuGlyphCache
         v1 = (entry.TexY + entry.HeightPx) * invH;
     }
 
-    /// <summary>Clears all cached entries (e.g., on host disposal or explicit reset).</summary>
+    /// <summary>Clears all cached entries and resets atlas dimensions/generations to initial defaults (e.g., on device loss or disposal).</summary>
     public void Clear()
     {
         _lookup.Clear();
@@ -297,6 +297,12 @@ public sealed class WebGpuGlyphCache
         _freeTop = 0;
         _nextUnusedSlot = 0;
         _count = 0;
+        _glyphAtlasWidthPx = _options.EffectiveInitialGlyphDim;
+        _glyphAtlasHeightPx = _options.EffectiveInitialGlyphDim;
+        _emojiAtlasWidthPx = _options.EffectiveInitialEmojiDim;
+        _emojiAtlasHeightPx = _options.EffectiveInitialEmojiDim;
+        _glyphGeneration = 1u;
+        _emojiGeneration = 1u;
     }
 
     private bool UpdateAtlasState(bool isColorEmoji, in WebGpuGlyphMetrics metrics)

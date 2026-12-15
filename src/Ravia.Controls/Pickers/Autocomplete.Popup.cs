@@ -243,6 +243,11 @@ public sealed partial class Autocomplete<TItem>
             OptionSlotId);
         string text = GetItemText(item);
         b.SetAccessibilityLabel(rowIdx, selfId.Value, key, text);
+        b.SetAccessibilityState(
+            rowIdx,
+            selfId.Value,
+            key,
+            (isSelected || highlighted) ? AccessibilityStates.Selected : AccessibilityStates.None);
 
         if (ItemTemplate.HasValue)
         {
@@ -379,6 +384,8 @@ public sealed partial class Autocomplete<TItem>
         DebounceMs = DebounceMs,
         MinQueryLength = MinQueryLength,
         Clearable = Clearable && ResolveHasValue(),
+        HasSelectedValue = ResolveHasValue(),
+        SelectedValue = Value,
     };
 
     private void OpenAdaptiveSheet()
@@ -490,6 +497,12 @@ internal sealed class AutocompleteSheetModal<TItem> : RaviaModalComponent<Autoco
 
     [Parameter]
     public bool Clearable { get; set; }
+
+    [Parameter]
+    public bool HasSelectedValue { get; set; }
+
+    [Parameter]
+    public TItem? SelectedValue { get; set; }
 
     public override void OnUnmount()
     {
@@ -724,6 +737,8 @@ internal sealed class AutocompleteSheetModal<TItem> : RaviaModalComponent<Autoco
 
         uint key = OptionKeySalt ^ (uint)(srcIdx + 1);
         bool hovered = b.IsHovered(selfId.Value, key);
+        bool isSelected = HasSelectedValue && EqualityComparer<TItem>.Default.Equals(item, SelectedValue);
+        bool highlighted = isSelected || hovered || b.IsFocused(selfId.Value, key);
         Style rowStyle = global::Ravia.Style.Default with
         {
             Width = Dimension.Percent(100f),
@@ -732,12 +747,13 @@ internal sealed class AutocompleteSheetModal<TItem> : RaviaModalComponent<Autoco
             AlignItems = AlignItems.Center,
             Padding = new Edges(8f, 12f, 8f, 12f),
             BorderRadius = Corners.All(8f),
-            Background = ColorToken.FromTheme(hovered ? ThemeColorId.SurfaceHover : ThemeColorId.Transparent),
+            Background = ColorToken.FromTheme(hovered ? ThemeColorId.SurfaceHover : (isSelected ? ThemeColorId.AccentMuted : ThemeColorId.Transparent)),
             Flags = StyleFlags.RoleButton,
         };
         uint rowIdx = b.OpenBox(in rowStyle, selfId.Value, key, InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple, OptionSlotId);
         string text = GetText(item);
         b.SetAccessibilityLabel(rowIdx, selfId.Value, key, text);
+        b.SetAccessibilityState(rowIdx, selfId.Value, key, highlighted ? AccessibilityStates.Selected : AccessibilityStates.None);
 
         if (ItemTemplate.HasValue)
         {

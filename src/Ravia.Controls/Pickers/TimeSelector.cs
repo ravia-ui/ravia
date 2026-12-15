@@ -235,6 +235,7 @@ public sealed class TimeSelector : RaviaComponent
             uint periodIdx = b.OpenBox(in periodStyle, selfId.Value, PeriodKey, pFlags, Disabled ? ElementNode.NoEventSlot : PeriodSlotId);
             b.SetAccessibilityLabel(periodIdx, selfId.Value, PeriodKey, "Toggle AM or PM");
             b.SetAccessibilityValue(periodIdx, selfId.Value, PeriodKey, isPm ? "PM"u8 : "AM"u8);
+            b.SetAccessibilityState(periodIdx, selfId.Value, PeriodKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
             Style pTxt = global::Ravia.Style.Default with
             {
                 FontSize = 14f,
@@ -762,6 +763,7 @@ public sealed class TimeSelector : RaviaComponent
         b.SetAccessibilityRole(spinIdx, selfId.Value, spinKey, AccessibilityRole.SpinButton);
         b.SetAccessibilityLabel(spinIdx, selfId.Value, spinKey, spinLabel);
         b.SetAccessibilityValue(spinIdx, selfId.Value, spinKey, a11yValueUtf8);
+        b.SetAccessibilityState(spinIdx, selfId.Value, spinKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
 
         Style valTxt = global::Ravia.Style.Default with
         {
@@ -809,6 +811,7 @@ public sealed class TimeSelector : RaviaComponent
 
         uint idx = b.OpenBox(in btnStyle, selfId.Value, key, flags, Disabled ? ElementNode.NoEventSlot : slotId);
         b.SetAccessibilityLabel(idx, selfId.Value, key, ariaLabel);
+        b.SetAccessibilityState(idx, selfId.Value, key, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         Style ic = global::Ravia.Style.Default with
         {
             Width = Dimension.Px(16f),

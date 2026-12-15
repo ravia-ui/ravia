@@ -49,6 +49,13 @@ public sealed class ConfirmDialog : RaviaModalComponent<bool>
             Width = Dimension.Percent(100f),
         };
         uint bodyIdx = b.OpenBox(in bodyStyle, selfId.Value, BodyKey);
+        b.SetAccessibilityRole(bodyIdx, selfId.Value, BodyKey, AccessibilityRole.Group);
+        string? bodyLabel = !string.IsNullOrEmpty(opts.Title) ? opts.Title : opts.Message;
+        if (!string.IsNullOrEmpty(bodyLabel))
+        {
+            b.SetAccessibilityLabel(bodyIdx, selfId.Value, BodyKey, bodyLabel);
+        }
+
         b.SetTestId(bodyIdx, selfId.Value, BodyKey, TestId);
 
         Style msgStyle = global::Ravia.Style.Default with

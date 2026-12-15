@@ -3,13 +3,9 @@ namespace Ravia.WebGpu;
 public sealed unsafe partial class WebGpuInstanceEmitter
 {
     private void EmitShadow(
-        float px, float py, float pw, float ph,
-        float rTL, float rTR, float rBR, float rBL,
-        float offX, float offY, float blur, float spread,
-        ColorToken color,
-        float clipX, float clipY, float clipW, float clipH,
-        uint roundedClipSlot,
-        uint packedFx)
+        float px, float py, float pw, float ph, float rTL, float rTR, float rBR, float rBL,
+        float offX, float offY, float blur, float spread, ColorToken color,
+        float clipX, float clipY, float clipW, float clipH, uint roundedClipSlot, uint packedFx)
     {
         EmitInstance(new WebGpuPrimitiveInstance
         {
@@ -29,29 +25,17 @@ public sealed unsafe partial class WebGpuInstanceEmitter
             Param1 = offY,
             Param2 = blur,
             Param3 = spread,
-            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(
-                WebGpuPrimitiveInstance.KindShadow,
-                PaletteSlot(color),
-                WebGpuPrimitiveInstance.LiteralPaletteSentinel,
-                tierOrGradSlot: 0u,
-                roundedClipSlot: roundedClipSlot),
+            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(WebGpuPrimitiveInstance.KindShadow, PaletteSlot(color), WebGpuPrimitiveInstance.LiteralPaletteSentinel, 0u, roundedClipSlot),
             PackedFillColor = color.LiteralRgba8,
-            PackedBorderColor = 0u,
             PackedEffects = packedFx,
         }, standaloneImageId: 0u);
     }
 
     private void EmitQuadChrome(
-        float px, float py, float pw, float ph,
-        float rTL, float rTR, float rBR, float rBL,
-        ColorToken fill,
-        ColorToken border,
-        uint gradientSlot,
-        float bTop, float bRight, float bBottom, float bLeft,
-        bool isAsymmetric,
-        float clipX, float clipY, float clipW, float clipH,
-        uint roundedClipSlot,
-        uint packedFx)
+        float px, float py, float pw, float ph, float rTL, float rTR, float rBR, float rBL,
+        ColorToken fill, ColorToken border, uint gradientSlot,
+        float bTop, float bRight, float bBottom, float bLeft, bool isAsymmetric,
+        float clipX, float clipY, float clipW, float clipH, uint roundedClipSlot, uint packedFx)
     {
         uint kind = isAsymmetric ? WebGpuPrimitiveInstance.KindQuadAsymmetric : WebGpuPrimitiveInstance.KindQuad;
         EmitInstance(new WebGpuPrimitiveInstance
@@ -72,12 +56,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
             Param1 = isAsymmetric ? bRight : 0f,
             Param2 = isAsymmetric ? bBottom : 0f,
             Param3 = isAsymmetric ? bLeft : 0f,
-            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(
-                kind,
-                PaletteSlot(fill),
-                PaletteSlot(border),
-                tierOrGradSlot: gradientSlot,
-                roundedClipSlot: roundedClipSlot),
+            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(kind, PaletteSlot(fill), PaletteSlot(border), gradientSlot, roundedClipSlot),
             PackedFillColor = fill.LiteralRgba8,
             PackedBorderColor = border.LiteralRgba8,
             PackedEffects = packedFx,
@@ -86,18 +65,315 @@ public sealed unsafe partial class WebGpuInstanceEmitter
 
     private void EmitCanvasCommands(
         in FramePacket packet,
+        in ThemePalette palette,
+        ElementNode* node,
+        in LayoutBox box,
+        in Transform2D world,
         uint cmdStart,
         uint cmdCount,
-        float originX,
-        float originY,
+        bool isRichCanvas,
+        bool seedSolidBg,
+        ColorToken seededBgToken,
+        float nodePx, float nodePy, float nodePw, float nodePh,
+        float nodeRtl, float nodeRtr, float nodeRbr, float nodeRbl,
         float dpi,
         float baseClipX,
         float baseClipY,
         float baseClipW,
         float baseClipH,
         uint baseRoundedClipSlot,
-        uint packedFx)
+        uint packedFx,
+        WebGpuImageTable? images,
+        WebGpuCanvasSurfaceCache? canvasSurfaces,
+        uint currentFrame)
     {
+        if (isRichCanvas && canvasSurfaces is not null && nodePw > 0f && nodePh > 0f)
+        {
+            EmitRichCanvasHybrid(
+                in packet,
+                in palette,
+                node,
+                in box,
+                in world,
+                cmdStart,
+                cmdCount,
+                seedSolidBg,
+                seededBgToken,
+                nodePx, nodePy, nodePw, nodePh,
+                nodeRtl, nodeRtr, nodeRbr, nodeRbl,
+                dpi,
+                baseClipX, baseClipY, baseClipW, baseClipH,
+                baseRoundedClipSlot,
+                packedFx,
+                images,
+                canvasSurfaces,
+                currentFrame);
+            return;
+        }
+
+        EmitCanvasDirectFastPath(
+            in packet,
+            in box,
+            in world,
+            cmdStart,
+            cmdCount,
+            dpi,
+            baseClipX, baseClipY, baseClipW, baseClipH,
+            baseRoundedClipSlot,
+            packedFx,
+            images,
+            currentFrame);
+    }
+
+    private void EmitRichCanvasHybrid(
+        in FramePacket packet,
+        in ThemePalette palette,
+        ElementNode* node,
+        in LayoutBox box,
+        in Transform2D world,
+        uint cmdStart,
+        uint cmdCount,
+        bool seedSolidBg,
+        ColorToken seededBgToken,
+        float nodePx, float nodePy, float nodePw, float nodePh,
+        float nodeRtl, float nodeRtr, float nodeRbr, float nodeRbl,
+        float dpi,
+        float baseClipX, float baseClipY, float baseClipW, float baseClipH,
+        uint baseRoundedClipSlot,
+        uint packedFx,
+        WebGpuImageTable? images,
+        WebGpuCanvasSurfaceCache canvasSurfaces,
+        uint currentFrame)
+    {
+        uint occurrenceOrdinal = NextCanvasOccurrenceOrdinal(node->ComponentId, node->StableKey);
+        uint surfacePhysW = (uint)Math.Clamp((int)MathF.Round(box.Width * dpi), 1, 4096);
+        uint surfacePhysH = (uint)Math.Clamp((int)MathF.Round(box.Height * dpi), 1, 4096);
+
+        int stateDepth = 0;
+        ushort layerIndex = 0;
+        uint end = Math.Min(cmdStart + cmdCount, packet.CanvasCommandCount);
+        uint cursor = cmdStart;
+
+        while (cursor < end || (layerIndex == 0 && seedSolidBg))
+        {
+            uint runStart = cursor;
+            int preambleCount = stateDepth;
+            for (int i = 0; i < preambleCount; i++)
+            {
+                _canvasPreambleStates[i] = _canvasStateStack[i];
+            }
+
+            bool hasDrawableInRun = layerIndex == 0 && seedSolidBg;
+            while (cursor < end)
+            {
+                CanvasCommand* cmd = packet.CanvasCommands + cursor;
+                if (cmd->Op == CanvasOp.ImageRect)
+                {
+                    break;
+                }
+
+                switch (cmd->Op)
+                {
+                    case CanvasOp.PushTransform:
+                        if (stateDepth < _canvasStateStack.Length)
+                        {
+                            _canvasStateStack[stateDepth++] = new CanvasStateEntry
+                            {
+                                IsClip = false,
+                                Transform = new CanvasTransform(cmd->P0, cmd->P1, cmd->P2, cmd->P3, cmd->P4, cmd->P5),
+                            };
+                        }
+
+                        break;
+
+                    case CanvasOp.PopTransform:
+                        PopCanvasState(ref stateDepth, popClip: false);
+                        break;
+
+                    case CanvasOp.PushClipRect:
+                        if (stateDepth < _canvasStateStack.Length)
+                        {
+                            CanvasTransform activeLocal = WebGpuCanvas2DEncoder.ComposeLocalCanvasTransforms(_canvasStateStack.AsSpan(0, stateDepth));
+                            _canvasStateStack[stateDepth++] = new CanvasStateEntry
+                            {
+                                IsClip = true,
+                                Transform = activeLocal,
+                                Clip = new CanvasClipRecord
+                                {
+                                    IsRounded = false,
+                                    X = cmd->P0,
+                                    Y = cmd->P1,
+                                    W = cmd->P2,
+                                    H = cmd->P3,
+                                },
+                            };
+                        }
+
+                        break;
+
+                    case CanvasOp.PushClipRoundedRect:
+                        if (stateDepth < _canvasStateStack.Length)
+                        {
+                            CanvasTransform activeLocal = WebGpuCanvas2DEncoder.ComposeLocalCanvasTransforms(_canvasStateStack.AsSpan(0, stateDepth));
+                            _canvasStateStack[stateDepth++] = new CanvasStateEntry
+                            {
+                                IsClip = true,
+                                Transform = activeLocal,
+                                Clip = new CanvasClipRecord
+                                {
+                                    IsRounded = true,
+                                    X = cmd->P0,
+                                    Y = cmd->P1,
+                                    W = cmd->P2,
+                                    H = cmd->P3,
+                                    Rtl = cmd->P4,
+                                    Rtr = cmd->P5,
+                                    Rbr = cmd->P6,
+                                    Rbl = cmd->P7,
+                                },
+                            };
+                        }
+
+                        break;
+
+                    case CanvasOp.PopClip:
+                        PopCanvasState(ref stateDepth, popClip: true);
+                        break;
+
+                    case CanvasOp.None:
+                        break;
+
+                    default:
+                        hasDrawableInRun = true;
+                        break;
+                }
+
+                cursor++;
+            }
+
+            uint runEnd = cursor;
+            if (hasDrawableInRun)
+            {
+                bool seedThisLayer = layerIndex == 0 && seedSolidBg;
+                ReadOnlySpan<byte> encoded = _canvas2DEncoder.EncodeLayer(
+                    in packet,
+                    runStart,
+                    runEnd,
+                    in palette,
+                    seedThisLayer,
+                    seededBgToken,
+                    _canvasPreambleStates.AsSpan(0, preambleCount),
+                    _canvasStateStack.AsSpan(0, stateDepth),
+                    out bool usedThemeColor);
+                if (usedThemeColor)
+                {
+                    _hasThemeDependentRasterizedCanvas = true;
+                }
+
+                WebGpuCanvas2DEncoder.ComputeContentHash(surfacePhysW, surfacePhysH, dpi, encoded, out ulong hashLo, out ulong hashHi);
+                if (canvasSurfaces.TryResolveOrRasterize(
+                    node->ComponentId,
+                    node->StableKey,
+                    occurrenceOrdinal,
+                    layerIndex,
+                    surfacePhysW,
+                    surfacePhysH,
+                    dpi,
+                    encoded,
+                    hashLo,
+                    hashHi,
+                    currentFrame,
+                    out uint surfaceTexId))
+                {
+                    EmitInstance(new WebGpuPrimitiveInstance
+                    {
+                        RectX = nodePx,
+                        RectY = nodePy,
+                        RectWidth = nodePw,
+                        RectHeight = nodePh,
+                        RadiiOrUv0 = 0f,
+                        RadiiOrUv1 = 0f,
+                        RadiiOrUv2 = 1f,
+                        RadiiOrUv3 = 1f,
+                        ClipX = baseClipX,
+                        ClipY = baseClipY,
+                        ClipWidth = baseClipW,
+                        ClipHeight = baseClipH,
+                        Param0 = nodeRtl,
+                        Param1 = nodeRtr,
+                        Param2 = nodeRbr,
+                        Param3 = nodeRbl,
+                        PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(
+                            WebGpuPrimitiveInstance.KindImage,
+                            WebGpuPrimitiveInstance.LiteralPaletteSentinel,
+                            WebGpuPrimitiveInstance.LiteralPaletteSentinel,
+                            tierOrGradSlot: 1u, // WebGpuImageTier.Standalone (straight-alpha)
+                            roundedClipSlot: baseRoundedClipSlot),
+                        PackedFillColor = 0xFFFFFFFFu,
+                        PackedBorderColor = 0u,
+                        PackedEffects = packedFx,
+                    }, standaloneImageId: surfaceTexId);
+                    _canvasCommandInstanceCount++;
+                    _canvasSurfaceInstanceCount++;
+                }
+
+                layerIndex++;
+            }
+
+            if (cursor < end && packet.CanvasCommands[cursor].Op == CanvasOp.ImageRect)
+            {
+                CanvasCommand* imgCmd = packet.CanvasCommands + cursor;
+                ReadOnlySpan<CanvasStateEntry> activeStates = _canvasStateStack.AsSpan(0, stateDepth);
+                Transform2D composedWorld = WebGpuCanvas2DEncoder.ComposeCanvasTransform(in world, in box, activeStates);
+                ResolveCanvasClipForImageRect(
+                    in box,
+                    in world,
+                    dpi,
+                    baseClipX, baseClipY, baseClipW, baseClipH,
+                    baseRoundedClipSlot,
+                    activeStates,
+                    out float imgClipX, out float imgClipY, out float imgClipW, out float imgClipH,
+                    out uint imgRoundedClip);
+                uint imgFx = ResolveTransformFx(in composedWorld, out bool imgAffine);
+                EmitCanvasImageRect(
+                    imgCmd,
+                    box.X,
+                    box.Y,
+                    in composedWorld,
+                    imgAffine,
+                    dpi,
+                    imgClipX, imgClipY, imgClipW, imgClipH,
+                    imgRoundedClip,
+                    imgFx,
+                    images,
+                    currentFrame);
+                cursor++;
+            }
+            else if (cursor >= end)
+            {
+                break;
+            }
+        }
+    }
+
+    private void EmitCanvasDirectFastPath(
+        in FramePacket packet,
+        in LayoutBox box,
+        in Transform2D world,
+        uint cmdStart,
+        uint cmdCount,
+        float dpi,
+        float baseClipX,
+        float baseClipY,
+        float baseClipW,
+        float baseClipH,
+        uint baseRoundedClipSlot,
+        uint packedFx,
+        WebGpuImageTable? images,
+        uint currentFrame)
+    {
+        float originX = box.X;
+        float originY = box.Y;
         float curClipX = baseClipX;
         float curClipY = baseClipY;
         float curClipW = baseClipW;
@@ -105,6 +381,8 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         uint curRoundedClipSlot = baseRoundedClipSlot;
         int clipDepth = 0;
 
+        bool useAffine = (packedFx & 0x8000_0000u) != 0u;
+        float rectScale = useAffine ? 1f : MathF.Sqrt(MathF.Max(1e-6f, MathF.Abs((world.A * world.D) - (world.B * world.C))));
         uint end = Math.Min(cmdStart + cmdCount, packet.CanvasCommandCount);
         for (uint i = cmdStart; i < end; i++)
         {
@@ -115,9 +393,14 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 case CanvasOp.Rect:
                 case CanvasOp.Oval:
                     {
-                        SnapBox(originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, out float rx, out float ry, out float rw, out float rh);
-                        float radius = cmd->Op == CanvasOp.Oval ? MathF.Min(rw, rh) * 0.5f : cmd->P4 * dpi;
-                        float strokePx = (cmd->Flags & CanvasFlags.StrokeActive) != 0 ? MathF.Max(1f, MathF.Round(cmd->P5 * dpi)) : 0f;
+                        WebGpuImageFit.MapPhysicalRectForGpu(in world, originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, useAffine, out float rx, out float ry, out float rw, out float rh);
+                        float radius = cmd->Op == CanvasOp.Oval ? MathF.Min(rw, rh) * 0.5f : cmd->P4 * dpi * rectScale;
+                        float rawStroke = cmd->Op == CanvasOp.Oval ? cmd->P4 : cmd->P8;
+                        float strokePx = (cmd->Flags & CanvasFlags.StrokeActive) != 0 && rawStroke > 0f
+                            ? MathF.Max(1f, MathF.Round(rawStroke * dpi * rectScale))
+                            : 0f;
+                        ColorToken fillToken = (cmd->Flags & CanvasFlags.FillActive) != 0 ? cmd->Color : ColorToken.Transparent;
+                        ColorToken strokeToken = strokePx > 0f ? cmd->StrokeColor : ColorToken.Transparent;
                         EmitInstance(new WebGpuPrimitiveInstance
                         {
                             RectX = rx,
@@ -136,12 +419,12 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                             Param3 = packedClipParam,
                             PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(
                                 WebGpuPrimitiveInstance.KindQuad,
-                                PaletteSlot(cmd->Color),
-                                PaletteSlot(cmd->StrokeColor),
+                                PaletteSlot(fillToken),
+                                PaletteSlot(strokeToken),
                                 tierOrGradSlot: 0u,
                                 roundedClipSlot: curRoundedClipSlot),
-                            PackedFillColor = cmd->Color.LiteralRgba8,
-                            PackedBorderColor = cmd->StrokeColor.LiteralRgba8,
+                            PackedFillColor = fillToken.LiteralRgba8,
+                            PackedBorderColor = strokeToken.LiteralRgba8,
                             PackedEffects = packedFx,
                         }, standaloneImageId: 0u);
                         _canvasCommandInstanceCount++;
@@ -161,19 +444,27 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                         float thick = MathF.Max(1f, MathF.Round(MathF.Max(1f, cmd->P4) * dpi));
                         if (len > 0.01f)
                         {
-                            float cx = ((x0 + x1) * 0.5f) - (len * 0.5f);
+                            bool roundCaps = (cmd->Flags & CanvasFlags.RoundCapsAndJoins) != 0;
+                            float extLen = roundCaps ? len + thick : len;
+                            float capRadius = roundCaps ? thick * 0.5f : 0f;
+                            float cx = ((x0 + x1) * 0.5f) - (extLen * 0.5f);
                             float cy = ((y0 + y1) * 0.5f) - (thick * 0.5f);
                             float angle = MathF.Atan2(dy, dx);
                             EmitInstance(new WebGpuPrimitiveInstance
                             {
                                 RectX = cx,
                                 RectY = cy,
-                                RectWidth = len,
+                                RectWidth = extLen,
                                 RectHeight = thick,
+                                RadiiOrUv0 = capRadius,
+                                RadiiOrUv1 = capRadius,
+                                RadiiOrUv2 = capRadius,
+                                RadiiOrUv3 = capRadius,
                                 ClipX = curClipX,
                                 ClipY = curClipY,
                                 ClipWidth = curClipW,
                                 ClipHeight = curClipH,
+                                Param0 = 0f,
                                 Param3 = packedClipParam,
                                 PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(
                                     WebGpuPrimitiveInstance.KindQuad,
@@ -182,7 +473,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                                     tierOrGradSlot: 0u,
                                     roundedClipSlot: curRoundedClipSlot),
                                 PackedFillColor = cmd->Color.LiteralRgba8,
-                                PackedEffects = WebGpuPrimitiveInstance.PackEffects(1f, angle),
+                                PackedEffects = WebGpuPrimitiveInstance.PackEffects(world.Opacity, angle),
                             }, standaloneImageId: 0u);
                             _canvasCommandInstanceCount++;
                         }
@@ -191,38 +482,19 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                     }
 
                 case CanvasOp.ImageRect:
-                    {
-                        SnapBox(originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, out float ix, out float iy, out float iw, out float ih);
-                        EmitInstance(new WebGpuPrimitiveInstance
-                        {
-                            RectX = ix,
-                            RectY = iy,
-                            RectWidth = iw,
-                            RectHeight = ih,
-                            RadiiOrUv0 = cmd->P4,
-                            RadiiOrUv1 = cmd->P5,
-                            RadiiOrUv2 = cmd->P6,
-                            RadiiOrUv3 = cmd->P7,
-                            ClipX = curClipX,
-                            ClipY = curClipY,
-                            ClipWidth = curClipW,
-                            ClipHeight = curClipH,
-                            Param0 = 0f,
-                            Param1 = 0f,
-                            Param2 = 0f,
-                            Param3 = 0f,
-                            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(
-                                WebGpuPrimitiveInstance.KindImage,
-                                WebGpuPrimitiveInstance.LiteralPaletteSentinel,
-                                WebGpuPrimitiveInstance.LiteralPaletteSentinel,
-                                tierOrGradSlot: 0u,
-                                roundedClipSlot: curRoundedClipSlot),
-                            PackedFillColor = 0xFFFFFFFFu,
-                            PackedEffects = packedFx,
-                        }, standaloneImageId: 0u);
-                        _canvasCommandInstanceCount++;
-                        break;
-                    }
+                    EmitCanvasImageRect(
+                        cmd,
+                        originX,
+                        originY,
+                        in world,
+                        useAffine,
+                        dpi,
+                        curClipX, curClipY, curClipW, curClipH,
+                        curRoundedClipSlot,
+                        packedFx,
+                        images,
+                        currentFrame);
+                    break;
 
                 case CanvasOp.PushClipRect:
                     {
@@ -231,8 +503,16 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                             _clipStack[clipDepth++] = new ClipFrame { X = curClipX, Y = curClipY, W = curClipW, H = curClipH, RoundedClipSlot = curRoundedClipSlot };
                         }
 
-                        SnapBox(originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, out float cx, out float cy, out float cw, out float ch);
-                        IntersectClip(curClipX, curClipY, curClipW, curClipH, cx, cy, cw, ch, out curClipX, out curClipY, out curClipW, out curClipH);
+                        WebGpuImageFit.MapPhysicalRectForGpu(in world, originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, useAffine: !world.IsAxisAligned, out float cx, out float cy, out float cw, out float ch);
+                        if (world.IsAxisAligned)
+                        {
+                            IntersectClip(curClipX, curClipY, curClipW, curClipH, cx, cy, cw, ch, out curClipX, out curClipY, out curClipW, out curClipH);
+                        }
+                        else if (_canvasClipCount < CanvasClipUniform.MaxClips)
+                        {
+                            curRoundedClipSlot = RegisterRoundedClip(cx, cy, cw, ch, 0f, 0f, 0f, 0f, in world, curRoundedClipSlot);
+                        }
+
                         break;
                     }
 
@@ -243,15 +523,19 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                             _clipStack[clipDepth++] = new ClipFrame { X = curClipX, Y = curClipY, W = curClipW, H = curClipH, RoundedClipSlot = curRoundedClipSlot };
                         }
 
-                        SnapBox(originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, out float cx, out float cy, out float cw, out float ch);
-                        IntersectClip(curClipX, curClipY, curClipW, curClipH, cx, cy, cw, ch, out curClipX, out curClipY, out curClipW, out curClipH);
+                        WebGpuImageFit.MapPhysicalRectForGpu(in world, originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, useAffine: !world.IsAxisAligned, out float cx, out float cy, out float cw, out float ch);
+                        if (world.IsAxisAligned)
+                        {
+                            IntersectClip(curClipX, curClipY, curClipW, curClipH, cx, cy, cw, ch, out curClipX, out curClipY, out curClipW, out curClipH);
+                        }
+
                         if (_canvasClipCount < CanvasClipUniform.MaxClips)
                         {
-                            Transform2D identity = Transform2D.Identity;
+                            float rScale = world.IsAxisAligned ? dpi * MathF.Min(world.ScaleX, world.ScaleY) : dpi;
                             curRoundedClipSlot = RegisterRoundedClip(
                                 cx, cy, cw, ch,
-                                cmd->P4 * dpi, cmd->P5 * dpi, cmd->P6 * dpi, cmd->P7 * dpi,
-                                in identity,
+                                cmd->P4 * rScale, cmd->P5 * rScale, cmd->P6 * rScale, cmd->P7 * rScale,
+                                in world,
                                 curRoundedClipSlot);
                         }
 
@@ -278,6 +562,175 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                     }
 
                     break;
+            }
+        }
+    }
+
+    private void EmitCanvasImageRect(
+        CanvasCommand* cmd,
+        float originX,
+        float originY,
+        in Transform2D world,
+        bool useAffine,
+        float dpi,
+        float clipX, float clipY, float clipW, float clipH,
+        uint roundedClipSlot,
+        uint packedFx,
+        WebGpuImageTable? images,
+        uint currentFrame)
+    {
+        var handle = new ImageHandle(cmd->U0, cmd->U1);
+        float u0 = cmd->P4;
+        float v0 = cmd->P5;
+        float u1 = cmd->P6;
+        float v1 = cmd->P7;
+        uint texTier = 0u;
+        uint standaloneId = 0u;
+
+        if (images is not null && handle.IsValid)
+        {
+            if (images.TryResolveForRender(handle, currentFrame, out WebGpuImageRenderInfo info) && info.IsValid)
+            {
+                u0 = info.U0 + ((info.U1 - info.U0) * cmd->P4);
+                v0 = info.V0 + ((info.V1 - info.V0) * cmd->P5);
+                u1 = info.U0 + ((info.U1 - info.U0) * (cmd->P4 + cmd->P6));
+                v1 = info.V0 + ((info.V1 - info.V0) * (cmd->P5 + cmd->P7));
+                texTier = info.Tier switch
+                {
+                    WebGpuImageTier.Standalone => 1u,
+                    WebGpuImageTier.PremultipliedStandalone => 2u,
+                    _ => 0u,
+                };
+                standaloneId = texTier != 0u ? info.ImageId : 0u;
+            }
+            else if (images.ContainsHandle(handle))
+            {
+                // Tracked pending async handle: skip cleanly until decode completes.
+                return;
+            }
+        }
+
+        WebGpuImageFit.MapPhysicalRectForGpu(in world, originX + cmd->P0, originY + cmd->P1, cmd->P2, cmd->P3, dpi, snap: true, useAffine, out float ix, out float iy, out float iw, out float ih);
+        if (iw <= 0f || ih <= 0f)
+        {
+            return;
+        }
+
+        float cornerRad = cmd->P8 * dpi;
+        float imgOpacity = Math.Clamp(1f - (cmd->Aux / 65535f), 0f, 1f);
+        uint finalFx = imgOpacity < 0.999f ? ReplacePackedOpacity(packedFx, world.Opacity * imgOpacity) : packedFx;
+
+        EmitInstance(new WebGpuPrimitiveInstance
+        {
+            RectX = ix,
+            RectY = iy,
+            RectWidth = iw,
+            RectHeight = ih,
+            RadiiOrUv0 = u0,
+            RadiiOrUv1 = v0,
+            RadiiOrUv2 = u1,
+            RadiiOrUv3 = v1,
+            ClipX = clipX,
+            ClipY = clipY,
+            ClipWidth = clipW,
+            ClipHeight = clipH,
+            Param0 = cornerRad,
+            Param1 = cornerRad,
+            Param2 = cornerRad,
+            Param3 = cornerRad,
+            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(
+                WebGpuPrimitiveInstance.KindImage,
+                WebGpuPrimitiveInstance.LiteralPaletteSentinel,
+                WebGpuPrimitiveInstance.LiteralPaletteSentinel,
+                tierOrGradSlot: texTier,
+                roundedClipSlot: roundedClipSlot),
+            PackedFillColor = 0xFFFFFFFFu,
+            PackedBorderColor = 0u,
+            PackedEffects = finalFx,
+        }, standaloneImageId: standaloneId);
+        _canvasCommandInstanceCount++;
+    }
+
+    private uint NextCanvasOccurrenceOrdinal(uint componentId, uint stableKey)
+    {
+        for (int i = 0; i < _canvasOccurrenceCount; i++)
+        {
+            if (_canvasOccurrences[i].ComponentId == componentId && _canvasOccurrences[i].StableKey == stableKey)
+            {
+                return _canvasOccurrences[i].Count++;
+            }
+        }
+
+        if (_canvasOccurrenceCount == _canvasOccurrences.Length)
+        {
+            Array.Resize(ref _canvasOccurrences, _canvasOccurrences.Length * 2);
+        }
+
+        _canvasOccurrences[_canvasOccurrenceCount++] = new CanvasOccurrenceKey
+        {
+            ComponentId = componentId,
+            StableKey = stableKey,
+            Count = 1u,
+        };
+        return 0u;
+    }
+
+    private void PopCanvasState(ref int stateDepth, bool popClip)
+    {
+        for (int i = stateDepth - 1; i >= 0; i--)
+        {
+            if (_canvasStateStack[i].IsClip == popClip)
+            {
+                for (int j = i; j < stateDepth - 1; j++)
+                {
+                    _canvasStateStack[j] = _canvasStateStack[j + 1];
+                }
+
+                stateDepth--;
+                return;
+            }
+        }
+    }
+
+    private void ResolveCanvasClipForImageRect(
+        in LayoutBox box,
+        in Transform2D nodeWorld,
+        float dpi,
+        float baseClipX, float baseClipY, float baseClipW, float baseClipH,
+        uint baseRoundedClipSlot,
+        ReadOnlySpan<CanvasStateEntry> states,
+        out float clipX, out float clipY, out float clipW, out float clipH,
+        out uint roundedClipSlot)
+    {
+        clipX = baseClipX;
+        clipY = baseClipY;
+        clipW = baseClipW;
+        clipH = baseClipH;
+        roundedClipSlot = baseRoundedClipSlot;
+
+        for (int i = 0; i < states.Length; i++)
+        {
+            if (!states[i].IsClip) continue;
+            ref readonly CanvasClipRecord rec = ref states[i].Clip;
+            Transform2D clipWorld = WebGpuCanvas2DEncoder.ComposeCanvasSingleTransform(in nodeWorld, in box, in states[i].Transform);
+            WebGpuImageFit.MapPhysicalRectForGpu(in clipWorld, box.X + rec.X, box.Y + rec.Y, rec.W, rec.H, dpi, snap: true, useAffine: !clipWorld.IsAxisAligned, out float cx, out float cy, out float cw, out float ch);
+            if (clipWorld.IsAxisAligned)
+            {
+                IntersectClip(clipX, clipY, clipW, clipH, cx, cy, cw, ch, out clipX, out clipY, out clipW, out clipH);
+            }
+            else if (!rec.IsRounded && _canvasClipCount < CanvasClipUniform.MaxClips)
+            {
+                roundedClipSlot = RegisterRoundedClip(cx, cy, cw, ch, 0f, 0f, 0f, 0f, in clipWorld, roundedClipSlot);
+            }
+
+            if (rec.IsRounded && _canvasClipCount < CanvasClipUniform.MaxClips)
+            {
+                float rScale = clipWorld.IsAxisAligned ? dpi * MathF.Min(clipWorld.ScaleX, clipWorld.ScaleY) : dpi;
+                roundedClipSlot = RegisterRoundedClip(
+                    cx, cy, cw, ch,
+                    rec.Rtl * rScale, rec.Rtr * rScale, rec.Rbr * rScale, rec.Rbl * rScale,
+                    in clipWorld,
+                    roundedClipSlot);
             }
         }
     }
@@ -326,223 +779,73 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         return (uint)_canvasClipCount;
     }
 
-    private uint ResolveTransformFx(in Transform2D world, out bool useAffine)
+    internal DragSessionManager? ActiveDragSession { get; set; }
+
+    /// <summary>Number of GPU instances emitted for active drag-and-drop visuals (dashed drop-target outline + drag ghost) in the last frame.</summary>
+    public int DragOverlayInstanceCount { get; private set; }
+
+    private void EmitDragSessionOverlay(in FramePacket packet, float dpi, float physW, float physH)
     {
-        if (WebGpuImageFit.IsShearedOrFlipped(in world) && _affineCount < FrameExtrasUniform.MaxAffines)
+        DragOverlayInstanceCount = 0;
+        DragSessionManager? drag = ActiveDragSession;
+        if (drag is null || !drag.IsDragging)
         {
-            int slot = _affineCount++;
-            _frameExtras.SetAffine(slot, world.A, world.B, world.C, world.D);
-            useAffine = true;
-            return WebGpuPrimitiveInstance.PackAffineEffects(world.Opacity, (uint)(slot + 1));
-        }
-
-        useAffine = false;
-        return WebGpuPrimitiveInstance.PackEffects(world.Opacity, world.RotationRadians);
-    }
-
-    private uint RegisterGradient(in GradientSpec spec)
-    {
-        if (!spec.IsActive || _gradientCount >= FrameExtrasUniform.MaxGradients)
-        {
-            return 0u;
-        }
-
-        int slot = _gradientCount++;
-        uint pal0 = spec.Stop0.IsLiteral ? 0xFFu : (uint)(spec.Stop0.PaletteIndex & 0xFFu);
-        uint pal1 = spec.Stop1.IsLiteral ? 0xFFu : (uint)(spec.Stop1.PaletteIndex & 0xFFu);
-        uint pal2 = spec.Stop2.IsLiteral ? 0xFFu : (uint)(spec.Stop2.PaletteIndex & 0xFFu);
-        uint meta = pal0 |
-                    (pal1 << 8) |
-                    (pal2 << 16) |
-                    (((uint)spec.Kind & 0x0Fu) << 24) |
-                    (((uint)spec.StopCount & 0x0Fu) << 28);
-
-        float gx = spec.Kind == GradientKind.Linear ? MathF.Sin(spec.Param0) : spec.Param0;
-        float gy = spec.Kind == GradientKind.Linear ? -MathF.Cos(spec.Param0) : spec.Param1;
-
-        var entry = new GpuGradientEntry
-        {
-            PackedMeta = meta,
-            Literal0 = spec.Stop0.LiteralRgba8,
-            Literal1 = spec.Stop1.LiteralRgba8,
-            Literal2 = spec.Stop2.LiteralRgba8,
-            GeomX = gx,
-            GeomY = gy,
-            GeomZ = spec.Param2,
-            GeomW = spec.Param3,
-            Pos0 = spec.Stop0PosU16 / 65535f,
-            Pos1 = spec.Stop1PosU16 / 65535f,
-            Pos2 = spec.Stop2PosU16 / 65535f,
-        };
-        _frameExtras.SetGradient(slot, in entry);
-        return (uint)(slot + 1);
-    }
-
-    private void EmitInstance(in WebGpuPrimitiveInstance inst, uint standaloneImageId)
-    {
-        if (_instanceCount == _instances.Length)
-        {
-            Array.Resize(ref _instances, _instances.Length * 2);
-        }
-
-        uint instIdx = (uint)_instanceCount;
-        _instances[_instanceCount++] = inst;
-
-        if (_batchCount > 0 && _batches[_batchCount - 1].StandaloneImageId == standaloneImageId)
-        {
-            _batches[_batchCount - 1].InstanceCount++;
-        }
-        else
-        {
-            if (_batchCount == _batches.Length)
-            {
-                Array.Resize(ref _batches, _batches.Length * 2);
-            }
-
-            _batches[_batchCount++] = new WebGpuDrawBatch(instIdx, 1u, standaloneImageId);
-        }
-    }
-
-    /// <summary>
-    /// Resolves O(1) theme-palette-preserving degraded background when a <c>BackdropFilter</c>
-    /// degrades under <see cref="FramePacketFlags.ReducedTransparency"/> or
-    /// <see cref="NodeEffectFlags.BackdropFallbackSolid"/> (matches <c>emit_m6c.rs</c>).
-    /// </summary>
-    internal static ColorToken ResolveDegradedBackdropBackground(in NodeEffectExt fx, ColorToken baseBg)
-    {
-        if (fx.BackdropFallbackColor.IsVisible)
-        {
-            return fx.BackdropFallbackColor;
-        }
-
-        if (!baseBg.IsVisible)
-        {
-            return ColorToken.FromTheme(ThemeColorId.SurfaceElevated);
-        }
-
-        if (baseBg.IsLiteral)
-        {
-            uint curA = baseBg.LiteralRgba8 & 0xFFu;
-            uint boostedA = Math.Max(curA, ReducedTransparencyMinAlphaU8);
-            return ColorToken.FromHexRgba((baseBg.LiteralRgba8 & 0xFFFF_FF00u) | boostedA);
-        }
-
-        if ((baseBg.LiteralRgba8 & 0x100u) != 0u)
-        {
-            uint curA = baseBg.LiteralRgba8 & 0xFFu;
-            byte boostedA = (byte)Math.Max(curA, ReducedTransparencyMinAlphaU8);
-            return ColorToken.FromThemeSlot(baseBg.PaletteIndex, boostedA);
-        }
-
-        return baseBg;
-    }
-
-    private static void ResolveBordersPx(
-        in FramePacket packet,
-        uint nodeIndex,
-        float uniformBorderWidth,
-        bool borderVisible,
-        float dpi,
-        out float topPx,
-        out float rightPx,
-        out float bottomPx,
-        out float leftPx,
-        out bool hasBorder,
-        out bool isAsymmetric,
-        ref bool isRtl)
-    {
-        float t = uniformBorderWidth;
-        float r = uniformBorderWidth;
-        float b = uniformBorderWidth;
-        float l = uniformBorderWidth;
-
-        if (packet.NodeLayoutExts != null && nodeIndex < packet.NodeCount)
-        {
-            ref readonly NodeLayoutExt layoutExt = ref packet.NodeLayoutExts[nodeIndex];
-            TextDirection dir = layoutExt.TextDirection;
-            if (dir == TextDirection.Rtl) isRtl = true;
-            else if (dir == TextDirection.Ltr) isRtl = false;
-
-            if (layoutExt.HasPerSideBorders)
-            {
-                layoutExt.ResolveBorderWidths(uniformBorderWidth, out t, out r, out b, out l);
-            }
-        }
-
-        if (!borderVisible)
-        {
-            topPx = rightPx = bottomPx = leftPx = 0f;
-            hasBorder = false;
-            isAsymmetric = false;
             return;
         }
 
-        topPx = t > 0f ? MathF.Max(1f, MathF.Round(t * dpi)) : 0f;
-        rightPx = r > 0f ? MathF.Max(1f, MathF.Round(r * dpi)) : 0f;
-        bottomPx = b > 0f ? MathF.Max(1f, MathF.Round(b * dpi)) : 0f;
-        leftPx = l > 0f ? MathF.Max(1f, MathF.Round(l * dpi)) : 0f;
-        hasBorder = topPx > 0f || rightPx > 0f || bottomPx > 0f || leftPx > 0f;
-        isAsymmetric = hasBorder && !(topPx == rightPx && rightPx == bottomPx && bottomPx == leftPx);
-    }
+        int startCount = _instanceCount;
 
-    /// <summary>
-    /// Global-edge HiDPI physical pixel snapping (<c>physRight - physLeft</c>) guaranteeing zero 1px seams
-    /// across fractional DPI scales (1.25×, 1.5×, 2.0×).
-    /// </summary>
-    public static void SnapBox(
-        float x,
-        float y,
-        float width,
-        float height,
-        float dpiScale,
-        bool snap,
-        out float physX,
-        out float physY,
-        out float physWidth,
-        out float physHeight)
-    {
-        if (!snap)
+        // 1. 2px dashed outline at 2px offset around hovered <DropTarget> (matches Ravia.Web [data-ravia-drop-active="1"]).
+        uint targetIdx = drag.CurrentDropArgs.TargetNodeIndex;
+        if (targetIdx != ElementNode.NoneIndex && targetIdx < packet.NodeCount && packet.LayoutBoxesOut != null)
         {
-            physX = x * dpiScale;
-            physY = y * dpiScale;
-            physWidth = MathF.Max(0f, width * dpiScale);
-            physHeight = MathF.Max(0f, height * dpiScale);
-            return;
+            LayoutBox box = packet.LayoutBoxesOut[targetIdx];
+            if (box.Width > 0f && box.Height > 0f)
+            {
+                ColorToken outlineColor = drag.IsHoveredTargetRejected
+                    ? ColorToken.FromTheme(ThemeColorId.Danger)
+                    : ColorToken.FromTheme(ThemeColorId.Accent);
+                float pad = 2f * dpi;
+                float ox = (box.X * dpi) - pad;
+                float oy = (box.Y * dpi) - pad;
+                float ow = (box.Width * dpi) + (pad * 2f);
+                float oh = (box.Height * dpi) + (pad * 2f);
+                float t = MathF.Max(1f, MathF.Round(2f * dpi));
+                float dash = MathF.Max(2f, 6f * dpi);
+                float gap = MathF.Max(2f, 4f * dpi);
+                float step = dash + gap;
+
+                // Top & bottom dashed edges
+                for (float x = 0f; x < ow; x += step)
+                {
+                    float segW = MathF.Min(dash, ow - x);
+                    EmitQuadChrome(ox + x, oy, segW, t, 0f, 0f, 0f, 0f, outlineColor, ColorToken.Transparent, 0u, 0f, 0f, 0f, 0f, false, 0f, 0f, physW, physH, 0u, 0u);
+                    EmitQuadChrome(ox + x, oy + oh - t, segW, t, 0f, 0f, 0f, 0f, outlineColor, ColorToken.Transparent, 0u, 0f, 0f, 0f, 0f, false, 0f, 0f, physW, physH, 0u, 0u);
+                }
+
+                // Left & right dashed edges
+                for (float y = t; y < oh - t; y += step)
+                {
+                    float segH = MathF.Min(dash, (oh - t) - y);
+                    EmitQuadChrome(ox, oy + y, t, segH, 0f, 0f, 0f, 0f, outlineColor, ColorToken.Transparent, 0u, 0f, 0f, 0f, 0f, false, 0f, 0f, physW, physH, 0u, 0u);
+                    EmitQuadChrome(ox + ow - t, oy + y, t, segH, 0f, 0f, 0f, 0f, outlineColor, ColorToken.Transparent, 0u, 0f, 0f, 0f, 0f, false, 0f, 0f, physW, physH, 0u, 0u);
+                }
+            }
         }
 
-        float left = MathF.Round(x * dpiScale);
-        float top = MathF.Round(y * dpiScale);
-        float right = MathF.Round((x + width) * dpiScale);
-        float bottom = MathF.Round((y + height) * dpiScale);
-        physX = left;
-        physY = top;
-        physWidth = MathF.Max(0f, right - left);
-        physHeight = MathF.Max(0f, bottom - top);
-    }
+        // 2. Translucent drag ghost following the pointer.
+        if (drag.SourceWidth > 1f && drag.SourceHeight > 1f)
+        {
+            float gx = drag.FeedbackX * dpi;
+            float gy = drag.FeedbackY * dpi;
+            float gw = drag.SourceWidth * dpi;
+            float gh = drag.SourceHeight * dpi;
+            float r = 6f * dpi;
+            ColorToken ghostFill = ColorToken.FromThemeSlot((ushort)ThemeColorId.Accent, alphaScale: 56);
+            ColorToken ghostBorder = ColorToken.FromTheme(ThemeColorId.Accent);
+            EmitQuadChrome(gx, gy, gw, gh, r, r, r, r, ghostFill, ghostBorder, 0u, MathF.Max(1f, 1.5f * dpi), 0f, 0f, 0f, false, 0f, 0f, physW, physH, 0u, 0u);
+        }
 
-    /// <summary>Returns the 7-bit palette slot (<c>0..63</c>) or <see cref="WebGpuPrimitiveInstance.LiteralPaletteSentinel"/> (<c>0x7F</c>).</summary>
-    internal static uint PaletteSlot(ColorToken token) =>
-        token.IsLiteral ? WebGpuPrimitiveInstance.LiteralPaletteSentinel : (uint)(token.PaletteIndex & 0x7Fu);
-
-    private static uint ReplacePackedOpacity(uint packedFx, float opacity)
-    {
-        float clamped = float.IsFinite(opacity) ? Math.Clamp(opacity, 0f, 1f) : 1f;
-        uint invOpacity = (uint)MathF.Round((1f - clamped) * 65535f);
-        return (packedFx & 0xFFFF_0000u) | (invOpacity & 0xFFFFu);
-    }
-
-    private static void IntersectClip(
-        float ax, float ay, float aw, float ah,
-        float bx, float by, float bw, float bh,
-        out float ox, out float oy, out float ow, out float oh)
-    {
-        float x0 = MathF.Max(ax, bx);
-        float y0 = MathF.Max(ay, by);
-        float x1 = MathF.Min(ax + aw, bx + bw);
-        float y1 = MathF.Min(ay + ah, by + bh);
-        ox = x0;
-        oy = y0;
-        ow = MathF.Max(0f, x1 - x0);
-        oh = MathF.Max(0f, y1 - y0);
+        DragOverlayInstanceCount = _instanceCount - startCount;
     }
 }

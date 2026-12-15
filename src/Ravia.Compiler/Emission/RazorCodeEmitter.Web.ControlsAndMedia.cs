@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ravia.Compiler.Parsing;
+using Ravia.Compiler.Styling;
 
 namespace Ravia.Compiler.Emission;
 
@@ -40,6 +41,9 @@ internal sealed partial class RazorCodeEmitter
             }
         }
 
+        string? eventMaskExpr = ResolveWebEventMaskExpr(isButton: false, eventSlotId, rec?.BoundEvents);
+        string nodeVar = "__wti" + baseKey.ToString(CultureInfo.InvariantCulture);
+
         AppendWebIndent(indent);
         _webBody.AppendLine("{");
         int inner = indent + 4;
@@ -47,6 +51,12 @@ internal sealed partial class RazorCodeEmitter
         AppendWebIndent(inner);
         _webBody.Append("uint ").Append(keyVar).Append(" = ").Append(keyExpr).AppendLine(";");
         EmitWebEventBindingsIfNeeded(rec, keyVar, inner);
+
+        if (eventMaskExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("int ").Append(nodeVar).AppendLine(" = b.Tree.NodeCount;");
+        }
 
         AppendWebIndent(inner);
         _webBody.Append("b.TextInput(selfId.Value, ").Append(keyVar).Append(", ").Append(classArg)
@@ -59,6 +69,12 @@ internal sealed partial class RazorCodeEmitter
             .Append(", global::Ravia.InteractionFlags.Clickable | global::Ravia.InteractionFlags.Focusable | global::Ravia.InteractionFlags.KeyInput")
             .Append(", ").Append(ariaArg)
             .Append(", ").Append(testIdArg).AppendLine(");");
+        if (eventMaskExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("if (b.Tree.NodeCount > ").Append(nodeVar).Append(") b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+        }
+
         AppendWebIndent(indent);
         _webBody.AppendLine("}");
     }
@@ -73,13 +89,80 @@ internal sealed partial class RazorCodeEmitter
         string keyExpr = BuildWebStableKeyExpression(baseKey, explicitKeyExpr);
         string classArg = BuildWebClassArg(el, basePrefix: "overflow-auto flex flex-col");
 
+        if (!_webCapabilities.HasDomParityApi)
+        {
+            AppendWebIndent(indent);
+            _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.ScrollView, selfId.Value, ").Append(keyExpr)
+                .Append(", ").Append(classArg).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
+                .AppendLine(", global::Ravia.InteractionFlags.Scrollable);");
+            EmitWebNodeList(el.Children, indent);
+            AppendWebIndent(indent);
+            _webBody.AppendLine("b.CloseElement();");
+            return;
+        }
+
+        string directionExpr = BuildWebScrollDirectionExpr(el);
+        string scrollToEndKeyExpr = BuildWebIntAttrExpr(el, "ScrollToEndKey", "0");
+        string controllerExpr = BuildWebExpressionOrNullAttr(el, "Controller");
+        string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
+        string testIdArg = BuildWebOptionalStringArg(el, "TestId");
+        string endReachedThreshExpr = BuildWebFloatArg(FindWebAttr(el, "EndReachedThreshold"), "120f");
+        bool hasEndReached = FindWebAttr(el, "OnEndReached") is not null;
+        ExtractWebScrollStyleHints(el, out float gapRow, out float gapColumn, out float initW, out float initH, out bool anchorBottom);
+        string? extraEventMask = BuildWebEventMaskExpr(isButton: false, rec?.BoundEvents);
+
         AppendWebIndent(indent);
-        _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.ScrollView, selfId.Value, ").Append(keyExpr)
-            .Append(", ").Append(classArg).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
-            .AppendLine(", global::Ravia.InteractionFlags.Scrollable);");
-        EmitWebNodeList(el.Children, indent);
+        _webBody.AppendLine("{");
+        int inner = indent + 4;
+        string keyVar = "__wk" + baseKey.ToString(CultureInfo.InvariantCulture);
+        string nodeVar = "__wsn" + baseKey.ToString(CultureInfo.InvariantCulture);
+        AppendWebIndent(inner);
+        _webBody.Append("uint ").Append(keyVar).Append(" = ").Append(keyExpr).AppendLine(";");
+        EmitWebEventBindingsIfNeeded(rec, keyVar, inner);
+
+        AppendWebIndent(inner);
+        if (extraEventMask is not null)
+        {
+            _webBody.Append("int ").Append(nodeVar).Append(" = ");
+        }
+        else
+        {
+            _webBody.Append("_ = ");
+        }
+
+        _webBody.Append("b.OpenScrollView(selfId.Value, ").Append(keyVar)
+            .Append(", ").Append(classArg)
+            .Append(", ").Append(directionExpr)
+            .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
+            .Append(", ").Append(scrollToEndKeyExpr)
+            .Append(", ").Append(anchorBottom ? "true" : "false")
+            .Append(", ").Append(controllerExpr)
+            .Append(", ").Append(ariaArg)
+            .Append(", ").Append(testIdArg)
+            .Append(", ").Append(gapRow.ToString("R", CultureInfo.InvariantCulture)).Append('f')
+            .Append(", ").Append(gapColumn.ToString("R", CultureInfo.InvariantCulture)).Append('f')
+            .Append(", ").Append(initW.ToString("R", CultureInfo.InvariantCulture)).Append('f')
+            .Append(", ").Append(initH.ToString("R", CultureInfo.InvariantCulture)).Append('f')
+            .Append(", ").Append(hasEndReached ? "true" : "false")
+            .Append(", ").Append(endReachedThreshExpr).AppendLine(");");
+
+        if (extraEventMask is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(extraEventMask).AppendLine(");");
+        }
+
+        KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushWebExplicitKeyScope(keyVar) : null;
+        EmitWebNodeList(el.Children, inner);
+        if (explicitKeyExpr is not null)
+        {
+            PopWebExplicitKeyScope(shadowed);
+        }
+
+        AppendWebIndent(inner);
+        _webBody.AppendLine("b.CloseScrollView();");
         AppendWebIndent(indent);
-        _webBody.AppendLine("b.CloseElement();");
+        _webBody.AppendLine("}");
     }
 
     private void EmitWebVirtualize(RazorElementNode el, int indent)
@@ -88,47 +171,141 @@ internal sealed partial class RazorCodeEmitter
         _webElementRecords?.TryGetValue(el, out rec);
         uint baseKey = rec is not null && rec.BaseKey != 0u ? rec.BaseKey : ++_webSyntheticKeyCounter;
         string keyExpr = BuildWebStableKeyExpression(baseKey, FindWebAttrValue(el, "@key"));
-        string classArg = BuildWebClassArg(el, basePrefix: "overflow-y-auto flex flex-col");
         string? countExpr = FindWebAttrValue(el, "ItemCount");
         string? itemsExpr = FindWebAttrValue(el, "Items");
         string contextIdent = FindWebAttrValue(el, "Context")?.Trim() ?? "context";
 
-        AppendWebIndent(indent);
-        _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.ScrollView, selfId.Value, ").Append(keyExpr)
-            .Append(", ").Append(classArg).AppendLine(", 0, global::Ravia.InteractionFlags.Scrollable);");
-
-        if (countExpr is not null)
+        if (!_webCapabilities.HasDomParityApi)
         {
-            int loopId = _webLoopCounter++;
-            string idxVar = "__wvi_" + loopId.ToString(CultureInfo.InvariantCulture);
+            string classArg = BuildWebClassArg(el, basePrefix: "overflow-y-auto flex flex-col");
             AppendWebIndent(indent);
-            _webBody.Append("for (int ").Append(idxVar).Append(" = 0; ").Append(idxVar).Append(" < (").Append(countExpr).Append("); ").Append(idxVar).AppendLine("++)");
-            AppendWebIndent(indent);
-            _webBody.AppendLine("{");
-            AppendWebIndent(indent + 4);
-            _webBody.Append("int ").Append(contextIdent).Append(" = ").Append(idxVar).AppendLine(";");
-            _webKeyScopes.Add(new KeyScopeFrame(isExplicitKey: false, idxVar));
-            _webLoopDepth++;
-            try
+            _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.ScrollView, selfId.Value, ").Append(keyExpr)
+                .Append(", ").Append(classArg).AppendLine(", 0, global::Ravia.InteractionFlags.Scrollable);");
+
+            if (countExpr is not null)
             {
-                EmitWebNodeList(el.Children, indent + 4);
+                int loopId = _webLoopCounter++;
+                string idxVar = "__wvi_" + loopId.ToString(CultureInfo.InvariantCulture);
+                AppendWebIndent(indent);
+                _webBody.Append("for (int ").Append(idxVar).Append(" = 0; ").Append(idxVar).Append(" < (").Append(countExpr).Append("); ").Append(idxVar).AppendLine("++)");
+                AppendWebIndent(indent);
+                _webBody.AppendLine("{");
+                AppendWebIndent(indent + 4);
+                _webBody.Append("int ").Append(contextIdent).Append(" = ").Append(idxVar).AppendLine(";");
+                _webKeyScopes.Add(new KeyScopeFrame(isExplicitKey: false, idxVar));
+                _webLoopDepth++;
+                try
+                {
+                    EmitWebNodeList(el.Children, indent + 4);
+                }
+                finally
+                {
+                    _webLoopDepth--;
+                    _webKeyScopes.RemoveAt(_webKeyScopes.Count - 1);
+                }
+
+                AppendWebIndent(indent);
+                _webBody.AppendLine("}");
             }
-            finally
+            else if (itemsExpr is not null)
             {
-                _webLoopDepth--;
-                _webKeyScopes.RemoveAt(_webKeyScopes.Count - 1);
+                EmitWebLoop(isForEach: true, $"var {contextIdent} in ({itemsExpr})", el.Children, indent);
             }
 
             AppendWebIndent(indent);
-            _webBody.AppendLine("}");
+            _webBody.AppendLine("b.CloseElement();");
+            return;
         }
-        else if (itemsExpr is not null)
+
+        if (itemsExpr is null && countExpr is null)
         {
-            EmitWebLoop(isForEach: true, $"var {contextIdent} in ({itemsExpr})", el.Children, indent);
+            return;
         }
+
+        int vId = _webLoopCounter++;
+        string suffix = vId.ToString(CultureInfo.InvariantCulture);
+        string itemSizeExpr = BuildWebFloatArg(FindWebAttr(el, "ItemSize"), "40f");
+        string overscanExpr = BuildWebIntAttrExpr(el, "Overscan", "3");
+        string resetKeyRaw = FindWebAttrValue(el, "ResetKey")?.Trim() ?? string.Empty;
+        string resetKeyExpr = resetKeyRaw.Length > 0 ? $"global::System.HashCode.Combine({resetKeyRaw})" : "0";
+        string orientationExpr = BuildWebOrientationExpr(el);
+        string ensureIdxExpr = BuildWebIntAttrExpr(el, "EnsureVisibleIndex", "-1");
+        string ensureMarginExpr = BuildWebFloatArg(FindWebAttr(el, "EnsureVisibleMargin"), "0f");
+        string ensureKeyExpr = BuildWebIntAttrExpr(el, "EnsureVisibleKey", "0");
+
+        string itemsVar = "__wvitems_" + suffix;
+        string countVar = "__wvcount_" + suffix;
+        string winVar = "__wvw_" + suffix;
+        string iterVar = "__wvi_" + suffix;
 
         AppendWebIndent(indent);
-        _webBody.AppendLine("b.CloseElement();");
+        _webBody.AppendLine("{");
+        int inner = indent + 4;
+        if (itemsExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("var ").Append(itemsVar).Append(" = ").Append(itemsExpr.Trim()).AppendLine(";");
+            AppendWebIndent(inner);
+            _webBody.Append("int ").Append(countVar).Append(" = global::Ravia.RaviaVirtualize.Count(").Append(itemsVar).AppendLine(");");
+        }
+        else
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("int ").Append(countVar).Append(" = (int)(").Append(countExpr!).AppendLine(");");
+        }
+
+        AppendWebIndent(inner);
+        _webBody.Append("global::Ravia.VirtualizeWindow ").Append(winVar)
+            .Append(" = b.BeginVirtualize(selfId.Value, ").Append(keyExpr)
+            .Append(", ").Append(countVar)
+            .Append(", ").Append(itemSizeExpr)
+            .Append(", ").Append(overscanExpr)
+            .Append(", ").Append(resetKeyExpr)
+            .Append(", ").Append(orientationExpr)
+            .Append(", ").Append(ensureIdxExpr)
+            .Append(", ").Append(ensureMarginExpr)
+            .Append(", ").Append(ensureKeyExpr).AppendLine(");");
+
+        AppendWebIndent(inner);
+        _webBody.Append("for (int ").Append(iterVar).Append(" = ").Append(winVar).Append(".StartIndex; ")
+            .Append(iterVar).Append(" < ").Append(winVar).Append(".EndIndex; ")
+            .Append(iterVar).AppendLine("++)");
+        AppendWebIndent(inner);
+        _webBody.AppendLine("{");
+
+        AppendWebIndent(inner + 4);
+        if (itemsExpr is not null)
+        {
+            _webBody.Append("var ").Append(contextIdent).Append(" = ").Append(itemsVar).Append('[').Append(iterVar).AppendLine("];");
+        }
+        else
+        {
+            _webBody.Append("int ").Append(contextIdent).Append(" = ").Append(iterVar).AppendLine(";");
+        }
+
+        AppendWebIndent(inner + 4);
+        _webBody.Append("b.BeginVirtualizeItem(").Append(winVar).Append(".SlotIndex, ").Append(iterVar).Append(", ").Append(winVar).AppendLine(".Orientation);");
+
+        _webKeyScopes.Add(new KeyScopeFrame(isExplicitKey: false, iterVar));
+        _webLoopDepth++;
+        try
+        {
+            EmitWebNodeList(el.Children, inner + 4);
+        }
+        finally
+        {
+            _webLoopDepth--;
+            _webKeyScopes.RemoveAt(_webKeyScopes.Count - 1);
+        }
+
+        AppendWebIndent(inner + 4);
+        _webBody.AppendLine("b.EndVirtualizeItem();");
+        AppendWebIndent(inner);
+        _webBody.AppendLine("}");
+        AppendWebIndent(inner);
+        _webBody.Append("b.EndVirtualize(in ").Append(winVar).AppendLine(");");
+        AppendWebIndent(indent);
+        _webBody.AppendLine("}");
     }
 
     private void EmitWebPopover(RazorElementNode el, int indent)
@@ -137,7 +314,8 @@ internal sealed partial class RazorCodeEmitter
         _webElementRecords?.TryGetValue(el, out rec);
         uint baseKey = rec is not null && rec.BaseKey != 0u ? rec.BaseKey : ++_webSyntheticKeyCounter;
         ushort eventSlotId = rec?.EventSlotId ?? 0;
-        string keyExpr = BuildWebStableKeyExpression(baseKey, FindWebAttrValue(el, "@key"));
+        string? explicitKeyExpr = FindWebAttrValue(el, "@key");
+        string keyExpr = BuildWebStableKeyExpression(baseKey, explicitKeyExpr);
         string classArg = BuildWebClassArg(el, basePrefix: "ravia-popover");
         string openExpr = BuildWebBoolAttrExpr(el, "Open", "false");
         string placementExpr = BuildWebOverlayPlacementExpr(el, "global::Ravia.OverlayPlacement.BottomStart");
@@ -148,13 +326,68 @@ internal sealed partial class RazorCodeEmitter
         AppendWebIndent(indent);
         _webBody.AppendLine("{");
         int inner = indent + 4;
-        AppendWebIndent(inner);
-        _webBody.Append("b.OpenOverlay(global::Ravia.Web.WebNodeKind.Popover, selfId.Value, ").Append(keyExpr)
-            .Append(", ").Append(classArg)
-            .Append(", ").Append(placementExpr)
-            .Append(", ").Append(offsetExpr)
-            .Append(", isOpen: true, isTooltip: false, eventSlotId: ")
-            .Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+        bool hoistKey = explicitKeyExpr is not null || (rec?.BoundEvents is { Count: > 0 });
+        string keyArg = keyExpr;
+        if (hoistKey)
+        {
+            string keyVar = "__wk" + baseKey.ToString(CultureInfo.InvariantCulture);
+            AppendWebIndent(inner);
+            _webBody.Append("uint ").Append(keyVar).Append(" = ").Append(keyExpr).AppendLine(";");
+            keyArg = keyVar;
+            EmitWebEventBindingsIfNeeded(rec, keyArg, inner);
+        }
+
+        if (_webCapabilities.HasDomParityApi)
+        {
+            RazorAttributeNode? dismissAttr = FindWebAttr(el, "CloseOnOutsideClick") ?? FindWebAttr(el, "DismissOnOutsideClick");
+            string dismissOutsideExpr = dismissAttr is not null
+                ? (dismissAttr.ValueKind == RazorAttributeValueKind.Expression
+                    ? dismissAttr.Value
+                    : (string.Equals(dismissAttr.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase) ? "true" : "false"))
+                : (eventSlotId != 0 ? "true" : "false");
+            string trapFocusExpr = BuildWebBoolAttrExpr(el, "TrapFocus", "false");
+            string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
+            string testIdArg = BuildWebOptionalStringArg(el, "TestId");
+            string? extraMask = BuildWebEventMaskExpr(isButton: false, rec?.BoundEvents);
+            string popNodeVar = "__wpn" + baseKey.ToString(CultureInfo.InvariantCulture);
+            AppendWebIndent(inner);
+            if (extraMask is not null)
+            {
+                _webBody.Append("int ").Append(popNodeVar).Append(" = ");
+            }
+            else
+            {
+                _webBody.Append("_ = ");
+            }
+
+            _webBody.Append("b.OpenOverlay(global::Ravia.Web.WebNodeKind.Popover, selfId.Value, ").Append(keyArg)
+                .Append(", ").Append(classArg)
+                .Append(", ").Append(placementExpr)
+                .Append(", ").Append(offsetExpr)
+                .Append(", isOpen: true, isTooltip: false, eventSlotId: ")
+                .Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
+                .Append(", closeOnOutsideClick: ").Append(dismissOutsideExpr)
+                .Append(", trapFocus: ").Append(trapFocusExpr)
+                .Append(", ariaLabel: ").Append(ariaArg)
+                .Append(", testId: ").Append(testIdArg).AppendLine(");");
+            if (extraMask is not null)
+            {
+                AppendWebIndent(inner);
+                _webBody.Append("b.SetNodeEventMask(").Append(popNodeVar).Append(", ").Append(extraMask).AppendLine(");");
+            }
+        }
+        else
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("b.OpenOverlay(global::Ravia.Web.WebNodeKind.Popover, selfId.Value, ").Append(keyArg)
+                .Append(", ").Append(classArg)
+                .Append(", ").Append(placementExpr)
+                .Append(", ").Append(offsetExpr)
+                .Append(", isOpen: true, isTooltip: false, eventSlotId: ")
+                .Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
+        }
+
+        KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushWebExplicitKeyScope(keyArg) : null;
         _webConditionalDepth++;
         try
         {
@@ -163,6 +396,10 @@ internal sealed partial class RazorCodeEmitter
         finally
         {
             _webConditionalDepth--;
+            if (explicitKeyExpr is not null)
+            {
+                PopWebExplicitKeyScope(shadowed);
+            }
         }
 
         AppendWebIndent(inner);
@@ -182,16 +419,100 @@ internal sealed partial class RazorCodeEmitter
         string classArg = BuildWebClassArg(el, basePrefix: "ravia-tooltip");
         string placementExpr = BuildWebOverlayPlacementExpr(el, "global::Ravia.OverlayPlacement.TopCenter");
         string offsetExpr = BuildWebShortAttrExpr(el, "Offset", "(short)6");
+        string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
+        string testIdArg = BuildWebOptionalStringArg(el, "TestId");
 
         AppendWebIndent(indent);
-        _webBody.Append("b.OpenOverlay(global::Ravia.Web.WebNodeKind.Tooltip, selfId.Value, ").Append(keyExpr)
-            .Append(", ").Append(classArg)
-            .Append(", ").Append(placementExpr)
-            .Append(", ").Append(offsetExpr)
-            .AppendLine(", isOpen: true, isTooltip: true, eventSlotId: 0);");
+        if (_webCapabilities.HasDomParityApi && (ariaArg != "null" || testIdArg != "null"))
+        {
+            _webBody.Append("_ = b.OpenOverlay(global::Ravia.Web.WebNodeKind.Tooltip, selfId.Value, ").Append(keyExpr)
+                .Append(", ").Append(classArg)
+                .Append(", ").Append(placementExpr)
+                .Append(", ").Append(offsetExpr)
+                .Append(", isOpen: true, isTooltip: true, eventSlotId: 0, closeOnOutsideClick: false, trapFocus: false, ariaLabel: ")
+                .Append(ariaArg).Append(", testId: ").Append(testIdArg).AppendLine(");");
+        }
+        else
+        {
+            _webBody.Append("b.OpenOverlay(global::Ravia.Web.WebNodeKind.Tooltip, selfId.Value, ").Append(keyExpr)
+                .Append(", ").Append(classArg)
+                .Append(", ").Append(placementExpr)
+                .Append(", ").Append(offsetExpr)
+                .AppendLine(", isOpen: true, isTooltip: true, eventSlotId: 0);");
+        }
+
         EmitWebNodeList(el.Children, indent);
         AppendWebIndent(indent);
         _webBody.AppendLine("b.CloseOverlay();");
+    }
+
+    private void ExtractWebScrollStyleHints(
+        RazorElementNode el,
+        out float gapRow,
+        out float gapColumn,
+        out float initW,
+        out float initH,
+        out bool anchorBottom)
+    {
+        gapRow = 0f;
+        gapColumn = 0f;
+        initW = 0f;
+        initH = 0f;
+        anchorBottom = false;
+
+        RazorAttributeNode? classAttr = FindWebAttr(el, "Class");
+        if (classAttr is null || classAttr.ValueKind == RazorAttributeValueKind.Expression || string.IsNullOrWhiteSpace(classAttr.Value))
+        {
+            return;
+        }
+
+        var sink = new List<RazorDiagnosticInfo>();
+        ParsedClassAttribute parsed = TailwindParser.ParseClassAttribute(classAttr.Value, default, sink, _customTheme);
+        StyleDelta d = parsed.Primary.Base;
+        if (d.GapRow is float gr && !float.IsNaN(gr) && !float.IsInfinity(gr) && gr > 0f) gapRow = gr;
+        if (d.GapColumn is float gc && !float.IsNaN(gc) && !float.IsInfinity(gc) && gc > 0f) gapColumn = gc;
+        if (d.Width is { Kind: TailwindDimensionKind.Pixels, Value: > 0f } w) initW = w.Value;
+        if (d.Height is { Kind: TailwindDimensionKind.Pixels, Value: > 0f } h) initH = h.Value;
+        anchorBottom = string.Equals(d.Direction, "ColumnReverse", StringComparison.Ordinal);
+    }
+
+    private static string BuildWebScrollDirectionExpr(RazorElementNode el)
+    {
+        RazorAttributeNode? attr = FindWebAttr(el, "Direction");
+        if (attr is null) return "global::Ravia.ScrollDirection.Vertical";
+        if (attr.ValueKind == RazorAttributeValueKind.Expression) return $"(global::Ravia.ScrollDirection)({attr.Value})";
+        string raw = attr.Value.Trim();
+        if (raw.StartsWith("global::Ravia.ScrollDirection.", StringComparison.Ordinal)) return raw;
+        if (raw.StartsWith("ScrollDirection.", StringComparison.Ordinal)) return "global::Ravia." + raw;
+        return "global::Ravia.ScrollDirection." + raw;
+    }
+
+    private static string BuildWebOrientationExpr(RazorElementNode el)
+    {
+        RazorAttributeNode? attr = FindWebAttr(el, "Orientation");
+        if (attr is null) return "global::Ravia.Orientation.Vertical";
+        if (attr.ValueKind == RazorAttributeValueKind.Expression) return $"(global::Ravia.Orientation)({attr.Value})";
+        string raw = attr.Value.Trim();
+        if (raw.StartsWith("global::Ravia.Orientation.", StringComparison.Ordinal)) return raw;
+        if (raw.StartsWith("Orientation.", StringComparison.Ordinal)) return "global::Ravia." + raw;
+        return "global::Ravia.Orientation." + raw;
+    }
+
+    private static string BuildWebIntAttrExpr(RazorElementNode el, string name, string defaultLiteral)
+    {
+        RazorAttributeNode? attr = FindWebAttr(el, name);
+        if (attr is null) return defaultLiteral;
+        if (attr.ValueKind == RazorAttributeValueKind.Expression) return $"(int)({attr.Value})";
+        return int.TryParse(attr.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)
+            ? v.ToString(CultureInfo.InvariantCulture)
+            : defaultLiteral;
+    }
+
+    private static string BuildWebExpressionOrNullAttr(RazorElementNode el, string name)
+    {
+        RazorAttributeNode? attr = FindWebAttr(el, name);
+        if (attr is null || string.IsNullOrWhiteSpace(attr.Value)) return "null";
+        return attr.Value.Trim();
     }
 
     private void EmitWebVideoSurface(RazorElementNode el, int indent)

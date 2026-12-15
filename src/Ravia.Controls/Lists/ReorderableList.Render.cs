@@ -197,10 +197,18 @@ public sealed partial class ReorderableList<TItem>
         }
 
         b.SetAccessibilityRole(wrapIdx, selfId.Value, wrapKey, AccessibilityRole.Group);
+        AccessibilityStates rowStates = AccessibilityStates.None;
         if (grabbed)
         {
-            b.SetAccessibilityState(wrapIdx, selfId.Value, wrapKey, AccessibilityStates.Selected);
+            rowStates |= AccessibilityStates.Selected;
         }
+
+        if (Disabled)
+        {
+            rowStates |= AccessibilityStates.Disabled;
+        }
+
+        b.SetAccessibilityState(wrapIdx, selfId.Value, wrapKey, rowStates);
 
         var ctx = new ReorderableItemContext<TItem>(item, index, IsDragging: false, IsGrabbed: grabbed);
         bool gripLeading = HandlePosition == ReorderHandlePosition.Leading;

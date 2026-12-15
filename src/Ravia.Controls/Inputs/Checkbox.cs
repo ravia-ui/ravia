@@ -101,6 +101,15 @@ public sealed class Checkbox : RaviaComponent
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.CheckBox);
         ReadOnlySpan<byte> a11yValue = Indeterminate ? "Mixed"u8 : (Value ? "Checked"u8 : "Unchecked"u8);
         b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, a11yValue);
+        AccessibilityStates states = Indeterminate
+            ? AccessibilityStates.Mixed
+            : (Value ? AccessibilityStates.Checked : AccessibilityStates.None);
+        if (Disabled)
+        {
+            states |= AccessibilityStates.Disabled;
+        }
+
+        b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, states);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);

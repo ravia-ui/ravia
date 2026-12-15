@@ -75,6 +75,11 @@ public sealed class Spinner : RaviaComponent
         uint nodeIdx = b.IconPath(in iconStyle, ArcPathUtf8, viewBox: 24f, strokeWidth: stroke, componentId: selfId.Value, stableKey: RootKey);
         b.SetAccessibilityRole(nodeIdx, selfId.Value, RootKey, AccessibilityRole.Status);
         b.SetAccessibilityValue(nodeIdx, selfId.Value, RootKey, Active ? "Loading"u8 : "Idle"u8);
+        b.SetAccessibilityState(
+            nodeIdx,
+            selfId.Value,
+            RootKey,
+            Active ? (AccessibilityStates.Busy | AccessibilityStates.LivePolite) : AccessibilityStates.None);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(nodeIdx, selfId.Value, RootKey, AriaLabel);

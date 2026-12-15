@@ -266,6 +266,7 @@ public sealed class TabView : RaviaComponent, IHorizontalPanHandler
             InteractionFlags.None,
             ElementNode.NoEventSlot);
         b.RegisterLayoutSettleWaiter(selfId, vpIdx, _settledWidth, _settledHeight, ViewportKey);
+        b.SetAccessibilityRole(vpIdx, selfId.Value, ViewportKey, AccessibilityRole.Group);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(vpIdx, selfId.Value, ViewportKey, AriaLabel);

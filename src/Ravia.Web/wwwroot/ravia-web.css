@@ -75,6 +75,9 @@
     button {
         cursor: pointer;
         border: none;
+        background: transparent;
+        color: inherit;
+        padding: 0;
         font: inherit;
     }
 
@@ -89,10 +92,19 @@
     .ravia-link {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: 0.375rem;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        font-weight: 500;
         text-decoration: none;
         color: inherit;
         cursor: pointer;
+    }
+
+    .ravia-link:hover {
+        background-color: var(--ravia-surface-hover);
     }
 
     .ravia-input:focus-visible,
@@ -159,12 +171,144 @@
         }
     }
 
+    [data-ravia-anchor-fallback="1"] {
+        position: fixed !important;
+        inset: auto;
+        margin: 0 !important;
+    }
+
+    /* Native Top-Layer <dialog> & bottom sheet */
+    dialog,
+    .ravia-dialog,
+    .ravia-bottom-sheet {
+        padding: 1rem;
+        border-radius: 0.75rem;
+        background-color: var(--ravia-surface-elevated);
+        color: var(--ravia-text-primary);
+        border: 1px solid var(--ravia-border-subtle);
+        box-shadow: 0 16px 40px var(--ravia-shadow);
+        max-width: min(92vw, 36rem);
+        max-height: 90vh;
+    }
+
+    dialog::backdrop,
+    .ravia-dialog::backdrop,
+    .ravia-bottom-sheet::backdrop {
+        background-color: rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(4px);
+    }
+
+    .ravia-bottom-sheet {
+        margin: auto auto 0 auto;
+        width: min(100vw, 40rem);
+        max-width: 100vw;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+        border-bottom: none;
+    }
+
+    /* RichText & clickable inline spans */
+    .ravia-richtext {
+        margin: 0;
+        line-height: 1.5;
+    }
+
+    .ravia-richtext-link {
+        color: var(--ravia-accent);
+        text-decoration: underline;
+        cursor: pointer;
+    }
+
+    .ravia-richtext-link:focus-visible {
+        outline: 2px solid var(--ravia-focus-ring);
+        outline-offset: 2px;
+        border-radius: 0.125rem;
+    }
+
+    /* Safe-area CSS probe (resolved via getComputedStyle on mount/resize) */
+    .ravia-safe-area-probe {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 0;
+        height: 0;
+        visibility: hidden;
+        pointer-events: none;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+    }
+
+    /* HTML5 Drag & Drop visual feedback */
+    [data-ravia-draggable="1"] {
+        cursor: grab;
+    }
+
+    [data-ravia-dragging="1"] {
+        opacity: 0.6;
+        cursor: grabbing;
+    }
+
+    [data-ravia-drop-active="1"] {
+        outline: 2px dashed var(--ravia-accent);
+        outline-offset: 2px;
+    }
+
+    /* OS Accessibility Preferences root hooks */
+    [data-ravia-reduced-motion="1"] *,
+    [data-ravia-reduced-motion="1"] *::before,
+    [data-ravia-reduced-motion="1"] *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+
+    [data-ravia-reduced-transparency="1"] dialog::backdrop,
+    [data-ravia-reduced-transparency="1"] .ravia-dialog::backdrop,
+    [data-ravia-reduced-transparency="1"] .ravia-bottom-sheet::backdrop {
+        backdrop-filter: none;
+        background-color: rgba(0, 0, 0, 0.78);
+    }
+
+    [data-ravia-high-contrast="1"] {
+        --ravia-border-subtle: #94a3b8;
+        --ravia-border-strong: #ffffff;
+        --ravia-focus-ring: #fde047;
+    }
+
+    [data-ravia-theme="light"][data-ravia-high-contrast="1"] {
+        --ravia-border-subtle: #334155;
+        --ravia-border-strong: #000000;
+        --ravia-focus-ring: #1d4ed8;
+    }
+
+    [data-ravia-invert-colors="1"] {
+        filter: invert(1) hue-rotate(180deg);
+    }
+
+    .ravia-canvas {
+        display: block;
+    }
+
+    [data-ravia-scroll="1"] {
+        overflow-anchor: none;
+    }
+
+    [data-ravia-scroll="1"] > * {
+        flex-shrink: 0;
+    }
+
     .ravia-video {
         background-color: #000000;
         object-fit: contain;
     }
 
     [data-ravia-map="1"] {
+        display: block;
+        width: 100%;
+        min-height: 220px;
         position: relative;
         overflow: hidden;
         background: linear-gradient(135deg, var(--ravia-surface-elevated), var(--ravia-badge-background));

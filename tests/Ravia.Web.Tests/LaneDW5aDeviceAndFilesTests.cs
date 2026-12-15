@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Ravia.Web.Tests;
 
+[Collection("WebZeroGc")]
 public sealed class LaneDW5aDeviceAndFilesTests
 {
     // MF-3: IFileDialog FSA/fallback, save, cancel, shared IBrowserFileHandleStore singleton & 64-handle FIFO LRU

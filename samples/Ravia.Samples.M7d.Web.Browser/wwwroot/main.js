@@ -38,16 +38,6 @@ try {
         const isDark = entry.ToggleTheme();
         document.documentElement.dataset.raviaTheme = isDark ? 'dark' : 'light';
     });
-
-    canvasEl.addEventListener('click', (ev) => {
-        const rect = canvasEl.getBoundingClientRect();
-        entry.HandleCanvasClick(ev.clientX - rect.left, ev.clientY - rect.top);
-    });
-
-    canvasEl.addEventListener('pointermove', (ev) => {
-        const rect = canvasEl.getBoundingClientRect();
-        entry.HandleCanvasMove(ev.clientX - rect.left, ev.clientY - rect.top);
-    });
 } catch (err) {
     console.error('[Ravia WASM boot failed]', err);
     statusEl.textContent = `WASM Boot Error: ${err?.message || err}`;

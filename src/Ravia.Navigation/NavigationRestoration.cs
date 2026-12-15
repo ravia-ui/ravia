@@ -56,6 +56,7 @@ public sealed partial class NavigationController
         _outgoingEntry = null;
         _transitionDirection = NavTransitionDirection.None;
         _activeTransitionKind = NavTransitionKind.Auto;
+        RecordMutation(NavigationMutationKind.Reset);
         _stackVersion++;
         NotifyChanged();
         return true;
@@ -95,6 +96,8 @@ public sealed partial class ShellNavigationController
 
         if (branchChanged)
         {
+            _lastBranchSelectionWasRestore = true;
+            _branchSelectionVersion++;
             NotifyChanged();
         }
 

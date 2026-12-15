@@ -199,6 +199,13 @@ public sealed class DateRangePicker : RaviaComponent
             triggerFlags,
             Disabled ? ElementNode.NoEventSlot : TriggerSlotId);
         b.SetAccessibilityRole(triggerIdx, selfId.Value, TriggerKey, AccessibilityRole.ComboBox);
+        AccessibilityStates triggerStates = IsOpen ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed;
+        if (Disabled)
+        {
+            triggerStates |= AccessibilityStates.Disabled;
+        }
+
+        b.SetAccessibilityState(triggerIdx, selfId.Value, TriggerKey, triggerStates);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(triggerIdx, selfId.Value, TriggerKey, AriaLabel);

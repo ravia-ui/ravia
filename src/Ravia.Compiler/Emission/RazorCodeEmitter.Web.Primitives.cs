@@ -17,11 +17,14 @@ internal sealed partial class RazorCodeEmitter
         string keyExpr = BuildWebStableKeyExpression(baseKey, explicitKeyExpr);
         bool isButton = string.Equals(el.TagName, "Button", StringComparison.Ordinal);
         bool isText = string.Equals(el.TagName, "Text", StringComparison.Ordinal);
+        bool textNonSelectable = isText &&
+            string.Equals(FindWebAttrValue(el, "Selectable")?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
         string? baseClassPrefix = el.TagName switch
         {
             "Row" => "flex flex-row",
             "Col" or "Column" => "flex flex-col",
             "Button" => "inline-flex items-center justify-center",
+            "Text" when textNonSelectable => "select-none",
             _ => null,
         };
 
@@ -29,8 +32,9 @@ internal sealed partial class RazorCodeEmitter
         string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
         string testIdArg = BuildWebOptionalStringArg(el, "TestId");
         string flagsExpr = BuildWebInteractionFlagsExpr(isButton, rec?.BoundEvents);
+        string? eventMaskExpr = ResolveWebEventMaskExpr(isButton, eventSlotId, rec?.BoundEvents);
 
-        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 });
+        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null;
         int inner = indent;
         string keyArg = keyExpr;
         if (needsBlock)
@@ -46,8 +50,15 @@ internal sealed partial class RazorCodeEmitter
 
         EmitWebEventBindingsIfNeeded(rec, keyArg, inner);
 
+        string nodeVar = "__wn" + baseKey.ToString(CultureInfo.InvariantCulture);
         if (isText)
         {
+            if (eventMaskExpr is not null)
+            {
+                AppendWebIndent(inner);
+                _webBody.Append("int ").Append(nodeVar).AppendLine(" = b.Tree.NodeCount;");
+            }
+
             AppendWebIndent(inner);
             _webBody.Append("b.Text(selfId.Value, ").Append(keyArg).Append(", ").Append(classArg).Append(", ");
             AppendWebTextPayload(_webBody, el.Children);
@@ -55,6 +66,11 @@ internal sealed partial class RazorCodeEmitter
                 .Append(", ").Append(flagsExpr)
                 .Append(", ").Append(ariaArg)
                 .Append(", ").Append(testIdArg).AppendLine(");");
+            if (eventMaskExpr is not null)
+            {
+                AppendWebIndent(inner);
+                _webBody.Append("if (b.Tree.NodeCount > ").Append(nodeVar).Append(") b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+            }
         }
         else
         {
@@ -67,12 +83,22 @@ internal sealed partial class RazorCodeEmitter
             };
 
             AppendWebIndent(inner);
+            if (eventMaskExpr is not null)
+            {
+                _webBody.Append("int ").Append(nodeVar).Append(" = ");
+            }
+
             _webBody.Append("b.OpenElement(").Append(kindExpr).Append(", selfId.Value, ").Append(keyArg)
                 .Append(", ").Append(classArg)
                 .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
                 .Append(", ").Append(flagsExpr)
                 .Append(", ").Append(ariaArg)
                 .Append(", ").Append(testIdArg).AppendLine(");");
+            if (eventMaskExpr is not null)
+            {
+                AppendWebIndent(inner);
+                _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+            }
 
             KeyScopeFrame? shadowed = explicitKeyExpr is not null ? PushWebExplicitKeyScope(keyArg) : null;
             EmitWebNodeList(el.Children, inner);
@@ -92,61 +118,6 @@ internal sealed partial class RazorCodeEmitter
         }
     }
 
-    private void EmitWebRichText(RazorElementNode el, int indent)
-    {
-        WebElementRecord? rec = null;
-        _webElementRecords?.TryGetValue(el, out rec);
-        uint baseKey = rec is not null && rec.BaseKey != 0u ? rec.BaseKey : ++_webSyntheticKeyCounter;
-        string keyExpr = BuildWebStableKeyExpression(baseKey, FindWebAttrValue(el, "@key"));
-        string classArg = BuildWebClassArg(el, basePrefix: "ravia-richtext");
-
-        AppendWebIndent(indent);
-        _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.RichText, selfId.Value, ")
-            .Append(keyExpr).Append(", ").Append(classArg).AppendLine(");");
-
-        for (int i = 0; i < el.Children.Length; i++)
-        {
-            if (el.Children[i] is RazorElementNode spanEl && string.Equals(spanEl.TagName, "Span", StringComparison.Ordinal))
-            {
-                uint spanKey = ++_webSyntheticKeyCounter;
-                string spanKeyExpr = BuildWebStableKeyExpression(spanKey, FindWebAttrValue(spanEl, "@key"));
-                string spanClass = BuildWebClassArg(spanEl, basePrefix: null);
-                AppendWebIndent(indent);
-                _webBody.Append("b.Text(selfId.Value, ").Append(spanKeyExpr).Append(", ").Append(spanClass).Append(", ");
-                AppendWebTextPayload(_webBody, spanEl.Children);
-                _webBody.AppendLine(");");
-            }
-            else if (el.Children[i] is RazorTextNode or RazorExpressionNode)
-            {
-                uint segKey = ++_webSyntheticKeyCounter;
-                string segKeyExpr = BuildWebStableKeyExpression(segKey, explicitKeyExpr: null);
-                AppendWebIndent(indent);
-                _webBody.Append("b.TextSpan(selfId.Value, ").Append(segKeyExpr).Append(", ");
-                AppendWebTextPayload(_webBody, new[] { el.Children[i] });
-                _webBody.AppendLine(");");
-            }
-        }
-
-        AppendWebIndent(indent);
-        _webBody.AppendLine("b.CloseElement();");
-    }
-
-    private void EmitWebSelectionContainer(RazorElementNode el, bool isOptOut, int indent)
-    {
-        WebElementRecord? rec = null;
-        _webElementRecords?.TryGetValue(el, out rec);
-        uint baseKey = rec is not null && rec.BaseKey != 0u ? rec.BaseKey : ++_webSyntheticKeyCounter;
-        string keyExpr = BuildWebStableKeyExpression(baseKey, FindWebAttrValue(el, "@key"));
-        string classArg = BuildWebClassArg(el, isOptOut ? "select-none" : "select-text");
-
-        AppendWebIndent(indent);
-        _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.Box, selfId.Value, ")
-            .Append(keyExpr).Append(", ").Append(classArg).AppendLine(");");
-        EmitWebNodeList(el.Children, indent);
-        AppendWebIndent(indent);
-        _webBody.AppendLine("b.CloseElement();");
-    }
-
     private void EmitWebIcon(RazorElementNode el, int indent)
     {
         WebElementRecord? rec = null;
@@ -158,8 +129,10 @@ internal sealed partial class RazorCodeEmitter
         string classArg = BuildWebClassArg(el, basePrefix: "ravia-icon");
         string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
         string testIdArg = BuildWebOptionalStringArg(el, "TestId");
+        string? eventMaskExpr = ResolveWebEventMaskExpr(isButton: false, eventSlotId, rec?.BoundEvents);
+        string nodeVar = "__wn" + baseKey.ToString(CultureInfo.InvariantCulture);
 
-        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 });
+        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null;
         int inner = indent;
         string keyArg = keyExpr;
         if (needsBlock)
@@ -174,6 +147,12 @@ internal sealed partial class RazorCodeEmitter
         }
 
         EmitWebEventBindingsIfNeeded(rec, keyArg, inner);
+
+        if (eventMaskExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("int ").Append(nodeVar).AppendLine(" = b.Tree.NodeCount;");
+        }
 
         RazorAttributeNode? nameAttr = null;
         RazorAttributeNode? srcAttr = null;
@@ -281,6 +260,12 @@ internal sealed partial class RazorCodeEmitter
             _webBody.AppendLine(");");
         }
 
+        if (eventMaskExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("if (b.Tree.NodeCount > ").Append(nodeVar).Append(") b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+        }
+
         if (needsBlock)
         {
             AppendWebIndent(indent);
@@ -298,8 +283,10 @@ internal sealed partial class RazorCodeEmitter
         string keyExpr = BuildWebStableKeyExpression(baseKey, explicitKeyExpr);
         string classArg = BuildWebClassArg(el, basePrefix: null);
         string altArg = BuildWebImageAltArg(el);
+        string? eventMaskExpr = ResolveWebEventMaskExpr(isButton: false, eventSlotId, rec?.BoundEvents);
+        string nodeVar = "__wn" + baseKey.ToString(CultureInfo.InvariantCulture);
 
-        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 });
+        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null;
         int inner = indent;
         string keyArg = keyExpr;
         if (needsBlock)
@@ -314,6 +301,12 @@ internal sealed partial class RazorCodeEmitter
         }
 
         EmitWebEventBindingsIfNeeded(rec, keyArg, inner);
+
+        if (eventMaskExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("int ").Append(nodeVar).AppendLine(" = b.Tree.NodeCount;");
+        }
 
         RazorAttributeNode? srcAttr = FindWebAttr(el, "Src") ?? FindWebAttr(el, "Source");
         RazorAttributeNode? svgAttr = FindWebAttr(el, "Svg");
@@ -357,6 +350,12 @@ internal sealed partial class RazorCodeEmitter
         }
 
         _webBody.AppendLine(");");
+
+        if (eventMaskExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("if (b.Tree.NodeCount > ").Append(nodeVar).Append(") b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+        }
 
         if (needsBlock)
         {
@@ -495,15 +494,99 @@ internal sealed partial class RazorCodeEmitter
         _webElementRecords?.TryGetValue(el, out rec);
         uint baseKey = rec is not null && rec.BaseKey != 0u ? rec.BaseKey : ++_webSyntheticKeyCounter;
         ushort eventSlotId = rec?.EventSlotId ?? 0;
-        string keyExpr = BuildWebStableKeyExpression(baseKey, FindWebAttrValue(el, "@key"));
+        string? explicitKeyExpr = FindWebAttrValue(el, "@key");
+        string keyExpr = BuildWebStableKeyExpression(baseKey, explicitKeyExpr);
         string classArg = BuildWebClassArg(el, basePrefix: "ravia-canvas");
+        string ariaArg = BuildWebOptionalStringArg(el, "AriaLabel");
+        string testIdArg = BuildWebOptionalStringArg(el, "TestId");
+        string flagsExpr = BuildWebInteractionFlagsExpr(isButton: false, rec?.BoundEvents);
+        string? eventMaskExpr = ResolveWebEventMaskExpr(isButton: false, eventSlotId, rec?.BoundEvents);
+        string nodeVar = "__wn" + baseKey.ToString(CultureInfo.InvariantCulture);
+        string? rawOnPaint = FindWebAttrValue(el, "OnPaint")?.Trim();
+        string? onPaintMethod = _webCapabilities.HasCanvas2DApi &&
+                                rawOnPaint is not null &&
+                                rawOnPaint.IndexOf("=>", StringComparison.Ordinal) < 0 &&
+                                IsValidMethodPath(rawOnPaint)
+            ? rawOnPaint
+            : null;
 
-        AppendWebIndent(indent);
-        _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.Canvas, selfId.Value, ").Append(keyExpr)
-            .Append(", ").Append(classArg).Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture)).AppendLine(");");
-        EmitWebNodeList(el.Children, indent);
-        AppendWebIndent(indent);
+        bool needsBlock = explicitKeyExpr is not null || _webKeyScopes.Count > 0 || (rec?.BoundEvents is { Count: > 0 }) || eventMaskExpr is not null || onPaintMethod is not null;
+        int inner = indent;
+        string keyArg = keyExpr;
+        if (needsBlock)
+        {
+            AppendWebIndent(indent);
+            _webBody.AppendLine("{");
+            inner = indent + 4;
+            string keyVar = "__wk" + baseKey.ToString(CultureInfo.InvariantCulture);
+            AppendWebIndent(inner);
+            _webBody.Append("uint ").Append(keyVar).Append(" = ").Append(keyExpr).AppendLine(";");
+            keyArg = keyVar;
+        }
+
+        EmitWebEventBindingsIfNeeded(rec, keyArg, inner);
+
+        AppendWebIndent(inner);
+        if (eventMaskExpr is not null || onPaintMethod is not null)
+        {
+            _webBody.Append("int ").Append(nodeVar).Append(" = ");
+        }
+
+        _webBody.Append("b.OpenElement(global::Ravia.Web.WebNodeKind.Canvas, selfId.Value, ").Append(keyArg)
+            .Append(", ").Append(classArg)
+            .Append(", ").Append(eventSlotId.ToString(CultureInfo.InvariantCulture))
+            .Append(", ").Append(flagsExpr)
+            .Append(", ").Append(ariaArg)
+            .Append(", ").Append(testIdArg).AppendLine(");");
+        if (eventMaskExpr is not null)
+        {
+            AppendWebIndent(inner);
+            _webBody.Append("b.SetNodeEventMask(").Append(nodeVar).Append(", ").Append(eventMaskExpr).AppendLine(");");
+        }
+
+        if (onPaintMethod is not null)
+        {
+            string idStr = baseKey.ToString(CultureInfo.InvariantCulture);
+            string ctxVar = "__wctx" + idStr;
+            string snVar = "__wsn" + idStr;
+            string cwVar = "__wcw" + idStr;
+            string chVar = "__wch" + idStr;
+            string paintCallArgs = EventHandlerSignatureTable.ResolveCanvasPaintCallArgs(
+                _doc.Namespace,
+                _doc.ComponentName,
+                onPaintMethod,
+                _localMethods,
+                _partialMethods,
+                ctxVar,
+                cwVar,
+                chVar,
+                _doc.TypeParams.Length);
+            AppendWebIndent(inner);
+            _webBody.Append("var ").Append(ctxVar)
+                .Append(" = b.BeginCanvas2D(out uint ").Append(snVar)
+                .Append(", out float ").Append(cwVar)
+                .Append(", out float ").Append(chVar)
+                .Append(", selfId.Value, ").Append(keyArg).AppendLine(");");
+            AppendWebIndent(inner);
+            _webBody.Append("if (").Append(snVar).AppendLine(" != global::Ravia.ElementNode.NoneIndex)");
+            AppendWebIndent(inner);
+            _webBody.AppendLine("{");
+            AppendWebIndent(inner + 4);
+            _webBody.Append(onPaintMethod).Append(paintCallArgs).AppendLine(";");
+            AppendWebIndent(inner + 4);
+            _webBody.Append("b.CommitCanvas2D(").Append(nodeVar).Append(", ").Append(snVar).Append(", ").Append(ctxVar).AppendLine(");");
+            AppendWebIndent(inner);
+            _webBody.AppendLine("}");
+        }
+
+        EmitWebNodeList(el.Children, inner);
+        AppendWebIndent(inner);
         _webBody.AppendLine("b.CloseElement();");
+        if (needsBlock)
+        {
+            AppendWebIndent(indent);
+            _webBody.AppendLine("}");
+        }
     }
 
     private void EmitWebLayoutBox(RazorElementNode el, int indent)
@@ -582,6 +665,8 @@ internal sealed partial class RazorCodeEmitter
         bool hoverable = isButton;
         bool focusable = isButton;
         bool keyInput = false;
+        bool pointerMove = false;
+        bool scrollable = false;
 
         if (boundEvents is not null)
         {
@@ -592,7 +677,12 @@ internal sealed partial class RazorCodeEmitter
                     case "Click":
                     case "PointerDown":
                     case "PointerUp":
+                    case "PointerCancel":
+                    case "ContextMenu":
                         clickable = true;
+                        break;
+                    case "PointerMove":
+                        pointerMove = true;
                         break;
                     case "PointerEnter":
                     case "PointerLeave":
@@ -606,19 +696,79 @@ internal sealed partial class RazorCodeEmitter
                     case "Change":
                     case "Submit":
                     case "KeyDown":
+                    case "KeyUp":
                         focusable = true;
                         keyInput = true;
+                        break;
+                    case "Wheel":
+                    case "Scroll":
+                        scrollable = true;
                         break;
                 }
             }
         }
 
-        var parts = new List<string>(4);
+        var parts = new List<string>(6);
         if (clickable) parts.Add("global::Ravia.InteractionFlags.Clickable");
         if (hoverable) parts.Add("global::Ravia.InteractionFlags.Hoverable");
         if (focusable) parts.Add("global::Ravia.InteractionFlags.Focusable");
+        if (scrollable) parts.Add("global::Ravia.InteractionFlags.Scrollable");
         if (keyInput) parts.Add("global::Ravia.InteractionFlags.KeyInput");
+        if (pointerMove) parts.Add("global::Ravia.InteractionFlags.PointerMove");
         return parts.Count == 0 ? "global::Ravia.InteractionFlags.None" : string.Join(" | ", parts);
+    }
+
+    private string? ResolveWebEventMaskExpr(bool isButton, ushort eventSlotId, List<BoundEvent>? boundEvents)
+    {
+        if (!_webCapabilities.HasDomParityApi)
+        {
+            return null;
+        }
+
+        string? mask = BuildWebEventMaskExpr(isButton, boundEvents);
+        if (mask is not null)
+        {
+            return mask;
+        }
+
+        return eventSlotId != 0 ? "global::Ravia.Web.WebEventMask.None" : null;
+    }
+
+    private static string? BuildWebEventMaskExpr(bool isButton, List<BoundEvent>? boundEvents)
+    {
+        if (boundEvents is null || boundEvents.Count == 0)
+        {
+            return isButton ? "global::Ravia.Web.WebEventMask.Click" : null;
+        }
+
+        var parts = new List<string>(boundEvents.Count + 1);
+        void AddUnique(string flag)
+        {
+            if (!parts.Contains(flag)) parts.Add(flag);
+        }
+
+        if (isButton) AddUnique("global::Ravia.Web.WebEventMask.Click");
+
+        for (int i = 0; i < boundEvents.Count; i++)
+        {
+            switch (boundEvents[i].EventKind)
+            {
+                case "Click": AddUnique("global::Ravia.Web.WebEventMask.Click"); break;
+                case "PointerDown": AddUnique("global::Ravia.Web.WebEventMask.PointerDown"); break;
+                case "PointerMove": AddUnique("global::Ravia.Web.WebEventMask.PointerMove"); break;
+                case "PointerUp": AddUnique("global::Ravia.Web.WebEventMask.PointerUp"); break;
+                case "PointerCancel": AddUnique("global::Ravia.Web.WebEventMask.PointerCancel"); break;
+                case "Focus": AddUnique("global::Ravia.Web.WebEventMask.Focus"); break;
+                case "Blur": AddUnique("global::Ravia.Web.WebEventMask.Blur"); break;
+                case "KeyDown": AddUnique("global::Ravia.Web.WebEventMask.KeyDown"); break;
+                case "KeyUp": AddUnique("global::Ravia.Web.WebEventMask.KeyUp"); break;
+                case "Wheel": AddUnique("global::Ravia.Web.WebEventMask.Wheel"); break;
+                case "ContextMenu": AddUnique("global::Ravia.Web.WebEventMask.ContextMenu"); break;
+                case "Close": AddUnique("global::Ravia.Web.WebEventMask.Close"); break;
+            }
+        }
+
+        return parts.Count == 0 ? null : string.Join(" | ", parts);
     }
 
     private static string BuildWebClassArg(RazorElementNode el, string? basePrefix)

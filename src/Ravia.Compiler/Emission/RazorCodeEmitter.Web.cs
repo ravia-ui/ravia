@@ -21,6 +21,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
     public readonly bool HasChildClassHint;
     public readonly bool HasIconAssetApi;
     public readonly bool HasImageFocalZoomApi;
+    public readonly bool HasDomParityApi;
+    public readonly bool HasCanvas2DApi;
 
     public WebEmissionCapabilities(
         bool emitWeb,
@@ -28,7 +30,9 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         bool hasAssetRegistry,
         bool hasChildClassHint,
         bool hasIconAssetApi,
-        bool hasImageFocalZoomApi = false)
+        bool hasImageFocalZoomApi = false,
+        bool hasDomParityApi = false,
+        bool hasCanvas2DApi = false)
     {
         EmitWeb = emitWeb;
         HasCssRegistry = hasCssRegistry;
@@ -36,6 +40,8 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasChildClassHint = hasChildClassHint;
         HasIconAssetApi = hasIconAssetApi;
         HasImageFocalZoomApi = hasImageFocalZoomApi;
+        HasDomParityApi = hasDomParityApi;
+        HasCanvas2DApi = hasCanvas2DApi;
     }
 
     public bool Equals(WebEmissionCapabilities other) =>
@@ -44,7 +50,9 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         HasAssetRegistry == other.HasAssetRegistry &&
         HasChildClassHint == other.HasChildClassHint &&
         HasIconAssetApi == other.HasIconAssetApi &&
-        HasImageFocalZoomApi == other.HasImageFocalZoomApi;
+        HasImageFocalZoomApi == other.HasImageFocalZoomApi &&
+        HasDomParityApi == other.HasDomParityApi &&
+        HasCanvas2DApi == other.HasCanvas2DApi;
 
     public override bool Equals(object? obj) => obj is WebEmissionCapabilities other && Equals(other);
 
@@ -54,7 +62,9 @@ internal readonly struct WebEmissionCapabilities : IEquatable<WebEmissionCapabil
         (HasAssetRegistry ? 4 : 0) |
         (HasChildClassHint ? 8 : 0) |
         (HasIconAssetApi ? 16 : 0) |
-        (HasImageFocalZoomApi ? 32 : 0);
+        (HasImageFocalZoomApi ? 32 : 0) |
+        (HasDomParityApi ? 64 : 0) |
+        (HasCanvas2DApi ? 128 : 0);
 }
 
 internal sealed partial class RazorCodeEmitter
@@ -556,7 +566,11 @@ internal sealed partial class RazorCodeEmitter
                 EmitWebCanvas(el, indent);
                 break;
             case "Draggable":
+                EmitWebDraggable(el, indent);
+                break;
             case "DropTarget":
+                EmitWebDropTarget(el, indent);
+                break;
             case "ShortcutScope":
                 EmitWebPassthroughContainer(el, indent);
                 break;
@@ -646,6 +660,12 @@ internal sealed partial class RazorCodeEmitter
             return;
         }
 
+        if (children.Count == 1 && children[0] is RazorLineBreakNode)
+        {
+            sb.Append("\"\\n\"u8");
+            return;
+        }
+
         if (children.Count == 1 && children[0] is RazorExpressionNode singleExpr && singleExpr.IsInterpolatedString)
         {
             sb.Append(singleExpr.Expression);
@@ -658,6 +678,10 @@ internal sealed partial class RazorCodeEmitter
             if (children[i] is RazorTextNode t)
             {
                 sb.Append(EscapeInterpolatedLiteral(t.Text));
+            }
+            else if (children[i] is RazorLineBreakNode)
+            {
+                sb.Append("\\n");
             }
             else if (children[i] is RazorExpressionNode expr)
             {
@@ -682,6 +706,12 @@ internal sealed partial class RazorCodeEmitter
             return;
         }
 
+        if (children.Length == 1 && children[0] is RazorLineBreakNode)
+        {
+            sb.Append("\"\\n\"u8");
+            return;
+        }
+
         if (children.Length == 1 && children[0] is RazorExpressionNode singleExpr && singleExpr.IsInterpolatedString)
         {
             sb.Append(singleExpr.Expression);
@@ -694,6 +724,10 @@ internal sealed partial class RazorCodeEmitter
             if (children[i] is RazorTextNode t)
             {
                 sb.Append(EscapeInterpolatedLiteral(t.Text));
+            }
+            else if (children[i] is RazorLineBreakNode)
+            {
+                sb.Append("\\n");
             }
             else if (children[i] is RazorExpressionNode expr)
             {

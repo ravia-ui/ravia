@@ -1,0 +1,74 @@
+@namespace Ravia.Samples.M7d.Web.Showcases
+@using Ravia
+
+<Col Class="w-full p-5 gap-4 bg-app text-primary">
+    <Row Class="items-center justify-between gap-2">
+        <Row Class="items-center gap-2">
+            <Icon Name="RaviaIcon.Star" Class="w-5 h-5 text-accent" />
+            <Text Class="text-xl font-bold">WebGPU 2D Canvas, Input &amp; IME</Text>
+        </Row>
+        <Row Class="items-center gap-2">
+            <Button Class="px-3 py-1.5 rounded-lg bg-accent text-white text-sm cursor-pointer ripple-accent"
+                    OnClick="@ToggleStrokeStyle">
+                @(_dashedStroke ? "Dashed Path" : "Solid Path")
+            </Button>
+            <Box Class="relative">
+                <Button Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-sm cursor-pointer ripple"
+                        OnClick="@TogglePopover">
+                    @(_popoverOpen ? "Close Popover" : "Inspect Overlay")
+                </Button>
+                <Popover Open="@_popoverOpen"
+                         Placement="@OverlayPlacement.BottomEnd"
+                         CloseOnOutsideClick="true"
+                         OnClose="@ClosePopover">
+                    <Col Class="p-3 rounded-xl bg-surface-elevated border border-subtle shadow-md gap-1">
+                        <Text Class="text-xs font-semibold text-primary">Dismissible Overlay</Text>
+                        <Text Class="text-xs text-secondary">Click outside or press Escape to dismiss.</Text>
+                    </Col>
+                </Popover>
+            </Box>
+        </Row>
+    </Row>
+
+    @* 2D <Canvas> exercising Bezier CanvasPath, SVG path, linear/elliptical radial gradients, PushTransform, BlendMode, Polylines, and DrawText *@
+    <Canvas Class="w-full h-48 rounded-xl border border-subtle bg-surface cursor-crosshair"
+            OnPaint="DrawVectorScene" />
+
+    @* GPU-rendered <TextInput> (plain + password) & <TextArea> driven by InteractionController + hidden browser IME proxy *@
+    <Row Class="gap-3 w-full">
+        <TextInput @bind-Value="_query"
+                   Placeholder="Type Latin, 日本語, or paste text..."
+                   Class="flex-1 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm"
+                   OnSubmit="@OnQuerySubmit" />
+        <TextInput @bind-Value="_secret"
+                   IsPassword="true"
+                   Placeholder="Password"
+                   Class="w-40 px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm" />
+    </Row>
+
+    <TextArea @bind-Value="_notes"
+              Rows="3"
+              Placeholder="Multiline <TextArea> with IME composition & clipboard copy/cut/paste..."
+              Class="w-full px-3 py-2 rounded-lg bg-surface-elevated border border-subtle text-sm" />
+
+    <Row Class="items-center justify-between gap-2">
+        <Text Class="text-xs text-secondary">
+            @($"Submitted: {_submitCount} | Selected Row: {_selectedRow}")
+        </Text>
+        <Text Class="text-xs text-accent">Zero-GC WebGPU Interaction + 16 MB Canvas Cache</Text>
+    </Row>
+
+    @* ScrollView exercising wheel/touch scroll physics, chaining, and scrollbar thumb drag *@
+    <ScrollView Class="w-full h-32 rounded-lg bg-surface-elevated p-2 border border-subtle">
+        <Col Class="gap-1">
+            @for (int i = 0; i < 24; i++)
+            {
+                <Button @key="@((uint)(400 + i))"
+                        Class="px-2 py-1 rounded bg-surface text-xs cursor-pointer ripple"
+                        OnClick="@(() => SelectRow(i))">
+                    Interactive Item #@(i + 1)
+                </Button>
+            }
+        </Col>
+    </ScrollView>
+</Col>

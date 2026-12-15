@@ -124,6 +124,8 @@ public sealed class VirtualizeGrid<TItem> : RaviaComponent
 
         uint containerIdx = b.OpenBox(in containerStyle, selfId.Value, GridContainerKey);
         b.RegisterLayoutSettleWaiter(selfId, containerIdx, _settledWidth, _settledHeight, GridContainerKey);
+        b.SetAccessibilityRole(containerIdx, selfId.Value, GridContainerKey, AccessibilityRole.Group);
+        b.SetFocusScope(containerIdx, selfId.Value, GridContainerKey, FocusScopeMode.Directional2D);
         b.SetTestId(containerIdx, selfId.Value, GridContainerKey, TestId);
 
         IReadOnlyList<TItem>? items = Items;

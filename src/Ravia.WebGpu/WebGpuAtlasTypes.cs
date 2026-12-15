@@ -25,6 +25,8 @@ public sealed class WebGpuAtlasOptions
     private long _maxStandaloneImageVramBytes = 48L * 1024 * 1024;
     private int _maxStandaloneImageCount = 64;
     private int _maxCachedGlyphEntries = 4096;
+    private int _maxCanvasSurfaceCount = 16;
+    private long _maxCanvasSurfaceVramBytes = 16L * 1024 * 1024;
 
     /// <summary>Initial monochrome <c>R8Unorm</c> glyph/icon shelf side length in texels (clamped <c>[128, 2048]</c>).</summary>
     public int InitialGlyphAtlasDimension
@@ -87,6 +89,20 @@ public sealed class WebGpuAtlasOptions
     {
         get => _maxCachedGlyphEntries;
         init => _maxCachedGlyphEntries = Math.Max(64, value);
+    }
+
+    /// <summary>Maximum cached 2D <c>&lt;Canvas&gt;</c> rasterized standalone surfaces before LRU eviction (clamped <c>[1, 128]</c>, default <c>16</c>).</summary>
+    public int MaxCanvasSurfaceCount
+    {
+        get => _maxCanvasSurfaceCount;
+        init => _maxCanvasSurfaceCount = Math.Clamp(value, 1, 128);
+    }
+
+    /// <summary>Hard VRAM byte budget for 2D <c>&lt;Canvas&gt;</c> rasterized standalone surfaces (min <c>256 KB</c>, default <c>16 MB</c>).</summary>
+    public long MaxCanvasSurfaceVramBytes
+    {
+        get => _maxCanvasSurfaceVramBytes;
+        init => _maxCanvasSurfaceVramBytes = Math.Max(256L * 1024, value);
     }
 
     /// <summary>Returns the effective initial glyph dimension clamped to <see cref="MaxGlyphAtlasDimension"/>.</summary>
@@ -420,3 +436,155 @@ public readonly record struct WebGpuAtlasMetrics(
     long StandaloneImageVramBytes,
     int TotalImageEvictions,
     int TotalGlyphRasterizations);
+
+/// <summary>Read-only diagnostic snapshot of bounded 2D <c>&lt;Canvas&gt;</c> standalone surface cache state.</summary>
+public readonly record struct WebGpuCanvasSurfaceMetrics(
+    int ActiveSurfaceCount,
+    long SurfaceVramBytes,
+    int TotalRasterizations,
+    int TotalCacheHits,
+    int TotalEvictions);
+
+/// <summary>
+/// Blittable snapshot describing the visually-hidden browser <c>&lt;input&gt;</c>/<c>&lt;textarea&gt;</c>
+/// IME proxy state synchronized from the focused Ravia <c>&lt;TextInput&gt;</c>/<c>&lt;TextArea&gt;</c> (0 B GC).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly struct WebGpuImeOverlayState : IEquatable<WebGpuImeOverlayState>
+{
+    /// <summary>True when a Ravia text input holds focus and the hidden browser IME proxy should be active.</summary>
+    public readonly bool IsVisible;
+
+    /// <summary>True when the focused editor is multiline (<c>&lt;TextArea&gt;</c>).</summary>
+    public readonly bool IsMultiline;
+
+    /// <summary>True when the focused editor is masked (<c>IsPassword</c>).</summary>
+    public readonly bool IsPassword;
+
+    /// <summary>True when the focused editor is read-only.</summary>
+    public readonly bool IsReadOnly;
+
+    /// <summary>True while an uncommitted IME preedit composition is active.</summary>
+    public readonly bool HasMarkedText;
+
+    /// <summary>Owning component ID of the focused text input (<c>0</c> when inactive).</summary>
+    public readonly uint ComponentId;
+
+    /// <summary>Stable key of the focused text input (<c>0</c> when inactive).</summary>
+    public readonly uint StableKey;
+
+    /// <summary>Logical caret/candidate-window anchor X relative to the WebGPU canvas top-left.</summary>
+    public readonly float CaretX;
+
+    /// <summary>Logical caret/candidate-window anchor Y relative to the WebGPU canvas top-left.</summary>
+    public readonly float CaretY;
+
+    /// <summary>Logical caret/marked-range width in CSS pixels.</summary>
+    public readonly float CaretWidth;
+
+    /// <summary>Logical caret/line height in CSS pixels.</summary>
+    public readonly float CaretHeight;
+
+    /// <summary>Active UTF-16 selection start index.</summary>
+    public readonly int SelectionStartUtf16;
+
+    /// <summary>Active UTF-16 selection length.</summary>
+    public readonly int SelectionLengthUtf16;
+
+    /// <summary>Logical font size in CSS pixels (clamped to <c>&gt;= 16px</c> in JS on touch devices to prevent Safari zoom).</summary>
+    public readonly float FontSizePx;
+
+    /// <summary>Creates a <see cref="WebGpuImeOverlayState"/>.</summary>
+    public WebGpuImeOverlayState(
+        bool isVisible,
+        bool isMultiline,
+        bool isPassword,
+        bool isReadOnly,
+        bool hasMarkedText,
+        uint componentId,
+        uint stableKey,
+        float caretX,
+        float caretY,
+        float caretWidth,
+        float caretHeight,
+        int selectionStartUtf16,
+        int selectionLengthUtf16,
+        float fontSizePx = 14f)
+    {
+        IsVisible = isVisible;
+        IsMultiline = isMultiline;
+        IsPassword = isPassword;
+        IsReadOnly = isReadOnly;
+        HasMarkedText = hasMarkedText;
+        ComponentId = componentId;
+        StableKey = stableKey;
+        CaretX = caretX;
+        CaretY = caretY;
+        CaretWidth = caretWidth;
+        CaretHeight = caretHeight;
+        SelectionStartUtf16 = selectionStartUtf16;
+        SelectionLengthUtf16 = selectionLengthUtf16;
+        FontSizePx = fontSizePx;
+    }
+
+    /// <summary>Compares two IME overlay snapshots with an epsilon tolerance on caret geometry to suppress redundant DOM syncs.</summary>
+    public bool Equals(in WebGpuImeOverlayState other, float caretEpsilon = 0.5f)
+    {
+        if (IsVisible != other.IsVisible)
+        {
+            return false;
+        }
+
+        if (!IsVisible)
+        {
+            return true;
+        }
+
+        return IsMultiline == other.IsMultiline &&
+               IsPassword == other.IsPassword &&
+               IsReadOnly == other.IsReadOnly &&
+               HasMarkedText == other.HasMarkedText &&
+               ComponentId == other.ComponentId &&
+               StableKey == other.StableKey &&
+               SelectionStartUtf16 == other.SelectionStartUtf16 &&
+               SelectionLengthUtf16 == other.SelectionLengthUtf16 &&
+               MathF.Abs(CaretX - other.CaretX) <= caretEpsilon &&
+               MathF.Abs(CaretY - other.CaretY) <= caretEpsilon &&
+               MathF.Abs(CaretWidth - other.CaretWidth) <= caretEpsilon &&
+               MathF.Abs(CaretHeight - other.CaretHeight) <= caretEpsilon &&
+               MathF.Abs(FontSizePx - other.FontSizePx) <= 0.25f;
+    }
+
+    /// <inheritdoc />
+    public bool Equals(WebGpuImeOverlayState other) => Equals(in other, caretEpsilon: 0f);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is WebGpuImeOverlayState other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        HashCode hc = default;
+        hc.Add(IsVisible);
+        hc.Add(IsMultiline);
+        hc.Add(IsPassword);
+        hc.Add(IsReadOnly);
+        hc.Add(HasMarkedText);
+        hc.Add(ComponentId);
+        hc.Add(StableKey);
+        hc.Add(CaretX);
+        hc.Add(CaretY);
+        hc.Add(CaretWidth);
+        hc.Add(CaretHeight);
+        hc.Add(SelectionStartUtf16);
+        hc.Add(SelectionLengthUtf16);
+        hc.Add(FontSizePx);
+        return hc.ToHashCode();
+    }
+
+    /// <summary>Value equality.</summary>
+    public static bool operator ==(in WebGpuImeOverlayState left, in WebGpuImeOverlayState right) => left.Equals(right);
+
+    /// <summary>Value inequality.</summary>
+    public static bool operator !=(in WebGpuImeOverlayState left, in WebGpuImeOverlayState right) => !left.Equals(right);
+}

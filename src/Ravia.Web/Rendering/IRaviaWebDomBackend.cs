@@ -19,6 +19,13 @@ public interface IRaviaWebDomBackend : IDisposable
     /// <summary>Gets the current logical viewport bounds reported by the browser or test harness.</summary>
     LayoutBox GetViewportBounds();
 
+    /// <summary>Gets the current live browser viewport snapshot (logical dimensions, DPR, modality, safe area).</summary>
+    WebViewportSnapshot GetViewportSnapshot()
+    {
+        LayoutBox bounds = GetViewportBounds();
+        return new WebViewportSnapshot(bounds.Width, bounds.Height);
+    }
+
     /// <summary>Injects or replaces the compile-time generated Web CSS stylesheet (<c>&lt;style id="ravia-generated-css"&gt;</c>).</summary>
     void SetGeneratedCss(string css)
     {
@@ -30,7 +37,7 @@ public interface IRaviaWebDomBackend : IDisposable
 /// and <c>--self-check</c> verification without a live browser. Supports ordered sibling insertion/move
 /// and dual-slab zero-GC UTF-8 compaction.
 /// </summary>
-public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
+public sealed partial class InMemoryWebDomBackend : IRaviaWebDomBackend
 {
     private struct StoredNode
     {
@@ -72,6 +79,14 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
         public int TargetLen;
         public int MapPayloadOff;
         public int MapPayloadLen;
+        public int FirstExtraAttrSlot;
+        public int OverlayAnchorOff;
+        public int OverlayAnchorLen;
+        public int OverlayPlacementOff;
+        public int OverlayPlacementLen;
+        public bool HasScrollOffset;
+        public float ScrollLeft;
+        public float ScrollTop;
     }
 
     private StoredNode[] _nodes = new StoredNode[256];
@@ -89,6 +104,7 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
     private int _totalPatchesApplied;
     private int _syncMapCount;
     private int _syncVideoCount;
+    private int _syncCanvasCount;
     private int _lastBatchPatchCount;
     private int _compactionCount;
     private LayoutBox _viewport = new(0f, 0f, 1280f, 720f, 1280f, 720f);
@@ -120,12 +136,18 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
     /// <summary>Total number of <see cref="WebDomPatchOp.SyncVideo"/> patches applied.</summary>
     public int SyncVideoCount => _syncVideoCount;
 
+    /// <summary>Total number of <see cref="WebDomPatchOp.SyncCanvas"/> patches applied.</summary>
+    public int SyncCanvasCount => _syncCanvasCount;
+
     /// <summary>Total number of zero-GC dual-slab UTF-8 compactions performed.</summary>
     public int CompactionCount => _compactionCount;
 
     /// <summary>Updates the simulated viewport bounds.</summary>
-    public void SetViewport(float width, float height) =>
+    public void SetViewport(float width, float height)
+    {
         _viewport = new LayoutBox(0f, 0f, width, height, width, height);
+        _viewportSnapshot = new WebViewportSnapshot(width, height, _viewportSnapshot.DpiScale, _viewportSnapshot.InputModality, _viewportSnapshot.SafeArea);
+    }
 
     /// <inheritdoc />
     public void MountRootElement(string rootElementId)
@@ -135,10 +157,14 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
         _rootFirstChildSlot = -1;
         _nodeCount = 0;
         _utf8Cursor = 0;
+        ResetParityState();
     }
 
     /// <inheritdoc />
     public LayoutBox GetViewportBounds() => _viewport;
+
+    /// <inheritdoc />
+    public WebViewportSnapshot GetViewportSnapshot() => _viewportSnapshot;
 
     /// <inheritdoc />
     public void SetGeneratedCss(string css)
@@ -231,6 +257,7 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                     n.ParentDomId = parentDomId;
                     n.FirstChildSlot = -1;
                     n.NextSiblingSlot = -1;
+                    n.FirstExtraAttrSlot = -1;
                     n.Kind = kind;
                     n.ComponentId = componentId;
                     n.StableKey = stableKey;
@@ -247,6 +274,7 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                     int idx = FindSlot(domNodeId);
                     if (idx >= 0)
                     {
+                        ClearExtraAttrs(idx);
                         UnlinkChild(_nodes[idx].ParentDomId, idx);
                         _nodes[idx].Active = false;
                     }
@@ -329,7 +357,7 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                         if (p2.SequenceEqual("page"u8)) _nodes[idx].Flags |= (ushort)WebNodeFlags.AnchorActive;
                         else _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorActive);
                     }
-                    else if (p1.SequenceEqual("aria-disabled"u8))
+                    else if (p1.SequenceEqual("aria-disabled"u8) && _nodes[idx].Kind == WebNodeKind.Anchor)
                     {
                         if (p2.SequenceEqual("true"u8)) _nodes[idx].Flags |= (ushort)WebNodeFlags.AnchorDisabled;
                         else _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorDisabled);
@@ -343,6 +371,10 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                     {
                         if (p2.SequenceEqual("1"u8)) _nodes[idx].Flags |= (ushort)WebNodeFlags.AnchorSpaLink;
                         else _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorSpaLink);
+                    }
+                    else
+                    {
+                        SetExtraAttr(idx, p1, p2);
                     }
 
                     return;
@@ -362,9 +394,10 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                     else if (p1.SequenceEqual("href"u8)) { _nodes[idx].HrefOff = 0; _nodes[idx].HrefLen = 0; }
                     else if (p1.SequenceEqual("target"u8)) { _nodes[idx].TargetOff = 0; _nodes[idx].TargetLen = 0; }
                     else if (p1.SequenceEqual("aria-current"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorActive);
-                    else if (p1.SequenceEqual("aria-disabled"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorDisabled);
+                    else if (p1.SequenceEqual("aria-disabled"u8) && _nodes[idx].Kind == WebNodeKind.Anchor) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorDisabled);
                     else if (p1.SequenceEqual("data-ravia-replace"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorReplace);
                     else if (p1.SequenceEqual("data-ravia-link"u8)) _nodes[idx].Flags &= unchecked((ushort)~(ushort)WebNodeFlags.AnchorSpaLink);
+                    else RemoveExtraAttr(idx, p1);
                     return;
                 }
 
@@ -388,6 +421,18 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                     if (idx >= 0) StoreSlice(p1, out _nodes[idx].MapPayloadOff, out _nodes[idx].MapPayloadLen);
                     return;
                 }
+
+            case WebDomPatchOp.SyncCanvas:
+                {
+                    _syncCanvasCount++;
+                    return;
+                }
+
+            case WebDomPatchOp.SetEnvironmentPrefs:
+            case WebDomPatchOp.SyncOverlay:
+            case WebDomPatchOp.SetScrollOffset:
+                ApplyParityOp(op, domNodeId, flags, p1, p2);
+                return;
         }
     }
 
@@ -457,7 +502,9 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
     {
         var sb = new StringBuilder(1024);
         sb.Append("<div id=\"").Append(_rootElementId).Append("\" data-ravia-theme=\"")
-            .Append(_isDarkTheme ? "dark" : "light").Append("\">");
+            .Append(_isDarkTheme ? "dark" : "light").Append('"');
+        AppendRootEnvironmentAttrs(sb);
+        sb.Append('>');
         AppendChildrenHtml(sb, _rootFirstChildSlot);
         sb.Append("</div>");
         return sb.ToString();
@@ -587,13 +634,24 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                 WebNodeKind.Canvas or WebNodeKind.GpuViewport => "canvas",
                 WebNodeKind.RichText => "p",
                 WebNodeKind.Anchor => "a",
+                WebNodeKind.Dialog or WebNodeKind.BottomSheet => "dialog",
+                WebNodeKind.LineBreak => "br",
                 _ => "div",
             };
 
             sb.Append('<').Append(tag);
             if (n.Kind == WebNodeKind.Button) sb.Append(" type=\"button\"");
             if (n.Kind == WebNodeKind.Tooltip) sb.Append(" role=\"tooltip\"");
-            if (n.Kind == WebNodeKind.Popover) sb.Append(" popover=\"manual\"");
+            if (n.Kind == WebNodeKind.Popover)
+            {
+                bool autoDismiss = (n.Flags & (ushort)WebNodeFlags.OverlayDismissOnOutsideClick) != 0;
+                sb.Append(autoDismiss ? " popover=\"auto\"" : " popover=\"manual\"");
+            }
+
+            if (n.Kind is WebNodeKind.Dialog or WebNodeKind.BottomSheet && (n.Flags & (ushort)WebNodeFlags.OverlayOpen) != 0)
+            {
+                sb.Append(" open");
+            }
             if (n.Kind == WebNodeKind.MapView) sb.Append(" data-ravia-map=\"1\"");
             if (n.Kind == WebNodeKind.Anchor)
             {
@@ -632,7 +690,9 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
                 sb.Append(" data-map-sync=\"").Append(Decode(n.MapPayloadOff, n.MapPayloadLen)).Append('"');
             }
 
-            if (tag is "input" or "img")
+            AppendExtraAttrsHtml(sb, in n);
+
+            if (tag is "input" or "img" or "br")
             {
                 sb.Append(" />");
                 cur = next;
@@ -729,6 +789,7 @@ public sealed class InMemoryWebDomBackend : IRaviaWebDomBackend
             CopySlice(ref n.HrefOff, n.HrefLen, ref dstCursor);
             CopySlice(ref n.TargetOff, n.TargetLen, ref dstCursor);
             CopySlice(ref n.MapPayloadOff, n.MapPayloadLen, ref dstCursor);
+            CompactNodeParitySlices(ref n, ref dstCursor);
         }
 
         (_utf8, _utf8Alt) = (_utf8Alt, _utf8);

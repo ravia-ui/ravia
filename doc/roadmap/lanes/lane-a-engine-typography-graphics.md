@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–5A (`A1`–`A5a` / `M12a.1`) Complete — next: **`M12` Production Web Wave 5B (`A5b`)** |
+| **Status** | ✅ Waves 1–5B (`A1`–`A5b` / `M12a.2`) Complete — next: **`M13` Visual FX Wave 6A (`A6a`)** |
 | **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -30,7 +30,7 @@
 - [x] **Wave 5A (`A5a` — `M12a.1`): `Ravia.WebGpu` Real Glyph/Emoji Atlas, `<Image>`/`<SvgImage>`/`<Icon>`/`ThumbHash` Upload & Full Layout/Shader Parity**
   - Replace the 1×1 fallback textures bound to `binding(2)` (glyph atlas), `binding(4)` (image shelf), `binding(6)` (emoji atlas), and `group(1) binding(0)` (standalone image) in `src/Ravia.WebGpu/` (`ravia-webgpu.js`, `IWebGpuBackend.cs`, `WebGpuInstanceEmitter.cs`) with real `OffscreenCanvas` OS-shaped HiDPI glyph/emoji rasterization and `createImageBitmap` → `copyExternalImageToTexture` bounded LRU image slots (`0 B` steady-state C# GC).
   - Expand `WebGpuFlexLayout` & `WebGpuInstanceEmitter` for CSS Grid (`grid-cols-*`), `FlexWrap`, `ScrollView` clipping/offsets, `AspectRatio`, gradients, transforms, opacity, and reduced-transparency `BackdropFilter` degradation.
-- [ ] **Wave 5B (`A5b` — `M12a.2`): `Ravia.WebGpu` 2D `<Canvas>` Vector Draw-List, Full `<canvas>` Input/IME & Lifecycle Recovery**
+- [x] **Wave 5B (`A5b` — `M12a.2`): `Ravia.WebGpu` 2D `<Canvas>` Vector Draw-List, Full `<canvas>` Input/IME & Lifecycle Recovery**
   - Render 2D `<Canvas>` draw-list commands (`CanvasPath`, strokes, fills, gradients, `DrawText`) in `Ravia.WebGpu`.
   - Wire wheel/touch scroll physics, pointer capture/drag/pinch, keyboard focus + hidden `<input>`/`<textarea>` browser IME overlay for `<TextInput>`/`<TextArea>`, CSS cursors, `device.lost` recovery, and `document.visibilitychange` background VRAM purge (`0.0%` idle CPU).
 - [ ] **Wave 6A (`A6a` — `M13a.1`): Native WGSL Liquid/Fluted Glass Refraction, Mesh Gradients, Procedural FX, 2.5D SDF Light Pass, `<GpuViewport>` Compute & Apple EDR *(after `M12` + `Pre-Wave-6 Sync`)***

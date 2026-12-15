@@ -10,11 +10,15 @@ public partial class BrowserShowcaseApp
     private string _note = string.Empty;
     private bool _popoverOpen;
     private readonly MapController _mapController = new(new GeoPoint(52.2297, 21.0122), zoom: 11.5);
+    private readonly IMapTileSource _tileSource = MapTileSources.CreateProcedural(darkTheme: true);
 
     private void SelectOverviewTab() => SelectTab(0);
     private void SelectAtlasTab() => SelectTab(1);
     private void SelectCssSpaTab() => SelectTab(2);
     private void SelectBridgesTab() => SelectTab(3);
+    private void SelectWebGpuInteractiveTab() => SelectTab(4);
+    private void SelectDomParityTab() => SelectTab(5);
+    private void SelectControlsNavTab() => SelectTab(6);
 
     private void SelectTab(int tab)
     {

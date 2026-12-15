@@ -204,6 +204,11 @@ internal sealed partial class RazorCodeEmitter
         uint baseKey = ++_keyCounter;
         string stableKeyExpr = BuildStableKeyExpression(baseKey, explicitKeyExpr);
         ushort eventSlotId = RegisterBoundEvents(boundEvents, el.Span);
+        if (_emitWeb && eventSlotId != 0)
+        {
+            RecordWebEventBinding(el, eventSlotId, boundEvents);
+        }
+
         string interactionFlagsExpr = ComputeInteractionFlagsExpr(isButton: false, boundEvents, parsedClass);
 
         AppendIndent(indent);
@@ -448,6 +453,11 @@ internal sealed partial class RazorCodeEmitter
 
         if (eventSlotId != 0)
         {
+            if (_emitWeb)
+            {
+                RecordWebEventBinding(el, eventSlotId, boundEvents);
+            }
+
             if (canAcceptMethod is not null)
             {
                 _dropEventCases.Add(new DropDispatchCase(eventSlotId, "DragCanAccept", payloadType!, canAcceptMethod, isCanAccept: true, canAcceptSpan));

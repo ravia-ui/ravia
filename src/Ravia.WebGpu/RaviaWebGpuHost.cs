@@ -5,11 +5,12 @@ namespace Ravia.WebGpu;
 
 /// <summary>
 /// Demand-driven, zero-GC WebGPU <c>&lt;canvas&gt;</c> host rendering identical portable <c>.ravia</c>
-/// components through Ravia's native <see cref="FrameArena"/>, <see cref="WebGpuGlyphCache"/>,
-/// <see cref="WebGpuImageTable"/>, <see cref="WebGpuFlexLayout"/>, <see cref="WebGpuInstanceEmitter"/>,
-/// and <see cref="IWebGpuBackend"/> at 0% idle CPU.
+/// components through Ravia's native <see cref="FrameArena"/>, <see cref="InteractionController"/>,
+/// <see cref="WebGpuGlyphCache"/>, <see cref="WebGpuImageTable"/>, <see cref="WebGpuCanvasSurfaceCache"/>,
+/// <see cref="WebGpuFlexLayout"/>, <see cref="WebGpuInstanceEmitter"/>, and <see cref="IWebGpuBackend"/>
+/// at 0% idle CPU.
 /// </summary>
-public sealed class RaviaWebGpuHost : IDisposable
+public sealed partial class RaviaWebGpuHost : IDisposable
 {
     private sealed class WebGpuNavigationObserver : IRaviaObserver
     {
@@ -25,28 +26,39 @@ public sealed class RaviaWebGpuHost : IDisposable
     private readonly WebGpuGlyphCache _glyphCache;
     private readonly WebGpuTextMeasure _textMeasure;
     private readonly WebGpuImageTable _imageTable;
+    private readonly WebGpuCanvasSurfaceCache _canvasSurfaceCache;
     private readonly ImageCacheManager _images;
     private readonly ComponentHost _componentHost;
     private readonly FrameArena _arena;
+    private readonly InteractionController _interaction = new();
     private readonly NavigationController? _navigationController;
     private readonly WebGpuNavigationObserver? _navigationObserver;
     private readonly WebGpuFlexLayout _layout = new();
     private readonly WebGpuInstanceEmitter _emitter = new();
-    private uint[] _hitOverlayRoots = new uint[64];
-    private uint[] _hitSiblingScratch = new uint[256];
 
     private ThemePalette _activePalette = ThemePalettes.Dark;
     private float _logicalWidth = 960f;
     private float _logicalHeight = 640f;
     private float _dpiScale = 1f;
     private bool _hasMountedRoot;
+    private bool _hasRenderedInitialFrame;
     private bool _forceRelayout;
+    private bool _resizedThisFrame;
     private bool _themeDirty;
+    private bool _dragOverlayDirty;
     private int _hasPendingGpuUploads;
     private bool _disposed;
     private int _layoutPassCount;
-    private InteractionSnapshot _interaction;
     private Action? _wakeupCallback;
+
+    private CursorStyle _lastCursor = CursorStyle.Default;
+    private float _lastScheduledGestureDelay = -1f;
+    private WebGpuImeOverlayState _lastImeOverlay;
+
+    private bool _isHidden;
+    private bool _isDeviceLost;
+    private int _deviceLostCount;
+    private int _deviceRestoredCount;
 
     /// <summary>Creates a new <see cref="RaviaWebGpuHost"/>.</summary>
     public RaviaWebGpuHost(
@@ -63,6 +75,7 @@ public sealed class RaviaWebGpuHost : IDisposable
         _glyphCache = new WebGpuGlyphCache(_backend, _atlasOptions);
         _textMeasure = new WebGpuTextMeasure(_glyphCache);
         _imageTable = new WebGpuImageTable(_backend);
+        _canvasSurfaceCache = new WebGpuCanvasSurfaceCache(_backend, _atlasOptions);
         _navigationController = navigationController;
 
         IImageFetcher localFetcher;
@@ -85,7 +98,10 @@ public sealed class RaviaWebGpuHost : IDisposable
         }
 
         _images = new ImageCacheManager(_imageTable, localFetcher, remoteFetcherFactory);
+        _images.SetTrimGpuCacheHandler(OnTrimImageGpuCache);
         _componentHost = new ComponentHost();
+        _emitter.ActiveDragSession = _componentHost.DragSession;
+        _componentHost.TextInputStates.UseNativeTextInputOverlay = false;
         _arena = new FrameArena();
         _arena.SetActivePalette(in _activePalette);
 
@@ -100,7 +116,12 @@ public sealed class RaviaWebGpuHost : IDisposable
         }
 
         _componentHost.AttachPlatformServices(_textMeasure, clipboard: null, _images);
+        _interaction.AttachHost(_componentHost);
+        _interaction.SetDiscardImeHandler(OnDiscardBrowserIme);
+        _componentHost.TextInputStates.SetExternalImeResetHandler(OnDiscardBrowserIme);
         _imageTable.SetAsyncStateChangedCallback(OnAsyncImageStateChanged);
+        _backend.SetLifecycleCallbacks(NotifyDeviceLost, NotifyDeviceRestored, NotifyVisibilityChanged);
+
         if (_navigationController is not null)
         {
             _navigationObserver = new WebGpuNavigationObserver(this);
@@ -117,6 +138,12 @@ public sealed class RaviaWebGpuHost : IDisposable
     /// <summary>Underlying 4 MB ping-pong <see cref="FrameArena"/>.</summary>
     public FrameArena Arena => _arena;
 
+    /// <summary>Shared zero-GC <see cref="InteractionController"/> driving pointer, scroll, gesture, focus, and IME state.</summary>
+    public InteractionController Interaction => _interaction;
+
+    /// <summary>Current immutable hover/press/focus <see cref="InteractionSnapshot"/>.</summary>
+    public InteractionSnapshot InteractionSnapshot => _interaction.Snapshot;
+
     /// <summary>WebGPU primitive emitter inspecting emitted instances, uniforms, and draw batches.</summary>
     public WebGpuInstanceEmitter Emitter => _emitter;
 
@@ -129,10 +156,13 @@ public sealed class RaviaWebGpuHost : IDisposable
     /// <summary>Generational WebGPU image residency table (<see cref="IImageDecoderBackend"/>).</summary>
     public WebGpuImageTable Images => _imageTable;
 
+    /// <summary>Bounded <c>16 MB</c> 2D <c>&lt;Canvas&gt;</c> standalone surface LRU cache.</summary>
+    public WebGpuCanvasSurfaceCache CanvasSurfaces => _canvasSurfaceCache;
+
     /// <summary>Bounded <see cref="ImageCacheManager"/> attached to this host.</summary>
     public ImageCacheManager ImageCache => _images;
 
-    /// <summary>Active glyph/emoji/image atlas bounds.</summary>
+    /// <summary>Active glyph/emoji/image/canvas atlas bounds.</summary>
     public WebGpuAtlasOptions AtlasOptions => _atlasOptions;
 
     /// <summary>Cumulative count of layout passes executed (verifies O(1) theme swaps trigger 0 relayouts).</summary>
@@ -140,16 +170,20 @@ public sealed class RaviaWebGpuHost : IDisposable
 
     /// <summary>
     /// True when a dirty component, resize, Hot Reload, animation, theme swap, or completed
-    /// async image upload requires work. Returns <c>false</c> when idle (0% idle CPU).
+    /// async image upload requires work while the tab is visible and the GPU device is healthy.
+    /// Returns <c>false</c> when idle, hidden, or device-lost (0.0% idle CPU).
     /// </summary>
     public bool NeedsFrame =>
         !_disposed &&
+        !_isHidden &&
+        !_isDeviceLost &&
         _hasMountedRoot &&
         (_forceRelayout ||
          _themeDirty ||
+         _dragOverlayDirty ||
          Volatile.Read(ref _hasPendingGpuUploads) != 0 ||
          _componentHost.HasDirtyComponents ||
-         _componentHost.Animations.HasActiveAnimations ||
+         _componentHost.HasActiveControlAnimations ||
          _images.HasPendingCompletions);
 
     /// <summary>Binds an optional wakeup callback signaled on Hot Reload, async images, or cross-thread invalidations.</summary>
@@ -253,6 +287,7 @@ public sealed class RaviaWebGpuHost : IDisposable
         _logicalHeight = h;
         _dpiScale = d;
         _backend.Resize(w, h, d);
+        _resizedThisFrame = true;
         _forceRelayout = true;
         NotifyWakeup();
     }
@@ -269,6 +304,7 @@ public sealed class RaviaWebGpuHost : IDisposable
         ArgumentNullException.ThrowIfNull(root);
         ComponentId id = _componentHost.MountRoot(root);
         _hasMountedRoot = true;
+        _hasRenderedInitialFrame = false;
         _forceRelayout = true;
         _ = RenderFrame();
         if (NeedsFrame)
@@ -281,7 +317,8 @@ public sealed class RaviaWebGpuHost : IDisposable
 
     /// <summary>
     /// Swaps the active <see cref="ThemePalette"/> in <c>O(1)</c> by uploading only
-    /// <see cref="ThemePaletteUniform"/> (<c>@group(0) @binding(1)</c>) with 0 relayouts and 0 B GC.
+    /// <see cref="ThemePaletteUniform"/> (<c>@group(0) @binding(1)</c>) with 0 relayouts and 0 B GC
+    /// (or re-emitting without relayout when a rasterized 2D <c>&lt;Canvas&gt;</c> references theme tokens).
     /// </summary>
     public void SetThemePalette(in ThemePalette palette)
     {
@@ -295,9 +332,9 @@ public sealed class RaviaWebGpuHost : IDisposable
 
     /// <summary>
     /// Runs a demand-driven frame pass when <see cref="NeedsFrame"/> is <c>true</c>.
-    /// Emits <c>0</c> GPU frames when idle (0% idle CPU, 0 B steady-state GC).
+    /// Emits <c>0</c> GPU frames when idle, hidden, or device-lost (0.0% idle CPU, 0 B steady-state GC).
     /// </summary>
-    /// <returns><c>true</c> if a GPU update was submitted; <c>false</c> when idle.</returns>
+    /// <returns><c>true</c> if a GPU update was submitted; <c>false</c> when idle, hidden, or device-lost.</returns>
     public bool RenderFrame(float deltaTimeSeconds = 1f / 60f)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -306,9 +343,9 @@ public sealed class RaviaWebGpuHost : IDisposable
             return false;
         }
 
-        if (_componentHost.Animations.HasActiveAnimations)
+        if (_componentHost.HasActiveControlAnimations)
         {
-            _ = _componentHost.Animations.Step(deltaTimeSeconds, _componentHost);
+            _ = _componentHost.StepControlAnimations(deltaTimeSeconds);
         }
 
         bool pendingGpuUploads = Interlocked.Exchange(ref _hasPendingGpuUploads, 0) != 0;
@@ -325,40 +362,76 @@ public sealed class RaviaWebGpuHost : IDisposable
             drainedEvictions > 0 ||
             drainedCompletions ||
             _componentHost.HasDirtyComponents ||
-            _componentHost.Animations.HasActiveAnimations;
+            _componentHost.HasActiveControlAnimations;
 
-        // O(1) theme-only fast path: upload ThemePaletteUniform with 0 relayouts!
-        if (!needsFullFrame && _themeDirty)
+        // O(1) theme-only / drag-overlay fast path (0 relayouts!):
+        // - Theme-only with no theme-dependent rasterized <Canvas> and no drag overlay change: upload ThemePaletteUniform only.
+        // - Drag-overlay update or theme-dependent rasterized <Canvas>: re-emit instances & submit with 0 relayouts.
+        if (!needsFullFrame && (_themeDirty || _dragOverlayDirty))
         {
+            bool dragDirty = _dragOverlayDirty;
             _themeDirty = false;
-            _backend.UploadThemePalette(in _emitter.ThemePalette);
+            _dragOverlayDirty = false;
+            if (!dragDirty && !_emitter.HasThemeDependentRasterizedCanvas)
+            {
+                _backend.UploadThemePalette(in _emitter.ThemePalette);
+                return true;
+            }
+
+            _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _canvasSurfaceCache, _componentHost.CurrentFrame);
+            _backend.SubmitFrame(
+                in _emitter.Viewport,
+                in _emitter.ThemePalette,
+                in _emitter.FrameExtras,
+                in _emitter.CanvasClips,
+                _emitter.Instances,
+                _emitter.DrawBatches);
             return true;
         }
 
         _forceRelayout = false;
         _themeDirty = false;
+        _dragOverlayDirty = false;
+        bool resizedBeforePass = _resizedThisFrame;
 
         ExecuteRenderAndLayoutPass();
 
-        bool hadPendingPostLayout = _componentHost.ImageSlots.HasPendingPostLayoutBucket;
-        bool upgraded = _componentHost.ImageSlots.SyncFromLayoutAndReportUpgrades(
-            _arena,
-            _componentHost,
-            _componentHost.CurrentFrame);
-
-        // Bounded 1-pass pre-present settle when warm-cached or synchronous Percent/Auto images
-        // resolved on their post-layout bucket upgrade (eliminates a 1-frame placeholder flash).
-        if ((hadPendingPostLayout || upgraded) &&
-            (_images.SynchronousMode || (!_images.HasPendingCompletions && _componentHost.HasDirtyComponents)))
+        // Bounded pre-present settle loop (up to 2 passes, matching FrameLoopController.Settle.cs)
+        // covering initial layout settle, <Virtualize>, <ScrollView>, nested LayoutSettleWaiters,
+        // and synchronous/warm Percent/Auto <Image> bucket upgrades without prematurely draining
+        // newly enqueued background image decodes.
+        const int MaxSettlePasses = 2;
+        for (int settle = 0; settle < MaxSettlePasses; settle++)
         {
+            bool hadPendingPostLayout = _componentHost.ImageSlots.HasPendingPostLayoutBucket;
+            bool allowSettlePass =
+                (!_hasRenderedInitialFrame && NeedsInitialLayoutSettle()) ||
+                HasPendingPostLayoutSettle() ||
+                (resizedBeforePass && _componentHost.HasPendingLayoutSettleWaiters);
+            _componentHost.SyncPostLayoutMetrics(_arena);
+            _ = _interaction.ReconcileAfterRender(_arena, _componentHost);
+
+            bool shouldSettle =
+                allowSettlePass &&
+                ((_componentHost.HasDirtyComponents && (_images.SynchronousMode || !_images.HasPendingCompletions)) ||
+                 (hadPendingPostLayout && _images.SynchronousMode));
+            if (!shouldSettle)
+            {
+                break;
+            }
+
             ExecuteRenderAndLayoutPass();
-            _ = _componentHost.ImageSlots.SyncFromLayoutAndReportUpgrades(
-                _arena,
-                _componentHost,
-                _componentHost.CurrentFrame);
+            if (settle == MaxSettlePasses - 1)
+            {
+                _componentHost.SyncPostLayoutMetrics(_arena);
+                _ = _interaction.ReconcileAfterRender(_arena, _componentHost);
+            }
         }
 
-        _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _componentHost.CurrentFrame);
+        _hasRenderedInitialFrame = true;
+
+        uint frame = _componentHost.CurrentFrame;
+        _ = _emitter.EmitFrame(_arena, in _activePalette, _glyphCache, _imageTable, _canvasSurfaceCache, frame);
         _backend.SubmitFrame(
             in _emitter.Viewport,
             in _emitter.ThemePalette,
@@ -366,6 +439,10 @@ public sealed class RaviaWebGpuHost : IDisposable
             in _emitter.CanvasClips,
             _emitter.Instances,
             _emitter.DrawBatches);
+        _ = _canvasSurfaceCache.PruneUnvisited(frame);
+
+        SyncImeOverlay();
+        SyncGestureTimerSchedule();
 
         if (_images.DrainEvictionsOnUiThread(_componentHost) > 0)
         {
@@ -376,6 +453,20 @@ public sealed class RaviaWebGpuHost : IDisposable
         return true;
     }
 
+    private bool NeedsInitialLayoutSettle() =>
+        _arena.HasOverlays ||
+        _componentHost.ScrollStates.HasAnySlots ||
+        _componentHost.VirtualizeStates.HasAnySlots ||
+        _componentHost.ImageSlots.HasAnySlots ||
+        _componentHost.VideoSlots.HasAnySlots ||
+        _componentHost.HasPendingLayoutSettleWaiters;
+
+    private bool HasPendingPostLayoutSettle() =>
+        _componentHost.ScrollStates.HasPendingPostLayoutSettle ||
+        _componentHost.VirtualizeStates.HasPendingEnsureVisible ||
+        _componentHost.ImageSlots.HasPendingPostLayoutBucket ||
+        _componentHost.HasUnsettledLayoutWaiters;
+
     private void ExecuteRenderAndLayoutPass()
     {
         _componentHost.BeginRenderFrame();
@@ -383,12 +474,13 @@ public sealed class RaviaWebGpuHost : IDisposable
         _textMeasure.SetCurrentFrame(frame);
         _imageTable.SetCurrentFrame(frame);
 
+        InteractionSnapshot snapshot = _interaction.Snapshot;
         SafeAreaInsets zeroSafe = SafeAreaInsets.Zero;
         FrameBuilder builder = _arena.BeginFrame(
             _logicalWidth,
             _logicalHeight,
             _dpiScale,
-            in _interaction,
+            in snapshot,
             _componentHost,
             in zeroSafe);
 
@@ -415,299 +507,9 @@ public sealed class RaviaWebGpuHost : IDisposable
         _componentHost.PruneUnvisitedChildren();
 
         _layout.ComputeLayout(_arena, _glyphCache, _textMeasure, _imageTable, frame);
-        _componentHost.ScrollStates.SyncFromLayout(_arena, _componentHost, frame);
+        _componentHost.ApplyPostLayoutFlip(_arena, hasFreshLayout: true, snapToLayout: _resizedThisFrame);
+        _resizedThisFrame = false;
         _layoutPassCount++;
-    }
-
-    /// <summary>
-    /// Hit-tests the laid-out <see cref="FrameArena"/> at logical coordinates (<paramref name="logicalX"/>,
-    /// <paramref name="logicalY"/>) — composing hierarchical <see cref="Transform2D"/> matrices and checking
-    /// Pass-2 overlays first, then Pass-1 nodes in reverse paint order — and dispatches
-    /// <see cref="UiEventKind.Click"/> with 0 B GC.
-    /// </summary>
-    public bool DispatchPointerClick(float logicalX, float logicalY)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!_hasMountedRoot || _arena.NodeCount == 0)
-        {
-            return false;
-        }
-
-        if (!TryHitTest(logicalX, logicalY, InteractionFlags.Clickable, out uint componentId, out uint stableKey, out ushort eventSlotId, out uint nodeIdx) ||
-            eventSlotId == 0)
-        {
-            return false;
-        }
-
-        var ev = new UiEvent(
-            kind: UiEventKind.Click,
-            pointerX: logicalX,
-            pointerY: logicalY,
-            nodeIndex: nodeIdx,
-            stableKey: stableKey);
-        bool handled = _componentHost.DispatchEvent(new ComponentId(componentId), eventSlotId, in ev);
-        if (NeedsFrame)
-        {
-            NotifyWakeup();
-        }
-
-        return handled;
-    }
-
-    /// <summary>Updates hover state at (<paramref name="logicalX"/>, <paramref name="logicalY"/>) and marks dirty only when target changes.</summary>
-    public bool DispatchPointerMove(float logicalX, float logicalY)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!_hasMountedRoot || _arena.NodeCount == 0)
-        {
-            return false;
-        }
-
-        bool hit = TryHitTest(logicalX, logicalY, InteractionFlags.Hoverable, out uint compId, out uint stableKey, out _, out _);
-        InteractionSnapshot next = hit
-            ? new InteractionSnapshot(compId, stableKey, _interaction.PressedComponentId, _interaction.PressedStableKey, _interaction.FocusedComponentId, _interaction.FocusedStableKey, _interaction.IsKeyboardFocus)
-            : new InteractionSnapshot(0, 0, _interaction.PressedComponentId, _interaction.PressedStableKey, _interaction.FocusedComponentId, _interaction.FocusedStableKey, _interaction.IsKeyboardFocus);
-
-        if (next.Equals(_interaction))
-        {
-            return false;
-        }
-
-        _interaction = next;
-        _forceRelayout = true;
-        NotifyWakeup();
-        return true;
-    }
-
-    /// <summary>Finds the topmost interactive node matching <paramref name="requiredFlag"/> at logical coordinates.</summary>
-    public bool TryHitTest(
-        float logicalX,
-        float logicalY,
-        InteractionFlags requiredFlag,
-        out uint componentId,
-        out uint stableKey,
-        out ushort eventSlotId,
-        out uint nodeIndex)
-    {
-        ReadOnlySpan<ElementNode> nodes = _arena.ActiveNodes;
-        ReadOnlySpan<LayoutBox> boxes = _arena.ActiveLayoutBoxes;
-        ReadOnlySpan<VisualEffect> effects = _arena.ActiveVisualEffects;
-        int count = Math.Min(nodes.Length, boxes.Length);
-        uint rootIdx = _arena.RootNodeIndex;
-        if (count == 0 || rootIdx == ElementNode.NoneIndex || rootIdx >= (uint)count)
-        {
-            componentId = 0u;
-            stableKey = 0u;
-            eventSlotId = 0;
-            nodeIndex = ElementNode.NoneIndex;
-            return false;
-        }
-
-        int overlayCount = 0;
-        CollectVisibleOverlays(nodes, count, rootIdx, ref overlayCount);
-
-        Transform2D identity = Transform2D.Identity;
-        for (int i = overlayCount - 1; i >= 0; i--)
-        {
-            if (HitTestSubtree(
-                nodes,
-                boxes,
-                effects,
-                count,
-                _hitOverlayRoots[i],
-                in identity,
-                logicalX,
-                logicalY,
-                requiredFlag,
-                inOverlayPass: true,
-                scratchTop: 0,
-                out componentId,
-                out stableKey,
-                out eventSlotId,
-                out nodeIndex))
-            {
-                return true;
-            }
-        }
-
-        if (HitTestSubtree(
-            nodes,
-            boxes,
-            effects,
-            count,
-            rootIdx,
-            in identity,
-            logicalX,
-            logicalY,
-            requiredFlag,
-            inOverlayPass: false,
-            scratchTop: 0,
-            out componentId,
-            out stableKey,
-            out eventSlotId,
-            out nodeIndex))
-        {
-            return true;
-        }
-
-        componentId = 0u;
-        stableKey = 0u;
-        eventSlotId = 0;
-        nodeIndex = ElementNode.NoneIndex;
-        return false;
-    }
-
-    private void CollectVisibleOverlays(ReadOnlySpan<ElementNode> nodes, int count, uint nodeIdx, ref int overlayCount)
-    {
-        if (nodeIdx >= (uint)count)
-        {
-            return;
-        }
-
-        ref readonly ElementNode n = ref nodes[(int)nodeIdx];
-        if ((n.Style.Flags & StyleFlags.DisplayNone) != 0)
-        {
-            return;
-        }
-
-        if ((n.Style.Flags & StyleFlags.OverlayPortal) != 0)
-        {
-            if (overlayCount == _hitOverlayRoots.Length)
-            {
-                Array.Resize(ref _hitOverlayRoots, _hitOverlayRoots.Length * 2);
-            }
-
-            _hitOverlayRoots[overlayCount++] = nodeIdx;
-            return;
-        }
-
-        uint child = n.FirstChildIndex;
-        int guard = 0;
-        while (child != ElementNode.NoneIndex && child < (uint)count && guard++ < FrameArena.MaxNodes)
-        {
-            CollectVisibleOverlays(nodes, count, child, ref overlayCount);
-            child = nodes[(int)child].NextSiblingIndex;
-        }
-    }
-
-    private bool HitTestSubtree(
-        ReadOnlySpan<ElementNode> nodes,
-        ReadOnlySpan<LayoutBox> boxes,
-        ReadOnlySpan<VisualEffect> effects,
-        int count,
-        uint nodeIdx,
-        in Transform2D parentTransform,
-        float logicalX,
-        float logicalY,
-        InteractionFlags requiredFlag,
-        bool inOverlayPass,
-        int scratchTop,
-        out uint componentId,
-        out uint stableKey,
-        out ushort eventSlotId,
-        out uint hitNodeIndex)
-    {
-        if (nodeIdx >= (uint)count)
-        {
-            componentId = 0u;
-            stableKey = 0u;
-            eventSlotId = 0;
-            hitNodeIndex = ElementNode.NoneIndex;
-            return false;
-        }
-
-        ref readonly ElementNode n = ref nodes[(int)nodeIdx];
-        if ((n.Style.Flags & StyleFlags.DisplayNone) != 0 ||
-            (!inOverlayPass && (n.Style.Flags & StyleFlags.OverlayPortal) != 0))
-        {
-            componentId = 0u;
-            stableKey = 0u;
-            eventSlotId = 0;
-            hitNodeIndex = ElementNode.NoneIndex;
-            return false;
-        }
-
-        ref readonly LayoutBox b = ref boxes[(int)nodeIdx];
-        Transform2D world = effects.IsEmpty
-            ? parentTransform
-            : parentTransform.ComposeNode(in n, in b, effects);
-
-        float localX = 0f;
-        float localY = 0f;
-        bool validInv = b.Width > 0f && b.Height > 0f &&
-                        world.TryInverseTransformPoint(logicalX, logicalY, out localX, out localY);
-        bool insideX = validInv && localX >= b.X && localX <= b.X + b.Width;
-        bool insideY = validInv && localY >= b.Y && localY <= b.Y + b.Height;
-        bool insideBox = insideX && insideY;
-
-        bool clippedX = (n.Style.EffectiveOverflowX is OverflowMode.Clip or OverflowMode.Scroll) && !insideX;
-        bool clippedY = (n.Style.EffectiveOverflowY is OverflowMode.Clip or OverflowMode.Scroll) && !insideY;
-        if (clippedX || clippedY)
-        {
-            componentId = 0u;
-            stableKey = 0u;
-            eventSlotId = 0;
-            hitNodeIndex = ElementNode.NoneIndex;
-            return false;
-        }
-
-        // Gather children into reusable scratch stack so we test them in reverse paint order (0 B GC).
-        int start = scratchTop;
-        int childCount = 0;
-        uint child = n.FirstChildIndex;
-        int guard = 0;
-        while (child != ElementNode.NoneIndex && child < (uint)count && guard++ < FrameArena.MaxNodes)
-        {
-            int slot = start + childCount;
-            if (slot == _hitSiblingScratch.Length)
-            {
-                Array.Resize(ref _hitSiblingScratch, _hitSiblingScratch.Length * 2);
-            }
-
-            _hitSiblingScratch[slot] = child;
-            childCount++;
-            child = nodes[(int)child].NextSiblingIndex;
-        }
-
-        int nextTop = start + childCount;
-        for (int i = childCount - 1; i >= 0; i--)
-        {
-            if (HitTestSubtree(
-                nodes,
-                boxes,
-                effects,
-                count,
-                _hitSiblingScratch[start + i],
-                in world,
-                logicalX,
-                logicalY,
-                requiredFlag,
-                inOverlayPass,
-                nextTop,
-                out componentId,
-                out stableKey,
-                out eventSlotId,
-                out hitNodeIndex))
-            {
-                return true;
-            }
-        }
-
-        if (insideBox && (n.InteractionFlags & requiredFlag) != 0 &&
-            (requiredFlag == InteractionFlags.Hoverable || n.EventSlotId != 0))
-        {
-            componentId = n.ComponentId;
-            stableKey = n.StableKey;
-            eventSlotId = n.EventSlotId;
-            hitNodeIndex = nodeIdx;
-            return true;
-        }
-
-        componentId = 0u;
-        stableKey = 0u;
-        eventSlotId = 0;
-        hitNodeIndex = ElementNode.NoneIndex;
-        return false;
     }
 
     private void OnNavigationChanged()
@@ -730,7 +532,7 @@ public sealed class RaviaWebGpuHost : IDisposable
 
     private void NotifyWakeup()
     {
-        if (!_disposed)
+        if (!_disposed && !_isHidden && !_isDeviceLost)
         {
             _wakeupCallback?.Invoke();
         }
@@ -750,12 +552,17 @@ public sealed class RaviaWebGpuHost : IDisposable
             _navigationController.Unsubscribe(_navigationObserver);
         }
 
+        _interaction.SetDiscardImeHandler(null);
+        _componentHost.TextInputStates.SetExternalImeResetHandler(null);
+        _images.SetTrimGpuCacheHandler(null);
+        _backend.SetLifecycleCallbacks(null, null, null);
         _imageTable.SetAsyncStateChangedCallback(null);
         RaviaHotReloadRegistry.Unregister(_componentHost);
         _componentHost.SetCrossThreadWakeup(null);
         _componentHost.Clear();
         _images.Dispose();
         _imageTable.DrainStagedBitmapReleasesOnUiThread();
+        _canvasSurfaceCache.Clear();
         _glyphCache.Clear();
         _arena.Dispose();
         _backend.Dispose();

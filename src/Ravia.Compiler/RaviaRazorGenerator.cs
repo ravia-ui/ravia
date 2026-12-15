@@ -360,6 +360,7 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                     !builderSym.GetMembers("IconSrc").IsEmpty &&
                     !builderSym.GetMembers("IconAsset").IsEmpty;
                 bool hasImageFocalZoomApi = false;
+                bool hasExtendedOverlay = false;
                 if (builderSym is not null)
                 {
                     foreach (ISymbol member in builderSym.GetMembers("Image"))
@@ -370,9 +371,41 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                             break;
                         }
                     }
+
+                    foreach (ISymbol member in builderSym.GetMembers("OpenOverlay"))
+                    {
+                        if (member is IMethodSymbol method && method.Parameters.Length >= 10)
+                        {
+                            hasExtendedOverlay = true;
+                            break;
+                        }
+                    }
                 }
 
-                return new WebEmissionCapabilities(true, hasCssReg, hasAssetReg, hasChildClassHint, hasIconAssetApi, hasImageFocalZoomApi);
+                bool hasDomParityApi = builderSym is not null &&
+                    hasExtendedOverlay &&
+                    !builderSym.GetMembers("Tree").IsEmpty &&
+                    !builderSym.GetMembers("BeginVirtualize").IsEmpty &&
+                    !builderSym.GetMembers("OpenScrollView").IsEmpty &&
+                    !builderSym.GetMembers("OpenRichText").IsEmpty &&
+                    !builderSym.GetMembers("OpenSelectionArea").IsEmpty &&
+                    !builderSym.GetMembers("BeginDraggable").IsEmpty &&
+                    !builderSym.GetMembers("BeginDropTarget").IsEmpty &&
+                    !builderSym.GetMembers("SetNodeEventMask").IsEmpty;
+
+                bool hasCanvas2DApi = builderSym is not null &&
+                    !builderSym.GetMembers("BeginCanvas2D").IsEmpty &&
+                    !builderSym.GetMembers("CommitCanvas2D").IsEmpty;
+
+                return new WebEmissionCapabilities(
+                    true,
+                    hasCssReg,
+                    hasAssetReg,
+                    hasChildClassHint,
+                    hasIconAssetApi,
+                    hasImageFocalZoomApi,
+                    hasDomParityApi,
+                    hasCanvas2DApi);
             });
 
         IncrementalValueProvider<(string? RootNamespace, string? EffectivePackageId)> webProjectIdentity = projectOptions

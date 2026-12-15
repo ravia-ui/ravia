@@ -194,4 +194,86 @@ public interface IWebGpuBackend : IDisposable
         _ = batches;
         SubmitFrame(in viewport, in themePalette, in frameExtras, in canvasClips, instances);
     }
+
+    /// <summary>
+    /// Rasterizes a binary-encoded 2D <c>&lt;Canvas&gt;</c> vector command stream onto an <c>OffscreenCanvas</c> 2D
+    /// surface and uploads it as a straight-alpha (<c>premultipliedAlpha: false</c>) standalone <c>GPUTexture</c>
+    /// (<see cref="WebGpuImageTier.Standalone"/>) identified by high-bit <paramref name="surfaceTextureId"/>.
+    /// </summary>
+    bool TryRasterizeCanvas2D(
+        uint surfaceTextureId,
+        uint physWidth,
+        uint physHeight,
+        float dpiScale,
+        ReadOnlySpan<byte> encodedCommands,
+        uint currentFrame,
+        out WebGpuImageUploadResult result)
+    {
+        _ = surfaceTextureId;
+        _ = physWidth;
+        _ = physHeight;
+        _ = dpiScale;
+        _ = encodedCommands;
+        _ = currentFrame;
+        result = default;
+        return false;
+    }
+
+    /// <summary>Releases a cached 2D <c>&lt;Canvas&gt;</c> standalone surface texture.</summary>
+    void ReleaseCanvasSurface(uint surfaceTextureId)
+    {
+        _ = surfaceTextureId;
+    }
+
+    /// <summary>Destroys all cached 2D <c>&lt;Canvas&gt;</c> standalone surfaces and shrinks scratch 2D buffers.</summary>
+    void PurgeCanvasSurfaces()
+    {
+    }
+
+    /// <summary>Updates the browser <c>canvas.style.cursor</c> CSS property (invoked strictly on transitions).</summary>
+    void SetCursor(CursorStyle cursor)
+    {
+        _ = cursor;
+    }
+
+    /// <summary>Synchronizes the visually-hidden browser <c>&lt;input&gt;</c>/<c>&lt;textarea&gt;</c> IME proxy state.</summary>
+    void SyncImeOverlay(in WebGpuImeOverlayState state)
+    {
+        _ = state;
+    }
+
+    /// <summary>Cancels and clears any active browser IME composition in the hidden proxy element.</summary>
+    void DiscardImeComposition()
+    {
+    }
+
+    /// <summary>
+    /// Schedules a single demand-driven gesture timer callback after <paramref name="delaySeconds"/>
+    /// (<c>&lt; 0</c> cancels any pending timer for 0.0% idle CPU).
+    /// </summary>
+    void ScheduleGestureTimer(float delaySeconds)
+    {
+        _ = delaySeconds;
+    }
+
+    /// <summary>
+    /// Releases evictable image VRAM resources. When <paramref name="aggressive"/> is <c>true</c>,
+    /// destroys all resident image textures and clears raw eviction/staging queues to eliminate
+    /// use-after-reallocate eviction races on resume/restore.
+    /// </summary>
+    void PurgeEvictableImages(bool aggressive)
+    {
+        _ = aggressive;
+    }
+
+    /// <summary>Registers callbacks for WebGPU <c>GPUDevice.lost</c>, device restoration, and <c>document.visibilitychange</c>.</summary>
+    void SetLifecycleCallbacks(
+        Action<string>? onDeviceLost,
+        Action? onDeviceRestored,
+        Action<bool>? onVisibilityChanged)
+    {
+        _ = onDeviceLost;
+        _ = onDeviceRestored;
+        _ = onVisibilityChanged;
+    }
 }

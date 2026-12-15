@@ -153,7 +153,7 @@ public static class RaviaWebMediaAdapters
             b.VideoSurface(
                 selfId.Value,
                 stableKey: 1u,
-                "ravia-video w-full h-[240px] rounded-xl"u8,
+                "ravia-video w-full h-[220px] rounded-xl"u8,
                 video.Source,
                 showControls: video.ShowControls,
                 autoPlay: video.AutoPlay,
@@ -223,7 +223,7 @@ public static class RaviaWebMediaAdapters
             b.MapView(
                 selfId.Value,
                 stableKey: 1u,
-                "w-full h-[260px] rounded-xl"u8,
+                "w-full h-[220px] rounded-xl"u8,
                 payload,
                 hash,
                 mapView.AriaLabel,

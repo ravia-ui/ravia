@@ -175,6 +175,7 @@ public sealed class SearchBar : RaviaComponent
             stableKey: InputKey,
             eventSlotId: Disabled ? ElementNode.NoEventSlot : InputSlotId);
 
+        b.SetAccessibilityState(inputIdx, selfId.Value, InputKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(inputIdx, selfId.Value, InputKey, AriaLabel);

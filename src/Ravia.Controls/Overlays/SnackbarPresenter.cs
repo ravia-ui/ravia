@@ -11,6 +11,8 @@ internal sealed class SnackbarPresenter : RaviaComponent
     private const uint PresenceCallSiteId = 1u;
     private const uint ActionKeySalt = 0x534E_4143u; // 'SNAC'
     private const uint DismissKeySalt = 0x534E_4453u; // 'SNDS'
+    private const uint ToastCardKeySalt = 0x534E_4344u; // 'SNCD'
+    private const uint ToastMsgKeySalt = 0x534E_4D47u; // 'SNMG'
     private const ushort ActionSlotId = 1;
     private const ushort DismissSlotId = 2;
 
@@ -183,7 +185,9 @@ internal sealed class SnackbarPresenter : RaviaComponent
             ShadowOffsetY = 4f,
             ShadowColor = ColorToken.FromTheme(ThemeColorId.Shadow),
         };
-        _ = b.OpenBox(in cardStyle);
+        uint cardKey = RaviaKeys.Combine(ToastCardKeySalt, entry.Id);
+        uint cardIdx = b.OpenBox(in cardStyle, selfId.Value, cardKey);
+        b.SetAccessibilityRole(cardIdx, selfId.Value, cardKey, AccessibilityRole.Group);
 
         Style iconStyle = global::Ravia.Style.Default with
         {
@@ -203,7 +207,18 @@ internal sealed class SnackbarPresenter : RaviaComponent
             FlexShrink = 1f,
             MinWidth = Dimension.Px(0f),
         };
-        _ = b.Text(in msgStyle, $"{opts.Message}");
+        uint msgKey = RaviaKeys.Combine(ToastMsgKeySalt, entry.Id);
+        uint msgIdx = b.Text(in msgStyle, $"{opts.Message}", selfId.Value, msgKey);
+        b.SetAccessibilityRole(msgIdx, selfId.Value, msgKey, AccessibilityRole.Status);
+        b.SetAccessibilityState(
+            msgIdx,
+            selfId.Value,
+            msgKey,
+            opts.Severity == SnackbarSeverity.Error ? AccessibilityStates.LiveAssertive : AccessibilityStates.LivePolite);
+        if (!string.IsNullOrEmpty(opts.Message))
+        {
+            b.SetAccessibilityLabel(msgIdx, selfId.Value, msgKey, opts.Message);
+        }
 
         if (!string.IsNullOrEmpty(opts.ActionLabel))
         {

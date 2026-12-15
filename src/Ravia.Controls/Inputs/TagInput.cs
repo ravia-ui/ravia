@@ -10,6 +10,7 @@ namespace Ravia.Controls;
 /// </summary>
 public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
 {
+    private const uint RootKey = 0x5447_5254u; // 'TGRT'
     private const uint InputKey = 0x5447_494Eu; // 'TGIN'
     private const uint PortalKey = 0x5447_5054u; // 'TGPT'
     private const uint ScrollKey = 0x5447_5356u; // 'TGSV'
@@ -144,7 +145,13 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
             b.AttachVisualEffect(ref containerStyle, in dimFx);
         }
 
-        _ = b.OpenBox(in containerStyle);
+        uint rootIdx = b.OpenBox(in containerStyle, selfId.Value, RootKey);
+        b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Group);
+        b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
+        if (!string.IsNullOrEmpty(AriaLabel))
+        {
+            b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);
+        }
 
         IReadOnlyList<string>? tags = Tags;
         if (tags is not null)
@@ -418,6 +425,7 @@ public sealed class TagInput : RaviaComponent, IPopupSurfaceOwner
             Disabled ? InteractionFlags.None : InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple,
             Disabled ? ElementNode.NoEventSlot : RemoveTagSlotId);
         b.SetAccessibilityLabel(rmIdx, selfId.Value, rmKey, tag);
+        b.SetAccessibilityState(rmIdx, selfId.Value, rmKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
 
         Style xStyle = global::Ravia.Style.Default with
         {

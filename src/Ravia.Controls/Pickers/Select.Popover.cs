@@ -312,14 +312,18 @@ public sealed partial class Select
 
         uint rowIdx = b.OpenBox(in rowStyle, selfId.Value, key, flags, opt.IsDisabled ? ElementNode.NoEventSlot : OptionSlotId);
         b.SetAccessibilityLabel(rowIdx, selfId.Value, key, opt.Label);
+        AccessibilityStates optStates = AccessibilityStates.None;
         if (isSelected)
         {
-            b.SetAccessibilityState(
-                rowIdx,
-                selfId.Value,
-                key,
-                MultiSelect ? AccessibilityStates.Checked | AccessibilityStates.Selected : AccessibilityStates.Selected);
+            optStates |= MultiSelect ? (AccessibilityStates.Checked | AccessibilityStates.Selected) : AccessibilityStates.Selected;
         }
+
+        if (opt.IsDisabled)
+        {
+            optStates |= AccessibilityStates.Disabled;
+        }
+
+        b.SetAccessibilityState(rowIdx, selfId.Value, key, optStates);
 
         ThemeColorId fg = opt.IsDisabled ? ThemeColorId.TextMuted : ThemeColorId.TextPrimary;
         if (MultiSelect)

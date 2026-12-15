@@ -147,6 +147,15 @@ public sealed class RadioButton<TValue> : RaviaComponent
 
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.CheckBox);
         b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, selected ? "Selected"u8 : "Unselected"u8);
+        AccessibilityStates states = selected
+            ? (AccessibilityStates.Checked | AccessibilityStates.Selected)
+            : AccessibilityStates.None;
+        if (effectiveDisabled)
+        {
+            states |= AccessibilityStates.Disabled;
+        }
+
+        b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, states);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);

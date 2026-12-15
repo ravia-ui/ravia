@@ -169,6 +169,7 @@ public sealed class SegmentedControl : RaviaComponent
         uint trackIdx = b.OpenBox(in trackStyle, selfId.Value, TrackKey);
         b.RegisterLayoutSettleWaiter(selfId, trackIdx, _settledWidth, _settledHeight, TrackKey);
         b.SetAccessibilityRole(trackIdx, selfId.Value, TrackKey, AccessibilityRole.TabList);
+        b.SetAccessibilityState(trackIdx, selfId.Value, TrackKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(trackIdx, selfId.Value, TrackKey, AriaLabel);
@@ -265,6 +266,13 @@ public sealed class SegmentedControl : RaviaComponent
                 }
                 b.SetAccessibilityRole(segIdx, selfId.Value, segKey, AccessibilityRole.Tab);
                 b.SetAccessibilityValue(segIdx, selfId.Value, segKey, isSelected ? "Selected"u8 : ReadOnlySpan<byte>.Empty);
+                AccessibilityStates segStates = isSelected ? AccessibilityStates.Selected : AccessibilityStates.None;
+                if (segDisabled)
+                {
+                    segStates |= AccessibilityStates.Disabled;
+                }
+
+                b.SetAccessibilityState(segIdx, selfId.Value, segKey, segStates);
 
                 ColorToken fg = segDisabled
                     ? ColorToken.FromTheme(ThemeColorId.TextMuted)

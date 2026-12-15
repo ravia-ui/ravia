@@ -101,14 +101,18 @@ public sealed partial class Menu
                     flags,
                     item.IsDisabled ? ElementNode.NoEventSlot : ItemSlotId);
                 b.SetAccessibilityLabel(rowIdx, selfId.Value, key, item.Label);
+                AccessibilityStates itemStates = AccessibilityStates.None;
+                if (item.IsDisabled)
+                {
+                    itemStates |= AccessibilityStates.Disabled;
+                }
+
                 if (hasSub)
                 {
-                    b.SetAccessibilityState(
-                        rowIdx,
-                        selfId.Value,
-                        key,
-                        isSubmenuOpen ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed);
+                    itemStates |= isSubmenuOpen ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed;
                 }
+
+                b.SetAccessibilityState(rowIdx, selfId.Value, key, itemStates);
 
                 if (item.Icon.HasValue)
                 {

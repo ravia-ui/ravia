@@ -287,6 +287,18 @@ public sealed class TabBar : RaviaComponent
             b.RegisterLayoutSettleWaiter(selfId, tabIdx, _tabBoxW[i], _tabBoxH[i], tKey);
             b.SetAccessibilityRole(tabIdx, selfId.Value, tKey, AccessibilityRole.Tab);
             b.SetAccessibilityValue(tabIdx, selfId.Value, tKey, isSelected ? "Selected"u8 : ReadOnlySpan<byte>.Empty);
+            AccessibilityStates tabStates = AccessibilityStates.None;
+            if (isSelected)
+            {
+                tabStates |= AccessibilityStates.Selected;
+            }
+
+            if (tabDisabled)
+            {
+                tabStates |= AccessibilityStates.Disabled;
+            }
+
+            b.SetAccessibilityState(tabIdx, selfId.Value, tKey, tabStates);
 
             if (HeaderTemplate.HasValue)
             {

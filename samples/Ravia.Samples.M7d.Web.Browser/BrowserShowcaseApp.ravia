@@ -26,6 +26,18 @@
                 OnClick="@SelectBridgesTab">
             Browser Bridges (D5a)
         </Button>
+        <Button Class="@(_activeTab == 4 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectWebGpuInteractiveTab">
+            WebGPU Interactive (A5b)
+        </Button>
+        <Button Class="@(_activeTab == 5 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectDomParityTab">
+            DOM Parity (B6b)
+        </Button>
+        <Button Class="@(_activeTab == 6 ? "px-3 py-1.5 rounded-lg bg-accent text-white text-sm font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated text-secondary text-sm")"
+                OnClick="@SelectControlsNavTab">
+            Controls &amp; Nav (C5a)
+        </Button>
     </Row>
 
     @if (_activeTab == 0)
@@ -58,7 +70,7 @@
             </Box>
 
             <Video Source="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" ShowControls="true" Class="w-full h-[220px] rounded-xl" />
-            <MapView Controller="@_mapController" Class="w-full h-[220px] rounded-xl">
+            <MapView Controller="@_mapController" TileSource="@_tileSource" Class="w-full h-[220px] rounded-xl">
                 <MapMarker Latitude="52.2297" Longitude="21.0122" AriaLabel="Warsaw HQ">
                     <Text>Warsaw HQ</Text>
                 </MapMarker>
@@ -73,8 +85,20 @@
     {
         <WebCssSpaLinksShowcase />
     }
-    else
+    else if (_activeTab == 3)
     {
         <WebBridgesShowcase />
+    }
+    else if (_activeTab == 4)
+    {
+        <WebGpuInteractiveShowcase />
+    }
+    else if (_activeTab == 5)
+    {
+        <WebDomParityShowcase />
+    }
+    else
+    {
+        <WebControlsNavShowcase />
     }
 </Col>

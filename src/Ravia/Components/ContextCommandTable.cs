@@ -329,6 +329,61 @@ internal sealed class LayoutSettleWaiterTable
         return false;
     }
 
+    public bool HasWaiterForNode(uint nodeIndex, uint currentFrame)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            ref readonly Waiter w = ref _waiters[i];
+            if (w.Active && w.LastVisitedFrame == currentFrame && w.NodeIndex == nodeIndex)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool UpdateActualBox(ComponentId ownerId, uint stableKey, in LayoutBox box, ComponentHost host)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            ref Waiter w = ref _waiters[i];
+            if (!w.Active || w.OwnerId.Value != ownerId.Value || w.StableKey != stableKey)
+            {
+                continue;
+            }
+
+            if (box.Width <= SizeEpsilon && box.Height <= SizeEpsilon)
+            {
+                w.ActualBox = box;
+                w.HasActual = true;
+                w.ExpectedWidth = box.Width;
+                w.ExpectedHeight = box.Height;
+                return false;
+            }
+
+            bool posChanged = !w.HasActual ||
+                MathF.Abs(box.X - w.ActualBox.X) > SizeEpsilon ||
+                MathF.Abs(box.Y - w.ActualBox.Y) > SizeEpsilon;
+            bool sizeChanged =
+                MathF.Abs(box.Width - w.ExpectedWidth) > SizeEpsilon ||
+                MathF.Abs(box.Height - w.ExpectedHeight) > SizeEpsilon;
+            w.ActualBox = box;
+            w.HasActual = true;
+            if (posChanged || sizeChanged)
+            {
+                w.ExpectedWidth = box.Width;
+                w.ExpectedHeight = box.Height;
+                host.MarkComponentDirty(w.OwnerId);
+                return true;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
     public bool Evaluate(FrameArena arena, ComponentHost host, uint currentFrame)
     {
         ReadOnlySpan<LayoutBox> boxes = arena.ActiveLayoutBoxes;

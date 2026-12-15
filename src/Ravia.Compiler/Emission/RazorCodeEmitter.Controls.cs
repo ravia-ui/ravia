@@ -626,9 +626,10 @@ internal sealed partial class RazorCodeEmitter
             {
                 offsetExpr = ParseShortAttr(attr, "Offset", "Popover");
             }
-            else if (string.Equals(attr.Name, "CloseOnOutsideClick", StringComparison.Ordinal))
+            else if (string.Equals(attr.Name, "CloseOnOutsideClick", StringComparison.Ordinal) ||
+                     string.Equals(attr.Name, "DismissOnOutsideClick", StringComparison.Ordinal))
             {
-                dismissOutsideExpr = ParseBoolAttr(attr, "CloseOnOutsideClick", "Popover");
+                dismissOutsideExpr = ParseBoolAttr(attr, attr.Name, "Popover");
             }
             else if (string.Equals(attr.Name, "TrapFocus", StringComparison.Ordinal))
             {

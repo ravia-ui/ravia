@@ -4,6 +4,10 @@ namespace Ravia.Controls;
 
 public sealed partial class DataGrid
 {
+    private const uint HeaderRowKey = 0x4447_4852u; // 'DGHR'
+    private const uint BodyRowSalt = 0x4447_4252u; // 'DGBR'
+    private const uint BodyCellSalt = 0x4447_4243u; // 'DGBC'
+
     /// <inheritdoc />
     public override void Render(scoped ref FrameBuilder b, ComponentId selfId)
     {
@@ -143,7 +147,16 @@ public sealed partial class DataGrid
             interaction: InteractionFlags.Focusable | InteractionFlags.KeyInput,
             eventSlotId: RootSlotId);
 
-        b.SetAccessibilityRole(rootIdx, selfId.Value, GridRootKey, AccessibilityRole.Group);
+        int rowOffset = headerHeight > 0f ? 1 : 0;
+        int colOffset = rowHeaderW > 0f ? 1 : 0;
+        b.SetAccessibilityRole(rootIdx, selfId.Value, GridRootKey, AccessibilityRole.Table);
+        b.SetAccessibilityTableInfo(
+            rootIdx,
+            selfId.Value,
+            GridRootKey,
+            new AccessibilityTableCellInfo(
+                RowCount: rowCount + rowOffset,
+                ColumnCount: colCount + colOffset));
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(rootIdx, selfId.Value, GridRootKey, AriaLabel);
@@ -164,14 +177,20 @@ public sealed partial class DataGrid
                 Overflow = OverflowMode.Clip,
                 Background = ColorToken.FromTheme(ThemeColorId.SurfaceElevated),
             };
-            _ = b.OpenBox(in headerRowStyle);
+            uint headerRowIdx = b.OpenBox(in headerRowStyle, selfId.Value, HeaderRowKey);
+            b.SetAccessibilityRole(headerRowIdx, selfId.Value, HeaderRowKey, AccessibilityRole.TableRow);
+            b.SetAccessibilityTableInfo(
+                headerRowIdx,
+                selfId.Value,
+                HeaderRowKey,
+                new AccessibilityTableCellInfo(RowIndex: 0));
 
             if (rowHeaderW > 0f)
             {
                 RenderCorner(ref b, selfId, rowHeaderW, headerHeight);
             }
 
-            RenderStickyColumnHeaders(ref b, selfId, firstCol, lastCol, scrollX, headerHeight);
+            RenderStickyColumnHeaders(ref b, selfId, firstCol, lastCol, scrollX, headerHeight, colOffset);
             b.CloseBox();
         }
 
@@ -189,10 +208,10 @@ public sealed partial class DataGrid
 
         if (rowHeaderW > 0f)
         {
-            RenderStickyRowHeaders(ref b, selfId, firstRow, lastRow, scrollY, rowHeaderW);
+            RenderStickyRowHeaders(ref b, selfId, firstRow, lastRow, scrollY, rowHeaderW, rowOffset);
         }
 
-        RenderScrollableBody(ref b, selfId, rowCount, colCount, firstRow, lastRow, firstCol, lastCol);
+        RenderScrollableBody(ref b, selfId, rowCount, colCount, firstRow, lastRow, firstCol, lastCol, rowOffset, colOffset);
 
         b.CloseBox();
         RenderEditor(ref b, selfId, scrollX, scrollY);
@@ -219,7 +238,9 @@ public sealed partial class DataGrid
         int firstRow,
         int lastRow,
         int firstCol,
-        int lastCol)
+        int lastCol,
+        int rowOffset,
+        int colOffset)
     {
         Style scrollStyle = global::Ravia.Style.Default with
         {
@@ -259,6 +280,7 @@ public sealed partial class DataGrid
             BodySurfaceKey,
             surfaceFlags,
             BodySlotId);
+        b.SetAccessibilityRole(surfaceIdx, selfId.Value, BodySurfaceKey, AccessibilityRole.Group);
         b.RegisterGestureTarget(selfId.Value, BodySurfaceKey, surfaceIdx, BodySlotId, GestureCapabilities.DoubleTap);
 
         bool hasSelection = !_selection.IsEmpty && rowCount > 0 && colCount > 0;
@@ -273,15 +295,18 @@ public sealed partial class DataGrid
         int probeCol = _autoFitPhase == 1 ? DisplayColOf(_autoFitDataCol) : -1;
         float estimate = SafeEstimatedRowHeight;
         RenderFragment<DataGridCellContext> cellTpl = CellTemplate;
+        int maxRealizedCols = firstCol <= lastCol ? lastCol - firstCol + 1 : 0;
+        float rowLeft = firstCol <= lastCol ? GetColumnLeft(firstCol) : 0f;
+        float rowW = firstCol <= lastCol ? GetColumnLeft(lastCol) + GetColumnWidth(lastCol) - rowLeft : 0f;
         for (int r = firstRow; r <= lastRow; r++)
         {
             int dataRow = DataRowAt(r);
             float rowTop = RowTop(r);
             float rowH = RowHeightAt(r);
+            uint rowKey = RaviaKeys.Combine(BodyRowSalt, (uint)(r - firstRow + 1));
+            uint rowIdx;
             if (measured)
             {
-                float rowLeft = GetColumnLeft(firstCol);
-                float rowW = GetColumnLeft(lastCol) + GetColumnWidth(lastCol) - rowLeft;
                 bool measure = TryClaimRowMeasurement(dataRow, out float cached);
                 Style rowStyle = global::Ravia.Style.Default with
                 {
@@ -293,12 +318,32 @@ public sealed partial class DataGrid
                     Direction = FlexDirection.Row,
                     AlignItems = AlignItems.Stretch,
                 };
-                uint rowIdx = b.OpenBox(in rowStyle);
+                rowIdx = b.OpenBox(in rowStyle, selfId.Value, rowKey);
                 if (measure)
                 {
                     b.RegisterLayoutSettleWaiter(selfId, rowIdx, rowW, estimate, RaviaKeys.Combine(RowMeasureSalt, (uint)dataRow));
                 }
             }
+            else
+            {
+                Style rowStyle = global::Ravia.Style.Default with
+                {
+                    Position = PositionMode.Absolute,
+                    Inset = new Edges(rowTop, float.NaN, float.NaN, rowLeft),
+                    Width = Dimension.Px(rowW),
+                    Height = Dimension.Px(rowH),
+                    Direction = FlexDirection.Row,
+                    AlignItems = AlignItems.Stretch,
+                };
+                rowIdx = b.OpenBox(in rowStyle, selfId.Value, rowKey);
+            }
+
+            b.SetAccessibilityRole(rowIdx, selfId.Value, rowKey, AccessibilityRole.TableRow);
+            b.SetAccessibilityTableInfo(
+                rowIdx,
+                selfId.Value,
+                rowKey,
+                new AccessibilityTableCellInfo(RowIndex: r + rowOffset));
 
             for (int c = firstCol; c <= lastCol; c++)
             {
@@ -309,6 +354,7 @@ public sealed partial class DataGrid
                 Style cellStyle = global::Ravia.Style.Default with
                 {
                     Width = Dimension.Px(colW),
+                    FlexShrink = 0f,
                     Direction = FlexDirection.Row,
                     AlignItems = AlignItems.Center,
                     Overflow = OverflowMode.Clip,
@@ -316,18 +362,30 @@ public sealed partial class DataGrid
                     BorderWidth = ShowGridLines ? 1f : 0f,
                     BorderColor = ColorToken.FromTheme(ThemeColorId.BorderSubtle),
                 };
-                if (measured)
+                if (!measured)
                 {
-                    cellStyle.FlexShrink = 0f;
-                }
-                else
-                {
-                    cellStyle.Position = PositionMode.Absolute;
-                    cellStyle.Inset = new Edges(rowTop, float.NaN, float.NaN, GetColumnLeft(c));
                     cellStyle.Height = Dimension.Px(rowH);
                 }
 
-                _ = b.OpenBox(in cellStyle);
+                uint cellKey = RaviaKeys.Combine(
+                    BodyCellSalt,
+                    (uint)((r - firstRow) * maxRealizedCols + (c - firstCol) + 1));
+                uint cellIdx = b.OpenBox(in cellStyle, selfId.Value, cellKey);
+                b.SetAccessibilityRole(cellIdx, selfId.Value, cellKey, AccessibilityRole.TableCell);
+                b.SetAccessibilityTableInfo(
+                    cellIdx,
+                    selfId.Value,
+                    cellKey,
+                    new AccessibilityTableCellInfo(
+                        RowIndex: r + rowOffset,
+                        ColumnIndex: c + colOffset,
+                        IsHeader: false));
+                b.SetAccessibilityState(
+                    cellIdx,
+                    selfId.Value,
+                    cellKey,
+                    isSelected ? AccessibilityStates.Selected : AccessibilityStates.None);
+
                 if (cellTpl.HasValue)
                 {
                     var ctx = new DataGridCellContext(dataRow, dataCol, isSelected, isActive)
@@ -349,10 +407,7 @@ public sealed partial class DataGrid
                 b.CloseBox();
             }
 
-            if (measured)
-            {
-                b.CloseBox();
-            }
+            b.CloseBox();
         }
 
         // Contiguous display-space selection border + active cell cursor outline (at most +2 nodes total).

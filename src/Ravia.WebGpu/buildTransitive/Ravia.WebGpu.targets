@@ -21,6 +21,10 @@
     <ItemGroup Condition="'$(_RaviaWebGpuAssetRoot)' != ''">
       <_RaviaWebGpuLibraryFiles Remove="@(_RaviaWebGpuLibraryFiles)" />
       <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu.js" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-canvas2d.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-canvas2d.js" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-input.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-input.js" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-ime.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-ime.js" />
+      <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-webgpu-lifecycle.js" RelativePath="_content/Ravia.WebGpu/ravia-webgpu-lifecycle.js" />
       <_RaviaWebGpuLibraryFiles Include="$(_RaviaWebGpuAssetRoot)ravia-primitives.wgsl" RelativePath="_content/Ravia.WebGpu/ravia-primitives.wgsl" />
     </ItemGroup>
 

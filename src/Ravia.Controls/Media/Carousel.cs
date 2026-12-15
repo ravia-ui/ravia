@@ -7,6 +7,8 @@ namespace Ravia.Controls;
 public sealed class Carousel : RaviaComponent
 {
     private const uint PagerCallSiteId = 1u;
+    private const uint RootKey = 0x4352_5254u; // 'CRRT'
+    private const uint DotStripKey = 0x4352_4453u; // 'CRDS'
     private const uint PrevBtnKey = 0x4352_5350u; // 'CRSP'
     private const uint NextBtnKey = 0x4352_534Eu; // 'CRSN'
     private const uint DotKeySalt = 0x4352_4454u; // 'CRDT'
@@ -104,7 +106,12 @@ public sealed class Carousel : RaviaComponent
             GapRow = 8f,
         };
         Style.ApplyTo(ref rootStyle);
-        _ = b.OpenBox(in rootStyle);
+        uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
+        b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Group);
+        if (!string.IsNullOrEmpty(AriaLabel))
+        {
+            b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);
+        }
 
         // Stage wrapper holding PagerView and optional overlay arrows.
         Style stageStyle = global::Ravia.Style.Default with
@@ -171,7 +178,10 @@ public sealed class Carousel : RaviaComponent
                 GapColumn = 6f,
                 FlexShrink = 0f,
             };
-            _ = b.OpenBox(in dotsRow);
+            uint stripIdx = b.OpenBox(in dotsRow, selfId.Value, DotStripKey);
+            b.SetAccessibilityRole(stripIdx, selfId.Value, DotStripKey, AccessibilityRole.TabList);
+            b.SetAccessibilityLabel(stripIdx, selfId.Value, DotStripKey, "Slides");
+            b.SetFocusScope(stripIdx, selfId.Value, DotStripKey, FocusScopeMode.Directional2D | FocusScopeMode.Wrap);
 
             for (int i = 0; i < dotCount; i++)
             {
@@ -193,7 +203,9 @@ public sealed class Carousel : RaviaComponent
                     dotKey,
                     InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable,
                     DotSlotId);
+                b.SetAccessibilityRole(hitIdx, selfId.Value, dotKey, AccessibilityRole.Tab);
                 b.SetAccessibilityLabel(hitIdx, selfId.Value, dotKey, isActive ? "Current slide" : "Go to slide");
+                b.SetAccessibilityState(hitIdx, selfId.Value, dotKey, isActive ? AccessibilityStates.Selected : AccessibilityStates.None);
 
                 Style pill = global::Ravia.Style.Default with
                 {

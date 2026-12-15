@@ -44,6 +44,7 @@ public static partial class BrowserEntry
 
         var domBackend = new BrowserWebDomBackend();
         var htmlHost = new RaviaWebHost(domBackend, bridges, navigationController);
+        htmlHost.SetDarkTheme(s_isDark);
         domBackend.AttachHost(htmlHost);
         RaviaWebMediaAdapters.Register(htmlHost);
         htmlHost.MountRoot<BrowserShowcaseApp>("ravia-html-root");

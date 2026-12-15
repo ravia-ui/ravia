@@ -691,6 +691,9 @@ public sealed class DataGridTests
         _ = host.Pump();
         _ = host.Controller.HandleKeyDown(KeyCode.Right, KeyModifiers.None);
         _ = host.Pump();
+        // Warm interior scroll offset (full leading+trailing row & column overscan pool capacity) before resetting to origin.
+        host.ComponentHost.ScrollStates.SetScrollOffset(page.MountedGrid!.Id, 0x4447_5343u, 120f, 160f, host.ComponentHost);
+        _ = host.Controller.StepIfDirty();
         host.ComponentHost.ScrollStates.SetScrollOffset(page.MountedGrid!.Id, 0x4447_5343u, 12f, 16f, host.ComponentHost);
         _ = host.Controller.StepIfDirty();
         _ = host.Controller.HandleKeyDown(KeyCode.Down, KeyModifiers.Shift);

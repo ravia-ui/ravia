@@ -138,6 +138,9 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     private int _mountedRouteCount;
     private uint _nextEntryKey = 1u;
     private uint _stackVersion;
+    private uint _lastMutationVersion;
+    private int _lastPopCount;
+    private NavigationMutationKind _lastMutationKind;
     private uint _transitionGeneration;
     private uint _renderingEntryKey;
     private NavTransitionDirection _transitionDirection;
@@ -178,6 +181,12 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     public bool CanDeactivateNow =>
         _stack.Count == 0 || CanDeactivateEntryNow(_stack[^1].StableKey);
 
+    /// <summary>
+    /// Synchronous, 0 B GC dirty-state query returning <c>true</c> when any mounted route entry
+    /// on this stack currently has a dirty <see cref="ICanDeactivate"/> leave guard.
+    /// </summary>
+    public bool HasAnyDirtyGuard => !CanDeactivateRangeNow(0);
+
     /// <inheritdoc />
     public bool IsLeaveGuardPending => _leaveGuardInProgress;
 
@@ -199,6 +208,12 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     internal uint TransitionGeneration => _transitionGeneration;
 
     internal uint StackVersion => _stackVersion;
+
+    internal NavigationMutationKind LastMutationKind => _lastMutationKind;
+
+    internal int LastPopCount => _lastPopCount;
+
+    internal uint LastMutationVersion => _lastMutationVersion;
 
     internal NavTransitionDirection TransitionDirection => _transitionDirection;
 
@@ -248,6 +263,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
             _stack.Add(entry);
         }
 
+        RecordMutation(NavigationMutationKind.Replace);
         _stackVersion++;
         NotifyChanged();
     }
@@ -279,6 +295,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
             _transitionGeneration++;
         }
 
+        RecordMutation(NavigationMutationKind.Reset);
         _stackVersion++;
         NotifyChanged();
     }
@@ -297,6 +314,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
         removed.Completer?.TryCancel();
         CleanupEntryGuardsAndRoute(removed.StableKey);
         BeginPopTransition(removed, fallbackAutoIfNone: false);
+        RecordMutation(NavigationMutationKind.Pop, popCount: 1);
         _stackVersion++;
         NotifyChanged();
         return true;
@@ -324,6 +342,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
 
         CleanupEntryGuardsAndRoute(removed.StableKey);
         BeginPopTransition(removed, fallbackAutoIfNone: false);
+        RecordMutation(NavigationMutationKind.Pop, popCount: 1);
         _stackVersion++;
         NotifyChanged();
         return true;
@@ -356,6 +375,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
         CleanupEntryGuardsAndRoute(current.StableKey);
         _stack[0] = parentEntry;
         BeginPopTransition(current, fallbackAutoIfNone: true);
+        RecordMutation(NavigationMutationKind.NavigateBackFallback);
         _stackVersion++;
         NotifyChanged();
         return true;
@@ -370,6 +390,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
         }
 
         FinalizeActiveTransitionNoNotify();
+        int poppedCount = _stack.Count - 1;
         NavStackEntry top = _stack[^1];
         for (int i = _stack.Count - 1; i >= 1; i--)
         {
@@ -379,6 +400,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
         }
 
         BeginPopTransition(top, fallbackAutoIfNone: false);
+        RecordMutation(NavigationMutationKind.PopToRoot, poppedCount);
         _stackVersion++;
         NotifyChanged();
     }
@@ -536,7 +558,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
             return ValueTask.FromResult(true);
         }
 
-        return EvaluateRangeGuardsAsync(_stack.Count - 1, reason, cancellationToken);
+        return EvaluateRangeGuardsAsync(_stack.Count - 1, _stack.Count - 1, reason, cancellationToken);
     }
 
     /// <summary>
@@ -546,9 +568,26 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     public ValueTask<bool> CanDeactivateRangeAsync(
         int lowestIndex,
         NavigationLeaveReason reason = NavigationLeaveReason.External,
+        CancellationToken cancellationToken = default) =>
+        _stack.Count == 0
+            ? ValueTask.FromResult(true)
+            : CanDeactivateSliceAsync(
+                Math.Clamp(lowestIndex, 0, _stack.Count - 1),
+                _stack.Count - 1,
+                reason,
+                cancellationToken);
+
+    /// <summary>
+    /// Evaluates dirty <see cref="ICanDeactivate"/> guards across stack slice
+    /// <c>[lowestIndex..highestIndex]</c> inclusive without re-prompting entries above <paramref name="highestIndex"/>.
+    /// </summary>
+    internal ValueTask<bool> CanDeactivateSliceAsync(
+        int lowestIndex,
+        int highestIndex,
+        NavigationLeaveReason reason,
         CancellationToken cancellationToken = default)
     {
-        if (_disposed || _stack.Count == 0)
+        if (_disposed || _stack.Count == 0 || lowestIndex > highestIndex)
         {
             return ValueTask.FromResult(true);
         }
@@ -558,12 +597,17 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
             return ValueTask.FromResult(false);
         }
 
-        if (CanDeactivateRangeNow(lowestIndex))
+        int ceiling = Math.Clamp(highestIndex, 0, _stack.Count - 1);
+        int floor = Math.Clamp(lowestIndex, 0, ceiling);
+        for (int i = ceiling; i >= floor; i--)
         {
-            return ValueTask.FromResult(true);
+            if (!CanDeactivateEntryNow(_stack[i].StableKey))
+            {
+                return EvaluateRangeGuardsAsync(floor, ceiling, reason, cancellationToken);
+            }
         }
 
-        return EvaluateRangeGuardsAsync(Math.Clamp(lowestIndex, 0, _stack.Count - 1), reason, cancellationToken);
+        return ValueTask.FromResult(true);
     }
 
     /// <summary>Commits an interactive swipe-back pop (caller manages the outgoing slide-to-1 spring directly).</summary>
@@ -584,6 +628,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
         _transitionDirection = NavTransitionDirection.Pop;
         _activeTransitionKind = NavTransitionKind.CupertinoSlide;
         _transitionGeneration++;
+        RecordMutation(NavigationMutationKind.Pop, popCount: 1);
         _stackVersion++;
         poppedEntry = removed;
         NotifyChanged();
@@ -684,7 +729,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     private async ValueTask<bool> TryPopCoreAsync(CancellationToken ct)
     {
         uint version = _stackVersion;
-        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, NavigationLeaveReason.Pop, ct).ConfigureAwait(true))
+        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, _stack.Count - 1, NavigationLeaveReason.Pop, ct).ConfigureAwait(true))
         {
             return false;
         }
@@ -695,7 +740,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     private async ValueTask<bool> TryPopResultCoreAsync<TResult>(TResult result, CancellationToken ct)
     {
         uint version = _stackVersion;
-        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, NavigationLeaveReason.Pop, ct).ConfigureAwait(true))
+        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, _stack.Count - 1, NavigationLeaveReason.Pop, ct).ConfigureAwait(true))
         {
             return false;
         }
@@ -706,7 +751,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     private async ValueTask<bool> TryNavigateBackCoreAsync(CancellationToken ct)
     {
         uint version = _stackVersion;
-        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, NavigationLeaveReason.Back, ct).ConfigureAwait(true))
+        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, _stack.Count - 1, NavigationLeaveReason.Back, ct).ConfigureAwait(true))
         {
             return false;
         }
@@ -717,7 +762,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     private async ValueTask<bool> TryReplaceCoreAsync(string path, NavTransitionKind transition, CancellationToken ct)
     {
         uint version = _stackVersion;
-        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, NavigationLeaveReason.Replace, ct).ConfigureAwait(true))
+        if (!await EvaluateRangeGuardsAsync(_stack.Count - 1, _stack.Count - 1, NavigationLeaveReason.Replace, ct).ConfigureAwait(true))
         {
             return false;
         }
@@ -734,7 +779,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
     private async ValueTask<bool> TryPopToRootCoreAsync(CancellationToken ct)
     {
         uint version = _stackVersion;
-        if (!await EvaluateRangeGuardsAsync(1, NavigationLeaveReason.PopToRoot, ct).ConfigureAwait(true))
+        if (!await EvaluateRangeGuardsAsync(1, _stack.Count - 1, NavigationLeaveReason.PopToRoot, ct).ConfigureAwait(true))
         {
             return false;
         }
@@ -750,6 +795,7 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
 
     private async ValueTask<bool> EvaluateRangeGuardsAsync(
         int lowestIndex,
+        int highestIndex,
         NavigationLeaveReason reason,
         CancellationToken ct)
     {
@@ -760,8 +806,9 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
 
         uint expectedVersion = _stackVersion;
         _guardScratch.Clear();
-        int floor = Math.Clamp(lowestIndex, 0, _stack.Count - 1);
-        for (int i = _stack.Count - 1; i >= floor; i--)
+        int ceiling = Math.Clamp(highestIndex, 0, _stack.Count - 1);
+        int floor = Math.Clamp(lowestIndex, 0, ceiling);
+        for (int i = ceiling; i >= floor; i--)
         {
             uint entryKey = _stack[i].StableKey;
             _leaveGuards.CollectDirtyEntryGuards(entryKey, FindMountedRoute(entryKey), _guardScratch);
@@ -849,8 +896,16 @@ public sealed partial class NavigationController : RaviaObservable, INavigator, 
             _transitionGeneration++;
         }
 
+        RecordMutation(NavigationMutationKind.Push);
         _stackVersion++;
         NotifyChanged();
+    }
+
+    private void RecordMutation(NavigationMutationKind kind, int popCount = 0)
+    {
+        _lastMutationKind = kind;
+        _lastPopCount = popCount;
+        _lastMutationVersion++;
     }
 
     private NavStackEntry CreateEntry(string path, NavTransitionKind transition, INavResultCompleter? completer)

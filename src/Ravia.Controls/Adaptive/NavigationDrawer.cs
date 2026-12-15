@@ -341,7 +341,10 @@ public sealed class NavigationDrawer : RaviaComponent
                 Direction = FlexDirection.Column,
                 GapRow = 4f,
             };
-            _ = b.OpenScrollView(in listStyle, ScrollDirection.Vertical, showScrollbar: false, selfId.Value, ScrollKey, InteractionFlags.Scrollable);
+            uint listIdx = b.OpenScrollView(in listStyle, ScrollDirection.Vertical, showScrollbar: false, selfId.Value, ScrollKey, InteractionFlags.Scrollable);
+            b.SetAccessibilityRole(listIdx, selfId.Value, ScrollKey, AccessibilityRole.TabList);
+            b.SetAccessibilityLabel(listIdx, selfId.Value, ScrollKey, !string.IsNullOrEmpty(AriaLabel) ? AriaLabel : "Navigation");
+            b.SetFocusScope(listIdx, selfId.Value, ScrollKey, FocusScopeMode.Directional2D | FocusScopeMode.Wrap);
             RenderDestinationItems(ref b, selfId, exiting);
             b.CloseScrollView();
         }
@@ -647,11 +650,9 @@ public sealed class NavigationDrawer : RaviaComponent
                 key,
                 exiting ? InteractionFlags.None : InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple,
                 exiting ? ElementNode.NoEventSlot : slotId);
+            b.SetAccessibilityRole(idx, selfId.Value, key, AccessibilityRole.Tab);
             b.SetAccessibilityLabel(idx, selfId.Value, key, dest.Label);
-            if (selected)
-            {
-                b.SetAccessibilityState(idx, selfId.Value, key, AccessibilityStates.Selected);
-            }
+            b.SetAccessibilityState(idx, selfId.Value, key, selected ? AccessibilityStates.Selected : AccessibilityStates.None);
 
             ThemeColorId fg = selected ? ThemeColorId.BadgeText : ThemeColorId.TextSecondary;
             RaviaIcon icon = selected && dest.SelectedIcon.HasValue ? dest.SelectedIcon.Value : dest.Icon;

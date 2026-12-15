@@ -11,10 +11,22 @@ public sealed unsafe partial class WebGpuInstanceEmitter
     private const uint ReducedTransparencyMinAlphaU8 = 240u;
 
     private readonly WebGpuTextEmitter _textEmitter = new();
+    private readonly WebGpuCanvas2DEncoder _canvas2DEncoder = new();
     private WebGpuPrimitiveInstance[] _instances = new WebGpuPrimitiveInstance[2048];
     private WebGpuDrawBatch[] _batches = new WebGpuDrawBatch[32];
     private uint[] _overlayRoots = new uint[256];
     private readonly ClipFrame[] _clipStack = new ClipFrame[32];
+    private readonly CanvasStateEntry[] _canvasStateStack = new CanvasStateEntry[32];
+    private readonly CanvasStateEntry[] _canvasPreambleStates = new CanvasStateEntry[32];
+    private CanvasOccurrenceKey[] _canvasOccurrences = new CanvasOccurrenceKey[32];
+    private int _canvasOccurrenceCount;
+
+    private struct CanvasOccurrenceKey
+    {
+        public uint ComponentId;
+        public uint StableKey;
+        public uint Count;
+    }
 
     private struct ClipFrame
     {
@@ -32,6 +44,10 @@ public sealed unsafe partial class WebGpuInstanceEmitter
     private int _canvasClipCount;
     private int _overlayInstanceCount;
     private int _canvasCommandInstanceCount;
+    private int _canvasSurfaceInstanceCount;
+    private int _rippleInstanceCount;
+    private int _selectionHighlightInstanceCount;
+    private bool _hasThemeDependentRasterizedCanvas;
     private int _glyphInstanceCount;
     private int _colorEmojiInstanceCount;
     private int _iconInstanceCount;
@@ -58,6 +74,22 @@ public sealed unsafe partial class WebGpuInstanceEmitter
 
     /// <summary>Number of instances emitted from <see cref="ElementKind.Canvas"/> <see cref="CanvasCommand"/> draw lists.</summary>
     public int CanvasCommandInstanceCount => _canvasCommandInstanceCount;
+
+    /// <summary>Number of rasterized 2D <c>&lt;Canvas&gt;</c> standalone surface <c>KindImage</c> instances emitted in the active frame.</summary>
+    public int CanvasSurfaceInstanceCount => _canvasSurfaceInstanceCount;
+
+    /// <summary>Number of active <see cref="RippleEffect"/> circular SDF quads emitted in the active frame.</summary>
+    public int RippleInstanceCount => _rippleInstanceCount;
+
+    /// <summary>Number of <see cref="SelectionHighlight"/> behind-text highlight quads emitted in the active frame.</summary>
+    public int SelectionHighlightInstanceCount => _selectionHighlightInstanceCount;
+
+    /// <summary>
+    /// True when at least one rasterized 2D <c>&lt;Canvas&gt;</c> surface in the active frame resolved a
+    /// theme-palette <see cref="ColorToken"/> (so <see cref="RaviaWebGpuHost.SetThemePalette"/> re-emits
+    /// without relayout rather than only uploading <see cref="ThemePaletteUniform"/>).
+    /// </summary>
+    public bool HasThemeDependentRasterizedCanvas => _hasThemeDependentRasterizedCanvas;
 
     /// <summary>Number of monochrome <c>R8Unorm</c> text glyph instances emitted in the active frame.</summary>
     public int GlyphInstanceCount => _glyphInstanceCount;
@@ -103,7 +135,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
 
     /// <summary>Emits GPU instances and uniform buffers from <paramref name="arena"/> (0 B steady-state GC).</summary>
     public int EmitFrame(FrameArena arena, in ThemePalette palette) =>
-        EmitFrame(arena, in palette, glyphs: null, images: null, currentFrame: 0u);
+        EmitFrame(arena, in palette, glyphs: null, images: null, canvasSurfaces: null, currentFrame: 0u);
 
     /// <summary>
     /// Emits GPU instances, draw batches, and uniform buffers using real glyph/emoji/icon shelf
@@ -115,6 +147,20 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         in ThemePalette palette,
         WebGpuGlyphCache? glyphs,
         WebGpuImageTable? images,
+        uint currentFrame) =>
+        EmitFrame(arena, in palette, glyphs, images, canvasSurfaces: null, currentFrame);
+
+    /// <summary>
+    /// Emits GPU instances, draw batches, and uniform buffers using real glyph/emoji/icon shelf
+    /// coordinates (<paramref name="glyphs"/>), resident image metadata (<paramref name="images"/>),
+    /// and bounded 2D <c>&lt;Canvas&gt;</c> surface cache (<paramref name="canvasSurfaces"/>).
+    /// </summary>
+    public int EmitFrame(
+        FrameArena arena,
+        in ThemePalette palette,
+        WebGpuGlyphCache? glyphs,
+        WebGpuImageTable? images,
+        WebGpuCanvasSurfaceCache? canvasSurfaces,
         uint currentFrame)
     {
         ArgumentNullException.ThrowIfNull(arena);
@@ -149,6 +195,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
 
             EmitSubtree(
                 in packet,
+                in palette,
                 packet.RootNodeIndex,
                 dpi,
                 in identity,
@@ -162,6 +209,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 inOverlayPass: false,
                 glyphs,
                 images,
+                canvasSurfaces,
                 currentFrame,
                 ref overlayCount,
                 ref atlasGenChanged);
@@ -172,6 +220,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 int ignored = 0;
                 EmitSubtree(
                     in packet,
+                    in palette,
                     _overlayRoots[i],
                     dpi,
                     in identity,
@@ -185,10 +234,13 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                     inOverlayPass: true,
                     glyphs,
                     images,
+                    canvasSurfaces,
                     currentFrame,
                     ref ignored,
                     ref atlasGenChanged);
             }
+
+            EmitDragSessionOverlay(in packet, dpi, physW, physH);
 
             _overlayInstanceCount = _instanceCount - beforeOverlays;
 
@@ -224,6 +276,11 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         _canvasClipCount = 0;
         _overlayInstanceCount = 0;
         _canvasCommandInstanceCount = 0;
+        _canvasSurfaceInstanceCount = 0;
+        _rippleInstanceCount = 0;
+        _selectionHighlightInstanceCount = 0;
+        _hasThemeDependentRasterizedCanvas = false;
+        _canvasOccurrenceCount = 0;
         _glyphInstanceCount = 0;
         _colorEmojiInstanceCount = 0;
         _iconInstanceCount = 0;
@@ -234,6 +291,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
 
     private void EmitSubtree(
         in FramePacket packet,
+        in ThemePalette palette,
         uint nodeIndex,
         float dpi,
         in Transform2D parentTransform,
@@ -247,6 +305,7 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         bool inOverlayPass,
         WebGpuGlyphCache? glyphs,
         WebGpuImageTable? images,
+        WebGpuCanvasSurfaceCache? canvasSurfaces,
         uint currentFrame,
         ref int overlayCount,
         ref bool atlasGenChanged)
@@ -351,16 +410,43 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         bool isTexturedMedia = node->Kind is ElementKind.Image or ElementKind.Video or ElementKind.GpuViewport;
         bool deferBorder = isTexturedMedia && hasBorder;
 
+        // Classify <Canvas> draw-lists up front so Layer-0 solid bg-* seeding can suppress duplicate main-pass bg fill.
+        bool isRichCanvas = false;
+        bool seedCanvasSolidBg = false;
+        bool hasCanvasCommands = node->Kind == ElementKind.Canvas &&
+            nodeExt != null &&
+            nodeExt->CanvasCmdCount > 0 &&
+            packet.CanvasCommands != null;
+        if (hasCanvasCommands)
+        {
+            isRichCanvas = WebGpuCanvas2DEncoder.RequiresRich2DRasterizer(
+                in packet,
+                nodeExt->CanvasCmdStart,
+                nodeExt->CanvasCmdCount,
+                in world,
+                out bool hasNonSrcOverBlend);
+            bool hasBackdrop = nodeFx != null && ((nodeFx->Flags & NodeEffectFlags.BackdropActive) != 0 || nodeFx->BackdropBlurPx > 0f);
+            if (isRichCanvas &&
+                hasNonSrcOverBlend &&
+                canvasSurfaces is not null &&
+                bgToken.IsVisible &&
+                gradientSlot == 0u &&
+                !hasBackdrop)
+            {
+                seedCanvasSolidBg = true;
+            }
+        }
+
         // 3. Background & non-deferred border quad (kind=1 uniform or kind=8 asymmetric per-side).
-        bool hasBg = bgToken.IsVisible || gradientSlot != 0u;
+        bool hasBg = (bgToken.IsVisible || gradientSlot != 0u) && !seedCanvasSolidBg;
         bool drawBorderNow = hasBorder && !deferBorder;
         if ((hasBg || drawBorderNow) && pw > 0f && ph > 0f)
         {
             EmitQuadChrome(
                 px, py, pw, ph, rTL, rTR, rBR, rBL,
-                bgToken,
+                seedCanvasSolidBg ? ColorToken.Transparent : bgToken,
                 drawBorderNow ? node->Style.BorderColor : ColorToken.Transparent,
-                gradientSlot,
+                seedCanvasSolidBg ? 0u : gradientSlot,
                 drawBorderNow ? bTop : 0f,
                 drawBorderNow ? bRight : 0f,
                 drawBorderNow ? bBottom : 0f,
@@ -371,9 +457,42 @@ public sealed unsafe partial class WebGpuInstanceEmitter
                 packedFx);
         }
 
+        // 3b. Active SDF Material tap-ripples targeting this node (clipped cleanly inside rounded corners).
+        if (packet.RippleCount > 0 && packet.Ripples != null && pw > 0f && ph > 0f)
+        {
+            EmitNodeRipples(
+                in packet,
+                nodeIndex,
+                in box,
+                in world,
+                px, py, pw, ph,
+                rTL, rTR, rBR, rBL,
+                dpi,
+                useAffine,
+                clipX, clipY, clipW, clipH,
+                roundedClipSlot);
+        }
+
         // 4. Leaf content: Text / RichText / Icon / Image / Video / GpuViewport.
         if (node->Kind is ElementKind.Text or ElementKind.RichText && node->TextUtf8Length > 0 && pw > 0f && ph > 0f)
         {
+            if (packet.SelectionHighlightCount > 0 && packet.SelectionHighlights != null)
+            {
+                EmitNodeSelectionHighlights(
+                    in packet,
+                    nodeIndex,
+                    in box,
+                    in world,
+                    useAffine,
+                    dpi,
+                    clipX, clipY, clipW, clipH,
+                    roundedClipSlot,
+                    packedFx,
+                    isRtl,
+                    glyphs,
+                    currentFrame,
+                    ref atlasGenChanged);
+            }
             if (glyphs is not null)
             {
                 if (_textEmitter.EmitTextNode(
@@ -496,9 +615,28 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         }
 
         // 7. Emit <Canvas> 2D draw list commands chaining onto childRoundedClip.
-        if (node->Kind == ElementKind.Canvas && nodeExt != null && nodeExt->CanvasCmdCount > 0 && packet.CanvasCommands != null)
+        if (hasCanvasCommands && nodeExt != null)
         {
-            EmitCanvasCommands(in packet, nodeExt->CanvasCmdStart, nodeExt->CanvasCmdCount, box.X, box.Y, dpi, childClipX, childClipY, childClipW, childClipH, childRoundedClip, packedFx);
+            EmitCanvasCommands(
+                in packet,
+                in palette,
+                node,
+                in box,
+                in world,
+                nodeExt->CanvasCmdStart,
+                nodeExt->CanvasCmdCount,
+                isRichCanvas,
+                seedCanvasSolidBg,
+                bgToken,
+                px, py, pw, ph,
+                rTL, rTR, rBR, rBL,
+                dpi,
+                childClipX, childClipY, childClipW, childClipH,
+                childRoundedClip,
+                packedFx,
+                images,
+                canvasSurfaces,
+                currentFrame);
         }
 
         uint child = node->FirstChildIndex;
@@ -506,10 +644,10 @@ public sealed unsafe partial class WebGpuInstanceEmitter
         while (child != ElementNode.NoneIndex && child < packet.NodeCount && guard++ < FrameArena.MaxNodes)
         {
             EmitSubtree(
-                in packet, child, dpi, in world,
+                in packet, in palette, child, dpi, in world,
                 childClipX, childClipY, childClipW, childClipH,
                 childRoundedClip, isRtl, reducedTransparency, inOverlayPass,
-                glyphs, images, currentFrame, ref overlayCount, ref atlasGenChanged);
+                glyphs, images, canvasSurfaces, currentFrame, ref overlayCount, ref atlasGenChanged);
             child = packet.Nodes[child].NextSiblingIndex;
         }
     }
@@ -666,5 +804,187 @@ public sealed unsafe partial class WebGpuInstanceEmitter
             PackedEffects = packedFx,
         }, standaloneImageId: standaloneId);
         _imageInstanceCount++;
+    }
+
+    private void EmitNodeRipples(
+        in FramePacket packet, uint nodeIndex, in LayoutBox box, in Transform2D world,
+        float px, float py, float pw, float ph, float rTL, float rTR, float rBR, float rBL,
+        float dpi, bool useAffine, float clipX, float clipY, float clipW, float clipH, uint parentRoundedClipSlot)
+    {
+        uint rippleRoundedClip = parentRoundedClipSlot;
+        bool registeredRippleClip = false;
+        float rClipX = clipX, rClipY = clipY, rClipW = clipW, rClipH = clipH;
+        if (world.IsAxisAligned) IntersectClip(clipX, clipY, clipW, clipH, px, py, pw, ph, out rClipX, out rClipY, out rClipW, out rClipH);
+        if (rClipW <= 0f || rClipH <= 0f) return;
+
+        float scaleForRadius = useAffine ? dpi : dpi * MathF.Min(world.ScaleX, world.ScaleY);
+        for (uint i = 0; i < packet.RippleCount; i++)
+        {
+            RippleEffect r = packet.Ripples[i];
+            if (r.TargetNodeIndex != nodeIndex || !r.Color.IsVisible) continue;
+            float combinedOpacity = (float.IsFinite(r.Alpha) ? Math.Clamp(r.Alpha, 0f, 1f) : 0f) * world.Opacity;
+            float radiusPx = float.IsFinite(r.RadiusPt) && r.RadiusPt > 0f ? r.RadiusPt * scaleForRadius : 0f;
+            if (combinedOpacity <= 0.001f || radiusPx <= 0.01f) continue;
+
+            if (!registeredRippleClip && (rTL > 0.5f || rTR > 0.5f || rBR > 0.5f || rBL > 0.5f) && _canvasClipCount < CanvasClipUniform.MaxClips)
+            {
+                if (world.IsAxisAligned)
+                {
+                    rippleRoundedClip = RegisterRoundedClip(px, py, pw, ph, rTL, rTR, rBR, rBL, in world, parentRoundedClipSlot);
+                }
+                else
+                {
+                    world.TransformPoint(box.X + (box.Width * 0.5f), box.Y + (box.Height * 0.5f), out float rcx, out float rcy);
+                    float uw = MathF.Max(0f, box.Width * dpi), uh = MathF.Max(0f, box.Height * dpi);
+                    ElementNode* targetNode = packet.Nodes + nodeIndex;
+                    rippleRoundedClip = RegisterRoundedClip(
+                        (rcx * dpi) - (uw * 0.5f), (rcy * dpi) - (uh * 0.5f), uw, uh,
+                        targetNode->Style.BorderRadius.TopLeft * dpi, targetNode->Style.BorderRadius.TopRight * dpi,
+                        targetNode->Style.BorderRadius.BottomRight * dpi, targetNode->Style.BorderRadius.BottomLeft * dpi,
+                        in world, parentRoundedClipSlot);
+                }
+
+                registeredRippleClip = true;
+            }
+
+            float u = float.IsFinite(r.OriginU) ? Math.Clamp(r.OriginU, 0f, 1f) : 0.5f;
+            float v = float.IsFinite(r.OriginV) ? Math.Clamp(r.OriginV, 0f, 1f) : 0.5f;
+            world.TransformPoint(box.X + (u * box.Width), box.Y + (v * box.Height), out float gx, out float gy);
+            float cxPx = gx * dpi, cyPx = gy * dpi, diamPx = radiusPx * 2f;
+            EmitInstance(new WebGpuPrimitiveInstance
+            {
+                RectX = cxPx - radiusPx,
+                RectY = cyPx - radiusPx,
+                RectWidth = diamPx,
+                RectHeight = diamPx,
+                RadiiOrUv0 = radiusPx,
+                RadiiOrUv1 = radiusPx,
+                RadiiOrUv2 = radiusPx,
+                RadiiOrUv3 = radiusPx,
+                ClipX = rClipX,
+                ClipY = rClipY,
+                ClipWidth = rClipW,
+                ClipHeight = rClipH,
+                PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(WebGpuPrimitiveInstance.KindQuad, PaletteSlot(r.Color), WebGpuPrimitiveInstance.LiteralPaletteSentinel, 0u, rippleRoundedClip),
+                PackedFillColor = r.Color.LiteralRgba8,
+                PackedEffects = WebGpuPrimitiveInstance.PackEffects(combinedOpacity, 0f),
+            }, standaloneImageId: 0u);
+            _rippleInstanceCount++;
+        }
+    }
+
+    private void EmitNodeSelectionHighlights(
+        in FramePacket packet, uint nodeIndex, in LayoutBox box, in Transform2D world, bool useAffine, float dpi,
+        float clipX, float clipY, float clipW, float clipH, uint roundedClipSlot, uint packedFx, bool ambientRtl,
+        WebGpuGlyphCache? glyphs, uint currentFrame, ref bool atlasGenChanged)
+    {
+        ElementNode* node = packet.Nodes + nodeIndex;
+        if (packet.Utf8Bytes == null || node->TextUtf8Length == 0 || (ulong)node->TextUtf8Offset + node->TextUtf8Length > packet.Utf8ByteCount) return;
+
+        ReadOnlySpan<byte> utf8 = new(packet.Utf8Bytes + node->TextUtf8Offset, (int)node->TextUtf8Length);
+        float osScale = packet.OsTextScale > 0f && float.IsFinite(packet.OsTextScale) ? packet.OsTextScale : 1f;
+        bool hasExt = WebGpuTextMeasure.TryGetNodeExt(in packet, nodeIndex, out NodeExt ext);
+        float textScale = hasExt && ext.IgnoreTextScale ? 1f : osScale;
+        float fontSize = (node->Style.FontSize > 0f ? node->Style.FontSize : 14f) * textScale;
+        float lineHeight = node->Style.LineHeight > 0f ? node->Style.LineHeight * textScale : fontSize * 1.35f;
+        ushort fontWeight = node->Style.FontWeight > 0 ? node->Style.FontWeight : (ushort)400;
+        ushort fontFamily = hasExt ? ext.FontFamilyId : (ushort)0;
+        bool isRtl = WebGpuTextMeasure.ResolveEffectiveTextRtl(in packet, nodeIndex, utf8, ambientRtl);
+        bool isPhysicalAlign = packet.NodeLayoutExts != null && nodeIndex < packet.NodeCount && packet.NodeLayoutExts[nodeIndex].IsTextAlignPhysical;
+        TextAlign align = hasExt ? ext.TextAlign : TextAlign.Start;
+        bool noWrap = (node->Style.Flags & StyleFlags.TextNoWrap) != 0;
+        float wrapW = !noWrap && box.Width > 0f ? box.Width : float.PositiveInfinity;
+        WebGpuGlyphFlags glyphFlags = WebGpuTextMeasure.BuildGlyphFlags(hasExt && ext.IsItalic, hasExt && ext.IsTabularNums, isRtl);
+
+        for (uint i = 0; i < packet.SelectionHighlightCount; i++)
+        {
+            SelectionHighlight hl = packet.SelectionHighlights[i];
+            if (hl.TargetNodeIndex != nodeIndex || hl.StartByte >= hl.EndByte || !hl.Color.IsVisible) continue;
+            int selStart = (int)Math.Min(hl.StartByte, (uint)utf8.Length);
+            int selEnd = (int)Math.Min(hl.EndByte, (uint)utf8.Length);
+            if (selEnd <= selStart) continue;
+
+            // Emit per-line highlight rects across explicit '\n' breaks and word-wrapped lines (0 B GC).
+            int cursor = 0, lineStart = 0, lineIdx = 0;
+            float lineW = 0f;
+            while (cursor <= utf8.Length)
+            {
+                bool atEnd = cursor == utf8.Length;
+                int prevCursor = cursor;
+                WebGpuTextToken tok = atEnd ? default : WebGpuTextMeasure.NextToken(utf8, ref cursor);
+                float tokW = 0f;
+                if (!atEnd && !tok.IsNewline && tok.Length > 0)
+                {
+                    tokW = WebGpuCanvas2DEncoder.MeasureSelectionPrefixAdvance(
+                        utf8.Slice(tok.Start, tok.Length), fontFamily, fontSize, fontWeight, glyphFlags, dpi, glyphs, currentFrame, ref atlasGenChanged);
+                }
+
+                bool wrapBreak = !atEnd && !tok.IsNewline && lineW > 0f && lineW + tokW > wrapW;
+                if (atEnd || tok.IsNewline || wrapBreak)
+                {
+                    int lineEnd = wrapBreak ? prevCursor : (atEnd ? utf8.Length : tok.Start);
+                    EmitLineHighlightRect(
+                        utf8, lineStart, lineEnd, lineW, selStart, selEnd, lineIdx, lineHeight, fontSize,
+                        fontFamily, fontWeight, glyphFlags, align, isPhysicalAlign, isRtl, hl.Color,
+                        in box, in world, useAffine, dpi, clipX, clipY, clipW, clipH, roundedClipSlot, packedFx,
+                        glyphs, currentFrame, ref atlasGenChanged);
+                    lineIdx++;
+                    if (atEnd) break;
+                    lineStart = wrapBreak ? prevCursor : cursor;
+                    lineW = wrapBreak ? tokW : 0f;
+                    continue;
+                }
+
+                lineW += tokW;
+            }
+        }
+    }
+
+    private void EmitLineHighlightRect(
+        ReadOnlySpan<byte> utf8, int lineStart, int lineEnd, float lineW, int selStart, int selEnd,
+        int lineIdx, float lineHeight, float fontSize, ushort fontFamily, ushort fontWeight, WebGpuGlyphFlags glyphFlags,
+        TextAlign align, bool isPhysicalAlign, bool isRtl, ColorToken color,
+        in LayoutBox box, in Transform2D world, bool useAffine, float dpi,
+        float clipX, float clipY, float clipW, float clipH, uint roundedClipSlot, uint packedFx,
+        WebGpuGlyphCache? glyphs, uint currentFrame, ref bool atlasGenChanged)
+    {
+        int ovStart = Math.Max(selStart, lineStart);
+        int ovEnd = Math.Min(selEnd, lineEnd);
+        if (ovEnd <= ovStart) return;
+        float startX = WebGpuCanvas2DEncoder.MeasureSelectionPrefixAdvance(
+            utf8.Slice(lineStart, ovStart - lineStart), fontFamily, fontSize, fontWeight, glyphFlags, dpi, glyphs, currentFrame, ref atlasGenChanged);
+        float endX = startX + WebGpuCanvas2DEncoder.MeasureSelectionPrefixAdvance(
+            utf8.Slice(ovStart, ovEnd - ovStart), fontFamily, fontSize, fontWeight, glyphFlags, dpi, glyphs, currentFrame, ref atlasGenChanged);
+        bool rightAligned = align == TextAlign.End ? (!isRtl || isPhysicalAlign) : (align == TextAlign.Start && isRtl && !isPhysicalAlign);
+        float alignOff = align == TextAlign.Center
+            ? MathF.Max(0f, (box.Width - lineW) * 0.5f)
+            : (rightAligned ? MathF.Max(0f, box.Width - lineW) : 0f);
+        float hlX = box.X + alignOff + MathF.Min(startX, box.Width);
+        float hlY = box.Y + (lineIdx * lineHeight);
+        float hlW = MathF.Max(2f, MathF.Min(MathF.Max(endX - startX, 2f), MathF.Max(0f, (box.X + box.Width) - hlX)));
+        float hlH = MathF.Max(lineHeight, fontSize);
+        WebGpuImageFit.MapPhysicalRectForGpu(in world, hlX, hlY, hlW, hlH, dpi, snap: true, useAffine, out float hx, out float hy, out float hw, out float hh);
+        if (hw <= 0f || hh <= 0f) return;
+
+        float rad = 2f * dpi;
+        EmitInstance(new WebGpuPrimitiveInstance
+        {
+            RectX = hx,
+            RectY = hy,
+            RectWidth = hw,
+            RectHeight = hh,
+            RadiiOrUv0 = rad,
+            RadiiOrUv1 = rad,
+            RadiiOrUv2 = rad,
+            RadiiOrUv3 = rad,
+            ClipX = clipX,
+            ClipY = clipY,
+            ClipWidth = clipW,
+            ClipHeight = clipH,
+            PackedMeta = WebGpuPrimitiveInstance.PackMetaWithClip(WebGpuPrimitiveInstance.KindQuad, PaletteSlot(color), WebGpuPrimitiveInstance.LiteralPaletteSentinel, 0u, roundedClipSlot),
+            PackedFillColor = color.LiteralRgba8,
+            PackedEffects = packedFx,
+        }, standaloneImageId: 0u);
+        _selectionHighlightInstanceCount++;
     }
 }

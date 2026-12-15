@@ -210,6 +210,7 @@ public sealed class Chip : RaviaComponent
 
             uint rmIdx = b.OpenBox(in rmStyle, selfId.Value, RemoveKey, rmFlags, Disabled ? ElementNode.NoEventSlot : RemoveSlotId);
             b.SetAccessibilityLabel(rmIdx, selfId.Value, RemoveKey, "Remove chip");
+            b.SetAccessibilityState(rmIdx, selfId.Value, RemoveKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
 
             Style xStyle = global::Ravia.Style.Default with
             {

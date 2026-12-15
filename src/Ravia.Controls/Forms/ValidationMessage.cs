@@ -95,6 +95,7 @@ public sealed class ValidationMessage : RaviaComponent
 
         uint rootIdx = b.OpenBox(in rowStyle, selfId.Value, RootKey);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Status);
+        b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, AccessibilityStates.LiveAssertive | AccessibilityStates.Invalid);
         b.SetTestId(rootIdx, selfId.Value, RootKey, TestId);
 
         if (ShowIcon)

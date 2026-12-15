@@ -237,6 +237,7 @@ public sealed partial class Menu : RaviaComponent
                 stableKey: PortalKey,
                 interaction: InteractionFlags.None,
                 eventSlotId: exiting ? ElementNode.NoEventSlot : CloseSlotId);
+            b.SetAccessibilityRole(portalIdx, selfId.Value, PortalKey, AccessibilityRole.Popover);
             b.SetTestId(portalIdx, selfId.Value, PortalKey, TestId);
 
             if (!b.TryGetChild(selfId, PresenceCallSiteId, 0u, out AnimatedPresence? presence, out ComponentId presenceId))

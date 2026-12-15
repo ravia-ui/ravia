@@ -194,6 +194,7 @@ public sealed class RangeSlider : RaviaComponent
             Disabled ? ElementNode.NoEventSlot : TrackSlotId);
         b.RegisterLayoutSettleWaiter(selfId, hitIdx, _settledWidth, _settledHeight, TrackKey);
         b.SetAccessibilityRole(hitIdx, selfId.Value, TrackKey, AccessibilityRole.Slider);
+        b.SetAccessibilityState(hitIdx, selfId.Value, TrackKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(hitIdx, selfId.Value, TrackKey, AriaLabel);

@@ -44,7 +44,14 @@ public ref partial struct WebTreeBuilder
     public ComponentHost ComponentHost => _componentHost;
 
     /// <summary>Logical viewport bounds for <c>&lt;LayoutBox&gt;</c> consumers.</summary>
-    public LayoutBox ViewportBox => _viewportBox;
+    public LayoutBox ViewportBox
+    {
+        get
+        {
+            _webHost.MarkFrameReadRawViewportSize();
+            return _viewportBox;
+        }
+    }
 
     /// <summary>True when the effective layout direction is RTL (forwards to scratch <see cref="FrameBuilder"/>).</summary>
     public readonly bool IsRtl => _scratchFrameBuilder.IsRtl;
@@ -480,7 +487,7 @@ public ref partial struct WebTreeBuilder
         bool isTooltip,
         ushort eventSlotId = 0)
     {
-        OpenOverlayCore(kind, componentId, stableKey, _tree.AppendUtf8(cssClass), placement, offsetPx, isOpen, isTooltip, eventSlotId);
+        OpenOverlayCore(kind, componentId, stableKey, _tree.AppendUtf8(cssClass), placement, offsetPx, isOpen, isTooltip, eventSlotId, closeOnOutsideClick: false, trapFocus: false, ariaLabel: null, testId: null);
     }
 
     /// <summary>Opens an anchored overlay with a zero-GC interpolated class.</summary>
@@ -495,7 +502,7 @@ public ref partial struct WebTreeBuilder
         bool isTooltip,
         ushort eventSlotId = 0)
     {
-        OpenOverlayCore(kind, componentId, stableKey, cssClass.Slice, placement, offsetPx, isOpen, isTooltip, eventSlotId);
+        OpenOverlayCore(kind, componentId, stableKey, cssClass.Slice, placement, offsetPx, isOpen, isTooltip, eventSlotId, closeOnOutsideClick: false, trapFocus: false, ariaLabel: null, testId: null);
     }
 
     /// <summary>Opens an anchored overlay with a dynamic class expression.</summary>
@@ -510,10 +517,10 @@ public ref partial struct WebTreeBuilder
         bool isTooltip,
         ushort eventSlotId = 0)
     {
-        OpenOverlayCore(kind, componentId, stableKey, _tree.AppendString(cssClass), placement, offsetPx, isOpen, isTooltip, eventSlotId);
+        OpenOverlayCore(kind, componentId, stableKey, _tree.AppendString(cssClass), placement, offsetPx, isOpen, isTooltip, eventSlotId, closeOnOutsideClick: false, trapFocus: false, ariaLabel: null, testId: null);
     }
 
-    private void OpenOverlayCore(
+    private int OpenOverlayCore(
         WebNodeKind kind,
         uint componentId,
         uint stableKey,
@@ -522,7 +529,11 @@ public ref partial struct WebTreeBuilder
         short offsetPx,
         bool isOpen,
         bool isTooltip,
-        ushort eventSlotId)
+        ushort eventSlotId,
+        bool closeOnOutsideClick,
+        bool trapFocus,
+        string? ariaLabel,
+        string? testId)
     {
         uint anchorKey = 0u;
         int parentIdx = _tree.CurrentParentIndex;
@@ -539,6 +550,8 @@ public ref partial struct WebTreeBuilder
         WebNodeFlags flags = WebNodeFlags.None;
         if (isOpen) flags |= WebNodeFlags.OverlayOpen;
         if (isTooltip) flags |= WebNodeFlags.OverlayTooltip;
+        if (closeOnOutsideClick && !isTooltip) flags |= WebNodeFlags.OverlayDismissOnOutsideClick;
+        if (trapFocus && !isTooltip) flags |= WebNodeFlags.OverlayTrapFocus;
 
         WebUtf8Slice overlayStyle = BuildOverlayAnchorStyle(anchorKey, placement, offsetPx);
         var node = new WebNode
@@ -546,16 +559,20 @@ public ref partial struct WebTreeBuilder
             Kind = kind,
             NodeFlags = flags,
             EventSlotId = eventSlotId,
+            EventMask = !isTooltip && eventSlotId != 0 ? WebEventMask.Close : WebEventMask.None,
             ComponentId = componentId,
             StableKey = stableKey,
             ClassUtf8 = classSlice,
             InlineStyleUtf8 = overlayStyle,
+            AriaLabelUtf8 = _tree.AppendString(ariaLabel),
+            TestIdUtf8 = _tree.AppendString(testId),
             AnchorKey = anchorKey,
             OverlayPlacement = placement,
             OverlayOffsetPx = offsetPx,
         };
         int idx = _tree.AddNode(in node);
         _tree.PushParent(idx);
+        return idx;
     }
 
     /// <summary>Closes the currently open overlay node.</summary>

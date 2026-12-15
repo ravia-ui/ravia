@@ -1,0 +1,46 @@
+@namespace Ravia.Samples.M7d.Web.Showcases
+@using Ravia.Controls
+@using Ravia.Navigation
+
+<Col Class="gap-4 p-4 rounded-xl bg-surface-elevated border border-subtle">
+    <Text Class="text-lg font-bold text-primary">Ravia.Controls ARIA &amp; Navigation Sync (C5a)</Text>
+    <Text Class="text-xs text-secondary">v1+v2 controls with Accessibility v2 roles/states projected into semantic HTML/ARIA and WebGPU.</Text>
+
+    <TabBar Items="@_tabs"
+            SelectedIndex="@_selectedTab"
+            SelectedIndexChanged="@_onTabChanged"
+            AriaLabel="Controls showcase sections"
+            TestId="c5a-tabbar" />
+
+    <Row Class="flex-wrap items-center gap-4">
+        <Switch @bind-Value="_notificationsEnabled"
+                Label="Enable alerts"
+                AriaLabel="Enable alerts"
+                TestId="c5a-switch" />
+
+        <Checkbox @bind-Value="_acceptedTerms"
+                  Label="Accept policy"
+                  AriaLabel="Accept policy"
+                  TestId="c5a-checkbox" />
+    </Row>
+
+    <Col Class="gap-2">
+        <Text Class="text-xs text-secondary">Quality threshold: @_sliderPercent%</Text>
+        <Slider @bind-Value="_sliderValue"
+                Min="0"
+                Max="100"
+                Step="5"
+                ShowValueLabel="true"
+                AriaLabel="Quality threshold"
+                TestId="c5a-slider" />
+        <ProgressBar Value="@_sliderValue"
+                     Max="100"
+                     AriaLabel="Completion progress"
+                     TestId="c5a-progress" />
+    </Col>
+
+    <Row Class="flex-wrap items-center gap-2 pt-2 border-t border-subtle">
+        <NavLink To="/docs" Text="Docs Route" ActiveClass="bg-accent text-white" TestId="c5a-nav-docs" />
+        <NavLink To="/settings" Text="Settings Route" ActiveClass="bg-accent text-white" TestId="c5a-nav-settings" />
+    </Row>
+</Col>

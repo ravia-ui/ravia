@@ -7,6 +7,8 @@ namespace Ravia.Controls;
 /// </summary>
 public sealed class SliverAppBar : RaviaComponent
 {
+    private const uint TitleKey = 0x5341_4254u; // 'SABT'
+
     private SliverHeaderMetrics _cascadedMetrics;
     private bool _hasCascadedMetrics;
 
@@ -156,7 +158,10 @@ public sealed class SliverAppBar : RaviaComponent
                 TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
                 Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
             };
-            _ = b.Text(in titleStyle, $"{Title}");
+            uint titleIdx = b.Text(in titleStyle, $"{Title}", selfId.Value, TitleKey);
+            b.SetAccessibilityRole(titleIdx, selfId.Value, TitleKey, AccessibilityRole.Heading);
+            b.SetAccessibilityState(titleIdx, selfId.Value, TitleKey, AccessibilityStates.None, headingLevel: 1);
+            b.SetAccessibilityLabel(titleIdx, selfId.Value, TitleKey, Title);
         }
 
         // Only emit subtitle while expanded enough to fit without clipping or truncation.

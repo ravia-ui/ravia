@@ -632,15 +632,21 @@ public sealed unsafe partial class WebGpuImageTable : IImageDecoderBackend, IAni
             return 0;
         }
 
+        // Drain generational forced evictions (device.lost / visibility purge) before backend incremental evictions.
+        int written = DrainForcedEvictions(destination);
+        if (written >= destination.Length)
+        {
+            return written;
+        }
+
         // Drain backend VRAM LRU evictions only (async decode failures drain strictly via DrainFailedImages).
-        int remaining = Math.Min(destination.Length, _backendEvictScratch.Length);
+        int remaining = Math.Min(destination.Length - written, _backendEvictScratch.Length);
         int evictedCount = _backend.DrainEvictedImageIds(_backendEvictScratch.AsSpan(0, remaining));
         if (evictedCount <= 0)
         {
-            return 0;
+            return written;
         }
 
-        int written = 0;
         lock (_slotLock)
         {
             for (int i = 0; i < evictedCount && written < destination.Length; i++)

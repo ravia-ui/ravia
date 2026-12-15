@@ -85,6 +85,7 @@ public sealed class ProgressBar : RaviaComponent
         if (Indeterminate)
         {
             b.SetAccessibilityValue(trackIdx, selfId.Value, TrackKey, "Busy"u8);
+            b.SetAccessibilityState(trackIdx, selfId.Value, TrackKey, AccessibilityStates.Busy);
             float phase = b.UseLoopPhase(selfId, IndeterminateLoopKey, 1.4f, LoopMode.Repeat, out _);
             float trackW = _settledWidth > 1f ? _settledWidth : 200f;
             float segW = trackW * 0.35f;
@@ -103,6 +104,7 @@ public sealed class ProgressBar : RaviaComponent
         }
         else
         {
+            b.SetAccessibilityState(trackIdx, selfId.Value, TrackKey, AccessibilityStates.None);
             double max = double.IsFinite(Max) && Max > 0.0 ? Max : 100.0;
             double val = double.IsFinite(Value) ? Math.Clamp(Value, 0.0, max) : 0.0;
             float targetFrac = (float)Math.Clamp(val / max, 0.0, 1.0);

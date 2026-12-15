@@ -53,6 +53,7 @@ public sealed partial class BrowserWebGpuBackend : IWebGpuBackend
         _attachedHost = host;
         SetCallbacksJs(OnCanvasResize, OnAnimationFrame);
         SetImageAsyncCallbackJs(OnImageAsyncCompletedFromJs);
+        AttachInteractiveCallbacks();
         host.SetWakeupCallback(RequestDemandFrame);
     }
 
@@ -125,6 +126,7 @@ public sealed partial class BrowserWebGpuBackend : IWebGpuBackend
         if (ok)
         {
             SetImageAsyncCallbackJs(OnImageAsyncCompletedFromJs);
+            AttachInteractiveCallbacks();
         }
 
         return ok;
@@ -480,6 +482,7 @@ public sealed partial class BrowserWebGpuBackend : IWebGpuBackend
             _disposed = true;
             _attachedHost = null;
             _onImageAsyncCompleted = null;
+            DisposeInteractiveCallbacks();
             DisposeWebGpuJs();
         }
     }

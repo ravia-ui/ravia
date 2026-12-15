@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | ✅ Waves 1–5A (`B1`–`B6a`) Complete — next: **`M12` Production Web Wave 5B (`B6b`)** |
+| **Status** | ✅ Waves 1–5B (`B1`–`B6b`) Complete — next: **`M13` Visual-FX Wave 6A (`B7a`)** |
 | **Owned Paths (Read/Write)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia/Localization/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.{js,css}`, `src/Ravia.Web/buildTransitive/Ravia.Web.props`, `samples/Ravia.Samples.M7d.Web/Showcases/WebCssSpaLinksShowcase.ravia` (+ `.ravia.cs`), `tests/Ravia.Compiler.Tests/`, `tests/Ravia.LanguageServer.Tests/`, `tests/Ravia.Web.Tests/LaneB*.cs`, `tests/Ravia.Tests/LaneB*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneB*Snippets.cs`, and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.WebGpu/` *(owned by Lane A in `M12`)*, `src/Ravia.Web/Bridges/` & `ravia-bridges.js` *(owned by Lane D in `M12`)*, `src/Ravia.Controls/`, `src/Ravia.RichText/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
@@ -31,7 +31,7 @@
 - [x] **Wave 5A (`B6a` — `M12b.1`): `Ravia.Compiler` Compile-Time Tree-Shaken Web CSS Emitter, `@theme`/`<RaviaFont>` & SPA `<Link>`/`<NavLink>`**
   - Emit deterministic, zero-Node tree-shaken `ravia-generated.css` from `Ravia.Compiler` when `Ravia.Web` is referenced—covering every used Tailwind token (`sm:`–`xl:` `@media`, custom `@theme` variables from `ravia.theme.json`, `/opacity`, `bg-[#...]`, RTL logical `ps-*`/`pe-*`/`ms-*`/`me-*`, per-side borders, `grid-cols-*`, gradients, `rotate-*`, `blur-*`, `animate-*`, and `<RaviaFont>` `@font-face`).
   - Resolve `asset://{PackageId}/...` static web asset URLs zero-reflection and emit `<a href>` SPA interception for `<Link>`/`<NavLink>` wired to `IBrowserHistory` without full page reloads.
-- [ ] **Wave 5B (`B6b` — `M12b.2`): `Ravia.Web` Full DOM Parity (`ViewportInfo`, `AccessibilityPreferences`, Top-Layer, `<RichText>` & `<Virtualize>`)**
+- [x] **Wave 5B (`B6b` — `M12b.2`): `Ravia.Web` Full DOM Parity (`ViewportInfo`, `AccessibilityPreferences`, Top-Layer, `<RichText>` & `<Virtualize>`)**
   - Wire `ResizeObserver` → cascaded `ViewportInfo` / `BreakpointEpoch`, `matchMedia` (`prefers-color-scheme`/`reduced-motion`/`reduced-transparency`/`contrast`) → `AccessibilityPreferences` (`O(1)` theme updates), native Top-Layer / CSS Anchor Positioning for `<Popover>`/`<Tooltip>`/`<Dialog>`/`<BottomSheet>`, `<RichText>`/`<SelectionArea>`, DOM `<Virtualize>` scroll windowing, and wheel/contextmenu/pointer/focus/drag-and-drop event delegation.
 - [ ] **Wave 6A (`B7a` — `M13b`): `.ravia` Visual-FX Tailwind Tokens, `<SystemMaterial>` Lowering, LSP & `Ravia.Web` CSS Fallbacks *(after `M12` + `Pre-Wave-6 Sync`)***
   - Parse and compile visual-FX Tailwind utilities (`backdrop-glass*`, `backdrop-fluted`, `shadow-inner*`, `bg-dither`, `bg-grain`, `animate-shimmer`, `ring-glow`) into `NodeEffectExt` / `StyleOverride` / `GpuFxDescriptor` slots with compile-time `RAV069` validation and `Ravia.LanguageServer` hover/completion docs.

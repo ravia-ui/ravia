@@ -12,6 +12,7 @@ namespace Ravia.Controls;
 public sealed partial class AdaptiveScaffold : RaviaComponent
 {
     private const uint DestKeySalt = 0x4144_5343u; // 'ADSC'
+    private const uint CompactBarKey = 0x4144_5341u; // 'ADSA'
     private const uint CompactBarScrollKey = 0x4144_5342u; // 'ADSB'
     private const uint ExpandedSidebarScrollKey = 0x4144_5353u; // 'ADSS'
     private const uint MediumRailScrollKey = 0x4144_5352u; // 'ADSR'
@@ -79,6 +80,10 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
     /// <summary>Medium navigation rail width in logical points (default <c>76 pt</c>).</summary>
     [Parameter]
     public float RailWidth { get; set; } = 76f;
+
+    /// <summary>Accessible name for the primary navigation destination list (default <c>"Navigation"</c>).</summary>
+    [Parameter]
+    public string? AriaLabel { get; set; }
 
     /// <summary>Optional compile-time style override bound from <c>Class="..."</c> or <c>Style="@..."</c>.</summary>
     [Parameter]
@@ -324,13 +329,14 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
             Direction = FlexDirection.Column,
             GapRow = 4f,
         };
-        _ = b.OpenScrollView(
+        uint listIdx = b.OpenScrollView(
             in listStyle,
             ScrollDirection.Vertical,
             showScrollbar: false,
             selfId.Value,
             ExpandedSidebarScrollKey,
             InteractionFlags.Scrollable);
+        ApplyNavigationListAccessibility(ref b, listIdx, selfId.Value, ExpandedSidebarScrollKey);
         RenderDestinations(ref b, selfId, WindowSizeClass.Expanded, modality);
         b.CloseScrollView();
 
@@ -401,13 +407,14 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
             AlignItems = AlignItems.Center,
             GapRow = 6f,
         };
-        _ = b.OpenScrollView(
+        uint listIdx = b.OpenScrollView(
             in listStyle,
             ScrollDirection.Vertical,
             showScrollbar: false,
             selfId.Value,
             MediumRailScrollKey,
             InteractionFlags.Scrollable);
+        ApplyNavigationListAccessibility(ref b, listIdx, selfId.Value, MediumRailScrollKey);
         RenderDestinations(ref b, selfId, WindowSizeClass.Medium, modality);
         b.CloseScrollView();
 
@@ -455,22 +462,39 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
         };
         if (scrollable)
         {
-            _ = b.OpenScrollView(
+            uint listIdx = b.OpenScrollView(
                 in barStyle,
                 ScrollDirection.Horizontal,
                 showScrollbar: false,
                 selfId.Value,
                 CompactBarScrollKey,
                 InteractionFlags.Scrollable);
+            ApplyNavigationListAccessibility(ref b, listIdx, selfId.Value, CompactBarScrollKey);
             RenderDestinations(ref b, selfId, WindowSizeClass.Compact, modality, compactScrollable: true);
             b.CloseScrollView();
         }
         else
         {
-            _ = b.OpenBox(in barStyle);
+            uint listIdx = b.OpenBox(in barStyle, selfId.Value, CompactBarKey);
+            ApplyNavigationListAccessibility(ref b, listIdx, selfId.Value, CompactBarKey);
             RenderDestinations(ref b, selfId, WindowSizeClass.Compact, modality, compactScrollable: false);
             b.CloseBox();
         }
+    }
+
+    private void ApplyNavigationListAccessibility(
+        scoped ref FrameBuilder b,
+        uint containerIdx,
+        uint componentId,
+        uint stableKey)
+    {
+        b.SetAccessibilityRole(containerIdx, componentId, stableKey, AccessibilityRole.TabList);
+        b.SetAccessibilityLabel(
+            containerIdx,
+            componentId,
+            stableKey,
+            !string.IsNullOrEmpty(AriaLabel) ? AriaLabel : "Navigation");
+        b.SetFocusScope(containerIdx, componentId, stableKey, FocusScopeMode.Directional2D | FocusScopeMode.Wrap);
     }
 
     private void RenderDestinations(
@@ -538,7 +562,13 @@ public sealed partial class AdaptiveScaffold : RaviaComponent
                 InteractionFlags.Ripple;
 
             uint nodeIdx = b.OpenBox(in itemStyle, selfId.Value, key, Flags, slotId);
+            b.SetAccessibilityRole(nodeIdx, selfId.Value, key, AccessibilityRole.Tab);
             b.SetAccessibilityLabel(nodeIdx, selfId.Value, key, dest.Label);
+            b.SetAccessibilityState(
+                nodeIdx,
+                selfId.Value,
+                key,
+                selected ? AccessibilityStates.Selected : AccessibilityStates.None);
 
             Style iconStyle = global::Ravia.Style.Default with
             {

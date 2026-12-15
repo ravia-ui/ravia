@@ -19,6 +19,8 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
     private readonly ShellBranch[] _branches;
     private readonly NavigationController[] _controllers;
     private int _selectedBranchIndex;
+    private uint _branchSelectionVersion;
+    private bool _lastBranchSelectionWasRestore;
     private bool _transitionPending;
     private bool _disposed;
 
@@ -97,6 +99,76 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
     /// <summary>True while an asynchronous branch switch or deep-link leave-guard prompt is in flight.</summary>
     public bool IsTransitionPending => _transitionPending || ActiveController.IsLeaveGuardPending;
 
+    /// <summary>
+    /// Synchronous, 0 B GC dirty-state query returning <c>true</c> when any route across any branch
+    /// currently has a dirty <see cref="ICanDeactivate"/> leave guard.
+    /// </summary>
+    public bool HasAnyDirtyGuard
+    {
+        get
+        {
+            for (int i = 0; i < _controllers.Length; i++)
+            {
+                if (_controllers[i].HasAnyDirtyGuard)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    internal uint BranchSelectionVersion => _branchSelectionVersion;
+
+    internal bool LastBranchSelectionWasRestore => _lastBranchSelectionWasRestore;
+
+    internal bool SelectBranchUnguarded(int branchIndex)
+    {
+        if (_disposed || (uint)branchIndex >= (uint)_branches.Length)
+        {
+            return false;
+        }
+
+        if (branchIndex == _selectedBranchIndex)
+        {
+            return true;
+        }
+
+        _selectedBranchIndex = branchIndex;
+        _lastBranchSelectionWasRestore = false;
+        _branchSelectionVersion++;
+        NotifyChanged();
+        return true;
+    }
+
+    internal bool CommitDeepLinkUnguarded(string cleanPath, NavTransitionKind transition = NavTransitionKind.Auto)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(cleanPath))
+        {
+            return false;
+        }
+
+        if (!_registry.TryMatch(cleanPath, out _, out RouteParams parameters, out RouteOptions options))
+        {
+            return false;
+        }
+
+        int targetIndex = FindBranchIndex(options.BranchId);
+        if (targetIndex < 0)
+        {
+            targetIndex = _selectedBranchIndex;
+        }
+
+        NavigationController targetController = _controllers[targetIndex];
+        string? resolvedParent = RouteRegistry.ResolveParentPath(options.ParentPath, parameters);
+        bool pushOnParent = !string.IsNullOrEmpty(resolvedParent) &&
+            string.Equals(targetController.CurrentPath, resolvedParent, StringComparison.Ordinal);
+
+        CommitDeepLink(targetIndex, cleanPath, transition, pushOnParent);
+        return true;
+    }
+
     /// <summary>Gets the branch descriptor at <paramref name="index"/>.</summary>
     public ShellBranch GetBranch(int index) => _branches[index];
 
@@ -165,6 +237,8 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
         }
 
         _selectedBranchIndex = branchIndex;
+        _lastBranchSelectionWasRestore = false;
+        _branchSelectionVersion++;
         NotifyChanged();
         return true;
     }
@@ -288,6 +362,8 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
             }
 
             _selectedBranchIndex = branchIndex;
+            _lastBranchSelectionWasRestore = false;
+            _branchSelectionVersion++;
             NotifyChanged();
             return true;
         }
@@ -355,6 +431,11 @@ public sealed partial class ShellNavigationController : RaviaObservable, IDispos
     {
         bool branchChanged = _selectedBranchIndex != targetIndex;
         _selectedBranchIndex = targetIndex;
+        if (branchChanged)
+        {
+            _lastBranchSelectionWasRestore = false;
+            _branchSelectionVersion++;
+        }
 
         NavigationController target = _controllers[targetIndex];
         if (pushOnParent)

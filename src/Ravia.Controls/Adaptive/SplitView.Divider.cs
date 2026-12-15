@@ -160,9 +160,10 @@ public sealed partial class SplitView
     private void RenderDivider(scoped ref FrameBuilder b, ComponentId selfId, float extent, bool vertical)
     {
         float gutter = GutterExtent;
-        bool hovered = b.IsHovered(selfId.Value, DividerKey);
-        bool focusRing = b.ShouldShowFocusRing(selfId.Value, DividerKey);
-        bool active = _dividerDragging || hovered || focusRing;
+        bool resizable = Resizable;
+        bool hovered = resizable && b.IsHovered(selfId.Value, DividerKey);
+        bool focusRing = resizable && b.ShouldShowFocusRing(selfId.Value, DividerKey);
+        bool active = (resizable && _dividerDragging) || hovered || focusRing;
 
         Style gutterStyle = global::Ravia.Style.Default with
         {
@@ -181,11 +182,21 @@ public sealed partial class SplitView
             InteractionFlags.Hoverable |
             InteractionFlags.Focusable |
             InteractionFlags.KeyInput;
-        uint idx = b.OpenBox(in gutterStyle, selfId.Value, DividerKey, DividerFlags, DividerSlotId);
-        _ = b.TryAttachCursorStyle(idx, vertical ? CursorStyle.ResizeNs : CursorStyle.ResizeEw);
-        b.RegisterGestureTarget(selfId.Value, DividerKey, idx, DividerSlotId, GestureCapabilities.DoubleTap);
+        uint idx = b.OpenBox(
+            in gutterStyle,
+            selfId.Value,
+            DividerKey,
+            resizable ? DividerFlags : InteractionFlags.None,
+            resizable ? DividerSlotId : ElementNode.NoEventSlot);
+        if (resizable)
+        {
+            _ = b.TryAttachCursorStyle(idx, vertical ? CursorStyle.ResizeNs : CursorStyle.ResizeEw);
+            b.RegisterGestureTarget(selfId.Value, DividerKey, idx, DividerSlotId, GestureCapabilities.DoubleTap);
+        }
+
         b.SetAccessibilityRole(idx, selfId.Value, DividerKey, AccessibilityRole.Slider);
         b.SetAccessibilityLabel(idx, selfId.Value, DividerKey, vertical ? "Resize top pane" : "Resize side pane");
+        b.SetAccessibilityState(idx, selfId.Value, DividerKey, resizable ? AccessibilityStates.None : AccessibilityStates.Disabled);
 
         float host = HostMainExtent;
         int percent = host > 1f ? (int)MathF.Round(Math.Clamp(extent / host, 0f, 1f) * 100f) : 0;

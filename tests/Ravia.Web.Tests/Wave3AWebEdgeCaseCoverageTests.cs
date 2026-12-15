@@ -803,7 +803,7 @@ public sealed class Wave3AWebEdgeCaseCoverageTests
 
         public override void DispatchEvent(int slotId, in UiEvent e)
         {
-            if (slotId is 1 or 2)
+            if (slotId is 1 or 2 && e.Kind == UiEventKind.Click)
             {
                 Clicks++;
                 StateHasChanged();

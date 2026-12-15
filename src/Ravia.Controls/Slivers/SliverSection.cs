@@ -182,6 +182,8 @@ public sealed class SliverSection : RaviaComponent
 /// </summary>
 public sealed class SliverHeader : RaviaComponent
 {
+    private const uint SectionTitleKey = 0x5348_544Cu; // 'SHTL'
+
     /// <summary>Section header title.</summary>
     [Parameter]
     public string? Title { get; set; }
@@ -240,7 +242,10 @@ public sealed class SliverHeader : RaviaComponent
                 TextColor = ColorToken.FromTheme(ThemeColorId.TextPrimary),
                 Flags = StyleFlags.TextNoWrap | StyleFlags.TextEllipsis,
             };
-            _ = b.Text(in titleStyle, $"{Title}");
+            uint titleIdx = b.Text(in titleStyle, $"{Title}", selfId.Value, SectionTitleKey);
+            b.SetAccessibilityRole(titleIdx, selfId.Value, SectionTitleKey, AccessibilityRole.Heading);
+            b.SetAccessibilityState(titleIdx, selfId.Value, SectionTitleKey, AccessibilityStates.None, headingLevel: 2);
+            b.SetAccessibilityLabel(titleIdx, selfId.Value, SectionTitleKey, Title);
         }
 
         if (!string.IsNullOrEmpty(Badge))

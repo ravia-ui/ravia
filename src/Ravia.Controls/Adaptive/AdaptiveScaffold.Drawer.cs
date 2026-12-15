@@ -198,6 +198,11 @@ public sealed partial class AdaptiveScaffold
             InteractionFlags.Clickable | InteractionFlags.Hoverable | InteractionFlags.Focusable | InteractionFlags.Ripple,
             HamburgerSlotId);
         b.SetAccessibilityLabel(btnIdx, selfId.Value, HamburgerBtnKey, "Open navigation menu");
+        b.SetAccessibilityState(
+            btnIdx,
+            selfId.Value,
+            HamburgerBtnKey,
+            EffectiveDrawerOpen ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed);
 
         Style menuIcon = global::Ravia.Style.Default with
         {

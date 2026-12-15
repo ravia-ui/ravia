@@ -8,7 +8,7 @@ namespace Ravia.Web;
 /// and encodes minimal binary <see cref="WebDomPatchOp"/> commands directly into a reusable pre-allocated
 /// <c>byte[]</c> staging buffer (<c>0 B</c> steady-state GC).
 /// </summary>
-public sealed class WebTreeDiffer
+public sealed partial class WebTreeDiffer
 {
     private const int PatchHeaderBytes = 4;
     internal const int RecordHeaderBytes = 30;
@@ -377,6 +377,14 @@ public sealed class WebTreeDiffer
             case WebNodeKind.MapView:
                 WritePatch(WebDomPatchOp.SyncMap, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, secondary, ReadOnlySpan<byte>.Empty);
                 break;
+
+            case WebNodeKind.Canvas:
+                if (!secondary.IsEmpty)
+                {
+                    WritePatch(WebDomPatchOp.SyncCanvas, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, secondary, ReadOnlySpan<byte>.Empty);
+                }
+
+                break;
         }
 
         ReadOnlySpan<byte> aria = currTree.GetSlice(curr.AriaLabelUtf8);
@@ -390,6 +398,11 @@ public sealed class WebTreeDiffer
         {
             WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-testid"u8, testId);
         }
+
+        EmitSemanticAttrsOnCreate(currTree, in curr, parentDomId);
+        EmitEventMaskAndDnDAttrsOnCreate(in curr, parentDomId);
+        EmitOverlayOnCreate(in curr, parentDomId);
+        EmitProgrammaticScrollIfNeeded(in curr, parentDomId);
     }
 
     private void EmitUpdates(WebNodeTree prevTree, in WebNode prev, WebNodeTree currTree, in WebNode curr)
@@ -495,6 +508,14 @@ public sealed class WebTreeDiffer
                 }
 
                 break;
+
+            case WebNodeKind.Canvas:
+                if (prev.DeclarativeHash != curr.DeclarativeHash || !prevSecondary.SequenceEqual(currSecondary))
+                {
+                    WritePatch(WebDomPatchOp.SyncCanvas, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, currSecondary, ReadOnlySpan<byte>.Empty);
+                }
+
+                break;
         }
 
         ReadOnlySpan<byte> prevAria = prevTree.GetSlice(prev.AriaLabelUtf8);
@@ -510,6 +531,11 @@ public sealed class WebTreeDiffer
         {
             WritePatch(WebDomPatchOp.SetAttr, curr.DomNodeId, parentDomId, 0u, curr.Kind, curr.ComponentId, curr.StableKey, curr.EventSlotId, 0, "data-testid"u8, currTestId);
         }
+
+        EmitSemanticAttrsOnUpdate(prevTree, in prev, currTree, in curr, parentDomId);
+        EmitEventMaskAndDnDAttrsOnUpdate(in prev, in curr, parentDomId);
+        EmitOverlayStateUpdates(in prev, in curr, parentDomId);
+        EmitProgrammaticScrollIfNeeded(in curr, parentDomId);
     }
 
     private void EmitAnchorUpdates(

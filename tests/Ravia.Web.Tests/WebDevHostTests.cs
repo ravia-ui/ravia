@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Ravia.Web.Tests;
 
+[Collection("WebZeroGc")]
 public sealed class WebDevHostTests
 {
     private static string? EmptyEnv(string _) => null;

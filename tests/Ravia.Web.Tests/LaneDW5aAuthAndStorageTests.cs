@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Ravia.Web.Tests;
 
+[Collection("WebZeroGc")]
 public sealed class LaneDW5aAuthAndStorageTests
 {
     // MF-1: OIDC PKCE popup, redirect pending state, COOP severance, CSRF, and URL scrubbing

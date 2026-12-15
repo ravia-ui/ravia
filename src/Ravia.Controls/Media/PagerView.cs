@@ -1,3 +1,5 @@
+using System.Buffers.Text;
+
 namespace Ravia.Controls;
 
 /// <summary>
@@ -248,6 +250,8 @@ public sealed class PagerView : RaviaComponent, IHorizontalPanHandler
         InteractionFlags flags = InteractionFlags.Focusable | InteractionFlags.KeyInput | InteractionFlags.Scrollable;
         uint vpIdx = b.OpenBox(in vpStyle, selfId.Value, ViewportKey, flags, ViewportSlotId);
         b.RegisterLayoutSettleWaiter(selfId, vpIdx, _settledWidth, _settledHeight, ViewportKey);
+        b.SetAccessibilityRole(vpIdx, selfId.Value, ViewportKey, AccessibilityRole.Group);
+        EmitPageAccessibilityValue(ref b, vpIdx, selfId.Value, count > 0 ? activeIndex + 1 : 0, count);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(vpIdx, selfId.Value, ViewportKey, AriaLabel);
@@ -289,6 +293,41 @@ public sealed class PagerView : RaviaComponent, IHorizontalPanHandler
         }
 
         b.CloseBox();
+    }
+
+    private static void EmitPageAccessibilityValue(
+        scoped ref FrameBuilder b,
+        uint vpIdx,
+        uint componentId,
+        int oneBasedPage,
+        int totalPages)
+    {
+        Span<byte> buf = stackalloc byte[32];
+        int pos = 0;
+        ReadOnlySpan<byte> prefix = "Page "u8;
+        prefix.CopyTo(buf);
+        pos += prefix.Length;
+        if (!Utf8Formatter.TryFormat(oneBasedPage, buf[pos..], out int written))
+        {
+            return;
+        }
+
+        pos += written;
+        ReadOnlySpan<byte> sep = " of "u8;
+        if (pos + sep.Length > buf.Length)
+        {
+            return;
+        }
+
+        sep.CopyTo(buf[pos..]);
+        pos += sep.Length;
+        if (!Utf8Formatter.TryFormat(totalPages, buf[pos..], out written))
+        {
+            return;
+        }
+
+        pos += written;
+        b.SetAccessibilityValue(vpIdx, componentId, ViewportKey, buf[..pos]);
     }
 
     /// <inheritdoc />

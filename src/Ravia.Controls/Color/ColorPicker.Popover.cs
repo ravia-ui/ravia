@@ -36,11 +36,18 @@ public sealed partial class ColorPicker
               InteractionFlags.KeyInput | InteractionFlags.Ripple;
         uint idx = b.OpenBox(in trigger, selfId.Value, TriggerKey, flags, Disabled ? ElementNode.NoEventSlot : TriggerSlotId);
         b.SetTestId(idx, selfId.Value, TriggerKey, TestId);
+        b.SetAccessibilityRole(idx, selfId.Value, TriggerKey, AccessibilityRole.ComboBox);
         b.SetAccessibilityLabel(idx, selfId.Value, TriggerKey, string.IsNullOrEmpty(AriaLabel) ? "Color" : AriaLabel);
         Span<byte> hex = stackalloc byte[9];
         int len = Value.FormatHex(hex, ShowAlpha && Value.A != 255);
         b.SetAccessibilityValue(idx, selfId.Value, TriggerKey, hex[..len]);
-        b.SetAccessibilityState(idx, selfId.Value, TriggerKey, _open ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed);
+        AccessibilityStates triggerStates = _open ? AccessibilityStates.Expanded : AccessibilityStates.Collapsed;
+        if (Disabled)
+        {
+            triggerStates |= AccessibilityStates.Disabled;
+        }
+
+        b.SetAccessibilityState(idx, selfId.Value, TriggerKey, triggerStates);
 
         Style chip = global::Ravia.Style.Default with
         {

@@ -124,6 +124,13 @@ public sealed class Switch : RaviaComponent
             Disabled ? ElementNode.NoEventSlot : ToggleSlotId);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.Switch);
         b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, Value ? "On"u8 : "Off"u8);
+        AccessibilityStates states = Value ? AccessibilityStates.Checked : AccessibilityStates.None;
+        if (Disabled)
+        {
+            states |= AccessibilityStates.Disabled;
+        }
+
+        b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, states);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
             b.SetAccessibilityLabel(rootIdx, selfId.Value, RootKey, AriaLabel);

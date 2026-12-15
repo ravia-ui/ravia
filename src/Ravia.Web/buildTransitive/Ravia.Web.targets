@@ -17,6 +17,8 @@
     <ItemGroup Condition="'$(_RaviaWebAssetRoot)' != ''">
       <_RaviaWebLibraryFiles Remove="@(_RaviaWebLibraryFiles)" />
       <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-web.js" RelativePath="_content/Ravia.Web/ravia-web.js" />
+      <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-web-parity.js" RelativePath="_content/Ravia.Web/ravia-web-parity.js" />
+      <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-web-canvas2d.js" RelativePath="_content/Ravia.Web/ravia-web-canvas2d.js" />
       <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-web.css" RelativePath="_content/Ravia.Web/ravia-web.css" />
       <_RaviaWebLibraryFiles Include="$(_RaviaWebAssetRoot)ravia-bridges.js" RelativePath="_content/Ravia.Web/ravia-bridges.js" />
     </ItemGroup>

@@ -1,0 +1,69 @@
+@namespace Ravia.Samples.M7d.Web.Showcases
+@using Ravia
+
+<Col Class="p-4 gap-4 bg-surface text-primary rounded-xl border border-subtle"
+     OnContextMenu="@HandleContextMenu"
+     OnWheel="@HandleWheel"
+     TestId="b6b-root">
+    <Row Class="items-center justify-between gap-2">
+        <Text TestId="b6b-viewport">@SizeClassLabel / @OrientationLabel / @ModalityLabel (@Viewport.DpiScale)</Text>
+        <Text TestId="b6b-a11y">Theme=@SchemeLabel RM=@Prefs.PrefersReducedMotion HC=@Prefs.PrefersHighContrast</Text>
+    </Row>
+
+    <Row Class="gap-2 items-center">
+        <Box Class="relative">
+            <Button OnClick="@TogglePopover" TestId="b6b-popover-trigger" Class="px-3 py-2 rounded bg-accent text-white">
+                Actions
+                <Tooltip Placement="TopCenter" Offset="8">Open anchored menu</Tooltip>
+            </Button>
+            <Popover Open="@_popoverOpen"
+                     Placement="BottomStart"
+                     Offset="6"
+                     CloseOnOutsideClick="true"
+                     OnClose="@ClosePopover"
+                     TestId="b6b-popover">
+                <Text>Anchored top-layer content</Text>
+            </Popover>
+        </Box>
+        <Text TestId="b6b-counters">Wheel=@_wheelCount Ctx=@_contextMenuCount Span=@_spanClicks End=@_endReachedCount</Text>
+    </Row>
+
+    <SelectionArea Class="p-3 rounded-lg bg-surface-elevated" TestId="b6b-selection">
+        <RichText Class="text-sm text-primary" TestId="b6b-richtext">
+            Read the <Span Class="font-bold text-accent underline" OnClick="@OnSpanClicked">release notes</Span>
+            and <Span Class="italic text-secondary">inline styles</Span>.<br />
+            @if (_spanClicks > 0)
+            {
+                <Span Class="font-semibold text-accent">Notes opened</Span>
+            }
+        </RichText>
+        <SelectionOptOut Class="text-xs text-muted" TestId="b6b-optout">Non-selectable UI badge</SelectionOptOut>
+    </SelectionArea>
+
+    <ScrollView Class="h-[240px] flex flex-col gap-1 border border-subtle rounded-lg"
+                Direction="Vertical"
+                OnEndReached="@HandleEndReached"
+                EndReachedThreshold="120"
+                TestId="b6b-virtual-scroll">
+        <Virtualize Items="@_rows"
+                    ItemSize="36"
+                    Overscan="3"
+                    EnsureVisibleIndex="@_ensureVisibleIndex"
+                    EnsureVisibleKey="@_ensureVisibleKey"
+                    Context="row">
+            <Row @key="row.Id" Class="h-[36px] px-3 items-center justify-between bg-surface-elevated rounded">
+                <Text>Row #@row.Id</Text>
+            </Row>
+        </Virtualize>
+    </ScrollView>
+
+    <Row Class="gap-3">
+        <Draggable Payload="@_dragItem" Class="px-3 py-2 rounded bg-accent text-white" TestId="b6b-draggable">
+            <Text>Drag Task #1</Text>
+        </Draggable>
+        <DropTarget TPayload="string" CanAccept="CanAcceptTask" OnDrop="OnDropTask"
+                    Class="px-4 py-2 rounded border border-strong" TestId="b6b-droptarget">
+            <Text TestId="b6b-drop-status">@_dropStatus</Text>
+        </DropTarget>
+    </Row>
+</Col>

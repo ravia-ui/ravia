@@ -128,6 +128,7 @@ public sealed class NumericField : RaviaComponent
 
         uint rootIdx = b.OpenBox(in rootStyle, selfId.Value, RootKey);
         b.SetAccessibilityRole(rootIdx, selfId.Value, RootKey, AccessibilityRole.SpinButton);
+        b.SetAccessibilityState(rootIdx, selfId.Value, RootKey, Disabled ? AccessibilityStates.Disabled : AccessibilityStates.None);
         b.SetAccessibilityValue(rootIdx, selfId.Value, RootKey, formattedSpan);
         if (!string.IsNullOrEmpty(AriaLabel))
         {
@@ -391,6 +392,7 @@ public sealed class NumericField : RaviaComponent
 
         uint btnIdx = b.OpenBox(in btnStyle, selfId.Value, key, flags, enabled ? slotId : ElementNode.NoEventSlot);
         b.SetAccessibilityLabel(btnIdx, selfId.Value, key, ariaLabel);
+        b.SetAccessibilityState(btnIdx, selfId.Value, key, enabled ? AccessibilityStates.None : AccessibilityStates.Disabled);
 
         Style iconStyle = global::Ravia.Style.Default with
         {
