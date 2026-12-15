@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | ✅ Waves 1–4D (`D1`–`D4c`, `c722866` — closes `M8` & `M11`) Complete — next: **`M12` Production Web Wave 5A (`D5a`) & Wave 5C (`D5b`)** |
-| **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, **`src/Ravia.Web/Bridges/`**, **`src/Ravia.Web/wwwroot/ravia-bridges.js`**, **`samples/Ravia.Samples.M7d.Web/Showcases/WebBridgesShowcase.ravia{,.cs}`** *(Option 0A; Coordinator wires tabs & `M7d.Web.Browser` `.csproj` link at merge)*, Web media/map adapters *(for `M12` Waves `5A`/`5C`)*, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.Maps/`, `src/Ravia.MapLibre/`, `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/`, `tools/Ravia.*NativeBuild.targets`, `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `tests/Ravia.Web.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, and this file |
+| **Owned Paths (Read/Write)** | `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, **`src/Ravia.Web/Bridges/`**, **`src/Ravia.Web/wwwroot/ravia-bridges.js`**, **`samples/Ravia.Samples.M7d.Web/Showcases/WebBridgesShowcase.ravia{,.cs}`** *(Option 0A; Coordinator wires tabs & `M7d.Web.Browser` `.csproj` link at merge)*, Web media/map adapters *(for `M12` Waves `5A`/`5C`)*, `src/Ravia.Camera*/`, `src/Ravia.Video/`, `src/Ravia.Maps/`, `src/Ravia.MapLibre/`, `src/Ravia.{Audio,Billing,PushNotifications,WebView}*/`, `src/Ravia.Sqlite/`, `tools/Ravia.*NativeBuild.targets`, `tools/ensure-*.sh`, `tests/Ravia.Tests/LaneD*.cs`, `tests/Ravia.Web.Tests/LaneD*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneD*Snippets.cs`, `samples/Ravia.Samples.M14/D/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.WebGpu/`, `src/Ravia.Web/Rendering/`, `src/Ravia.Web/RaviaWebHost.cs`, `src/Ravia.Web/wwwroot/ravia-web.*`, `src/Ravia.Controls/`, `src/Ravia.Cli/`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -72,6 +72,12 @@
 - [ ] **Wave 6A (`D6a` — `M13d`): macOS `<SystemMaterial>` Window Vibrancy (`NSGlassEffectView` / `NSVisualEffectView`), EDR Host Plumbing & OS Low-Power Policy *(after `M12` + `Pre-Wave-6 Sync`)***
   - Wire `WindowOptions.Material` & region-scoped `<SystemMaterial>` (`Glass`, `Sidebar`, `Header`, `Popover`, `HudWindow`, `UnderWindowBackground`) onto Ravia's `CATransaction`-synced `_underlayLayer` + transparent `CAMetalLayer` + `hole_punch.wgsl` pipeline on macOS—probing macOS 26+ `NSGlassEffectView` at runtime with `NSVisualEffectView` (`behindWindow`) fallback, solid theme tint fallback under `PrefersReducedTransparency` or `RaviaTestHost` headless runs, and opaque-fill (`alpha >= 1.0`) idle bypass.
   - Wire Apple EDR headroom queries (`NSScreen.maximumExtendedDynamicRangeColorComponentValue` / iOS `UIScreen.potentialEDRHeadroom`) + `CAMetalLayer.wantsExtendedDynamicRangeContent` when `WindowOptions.EnableEdr == true`, expose OS Low Power Mode (`NSProcessInfo.isLowPowerModeEnabled` / Android `PowerManager.IsPowerSaveMode`) on `AccessibilityPreferences` / `IDeviceInfo` for FX battery throttling, lock cross-OS `INativeWindowBackend` vibrancy/EDR hooks ready for `M9` Windows 11 Mica/Acrylic & Wayland blur, and ship a vibrancy/EDR lab tab in `samples/Ravia.Samples.M8c2a/`.
+
+### [M14 software rendering fallback](../milestones/m14.md)
+
+- [ ] **Wave 7A (`D7a` — `M14d.1`)** macOS bitmap presentation. Requires M14.0 shared types and fixtures.
+- [ ] **Wave 7B (`D7b` — `M14d.2`)** Automatic startup and service fallback. Start after the Wave 7A benchmark review.
+- [ ] **Separate M9 track** In M9a/M9b, present CPU buffers on Win32 and Wayland/X11 and test startup with and without system software adapters.
 
 ---
 
@@ -218,6 +224,27 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Strict Boundaries: edit ONLY `src/Ravia.Host/`, `src/Ravia.Host.iOS/`, `src/Ravia.Host.Android/`, `src/Ravia.Bridge/`, `src/Ravia.Bridge.MauiEssentials/`, `samples/Ravia.Samples.M8c2a/`, `tests/Ravia.Tests/LaneDW6a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneDW6aSnippets.cs`, and this file.
 
 Mandatory Multi-Model Workflow (Wave 6A — Slice D6a / M13d: macOS `<SystemMaterial>` Window Vibrancy, EDR Host & Low-Power Policy):
+M13 compatibility check for M14 — Verify a readable opaque window background with system materials and EDR disabled. Avoid transparent holes when no underlay exists.
 1. Run `plan-critique-loop` (`doc/plans/lane-d-w6a-system-materials-edr-lowpower.plan.md`) with a contrasting model for `plan-critic`, locking fork `FX5` (`WindowOptions.Material` + `<SystemMaterial>` composing macOS 26+ `NSGlassEffectView` / `NSVisualEffectView` `behindWindow` inside `CATransaction`-synced `_underlayLayer` + transparent `CAMetalLayer` + hole-punch, solid tint fallback in `RaviaTestHost` & `PrefersReducedTransparency`, opaque-fill idle bypass, Apple EDR headroom & `wantsExtendedDynamicRangeContent`, OS Low Power Mode notification across macOS/iOS/Android, cross-OS `INativeWindowBackend` hooks ready for `M9` Windows Mica/Acrylic & Wayland blur, and an interactive vibrancy/EDR tab in `samples/Ravia.Samples.M8c2a/`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC, `0.0%` idle CPU, `<= 1,000` LOC per non-test file), verify with `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneDW6a` plus Release iOS/Android host builds, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `D6a`, and stop for serial landing on `main`.
+```
+
+### Wave 7A prompt (`D7a` — macOS bitmap presentation)
+
+```text
+Run Lane D slice D7a (M14d.1) once the M14.0 types and fixtures have landed. Read AGENTS.md, doc/roadmap/lanes/README.md, doc/roadmap/milestones/m14.md and this lane tracker. Follow the planning, readiness, review and serial merge rules in the lane playbook.
+
+Present a synthetic CPU buffer without requiring a Metal surface. Test row stride, buffer lifetime, HiDPI, resize, expose, multiple windows and teardown. Use fake adapters to test the M14 selection policy while A7a builds the renderer.
+
+Limit product changes to src/Ravia.Host*/ and, for service fallbacks, src/Ravia.Video/, src/Ravia.Maps/ and src/Ravia.MapLibre/. Include a runnable samples/Ravia.Samples.M14/D/ page, tests/Ravia.Tests/LaneDW7a*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
+```
+
+### Wave 7B prompt (`D7b` — Automatic startup and service fallback)
+
+```text
+Run Lane D slice D7b (M14d.2) after the Wave 7A benchmark review. Read AGENTS.md, doc/roadmap/lanes/README.md, doc/roadmap/milestones/m14.md and this lane tracker. Follow the planning, readiness, review and serial merge rules in the lane playbook.
+
+Connect the real CPU presenter and renderer, honoring explicit modes and bounded adapter attempts. Handle failed surface creation before a GPU exists. Guard viewport, video, map and image service setup, retain accessible placeholders and show an actionable native error if all options fail. Test IME, resize, disposal and existing transient surface recovery.
+
+Limit product changes to src/Ravia.Host*/ and, for service fallbacks, src/Ravia.Video/, src/Ravia.Maps/ and src/Ravia.MapLibre/. Include a runnable samples/Ravia.Samples.M14/D/ page, tests/Ravia.Tests/LaneDW7b*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
 ```

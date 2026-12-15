@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | ✅ Waves 1–4B (`E1`–`E4b`, `c38e345` + `ravia add sqlite` `f160fcb`) Complete — next: **`M12` Production Web Wave 5C (`E5a`) & Wave 5D (`E5b`)** |
-| **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, and this file |
+| **Owned Paths (Read/Write)** | `src/Ravia.Cli/`, `src/Ravia.Diagnostics/`, `src/Ravia.Testing/`, `src/Ravia.App/`, `templates/Ravia.Templates/`, `tools/rider-plugin/`, `tools/vscode-extension/`, `learn/scripts/`, Web Playwright E2E harness *(for `M12` Wave `5D`)*, `tests/Ravia.Tests/LaneE*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneE*Snippets.cs`, `samples/Ravia.Samples.M14/E/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `native/ravia_native/`, `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Controls/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Web*/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -39,6 +39,12 @@
   - Add `ravia add fx` (alias `effects`) to `AddFeatureCatalog` (`src/Ravia.Cli/`).
   - Extend `Ravia.Testing` (`RaviaTestHost`) with deterministic `(frameTimeSeconds, seed)` multi-frame golden strip PNG capture (`CaptureFrameStripPng`), `ReducedMotion` static-phase snapshot checks, `ReducedTransparency` fallback checks, and `0`-idle-tick decay assertions.
   - Surface live Backdrop/FX/Light pass & `<GpuViewport>` compute counters in `Ravia.Diagnostics` (On-Device Perf Pill & IDE Frame-Phase/VRAM panels), wire `Ravia.Fx` into `tools/pack-nuget.sh`, `.github/workflows/publish-nuget.yml`, and `tools/verify-nuget-feed.sh`, audit `THIRD_PARTY_NOTICES.md` if any MIT `anomalyco/rune` shader snippets were adapted, and publish the Learn *Visual Effects, Liquid Glass & `Ravia.Fx`* guide.
+
+### [M14 software rendering fallback](../milestones/m14.md)
+
+- [ ] **Wave 7A (`E7a` — `M14e.1`)** CPU capture and benchmark harness. Requires M14.0 shared types and fixtures.
+- [ ] **Serial close-out (`E7b` — `M14e.2`)** Packaged verification and diagnostics. Start once all Wave 7B branches have merged.
+- [ ] **Separate M9 track** In M9a/M9b, exercise packaged apps with hardware, WARP or Lavapipe where available, and built-in CPU rendering without a usable graphics API.
 
 ---
 
@@ -161,6 +167,27 @@ Read `AGENTS.md`, `ravia-csharp`, `plan-critique-loop`, `implementation-readines
 Strict Boundaries: edit ONLY `src/Ravia.Cli/`, `src/Ravia.Testing/`, `src/Ravia.Diagnostics/`, `tools/rider-plugin/` & `tools/vscode-extension/` (only if adding FX/compute profiler counter rows), `tests/Ravia.Tests/LaneEW6a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneEW6aSnippets.cs`, and this file (Coordinator wires `tools/pack-nuget.sh` / `publish-nuget.yml` / `learn/astro.config.mjs` at serial merge).
 
 Mandatory Multi-Model Workflow (Wave 6B — Slice E6a / M13e: `ravia add fx`, Multi-Frame FX Golden Strip Harness, Diagnostics Telemetry & `Ravia.Fx` Close-Out — Closes `M13`):
+M13 compatibility check for M14 — Capture capability-disabled FX and system material fixtures. Assert legible substitutes and zero idle submissions for static fallback scenes.
 1. Run `plan-critique-loop` (`doc/plans/lane-e-w6a-fx-cli-testing-diagnostics.plan.md`) with a contrasting model for `plan-critic`, covering `ravia add fx` (`effects` alias), `RaviaTestHost` deterministic `(frameTimeSeconds, seed)` multi-frame golden strip PNG capture + `ReducedMotion` static-phase / `ReducedTransparency` fallback / `0`-idle-tick decay assertions, live FX/blur/light/compute pass counters in `Ravia.Diagnostics`, `Ravia.Fx` NuGet packaging & local-feed audit plan, and the Learn *Visual Effects, Liquid Glass & `Ravia.Fx`* guide. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC on diagnostics/testing hot paths, `<= 1,000` LOC per non-test file), verify with `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneEW6a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `E6a`, and stop for final `M13` landing on `main`.
+```
+
+### Wave 7A prompt (`E7a` — CPU capture and benchmark harness)
+
+```text
+Run Lane E slice E7a (M14e.1) once the M14.0 types and fixtures have landed. Read AGENTS.md, doc/roadmap/lanes/README.md, doc/roadmap/milestones/m14.md and this lane tracker. Follow the planning, readiness, review and serial merge rules in the lane playbook.
+
+Drive the M14.0 fixtures through RaviaTestHost using a fake pixel provider until integration. Record backend identity and initialization attempts. Compare deterministic PNGs with bundled fonts, track approved tolerances and measure cold start, frame time, memory, idle frames and steady-state managed allocation. Keep GPU-only suites separate.
+
+Limit product changes to src/Ravia.Testing/, src/Ravia.Diagnostics/, src/Ravia.Cli/ and src/Ravia.App/. Include a runnable samples/Ravia.Samples.M14/E/ page, tests/Ravia.Tests/LaneEW7a*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
+```
+
+### Serial close-out prompt (`E7b` — Packaged verification and diagnostics)
+
+```text
+Run Lane E slice E7b (M14e.2) once all Wave 7B branches have merged. Read AGENTS.md, doc/roadmap/lanes/README.md, doc/roadmap/milestones/m14.md and this lane tracker. Follow the planning, readiness, review and serial merge rules in the lane playbook.
+
+Run the M14 checklist on real merged code. Expose requested mode, selected backend and failure reasons in diagnostics. Prove a packaged form starts after injected GPU failure and headless PNGs need no graphics adapter. Report CPU/GPU measurements, size and opt-out behavior. Prepare the Learn guide and snippets. Coordinate CI, packaging and serial release gates with the coordinator.
+
+Limit product changes to src/Ravia.Testing/, src/Ravia.Diagnostics/, src/Ravia.Cli/ and src/Ravia.App/. Include a runnable samples/Ravia.Samples.M14/E/ page, tests/Ravia.Tests/LaneEW7b*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
 ```

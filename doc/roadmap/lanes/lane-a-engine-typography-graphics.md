@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | ✅ Waves 1–5A (`A1`–`A5a` / `M12a.1`) Complete — next: **`M12` Production Web Wave 5B (`A5b`)** |
-| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, and this file |
+| **Owned Paths (Read/Write)** | `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Canvas/`, `src/Ravia/Images/`, `src/Ravia/Viewports/` *(for `M13` `A6a` Compute)*, `src/Ravia/Arena/FrameBuilderState.Images.cs`, **`src/Ravia.WebGpu/`** *(for `M12` Waves `5A`–`5B` & `M13` Wave `6B`)*, `tests/Ravia.Tests/LaneA*.cs`, `tests/Ravia.Web.Tests/LaneA*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneA*Snippets.cs`, **`samples/Ravia.Samples.M7d.Web/Showcases/WebGpuAtlasShowcase.ravia` (+ `.ravia.cs`)** *(isolated Wave `5A` showcase per Option `0A`; do not edit `Program.cs`, `WebShowcaseApp.ravia`, `BrowserShowcaseApp.ravia`, or `.csproj`)*, `samples/Ravia.Samples.M14/A/` (M14 only), and this file |
 | **Off-Limits (Read-Only)** | `src/Ravia.Compiler/`, `src/Ravia.LanguageServer/`, `src/Ravia.Web/`, `src/Ravia.Controls/`, `src/Ravia.Fx/`, `src/Ravia.Host*/`, `src/Ravia.Bridge*/`, `src/Ravia.Cli/`, `RaviaUi.slnx`, `doc/roadmap/progress.md` |
 | **Master Roadmap** | [`../flutter-parity-parallel-roadmap.md`](../flutter-parity-parallel-roadmap.md) |
 
@@ -40,6 +40,12 @@
   - Add `<GpuViewport>` WGSL Compute (`CreateComputePipeline`, `GpuBufferUsage.Storage`, `DispatchCompute`) in `ravia_native` + `Ravia.Gpu` (`GpuViewportRenderContext`) and opt-in Apple Metal `Rgba16Float` EDR surface support (`surface.rs`), showcased in `samples/Ravia.Samples.M3a/`.
 - [ ] **Wave 6B (`A6b` — `M13a.2`): `Ravia.WebGpu` Liquid Glass, Procedural FX, `<LightScene>` & Compute WGSL Parity *(depends on `A6a`)***
   - Port segmented Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, `Ravia.Fx` procedural WGSL passes, scoped 2.5D SDF `<LightScene>`, and WebGPU compute viewport dispatch into `src/Ravia.WebGpu/`, and add a `visual-fx-glass-light` scenario group to `make verify-web-parity`.
+
+### [M14 software rendering fallback](../milestones/m14.md)
+
+- [ ] **Wave 7A (`A7a` — `M14a.1`)** Headless `tiny-skia` prototype. Requires M14.0 shared types and fixtures.
+- [ ] **Wave 7B (`A7b` — `M14a.2`)** 2D coverage and native adapter retries. Start after the Wave 7A benchmark review.
+- [ ] **Separate M9 track** In M9a/M9b, verify WARP and Lavapipe enumeration, capability reporting and continued startup when neither is available.
 
 ---
 
@@ -150,6 +156,7 @@ Read `AGENTS.md`, `ravia-rust`, `ravia-csharp`, `plan-critique-loop`, `implement
 Strict Boundaries: edit ONLY `native/ravia_native/`, `src/Ravia.Gpu/`, `src/Ravia/Viewports/`, `samples/Ravia.Samples.M3a/`, `tests/Ravia.Tests/LaneAW6a*.cs`, `learn/snippets/Ravia.Learn.Snippets/LaneAW6aSnippets.cs`, and this file. Keep `ElementNode == 256 B` and `NodeEffectExt == 32 B` unchanged!
 
 Mandatory Multi-Model Workflow (Wave 6A — Slice A6a / M13a.1: Native WGSL Liquid/Fluted Glass, Mesh Gradients, Procedural FX, 2.5D Light Pass, Compute & EDR):
+M13 compatibility check for M14 — When an effect capability is absent, skip GPU-only work and resolve a legible base fill with no extra animation ticks.
 1. Run `plan-critique-loop` (`doc/plans/lane-a-w6a-native-fx-glass-light-compute.plan.md`) with a contrasting model for `plan-critic`, locking forks `FX2`/`FX4`/`FX6` (analytical SDF bezel refraction, dispersion, fluted glass, Fresnel bevel rim & grain in `blur_kawase.wgsl`; 2D Mesh Gradients, Dither/Grain, Inner Shadows & Shimmer/Border-Beam in `primitives.wgsl`; deterministic `(TimeSeconds, Seed)` procedural WGSL shaders `fx_pass.rs`; scoped 2.5D SDF sphere-traced light pass `light_pass.rs`; `<GpuViewport>` WGSL Compute dispatch & opt-in Apple Metal `Rgba16Float` EDR; plus an interactive compute/FX/EDR showcase in `samples/Ravia.Samples.M3a/`). Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state GC, `0.0%` idle CPU when static/settled or under `ReducedMotion`, `<= 1,000` LOC per non-test file), verify with `cargo test --manifest-path native/Cargo.toml`, `cargo clippy --manifest-path native/Cargo.toml --all-targets -- -D warnings`, `make check-rust-mobile`, and `make test-lane PROJECT=tests/Ravia.Tests/Ravia.Tests.csproj FILTER=LaneAW6a`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A6a`, and stop for serial landing on `main`.
 ```
@@ -165,4 +172,24 @@ Strict Boundaries: edit ONLY `src/Ravia.WebGpu/`, `tests/Ravia.Web.Tests/LaneAW6
 Mandatory Multi-Model Workflow (Wave 6B — Slice A6b / M13a.2: `Ravia.WebGpu` Liquid Glass, Procedural FX, `<LightScene>` & Compute WGSL Parity):
 1. Run `plan-critique-loop` (`doc/plans/lane-a-w6b-webgpu-fx-glass-light-compute.plan.md`) with a contrasting model for `plan-critic`, porting `A6a`'s segmented Dual-Kawase + Liquid/Fluted Glass refraction, Mesh Gradients, Dither/Grain, Inner Shadows, Shimmer, procedural WGSL passes, scoped 2.5D SDF `<LightScene>`, and WebGPU compute viewport dispatch into `src/Ravia.WebGpu/`, plus a `visual-fx-glass-light` scenario group for `make verify-web-parity`. Pass `implementation-readiness-check` (**GO**) and STOP for approval.
 2. Implement (`0 B` steady-state C# GC, `<= 1,000` LOC), verify with `make test-lane PROJECT=tests/Ravia.Web.Tests/Ravia.Web.Tests.csproj FILTER=LaneAW6b`, converge `fresh-context-review-loop` (`gemini-4-neon-high` + `gemini-4-carbon-high`) + `spec-auditor`, tick `A6b`, and stop for serial landing on `main`.
+```
+
+### Wave 7A prompt (`A7a` — Headless `tiny-skia` prototype)
+
+```text
+Run Lane A slice A7a (M14a.1) once the M14.0 types and fixtures have landed. Read AGENTS.md, doc/roadmap/lanes/README.md, doc/roadmap/milestones/m14.md and this lane tracker. Follow the planning, readiness, review and serial merge rules in the lane playbook.
+
+Share layout, glyph masks and paint order before GPU uploads. Draw the fixture form with text, a clipped rounded box and a decoded image into reusable CPU memory. Verify stride, alpha and bounds, CPU-only capture and an unchanged GPU reference. D7a and E7a use fixtures until integration.
+
+Limit product changes to native/ravia_native/ and src/Ravia.Gpu/. Include a runnable samples/Ravia.Samples.M14/A/ page, tests/Ravia.Tests/LaneAW7a*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
+```
+
+### Wave 7B prompt (`A7b` — 2D coverage and native adapter retries)
+
+```text
+Run Lane A slice A7b (M14a.2) after the Wave 7A benchmark review. Read AGENTS.md, doc/roadmap/lanes/README.md, doc/roadmap/milestones/m14.md and this lane tracker. Follow the planning, readiness, review and serial merge rules in the lane playbook.
+
+Complete the M14 compatibility matrix, including BiDi, emoji, paths, transforms, clipping and image lifetime. Bound caches and optimize measured bottlenecks. Expose bounded per-adapter attempts and report the actual device class to D7b. Test failed device creation, unsupported formats, CPU pixels and GPU regressions.
+
+Limit product changes to native/ravia_native/ and src/Ravia.Gpu/. Include a runnable samples/Ravia.Samples.M14/A/ page, tests/Ravia.Tests/LaneAW7b*.cs and a dedicated Learn snippet. Keep shared contracts, routes and packaging with the coordinator. Track this slice here and in doc/plans/.
 ```
