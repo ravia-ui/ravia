@@ -47,3 +47,4 @@ RAV073 | Ravia.NativeModule | Error | Duplicate Apple C entry point or Android J
 RAV074 | Ravia.NativeModule | Error | Invalid [RaviaNativeModule] name, library, JNI class, pool capacity, or event signature
 RAV075 | Ravia.NativeModule | Error | [RaviaNativeMethod] or [RaviaNativeEvent] must be declared on a non-static partial method
 RAV076 | Ravia.NativeModule | Warning | Synchronous [RaviaNativeMethod] declares a CancellationToken that cannot cancel in-flight native calls
+RAV080 | Ravia.Assets | Error | Duplicate model asset package or logical name

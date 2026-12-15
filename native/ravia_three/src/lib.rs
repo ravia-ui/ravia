@@ -20,6 +20,7 @@ mod environment;
 pub mod environment_abi;
 mod frame;
 mod lights;
+pub mod loaders;
 mod map_shader;
 mod material_maps;
 mod mipmaps;

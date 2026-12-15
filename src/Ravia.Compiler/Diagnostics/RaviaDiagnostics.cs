@@ -342,6 +342,11 @@ internal static class RaviaDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor AmbiguousModelAsset = new(
+        "RAV080", "Ambiguous model asset",
+        "Model resolver found a duplicate package or logical resource '{0}'",
+        AssetsCategory, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
     public static readonly DiagnosticDescriptor SyncNativeMethodCancellationToken = new(
         id: "RAV076",
         title: "Synchronous [RaviaNativeMethod] declares a CancellationToken",
@@ -393,6 +398,7 @@ internal static class RaviaDiagnostics
         "RAV073" => DuplicateNativeModuleEntryPoint,
         "RAV074" => InvalidNativeModuleConfiguration,
         "RAV075" => NonPartialNativeModuleMember,
+        "RAV080" => AmbiguousModelAsset,
         "RAV076" => SyncNativeMethodCancellationToken,
         _ => SyntaxError,
     };

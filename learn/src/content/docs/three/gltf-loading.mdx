@@ -1,0 +1,38 @@
+---
+title: Inspect a glTF document
+description: Validate glTF 2.0 or GLB files in the background, resolve packaged dependencies and cancel pending work.
+---
+
+Use `GLTFLoader.ParseAsync` to check a model before using it. It returns scene and node counts and warnings for optional extensions. This release covers document inspection only. Scene creation, rendering, animation and compressed model extensions are unavailable.
+
+## Package the model
+
+Reference `Ravia.Three.Addons` and enable the resolver in the consuming project. Include the model's buffers and images with the same relative paths as the source directory.
+
+```xml
+<PropertyGroup>
+  <PackageId>Gallery</PackageId>
+  <RaviaModelResolver>true</RaviaModelResolver>
+</PropertyGroup>
+<ItemGroup>
+  <RaviaAsset Include="models/**" />
+</ItemGroup>
+```
+
+Pass `Ravia.GeneratedAssets.ModelAssets.Open` as the `open` argument below. Call from the owner thread after the canvas supplies its `ThreeState`. Supply a lifetime token that cancels on shutdown, even if the dispatcher has stopped accepting work.
+
+[!code-csharp[LaneFW3a1Snippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneFW3a1Snippets.cs#InspectModel)]
+
+The resolver uses local and referenced asset manifests. Package IDs ignore case. File names match exactly. Duplicate package IDs or normalized paths produce `RAV080`. A missing dynamic path fails with `GltfLoadException.Code` equal to `MissingAsset`.
+
+## Track and cancel
+
+Subscribe to `manager.Progress` before parsing. Use `RequestId` to group updates. Dependencies can increase `Discovered` after the root arrives. Byte counts are cumulative and `Total` can stay unknown until completion. Intermediate updates may be coalesced. Keep callbacks short.
+
+Cancel an individual token to detach that caller. Concurrent callers using the same loader and address share the worker. Dispose each returned document. The last owner releases its storage. In manual frame mode continue calling `Advance` until publication. Demand mode requests a frame when work is ready.
+
+## Load over HTTP
+
+Networking is disabled by default. Supply a trusted, reusable `HttpClient` as the third loader argument. Configure its handler with `AllowAutoRedirect = false`, `UseCookies = false` and no credentials. Keep URL rewriting disabled. The loader cannot prevent a custom handler from forwarding a request. Sidecars must stay within the same origin or package. Each resource has a 30-second timeout. File paths and cross-origin redirects are rejected.
+
+Handle `OperationCanceledException` separately from `GltfLoadException`. Check `Code`, `Pointer` and `ResourceIndex` for context. Required extensions fail with `Unsupported`. Validation checks document structure and buffer ranges. Image checks inspect headers and dimensions only. A `Limit` result can mean a full request queue, exhausted document storage, excessive nesting or a resource too large for staging.

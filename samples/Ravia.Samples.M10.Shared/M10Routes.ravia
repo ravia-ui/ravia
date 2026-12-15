@@ -39,6 +39,9 @@
             <Button OnClick="ShowDynamicTextures"
                     TestId="route-dynamic-textures"
                     Class="@(_route == DynamicTexturesRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Dynamic textures</Button>
+            <Button OnClick="ShowLoaderInspect"
+                    TestId="route-loader-inspect"
+                    Class="@(_route == LoaderInspectRoute ? "px-3 py-1.5 rounded-lg bg-accent text-primary text-xs font-semibold" : "px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs")">Inspect glTF</Button>
         }
     </Row>
     <Col Class="flex-1 min-h-0 w-full">
@@ -78,6 +81,10 @@
         {
             <DynamicTextures Factory="@VideoFactory" />
         }
+        else if (_route == LoaderInspectRoute)
+        {
+            <LoaderInspect />
+        }
         else if (_route == TexturesRoute)
         {
             <Textures />
@@ -109,6 +116,10 @@
 
     private const int EnvironmentsRoute = 9;
     private const int DynamicTexturesRoute = 10;
+    private const int LoaderInspectRoute = 31;
+
+    /// <summary>Inspect the packaged glTF document.</summary>
+    public void ShowLoaderInspect() => Show(LoaderInspectRoute);
 
     /// <summary>Optional platform factory for the local video sample, supplied by the Android host.</summary>
     public IVideoPlayerFactory? VideoFactory { get; init; }

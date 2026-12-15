@@ -9,6 +9,7 @@
   <ItemGroup>
     <CompilerVisibleProperty Include="RootNamespace" />
     <CompilerVisibleProperty Include="ProjectDir" />
+    <CompilerVisibleProperty Include="RaviaModelResolver" />
     <CompilerVisibleProperty Include="_RaviaAssetManifest" />
     <CompilerVisibleProperty Include="_RaviaFontManifest" />
     <CompilerVisibleProperty Include="_RaviaGlobalUsings" />

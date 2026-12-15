@@ -1,0 +1,10 @@
+{
+  "asset": { "version": "2.0", "generator": "Ravia M10 document inspection" },
+  "scene": 0,
+  "scenes": [{ "name": "Assembly", "nodes": [0] }],
+  "nodes": [
+    { "name": "Root", "children": [1, 2] },
+    { "name": "Left", "translation": [-1, 0, 0] },
+    { "name": "Right", "translation": [1, 0, 0] }
+  ]
+}

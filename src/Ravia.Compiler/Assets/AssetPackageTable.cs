@@ -100,7 +100,8 @@ internal readonly struct AssetPackageTable : IEquatable<AssetPackageTable>
         Compilation compilation,
         string? currentPackageId,
         EquatableArray<string> localAssets,
-        CancellationToken ct)
+        CancellationToken ct,
+        Action<string>? onDuplicate = null)
     {
         var packages = new List<AssetPackageEntry>(4);
         var seenPackageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -147,6 +148,7 @@ internal readonly struct AssetPackageTable : IEquatable<AssetPackageTable>
                     string trimmedPkg = pkgId!.Trim();
                     if (!seenPackageIds.Add(trimmedPkg))
                     {
+                        onDuplicate?.Invoke(trimmedPkg);
                         continue;
                     }
 

@@ -21,6 +21,8 @@ internal interface IFrameSubscriber
 public sealed class ThreeState
 {
     private const int InitialSubscribers = 16;
+    internal Loaders.AssetPump? AssetPump { get; set; }
+    internal event Action? AssetShutdown;
 
     private static readonly Action<ThreeState, double> s_loop = static (state, timeMs) => state.RunFrame(timeMs);
 
@@ -245,6 +247,9 @@ public sealed class ThreeState
         Renderer.TextureReady -= OnTextureReady;
         Renderer.RedrawRequested -= OnTextureReady;
         IsDisposed = true;
+        AssetShutdown?.Invoke();
+        AssetShutdown = null;
+        AssetPump = null;
         _armed = false;
         Renderer.ClearAnimationLoopQuiet();
         Array.Clear(_subscribers, 0, _subscriberCount);
@@ -291,6 +296,7 @@ public sealed class ThreeState
         _lastMs = timeMs;
         double elapsed = (timeMs - _startMs) / 1000.0;
         FrameCount++;
+        AssetPump?.Drain(FrameCount);
         UpdateCamera();
 
         // Subscribers added during this frame run from the next one.

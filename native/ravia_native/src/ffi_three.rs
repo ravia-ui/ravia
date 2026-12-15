@@ -15,6 +15,7 @@ use crate::abi::{ffi_catch, RaviaStatus};
 use crate::gpu::three_producer::ThreeRendererShared;
 use crate::image_decode::RaviaDecodedImage;
 
+mod assets;
 mod dynamic;
 #[cfg(test)]
 mod tests_dynamic;

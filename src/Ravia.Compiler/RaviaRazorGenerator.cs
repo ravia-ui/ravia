@@ -186,6 +186,27 @@ public sealed class RaviaRazorGenerator : IIncrementalGenerator
                 }
             });
 
+        var resolverManifest = context.AnalyzerConfigOptionsProvider.Select(static (provider, _) =>
+        {
+            var options = provider.GlobalOptions;
+            if (!options.TryGetValue("build_property.RaviaModelResolver", out string? enabled) ||
+                !string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return options.TryGetValue("build_property._RaviaAssetManifest", out string? raw) ? raw : string.Empty;
+        });
+        context.RegisterSourceOutput(context.CompilationProvider.Combine(projectOptions).Combine(resolverManifest),
+            static (spc, pair) =>
+            {
+                if (pair.Right is { } raw)
+                {
+                    var opts = pair.Left.Right;
+                    ModelResolverEmitter.Emit(spc, pair.Left.Left, opts.PackageId, opts.Assets, raw);
+                }
+            });
+
         // Discover cross-package [assembly: RaviaAssetPackage] manifests + local <RaviaAsset> files.
         IncrementalValueProvider<AssetPackageTable> assetPackages = context.CompilationProvider
             .Combine(projectOptions)
