@@ -28,7 +28,7 @@ const WHITE: [f32; 4] = [1.0; 4];
 const PI: f32 = std::f32::consts::PI;
 
 /// A quad of half-size `h` in the z = 0 plane facing +z, three.js `PlaneGeometry` UVs.
-struct Quad {
+pub struct Quad {
     position: [f32; 12],
     normal: [f32; 12],
     uv: [f32; 8],
@@ -37,7 +37,7 @@ struct Quad {
 }
 
 impl Quad {
-    fn new(h: f32) -> Self {
+    pub fn new(h: f32) -> Self {
         Self {
             position: [-h, -h, 0.0, h, -h, 0.0, h, h, 0.0, -h, h, 0.0],
             normal: [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0],
@@ -47,7 +47,7 @@ impl Quad {
         }
     }
 
-    fn uploads(&self, slot: u32, uv: bool, uv1: bool) -> Vec<RaviaThreeUpload> {
+    pub fn uploads(&self, slot: u32, uv: bool, uv1: bool) -> Vec<RaviaThreeUpload> {
         let f32_upload = |attribute, item_size: u32, data: &[f32]| RaviaThreeUpload {
             geometry: slot,
             attribute,
@@ -83,7 +83,7 @@ impl Quad {
 }
 
 /// A maps record with identity UV matrices, unit scales and the given (map, texture) pairs.
-fn maps_record(material: u32, maps: &[(u32, u32)]) -> RaviaThreeMaterialMaps {
+pub fn maps_record(material: u32, maps: &[(u32, u32)]) -> RaviaThreeMaterialMaps {
     let mut rec = RaviaThreeMaterialMaps {
         material,
         normal_scale: [1.0, 1.0],

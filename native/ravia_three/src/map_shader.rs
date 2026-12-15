@@ -42,6 +42,8 @@ pub enum MeshModule {
     Basic,
     /// The six lit kinds (`lights.wgsl`, `phong.wgsl`, `physical.wgsl`).
     Lit,
+    /// Shadow depth only.
+    Caster,
 }
 
 /// Group-2 binding of the texture of the present map with rank `k` (its sampler is `+ 1`).
@@ -98,7 +100,7 @@ pub fn write_map_functions(out: &mut String, mask: u32) {
 /// (`normal` (0, 1, 0), white colour, `(0, 0)` UVs).
 pub fn write_vertex_entry(out: &mut String, module: MeshModule, layout: VertexLayout) {
     let mut params = String::from("@location(0) position: vec3<f32>");
-    let lit = module == MeshModule::Lit;
+    let lit = module != MeshModule::Basic;
     if lit && layout.normal() {
         params.push_str(", @location(1) normal: vec3<f32>");
     }
@@ -142,9 +144,11 @@ pub fn write_vertex_entry(out: &mut String, module: MeshModule, layout: VertexLa
 #[must_use]
 pub fn module_source(module: MeshModule, mask: u32, layout: VertexLayout) -> String {
     let body = match module {
+        MeshModule::Caster => include_str!("shaders/caster.wgsl"),
         MeshModule::Basic => include_str!("shaders/basic.wgsl"),
         MeshModule::Lit => concat!(
             include_str!("shaders/lights.wgsl"),
+            include_str!("shaders/shadows.wgsl"),
             "\n",
             include_str!("shaders/phong.wgsl"),
             "\n",
@@ -152,7 +156,14 @@ pub fn module_source(module: MeshModule, mask: u32, layout: VertexLayout) -> Str
         ),
     };
     let mut out = String::with_capacity(48 * 1024);
-    out.push_str(include_str!("shaders/common.wgsl"));
+    if module == MeshModule::Caster {
+        out.push_str(include_str!("shaders/face.wgsl"));
+        out.push_str("struct Draw { model_view:mat4x4f, normal_matrix:mat3x3f,color:vec4f,params:vec4f,lit:array<vec4f,7> }
+@group(1) @binding(0) var<uniform> draw:Draw;
+");
+    } else {
+        out.push_str(include_str!("shaders/common.wgsl"));
+    }
     out.push('\n');
     out.push_str(include_str!("shaders/maps.wgsl"));
     out.push('\n');

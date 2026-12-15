@@ -32,6 +32,9 @@ impl Renderer {
     #[allow(clippy::too_many_lines)] // one linear flush; helpers would only move state around
     pub fn submit(&mut self, input: &FrameInput<'_>) -> Result<RaviaThreeInfo, SubmitError> {
         let desc = input.desc;
+        if input.shadows.len() > input.lights.len() || input.shadows.len() > 1 << 24 {
+            return Err(SubmitError::InvalidArgument);
+        }
         let mut info = RaviaThreeInfo::default();
         let mut errors = std::mem::take(&mut self.pending_errors);
         self.calls = self.calls.wrapping_add(1);
@@ -45,6 +48,7 @@ impl Renderer {
         for release in input.releases {
             let ok = match release.kind {
                 RELEASE_TEXTURE => {
+                    self.shadows.filters.forget(release.slot);
                     let applied = self.textures.release(release.slot);
                     if applied.gpu_changed {
                         self.maps.forget_texture(release.slot);
@@ -63,6 +67,7 @@ impl Renderer {
         }
         if let Some(gpu) = &self.gpu {
             for texture in input.textures {
+                self.shadows.filters.forget(texture.slot);
                 let data = input.texture_bytes(texture);
                 let applied = self.textures.apply(&gpu.device, &gpu.queue, texture, data);
                 if applied.gpu_changed {
@@ -82,6 +87,17 @@ impl Renderer {
             info.flags |= INFO_UPLOADS_DEFERRED;
         }
 
+        errors += self.lights.collect(
+            input.lights,
+            &desc.view,
+            desc.fog_kind,
+            desc.fog_color,
+            desc.fog_params,
+            (input.shadows, desc.shadow_mode),
+        );
+        self.casters.clear();
+        let caster_bits = if desc.shadow_mode == 3 { 12 } else { 4 };
+        let depth = self.lights.projections.iter().any(|p| p.depth);
         let proj_view = scene::mul(&desc.projection, &desc.view);
         let frustum = Frustum::from_projection(&proj_view);
         let sort = desc.flags & FRAME_SORT_OBJECTS != 0;
@@ -90,7 +106,11 @@ impl Renderer {
         self.transparent.clear();
         for (seq, item) in input.items.iter().enumerate() {
             let finite = item.world.iter().chain(&item.sphere).all(|v| v.is_finite());
-            if item.geometry >= MAX_SLOTS || item.material >= MAX_SLOTS || !finite {
+            if item.flags & !15 != 0
+                || item.geometry >= MAX_SLOTS
+                || item.material >= MAX_SLOTS
+                || !finite
+            {
                 errors += 1;
                 continue;
             }
@@ -99,6 +119,26 @@ impl Renderer {
             };
             if !material.drawable() {
                 continue;
+            }
+            if depth && item.flags & caster_bits != 0 {
+                if let Some(geo) = self
+                    .resources
+                    .geometry(item.geometry)
+                    .filter(|g| g.drawable())
+                {
+                    if geo
+                        .draw_range(item.draw_start, item.draw_count, false)
+                        .is_some()
+                    {
+                        self.casters.push(*item);
+                        errors += self
+                            .maps
+                            .count_drops(item.material, material.kind, self.calls);
+                    } else {
+                        errors += 1;
+                        continue;
+                    }
+                }
             }
             if item.flags & ITEM_FRUSTUM_CULLED != 0 && !frustum.intersects_sphere(item.sphere) {
                 info.culled += 1;
@@ -146,13 +186,6 @@ impl Renderer {
         }
         self.record_draws(&desc.view, &mut info);
 
-        errors += self.lights.build(
-            input.lights,
-            &desc.view,
-            desc.fog_kind,
-            desc.fog_color,
-            desc.fog_params,
-        );
         if (desc.tone_mapping == TONE_MAPPING_CUSTOM || desc.tone_mapping > TONE_MAPPING_NEUTRAL)
             && !self.tone_mapping_warned
         {
@@ -185,6 +218,7 @@ impl Renderer {
     /// returns their bytes (`ravia_three_renderer_purge_textures`, plan F2b D9/D10). C# marks its
     /// textures non-resident and re-uploads them lazily.
     pub fn purge_textures(&mut self) {
+        self.shadows.discard();
         self.textures.purge();
         self.maps.purge();
     }

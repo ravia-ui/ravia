@@ -1,7 +1,5 @@
 // Ported from three.js r186 (src/lights/DirectionalLight.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
-//
-// Shadows (shadow, castShadow rendering) arrive in M10b F2c.
 
 namespace Ravia.Three;
 
@@ -19,6 +17,9 @@ public class DirectionalLight : Light
         UpdateMatrix();
     }
 
+    /// <summary>Projection and filter settings owned by this light.</summary>
+    public DirectionalLightShadow Shadow { get; } = new();
+
     /// <inheritdoc />
     public override string Type => "DirectionalLight";
 
@@ -34,6 +35,7 @@ public class DirectionalLight : Light
         base.Copy(source, recursive);
         if (source is DirectionalLight light)
         {
+            Shadow.Copy(light.Shadow);
             Target = light.Target.Clone();
         }
 

@@ -1,7 +1,5 @@
 // Ported from three.js r186 (src/lights/PointLight.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
-//
-// Shadows arrive in M10b F2c.
 
 namespace Ravia.Three;
 
@@ -15,6 +13,9 @@ public class PointLight : Light
         Distance = distance;
         Decay = decay;
     }
+
+    /// <summary>Projection and filter settings owned by this light.</summary>
+    public PointLightShadow Shadow { get; } = new();
 
     /// <inheritdoc />
     public override string Type => "PointLight";
@@ -38,6 +39,7 @@ public class PointLight : Light
         base.Copy(source, recursive);
         if (source is PointLight light)
         {
+            Shadow.Copy(light.Shadow);
             Distance = light.Distance;
             Decay = light.Decay;
         }

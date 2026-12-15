@@ -180,7 +180,8 @@ Sources are `ImageSource` values, such as `ImageSource.FromEmbedded(typeof(App).
 | Pointer events (`onClick`, `onPointerOver`, …) | Raycasting and events arrive in a later `M10` milestone. Use buttons or app state until then |
 | `useThree` | `OnCreated` and `FrameState.State` give you the same `ThreeState` |
 | `attach`, dashed props (`position-x`), extending with `extend` | Not planned; set properties in `OnFrame` or on `.Object` |
-| Environment maps, shadows | Later `M10b` steps |
+| `shadows`, `castShadow`, `receiveShadow` | [ThreeCanvas.Shadows, CastShadow, ReceiveShadow](/three/shadows/) |
+| Environment maps | Later `M10b` steps |
 | Other drei helpers, `<Suspense>` | Not ported |
 
 See also [Your first scene](/three/first-scene/) for the imperative API the elements are built on, and [Coming from three.js](/three/threejs-to-ravia/) for how the renderer and GPU memory work.

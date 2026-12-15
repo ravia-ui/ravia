@@ -27,6 +27,14 @@ public sealed class ThreeCanvas : RaviaComponent
     private bool _backgroundApplied;
     private ToneMapping? _appliedToneMapping;
 
+    /// <summary>Enable depth maps for shadow-casting lights.</summary>
+    [Parameter]
+    public bool Shadows { get; set; }
+
+    /// <summary>Shadow filter shared by all lights.</summary>
+    [Parameter]
+    public ShadowMapType ShadowMapType { get; set; } = ShadowMapType.PCF;
+
     /// <summary>The default camera (R3F <c>camera</c>); <see langword="null"/> uses <c>new CanvasCamera()</c>. Read once.</summary>
     [Parameter]
     public CanvasCamera? Camera { get; set; }
@@ -109,6 +117,7 @@ public sealed class ThreeCanvas : RaviaComponent
 
         changed |= ApplyBackground(_state);
         changed |= ApplyToneMapping(_state);
+        changed |= ApplyShadows(_state);
         if (changed)
         {
             _state.Invalidate();
@@ -247,7 +256,18 @@ public sealed class ThreeCanvas : RaviaComponent
         _created = true;
         _ = ApplyBackground(state);
         _ = ApplyToneMapping(state);
+        _ = ApplyShadows(state);
         return state;
+    }
+
+    private bool ApplyShadows(ThreeState state)
+    {
+        ShadowMapSettings settings = state.Renderer.ShadowMap;
+        ShadowMapType type = ShadowMapType == ShadowMapType.PCFSoft ? ShadowMapType.PCF : ShadowMapType;
+        if (settings.Enabled == Shadows && settings.Type == type) return false;
+        settings.Enabled = Shadows;
+        settings.Type = type;
+        return true;
     }
 
     private bool ApplyToneMapping(ThreeState state)

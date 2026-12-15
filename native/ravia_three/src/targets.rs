@@ -307,10 +307,11 @@ impl Targets {
     /// Returns targets covering this frame's used size, (re)allocating through the ladder when the
     /// ladder inputs changed, the used size outgrew the allocated buckets, or it fitted a smaller
     /// bucket for [`SHRINK_FRAMES`] frames. Returns `None` when even the floor fails to allocate.
-    pub fn ensure(
+    pub fn ensure_with_shadows(
         &mut self,
         device: &wgpu::Device,
         request: &TargetRequest,
+        shadows: &mut crate::shadow_gpu::Cache,
     ) -> Option<EnsuredTargets<'_>> {
         let max = device.limits().max_texture_dimension_2d;
         let key = LadderKey {
@@ -319,7 +320,7 @@ impl Targets {
             cap: self.cap,
             budget: self.pool.budget(),
         };
-        let upgrade = self.key == Some(key) && self.can_upgrade(request, max);
+        let upgrade = self.key == Some(key) && self.can_upgrade(request, max, shadows.bytes());
         let realloc = match self.current.as_ref() {
             None => true,
             Some(_) if self.key != Some(key) || upgrade => true,
@@ -337,6 +338,7 @@ impl Targets {
             }
         };
         if realloc {
+            shadows.discard();
             self.reallocate(device, request, key, max);
         }
         let ratio = self.ratio;
@@ -362,7 +364,7 @@ impl Targets {
     /// `try_reserve` sees once the old set is dropped, so a `true` always lands on a strictly better
     /// rung; (2) upgrades only grow reservations, so a release caused by an upgrade never raises a
     /// neighbour's headroom and quality moves only upward until it settles.
-    fn can_upgrade(&mut self, request: &TargetRequest, max: u32) -> bool {
+    fn can_upgrade(&mut self, request: &TargetRequest, max: u32, extras: u64) -> bool {
         if !(self.degraded || self.over_budget) {
             return false;
         }
@@ -376,7 +378,11 @@ impl Targets {
             return false;
         };
         let own = current.reservation.as_ref().map_or(0, Reservation::bytes);
-        let others = self.pool.reserved().saturating_sub(own);
+        let others = self
+            .pool
+            .reserved()
+            .saturating_sub(own)
+            .saturating_sub(extras);
         let limit = self
             .cap
             .unwrap_or(u64::MAX)

@@ -21,6 +21,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
     private NativeList<RaviaThreeUpload> _uploads;
     private NativeList<RaviaThreeRelease> _releases;
     private NativeList<RaviaThreeLight> _lights;
+    private NativeList<RaviaThreeShadow> _shadows;
     private NativeList<RaviaThreeTexture> _textures;
     private NativeList<RaviaThreeMaterialMaps> _materialMaps;
     private GCHandle[] _pins = [];
@@ -45,6 +46,8 @@ internal sealed unsafe class DrawListWriter : IDisposable
 
     /// <summary>Number of light records written this frame.</summary>
     public int LightCount => _lights.Count;
+    /// <summary>Shadow records for this frame.</summary>
+    public int ShadowCount => _shadows.Count;
 
     /// <summary>Number of texture records written this frame.</summary>
     public int TextureCount => _textures.Count;
@@ -60,7 +63,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
 
     /// <summary>Total capacity in bytes of every buffer (steady-state growth checks).</summary>
     public nuint CapacityBytes =>
-        _items.CapacityBytes + _materials.CapacityBytes + _uploads.CapacityBytes + _releases.CapacityBytes + _lights.CapacityBytes +
+        _items.CapacityBytes + _materials.CapacityBytes + _uploads.CapacityBytes + _releases.CapacityBytes + _lights.CapacityBytes + _shadows.CapacityBytes +
         _textures.CapacityBytes + _materialMaps.CapacityBytes + _stagingCapacity;
 
     /// <summary>Clears every buffer for a new frame (capacity kept).</summary>
@@ -71,6 +74,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _uploads.Count = 0;
         _releases.Count = 0;
         _lights.Count = 0;
+        _shadows.Count = 0;
         _textures.Count = 0;
         _materialMaps.Count = 0;
         _stagingLength = 0;
@@ -88,6 +92,8 @@ internal sealed unsafe class DrawListWriter : IDisposable
 
     /// <summary>Appends a zeroed light record and returns a pointer to it (valid until the next append).</summary>
     public RaviaThreeLight* AddLight() => _lights.Add();
+    /// <summary>Shadow records for this frame.</summary>
+    public RaviaThreeShadow* AddShadow() => _shadows.Add();
 
     /// <summary>Appends a zeroed texture record and returns a pointer to it (valid until the next append).</summary>
     public RaviaThreeTexture* AddTexture() => _textures.Add();
@@ -187,6 +193,8 @@ internal sealed unsafe class DrawListWriter : IDisposable
 
     /// <summary>Base pointer of the light records.</summary>
     public RaviaThreeLight* Lights => _lights.Pointer;
+    /// <summary>Shadow records for this frame.</summary>
+    public RaviaThreeShadow* Shadows => _shadows.Pointer;
 
     /// <summary>Base pointer of the texture records.</summary>
     public RaviaThreeTexture* Textures => _textures.Pointer;
@@ -202,6 +210,7 @@ internal sealed unsafe class DrawListWriter : IDisposable
         _uploads.Free();
         _releases.Free();
         _lights.Free();
+        _shadows.Free();
         _textures.Free();
         _materialMaps.Free();
         ReleasePins();

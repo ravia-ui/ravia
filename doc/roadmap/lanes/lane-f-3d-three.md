@@ -28,14 +28,15 @@ One step = one worktree + one branch + two operator approvals (worktree result, 
   - [x] **`F1c`** — declarative layer (`<ThreeCanvas>`, R3F basic), gallery, Learn snippets (`lane/f-m10a-c`) — committed on `main` as `5b31c9d` 2026-12-13
 - [ ] **`F2` — `M10b` Lights, PBR, textures, shadows & environment** (`lane/f-m10b`) — split into four steps (L1); plan `m10b-three-lights-pbr-shadows.plan.md`
   - [x] **`F2a`** — lights, lit materials, fog, tone mapping, declarative elements, `LightsMaterials` route, Learn page (`lane/f-m10b`) — committed on `main` as `47f9919` 2026-12-14 (both approvals)
-  - [ ] **`F2b`** — textures, UVs, Tier-1 maps, loaders, bounded texture cache (`lane/f-m10b-b`) — implemented 2026-12-14 (delta Revision 5): lane gates green, macOS/iOS Sim/Android Emu runs done, review clear; awaiting landing approval
-  - [ ] **`F2c`** — shadow maps, physical Android perf gate
+  - [x] **`F2b`** — textures, UVs, Tier-1 maps, loaders, bounded texture cache (`lane/f-m10b-b`) — committed on `main` as `b2be307` 2026-12-14 (both approvals)
+  - [x] **`F2c`** — shadow maps and `SpotLight.Map` (`lane/f-m10b-c`) — planning **GO** 2026-12-14 after plan-critic and readiness (`m10b-three-lights-pbr-shadows-delta-f2c.plan.md`, C1–C8). Implemented and reviewed. Both routes and the four-light workload verified on macOS NativeAOT, iOS Simulator and Android Emulator. Approval 1 granted 2026-12-15. Main checks and Approval 2 pending. Mandatory physical verification follows under F6.
   - [ ] **`F2d`** — PMREM/HDR environments, `CanvasTexture`/`VideoTexture`, M10b close-out
 - [ ] **`F3a` — `M10c` glTF & asset pipeline** (`lane/f-m10c`, worktree `.worktrees/lane-f`) — can run in parallel with `F3b`
 - [ ] **`F3b` — `M10d` Raycasting, controls, pointer events, `<Html>`, 3D a11y** (`lane/f-m10d`, worktree `.worktrees/lane-f2`) — can run in parallel with `F3a`
 - [ ] **`F4` — `M10e` Animation, skinning & instancing at scale** (`lane/f-m10e`)
 - [ ] **`F5` — `M10f` Node materials/TSL, render targets & post-processing** (`lane/f-m10f`)
 - [ ] **`F6` — `M10g` DX, docs & agent close-out** (`lane/f-m10g`)
+  - [ ] **Mandatory before F6 sign-off** — [physical mid-range Android shadow test](../milestones/m10.md#61-physical-android-shadow-test). Run when hardware is available. Record all three 60 s runs at ≥60 fps with four shadowed lights. On a valid miss ship TiledLighting and pass the same test.
 - [ ] **`F7` — `M10h` Phase-2 Web (real-three.js adapter)** (`lane/f-m10h`)
 
 Slice scope and "done when" live in [architecture §6](../ravia-three-3d-roadmap.md#6-milestones--slices). Per-step state and commits live in [`m10.md`](../milestones/m10.md).
@@ -246,7 +247,7 @@ You are the **Lane F** agent (F1b is committed on main). Worktree `make worktree
 You are the **Lane F** agent (F1 committed on main). Worktree lifecycle: this session starts in the main checkout `/Users/pawelr/work/RaviaUi`. Create your own worktree per lane-f-3d-three.md §2.1 (pre-flight checks, then `make worktree-add LANE=f BRANCH=lane/f-m10b`), work only inside `.worktrees/lane-f`, tell me the path and branch, and remove it yourself per §2.5 after my Approval 2. Read AGENTS.md, the Lane F docs (architecture §6 M10b, m10.md, lane-f-3d-three.md), and the F1 plan.
 
 1. `plan-critique-loop` -> `doc/plans/m10b-three-lights-pbr-shadows.plan.md`: Lambert/Phong/Standard/Physical (Tier 1)/Toon/Matcap materials with all Tier-1 maps, Ambient/Hemisphere/Directional/Point/Spot lights (forward+ light lists for mobile), shadow maps (Basic/PCF/PCFSoft/VSM), Texture/TextureLoader (reuse Ravia decoders + caches)/CubeTextureLoader/DataTexture/CanvasTexture/VideoTexture, PMREMGenerator + HDRLoader + RoomEnvironment, Fog/FogExp2, all tone-mapping operators, WGSL ported from three.js shader chunks with MIT attribution. GO, then STOP.
-2. Implement with ported `webgl_materials_*`, `webgl_shadowmap`, `webgl_lights_spotlight`, `webgl_materials_envmaps_hdr` samples + goldens; bounded, background-purged texture cache; 60 fps target with 4 shadowed lights on a mid-range Android device.
+2. Implement with ported `webgl_materials_*`, `webgl_shadowmap`, `webgl_lights_spotlight`, `webgl_materials_envmaps_hdr` samples + goldens; bounded, background-purged texture cache; ship the four-light benchmark. Verify mobile function on iOS Simulator and Android Emulator. Carry physical L2/C5 as pending in m10.md §6 until measured, mandatory before F6 closes.
 3. Review loop + spec-auditor, rebase, tick F2, report for Approval 1 (§2.3).
 ```
 
@@ -277,5 +278,6 @@ You are the **Lane F** agent (all previous Lane F steps committed on main). Work
 1. Run `plan-critique-loop` -> `doc/plans/<plan from m10.md §1>` with a contrasting-model plan-critic, covering every bullet of your slice in architecture §6 and its "done when" examples. Pass `implementation-readiness-check` (GO) and STOP for approval.
 2. Implement (0 B GC, <= 1,000 LOC, goldens vs three.js r186, runnable samples/Ravia.Samples.M10* routes).
 3. Run `fresh-context-review-loop` + `spec-auditor`, rebase onto main, tick the step here and in m10.md, and report for Approval 1 (§2.3). Never land on main without my approvals.
+For F6 include the mandatory physical Android test in m10.md §6.1. Require measured evidence before sign-off.
 Slices: F4 = M10e (animation, skinning, instancing), F5 = M10f (NodeMaterial/TSL, render targets, post-processing), F6 = M10g (Learn guides, gallery, agent skill, Diagnostics inspector + MCP, Hot Reload, template), F7 = M10h (web viewport mount hooks + Ravia.Three.Web real-three.js adapter; F7 may also edit `src/Ravia.Web*/` mount-hook files listed in its plan).
 ```

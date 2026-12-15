@@ -12,6 +12,7 @@ use crate::abi::{
     LIGHT_POINT, LIGHT_SPOT, MAX_LIGHTS,
 };
 use crate::scene::Mat4;
+use crate::shadow_abi::Projection;
 
 /// One light in the shaders' uniform array (WGSL `Light` in `lights.wgsl`), 80 B.
 #[repr(C)]
@@ -53,6 +54,7 @@ pub struct LightSet {
     pub lights: Vec<GpuLight>,
     /// Fog, ranges and ambient sum.
     pub uniform: FrameUniform,
+    pub projections: Vec<Projection>,
     scratch: [Vec<GpuLight>; 4],
 }
 
@@ -111,6 +113,7 @@ impl LightSet {
     /// Rebuilds the set from one frame's records. Returns the number of errors: one per invalid
     /// record (non-finite, unknown kind, non-zero `reserved`, zero direction) plus one when more
     /// than [`MAX_LIGHTS`] non-ambient lights were sent (the excess, in traversal order, is dropped).
+    #[cfg(test)]
     pub fn build(
         &mut self,
         records: &[RaviaThreeLight],
@@ -119,6 +122,19 @@ impl LightSet {
         fog_color: [f32; 4],
         fog_params: [f32; 4],
     ) -> u32 {
+        self.collect(records, view, fog_kind, fog_color, fog_params, (&[], 0))
+    }
+
+    pub fn collect(
+        &mut self,
+        records: &[RaviaThreeLight],
+        view: &Mat4,
+        fog_kind: u32,
+        fog_color: [f32; 4],
+        fog_params: [f32; 4],
+        (shadows, mode): (&[crate::abi::RaviaThreeShadow], u32),
+    ) -> u32 {
+        self.projections.clear();
         let mut errors = 0;
         let mut ambient = [0.0_f32; 3];
         let mut accepted = 0_usize;
@@ -126,9 +142,13 @@ impl LightSet {
         for b in &mut self.scratch {
             b.clear();
         }
-        for rec in records {
-            // `flags` and `shadow` are reserved until F2c (shadows): 0 and −1 (plan m10b §6.3).
-            if !finite(rec) || rec.reserved != 0 || rec.flags != 0 || rec.shadow != -1 {
+        for (ordinal, rec) in records.iter().enumerate() {
+            if !finite(rec)
+                || rec.reserved != 0
+                || rec.flags & !3 != 0
+                || (rec.flags == 0 && rec.shadow != -1)
+                || (rec.flags != 0 && (rec.shadow < 0 || rec.kind < LIGHT_DIRECTIONAL))
+            {
                 errors += 1;
                 continue;
             }
@@ -161,6 +181,22 @@ impl LightSet {
                 errors += 1;
                 continue;
             };
+            light.cone[2] = 0.0;
+            if rec.flags != 0 {
+                let Some(shadow) = shadows
+                    .get(rec.shadow as usize)
+                    .filter(|s| s.valid(rec, ordinal, mode))
+                else {
+                    errors += 1;
+                    continue;
+                };
+                self.projections.push(Projection {
+                    shadow: *shadow,
+                    position: rec.position,
+                    depth: rec.flags & 1 != 0,
+                });
+                light.cone[2] = self.projections.len() as f32;
+            }
             light.direction = [direction[0], direction[1], direction[2], rec.direction[3]];
             if matches!(rec.kind, LIGHT_POINT | LIGHT_SPOT) {
                 let p = transform_point(view, xyz(rec.position));
@@ -186,13 +222,15 @@ impl LightSet {
             fog_params,
             ambient: [ambient[0], ambient[1], ambient[2], 0.0],
             ends,
-            mode: [kind, 0, 0, 0],
+            mode: [kind, mode, 0, 0],
         };
         errors
     }
 
     /// Capacity of the reused vectors (steady-state no-growth checks).
     pub fn capacity(&self) -> usize {
-        self.lights.capacity() + self.scratch.iter().map(Vec::capacity).sum::<usize>()
+        self.lights.capacity()
+            + self.projections.capacity()
+            + self.scratch.iter().map(Vec::capacity).sum::<usize>()
     }
 }

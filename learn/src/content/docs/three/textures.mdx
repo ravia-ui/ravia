@@ -5,6 +5,8 @@ description: "Load images into Ravia.Three textures with TextureLoader or ThreeH
 
 `Ravia.Three` ports the textures of three.js r186: `Texture`, `DataTexture`, `TextureLoader` and every Tier-1 material map, with the same names, defaults and shading. Images are decoded by Ravia's native image decoder on a worker thread and uploaded straight to the GPU, so their pixels never enter the managed heap. Drawing textured meshes allocates nothing per frame.
 
+Use [SpotLight.Map](/three/shadows/) to project a texture from a light.
+
 ## A textured sphere
 
 Declaratively, pass textures to the material element's map attributes. `ThreeHooks.UseTexture` is drei's `useTexture`: it loads an image once and caches the texture for the whole process.
@@ -178,6 +180,6 @@ When an upload would go over the budget, the renderer first releases the least r
 - **`MeshDepthMaterial` and `MeshNormalMaterial` maps** (`Map`, `AlphaMap`, `NormalMap`, `BumpMap`, `DisplacementMap`) are stored but not drawn yet; each drawn material with one counts one error.
 - **Projective UV matrices** aren't supported (see [UV transforms](#uv-transforms-and-channels)).
 - `Texture.Mapping` other than `UVMapping`, user-supplied `Mipmaps`, `UnpackAlignment` and `InternalFormat` are stored only. Tier-2 maps (transmission, thickness, iridescence, anisotropy) are stored but not drawn.
-- **Coming later:** environment maps, `Scene.Background` textures, `CubeTexture` and `CubeTextureLoader`, HDR loaders, `CanvasTexture` and `VideoTexture` arrive with the environments step; `SpotLight.Map` with shadows; compressed textures (KTX2) and glTF in `M10c`.
+- **Coming later:** environment maps, `Scene.Background` textures, `CubeTexture` and `CubeTextureLoader`, HDR loaders, `CanvasTexture` and `VideoTexture` arrive with the environments step; compressed textures (KTX2) and glTF in `M10c`.
 
 See also [Lights and materials](/three/lights-and-materials/), [Coming from React Three Fiber](/three/r3f-to-ravia/) and [Coming from three.js](/three/threejs-to-ravia/).

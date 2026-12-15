@@ -23,6 +23,11 @@ mod pipelines;
 mod renderer;
 mod resources;
 pub mod scene;
+mod shadow_abi;
+mod shadow_atlas;
+mod shadow_filter;
+mod shadow_gpu;
+mod shadow_pass;
 mod submit;
 mod targets;
 mod textures;
@@ -49,3 +54,6 @@ mod tests_scene;
 mod tests_targets;
 #[cfg(test)]
 mod tests_textures;
+
+#[cfg(test)]
+mod tests_shadows;

@@ -1,7 +1,7 @@
 // Ported from three.js r186 (src/lights/Light.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
 //
-// Not ported: isLight (use `is Light`), toJSON. Shadows arrive in M10b F2c.
+// Not ported: isLight (use `is Light`), toJSON.
 
 namespace Ravia.Three;
 

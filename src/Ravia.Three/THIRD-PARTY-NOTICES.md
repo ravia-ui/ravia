@@ -68,6 +68,17 @@ F2b (textures) — C# renderer flow and loaders:
 - `src/nodes/accessors/MaterialProperties.js` / `src/materials/nodes/NodeMaterial.js` (which maps a material samples)
   and `src/nodes/accessors/TextureNode.js` (`updateMatrix` → the UV matrix) → `Renderers/MaterialMapsBuilder.cs`
 
+F2c (shadows and projector textures):
+
+- `src/lights/{LightShadow,DirectionalLightShadow,SpotLightShadow,PointLightShadow}.js` and
+  `src/nodes/lighting/PointShadowNode.js` → `Lights/LightShadow.cs` and `Renderers/WebGPURenderer.Shadows.cs`
+- `src/nodes/lighting/{ShadowBaseNode,ShadowNode,PointShadowNode,SpotLightNode}.js`,
+  `src/nodes/lighting/ShadowFilterNode.js`, `src/nodes/utils/PostProcessingUtils.js`,
+  `src/materials/nodes/NodeMaterial.js` and `src/renderers/common/Renderer.js` →
+  `native/ravia_three/src/shadow_pass.rs` and `shaders/{shadows,caster,variance}.wgsl`
+- `examples/webgl_shadowmap.html` and `examples/webgl_lights_spotlight.html` →
+  `samples/Ravia.Samples.M10.Shared/ShadowScene.cs` and the generated-geometry reference scenes
+
 ---
 
 The MIT License

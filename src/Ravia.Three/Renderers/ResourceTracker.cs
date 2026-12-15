@@ -717,7 +717,8 @@ internal sealed unsafe partial class ResourceTracker
                     _freeMaterialIds.Push(r.Slot);
                     break;
                 default:
-                    ReleasedTexture(r);
+                    if (!r.KeepSlot) ReleasedTexture(r);
+                    else if (r.Texture is { Resident: false } released) DropBytes(released);
                     break;
             }
 
@@ -829,7 +830,7 @@ internal sealed unsafe partial class ResourceTracker
 
     /// <summary>A queued slot release; texture releases carry their slot so the budget bytes are returned when applied.</summary>
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct QueuedRelease(uint Kind, uint Slot, TextureSlot? Texture);
+    private readonly record struct QueuedRelease(uint Kind, uint Slot, TextureSlot? Texture, bool KeepSlot = false);
 
     /// <summary>An upload whose version is committed after the submit consumed it.</summary>
     [StructLayout(LayoutKind.Auto)]

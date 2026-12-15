@@ -11,7 +11,9 @@
 use std::mem::{align_of, offset_of, size_of};
 
 /// ABI version carried in [`RaviaThreeFrameDesc::abi_version`].
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
+
+pub use crate::shadow_abi::RaviaThreeShadow;
 
 /// [`RaviaThreeDrawItem::flags`]: the object is frustum culled (`Object3D.frustumCulled`).
 pub const ITEM_FRUSTUM_CULLED: u32 = 1 << 0;
@@ -261,9 +263,9 @@ pub const MAP_NO_TEXTURE: u32 = u32::MAX;
 pub struct RaviaThreeLight {
     /// `LIGHT_*`.
     pub kind: u32,
-    /// Reserved for shadows (`F2c`); 0.
+    /// Bit 0 requests depth, bit 1 a spotlight texture.
     pub flags: u32,
-    /// Shadow index (`F2c`); −1.
+    /// Shadow index or −1 for an unflagged light.
     pub shadow: i32,
     /// Must be 0.
     pub reserved: u32,
@@ -485,7 +487,7 @@ pub struct RaviaThreeInfo {
     /// Incremented whenever GPU state was dropped (device change, poisoned lock); C# re-sends all
     /// uploads when it changes.
     pub resync_epoch: u32,
-    /// Bytes of the renderer-owned scene targets.
+    /// Bytes of scene, shadow and projector attachments.
     pub target_bytes: u64,
     /// Resident texture slots (v3).
     pub textures: u32,
@@ -563,8 +565,12 @@ pub struct RaviaThreeFrameDesc {
     pub material_map_count: u32,
     /// `*const RaviaThreeMaterialMaps` (v3).
     pub material_maps: u64,
-    /// Must be 0 (`F2c`/`F2d` growth).
-    pub reserved3: [u32; 4],
+    /// Pointer to the shadow records.
+    pub shadows: u64,
+    /// Number of shadow records.
+    pub shadow_count: u32,
+    /// Disabled, Basic, PCF or VSM.
+    pub shadow_mode: u32,
 }
 
 /// Sizes of the flush structs, for C# parity checks (`ravia_three_abi_sizes`). 36 B.
@@ -623,6 +629,10 @@ assert_layout!(RaviaThreeMaterialRecord, 192, 4;
 assert_layout!(RaviaThreeLight, 96, 4;
     kind @ 0, flags @ 4, shadow @ 8, reserved @ 12, color @ 16, position @ 32, direction @ 48,
     cone @ 64, ground @ 80);
+assert_layout!(RaviaThreeShadow, 448, 4;
+    light_index @ 0, width @ 4, height @ 8, map_slot @ 12,
+    bias @ 16, normal_bias @ 20, radius @ 24, intensity @ 28,
+    near @ 32, far @ 36, blur_samples @ 40, face_count @ 44, reserved @ 48, matrices @ 64);
 assert_layout!(RaviaThreeUpload, 40, 8;
     geometry @ 0, attribute @ 4, component @ 8, item_size @ 12, count @ 16, version @ 20,
     data @ 24, byte_len @ 32);
@@ -648,7 +658,7 @@ assert_layout!(RaviaThreeFrameDesc, 344, 8;
     materials @ 200, uploads @ 208, upload_count @ 216, release_count @ 220, releases @ 224,
     info_out @ 232, lights @ 240, light_count @ 248, fog_kind @ 252, fog_color @ 256,
     fog_params @ 272, reserved2 @ 288, textures @ 304, texture_count @ 312,
-    material_map_count @ 316, material_maps @ 320, reserved3 @ 328);
+    material_map_count @ 316, material_maps @ 320, shadows @ 328, shadow_count @ 336, shadow_mode @ 340);
 assert_layout!(RaviaThreeAbiSizes, 36, 4;
     draw_item @ 0, material_record @ 4, upload @ 8, release @ 12, info @ 16, frame_desc @ 20,
     light @ 24, texture @ 28, material_maps @ 32);
@@ -684,6 +694,7 @@ pub struct FrameInput<'a> {
     pub(crate) materials: &'a [RaviaThreeMaterialRecord],
     pub(crate) uploads: &'a [RaviaThreeUpload],
     pub(crate) releases: &'a [RaviaThreeRelease],
+    pub(crate) shadows: &'a [RaviaThreeShadow],
     pub(crate) lights: &'a [RaviaThreeLight],
     pub(crate) textures: &'a [RaviaThreeTexture],
     pub(crate) material_maps: &'a [RaviaThreeMaterialMaps],
@@ -702,6 +713,9 @@ impl<'a> FrameInput<'a> {
     /// [`SubmitError::InvalidArgument`] when validation fails.
     pub unsafe fn from_raw(desc: &'a RaviaThreeFrameDesc) -> Result<Self, SubmitError> {
         validate_header(desc)?;
+        if desc.shadow_count > desc.light_count {
+            return Err(SubmitError::InvalidArgument);
+        }
         // SAFETY: Forwarded caller contract for each array.
         unsafe {
             Ok(Self {
@@ -710,6 +724,7 @@ impl<'a> FrameInput<'a> {
                 materials: slice(desc.materials, desc.material_count)?,
                 uploads: slice(desc.uploads, desc.upload_count)?,
                 releases: slice(desc.releases, desc.release_count)?,
+                shadows: slice(desc.shadows, desc.shadow_count)?,
                 lights: slice(desc.lights, desc.light_count)?,
                 textures: slice(desc.textures, desc.texture_count)?,
                 material_maps: slice(desc.material_maps, desc.material_map_count)?,
@@ -740,9 +755,17 @@ impl<'a> FrameInput<'a> {
             uploads,
             releases,
             lights: &[],
+            shadows: &[],
             textures: &[],
             material_maps: &[],
         })
+    }
+
+    /// Supplies borrowed projections for an in-process submit.
+    #[must_use]
+    pub const fn with_shadows(mut self, shadows: &'a [RaviaThreeShadow]) -> Self {
+        self.shadows = shadows;
+        self
     }
 
     /// Returns this input with `lights` as its light records (tests and in-process callers).
@@ -820,7 +843,7 @@ fn validate_header(desc: &RaviaThreeFrameDesc) -> Result<(), SubmitError> {
         && desc.struct_size as usize == size_of::<RaviaThreeFrameDesc>()
         && desc.reserved == 0
         && desc.reserved2 == [0; 4]
-        && desc.reserved3 == [0; 4]
+        && desc.shadow_mode <= 3
         && desc.fog_kind <= FOG_EXP2
         && finite(&desc.fog_color)
         && finite(&desc.fog_params)
@@ -848,7 +871,14 @@ unsafe fn slice<'a, T>(ptr: u64, count: u32) -> Result<&'a [T], SubmitError> {
         return Err(SubmitError::InvalidArgument);
     }
     let ptr = usize::try_from(ptr).map_err(|_| SubmitError::InvalidArgument)? as *const T;
-    if ptr.is_null() || !ptr.is_aligned() {
+    let bytes = (count as usize)
+        .checked_mul(size_of::<T>())
+        .ok_or(SubmitError::InvalidArgument)?;
+    if bytes > isize::MAX as usize
+        || (ptr as usize).checked_add(bytes).is_none()
+        || ptr.is_null()
+        || !ptr.is_aligned()
+    {
         return Err(SubmitError::InvalidArgument);
     }
     // SAFETY: Caller contract; non-null and aligned checked above.

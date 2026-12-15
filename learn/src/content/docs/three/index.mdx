@@ -20,15 +20,16 @@ description: "Ravia.Three brings the three.js r186 API to C# and NativeAOT: the 
 | Declarative `<ThreeCanvas>` and elements (React Three Fiber style), `OnFrame`, on-demand frame loop | Available (`F1c`) |
 | Lights, lit materials (Lambert, Phong, Standard, Physical, Toon, Matcap), fog, every tone mapping | Available (`F2a`); see [Lights and materials](/three/lights-and-materials/) |
 | Textures: `TextureLoader`, `DataTexture`, every Tier-1 material map, UV transforms, mipmaps, `ThreeHooks.UseTexture`, GPU texture budget | Available (`F2b`); see [Textures](/three/textures/) |
-| Shadows, environments; glTF; raycasting and controls | Later `M10` milestones |
+| [Shadows and spotlight projections](/three/shadows/) | Directional, spot and point lights |
+| Environments; glTF; raycasting and controls | Later `M10` milestones |
 
-Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has six scene routes next to its *Pre-wave seams* page: *Creating a scene* (that page's rotating cube), *1,000 meshes* (a stress grid with live renderer statistics), *Projected wireframes* (each primitive's edges drawn on a 2D `<Canvas>`), *R3F basic* (React Three Fiber's basic example, written with `<ThreeCanvas>`) *Lights & materials* (every lit material under moving lights, with tone-mapping and fog buttons) and *Textures* (every kind of map, a UV-transform demo and a texture purge button).
+Start with [Your first scene](/three/first-scene/). The M10 sample (`samples/Ravia.Samples.M10`, also on iOS and Android) has eight scene routes next to its *Pre-wave seams* page: *Creating a scene* (that page's rotating cube), *1,000 meshes* (a stress grid with live renderer statistics), *Projected wireframes* (each primitive's edges drawn on a 2D `<Canvas>`), *R3F basic* (React Three Fiber's basic example, written with `<ThreeCanvas>`) *Lights & materials* (every lit material under moving lights, with tone-mapping and fog buttons) , *Textures* (every kind of map, a UV-transform demo and a texture purge button), *Shadows* and *Spotlight* (including the four-light workload).
 
 ## How it is tested
 
 - The three.js r186 unit tests for math, `Object3D`, `Layers`, `BufferAttribute`, `BufferGeometry` and the geometries are ported to xUnit.
 - A Node script runs the real `three@0.186.0` and records reference results: matrix operations, colour parsing, camera projections and frustums, object hierarchies, and the vertex data of every primitive. Ravia's tests compare against those numbers.
-- The renderer is compared pixel by pixel with images rendered by the real three.js r186 in a browser (56 scenes, including every light, lit material, fog and tone mapping, textured scenes covering every Tier-1 map, and `MeshDepthMaterial` against `WebGLRenderer`).
+- The renderer is compared pixel by pixel with images rendered by the real three.js r186 in a browser (62 scenes, including every light, lit material, fog and tone mapping, textured scenes covering every Tier-1 map, and `MeshDepthMaterial` against `WebGLRenderer`).
 - Frame-path methods are checked to allocate **0 bytes**. One test renders a 1,000-mesh scene through `<ThreeView>` on every frame, including the statistics overlay, without a single managed allocation.
 - Tests also cover the GPU memory budget, device loss, resizing without blank frames, and freeing resources that were never disposed.
 

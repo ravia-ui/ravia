@@ -456,9 +456,9 @@ mod tests {
             sizes.frame_desc as usize,
             std::mem::size_of::<RaviaThreeFrameDesc>()
         );
-        // ABI v3 (plan F2b §6): 344-byte descriptor, 72-byte info, 64-byte texture record and
+        // ABI v4 (plan F2c §6): 344-byte descriptor, 72-byte info, 64-byte texture record and
         // 704-byte material-maps record.
-        assert_eq!(ABI_VERSION, 3);
+        assert_eq!(ABI_VERSION, 4);
         assert_eq!(
             [
                 sizes.frame_desc,

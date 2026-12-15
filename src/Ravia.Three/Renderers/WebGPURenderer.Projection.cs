@@ -94,7 +94,7 @@ public partial class WebGPURenderer
             flags |= ThreeAbi.ItemNegativeDeterminant;
         }
 
-        item->Flags = flags;
+        item->Flags = flags | (mesh.CastShadow ? 4u : 0u) | (mesh.ReceiveShadow ? 8u : 0u);
         GeometryDrawRange range = geometry.DrawRange;
         item->DrawStart = (uint)Math.Max(range.Start, 0);
         item->DrawCount = range.Count == int.MaxValue ? ThreeAbi.DrawCountAll : (uint)Math.Max(range.Count, 0);
@@ -151,6 +151,8 @@ public partial class WebGPURenderer
                 rec->Cone[1] = MathF.Cos(spot.Angle * (1 - spot.Penumbra));
                 break;
         }
+
+        CollectShadow(light, rec, world);
     }
 
     private static Vector3 TowardsLight(in Vector3 world, Object3D target)

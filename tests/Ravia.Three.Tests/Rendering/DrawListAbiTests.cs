@@ -129,7 +129,9 @@ public sealed class DrawListAbiTests
     [InlineData(nameof(RaviaThreeFrameDesc.TextureCount), 312)]
     [InlineData(nameof(RaviaThreeFrameDesc.MaterialMapCount), 316)]
     [InlineData(nameof(RaviaThreeFrameDesc.MaterialMaps), 320)]
-    [InlineData(nameof(RaviaThreeFrameDesc.Reserved3), 328)]
+    [InlineData(nameof(RaviaThreeFrameDesc.Shadows), 328)]
+    [InlineData(nameof(RaviaThreeFrameDesc.ShadowCount), 336)]
+    [InlineData(nameof(RaviaThreeFrameDesc.ShadowMode), 340)]
     public void FrameDesc_Offsets(string field, int offset) => Assert.Equal(offset, (int)Marshal.OffsetOf<RaviaThreeFrameDesc>(field));
 
     [Fact]

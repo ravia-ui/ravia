@@ -20,6 +20,18 @@ public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
     private Vector3? _position;
     private Euler? _rotation;
     private Vector3? _scale;
+    private bool? _castShadow;
+
+    /// <summary>Overrides target.CastShadow when supplied.</summary>
+    [Parameter]
+    public bool? CastShadow { get; set; }
+
+    private bool? _receiveShadow;
+
+    /// <summary>Overrides target.ReceiveShadow when supplied.</summary>
+    [Parameter]
+    public bool? ReceiveShadow { get; set; }
+
     private bool? _visible;
     private int? _renderOrder;
     private bool? _frustumCulled;
@@ -266,6 +278,18 @@ public abstract class Object3DElement : RaviaComponent, IFrameSubscriber
         if (Changed(ref _scale, Scale, fresh))
         {
             target.Scale.Copy(_scale!.Value);
+            changed = true;
+        }
+
+        if (Changed(ref _castShadow, CastShadow, fresh))
+        {
+            target.CastShadow = _castShadow!.Value;
+            changed = true;
+        }
+
+        if (Changed(ref _receiveShadow, ReceiveShadow, fresh))
+        {
+            target.ReceiveShadow = _receiveShadow!.Value;
             changed = true;
         }
 

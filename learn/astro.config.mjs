@@ -111,6 +111,7 @@ export default defineConfig({
             { label: 'Your first scene', slug: 'three/first-scene' },
             { label: 'Lights and materials', slug: 'three/lights-and-materials' },
             { label: 'Textures', slug: 'three/textures' },
+            { label: 'Shadows', slug: 'three/shadows' },
             { label: 'Coming from React Three Fiber', slug: 'three/r3f-to-ravia' },
             { label: 'Coming from three.js', slug: 'three/threejs-to-ravia' },
           ],

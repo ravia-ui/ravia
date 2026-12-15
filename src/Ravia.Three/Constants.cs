@@ -242,7 +242,7 @@ public static class ThreeConstants
     /// <summary>RGBA format, the default (three.js <c>RGBAFormat = 1023</c>).</summary>
     public const int RGBAFormat = 1023;
 
-    /// <summary>Depth format (three.js <c>DepthFormat = 1026</c>; depth textures arrive in F2c).</summary>
+    /// <summary>Depth format (three.js <c>DepthFormat = 1026</c> with public depth targets deferred to M10f).</summary>
     public const int DepthFormat = 1026;
 
     /// <summary>Depth-stencil format (three.js <c>DepthStencilFormat = 1027</c>).</summary>

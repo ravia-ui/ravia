@@ -90,15 +90,18 @@ These deviations hold everywhere and are not repeated per row:
 | `Texture.channel`, `uv1` | same | Implemented | Channel 0 → `uv`, 1 → `uv1`; a missing UV set reads (0, 0) as r186; other channels count one error and use 0 |
 | `renderer.getMaxAnisotropy()` | `GetMaxAnisotropy()` | Implemented | 16 (r186 WebGPU) |
 | GPU texture budget & purge | `WebGPURenderer.MaxTextureBytes` (static), `PurgeTextures()`, `Info.Memory.{Textures, TextureBytes, TexturesOverBudget}` | Deviates | Ravia addition (plan B3/D10; no r186 equivalent). One process-wide pool, 256 MiB desktop / 96 MiB iOS/Android, last write wins; C# is the authority, native mirrors the bytes (Σ mip levels × bpp). Counted per `Texture` per renderer (clones and multiple canvases duplicate). Before an over-budget upload, LRU textures unused for ≥ 120 renders are released in any renderer (that renderer is asked to redraw); else the upload is skipped, the default is sampled and `TexturesOverBudget` set. `<ThreeCanvas>`/`<ThreeView>` purge on `Background` and `Critical`, evict idle textures on `Warning`. Re-upload is lazy (data textures re-stage, loader textures re-read + re-decode; a failed re-fetch retries once on the next `Active`). `PurgeTextures()` itself does not schedule a frame |
-| `CubeTexture`, `CubeTextureLoader`, `CanvasTexture`, `VideoTexture`, `DepthTexture`, HDR/EXR/RGBE loaders, PMREM | — | Planned `F2d` (`DepthTexture` with shadows, `F2c`) | |
+| `CubeTexture`, `CubeTextureLoader`, `CanvasTexture`, `VideoTexture`, `DepthTexture`, HDR/EXR/RGBE loaders, PMREM | — | Planned `F2d` (`DepthTexture` public render targets deferred to `M10f`, internal atlas only in `F2c`) | |
 | `CompressedTexture`, `KTX2Loader` | — | Planned `M10c` | |
-| `SpotLight.map` | — | Planned `F2c` | |
+| `SpotLight.map` | `SpotLight.Map` | Partial | Up to four distinct projected textures, resampled to RGBA8, 512 px per axis on mobile or 1024 on desktop. Linear clamp, level zero, no texture transform. |
+| `WebGPURenderer.shadowMap` | `ShadowMap.Enabled`, `ShadowMap.Type` | Partial | Basic, PCF, PCFSoft alias, separable VSM for non-point lights. Atlas may reduce resolution or drop complete lights. |
+| `LightShadow`, `DirectionalLightShadow`, `SpotLightShadow`, `PointLightShadow` | same | Partial | Typed camera, MapSize, Bias, NormalBias, Radius, Intensity, BlurSamples, spot Focus/Aspect, Copy/Clone. Main camera layers only. Point camera has fixed projection except near and far. |
+| `castShadow`, `receiveShadow` | `CastShadow`, `ReceiveShadow` | Partial | Mesh casters, lit receivers, alpha test and displacement on supported map paths. No transmitted shadows. |
 
 ## Lights (`F2a`)
 
 | three.js | Ravia | Status | Notes |
 |---|---|---|---|
-| `AmbientLight`, `HemisphereLight`, `DirectionalLight`, `PointLight`, `SpotLight` | same | Partial | r186 physical units and defaults; `DirectionalLight`/`SpotLight.Target` read as-is (update its matrix or add it to the scene, as in r186). Up to 128 non-ambient lights per scene (one uniform array, dynamic loops: light counts never change the pipeline key); ambient lights are summed; overflow and invalid lights count one error each in `Info.Render.Errors`. Shadows Planned `F2c`; `RectAreaLight`, `LightProbe`, `IESSpotLight` not planned for `M10b` |
+| `AmbientLight`, `HemisphereLight`, `DirectionalLight`, `PointLight`, `SpotLight` | same | Partial | r186 physical units and defaults; `DirectionalLight`/`SpotLight.Target` read as-is (update its matrix or add it to the scene, as in r186). Up to 128 non-ambient lights per scene (one uniform array, dynamic loops: light counts never change the pipeline key); ambient lights are summed; overflow and invalid lights count one error each in `Info.Render.Errors`. Shadow support above. `RectAreaLight`, `LightProbe`, `IESSpotLight` not planned for `M10b` |
 
 ## Renderer and components
 

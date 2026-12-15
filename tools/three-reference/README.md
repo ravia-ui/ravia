@@ -30,6 +30,11 @@ npm run textures:check   # renders them twice in memory: both runs and the files
   with three.js numeric constants). Material map properties (`map`, `normalMap`, …) name an entry; `normalScale` and
   `clearcoatNormalScale` are `[x, y]`; geometry `"uv1": true` adds `uv1` = `uv`. Scenes without maps render exactly as in
   schema 1. `--out <dir>` renders into another folder without touching `manifest.json` (two-run self-comparisons).
+- F2c keeps schema 2. A scene can set `shadowMap`, lights can set `shadow`, `castShadow` and a spotlight `map`,
+  and meshes can set `castShadow` and `receiveShadow`. The two example ports and four focused shadow scenes
+  use WebGPU. To reproduce them run
+  `node render-goldens.mjs --only webgl_shadowmap,webgl_lights_spotlight,shadow_point_seam,shadow_vsm,shadow_alpha,spot_map_only`.
+  The `shadows.json` fixture pins the light camera defaults and eight projection matrices independently of the images.
 - Pixels are read in the page (`drawImage` of the WebGPU canvas into a 2D canvas, `getImageData`), so the PNGs hold straight sRGB RGBA without compositor or display-profile effects. Reruns on the same machine are byte-identical.
 - `GoldenSceneTests` (macOS only) compares Ravia's native render against them with an OKLab ΔE metric. Regenerate only when the scenes, three.js revision or reference Chrome change, and say so in the commit.
 

@@ -10,7 +10,7 @@ namespace Ravia.Three.Interop;
 internal static partial class ThreeAbi
 {
     /// <summary>ABI version carried in <see cref="RaviaThreeFrameDesc.AbiVersion"/>.</summary>
-    internal const uint AbiVersion = 3;
+    internal const uint AbiVersion = 4;
 
     /// <summary>Draw item flag: the object is frustum culled.</summary>
     internal const uint ItemFrustumCulled = 1u << 0;
@@ -240,10 +240,10 @@ internal unsafe struct RaviaThreeLight
     /// <summary><c>LIGHT_*</c>.</summary>
     public uint Kind;
 
-    /// <summary>Reserved for shadows; 0.</summary>
+    /// <summary>Depth and projected texture request bits.</summary>
     public uint Flags;
 
-    /// <summary>Shadow index; −1.</summary>
+    /// <summary>Shadow index or −1 when absent.</summary>
     public int Shadow;
 
     /// <summary>Must be zero.</summary>
@@ -458,8 +458,14 @@ internal unsafe struct RaviaThreeFrameDesc
     /// <summary><c>*const RaviaThreeMaterialMaps</c> (v3).</summary>
     public ulong MaterialMaps;
 
-    /// <summary>Must be zero (<c>F2c</c>/<c>F2d</c> growth).</summary>
-    public fixed uint Reserved3[4];
+    /// <summary>Pointer to the shadow records.</summary>
+    public ulong Shadows;
+
+    /// <summary>Number of shadow records.</summary>
+    public uint ShadowCount;
+
+    /// <summary>Disabled, Basic, PCF or VSM.</summary>
+    public uint ShadowMode;
 }
 
 /// <summary>Sizes of the flush structs reported by <c>ravia_three_abi_sizes</c> (36 B).</summary>

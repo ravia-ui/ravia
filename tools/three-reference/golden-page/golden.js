@@ -109,6 +109,7 @@ async function texturesOf(T, desc) {
   const out = new Map();
   const loader = new T.TextureLoader();
   const used = new Set();
+  for (const l of desc.lights ?? []) if (l.map) used.add(l.map);
   for (const o of desc.objects ?? []) {
     for (const [k, v] of Object.entries(o.material ?? {})) if (isMapKey(k)) used.add(v);
   }
@@ -141,6 +142,15 @@ function buildScene(T, desc, textures) {
   }
   for (const l of desc.lights ?? []) {
     const light = lightOf(T, l);
+    light.castShadow = l.castShadow ?? false;
+    if (l.map) light.map = textures.get(l.map);
+    if (l.shadow) {
+      const { mapSize, camera, ...settings } = l.shadow;
+      Object.assign(light.shadow, settings);
+      if (mapSize) light.shadow.mapSize.fromArray(mapSize);
+      Object.assign(light.shadow.camera, camera);
+      light.shadow.camera.updateProjectionMatrix();
+    }
     scene.add(light);
     if (l.target) {
       // Targets join the scene so their matrixWorld follows the position (the C# builder does the same).
@@ -153,6 +163,8 @@ function buildScene(T, desc, textures) {
     let obj;
     if (o.kind === 'Group') obj = new T.Group();
     else obj = new T.Mesh(geometryOf(T, o.geometry), materialOf(T, o.material, textures));
+    obj.castShadow = o.castShadow ?? false;
+    obj.receiveShadow = o.receiveShadow ?? false;
     if (o.name) byName.set(o.name, obj);
     if (o.position) obj.position.fromArray(o.position);
     if (o.rotation) obj.rotation.fromArray(o.rotation);
@@ -196,6 +208,7 @@ window.renderScene = async (desc) => {
     await renderer.init();
     if (!renderer.backend.isWebGPUBackend) throw new Error('WebGPURenderer fell back to WebGL2 (no fallback allowed)');
   }
+  if (desc.shadowMap) Object.assign(renderer.shadowMap, desc.shadowMap);
   if (desc.clear) renderer.setClearColor(new T.Color(desc.clear.color), desc.clear.alpha);
   if (desc.toneMapping != null) renderer.toneMapping = desc.toneMapping;
   if (desc.exposure != null) renderer.toneMappingExposure = desc.exposure;

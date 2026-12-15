@@ -70,6 +70,7 @@ fn lit_vertex(position_local: vec3<f32>, normal: vec3<f32>, color: vec4<f32>, uv
 }
 
 struct Surface {
+    pixel: vec2f,
     // diffuseColor (rgb × map × vertex colour, a = opacity × map.a × alphaMap.x)
     diffuse: vec4<f32>,
     // normalView: the material normal (normal / bump map applied), side-corrected
@@ -104,6 +105,7 @@ struct Surface {
 // lit_output, so no sample follows a discard.
 fn lit_surface(in: LitOut, front_facing: bool) -> Surface {
     var s: Surface;
+    s.pixel = in.clip.xy;
     var d: Derivatives;
     d.q0 = dpdx(in.position_view);
     d.q1 = -dpdy(in.position_view);
@@ -208,10 +210,12 @@ struct DirectLight {
 }
 
 // Directional, point or spot light `i` (frame.ends.x ≤ i < frame.ends.w) at `p` (view space).
-fn direct_light(i: u32, p: vec3<f32>) -> DirectLight {
+fn direct_light(i: u32, s: Surface) -> DirectLight {
+    let p = s.position_view;
+    let modulation = projection_factor(i, s);
     let light = lights[i];
     if i < frame.ends.y {
-        return DirectLight(light.direction.xyz, light.color.rgb);
+        return DirectLight(light.direction.xyz, light.color.rgb * modulation);
     }
     let lv = light.position.xyz - p;
     let d = length(lv);
@@ -220,7 +224,7 @@ fn direct_light(i: u32, p: vec3<f32>) -> DirectLight {
     if i >= frame.ends.z {
         color = color * smoothstep(light.cone.x, light.cone.y, dot(l, light.direction.xyz));
     }
-    return DirectLight(l, color);
+    return DirectLight(l, color * modulation);
 }
 
 // Ambient sum plus hemisphere lights: mix(ground, sky, 0.5·dot(normalWorld, lightDir) + 0.5).

@@ -321,6 +321,9 @@ public partial class WebGPURenderer : IDisposable
         }
 
         _writer.Reset();
+        _shadowMode = ShadowMap.Mode();
+        _acceptedLights = 0;
+        _projectorCount = 0;
         _tracker.BeginFrame(_writer);
         try
         {
@@ -452,7 +455,7 @@ public partial class WebGPURenderer : IDisposable
     {
         if (_native is not null && !_disposed)
         {
-            _ = _native.ResetGpuState();
+            if (_native.ResetGpuState() == ThreeNativeStatus.Ok) RefreshRenderInfo();
         }
     }
 
@@ -485,6 +488,11 @@ public partial class WebGPURenderer : IDisposable
         RendererRenderInfo render = Info.Render;
         render.SampleCount = (int)info.SampleCount;
         render.PixelRatio = info.PixelRatio;
+        render.ShadowsDegraded = (info.Flags & 16) != 0;
+        render.ShadowsOverBudget = (info.Flags & 32) != 0;
+        render.ProjectorsOverflowed = (info.Flags & 64) != 0;
+        render.TiledLighting = (info.Flags & 128) != 0;
+        render.ShadowLights = (int)((info.Flags >> 8) & 255);
         render.TargetBytes = (long)info.TargetBytes;
         render.Degraded = (info.Flags & ThreeAbi.InfoDegraded) != 0;
         render.OverBudget = (info.Flags & ThreeAbi.InfoOverBudget) != 0;
@@ -558,6 +566,9 @@ public partial class WebGPURenderer : IDisposable
         desc.Releases = (ulong)_writer.Releases;
         desc.ReleaseCount = (uint)_writer.ReleaseCount;
         desc.InfoOut = (ulong)&info;
+        desc.Shadows = (ulong)_writer.Shadows;
+        desc.ShadowCount = (uint)_writer.ShadowCount;
+        desc.ShadowMode = _shadowMode;
         desc.Lights = (ulong)_writer.Lights;
         desc.LightCount = (uint)_writer.LightCount;
         desc.Textures = (ulong)_writer.Textures;

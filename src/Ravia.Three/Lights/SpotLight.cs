@@ -1,7 +1,5 @@
 // Ported from three.js r186 (src/lights/SpotLight.js), MIT License,
 // Copyright © 2010-2026 three.js authors. See src/Ravia.Three/THIRD-PARTY-NOTICES.md.
-//
-// Shadows arrive in M10b F2c; map (projected texture) with textures in F2b.
 
 namespace Ravia.Three;
 
@@ -19,6 +17,12 @@ public class SpotLight : Light
         Penumbra = penumbra;
         Decay = decay;
     }
+
+    /// <summary>Projection and filter settings owned by this light.</summary>
+    public SpotLightShadow Shadow { get; } = new();
+
+    /// <summary>Optional projected texture. The caller retains ownership.</summary>
+    public Texture? Map { get; set; }
 
     /// <inheritdoc />
     public override string Type => "SpotLight";
@@ -51,6 +55,8 @@ public class SpotLight : Light
         base.Copy(source, recursive);
         if (source is SpotLight light)
         {
+            Shadow.Copy(light.Shadow);
+            Map = light.Map;
             Distance = light.Distance;
             Angle = light.Angle;
             Penumbra = light.Penumbra;

@@ -166,7 +166,7 @@ internal sealed unsafe partial class ResourceTracker
 
             for (int i = 0; i < _pendingReleaseCount; i++)
             {
-                if (_pendingReleases[i].Texture is { BytesCounted: true } pending)
+                if (!_pendingReleases[i].KeepSlot && _pendingReleases[i].Texture is { BytesCounted: true } pending)
                 {
                     total += pending.Bytes;
                 }
@@ -217,6 +217,11 @@ internal sealed unsafe partial class ResourceTracker
         TextureImage? image = source.Data;
         Array? data = image?.Data;
         bool fromLoader = data is null && source.Origin is not null;
+        if (slot.Resident && (image is null || (data is null && !fromLoader)))
+        {
+            InvalidatePixels(slot, writer);
+        }
+
         if (image is null)
         {
             if (fromLoader)
@@ -236,6 +241,7 @@ internal sealed unsafe partial class ResourceTracker
         (int, int, int) stamp = (texture.Version, source.Version, source.DecodeGeneration);
         if (!TryDescribe(texture, image, data, MaxTextureDimension, out TexturePixels pixels, out int gpuBpp))
         {
+            if (slot.Resident) InvalidatePixels(slot, writer);
             if (slot.Rejected != stamp)
             {
                 slot.Rejected = stamp;
@@ -282,6 +288,7 @@ internal sealed unsafe partial class ResourceTracker
             decoded = source.DecodedImage;
             if (decoded is null || decoded.IsClosed || decoded.Width != image.Width || decoded.Height != image.Height)
             {
+                if (slot.Resident && slot.SourceId != source.Id) InvalidatePixels(slot, writer);
                 // Freed after the other renderers uploaded it, over budget, purged or a pixel property changed: re-fetch.
                 DecodeScheduler.Request(source, Renderer);
                 return slot.Id;
@@ -292,6 +299,7 @@ internal sealed unsafe partial class ResourceTracker
         bool previousCounted = slot.BytesCounted;
         if (!TextureBudget.TryReserve(this, slot, bytes, writer))
         {
+            if (slot.Resident) InvalidatePixels(slot, writer);
             slot.OverBudget = true;
             slot.OverBudgetEpoch = TextureBudget.FreedEpoch;
             slot.RetryAt = TextureBudget.EarliestIdleRender();
@@ -316,6 +324,7 @@ internal sealed unsafe partial class ResourceTracker
             if (!decoded.TryGetPixels(out pointer, out length))
             {
                 RestoreBytes(slot, previousBytes, previousCounted);
+                if (slot.Resident) InvalidatePixels(slot, writer);
                 FrameErrors++;
                 return slot.Id;
             }
@@ -331,6 +340,17 @@ internal sealed unsafe partial class ResourceTracker
         WriteRecord(writer, slot, texture, pixels, pointer, length);
         AddStaged(new StagedTexture(slot, true, pixels, texture.Version, source, previousBytes, previousCounted, decoded is null ? null : source));
         return slot.Id;
+    }
+
+    // Keep references, map ordinals and slot ID stable. The queued release is replayed before
+    // uploads on a failed submit and must never recycle this still-live slot.
+    private void InvalidatePixels(TextureSlot slot, DrawListWriter writer)
+    {
+        writer.AddRelease(ThreeAbi.ReleaseTexture, slot.Id);
+        EnsureCapacity(ref _sentReleases, _sentReleaseCount + 1);
+        _sentReleases[_sentReleaseCount++] = new QueuedRelease(ThreeAbi.ReleaseTexture, slot.Id, slot, KeepSlot: true);
+        // A failed frame leaves native pixels alive. Keep the charge until release is acknowledged.
+        slot.Resident = false;
     }
 
     /// <summary>

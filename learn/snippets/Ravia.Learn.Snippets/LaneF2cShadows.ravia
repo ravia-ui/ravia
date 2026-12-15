@@ -1,0 +1,19 @@
+@namespace Ravia.Learn.Snippets
+@using Ravia
+@using Ravia.Three.Components
+@using THREE = Ravia.Three
+
+<ThreeCanvas Shadows="true" ShadowMapType="@THREE.ShadowMapType.PCF"
+             Camera="@(new() { Position = (0, 2, 6), Fov = 45 })">
+    <AmbientLight Intensity="0.35" />
+    <SpotLight Position="@((2, 4, 2))" Intensity="80" CastShadow="true"
+               ShadowMapSize="@((512, 512))" ShadowBias="-0.0005" />
+    <Mesh CastShadow="true" ReceiveShadow="true">
+        <BoxGeometry />
+        <MeshStandardMaterial Roughness="0.7" />
+    </Mesh>
+    <Mesh Position="@((0, -1, 0))" Rotation="@((-MathF.PI / 2, 0, 0))" ReceiveShadow="true">
+        <PlaneGeometry Args="@(10f, 10f)" />
+        <MeshLambertMaterial />
+    </Mesh>
+</ThreeCanvas>

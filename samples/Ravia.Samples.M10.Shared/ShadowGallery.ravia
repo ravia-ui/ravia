@@ -1,0 +1,34 @@
+@namespace Ravia.Samples.M10.Shared
+@using Ravia
+@using Ravia.Three
+@implements IDisposable
+
+<Col Class="w-full h-full bg-app gap-2" AriaLabel="Shadow maps">
+    <Row Class="gap-2 px-4 pt-3 flex-wrap">
+        <Button OnClick="TogglePause" TestId="shadow-togglepause" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@(_paused ? "Play" : "Pause")</Button>
+        @if (!_perf)
+        {
+            <Button OnClick="NextType" TestId="shadow-nexttype" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@FilterName</Button>
+            <Button OnClick="Bias" TestId="shadow-bias" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">Bias</Button>
+            <Button OnClick="Radius" TestId="shadow-radius" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">Radius</Button>
+            <Button OnClick="Cast" TestId="shadow-cast" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@(_cast ? "Cast on" : "Cast off")</Button>
+            <Button OnClick="Receive" TestId="shadow-receive" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@(_receive ? "Receive on" : "Receive off")</Button>
+            @if (Spotlight)
+            {
+                <Button OnClick="Project" TestId="shadow-project" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@(_project ? "Map on" : "Map off")</Button>
+            }
+            <Button OnClick="Purge" TestId="shadow-purge" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">Purge</Button>
+        }
+        @if (Spotlight)
+        {
+            <Button OnClick="Benchmark" TestId="shadow-benchmark" Class="px-3 py-1.5 rounded-lg bg-surface-elevated border border-subtle text-secondary text-xs">@(_perf ? "Example" : "4 lights")</Button>
+        }
+    </Row>
+    @if (!_perf || _paused)
+    {
+        <Col Class="w-full px-4">
+            <Text TestId="shadow-status" Class="w-full text-secondary text-xs">@Status</Text>
+        </Col>
+    }
+    <ThreeView Renderer="@Renderer" Camera="@Current.Camera" TestId="shadow-view" Class="flex-1 min-h-[120px]" />
+</Col>

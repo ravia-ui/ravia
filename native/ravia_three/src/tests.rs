@@ -374,7 +374,9 @@ impl Harness {
             height_px: self.size,
             device_key: self.key,
         });
-        self.queue.submit(Some(encoder.finish()));
+        if result.is_ok() {
+            self.queue.submit(Some(encoder.finish()));
+        }
         let error = pollster::block_on(self.device.pop_error_scope());
         assert!(error.is_none(), "wgpu validation error: {error:?}");
         result

@@ -15,7 +15,12 @@ internal sealed record GoldenScene(
     List<GoldenLight>? Lights = null,
     GoldenFog? Fog = null,
     int? ToneMapping = null,
-    float? Exposure = null);
+    float? Exposure = null,
+    GoldenShadowMap? ShadowMap = null);
+
+internal sealed record GoldenShadowMap(bool Enabled, int Type);
+internal sealed record GoldenProjection(float Near, float Far, float Left = -5, float Right = 5, float Top = 5, float Bottom = -5);
+internal sealed record GoldenShadow(float Bias = 0, float Radius = 1, int[]? MapSize = null, GoldenProjection? Camera = null);
 
 /// <summary>A light (plan m10b A14): <c>type</c> Ambient/Hemisphere/Directional/Point/Spot and its constructor values.</summary>
 internal sealed record GoldenLight(
@@ -28,7 +33,10 @@ internal sealed record GoldenLight(
     float? Angle = null,
     float? Penumbra = null,
     float[]? Position = null,
-    float[]? Target = null);
+    float[]? Target = null,
+    bool CastShadow = false,
+    string? Map = null,
+    GoldenShadow? Shadow = null);
 
 /// <summary><c>scene.fog</c>: <c>linear</c> (near/far) or <c>exp2</c> (density).</summary>
 internal sealed record GoldenFog(string Type, int Color, float? Near = null, float? Far = null, float? Density = null);
@@ -46,7 +54,9 @@ internal sealed record GoldenObject(
     float[]? Position = null,
     float[]? Rotation = null,
     float[]? Scale = null,
-    int? RenderOrder = null);
+    int? RenderOrder = null,
+    bool CastShadow = false,
+    bool ReceiveShadow = false);
 
 /// <summary>
 /// A geometry type and its positional constructor parameters (Polyhedron takes arrays); <c>vertexColors: "normal"</c>
@@ -181,10 +191,12 @@ internal static class GoldenScenes
         scene.Objects.Any(o => o.Material is { } m && m.TextureNames().Any());
 
     /// <summary>Names of the untextured scenes (F1b/F2a goldens) as xUnit theory data.</summary>
-    public static TheoryData<string> Names() => NamesWhere(s => !IsTextured(s));
+    public static TheoryData<string> Names() => NamesWhere(s => s.ShadowMap is null && !IsTextured(s));
 
     /// <summary>Names of the textured scenes (F2b row 4) as xUnit theory data.</summary>
-    public static TheoryData<string> TexturedNames() => NamesWhere(IsTextured);
+    public static TheoryData<string> TexturedNames() => NamesWhere(s => s.ShadowMap is null && IsTextured(s));
+
+    public static TheoryData<string> ShadowNames() => NamesWhere(s => s.ShadowMap is not null);
 
     private static TheoryData<string> NamesWhere(Func<GoldenScene, bool> predicate)
     {
@@ -237,6 +249,35 @@ internal static class GoldenScenes
         foreach (GoldenLight l in desc.Lights ?? [])
         {
             Light light = LightOf(l);
+            light.CastShadow = l.CastShadow;
+            if (light is SpotLight spot) spot.Map = Tex(l.Map);
+            if (l.Shadow is { } settings)
+            {
+                LightShadow shadow = light switch
+                {
+                    DirectionalLight sun => sun.Shadow,
+                    PointLight point => point.Shadow,
+                    SpotLight beam => beam.Shadow,
+                    _ => throw new InvalidDataException(l.Type),
+                };
+                shadow.Bias = settings.Bias;
+                shadow.Radius = settings.Radius;
+                if (settings.MapSize is { } size) shadow.MapSize.Set(size[0], size[1]);
+                if (settings.Camera is { } c)
+                {
+                    shadow.Near = c.Near;
+                    shadow.Far = c.Far;
+                    if (shadow.Camera is OrthographicCamera ortho)
+                    {
+                        ortho.Left = c.Left;
+                        ortho.Right = c.Right;
+                        ortho.Top = c.Top;
+                        ortho.Bottom = c.Bottom;
+                        ortho.UpdateProjectionMatrix();
+                    }
+                }
+            }
+
             scene.Add(light);
             Object3D? target = light switch
             {
@@ -258,6 +299,8 @@ internal static class GoldenScenes
             Object3D obj = o.Kind == "Group"
                 ? new Group()
                 : new Mesh(GeometryOf(o.Geometry!), MaterialOf(o.Material!, Tex));
+            obj.CastShadow = o.CastShadow;
+            obj.ReceiveShadow = o.ReceiveShadow;
             if (o.Name is not null)
             {
                 byName[o.Name] = obj;

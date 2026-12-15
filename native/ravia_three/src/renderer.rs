@@ -143,6 +143,12 @@ pub struct FrameCapacities {
     pub map_groups: usize,
     /// Cached map samplers.
     pub samplers: usize,
+    /// Allocations of shadow attachments and filter pipelines/groups since device setup.
+    pub shadow_creations: u64,
+    /// Target-set, material group and pipeline creations since device setup.
+    pub scene_creations: [u64; 3],
+    /// Bytes in both dynamic shadow rings.
+    pub shadow_ring_bytes: u64,
 }
 
 /// Native 3D renderer instance (one per `WebGPURenderer`).
@@ -157,7 +163,9 @@ pub struct Renderer {
     pub(crate) textures: Textures,
     pub(crate) maps: MaterialMaps,
     targets: Targets,
+    pub(crate) shadows: crate::shadow_gpu::Cache,
     pub(crate) frame: Option<FrameState>,
+    pub(crate) casters: Vec<RaviaThreeDrawItem>,
     pub(crate) items: Vec<RaviaThreeDrawItem>,
     pub(crate) opaque: Vec<SortEntry>,
     pub(crate) transparent: Vec<SortEntry>,
@@ -196,8 +204,10 @@ impl Renderer {
             textures: Textures::default(),
             maps: MaterialMaps::default(),
             targets: Targets::new(pool),
+            shadows: crate::shadow_gpu::Cache::new(pool),
             frame: None,
             items: Vec::new(),
+            casters: Vec::new(),
             opaque: Vec::new(),
             transparent: Vec::new(),
             draws: Vec::new(),
@@ -238,16 +248,26 @@ impl Renderer {
     pub fn frame_capacities(&self) -> FrameCapacities {
         let pipelines = self.gpu.as_ref().and_then(|g| g.pipelines.as_ref());
         FrameCapacities {
-            items: self.items.capacity(),
+            items: self.items.capacity() + self.casters.capacity(),
             opaque: self.opaque.capacity(),
             transparent: self.transparent.capacity(),
             draws: self.draws.capacity(),
-            uniforms: self.uniforms.capacity(),
+            uniforms: self.uniforms.capacity()
+                + self.shadows.passes.capacity()
+                + self.shadows.plan.tiles.capacity()
+                + self.shadows.plan.slots.capacity(),
             lights: self.lights.capacity(),
             pipelines: pipelines.map_or(0, Pipelines::cached),
             uniform_ring: pipelines.map_or(0, Pipelines::draw_capacity),
             map_groups: self.maps.bind_group_count(),
             samplers: self.maps.sampler_count(),
+            shadow_creations: self.shadows.allocations + self.shadows.filters.creations,
+            scene_creations: [
+                self.targets.allocations(),
+                self.maps.creations,
+                pipelines.map_or(0, |p| p.creations),
+            ],
+            shadow_ring_bytes: self.shadows.passes.ring_bytes(),
         }
     }
 
@@ -258,6 +278,7 @@ impl Renderer {
         self.resources.drop_gpu();
         self.textures.drop_gpu();
         self.maps.drop_gpu();
+        self.shadows.reset();
         self.targets.drop_gpu();
         self.resync_epoch = self.resync_epoch.wrapping_add(1);
     }
@@ -295,7 +316,8 @@ impl Renderer {
             info.flags |= INFO_OVER_BUDGET;
         }
         info.resync_epoch = self.resync_epoch;
-        info.target_bytes = self.targets.current().map_or(0, |t| t.bytes);
+        info.target_bytes = self.targets.current().map_or(0, |t| t.bytes) + self.shadows.bytes();
+        info.flags |= self.shadows.flags;
     }
 
     /// State snapshot without a submit (`ravia_three_renderer_query_info`): resident counts,
@@ -316,6 +338,7 @@ impl Renderer {
     /// Sets this renderer's own scene-target cap in bytes (`None` = only the process budget).
     pub const fn set_max_target_bytes(&mut self, bytes: Option<u64>) {
         self.targets.set_cap(bytes);
+        self.shadows.cap = bytes;
     }
 
     /// The scene-target cache (tests: failure hook, failure counters).
@@ -373,7 +396,11 @@ impl Renderer {
                         if material.transparent() { 0.0 } else { 1.0 },
                         f32::from(u8::from(material.fog())),
                     ],
-                    pad: material.params,
+                    pad: {
+                        let mut pad = material.params;
+                        pad[27] = f32::from(u8::from(item.flags & 8 != 0));
+                        pad
+                    },
                 });
                 draws.push(Draw {
                     item: entry.item,
@@ -426,7 +453,11 @@ impl Renderer {
             self.clear_only(frame.encoder, &frame.targets);
             return Ok(());
         };
-        self.render_scene(&mut frame, &state)
+        let result = self.render_scene(&mut frame, &state);
+        if result.is_err() && !self.lights.projections.is_empty() {
+            self.pending_errors = self.pending_errors.saturating_add(1);
+        }
+        result
     }
 
     fn clear_only(&self, encoder: &mut wgpu::CommandEncoder, targets: &RenderTargets<'_>) {
@@ -474,6 +505,8 @@ impl Renderer {
             textures,
             maps,
             targets,
+            shadows,
+            casters,
             items,
             draws,
             uniforms,
@@ -506,10 +539,26 @@ impl Renderer {
             targets: scene_targets,
             used_width: used_w,
             used_height: used_h,
-        }) = targets.ensure(device, &request)
+        }) = targets.ensure_with_shadows(device, &request, shadows)
         else {
             return Err(RendererError::RenderFailed);
         };
+
+        let (shadow_flags, shadow_errors) = shadows.encode(
+            crate::shadow_pass::Inputs {
+                device,
+                queue,
+                encoder: frame.encoder,
+                pipelines,
+                maps,
+                resources,
+                textures,
+                casters,
+                lights,
+                view: &state.camera.view,
+            },
+            scene_targets.bytes,
+        );
 
         for draw in draws.iter().filter(|d| d.wireframe) {
             let geometry = items[draw.item as usize].geometry;
@@ -612,6 +661,12 @@ impl Renderer {
                     };
                     pass.set_bind_group(2, group, &[]);
                 }
+                if key.lit() {
+                    if key.maps == 0 {
+                        pass.set_bind_group(2, &pipelines.shadow.empty, &[]);
+                    }
+                    pass.set_bind_group(3, shadows.bind(pipelines, lights.uniform.mode[1]), &[]);
+                }
                 pass.set_bind_group(
                     1,
                     &pipelines.draw_group,
@@ -670,6 +725,10 @@ impl Renderer {
             ],
             params: [state.exposure, 0.0, 0.0, 0.0],
         };
+        #[cfg(test)]
+        if shadows.fail_output {
+            return Err(RendererError::RenderFailed);
+        }
         let output_view = frame
             .targets
             .resolve_view
@@ -703,6 +762,8 @@ impl Renderer {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
+        shadows.flags = shadow_flags;
+        *pending_errors += shadow_errors;
         Ok(())
     }
 }

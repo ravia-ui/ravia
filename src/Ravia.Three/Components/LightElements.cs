@@ -123,13 +123,17 @@ public sealed class HemisphereLight : LightElement<THREE.HemisphereLight>
 }
 
 /// <summary><c>&lt;DirectionalLight&gt;</c> (R3F <c>&lt;directionalLight&gt;</c>): parallel rays from its position towards its target.</summary>
-public sealed class DirectionalLight : LightElement<THREE.DirectionalLight>
+public sealed class DirectionalLight : ShadowLightElement<THREE.DirectionalLight>
 {
     private Vector3? _target;
 
     /// <summary>Creates the element and its light.</summary>
     public DirectionalLight()
-        : base(new THREE.DirectionalLight())
+        : this(new THREE.DirectionalLight())
+    {
+    }
+
+    private DirectionalLight(THREE.DirectionalLight light) : base(light, light.Shadow)
     {
     }
 
@@ -139,7 +143,7 @@ public sealed class DirectionalLight : LightElement<THREE.DirectionalLight>
     public new Vector3? Target { get; set; }
 
     /// <inheritdoc />
-    private protected override bool ApplyLight(bool fresh)
+    private protected override bool ApplySource(bool fresh)
     {
         if (Changed(ref _target, Target, fresh))
         {
@@ -152,14 +156,18 @@ public sealed class DirectionalLight : LightElement<THREE.DirectionalLight>
 }
 
 /// <summary><c>&lt;PointLight&gt;</c> (R3F <c>&lt;pointLight&gt;</c>): emits in all directions from its position.</summary>
-public sealed class PointLight : LightElement<THREE.PointLight>
+public sealed class PointLight : ShadowLightElement<THREE.PointLight>
 {
     private float? _distance;
     private float? _decay;
 
     /// <summary>Creates the element and its light.</summary>
     public PointLight()
-        : base(new THREE.PointLight())
+        : this(new THREE.PointLight())
+    {
+    }
+
+    private PointLight(THREE.PointLight light) : base(light, light.Shadow)
     {
     }
 
@@ -172,7 +180,7 @@ public sealed class PointLight : LightElement<THREE.PointLight>
     public float? Decay { get; set; }
 
     /// <inheritdoc />
-    private protected override bool ApplyLight(bool fresh)
+    private protected override bool ApplySource(bool fresh)
     {
         bool changed = false;
         if (Changed(ref _distance, Distance, fresh))
@@ -192,17 +200,37 @@ public sealed class PointLight : LightElement<THREE.PointLight>
 }
 
 /// <summary><c>&lt;SpotLight&gt;</c> (R3F <c>&lt;spotLight&gt;</c>): a cone from its position towards its target.</summary>
-public sealed class SpotLight : LightElement<THREE.SpotLight>
+public sealed class SpotLight : ShadowLightElement<THREE.SpotLight>
 {
     private float? _distance;
     private float? _decay;
     private float? _angle;
+    private float? _shadowFocus;
+
+    /// <summary>Overrides Object.Shadow.Focus when supplied.</summary>
+    [Parameter]
+    public float? ShadowFocus { get; set; }
+
+    private float? _shadowAspect;
+
+    /// <summary>Overrides Object.Shadow.Aspect when supplied.</summary>
+    [Parameter]
+    public float? ShadowAspect { get; set; }
+
+    /// <summary>Projected texture. Clear to detach without disposal.</summary>
+    [Parameter]
+    public Texture? Map { get; set; }
+
     private float? _penumbra;
     private Vector3? _target;
 
     /// <summary>Creates the element and its light.</summary>
     public SpotLight()
-        : base(new THREE.SpotLight())
+        : this(new THREE.SpotLight())
+    {
+    }
+
+    private SpotLight(THREE.SpotLight light) : base(light, light.Shadow)
     {
     }
 
@@ -228,9 +256,28 @@ public sealed class SpotLight : LightElement<THREE.SpotLight>
     public new Vector3? Target { get; set; }
 
     /// <inheritdoc />
-    private protected override bool ApplyLight(bool fresh)
+    private protected override bool ApplySource(bool fresh)
     {
         bool changed = false;
+        if (!ReferenceEquals(Object.Map, Map))
+        {
+            Object.Map = Map;
+            changed = true;
+        }
+
+        if (Changed(ref _shadowFocus, ShadowFocus, fresh))
+        {
+            Object.Shadow.Focus = _shadowFocus!.Value;
+            changed = true;
+        }
+
+        if (Changed(ref _shadowAspect, ShadowAspect, fresh))
+        {
+            Object.Shadow.Aspect = _shadowAspect!.Value;
+            changed = true;
+        }
+
+
         if (Changed(ref _distance, Distance, fresh))
         {
             Object.Distance = _distance!.Value;

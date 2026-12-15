@@ -98,7 +98,7 @@ fn physical_shade(s: Surface, physical: bool) -> vec3<f32> {
     var clearcoat_direct = vec3<f32>(0.0);
     var sheen_direct = vec3<f32>(0.0);
     for (var i = frame.ends.x; i < frame.ends.w; i++) {
-        let light = direct_light(i, s.position_view);
+        let light = direct_light(i, s);
         let l = light.direction;
         let dot_nl = clamp(dot(s.n, l), 0.0, 1.0);
         var irradiance = dot_nl * light.color;

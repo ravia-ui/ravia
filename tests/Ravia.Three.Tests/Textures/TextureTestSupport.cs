@@ -39,6 +39,7 @@ internal static class DecodeWait
         var set = new HashSet<Texture>();
         scene.Traverse(o =>
         {
+            if (o is SpotLight { Map: { } map }) _ = set.Add(map);
             if (o is Mesh { Material: { } m })
             {
                 foreach (Texture? t in MapsOf(m))

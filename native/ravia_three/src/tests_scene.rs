@@ -55,10 +55,10 @@ fn frame_input_rejects_bad_headers_and_pointers() {
     nan_view.view[3] = f32::NAN;
     cases.push(nan_view);
     // A v2 descriptor (304 B, previous version) is rejected (plan F2b D1), as are non-zero
-    // `reserved3` and null texture / material-maps arrays with counts.
+    // invalid shadow modes and null texture / material-maps arrays with counts.
     cases.extend([
         RaviaThreeFrameDesc {
-            abi_version: 2,
+            abi_version: 3,
             ..good
         },
         RaviaThreeFrameDesc {
@@ -67,7 +67,7 @@ fn frame_input_rejects_bad_headers_and_pointers() {
             ..good
         },
         RaviaThreeFrameDesc {
-            reserved3: [0, 0, 1, 0],
+            shadow_mode: 4,
             ..good
         },
         RaviaThreeFrameDesc {

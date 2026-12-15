@@ -21,6 +21,8 @@ use crate::targets::{DEPTH_FORMAT, HDR_FORMAT};
 
 /// Byte stride of one per-draw uniform slot (dynamic offset granularity).
 pub const UNIFORM_SLOT: u64 = 256;
+/// Internal depth pass, never accepted as a wire material.
+pub const CASTER: u32 = u32::MAX;
 
 /// Pops a wgpu error scope; `true` when an error was captured. wgpu's native backends resolve
 /// the future immediately; a pending future is treated as "no error".
@@ -159,6 +161,7 @@ impl PipelineKey {
 
     const fn entry_points(&self) -> (&'static str, &'static str) {
         match self.kind {
+            CASTER => ("vs_main", "fs_cast"),
             MATERIAL_BASIC => ("vs_main", "fs_basic"),
             MATERIAL_DEPTH => ("vs_depth", "fs_depth"),
             MATERIAL_NORMAL => {
@@ -185,7 +188,8 @@ impl PipelineKey {
     }
 
     /// Whether the key uses the lit module (with its override constants).
-    const fn lit(&self) -> bool {
+    #[must_use]
+    pub const fn lit(&self) -> bool {
         matches!(
             self.kind,
             MATERIAL_LAMBERT
@@ -240,13 +244,15 @@ const fn buffer_layout(
 
 /// Device-bound pipeline state of one renderer.
 pub struct Pipelines {
+    pub creations: u64,
     /// Normal and depth modules; Basic and lit modules are generated per (maps mask, layout).
     mesh_module: [wgpu::ShaderModule; 2],
     generated: HashMap<(MeshModule, u32, VertexLayout), wgpu::ShaderModule>,
     mesh_layout: wgpu::PipelineLayout,
     /// Group 0: camera, frame uniform, lights, DFG LUT.
     pub frame: FrameBindings,
-    draw_layout: wgpu::BindGroupLayout,
+    pub draw_layout: wgpu::BindGroupLayout,
+    pub shadow: crate::shadow_gpu::Bindings,
     draw_buffer: wgpu::Buffer,
     pub draw_group: wgpu::BindGroup,
     draw_capacity: u64,
@@ -261,7 +267,7 @@ pub struct Pipelines {
     output_group: Option<(u64, wgpu::BindGroup)>,
 }
 
-const fn uniform_entry(binding: u32, dynamic: bool, size: u64) -> wgpu::BindGroupLayoutEntry {
+pub const fn uniform_entry(binding: u32, dynamic: bool, size: u64) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -362,6 +368,10 @@ impl Pipelines {
             ..Default::default()
         });
         Some(Self {
+            creations: 0,
+            shadow: crate::shadow_gpu::checked(device, || {
+                crate::shadow_gpu::Bindings::new(device)
+            })?,
             mesh_module,
             generated: HashMap::new(),
             mesh_layout,
@@ -437,6 +447,7 @@ impl Pipelines {
     ) -> (Option<&wgpu::RenderPipeline>, bool) {
         let mut created = false;
         if !self.cache.contains_key(key) {
+            self.creations += 1;
             created = true;
             let pipeline = self.create(device, key, maps_layout);
             self.cache.insert(*key, pipeline);
@@ -464,6 +475,7 @@ impl Pipelines {
         let (vs, fs) = key.entry_points();
         let generated = match key.kind {
             MATERIAL_NORMAL | MATERIAL_DEPTH => None,
+            CASTER => Some(MeshModule::Caster),
             MATERIAL_BASIC => Some(MeshModule::Basic),
             _ => Some(MeshModule::Lit),
         };
@@ -472,6 +484,7 @@ impl Pipelines {
         }
         // The scope covers the generated module and the pipeline layout too, so a WGSL or layout
         // error fails this key instead of leaking to the device's uncaptured-error handler.
+        device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module_key = generated.map(|m| (m, key.maps, key.layout));
         let mut new_module = None;
@@ -486,7 +499,7 @@ impl Pipelines {
             }
         }
         let pipeline = self.build(device, key, maps_layout, module_key, vs, fs);
-        if pop_error_scope(device) {
+        if pop_error_scope(device) | pop_error_scope(device) {
             // A broken generated module is not kept: the failed key stays cached as `None`.
             if let Some(k) = new_module {
                 self.generated.remove(&k);
@@ -513,6 +526,23 @@ impl Pipelines {
             .unwrap_or_else(|| &self.mesh_module[usize::from(key.kind == MATERIAL_DEPTH)]);
         let maps_pipeline_layout;
         let layout = match maps_layout {
+            _ if key.lit() || key.kind == CASTER => {
+                let mut groups = vec![&self.frame.layout, &self.draw_layout];
+                if key.lit() {
+                    groups.push(maps_layout.unwrap_or(&self.shadow.empty_layout));
+                    groups.push(&self.shadow.layout);
+                } else {
+                    groups[0] = &self.shadow.face;
+                    groups.extend(maps_layout);
+                }
+                maps_pipeline_layout =
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some("ravia_three_shadow_pipeline_layout"),
+                        bind_group_layouts: &groups,
+                        push_constant_ranges: &[],
+                    });
+                &maps_pipeline_layout
+            }
             Some(maps) if key.maps != 0 => {
                 maps_pipeline_layout =
                     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -561,6 +591,11 @@ impl Pipelines {
             constants: &constants,
             zero_initialize_workgroup_memory: true,
         };
+        let colors = [Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: key.blend.then_some(NORMAL_BLEND),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
         let (cull_mode, front_face) = key.primitive();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ravia_three_mesh_pipeline"),
@@ -585,7 +620,11 @@ impl Pipelines {
                 conservative: false,
             },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
+                format: if key.kind == CASTER {
+                    crate::shadow_gpu::DEPTH
+                } else {
+                    DEPTH_FORMAT
+                },
                 depth_write_enabled: key.depth_write,
                 depth_compare: if key.depth_test {
                     wgpu::CompareFunction::LessEqual
@@ -604,11 +643,7 @@ impl Pipelines {
                 module,
                 entry_point: Some(fs),
                 compilation_options: options,
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: HDR_FORMAT,
-                    blend: key.blend.then_some(NORMAL_BLEND),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: if key.kind == CASTER { &[] } else { &colors },
             }),
             multiview: None,
             cache: None,
@@ -682,6 +717,7 @@ impl Pipelines {
             if pop_error_scope(device) {
                 return None;
             }
+            self.creations += 1;
             self.output_cache.insert(format, pipeline);
         }
         let pipeline = self.output_cache.get(&format)?;
@@ -690,7 +726,7 @@ impl Pipelines {
     }
 }
 
-fn uniform_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+pub fn uniform_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size,
@@ -699,7 +735,7 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
     })
 }
 
-fn draw_bind_group(
+pub fn draw_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     buffer: &wgpu::Buffer,

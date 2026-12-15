@@ -717,3 +717,35 @@ lightFixtures();
 materialFixtures();
 textureFixtures();
 console.log( `wrote fixtures to ${outDir}` );
+
+// r186 LightShadow, SpotLightShadow and PointShadowNode (WebGPU face order).
+const faces = [ [ 1, 0, 0 ], [ -1, 0, 0 ], [ 0, -1, 0 ], [ 0, 1, 0 ], [ 0, 0, 1 ], [ 0, 0, -1 ] ];
+const matrices = [];
+for ( const light of [ new THREE.DirectionalLight(), new THREE.SpotLight(), new THREE.PointLight() ] ) {
+
+	light.position.set( 2, 4, 3 );
+	light.updateMatrixWorld();
+	const shadow = light.shadow;
+	const camera = shadow.camera;
+	camera.coordinateSystem = THREE.WebGPUCoordinateSystem;
+	camera.updateProjectionMatrix();
+	for ( const face of light.isPointLight ? faces : [ null ] ) {
+
+		if ( face ) {
+
+			camera.position.copy( light.position );
+			camera.up.fromArray( face[ 1 ] ? [ 0, 0, face[ 1 ] ] : [ 0, -1, 0 ] );
+			camera.lookAt( light.position.clone().add( new THREE.Vector3( ...face ) ) );
+			camera.updateMatrixWorld();
+
+		} else {
+
+			shadow.updateMatrices( light );
+
+		}
+		matrices.push( new THREE.Matrix4().multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse ).toArray() );
+
+	}
+
+}
+write( 'shadows', { matrices } );

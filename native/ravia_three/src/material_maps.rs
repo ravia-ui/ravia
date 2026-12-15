@@ -224,6 +224,7 @@ type DefaultTexture = (wgpu::Texture, wgpu::TextureView, u64);
 /// Group-2 resources of one renderer.
 #[derive(Default)]
 pub struct MaterialMaps {
+    pub creations: u64,
     slots: Vec<Option<MapsSlot>>,
     layouts: HashMap<u32, wgpu::BindGroupLayout>,
     samplers: HashMap<SamplerKey, (wgpu::Sampler, u32)>,
@@ -493,6 +494,7 @@ impl MaterialMaps {
             samplers,
             back_refs,
             defaults,
+            creations,
         } = self;
         let slot = slots.get_mut(material as usize)?.as_mut()?;
         let buffer = slot.buffer.get_or_insert_with(|| {
@@ -550,6 +552,7 @@ impl MaterialMaps {
                 });
             }
         }
+        *creations += 1;
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ravia_three_maps_group"),
             layout,

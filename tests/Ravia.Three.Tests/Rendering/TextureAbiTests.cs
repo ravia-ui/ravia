@@ -7,7 +7,7 @@ namespace Ravia.Three.Tests.Rendering;
 
 /// <summary>
 /// Must-fail #2, C# half (plan m10b F2b §6): the ABI v3 texture records match <c>abi.rs</c> (sizes, offsets, constants),
-/// the native export reports the same sizes, v2 descriptors and non-zero <c>reserved3</c> are rejected, and invalid
+/// the native export reports the same sizes, v3 descriptors and missing shadow arrays are rejected, and invalid
 /// texture / maps records are counted as errors without failing the submit.
 /// </summary>
 public sealed class TextureAbiTests
@@ -15,7 +15,7 @@ public sealed class TextureAbiTests
     [Fact]
     public void Sizes_MatchPlan()
     {
-        Assert.Equal(3u, ThreeAbi.AbiVersion);
+        Assert.Equal(4u, ThreeAbi.AbiVersion);
         Assert.Equal(64, Unsafe.SizeOf<RaviaThreeTexture>());
         Assert.Equal(32, Unsafe.SizeOf<RaviaThreeMapEntry>());
         Assert.Equal(704, Unsafe.SizeOf<RaviaThreeMaterialMaps>());
@@ -100,7 +100,7 @@ public sealed class TextureAbiTests
     }
 
     [Fact]
-    public unsafe void Submit_RejectsV2AndReserved3()
+    public unsafe void Submit_RejectsV3AndMissingShadows()
     {
         Assert.True(ThreeRenderer.TryCreate(out ThreeRenderer? renderer));
         using (renderer)
@@ -112,16 +112,16 @@ public sealed class TextureAbiTests
             desc.PixelRatio = 1;
             Assert.Equal(ThreeNativeStatus.Ok, renderer.Submit(&desc));
 
-            desc.AbiVersion = 2;
+            desc.AbiVersion = 3;
             Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
             desc.StructSize = 304;
             Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
 
             desc.AbiVersion = ThreeAbi.AbiVersion;
             desc.StructSize = (uint)sizeof(RaviaThreeFrameDesc);
-            desc.Reserved3[2] = 1;
+            desc.ShadowCount = 1;
             Assert.Equal(ThreeNativeStatus.InvalidArgument, renderer.Submit(&desc));
-            desc.Reserved3[2] = 0;
+            desc.ShadowCount = 0;
 
             // A count without an array is a malformed descriptor.
             desc.TextureCount = 1;

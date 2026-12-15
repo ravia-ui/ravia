@@ -1,0 +1,41 @@
+---
+title: "Shadows"
+description: "Cast directional, spot and point shadows and project a texture from a spotlight in Ravia.Three."
+---
+
+A shadow needs a light, a caster and a receiver. Enable shadows on the canvas, set `CastShadow` on the light and box, then set `ReceiveShadow` on the floor. A mesh can do both. The default canvas renders on demand.
+
+[!code-razor[LaneF2cShadows.ravia](../../../../snippets/Ravia.Learn.Snippets/LaneF2cShadows.ravia)]
+
+## Project a pattern
+
+Pass a [texture](/three/textures/) to `SpotLight.Map`. Use sRGB for a colour image. Keep the texture alive while the light uses it. Clearing `Map` detaches the image. Cloning the light shares that image and copies the camera and shadow settings.
+
+[!code-csharp[LaneF2cSnippets.cs](../../../../snippets/Ravia.Learn.Snippets/LaneF2cSnippets.cs#Project)]
+
+Call `renderer.Render(scene, camera)` after changes in an imperative scene. A projected pattern works even with shadows disabled. Add a moved light target to the scene or call `Target.UpdateMatrixWorld()` before rendering.
+
+The first four distinct projected textures share an RGBA8 array. Each axis is capped at 512 pixels on mobile and 1024 on desktop. Sampling uses linear clamp at level zero and ignores UV transforms. HDR values clip. Pending images project white. With depth and a resident pattern together, r186 applies the shadow strength to receivers outside the projection. Increase the shadow camera's far plane to cover the lit floor.
+
+## Tune the light
+
+| Setting | Effect |
+| --- | --- |
+| `Shadow.MapSize` | Starts at 512 × 512 pixels per face. Doubling both dimensions uses four times the depth memory. |
+| `Shadow.Camera` | Tighten the directional orthographic bounds around the casters and receivers. Spot and point lights use positive light distance as the far plane. |
+| `SpotLight.Shadow.Focus` and `Aspect` | Scale the cone field of view and the width-to-height ratio. |
+| `Shadow.Bias` and `NormalBias` | A small negative depth offset or a positive normal offset can reduce surface speckles. Excessive offsets detach shadows from their casters. |
+| `Shadow.Intensity` | Set strength from 0 to 1. |
+| `Shadow.Radius` and `BlurSamples` | Radius ranges from 0 to 64 texels. VSM uses 1–64 samples per pass, default 8. |
+
+`ShadowMapType.Basic` gives hard edges. The default `PCF` uses five filtered taps. WebGPU treats `PCFSoft` as `PCF`. `VSM` adds vertical and horizontal blur passes for directional and spot lights and includes meshes that only receive shadows. Point lights use six square faces with a fixed 90° view and depth comparison. They use the requested width for both axes. All lights inherit the main camera's layer selection.
+
+For cutouts, set `AlphaTest` on a mapped material. The depth pass uses the colour texture's alpha and the alpha map's red channel. It also applies displacement on supported materials. Transparent coloured shadows are unsupported.
+
+## Check the cost
+
+The shadow atlas, blur targets and projected images share the scene target budget. Their combined ceiling is 16 MiB on mobile and 64 MiB on desktop. Scene targets take priority. Under pressure the renderer reduces map resolution, then drops entire shadow lights in reverse order. A dropped shadow leaves its light active.
+
+Read `renderer.Info.Render` after the next submission. `ShadowLights` counts complete depth lights. Check `ShadowsDegraded`, `ShadowsOverBudget`, `ProjectorsOverflowed` and `TargetBytes` when tuning quality. `PurgeTextures()` releases the shadow resources too.
+
+In the M10 gallery, **Shadows** uses boxes and spheres in place of the animated models from `webgl_shadowmap`. **Spotlight** uses a torus knot and the generated UV grid in place of the loaded mesh and photograph from `webgl_lights_spotlight`. Choose **4 lights** to exercise four moving 512 × 512 PCF spotlights over sixteen rotating cubes. Pause to inspect the counters. Device presentation timing requires a separate physical-device trace.

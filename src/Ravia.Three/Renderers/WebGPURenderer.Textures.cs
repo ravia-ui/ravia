@@ -55,7 +55,7 @@ public partial class WebGPURenderer
             return;
         }
 
-        _ = _native?.PurgeTextures();
+        if (_native?.PurgeTextures() == ThreeNativeStatus.Ok) RefreshRenderInfo();
         _tracker.PurgeTextures();
         Info.Memory.Textures = 0;
         Info.Memory.TextureBytes = 0;

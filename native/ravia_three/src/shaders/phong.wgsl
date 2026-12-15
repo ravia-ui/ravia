@@ -21,7 +21,7 @@ fn fs_lambert(in: LitOut, @builtin(front_facing) front_facing: bool) -> @locatio
     let brdf = s.diffuse.rgb * RECIPROCAL_PI;
     var direct = vec3<f32>(0.0);
     for (var i = frame.ends.x; i < frame.ends.w; i++) {
-        let light = direct_light(i, s.position_view);
+        let light = direct_light(i, s);
         direct += clamp(dot(s.n, light.direction), 0.0, 1.0) * light.color * brdf;
     }
     return lit_output(direct + indirect_lambert(s, brdf) + draw.lit[0].rgb * s.emissive, s);
@@ -36,7 +36,7 @@ fn fs_phong(in: LitOut, @builtin(front_facing) front_facing: bool) -> @location(
     var diffuse = vec3<f32>(0.0);
     var spec = vec3<f32>(0.0);
     for (var i = frame.ends.x; i < frame.ends.w; i++) {
-        let light = direct_light(i, s.position_view);
+        let light = direct_light(i, s);
         let irradiance = clamp(dot(s.n, light.direction), 0.0, 1.0) * light.color;
         diffuse += irradiance * brdf;
         // BRDF_BlinnPhong = F_Schlick(specular, 1, dotVH) · 0.25 · D_BlinnPhong; specular strength 1
@@ -55,7 +55,7 @@ fn fs_toon(in: LitOut, @builtin(front_facing) front_facing: bool) -> @location(0
     let brdf = s.diffuse.rgb * RECIPROCAL_PI;
     var direct = vec3<f32>(0.0);
     for (var i = frame.ends.x; i < frame.ends.w; i++) {
-        let light = direct_light(i, s.position_view);
+        let light = direct_light(i, s);
         // getGradientIrradiance (dot(N, L) unclamped): gradientMap.r at (coord, 0), else the
         // smooth two-tone default
         let coord = dot(s.n, light.direction) * 0.5 + 0.5;

@@ -80,8 +80,23 @@ public sealed class RendererRenderInfo
     /// <summary>Effective pixel ratio of the scene targets (below the requested one when the budget ladder reduced it).</summary>
     public float PixelRatio { get; internal set; } = 1;
 
-    /// <summary>Bytes this renderer's scene targets reserve from the process target budget.</summary>
+    /// <summary>Bytes this renderer's scene, shadow and projector targets reserve from the process target budget.</summary>
     public long TargetBytes { get; internal set; }
+
+    /// <summary>Whether shadow or projection quality was reduced.</summary>
+    public bool ShadowsDegraded { get; internal set; }
+
+    /// <summary>Whether the target budget limited shadow resources.</summary>
+    public bool ShadowsOverBudget { get; internal set; }
+
+    /// <summary>Whether some projections could not get a layer.</summary>
+    public bool ProjectorsOverflowed { get; internal set; }
+
+    /// <summary>Whether tiled lighting was active.</summary>
+    public bool TiledLighting { get; internal set; }
+
+    /// <summary>Lights with complete depth maps in the last encoded frame.</summary>
+    public int ShadowLights { get; internal set; }
 
     /// <summary>Whether the scene targets took any budget ladder step (fewer samples or a lower pixel ratio).</summary>
     public bool Degraded { get; internal set; }

@@ -127,7 +127,8 @@ internal static class GoldenRender
     }
 
     /// <summary>Renders <paramref name="desc"/> (optionally edited) and returns the readback.</summary>
-    public static byte[] Render(GoldenScene desc, Action<Scene>? edit, Func<string, Texture>? loadImage = null)
+    public static byte[] Render(GoldenScene desc, Action<Scene>? edit, Func<string, Texture>? loadImage = null,
+        Action<DrawListWriter>? beforeSubmit = null)
     {
         (Scene scene, Camera camera) = GoldenScenes.Build(desc, loadImage);
         edit?.Invoke(scene);
@@ -138,6 +139,13 @@ internal static class GoldenRender
         }
 
         using var renderer = new WebGPURenderer(new WebGPURendererParameters { Antialias = true });
+        renderer.TestBeforeSubmit = beforeSubmit;
+        if (desc.ShadowMap is { } shadows)
+        {
+            renderer.ShadowMap.Enabled = shadows.Enabled;
+            renderer.ShadowMap.Type = (ShadowMapType)shadows.Type;
+        }
+
         if (desc.Clear is { } clear)
         {
             renderer.SetClearColor(new Color(clear.Color), clear.Alpha);
@@ -152,6 +160,12 @@ internal static class GoldenRender
         _ = harness.Controller.StepIfDirty();
         view.Invalidate();
         _ = harness.Controller.StepIfDirty();
+        if (desc.ShadowMap is not null)
+        {
+            Assert.Equal(0, renderer.Info.Render.Errors);
+            Assert.Equal(Textures.DecodeWait.TexturesOf(scene).Length, (int)renderer.Info.Memory.Textures);
+        }
+
         return (byte[])harness.Pixels.Clone();
     }
 }
